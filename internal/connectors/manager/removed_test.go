@@ -19,12 +19,12 @@ type meanwhile struct {
 	removal func()
 }
 
-func (m meanwhile) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, error) {
+func (m meanwhile) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
 	m.removal()
 	return m.Servers.Tools(ctx, s)
 }
 
-func (m meanwhile) Call(ctx context.Context, s connectors.Server, tool string, arguments json.RawMessage) (tools.Result, error) {
+func (m meanwhile) Call(ctx context.Context, s connectors.Server, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
 	m.removal()
 	return m.Servers.Call(ctx, s, tool, arguments)
 }

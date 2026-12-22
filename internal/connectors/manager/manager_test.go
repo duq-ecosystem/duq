@@ -35,6 +35,14 @@ var (
 	shippedLines = "context7 — Context7: Documentation\ndeepwiki — DeepWiki: Wikis"
 )
 
+// refused is the failure of a server that answers 401.
+var refused = connectors.Failure{Kind: connectors.Refused, Cause: errors.New("the server asks for a sign-in")}
+
+// failing returns the failure of a server that answers with an error of its own, text.
+func failing(text string) connectors.Failure {
+	return connectors.Failure{Kind: connectors.Answered, Cause: errors.New(text)}
+}
+
 // fixture is a Manager over the stores, the servers and the registry in memory, and the notices its sign-ins gave
 // the core.
 type fixture struct {
@@ -296,7 +304,7 @@ func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
 	sse := entry("io.example/sse", "https://srv.test/sse")
 	sse.Remotes[0].Transport = connectors.SSE
 	f := newFixture(t, sse)
-	f.servers.Serve("https://srv.test/sse", connectorstest.Server{Err: connectors.ErrUnauthorized})
+	f.servers.Serve("https://srv.test/sse", connectorstest.Server{Failure: refused})
 
 	if got, err := f.manager.Connect(t.Context(), "io.example/sse"); err != nil || got != "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over." {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "io.example/sse", got, err, "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over.")
@@ -309,7 +317,7 @@ func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
 func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 
 	if got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil || got != "srv.test did not sign in: no resource metadata" {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, "srv.test did not sign in: no resource metadata")
@@ -322,7 +330,7 @@ func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Err: errors.New(`calling "tools/list": boom`)})
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: failing(`calling "tools/list": boom`)})
 
 	if got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil || got != `srv.test did not connect: calling "tools/list": boom` {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, `srv.test did not connect: calling "tools/list": boom`)
@@ -417,7 +425,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
-	f.servers.Serve("https://docs.example/mcp", connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+	f.servers.Serve("https://docs.example/mcp", connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 	if got, err := f.manager.Connect(t.Context(), "io.example/docs"); err != nil {
 		t.Fatalf("Connect(%q) = %q, %v; want no error", "io.example/docs", got, err)
 	}

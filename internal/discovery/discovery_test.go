@@ -350,25 +350,25 @@ func TestPipelineACallOfAToolWithAnUnreadableSchemaIsRefused(t *testing.T) {
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"$ref":"#/$defs/missing"}}}`)}, nil)
 
-	res := call(t, discover(t, mem, limits), "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+	res, err := discover(t, mem, limits).Call(t.Context(), "tool_call", json.RawMessage(`{"name":"a_x","arguments":{"q":1}}`))
 
-	if !res.IsError || !strings.HasPrefix(res.Content, "the schema of a_x cannot be read: ") {
-		t.Errorf("Call(tool_call, a_x) = %+v; want an error that names the tool and the cause", res)
+	if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_x cannot be read: ") || res != (tools.Result{}) {
+		t.Errorf("Call(tool_call, a_x) = %+v, %v; want no result and an error that names the tool and the cause", res, err)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Errorf("Call(tool_call, a_x) called the provider %+v; want no call", calls)
 	}
 }
 
-func TestPipelineASearchPassesAToolWithAnUnreadableSchema(t *testing.T) {
+func TestPipelineASearchOverAToolWithAnUnreadableSchemaFailsWithItsName(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_bad", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)}, nil)
 
-	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"bad"}`)
+	res, err := discover(t, mem, limits).Call(t.Context(), "tool_search", json.RawMessage(`{"query":"bad"}`))
 
-	if want := `{"tools":[{"name":"a_bad","description":"","required":null}],"more":0}`; res != (tools.Result{Content: want}) {
-		t.Errorf("Call(tool_search, bad) = %+v; want %s", res, want)
+	if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_bad cannot be read: ") || res != (tools.Result{}) {
+		t.Errorf("Call(tool_search, bad) = %+v, %v; want no result and an error that names the tool and the cause", res, err)
 	}
 }
 

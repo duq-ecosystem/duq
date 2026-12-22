@@ -290,14 +290,15 @@ func setState(t *testing.T, s Stores, name string, st connectors.State, tools ..
 
 // ServersContract runs the contract of the port connectors.Servers against what open returns, new for each case: the
 // servers, and where the server that serves s is reached. Of s, the contract sets the tools, the result of a call,
-// and the error connectors.ErrUnauthorized of a server that asks for a sign-in.
+// and the kind of the failure of a server that answers 401, answers with an error of its own or cannot be reached.
 func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors.Servers, connectors.Server)) {
 	t.Helper()
 	listed := []connectors.Definition{
 		{Name: "a", Description: "Does a", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		{Name: "b", Description: "Does b", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
-	signing := Server{Tools: listed, Err: connectors.ErrUnauthorized}
+	asked := errors.New("the server did not do what it was asked")
+	signing := Server{Tools: listed, Failure: connectors.Failure{Kind: connectors.Refused, Cause: asked}}
 	scenarios := []struct {
 		name string
 		run  func(t *testing.T)
@@ -305,39 +306,45 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 		{name: "the_tools_a_server_lists_are_returned", run: func(t *testing.T) {
 			servers, at := open(t, Server{Tools: listed})
 
-			got, err := servers.Tools(t.Context(), at)
+			got, failed, err := servers.Tools(t.Context(), at)
 
-			if err != nil || !reflect.DeepEqual(got, listed) {
-				t.Errorf("Tools() = %+v, %v; want %+v, nil", got, err, listed)
+			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, listed) {
+				t.Errorf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
 			}
 		}},
 		{name: "a_call_returns_the_servers_result", run: func(t *testing.T) {
 			servers, at := open(t, Server{Tools: listed, Result: tools.Result{Content: "found"}})
 
-			got, err := servers.Call(t.Context(), at, "b", json.RawMessage(`{"q":"w"}`))
+			got, failed, err := servers.Call(t.Context(), at, "b", json.RawMessage(`{"q":"w"}`))
 
-			if err != nil || got != (tools.Result{Content: "found"}) {
-				t.Errorf("Call(b) = %+v, %v; want the result found, nil", got, err)
+			if err != nil || failed.Kind != 0 || got != (tools.Result{Content: "found"}) {
+				t.Errorf("Call(b) = %+v, %+v, %v; want the result found, no failure, nil", got, failed, err)
 			}
 		}},
-		{name: "a_server_that_answers_401_is_unauthorized", run: func(t *testing.T) {
-			servers, at := open(t, signing)
+		{name: "what_a_server_did_instead_is_a_failure_of_its_kind_with_a_cause_and_no_error", run: func(t *testing.T) {
+			for _, kind := range []connectors.Kind{connectors.Refused, connectors.Answered, connectors.Unreachable} {
+				servers, at := open(t, Server{Tools: listed, Failure: connectors.Failure{Kind: kind, Cause: asked}})
 
-			if _, err := servers.Tools(t.Context(), at); !errors.Is(err, connectors.ErrUnauthorized) {
-				t.Errorf("Tools() of a server that answers 401 = %v; want %v", err, connectors.ErrUnauthorized)
+				_, listing, err := servers.Tools(t.Context(), at)
+				_, calling, callErr := servers.Call(t.Context(), at, "b", json.RawMessage(`{}`))
+
+				if err != nil || callErr != nil || listing.Kind != kind || calling.Kind != kind || listing.Cause == nil || calling.Cause == nil {
+					t.Errorf("Tools(), Call(b) of a server of the kind %d = %+v, %v and %+v, %v; want failures of that kind with a cause, nil",
+						kind, listing, err, calling, callErr)
+				}
 			}
 		}},
 		{name: "a_sign_in_over_sse_is_no_sign_in", run: func(t *testing.T) {
 			servers, at := open(t, signing)
 			at.Transport, at.OAuth = connectors.SSE, unsigned(&Grants{})
 
-			_, err := servers.SignIn(t.Context(), at, func(context.Context, string, string) (connectors.Authorization, error) {
+			_, failed, err := servers.SignIn(t.Context(), at, func(context.Context, string, string) (connectors.Authorization, error) {
 				t.Error("SignIn() over SSE asked the fetch; want no sign-in")
 				return connectors.Authorization{}, nil
 			})
 
-			if !errors.Is(err, connectors.ErrNoSignIn) {
-				t.Errorf("SignIn() over SSE = %v; want %v", err, connectors.ErrNoSignIn)
+			if err != nil || !errors.Is(failed.Cause, connectors.ErrNoSignIn) {
+				t.Errorf("SignIn() over SSE = %+v, %v; want a failure whose cause is %v, nil", failed, err, connectors.ErrNoSignIn)
 			}
 		}},
 		{name: "a_sign_in_gives_fetch_a_link_with_its_state_keeps_the_grant_and_returns_the_tools", run: func(t *testing.T) {
@@ -346,13 +353,13 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			at.OAuth = unsigned(kept)
 			var link, given string
 
-			got, err := servers.SignIn(t.Context(), at, func(_ context.Context, l, state string) (connectors.Authorization, error) {
+			got, failed, err := servers.SignIn(t.Context(), at, func(_ context.Context, l, state string) (connectors.Authorization, error) {
 				link, given = l, state
 				return connectors.Authorization{Code: "code", State: state}, nil
 			})
 
-			if err != nil || !reflect.DeepEqual(got, listed) {
-				t.Errorf("SignIn() = %+v, %v; want %+v, nil", got, err, listed)
+			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, listed) {
+				t.Errorf("SignIn() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
 			}
 			if u, err := url.Parse(link); err != nil || given == "" || u.Query().Get("state") != given {
 				t.Errorf("SignIn() gave the fetch the link %q and the state %q; want a link with its state", link, given)
@@ -361,17 +368,28 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 				t.Errorf("SignIn() kept the grants %s; want one", kept.Kept)
 			}
 		}},
-		{name: "the_error_of_a_keep_that_fails_is_in_the_error_of_the_sign_in", run: func(t *testing.T) {
-			servers, at := open(t, signing)
-			broken := errors.New("the store is broken")
-			at.OAuth = unsigned(&Grants{Failed: broken})
+		{name: "a_refusal_of_the_fetch_is_the_cause_of_the_failure_and_an_error_of_the_fetch_or_of_keep_is_the_error", run: func(t *testing.T) {
+			refusal, broken := connectors.RefusalError{Code: "access_denied"}, errors.New("the store is broken")
+			for name, with := range map[string]struct {
+				grants     *Grants
+				fetched    error
+				cause, err error
+			}{
+				"a refusal of the fetch": {grants: &Grants{}, fetched: refusal, cause: refusal},
+				"an error of the fetch":  {grants: &Grants{}, fetched: broken, err: broken},
+				"an error of Keep":       {grants: &Grants{Failed: broken}, err: broken},
+			} {
+				servers, at := open(t, signing)
+				at.OAuth = unsigned(with.grants)
 
-			_, err := servers.SignIn(t.Context(), at, func(_ context.Context, _, state string) (connectors.Authorization, error) {
-				return connectors.Authorization{Code: "code", State: state}, nil
-			})
+				_, failed, err := servers.SignIn(t.Context(), at, func(_ context.Context, _, state string) (connectors.Authorization, error) {
+					return connectors.Authorization{Code: "code", State: state}, with.fetched
+				})
 
-			if !errors.Is(err, broken) {
-				t.Errorf("SignIn() whose Keep fails = %v; want an error that holds %v", err, broken)
+				if !errors.Is(err, with.err) || !errors.Is(failed.Cause, with.cause) || len(with.grants.Kept) != 0 {
+					t.Errorf("SignIn() with %s = %+v, %v, keeping %s; want the cause %v, the error %v, and no grant",
+						name, failed, err, with.grants.Kept, with.cause, with.err)
+				}
 			}
 		}},
 	}

@@ -128,9 +128,10 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 }
 
 // exchange signs in to the server of c within the sign-in's time, ended when it gave no link within the start, and
-// returns the definitions of the server's tools, whether a link was given, the text of the server's failure, or the
-// core's error. Once the return holds the wait of the link, it keeps the link, with c when c was not kept, and only
-// then gives it to the request that waits on first; a store that fails then ends the exchange with its error.
+// returns the definitions of the server's tools, whether a link was given, the text of the server's failure or of
+// the end of the sign-in's time, or the core's error. Once the return holds the wait of the link, it keeps the link,
+// with c when c was not kept, and only then gives it to the request that waits on first; a store that fails then ends
+// the exchange with its error.
 func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) (definitions []connectors.Definition, linked bool, failed said, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
@@ -143,7 +144,7 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept boo
 	}
 	s.OAuth = m.vault.oauth(c.Name, nil)
 	var begun error
-	definitions, err = m.client.SignIn(signing, s, func(ctx context.Context, link, state string) (connectors.Authorization, error) {
+	definitions, signedOut, err := m.client.SignIn(signing, s, func(ctx context.Context, link, state string) (connectors.Authorization, error) {
 		return m.ret.Await(ctx, state, func() {
 			if begun = m.keep(ctx, c, kept); begun == nil {
 				begun = m.store.SetSignIn(ctx, c.Name, link)
@@ -157,18 +158,17 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept boo
 			first <- began{text: asks(c)}
 		})
 	})
-	signedOut, err := apart(err)
 	switch {
 	case begun != nil:
 		return nil, false, nil, begun
-	case signedOut != nil:
-		return nil, linked, signInEnd(signing, c, linked, signedOut), nil
+	case signedOut.Kind != 0 || err != nil && signing.Err() != nil:
+		return nil, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
 	}
 	return definitions, linked, nil, err
 }
 
-// signInEnd returns the text of a sign-in to the server of c in signing that failed with failed, and gave a link when
-// linked.
+// signInEnd returns the text of a sign-in to the server of c in signing that the server failed with failed, or that
+// the end of signing ended, and gave a link when linked.
 func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) said {
 	text := said{theirs(c.Title)}
 	var refused connectors.RefusalError

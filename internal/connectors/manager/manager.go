@@ -16,6 +16,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/toolschema"
 )
 
 // placeholder matches the {variable} of the declared value of a header.
@@ -232,14 +233,10 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector, kept bool)
 	switch {
 	case err != nil:
 		return "", err
-	case errors.Is(failed, connectors.ErrUnauthorized):
+	case failed.Kind == connectors.Refused:
 		return m.begin(ctx, c, kept)
-	case failed != nil && kept:
-		m.signIns.replace(c.Name, func() {})
-		err = m.drop(ctx, c.Name)
-		fallthrough
-	case failed != nil:
-		return c.Title + " did not connect: " + failed.Error(), err
+	case failed.Kind != 0:
+		return c.Title + " did not connect: " + failed.Cause.Error(), nil
 	}
 	text, err := m.connected(ctx, c, kept, definitions)
 	return unlessRemoved(c.Name, text.plain(), err)
@@ -274,20 +271,19 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, kept bo
 }
 
 // definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
-func (m *Manager) definitions(ctx context.Context, c connectors.Connector) (definitions []connectors.Definition, failed, err error) {
+func (m *Manager) definitions(ctx context.Context, c connectors.Connector) ([]connectors.Definition, connectors.Failure, error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
-		return nil, nil, err
+		return nil, connectors.Failure{}, err
 	}
-	definitions, err = m.client.Tools(ctx, s)
-	failed, err = apart(err)
-	return definitions, failed, err
+	return m.client.Tools(ctx, s)
 }
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
 // one's, a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8, a tool
-// whose description or schema is longer than the manager's text, and the tools past the manager's tools.
+// whose description or schema is longer than the manager's text, a tool whose input schema cannot be read, and the
+// tools past the manager's tools.
 func (m *Manager) choose(c connectors.Connector, definitions []connectors.Definition) ([]connectors.Tool, []string) {
 	var kept []connectors.Tool
 	var left []string
@@ -295,8 +291,9 @@ func (m *Manager) choose(c connectors.Connector, definitions []connectors.Defini
 	for _, d := range definitions {
 		model := toolName(c.Name, d.Name)
 		text := d.Name + d.Description + string(d.InputSchema)
+		_, unreadable := toolschema.Check(d.InputSchema, nil)
 		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
-			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || len(kept) == m.config.Tools {
+			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || unreadable != nil || len(kept) == m.config.Tools {
 			left = append(left, d.Name)
 			continue
 		}
@@ -386,8 +383,8 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	switch {
 	case err != nil:
 		return "", err
-	case failed != nil:
-		return c.Title + " did not answer: " + failed.Error(), nil //nolint:nilerr // a server that fails is told with its cause (external-connectors).
+	case failed.Kind != 0:
+		return c.Title + " did not answer: " + failed.Cause.Error(), nil
 	}
 	after, _ := m.choose(c, definitions)
 	var added, changed, gone []string
@@ -401,8 +398,8 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 	return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(added), names(changed), names(gone)), nil
 }
 
-// Remove ends the sign-in under way of the connector, and deletes the connector, its tools, its secret and its
-// sign-in.
+// Remove ends the sign-in under way of the connector, and deletes its secrets, then the connector with its tools: a
+// removal that failed after the secrets is finished by the next.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	c, told, err := m.known(ctx, connector, notConnected(connector))
 	if told != "" || err != nil {

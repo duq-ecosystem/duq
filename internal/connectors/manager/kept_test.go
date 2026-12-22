@@ -276,8 +276,8 @@ func TestPipelineANewServerThatFailsWasNeverKept(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve("https://fails.test/mcp", connectorstest.Server{Err: errors.New("boom")})
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+		f.servers.Serve("https://fails.test/mcp", connectorstest.Server{Failure: failing("boom")})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 		writes, deletes := &atomic.Int32{}, &atomic.Int32{}
 		m := f.built(t, countedWrites{Store: f.store, writes: writes}, countedDeletes{Memory: f.secrets, deletes: deletes}, 200, 16384)
 

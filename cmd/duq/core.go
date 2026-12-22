@@ -184,7 +184,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision}
+	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, untold: make(chan error, 1)}
 	s.signIns = manager.NewSignIns(ctx)
 	timeout := cfg.Timeout.Duration()
 	servers, serversErr := mcp.New(p.open.connectors, timeout, int(cfg.ResultLimit), int64(cfg.BodyLimit), log)
@@ -233,6 +233,8 @@ type server struct {
 	connectors *manager.Manager
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
+	// untold receives the error of the first notice the agent did not take, which ends run.
+	untold chan error
 	// revision is the build revision the core reports.
 	revision string
 }
@@ -243,7 +245,7 @@ type addresses struct {
 }
 
 // run checks the channel, starts the agent, ends the sign-ins a core before it left under way, listens at the addresses
-// through open, and serves until ctx ends or a part fails.
+// through open, and serves until ctx ends, a part fails or the agent does not take a notice.
 func (s *server) run(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {
 		return err
@@ -274,6 +276,9 @@ func (s *server) run(ctx context.Context, open func(ctx context.Context, addr st
 	case failure = <-served:
 		stopWork()
 		failure = errors.Join(failure, <-agentStopped)
+	case failure = <-s.untold:
+		stopWork()
+		failure = errors.Join(failure, <-agentStopped)
 	case failure = <-agentStopped:
 	case <-ctx.Done():
 		failure = <-agentStopped
@@ -292,11 +297,14 @@ func (s *server) servers(ctx context.Context) (httpServer *http.Server, linkServ
 	return s.httpServer(ctx, api.Core(s.log, s.db.ping, s.revision, s.nodes)), linkServer
 }
 
-// notify gives Duq the text as a notice, and logs a notice the agent could not take: a sign-in that ends has nobody
-// to return the error to.
+// notify gives Duq the text as a notice. A sign-in that ends has nobody to return an error to: the error of the first
+// notice the agent did not take ends the core's run, and the outcome the notice told of is kept already.
 func (s *server) notify(ctx context.Context, text string) {
 	if err := s.agent.Notify(ctx, text); err != nil {
-		s.log.Error("notify Duq", "error", err)
+		select {
+		case s.untold <- fmt.Errorf("notify Duq: %w", err):
+		default:
+		}
 	}
 }
 

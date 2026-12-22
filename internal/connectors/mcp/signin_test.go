@@ -103,10 +103,10 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 		return connectors.Authorization{Code: "code", State: state}, nil
 	}
 
-	got, err := c.SignIn(t.Context(), connectors.Server{
+	got, err := either(c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
-	}, fetch)
+	}, fetch))
 
 	if want := []connectors.Definition{{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("SignIn() = %s, %v; want %s, nil", got, err, want)
@@ -137,7 +137,7 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 		return connectors.Authorization{Code: "code", State: state}, nil
 	}
 
-	_, err := c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: unsigned()}, fetch)
+	_, err := either(c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: unsigned()}, fetch))
 
 	if len(a.registrations) != 1 || a.registrations[0].ClientName != "Duq" ||
 		!reflect.DeepEqual(a.registrations[0].RedirectURIs, client.RedirectURIs) {
@@ -160,7 +160,7 @@ func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.
 	errs := make([]error, 2)
 	for i := range errs {
 		wg.Go(func() {
-			_, errs[i] = c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
+			_, errs[i] = either(c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}))
 		})
 	}
 	wg.Wait()
@@ -180,10 +180,10 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 			return connectors.Authorization{Code: "code", State: state}, nil
 		}
 
-		_, err := c.SignIn(t.Context(), connectors.Server{
+		_, err := either(c.SignIn(t.Context(), connectors.Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
 			OAuth: &connectors.OAuth{Client: client, Grants: kept},
-		}, fetch)
+		}, fetch))
 
 		expiry, marshaled := time.Now().Add(time.Hour).MarshalJSON()
 		want := `{"client_id":"https://duq.example/oauth/client.json","client_secret":"",` +
@@ -206,10 +206,10 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 			return connectors.Authorization{Code: "code", State: state}, nil
 		}
 
-		got, err := c.SignIn(t.Context(), connectors.Server{
+		got, err := either(c.SignIn(t.Context(), connectors.Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
 			OAuth: unsigned(),
-		}, fetch)
+		}, fetch))
 
 		if err != nil || !reflect.DeepEqual(got, []connectors.Definition(nil)) {
 			t.Errorf("SignIn() = %+v, %v; want no tools, nil", got, err)
@@ -224,7 +224,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	fetches := 0
 	kept := &connectorstest.Grants{}
 
-	_, err := c.SignIn(t.Context(), connectors.Server{
+	_, failed, err := c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, func(context.Context, string, string) (connectors.Authorization, error) {
@@ -232,8 +232,8 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 		return connectors.Authorization{}, refused
 	})
 
-	if !errors.Is(err, refused) || fetches != 1 {
-		t.Errorf("SignIn() = %v after %d fetches; want %v after one", err, fetches, refused)
+	if !errors.Is(err, refused) || failed.Kind != 0 || fetches != 1 {
+		t.Errorf("SignIn() = %+v, %v after %d fetches; want no failure and %v after one", failed, err, fetches, refused)
 	}
 	if len(kept.Kept) != 0 {
 		t.Errorf("SignIn() kept %s; want no grant", kept.Kept)
@@ -254,16 +254,15 @@ func TestPipelineATokenEndpointThatNamesAnErrorEndsTheSignInAsARefusal(t *testin
 	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 	kept := &connectorstest.Grants{}
 
-	_, err := c.SignIn(t.Context(), connectors.Server{
+	_, failed, err := c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, func(_ context.Context, _, state string) (connectors.Authorization, error) {
 		return connectors.Authorization{Code: "code", State: state}, nil
 	})
 
-	var refused connectors.RefusalError
-	if want := (connectors.RefusalError{Code: "invalid_grant", Description: "used"}); !errors.As(err, &refused) || refused != want || len(kept.Kept) != 0 {
-		t.Errorf("SignIn() = %v and kept %s; want an error that holds %+v and no grant", err, kept.Kept, want)
+	if want := (connectors.RefusalError{Code: "invalid_grant", Description: "used"}); err != nil || !errors.Is(failed.Cause, want) || len(kept.Kept) != 0 {
+		t.Errorf("SignIn() = %+v, %v and kept %s; want a failure whose cause is %+v, nil and no grant", failed, err, kept.Kept, want)
 	}
 }
 
@@ -304,11 +303,11 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	})
 	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
-	_, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://refusing.test/token")})
 
-	if !errors.Is(err, connectors.ErrUnauthorized) {
-		t.Errorf("Tools() with a refused renewal = %v; want %v", err, connectors.ErrUnauthorized)
+	if err != nil || failed.Kind != connectors.Refused {
+		t.Errorf("Tools() with a refused renewal = %+v, %v; want a failure of the kind refused, nil", failed, err)
 	}
 }
 
@@ -316,11 +315,11 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, resultLimit, bodyLimit, discard)
 
-	_, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})
 
-	if err == nil || errors.Is(err, connectors.ErrUnauthorized) || !strings.Contains(err.Error(), "unreachable") {
-		t.Errorf("Tools() with an unreachable token endpoint = %v; want the error %q of the token endpoint, not %v", err, "unreachable", connectors.ErrUnauthorized)
+	if err != nil || failed.Kind != connectors.Unreachable || !strings.Contains(failed.Cause.Error(), "unreachable") {
+		t.Errorf("Tools() with an unreachable token endpoint = %+v, %v; want a failure of the kind unreachable whose cause holds %q, nil", failed, err, "unreachable")
 	}
 }
 
@@ -332,10 +331,10 @@ func TestPipelineARenewalTheStoreFailsIsTheCallsError(t *testing.T) {
 	oauth := expired("https://auth.test/token")
 	oauth.Grants = &connectorstest.Grants{Failed: broken}
 
-	_, err := c.Call(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}, "c", json.RawMessage(`{}`))
+	_, failed, err := c.Call(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}, "c", json.RawMessage(`{}`))
 
-	if !errors.Is(err, broken) || errors.Is(err, connectors.ErrUnauthorized) {
-		t.Errorf("Call() with a renewal the store fails = %v; want an error that holds %v and is not %v", err, broken, connectors.ErrUnauthorized)
+	if !errors.Is(err, broken) || failed.Kind != 0 {
+		t.Errorf("Call() with a renewal the store fails = %+v, %v; want no failure and an error that holds %v", failed, err, broken)
 	}
 }
 
@@ -344,14 +343,14 @@ func TestASignInNamesAResponsePastTheBound(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, handlerTransport{t: t, handler: serving("", &sdk.StreamableHTTPOptions{JSONResponse: true})}, resultLimit, 10, discard)
 
-	_, err := c.SignIn(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+	_, failed, err := c.SignIn(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
 		func(context.Context, string, string) (connectors.Authorization, error) {
 			t.Error("the sign-in fetched a code; want none of a server that asks for none")
 			return connectors.Authorization{}, nil
 		})
 
 	want := "answered with more than 10 bytes: the answer is longer than Duq reads"
-	if !errors.Is(err, connectors.ErrTooLarge) || err.Error() != want {
-		t.Errorf("SignIn() = %v; want %v as %q", err, connectors.ErrTooLarge, want)
+	if err != nil || !errors.Is(failed.Cause, connectors.ErrTooLarge) || failed.Cause.Error() != want {
+		t.Errorf("SignIn() = %+v, %v; want a failure whose cause is %v as %q, nil", failed, err, connectors.ErrTooLarge, want)
 	}
 }
