@@ -66,7 +66,7 @@ type RuntimePlace struct {
 type config struct {
 	HealthcheckConfig
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
-	NodeName         nodeName                `env:"DUQ_NODE_NAME,required,notEmpty"`
+	NodeName         nodes.Name              `env:"DUQ_NODE_NAME,required,notEmpty"`
 	ContextLimit     environment.Positive    `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
@@ -92,18 +92,6 @@ func (u *publicURL) UnmarshalText(text []byte) error {
 		return fmt.Errorf("not empty or https://<host> without a path: %q", text)
 	}
 	*u = publicURL(text)
-	return nil
-}
-
-// nodeName is the name of a node, of the nodes' pattern.
-type nodeName string
-
-// UnmarshalText reads the name, and refuses one outside the nodes' pattern.
-func (n *nodeName) UnmarshalText(text []byte) error {
-	if !nodes.ValidName(string(text)) {
-		return nodes.ErrInvalidName
-	}
-	*n = nodeName(text)
 	return nil
 }
 
@@ -252,7 +240,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 		return nil, errors.Join(err, eng.Close())
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
-		return s.nodes.SwitchEngine(ctx, string(cfg.NodeName), requestID, engine)
+		return s.nodes.SwitchEngine(ctx, cfg.NodeName.String(), requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: log, Engine: eng, Gate: approval.NewGate(provider), Tools: discover.Of,
