@@ -136,7 +136,7 @@ Duq's MCP server from the session request alone, the agent file naming none). Se
 ## 11. Checks
 
 - [x] 11.1 `go build ./...`, the linter, `buf lint`, `buf breaking` against `master`, `govulncheck`, `gitleaks`.
-- [ ] 11.2 `go test -short -race -count=1 ./...` and `go test -race -count=1 -v ./...`
+- [x] 11.2 `go test -short -race -count=1 ./...` and `go test -race -count=1 -v ./...`
       (`Pipeline: Every implementation of the engine port passes the one suite`, the linter's scenarios of the
       three capabilities, `Pipeline: Claude CLI arguments allow only Duq's loopback MCP server when tools are
       present`, `Pipeline: Another description of a tool starts another runtime`, the scenarios of `prompt-cache`
