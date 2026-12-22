@@ -14,7 +14,7 @@ is carried over unchanged already has its test.
 - [x] 2.2 `Pipeline: A send that Telegram does not answer ends at the time bound`: `DUQ_TELEGRAM_CALL_TIMEOUT` in `adapter.go`, the bound in `caller.Call` (D-8), the two lines of `deploy/.env.example`
 - [x] 2.3 `Pipeline: A long poll is not cut at the bound of a call`
 - [x] 2.4 `Pipeline: A number of the Telegram adapter that is not above zero is refused by its name`: the seventh integer
-- [ ] 2.5 `Pipeline: Two messages that arrive under one update identifier are two inputs` and `Pipeline: A press is handed over under the identifier of its callback query` (D-10)
+- [x] 2.5 `Pipeline: Two messages that arrive under one update identifier are two inputs` and `Pipeline: A press is handed over under the identifier of its callback query` (D-10)
 - [ ] 2.6 `Pipeline: A press whose acknowledgement fails is confirmed and the failure logged` (D-11); remove the branch of `query is too old` and the test of the unconfirmed update
 - [ ] 2.7 `Pipeline: A thought of characters written as entities stays inside the limit` and `Pipeline: The thinking is cut only at Telegram's limit` with the whole draft counted (D-12)
 - [ ] 2.8 `Pipeline: A draft that names a price gains no dollar sign`
