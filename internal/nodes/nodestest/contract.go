@@ -28,9 +28,8 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 		"a_name_without_a_node_is_not_connected": func(t *testing.T) {
 			n, _ := open(t)
 			for call, ask := range requests(n, alpha) {
-				if _, err := ask(t.Context()); !errors.Is(err, nodes.ErrNotConnected) {
-					t.Errorf("%s returned %v; want %v", call, err, nodes.ErrNotConnected)
-				}
+				_, err := ask(t.Context())
+				is(t, call, err, nodes.ErrNotConnected)
 			}
 		},
 		"a_connected_node_answers_its_version_and_switches": func(t *testing.T) {
@@ -56,22 +55,23 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 			n, connect := open(t)
 			connect(alpha, Peer{Version: "R"})()
 			for call, ask := range requests(n, alpha) {
-				if _, err := ask(t.Context()); !errors.Is(err, nodes.ErrNotConnected) {
-					t.Errorf("%s of a node taken away returned %v; want %v", call, err, nodes.ErrNotConnected)
-				}
+				_, err := ask(t.Context())
+				is(t, call, err, nodes.ErrNotConnected)
 			}
 		},
 		"a_request_waiting_when_its_node_is_taken_away_fails_as_disconnected": func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { waitingRequests(t, open, alpha) })
+		},
+		"a_context_that_ends_while_its_request_waits_is_its_error": func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { endedWaits(t, open, alpha) })
 		},
 		"a_context_ended_before_the_call_to_a_name_without_a_node_is_its_error": func(t *testing.T) {
 			n, _ := open(t)
 			ended, cancel := context.WithCancel(t.Context())
 			cancel()
 			for call, ask := range requests(n, alpha) {
-				if _, err := ask(ended); !errors.Is(err, context.Canceled) {
-					t.Errorf("%s in an ended context returned %v; want %v", call, err, context.Canceled)
-				}
+				_, err := ask(ended)
+				is(t, call, err, context.Canceled)
 			}
 		},
 		"a_context_ended_before_the_call_is_its_error": func(t *testing.T) {
@@ -80,9 +80,8 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 			ended, cancel := context.WithCancel(t.Context())
 			cancel()
 			for call, ask := range requests(n, alpha) {
-				if _, err := ask(ended); !errors.Is(err, context.Canceled) {
-					t.Errorf("%s in an ended context returned %v; want %v", call, err, context.Canceled)
-				}
+				_, err := ask(ended)
+				is(t, call, err, context.Canceled)
 			}
 		},
 	} {
@@ -114,6 +113,36 @@ func waitingRequests(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(no
 			t.Errorf("%s waiting when its node is taken away returned %v; want a *nodes.RemoteError of the cause %q",
 				call, err, "node disconnected")
 		}
+	}
+}
+
+// endedWaits asks both requests of a node that waits, in a bubble whose Wait returns once both wait on the node,
+// and ends their context.
+func endedWaits(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(nodes.Name, Peer) func()), alpha nodes.Name) {
+	t.Helper()
+	n, connect := open(t)
+	connect(alpha, Peer{Waits: true})
+	ctx, cancel := context.WithCancel(t.Context())
+	answers := make(map[string]chan error)
+	for call, ask := range requests(n, alpha) {
+		answers[call] = make(chan error, 1)
+		go func() {
+			_, err := ask(ctx)
+			answers[call] <- err
+		}()
+	}
+	synctest.Wait()
+	cancel()
+	for call, answer := range answers {
+		is(t, call, <-answer, context.Canceled)
+	}
+}
+
+// is reports a call whose error is not want.
+func is(t *testing.T, call string, err, want error) {
+	t.Helper()
+	if !errors.Is(err, want) {
+		t.Errorf("%s returned %v; want %v", call, err, want)
 	}
 }
 
