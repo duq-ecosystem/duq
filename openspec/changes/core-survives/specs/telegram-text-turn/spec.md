@@ -112,11 +112,12 @@ the owner's texts and presses SHALL be served; a stranger's message SHALL get
 `This is a private assistant. It does not talk to strangers.` unstored, and a stranger's press SHALL be ignored
 unstored.
 
-#### Scenario: Message of a stranger gets the stranger's reply
-- **WHEN** a user who is not the owner sends the text `hello` to the bot in a private chat, and then the owner sends
-  `second`
-- **THEN** the stranger receives `This is a private assistant. It does not talk to strangers.` and nothing else
-- **AND** the owner receives exactly one answer, to `second`, and the journal holds no `input.received` of `hello`
+#### Scenario: Pipeline: Message of a stranger gets the stranger's reply
+- **GIVEN** a core whose owner is known in the channel in memory `example` as `4242`
+- **WHEN** the channel hands over the text `hello` of the sender `41`, and then the text `second` of the owner
+- **THEN** the channel is sent `This is a private assistant. It does not talk to strangers.` to `41`, then one answer
+  to `4242`, and nothing else
+- **AND** the journal holds one new `input.received`, the one of `second`
 
 #### Scenario: Owner message in a group is ignored
 - **WHEN** the owner sends the text `hello` in a group chat, and then sends `second` in the private chat

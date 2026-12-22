@@ -263,6 +263,22 @@ func TestAMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 	}
 }
 
+func TestPipelineMessageWithoutTheCodeDoesNotPair(t *testing.T) {
+	t.Parallel()
+	const code, other = "K7PQ2MXA", 7
+	c, r := recording(t, updatesOf(t, privateMessage(9, other, "hello", nil), privateMessage(10, sender, code, nil)))
+	peer, err := c.Paired(t.Context(), code)
+	if err != nil {
+		t.Fatalf("Paired(%q) = %v; want nil", code, err)
+	}
+	if want := (channel.Peer{ExternalID: "4242", Address: "4242", Name: "Owner"}); peer != want {
+		t.Errorf("Paired(%q) = %+v; want %+v, the sender of the code", code, peer, want)
+	}
+	if calls := r.Calls(); len(calls) != 2 || calls[1].body["offset"] != float64(11) {
+		t.Errorf("Paired made the calls %+v; want a poll, then a getUpdates from 11 that confirms both messages", calls)
+	}
+}
+
 func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	t.Parallel()
 	ch, _ := recording(t, func(string) (int, string) {
