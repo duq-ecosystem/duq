@@ -33,7 +33,8 @@ func projectFiles(t *testing.T, name string) string {
 	return ""
 }
 
-func TestTheRealComposeKeepsTheContainersOfTheProjectThatWasNotEntered(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+func TestTheRealComposeKeepsTheContainersOfTheProjectThatWasNotEntered(t *testing.T) {
+	t.Parallel()
 	image := builtImage(t)
 	project := uniqueProject(t)
 	other := t.TempDir()

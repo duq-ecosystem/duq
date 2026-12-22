@@ -64,14 +64,16 @@ func installer(t *testing.T, image, dir string) string {
 	return path
 }
 
-func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
+	t.Parallel()
 	// The terminal is the installer's controlling terminal, as a login's is: Ctrl-C there is the SIGINT of its line
 	// discipline.
 	image := builtImage(t)
 	interruptInstaller(t, image, installation(t, image), &syscall.SysProcAttr{Setsid: true, Setctty: true}, nil, "Database")
 }
 
-func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
+	t.Parallel()
 	image := builtImage(t)
 	interruptInstaller(t, image, installation(t, image), nil, nil, "✓ Database", defaultCredential(t).Title)
 }
@@ -184,7 +186,8 @@ func installation(t *testing.T, image string) string {
 	return dir
 }
 
-func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
+	t.Parallel()
 	image := builtImage(t)
 	// The answers come from a pipe that nobody writes to, so the installer waits at its first question.
 	answers, unanswered, err := os.Pipe()
@@ -243,7 +246,8 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 	}
 }
 
-func TestThePipedAnswerAfterTheStatusesReachesItsQuestion(t *testing.T) { //nolint:paralleltest // the tests of test/compose share the machine's one Docker.
+func TestThePipedAnswerAfterTheStatusesReachesItsQuestion(t *testing.T) {
+	t.Parallel()
 	image := builtImage(t)
 	// The installation names everything but the credential, so the credential's question is the first one, asked
 	// after the statuses of the step Database; its one answer has not the form of a credential, so the question is
