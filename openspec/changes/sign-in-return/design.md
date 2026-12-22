@@ -43,7 +43,9 @@ The `Dockerfile` builds `./cmd/duq-hub` beside `./cmd/duq` and `./cmd/duq-node` 
 One image keeps one pipeline, one scan and one version for all three programs. Alternative, an image of its own:
 a second build, push and digest for a program of one package; rejected.
 
-The hub serves plain HTTP on `DUQ_HUB_ADDR`; HTTPS is Caddy's in the hub's stack (D-9). On SIGTERM or SIGINT the hub
+The hub serves plain HTTP on `DUQ_HUB_ADDR`; HTTPS, the certificate and the ports 80 and 443 of the site are the
+site's web server's (D-9). The hub derives nothing from a request's headers (`Host`, `X-Forwarded-*`): every address
+it writes is built from `DUQ_HUB_URL`. On SIGTERM or SIGINT the hub
 calls `http.Server.Close`: every wait under way ends at once, since a wait cannot outlive the process that holds it.
 
 ### D-2 What the hub serves
@@ -158,7 +160,10 @@ loses every wait: each waiting installation's body ends, `Await` returns `ErrRet
   `DUQ_HUB_HEADER_TIMEOUT` (`environment.Seconds`, `http.Server.ReadHeaderTimeout`). Each is required; none has a
   default in code; a wrong one stops the hub with `duq-hub: <variable>: …` and the exit code 1.
 - `deploy/hub/.env.example`: `DUQ_IMAGE=ghcr.io/duq-ecosystem/duq:latest`, `DUQ_HUB_URL=https://duq.example`,
-  `DUQ_HUB_WAITERS=1000`, `DUQ_HUB_HEADER_TIMEOUT=10`; `deploy/hub/compose.yaml` sets `DUQ_HUB_ADDR: ":8080"`.
+  `DUQ_HUB_PORT=8082` (the port on `127.0.0.1` the site's web server forwards to), `DUQ_HUB_WAITERS=1000`,
+  `DUQ_HUB_HEADER_TIMEOUT=10`; `deploy/hub/compose.yaml` sets `DUQ_HUB_ADDR: ":8080"`.
+- `deploy/.env.example` holds `DUQ_HUB_URL` set to the product's site, the one place that address is
+  written (the lead's decision a); every example of specs, tests and documents is `https://duq.example`.
 
 ### D-8 Dynamic registration and pre-registered clients
 
@@ -176,14 +181,13 @@ loses every wait: each waiting installation's body ends, `Await` returns `ErrRet
 
 ### D-9 The hub's stack
 
-`deploy/hub/compose.yaml`, not embedded and not used by the installer:
-
-- `hub`: the image `${DUQ_IMAGE:?}`, `entrypoint: ["/usr/local/bin/duq-hub"]`, the variables of D-7, on the network
-  `hub`, no published port, `restart: unless-stopped`.
-- `caddy`: `ghcr.io/duq-ecosystem/mirror/caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7`
-  (today's `edge`), `command: ["caddy", "reverse-proxy", "--from", "${DUQ_HUB_URL:?}", "--to", "hub:8080"]` (Caddy's
-  `--from` takes an address with its scheme, caddyserver.com/docs/command-line), the ports 80 and 443, the volume
-  `caddy-data:/data`, the health check of today's `edge`.
+`deploy/hub/compose.yaml`, not embedded and not used by the installer, runs one service, `hub`: the image
+`${DUQ_IMAGE:?}`, `entrypoint: ["/usr/local/bin/duq-hub"]`, the variables of D-7, the port
+`127.0.0.1:${DUQ_HUB_PORT:?}:8080`, `restart: unless-stopped`, the logging of the core's services. No web server, no
+certificate, no volume: the site's web server, which the project's operator runs, terminates HTTPS for
+`DUQ_HUB_URL` and forwards `/oauth/` of the site to `127.0.0.1:<DUQ_HUB_PORT>`. `deploy/hub/README.md` says so in one
+sentence, and that the forwarding must hold a request open at least `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds and pass
+the response's headers before its body (nginx: `proxy_read_timeout`, `proxy_buffering off`), or a wait is cut.
 
 The operator starts and upgrades it with `docker compose --file deploy/hub/compose.yaml --env-file <file> up -d
 --wait`.
@@ -253,21 +257,21 @@ Libraries: the standard library only (`net/http`, `crypto/sha256`, `encoding/jso
 - [The hub is a single point every sign-in passes] → It holds only waits; its failure ends the sign-ins under way as
   Duq's failure, told by the model; kept grants and their renewals never pass the hub.
 - [A wait cut by a proxy, the network or a restart] → The sign-in ends as Duq's failure; nothing retries; the owner
-  asks again. Caddy's `reverse-proxy` sets no response timeout.
+  asks again. The site's web server must not cut a held request (D-9).
 - [Anybody can open waits up to `DUQ_HUB_WAITERS`] → The hub answers 503 beyond it and stays up; a rate limit is not
   part of this change.
 - [The hub sees authorization codes] → Useless without the verifier (D-4); the hub writes none to a log.
 - [The page says `Signed in` before the installation exchanged the code] → As before this change; the outcome of the
   exchange reaches the owner as the model's answer.
 - [A grant kept under the old address's client is refused at its renewal] → Duq asks for a sign-in again (decision e).
-- [The placeholder `https://duq.example` reaches a release] → Every installation's sign-in would fail; decision a
-  requires the real address before the deployment.
+- [The hub is not running at the product's site when an installation upgrades] → Every sign-in of that installation
+  fails as Duq's failure until it runs; the Migration Plan starts the hub first.
 
 ## Migration Plan
 
-1. The operator runs the hub's stack at the address chosen in decision a, with the image of the change's commit, and
-   checks `https://<hub>/oauth/client.json` from another machine.
-2. The change is merged with `DUQ_HUB_URL` set to that address in `deploy/.env.example`; the pipeline deploys
+1. The operator runs the hub's stack on the site's machine with the image of the change's commit, forwards `/oauth/`
+   of the site to it, and checks `https://<the site>/oauth/client.json` from another machine.
+2. The change is merged; the pipeline deploys
    production; the installer drops `DUQ_PUBLIC_*` from `.env` and adds `DUQ_HUB_URL`, and starts the stack with
    `up -d --wait --remove-orphans` (D-10), which removes the container of `edge` an installation that served its
    address itself still runs.

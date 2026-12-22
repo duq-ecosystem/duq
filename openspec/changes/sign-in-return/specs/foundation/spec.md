@@ -31,10 +31,6 @@ names a copy the registry lacks SHALL make it from Docker Hub with the digest un
 - **THEN** its Postgres container runs an image of `ghcr.io/duq-ecosystem/mirror`, and no container of the
   installation runs Caddy
 
-#### Scenario: The hub's stack runs the copies
-- **WHEN** the hub's stack is started by `deploy/hub/compose.yaml`
-- **THEN** its Caddy container runs an image of `ghcr.io/duq-ecosystem/mirror`
-
 ### Requirement: The stack starts with one command
 With Docker and a `.env` that sets every variable of `.env.example`, `docker compose up -d --wait` SHALL start
 Postgres and the core, and the service `engine` when `COMPOSE_PROFILES` names `runtime`, and SHALL exit with 0

@@ -1,7 +1,7 @@
 Every task that names a scenario is one cycle of TDD: the scenario is turned into one test, the test is seen to fail
 for the reason expected, and only then the code is written. A task that only deletes names the tests that held the
 deleted code and is done when every test passes without it. The mechanisms are those of `design.md`; nothing else is
-added. Before the first task: `DUQ_HUB_URL`'s real address is decided by the lead (proposal, decision a).
+added.
 
 ## 1. The type of an address (`internal/environment`)
 
@@ -12,7 +12,8 @@ added. Before the first task: `DUQ_HUB_URL`'s real address is decided by the lea
 
 ## 2. The hub (`internal/hub`, `cmd/duq-hub`)
 
-- [ ] 2.1 `Pipeline: The hub's document names the client` and `Pipeline: The hub serves nothing else`: unit tests of
+- [ ] 2.1 `Pipeline: The hub's document names the client`, `Pipeline: The hub's addresses come from its configuration`
+      and `Pipeline: The hub serves nothing else`: unit tests of
       `hub.New` with `httptest.NewRecorder`; then the handler, the route of the document (D-2), and the strict
       depguard rules of `internal/hub` and `cmd/duq-hub` (`Pipeline: The import rules of the hub hold`).
 - [ ] 2.2 `Pipeline: A wait receives what the authorization server sent`,
@@ -81,12 +82,12 @@ added. Before the first task: `DUQ_HUB_URL`'s real address is decided by the lea
       `Pipeline: A question whose check fails ends with its check's error`,
       `Pipeline: The installer writes nothing past its screen` and `Pipeline: Plain questions are lines` pass.
 - [ ] 5.4 `deploy/compose.yaml`: no `edge`, no network `edge`, no volume `edge-data`, no public port and no
-      `DUQ_PUBLIC_*` of the core, `DUQ_HUB_URL: ${DUQ_HUB_URL:?}`; `deploy/.env.example`: `DUQ_HUB_URL` with its
+      `DUQ_PUBLIC_*` of the core, `DUQ_HUB_URL: ${DUQ_HUB_URL:?}`; `deploy/.env.example`: `DUQ_HUB_URL` set to the product's site with its
       comment (D-7), no `DUQ_PUBLIC_*`, the comment of `COMPOSE_PROFILES` without `edge`. `test/compose` and
       `test/integration/core_test.go` drop `DUQ_PUBLIC_*`; `Stack starts from the example configuration`'s
       pipeline counterpart in `test/compose` passes with two published ports.
-- [ ] 5.5 `Dockerfile` builds and copies `duq-hub` (D-1); `deploy/hub/compose.yaml` and `deploy/hub/.env.example`
-      (D-7, D-9). `Pipeline: The image runs the hub` and `Pipeline: A stopped hub ends the waits under way` in
+- [ ] 5.5 `Dockerfile` builds and copies `duq-hub` (D-1); `deploy/hub/compose.yaml` (the service `hub` alone),
+      `deploy/hub/.env.example` and `deploy/hub/README.md` (D-7, D-9). `Pipeline: The image runs the hub` and `Pipeline: A stopped hub ends the waits under way` in
       `test/compose`, on the image of the commit.
 - [ ] 5.6 `README.md`: the list of questions without the address, the upgrade line asks nothing, one sentence that
       a sign-in to an MCP server returns through the project's hub and needs no address of the machine. `AGENTS.md`:
@@ -102,14 +103,15 @@ added. Before the first task: `DUQ_HUB_URL`'s real address is decided by the lea
       `go test -short -race -count=1 ./...`, `go test -race -count=1 -v ./...`,
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`; `grep -rn DUQ_PUBLIC` over the repository
       outside `openspec/` finds nothing.
-- [ ] 6.2 The operator starts the hub's stack at the decided address (design, Migration Plan) and verifies
+- [ ] 6.2 The operator starts the hub's stack on the site's machine behind its web server (design, Migration Plan)
+      and verifies
       `The hub's document is reached from the internet`.
 - [ ] 6.3 Merge by a pull request with its checks green; the pipeline deploys production. Verify on production:
       `An upgrade removes the edge of an installation that ran it`, `The owner signs in to a server from the chat`,
       `The owner's browser shows the hub's page after a sign-in`, `A tool of a signed-in server answers`,
       `A sign-in survives a restart`, `The owner uses the servers connected through the hub as before`,
       `Stack starts from the example configuration`, `An installation runs the copies`,
-      `The hub's stack runs the copies`, `The installer installs as before without an address`.
+      `The installer installs as before without an address`.
 - [ ] 6.4 On a machine without a public address (behind a router that forwards no port): verify
       `The owner installs Duq on a machine without a public address` and
       `An installation the internet cannot reach signs in to a server`.
