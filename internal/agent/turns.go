@@ -42,9 +42,10 @@ func (tr *turns) advance(ctx context.Context) error {
 	return nil
 }
 
-// step runs what precedes the step of the turn t by its kind, then, unless that finished the turn, starts the turn
-// and has the model answer it in one call, and appends the events of its answer; a call that fails fails the turn.
-// While the call runs, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails
+// step runs what precedes the step of the turn t by its kind, then, unless that finished the turn, starts the turn,
+// compacts its context when it has reached the limit and appends the summary, has the model answer it in one call, and
+// appends the events of its answer; a call that fails fails the turn, and a summary the journal refuses is returned.
+// While the calls run, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails
 // fails the turn. A call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs
 // the turn again.
 func (tr *turns) step(ctx context.Context, t *turn) error {
@@ -62,7 +63,16 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		live := startDrafter(call, cancel, drafts, t.input.Address, t.seq)
 		watch, stopDrafts = live.watch, live.close
 	}
-	records, err := tr.answer(call, t, watch)
+	records, err := tr.compact(call, t)
+	if len(records) > 0 {
+		if err := tr.ledger.append(ctx, t.seq, records...); err != nil {
+			stopDrafts()
+			return err
+		}
+	}
+	if err == nil {
+		records, err = tr.answer(call, t, watch)
+	}
 	stopDrafts()
 	if err = failure(call, err); err != nil {
 		return tr.ledger.fail(ctx, t.seq, err)
@@ -70,14 +80,9 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	return tr.ledger.append(ctx, t.seq, records...)
 }
 
-// answer compacts the context when it has reached the limit, has the model answer the turn t in the call, and
-// returns the events of the answer: the model's reply, the approvals it requested, and the turn's end.
+// answer has the model answer the turn t in the call, and returns the events of the answer: the model's reply, the
+// approvals it requested, and the turn's end.
 func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]record, error) {
-	if tr.ledger.full(tr.limits.Tokens) {
-		if err := tr.compact(call, t); err != nil {
-			return nil, err
-		}
-	}
 	var rec turnRecorder
 	req := tr.ledger.request(t.seq)
 	req.Watch, req.Tools = watch, tr.tools(&rec, ids(t.seq))
@@ -100,23 +105,22 @@ func (tr *turns) call(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, err
 }
 
-// compact has the model summarise the context before the turn t in the call, keeping its latest Limits.KeepTurns
-// turns, and appends the summary.
-func (tr *turns) compact(call context.Context, t *turn) error {
+// compact returns, when the context has reached the limit, the context.compacted of the summary the model makes in
+// the call of the context before the turn t, keeping its latest Limits.KeepTurns turns; none below the limit.
+func (tr *turns) compact(call context.Context, t *turn) ([]record, error) {
+	if !tr.ledger.full(tr.limits.Tokens) {
+		return nil, nil
+	}
 	req, through, err := tr.ledger.summarising(t.seq, tr.limits.KeepTurns)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	reply, err := tr.call(call, req)
 	if err != nil {
-		return fmt.Errorf("context compaction failed: %w", err)
-	}
-	compacted := compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}
-	if err := tr.ledger.append(call, t.seq, record{contextCompacted, compacted}); err != nil {
-		return err
+		return nil, fmt.Errorf("context compaction failed: %w", err)
 	}
 	tr.log.Info("context compacted", "request_id", t.origin)
-	return nil
+	return []record{{contextCompacted, compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}}}, nil
 }
 
 // deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent, and shows

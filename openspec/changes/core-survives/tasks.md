@@ -50,7 +50,7 @@ is carried over unchanged already has its test.
 
 ## 6. The compaction
 
-- [ ] 6.1 `Pipeline: A journal that refuses the summary stops the core` (D-9)
+- [x] 6.1 `Pipeline: A journal that refuses the summary stops the core` (D-9)
 
 ## 7. Removals with the tests green
 
