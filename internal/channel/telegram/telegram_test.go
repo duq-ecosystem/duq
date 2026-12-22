@@ -330,11 +330,11 @@ func TestTheAdapterBuildsItsChannelWithoutACallOrNamesWhatItRefuses(t *testing.T
 		// refused is what the error holds; empty for a channel built.
 		refused string
 	}
-	rows := []row{
-		{name: "valid", credential: credential},
-		{name: "a_url_that_does_not_parse", key: "DUQ_TELEGRAM_API_URL", value: "://", credential: credential, refused: "DUQ_TELEGRAM_API_URL: "},
-		{name: "a_credential_not_of_a_tokens_form", credential: "abc", refused: "the credential of the channel telegram: "},
-	}
+	rows := append(make([]row, 0, 3+len(validVariables())+2*len(integers)),
+		row{name: "valid", credential: credential},
+		row{name: "a_url_that_does_not_parse", key: "DUQ_TELEGRAM_API_URL", value: "://", credential: credential, refused: "DUQ_TELEGRAM_API_URL: "},
+		row{name: "a_credential_not_of_a_tokens_form", credential: "abc", refused: "the credential of the channel telegram: "},
+	)
 	for key := range validVariables() {
 		rows = append(rows, row{name: key + "_empty", key: key, credential: credential, refused: `"` + key + `"`})
 	}
