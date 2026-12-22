@@ -188,7 +188,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	s.signIns = manager.NewSignIns(ctx)
 	timeout := cfg.Timeout.Duration()
 	servers, serversErr := mcp.New(p.open.connectors, timeout, int(cfg.ResultLimit), int64(cfg.BodyLimit), log)
-	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), timeout)
+	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), int64(cfg.BodyLimit), timeout)
 	connected := manager.New(manager.Dependencies{
 		Store: db.connectors, ToolStore: db.connectorTools, Servers: servers, Registry: catalogue,
 		Featured: featured(), Keys: store, SignIns: s.signIns, Notify: s.notify,
