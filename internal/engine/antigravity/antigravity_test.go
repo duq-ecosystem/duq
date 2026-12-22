@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"github.com/coder/acp-go-sdk"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -35,15 +35,15 @@ type acpAgent struct {
 	out  io.Closer
 	// opened and loaded are the errors of a new and of a loaded session.
 	opened, loaded error
-	// updates are sent during a prompt, then permission is asked for the tool named asked, when there is one.
+	// updates are sent during a prompt, then permission is asked for each tool named in asked; a tool allowed is called
+	// as read_note with the path a.md through the server of the session request.
 	updates  []acp.SessionUpdate
-	asked    string
+	asked    []string
 	response acp.PromptResponse
-	// input is the raw input of the tool asked; when the adapter allows it, the runtime calls read_note through the
-	// server its agent file names.
-	input string
 	// exits makes the runtime exit during a prompt.
 	exits bool
+	// script, when it is set, is what the model does in every prompt, in place of the fields above.
+	script *enginetest.Script
 	// bridge is the test's listener of the adapter's bridge, and dir the runtime's directory.
 	bridge *processtest.Bridge
 	dir    string
@@ -53,6 +53,8 @@ type acpAgent struct {
 	// metas are the _meta of the sessions opened, and servers the MCP servers of every session request, loaded or new.
 	metas   []acp.Meta
 	servers [][]acp.McpServer
+	// answers are the options the adapter selected for the permission requests, in order.
+	answers []string
 }
 
 func (a *acpAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -85,31 +87,21 @@ func (a *acpAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.Promp
 	if a.exits {
 		return acp.PromptResponse{}, a.out.Close()
 	}
+	if a.script != nil {
+		return a.play(ctx, req.SessionId)
+	}
 	for _, u := range a.updates {
 		if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: req.SessionId, Update: u}); err != nil {
 			return acp.PromptResponse{}, err
 		}
 	}
-	if a.asked != "" {
-		update := acp.ToolCallUpdate{ToolCallId: "t1", Name: acp.PatchSet(a.asked)}
-		if a.input != "" {
-			update.RawInput = acp.PatchSet(json.RawMessage(a.input))
+	for _, name := range a.asked {
+		allowed, err := a.ask(ctx, req.SessionId, name)
+		if err == nil && allowed {
+			err = a.callTool(ctx, "read_note", json.RawMessage(`{"path":"a.md"}`))
 		}
-		resp, err := a.conn.RequestPermission(ctx, acp.RequestPermissionRequest{
-			SessionId: req.SessionId,
-			ToolCall:  update,
-			Options: []acp.PermissionOption{
-				{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce},
-				{OptionId: "deny", Name: "Deny", Kind: acp.PermissionOptionKindRejectOnce},
-			},
-		})
 		if err != nil {
 			return acp.PromptResponse{}, err
-		}
-		if resp.Outcome.Selected != nil && resp.Outcome.Selected.OptionId == "allow" {
-			if err := a.call(ctx); err != nil {
-				return acp.PromptResponse{}, err
-			}
 		}
 	}
 	return a.response, nil
@@ -119,38 +111,6 @@ func (a *acpAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.Promp
 func (a *acpAgent) agentFile() (string, error) {
 	data, err := os.ReadFile(filepath.Join(a.dir, ".gemini", "config", "agents", "duq.md"))
 	return string(data), err
-}
-
-// server returns Duq's server as the agent file names it: its address and the value of its Authorization header, each
-// a JSON string.
-func (a *acpAgent) server() (url, authorization string, err error) {
-	file, err := a.agentFile()
-	if err != nil {
-		return "", "", err
-	}
-	for line := range strings.Lines(file) {
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "url: "); ok {
-			err = errors.Join(err, json.Unmarshal([]byte(value), &url))
-		}
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Authorization: "); ok {
-			err = errors.Join(err, json.Unmarshal([]byte(value), &authorization))
-		}
-	}
-	return url, authorization, err
-}
-
-// call calls read_note with the path a.md through Duq's server as the agent file names it.
-func (a *acpAgent) call(ctx context.Context) error {
-	url, authorization, err := a.server()
-	if err != nil {
-		return err
-	}
-	session, err := a.bridge.Connect(ctx, url, authorization)
-	if err != nil {
-		return err
-	}
-	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "a.md"}})
-	return errors.Join(err, session.Close())
 }
 
 // served returns an engine whose every start of the runtime connects it to a; it reports the number of starts.
@@ -244,18 +204,31 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 		name  string
 		agent *acpAgent
 		want  engine.Reply
-		// err is the error the step names; text, the start of the text of an error it does not name.
+		// err is the error the step names; text, the start of the text of an error it does not name, or the whole text
+		// of an error of no usage.
 		err  error
 		text string
 	}{
 		{
-			name: "answer", agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentThoughtText("Plan"), acp.UpdateAgentMessageText("Hello")}, response: answered},
-			want: engine.Reply{Message: engine.Message(true, "Plan", "Hello"), Usage: dialog.Usage{InputTokens: 2200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+			// Pipeline: A prompt without usage fails with the runtime's last words.
+			name:  "no_usage",
+			agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("\nquota exceeded\n")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
+			text:  "the engine reported no usage. The Antigravity CLI said: quota exceeded",
 		},
 		{
-			name:  "no_usage",
-			agent: &acpAgent{updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("\n⚠ quota exceeded\n")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
-			text:  "the Antigravity CLI failed: ⚠ quota exceeded",
+			// Pipeline: A prompt without usage and without words is the bare error.
+			name:  "no_usage_without_words",
+			agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn}},
+			text:  "the engine reported no usage.",
+		},
+		{
+			// Pipeline: The Antigravity runtime's failed request fails the call with its text.
+			name: "failed_request",
+			agent: &acpAgent{
+				updates:  []acp.SessionUpdate{acp.UpdateAgentMessageText("\n⚠ agent executor error: generating and executing: request failed: Post \"U\": Bad Gateway\n")},
+				response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn},
+			},
+			text: `the engine reported no usage. The Antigravity CLI said: ⚠ agent executor error: generating and executing: request failed: Post "U": Bad Gateway`,
 		},
 		{
 			name: "no_text_the_application_decides_on", agent: &acpAgent{response: answered},
@@ -263,7 +236,6 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 		},
 		{name: "cut_off", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, err: engine.ErrCutOff},
 		{name: "refused", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, err: engine.ErrRefused},
-		{name: "built_in_tool", agent: &acpAgent{asked: "run_command", response: answered}, err: engine.ErrToolRejected},
 		{name: "failed_session", agent: &acpAgent{opened: sessionErr}, text: "the runtime failed: \"details\""},
 		{name: "exit", agent: &acpAgent{exits: true}, text: "the engine exited: "},
 	} {
@@ -276,7 +248,7 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 			case c.err != nil:
 				matched = errors.Is(err, c.err)
 			case c.text != "":
-				matched = err != nil && strings.HasPrefix(err.Error(), c.text)
+				matched = err != nil && strings.HasPrefix(err.Error(), c.text) && (!strings.HasPrefix(c.text, engine.ErrNoUsage.Error()) || err.Error() == c.text)
 			default:
 				matched = err == nil
 			}
@@ -359,45 +331,35 @@ func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 	}
 }
 
-// Pipeline: The tools of a step reach the runtime of a test through Step.
-func TestTheRuntimeIsAllowedOnlyTheOfferedToolsOfDuq(t *testing.T) {
+// Pipeline: A built-in tool of the runtime is rejected.
+func TestABuiltInToolOfTheRuntimeIsRejected(t *testing.T) {
 	t.Parallel()
-	answered := acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}
-	for _, tc := range []struct {
-		name, tool, input string
-		offered           bool
-		want              error
-	}{
-		{name: "tool_of_duq_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, offered: true},
-		{name: "tool_of_another_server", tool: "call_mcp_tool", input: `{"ServerName":"other","ToolName":"read_note"}`, offered: true, want: engine.ErrToolRejected},
-		{name: "tool_of_duq_not_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"delete_note"}`, offered: true, want: engine.ErrToolRejected},
-		{name: "built_in_tool_when_tools_offered", tool: "read_file", offered: true, want: engine.ErrToolRejected},
-		{name: "tool_of_duq_when_none_offered", tool: "call_mcp_tool", input: `{"ServerName":"duq","ToolName":"read_note"}`, want: engine.ErrToolRejected},
-		{name: "double_underscore_prefix_offered", tool: "mcp__duq__read_note", offered: true},
-		{name: "single_underscore_prefix_offered", tool: "mcp_duq_read_note", offered: true},
-		{name: "slash_prefix_offered", tool: "duq/read_note", offered: true},
-		{name: "double_underscore_prefix_not_offered", tool: "mcp__duq__delete_note", offered: true, want: engine.ErrToolRejected},
-		{name: "single_underscore_prefix_not_offered", tool: "mcp_duq_delete_note", offered: true, want: engine.ErrToolRejected},
-		{name: "slash_prefix_not_offered", tool: "duq/delete_note", offered: true, want: engine.ErrToolRejected},
-		{name: "prefix_of_another_server", tool: "mcp__other__read_note", offered: true, want: engine.ErrToolRejected},
-		{name: "prefix_when_none_offered", tool: "mcp__duq__read_note", want: engine.ErrToolRejected},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			e, _ := served(t, &acpAgent{asked: tc.tool, input: tc.input, response: answered})
-			provider := notes("Reads a note")
-			req := conversation
-			if tc.offered {
-				req.Tools = provider
-			}
-			reply, err := e.Step(t.Context(), req)
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("Step(req) = %v; want %v", err, tc.want)
-			}
-			if parts := reply.Message.Parts; tc.want == nil && (len(parts) != 2 || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1) {
-				t.Errorf("Step(req) returned the parts %+v and called the provider %d times; want the call of read_note, its response and one call", parts, len(provider.Calls()))
-			}
-		})
+	a := &acpAgent{asked: []string{"mcp_duq_read_note", "run_command"}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
+	e, _ := served(t, a)
+	req := conversation
+	req.Tools = notes("Reads a note")
+	if _, err := e.Step(t.Context(), req); err != nil || !reflect.DeepEqual(a.answers, []string{"allow", "deny"}) {
+		t.Errorf("Step(req) = %v and answered the permission requests %q; want nil and allow, then deny", err, a.answers)
+	}
+}
+
+// Pipeline: A tool of Duq named behind the server's prefix is allowed when offered.
+// Pipeline: The tools of a step reach the runtime of a test through Step.
+func TestAToolOfDuqNamedBehindTheServersPrefixIsAllowedWhenOffered(t *testing.T) {
+	t.Parallel()
+	a := &acpAgent{script: &enginetest.Script{Calls: []enginetest.Call{
+		{Tools: []enginetest.ToolCall{{Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)}, {Name: "delete_note", Arguments: json.RawMessage(`{}`)}}},
+		{Text: "Done.", Usage: dialog.Usage{InputTokens: 7, OutputTokens: 3}},
+	}}}
+	e, _ := served(t, a)
+	provider := notes("Reads a note")
+	req := conversation
+	req.Tools = provider
+	reply, err := e.Step(t.Context(), req)
+	parts := reply.Message.Parts
+	if err != nil || !reflect.DeepEqual(a.answers, []string{"allow", "deny"}) || len(parts) != 3 ||
+		parts[1].Content != `body of {"path":"a.md"}` || reply.Message.Text() != "Done." || len(provider.Calls()) != 1 {
+		t.Errorf("Step(req) = %+v, %v after the answers %q; want the call of read_note, its response and Done., allow and deny", reply, err, a.answers)
 	}
 }
 
@@ -405,11 +367,11 @@ func TestARejectedToolIsLoggedByItsNameOnly(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	e, _ := logged(t, &acpAgent{asked: "mcp__other__read_note", input: `{"path":"a.md"}`, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}, log)
+	e, _ := logged(t, &acpAgent{asked: []string{"mcp__other__read_note"}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}, log)
 	req := conversation
 	req.Tools = notes("Reads a note")
-	if _, err := e.Step(t.Context(), req); !errors.Is(err, engine.ErrToolRejected) {
-		t.Errorf("Step(req) = %v; want %v", err, engine.ErrToolRejected)
+	if _, err := e.Step(t.Context(), req); err != nil {
+		t.Errorf("Step(req) = %v; want nil", err)
 	}
 	var got map[string]any
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
@@ -438,10 +400,10 @@ func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *t
 		}
 		files = append(files, file)
 	}
-	with, without := files[0], files[1]
-	if !strings.Contains(with, `url: "http://bridge.test/mcp"`) || !strings.Contains(with, `Authorization: "Bearer `) ||
-		!strings.Contains(without, "mcpServers: []") || strings.Contains(without, "url:") {
-		t.Errorf("Step wrote the agent file\n%s\nwith tools and\n%s\nwithout; want Duq's server and its authorization with tools and no server without", with, without)
+	for _, file := range files {
+		if !strings.Contains(file, "mcpServers: []") || strings.Contains(file, "Authorization") {
+			t.Errorf("Step wrote the agent file\n%s\nwant one that names no MCP server and holds no Authorization", file)
+		}
 	}
 	want := acp.Meta{"antigravity": json.RawMessage(`{"eagerMcpServers":["duq"]}`)}
 	if len(a.metas) != 2 || !reflect.DeepEqual(a.metas[0], want) || len(a.metas[1]) != 0 {
@@ -466,15 +428,22 @@ func TestASessionRequestNamesDuqsServerOnlyWhenToolsAreOffered(t *testing.T) {
 		}
 		servers := []acp.McpServer{}
 		if step.tools != nil {
-			_, authorization, err := a.server()
-			if err != nil || !strings.HasPrefix(authorization, "Bearer ") {
-				t.Fatalf("the agent file names the authorization %q, %v", authorization, err)
+			authorization := ""
+			if got := a.servers[len(a.servers)-1]; len(got) == 1 && got[0].Http != nil && len(got[0].Http.Headers) == 1 {
+				authorization = got[0].Http.Headers[0].Value
+			}
+			if !strings.HasPrefix(authorization, "Bearer ") {
+				t.Fatalf("the session request names the MCP servers %+v; want Duq's with a bearer token", a.servers[len(a.servers)-1])
 			}
 			servers = []acp.McpServer{{Http: &acp.McpServerHttpInline{
 				Name: "duq", Type: "http", Url: "http://bridge.test/mcp", Headers: []acp.HttpHeader{{Name: "Authorization", Value: authorization}},
 			}}}
 		}
 		want = append(want, servers)
+		file, err := a.agentFile()
+		if err != nil || !strings.Contains(file, "mcpServers: []") || strings.Contains(file, "Authorization") {
+			t.Errorf("Step wrote the agent file\n%s\n%v; want one that names no MCP server and holds no Authorization", file, err)
+		}
 	}
 	if !reflect.DeepEqual(a.servers, want) {
 		t.Fatalf("the session requests named the MCP servers %+v; want %+v", a.servers, want)
