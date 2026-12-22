@@ -3,6 +3,7 @@ package channeltest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -27,6 +28,8 @@ type Channel struct {
 	peers    map[string]channel.Peer
 	// messages are how many messages Send shows a text as, by the text; one for a text not named.
 	messages map[string]int
+	// posted is the number of messages the platform took.
+	posted int
 }
 
 // handed is a message handed to Receive and the place of what the callback returned for it.
@@ -154,6 +157,16 @@ func (c *Channel) Fail(err error) {
 	c.err = err
 }
 
+// Refuse makes every later call to the platform fail as a send refused for good with text.
+func (c *Channel) Refuse(text string) {
+	c.Fail(fmt.Errorf("%w: %s", channel.ErrRefused, text))
+}
+
+// Lose makes every later call to the platform fail as a send that did not arrive.
+func (c *Channel) Lose() {
+	c.Fail(errors.New("the message did not arrive"))
+}
+
 // Hold makes every later call to the platform wait until the returned release is called.
 func (c *Channel) Hold() (release func()) {
 	hold := make(chan struct{})
@@ -181,6 +194,34 @@ func (c *Channel) call(format string, args ...any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.err
+}
+
+// post records the line of a call that posts a message, waits while the calls are held, and returns the failure of
+// every call; the platform takes the message of a call that does not fail.
+func (c *Channel) post(format string, args ...any) error {
+	c.record(format, args...)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err == nil {
+		c.posted++
+	}
+	return c.err
+}
+
+// Posted returns the number of messages the platform took.
+func (c *Channel) Posted() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.posted
+}
+
+// twoMessages is the text TwoMessages makes Send show as two messages.
+const twoMessages = "a text of two messages"
+
+// TwoMessages makes Send show a text as two messages and returns it.
+func (c *Channel) TwoMessages() string {
+	c.Messages(twoMessages, 2)
+	return twoMessages
 }
 
 // record records the line of a call and waits while the calls are held.
@@ -223,16 +264,20 @@ func (c *Channel) Messages(text string, n int) {
 }
 
 // Send records "send <address>: <text>" for a text of one message, and "send <address> <part>: <text>" for the message
-// part of a text of more, and reports whether the text has a later message.
+// part of a text of more, and reports whether the text has a later message. A part that is not a message of the text
+// is channel.ErrRefused, and nothing is recorded.
 func (c *Channel) Send(_ context.Context, address, text string, part int) (bool, error) {
 	c.mu.Lock()
 	n := max(c.messages[text], 1)
 	c.mu.Unlock()
 
-	if n == 1 {
-		return false, c.call("send %s: %s", address, text)
+	if part < 0 || part >= n {
+		return false, fmt.Errorf("%w: part %d is not a message of a text of %d", channel.ErrRefused, part, n)
 	}
-	return part+1 < n, c.call("send %s %d: %s", address, part, text)
+	if n == 1 {
+		return false, c.post("send %s: %s", address, text)
+	}
+	return part+1 < n, c.post("send %s %d: %s", address, part, text)
 }
 
 // SendApproval records "card <address>: <id> <tool> <arguments>" and returns the message m<n> of the n-th card.

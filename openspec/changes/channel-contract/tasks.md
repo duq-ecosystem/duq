@@ -6,7 +6,7 @@ the adapter pass at once is a regression test of behaviour that works.
 
 - [x] 1.1 `Pipeline: The channel in memory keeps the contract`, the cases of `Receive`: the arrivals with every
   field, the error of `accept`, the ended context; D-1, D-2: `Contract`, `Platform`, the delivery
-- [ ] 1.2 The cases of `Send`: one message a call, a part outside the text, a refusal for good, a send that did
+- [x] 1.2 The cases of `Send`: one message a call, a part outside the text, a refusal for good, a send that did
   not arrive; D-2: the posted messages and the two switches of the channel in memory
 - [ ] 1.3 The cases of `Drafts`, `Approvals` and `Choices`; D-2: the buttons under a message; D-3
 - [ ] 1.4 `Pipeline: The channel in memory tells the buttons of what it took` and
