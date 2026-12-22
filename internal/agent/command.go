@@ -23,16 +23,25 @@ func (in *intake) choose(ctx context.Context, ch channel.Channel, m channel.Inbo
 // address of m; its error names m and c.
 func (in *intake) runCommand(ctx context.Context, ch channel.Channel, m channel.Inbound, c command.Command, words []string) error {
 	id := origin(ch, m.ID)
-	replyTo := func(ctx context.Context, r command.Reply) error { return reply(ctx, ch, m.Address, c.Name(), r) }
+	replyTo := func(ctx context.Context, r command.Reply) error { return in.reply(ctx, ch, m, c.Name(), r) }
 	if err := c.Run(ctx, command.Call{ID: id, Words: words, Reply: replyTo}); err != nil {
 		return fmt.Errorf("message %s: /%s: %w", id, c.Name(), err)
 	}
 	return nil
 }
 
-// reply sends r to the address in ch: in a channel with choices, its text with its choices, if any, as buttons that
-// call the command name again; otherwise its text followed by its plain line.
-func reply(ctx context.Context, ch channel.Channel, address, name string, r command.Reply) error {
+// reply sends r, a reply of the core, to the address of the message m of ch, and logs a reply that cannot be sent: the
+// message counts as handled, and nil is returned.
+func (in *intake) reply(ctx context.Context, ch channel.Channel, m channel.Inbound, name string, r command.Reply) error {
+	if err := sendReply(ctx, ch, m.Address, name, r); err != nil {
+		in.log.Error("reply not sent", "request_id", origin(ch, m.ID), "error", err)
+	}
+	return nil
+}
+
+// sendReply sends r to the address in ch: in a channel with choices, its text with its choices, if any, as buttons
+// that call the command name again; otherwise its text followed by its plain line.
+func sendReply(ctx context.Context, ch channel.Channel, address, name string, r command.Reply) error {
 	choices, ok := ch.(channel.Choices)
 	switch {
 	case ok && len(r.Choices) > 0:
