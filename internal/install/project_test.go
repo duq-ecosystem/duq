@@ -20,8 +20,8 @@ func TestANewInstallationUnderATakenProjectNameIsRefusedBeforeAQuestion(t *testi
 
 	err := install.Run(t.Context(), o)
 
-	if err == nil || !strings.Contains(err.Error(), "COMPOSE_PROJECT_NAME") || !strings.Contains(err.Error(), "the Compose project duq already exists") {
-		t.Errorf("Run = %v; want an error that names COMPOSE_PROJECT_NAME and the Compose project duq", err)
+	if err == nil || !strings.Contains(err.Error(), "COMPOSE_PROJECT_NAME") || !strings.Contains(err.Error(), "the Compose project duq already exists") || !strings.Contains(err.Error(), "without its .env the keys of its installation are lost") {
+		t.Errorf("Run = %v; want an error that names COMPOSE_PROJECT_NAME, the Compose project duq and the keys lost without .env", err)
 	}
 	if out.String() != "" {
 		t.Errorf("Run printed %q; want no question", out.String())

@@ -184,7 +184,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 		want      string
 	}{
 		{tool: "connectors_search", arguments: json.RawMessage(`{"query":""}`), want: shippedLines},
-		{tool: "connectors_connect", arguments: connect, want: "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."},
+		{tool: "connectors_connect", arguments: connect, want: "srv.test is connected as srv-test with 1 tool: find.\nEvery tool asks the owner before it runs."},
 		{tool: "connectors_set_tools", arguments: json.RawMessage(`{"connector":"srv-test","tools":["find"],"state":"free"}`), want: "srv.test: 1 tool set to free."},
 		{tool: "connectors_refresh", arguments: json.RawMessage(`{"connector":"srv-test"}`), want: "srv.test: new none; changed none; gone none."},
 		{tool: "connectors_list", arguments: json.RawMessage(`{}`), want: "srv-test — srv.test, https://srv.test/mcp\n  find: free"},
@@ -323,7 +323,7 @@ func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *tes
 
 	got, err := p.Call(t.Context(), "connectors_connect", frozen)
 
-	if want := "Title of srv is connected as srv with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got.Content != want {
+	if want := "Title of srv is connected as srv with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got.Content != want {
 		t.Errorf("Call(%q, %s) = %+v, %v; want the content %q, nil", "connectors_connect", frozen, got, err, want)
 	}
 }
@@ -403,7 +403,7 @@ func TestAFrozenArgumentCannotMarkAConnectorConnected(t *testing.T) {
 
 	got, err := provider(t, f.manager).Call(t.Context(), "connectors_connect", frozen)
 
-	if want := "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got.Content != want {
+	if want := "srv.test is connected as srv-test with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got.Content != want {
 		t.Errorf("Call(%q, %s) = %+v, %v; want %q, nil", "connectors_connect", frozen, got, err, want)
 	}
 	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 {

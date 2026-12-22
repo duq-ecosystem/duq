@@ -12,6 +12,8 @@ the one of `design.md`; the number in brackets is the estimate of working lines.
   asserts the line and the frozen arguments [5]
 - [x] 1.3 `Pipeline: The card of setting the tools of a server that is not connected refuses` of
   `connector-hardening` and `Pipeline: All tools are named on the card` stay green (regression tests) [0]
+- [x] 1.4 `Pipeline: The text of a connection of one tool counts it as one`; D-1: the text of a connection counts
+  with the function; the expected texts of the connections of one tool follow [1]
 
 ## 2. Checks
 

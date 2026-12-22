@@ -21,7 +21,8 @@ func refuseTakenProject(ctx context.Context, o Options, name string) error {
 			return err
 		}
 		if slices.Contains(strings.Fields(projects.String()), name) {
-			return fmt.Errorf("%s: the Compose project %s already exists on this machine; run the install command with %s set to another name",
+			return fmt.Errorf("%s: the Compose project %s already exists on this machine, and without its .env the keys of its installation are lost; "+
+				"run the install command with %s set to another name",
 				keyProjectName, name, keyProjectName)
 		}
 		return nil

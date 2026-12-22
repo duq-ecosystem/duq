@@ -43,10 +43,7 @@ func (p program) login(ctx context.Context) error {
 	}
 	defer closeDatabase()
 	owner := engineadapter.Terminal{In: p.in, Out: p.out, Err: p.err}
-	display, err := screen.Measure(p.in, p.out, p.environ)
-	if err != nil {
-		return err
-	}
+	display := screen.Measure(p.in, p.out, p.environ)
 	if adapter.RuntimeSignIn != nil {
 		if err := adapter.RuntimeSignIn(ctx, engineCfg, owner); err != nil {
 			return interrupted(ctx, runtimeError(err, engineCfg.Place))

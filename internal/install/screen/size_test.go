@@ -19,11 +19,11 @@ func TestTheQRCodeOfThePairingFollowsTheSizeOfTheTerminal(t *testing.T) {
 	}
 	wait := &step{spinner: spinner.New(), title: "Waiting for you in the chat", above: code}
 	drawn := make([]bool, 0, 2)
-	for _, size := range []tea.WindowSizeMsg{{Width: 0, Height: 0}, {Width: 120, Height: 40}} {
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 20}, {Width: 120, Height: 40}} {
 		wait.Update(size)
 		drawn = append(drawn, strings.ContainsAny(wait.View().Content, "▀▄█"))
 	}
 	if !slices.Equal(drawn, []bool{false, true}) {
-		t.Errorf("the wait told 0 by 0, then 120 by 40, drew the QR code %v; want [false true]", drawn)
+		t.Errorf("the wait told 80 by 20, then 120 by 40, drew the QR code %v; want [false true]", drawn)
 	}
 }
