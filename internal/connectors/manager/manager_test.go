@@ -822,3 +822,25 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
 	}
 }
+
+func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Tools: definitions("find")})
+	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
+	if err := f.secrets.Put(t.Context(), "oauth/srv", `{"n":1}`); err != nil {
+		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
+	}
+
+	got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 200, 16384).Connect(t.Context(), "srv")
+
+	if !errors.Is(err, errBroken) || got != "" {
+		t.Errorf("Connect(%q) over secrets whose Put fails = %q, %v; want no text and %v", "srv", got, err, errBroken)
+	}
+	if c, err := f.store.Get(t.Context(), "srv"); err != nil || c.Connected {
+		t.Errorf("Get(%q) = %+v, %v; want the connector kept, not connected", "srv", c, err)
+	}
+	if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || grant != `{"n":1}` {
+		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv", grant, err, `{"n":1}`)
+	}
+}

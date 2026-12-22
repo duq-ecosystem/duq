@@ -283,8 +283,9 @@ func (m *Manager) definitions(ctx context.Context, c connectors.Connector) (defi
 	if err != nil {
 		return nil, nil, err
 	}
-	definitions, failed = m.client.Tools(ctx, s)
-	return definitions, failed, nil
+	definitions, err = m.client.Tools(ctx, s)
+	failed, err = apart(err)
+	return definitions, failed, err
 }
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
