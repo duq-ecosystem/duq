@@ -25,7 +25,7 @@ the adapter pass at once is a regression test of behaviour that works.
 ## 3. The repository
 
 - [x] 3.1 `AGENTS.md`: the row of `internal/channel/channeltest` names the contract
-- [ ] 3.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`
+- [x] 3.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `openspec validate --all --strict`
 - [ ] 3.3 The description of the pull request gives the lines of test code added and the linter's findings before
   and after; the working code is unchanged
 - [ ] 3.4 The checks of the pull request are green, and it is merged by rebase
