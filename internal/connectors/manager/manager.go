@@ -410,7 +410,6 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	if told != "" || err != nil {
 		return told, err
 	}
-	m.signIns.forget(connector)
 	return c.Title + " is removed.", m.drop(ctx, connector)
 }
 
@@ -459,8 +458,10 @@ func (m *Manager) known(ctx context.Context, name, unknown string) (connectors.C
 	return c, "", err
 }
 
-// drop deletes the secret and the sign-in of the connector name, then the connector and its tools.
+// drop ends the sign-in under way of the connector name and waits for its end, deletes its secret and its sign-in,
+// then the connector and its tools.
 func (m *Manager) drop(ctx context.Context, name string) error {
+	m.signIns.forget(name)
 	if err := m.vault.forget(ctx, name); err != nil {
 		return err
 	}

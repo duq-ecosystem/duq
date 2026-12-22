@@ -35,8 +35,8 @@ type signIn struct {
 	// stop ends the sign-in and releases its context.
 	stop context.CancelFunc
 	once sync.Once
-	// ready is closed when the sign-in gave its link, or ended before one with the answer.
-	ready  chan struct{}
+	// ready is closed when the sign-in gave its link, or ended before one with the answer; done when it returned.
+	ready, done chan struct{}
 	link   string
 	answer string
 	// states are the states of its links, guarded by the SignIns' mu.
@@ -89,12 +89,12 @@ func (s *SignIns) join(name string) (*signIn, context.Context, bool) {
 		return p, nil, false
 	}
 	signing, stop := context.WithCancel(s.run)
-	p := &signIn{stop: stop, ready: make(chan struct{})}
+	p := &signIn{stop: stop, ready: make(chan struct{}), done: make(chan struct{})}
 	s.under[name] = p
 	return p, signing, true
 }
 
-// forget ends the sign-in under way of the connector name, if there is one.
+// forget ends the sign-in under way of the connector name, if there is one, and waits for its end.
 func (s *SignIns) forget(name string) {
 	s.mu.Lock()
 	p, ok := s.under[name]
@@ -102,6 +102,7 @@ func (s *SignIns) forget(name string) {
 	if ok {
 		p.stop()
 		s.end(name, p)
+		<-p.done
 	}
 }
 
@@ -207,6 +208,7 @@ var errLate = errors.New("its sign-in did not start in time")
 // signIn runs the sign-in p to the server of c within its bounds, tells its end, and releases its context ctx when it
 // returns. A sign-in ended by forget or by the core's stop, which cancel ctx, tells nothing.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
+	defer close(p.done)
 	defer p.stop()
 	text, err := m.bounded(ctx, c, f, p)
 	m.signIns.end(c.Name, p)
