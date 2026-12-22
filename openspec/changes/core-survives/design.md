@@ -128,9 +128,10 @@ the builder of a pending approval that the tests of `internal/agent` repeat thre
 `Undelivered answer stops the core`, `Message of a stranger is not kept` and
 `Another failure of the acknowledgement leaves the update unconfirmed` go with their scenarios.
 
-Measured on the branch: the working lines of the touched packages go from 2441 to 2485, 44 more. The removals of
+Measured on the branch: the working lines of the touched packages go from 2441 to 2495, 54 more. The removals of
 the table took fewer lines than estimated, `channeltest.Choices` stays, and the cut of a thought by whole characters
-(D-12) and the test double's `Send` by message take more than estimated. The pull request states, per package, the
+(D-12) and the test double's `Send` by message take more than estimated; the error of a channel the core does not run stays, and a part outside the text is an
+error. The pull request states, per package, the
 requirement each remaining added block serves.
 
 ## Dropped

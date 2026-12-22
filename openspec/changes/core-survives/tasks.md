@@ -63,7 +63,7 @@ is carried over unchanged already has its test.
 ## 8. Checks
 
 - [x] 8.1 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `govulncheck`, the image, `go test -race -count=1 -v ./...`, `openspec validate --all --strict`
-- [x] 8.2 The pull request states the working lines and the linter's findings before and after, measured 2441 → 2485, and per package the requirement each remaining added block serves
+- [x] 8.2 The pull request states the working lines and the linter's findings before and after, measured 2441 → 2495, and per package the requirement each remaining added block serves
 
 ## 9. Production
 
