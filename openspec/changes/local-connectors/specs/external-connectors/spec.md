@@ -119,6 +119,13 @@ package Duq connects SHALL be decided by the manager.
 - **THEN** the search returns the entry with both packages, each with its type, identifier, version, transport,
   arguments and variables
 
+#### Scenario: Pipeline: The registry in memory and the client of the registry keep one contract
+- **WHEN** the suite of the port `Registry` of `connectorstest` runs against the registry in memory and against the
+  client of `internal/connectors/registry` over a registry of the test
+- **THEN** every case passes for both: a search returns the entries whose name has the words, with their titles,
+  descriptions and remotes; a get returns the entry of a name; a get of a name the registry does not hold is an
+  error; and a registry that fails is the error of both methods
+
 ### Requirement: What external-connectors stores
 
 The capability SHALL store the connectors in the table `connectors`, which exists because a connection survives a

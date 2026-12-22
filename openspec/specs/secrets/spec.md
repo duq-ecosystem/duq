@@ -101,22 +101,6 @@ A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the
 - **WHEN** `K` is saved, loaded, removed and loaded again
 - **THEN** the first load returns `K`, the second reports that nothing is kept, and `channel/telegram` is unchanged
 
-### Requirement: The name of a secret is built in one place
-
-The name `<kind>/<name>` of a secret SHALL be built only by the functions of `internal/secrets`. What the store keeps
-of a node's key SHALL be computed only by `internal/nodes`.
-
-#### Scenario: Pipeline: The names of the secrets are the stored ones
-
-- **WHEN** the names of a channel `telegram`, an engine `native`, a node `home`, a connector `notion` and its sign-in
-  are asked
-- **THEN** they are `channel/telegram`, `engine/native`, `node/home`, `connector/notion` and `oauth/notion`
-
-#### Scenario: A node connects after the names moved
-
-- **WHEN** the new version is deployed
-- **THEN** the server's node is connected, and `/engine` offers the engines
-
 ### Requirement: The key of an engine without a runtime is kept in the store
 The key that the sign-in of an engine without a runtime hands to Duq SHALL be kept in the store under
 `engine/<adapter name>` and nowhere else: not in a file and not in `.env`. What the sign-in of an engine with a
@@ -201,3 +185,13 @@ installer and without a default; a lost key leaves the store unreadable. The sea
 - **GIVEN** `DUQ_STORE_KEY=abc`
 - **WHEN** `duq credential --status` is called through the program's function
 - **THEN** it returns 2, and standard error is one line that names `DUQ_STORE_KEY` and does not contain `abc`
+
+### Requirement: The name of a secret is built by internal/secrets alone
+
+The name `<kind>/<name>` of a secret SHALL be built only by the functions of `internal/secrets`. What the store keeps
+of a node's key SHALL be computed only by `internal/nodes`.
+
+#### Scenario: A node connects after the names moved
+
+- **WHEN** the new version is deployed
+- **THEN** the server's node is connected, and `/engine` offers the engines

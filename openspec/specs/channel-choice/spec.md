@@ -127,7 +127,8 @@ declares another double of a channel.
 
 ### Requirement: The port Channel
 `internal/channel` SHALL declare the port `Channel`: its name; `Receive`, which hands every arrival to the
-application's callback until the context ends; and `Send`, which posts a text to an address. `Receive` confirms a message to the platform only after `accept` returned nil, ends with `accept`'s error, and
+application's callback until the context ends; and `Send`, which posts one message of a text to an address.
+`Receive` confirms a message to the platform only after `accept` returned nil, ends with `accept`'s error, and
 returns nil when `ctx` ends.
 
 #### Scenario: Pipeline: A press the application did not accept is not confirmed to the platform
@@ -136,14 +137,20 @@ returns nil when `ctx` ends.
 - **THEN** `Receive` ends with that error, and the press is neither acknowledged nor confirmed
 
 ### Requirement: The value Inbound
-`internal/channel` SHALL declare `Inbound`, what arrives from a channel. Its identifier is unique within the
-channel. `Command` is the name of the command the message begins with, without the slash and the bot's name, cut by
-the adapter as its platform marks it; `Words` are the words after it. `Press` is an `ApprovalPress` or a
-`ChoicePress`, chosen where the adapter builds the value, and nil for a message of text.
+`internal/channel` SHALL declare `Inbound`, what arrives from a channel. Its identifier is the platform's own, of
+the message or the press, unique in the channel for good, never a number of the delivery. `Command` is the name
+of the command the message begins with, without the slash and the bot's name, cut by the adapter as its platform
+marks it; `Words`, the words after it. `Press` is an `ApprovalPress` or a `ChoicePress`, chosen where the
+adapter builds the value, and nil for a text message.
 
 #### Scenario: Pipeline: The adapter cuts a command's name and its words
 - **WHEN** the platform delivers `/engine@duq_bot native` marked as a command
 - **THEN** the channel hands over `Command` `engine` and `Words` `native`
+
+#### Scenario: Pipeline: A press is handed over under the identifier of its callback query
+- **WHEN** `Receive` takes update `55`, a private `callback_query` with the identifier `q9` pressing `Approve` on
+  `7-1`
+- **THEN** it hands over an `Inbound` whose identifier is `press/q9`
 
 ### Requirement: The port Drafts
 `internal/channel` SHALL declare the port `Drafts`, whose `Draft` shows a draft, its text and its thinking, in place
@@ -156,10 +163,11 @@ platform's limits allow no draft now.
 - **THEN** it returns `ErrDraftLater` and calls the platform with nothing
 
 ### Requirement: The port Approvals
-`internal/channel` SHALL declare the port `Approvals`: `SendApproval` sends a card (`ApprovalCard`: the approval's
-identifier, the tool, its description and its arguments) and returns the identifier of the message it is;
-`ResolveApproval` removes the buttons of that message. A press on a card arrives as an `ApprovalPress`, the approval's
-identifier and whether it was approved. `ResolveApproval` of a card whose buttons are already removed returns nil. The port names no outcome of a decision.
+`internal/channel` SHALL declare the port `Approvals`. `SendApproval` sends an `ApprovalCard` (the approval's
+identifier, tool, description and arguments) and returns its message's identifier; `ResolveApproval` removes that
+message's buttons, and returns nil if already removed. A press arrives as an `ApprovalPress`: the identifier, and
+whether approved. An approval's identifier holds no `:`; an adapter may rely on it. Both buttons' words are the
+adapter's; the port names no decision's outcome.
 
 #### Scenario: Pipeline: A card resolved twice is resolved
 - **GIVEN** a card whose buttons the platform has already removed
@@ -253,3 +261,19 @@ adapter is a package of this repository, and there is no plugin format (`A-17`).
 #### Scenario: Pipeline: A third-party import in a channel package without a platform fails the linter
 - **WHEN** the linter runs
 - **THEN** an import outside the standard library and this repository in one of those three packages fails it
+
+### Requirement: Send posts one message of a text a call
+`Send` of the port `Channel` SHALL post the message numbered `part`, from zero, of the messages the platform shows
+the text as, and report whether the text has a later one. A part that is not a message of the text SHALL be an
+error that names the part and the count, and nothing is posted.
+
+#### Scenario: Pipeline: A text of two messages is sent one message a call
+- **GIVEN** a Telegram channel talking to a transport of the test, and a text of forty lines of 1000 letters `a`
+- **WHEN** `Send` is called with the part `0` and then with the part `1`
+- **THEN** each call posts one `sendRichMessage`, the first reports a later message and the second none, and the
+  Markdown of the two messages joined is the text
+
+#### Scenario: Pipeline: A part outside the text is an error
+- **GIVEN** a Telegram channel talking to a transport of the test, and a text of one message
+- **WHEN** `Send` is called with the part `1`, or with the part `-1`
+- **THEN** it returns an error that names the part and the count of messages, and posts nothing
