@@ -1,10 +1,10 @@
 name: environment
 
-# Prepares on a branch what the pipeline of master only uses, so that master neither builds an image nor asks Docker
-# Hub for one: at every push to a branch it copies every Docker Hub image the repository names into the project's
+# Prepares on a branch what the run of its merge group uses, so that the group neither builds an image nor asks
+# Docker Hub for one: at every push to a branch it copies every Docker Hub image the repository names into the project's
 # registry, by its digest, and builds the CI environment image from the branch's files, pushed under the tag of its
 # inputs in place of the earlier image of that tag. An image of gcr.io (the Dockerfile's base) is not copied: the
-# foundation spec lets master pull from gcr.io, and asks a copy of Docker Hub's images only.
+# foundation spec lets a run pull from gcr.io, and asks a copy of Docker Hub's images only.
 on:
   push:
     branches-ignore: [master, 'gh-readonly-queue/**']

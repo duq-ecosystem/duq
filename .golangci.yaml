@@ -1110,7 +1110,7 @@ linters:
       - path: ^test/(integration|compose)/
         linters:
           - forbidigo
-        text: os\.(Environ|LookupEnv)
+        text: os\.Environ
       - path: (_test\.go$|^cmd/)
         linters:
           - forbidigo

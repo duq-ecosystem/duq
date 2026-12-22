@@ -9,9 +9,8 @@ inputs:
   mode:
     description: >-
       push: the image is built from the files, reusing the layers of the registry cache and writing every stage's back
-      to it, and pushed in place of the earlier image of its tag. pull: the image of the tag is pulled, and its absence
-      fails the step. load: the image of the tag is pulled, and when the registry lacks it, it is built from the
-      registry cache and loaded.
+      to it, and pushed in place of the earlier image of its tag. load: the image of the tag is pulled, and when the
+      registry lacks it, it is built from the registry cache and loaded.
     required: true
 runs:
   using: composite
@@ -29,16 +28,13 @@ runs:
           push)
             output=(--output "type=registry,compression=zstd,compression-level=22,force-compression=true,oci-mediatypes=true"
               --cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true") ;;
-          pull | load)
+          load)
             if found=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then
               docker pull --quiet "$IMAGE"
               echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_ENV"
               exit 0
             elif ! grep -q ': not found$' <<< "$found"; then
               echo "$found"
-              exit 1
-            elif [ "$MODE" = pull ]; then
-              echo "the CI environment image of these inputs is not built: push the change to a branch first"
               exit 1
             fi
             output=(--output type=docker) ;;
