@@ -63,7 +63,7 @@ schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out
 #### Scenario: Pipeline: A response past the bound fails the call
 - **GIVEN** the limit 1000 and a server whose response is longer
 - **WHEN** a tool is called
-- **THEN** the result is the error `<title> answered with more than 1000 bytes`
+- **THEN** the result is the error `<title> answered with more than 1000 bytes: the answer is longer than Duq reads`
 
 ### Requirement: A card shows what will happen, in Duq's words
 
