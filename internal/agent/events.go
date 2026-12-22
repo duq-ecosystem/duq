@@ -371,9 +371,9 @@ func (*state) part(t *turn, _ noData) error {
 }
 
 // undelivered records the answer.undelivered of the turn t, which closes it as an answer does, and tells the model
-// how many of its messages arrived and why the next did not.
+// how many messages of what the turn sent, its answer or the text of its failure, arrived and why the next did not.
 func (s *state) undelivered(t *turn, d undeliveredData) error {
-	s.tell(t, fmt.Sprintf("[undelivered answer: %d of its messages reached the owner before the send failed: %s]", t.parts, d.Error))
+	s.tell(t, fmt.Sprintf("[undelivered: %d of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: %s]", t.parts, d.Error))
 	return s.answered(t, noData{})
 }
 
@@ -400,8 +400,8 @@ func (s *state) closeIfComplete(t *turn) {
 }
 
 // finish records the turn.finished of the turn t. A started turn that failed tells the model, in the core's words and
-// not as a message of the assistant, that it produced no answer, why, and what the owner was sent in its place, so
-// that the model neither takes the failure for an answer of its own that was not delivered nor answers the turn's
+// not as a message of the assistant, that it produced no answer, why, and what the core sends the owner in its place,
+// so that the model neither takes the failure for an answer of its own that was not delivered nor answers the turn's
 // message in a later turn; and a failed turn ends the engine session, which may hold that message unanswered, so that
 // the next call builds one from the context.
 func (s *state) finish(t *turn, d finishedData) error {
@@ -412,7 +412,7 @@ func (s *state) finish(t *turn, d finishedData) error {
 	s.session = ""
 	if t.started {
 		told, _ := t.text()
-		s.tell(t, fmt.Sprintf("[the turn of the message above failed before it produced an answer: %s. The owner was sent %q instead of an answer; no answer is owed for that message]", t.failure, told))
+		s.tell(t, fmt.Sprintf("[the turn of the message above failed before it produced an answer: %s. The core sends the owner %q instead of an answer; no answer is owed for that message]", t.failure, told))
 	}
 	return nil
 }
