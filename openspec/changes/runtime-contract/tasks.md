@@ -122,7 +122,7 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 - [x] 10.1 Delete `engine.ErrToolRejected`; no file names it.
 - [x] 10.2 `adapter.Adapter.New` returns the engine alone; delete the error's handling in its callers.
-- [ ] 10.3 `credentials(adapter, name, dir, store)` in place of `signInPlace`; delete `dirCredentials` and
+- [x] 10.3 `credentials(adapter, name, dir, store)` in place of `signInPlace`; delete `dirCredentials` and
       `dirError`; `Pipeline: A kept sign-in that cannot be read names the engine's directory` of `structure-core`
       passes unchanged.
 

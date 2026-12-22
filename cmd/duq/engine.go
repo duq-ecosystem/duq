@@ -59,7 +59,7 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	engineCfg.Credentials = credentials(adapter).at(cfg.Engine, engineCfg.Place.Dir, nil)
+	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, nil)
 	eng := adapter.New(engineCfg)
 	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
 	if err != nil {
@@ -139,7 +139,7 @@ func (p program) readCoreEngine(name string, log *slog.Logger) (coreEngine, erro
 	}
 	return coreEngine{local: func(store secrets.Store) engine.Engine {
 		withSignIn := engineCfg
-		withSignIn.Credentials = credentials(adapter).at(name, engineCfg.Place.Dir, store)
+		withSignIn.Credentials = credentials(adapter, name, engineCfg.Place.Dir, store)
 		return adapter.New(withSignIn)
 	}}, nil
 }
