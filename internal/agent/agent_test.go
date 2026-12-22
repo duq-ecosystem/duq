@@ -512,34 +512,73 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 	}
 }
 
-func TestAReplyThatCannotBeSentLeavesTheMessageUnconfirmed(t *testing.T) {
+func TestAReplyOfTheCoreThatCannotBeSentIsLoggedAndTheMessageIsHandled(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, reply string
-		m           channel.Inbound
+		name string
+		m    channel.Inbound
+		// ran is how many times the command engine ran.
+		ran int
 	}{
-		{name: "a_strangers_message", reply: "the stranger's reply", m: channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"}},
-		{name: "the_owners_message_without_text", reply: "the fixed reply", m: channel.Inbound{ID: "7", Sender: owner, Address: owner}},
+		{
+			name: "Pipeline_A_strangers_reply_that_cannot_be_sent_is_logged_and_the_message_is_handled",
+			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"},
+		},
+		{name: "Pipeline_A_fixed_reply_that_cannot_be_sent_is_logged_and_the_message_is_handled", m: message("7", "")},
+		{
+			name: "Pipeline_A_commands_reply_that_cannot_be_sent_is_logged_and_the_message_is_handled",
+			m:    channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/engine", Command: "engine"},
+			ran:  1,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ch, p := example(t)
+				logged := logs(&p)
+				engineCommand := commandtest.New("engine", command.Reply{Text: "Engine: native"}, nil)
+				p.Commands = []command.Command{engineCommand}
 				stop := running(t, p)
 				ch.Fail(errUnreachable)
 
-				if err := ch.Hand(c.m); err == nil || !strings.Contains(err.Error(), "send "+c.reply) || !errors.Is(err, errUnreachable) {
-					t.Errorf("Hand(%+v) = %v; want the failure %v of sending %s", c.m, err, errUnreachable, c.reply)
+				if err := ch.Hand(c.m); err != nil {
+					t.Errorf("Hand(%+v) = %v; want nil", c.m, err)
 				}
-				synctest.Wait() // the failure ends Run by itself before the core is stopped.
-				if err := stop(); !errors.Is(err, errUnreachable) {
-					t.Errorf("Run() = %v; want the failure of the send %v", err, errUnreachable)
+				synctest.Wait()
+				if err := stop(); err != nil {
+					t.Errorf("Run() = %v; want nil", err)
 				}
-				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 {
-					t.Errorf("the journal holds %v; want nothing", got)
+				if got := logged(); strings.Count(got, `"level":"ERROR","msg":"reply not sent"`) != 1 || !strings.Contains(got, errUnreachable.Error()) {
+					t.Errorf("the agent logged %s; want one error reply not sent with %v", got, errUnreachable)
+				}
+				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 || len(engineCommand.Calls()) != c.ran {
+					t.Errorf("the journal holds %v and the command engine ran %d times; want nothing and %d", got, len(engineCommand.Calls()), c.ran)
 				}
 			})
 		})
+	}
+}
+
+// logBuffer is what a log of a test has written.
+type logBuffer struct {
+	mu      sync.Mutex
+	written strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.written.Write(p)
+}
+
+// logs makes the agent of the parts log in JSON to a buffer, and returns what it has logged so far.
+func logs(p *Parts) func() string {
+	b := &logBuffer{}
+	p.Log = slog.New(slog.NewJSONHandler(b, nil))
+	return func() string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.written.String()
 	}
 }
 

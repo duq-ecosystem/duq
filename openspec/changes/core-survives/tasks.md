@@ -22,9 +22,9 @@ is carried over unchanged already has its test.
 
 ## 3. The core's own replies
 
-- [ ] 3.1 `Pipeline: A stranger's reply that cannot be sent is logged and the message is handled` (D-1); remove the test of the stranger's message that fails the handover
-- [ ] 3.2 `Pipeline: A fixed reply that cannot be sent is logged and the message is handled`
-- [ ] 3.3 `Pipeline: A command's reply that cannot be sent is logged and the message is handled`
+- [x] 3.1 `Pipeline: A stranger's reply that cannot be sent is logged and the message is handled` (D-1); remove the test of the stranger's message that fails the handover
+- [x] 3.2 `Pipeline: A fixed reply that cannot be sent is logged and the message is handled`
+- [x] 3.3 `Pipeline: A command's reply that cannot be sent is logged and the message is handled`
 
 ## 4. The delivery of an answer
 
