@@ -10,13 +10,20 @@ import (
 
 func TestMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	nodestest.Contract(t, func(*testing.T) nodes.Nodes { return nodestest.New() })
+	nodestest.Contract(t, func(*testing.T) (nodes.Nodes, func(nodes.Name, nodestest.Peer) func()) {
+		m := nodestest.New()
+		return m, m.Connect
+	})
 }
 
 func TestMemoryRecordsTheRequestIdentifiersOfInformationAndSwitches(t *testing.T) {
 	t.Parallel()
 	m := nodestest.New()
-	m.Hold("alpha", "R")
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Connect(alpha, nodestest.Peer{Version: "R"})
 	if _, err := m.Info(t.Context(), "alpha", "1"); err != nil {
 		t.Errorf("Info(%q, %q) = %v; want nil", "alpha", "1", err)
 	}
