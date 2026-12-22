@@ -319,7 +319,7 @@ func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 
 // integers are the variables of the adapter that hold an integer above zero.
 var integers = []string{
-	"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_DRAFTS_SHORT",
+	"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_CALL_TIMEOUT", "DUQ_TELEGRAM_DRAFTS_SHORT",
 	"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 }
 

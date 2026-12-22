@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -97,6 +98,49 @@ func TestPipelineASendThatTelegramDoesNotAnswerEndsAtTheTimeBound(t *testing.T) 
 			}
 		default:
 			t.Errorf("Send had not returned after 30 seconds; want the error of the deadline")
+		}
+	})
+}
+
+// slowPoll is a transport that answers getUpdates with one private message of the owner after 50 seconds, unless the
+// request's context ends first.
+type slowPoll struct{}
+
+func (slowPoll) RoundTrip(req *http.Request) (*http.Response, error) {
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-time.After(50 * time.Second):
+	}
+	body := `{"ok":true,"result":[{"update_id":9,"message":{"message_id":41,"date":1,"text":"hello",` +
+		`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},"chat":{"id":4242,"type":"private"}}}]}`
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+func TestPipelineALongPollIsNotCutAtTheBoundOfACall(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		vars := validVariables()
+		vars["DUQ_TELEGRAM_CALL_TIMEOUT"] = "5"
+		built, err := newThrough(vars, slowPoll{})
+		if err != nil {
+			t.Fatalf("Adapter.New = %v; want nil", err)
+		}
+		c, ok := built.(*Channel)
+		if !ok {
+			t.Fatalf("Adapter.New built %T; want *Channel", built)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
+		defer cancel()
+		var texts []string
+		err = c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+			texts = append(texts, m.Text)
+			cancel()
+			return nil
+		})
+		if err != nil || len(texts) != 1 || texts[0] != "hello" {
+			t.Errorf("Receive = %v and handed over %q; want nil and Telegram's answer %q", err, texts, "hello")
 		}
 	})
 }
