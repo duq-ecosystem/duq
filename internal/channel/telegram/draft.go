@@ -45,20 +45,27 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	return err
 }
 
+// The tags of Telegram's thinking element.
+const (
+	thinkingOpen  = "<tg-thinking>"
+	thinkingClose = "</tg-thinking>"
+)
+
 // richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
 // of the thinking, its &, <, >, ' and " written as entities, then the first message of the answer so far with its open
 // marks closed, the cut made after the closing so that the marks count in the limit; nothing when there is nothing to
-// show. The paragraph is cut so that it and the answer's first message fit in one rich message.
+// show. The paragraph is cut so that the whole draft, the tags and the empty line counted, fits in one rich message.
 func richDraft(d channel.Draft) string {
 	answer := cutMarkdown(closeMarks(hardBreaks(d.Text)))[0]
-	thinking := shorten(thinkingParagraph(d.Thinking), richLimit-len(units(answer)))
+	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
+	thinking := shorten(thinkingParagraph(d.Thinking), room)
 	if thinking == "" && strings.TrimSpace(answer) == "" {
 		return ""
 	}
 	if thinking == "" {
 		return answer
 	}
-	element := "<tg-thinking>" + html.EscapeString(thinking) + "</tg-thinking>"
+	element := thinkingOpen + html.EscapeString(thinking) + thinkingClose
 	if answer == "" {
 		return element
 	}
