@@ -26,5 +26,5 @@
 - [x] 5.4 `environment.Name` in `cmd/duq-node` (D-9)
 - [x] 5.5 `install.ProgramDir` (D-10)
 - [x] 5.6 Each rule of `.golangci.yaml` once (D-11)
-- [ ] 5.7 `A-2` of `docs/architecture.md`, the rows of `AGENTS.md`; build, vet, linter, unit, integration and stack
+- [x] 5.7 `A-2` of `docs/architecture.md`, the rows of `AGENTS.md`; build, vet, linter, unit, integration and stack
   tests, `openspec validate --all --strict`
