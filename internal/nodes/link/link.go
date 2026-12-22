@@ -20,6 +20,7 @@ import (
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
 // errDisconnected is the error of a request whose tunnel ended before the node answered.
@@ -130,7 +131,7 @@ func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerI
 	ctx := ss.Context()
 	n := name(ctx)
 	md, _ := metadata.FromIncomingContext(ctx)
-	key, bearer := strings.CutPrefix(first(md.Get(nodes.KeyHeader)), nodes.KeyScheme)
+	key, bearer := strings.CutPrefix(first(md.Get(tunnel.KeyHeader)), tunnel.KeyScheme)
 	if !bearer || !nodes.ValidName(n) {
 		return errRefused
 	}
@@ -150,7 +151,7 @@ func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerI
 // name is the name a node gave in the metadata of the stream of ctx.
 func name(ctx context.Context) string {
 	md, _ := metadata.FromIncomingContext(ctx)
-	return first(md.Get(nodes.NameHeader))
+	return first(md.Get(tunnel.NameHeader))
 }
 
 // first returns the first of values, or the empty string.

@@ -79,6 +79,7 @@ linters:
             - "**/deploy/*.go"
             - "**/internal/atomicfile/*.go"
             - "**/internal/models/*.go"
+            - "**/internal/tunnel/*.go"
             - "**/internal/version/*.go"
             - "!$test"
           allow:
@@ -345,6 +346,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/tunnel$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
         secrets-postgres:
@@ -550,6 +552,7 @@ linters:
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/tunnel$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
@@ -754,6 +757,7 @@ linters:
             - "!**/internal/secrets/postgres/*.go"
             - "!**/internal/tools/*.go"
             - "!**/internal/toolschema/*.go"
+            - "!**/internal/tunnel/*.go"
             - "!**/internal/install/compose/*.go"
             - "!**/internal/provision/*.go"
             - "!**/internal/publicaddress/*.go"

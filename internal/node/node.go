@@ -21,7 +21,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
 // Installation is the installation of Duq the node belongs to.
@@ -99,7 +99,7 @@ func (s *Service) SwitchEngine(ctx context.Context, r *nodev1.SwitchEngineReques
 // when ctx is canceled.
 func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, key string) error {
 	ctx, stop := context.WithCancelCause(
-		metadata.AppendToOutgoingContext(ctx, nodes.NameHeader, service.name, nodes.KeyHeader, nodes.KeyScheme+key))
+		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, service.name, tunnel.KeyHeader, tunnel.KeyScheme+key))
 	defer stop(nil)
 	service.stop = stop
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
