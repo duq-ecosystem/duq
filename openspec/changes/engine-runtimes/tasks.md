@@ -11,4 +11,4 @@
 
 ## 3. Production
 
-- [ ] 3.1 Deploy and verify `The owner is answered on a subscription runtime as before`, and choose the first engine again
+- [x] 3.1 Deploy and verify `The owner is answered on a subscription runtime as before`, and choose the first engine again
