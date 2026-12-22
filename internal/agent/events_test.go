@@ -67,7 +67,8 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 		third := requests[2]
 		want := []dialog.Message{
 			user("first"), assistant("after first"), user("second"),
-			assistant("Turn failed: the model did not answer in time"), user("third"),
+			user(`[the turn of the message above failed: the model did not answer in time. The owner was sent "Turn failed: the model did not answer in time" and no answer; none is owed for that message]`),
+			user("third"),
 		}
 		if !reflect.DeepEqual(third.Messages, want) || third.Session != "" {
 			t.Errorf("the third turn was given %v in the session %q; want %v in a new session", third.Messages, third.Session, want)

@@ -232,7 +232,7 @@ type state struct {
 	// seq order.
 	open []*turn
 	// context holds the user message of every started turn as the model sees it, the model message of every
-	// model.replied and, for a failed turn, what the owner was told as a message of the assistant, of the turns the
+	// model.replied and, for a failed turn, the core's note of the failure as a user message, of the turns the
 	// summary does not reach.
 	context []entry
 	// summary is the summary of the latest context.compacted.
@@ -399,8 +399,9 @@ func (s *state) closeIfComplete(t *turn) {
 	s.open = slices.DeleteFunc(s.open, func(o *turn) bool { return o == t })
 }
 
-// finish records the turn.finished of the turn t. A started turn that failed puts what the owner is told into the
-// context as a message of the assistant, so that the model does not answer its message in a later turn; and a failed
+// finish records the turn.finished of the turn t. A started turn that failed tells the model, in the core's words and
+// not as a message of the assistant, why it failed and what the owner was sent, so that the model neither takes the
+// failure for an answer of its own that was not delivered nor answers the turn's message in a later turn; and a failed
 // turn ends the engine session, which may hold that message unanswered, so that the next call builds one from the
 // context.
 func (s *state) finish(t *turn, d finishedData) error {
@@ -411,7 +412,7 @@ func (s *state) finish(t *turn, d finishedData) error {
 	s.session = ""
 	if t.started {
 		told, _ := t.text()
-		s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.Assistant, told)})
+		s.tell(t, fmt.Sprintf("[the turn of the message above failed: %s. The owner was sent %q and no answer; none is owed for that message]", t.failure, told))
 	}
 	return nil
 }
