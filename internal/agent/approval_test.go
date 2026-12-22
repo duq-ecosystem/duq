@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -443,6 +444,40 @@ func TestPipelineSendingANewMessageClearsTheOldCardAndTellsTheModelTheOwnerDidNo
 		want := "[unanswered approval for delete_note ({\"path\":\"old.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\nactually wait, what is inside old.md?"
 		if got := lastSeen(t, eng); got != want {
 			t.Errorf("the model was given %q; want %q", got, want)
+		}
+	})
+}
+
+// unresolvable is a channel whose removal of a card's buttons fails with err, unrecorded.
+type unresolvable struct {
+	*channeltest.Channel
+	err error
+}
+
+func (c unresolvable) ResolveApproval(context.Context, string, string) error { return c.err }
+
+func TestPipelineACardThatCannotBeEditedIsClosedByTheOwnersNextMessage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, unresolvable{Channel: ch, err: errors.New("E")})
+		logged := logs(&p)
+		asked(t, p.Journal, "1-1", `{"path":"old.md"}`, "m7")
+		stop := running(t, p)
+
+		say(t, ch, message("20", "never mind"))
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if got := logged(); strings.Count(got, `"level":"ERROR","msg":"approval card not closed"`) != 1 || !strings.Contains(got, `"error":"E"`) {
+			t.Errorf("the agent logged %s; want one error approval card not closed with E", got)
+		}
+		if got, want := data(t, p.Journal, approvalDecided), []string{`{"id":"1-1","status":"unanswered"}`}; !slices.Equal(got, want) {
+			t.Errorf("the journal stores the decisions %s; want %s", got, want)
+		}
+		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
 }

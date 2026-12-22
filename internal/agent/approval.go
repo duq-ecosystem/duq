@@ -14,8 +14,8 @@ import (
 // or left unanswered, and runs an approved call.
 type approvals struct {
 	log *slog.Logger
-	// channels are the channels with approval cards by name.
-	channels map[string]channel.Approvals
+	// cards are the approval cards of the default channel, where every card is shown.
+	cards channel.Approvals
 	// execute runs an approved call: the gate's ExecuteApproved.
 	execute func(context.Context, approval.Pending) (tools.Result, error)
 	place   place
@@ -92,25 +92,13 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 }
 
 // decide clears the buttons of the card of the approval ap and appends its approval.decided as status to the turn
-// seq.
+// seq. Buttons that cannot be removed are logged: the decision is a fact of the journal, and a press on a decided
+// approval runs nothing.
 func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status decision) error {
-	cards, err := r.cards(ap.Channel)
-	if err != nil {
-		return err
-	}
-	if err := cards.ResolveApproval(ctx, ap.Address, ap.messageID); err != nil {
-		return fmt.Errorf("resolve approval %s: %w", ap.ID, err)
+	if err := r.cards.ResolveApproval(ctx, ap.Address, ap.messageID); err != nil {
+		r.log.Error("approval card not closed", "approval_id", ap.ID, "error", err)
 	}
 	return r.ledger.append(ctx, seq, record{approvalDecided, approvalDecidedData{ID: ap.ID, Status: status}})
-}
-
-// cards returns the channel of the name, which shows the cards of the approvals it holds.
-func (r *approvals) cards(name string) (channel.Approvals, error) {
-	cards, ok := r.channels[name]
-	if !ok {
-		return nil, fmt.Errorf("the channel %s of an approval does not support approvals", name)
-	}
-	return cards, nil
 }
 
 // requestEvents returns the approval.requested of the pending calls, addressed to the owner in the default channel.
@@ -128,12 +116,8 @@ func (r *approvals) requestEvents(pending []approval.Pending) []record {
 // show sends the card of every approval of the turn t not shown yet, and appends its approval.shown.
 func (r *approvals) show(ctx context.Context, t *turn) error {
 	for _, ap := range t.unshown() {
-		cards, err := r.cards(ap.Channel)
-		if err != nil {
-			return err
-		}
 		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
-		msgID, err := cards.SendApproval(ctx, ap.Address, card)
+		msgID, err := r.cards.SendApproval(ctx, ap.Address, card)
 		if err != nil {
 			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
 		}
