@@ -58,7 +58,7 @@ func TestTheRealComposeKeepsTheContainersOfTheProjectThatWasNotEntered(t *testin
 	}
 	before, files := containers(), projectFiles(t, project)
 
-	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install", "--dir", t.TempDir()) //nolint:gosec // G204: the installer the test took out of the image.
+	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install") //nolint:gosec // G204: the installer the test took out of the image.
 	cmd.Env = append(os.Environ(), "DUQ_IMAGE="+image, "COMPOSE_PROJECT_NAME="+project)
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output

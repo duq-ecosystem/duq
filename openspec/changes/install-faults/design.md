@@ -48,7 +48,7 @@ No package, port, table, secret, variable or library is added.
 
 | Package | What changes | Decision |
 |---|---|---|
-| `internal/install` | One function, called where the installer has read the configuration of the install directory and found no `.env`: it reads the names of the machine's projects through `Stack.Compose` in a step of the screen and refuses a name that is taken. The name of the variable `COMPOSE_PROJECT_NAME` becomes a constant beside the other names | D-1 |
+| `internal/install` | One function, called where the installer has read the configuration of the install directory and found no `.env`: it reads the names of the machine's projects through `Stack.Compose` in a step of the screen and refuses a name that is taken. The function and the constant of the name of the variable `COMPOSE_PROJECT_NAME` are the file `project.go` | D-1 |
 | `internal/install/screen` | The screen of the pairing has one method, `Pair`, in place of `Link` and `Wait`: the styled one prints the prompt, the link and the hint, then runs the wait's program, whose view draws the QR code above the wait's line for the size of the last `tea.WindowSizeMsg`; the plain one prints the line of the link and waits as before | D-2 |
 | `cmd/duq` | `duq pair` calls `Pair` | D-2 |
 
@@ -121,9 +121,9 @@ Lines of working Go without comments and blanks; the count before and after goes
 | Decision | Added | Removed |
 |---|---|---|
 | D-1 the function, its call, the constant | 17 | 0 |
-| D-2 `Pair`, the wait's view of the QR code by the window-size message | 30 | 22 |
+| D-2 `Pair`, the wait's view of the QR code by the window-size message | 49 | 30 |
 | D-2 the call of `cmd/duq` | 1 | 4 |
-| Total | 48 | 26 |
+| Total | 67 | 34 |
 
 Tests: about 45 lines in `internal/install` (four cases over the stack in memory, which learns to answer `ls`),
 25 in `internal/install/screen` (the wait's model told two sizes, and the tests of the link calling `Pair`), 70 in

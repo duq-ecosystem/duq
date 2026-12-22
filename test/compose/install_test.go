@@ -188,7 +188,10 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) { //nolint:parallelt
 		}
 	})
 	cmd := exec.CommandContext(t.Context(), installer(t, image, t.TempDir()), "install") //nolint:gosec // G204: the installer the test took out of the image.
-	cmd.Env = []string{"HOME=" + t.TempDir()}
+	// A new installation reads the machine's Compose projects before its first question: docker is on PATH, and the
+	// project's name is one no other test takes.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return !strings.HasPrefix(v, "PATH=") })
+	cmd.Env = append(cmd.Env, "HOME="+t.TempDir(), "COMPOSE_PROJECT_NAME="+uniqueProject(t))
 	cmd.Stdin = answers
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
