@@ -21,7 +21,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 - [x] 3.1 Test `Pipeline: A call the node does not serve is the node's answer, not a disconnect`, then `answered` as the `switch` of D-3. A status of the tunnel's end other than `Canceled`, or of no tunnel other than `Unavailable`, seen in the tests: stop and report
 - [x] 3.2 `accept` finds the older tunnel in `AllReverseTunnels`; `kept`, `mu` and the import of `sync` go. The test of `Pipeline: A second tunnel of a name closes the first` stays green
-- [ ] 3.3 `value` on `metadata.ValueFromIncomingContext`; `name` and `first` go
+- [x] 3.3 `value` on `metadata.ValueFromIncomingContext`; `name` and `first` go
 - [ ] 3.4 `link.New` takes `secrets.Store`; `Keys` goes
 
 ## 4. The name of a secret

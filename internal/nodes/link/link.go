@@ -46,7 +46,7 @@ var _ nodes.Nodes = (*Link)(nil)
 func New(keys Keys) *Link {
 	l := &Link{keys: keys}
 	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
-		AffinityKey:         func(ch grpctunnel.TunnelChannel) any { return name(ch.Context()) },
+		AffinityKey:         func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
 		OnReverseTunnelOpen: l.accept,
 	})
 	return l
@@ -61,9 +61,9 @@ func (l *Link) Service() (*grpc.ServiceDesc, any) {
 // accept closes every other tunnel of the name of ch the handler holds, and tells the node it is accepted; a tunnel
 // whose node fails that call is closed.
 func (l *Link) accept(ch grpctunnel.TunnelChannel) {
-	n := name(ch.Context())
+	n := value(ch.Context(), tunnel.NameHeader)
 	for _, older := range l.tunnels.AllReverseTunnels() {
-		if older != ch && name(older.Context()) == n {
+		if older != ch && value(older.Context(), tunnel.NameHeader) == n {
 			older.Close()
 		}
 	}
@@ -128,9 +128,8 @@ func answered(ctx context.Context, err error) error {
 // the status Unauthenticated before it reaches handler.
 func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 	ctx := ss.Context()
-	md, _ := metadata.FromIncomingContext(ctx)
-	text, bearer := strings.CutPrefix(first(md.Get(tunnel.KeyHeader)), tunnel.KeyScheme)
-	n, nameErr := nodes.ParseName(name(ctx))
+	text, bearer := strings.CutPrefix(value(ctx, tunnel.KeyHeader), tunnel.KeyScheme)
+	n, nameErr := nodes.ParseName(value(ctx, tunnel.NameHeader))
 	key, keyErr := nodes.ParseKey(text)
 	if !bearer || nameErr != nil || keyErr != nil {
 		return errRefused
@@ -148,14 +147,9 @@ func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerI
 	return handler(srv, ss)
 }
 
-// name is the name a node gave in the metadata of the stream of ctx.
-func name(ctx context.Context) string {
-	md, _ := metadata.FromIncomingContext(ctx)
-	return first(md.Get(tunnel.NameHeader))
-}
-
-// first returns the first of values, or the empty string.
-func first(values []string) string {
+// value is the first value of key in the incoming metadata of ctx, or the empty text.
+func value(ctx context.Context, key string) string {
+	values := metadata.ValueFromIncomingContext(ctx, key)
 	if len(values) == 0 {
 		return ""
 	}
