@@ -41,13 +41,16 @@ type runtime struct {
 type call struct {
 	session acp.SessionId
 	written *step.Written
-	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime writes
-	// what failed as one message chunk and ends the prompt without usage.
+	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime says so in
+	// one message chunk that begins with failureMark, and ends the prompt without usage.
 	lastChunk string
 	// counted is the usage of the prompt's model calls so far, added together as the runtime reports it after each of
 	// them, and before is what it was before the last of them.
 	counted, before dialog.Usage
 }
+
+// failureMark begins, after its white space, the message chunk in which the runtime says its model request failed.
+const failureMark = "⚠"
 
 // Process returns the runtime's process.
 func (rt *runtime) Process() *process.Process { return rt.proc }
@@ -204,7 +207,7 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 		return process.Answer{}, engine.ErrCutOff
 	case resp.StopReason == acp.StopReasonRefusal:
 		return process.Answer{}, engine.ErrRefused
-	case resp.Usage == nil && c.lastChunk != "":
+	case resp.Usage == nil && strings.HasPrefix(strings.TrimSpace(c.lastChunk), failureMark):
 		return process.Answer{}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
 	case resp.Usage == nil:
 		return process.Answer{}, engine.ErrNoUsage
@@ -217,15 +220,12 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 	}}, nil
 }
 
-// usage returns the usage the runtime reports: its input tokens leave out what it read from and wrote to its cache,
-// so the input is the three together; the cache count is its cache read tokens. A count it did not report is zero.
+// usage returns the usage the runtime reports: its input tokens leave out what it read from its cache, so the input is
+// the two together; the cache count is its cache read tokens.
 func usage(u *acp.Usage) dialog.Usage {
 	got := dialog.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
 	if u.CachedReadTokens != nil {
 		got.CacheReadInputTokens = *u.CachedReadTokens
-	}
-	if u.CachedWriteTokens != nil {
-		got.InputTokens += *u.CachedWriteTokens
 	}
 	got.InputTokens += got.CacheReadInputTokens
 	return got
