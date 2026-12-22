@@ -16,3 +16,15 @@
 ## 4. The checks
 
 - [x] 4.1 The rows of `AGENTS.md`; build, vet, linter, unit tests, `openspec validate --all --strict`
+
+## 5. The fresh reading
+
+- [ ] 5.1 `internal/tunnel` with the tunnel's metadata; `internal/nodes/link`, `internal/node` and their rules (D-6)
+- [ ] 5.2 The test of `Pipeline: The installer generates the store's key of the size it is given`, seen to fail;
+  `secretspg.KeySize`, `install.Options.StoreKeySize` (D-7)
+- [ ] 5.3 `inputKind.before`, the entries of `kinds` without field names, `turns.before` removed (D-8)
+- [ ] 5.4 `environment.Name` in `cmd/duq-node` (D-9)
+- [ ] 5.5 `install.ProgramDir` (D-10)
+- [ ] 5.6 Each rule of `.golangci.yaml` once (D-11)
+- [ ] 5.7 `A-2` of `docs/architecture.md`, the rows of `AGENTS.md`; build, vet, linter, unit, integration and stack
+  tests, `openspec validate --all --strict`
