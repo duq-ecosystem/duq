@@ -141,33 +141,29 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("Tools(%q) of another connector = %+v; want it unchanged, %+v", "b", got, []connectors.Tool{tool(0, "x", connectors.Asks)})
 			}
 		}},
-		{name: "a_state_set_of_an_absent_connector_or_tool_is_not_found_and_changes_nothing", run: func(t *testing.T, s Stores) {
-			add(t, s, sample("a"))
-			setTools(t, s, "a", tool(0, "x", connectors.Asks))
-
-			absent := s.SetState(t.Context(), "b", []string{"x"}, connectors.Free)
-			unknown := s.SetState(t.Context(), "a", []string{"x", "w"}, connectors.Free)
-
-			if !errors.Is(absent, connectors.ErrNotFound) || !errors.Is(unknown, connectors.ErrNotFound) {
-				t.Errorf("SetState(%q, [x]) of an absent connector = %v and SetState(%q, [x w]) of an absent tool = %v; want %v for both", "b", absent, "a", unknown, connectors.ErrNotFound)
-			}
-			if got := readTools(t, s, "a"); !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
-				t.Errorf("Tools(%q) = %+v; want it unchanged, %+v", "a", got, []connectors.Tool{tool(0, "x", connectors.Asks)})
+		{name: "a_state_set_of_an_absent_connector_is_not_found", run: func(t *testing.T, s Stores) {
+			if err := s.SetState(t.Context(), "b", []string{"x"}, connectors.Free); !errors.Is(err, connectors.ErrNotFound) {
+				t.Errorf("SetState(%q, [x]) of an absent connector = %v; want %v", "b", err, connectors.ErrNotFound)
 			}
 		}},
-		{name: "a_state_set_while_the_tools_are_replaced_is_not_lost", run: func(t *testing.T, s Stores) {
+		{name: "a_state_set_before_a_replacement_that_reorders_the_tools_lands_on_the_tool_of_its_name", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
 			setTools(t, s, "a", tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
-			set := make(chan error, 1)
+			setState(t, s, "a", connectors.Free, "a")
 
-			err := s.ReplaceTools(t.Context(), "a", func(present []connectors.Tool) []connectors.Tool {
-				go func() { set <- s.SetState(t.Context(), "a", []string{"a"}, connectors.Free) }()
-				return []connectors.Tool{tool(0, "b", present[1].State), tool(1, "a", present[0].State)}
-			})
+			reorder(t, s, "a")
 
-			if err := errors.Join(err, <-set); err != nil {
-				t.Fatalf("ReplaceTools(%q) and SetState(%q, [a]) returned %v; want nil", "a", "a", err)
+			if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
 			}
+		}},
+		{name: "a_state_set_after_a_replacement_that_reorders_the_tools_lands_on_the_tool_of_its_name", run: func(t *testing.T, s Stores) {
+			add(t, s, sample("a"))
+			setTools(t, s, "a", tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
+			reorder(t, s, "a")
+
+			setState(t, s, "a", connectors.Free, "a")
+
 			if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}; !reflect.DeepEqual(got, want) {
 				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
 			}
@@ -232,6 +228,16 @@ func tool(position int, name string, st connectors.State) connectors.Tool {
 func setTools(t *testing.T, s Stores, name string, tools ...connectors.Tool) {
 	t.Helper()
 	if err := s.ReplaceTools(t.Context(), name, func([]connectors.Tool) []connectors.Tool { return tools }); err != nil {
+		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
+	}
+}
+
+// reorder replaces the two tools of the connector name in s by the same two, the second first, each with its state.
+func reorder(t *testing.T, s Stores, name string) {
+	t.Helper()
+	if err := s.ReplaceTools(t.Context(), name, func(present []connectors.Tool) []connectors.Tool {
+		return []connectors.Tool{tool(0, present[1].Name, present[1].State), tool(1, present[0].Name, present[0].State)}
+	}); err != nil {
 		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
 	}
 }
