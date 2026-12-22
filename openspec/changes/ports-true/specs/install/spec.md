@@ -36,18 +36,22 @@ error naming the path.
 
 ### Requirement: The packages internal/provision and internal/publicaddress
 
-`internal/provision` SHALL hold the use cases of the commands the installer runs in a container: `Credential`, the
-one read of a channel's kept credential, with `CredentialAccepted` and `KeepCredential`; `NodeKey`, which keeps
-`Key.Hash` of a `nodes.Key` under `secrets.Node` of a `nodes.Name` and checks nothing; and `SignIn`, repeated after
-a refusal. It SHALL import the standard library, `internal/secrets`, `internal/nodes` and
-`internal/engine/adapter`; `cmd/duq` and the tests of `internal/engine/native` and `internal/engine/claude` alone
-import it. `internal/publicaddress` SHALL hold `Valid(address string) bool` on the standard library only, for
-`cmd/duq` and `internal/install`.
+`internal/provision` SHALL hold the use cases of the commands the installer runs in a container. It SHALL import
+the standard library, `internal/secrets`, `internal/nodes` and `internal/engine/adapter`, and only `cmd/duq` and the
+tests of `internal/engine/native` SHALL import it. `internal/publicaddress` SHALL hold `Valid(address string) bool`
+on the standard library only, for `cmd/duq` and `internal/install`.
 
 #### Scenario: Pipeline: The core does not import the installer for its own configuration
 - **WHEN** the core reads `DUQ_PUBLIC_URL=https://duq.example/x`
 - **THEN** it refuses the value by `publicaddress.Valid`, and no file of `cmd/duq` that runs the core imports
   `internal/install`
+
+## ADDED Requirements
+
+### Requirement: The use cases of internal/provision
+`provision.Credential` SHALL be the one read of a channel's kept credential, for `CredentialAccepted`,
+`KeepCredential` and the core. `NodeKey` SHALL keep `Key.Hash` of a `nodes.Key` under `secrets.Node` of a
+`nodes.Name` and check nothing. `SignIn` SHALL ask again after a refusal.
 
 #### Scenario: Pipeline: The core and the status read the channel's credential by one function
 - **GIVEN** a store in memory without a credential of the default channel, and then with one

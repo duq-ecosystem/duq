@@ -37,11 +37,11 @@ first SHALL be the context's error.
 
 ### Requirement: node-link is built of these packages
 
-The capability SHALL be built of: `internal/nodes`, the port; `internal/nodes/link`, its adapter, the core's side of
-the tunnels; `internal/nodes/nodestest`, the contract and the nodes in memory; `internal/tunnel`, the metadata of a
-tunnel; `internal/node`, the node's application; `internal/node/host`, the node's side of the machine;
-`cmd/duq-node`, the node's composition root; and `NodeService` of `proto/duq/node/v1/node.proto`. `cmd/duq`
-registers the link's service on the node listener with the link's interceptor.
+The capability SHALL be built of `internal/nodes`, the port; `internal/nodes/link`, its adapter;
+`internal/nodes/nodestest`, the contract and the nodes in memory; `internal/tunnel`; `internal/node`, the node's
+application; `internal/node/host`, its side of the machine; `cmd/duq-node`; and `NodeService` of
+`proto/duq/node/v1/node.proto`. `cmd/duq` SHALL register the link's service on the node listener with the link's
+interceptor.
 
 #### Scenario: Pipeline: The linter holds the imports of the packages of node-link
 - **WHEN** the linter runs over the repository
@@ -50,11 +50,11 @@ registers the link's service on the node listener with the link's interceptor.
 
 ### Requirement: The packages internal/nodes and internal/nodes/link
 
-`internal/nodes` SHALL import the standard library only and hold the port, its errors, `KeyDigits` and the values
-`Name` and `Key`. `internal/nodes/link` SHALL import the standard library, `internal/nodes`, `internal/secrets`,
-`internal/tunnel`, `internal/gen`, gRPC and `github.com/jhump/grpctunnel`; it takes `secrets.Store`, declares no
-interface and keeps no registry of tunnels beside the library's. Only `cmd/duq` and the tests of `internal/node`
-SHALL import it. `internal/nodes/nodestest` SHALL be imported by test files only.
+`internal/nodes` SHALL import the standard library only and hold the port, its errors, `KeyDigits`, `Name` and
+`Key`. `internal/nodes/link` SHALL import the standard library, `internal/nodes`, `internal/secrets`,
+`internal/tunnel`, `internal/gen`, gRPC and `grpctunnel`, take `secrets.Store`, declare no interface and keep no
+registry of tunnels; only `cmd/duq` and the tests of `internal/node` SHALL import it, and only test files
+`internal/nodes/nodestest`.
 
 #### Scenario: Pipeline: The link is imported by the core's composition root alone
 - **WHEN** a file outside `cmd/duq`, a test of `internal/api` among them, imports `internal/nodes/link`, or a file
@@ -63,11 +63,11 @@ SHALL import it. `internal/nodes/nodestest` SHALL be imported by test files only
 
 ### Requirement: The packages internal/node and cmd/duq-node
 
-`internal/node` SHALL hold the node's answers and the loop of its tunnel; it SHALL import the standard library
-without `os`, `os/exec`, `net` and `syscall`, `internal/gen`, `internal/nodes`, `internal/tunnel`, gRPC, `grpctunnel`
-and `github.com/cenkalti/backoff/v5`. `cmd/duq-node`, its one importer, SHALL hold `main.go` and `node.go`: the
-configuration, the connection and the wiring. It imports `internal/node`, `internal/node/host`, `internal/nodes`,
-`internal/environment`, `internal/programs` and `internal/version`.
+`internal/node` SHALL hold the node's answers and the loop of its tunnel, and import the standard library without
+`os`, `os/exec`, `net` and `syscall`, `internal/gen`, `internal/nodes`, `internal/tunnel`, gRPC, `grpctunnel` and
+`backoff/v5`. `cmd/duq-node`, its one importer, SHALL hold the configuration, the connection and the wiring, and
+import `internal/node`, `internal/node/host`, `internal/nodes`, `internal/environment`, `internal/programs` and
+`internal/version`.
 
 #### Scenario: Pipeline: The node's composition root imports nothing of the core
 - **WHEN** a file of `cmd/duq-node` imports a package of `internal` other than the six named here

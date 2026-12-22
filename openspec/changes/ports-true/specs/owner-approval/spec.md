@@ -6,6 +6,11 @@ application builds the real gate over the tools in memory. `internal/agent` impo
 **Migration**: `The application holds the gate itself` keeps what the application asks of the gate and the scenario
 of the identifiers.
 
+### Requirement: The port approval.Recorder
+**Reason**: `Record` returns no error any more, so its scenario `Pipeline: A recorder that fails fails the call` has
+no subject.
+**Migration**: `The port approval.Recorder records without failing` holds the port and its scenario.
+
 ## ADDED Requirements
 
 ### Requirement: The application holds the gate itself
@@ -25,6 +30,19 @@ recorder it is given, each named by the function of identifiers it is given; and
 - **WHEN** the owner asks Duq for an action whose tool has consequences and presses `Approve` on its card
 - **THEN** the card's buttons are removed, the action runs once, and the owner receives Duq's answer
 
+### Requirement: The port approval.Recorder records without failing
+The gate SHALL record a pending call through `approval.Recorder`, whose `Record(p Pending)` is given the frozen
+call: its identifier, the tool, the card's description and the arguments. `Record` SHALL take no context and return
+nothing: recording is an append to the step's own list, which cannot fail. `Pending` is no stored form and carries
+no JSON names: the journal's form is declared in `internal/agent/events.go`.
+
+#### Scenario: Pipeline: A call with consequences is recorded frozen and its provider is not called
+- **GIVEN** a gate with a recorder of the test, wrapping a provider that offers `delete_note` (`Consequences` true)
+- **WHEN** `Call` is invoked for `delete_note` with `{ "path" : "old.md" }`
+- **THEN** the recorder holds one `Pending` of `delete_note` with the arguments `{"path":"old.md"}` and the
+  identifier the function of identifiers gave, the provider is called zero times, and the result is
+  `Confirmation requested from the owner in the chat; the action has not run yet.`
+
 ## MODIFIED Requirements
 
 ### Requirement: The package internal/approval
@@ -38,16 +56,3 @@ both.
 - **WHEN** `golangci-lint run` runs in the pipeline
 - **THEN** it passes, and a non-test file of `internal/approval` that imports another package of this module than
   `internal/tools`, or that calls `panic`, fails it
-
-### Requirement: The port approval.Recorder
-The gate SHALL record a pending call through `approval.Recorder`, whose `Record(p Pending)` is given the frozen
-call: its identifier, the tool, the card's description and the arguments. `Record` SHALL take no context and return
-nothing: recording is an append to the step's own list, which cannot fail. `Pending` is no stored form and carries
-no JSON names: the journal's form is declared in `internal/agent/events.go`.
-
-#### Scenario: Pipeline: A call with consequences is recorded frozen and its provider is not called
-- **GIVEN** a gate with a recorder of the test, wrapping a provider that offers `delete_note` (`Consequences` true)
-- **WHEN** `Call` is invoked for `delete_note` with `{ "path" : "old.md" }`
-- **THEN** the recorder holds one `Pending` of `delete_note` with the arguments `{"path":"old.md"}` and the
-  identifier the function of identifiers gave, the provider is called zero times, and the result is
-  `Confirmation requested from the owner in the chat; the action has not run yet.`
