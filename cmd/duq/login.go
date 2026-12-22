@@ -9,10 +9,13 @@ import (
 	"log/slog"
 	"os/exec"
 
+	"github.com/duq-ecosystem/duq/internal/credentials/file"
+	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 	"github.com/duq-ecosystem/duq/internal/provision"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // loginCommand declares the flag --status of the command login.
@@ -95,4 +98,62 @@ func runtimeError(err error, command string) error {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineCommand }), err)
 	}
 	return err
+}
+
+// signInPlace is where the sign-in of an engine is kept.
+type signInPlace int
+
+const (
+	// keptNowhere is the place of an adapter that keeps nothing of its sign-in.
+	keptNowhere signInPlace = iota
+	// keptInDir is the file of the engine's directory.
+	keptInDir
+	// keptInStore is the row of the engine in the store of secrets.
+	keptInStore
+)
+
+// credentials returns where the sign-in of adapter is kept: nowhere for an adapter that keeps nothing, the file of the
+// engine's directory for an adapter with a runtime, the store of secrets for any other.
+func credentials(adapter engineadapter.Adapter) signInPlace {
+	switch {
+	case !adapter.Credentials:
+		return keptNowhere
+	case adapter.Runtime:
+		return keptInDir
+	}
+	return keptInStore
+}
+
+// at returns the sign-in kept at the place for the engine named name: in the directory dir, or in store.
+func (place signInPlace) at(name, dir string, store secrets.Store) engineadapter.Credentials {
+	switch place {
+	case keptInDir:
+		return dirCredentials{file.New(dir)}
+	case keptInStore:
+		return credentialsstore.New(store, name)
+	case keptNowhere:
+	}
+	return nil
+}
+
+// dirCredentials is the sign-in kept in the file of the engine's directory, whose errors name DUQ_ENGINE_DIR.
+type dirCredentials struct{ file *file.Credentials }
+
+func (c dirCredentials) Load(ctx context.Context) (string, bool, error) {
+	secret, ok, err := c.file.Load(ctx)
+	return secret, ok, dirError(err)
+}
+
+func (c dirCredentials) Save(ctx context.Context, secret string) error {
+	return dirError(c.file.Save(ctx, secret))
+}
+
+func (c dirCredentials) Remove(ctx context.Context) error { return dirError(c.file.Remove(ctx)) }
+
+// dirError names DUQ_ENGINE_DIR in err, an error of the engine's directory.
+func dirError(err error) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineDir }), err)
+	}
+	return nil
 }
