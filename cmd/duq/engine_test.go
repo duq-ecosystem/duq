@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/models"
 )
 
 // runtimeEngine returns the name of a registered engine adapter with a runtime.
@@ -89,6 +91,26 @@ func TestEngineRefusesAnEngineWithoutARuntime(t *testing.T) {
 				t.Errorf("duq engine with DUQ_ENGINE=%s left %+v; want %+v", name, r, want)
 			}
 		})
+	}
+}
+
+// Native engine names the model of the configuration.
+func TestEveryEngineIsConfiguredWithTheModelTheTableNamesForTheLevelDefault(t *testing.T) {
+	t.Parallel()
+	table, err := models.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := coreProgram(t, closedOutside(t), "", "rev", with(coreEnvironment(t), "DUQ_ENGINE_URL", "http://provider.invalid"))
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := p.engineConfig(name, RuntimeConfig{}, adapter, slog.New(slog.DiscardHandler))
+		if want := table[models.Default][name]; err != nil || cfg.Model != want {
+			t.Errorf("the configuration of the engine %s names the model %q, %v; want %q, nil", name, cfg.Model, err, want)
+		}
 	}
 }
 

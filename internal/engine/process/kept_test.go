@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -73,6 +74,37 @@ func TestARuntimeThatExitedIsStartedAgain(t *testing.T) {
 	if err := k.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Engine ends a call at the time limit.
+func TestAStepThatOutlastsItsTimeLimitStopsTheRuntimeAndTheNextStepIsAnswered(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		k := kept(adapter.Config{Timeout: time.Second, Log: slog.New(slog.DiscardHandler)})
+		var silent *runtime
+		_, err := k.Run(t.Context(), engine.Request{}, func(ctx context.Context, _ mcpbridge.Offer, _ *step.Written) (process.Answer, error) {
+			var startErr error
+			silent, startErr = runningFor(k, "a")
+			<-ctx.Done()
+			return process.Answer{}, errors.Join(startErr, ctx.Err())
+		})
+		if !errors.Is(err, engine.ErrTimeout) || silent == nil || silent.proc.Running() {
+			t.Fatalf("Run of a step that never answers = %v with the runtime %p; want %v and the runtime stopped", err, silent, engine.ErrTimeout)
+		}
+		var next *runtime
+		reply, err := k.Run(t.Context(), engine.Request{}, func(_ context.Context, _ mcpbridge.Offer, written *step.Written) (process.Answer, error) {
+			var startErr error
+			next, startErr = runningFor(k, "a")
+			written.Text("Hello.")
+			return process.Answer{Usage: dialog.Usage{InputTokens: 3, OutputTokens: 1}}, startErr
+		})
+		if err != nil || reply.Message.Text() != "Hello." || next == silent {
+			t.Errorf("Run of the next step = %+v, %v on the runtime %p; want Hello. from a runtime other than %p", reply, err, next, silent)
+		}
+		if err := k.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {

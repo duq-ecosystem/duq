@@ -87,6 +87,17 @@ func TestAMessageOfTheHistoryCannotCloseItsElement(t *testing.T) {
 	}
 }
 
+// Engine takes user messages in a row.
+func TestUserMessagesInARowAreEachGivenToAFreshSession(t *testing.T) {
+	t.Parallel()
+	req := engine.Request{Messages: []dialog.Message{
+		dialog.TextMessage(dialog.User, "My word is tea."), dialog.TextMessage(dialog.User, "What is my word?"),
+	}}
+	if got, want := transcript.Prompt(req, true), []string{"My word is tea.", "What is my word?"}; !slices.Equal(got, want) {
+		t.Errorf("Prompt(req, true) = %q; want %q", got, want)
+	}
+}
+
 func TestAKeptSessionIsGivenOnlyTheMessagesAfterTheLastAnswer(t *testing.T) {
 	t.Parallel()
 	if got := transcript.Prompt(textOnly, false); !slices.Equal(got, []string{"next"}) {

@@ -654,6 +654,30 @@ type refusalsShown struct{ enginetest.Dialogue }
 
 func (*refusalsShown) Refused(context.Context, string) error { return nil }
 
+// errInterrupted is the error of a question the owner ended with Ctrl-C.
+var errInterrupted = errors.New("interrupted")
+
+// interruptedAtTheQuestion is the sign-in screen of the owner who presses Ctrl-C at the question.
+type interruptedAtTheQuestion struct{ refusalsShown }
+
+func (*interruptedAtTheQuestion) Ask(context.Context, string) (string, error) {
+	return "", errInterrupted
+}
+
+// An interrupted sign-in leaves nothing behind.
+func TestAnInterruptedSignInKeepsNothingAndAsksTheProviderNothing(t *testing.T) {
+	t.Parallel()
+	kept, p := &savedKeys{}, &provider{}
+
+	err := provision.SignIn(t.Context(), &interruptedAtTheQuestion{}, func(ctx context.Context, d adapter.Dialogue) error {
+		return native.Login(ctx, config(p, kept), d)
+	})
+
+	if !errors.Is(err, errInterrupted) || len(kept.saved) != 0 || len(p.requests) != 0 {
+		t.Errorf("SignIn() = %v, saved %q after %d requests; want %v, nothing saved and no request", err, kept.saved, len(p.requests), errInterrupted)
+	}
+}
+
 // Pipeline: A refused key is not kept.
 func TestARefusedKeyIsNotKept(t *testing.T) {
 	t.Parallel()
