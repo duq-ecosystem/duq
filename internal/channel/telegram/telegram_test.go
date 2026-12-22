@@ -423,12 +423,13 @@ func TestTheCredentialCheckNamesAnAbsentAddressOnce(t *testing.T) {
 }
 
 // received is what a run of Receive gave: the error it returned, what reached accept, the methods in their order with
-// accept among them, and the calls.
+// accept among them, the calls, and what the channel logged.
 type received struct {
 	err      error
 	accepted []channel.Inbound
 	events   []string
 	calls    []call
+	logged   string
 }
 
 // receive runs Receive while Telegram delivers updates by the first getUpdates and none by the second, which ends the
@@ -457,6 +458,8 @@ func receive(t *testing.T, refusal error, answer func(method string) (int, strin
 		}
 		return polls(method)
 	})
+	var logged strings.Builder
+	c.log = slog.New(slog.NewJSONHandler(&logged, nil))
 	r.err = c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -465,6 +468,7 @@ func receive(t *testing.T, refusal error, answer func(method string) (int, strin
 		return refusal
 	})
 	r.calls = rec.Calls()
+	r.logged = logged.String()
 	return r
 }
 
@@ -501,6 +505,8 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 		events   []string
 		// ended is what the error of Receive holds; empty for a run that ends with the context.
 		ended string
+		// logged is what the log holds once; empty for nothing.
+		logged string
 	}{
 		{name: "Pipeline_A_press_is_handed_over_under_the_identifier_of_its_callback_query", update: press("ap:7-1:1"), events: handed,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
@@ -512,8 +518,8 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		{name: "not_accepted", update: press("ap:7-2:0"), refusal: errors.New("journal down"), events: []string{"getUpdates", "accept"},
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}, ended: "journal down"},
-		{name: "another_error_of_the_acknowledgement", update: press("ap:7-1:1"), answer: failed,
-			events: []string{"getUpdates", "accept", "answerCallbackQuery"}, ended: "answerCallbackQuery",
+		{name: "Pipeline_A_press_whose_acknowledgement_fails_is_confirmed_and_the_failure_logged", update: press("ap:7-1:1"), answer: failed,
+			events: handed, logged: `"level":"ERROR","msg":"telegram press not acknowledged"`,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		{name: "group_chat", update: ignored(&telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}), events: passed},
 		{name: "missing_message", update: ignored(&telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}), events: passed},
@@ -528,6 +534,9 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 			r := receive(t, c.refusal, c.answer, c.update)
 			if c.ended == "" && r.err != nil || c.ended != "" && (r.err == nil || !strings.Contains(r.err.Error(), c.ended)) {
 				t.Errorf("Receive returned %v; want an error that holds %q, or nil for none", r.err, c.ended)
+			}
+			if c.logged != "" && strings.Count(r.logged, c.logged) != 1 {
+				t.Errorf("Receive logged %s; want %s once", r.logged, c.logged)
 			}
 			if !reflect.DeepEqual(r.accepted, c.accepted) || !reflect.DeepEqual(r.events, c.events) {
 				t.Errorf("Receive gave accept %+v in the order %v; want %+v in the order %v", r.accepted, r.events, c.accepted, c.events)

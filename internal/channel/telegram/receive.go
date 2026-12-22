@@ -31,7 +31,7 @@ func private(m *telego.Message) bool {
 
 // Receive receives updates by long polling until ctx ends, and hands every private message and private approval
 // or choice callback query to accept. An update is confirmed to Telegram, by the offset of the next call, only after accept
-// returned nil (and, for a callback query, after answerCallbackQuery succeeded). A failed call is repeated with the
+// returned nil. A failed call is repeated with the
 // same offset after a growing pause; a call whose token Telegram rejects ends Receive with an error.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
@@ -86,8 +86,9 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 }
 
 // takeCallback handles one callback query update: valid approval button presses and choice button presses in private
-// chats are handed to accept and acknowledged only after accept returns nil, a refusal of the acknowledgement as too
-// old counting as success; all other callback queries are ignored.
+// chats are handed to accept and acknowledged only after accept returns nil; a failed acknowledgement is logged, as
+// the press is in the journal and the acknowledgement only stops the button's spinner. All other callback queries are
+// ignored.
 func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
 	if cq.Message == nil || cq.From.ID == 0 || cq.Message.GetChat().Type != telego.ChatTypePrivate {
 		c.log.Info("update ignored", "update_id", updateID)
@@ -111,11 +112,10 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	if err := accept(ctx, in); err != nil {
 		return err
 	}
-	err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-	if err == nil || badRequest(err, "query is too old") {
-		return nil
+	if err := c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID}); err != nil {
+		c.log.Error("telegram press not acknowledged", "error", err)
 	}
-	return err
+	return nil
 }
 
 // command returns the name of the command m begins with and the words of its text after the command: Telegram marks

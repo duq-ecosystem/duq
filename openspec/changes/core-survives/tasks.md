@@ -15,7 +15,7 @@ is carried over unchanged already has its test.
 - [x] 2.3 `Pipeline: A long poll is not cut at the bound of a call`
 - [x] 2.4 `Pipeline: A number of the Telegram adapter that is not above zero is refused by its name`: the seventh integer
 - [x] 2.5 `Pipeline: Two messages that arrive under one update identifier are two inputs` and `Pipeline: A press is handed over under the identifier of its callback query` (D-10)
-- [ ] 2.6 `Pipeline: A press whose acknowledgement fails is confirmed and the failure logged` (D-11); remove the branch of `query is too old` and the test of the unconfirmed update
+- [x] 2.6 `Pipeline: A press whose acknowledgement fails is confirmed and the failure logged` (D-11); remove the branch of `query is too old` and the test of the unconfirmed update
 - [ ] 2.7 `Pipeline: A thought of characters written as entities stays inside the limit` and `Pipeline: The thinking is cut only at Telegram's limit` with the whole draft counted (D-12)
 - [ ] 2.8 `Pipeline: A draft that names a price gains no dollar sign`
 - [ ] 2.9 Remove the cut of a card's description; make `cutText` and `cutMarkdown` one loop; state the contracts of `Inbound.ID` and `ApprovalCard.ID` in the port's comments; remove `channeltest.Choices`
