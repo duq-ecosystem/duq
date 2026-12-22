@@ -87,9 +87,8 @@ the row and in the rule. The rule `application-tests` SHALL NOT exist.
 #### Scenario: Pipeline: The tests named in a row still import what the row names
 - **WHEN** the linter runs over the repository
 - **THEN** it is green with the tests of `internal/node` importing `internal/nodes/link`, the tests of
-  `internal/discovery` importing `internal/approval`, the tests of `internal/engine/native` and
-  `internal/engine/claude` importing `internal/provision`, and the tests of `internal/install/screen` importing
-  `internal/engine/adapter`
+  `internal/discovery` importing `internal/approval`, the tests of `internal/engine/native` importing
+  `internal/provision`, and the tests of `internal/install/screen` importing `internal/engine/adapter`
 
 ### Requirement: The session of a runtime is an opaque value of the engine port
 

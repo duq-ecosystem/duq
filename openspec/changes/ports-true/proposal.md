@@ -152,7 +152,7 @@ Each is the answer this change is written with; the owner may overturn any befor
    the parser of `internal/nodes` and the five functions of `internal/secrets` do.
 6. **Tests that reach across by a scenario's demand stay, and the row says so**: the tests of `internal/node` join
    the node to the real link; the tests of `internal/discovery` run it over the real gate; the tests of
-   `internal/engine/native` and `internal/engine/claude` run their sign-in through `provision.SignIn`; the tests of
+   `internal/engine/native` run its sign-in through `provision.SignIn`; the tests of
    `internal/install/screen` name `adapter.RefusalError`.
 7. **The linter's rules for tests are one rule a package**, thirty-five rules of three lines, 106 lines of
    `.golangci.yaml` against the 33 of `application-tests` removed. A rule a group of packages would be shorter and would let the tests of one member import
