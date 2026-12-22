@@ -135,7 +135,7 @@ func decoded(t *testing.T, s string) any {
 func TestPipelineATextIsSentAsItsMarkdown(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, sentMessages())
-	if err := c.Send(t.Context(), "4242", "Here is **bold** text"); err != nil {
+	if _, err := c.Send(t.Context(), "4242", "Here is **bold** text", 0); err != nil {
 		t.Fatalf("Send(%q, %q) = %v; want nil", "4242", "Here is **bold** text", err)
 	}
 	calls := r.Calls()
@@ -595,12 +595,15 @@ func markdownOf(t *testing.T, calls []call) []string {
 	return texts
 }
 
-// sent returns the Markdown of each rich message Send posts for text.
+// sent returns the Markdown of each rich message Send posts for text, asked for one message after another.
 func sent(t *testing.T, text string) []string {
 	t.Helper()
 	c, r := recording(t, sentMessages())
-	if err := c.Send(t.Context(), "4242", text); err != nil {
-		t.Fatalf("Send(%q, %q) = %v; want nil", "4242", text, err)
+	for part, more := 0, true; more; part++ {
+		var err error
+		if more, err = c.Send(t.Context(), "4242", text, part); err != nil {
+			t.Fatalf("Send(%q, %q, %d) = %v; want nil", "4242", text, part, err)
+		}
 	}
 	return markdownOf(t, r.Calls())
 }
