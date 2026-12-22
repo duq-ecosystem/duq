@@ -22,9 +22,12 @@ type Client struct {
 }
 
 // New returns the client of the registry at base, reached through transport, that asks a search for at most limit
-// servers and bounds each request by timeout.
-func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
-	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit}
+// servers and bounds each request by timeout; it refuses a nil transport.
+func New(transport http.RoundTripper, base string, limit int, timeout time.Duration) (*Client, error) {
+	if transport == nil {
+		return nil, errors.New("the registry's client has no transport")
+	}
+	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit}, nil
 }
 
 // Search returns the active servers of the registry whose name has the words.

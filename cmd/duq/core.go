@@ -116,17 +116,23 @@ type ConnectorsConfig struct {
 func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.ToolStore, keys secrets.Store,
 	transport http.RoundTripper, signIns *manager.SignIns, publicURL string, notify func(ctx context.Context, text string),
 	log *slog.Logger,
-) *manager.Manager {
+) (*manager.Manager, error) {
 	timeout := c.Timeout.Duration()
+	servers, err := mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log)
+	if err != nil {
+		return nil, err
+	}
+	catalogue, err := connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout)
+	if err != nil {
+		return nil, err
+	}
 	return manager.New(manager.Dependencies{
-		Store: store, ToolStore: toolStore,
-		Servers:  mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log),
-		Registry: connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout),
+		Store: store, ToolStore: toolStore, Servers: servers, Registry: catalogue,
 		Featured: featured(), Keys: keys, SignIns: signIns, Notify: notify,
 	}, manager.Config{
 		PublicURL: publicURL, SignInStart: timeout, SignInTimeout: c.SignInTimeout.Duration(),
 		Tools: int(c.ToolsLimit), Text: int(c.TextLimit),
-	})
+	}), nil
 }
 
 // discovery returns the discovery of tools, which gives the model the tools of a turn, with the limits the
@@ -231,7 +237,10 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 	}
 	s := &server{log: log, db: db, ch: ch, engine: eng, nodes: link.New(store), revision: p.revision, publicURL: string(cfg.URL)}
 	s.signIns = manager.NewSignIns(ctx)
-	connected := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.notify, log)
+	connected, err := cfg.manager(db.connectors, db.connectorTools, store, p.open.connectors, s.signIns, string(cfg.URL), s.notify, log)
+	if err != nil {
+		return nil, errors.Join(err, eng.Close())
+	}
 	provider, err := manager.NewProvider(connected)
 	if err != nil {
 		return nil, errors.Join(err, eng.Close())

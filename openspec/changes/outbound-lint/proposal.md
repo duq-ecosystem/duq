@@ -23,10 +23,13 @@ core), `internal/engine/mcpbridge/bridge.go` (the loopback listener of a runtime
   `adapter.Config` gains `Listen`, which `cmd/duq` sets to the listen of its `outside.go` for an adapter with a
   runtime; the adapters `claude` and `antigravity` give it to `Loopback`.
 - `docs/architecture.md` (`A-3`) and `AGENTS.md` state the rule.
-- Not decided here (`design.md`, D-5): the readiness dial of `internal/node/host`, which the rule refuses, while the
-  import rule of `cmd/duq-node` refuses `net` there (`A-2`).
+- The node's notification of readiness to systemd's socket stays in `internal/node/host/readiness.go`, the node's
+  side of its own machine (`A-2`), and the rule excludes that one file by its path (D-5).
+- The client of the MCP servers, the client of the MCP Registry and the Telegram bot refuse a nil transport with an
+  error, which the core returns at start (D-6); `mcp.New` and `registry.New` return an error.
 
-No behaviour changes: the same dialers and listeners open the same addresses; only the file that names them moves.
+No other behaviour changes: the same dialers and listeners open the same addresses; only the file that names them
+moves.
 
 ## Capabilities
 
@@ -37,15 +40,20 @@ None.
 ### Modified Capabilities
 
 - `foundation`: the requirement of `cmd/duq/outside.go` names the gRPC client of the engine port; a new requirement
-  says that only a program's `outside.go` opens a connection or a listener, held by the linter.
+  says that only a program's `outside.go` opens a connection or a listener, held by the linter; another, that a
+  client of a given transport refuses a nil one.
 
 ## Impact
 
 Stored: nothing; no table. Configuration: no variable. Dependencies: none added, none removed; forbidigo is already
 enabled. Code: `.golangci.yaml`, `cmd/duq/outside.go`, `cmd/duq/engine.go`, `cmd/duq/core.go`,
 `cmd/duq-node/outside.go` (new), `cmd/duq-node/node.go`, `internal/engine/adapter`, `internal/engine/mcpbridge`,
-`internal/engine/claude`, `internal/engine/antigravity`, `docs/architecture.md`, `AGENTS.md`.
+`internal/engine/claude`, `internal/engine/antigravity`, `internal/connectors/mcp`, `internal/connectors/registry`,
+`internal/channel/telegram`, `docs/architecture.md`, `AGENTS.md`.
 
 Deliberately absent: no checker program of our own; no new linter; no `nolint` directive; no change of which
 dialer refuses a non-public address; no change of the rule of unit tests (`A-14`), which keeps holding the tests and
-their doubles. What the linter cannot see is stated in `design.md` (D-3) and is not covered by any other mechanism.
+their doubles. Outside the linter remain (D-3): a literal `http.Client{}` without the field `Transport` in a file
+other than an `outside.go`, which no maintained linter of golangci-lint expresses; the default clients inside
+libraries; the programs run by `os/exec`. `native.New` keeps no refusal of a nil transport: its signature is the
+declaration `adapter.Adapter.New`, which this change does not alter (D-6).

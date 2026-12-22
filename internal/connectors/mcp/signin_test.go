@@ -95,7 +95,7 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 
 func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, resultLimit, bodyLimit, discard)
 	var link, given string
 	kept := &grants{}
 	fetch := func(_ context.Context, l, state string) (connectors.Authorization, error) {
@@ -130,7 +130,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}
-	c := New(handlerTransport{t: t, handler: protected(t, a, false)}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: protected(t, a, false)}, resultLimit, bodyLimit, discard)
 	var link string
 	fetch := func(_ context.Context, l, state string) (connectors.Authorization, error) {
 		link = l
@@ -151,7 +151,7 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}
-	c := New(handlerTransport{t: t, handler: protected(t, a, true)}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
 	kept := &grants{}
 	oauth := expired("https://auth.test/token")
 	oauth.Grants, kept.kept = kept, []json.RawMessage{oauth.Grant}
@@ -174,7 +174,7 @@ func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.
 func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
+		c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, resultLimit, bodyLimit, discard)
 		kept := &grants{}
 		fetch := func(_ context.Context, _, state string) (connectors.Authorization, error) {
 			return connectors.Authorization{Code: "code", State: state}, nil
@@ -198,7 +198,7 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
+		c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, resultLimit, bodyLimit, discard)
 		fetch := func(ctx context.Context, _, state string) (connectors.Authorization, error) {
 			wait, cancel := context.WithTimeout(ctx, 2*timeout)
 			defer cancel()
@@ -219,7 +219,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 
 func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, resultLimit, bodyLimit, discard)
 	refused := errors.New("refused")
 	fetches := 0
 	kept := &grants{}
@@ -251,7 +251,7 @@ func TestPipelineATokenEndpointThatNamesAnErrorEndsTheSignInAsARefusal(t *testin
 			t.Error(err)
 		}
 	})
-	c := New(handlerTransport{t: t, handler: mux}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 	kept := &grants{}
 
 	_, err := c.SignIn(t.Context(), connectors.Server{
@@ -326,7 +326,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	c := New(handlerTransport{t: t, handler: mux}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
 	_, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://refusing.test/token")})
@@ -338,7 +338,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 
 func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
-	c := New(downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, resultLimit, bodyLimit, discard)
 
 	_, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})
@@ -359,8 +359,8 @@ func (g failingGrants) Renew(context.Context, func(json.RawMessage) (json.RawMes
 
 func TestPipelineARenewalTheStoreFailsIsTheCallsError(t *testing.T) {
 	t.Parallel()
-	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})},
-		timeout, resultLimit, bodyLimit, discard)
+	c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})},
+		resultLimit, bodyLimit, discard)
 	broken := errors.New("the store is broken")
 	oauth := expired("https://auth.test/token")
 	oauth.Grants = failingGrants{err: broken}

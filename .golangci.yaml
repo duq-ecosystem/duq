@@ -1097,8 +1097,9 @@ linters:
         linters:
           - forbidigo
         text: http\.DefaultTransport
-      # The programs' outside.go, and the tests with their doubles, which the rule of A-14 holds.
-      - path: (^cmd/[^/]+/outside\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)
+      # The programs' outside.go, the node's notification of readiness to systemd's socket on its own machine (A-2),
+      # and the tests with their doubles, which the rule of A-14 holds.
+      - path: (^cmd/[^/]+/outside\.go$|^internal/node/host/readiness\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)
         linters:
           - forbidigo
         text: in its outside\.go alone

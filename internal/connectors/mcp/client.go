@@ -34,9 +34,12 @@ type Client struct {
 
 // New returns the client that reaches the servers through transport, bounds each call by timeout, cuts a call's
 // result at result bytes, fails a call at a response of more than body bytes, and logs to log a failed close of a
-// session.
-func New(transport http.RoundTripper, timeout time.Duration, result int, body int64, log *slog.Logger) *Client {
-	return &Client{transport: transport, timeout: timeout, result: result, body: body, log: log}
+// session; it refuses a nil transport.
+func New(transport http.RoundTripper, timeout time.Duration, result int, body int64, log *slog.Logger) (*Client, error) {
+	if transport == nil {
+		return nil, errors.New("the client of the MCP servers has no transport")
+	}
+	return &Client{transport: transport, timeout: timeout, result: result, body: body, log: log}, nil
 }
 
 // Tools returns the tools the server lists, every page.
