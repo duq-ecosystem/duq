@@ -525,7 +525,9 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 		p := parts(t, unsendable{cards: ch, err: errors.New("E")})
 		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 			if req.Messages[len(req.Messages)-1].Text() == "one" {
-				return callingDeleteNote("Waiting.").Step(ctx, req)
+				reply, err := callingDeleteNote("Waiting.").Step(ctx, req)
+				reply.Session = "s1"
+				return reply, err
 			}
 			return enginetest.Answer("ok")(ctx, req)
 		})
@@ -540,8 +542,9 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 			t.Errorf("the journal stores the decisions %s; want %s", got, want)
 		}
 		notice := `[unshown approval for delete_note ({"path":"old.md"}): the confirmation prompt could not be shown to the owner: E; the action did not run]`
-		if requests := eng.Requests(); len(requests) != 2 || !slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
-			t.Errorf("the engine was asked %+v; want the call for two to hold %q", requests, notice)
+		if requests := eng.Requests(); len(requests) != 2 || requests[1].Session != "s1" ||
+			!slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
+			t.Errorf("the engine was asked %+v; want the call for two to hold %q in the session s1", requests, notice)
 		}
 	})
 }
