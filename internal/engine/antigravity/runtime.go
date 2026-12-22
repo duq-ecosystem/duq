@@ -272,27 +272,45 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 }
 
 // allowsTool reports whether the tool call is of a tool offered by Duq's MCP server: the runtime's call_mcp_tool that
-// names the server and the tool in its input.
+// names the server and the tool in its input, or a call whose name is the tool's behind a prefix of the server.
 func allowsTool(offered []tools.Tool, tc acp.ToolCallUpdate) bool {
 	name, ok := tc.Name.Value()
 	if !ok {
 		return false
 	}
-	if name != "call_mcp_tool" {
-		return false
+	if name == "call_mcp_tool" {
+		name, ok = calledTool(tc)
+	} else {
+		name, ok = unprefixed(name)
 	}
+	return ok && slices.ContainsFunc(offered, func(t tools.Tool) bool { return t.Name == name })
+}
+
+// calledTool returns the tool the input of the runtime's call_mcp_tool names, and whether it names it of Duq's server.
+func calledTool(tc acp.ToolCallUpdate) (string, bool) {
 	raw, ok := tc.RawInput.Value()
 	if !ok || len(raw) == 0 {
-		return false
+		return "", false
 	}
 	var in struct {
 		ServerName string `json:"ServerName"`
 		ToolName   string `json:"ToolName"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return false
+		return "", false
 	}
-	return in.ServerName == mcpbridge.ServerName && slices.ContainsFunc(offered, func(t tools.Tool) bool { return t.Name == in.ToolName })
+	return in.ToolName, in.ServerName == mcpbridge.ServerName
+}
+
+// unprefixed returns the name of a tool behind a prefix the runtime gives the tools of Duq's server, and whether the
+// name has one.
+func unprefixed(name string) (string, bool) {
+	for _, prefix := range []string{mcpbridge.ToolPrefix, "mcp_" + mcpbridge.ServerName + "_", mcpbridge.ServerName + "/"} {
+		if tool, ok := strings.CutPrefix(name, prefix); ok {
+			return tool, true
+		}
+	}
+	return "", false
 }
 
 // selectOption answers a permission request with its option of the kind.
