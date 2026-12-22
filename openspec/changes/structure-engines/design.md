@@ -78,8 +78,12 @@ No change in flight covers these.
   test another already shows is removed, never the only test of a scenario.
 - **G-4** The test files of `native`, `remote` and `cmd/duq` declare their own doubles of `engine.Engine`,
   `adapter.Credentials` and `adapter.Dialogue`. They use `internal/engine/enginetest` once `agent-runner` brings it.
-- **G-5** `allowsTool` of `antigravity` keeps the one form of a tool's name the runtime is observed to send on the
-  production installation.
+- **G-5** `allowsTool` of `antigravity` allows a call of an offered tool in the forms the runtime may send it:
+  `call_mcp_tool` whose input names the server `duq` and the tool, and the tool's name behind `mcp__duq__`,
+  `mcp_duq_` or `duq/`; every rejected call is logged at warn as `tool rejected` with its name. Corrected from "the one
+  form read from the production log" because the real `agy acp` calls Duq's tools in a prefixed form on production,
+  and which single prefixed form it uses has not been read from a log (an accepted call is not logged), so the three
+  are kept and no narrowing is decided.
 - **G-6** The pipeline scenarios added by this change that no unit test shows yet get their tests: the list is made
   by reading each added `Pipeline:` scenario against the tests on `master` after the changes in flight.
 
