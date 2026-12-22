@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -21,7 +20,7 @@ const (
 )
 
 // argumentsCut is the last paragraph of a card whose arguments do not fit it: how many of their characters it leaves out.
-const argumentsCut = "Arguments cut to fit one message; characters not shown: %d"
+const argumentsCut = "Arguments" + cutMark
 
 // SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, one rich message
 // with Approve and Reject inline buttons under it, and returns that message's identifier.
@@ -30,7 +29,7 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	if err != nil {
 		return "", err
 	}
-	sent, err := c.send(ctx, chatID, []telego.InputRichMessage{approvalCard(card)}, &telego.InlineKeyboardMarkup{
+	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
 			{Text: "Approve", CallbackData: approvalPrefix + card.ID + ":" + approvalApprove},
 			{Text: "Reject", CallbackData: approvalPrefix + card.ID + ":" + approvalReject},
@@ -44,8 +43,8 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 
 // approvalCard returns the one rich message of card, built as blocks so that Telegram parses nothing of it: a
 // paragraph of the tool's name bold and its description on the next line, then its arguments, a pre-formatted block of
-// JSON. Arguments that the paragraph leaves no room for within richLimit are shown up to that room, never cut inside
-// a surrogate pair, and a last paragraph, whose own room is taken first, says how many characters are not shown.
+// JSON. Arguments that the paragraph leaves no room for within richLimit are shown as fit cuts them to that room, and
+// a last paragraph is the mark of the cut.
 func approvalCard(card channel.ApprovalCard) telego.InputRichMessage {
 	var text telego.RichText = &telego.RichTextBold{Type: telego.TextTypeBold, Text: plain(card.Tool)}
 	heading := card.Tool
@@ -53,13 +52,12 @@ func approvalCard(card channel.ApprovalCard) telego.InputRichMessage {
 		text = &telego.RichTextList{text, plain("\n" + card.Description)}
 		heading += "\n" + card.Description
 	}
-	arguments := units(card.Arguments)
-	shown, blocks := arguments, []telego.InputRichBlock{paragraph(text), nil}
-	if room := richLimit - len(units(heading)); len(arguments) > room {
-		shown = arguments[:whole(arguments, max(room-len(fmt.Sprintf(argumentsCut, len(arguments))), 0))]
-		blocks = append(blocks, paragraph(plain(fmt.Sprintf(argumentsCut, len(utf16.Decode(arguments[len(shown):]))))))
+	shown, cut := fit(card.Arguments, richLimit-len(units(heading)), argumentsCut)
+	arguments := &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(shown), Language: "json"}
+	blocks := []telego.InputRichBlock{paragraph(text), arguments}
+	if cut != "" {
+		blocks = append(blocks, paragraph(plain(cut)))
 	}
-	blocks[1] = &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(decode(shown)), Language: "json"}
 	return telego.InputRichMessage{Blocks: blocks}
 }
 

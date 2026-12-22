@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -34,6 +35,21 @@ func units(s string) []uint16 {
 // decode returns the text of UTF-16 code units u.
 func decode(u []uint16) string {
 	return string(utf16.Decode(u))
+}
+
+// cutMark ends the mark of a text shown in part, after the name of the text: how many of its characters are left out.
+const cutMark = " cut to fit one message; characters not shown: %d"
+
+// fit returns text as one message shows it within room UTF-16 code units, and the mark of its cut. A text that fits is
+// returned whole with no mark. Of any other the beginning is returned, up to the room that mark leaves, whose own room
+// is taken first, never cut inside a surrogate pair, with mark saying how many characters are not shown.
+func fit(text string, room int, mark string) (shown, cut string) {
+	u := units(text)
+	if len(u) <= room {
+		return text, ""
+	}
+	end := whole(u, max(room-len(units(fmt.Sprintf(mark, len(u)))), 0))
+	return decode(u[:end]), fmt.Sprintf(mark, len(utf16.Decode(u[end:])))
 }
 
 // cutMarkdown returns the parts of text, Markdown, of at most richLimit UTF-16 code units each, one empty part for an

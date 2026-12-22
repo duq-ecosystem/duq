@@ -31,7 +31,7 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 	if part < 0 || part >= len(messages) {
 		return false, forGood(fmt.Errorf("part %d is not a message of a text of %d", part, len(messages)))
 	}
-	_, err = c.send(ctx, chatID, messages[part:part+1], nil)
+	_, err = c.send(ctx, chatID, messages[part], nil)
 	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
 		err = forGood(err)
 	}
@@ -52,22 +52,10 @@ func chat(address string) (int64, error) {
 	return chatID, nil
 }
 
-// send sends messages to the chat one after another, with markup under the last, and returns the last. A rich message
-// is what completes a rich draft (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn
-// gives way to them.
-func (c *Channel) send(ctx context.Context, chatID int64, messages []telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
-	var sent *telego.Message
-	for i, message := range messages {
-		params := &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: message}
-		if i == len(messages)-1 {
-			params.ReplyMarkup = markup
-		}
-		var err error
-		if sent, err = c.bot.SendRichMessage(ctx, params); err != nil {
-			return nil, err
-		}
-	}
-	return sent, nil
+// send sends message to the chat with markup under it, and returns it as sent. A rich message is what completes a
+// rich draft (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn gives way to it.
+func (c *Channel) send(ctx context.Context, chatID int64, message telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
+	return c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: message, ReplyMarkup: markup})
 }
 
 // markdown returns the rich messages of text, Markdown that Telegram renders: its line breaks made hard, then cut.
