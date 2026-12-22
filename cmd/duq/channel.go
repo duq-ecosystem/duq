@@ -24,7 +24,7 @@ func (p program) channelAdapter() (string, channeladapter.Adapter, error) {
 	}
 	adapter, err := p.open.channels(cfg.DefaultChannel, p.open.transport)
 	if err != nil {
-		return "", channeladapter.Adapter{}, fmt.Errorf("%s: %w", environment.Name(func(c *channelConfig) any { return &c.DefaultChannel }), err)
+		return "", channeladapter.Adapter{}, fmt.Errorf("%s: %w", environment.Name(func(c *channelConfig) *string { return &c.DefaultChannel }), err)
 	}
 	return cfg.DefaultChannel, adapter, nil
 }

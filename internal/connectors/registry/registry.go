@@ -30,10 +30,8 @@ func New(transport http.RoundTripper, base string, limit int, timeout time.Durat
 // Search returns the active servers of the registry whose name has the words.
 func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, error) {
 	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
-	var list struct {
-		Servers []response `json:"servers"`
-	}
-	if err := c.get(ctx, "/v0.1/servers?"+query.Encode(), &list); err != nil {
+	list, err := get[page](ctx, c, "/v0.1/servers?"+query.Encode())
+	if err != nil {
 		return nil, err
 	}
 	var out []connectors.Entry
@@ -45,21 +43,26 @@ func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, 
 	return out, nil
 }
 
-// get reads the JSON the registry answers to a GET of path into v, within the client's timeout.
-func (c *Client) get(ctx context.Context, path string, v any) (err error) {
+// get returns the T of the JSON the registry answers to a GET of path, within the client's timeout.
+func get[T any](ctx context.Context, c *Client, path string) (v T, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
-		return err
+		return v, err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return v, err
 	}
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the registry answered %s", resp.Status)
+		return v, fmt.Errorf("the registry answered %s", resp.Status)
 	}
-	return json.NewDecoder(resp.Body).Decode(v)
+	return v, json.NewDecoder(resp.Body).Decode(&v)
+}
+
+// page is the servers of the registry as its API answers a search.
+type page struct {
+	Servers []response `json:"servers"`
 }
 
 // response is an entry of the registry as its API answers it.
@@ -103,8 +106,8 @@ func (r response) entry() (connectors.Entry, bool) {
 
 // Get returns the latest version of the server name, or an error when it is not active.
 func (c *Client) Get(ctx context.Context, name string) (connectors.Entry, error) {
-	var r response
-	if err := c.get(ctx, "/v0.1/servers/"+url.PathEscape(name)+"/versions/latest", &r); err != nil {
+	r, err := get[response](ctx, c, "/v0.1/servers/"+url.PathEscape(name)+"/versions/latest")
+	if err != nil {
 		return connectors.Entry{}, err
 	}
 	e, ok := r.entry()

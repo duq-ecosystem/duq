@@ -101,9 +101,9 @@ func runtimeError(err error, place engineadapter.Place) error {
 	var pathErr *fs.PathError
 	switch {
 	case errors.As(err, &startErr) || errors.As(err, &pathErr) && pathErr.Path == place.Command:
-		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineCommand }), err)
+		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) *environment.AbsolutePath { return &c.EngineCommand }), err)
 	case pathErr != nil && strings.HasPrefix(pathErr.Path, place.Dir+string(filepath.Separator)):
-		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineDir }), err)
+		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) *environment.AbsolutePath { return &c.EngineDir }), err)
 	}
 	return err
 }
