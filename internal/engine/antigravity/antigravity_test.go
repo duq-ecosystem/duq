@@ -343,6 +343,21 @@ func TestABuiltInToolOfTheRuntimeIsRejected(t *testing.T) {
 	}
 }
 
+// Engine rejects a permission request.
+func TestACallAfterARejectedBuiltInToolIsAnsweredByTheSameRuntime(t *testing.T) {
+	t.Parallel()
+	a := &acpAgent{asked: []string{"run_command"}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
+	e, starts := served(t, a)
+	for i := range 2 {
+		if _, err := e.Step(t.Context(), conversation); err != nil {
+			t.Fatalf("Step %d after a built-in tool was asked for = %v; want nil", i+1, err)
+		}
+	}
+	if !reflect.DeepEqual(a.answers, []string{"deny", "deny"}) || *starts != 1 {
+		t.Errorf("two steps answered the permission requests %q on %d runtimes; want deny twice on one", a.answers, *starts)
+	}
+}
+
 // Pipeline: A tool of Duq named behind the server's prefix is allowed when offered.
 // Pipeline: The tools of a step reach the runtime of a test through Step.
 func TestAToolOfDuqNamedBehindTheServersPrefixIsAllowedWhenOffered(t *testing.T) {
