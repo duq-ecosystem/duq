@@ -27,7 +27,7 @@ func (p program) switchEngine(ctx context.Context, args []string) error {
 		return err
 	}
 	return install.Switch(ctx, install.SwitchOptions{
-		Dir: dir, Out: p.out, Err: p.err, Home: home, Stack: compose.Stack{Host: p.host(dir, p.in)},
+		Dir: dir, Out: p.out, Err: p.err, Home: home, Stack: compose.Stack{Host: p.host(dir)},
 		Engines: registry.Adapters(),
 	}, args[0])
 }

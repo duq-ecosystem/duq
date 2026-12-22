@@ -54,10 +54,10 @@ type Question struct {
 type Check func(ctx context.Context, answer string) (problem string, err error)
 
 // Stack is the installation's stack on Docker Compose. A command runs in the install directory with the environment
-// the stack was given; a failure names its command line.
+// the stack was given and, but for a dialogue, reads nothing of the installer's input; a failure names its command
+// line.
 type Stack interface {
-	// Compose runs docker compose with args, the installer's input on its standard input and its output on stdout and
-	// stderr.
+	// Compose runs docker compose with args, its output on stdout and stderr.
 	Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	// InCore runs duq with args in a new container of the core, stdin on its standard input.
 	InCore(ctx context.Context, stdin string, args ...string) error
@@ -72,8 +72,8 @@ type Stack interface {
 
 // Machine is the host's programs, Docker's images and the installed core.
 type Machine interface {
-	// Run starts program with args in the install directory, with the installer's environment and the variables env;
-	// a failure names the command line.
+	// Run starts program with args in the install directory, with the machine's variables and the variables env and
+	// with an empty standard input; a failure names the command line.
 	Run(ctx context.Context, env []string, stdout, stderr io.Writer, program string, args ...string) error
 	// Pull pulls image.
 	Pull(ctx context.Context, image string) error
