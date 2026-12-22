@@ -462,7 +462,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/publicaddress$
-            - github.com/duq-ecosystem/duq/internal/secrets$
         install-outside:
           files:
             - "**/internal/install/*.go"
@@ -551,7 +550,6 @@ linters:
             - sync/atomic$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
-            - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel

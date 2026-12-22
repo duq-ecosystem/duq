@@ -127,9 +127,10 @@ func installer(t *testing.T, existing, env map[string]string, answers string, ou
 			value, ok := env[key]
 			return value, ok
 		},
-		Screen:   screen.NewPlain(strings.NewReader(answers), out, out),
-		Engines:  engines(),
-		Channels: channels(),
+		Screen:       screen.NewPlain(strings.NewReader(answers), out, out),
+		Engines:      engines(),
+		Channels:     channels(),
+		StoreKeySize: 24,
 	}
 	s := &stack{runtimePath: filepath.Join(o.Home, engines()[withRuntime].Setup.Executable)}
 	o.Stack, o.Machine = s, s
