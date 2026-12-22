@@ -101,10 +101,10 @@ engine's error text, and SHALL continue with the next input.
 - **THEN** the owner receives a message that starts with `Turn failed: `, and then the answer to `second`
 
 ### Requirement: Long answers are split
-A formatted answer whose text is longer than 32768 UTF-16 code units, the limit of a rich message's text, SHALL be sent
-as consecutive rich messages of at most 32768 units each. A split falls after the last line break inside the limit;
-when there is none, at the limit, never inside a surrogate pair. The concatenation of the messages' texts equals the
-formatted answer's text.
+A text whose Markdown is longer than 32768 UTF-16 code units, the limit of a rich message's text, SHALL be sent as
+consecutive rich messages of at most 32768 units each. A cut falls after the last line break inside the limit; when
+there is none, at the limit, never inside a surrogate pair. The concatenation of the messages' Markdown equals the
+text, but for the fences a split keeps a code block by.
 
 #### Scenario: Long answer is split at a line break
 - **WHEN** the model's answer is forty lines of 1000 letters `a` each
@@ -245,18 +245,6 @@ and the owner SHALL receive `Turn failed: the engine is not reachable.` and no t
 - **WHEN** a step is made
 - **THEN** it fails with the error `the engine is not reachable.`, which is the engine port's named error
 
-### Requirement: A split keeps the formatting
-A mark or a block of a formatted answer that a split falls in SHALL be sent as a mark or a block of the same kind
-over its part in each message, so the formatting of both messages is the formatting of the answer.
-
-#### Scenario: A code block cut by a split is a code block in both messages
-- **WHEN** the model's answer is a fenced code block of forty lines of 1000 letters `a` each
-- **THEN** the owner receives two messages, each one code block, whose lines together are the forty lines
-
-#### Scenario: A bold line cut by a split is bold in both messages
-- **WHEN** the model's answer is `**`, 40000 letters `a` and `**` on one line
-- **THEN** the owner receives two messages, the first 32768 letters `a` and the second 7232, each bold as a whole
-
 ### Requirement: A press acknowledged too late is still taken
 A press on an approval button that Telegram no longer lets the bot acknowledge SHALL be handed to the core and its
 update SHALL be confirmed, as for any other press. Any other failure of the acknowledgement SHALL fail taking the
@@ -274,10 +262,11 @@ update.
 - **THEN** taking the update fails with the error of the acknowledgement, so that its offset is not confirmed
 
 ### Requirement: A long approval card is sent in parts
-An approval card SHALL be sent with `sendRichMessage`: the tool's name bold, its description under it, its arguments
-a pre-formatted block. A card whose text is longer than one rich message SHALL be sent whole as several messages, cut
-by the rule a long answer is cut by, with the `Approve` and `Reject` buttons under the last message only. The channel
-SHALL return the identifier of that last message.
+An approval card SHALL be sent with `sendRichMessage` as blocks, so that nothing of it is parsed: the tool's name
+bold, its description under it, its arguments a pre-formatted block. A card whose arguments are longer than one rich
+message SHALL be sent whole as several messages, the arguments cut by the rule a long answer is cut by, each part a
+pre-formatted block, with the `Approve` and `Reject` buttons under the last message only. The channel SHALL return
+the identifier of that last message.
 
 #### Scenario: Pipeline: A card longer than one message is sent in parts with the buttons under the last
 - **GIVEN** a Telegram channel talking to a round-tripper transport, and a card for approval `7-1` whose arguments are
@@ -346,3 +335,12 @@ and SHALL store nothing of it.
 
 - **WHEN** the owner sends a photo without text in the private chat, and then `second`
 - **THEN** the owner receives `Only text messages are supported.`, and then exactly one answer, to `second`
+
+### Requirement: A split keeps a code block
+A fenced code block that a cut falls in SHALL be closed by its fence at the end of the message and opened again, with
+its language, at the start of the next, both within the limit. A mark of another kind that a cut falls in is not
+carried over.
+
+#### Scenario: A code block cut by a split is a code block in both messages
+- **WHEN** the model's answer is a fenced code block of forty lines of 1000 letters `a` each
+- **THEN** the owner receives two messages, each one code block, whose lines together are the forty lines
