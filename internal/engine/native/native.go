@@ -69,22 +69,24 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		return engine.Reply{}, err
 	}
 	msgs := messages(req)
+	written := step.NewWritten(req.Watch)
 	var total dialog.Usage
 	var toolParts []dialog.Part
 	for {
 		call := completionRequest{Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true}
 		call.StreamOptions.IncludeUsage = true
-		resp, err := e.complete(ctx, key, call, req.Watch)
+		resp, err := e.complete(ctx, key, call, written)
 		if err != nil {
 			return engine.Reply{}, err
 		}
 		if len(resp.Choices) == 0 || resp.Choices[0].FinishReason != "tool_calls" {
-			return resp.reply(total, toolParts)
+			return resp.reply(total, written.Message(toolParts...))
 		}
 		if len(offered) == 0 {
 			return engine.Reply{}, engine.ErrToolRejected
 		}
 		total = addUsage(total, resp.Usage)
+		written.ToolCalled()
 		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, resp.Choices[0].Message)
 		if err != nil {
 			return engine.Reply{}, err
@@ -94,7 +96,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 }
 
-func (e *Engine) complete(ctx context.Context, key string, req completionRequest, watch func(dialog.Message)) (completionResponse, error) {
+func (e *Engine) complete(ctx context.Context, key string, req completionRequest, written *step.Written) (completionResponse, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return completionResponse{}, err
@@ -102,7 +104,7 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 	var resp completionResponse
 	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.Provider.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
 		var read error
-		resp, read = readStream(body, watch)
+		resp, read = readStream(body, written)
 		return read
 	})
 	if err == nil && resp.Usage == nil {

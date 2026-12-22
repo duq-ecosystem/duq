@@ -45,8 +45,8 @@ connects to Duq by MCP or by A2A.
   opens its tunnel with).
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/step`,
-  `internal/engine/process`); an
-  adapter of a store that a port declares lies below the name of what it stores (`internal/secrets/postgres`
+  `internal/engine/process`); an adapter of a store that a port declares lies below the name of what it stores
+  (`internal/secrets/postgres`
   implements `secrets.Store`, `internal/credentials/file` and `internal/credentials/store` implement the keeper of an
   engine's sign-in that `internal/engine/adapter` declares); `internal/api` is the inbound HTTP adapter of the core,
   and a command of the core is a value of the port `command` the application is given

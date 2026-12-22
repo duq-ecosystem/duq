@@ -11,7 +11,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/step"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // Runtime is a started runtime of a vendor, as its adapter keeps it.
@@ -21,12 +20,9 @@ type Runtime interface {
 	Process() *Process
 }
 
-// Answer is the model's answer of a step as its runtime reported it, without the step's tool parts.
+// Answer is what the runtime reported of a step besides what the model wrote.
 type Answer struct {
-	// Reasoning is the model's thinking, empty when it did not think.
-	Reasoning string
-	Text      string
-	Usage     dialog.Usage
+	Usage dialog.Usage
 	// Session is the runtime's session of the answer.
 	Session string
 }
@@ -45,29 +41,26 @@ func NewKept[R Runtime](cfg adapter.Config, bridge *mcpbridge.Bridge) *Kept[R] {
 	return &Kept[R]{timeout: cfg.Timeout, bridge: bridge}
 }
 
-// Run runs run within the timeout, with the tools of provider offered to the runtime, and returns the reply of its
-// answer with the tool parts its calls recorded. A step that fails once the time limit or ctx has ended stops the
-// runtime, so that the next step starts another; an error the provider returned fails the step. A closed engine runs
-// no step.
-func (k *Kept[R]) Run(ctx context.Context, provider tools.Provider, run func(context.Context, mcpbridge.Offer) (Answer, error)) (engine.Reply, error) {
+// Run runs run within the timeout, with the tools of the request offered to the runtime and what the model writes
+// reported to the request's watcher, and returns the reply of what the model wrote, with the tool parts the calls of the
+// step recorded. A step that fails once the time limit or ctx has ended stops the runtime, so that the next step starts
+// another; an error the provider returned fails the step. A closed engine runs no step.
+func (k *Kept[R]) Run(ctx context.Context, req engine.Request, run func(context.Context, mcpbridge.Offer, *step.Written) (Answer, error)) (engine.Reply, error) {
 	if k.closed {
 		return engine.Reply{}, engine.ErrClosed
 	}
 	return step.Timed(ctx, k.timeout, func(ctx context.Context) (engine.Reply, error) {
-		offer, err := k.bridge.Offer(ctx, provider)
+		offer, err := k.bridge.Offer(ctx, req.Tools)
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		answer, err := run(ctx, offer)
+		written := step.NewWritten(req.Watch)
+		answer, err := run(ctx, offer, written)
 		parts, failed := k.bridge.Taken()
 		if err := errors.Join(failed, err); err != nil {
 			return engine.Reply{}, err
 		}
-		return engine.Reply{
-			Message: engine.Message(answer.Reasoning != "", answer.Reasoning, answer.Text, parts...),
-			Usage:   answer.Usage,
-			Session: answer.Session,
-		}, nil
+		return engine.Reply{Message: written.Message(parts...), Usage: answer.Usage, Session: answer.Session}, nil
 	}, k.Stop)
 }
 

@@ -8,16 +8,16 @@ import (
 	"io"
 	"strings"
 
-	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 )
 
 // errStreamEnded is the error of a stream that ends before the provider has said it is done.
 var errStreamEnded = errors.New("the model provider's stream ended early.")
 
 // readStream reads the provider's server-sent events up to data: [DONE] into the response they make up together, and
-// gives watch, when set, the model's message as it stands after every chunk of it. A data: line carries one chunk;
-// every other line is ignored.
-func readStream(body io.Reader, watch func(dialog.Message)) (completionResponse, error) {
+// gives written the reasoning and the text of every chunk. A data: line carries one chunk; every other line is
+// ignored.
+func readStream(body io.Reader, written *step.Written) (completionResponse, error) {
 	var resp completionResponse
 	var content, reasoning strings.Builder
 	lines := bufio.NewReader(body)
@@ -52,8 +52,11 @@ func readStream(body io.Reader, watch func(dialog.Message)) (completionResponse,
 		if c.Choices[0].FinishReason != "" {
 			got.FinishReason = c.Choices[0].FinishReason
 		}
-		if watch != nil {
-			watch(got.Message.message())
+		if delta.ReasoningContent != "" {
+			written.Reasoning(delta.ReasoningContent)
+		}
+		if delta.Content != "" {
+			written.Text(delta.Content)
 		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 	"github.com/duq-ecosystem/duq/internal/engine/transcript"
 )
 
@@ -131,13 +132,13 @@ func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd 
 
 // Step gives the context to the runtime in the session of the request, or in a session built from the context.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	return e.Run(ctx, req.Tools, func(ctx context.Context, offer mcpbridge.Offer) (process.Answer, error) {
-		return e.step(ctx, req, offer)
+	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
+		return e.step(ctx, req, offer, written)
 	})
 }
 
-// step runs a call with the tools of the offer.
-func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.Offer) (process.Answer, error) {
+// step runs a call with the tools of the offer, giving written what the model writes.
+func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
 	rt, err := e.running(ctx, req.System, offer)
 	if err != nil {
 		return process.Answer{}, err
@@ -150,7 +151,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request, offer mcpbridge.O
 	if err != nil {
 		return process.Answer{}, rt.cause(err)
 	}
-	c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), req.Watch)
+	c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), written)
 	if err != nil {
 		return process.Answer{}, rt.cause(err)
 	}

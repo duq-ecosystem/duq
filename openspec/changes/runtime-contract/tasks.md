@@ -37,8 +37,8 @@ the deleted code and is done when every test passes without it. Estimates of wor
       error`); add its depguard rule, take `process` out of the rule of `native`, add the row of `AGENTS.md` and of
       `docs/architecture.md` (`Pipeline: What every adapter shares of a step is imported by the adapters only`,
       `Pipeline: The shared code of the adapters is imported by the adapters only`).
-- [ ] 3.2 `Pipeline: The text so far is dropped at a tool call`: a test of `step.Written`; then `Written`.
-- [ ] 3.3 Replace `progress` of `claude`, the collecting fields of the ACP client and `written` of `native` by
+- [x] 3.2 `Pipeline: The text so far is dropped at a tool call`: a test of `step.Written`; then `Written`.
+- [x] 3.3 Replace `progress` of `claude`, the collecting fields of the ACP client and `written` of `native` by
       `step.Written`; the adapters' tests pass unchanged.
 - [ ] 3.4 `Pipeline: A kept runtime is started again when it does not serve the step`: `NewKept` takes the
       configuration; delete the fields the two adapters repeat.

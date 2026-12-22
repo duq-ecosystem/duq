@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -37,23 +38,14 @@ type runtime struct {
 	call *call
 }
 
-// call collects what the runtime sends during one prompt.
+// call is one prompt: what the runtime sends during it goes to written.
 type call struct {
 	session  acp.SessionId
-	thought  strings.Builder
-	text     strings.Builder
+	written  *step.Written
 	rejected bool
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime writes
 	// what failed as one message chunk and ends the prompt without usage.
 	lastChunk string
-	// watch, when set, gets the model's message after every chunk.
-	watch func(dialog.Message)
-}
-
-// message returns the model's message as it stands: a reasoning part when it thought, then a text part when it wrote
-// any.
-func (c *call) message() dialog.Message {
-	return engine.Message(c.thought.Len() > 0, c.thought.String(), c.text.String())
 }
 
 // Process returns the runtime's process.
@@ -188,9 +180,9 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 }
 
 // prompt sends the blocks into the session and returns the call, with what the runtime sent during it, and the
-// runtime's response that ended it; watch, when set, gets the message as it is written.
-func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, watch func(dialog.Message)) (*call, acp.PromptResponse, error) {
-	c := &call{session: acp.SessionId(session), watch: watch}
+// runtime's response that ended it; written gets what the model writes.
+func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, written *step.Written) (*call, acp.PromptResponse, error) {
+	c := &call{session: acp.SessionId(session), written: written}
 	rt.mu.Lock()
 	rt.call = c
 	rt.mu.Unlock()
@@ -211,12 +203,12 @@ func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
 		return process.Answer{}, engine.ErrCutOff
 	case resp.StopReason == acp.StopReasonRefusal:
 		return process.Answer{}, engine.ErrRefused
-	case c.text.Len() == 0 && c.rejected:
+	case c.written.Message().Text() == "" && c.rejected:
 		return process.Answer{}, engine.ErrToolRejected
 	case resp.Usage == nil:
 		return process.Answer{}, fmt.Errorf("the Antigravity CLI failed: %s", strings.TrimSpace(c.lastChunk))
 	}
-	return process.Answer{Reasoning: c.thought.String(), Text: c.text.String(), Usage: usage(resp.Usage)}, nil
+	return process.Answer{Usage: usage(resp.Usage)}, nil
 }
 
 // usage returns the usage of a call: the runtime's input tokens leave out what it read from and wrote to its cache,
@@ -233,8 +225,8 @@ func usage(u *acp.Usage) dialog.Usage {
 	return got
 }
 
-// SessionUpdate collects the thought and text chunks of the running prompt and reports the message after each; every
-// other update is dropped.
+// SessionUpdate gives the call what the thought and text chunks of the running prompt write; every other update is
+// dropped.
 func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -245,15 +237,10 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	u := params.Update
 	switch {
 	case u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil:
-		c.thought.WriteString(u.AgentThoughtChunk.Content.Text.Text)
+		c.written.Reasoning(u.AgentThoughtChunk.Content.Text.Text)
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
 		c.lastChunk = u.AgentMessageChunk.Content.Text.Text
-		c.text.WriteString(c.lastChunk)
-	default:
-		return nil
-	}
-	if c.watch != nil {
-		c.watch(c.message())
+		c.written.Text(c.lastChunk)
 	}
 	return nil
 }

@@ -3,13 +3,32 @@ package step_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/step"
 )
+
+// Pipeline: The text so far is dropped at a tool call.
+func TestTheTextSoFarIsDroppedAtAToolCall(t *testing.T) {
+	t.Parallel()
+	var watched []dialog.Message
+	written := step.NewWritten(func(m dialog.Message) { watched = append(watched, m) })
+	written.Reasoning("Think")
+	written.Text("Let me look.")
+	written.ToolCalled()
+	written.Text("Done.")
+	want := dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
+		{Type: dialog.Reasoning, Content: "Think"}, {Type: dialog.Text, Content: "Done."},
+	}}
+	if len(watched) == 0 || !reflect.DeepEqual(watched[len(watched)-1], want) || !reflect.DeepEqual(written.Message(), want) {
+		t.Errorf("the watcher got %+v and Message() = %+v; want both to end with %+v", watched, written.Message(), want)
+	}
+}
 
 // endless is a step that does not end before its context does.
 func endless(ctx context.Context) (struct{}, error) {

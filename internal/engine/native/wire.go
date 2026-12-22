@@ -88,17 +88,12 @@ type choice struct {
 	FinishReason string
 }
 
-// written is the model's message: its reasoning, empty when it did not think, its text, and any tool calls it requested.
+// written is the model's message of a call: its reasoning, empty when it did not think, its text, and any tool calls
+// it requested.
 type written struct {
 	Content          string
 	ReasoningContent string
 	ToolCalls        []toolCall
-}
-
-// message returns the model's message: a reasoning part when it thought, then toolParts, then a text part when it
-// wrote any.
-func (w written) message(toolParts ...dialog.Part) dialog.Message {
-	return engine.Message(w.ReasoningContent != "", w.ReasoningContent, w.Content, toolParts...)
 }
 
 // usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its
@@ -111,9 +106,9 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// reply returns the model's message with toolParts, with its usage added to total, or the error its missing choice or
-// its finish reason names.
-func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (engine.Reply, error) {
+// reply returns the reply of the model's message, with the usage of the call added to total, or the error its missing
+// choice or its finish reason names.
+func (r completionResponse) reply(total dialog.Usage, message dialog.Message) (engine.Reply, error) {
 	if len(r.Choices) == 0 {
 		return engine.Reply{}, engine.ErrNoText
 	}
@@ -127,7 +122,7 @@ func (r completionResponse) reply(total dialog.Usage, toolParts []dialog.Part) (
 	default:
 		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason)
 	}
-	return engine.Reply{Message: choice.Message.message(toolParts...), Usage: addUsage(total, r.Usage)}, nil
+	return engine.Reply{Message: message, Usage: addUsage(total, r.Usage)}, nil
 }
 
 // messages returns the messages of a call: the system text, the summary as a user message when there is one, and the
