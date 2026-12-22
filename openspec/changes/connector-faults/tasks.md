@@ -50,7 +50,7 @@ Each task removes code; the tests named stay green, and no new behaviour is adde
   loop and the error of `manager.New` and `TestAShippedServerDuqCannotConnectStopsTheManager` are deleted; the
   callers of `New` in `cmd/duq/core.go` and `test/integration/connectors_test.go` follow
 - [x] 2.6 D-12: `connection` has two branches; `TestAnUnknownTransportIsAnError` is deleted
-- [ ] 2.7 D-14: the migration that drops `connectors.created_at`;
+- [x] 2.7 D-14: the migration that drops `connectors.created_at`;
   `Pipeline: The store of connectors keeps its contract on Postgres` and the test of the migrations stay green
 - [ ] 2.8 D-15: `internal/secrets/secrets_test.go` is deleted
 - [ ] 2.9 D-16: `connectorstest.ServersContract`, run against the servers in memory and the client of the
