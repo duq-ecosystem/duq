@@ -174,16 +174,17 @@ func add(t *testing.T, j journal.Journal, e journal.Event) int64 {
 }
 
 // answered appends the delivered turn of the input with the origin and the text whose model answered the answer in
-// the session.
-func answered(t *testing.T, j journal.Journal, k kind, origin, text, answer, session string) {
+// the session, and returns the seq of its input.
+func answered(t *testing.T, j journal.Journal, origin, text, answer, session string) int64 {
 	t.Helper()
 	seq := add(t, j, input(t, origin, inputData{
-		Kind: k, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, text),
+		Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, text),
 	}))
 	add(t, j, mustEvent(t, seq, turnStarted, noData{}))
 	add(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, answer), Session: session}))
 	add(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
 	add(t, j, mustEvent(t, seq, answerDelivered, noData{}))
+	return seq
 }
 
 // read returns the events of the journal.
@@ -441,6 +442,27 @@ func TestASilentAnswerIsWithheldWithoutTheChannel(t *testing.T) {
 	})
 }
 
+func TestPipelineASilentTurnIsClosedAfterARestart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := enginetest.New(enginetest.Answer("ok"))
+		p.Engine = eng
+		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("ok")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant(silence)}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		add(t, p.Journal, mustEvent(t, seq, answerWithheld, noData{}))
+
+		if err := running(t, p)(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if len(eng.Requests()) != 0 || len(ch.Calls()) != 0 {
+			t.Errorf("the engine was asked %+v and the channel %s called %q; want neither", eng.Requests(), ch.Name(), ch.Calls())
+		}
+	})
+}
+
 func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -562,7 +584,7 @@ func TestPipelineAnInterruptedTurnIsGivenToTheEngineAgainWithoutASession(t *test
 		ch, p := example(t)
 		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
 		p.Engine = eng
-		answered(t, p.Journal, kindMessage, "example:1", "first", "one", "kept")
+		answered(t, p.Journal, "example:1", "first", "one", "kept")
 		seq := add(t, p.Journal, input(t, "example:2", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("second")}))
 		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
 		add(t, p.Journal, input(t, "example:3", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("third")}))
