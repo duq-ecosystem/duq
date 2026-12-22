@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -72,22 +73,39 @@ func richDraft(d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-// closeMarks returns answer, the Markdown of a draft, with the marks its last paragraph opened and has not closed
-// closed at its end, the latest first, after the white space it ends with: Telegram shows an open mark as its
-// characters, or an open formula as an empty place. A mark that ends the answer is left out instead. An answer that
-// ends inside a fenced code block, or that opened no mark, is returned as it is.
+// closeMarks returns answer, the Markdown of a draft, as Telegram can draw it while it is written: without the white
+// space it ends with and its last lines that only open blocks, and with the marks its last paragraph opened and has
+// not closed closed at its end, the latest first: Telegram refuses a block that holds nothing, and shows an open mark
+// as its characters, or an open formula as an empty place. A mark that ends the answer is left out instead. Inside a
+// fenced code block no mark and no line is changed.
 func closeMarks(answer string) string {
-	open := openMarks(answer)
-	if len(open) == 0 {
-		return answer
-	}
-	text := strings.TrimRightFunc(answer, unicode.IsSpace)
-	for _, mark := range slices.Backward(open) {
+	text := withoutOpeners(answer)
+	for _, mark := range slices.Backward(openMarks(answer)) {
 		if opened, ok := strings.CutSuffix(text, mark); ok {
-			text = strings.TrimRightFunc(opened, unicode.IsSpace)
+			text = withoutOpeners(opened)
 		} else {
 			text += mark
 		}
+	}
+	return text
+}
+
+// blockOpeners matches a line made only of the block openers of Telegram's rich Markdown
+// (https://core.telegram.org/bots/api#rich-markdown-style), nested in any order, with white space: the marker of a
+// list item, with a task box, a heading's #, a quotation's >, and last an opening code fence with its language.
+var blockOpeners = regexp.MustCompile(`^(?:[ \t]*(?:(?:[-*+]|[0-9]{1,9}\.)(?:[ \t]+\[[ xX]\])?(?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>))*[ \t]*(?:` +
+	fence + "[^`" + `\s]*)?$`)
+
+// withoutOpeners returns text without the white space it ends with and, outside a fenced code block, without its
+// last lines that only open blocks.
+func withoutOpeners(text string) string {
+	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	for text != "" {
+		cut := strings.LastIndex(text, "\n") + 1
+		if strings.Count("\n"+text[:cut], "\n"+fence)%2 == 1 || !blockOpeners.MatchString(text[cut:]) {
+			return text
+		}
+		text = strings.TrimRightFunc(text[:cut], unicode.IsSpace)
 	}
 	return text
 }
