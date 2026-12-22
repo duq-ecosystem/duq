@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
@@ -46,10 +47,11 @@ var errClosed = errors.New("the core closed the tunnel")
 type Service struct {
 	nodev1.UnimplementedNodeServiceServer
 
-	name, revision string
-	log            *slog.Logger
-	installation   Installation
-	readiness      Readiness
+	name         nodes.Name
+	revision     string
+	log          *slog.Logger
+	installation Installation
+	readiness    Readiness
 
 	// ready sends the readiness once, at the first accepted tunnel.
 	ready sync.Once
@@ -60,7 +62,7 @@ type Service struct {
 }
 
 // NewService returns the service of the node name of the build revision, which logs to log.
-func NewService(name, revision string, log *slog.Logger, installation Installation, readiness Readiness) *Service {
+func NewService(name nodes.Name, revision string, log *slog.Logger, installation Installation, readiness Readiness) *Service {
 	return &Service{name: name, revision: revision, log: log, installation: installation, readiness: readiness}
 }
 
@@ -74,14 +76,14 @@ func (s *Service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nod
 		return nil, err
 	}
 	s.accepted.Store(true)
-	s.log.Info("ready", "name", s.name)
+	s.log.Info("ready", "name", s.name.String())
 	return &nodev1.AcceptedResponse{}, nil
 }
 
 // Info answers with the node's name and build revision.
 func (s *Service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	s.log.Info("info request", "request_id", r.GetRequestId())
-	return &nodev1.InfoResponse{Name: s.name, Version: s.revision}, nil
+	return &nodev1.InfoResponse{Name: s.name.String(), Version: s.revision}, nil
 }
 
 // SwitchEngine switches the engine of the node's installation; its failure is the switch's.
@@ -97,9 +99,9 @@ func (s *Service) SwitchEngine(ctx context.Context, r *nodev1.SwitchEngineReques
 // and opens it again after the pause of gRPC's connection backoff, backoff.DefaultConfig, counted again from its first
 // after an accepted tunnel. It returns ErrRefused when the core refuses the key, the failure of the readiness, and nil
 // when ctx is canceled.
-func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, key string) error {
+func Run(ctx context.Context, conn grpc.ClientConnInterface, service *Service, key nodes.Key) error {
 	ctx, stop := context.WithCancelCause(
-		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, service.name, tunnel.KeyHeader, tunnel.KeyScheme+key))
+		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, service.name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text()))
 	defer stop(nil)
 	service.stop = stop
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))

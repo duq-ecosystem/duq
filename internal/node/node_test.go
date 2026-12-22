@@ -127,6 +127,14 @@ type running struct {
 // stops it when the test ends.
 func start(t *testing.T, c *core, key string, switched installation, ready *readiness) *running {
 	t.Helper()
+	name, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := nodes.ParseKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn, err := grpc.NewClient("passthrough:///core",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return c.listener.DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -135,8 +143,8 @@ func start(t *testing.T, c *core, key string, switched installation, ready *read
 	}
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1)}
 	ctx, stop := context.WithCancel(context.Background())
-	service := node.NewService("alpha", "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
-	go func() { r.ended <- node.Run(ctx, conn, service, key) }()
+	service := node.NewService(name, "R", slog.New(slog.NewJSONHandler(r.out, nil)), switched, ready)
+	go func() { r.ended <- node.Run(ctx, conn, service, parsed) }()
 	t.Cleanup(func() {
 		stop()
 		if err := <-r.ended; err != nil {
