@@ -31,7 +31,7 @@ changing nothing.
 - **THEN** it returns no error, and the status of `login` was asked in the service `duq`
 
 #### Scenario: Pipeline: A question that cannot be asked ends with its error
-- **GIVEN** a stack in memory whose status of `pair` is an error, and then an engine that is no adapter
+- **GIVEN** a stack in memory whose status of `credential` is an error, and then an engine that is no adapter
 - **WHEN** `install.Unattended` is asked
 - **THEN** it returns that error, and for the engine an error that names it
 
