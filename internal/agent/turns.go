@@ -42,14 +42,22 @@ func (tr *turns) advance(ctx context.Context) error {
 	return nil
 }
 
-// step runs what precedes the step of the turn t by its kind, then, unless that finished the turn, starts the turn,
+// step closes the approvals a message leaves unanswered or readies the turn t of a press, then, unless that finished the turn, starts the turn,
 // compacts its context when it has reached the limit and appends the summary, has the model answer it in one call, and
 // appends the events of its answer; a call that fails fails the turn, and a summary the journal refuses is returned.
 // While the calls run, a channel with drafts shows the turn's draft, whose id is the turn's seq; a draft that fails
 // fails the turn. A call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs
 // the turn again.
 func (tr *turns) step(ctx context.Context, t *turn) error {
-	if err := t.kind.before(tr.approvals, ctx, t); err != nil || t.finished {
+	var err error
+	switch t.input.Kind {
+	case kindMessage:
+		err = tr.approvals.closeUnanswered(ctx, t)
+	case kindApproval:
+		err = tr.approvals.prepare(ctx, t)
+	case kindVersion:
+	}
+	if err != nil || t.finished {
 		return err
 	}
 	if err := tr.ledger.start(ctx, t); err != nil {

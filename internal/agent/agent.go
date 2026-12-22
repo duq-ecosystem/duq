@@ -117,7 +117,7 @@ func New(p Parts) (*Agent, error) {
 	}
 	a := &Agent{
 		parts: p, channels: map[string]channel.Channel{}, commands: map[string]command.Command{},
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{kinds: inputKinds()}},
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
 	}
 	for _, ch := range p.Channels {
 		a.channels[ch.Name()] = ch
