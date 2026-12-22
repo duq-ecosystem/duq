@@ -15,7 +15,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   promise of the port (a regression test: it may pass at once)
 - [x] 1.6 `Pipeline: A store that fails while a call renews its token is the call's error`; D-3: the mark in
   `readSecret` and `writeSecret`, `apart`, its call in `call`; the server in memory renews its grant at a request
-- [ ] 1.7 `Pipeline: A store that fails while the tools are read keeps the connector`; D-3: `apart` in
+- [x] 1.7 `Pipeline: A store that fails while the tools are read keeps the connector`; D-3: `apart` in
   `definitions`
 - [ ] 1.8 `Pipeline: A store that fails while a failed connection is undone is the request's error`; D-3: the
   error of a sign-in without a link is the error of `begin`
