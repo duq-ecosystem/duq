@@ -14,6 +14,8 @@ the one of `design.md`; the number in brackets is the estimate of working lines.
   `connector-hardening` and `Pipeline: All tools are named on the card` stay green (regression tests) [0]
 - [x] 1.4 `Pipeline: The text of a connection of one tool counts it as one`; D-1: the text of a connection counts
   with the function; the expected texts of the connections of one tool follow [1]
+- [x] 1.5 `Pipeline: A long list becomes the numbers of tools`: the description of `tool_search` counts one tool
+  as `1 tool` (`internal/discovery`) [3]
 
 ## 2. Checks
 
