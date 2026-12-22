@@ -222,10 +222,11 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	c := New(handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, timeout, resultLimit, bodyLimit, discard)
 	refused := errors.New("refused")
 	fetches := 0
+	kept := &grants{}
 
 	_, err := c.SignIn(t.Context(), connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
-		OAuth: unsigned(),
+		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, func(context.Context, string, string) (connectors.Authorization, error) {
 		fetches++
 		return connectors.Authorization{}, refused
@@ -233,6 +234,9 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 
 	if !errors.Is(err, refused) || fetches != 1 {
 		t.Errorf("SignIn() = %v after %d fetches; want %v after one", err, fetches, refused)
+	}
+	if len(kept.kept) != 0 {
+		t.Errorf("SignIn() kept %s; want no grant", kept.kept)
 	}
 }
 
