@@ -105,7 +105,8 @@ code.
 
 #### Scenario: Pipeline: The sign-in refuses an unknown engine
 - **WHEN** `duq login` runs with `DUQ_ENGINE=nothing`
-- **THEN** it exits with 1 and the one error line `duq: DUQ_ENGINE: no engine adapter named "nothing"`
+- **THEN** it exits with 1 and the one error line
+  `duq: DUQ_ENGINE: unknown engine "nothing": one of antigravity, claude, native`
 
 ### Requirement: The libraries of signin-terminal
 The styled sign-in screen SHALL ask in a field of `charm.land/huh/v2`, run by `charm.land/bubbletea/v2` and styled

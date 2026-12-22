@@ -223,7 +223,8 @@ end the installer with a non-zero status, after the output of `duq login --statu
 #### Scenario: Login status reports an error
 - **GIVEN** `DUQ_ENGINE=nothing`
 - **WHEN** `duq login --status` runs
-- **THEN** it exits with 2 and standard error is `duq: DUQ_ENGINE: no engine adapter named "nothing"`
+- **THEN** it exits with 2 and standard error is
+  `duq: DUQ_ENGINE: unknown engine "nothing": one of antigravity, claude, native`
 
 #### Scenario: Failed login status fails the install
 - **GIVEN** a `duq login --status` that exits with 2
