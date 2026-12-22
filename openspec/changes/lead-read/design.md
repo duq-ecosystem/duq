@@ -62,8 +62,10 @@ gains `StoreKeySize`, the number of bytes of the key of the store of secrets, wh
 **D-8. One table of the kinds.** `inputKind` gains `before func(r *approvals, ctx context.Context, t *turn) error`,
 what precedes the step of a turn of the kind: `(*approvals).closeUnanswered` for a message, `(*approvals).nothingBefore`
 for a version, `(*approvals).prepare` for an approval. `turns.step` calls `t.kind.before(tr.approvals, ctx, t)`; the
-field `turns.before` and the map `Start` built are removed. The entries of `kinds` are written without field names,
-so the compiler refuses an entry that leaves out a part.
+field `turns.before` and the map `Start` built are removed. The table is returned by `inputKinds`, which `New` calls
+once into the state's field `kinds`, which `received` reads: a variable of the package cannot hold it, since
+`closeUnanswered` leads through the ledger back to the fold that reads it, an initialization cycle. Its entries are
+written without field names, so the compiler refuses an entry that leaves out a part.
 
 **D-9. The node's variables named from their tags.** `cmd/duq-node` names `DUQ_NODE_NAME`, `DUQ_NODE_KEY` and
 `DUQ_NODE_CORE_ADDR` in its errors by `environment.Name` on its `config`, as `cmd/duq` does; the texts are unchanged.

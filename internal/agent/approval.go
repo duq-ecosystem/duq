@@ -42,7 +42,7 @@ func ids(seq int64) func() string {
 }
 
 // nothingBefore is what precedes the step of a turn that needs nothing first.
-func nothingBefore(context.Context, *turn) error { return nil }
+func (*approvals) nothingBefore(context.Context, *turn) error { return nil }
 
 // closeUnanswered closes every approval still undecided as unanswered by the turn t.
 func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
