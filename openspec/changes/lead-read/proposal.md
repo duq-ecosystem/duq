@@ -36,6 +36,9 @@ the image is written in two packages; and `.golangci.yaml` holds one depguard ru
 - `duq-node` names its variables in its errors by `environment.Name`.
 - The directory of the programs in the image is one constant of `internal/install`.
 - `.golangci.yaml` holds each rule once.
+- The production installation found that the Antigravity runtime's `inputTokens` leaves out what it read from its
+  cache: the adapter's input tokens become the runtime's input with its cache reads and writes, so the cache count of
+  a call is never above its input and the compaction reads the whole context.
 - Nothing else changes: no text, no timing, no question, no exit status.
 
 ## Capabilities
@@ -48,6 +51,7 @@ None.
 
 - `architecture`: no variable of a configuration struct is skipped; a function returns one value of its duty.
   A port holds none of its adapter's protocol; every kind of an input has every part in one entry.
+- `prompt-cache`: the input tokens of an Antigravity call hold its cache reads and writes.
 
 ## Impact
 
@@ -64,3 +68,7 @@ Configuration: nothing added. Dependencies: none. Absent on purpose: the paths o
 writes (`/health`, `/nodes/`, `/oauth/`) stay where they are: their sources are `internal/api` and the port
 `connectors`, which the installer may not import, and no package both may import holds them; the address of the model
 provider in `deploy/.env.example`, a placeholder of the example configuration; `mcpbridge.ToolPrefix`, accepted.
+
+The production finding: `internal/engine/antigravity`, `internal/dialog` (its doc). Stored: nothing new; the
+`input_tokens` of an Antigravity `model.replied` holds the whole input. Absent on purpose: any change to `native`,
+whose `prompt_tokens` already holds its cached tokens.
