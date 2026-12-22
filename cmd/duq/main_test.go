@@ -37,13 +37,11 @@ const channelName = "example"
 // errNoPlatform is the failure of every call of the channel of the tests: no test reaches a platform.
 var errNoPlatform = errors.New("no platform")
 
-// channels returns under channelName the adapter of a channel in memory whose every call fails, which pairs and
-// reaches nobody, and the registered channel adapter of any other name.
-func channels(name string, transport http.RoundTripper) (channeladapter.Adapter, error) {
-	if name != channelName {
-		return registry.Get(name, transport)
-	}
-	return channeladapter.Adapter{
+// channels returns the registered channel adapters and, under channelName, the adapter of a channel in memory whose
+// every call fails, which pairs and reaches nobody.
+func channels(transport http.RoundTripper) map[string]channeladapter.Adapter {
+	adapters := registry.Adapters(transport)
+	adapters[channelName] = channeladapter.Adapter{
 		New: func(lookup func(string) (string, bool), _ string, _ *slog.Logger) (channeladapter.Checked, error) {
 			if _, ok := lookup("DUQ_EXAMPLE_ADDRESS"); !ok {
 				return nil, errors.New("DUQ_EXAMPLE_ADDRESS is not set")
@@ -53,7 +51,15 @@ func channels(name string, transport http.RoundTripper) (channeladapter.Adapter,
 			return ch.Pairing(), nil
 		},
 		Install: &channeladapter.Install{},
-	}, nil
+	}
+	return adapters
+}
+
+// only returns the registry of the one channel adapter, under channelName.
+func only(adapter channeladapter.Adapter) func(http.RoundTripper) map[string]channeladapter.Adapter {
+	return func(http.RoundTripper) map[string]channeladapter.Adapter {
+		return map[string]channeladapter.Adapter{channelName: adapter}
+	}
 }
 
 // coreEnvironment is a valid configuration of the core whose database, platform and runtime no test reaches:
@@ -367,11 +373,9 @@ func listening(t *testing.T) outside {
 		t.Fatal(err)
 	}
 	open := inMemory(ids, keptCredential(t))
-	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
-		return channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
-			return channeltest.New(channelName), nil
-		}}, nil
-	}
+	open.channels = only(channeladapter.Adapter{New: func(func(string) (string, bool), string, *slog.Logger) (channeladapter.Checked, error) {
+		return channeltest.New(channelName), nil
+	}})
 	open.listen = func(_ context.Context, addr string) (net.Listener, error) {
 		if _, _, err := net.SplitHostPort(addr); err != nil {
 			return nil, err
@@ -417,7 +421,7 @@ func TestTheCoreAndThePairingRefuseAnUnknownDefaultChannel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", with(coreEnvironment(t), "DUQ_DEFAULT_CHANNEL", "nothing"), args...)
-			if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: unknown channel \"nothing\": one of telegram\n"}); r != want {
+			if want := (ran{code: 1, stderr: "duq: DUQ_DEFAULT_CHANNEL: unknown channel \"nothing\": one of example, telegram\n"}); r != want {
 				t.Errorf("duq %q with DUQ_DEFAULT_CHANNEL=nothing left %+v; want %+v", args, r, want)
 			}
 		})

@@ -38,8 +38,8 @@ type outside struct {
 	transport http.RoundTripper
 	// connectors carries the calls of the connected MCP servers and of the MCP Registry.
 	connectors http.RoundTripper
-	// channels returns the channel adapter registered under a name, its calls through a transport.
-	channels func(name string, transport http.RoundTripper) (channeladapter.Adapter, error)
+	// channels returns the registered channel adapters by name, their calls through a transport.
+	channels func(transport http.RoundTripper) map[string]channeladapter.Adapter
 	// executable returns the path of the running program.
 	executable func() (string, error)
 	// listen listens on TCP at an address: the core's two, the one duq engine serves the engine port at, and the
@@ -77,7 +77,7 @@ func realOutside() outside {
 	connectors.DialContext = (&net.Dialer{Control: public()}).DialContext
 	connectors.Proxy = nil
 	return outside{
-		database: openPostgres, transport: http.DefaultTransport, channels: registry.Get,
+		database: openPostgres, transport: http.DefaultTransport, channels: registry.Adapters,
 		connectors: connectors,
 		executable: os.Executable,
 		stack:      func(s compose.Stack) install.Stack { return s },
