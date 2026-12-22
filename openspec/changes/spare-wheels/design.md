@@ -31,7 +31,6 @@
   `ReadFrom`, each first writing the `http request` line once, for the status the response goes out with (200 for
   a write, a flush or a read before any `WriteHeader`), except for the quiet route answered with 200; `Write` logs a
   failed write. The type `recorder` and its `Unwrap` are deleted.
-- **D-5** `AGENTS.md`: the Telegram adapter sends an answer as the Markdown of rich messages, which Telegram parses;
-  the adapter makes its line breaks hard (`hardBreaks`), cuts it at the rich message's limit in UTF-16 units,
-  keeping a cut fenced code block fenced on both sides (`cut.go`), and closes the marks a draft left open
-  (`draft.go`). `go.mod` requires no goldmark: nothing to tidy.
+- **D-5** `AGENTS.md`: the row of `internal/toolschema` names `For` beside `Check`. The row of
+  `internal/channel/telegram` already names no goldmark and no `markdown.go`, and `go.mod` requires no goldmark:
+  neither changes.
