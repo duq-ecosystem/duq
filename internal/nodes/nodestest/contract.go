@@ -1,34 +1,131 @@
 package nodestest
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-// Contract runs the contract of nodes.Nodes on nodes that newNodes returns with no node connected.
-func Contract(t *testing.T, newNodes func(t *testing.T) nodes.Nodes) {
+// Peer is what a node of the contract answers.
+type Peer struct {
+	// Version is answered to a request of the version.
+	Version string
+	// Cause, when it is not empty, is the error every request fails with.
+	Cause string
+	// Waits makes every request wait until the node is taken away.
+	Waits bool
+}
+
+// Contract runs the contract of nodes.Nodes on what open returns: nodes with no node connected, and connect, which
+// connects a node of a name and returns leave, which takes it away and returns once the nodes no longer hold it.
+func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func(name nodes.Name, peer Peer) (leave func()))) {
 	t.Helper()
-	scenarios := []struct {
-		name string
-		call string
-		ask  func(t *testing.T, n nodes.Nodes) error
-	}{
-		{name: "a_name_without_a_node_is_not_connected", call: `Info("alpha", "0123")`, ask: func(t *testing.T, n nodes.Nodes) error {
-			_, err := n.Info(t.Context(), "alpha", "0123")
-			return err
-		}},
-		{name: "a_switch_asked_of_a_name_without_a_node_is_not_connected", call: `SwitchEngine("alpha", "0123", "example")`, ask: func(t *testing.T, n nodes.Nodes) error {
-			return n.SwitchEngine(t.Context(), "alpha", "0123", "example")
-		}},
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, scenario := range scenarios {
-		t.Run(scenario.name, func(t *testing.T) {
-			t.Parallel()
-			if err := scenario.ask(t, newNodes(t)); !errors.Is(err, nodes.ErrNotConnected) {
-				t.Errorf("%s returned the error %v; want %v", scenario.call, err, nodes.ErrNotConnected)
+	for name, run := range map[string]func(t *testing.T){
+		"a_name_without_a_node_is_not_connected": func(t *testing.T) {
+			n, _ := open(t)
+			for call, ask := range requests(n, alpha) {
+				if _, err := ask(t.Context()); !errors.Is(err, nodes.ErrNotConnected) {
+					t.Errorf("%s returned %v; want %v", call, err, nodes.ErrNotConnected)
+				}
 			}
+		},
+		"a_connected_node_answers_its_version_and_switches": func(t *testing.T) {
+			n, connect := open(t)
+			connect(alpha, Peer{Version: "R"})
+			if info, err := n.Info(t.Context(), alpha.String(), "0123"); err != nil || info.Version != "R" {
+				t.Errorf("Info(%q, %q) = %+v, %v; want the version %q, nil", alpha, "0123", info, err, "R")
+			}
+			if err := n.SwitchEngine(t.Context(), alpha.String(), "0123", "two"); err != nil {
+				t.Errorf("SwitchEngine(%q, %q, %q) = %v; want nil", alpha, "0123", "two", err)
+			}
+		},
+		"a_node_that_fails_is_a_remote_error_of_its_text": func(t *testing.T) {
+			n, connect := open(t)
+			connect(alpha, Peer{Cause: "boom"})
+			for call, ask := range requests(n, alpha) {
+				if _, err := ask(t.Context()); !remote(err, "boom") {
+					t.Errorf("%s returned %v; want a *nodes.RemoteError of the text %q", call, err, "boom")
+				}
+			}
+		},
+		"a_node_taken_away_is_not_connected": func(t *testing.T) {
+			n, connect := open(t)
+			connect(alpha, Peer{Version: "R"})()
+			for call, ask := range requests(n, alpha) {
+				if _, err := ask(t.Context()); !errors.Is(err, nodes.ErrNotConnected) {
+					t.Errorf("%s of a node taken away returned %v; want %v", call, err, nodes.ErrNotConnected)
+				}
+			}
+		},
+		"a_request_waiting_when_its_node_is_taken_away_fails_as_disconnected": func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { waitingRequests(t, open, alpha) })
+		},
+		"a_context_ended_before_the_call_is_its_error": func(t *testing.T) {
+			n, connect := open(t)
+			connect(alpha, Peer{Version: "R"})
+			ended, cancel := context.WithCancel(t.Context())
+			cancel()
+			for call, ask := range requests(n, alpha) {
+				if _, err := ask(ended); !errors.Is(err, context.Canceled) {
+					t.Errorf("%s in an ended context returned %v; want %v", call, err, context.Canceled)
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			run(t)
 		})
 	}
+}
+
+// waitingRequests asks both requests of a node that waits, in a bubble whose Wait returns once both wait on the node,
+// and takes the node away.
+func waitingRequests(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(nodes.Name, Peer) func()), alpha nodes.Name) {
+	t.Helper()
+	n, connect := open(t)
+	leave := connect(alpha, Peer{Waits: true})
+	answers := make(map[string]chan error)
+	for call, ask := range requests(n, alpha) {
+		answers[call] = make(chan error, 1)
+		go func() {
+			_, err := ask(t.Context())
+			answers[call] <- err
+		}()
+	}
+	synctest.Wait()
+	leave()
+	for call, answer := range answers {
+		if err := <-answer; !remote(err, "node disconnected") {
+			t.Errorf("%s waiting when its node is taken away returned %v; want a *nodes.RemoteError of the cause %q",
+				call, err, "node disconnected")
+		}
+	}
+}
+
+// requests are the two requests of the port to the node name, the version and a switch, by their descriptions; a
+// switch answers no version.
+func requests(n nodes.Nodes, name nodes.Name) map[string]func(ctx context.Context) (string, error) {
+	return map[string]func(context.Context) (string, error){
+		`Info("alpha", "0123")`: func(ctx context.Context) (string, error) {
+			info, err := n.Info(ctx, name.String(), "0123")
+			return info.Version, err
+		},
+		`SwitchEngine("alpha", "0123", "two")`: func(ctx context.Context) (string, error) {
+			return "", n.SwitchEngine(ctx, name.String(), "0123", "two")
+		},
+	}
+}
+
+// remote reports whether err is a *nodes.RemoteError of the cause.
+func remote(err error, cause string) bool {
+	var r *nodes.RemoteError
+	return errors.As(err, &r) && r.Cause == cause
 }

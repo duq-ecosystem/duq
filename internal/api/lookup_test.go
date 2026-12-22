@@ -13,12 +13,23 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/api"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
+// connect connects to known the node named text, which answers as peer.
+func connect(t *testing.T, known *nodestest.Memory, text string, peer nodestest.Peer) {
+	t.Helper()
+	name, err := nodes.ParseName(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known.Connect(name, peer)
+}
+
 // lookUp serves GET /nodes/<name> by the core's routes on nodes in ctx and returns the response.
-func lookUp(ctx context.Context, nodes *nodestest.Memory, name string) *httptest.ResponseRecorder {
-	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nodes)
+func lookUp(ctx context.Context, known *nodestest.Memory, name string) *httptest.ResponseRecorder {
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", known)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/"+name, nil))
 	return rec
@@ -36,17 +47,17 @@ func body(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
 
 func TestLookupOfAConnectedNode(t *testing.T) {
 	t.Parallel()
-	nodes := nodestest.New()
-	nodes.Hold("alpha", "R")
+	known := nodestest.New()
+	connect(t, known, "alpha", nodestest.Peer{Version: "R"})
 
-	rec := lookUp(t.Context(), nodes, "alpha")
+	rec := lookUp(t.Context(), known, "alpha")
 
 	want := map[string]string{"name": "alpha", "version": "R"}
 	if got := body(t, rec); rec.Code != http.StatusOK || !maps.Equal(got, want) {
 		t.Errorf("GET /nodes/alpha = %d %v; want 200 %v", rec.Code, got, want)
 	}
 	id := rec.Header().Get("X-Request-Id")
-	if asked := nodes.Asked("alpha"); id == "" || !slices.Equal(asked, []string{id}) {
+	if asked := known.Asked("alpha"); id == "" || !slices.Equal(asked, []string{id}) {
 		t.Errorf("Asked(alpha) after GET /nodes/alpha = %v; want once with the response's X-Request-Id %q", asked, id)
 	}
 }
@@ -69,11 +80,11 @@ func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			nodes := nodestest.New()
-			nodes.Hold("alpha", "R")
-			nodes.Fail("gamma", "boom")
+			known := nodestest.New()
+			connect(t, known, "alpha", nodestest.Peer{Version: "R"})
+			connect(t, known, "gamma", nodestest.Peer{Cause: "boom"})
 
-			rec := lookUp(c.ctx, nodes, c.node)
+			rec := lookUp(c.ctx, known, c.node)
 
 			got := body(t, rec)
 			want := map[string]string{"error": c.error}

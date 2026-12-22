@@ -12,7 +12,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 2. The port of the nodes
 
-- [ ] 2.1 `nodestest.Contract` with `Peer` and the six cases of `Pipeline: The link and the nodes in memory keep one contract` (D-10), seen to fail on the nodes in memory; then `Memory.Connect` in place of `Hold` and `Fail`
+- [x] 2.1 `nodestest.Contract` with `Peer` and the six cases of `Pipeline: The link and the nodes in memory keep one contract` (D-10), seen to fail on the nodes in memory; then `Memory.Connect` in place of `Hold` and `Fail`
 - [ ] 2.2 `nodes.Nodes` with `Version` in place of `Info`; `nodes.Info` goes; `link.Version`; the closure of `cmd/duq` given to `enginecommand.New` (D-2). The contract runs on the link with nodes joined over `bufconn`; the cases of `link_test.go` it now holds are deleted
 - [ ] 2.3 `api.Core` takes `nodes.Nodes`, `informer` goes; the body's name is the name asked. The four tests of `The core looks up a connected node` stay green, and `Pipeline: The consumers of the ports run on the ports in memory` is read off them
 - [ ] 2.4 Delete `TestMemoryRecordsTheRequestIdentifiersOfInformationAndSwitches`

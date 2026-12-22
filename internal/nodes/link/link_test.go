@@ -20,18 +20,12 @@ import (
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
-	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
-
-func TestLinkKeepsTheContract(t *testing.T) {
-	t.Parallel()
-	nodestest.Contract(t, func(*testing.T) nodes.Nodes { return link.New(secretstest.New()) })
-}
 
 // core is the link served as the core serves it, on a store that holds the hash of alphaKey under node/alpha, and the
 // stub a node opens its tunnel with.
