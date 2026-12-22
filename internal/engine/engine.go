@@ -28,8 +28,6 @@ var (
 	ErrNoUsage = errors.New("the engine reported no usage.")
 	// ErrUnreachable is the error of a step on an engine the core cannot reach.
 	ErrUnreachable = errors.New("the engine is not reachable.")
-	// ErrToolRejected is the error of a step in which the model tried to use a tool the request did not offer.
-	ErrToolRejected = errors.New("the model tried to use a tool Duq did not offer.")
 )
 
 // Request is one call of the model.

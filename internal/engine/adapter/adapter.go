@@ -101,7 +101,7 @@ type Setup struct {
 // Adapter is one engine adapter.
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
-	New func(Config) (engine.Engine, error)
+	New func(Config) engine.Engine
 	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before the attempts of Login; nil
 	// for an adapter whose runtime has none.
 	RuntimeSignIn func(ctx context.Context, cfg Config, t Terminal) error
