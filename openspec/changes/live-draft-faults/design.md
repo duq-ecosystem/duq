@@ -107,3 +107,13 @@ expression, `withoutOpeners`, its import; `closeMarks` loses its early return an
 - A line that is openers alone inside the answer, not its last line, is the model's text and is drawn as written,
   in the draft and in the final message.
 - A draft now ends without the white space the answer ends with; Telegram draws no trailing white space.
+
+## The message of the scenarios of the installation
+
+The scenarios `A long list is shown while it is written` and `Formatting is shown while it is written` first asked
+for `Give me a numbered list of 15 fruits, each in bold.`. On the production installation the fault was gone (no
+turn failed, nothing was refused), but the model writes those 90 tokens in under half a second, about the round trip
+of one draft call, and the drafter has one draft call on its way at a time and is cut by the end of the model call:
+a draft with bold items reached the owner in 1 send of 4. The drafter lost nothing it should have sent; the answer
+was shorter than a draft. The scenarios now ask for two sentences after each name, an answer of several seconds,
+and judge what a draft can show: that one draft holds bold names before the final message.
