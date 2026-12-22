@@ -4,7 +4,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
@@ -14,9 +13,8 @@ import (
 type SignIns interface {
 	// Authorize gives the sign-in of the state the authorization.
 	Authorize(state string, a connectors.Authorization) bool
-	// Refuse gives the sign-in of the state the error code the authorization server sent, and returns the reason the
-	// sign-in ends with.
-	Refuse(state, code string) (reason string, known bool)
+	// Refuse gives the sign-in of the state the error code and the description the authorization server sent.
+	Refuse(state, code, description string) bool
 }
 
 // Public returns the routes of the public listener of the public address publicURL, each request with its identifier:
@@ -36,21 +34,14 @@ func Public(log *slog.Logger, publicURL string, signIns SignIns) http.Handler {
 }
 
 // callback returns the handler of the callback of the sign-ins: it gives the sign-in of the state, once, what the
-// authorization server sent, and tells the owner's browser where to go on.
+// authorization server sent as it sent it, and tells the owner's browser where to go on, repeating none of it.
 func callback(signIns SignIns) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		state := q.Get("state")
 		if code := q.Get("error"); code != "" {
-			// The error codes of RFC 6749 §4.1.2.1; another error is not repeated to the owner.
-			if !slices.Contains([]string{
-				"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
-				"server_error", "temporarily_unavailable",
-			}, code) {
-				code = "invalid_request"
-			}
-			if reason, known := signIns.Refuse(state, code); known {
-				page(w, http.StatusOK, "Not signed in: "+reason+". Return to the chat with Duq.")
+			if signIns.Refuse(state, code, q.Get("error_description")) {
+				page(w, http.StatusOK, "Not signed in. Return to the chat with Duq.")
 				return
 			}
 		} else if signIns.Authorize(state, connectors.Authorization{Code: q.Get("code"), State: state, Iss: q.Get("iss")}) {

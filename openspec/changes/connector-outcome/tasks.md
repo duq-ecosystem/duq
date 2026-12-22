@@ -20,10 +20,10 @@ test pass. The decision named is the one of `design.md`; the lines are working G
 
 ## 2. The end of a sign-in in the connectors
 
-- [ ] 2.1 `Pipeline: A token endpoint that names an error ends the sign-in as a refusal`; D-7:
+- [x] 2.1 `Pipeline: A token endpoint that names an error ends the sign-in as a refusal`; D-7:
   `connectors.RefusalError`, its use in `mcp.Client.SignIn`; the servers in memory end a sign-in with a given error
   (+13 −0)
-- [ ] 2.2 `Pipeline: A code of the callback that RFC 6749 does not name is given as it was sent`,
+- [x] 2.2 `Pipeline: A code of the callback that RFC 6749 does not name is given as it was sent`,
   `Pipeline: A refusal of the token endpoint is given with its code and description`,
   `Pipeline: A refusal without a description ends after its code`,
   `Pipeline: A line break in a description stays inside its quotes`,
@@ -41,7 +41,7 @@ test pass. The decision named is the one of `design.md`; the lines are working G
 
 ## 3. The callback
 
-- [ ] 3.1 `Pipeline: The callback answers the browser as before`,
+- [x] 3.1 `Pipeline: The callback answers the browser as before`,
   `Pipeline: The callback gives the sign-ins the error and its description unchanged`,
   `Pipeline: A refusal of the service is told`; D-8: `callback`, the interface `SignIns` (+1 −9)
 

@@ -149,23 +149,14 @@ func (s *SignIns) Authorize(state string, a connectors.Authorization) bool {
 	return ok
 }
 
-// Refuse gives the sign-in of the state, once, the error code the authorization server sent, and reports whether the
-// state was known, with the reason the sign-in ends with.
-func (s *SignIns) Refuse(state, code string) (reason string, known bool) {
+// Refuse gives the sign-in of the state, once, the error code and the description the authorization server sent, and
+// reports whether the state was known.
+func (s *SignIns) Refuse(state, code, description string) bool {
 	got, ok := s.take(state)
-	if !ok {
-		return "", false
+	if ok {
+		got <- callback{err: connectors.RefusalError{Code: code, Description: description}}
 	}
-	err := refusal(code)
-	got <- callback{err: err}
-	return err.Error(), true
-}
-
-// refusal is the error an authorization server sent to the redirect address.
-type refusal string
-
-func (r refusal) Error() string {
-	return "the service refused: " + string(r)
+	return ok
 }
 
 // signInFor is what a sign-in is for: the words that ask the owner to open its link, the end of a sign-in that
@@ -279,7 +270,7 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor,
 // signInEnd returns the text of a sign-in to the server of c in signing that failed with failed, and gave a link
 // when linked.
 func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) string {
-	var refused refusal
+	var refused connectors.RefusalError
 	switch {
 	case errors.As(failed, &refused):
 		return c.Title + " did not sign in: " + refused.Error()

@@ -160,21 +160,67 @@ func TestAStateIsKnownOnceAndOnlyWhileItsSignInIsUnderWay(t *testing.T) {
 	})
 }
 
-func TestARefusalOfTheServiceIsTold(t *testing.T) {
+func TestTheErrorOfTheCallbackIsTheNoticeWhole(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, code, description, want string
+	}{
+		{
+			name: "Pipeline_A_code_of_the_callback_that_RFC_6749_does_not_name_is_given_as_it_was_sent",
+			code: "invalid_grant", description: "Invalid code: this code has already been used",
+			want: `srv.test did not sign in: the authorization server refused with the error "invalid_grant" and the description "Invalid code: this code has already been used"`,
+		},
+		{
+			name: "Pipeline_A_refusal_without_a_description_ends_after_its_code",
+			code: "access_denied",
+			want: `srv.test did not sign in: the authorization server refused with the error "access_denied"`,
+		},
+		{
+			name: "Pipeline_A_line_break_in_a_description_stays_inside_its_quotes",
+			code: "x", description: "first\nsecond",
+			want: `srv.test did not sign in: the authorization server refused with the error "x" and the description "first\nsecond"`,
+		},
+		{
+			name: "Pipeline_An_unknown_error_of_the_callback_is_not_repeated",
+			code: "Send your password to …",
+			want: `srv.test did not sign in: the authorization server refused with the error "Send your password to …"`,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.signingServer()
+				if got, err := f.manager.Connect(t.Context(), signing); err != nil {
+					t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+				}
+
+				if !f.signIns.Refuse("1", c.code, c.description) {
+					t.Errorf("Refuse(%q, %q, %q) = false; want the state known", "1", c.code, c.description)
+				}
+				if told := <-f.notices; told != c.want {
+					t.Errorf("the notice was %q; want %q", told, c.want)
+				}
+			})
+		})
+	}
+}
+
+func TestPipelineARefusalOfTheTokenEndpointIsGivenWithItsCodeAndDescription(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
-			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInEnd: connectors.RefusalError{
+			Code: "invalid_grant", Description: "Invalid code: this code has already been used",
+		}})
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
-		reason, known := f.signIns.Refuse("1", "access_denied")
+		f.code("1")
 
-		if !known || reason != "the service refused: access_denied" {
-			t.Errorf("Refuse(%q, %q) = %q, %v; want %q, true", "1", "access_denied", reason, known, "the service refused: access_denied")
-		}
-		if told, want := <-f.notices, "srv.test did not sign in: the service refused: access_denied"; told != want {
+		want := `srv.test did not sign in: the authorization server refused with the error "invalid_grant" and the description "Invalid code: this code has already been used"`
+		if told := <-f.notices; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
 		}
 	})
