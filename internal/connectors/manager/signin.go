@@ -197,10 +197,10 @@ func calling(c connectors.Connector) signInFor {
 
 // begin starts the sign-in for f to the server of c, or joins the one under way, and returns the answer of the
 // request that asked for it: the link, or the end of a sign-in that ended before one.
-func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor) (string, error) {
+func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor) (string, error) { //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	p, signing, started := m.signIns.join(c.Name)
 	if started {
-		m.signIns.running.Go(func() { m.signIn(signing, c, f, p) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
+		m.signIns.running.Go(func() { m.signIn(signing, c, f, p) })
 	}
 	select {
 	case <-p.ready:
