@@ -40,9 +40,10 @@ func (p program) engine(ctx context.Context, args []string) error {
 }
 
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
-// runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM; then it
-// stops at once, cancelling a running step, and closes the engine only after the step's handler has returned.
-func (p program) serveEngine(ctx context.Context) error {
+// runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM or the end of
+// its server; then it stops at once, cancelling a running step, and closes the engine only after the step's handler
+// has returned. It returns what first ended its serving, and nil for a signal.
+func (p program) serveEngine(ctx context.Context) (err error) {
 	var cfg serveConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
@@ -58,18 +59,21 @@ func (p program) serveEngine(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, nil)
-	eng := adapter.New(engineCfg)
 	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
 	if err != nil {
-		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err), eng.Close())
+		return fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err)
 	}
+	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, nil)
+	eng := adapter.New(engineCfg)
+	defer func() { err = errors.Join(err, eng.Close()) }()
 	server := grpc.NewServer(grpc.WaitForHandlers(true))
 	enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
-	stop := context.AfterFunc(ctx, server.Stop)
-	defer stop()
-	return errors.Join(server.Serve(lis), eng.Close())
+	work, end := context.WithCancelCause(ctx)
+	go func() { end(server.Serve(lis)) }()
+	<-work.Done()
+	server.Stop()
+	return ended(work)
 }
 
 // engineHealthcheck asks gRPC's health service at DUQ_ENGINE_GRPC_ADDR whether it serves; an error unless it does.
