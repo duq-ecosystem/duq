@@ -7,4 +7,4 @@
 
 ## 2. Production
 
-- [ ] 2.1 Deploy and verify `The owner's connectors work as before` on the production installation
+- [x] 2.1 Deploy and verify `The owner's connectors work as before` on the production installation
