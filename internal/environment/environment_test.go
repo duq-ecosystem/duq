@@ -33,7 +33,7 @@ func TestParseReadsTheVariablesOfTheStructAndOfTheStructsItEmbeds(t *testing.T) 
 	err := environment.Parse(lookup(map[string]string{"TEST_NAME": "n", "TEST_PORT": "7", "OTHER": "x"}), &cfg)
 
 	if err != nil || cfg.Name != "n" || cfg.Port != 7 {
-		t.Errorf("Parse = %+v, %v; want {n 7}, nil", cfg, err)
+		t.Errorf("Parse(TEST_NAME=n TEST_PORT=7 OTHER=x) = %v and read %+v; want nil and {Name:n Inner:{Port:7}}", err, cfg)
 	}
 }
 
@@ -44,7 +44,7 @@ func TestParseNamesAVariableThatDoesNotParse(t *testing.T) {
 	err := environment.Parse(lookup(map[string]string{"TEST_NAME": "n", "TEST_PORT": "seven"}), &cfg)
 
 	if err == nil || !strings.HasPrefix(err.Error(), "TEST_PORT: ") {
-		t.Errorf("Parse = %v, want an error that starts with TEST_PORT: ", err)
+		t.Errorf("Parse(TEST_NAME=n TEST_PORT=seven) = %v; want an error that starts with %q", err, "TEST_PORT: ")
 	}
 }
 
@@ -55,7 +55,7 @@ func TestParseNamesAMissingVariable(t *testing.T) {
 	err := environment.Parse(lookup(map[string]string{"TEST_PORT": "7"}), &cfg)
 
 	if err == nil || !strings.Contains(err.Error(), "TEST_NAME") {
-		t.Errorf("Parse = %v, want an error that names TEST_NAME", err)
+		t.Errorf("Parse(TEST_PORT=7) = %v; want an error that names TEST_NAME", err)
 	}
 }
 
@@ -69,7 +69,7 @@ func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
 	err := environment.Parse(lookup(map[string]string{"TEST_PORT": "seven", "TEST_LIMIT": "eight"}), &cfg)
 
 	if err == nil || !strings.Contains(err.Error(), "TEST_PORT: ") || !strings.Contains(err.Error(), "TEST_LIMIT: ") {
-		t.Errorf("Parse = %v, want an error that names TEST_PORT and TEST_LIMIT", err)
+		t.Errorf("Parse(TEST_PORT=seven TEST_LIMIT=eight) = %v; want an error that names TEST_PORT and TEST_LIMIT", err)
 	}
 }
 
@@ -87,10 +87,10 @@ func TestParseRefusesAStructWithAVariableItCannotReach(t *testing.T) {
 	err := environment.Parse(lookup(map[string]string{"TEST_NAME": "n", "TEST_PORT": "7"}), &cfg)
 
 	if want := "inner: not exported, so its variables are not read"; err == nil || err.Error() != want {
-		t.Errorf("Parse = %v, want %s", err, want)
+		t.Errorf("Parse of a struct with the unexported field inner = %v; want %q", err, want)
 	}
 	if cfg.Name != "" || cfg.inner.Port != 0 {
-		t.Errorf("Parse read %+v, want nothing read", cfg)
+		t.Errorf("Parse of a struct with the unexported field inner read %+v; want nothing read", cfg)
 	}
 }
 
@@ -112,18 +112,18 @@ func TestParseRefusesAVariableThatIsNotAboveZero(t *testing.T) {
 		values map[string]string
 		want   string
 	}{
-		{map[string]string{"DUQ_X": "0", "DUQ_Y": "1"}, "DUQ_X: not above zero: 0"},
-		{map[string]string{"DUQ_X": "-1", "DUQ_Y": "0"}, "DUQ_X: not above zero: -1\nDUQ_Y: not above zero: 0"},
-		{map[string]string{"DUQ_X": "1", "DUQ_Y": "-3"}, "DUQ_Y: not above zero: -3"},
+		{values: map[string]string{"DUQ_X": "0", "DUQ_Y": "1"}, want: "DUQ_X: not above zero: 0"},
+		{values: map[string]string{"DUQ_X": "-1", "DUQ_Y": "0"}, want: "DUQ_X: not above zero: -1\nDUQ_Y: not above zero: 0"},
+		{values: map[string]string{"DUQ_X": "1", "DUQ_Y": "-3"}, want: "DUQ_Y: not above zero: -3"},
 	} {
 		var cfg positives
 		if err := environment.Parse(lookup(c.values), &cfg); err == nil || err.Error() != c.want {
-			t.Errorf("Parse(%v) = %v, want %s", c.values, err, c.want)
+			t.Errorf("Parse(%v) = %v; want %q", c.values, err, c.want)
 		}
 	}
 	var cfg positives
 	if err := environment.Parse(lookup(map[string]string{"DUQ_X": "1", "DUQ_Y": "2"}), &cfg); err != nil {
-		t.Errorf("Parse of values above zero = %v, want nil", err)
+		t.Errorf("Parse(DUQ_X=1 DUQ_Y=2) = %v; want nil", err)
 	}
 }
 
@@ -140,36 +140,36 @@ func TestParseRefusesAValueOfTheWrongFormWhenItIsRead(t *testing.T) {
 	for _, c := range []struct {
 		variable, value, want string
 	}{
-		{"DUQ_COUNT", "-1", "DUQ_COUNT: below zero: -1"},
-		{"DUQ_PATH", "bin/x", "DUQ_PATH: not an absolute path: bin/x"},
-		{"DUQ_ADDRESS", "registry", `DUQ_ADDRESS: not an absolute http or https address: "registry"`},
-		{"DUQ_ADDRESS", "ftp://host", `DUQ_ADDRESS: not an absolute http or https address: "ftp://host"`},
-		{"DUQ_WAIT", "0", "DUQ_WAIT: not above zero: 0"},
+		{variable: "DUQ_COUNT", value: "-1", want: "DUQ_COUNT: below zero: -1"},
+		{variable: "DUQ_PATH", value: "bin/x", want: "DUQ_PATH: not an absolute path: bin/x"},
+		{variable: "DUQ_ADDRESS", value: "registry", want: `DUQ_ADDRESS: not an absolute http or https address: "registry"`},
+		{variable: "DUQ_ADDRESS", value: "ftp://host", want: `DUQ_ADDRESS: not an absolute http or https address: "ftp://host"`},
+		{variable: "DUQ_WAIT", value: "0", want: "DUQ_WAIT: not above zero: 0"},
 	} {
 		var cfg checked
 		if err := environment.Parse(lookup(map[string]string{c.variable: c.value}), &cfg); err == nil || err.Error() != c.want {
-			t.Errorf("Parse of %s=%s = %v, want %s", c.variable, c.value, err, c.want)
+			t.Errorf("Parse(%s=%s) = %v; want %q", c.variable, c.value, err, c.want)
 		}
 	}
 	var cfg checked
 	values := map[string]string{"DUQ_COUNT": "0", "DUQ_PATH": "/bin/x", "DUQ_ADDRESS": "https://host/v0", "DUQ_WAIT": "3"}
 	if err := environment.Parse(lookup(values), &cfg); err != nil {
-		t.Fatalf("Parse of right values = %v, want nil", err)
+		t.Fatalf("Parse(%v) = %v; want nil", values, err)
 	}
 	if cfg.Count != 0 || cfg.Path != "/bin/x" || cfg.Address != "https://host/v0" || cfg.Wait.Duration() != 3*time.Second {
-		t.Errorf("Parse read %+v", cfg)
+		t.Errorf("Parse(%v) read %+v; want {Count:0 Path:/bin/x Address:https://host/v0 Wait:3s}", values, cfg)
 	}
 }
 
 func TestNameIsTheVariableOfAFieldByItsTag(t *testing.T) {
 	t.Parallel()
-	for got, want := range map[string]string{
-		environment.Name(func(c *exported) any { return &c.Name }): "TEST_NAME",
-		environment.Name(func(c *exported) any { return &c.Port }): "TEST_PORT",
-		environment.Name(func(c *checked) any { return &c.Wait }):  "DUQ_WAIT",
+	for _, c := range []struct{ field, got, want string }{
+		{field: "exported.Name", got: environment.Name(func(c *exported) any { return &c.Name }), want: "TEST_NAME"},
+		{field: "exported.Port", got: environment.Name(func(c *exported) any { return &c.Port }), want: "TEST_PORT"},
+		{field: "checked.Wait", got: environment.Name(func(c *checked) any { return &c.Wait }), want: "DUQ_WAIT"},
 	} {
-		if got != want {
-			t.Errorf("Name = %q, want %q", got, want)
+		if c.got != c.want {
+			t.Errorf("Name of %s = %q; want %q", c.field, c.got, c.want)
 		}
 	}
 }
@@ -181,10 +181,10 @@ func TestLookupReadsTheValueOfAVariableOfTheLines(t *testing.T) {
 		key, want string
 		ok        bool
 	}{
-		{"DUQ_B", "x=y", true}, {"DUQ_EMPTY", "", true}, {"DUQ_C", "", false},
+		{key: "DUQ_B", want: "x=y", ok: true}, {key: "DUQ_EMPTY", want: "", ok: true}, {key: "DUQ_C", want: "", ok: false},
 	} {
 		if got, ok := value(c.key); got != c.want || ok != c.ok {
-			t.Errorf("Lookup(%s) = %q, %v; want %q, %v", c.key, got, ok, c.want, c.ok)
+			t.Errorf("Lookup(DUQ_A=1 DUQ_B=x=y DUQ_EMPTY=)(%q) = %q, %v; want %q, %v", c.key, got, ok, c.want, c.ok)
 		}
 	}
 }
