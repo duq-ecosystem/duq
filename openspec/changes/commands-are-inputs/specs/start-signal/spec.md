@@ -30,8 +30,8 @@ holds SHALL be a repeat: nothing is appended and the command is not run again.
 ### Requirement: Commands and turns run in the order they were sent
 
 A command SHALL be a turn of the journal: the runner SHALL run it when its turn is the first open turn, one at a
-time, in place of the model call of a turn, and SHALL end it with the events of a turn: `turn.started` before the
-command is called, `turn.finished` when it returned, and `answer.withheld`. A command sent during a turn SHALL run
+time, in place of the model call of a turn, and SHALL end it with the events of a turn: `turn.started` and
+`turn.finished`, appended together when the command returned, and `answer.withheld`. A command sent during a turn SHALL run
 after that turn's answer; a message sent while a command runs SHALL be answered after the command. The application
 SHALL start no goroutine for a command and SHALL append no event of a type of its own for one.
 
@@ -98,8 +98,8 @@ not sent again.
 ### Requirement: The core's stop ends a running command
 
 A command SHALL run in the context of the runner. When the core stops, the command that runs SHALL have its
-context ended, no `turn.finished` SHALL be appended for it, nothing SHALL be appended for a command behind it, and
-`Run` of the agent SHALL return nil.
+context ended, nothing SHALL be appended for it or for a command behind it, and `Run` of the agent SHALL return
+nil.
 
 #### Scenario: Pipeline: A stop ends the running command and leaves it without an end
 - **GIVEN** the agent running with the command `probe`, which waits for the end of its context and returns its
@@ -107,7 +107,7 @@ context ended, no `turn.finished` SHALL be appended for it, nothing SHALL be app
 - **WHEN** the channel hands over the owner's `/probe` twice, with the identifiers `7` and `8`, and the context of
   the run ends
 - **THEN** `Run` returns nil, `probe` was called once, and the journal holds of the two commands two
-  `input.received`, one `turn.started` and no `turn.finished`
+  `input.received` and no other event
 
 ### Requirement: What start-signal stores
 The capability SHALL store the field `command` in the `data` of an `input.received`: a command's name without the
@@ -170,9 +170,8 @@ the log.
 ### Requirement: A command the core's end cut short is run again
 
 A core that starts SHALL run every command whose turn the journal holds open, in the journal's order, with the
-words the journal keeps. A command whose turn was started by a core that ended SHALL be called with `Call.Again`
-true, and any other with it false. A turn of a command that is not among the commands of the core SHALL be the
-runner's error, which names the turn and the command.
+words the journal keeps, as it runs a command it received itself. A turn of a command that is not among the
+commands of the core SHALL be the runner's error, which names the turn and the command.
 
 #### Scenario: A command cut short by a restart is answered after it
 - **GIVEN** the production installation
@@ -185,8 +184,8 @@ runner's error, which names the turn and the command.
 - **GIVEN** a journal in memory, and an agent on it whose command `probe` waits for the end of its context
 - **WHEN** the channel hands over the owner's `/probe one` and `/probe two`, the context of the run ends, and a
   second agent starts and runs on the same journal with a recording command `probe`
-- **THEN** the second `probe` is called twice, with `one` and `Again` true, then with `two` and `Again` false, its
-  two replies are sent, and a third agent on the same journal calls no command and sends nothing
+- **THEN** the second `probe` is called twice, with `one` and then with `two`, its two replies are sent, and a
+  third agent on the same journal calls no command and sends nothing
 
 #### Scenario: Pipeline: A cut command the core no longer has stops the runner
 - **GIVEN** a journal that holds an `input.received` of the kind `command` of the command `gone` with the origin

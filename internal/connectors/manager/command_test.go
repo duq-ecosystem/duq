@@ -161,7 +161,7 @@ func TestPipelineAKeyWhoseCommandIsRunAgainGoesOnWithTheConnection(t *testing.T)
 	}
 	var second []string
 
-	err = key.Run(t.Context(), command.Call{ID: "example:1", Words: journaled, Again: true, Reply: func(_ context.Context, r command.Reply) {
+	err = key.Run(t.Context(), command.Call{ID: "example:1", Words: journaled, Reply: func(_ context.Context, r command.Reply) {
 		second = append(second, r.Text)
 	}})
 

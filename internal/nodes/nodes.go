@@ -88,7 +88,7 @@ func (k Key) Hash() string {
 var ErrDisconnected = &RemoteError{Cause: "node disconnected"}
 
 // ErrNotConnected is the error of a name with no connected node.
-var ErrNotConnected = errors.New("node not connected")
+var ErrNotConnected = errors.New("the program on the server that switches the engine is not connected")
 
 // RemoteError is the error a node answered with, or the end of its stream while a request waited.
 type RemoteError struct{ Cause string }

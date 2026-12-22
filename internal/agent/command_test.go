@@ -22,7 +22,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// The events of one command that returned, in order: the events of its turn.
+// The events of one command that returned, in order: the events of its turn, the first alone before it returned.
 var commandEvents = []string{string(inputReceived), string(turnStarted), string(turnFinished), string(answerWithheld)}
 
 // probeCall is the owner's call id of the command probe with the words.
@@ -83,7 +83,7 @@ func TestPipelineAMessageHandedOverWhileACommandRunsIsInTheJournalBeforeTheComma
 		say(t, ch, message("8", "hello"))
 		say(t, ch, press("9", "1-1", true))
 
-		want := []string{string(inputReceived), string(turnStarted), string(inputReceived), string(inputReceived)}
+		want := []string{string(inputReceived), string(inputReceived), string(inputReceived)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("while the command waits the journal holds %v; want %v", got, want)
 		}
@@ -458,7 +458,7 @@ func TestPipelineAStopEndsTheRunningCommandAndLeavesItWithoutAnEnd(t *testing.T)
 		if err := stop(); err != nil {
 			t.Errorf("Run() stopped during a command = %v; want nil", err)
 		}
-		want := []string{string(inputReceived), string(turnStarted), string(inputReceived)}
+		want := []string{string(inputReceived), string(inputReceived)}
 		if got := typesAfter(t, p.Journal, greeting); calls != 1 || !slices.Equal(got, want) {
 			t.Errorf("probe ran %d times and the journal holds %v; want one call and %v", calls, got, want)
 		}
@@ -485,7 +485,7 @@ func TestPipelineACommandTheStopCutShortIsRunByTheNextCoreWithItsWords(t *testin
 		serve(t, p, ch)
 		serve(t, p, ch)
 
-		want := []commandtest.Called{{ID: "example:7", Words: []string{"one"}, Again: true}, {ID: "example:8", Words: []string{"two"}}}
+		want := []commandtest.Called{{ID: "example:7", Words: []string{"one"}}, {ID: "example:8", Words: []string{"two"}}}
 		if !reflect.DeepEqual(recorded.Calls(), want) {
 			t.Errorf("the next cores ran probe %+v; want %+v, once", recorded.Calls(), want)
 		}

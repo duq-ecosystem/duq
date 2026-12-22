@@ -32,10 +32,17 @@ runner. The queue is the journal's `input.received`. This change makes a command
   `/<name> was not finished: Duq restarted. Send it again.` goes.
 - **BREAKING** (what the owner observes): a command sent before a restart, or cut short by one, is answered after
   it; before, the owner was told to send it again.
-- **A call run again says so.** `command.Call.Again` is true when a core that ended began the call. The engine
-  command answers such a call with the engine the core runs on and the choices of the others, and does not ask the
-  node: the answer the owner gets after a switch today. No other command reads it. `command.Resumer` goes.
-- **BREAKING** for the port `command.Command`: `Resumer` is removed; `Keeper` and `Call.Again` are added.
+- **The engine Duq runs on is answered by the core.** `/engine <the engine Duq runs on>` is answered
+  `Engine: <name>` with the choices of the others, without the node: which engine the core runs on, the core knows
+  from its own configuration. The node is asked for a switch to another engine only. So the core that starts after
+  a switch, which runs the call of the switch again, answers it: `command.Resumer` goes, and nothing takes its
+  place.
+- **BREAKING** (what the owner observes): `/engine <the engine Duq runs on>` no longer asks the node and is no
+  longer refused when no node is connected (`switch-owned-by-node` asked it for every name); a switch to another
+  engine with no node connected is told as
+  `Engine not switched: the program on the server that switches the engine is not connected`, where it was
+  `node not connected`.
+- **BREAKING** for the port `command.Command`: `Resumer` is removed; `Keeper` is added.
 - **BREAKING** (what the owner observes): a failure of Duq's own store while `/key` keeps the key ends the core, as
   a failure of the journal at the reception does; before, it was told as `/key failed: <error>`.
 - **The model is given nothing of a command**, as today: the fold puts no message of a turn of the kind `command`
@@ -45,13 +52,11 @@ runner. The queue is the journal's `input.received`. This change makes a command
 
 ## Where the brief of the tech lead did not hold as worded
 
-1. **"A cut command is simply run again" does not hold for a switch of the engine.** The core that starts after a
-   switch would run `/engine <name>` again: it would send `Switching the engine to <name>.` a second time and ask
-   the node, whose tunnel is opened after the core is up, so the owner would be told
-   `Engine not switched: node not connected` of a switch that succeeded. The journal already holds what tells the
-   two apart: `turn.started`, appended before the command is called. The call carries it as `Call.Again`, and the
-   engine command answers the menu (`design.md`, D-4). It is one field read by one command, in place of an
-   interface, a second run path and a map in memory.
+1. **"A cut command is simply run again" holds for a switch only with the owner's rule of 22.12.** With the node
+   asked for every name (`switch-owned-by-node`), the core that starts after a switch would send
+   `Switching the engine to <name>.` a second time and ask a node whose tunnel is not open yet. With the engine the
+   core runs on answered by the core, the call run again is answered `Engine: <name>`, and no second run path is
+   needed (`design.md`, D-4).
 2. **Keeping the key at the reception is outside the journal's order.** The key is kept against what the store
    holds when the message arrives, not when the runner reaches the command, and by the goroutine of the reception,
    beside the runner (`design.md`, D-3 and Risks). Nothing is added to serialise it: the write of a secret and the
@@ -63,8 +68,9 @@ runner. The queue is the journal's `input.received`. This change makes a command
 ## Decisions for the lead
 
 None stops the change. Three things the owner observes are named in `design.md` as its consequences and are the
-owner's to overrule: a store failure at `/key` stops the core (D-3); a command the core no longer has stops the
-runner with an error that names it (D-5); a command without an end in a journal written by `commands-apart` is not
+owner's to overrule: a store failure at `/key` stops the core (D-3); a core restarted during a switch that did not
+switch asks the node again (D-4); a command the core no longer has stops the runner with an error that names it
+(D-5); a command without an end in a journal written by `commands-apart` is not
 answered by the first core of this change (D-6).
 
 ## Capabilities
@@ -78,7 +84,8 @@ None.
 - `input-types`: the kind `command` of an input, and what its data holds.
 - `start-signal`: where a command stands and runs, what the journal keeps of it, what a failure, a stop and a
   restart leave of it, what the capability stores.
-- `engine-command`: how a switch the core's end cut short is answered, what the capability stores, the port.
+- `engine-command`: when the node is asked, how a refusal is worded, how a switch the core's end cut short is
+  answered, what the capability stores, the port.
 - `architecture`: a command is a turn of the journal; the events of a command written before; what the journal
   stores.
 - `external-connectors`: where and when `/key` keeps the key; the commands of the connectors are inputs.
@@ -98,8 +105,8 @@ this change. The code this change is written on is `master` with all of them imp
 | `architecture` | `What architecture stores`, `A command of the core is a value given to the application` | `commands-apart` (MODIFIED) |
 | `external-connectors` | `The key is kept past the model` | `connector-error-kinds` (MODIFIED) |
 
-`A switch is asked of the node` of `engine-command` (`switch-owned-by-node`) is not changed: the node is asked for
-every name of a call that is not run again. `client-interface`, which is not implemented, modifies
+`A switch is asked of the node` and `A switch that fails is told with its cause` of `engine-command`, whose
+latest text is in `switch-owned-by-node`, are replaced. `client-interface`, which is not implemented, modifies
 `The key is kept past the model` too: it is written again on this change's text when it is taken up.
 `choices-one-message` replaces `The kinds of an input are one table of the agent` of `architecture` by a
 requirement of the same text; this change adds a kind and changes neither.
@@ -116,11 +123,12 @@ requirement of the same text; this change adds a kind and changes neither.
   - `words`: the words of the call as the journal keeps them: the words after the command, of a press its
     argument, and of a command that offers `Keeper` the words it returned. It exists because a command the core's
     end cut short is run again by the next core, which has nothing but the journal.
-- The events of the turn of a command, which are the events of every turn: `turn.started`, appended before the
-  command is called (it is what makes a call run again known); `turn.finished`, appended when it returned;
-  `answer.withheld`, which closes the turn: a command sends its replies itself, and its turn has no answer.
-- Of `/key`, the `words` are: none for a call that is not `<name> <key>`; the server's name when nothing waited for a key;
-  the server's name and the identity of its connector (`connectors.Connector.ID`) when a header waited. The key itself is in the secret
+- The events of the turn of a command, which are the events of every turn: `turn.started` and `turn.finished`,
+  appended together when the command returned, and `answer.withheld`, which closes the turn: a command sends its
+  replies itself, and its turn has no answer.
+- Of `/key`, the `words` are: none for a call that is not `<name> <key>`; the server's name when nothing waited
+  for a key; the server's name and the identity of its connector (`connectors.Connector.ID`) when a header
+  waited. The key itself is in the secret
   `connector/<name>` of the table `secrets`, behind the port `secrets`, where it is today.
 - Nothing else. No table, no column, no secret of a new kind, no variable, no migration.
 
@@ -138,13 +146,13 @@ requirement of the same text; this change adds a kind and changes neither.
 - A check of whether the journal holds the origin before the key is kept: the port `journal` has no such question,
   and none is added.
 - A reply of a command in the journal. A reply the channel did not take is logged and not sent again, as today.
-- A rule of its own for the engine session of a command: a turn of a command the core's end cut short starts a new
-  engine session, as every started turn without an end does.
+- A mark of a call that is run again, on the port or in the journal. A command is run again as it was run.
+- A question to the node of which engine the installation runs on.
 - A way to run a command the core does not have.
 
 ## Deleted, by name
 
-`command.Resumer`; `(*enginecommand.Command).Resume`; `ledger.mu`, `ledger.calls`, `ledger.call`, `ledger.words`,
+`command.Resumer`; `(*enginecommand.Command).Resume`; the text `node not connected`; `ledger.mu`, `ledger.calls`, `ledger.call`, `ledger.words`,
 `ledger.end`, `ledger.receive` (it is `ledger.put` again); `state.commands`, `state.command`; the types `call`,
 `commandData`, `endedData`; the typed events `commandReceived` and `commandEnded` (two names of the old types stay,
 for the fold to pass them); `commands.answer`; `Manager.Key` (its two halves are the keeping and the run of the
@@ -158,23 +166,24 @@ Lines of working code, without blank and comment lines, on `master` and after th
 |---|---|---|
 | `internal/agent/ledger.go` | 98 | 73 |
 | `internal/agent/events.go` | 384 | 358 |
-| `internal/agent/command.go` | 62 | 61 |
+| `internal/agent/command.go` | 62 | 57 |
 | `internal/agent/turns.go` | 155 | 157 |
 | `internal/agent/intake.go` | 62 | 70 |
 | `internal/agent/agent.go` | 168 | 168 |
-| `internal/command/command.go` | 23 | 24 |
-| `internal/command/commandtest/command.go` | 37 | 38 |
-| `internal/command/enginecommand/enginecommand.go` | 60 | 53 |
+| `internal/command/command.go` | 23 | 23 |
+| `internal/command/commandtest/command.go` | 37 | 37 |
+| `internal/command/enginecommand/enginecommand.go` | 60 | 51 |
 | `internal/connectors/manager/command.go` | 66 | 103 |
 | `internal/connectors/manager/manager.go` | 416 | 397 |
 
-`internal/agent` 929 to 887; `internal/command` with its packages 120 to 115; `internal/connectors/manager` 482 to
+`internal/agent` 929 to 883; `internal/command` with its packages 120 to 111; `internal/connectors/manager` 482 to
 500: the one action `Key` is now the two halves of the command `key`, the keeping and the run, with the type that
-offers `Keeper`. The sum is 1531 to 1502.
+offers `Keeper`. The sum is 1531 to 1494.
 
 ## Impact
 
-Code: `internal/command` (`Keeper`, `Call.Again`, no `Resumer`), `internal/command/enginecommand`,
+Code: `internal/command` (`Keeper`, no `Resumer`), `internal/command/enginecommand`, `internal/nodes` (the text of
+`ErrNotConnected`),
 `internal/agent` (`intake.go`, `command.go`, `turns.go`, `ledger.go`, `events.go`, `agent.go`),
 `internal/connectors/manager` (`command.go`, `manager.go`).
 Configuration: none. Dependencies: none. Migrations: none. Documents: `AGENTS.md` (the rows of `internal/command`

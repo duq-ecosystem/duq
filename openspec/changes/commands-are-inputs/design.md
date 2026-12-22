@@ -32,11 +32,11 @@ the journal, and two types of event are no longer appended.
 | `agent.ledger` (`ledger.go`) | `put` is the one way an input enters; `mu`, `calls`, `call`, `words`, `end`, `receive` go | D-1 |
 | `agent` fold (`events.go`) | `state.commands`, `state.command`, `call`, `commandData`, `endedData` go; `command.received` and `command.ended` are passed; a turn of a command puts nothing into the context and sends no answer | D-2, D-6, D-7 |
 | `agent.turns` (`turns.go`) | `advance` takes the first open turn only; `run` gives a turn of a command to `commands.run` and any other to `step` | D-2 |
-| `agent.commands` (`command.go`) | `run` runs the command of a turn between the turn's `turn.started` and `turn.finished`; `answer` goes | D-2, D-4, D-5 |
+| `agent.commands` (`command.go`) | `run` runs the command of a turn and ends the turn; `answer` goes | D-2, D-5 |
 | `command.Keeper` | New optional interface of a command: `Keep` | D-3 |
-| `command.Call.Again` | New field | D-4 |
 | `command.Resumer` | Removed | D-4 |
-| `enginecommand.Command` | `Resume` goes; `Run` answers a call run again with the menu | D-4 |
+| `enginecommand.Command` | `Resume` goes; `Run` answers the engine the core runs on with the menu, without the node | D-4 |
+| `nodes.ErrNotConnected` | Its text, in words of the owner | D-4 |
 | `manager` (`command.go`, `manager.go`) | The command `key` offers `Keeper`; `Manager.Key` goes: its first half is the keeping, its second the run | D-3 |
 
 `internal/agent` and `internal/command` import what they imported. The import rules of `.golangci.yaml` are
@@ -57,11 +57,11 @@ unchanged.
 
   1. finds the channel of the input and the command; a channel the core does not run is the runner's error, as
      for an answer, and so is a command it does not have (D-5);
-  2. appends `turn.started` (`ledger.start`), noting first whether the turn was started already;
-  3. calls `Run` of the command in the runner's context, with the call's identifier (the origin), the words of the
-     input, `Again`, and the reply to the address of the input;
-  4. on an error of `Run`, logs `command failed` and replies `/<name> failed: <error>`, as today;
-  5. appends `turn.finished`, without an error.
+  2. calls `Run` of the command in the runner's context, with the call's identifier (the origin), the words of the
+     input, and the reply to the address of the input;
+  3. on an error of `Run`, logs `command failed` and replies `/<name> failed: <error>`, as today;
+  4. appends `turn.started` and `turn.finished`, without an error, in one append (`ledger.start`), as a press on
+     an approval that is no longer pending ends its turn.
 
   `advance` then finds the turn finished and delivers it. `turn.text` says that a turn of a command sends nothing,
   as it says of a press on an approval that is no longer pending; `deliverAnswer` appends `answer.withheld`, and the
@@ -70,9 +70,10 @@ unchanged.
   An error of a command is not the turn's failure (`turn.finished` with an error): that would end the engine
   session and tell the model of a failed turn, which a command is not to the model.
 
-  At the core's stop the command that runs has its context ended and returns what it returns. The append of
-  `turn.finished` is made in the ended context, in which the journal appends nothing and returns the context's
-  error: the runner ends with it, which is the stop, and the turn stays started and not finished.
+  At the core's stop the command that runs has its context ended and returns what it returns. The append is made
+  in the ended context, in which the journal appends nothing and returns the context's error: the runner ends
+  with it, which is the stop, and the turn stays as it was received. It is not a started turn without an end, so
+  the next start keeps the engine session.
 
 - **D-3 A command that takes a secret keeps it before the journal is given the call.** `command.Keeper` is an
   optional interface of a command with one method, `Keep(ctx, words)`, which returns the words the journal keeps.
@@ -104,25 +105,30 @@ unchanged.
   connector's key is kept. *Rejected:* `Keep` declared in the application and not in the port: a method of the
   manager that no port names.
 
-- **D-4 A call run again is told to its command.** A turn of a command that is started when the runner reaches it
-  was started by a core that ended: this core starts a turn and calls the command in one go. `commands.run` gives
-  that fact to the command as `Call.Again`.
+- **D-4 The core answers for the engine it runs on, and a command is run again as it was run.** The engine command
+  is given the engine the core was started with. For `/engine <name>` with that name it answers the menu,
+  `Engine: <name>` with the choices of the others, and does not ask the node; for another name it sends
+  `Switching the engine to <name>.` and asks the node. A switch that succeeded ends the core: a core that still
+  runs after the node answered without an error is told as `the stack was not started again`.
 
-  The engine command, for a call with one word that is not run again, switches as today. For any other call it
-  answers the menu: `Engine: <the engine the core runs on>` with the choices of the others. So the core that
-  starts after a switch answers the call of the switch in its channel and at its address, without the node, as
-  `Resume` did.
+  So the call of a switch needs nothing of its own after a restart. The core that starts runs the open turn of
+  `/engine <name>` again, runs on `<name>`, and answers the menu, in the channel and at the address of the call,
+  without the node, whose tunnel is opened only after the core is up.
 
-  It cannot be run again as it is: it would send `Switching the engine to <name>.` twice and ask a node that is not
-  connected yet. The engine it runs on does not tell a call run again from the owner's `/engine <the engine Duq
-  runs on>`, which asks the node on purpose (`switch-owned-by-node`, D-1).
+  `switch-owned-by-node` (D-1) asked the node for every name so that `/engine <the engine Duq runs on>` would
+  repair an installation whose `.env` a failed start left on another engine. The owner refused what that costs:
+  the engine that already runs was refused when no node was connected. An installation left so is repaired by
+  `/engine <the other engine>` and back, or by `duq switch` on the server.
 
-  The commands of the connectors do not read `Again`: `/connect` goes on with what is kept, `/key` goes on with the
-  connection, `/connectors` lists, refreshes, sets or removes again. A removal that was finished before the stop
-  answers `No MCP server is connected as <name>.`
+  A node that is not connected is told in the text of `nodes.ErrNotConnected`, the one place of that sentence:
+  `the program on the server that switches the engine is not connected`.
 
-  *Rejected:* the branch "the core already runs on the engine: answer without the node", which
-  `switch-owned-by-node` removed. *Rejected:* keeping `command.Resumer`: a second run path for one bit.
+  The commands of the connectors are run again as they are: `/connect` goes on with what is kept, `/key` goes on
+  with the connection, `/connectors` lists, refreshes, sets or removes again. A removal that was finished before
+  the stop answers `No MCP server is connected as <name>.`
+
+  *Rejected:* `Call.Again`, a mark of a call a core that ended began, read by the engine command: `command.Resumer`
+  as one bit, with `turn.started` appended before the command to carry it. *Rejected:* keeping `command.Resumer`.
 
 - **D-5 A command the core does not have is the runner's error.** A turn of the kind `command` whose command is not
   among `Parts.Commands` was appended by a version that had it. `commands.run` returns an error that names the
@@ -147,8 +153,7 @@ unchanged.
 - **Seal the words in the event with `DUQ_STORE_KEY`.** Refused: a second place of secrets, outside the port
   `secrets`.
 - **A command's failure as the turn's failure**, sent as the turn's answer. Refused in D-2.
-- **`turn.started`, `turn.finished` and `answer.withheld` in one append after the command returned.** Refused: a
-  call run again could not be told from a first run (D-4), and a second place would close a turn.
+- **`answer.withheld` appended by the command's step too.** Refused: a second place would close a turn.
 
 ## Risks
 
@@ -168,9 +173,13 @@ unchanged.
   message again to the core that starts.
 - [A command that had done part of its work before the stop is run again] → as a turn is. What a second run
   answers is in D-4.
-- [A core stopped between `turn.started` and the call of the command] → the next core calls it with `Again`; the
-  engine command answers the menu of the engine it still runs on, and the owner asks for the switch again.
-- [A command cut short starts a new engine session] → the next model call builds the session from the context.
+- [A core restarted during a switch for another reason, before the node switched] → the core that starts runs
+  the call again: it sends `Switching the engine to <name>.` a second time and asks the node, which is refused as
+  not connected when its tunnel is not open yet. The owner asks again.
+- [An installation whose `.env` a failed start left on another engine than the core runs on] → `/engine <the
+  engine Duq runs on>` no longer repairs it (D-4).
+- [The text of `nodes.ErrNotConnected` names the switch] → the switch is what the core asks of a node today besides
+  its version; a second request of the port words the sentence again.
 - [A command of the journal that a later version does not have] → the core does not serve until a version that has
   it runs (D-5).
 - [A command received and not ended by the last core of `commands-apart`] → not answered (D-6). It is the command

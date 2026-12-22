@@ -45,21 +45,14 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 			}},
 		},
 		{
-			name:  "Pipeline_The_engine_the_core_runs_on_is_asked_of_the_node",
+			name:  "Pipeline_The_engine_the_core_runs_on_is_answered_without_the_node",
 			words: []string{"three"},
-			want: []command.Reply{{Text: "Switching the engine to three."}, {
+			err:   errors.New("boom"),
+			want: []command.Reply{{
 				Text:    "Engine: three",
 				Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
 				Plain:   "Switch: /engine one, /engine two",
 			}},
-			asked: []string{"example:7 three"},
-		},
-		{
-			name:  "Pipeline_A_switch_to_the_engine_the_core_runs_on_that_fails_is_told",
-			words: []string{"three"},
-			err:   errors.New("boom"),
-			want:  texts("Switching the engine to three.", "Engine not switched: boom"),
-			asked: []string{"example:7 three"},
 		},
 		{
 			name:  "Pipeline_The_nodes_error_of_a_switch_is_told_to_the_owner",
@@ -103,29 +96,6 @@ func TestPipelineASwitchCutShortByTheEndOfTheCoreSaysNothingMore(t *testing.T) {
 	want := []command.Reply{{Text: "Switching the engine to two."}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Run(two) = %v and replied %+v; want nil and %+v, the answer left to the core that starts", err, got, want)
-	}
-}
-
-func TestPipelineTheEngineCommandAnswersACallRunAgainWithTheEngineAndTheChoices(t *testing.T) {
-	t.Parallel()
-	asked := false
-	c := enginecommand.New("three", []string{"one", "two", "three"}, func(context.Context, string, string) error {
-		asked = true
-		return nil
-	})
-	var got []command.Reply
-
-	err := c.Run(t.Context(), command.Call{
-		ID: "example:7", Words: []string{"three"}, Again: true, Reply: func(_ context.Context, r command.Reply) { got = append(got, r) },
-	})
-
-	want := []command.Reply{{
-		Text:    "Engine: three",
-		Choices: []command.Choice{{Argument: "one", Label: "one"}, {Argument: "two", Label: "two"}},
-		Plain:   "Switch: /engine one, /engine two",
-	}}
-	if err != nil || asked || !reflect.DeepEqual(got, want) {
-		t.Errorf("Run(three, again) = %v, replied %+v and asked the switch: %t; want nil, %+v and no switch", err, got, asked, want)
 	}
 }
 

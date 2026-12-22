@@ -30,30 +30,29 @@ var _ command.Command = (*Command)(nil)
 // Name returns the name of the command, engine.
 func (*Command) Name() string { return name }
 
-// Run switches to the engine of the one word of the call, and otherwise shows the menu. A call run again shows the
-// menu too: the core that began it was ended, as a switch ends it, and the engine this core runs on is the answer.
+// Run switches to the engine of the one word of the call when it is another than the core runs on, and otherwise
+// shows the menu. What engine the core runs on, the core knows itself: the node is asked for a switch only. So the
+// core that starts after a switch, which runs the call of the switch again, answers it with the menu.
 func (c *Command) Run(ctx context.Context, call command.Call) error {
-	if len(call.Words) == 1 && !call.Again {
+	if len(call.Words) == 1 && call.Words[0] != c.current {
 		return c.switchEngine(ctx, call, call.Words[0])
 	}
 	call.Reply(ctx, c.menu())
 	return nil
 }
 
-// switchEngine asks for the switch to the engine, whichever it is, at the request of the call, and tells how it went.
-// A switch that left the core running left the installation on the engine: the core runs on it, or its stack was not
-// started again.
+// switchEngine asks for the switch to the engine, another than the core runs on, at the request of the call, and
+// tells how it went. A switch that succeeded ends the core, and a core that still runs after one was not started
+// again on the engine.
 func (c *Command) switchEngine(ctx context.Context, call command.Call, engine string) error {
 	tell(ctx, call, "Switching the engine to "+engine+".")
-	answer := c.menu()
+	answer := "Engine not switched: the stack was not started again."
 	if err := c.switchTo(ctx, call.ID, engine); err != nil {
-		answer = command.Reply{Text: "Engine not switched: " + err.Error()}
-	} else if engine != c.current {
-		answer = command.Reply{Text: "Engine not switched: the stack was not started again."}
+		answer = "Engine not switched: " + err.Error()
 	}
 	if ctx.Err() == nil {
 		// Otherwise the core is stopping, as the switch stops it: the core that starts on the engine runs the call again.
-		call.Reply(ctx, answer)
+		tell(ctx, call, answer)
 	}
 	return nil
 }
