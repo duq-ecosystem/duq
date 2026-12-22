@@ -78,21 +78,21 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 	}
 }
 
-// Info asks the node name for its information over its tunnel.
-func (l *Link) Info(ctx context.Context, name, requestID string) (nodes.Info, error) {
+// Version asks the node name for the version it runs over its tunnel.
+func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (string, error) {
 	client, err := l.client(name)
 	if err != nil {
-		return nodes.Info{}, err
+		return "", err
 	}
 	info, err := client.Info(ctx, &nodev1.InfoRequest{RequestId: requestID})
 	if err != nil {
-		return nodes.Info{}, answered(ctx, err)
+		return "", answered(ctx, err)
 	}
-	return nodes.Info{Name: info.GetName(), Version: info.GetVersion()}, nil
+	return info.GetVersion(), nil
 }
 
 // SwitchEngine asks the node name over its tunnel to switch the engine of its installation.
-func (l *Link) SwitchEngine(ctx context.Context, name, requestID, engine string) error {
+func (l *Link) SwitchEngine(ctx context.Context, name nodes.Name, requestID, engine string) error {
 	client, err := l.client(name)
 	if err != nil {
 		return err
@@ -104,8 +104,8 @@ func (l *Link) SwitchEngine(ctx context.Context, name, requestID, engine string)
 }
 
 // client is the client of the service of the node name over its tunnel, or nodes.ErrNotConnected.
-func (l *Link) client(name string) (nodev1.NodeServiceClient, error) {
-	tunnel := l.tunnels.KeyAsChannel(name)
+func (l *Link) client(name nodes.Name) (nodev1.NodeServiceClient, error) {
+	tunnel := l.tunnels.KeyAsChannel(name.String())
 	if !tunnel.Ready() {
 		return nil, nodes.ErrNotConnected
 	}

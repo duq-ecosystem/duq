@@ -240,7 +240,7 @@ func (p program) server(ctx context.Context, cfg setup, db database, log *slog.L
 		return nil, errors.Join(err, eng.Close())
 	}
 	engineCommand := enginecommand.New(cfg.Engine, registry.Names(), func(ctx context.Context, requestID, engine string) error {
-		return s.nodes.SwitchEngine(ctx, cfg.NodeName.String(), requestID, engine)
+		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: log, Engine: eng, Gate: approval.NewGate(provider), Tools: discover.Of,

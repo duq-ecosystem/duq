@@ -39,10 +39,10 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 		"a_connected_node_answers_its_version_and_switches": func(t *testing.T) {
 			n, connect := open(t)
 			connect(alpha, Peer{Version: "R"})
-			if info, err := n.Info(t.Context(), alpha.String(), "0123"); err != nil || info.Version != "R" {
-				t.Errorf("Info(%q, %q) = %+v, %v; want the version %q, nil", alpha, "0123", info, err, "R")
+			if version, err := n.Version(t.Context(), alpha, "0123"); err != nil || version != "R" {
+				t.Errorf("Version(%q, %q) = %q, %v; want %q, nil", alpha, "0123", version, err, "R")
 			}
-			if err := n.SwitchEngine(t.Context(), alpha.String(), "0123", "two"); err != nil {
+			if err := n.SwitchEngine(t.Context(), alpha, "0123", "two"); err != nil {
 				t.Errorf("SwitchEngine(%q, %q, %q) = %v; want nil", alpha, "0123", "two", err)
 			}
 		},
@@ -114,12 +114,11 @@ func waitingRequests(t *testing.T, open func(t *testing.T) (nodes.Nodes, func(no
 // switch answers no version.
 func requests(n nodes.Nodes, name nodes.Name) map[string]func(ctx context.Context) (string, error) {
 	return map[string]func(context.Context) (string, error){
-		`Info("alpha", "0123")`: func(ctx context.Context) (string, error) {
-			info, err := n.Info(ctx, name.String(), "0123")
-			return info.Version, err
+		`Version("alpha", "0123")`: func(ctx context.Context) (string, error) {
+			return n.Version(ctx, name, "0123")
 		},
 		`SwitchEngine("alpha", "0123", "two")`: func(ctx context.Context) (string, error) {
-			return "", n.SwitchEngine(ctx, name.String(), "0123", "two")
+			return "", n.SwitchEngine(ctx, name, "0123", "two")
 		},
 	}
 }
