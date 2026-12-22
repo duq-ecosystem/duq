@@ -120,7 +120,7 @@ func (m Machine) Pull(ctx context.Context, image string) error {
 	return m.run(ctx, nil, m.Out, m.Err, nil, "docker", "pull", "--quiet", image)
 }
 
-// CopyProgram copies /usr/local/bin/duq of image, through a container it removes whether the copy succeeded or not,
+// CopyProgram copies duq of ProgramDir in image, through a container it removes whether the copy succeeded or not,
 // and renames it over path, so that a running program keeps its own file.
 func (m Machine) CopyProgram(ctx context.Context, image, path string) (err error) {
 	var created, archive bytes.Buffer
