@@ -23,7 +23,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   the server's failure apart from the core's error
 - [x] 1.10 `Pipeline: A store that fails at the end of a sign-in keeps the connector and its grant`; D-3: `told`
   tells the owner Duq's failure and undoes nothing
-- [ ] 1.11 `Pipeline: A sign-in that ends well is told as the connection whatever its start took`; D-5: one timer,
+- [x] 1.11 `Pipeline: A sign-in that ends well is told as the connection whatever its start took`; D-5: one timer,
   the end outside the bounds, `errLate` deleted; `Pipeline: A server that stalls its sign-in is told in time` and
   `Pipeline: A sign-in nobody finished is told` stay green
 - [ ] 1.12 `Pipeline: A sign-in stopped before its link answers the request that began it`; D-5
