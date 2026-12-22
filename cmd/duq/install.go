@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 
@@ -25,17 +26,16 @@ func (p program) install(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = interrupted(ctx, install.Run(ctx, o))
-	if errors.Is(err, install.ErrDialogueInterrupted) {
-		return errInterruptedShown
+	if err := install.Run(ctx, o); !errors.Is(err, install.ErrDialogueInterrupted) {
+		return err
 	}
-	return err
+	return errInterruptedShown
 }
 
-// host returns the programs of the install directory dir, run with the machine's variables and the streams of the
-// process.
-func (p program) host(dir string) compose.Host {
-	return compose.Host{Dir: dir, Environ: machineEnvironment(p.environ), In: p.in, Out: p.out, Err: p.err}
+// host returns the programs of the install directory dir, run with the machine's variables, the standard input in
+// and the standard output and error of the process.
+func (p program) host(dir string, in io.Reader) compose.Host {
+	return compose.Host{Dir: dir, Environ: machineEnvironment(p.environ), In: in, Out: p.out, Err: p.err}
 }
 
 // machineEnvironment returns the lines of environ whose name starts with neither DUQ_ nor COMPOSE_: Docker Compose
@@ -57,8 +57,8 @@ func (p program) installation(dir string) (install.Options, error) {
 	return install.Options{
 		Dir: dir, Env: p.env, Home: home,
 		Screen:       screen.For(display, p.in, p.out, p.err, p.environ),
-		Stack:        compose.Stack{Host: p.host(dir), Terminal: display.Terminal},
-		Machine:      compose.Machine{Host: p.host(dir)},
+		Stack:        compose.Stack{Host: p.host(dir, p.in), Terminal: display.Terminal},
+		Machine:      compose.Machine{Host: p.host(dir, p.in)},
 		Engines:      registry.Adapters(),
 		Channels:     channelregistry.Adapters(p.open.transport),
 		StoreKeySize: secretspg.KeySize,

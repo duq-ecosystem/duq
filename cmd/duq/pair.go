@@ -17,9 +17,9 @@ func (p program) pairCommand(flags *flag.FlagSet) func(context.Context) error {
 	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when an owner is paired, with 3 when none is, and with 2 on an error")
 	return func(ctx context.Context) error {
 		if *status {
-			return interrupted(ctx, exitStatus(p.paired(ctx)))
+			return exitStatus(p.paired(ctx))
 		}
-		return interrupted(ctx, p.pair(ctx))
+		return p.pair(ctx)
 	}
 }
 
