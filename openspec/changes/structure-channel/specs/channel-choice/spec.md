@@ -165,7 +165,7 @@ secrets (`secrets`), named by `secrets.Channel(adapter)` alone. The adapters and
 ### Requirement: The configuration of channel-choice
 `DUQ_DEFAULT_CHANNEL` SHALL be the name of a registered channel adapter, a string without a default in code. The
 core and `duq pair` refuse a missing or empty one with an error that names it, and a name of no adapter with
-`DUQ_DEFAULT_CHANNEL: no channel named "<name>" is run by the core`. The variable an adapter's `Credential.Variable`
+`DUQ_DEFAULT_CHANNEL: no channel adapter named "<name>"`, the registry's error. The variable an adapter's `Credential.Variable`
 names is read from the installer's environment only and is never written to `.env`.
 
 #### Scenario: Pipeline: A core without DUQ_DEFAULT_CHANNEL names the variable
@@ -174,7 +174,8 @@ names is read from the installer's environment only and is never written to `.en
 
 ### Requirement: The libraries of channel-choice
 `internal/channel`, `internal/channel/adapter` and `internal/channel/registry` SHALL use the standard library alone;
-`internal/channel/channeltest`, a `<port>test` package, has no import rule of its own (`A-3`). The registry is a map written by hand: an
+`internal/channel/channeltest`, a `<port>test` package, has a strict import rule of its own, the standard library and
+`internal/channel` (`A-3`). The registry is a map written by hand: an
 adapter is a package of this repository, and there is no plugin format (`A-17`).
 
 #### Scenario: Pipeline: A third-party import in a channel package without a platform fails the linter
