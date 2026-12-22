@@ -161,9 +161,11 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Write an integration test only for what a unit test cannot show, and only in two packages: `test/integration` (the
   migrations, an adapter of Postgres by its port's contract suite; one Postgres for the whole run) and `test/compose`
   (the image, `compose.yaml`, the installer on the real Docker Compose). Both start nothing under `go test -short`.
-- Work in your own worktree and branch when another agent works in the repository; two agents never edit the same
-  files. A branch reaches `master` only by a pull request with its checks green, merged by rebase; GitHub deletes the
-  merged branch.
+- Work in your own worktree and branch when another agent works in the repository. Before editing a file, read the
+  open pull requests: a file another pull request rewrites is not edited until that pull request is merged; a small
+  edit to a file another pull request also touches is made on your own branch and carried over at the rebase. A
+  branch reaches `master` only by a pull request with its checks green, merged by rebase; GitHub deletes the merged
+  branch.
 - Keep state that must survive a restart in Postgres, in exactly one place.
 - Raise on an unexpected condition. Fail fast.
 - Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
