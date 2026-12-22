@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
@@ -33,7 +34,7 @@ type Channel struct {
 
 // newChannel returns the channel of the bot of token configured by vars, its calls going through transport.
 func newChannel(vars variables, token string, transport http.RoundTripper, log *slog.Logger) (*Channel, error) {
-	bot, err := newBot(token, vars.APIURL.String(), transport)
+	bot, err := newBot(token, vars.API, transport)
 	if err != nil {
 		return nil, fmt.Errorf("the credential of the channel %s: %w", Name, err)
 	}
@@ -44,25 +45,34 @@ func newChannel(vars variables, token string, transport http.RoundTripper, log *
 	return &Channel{vars: vars, bot: bot, log: log, pace: newPace(limits)}, nil
 }
 
-// newBot returns the client of the bot of token at the Bot API server apiURL, whose calls go through transport. It
+// newBot returns the client of the bot of token at the Bot API server of api, whose calls go through transport. It
 // uses the standard HTTP client, so that a cancelled context ends a call at once, and no error of a call holds the
 // token.
-func newBot(token, apiURL string, transport http.RoundTripper) (*telego.Bot, error) {
+func newBot(token string, api API, transport http.RoundTripper) (*telego.Bot, error) {
 	return telego.NewBot(token,
-		telego.WithAPIServer(apiURL),
-		telego.WithAPICaller(caller{inner: ta.HTTPCaller{Client: &http.Client{Transport: transport}}, token: token}),
+		telego.WithAPIServer(api.APIURL.String()),
+		telego.WithAPICaller(caller{
+			inner: ta.HTTPCaller{Client: &http.Client{Transport: transport}}, token: token, timeout: api.CallTimeout.Duration(),
+		}),
 		telego.WithDiscardLogger(),
 	)
 }
 
-// caller makes the calls of a bot. The address of a call holds the token, and the error of a failed call quotes the
-// address: caller replaces the token in it.
+// caller makes the calls of a bot. A call whose context has no deadline, every call but getUpdates, which has its own,
+// is bounded by timeout. The address of a call holds the token, and the error of a failed call quotes the address:
+// caller replaces the token in it.
 type caller struct {
-	inner ta.HTTPCaller
-	token string
+	inner   ta.HTTPCaller
+	token   string
+	timeout time.Duration
 }
 
 func (c caller) Call(ctx context.Context, address string, data *ta.RequestData) (*ta.Response, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+	}
 	resp, err := c.inner.Call(ctx, address, data)
 	if err != nil {
 		return nil, &callError{text: strings.ReplaceAll(err.Error(), c.token, "<token>"), cause: err}

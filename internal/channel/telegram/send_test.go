@@ -1,8 +1,13 @@
 package telegram
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -59,4 +64,39 @@ func TestPipelineATextOfTwoMessagesIsSentOneMessageACall(t *testing.T) {
 	if joined := strings.Join(markdownOf(t, r.Calls()), ""); strings.ReplaceAll(joined, "  \n", "\n") != text {
 		t.Errorf("the Markdown of the two messages joined is %d units; want the text with its hard line breaks", len(units(joined)))
 	}
+}
+
+// stalled is a transport that answers no request until its context ends.
+type stalled struct{}
+
+func (stalled) RoundTrip(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+func TestPipelineASendThatTelegramDoesNotAnswerEndsAtTheTimeBound(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c := through(t, stalled{})
+		ended := make(chan error, 1)
+		go func() {
+			_, err := c.Send(t.Context(), "4242", "Hi", 0)
+			ended <- err
+		}()
+		elapse(29 * time.Second)
+		synctest.Wait()
+		if len(ended) != 0 {
+			t.Fatalf("Send returned %v after 29 seconds; want it still waiting", <-ended)
+		}
+		elapse(time.Second)
+		synctest.Wait()
+		select {
+		case err := <-ended:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Send after 30 seconds = %v; want %v", err, context.DeadlineExceeded)
+			}
+		default:
+			t.Errorf("Send had not returned after 30 seconds; want the error of the deadline")
+		}
+	})
 }
