@@ -46,15 +46,15 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 4. The suite of the contract (`internal/engine/enginetest`)
 
-- [ ] 4.1 `Script`, `Scripted` and the case "an answer" of `Contract`, run on `Scripted` in
+- [x] 4.1 `Script`, `Scripted` and the case "an answer" of `Contract`, run on `Scripted` in
       `enginetest/engine_test.go`.
-- [ ] 4.2 The case of an offered tool call with its parts in order (`Pipeline: A reply has its parts in the port's
+- [x] 4.2 The case of an offered tool call with its parts in order (`Pipeline: A reply has its parts in the port's
       order`).
-- [ ] 4.3 `Pipeline: Text written before a tool call is not in the reply`.
-- [ ] 4.4 `Pipeline: A step with two model calls reports the second call's usage`.
-- [ ] 4.5 `Pipeline: A call of a tool that was not offered does not fail the step`.
-- [ ] 4.6 `Pipeline: An answer without usage fails the step on every engine`.
-- [ ] 4.7 The case of an error of `Request.Tools.Call`, which fails the step.
+- [x] 4.3 `Pipeline: Text written before a tool call is not in the reply`.
+- [x] 4.4 `Pipeline: A step with two model calls reports the second call's usage`.
+- [x] 4.5 `Pipeline: A call of a tool that was not offered does not fail the step`.
+- [x] 4.6 `Pipeline: An answer without usage fails the step on every engine`.
+- [x] 4.7 The case of an error of `Request.Tools.Call`, which fails the step.
 
 ## 5. The native adapter
 
