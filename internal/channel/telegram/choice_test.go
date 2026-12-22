@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,21 +26,31 @@ func TestSendChoicesSendsOneMessageWithOneRowOfButtons(t *testing.T) {
 	}
 }
 
-func TestPipelineALongTextWithChoicesIsCutAsAnAnswerIs(t *testing.T) {
+func TestPipelineATextWithChoicesThatDoesNotFitIsOneMessageThatSaysHowMuchIsNotShown(t *testing.T) {
 	t.Parallel()
-	c, r := recording(t, sentMessages())
-	if err := c.SendChoices(t.Context(), "4242", strings.Repeat(line+"\n", 40), []channel.Choice{{ID: "engine:claude", Label: "claude"}}); err != nil {
-		t.Fatalf("SendChoices of a long text = %v; want nil", err)
-	}
-	calls := r.Calls()
-	if len(calls) != 2 {
-		t.Fatalf("SendChoices called sendRichMessage %d times; want 2", len(calls))
-	}
-	if markup, ok := calls[0].body["reply_markup"]; ok {
-		t.Errorf("SendChoices sent the first part with reply_markup %#v; want none", markup)
-	}
-	wantMarkup := decoded(t, `{"inline_keyboard":[[{"text":"claude","callback_data":"ch:engine:claude"}]]}`)
-	if !reflect.DeepEqual(calls[1].body["reply_markup"], wantMarkup) {
-		t.Errorf("SendChoices sent the last part with reply_markup %#v; want %#v", calls[1].body["reply_markup"], wantMarkup)
+	for _, c := range []struct {
+		// text is the text sent, and shown the Markdown of it the message shows before the paragraph of the cut.
+		name, text, shown string
+		// left is how many characters the message says are not shown.
+		left int
+	}{
+		{name: "cut_at_the_limit", text: strings.Repeat(line+"\n", 40), shown: strings.Repeat(line+"  \n", 32) + strings.Repeat("a", 614), left: 7408},
+		{name: "never_inside_a_surrogate_pair", text: "a" + strings.Repeat("🗑", 20000), shown: "a" + strings.Repeat("🗑", 16354), left: 3646},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ch, r := recording(t, sentMessages())
+			if err := ch.SendChoices(t.Context(), "4242", c.text, []channel.Choice{{ID: "engine:claude", Label: "claude"}}); err != nil {
+				t.Fatalf("SendChoices of a text of %d units = %v; want nil", len(units(c.text)), err)
+			}
+			want := map[string]any{
+				"chat_id":      float64(4242),
+				"rich_message": map[string]any{"markdown": c.shown + "\n\nText cut to fit one message; characters not shown: " + strconv.Itoa(c.left)},
+				"reply_markup": decoded(t, `{"inline_keyboard":[[{"text":"claude","callback_data":"ch:engine:claude"}]]}`),
+			}
+			if calls := r.Calls(); len(calls) != 1 || !reflect.DeepEqual(calls[0].body, want) {
+				t.Errorf("SendChoices made %d calls, the first %.300v; want one of %.300v", len(calls), calls, want)
+			}
+		})
 	}
 }
