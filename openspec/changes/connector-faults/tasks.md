@@ -19,7 +19,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   `definitions`
 - [x] 1.8 `Pipeline: A store that fails while a failed connection is undone is the request's error`; D-3: the
   error of a sign-in without a link is the error of `begin`
-- [ ] 1.9 `Pipeline: A store that fails before a sign-in's link is the request's error`; D-3: `signedIn` returns
+- [x] 1.9 `Pipeline: A store that fails before a sign-in's link is the request's error`; D-3: `signedIn` returns
   the server's failure apart from the core's error
 - [ ] 1.10 `Pipeline: A store that fails at the end of a sign-in keeps the connector and its grant`; D-3: `told`
   tells the owner Duq's failure and undoes nothing
