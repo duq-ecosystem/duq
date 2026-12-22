@@ -38,10 +38,12 @@ var (
 // fixture is a Manager over the stores, the servers and the registry in memory, and the texts its sign-ins told the
 // owner.
 type fixture struct {
-	manager  *manager.Manager
-	store    *connectorstest.Store
-	secrets  *secretstest.Memory
-	servers  *connectorstest.Servers
+	manager *manager.Manager
+	store   *connectorstest.Store
+	secrets *secretstest.Memory
+	servers *connectorstest.Servers
+	// reach is what the manager reaches the servers by: servers, unless a test wraps them.
+	reach    connectors.Servers
 	registry *connectorstest.Registry
 	signIns  *manager.SignIns
 	public   string
@@ -74,7 +76,7 @@ func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fix
 		registry: &connectorstest.Registry{Entries: entries}, public: public, told: make(chan string, 1),
 	}
 	run, stop := context.WithCancel(context.Background())
-	f.signIns, f.stop = manager.NewSignIns(run), stop
+	f.signIns, f.stop, f.reach = manager.NewSignIns(run), stop, f.servers
 	f.manager = f.built(t, f.store, f.secrets, 200, 16384)
 	return f
 }
@@ -84,7 +86,7 @@ func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fix
 func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.Store, tools, text int) *manager.Manager {
 	t.Helper()
 	m, err := manager.New(manager.Dependencies{
-		Store: store, ToolStore: store, Servers: f.servers, Registry: f.registry, Featured: shipped, Keys: keys,
+		Store: store, ToolStore: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
 		SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
 	}, manager.Config{
 		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,

@@ -215,45 +215,49 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 	return c.Title + f.asks + p.link, nil
 }
 
-// errLate is the end of a sign-in that gave no link within the sign-ins' start.
-var errLate = errors.New("its sign-in did not start in time")
-
-// signIn runs the sign-in p to the server of c within its bounds, tells its end, and releases its context ctx when it
-// returns. A sign-in ended by forget or by the core's stop, which cancel ctx, tells nothing.
+// signIn runs the sign-in p to the server of c within its bounds, then the end of f outside them, tells its end, and
+// releases its context ctx when it returns. A sign-in ended by forget or by the core's stop, which cancel ctx, tells
+// nothing.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	defer close(p.done)
 	defer p.stop()
-	text, failed, err := m.bounded(ctx, c, f, p)
+	definitions, failed, err := m.bounded(ctx, c, p)
+	text := failed
+	if failed == "" && err == nil {
+		text, err = f.end(ctx, definitions)
+	}
 	m.signIns.end(c.Name, p)
 	if ctx.Err() != nil {
 		p.give("", "", nil)
 		return
 	}
-	m.told(ctx, c, f, p, text, failed, err)
+	m.told(ctx, c, f, p, text, failed != "", err)
 }
 
-// bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it with errLate when it gave
-// no link within the start, and returns the text of its end, the server's failure and the core's error.
-func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (text string, failed, err error) {
-	started, late := context.WithCancelCause(ctx)
-	defer late(nil)
-	starting, stop := context.WithTimeout(started, m.config.SignInStart)
-	defer stop()
-	context.AfterFunc(starting, func() {
+// bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it when it gave no link
+// within the start, and returns the definitions of the server's tools, the text of the server's failure, or the core's
+// error.
+func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn) (definitions []connectors.Definition, failed string, err error) {
+	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
+	defer cancel()
+	start, started := context.WithTimeout(signing, m.config.SignInStart)
+	defer started()
+	context.AfterFunc(start, func() {
 		if !p.linked() {
-			late(errLate)
+			cancel()
 		}
 	})
-	signing, cancel := context.WithTimeout(started, m.config.SignInTimeout)
-	defer cancel()
-	text, failed, err = m.signedIn(signing, c, f, p)
-	return signInEnd(signing, c, p.linked(), text, failed), failed, err
+	definitions, signedOut, err := m.signedIn(signing, c, p)
+	if signedOut != nil {
+		return nil, signInEnd(signing, c, p.linked(), signedOut), err
+	}
+	return definitions, "", err
 }
 
 // told tells the end of the sign-in p to the server of c: to the owner when it gave a link, and otherwise to the
 // request that started it. The core's error err undoes nothing and is told as Duq's failure; text is told otherwise,
 // after what f undoes when the server failed, or the core's error of the undoing in its place.
-func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, failed, err error) {
+func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, failed bool, err error) {
 	switch {
 	case err != nil && p.linked():
 		m.tell(ctx, "Duq failed while signing in to "+c.Title+": "+err.Error())
@@ -261,7 +265,7 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor,
 		p.give("", "", err)
 	case p.linked():
 		m.tell(ctx, text)
-	case failed != nil && f.failed != nil:
+	case failed && f.failed != nil:
 		if err := f.failed(ctx); err != nil {
 			p.give("", "", err)
 			return
@@ -272,36 +276,32 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor,
 	}
 }
 
-// signInEnd returns the text of the end of a sign-in to the server of c in signing that returned text and err, and
-// gave a link when linked.
-func signInEnd(signing context.Context, c connectors.Connector, linked bool, text string, err error) string {
+// signInEnd returns the text of a sign-in to the server of c in signing that failed with failed, and gave a link
+// when linked.
+func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) string {
 	var refused refusal
 	switch {
-	case errors.As(err, &refused):
+	case errors.As(failed, &refused):
 		return c.Title + " did not sign in: " + refused.Error()
-	case errors.Is(err, connectors.ErrNoSignIn):
+	case errors.Is(failed, connectors.ErrNoSignIn):
 		return c.Title + " asks for a sign-in over a transport Duq cannot sign in over."
-	case errors.Is(context.Cause(signing), errLate):
-		return c.Title + " did not sign in: " + errLate.Error()
-	case err != nil && linked && signing.Err() != nil:
+	case signing.Err() != nil && !linked:
+		return c.Title + " did not sign in: its sign-in did not start in time"
+	case signing.Err() != nil:
 		return c.Title + " was not signed in to: the link is no longer good. Ask Duq to connect it again."
-	case err != nil:
-		return c.Title + " did not sign in: " + err.Error()
 	}
-	return text
+	return c.Title + " did not sign in: " + failed.Error()
 }
 
-// signedIn signs in to the server of c by p and returns the end of f, or the server's failure, or the core's error.
-func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) (text string, failed, err error) {
+// signedIn signs in to the server of c by p and returns the definitions of the server's tools, or the server's
+// failure, or the core's error.
+func (m *Manager) signedIn(ctx context.Context, c connectors.Connector, p *signIn) (definitions []connectors.Definition, failed, err error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	s.OAuth = m.vault.oauth(c.Name, nil)
-	definitions, err := m.client.SignIn(ctx, s, m.signIns.fetch(p))
-	if failed, err = apart(err); failed != nil || err != nil {
-		return "", failed, err
-	}
-	text, err = f.end(ctx, definitions)
-	return text, nil, err
+	definitions, err = m.client.SignIn(ctx, s, m.signIns.fetch(p))
+	failed, err = apart(err)
+	return definitions, failed, err
 }

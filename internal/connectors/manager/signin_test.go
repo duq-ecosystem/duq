@@ -14,7 +14,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -196,13 +195,8 @@ func TestPipelineTheCoresStopWaitsForASignInUnderWay(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
 		release, closed := make(chan struct{}), make(chan struct{})
-		m, err := manager.New(manager.Dependencies{
-			Store: f.store, ToolStore: f.store, Servers: lingering{Servers: f.servers, release: release}, Registry: f.registry,
-			Featured: shipped, Keys: f.secrets, SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
-		}, manager.Config{PublicURL: publicURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
-		if err != nil {
-			t.Fatalf("manager.New = %v; want a manager", err)
-		}
+		f.reach = lingering{Servers: f.servers, release: release}
+		m := f.built(t, f.store, f.secrets, 200, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -600,6 +594,46 @@ func TestPipelineAStoreThatFailsAtTheEndOfASignInKeepsTheConnectorAndItsGrant(t 
 		}
 		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
+		}
+	})
+}
+
+// linkless are the servers in memory whose sign-in returns the tools without a link.
+type linkless struct {
+	*connectorstest.Servers
+	tools []connectors.Definition
+}
+
+func (s linkless) SignIn(context.Context, connectors.Server, connectors.Fetch) ([]connectors.Definition, error) {
+	return s.tools, nil
+}
+
+// slowReplace is the store of connectors in memory that keeps the tools only after the sign-ins' start has passed.
+type slowReplace struct {
+	*connectorstest.Store
+}
+
+func (s slowReplace) ReplaceTools(ctx context.Context, name string, replace func([]connectors.Tool) []connectors.Tool) error {
+	wait, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	<-wait.Done()
+	return s.Store.ReplaceTools(ctx, name, replace)
+}
+
+func TestPipelineASignInThatEndsWellIsToldAsTheConnectionWhateverItsStartTook(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized})
+		f.reach = linkless{Servers: f.servers, tools: definitions("find")}
+
+		got, err := f.built(t, slowReplace{Store: f.store}, f.secrets, 200, 16384).Connect(t.Context(), signing)
+
+		if want := "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
+			t.Errorf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, want)
+		}
+		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the states of the tools of srv-test are %v; want %v", got, want)
 		}
 	})
 }
