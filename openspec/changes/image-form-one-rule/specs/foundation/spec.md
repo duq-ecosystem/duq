@@ -3,9 +3,9 @@
 ### Requirement: A deployment takes an image that is a repository and a tag
 
 `duq deploy <hash>` SHALL take the image of the commit to be the repository that `DUQ_IMAGE` names under the tag
-`<hash>`, the reference written as the owner wrote it: a registry with a port stays, and no registry is added. It
-SHALL refuse a `DUQ_IMAGE` that is not a repository and a tag and nothing more — one without a tag, and one with a
-digest, with or without a tag — with `DUQ_IMAGE: does not end in :<tag>: "<value>"`, before it pulls anything.
+`<hash>`, written as the owner wrote it. Before it pulls anything it SHALL refuse a `DUQ_IMAGE` without a tag or with
+a digest with `DUQ_IMAGE: does not end in :<tag>: "<value>"`, one that is no image reference with
+`DUQ_IMAGE: "<value>": <reason>`, and a `<hash>` that is no tag with `the commit "<hash>": <reason>`.
 
 #### Scenario: Pipeline: The image of a commit is the repository of DUQ_IMAGE under the tag of the commit
 - **WHEN** `install.CommitImage` is asked for the commit `abc123` of `registry.example/owner/duq:latest`, of
@@ -16,6 +16,12 @@ digest, with or without a tag — with `DUQ_IMAGE: does not end in :<tag>: "<val
 - **WHEN** `install.CommitImage` is asked for a commit of `registry.example/owner/duq`, of `localhost:5000/duq`, of
   `registry.example/owner/duq@sha256:<digest>` and of `registry.example/owner/duq:1@sha256:<digest>`
 - **THEN** each is refused with `DUQ_IMAGE: does not end in :<tag>: "<value>"`
+
+#### Scenario: Pipeline: An image or a commit that is no reference is refused by name
+- **WHEN** `install.CommitImage` is asked for a commit of `registry.example/Duq:1`, and for the commit `no tag` of
+  `duq:1`
+- **THEN** the first is refused with an error that starts with `DUQ_IMAGE: "registry.example/Duq:1": ` and the
+  second with one that starts with `the commit "no tag": `
 
 ### Requirement: The pipeline reads the repository of the product image in one place
 

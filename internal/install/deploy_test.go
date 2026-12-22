@@ -121,3 +121,15 @@ func TestAnImageThatIsNotARepositoryAndATagIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Pipeline: An image or a commit that is no reference is refused by name.
+func TestAnImageOrACommitThatIsNoReferenceIsRefusedByName(t *testing.T) {
+	t.Parallel()
+	if got, err := install.CommitImage("registry.example/Duq:1", "abc123"); err == nil ||
+		!strings.HasPrefix(err.Error(), `DUQ_IMAGE: "registry.example/Duq:1": `) {
+		t.Errorf("CommitImage of an image that is no reference = %q, %v; want an error that names DUQ_IMAGE and the image", got, err)
+	}
+	if got, err := install.CommitImage("duq:1", "no tag"); err == nil || !strings.HasPrefix(err.Error(), `the commit "no tag": `) {
+		t.Errorf("CommitImage of a commit that is no tag = %q, %v; want an error that names the commit", got, err)
+	}
+}
