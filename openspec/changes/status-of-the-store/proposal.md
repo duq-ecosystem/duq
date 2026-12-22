@@ -16,9 +16,13 @@ fails is neither yes nor no, so one dropped connection ends a deployment: the ru
 reason to ask: it got the question by sharing the status of an installer on a terminal, the only one who can act on
 the answer.
 
-The owner's decision: a deployment checks only that the keys are kept. It asks no system outside Duq, neither the
-channel's platform nor the engine's provider. The core checks the channel's token itself at its start, and a sign-in
-the engine refuses fails a turn with `the engine is signed out`; nothing else is added.
+The owner's decision: a deployment checks only that the keys are kept.
+
+What this change makes of it is the tech lead's decision. A run without a terminal asks no system outside Duq,
+neither the channel's platform nor the engine's runtime or provider: it reads only what Duq itself keeps. The
+Antigravity adapter keeps nothing of its sign-in, so a run without a terminal does not ask that sign-in at all, and a
+lost one shows at the first turn as `the engine is signed out`. The core checks the channel's token itself at its
+start; nothing else is added.
 
 ## What Changes
 
@@ -87,7 +91,7 @@ Deliberately absent:
   status 1 both when it is signed out and when it could not verify its saved credentials, and tells the two by the
   text of its standard error alone (`design.md`). The adapter reads the exit status as before: 1 is signed out. After
   this change the question is asked on a terminal only, so a network that fails there starts the sign-in again and
-  ends no deployment. Whether Duq reads a vendor's text to tell the two is not decided; it is not to be guessed.
+  ends no deployment. The vendor's text is not parsed.
 - No retry of a call to the platform or to the provider, no time limit beside the ones that exist, no cache of an
   answer.
 - No check of the engine's sign-in at the core's start. A sign-in the engine refuses fails the turn.
