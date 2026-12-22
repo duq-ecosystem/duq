@@ -28,14 +28,17 @@ var errNoActiveStep = errors.New("no active step")
 // close.
 type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
-// step is one step: its provider, what fails it, and the tool parts its calls recorded.
+// step is one step: its provider, what fails it, the turn the one call that runs holds, and the tool parts its calls
+// recorded.
 type step struct {
 	provider tools.Provider
 	fail     func(error)
+	turn     chan struct{}
 	parts    []dialog.Part
 }
 
-// Bridge serves the tools of a step over MCP and records every tool call and response in order.
+// Bridge serves the tools of a step over MCP, gives the provider the calls a runtime makes one after the other, as
+// engine.Request.Tools is promised them, and records every tool call and response in order.
 type Bridge struct {
 	// authorization is the value of the Authorization header a runtime presents: the bearer token.
 	authorization string
@@ -123,7 +126,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, fail func(e
 	b.mu.Lock()
 	removed := b.registered
 	b.registered = names
-	b.step = &step{provider: provider, fail: fail}
+	b.step = &step{provider: provider, fail: fail, turn: make(chan struct{}, 1)}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
 	for _, t := range listed {
@@ -180,8 +183,9 @@ func (b *Bridge) Close() error {
 	return closeServer()
 }
 
-// call returns the handler of the tool name: it runs the tool through the provider of the step and records the call
-// and its response. An error of the provider fails the step and is the error of the call; when the step has ended
+// call returns the handler of the tool name: it runs the tool through the provider of the step, after every call of
+// the step made before it has returned, and records the call and its response. A call waits for its turn and runs
+// holding nothing else, so that the next offer and the end of the step never wait for a tool. An error of the provider fails the step and is the error of the call; when the step has ended
 // before it, nothing is left to fail, and the error is logged.
 func (b *Bridge) call(name string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -191,6 +195,8 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		if st == nil {
 			return nil, errNoActiveStep
 		}
+		st.turn <- struct{}{}
+		defer func() { <-st.turn }()
 		args := tools.Arguments(string(req.Params.Arguments))
 		res, err := st.provider.Call(ctx, name, args)
 		b.mu.Lock()

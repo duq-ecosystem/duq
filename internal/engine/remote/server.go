@@ -44,11 +44,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 	if !ok {
 		return status.Errorf(codes.InvalidArgument, "remote: expected start event, got %T", first.GetEvent())
 	}
-	rs := &runStream{
-		stream:  stream,
-		pending: map[string]chan *enginev2.ToolResult{},
-		ended:   make(chan struct{}),
-	}
+	rs := &runStream{stream: stream, ended: make(chan struct{})}
 	watched := make(chan dialog.Message, 1)
 	sent := make(chan struct{})
 	go func() {
@@ -112,9 +108,11 @@ type runStream struct {
 	// sendErr is the first error of a send; every send after it returns it.
 	sendErr error
 
-	mu      sync.Mutex
-	nextID  int
-	pending map[string]chan *enginev2.ToolResult
+	mu sync.Mutex
+	// calls numbers the tool calls of the step, which come one after the other (engine.Request.Tools); waiting takes
+	// the result of the latest while it is in flight.
+	calls   int
+	waiting chan *enginev2.ToolResult
 	ended   chan struct{}
 	recvErr error
 }
@@ -129,32 +127,31 @@ func (r *runStream) send(resp *enginev2.RunResponse) error {
 	return r.sendErr
 }
 
+// register begins the tool call in flight and returns its identifier and what takes its result.
 func (r *runStream) register() (string, chan *enginev2.ToolResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.nextID++
-	id := strconv.Itoa(r.nextID)
-	ch := make(chan *enginev2.ToolResult, 1)
-	r.pending[id] = ch
-	return id, ch
+	r.calls++
+	r.waiting = make(chan *enginev2.ToolResult, 1)
+	return strconv.Itoa(r.calls), r.waiting
 }
 
-func (r *runStream) forget(id string) {
+// forget ends the tool call in flight: its result, if it comes later, is one no call waits for.
+func (r *runStream) forget() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.pending, id)
+	r.waiting = nil
 }
 
-// deliver hands res to the tool call that waits for it; a result no call waits for is an error.
+// deliver hands res to the tool call in flight; a result of any other call is one no call waits for, an error.
 func (r *runStream) deliver(res *enginev2.ToolResult) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	ch, ok := r.pending[res.GetId()]
-	if !ok {
+	if r.waiting == nil || res.GetId() != strconv.Itoa(r.calls) {
 		return status.Errorf(codes.InvalidArgument, "remote: a tool result %q no call waits for", res.GetId())
 	}
-	delete(r.pending, res.GetId())
-	ch <- res
+	r.waiting <- res
+	r.waiting = nil
 	return nil
 }
 
@@ -206,7 +203,7 @@ func (t *remoteTools) List(context.Context) ([]tools.Tool, error) {
 
 func (t *remoteTools) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	id, ch := t.stream.register()
-	defer t.stream.forget(id)
+	defer t.stream.forget()
 	if err := t.stream.send(&enginev2.RunResponse{
 		Event: &enginev2.RunResponse_ToolCall{ToolCall: &enginev2.ToolCall{
 			Id:        id,
