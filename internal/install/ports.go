@@ -61,10 +61,11 @@ type Stack interface {
 	Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	// InCore runs duq with args in a new container of the core, stdin on its standard input.
 	InCore(ctx context.Context, stdin string, args ...string) error
-	// Status runs duq <command> --status in a new container of the service, with its output on stdout and stderr, and
+	// Status runs duq <command> --<flag> in a new container of the service, with its output on stdout and stderr, and
 	// returns true for the exit status 0 and false for programs.StatusNo; any other end is an error that names the
-	// command.
-	Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error)
+	// command. The flag is programs.StatusFlag, which asks a fact Duq keeps, or programs.AcceptedFlag, which asks a
+	// system outside Duq.
+	Status(ctx context.Context, service, command, flag string, stdout, stderr io.Writer) (bool, error)
 	// Dialogue runs duq <command> in a new container of the service on the installer's terminal; the exit status
 	// programs.StatusInterrupted, of a command the owner stopped with Ctrl-C, is ErrDialogueInterrupted.
 	Dialogue(ctx context.Context, service, command string) error

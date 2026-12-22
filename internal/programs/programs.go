@@ -12,12 +12,14 @@ const (
 	Switch     = "switch"
 )
 
-// The flags of those commands: --status of a command that answers whether something holds, --name of the node whose
-// key duq node keeps, and --env-file of duq-node install.
+// The flags of those commands: --status of a command that answers a fact Duq itself keeps and asks no system outside
+// it, --accepted of a command that asks the system outside Duq whether it accepts what is kept, --name of the node
+// whose key duq node keeps, and --env-file of duq-node install.
 const (
-	StatusFlag  = "status"
-	NameFlag    = "name"
-	EnvFileFlag = "env-file"
+	StatusFlag   = "status"
+	AcceptedFlag = "accepted"
+	NameFlag     = "name"
+	EnvFileFlag  = "env-file"
 )
 
 // The exit statuses of a command: StatusNo of a --status that answers no, and StatusInterrupted of a command that

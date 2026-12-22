@@ -27,8 +27,8 @@ type call struct {
 	stdin string
 }
 
-// stack is the stack of an installation in memory: it records the commands, answers ls with the lines of projects, a
-// status with no for the commands of no, ends a command with the errors of failed, and the runtime's installer
+// stack is the stack of an installation in memory: it records the commands, a status under the flag it was asked
+// with, answers ls with the lines of projects, a status with no for the commands of no, ends a command with the errors of failed, and the runtime's installer
 // leaves an executable file at the path of runtimePath.
 type stack struct {
 	t     *testing.T
@@ -57,9 +57,9 @@ func (s *stack) Compose(_ context.Context, args []string, stdout, _ io.Writer) e
 	return nil
 }
 
-func (s *stack) Status(_ context.Context, service, command string, _, _ io.Writer) (bool, error) {
-	s.calls = append(s.calls, call{kind: "status", args: service + " " + command})
-	if err := s.failed["status "+command]; err != nil {
+func (s *stack) Status(_ context.Context, service, command, flag string, _, _ io.Writer) (bool, error) {
+	s.calls = append(s.calls, call{kind: flag, args: service + " " + command})
+	if err := s.failed[flag+" "+command]; err != nil {
 		return false, err
 	}
 	return !slices.Contains(s.no, command), nil
@@ -103,19 +103,22 @@ func (s *stack) Version(_ context.Context, port, path string) (string, error) {
 	return "", errors.ErrUnsupported
 }
 
-// The engine adapters of the tests: one with a runtime and one of a provider.
+// The engine adapters of the tests: one with a runtime and one of a provider, which keep what their sign-in obtains,
+// and the name of one with a runtime that keeps nothing of its sign-in.
 const (
 	withRuntime = "vendor"
 	provider    = "provider"
+	keepsNone   = "bare"
 	providerURL = "https://provider.example"
 )
 
-// engines returns the engine adapters of the tests.
+// engines returns the engine adapters of the tests that keep what their sign-in obtains; a test of the third adds it
+// under keepsNone, as the adapter with a runtime without the declaration.
 func engines() map[string]engineadapter.Adapter {
 	return map[string]engineadapter.Adapter{
-		withRuntime: {Runtime: true, Setup: engineadapter.Setup{Description: "a vendor's runtime", Install: "install the runtime",
-			Executable: ".local/bin/vendor"}},
-		provider: {Setup: engineadapter.Setup{Description: "a model provider", URL: providerURL}},
+		withRuntime: {Runtime: true, Credentials: true, Setup: engineadapter.Setup{Description: "a vendor's runtime",
+			Install: "install the runtime", Executable: ".local/bin/vendor"}},
+		provider: {Credentials: true, Setup: engineadapter.Setup{Description: "a model provider", URL: providerURL}},
 	}
 }
 
@@ -226,4 +229,11 @@ func with(values map[string]string, changes ...string) map[string]string {
 		values[changes[i]] = changes[i+1]
 	}
 	return values
+}
+
+// withoutKeptSignIn adds to engines the adapter keepsNone: the one with a runtime, keeping nothing of its sign-in.
+func withoutKeptSignIn(engines map[string]engineadapter.Adapter) {
+	adapter := engines[withRuntime]
+	adapter.Credentials = false
+	engines[keepsNone] = adapter
 }

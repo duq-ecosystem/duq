@@ -9,6 +9,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
@@ -100,9 +101,41 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 	}
 }
 
-// Pipeline: The sign-in of a runtime names the variable of a missing executable. Each adapter with a runtime that
-// keeps nothing of its sign-in asks its runtime whether it is signed in.
-func TestTheSignInStatusOfARuntimeNamesTheVariableOfAMissingExecutable(t *testing.T) {
+// Pipeline: The status of a kept sign-in asks no provider. Pipeline: The adapter's question of a kept key reaches the
+// provider. Each adapter without a runtime that keeps what its sign-in obtains has a key in the store, and a provider
+// no request reaches.
+func TestTheStatusOfAKeptSignInAsksNoProvider(t *testing.T) {
+	t.Parallel()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if adapter.Runtime || !adapter.Credentials {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := secretstest.New()
+			if err := store.Put(t.Context(), secrets.Engine(name), "key"); err != nil {
+				t.Fatal(err)
+			}
+			env := with(with(coreEnvironment(t), "DUQ_ENGINE", name), "DUQ_ENGINE_URL", "http://provider.invalid")
+			if r := runCoreWith(t, inMemory(identitytest.New(), store), "rev", env, "login", "--status"); r != (ran{}) {
+				t.Errorf("duq login --status of %s with a kept key left %+v; want 0 and nothing, no request made", name, r)
+			}
+			r := runCoreWith(t, inMemory(identitytest.New(), store), "rev", env, "login", "--accepted")
+			if r.code != 2 || !strings.Contains(r.stderr, "no route to the server") {
+				t.Errorf("duq login --accepted of %s with a kept key left %+v; want 2 and the error of the request to the provider", name, r)
+			}
+		})
+	}
+}
+
+// Pipeline: An engine that keeps no sign-in has no status. Each adapter that keeps nothing of its sign-in refuses the
+// status, and answers --accepted by asking its runtime: Pipeline: The sign-in of a runtime names the variable of a
+// missing executable.
+func TestAnEngineThatKeepsNoSignInHasNoStatus(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
 		adapter, err := registry.Get(name)
@@ -115,9 +148,13 @@ func TestTheSignInStatusOfARuntimeNamesTheVariableOfAMissingExecutable(t *testin
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := runCore(t, "rev", runtimeEnvironment(t, name), "login", "--status")
+			if want := (ran{code: 2, stderr: "duq: DUQ_ENGINE: the engine keeps no sign-in\n"}); r != want {
+				t.Errorf("duq login --status of %s left %+v; want %+v", name, r, want)
+			}
+			r = runCore(t, "rev", runtimeEnvironment(t, name), "login", "--accepted")
 			if r.code != 2 || !strings.HasPrefix(r.stderr, "duq: DUQ_ENGINE_COMMAND: ") || strings.Count(r.stderr, "\n") != 1 ||
 				!strings.HasSuffix(r.stderr, "\n") {
-				t.Errorf("duq login --status of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_COMMAND: ", name, r)
+				t.Errorf("duq login --accepted of %s left %+v; want 2 and one line that begins with duq: DUQ_ENGINE_COMMAND: ", name, r)
 			}
 		})
 	}

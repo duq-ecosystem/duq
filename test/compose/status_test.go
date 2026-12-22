@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	installcompose "github.com/duq-ecosystem/duq/internal/install/compose"
+	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
 // Pipeline: The exit status of Docker's own failure is not a no.
@@ -29,7 +30,7 @@ func TestTheExitStatusOfDockersOwnFailureIsNotANo(t *testing.T) {
 	}
 	stack := installcompose.Stack{Host: installcompose.Host{Dir: dir, Environ: os.Environ(), Out: io.Discard, Err: io.Discard}}
 	status := func(code int) (bool, error) {
-		return stack.Status(t.Context(), "status", strconv.Itoa(code), io.Discard, io.Discard)
+		return stack.Status(t.Context(), "status", strconv.Itoa(code), programs.StatusFlag, io.Discard, io.Discard)
 	}
 	t.Cleanup(func() {
 		if out, err := run(t, "docker", "compose", "--project-directory", dir, "down"); err != nil {

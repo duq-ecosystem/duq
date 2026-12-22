@@ -114,9 +114,11 @@ type Adapter struct {
 	// Login runs one attempt of what Duq itself asks and checks in the dialogue d. An attempt whose key or token was
 	// refused ends with a RefusalError.
 	Login func(ctx context.Context, cfg Config, d Dialogue) error
-	// SignedIn reports whether the runtime is signed in.
+	// SignedIn is the adapter's own question of whether it is signed in, which may ask its runtime or its provider. It
+	// is asked on the installer's terminal alone; a run without a terminal reads what Config.Credentials keeps.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
-	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials.
+	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials. Only such an adapter
+	// has a kept sign-in, the fact a run without a terminal reads; the sign-in of any other is not asked there.
 	Credentials bool
 	// Runtime says whether the adapter starts a vendor's program, the runtime, which runs in a container of its own.
 	Runtime bool

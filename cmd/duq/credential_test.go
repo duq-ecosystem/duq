@@ -64,27 +64,41 @@ func checkedChannel(store secrets.Store) outside {
 	return open
 }
 
-func TestTheCredentialStatusOfACredentialThePlatformRefusesIsThree(t *testing.T) {
+// Pipeline: The status of a kept credential asks no platform.
+func TestTheStatusOfAKeptCredentialAsksNoPlatform(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
 	if err := store.Put(t.Context(), secrets.Channel(channelName), "xyz"); err != nil {
 		t.Fatal(err)
 	}
-	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
-	if r != (ran{code: 3}) {
-		t.Errorf("duq credential --status of a refused credential left %+v; want 3 and nothing printed", r)
+	open := inMemory(identitytest.New(), store)
+	open.channels = func(string, http.RoundTripper) (channeladapter.Adapter, error) {
+		return channeladapter.Adapter{Install: &channeladapter.Install{Credential: channeladapter.Credential{
+			Check: func(_ context.Context, answer string, _ func(string) (string, bool)) (string, error) {
+				t.Errorf("duq credential --status asked the platform about %q; want no question", answer)
+				return "refused", nil
+			},
+		}}}, nil
+	}
+	if r := runCoreWith(t, open, "rev", coreEnvironment(t), "credential", "--status"); r != (ran{}) {
+		t.Errorf("duq credential --status of a kept credential left %+v; want 0 and nothing printed", r)
 	}
 }
 
-func TestTheCredentialStatusOfACredentialThePlatformAcceptsIsZero(t *testing.T) {
+// Pipeline: A kept credential the platform refuses is asked again. Pipeline: The platform accepts only a kept
+// credential.
+func TestTheKeptCredentialIsAcceptedWhenThePlatformAcceptsIt(t *testing.T) {
 	t.Parallel()
-	store := secretstest.New()
-	if err := store.Put(t.Context(), secrets.Channel(channelName), "abc"); err != nil {
-		t.Fatal(err)
-	}
-	r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--status")
-	if r != (ran{}) {
-		t.Errorf("duq credential --status of an accepted credential left %+v; want 0 and nothing printed", r)
+	for kept, want := range map[string]ran{"": {code: programs.StatusNo}, "xyz": {code: programs.StatusNo}, "abc": {}} {
+		store := secretstest.New()
+		if kept != "" {
+			if err := store.Put(t.Context(), secrets.Channel(channelName), kept); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r := runCoreWith(t, checkedChannel(store), "rev", coreEnvironment(t), "credential", "--accepted"); r != want {
+			t.Errorf("duq credential --accepted of the kept credential %q left %+v; want %+v", kept, r, want)
+		}
 	}
 }
 
@@ -118,8 +132,12 @@ func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T)
 	if err := store.Put(t.Context(), secrets.Channel(channelName), "abc"); err != nil {
 		t.Fatal(err)
 	}
-	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{}) || len(checked) != 1 || <-checked != "abc" {
-		t.Errorf("duq credential --status with the credential abc left %+v; want 0, nothing printed and the platform "+
+	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{}) || len(checked) != 0 {
+		t.Errorf("duq credential --status with the credential abc left %+v and asked the platform %d times; want 0, "+
+			"nothing printed and no question", r, len(checked))
+	}
+	if r := runCoreWith(t, open, "rev", env, "credential", "--accepted"); r != (ran{}) || len(checked) != 1 || <-checked != "abc" {
+		t.Errorf("duq credential --accepted with the credential abc left %+v; want 0, nothing printed and the platform "+
 			"asked about abc", r)
 	}
 	if r, built := runCoreWith(t, open, "rev", env), (ran{code: 1, stderr: "duq: built from abc\n"}); r != built {

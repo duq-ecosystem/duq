@@ -43,7 +43,7 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	if err := o.Machine.Pull(ctx, image); err != nil {
 		return err
 	}
-	if err := Unattended(ctx, o, env[keyEngine]); err != nil {
+	if err := unattended(ctx, o, env[keyEngine]); err != nil {
 		return err
 	}
 	program := filepath.Join(o.Dir, "duq")
@@ -68,22 +68,26 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	return nil
 }
 
-// Unattended asks the installation on the engine named engine its statuses and returns nil when a run without a
-// terminal can install over it: the store of secrets keeps the channel's credential, an owner is paired and the engine
-// is signed in. An installation that needs its owner is an error that names what for: an installation without a
-// terminal would replace the files of the directory and then fail at the question.
-func Unattended(ctx context.Context, o DeployOptions, engine string) error {
+// unattended asks the installation on the engine named engine what Duq keeps and returns nil when a run without a
+// terminal can install over it: the store of secrets keeps the channel's credential, an owner is paired and the
+// sign-in of the engine is kept, when its adapter keeps one. It asks no system outside Duq. An installation that needs
+// its owner is an error that names what for: an installation without a terminal would replace the files of the
+// directory and then fail at the question.
+func unattended(ctx context.Context, o DeployOptions, engine string) error {
 	adapter, err := engineAdapter(o.Engines, engine)
 	if err != nil {
 		return err
 	}
-	s, err := readStatuses(ctx, o.Stack, engineService(adapter), o.Out, o.Err)
+	s, err := readStatuses(ctx, o.Stack, adapter, false, o.Out, o.Err)
 	if err != nil {
 		return err
 	}
+	facts := fmt.Sprintf("credential kept: %t, owner paired: %t", s.kept, s.owned)
+	if adapter.Credentials {
+		facts += fmt.Sprintf(", sign-in kept: %t", s.signedIn)
+	}
 	if !s.kept || !s.owned || !s.signedIn {
-		return fmt.Errorf("the installation needs its owner (credential kept: %t, owner paired: %t, engine signed in: %t): "+
-			"run the install command on a terminal", s.kept, s.owned, s.signedIn)
+		return fmt.Errorf("the installation needs its owner (%s): run the install command on a terminal", facts)
 	}
 	return nil
 }
