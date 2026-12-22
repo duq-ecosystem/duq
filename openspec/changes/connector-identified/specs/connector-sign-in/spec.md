@@ -11,7 +11,7 @@ its request `No MCP server is connected as <name>.`, and after its link it SHALL
   and a store in which `srv` is then removed and a connector `srv` at `https://two.test/mcp` is kept, the wait of
   the sign-in left as it is
 - **WHEN** the outcome comes with a code the authorization server accepts
-- **THEN** the kept `srv` holds no grant, no tool and no link, and no notice is given
+- **THEN** no secret is written, the kept `srv` holds no grant, no tool and no link, and no notice is given
 
 #### Scenario: Pipeline: A sign-in whose connector was removed before its link answers its request
 - **GIVEN** a connector `srv` kept and not connected, whose server answers 401

@@ -12,12 +12,15 @@ for the reason expected, then only the code that passes it and every earlier tes
 - [x] 1.3 `Pipeline: A renewal with no grant kept is not found`: the test does not compile (no
   `connectors.ErrSignedOut`); D-6: the port, the double, the manager's grants, `call`
 - [x] 1.4 `Pipeline: The store of connectors keeps its contract on Postgres`: the suite fails (no column `id`);
-  D-1, D-3, D-5: `0006_connectors_identified.sql` and the statements of the adapter
+  D-1, D-5: the column `id` and the statements of the adapter
+- [x] 1.5 `Pipeline: The secrets of the connectors kept before are sealed under their identities`: the test does not
+  compile (`migrations.Up` takes no resealing); D-3: `Sealer.Reseal`, the migration 6 of Go, `openPostgres`
 
 ## 2. The manager writes for the connector it read
 
 - [x] 2.1 `Pipeline: A key given while its connector is removed is no key of the next`: the test fails (the next
-  connector of the name is connected with the key); D-2: the secrets are named by the identity
+  connector of the name is connected with the key, and then: a secret is written); D-2: the secrets are named by the
+  identity, and written in the one place, for a connector that is kept
 - [x] 2.2 `Pipeline: A key given while its connector is replaced reaches no server of the other`; regression after
   2.1, the test of F7
 - [x] 2.3 `Pipeline: A connection that ends after another address took its name connects nothing`: the test fails
@@ -43,7 +46,7 @@ for the reason expected, then only the code that passes it and every earlier tes
 ## 4. The sign-in
 
 - [x] 4.1 `Pipeline: A sign-in that ends after its connector was replaced keeps nothing`: the test fails (the other
-  connector holds the grant and the tools); D-7
+  connector holds the grant and the tools, and then: a secret is written); D-2, D-7
 - [x] 4.2 `Pipeline: A sign-in whose name another address took gives no link`: the test fails (the link is kept on
   the other connector); D-7
 - [x] 4.3 `Pipeline: A sign-in whose connector was removed before its link answers its request`; regression

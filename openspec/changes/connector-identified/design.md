@@ -25,8 +25,10 @@ No package, port, table, process, goroutine, variable or library is added. One c
 | `secrets.Connector`, `secrets.OAuth` | Take the connector's identity | D-2 |
 | `connectors/postgres.Store` | Every write names `id`; `Add` returns the row that stands; `List` is one statement | D-1, D-5 |
 | `connectorstest.Store`, `connectorstest.Grants`, `connectorstest.Contract` | The same in memory, an identity from a counter; the suite gets the cases of the identity | D-1, D-6 |
-| `internal/migrations/0006_connectors_identified.sql` | The column `id` | D-3 |
-| `manager.vault` (`vault.go`) | Names a connector's secrets by its identity; reads none of a connector that is not kept; `errSignedOut` goes | D-2, D-6 |
+| `internal/migrations/identified.go`, `migrations.Up` | The migration 6, of Go: the column `id`, and the secrets of the kept connectors sealed again under their identities by the `Reseal` that `Up` is given | D-3 |
+| `secretspg.Sealer.Reseal` | New: a value sealed under one name, sealed under another | D-3 |
+| `cmd/duq` (`openPostgres`) | Gives `migrations.Up` the sealer's `Reseal` | D-3 |
+| `manager.vault` (`vault.go`) | Names a connector's secrets by its identity; reads none of a connector that is not kept; writes one only in its one place, for a connector the store keeps then (`put`); removes the secrets and the connector there (`remove`, in place of `forget` and `Manager.drop`); `errSignedOut` goes | D-2, D-6 |
 | `manager` actions (`manager.go`) | One function runs an action on the connector of a name and answers for one that is gone; `unlessRemoved`, `Manager.tools` and the flag `kept` go; `keep` answers for a name at another address | D-1, D-4 |
 | `manager` sign-in (`signin.go`) | The link, the grant and the tools are written for the connector the link was kept on | D-7 |
 | `manager` provider (`provider.go`) | `kept` and `call` read `Store.List`; `call` answers for a connector that is gone | D-4, D-5 |
@@ -38,7 +40,10 @@ Read for this design: `gen_random_uuid()`, <https://www.postgresql.org/docs/curr
 version 4 UUID, in the core since PostgreSQL 13); `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`,
 <https://www.postgresql.org/docs/current/sql-insert.html> (`RETURNING` gives the row inserted or updated, and gives
 none for `DO NOTHING`); `SELECT ... FOR UPDATE`,
-<https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS>.
+<https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS>; goose's Go migrations,
+<https://pressly.github.io/goose/documentation/provider/> (`NewGoMigration`, `WithGoMigrations`, `GoFunc.RunTx`);
+`ALTER TABLE ... ADD COLUMN` with a volatile default, <https://www.postgresql.org/docs/current/sql-altertable.html>
+(the table is rewritten, and the default is evaluated for each row).
 
 ## Decisions
 
@@ -68,31 +73,36 @@ none for `DO NOTHING`); `SELECT ... FOR UPDATE`,
   adapter and the table are untouched. Of a connector that is not kept the vault reads nothing: it has no identity
   and no secret.
 
-  `Key` reads the keys of `c.ID`, adds the value of the header that waits, and puts them back under `c.ID`. A
-  removal or a replacement meanwhile cannot make that key another connector's.
+  **A secret is written only for a connector that is kept.** The vault's one place, which a renewal of a grant and
+  the deletion of the secrets took, is the place of every write of a secret and of the whole removal. `put` takes
+  it, asks the store for the connector of the name, and writes when that is the connector it was given; otherwise
+  it writes nothing and returns `connectors.ErrNotFound`, which is answered as D-4 says. `Key` and `Grants.Keep`
+  write by it. `Grants.Renew` holds the place already and writes only after it read a grant there, which a removed
+  connector has not. `remove` takes the place, deletes `connector/<id>` and `oauth/<id>`, then removes the connector
+  by the store. So a write falls before a removal, which deletes what it wrote, or after it, and writes nothing.
 
-  **The removal** is what it was, by the identity: it ends the waits of the sign-in, deletes `connector/<id>` and
-  `oauth/<id>` in the place a renewal takes, then removes the row. A failure after the secrets leaves the
-  connector kept without them, and the next removal finishes: the order that leaves no secret without its
-  connector. A write that lands after the secrets were deleted, for a connector whose removal is under way, leaves
-  a sealed row under an identity no connector has again. Nothing reads it (`proposal.md`). It is not removed: that
-  takes a sweep of `secrets` against `connectors`, a reconciliation, or one transaction over both tables, which
-  the owner refused.
+  A removal that fails after the secrets leaves the connector kept without them, and the next removal finishes: the
+  order that leaves no secret without its connector.
 
   *Rejected:* the secrets as sealed columns of the connector's row, and the rows of `secrets` written by the
   adapter of the connectors in the row's transaction. Refused by the owner: a key is kept in the table `secrets`
-  behind the port `secrets` (`A-10`, `A-24`). *Rejected:* removing the row first. A failure after it would leave
-  both secrets for good; in the order kept, a failure leaves nothing.
+  behind the port `secrets` (`A-10`, `A-24`). *Rejected:* asking the store before the write without the place: a
+  removal falls whole between the answer and the write. *Rejected:* removing the row first: a failure after it
+  leaves both secrets for good. *Rejected:* deleting the secret a late write left: an undoing, and a sweep.
 
-- **D-3 The identity is text: the name for the connectors kept before, a random UUID after.**
-  `0006_connectors_identified.sql` adds `id text`, sets it to the name for every row, and makes it `NOT NULL`,
-  `UNIQUE` and `DEFAULT gen_random_uuid()::text`. The connectors that are kept keep their secrets as the rows they
-  are: nothing is renamed, and nothing has to be opened and sealed again under another name, which SQL cannot do.
-  A UUID has 36 characters and a connector's name at most 24, so an identity given from now on is never the
-  identity of a connector kept before, and never the name of a row an earlier defect left in `secrets`.
+- **D-3 The identity is a random UUID, as text, for every connector.** The migration 6 is of Go
+  (`internal/migrations/identified.go`), registered by `goose.WithGoMigrations`, in one transaction. It adds
+  `id text NOT NULL UNIQUE DEFAULT gen_random_uuid()::text`, which gives every kept connector an identity of its
+  own. Then it renames the secrets of the kept connectors, `connector/<name>` and `oauth/<name>`, to the names of
+  their identities. The sealing binds a value to its row's name (the name is the additional data of
+  XChaCha20-Poly1305 in `Sealer.Seal`), so a renamed row would not open: `Sealer.Reseal` opens each under its old
+  name and seals it under the new one. `migrations.Up` takes that function from the composition root, which built
+  the sealer of `DUQ_STORE_KEY`; the package imports neither the sealer nor the port. A secret that does not open
+  fails the migration, and the core does not start. A secret of those two kinds that no connector has, which
+  a removal before this change could leave, is deleted there, once: after it none can be left (D-2).
 
-  *Rejected:* `bigint GENERATED ALWAYS AS IDENTITY`. The kept secrets would be sealed under names no connector has;
-  the owner would give every key and every sign-in again.
+  *Rejected:* the name as the identity of the connectors kept before, by SQL alone: two forms of one thing.
+  *Rejected:* `bigint GENERATED ALWAYS AS IDENTITY`: no gain over the UUID, and a cast in every name of a secret.
 
 - **D-4 The manager answers for a connector that is gone in two places.** One function reads the connector of a
   name, runs the action on it, and answers `No MCP server is connected as <name>.` when the action returns the
@@ -133,13 +143,14 @@ none for `DO NOTHING`); `SELECT ... FOR UPDATE`,
 
 ## Risks
 
-- [A sealed row is left in `secrets` by a write that met a removal] → nobody reads it (D-2). It stays until the
-  database is dropped.
+- [A secret of a kept connector does not open under `DUQ_STORE_KEY`] → the migration fails in its transaction, the
+  core does not start, and nothing is changed. The key is the one the core already needs to read that secret.
 - [`No MCP server is connected as <name>.` while a connector of that name is kept] → only for an action begun for
   a connector removed and replaced while it ran.
-- [A rollback to the version before] → it reads a connector's secrets by its name: the connectors kept before this
-  change work, one connected after it waits for its key or its sign-in again. Roll forward.
+- [A rollback to the version before] → it reads a connector's secrets by its name and finds none: every connector
+  waits for its key or its sign-in again. Roll forward.
+- [A write of a secret and a removal wait for each other] → for the time of one read of the store and one write.
 
 ## Migration Plan
 
-`0006_connectors_identified.sql` (D-3), applied by the core at its start. No step of the owner.
+The migration 6 (D-3), applied by the core at its start. No step of the owner.
