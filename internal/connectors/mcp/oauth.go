@@ -29,7 +29,8 @@ type grant struct {
 // is connectors.RefusalError of its code and description.
 func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
 	var out []connectors.Definition
-	_, err := c.open(ctx, s, fetch, list(&out))
+	rt, err := c.open(ctx, s, fetch, list(&out))
+	err = rt.told(err)
 	if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok && refused.ErrorCode != "" {
 		return nil, connectors.RefusalError{Code: refused.ErrorCode, Description: refused.ErrorDescription}
 	}
