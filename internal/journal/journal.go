@@ -5,15 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 )
 
 // Event is one fact of the conversation.
 type Event struct {
 	// Seq is assigned by the journal.
 	Seq int64
-	// Time is assigned by the journal.
-	Time time.Time
 	// Turn is the Seq of the input.received of the turn; zero on an input.received.
 	Turn int64
 	Type string

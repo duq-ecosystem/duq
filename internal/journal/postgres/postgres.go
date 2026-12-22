@@ -53,14 +53,14 @@ func (j *Journal) Append(ctx context.Context, events ...journal.Event) error {
 
 // Read returns the events with seq above after, in order.
 func (j *Journal) Read(ctx context.Context, after int64) ([]journal.Event, error) {
-	rows, err := j.pool.Query(ctx, `SELECT seq, created_at, coalesce(turn, 0), type, coalesce(origin, ''), data
+	rows, err := j.pool.Query(ctx, `SELECT seq, coalesce(turn, 0), type, coalesce(origin, ''), data
 		FROM events WHERE seq > $1 ORDER BY seq`, after)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (journal.Event, error) {
 		var e journal.Event
-		err := row.Scan(&e.Seq, &e.Time, &e.Turn, &e.Type, &e.Origin, &e.Data)
+		err := row.Scan(&e.Seq, &e.Turn, &e.Type, &e.Origin, &e.Data)
 		return e, err
 	})
 }
