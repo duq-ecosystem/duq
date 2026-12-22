@@ -36,7 +36,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
 
 Each task removes code; the tests named stay green, and no new behaviour is added.
 
-- [ ] 2.1 D-7: the registry is asked by `catalogue.search`; `needsKey` is deleted; the tests of the search stay
+- [x] 2.1 D-7: the registry is asked by `catalogue.search`; `needsKey` is deleted; the tests of the search stay
   green
 - [ ] 2.2 D-8: one pass replaces `compare` and `keepStates`;
   `Pipeline: A refresh keeps the state of an unchanged tool by the manager's rule` and
