@@ -97,6 +97,32 @@ func TestALongListBecomesTheNumbersOfTools(t *testing.T) {
 	}
 }
 
+// Pipeline: The managing tools and the tools of the discovery are listed with their schemas as before.
+func TestTheToolsOfTheDiscoveryAreListedWithTheirSchemas(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+	want := map[string]string{
+		"tool_search": `{"type":"object","properties":{"query":{"type":"string","description":"English words of what the tool does"}},` +
+			`"required":["query"]}`,
+		"tool_describe": `{"type":"object","properties":{"name":{"type":"string","description":"The tool's name"}},"required":["name"]}`,
+		"tool_call": `{"type":"object","properties":{"name":{"type":"string","description":"The tool's name"},` +
+			`"arguments":{"type":"object","description":"The tool's arguments"}},"required":["name"]}`,
+	}
+
+	list, err := discovery.New(mem, limits).List(t.Context())
+
+	if err != nil || len(list) != len(want) {
+		t.Fatalf("List() = %d tools, %v; want %d, nil", len(list), err, len(want))
+	}
+	for _, tool := range list {
+		var got, expected any
+		if json.Unmarshal(tool.InputSchema, &got) != nil || json.Unmarshal([]byte(want[tool.Name]), &expected) != nil || !reflect.DeepEqual(got, expected) {
+			t.Errorf("the schema of %s = %s; want %s", tool.Name, tool.InputSchema, want[tool.Name])
+		}
+	}
+}
+
 // call calls the tool name of p with the arguments and fails the test on an error.
 func call(t *testing.T, p tools.Provider, name, arguments string) tools.Result {
 	t.Helper()

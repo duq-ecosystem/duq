@@ -213,6 +213,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/google/jsonschema-go/jsonschema$
           deny: *machine
         engine-adapter:
           list-mode: strict
@@ -428,6 +429,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/google/jsonschema-go/jsonschema$
           deny: *machine
         connectors-mcp:
           list-mode: strict
