@@ -15,7 +15,7 @@ The adapter SHALL read, by `internal/environment`, `DUQ_TELEGRAM_API_URL` (a URL
 `DUQ_TELEGRAM_POLL_TIMEOUT`, `DUQ_TELEGRAM_POLL_GRACE`, `DUQ_TELEGRAM_CALL_TIMEOUT`, `DUQ_TELEGRAM_DRAFTS_SHORT`,
 `DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS`, `DUQ_TELEGRAM_DRAFTS_LONG` and `DUQ_TELEGRAM_DRAFTS_LONG_SECONDS`. A missing or
 empty one, a URL that does not parse and an integer that is no number or not above zero SHALL be refused with an
-error that names the variable. None has a default in code.
+error naming the variable. None has a default in code.
 
 #### Scenario: Pipeline: A number of the Telegram adapter that is not above zero is refused by its name
 - **WHEN** the adapter builds its channel with one of its seven integers set to `0`

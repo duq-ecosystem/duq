@@ -2,10 +2,10 @@
 
 ### Requirement: Approve runs the frozen call once
 When the owner presses `Approve` on an open card, the core SHALL append `input.received` of the kind `approval`
-with `"approved": true`, remove the card's buttons, append `approval.decided` with the status `approved`, append
-`tool.started`, run the tool and arguments of `approval.requested` through the gate, append `tool.executed`, and
-call the model with `[approved tool <tool> (<arguments>): executed]`, or `error`, a line break and the result.
-After a restart past `tool.started` the tool SHALL NOT run again.
+with `"approved": true`, remove its buttons, append `approval.decided` of the status `approved`, append
+`tool.started`, run `approval.requested`'s tool and arguments through the gate, append `tool.executed`, and call
+the model with `[approved tool <tool> (<arguments>): executed]`, or `error`, a line break and the result. A restart
+past `tool.started` SHALL NOT run the tool again.
 
 #### Scenario: Pipeline: Pressing Approve executes the frozen arguments and answers
 - **GIVEN** an agent with an open approval `1-1` for `delete_note` and frozen arguments `{"path":"old.md"}`
@@ -35,11 +35,11 @@ After a restart past `tool.started` the tool SHALL NOT run again.
   identifier, and the owner has Duq's answer
 
 ### Requirement: What owner-approval stores
-The capability SHALL store five events as rows of the table `events`, which `telegram-text-turn` states, and no
-table of its own: an approval must outlive a restart, and the journal is the one place of the conversation.
-`tool.started` exists so that a call whose outcome was never recorded is known after a restart. An
-`approval.decided` of the status `unshown` holds `error`. An `input.received` of the kind `approval` holds
-`approval_id`, `approved` only for `Approve`, and the empty `message` every input carries. It keeps no secret.
+The capability SHALL store five events in the table `events`, which `telegram-text-turn` states, and no
+table of its own: an approval outlives a restart, and the journal is the one place of the conversation.
+`tool.started` makes a call with no recorded outcome known after a restart. `approval.decided` of the
+status `unshown` holds `error`. `input.received` of the kind `approval` holds `approval_id`, `approved` only for
+`Approve`, and the empty `message` of every input. It keeps no secret.
 
 #### Scenario: An approved call is stored as these events
 - **GIVEN** a running core

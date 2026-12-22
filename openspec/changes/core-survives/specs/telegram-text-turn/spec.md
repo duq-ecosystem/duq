@@ -35,7 +35,7 @@ The capability SHALL store the conversation in the table `events` and nowhere el
 never changed or deleted; `turn` names the `seq` of the turn's `input.received`, and `origin`, unique, is
 `<channel>:<message id>` of an input. `data` is `json`, not `jsonb`: it keeps the text the core wrote, and `jsonb`
 refuses a text that holds the escape `\u0000`. The table exists because the journal is the single source of truth
-of the conversation (`A-6`). The capability keeps no secret.
+of the conversation (`A-6`). It keeps no secret.
 
 #### Scenario: Core creates the table of the journal
 - **GIVEN** an empty database

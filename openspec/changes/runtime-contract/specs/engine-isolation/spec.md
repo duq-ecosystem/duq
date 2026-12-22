@@ -181,8 +181,8 @@ the model, and the step goes on to the model's next answer (`engine-native`).
 A session request the runtime answers with the code -32000 SHALL fail the step with the signed-out error and stop
 the runtime. A prompt that ends without usage SHALL fail with `the engine reported no usage.`, followed, when the
 runtime wrote a message chunk, by ` The Antigravity CLI said: <the last chunk without the white space around it>`.
-An error of the connection after the runtime exited SHALL be `the engine exited: <status>`; any other answer of
-the runtime SHALL be its message with its data.
+A connection error after the runtime exited SHALL be `the engine exited: <status>`; any other answer of the
+runtime SHALL be its message with its data.
 
 #### Scenario: A signed-out Antigravity runtime is told to the owner
 - **GIVEN** a running core with the engine `antigravity` whose runtime's sign-in was removed

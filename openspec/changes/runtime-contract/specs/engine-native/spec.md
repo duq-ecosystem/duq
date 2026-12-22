@@ -135,9 +135,9 @@ watcher. It SHALL import the standard library, `internal/engine` and `internal/d
 ### Requirement: engine-native is built of these packages
 The capability SHALL be built of `internal/engine` (the port of a model call), `internal/engine/adapter` (what an
 engine adapter declares), `internal/engine/registry` (the adapters by name), `internal/engine/step` (what every
-adapter shares of a step), `internal/engine/native` (the adapter of a model provider), `internal/credentials/store`
-(the key in the store of secrets) and `internal/engine/enginetest` (the port's doubles and its contract), each with
-one strict depguard rule in `.golangci.yaml`.
+adapter shares of a step), `internal/engine/native` (a model provider's adapter), `internal/credentials/store` (the
+key in the store of secrets) and `internal/engine/enginetest` (the port's doubles and its contract), each with one
+strict depguard rule in `.golangci.yaml`.
 
 #### Scenario: Pipeline: The linter holds the import rules of engine-native
 - **WHEN** the pipeline runs `golangci-lint run`
@@ -166,11 +166,11 @@ in-memory `Credentials` and `Dialogue`. Only tests SHALL import it, and no test 
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The port engine.Engine
-`engine.Engine` SHALL offer `Step`, one step of a request to its reply, and `Close`, which stops what the engine
-holds: its runtime, or its connection. The caller never runs two steps at once and none after `Close`. `Step` SHALL
-end with the reply or an error. The port names, each as one sentence for the owner, `ErrSignedOut`, `ErrNoText`,
-`ErrCutOff`, `ErrRefused`, `ErrTimeout`, `ErrNoUsage` and `ErrUnreachable`; an engine SHALL fail a step for such a
-reason with an error whose text begins with that sentence.
+`engine.Engine` SHALL offer `Step`, one step of a request, which SHALL end with its reply or an error, and `Close`,
+which stops what the engine holds: its runtime or its connection. The caller never runs two steps at once and none
+after `Close`. The port names, each as one sentence for the owner, `ErrSignedOut`, `ErrNoText`, `ErrCutOff`,
+`ErrRefused`, `ErrTimeout`, `ErrNoUsage` and `ErrUnreachable`; an engine SHALL fail a step for such a reason with an
+error whose text begins with that sentence.
 
 #### Scenario: Pipeline: A step that outlasts its time limit is the timeout
 - **GIVEN** an adapter with a time limit of one second on the fake clock, whose provider never answers
