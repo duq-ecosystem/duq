@@ -10,13 +10,13 @@ its tools as it keeps any server's.
 #### Scenario: Duq connects a server published as an npm package
 - **GIVEN** the production installation and a server of the registry published as an npm package that needs no key
 - **WHEN** the owner asks Duq in Telegram to connect it and approves the card
-- **THEN** Duq answers that it is connected and names its tools, and `/connectors` shows it with `npm`, its
-  identifier and its version
+- **THEN** Duq's message says that the server is connected and how many tools it has, and `/connectors` shows it
+  with `npm`, its identifier and its version
 
 #### Scenario: Duq connects a server published as a PyPI package
 - **GIVEN** the production installation and a server of the registry published as a PyPI package that needs no key
 - **WHEN** the owner asks Duq to connect it and approves the card
-- **THEN** Duq answers that it is connected and names its tools
+- **THEN** Duq's message says that the server is connected and how many tools it has
 
 #### Scenario: Pipeline: The search names the package
 - **GIVEN** a registry entry `io.example/notes` without a remote, with the npm package `@example/notes` `1.2.0`,

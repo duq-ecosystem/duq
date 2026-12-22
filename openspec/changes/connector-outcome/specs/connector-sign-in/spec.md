@@ -145,8 +145,8 @@ to the owner in the default channel.
 - **WHEN** the owner asks Duq to connect an MCP server that asks for OAuth, approves the card, opens the link Duq
   answers with, and signs in in the browser
 - **THEN** the browser shows `Signed in. Return to the chat with Duq.`
-- **AND** the owner receives in Telegram one message written by Duq, in the owner's language, that says the server
-  is connected and names its tools, and no message that begins with `<title> is connected as`
+- **AND** the owner receives in Telegram one message written by Duq, in the owner's language, that says that the
+  server is connected and how many tools it has, and no message that begins with `<title> is connected as`
 
 #### Scenario: A tool of a signed-in server answers
 - **GIVEN** a server the owner signed in to
