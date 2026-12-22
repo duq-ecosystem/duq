@@ -335,14 +335,14 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nremoved old.md",
 			stored: []string{
 				pressed(true), `{"id":"1-1","status":"approved"}`,
-				`{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`,
+				`{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`, `{}`,
 			},
 		},
 		{
 			name:   "Pipeline_Pressing_Reject_clears_the_card_and_never_runs_the_tool",
 			answer: "send 4242: ok",
 			seen:   `[rejected tool delete_note ({"path":"old.md"}): the owner declined this action]`,
-			stored: []string{pressed(false), `{"id":"1-1","status":"rejected"}`},
+			stored: []string{pressed(false), `{"id":"1-1","status":"rejected"}`, `{}`},
 		},
 		{
 			name:     "an_error_result_is_told_to_the_model",
@@ -352,7 +352,7 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			seen:     "[approved tool delete_note ({\"path\":\"old.md\"}): error]\nnot found",
 			stored: []string{
 				pressed(true), `{"id":"1-1","status":"approved"}`,
-				`{"id":"1-1","tool":"delete_note","content":"not found","is_error":true}`,
+				`{"id":"1-1","tool":"delete_note","content":"not found","is_error":true}`, `{}`,
 			},
 		},
 		{
@@ -360,7 +360,7 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 			approved: true,
 			err:      errors.New("disk offline"),
 			answer:   "send 4242: Turn failed: disk offline",
-			stored:   []string{pressed(true), `{"id":"1-1","status":"approved"}`},
+			stored:   []string{pressed(true), `{"id":"1-1","status":"approved"}`, `{"error":"disk offline"}`},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -381,9 +381,9 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 				if steps := eng.Requests(); c.seen == "" && len(steps) != 0 || c.seen != "" && lastSeen(t, eng) != c.seen {
 					t.Errorf("the engine was given %+v; want the last message %q", steps, c.seen)
 				}
-				inputs := data(t, p.Journal, inputReceived)
-				if got := slices.Concat(inputs[len(inputs)-1:], data(t, p.Journal, approvalDecided), data(t, p.Journal, toolExecuted)); !slices.Equal(got, c.stored) {
-					t.Errorf("the journal stores the press, its decision and its call as %s; want %s", got, c.stored)
+				inputs, finished := data(t, p.Journal, inputReceived), data(t, p.Journal, turnFinished)
+				if got := slices.Concat(inputs[len(inputs)-1:], data(t, p.Journal, approvalDecided), data(t, p.Journal, toolExecuted), finished[len(finished)-1:]); !slices.Equal(got, c.stored) {
+					t.Errorf("the journal stores the press, its decision, its call and its end as %s; want %s", got, c.stored)
 				}
 			})
 		})
