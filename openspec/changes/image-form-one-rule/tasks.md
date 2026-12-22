@@ -9,7 +9,9 @@ reason expected, then only the code that passes it and every earlier test is wri
 - [x] 1.3 `Pipeline: An image that is not a repository and a tag is refused`: the test fails on the two images with
   a digest (`registry.example/owner/duq@sha256:abc123` and `registry.example/owner/duq:abc123` returned without an
   error); D-1, D-2 by `github.com/distribution/reference`, the import of `path` deleted
-- [x] 1.4 `builtImage` of `test/compose` calls `install.CommitImage`
+- [x] 1.4 `Pipeline: An image or a commit that is no reference is refused by name`: the two refusals of the library,
+  a test of code already written by 1.3
+- [x] 1.5 `builtImage` of `test/compose` calls `install.CommitImage`
 
 ## 2. The pipeline
 
