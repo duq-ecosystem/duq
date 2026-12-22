@@ -11,10 +11,10 @@ spec states what that command does and what the owner sees.
 ### Requirement: The installer writes the configuration
 
 `duq install` SHALL write `compose.yaml` and `.env` into the install directory. `.env` holds exactly the variables of
-`.env.example`, in its order. The value of a variable is, in this order of preference: its value in an existing
-`.env`; its value in the environment of the installer; what the installer finds out; its value in `.env.example`.
-The installer SHALL generate `DUQ_STORE_KEY` when no existing `.env` holds it, and SHALL keep an existing one. `.env`
-SHALL hold no credential of a channel.
+`.env.example`, in its order. A value is, in this order: for `DUQ_IMAGE` and `DUQ_ENGINE`, the installer's
+environment; the existing `.env`; the environment; what the installer finds out; `.env.example`. `COMPOSE_PROFILES`
+and `DUQ_PUBLIC_HOST` are computed on every run. `DUQ_STORE_KEY` and `DUQ_POSTGRES_PASSWORD` are generated once.
+`.env` SHALL hold no credential of a channel.
 
 #### Scenario: Existing configuration is kept
 - **GIVEN** an install directory whose `.env` holds every variable, and one variable that `.env.example` does not have
@@ -42,6 +42,12 @@ SHALL hold no credential of a channel.
 #### Scenario: Configuration is readable by root only
 - **WHEN** `duq install` has written `.env`
 - **THEN** the file's permissions are `0600`
+
+#### Scenario: Pipeline: The image of the environment replaces the image of the installation
+- **GIVEN** an install directory whose `.env` holds `DUQ_IMAGE=registry.example/duq:1` and a `DUQ_HTTP_PORT`
+- **WHEN** the configuration is written with `DUQ_IMAGE=registry.example/duq:2` and another `DUQ_HTTP_PORT` in the
+  installer's environment
+- **THEN** `.env` holds `DUQ_IMAGE=registry.example/duq:2` and the `DUQ_HTTP_PORT` it held
 
 ### Requirement: The installer offers the engines
 
@@ -107,8 +113,8 @@ SHALL write `DUQ_ENGINE_RUNTIME=/dev/null`.
 Before it starts the core the installer SHALL start the database and ask the engine whether it is signed in and, when
 it is not, SHALL run the engine's sign-in on its own terminal: `duq login` in the container of the service `engine`
 for an engine with a runtime, and in the core's container otherwise. `duq login --status` SHALL exit with 0 when the
-runtime is signed in and with 1 when it is not. `COMPOSE_PROFILES` SHALL be `runtime` for an engine with a runtime,
-else empty.
+runtime is signed in and with 1 when it is not. `COMPOSE_PROFILES` SHALL name `runtime` for an engine with a runtime,
+and for no other.
 
 #### Scenario: Install signs a signed-out engine in
 - **GIVEN** a signed-out runtime
@@ -136,10 +142,10 @@ else empty.
 - **THEN** it exits with 1 and prints nothing to standard error
 
 #### Scenario: Pipeline: The installer chooses the service and the profile by the engine
-- **WHEN** the installer runs for each registered engine adapter in turn
-- **THEN** for an adapter with a runtime it has run `login --status` in the service `engine` and written
-  `COMPOSE_PROFILES=runtime`, and for an adapter without one it has run it in the service `duq` and written an empty
-  `COMPOSE_PROFILES`
+- **WHEN** the installer runs on a stack in memory for an engine adapter with a runtime and for one without
+- **THEN** for the adapter with a runtime it has asked the status of the sign-in in the service `engine` and written
+  a `COMPOSE_PROFILES` that names `runtime`, and for the other it has asked it in the service `duq` and written a
+  `COMPOSE_PROFILES` that does not
 
 ### Requirement: The installer starts Duq
 
@@ -224,47 +230,6 @@ end the installer with a non-zero status, after the output of `duq login --statu
 - **WHEN** `duq install` runs
 - **THEN** it exits with a non-zero status after the line `duq: <error>` of the status, and has neither run the
   sign-in nor started the stack
-
-### Requirement: The installer finds the bot
-Without the credential of the chosen channel the installer SHALL ask for it with the question of the channel's
-adapter and check it with the adapter's check; for `telegram` that is the bot token, checked with Telegram.
-
-#### Scenario: Invalid bot token is asked again
-- **WHEN** `telegram` is chosen, a token that Telegram refuses is entered, and then a valid one
-- **THEN** the installer prints `Telegram refused this token.` and asks again, and `.env` holds the valid token
-
-### Requirement: The installer pairs the owner
-After it has written `.env`, the installer SHALL run `duq pair --status` in the core's container, and nothing more when
-an owner exists. Otherwise it SHALL run `duq pair` there on its terminal, or `duq pair --external-id <value>` when the
-previous `.env` holds the default channel's old owner variable (`DUQ_TELEGRAM_OWNER_ID` for `telegram`) with a value
-other than empty and `0`. Any other status, or a failed pairing, SHALL fail the installer. `.env` SHALL NOT hold that
-variable.
-
-#### Scenario: Install pairs the owner by the link
-- **GIVEN** an empty install directory, and a bot `duq_bot`
-- **WHEN** the token and the engine are entered, and the user `Ann` opens the printed link in Telegram
-- **THEN** the installer has printed `Open this link in Telegram: https://t.me/duq_bot?start=<code>` and `Owner: Ann`,
-  and goes on to the engine's sign-in
-- **AND** `.env` holds the token and no `DUQ_TELEGRAM_OWNER_ID`
-- **AND** the core, once started, greets Ann and answers nothing to that Start
-
-#### Scenario: Paired owner is not paired again
-- **GIVEN** an installation with an owner
-- **WHEN** the install command runs
-- **THEN** it prints nothing about the owner and has not run `duq pair` without `--status`
-
-#### Scenario: Install upgrades an owner identifier to the paired owner
-- **GIVEN** the production installation whose `.env` holds `DUQ_TELEGRAM_OWNER_ID` of the owner, and a database without
-  an owner
-- **WHEN** the pipeline deploys this change, without a terminal
-- **THEN** the deployment succeeds, the installer has printed `Owner: <that identifier>`, and `.env` no longer holds
-  `DUQ_TELEGRAM_OWNER_ID`
-- **AND** the owner receives no second greeting, and the owner's next message `hello` is answered
-
-#### Scenario: Pipeline: An owner identifier of the old configuration chooses the pairing without a dialogue
-- **WHEN** the installer chooses the pairing command for an old `.env` whose old owner variable of the default channel
-  holds `42`, holds `0`, and is absent
-- **THEN** it chooses `duq pair --external-id 42`, `duq pair`, and `duq pair`
 
 ### Requirement: An interrupt ends the installer at a question
 `duq install` and `duq login` SHALL end with the exit status 130 and the single line `duq: interrupted` on standard
@@ -358,10 +323,12 @@ braille spinner.
 - **THEN** the screen shows a braille spinner and no duck
 
 ### Requirement: Without a terminal the installer prints plain lines
-When its standard input or its standard output is not a terminal, the installer SHALL print the questions as lines
-(`<n>) <channel>`, `Channel [1-<n>]: `, the channel's credential prompt, `<n>) <engine>`, `Engine [1-<n>]: `), the
-line of the channel's check for a refused credential, the output of every command it runs as that command prints it,
-and the closing line `Duq is installed.`, and nothing else of its own.
+
+When its standard input or its standard output is not a terminal, the installer SHALL print each choice as the lines
+`<n>) <option>` and `<question> [1-<n>]: ` (`Channel`, `Engine`, `Does Duq serve this address itself?`), the prompt
+of the channel's credential and of the public address, the line of a refused answer, the forwarding line of the
+public address, the output of every command it runs as that command prints it, and the closing line
+`Duq is installed.`, and nothing else of its own.
 
 #### Scenario: Pipeline: Plain questions are lines
 - **GIVEN** the installer without a terminal
@@ -374,16 +341,6 @@ and the closing line `Duq is installed.`, and nothing else of its own.
 - **GIVEN** the installer without a terminal
 - **WHEN** a step whose command prints `noise` runs, and the installer closes
 - **THEN** the output is `noise` followed by `Duq is installed.`
-
-### Requirement: The styled dialogue leaves the terminal when it returns
-When a question or a step of the styled dialogue returns, nothing the dialogue started SHALL still use the terminal, so
-the caller may close the terminal as soon as it returns.
-
-#### Scenario: Pipeline: Ctrl-C at the engine menu leaves the terminal
-- **GIVEN** the styled engine menu on a terminal
-- **WHEN** Ctrl-C is pressed and the terminal is closed as soon as the question returns
-- **THEN** the race detector reports no data race in `go test -race -count=400 -timeout=40m -run 'TestCtrlC'` of
-  `internal/install/screen`, and every pipeline run's tests under the race detector pass
 
 ### Requirement: The core does not start without an owner
 Without an owner in the database the core SHALL NOT start, and its first start SHALL append no `owner.greeted`.
@@ -398,21 +355,6 @@ Without an owner in the database the core SHALL NOT start, and its first start S
 - **GIVEN** a database with an owner, an empty journal, and an engine signed in
 - **WHEN** the core starts
 - **THEN** the journal holds the input of its version, and the journal holds no `owner.greeted`
-
-### Requirement: An engine without a runtime leaves no runtime's service
-When the chosen engine has no runtime, the installer SHALL remove the container of the runtime's service before it
-starts the stack, so that no container of it exists after the run.
-
-#### Scenario: Switching back to an engine without a runtime removes the runtime's service
-- **GIVEN** the production installation with the engine `claude`, whose runtime's service runs
-- **WHEN** the install command of `README.md` is run with `DUQ_ENGINE=native`
-- **THEN** no container of the service `engine` exists, and the owner's next message is answered
-
-#### Scenario: Pipeline: The start of an engine without a runtime removes the runtime's service first
-- **WHEN** the installer starts the stack for each engine adapter in turn
-- **THEN** for an adapter without a runtime its first command is
-  `docker compose --project-directory <dir> --profile runtime rm --stop --force engine`, and for an adapter with a
-  runtime there is no such command
 
 ### Requirement: A line with the duck sends the terminal no query
 A step of the installer, the wait of the pairing and the check of a sign-in's answer on a terminal (the lines with the
@@ -430,26 +372,6 @@ it, so that no reply of the terminal is left for its next reader, however long t
 - **GIVEN** a step, the wait of the pairing and the check of a sign-in's answer, each on a terminal
 - **WHEN** each runs and ends
 - **THEN** nothing it drew holds `ESC [ ? 2026 $ p`, `ESC [ ? 2027 $ p`, `ESC [ ? u` or `ESC [ c`
-
-### Requirement: Ctrl-C at a line with the duck is the terminal's SIGINT
-Ctrl-C at a line with the duck SHALL be the SIGINT of the terminal, which stops the line's command and ends the
-command that shows the line as an interrupt does: `duq install` with the exit status 130 and `duq: interrupted` once,
-on a line of its own.
-
-#### Scenario: Ctrl-C at a step ends the installer
-- **GIVEN** the install command on a terminal, at `Database and bus`
-- **WHEN** the owner presses Ctrl-C
-- **THEN** the terminal shows `duq: interrupted` once, on a line of its own, and the command ends with the status 130
-
-#### Scenario: Pipeline: An interrupted step stops its command first
-- **GIVEN** a step on a terminal whose command runs until it is stopped
-- **WHEN** the installer's context is cancelled, as the SIGINT of Ctrl-C does
-- **THEN** the step returns the cancellation, and only after its command stopped
-
-#### Scenario: Pipeline: Ctrl-C at the database step ends the installer
-- **GIVEN** `duq install` on its controlling terminal, over an installation whose owner is known, at `Database and bus`
-- **WHEN** Ctrl-C is pressed
-- **THEN** it exits with 130, and the terminal shows `duq: interrupted` once, on a line of its own
 
 ### Requirement: One command switches the engine
 
@@ -597,3 +519,288 @@ the stack SHALL run no such service, and the installer SHALL print
 - **GIVEN** an installation with `DUQ_PUBLIC_EDGE=true` on the engine `native`
 - **WHEN** `duq switch antigravity` runs
 - **THEN** `COMPOSE_PROFILES` is `runtime,edge`
+
+### Requirement: The installer gives the channel's credential to the store of secrets
+
+In the step `Database` the installer SHALL run `duq credential --status` in the core's container, and SHALL ask
+nothing when the store of secrets keeps a credential the platform accepts. Otherwise it SHALL take the credential
+from the variable the channel's adapter names in the installer's environment, or ask with the adapter's question
+until the adapter's check accepts the answer, and SHALL give it to `duq credential` in the core's container on
+standard input and in no argument.
+
+#### Scenario: A token Telegram refuses is asked for again
+- **WHEN** the install command runs on a clean machine, `telegram` is chosen, a token that Telegram refuses is
+  entered, and then a valid one
+- **THEN** the installer shows `Telegram refused this token.` and asks again
+- **AND** the store of secrets keeps the valid token under `channel/telegram`, and `.env` holds no token
+
+#### Scenario: Pipeline: A credential the store keeps and the platform accepts is not asked for
+- **GIVEN** a stack in memory whose `duq credential --status` answers that the credential is kept
+- **WHEN** the installer runs with an empty standard input
+- **THEN** it asks nothing about the credential and gives the core none
+
+#### Scenario: Pipeline: The credential reaches the core on standard input only
+- **GIVEN** a stack in memory whose `duq credential --status` answers that no credential is kept
+- **WHEN** the installer is answered with a credential its check accepts
+- **THEN** the stack was given the credential on the standard input of `duq credential`, and no argument of any
+  command it was given holds the credential
+
+### Requirement: The installer pairs the owner once
+
+In the step `Database` the installer SHALL run `duq pair --status` in the core's container. When an owner is paired
+it SHALL run no pairing. Otherwise, after the credential and the node's key are given to the core, it SHALL run
+`duq pair` there on its terminal. A status other than 0 and 1, or a failed pairing, SHALL fail the installer. The
+installer SHALL read and write no variable that names a person.
+
+#### Scenario: The installer pairs the owner by the link of the channel
+- **GIVEN** an empty install directory, and a bot `duq_bot`
+- **WHEN** the token and the engine are entered, and the user `Ann` opens the printed link in Telegram
+- **THEN** the installer has printed `Open this link in Telegram: https://t.me/duq_bot?start=<code>` and `Owner: Ann`,
+  and goes on to the engine's sign-in
+- **AND** the core, once started, greets Ann and answers nothing to that Start
+
+#### Scenario: An installation with an owner is not paired again
+- **GIVEN** an installation with an owner
+- **WHEN** the install command runs
+- **THEN** it prints nothing about the owner and has not run `duq pair` without `--status`
+
+#### Scenario: Pipeline: A pairing status that is an error stops the installer
+- **GIVEN** a stack in memory whose `duq pair --status` fails with a status other than 0 and 1
+- **WHEN** the installer runs
+- **THEN** it fails with that error, and has run neither the pairing nor the start of the stack
+
+### Requirement: The styled dialogue has left the terminal when it returns
+
+When a question or a step of the styled dialogue returns, nothing the dialogue started SHALL still read or write
+the terminal, so the caller may close the terminal as soon as it returns.
+
+#### Scenario: Pipeline: The engine menu interrupted by Ctrl-C has left the terminal
+- **GIVEN** the styled engine menu on a terminal
+- **WHEN** Ctrl-C is pressed and the terminal is closed as soon as the question returns
+- **THEN** the question returns the interruption, and the race detector, under which the pipeline runs every test,
+  reports no data race
+
+### Requirement: An engine without a runtime leaves no service of a runtime
+
+When the chosen engine has no runtime, the installer and `duq switch` SHALL remove the container of the service
+`engine` before they start the stack, so that no container of it exists after the run. For an engine with a runtime
+they SHALL remove nothing.
+
+#### Scenario: A switch back to an engine without a runtime leaves no container of the runtime's service
+- **GIVEN** the production installation with the engine `claude`, whose runtime's service runs
+- **WHEN** the install command of `README.md` is run with `DUQ_ENGINE=native`
+- **THEN** no container of the service `engine` exists, and the owner's next message is answered
+
+#### Scenario: Pipeline: The runtime's service is removed before the stack starts
+- **WHEN** the installer starts a stack in memory for an engine adapter without a runtime, and for one with a runtime
+- **THEN** for the adapter without a runtime the stack was asked to remove the service `engine` and then to start,
+  in this order, and for the adapter with a runtime it was asked to start only
+
+### Requirement: Ctrl-C at a line with the duck is the SIGINT of the terminal
+
+Ctrl-C at a line with the duck SHALL be the SIGINT of the terminal, which stops the line's command and ends the
+command that shows the line as an interrupt does: `duq install` with the exit status 130 and `duq: interrupted` once,
+on a line of its own.
+
+#### Scenario: Ctrl-C at the step Database ends the installer
+- **GIVEN** the install command on a terminal, at the step `Database`
+- **WHEN** the owner presses Ctrl-C
+- **THEN** the terminal shows `duq: interrupted` once, on a line of its own, and the command ends with the status 130
+
+#### Scenario: Pipeline: An interrupted step returns only after its command stopped
+- **GIVEN** a step on a terminal whose command runs until it is stopped
+- **WHEN** the installer's context is cancelled, as the SIGINT of Ctrl-C does
+- **THEN** the step returns the cancellation, and only after its command stopped
+
+#### Scenario: Pipeline: Ctrl-C at the step Database on a controlling terminal ends the installer
+- **GIVEN** `duq install` on its controlling terminal, over an installation whose owner is known, at the step
+  `Database`
+- **WHEN** Ctrl-C is pressed
+- **THEN** it exits with 130, and the terminal shows `duq: interrupted` once, on a line of its own
+
+### Requirement: install is built of these packages
+
+The capability SHALL be built of: `internal/install`, the use cases; `internal/install/screen`, the terminal, and
+`screentest`, the emulated terminal its tests and `test/compose` read; `internal/install/compose`, what the
+installer does outside its process; `internal/provision`, what `duq credential`, `duq node` and `duq login` do;
+`internal/publicaddress`; `deploy`, the two embedded files; and `scripts/install.sh`. `cmd/duq` wires them.
+
+#### Scenario: Pipeline: The linter holds the imports of the packages of install
+- **WHEN** the linter runs over the repository
+- **THEN** each package named here has one strict rule of its own that allows exactly the imports its requirement
+  below names, and the run is green
+
+### Requirement: The package internal/install
+
+`internal/install` SHALL import the standard library without `os/exec`, `net` and `net/http`, and `deploy`,
+`internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`,
+`internal/nodes` and `internal/secrets`. It SHALL reach the terminal, Docker and the core only through its ports,
+and SHALL read no environment but the lookup it is given. Its importers are `cmd/duq`, `internal/install/screen`
+and `internal/install/compose`.
+
+#### Scenario: Pipeline: The installer may start no program and open no connection
+- **WHEN** a file of `internal/install` imports `os/exec`, `net/http`, an adapter registry, `internal/install/screen`
+  or `internal/install/compose`
+- **THEN** the linter refuses it
+
+### Requirement: The package internal/install/screen
+
+`internal/install/screen` SHALL implement the installer's, the pairing's and the sign-in's screen, styled and
+plain, one function each that returns the styled one on a terminal; `Measure` alone asks the kernel for the
+terminal, its size and colours. It SHALL import the
+standard library, `internal/install`, `charm.land/...`, `github.com/charmbracelet/colorprofile`,
+`github.com/boombuler/barcode` and `golang.org/x/term`, be imported only by `cmd/duq`, and take its environment
+from its caller.
+
+#### Scenario: Pipeline: The Charm stack stays in the screen
+- **WHEN** a file outside `internal/install/screen` imports `charm.land/huh/v2` or `github.com/charmbracelet/colorprofile`
+- **THEN** the linter refuses it
+
+### Requirement: The package internal/install/compose
+
+`internal/install/compose` SHALL implement the ports `Stack`, `Machine` and `Core` of the installer: it is the one
+place that builds a command line of Docker, of Docker Compose and of a host's program, gives a started program the
+environment it is built with and nothing of its own process, and asks the installed core over HTTP. It SHALL import the standard library, `internal/install` and
+`internal/atomicfile`, and SHALL be imported only by `cmd/duq`.
+
+#### Scenario: Pipeline: The deployment installs Duq by the commands of compose
+- **WHEN** the pipeline deploys a commit of `master` with `duq deploy` on the production installation (`A-13`)
+- **THEN** the commit's `duq install` has ended with a healthy stack and an installed node, and `GET /health` and
+  `GET /nodes/<DUQ_NODE_NAME>` report the commit, by the commands this package builds
+
+### Requirement: The packages internal/provision and internal/publicaddress
+
+`internal/provision` SHALL hold the use cases of the commands the installer runs in a container: the status and the
+keeping of a channel's credential, the keeping of a node's key, and the sign-in repeated after a refusal. It SHALL
+import the standard library, `internal/secrets`, `internal/nodes` and `internal/engine/adapter`; `cmd/duq` alone
+imports it. `internal/publicaddress` SHALL hold `Valid(address string) bool` on the standard library only, for
+`cmd/duq` and `internal/install`.
+
+#### Scenario: Pipeline: The core does not import the installer for its own configuration
+- **WHEN** the core reads `DUQ_PUBLIC_URL=https://duq.example/x`
+- **THEN** it refuses the value by `publicaddress.Valid`, and no file of `cmd/duq` that runs the core imports
+  `internal/install`
+
+### Requirement: The package deploy and the install script
+
+The package `deploy` SHALL hold `compose.yaml` and `.env.example` embedded as the strings `Compose` and
+`EnvExample`, import the standard library only, and be imported only by `internal/install` and the tests of
+`test/compose`. `scripts/install.sh` SHALL be one POSIX `sh` function called on its last line, which checks root and
+Docker, takes `duq` out of the image and runs `duq install --dir <DUQ_DIR>` on the terminal.
+
+#### Scenario: A partly downloaded install script does nothing
+- **WHEN** the install command of `README.md` is cut off before the last line of the script reaches `sh`
+- **THEN** nothing is pulled, written or started on the machine
+
+### Requirement: The port Screen of the installer
+
+`internal/install` SHALL declare `Screen`: `Dialogue` (`Header`, `Choose`, `Ask`, `Tell`, `Done`) and `Steps`
+(`Step`). A question interrupted by Ctrl-C SHALL return `ErrInterrupted`; one of a plain screen whose input ended,
+`ErrNoAnswer`. A problem a check returns SHALL ask again with the problem shown; an error of a check ends the
+question with it. `Step` SHALL return its work's error, and after a cancelled context the context's error once the
+work has returned.
+
+#### Scenario: Pipeline: A question whose check fails ends with the error of the check
+- **GIVEN** the plain screen and the styled screen
+- **WHEN** a question is answered and its check returns an error
+- **THEN** the question returns that error and is not asked again
+
+#### Scenario: Pipeline: The forwarding line is told through the screen
+- **WHEN** the owner gives `https://duq.example` to an installer on a screen in memory and answers that Duq does not
+  serve it
+- **THEN** the screen was told `Forward https://duq.example/oauth/ to http://127.0.0.1:8081` by `Tell`, and the
+  installer wrote nothing to a stream of its own
+
+### Requirement: The screens of the pairing and of a sign-in
+
+The screens of the pairing and of a sign-in SHALL be declared by their callers: `provision.Screen` (`Ask`, `Check`,
+`Refused`) for a sign-in, the method set of `screen.ForPairing` (`Link`, `Wait`) for the pairing in `cmd/duq`;
+`internal/install/screen` imports neither caller. `Refused` SHALL show a refused attempt's text above the next
+question; `Wait` SHALL show the line its work returned, and nothing of its own when the work failed on a plain
+screen.
+
+#### Scenario: Pipeline: A refused sign-in is shown and tried again
+- **GIVEN** a sign-in whose first attempt ends with a refusal of the text `The provider refused the key.` and whose
+  second succeeds
+- **WHEN** `provision.SignIn` runs it on a screen in memory
+- **THEN** the screen was told `The provider refused the key.` by `Refused` once, and the sign-in returns no error
+
+### Requirement: The port Stack of the installer
+
+`internal/install` SHALL declare `Stack`, the install directory's stack on Docker Compose: `Compose`, `InCore`,
+`Status`, `Dialogue`. `Status` SHALL run `duq <command> --status` in a one-off container of the service: true for
+exit 0, false for 1, any other end an error naming the command. `Dialogue` SHALL run `duq <command>` there on the
+installer's terminal, `ErrDialogueInterrupted` for exit 130. `InCore` SHALL give its text on standard input.
+
+#### Scenario: Pipeline: A status that is neither yes nor no stops the installer
+- **GIVEN** a stack in memory whose `Status` of `login` returns an error
+- **WHEN** the installer runs
+- **THEN** it fails with that error, and has run neither the sign-in nor the start of the stack
+
+#### Scenario: Pipeline: An interrupted dialogue in the container ends the installer as an interruption
+- **GIVEN** a stack in memory whose `Dialogue` of `pair` returns `ErrDialogueInterrupted`
+- **WHEN** the installer runs
+- **THEN** it returns `ErrDialogueInterrupted`, and has not started the stack
+
+### Requirement: The ports Machine and Core of the installer
+
+`internal/install` SHALL declare `Machine` (`Run`, `Pull`, `CopyProgram`) and `Core` (`Version`). `Run` SHALL start a
+program in the install directory with the installer's environment and the given variables; a failure names the
+command line. `CopyProgram` SHALL put an image's `/usr/local/bin/duq` at a path and leave no container. `Version`
+SHALL return the `version` a 200 to `GET` of a path at a port on `127.0.0.1` holds, else an error naming the path.
+
+#### Scenario: Pipeline: The installer of a runtime runs with the home directory it is given
+- **GIVEN** an engine adapter with a runtime that is not installed, and a machine in memory
+- **WHEN** the installer runs with the home directory `/home/ann`
+- **THEN** the machine was asked to run `sh -c <the adapter's installer>` with `HOME=/home/ann` in `env`, once
+
+### Requirement: What install stores
+
+The capability SHALL have no table. An installation is these files of the install directory, each replaced whole
+through `internal/atomicfile`: `compose.yaml` and `.env` (mode `0600`), written by `duq install`; `duq` (mode
+`0755`), put there by `install.sh` and replaced by `duq deploy`; `duq-node`, copied out of the core's container.
+`.env` holds three secrets and no other: `DUQ_POSTGRES_PASSWORD`, `DUQ_STORE_KEY` and `DUQ_NODE_KEY`. `duq
+credential` keeps the secret `channel/<adapter>`.
+
+#### Scenario: An installation is the files of its directory
+- **WHEN** the install command of `README.md` has run on the production server
+- **THEN** the install directory holds `compose.yaml`, `.env` with the mode `0600`, `duq` and `duq-node`, the table
+  `secrets` holds the row `channel/telegram`, and no table of the database belongs to the installer
+
+### Requirement: The variables the installer decides
+
+Of `.env` the installer SHALL decide: `DUQ_POSTGRES_PASSWORD`, `DUQ_STORE_KEY` and `DUQ_NODE_KEY` (32, 64 and 64
+generated hexadecimal digits); `DUQ_DEFAULT_CHANNEL` and `DUQ_ENGINE` (an adapter's name; another stops it, naming
+the variable); `DUQ_ENGINE_URL`; `DUQ_ENGINE_RUNTIME` (an executable file, or `/dev/null`); `COMPOSE_PROFILES`;
+`DUQ_PUBLIC_URL` (empty or `https://<host>`); `DUQ_PUBLIC_HOST`; `DUQ_PUBLIC_EDGE` (`true` or `false`; another
+stops it). No variable has a default in code.
+
+#### Scenario: Pipeline: A default channel that is no adapter stops the installer
+- **GIVEN** `.env` with `DUQ_DEFAULT_CHANNEL=pigeon`, which no channel adapter is named
+- **WHEN** the installer runs
+- **THEN** it fails with an error that names `DUQ_DEFAULT_CHANNEL` and `pigeon`, and has started nothing
+
+### Requirement: The variables the installer reads and the flags of its commands
+
+The installer SHALL read, and never decide: `DUQ_IMAGE` (a reference that ends in `:<tag>`, whose tag `duq deploy`
+replaces by the commit), `DUQ_NODE_NAME`, `DUQ_HTTP_PORT` and `DUQ_PUBLIC_PORT` (ports on `127.0.0.1`). `duq install`
+SHALL refuse a `--dir` that is absent or not absolute. `install.sh` SHALL default `DUQ_DIR` to `/opt/duq` and
+`DUQ_IMAGE` to `ghcr.io/duq-ecosystem/duq:latest`, the value `.env.example` holds too: the pipeline reads it there.
+
+#### Scenario: Pipeline: An install directory that is not absolute is refused
+- **WHEN** `duq install` runs without `--dir`, and with `--dir opt/duq`
+- **THEN** each exits with a non-zero status, the first with `duq: --dir is required` and the second with
+  `duq: --dir must be an absolute path: opt/duq`
+
+### Requirement: The libraries of install
+
+The capability SHALL use: `charm.land/huh/v2` (menus and fields), `charm.land/bubbletea/v2` and
+`charm.land/bubbles/v2` (the line with the duck), `charm.land/lipgloss/v2` and
+`github.com/charmbracelet/colorprofile` (colours), `github.com/boombuler/barcode` (the QR code), `golang.org/x/term`
+(the size), `github.com/vito/midterm` (the tests' terminal). By hand: the reader of `.env`, the OSC 8 hyperlink
+(lipgloss ends it with BEL), the line with the duck (it has no input).
+
+#### Scenario: Pipeline: The line with the duck is a program without input
+- **GIVEN** a step on a terminal
+- **WHEN** it runs and ends while keys are typed
+- **THEN** the step has read none of them: the next question receives them
