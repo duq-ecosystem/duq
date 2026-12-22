@@ -36,7 +36,7 @@ is carried over unchanged already has its test.
 - [x] 4.6 `Pipeline: A failed message of a long answer tells the model how many arrived`
 - [x] 4.7 `Pipeline: A send cut short by the stop leaves the turn to the next start`
 - [x] 4.8 `Pipeline: An answer the journal holds unsent is sent at the start`
-- [x] 4.9 Remove the error of a channel the core does not run
+- [x] 4.9 Keep the error of a channel the core does not run, which names the turn and the channel, with its test
 
 ## 5. Approvals
 

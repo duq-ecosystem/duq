@@ -67,7 +67,8 @@ escape "only for syntactic correctness", where `jsonb` "rejects \u0000"
   `answer not delivered` and appended as `answer.undelivered`; with the context ended it is returned as it is, as
   `ledger.fail` already tells a stop from a failure. The fold of `answer.undelivered` marks the turn answered, as
   `answer.delivered` does, and tells the model (D-5). No retry: an answer Telegram refuses for what it is would be
-  refused again, and the turns behind it would wait for ever.
+  refused again, and the turns behind it would wait for ever. An open turn whose channel the core no longer runs
+  stays an error that names the turn and the channel: no channel can say why its send failed.
 - **D-4 `tool.started`.** `approvals.prepare` appends it before the gate's `ExecuteApproved`. The fold keeps it on
   the turn. A turn that is decided `approved`, started so and without `tool.executed` runs nothing: nothing is
   appended to close it, and `approvalNotice` writes `interrupted` from that state, at the fold of `turn.started`,
@@ -108,7 +109,6 @@ Working lines, without comments and blank lines; an estimate, to be counted agai
 | What | Why it is not needed | Lines |
 |---|---|---|
 | `approvals.cards`, `Agent.cards`, the two errors (D-6) | cards go to the default channel only | 15 → 4 |
-| the error `names the channel ... which the core does not run` | the core runs one channel; every input names it | 4 → 1 |
 | `journal.Event.Time`, its scan and the double's clock | nothing reads it | −5 |
 | the cut of a card's description over messages | a description is a tool's own short text; an over-long one fails the send and is told to the model (D-6) | −8 |
 | `inputKinds`, `inputKind`, the five functions it names | a `switch` on the kind in the fold and in the turns | 50 → 28 |
