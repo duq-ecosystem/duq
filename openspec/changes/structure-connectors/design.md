@@ -55,6 +55,10 @@ Libraries: `github.com/modelcontextprotocol/go-sdk` v1.9.1, `golang.org/x/oauth2
 - **D-4** Order of archiving: after `connector-rules` and `argument-check`, whose deltas modify
   `Duq connects a server the owner asks for in words` and `What a server sends is bounded`; the replacements here
   already hold their texts.
+- **D-5** The production scenarios of the discovery name any of `tool_search`, `tool_describe` and `tool_call`:
+  on production the model, which reads the servers' tools' names in the description of `tool_search`, called
+  `tool_call` (once after `tool_describe`) without a search, and the owner got the answer; Duq does not decide which
+  discovery tool the model calls first.
 
 ## Gaps the code must close
 
