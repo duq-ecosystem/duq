@@ -134,14 +134,17 @@ func (s *Store) SetState(_ context.Context, name string, tools []string, st conn
 	return nil
 }
 
-// SetSignIn keeps link as the link of the sign-in under way to the connector name, or that there is none.
-func (s *Store) SetSignIn(_ context.Context, name, link string) error {
+// SetSignIn keeps link as the link of the sign-in under way to the connector name, unless it holds one, or that
+// there is none, and returns the link it then holds.
+func (s *Store) SetSignIn(_ context.Context, name, link string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[name]
 	if !ok {
-		return connectors.ErrNotFound
+		return "", connectors.ErrNotFound
 	}
-	e.connector.SignIn = link
-	return nil
+	if link == "" || e.connector.SignIn == "" {
+		e.connector.SignIn = link
+	}
+	return e.connector.SignIn, nil
 }

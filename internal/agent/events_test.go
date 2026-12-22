@@ -320,3 +320,35 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 		}
 	})
 }
+
+func TestPipelineTheEventsOfACommandAreReadAsTheyAreStored(t *testing.T) {
+	t.Parallel()
+	const received, ended = `{"channel":"example","address":"4242","command":"probe"}`, `{"id":"example:7"}`
+	events := []journal.Event{
+		input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("hello")}),
+		{Type: "command.received", Origin: "example:7", Data: json.RawMessage(received)},
+		{Type: "command.received", Origin: "example:8", Data: json.RawMessage(received)},
+		{Type: "command.ended", Data: json.RawMessage(ended)},
+	}
+	for i := range events {
+		events[i].Seq = int64(i) + 1
+	}
+	var s state
+
+	if err := s.fold(events); err != nil {
+		t.Fatal(err)
+	}
+
+	if first := s.next(); first == nil || first.origin != "example:1" || s.command() != nil {
+		t.Errorf("the first open is the turn %+v and the command %+v; want the turn of hello before any command", first, s.command())
+	}
+	want := []*call{{seq: 3, origin: "example:8", commandData: commandData{Channel: "example", Address: owner, Command: "probe"}}}
+	if !reflect.DeepEqual(s.commands, want) || len(s.context) != 0 {
+		t.Errorf("the state holds the commands %+v and the context %+v; want %+v and no context", s.commands, s.context, want)
+	}
+	for stored, again := range map[string]any{received: want[0].commandData, ended: endedData{ID: "example:7"}} {
+		if raw, err := json.Marshal(again); err != nil || string(raw) != stored {
+			t.Errorf("stored again = %s, %v; want %s", raw, err, stored)
+		}
+	}
+}

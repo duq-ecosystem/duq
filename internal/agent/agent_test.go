@@ -814,6 +814,8 @@ func TestAReplyOfTheCoreThatCannotBeSentIsLoggedAndTheMessageIsHandled(t *testin
 		m    channel.Inbound
 		// ran is how many times the command engine ran.
 		ran int
+		// kept are the types of the events the journal then holds.
+		kept []string
 	}{
 		{
 			name: "Pipeline_A_strangers_reply_that_cannot_be_sent_is_logged_and_the_message_is_handled",
@@ -824,6 +826,7 @@ func TestAReplyOfTheCoreThatCannotBeSentIsLoggedAndTheMessageIsHandled(t *testin
 			name: "Pipeline_A_commands_reply_that_cannot_be_sent_is_logged_and_the_message_is_handled",
 			m:    channel.Inbound{ID: "7", Sender: owner, Address: owner, Text: "/engine", Command: "engine"},
 			ran:  1,
+			kept: commandEvents,
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -846,8 +849,8 @@ func TestAReplyOfTheCoreThatCannotBeSentIsLoggedAndTheMessageIsHandled(t *testin
 				if got := logged(); strings.Count(got, `"level":"ERROR","msg":"reply not sent"`) != 1 || !strings.Contains(got, errUnreachable.Error()) {
 					t.Errorf("the agent logged %s; want one error reply not sent with %v", got, errUnreachable)
 				}
-				if got := typesAfter(t, p.Journal, greeting); len(got) != 0 || len(engineCommand.Calls()) != c.ran {
-					t.Errorf("the journal holds %v and the command engine ran %d times; want nothing and %d", got, len(engineCommand.Calls()), c.ran)
+				if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, c.kept) || len(engineCommand.Calls()) != c.ran {
+					t.Errorf("the journal holds %v and the command engine ran %d times; want %v and %d", got, len(engineCommand.Calls()), c.kept, c.ran)
 				}
 			})
 		})

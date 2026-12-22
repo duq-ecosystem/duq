@@ -72,7 +72,7 @@ type brokenWrites struct {
 
 func (brokenWrites) Add(context.Context, connectors.Connector) error { return errBroken }
 
-func (brokenWrites) SetSignIn(context.Context, string, string) error { return errBroken }
+func (brokenWrites) SetSignIn(context.Context, string, string) (string, error) { return "", errBroken }
 
 func TestPipelineAStoreThatCannotKeepThatASignInBeganGivesNoLink(t *testing.T) {
 	t.Parallel()
@@ -197,7 +197,7 @@ func TestPipelineASignInLeftBegunIsEndedAndToldWhenTheCoreStarts(t *testing.T) {
 	f.add(t, connectors.Connector{Name: "key", Title: "Key", URL: "https://key.test/mcp", Transport: connectors.StreamableHTTP})
 	f.keep(t, "old", connectors.Free, "find")
 	for _, name := range []string{"srv", "old"} {
-		if err := f.store.SetSignIn(t.Context(), name, "https://as.test/authorize"); err != nil {
+		if _, err := f.store.SetSignIn(t.Context(), name, "https://as.test/authorize"); err != nil {
 			t.Fatalf("SetSignIn(%q) = %v; want nil", name, err)
 		}
 	}

@@ -25,7 +25,10 @@ func New(current string, names []string, switchTo func(ctx context.Context, requ
 	return &Command{current: current, names: slices.Clone(names), switchTo: switchTo}
 }
 
-var _ command.Command = (*Command)(nil)
+var (
+	_ command.Command = (*Command)(nil)
+	_ command.Resumer = (*Command)(nil)
+)
 
 // Name returns the name of the command, engine.
 func (*Command) Name() string { return name }
@@ -39,6 +42,13 @@ func (c *Command) Run(ctx context.Context, call command.Call) error {
 	return nil
 }
 
+// Resume answers a call the end of the core cut short, a switch among them, with the menu: the engine the core
+// that started runs on.
+func (c *Command) Resume(ctx context.Context, call command.Call) error {
+	call.Reply(ctx, c.menu())
+	return nil
+}
+
 // switchEngine switches to the engine at the request of the call, and tells how it went.
 func (c *Command) switchEngine(ctx context.Context, call command.Call, engine string) error {
 	if engine == c.current {
@@ -46,17 +56,14 @@ func (c *Command) switchEngine(ctx context.Context, call command.Call, engine st
 		return nil
 	}
 	tell(ctx, call, "Switching the engine to "+engine+".")
-	err := c.switchTo(ctx, call.ID, engine)
-	if ctx.Err() != nil {
-		// The core is stopping, as the switch stops it: the message stays unconfirmed, and the platform delivers it
-		// again to the core that starts on the engine.
-		return ctx.Err()
-	}
 	why := "the stack was not started again."
-	if err != nil {
+	if err := c.switchTo(ctx, call.ID, engine); err != nil {
 		why = err.Error()
 	}
-	tell(ctx, call, "Engine not switched: "+why)
+	if ctx.Err() == nil {
+		// Otherwise the core is stopping, as the switch stops it: the core that starts on the engine resumes the call.
+		tell(ctx, call, "Engine not switched: "+why)
+	}
 	return nil
 }
 

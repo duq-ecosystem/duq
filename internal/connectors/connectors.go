@@ -71,9 +71,10 @@ type Store interface {
 	List(ctx context.Context) ([]Connector, error)
 	// Remove deletes the connector name with its tools; ErrNotFound when there is none.
 	Remove(ctx context.Context, name string) error
-	// SetSignIn keeps link as the link of the sign-in under way to the connector name, or, empty, that there is none;
-	// ErrNotFound when the connector is not kept.
-	SetSignIn(ctx context.Context, name, link string) error
+	// SetSignIn keeps link as the link of the sign-in under way to the connector name, unless the connector holds
+	// one, which stays; or, link empty, that there is none. It returns the link the connector then holds; ErrNotFound
+	// when the connector is not kept.
+	SetSignIn(ctx context.Context, name, link string) (held string, err error)
 }
 
 // ToolStore keeps the tools of the connectors.

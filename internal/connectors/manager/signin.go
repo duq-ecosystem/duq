@@ -16,18 +16,22 @@ type SignIns struct {
 	stop context.CancelFunc
 	// running waits for the goroutine of every wait.
 	running sync.WaitGroup
-	// one lets one sign-in begin at a time: the next reads the link the one before it kept.
-	one sync.Mutex
-	mu  sync.Mutex
-	// stops holds what ends the last wait of a connector and returns once it ended, by the connector's name.
-	stops map[string]context.CancelFunc
+	mu      sync.Mutex
+	// waits holds, for each wait under way, the name of its connector; a wait that ended is not in it.
+	waits map[*wait]string
+}
+
+// wait is a wait under way: stop ends it, and done is closed once it ended.
+type wait struct {
+	stop context.CancelFunc
+	done chan struct{}
 }
 
 // NewSignIns returns the sign-ins of the core that runs in run, each ended, telling nothing, when run ends or the
 // sign-ins are closed.
 func NewSignIns(run context.Context) *SignIns {
 	run, stop := context.WithCancel(run)
-	return &SignIns{run: run, stop: stop, stops: map[string]context.CancelFunc{}}
+	return &SignIns{run: run, stop: stop, waits: map[*wait]string{}}
 }
 
 // Close ends every wait under way and returns after the last ended.
@@ -36,14 +40,40 @@ func (s *SignIns) Close() {
 	s.running.Wait()
 }
 
-// replace ends the last wait of the connector name, returns once it ended, and keeps stop as what ends its next one.
-func (s *SignIns) replace(name string, stop context.CancelFunc) {
+// start runs signIn as a wait of the connector name, in a context that ends with the wait, and holds the wait until
+// signIn returned.
+func (s *SignIns) start(name string, signIn func(context.Context)) {
+	ctx, stop := context.WithCancel(s.run)
+	w := &wait{stop: stop, done: make(chan struct{})}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if last, ok := s.stops[name]; ok {
-		last()
+	s.waits[w] = name
+	s.mu.Unlock()
+	s.running.Go(func() {
+		defer close(w.done)
+		defer func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.waits, w)
+		}()
+		defer stop()
+		signIn(ctx)
+	})
+}
+
+// end ends every wait of the connector name and returns once they ended.
+func (s *SignIns) end(name string) {
+	s.mu.Lock()
+	var waits []*wait
+	for w, of := range s.waits {
+		if of == name {
+			waits = append(waits, w)
+		}
 	}
-	s.stops[name] = stop
+	s.mu.Unlock()
+	for _, w := range waits {
+		w.stop()
+		<-w.done
+	}
 }
 
 // began is what a sign-in answers the request that began it: the text with its link, then its end before one.
@@ -61,26 +91,16 @@ func asks(c connectors.Connector) string {
 }
 
 // begin answers with the link of the sign-in under way to the server of c, or begins one, c kept or not when its
-// connection began, and answers with its link or with its end before one.
-func (m *Manager) begin(ctx context.Context, c connectors.Connector, kept bool) (string, error) { //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
-	m.signIns.one.Lock()
-	defer m.signIns.one.Unlock()
+// connection began, and answers with its first answer, its link or its end before one, or with the end of ctx. It
+// waits for no other sign-in: of two begun at once, the store keeps one link, and both answer with it.
+func (m *Manager) begin(ctx context.Context, c connectors.Connector, kept bool) (string, error) {
 	if now, err := m.store.Get(ctx, c.Name); err == nil && now.SignIn != "" {
 		return asks(now), nil
 	} else if err != nil && !errors.Is(err, connectors.ErrNotFound) {
 		return "", err
 	}
-	signing, stop := context.WithCancel(m.signIns.run)
-	first, done := make(chan began, 2), make(chan struct{})
-	m.signIns.replace(c.Name, func() {
-		stop()
-		<-done
-	})
-	m.signIns.running.Go(func() {
-		defer close(done)
-		defer stop()
-		m.signIn(signing, c, kept, first)
-	})
+	first := make(chan began, 2)
+	m.signIns.start(c.Name, func(signing context.Context) { m.signIn(signing, c, kept, first) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	select {
 	case b := <-first:
 		return unlessRemoved(c.Name, b.text, b.err)
@@ -89,23 +109,32 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, kept bool) 
 	}
 }
 
+// errAnother ends the exchange of a sign-in whose link the store did not keep: another sign-in of the connector, begun
+// at the same time, stands.
+var errAnother = errors.New("another sign-in of the connector stands")
+
 // signIn signs in to the server of c and keeps the outcome, once: the tools of a server it connected, or that the
 // sign-in whose link was given ended. What follows a sign-in that succeeded runs past the core's stop. A sign-in the
 // core's stop or the removal of c ended keeps and tells nothing, and answers the request that still waits for it: a
-// link it left kept is ended when the core starts.
+// link it left kept is ended when the core starts. A sign-in that another stands in place of keeps, removes and tells
+// nothing.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) {
 	definitions, linked, text, err := m.exchange(ctx, c, kept, first)
 	after, ok := context.WithoutCancel(ctx), text == nil && err == nil
 	switch {
+	case errors.Is(err, errAnother):
+		return
 	case ok && c.Connected:
-		text, err = said{theirs(c.Title), ours(" is signed in.")}, m.store.SetSignIn(after, c.Name, "")
+		text = said{theirs(c.Title), ours(" is signed in.")}
+		_, err = m.store.SetSignIn(after, c.Name, "")
 	case ok:
 		text, err = m.connected(after, c, kept || linked, definitions)
 	case ctx.Err() != nil:
 		first <- began{text: c.Title + " did not sign in: its sign-in was stopped"}
 		return
 	case linked:
-		err = errors.Join(err, m.store.SetSignIn(after, c.Name, ""))
+		_, ended := m.store.SetSignIn(after, c.Name, "")
+		err = errors.Join(err, ended)
 	case err == nil && kept && !c.Connected:
 		err = m.drop(after, c.Name)
 	}
@@ -129,9 +158,11 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 
 // exchange signs in to the server of c within the sign-in's time, ended when it gave no link within the start, and
 // returns the definitions of the server's tools, whether a link was given, the text of the server's failure or of
-// the end of the sign-in's time, or the core's error. Once the return holds the wait of the link, it keeps the link,
-// with c when c was not kept, and only then gives it to the request that waits on first; a store that fails then ends
-// the exchange with its error.
+// the end of the sign-in's time, or the core's error. Once the return holds the wait of the link, it stops the start,
+// which bounds nothing the store is asked: a link that came after the start had passed is not kept. It keeps the
+// link, with c when c was not kept, and only then gives it to the request that waits on first; a store that fails
+// then ends the exchange with its error, and a store that holds the link of another sign-in ends it with errAnother,
+// after that link was given to the request.
 func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) (definitions []connectors.Definition, linked bool, failed said, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
@@ -146,15 +177,22 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept boo
 	var begun error
 	definitions, signedOut, err := m.client.SignIn(signing, s, func(ctx context.Context, link, state string) (connectors.Authorization, error) {
 		return m.ret.Await(ctx, state, func() {
-			if begun = m.keep(ctx, c, kept); begun == nil {
-				begun = m.store.SetSignIn(ctx, c.Name, link)
-			}
-			if begun != nil {
-				cancel()
+			if !given() {
 				return
 			}
-			given()
-			linked, c.SignIn = true, link
+			if begun = m.keep(signing, c, kept); begun == nil {
+				c.SignIn, begun = m.store.SetSignIn(signing, c.Name, link)
+			}
+			switch {
+			case begun != nil:
+				cancel()
+				return
+			case c.SignIn != link:
+				begun = errAnother
+				cancel()
+			default:
+				linked = true
+			}
 			first <- began{text: asks(c)}
 		})
 	})
