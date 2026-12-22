@@ -47,8 +47,11 @@ func newChannel(vars variables, token string, transport http.RoundTripper, log *
 
 // newBot returns the client of the bot of token at the Bot API server of api, whose calls go through transport. It
 // uses the standard HTTP client, so that a cancelled context ends a call at once, and no error of a call holds the
-// token.
+// token. It refuses a nil transport.
 func newBot(token string, api API, transport http.RoundTripper) (*telego.Bot, error) {
+	if transport == nil {
+		return nil, errors.New("the bot has no transport")
+	}
 	return telego.NewBot(token,
 		telego.WithAPIServer(api.APIURL.String()),
 		telego.WithAPICaller(caller{

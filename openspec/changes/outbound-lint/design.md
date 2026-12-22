@@ -49,22 +49,22 @@ Serving on a listener one is given (`http.Server.Serve`, `grpc.Server.Serve`) is
 
 Added to `linters.exclusions.rules`, beside the one of `http.DefaultTransport`:
 
-- path `(^cmd/[^/]+/outside\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)`, linter forbidigo, text
-  `in its outside\.go alone`: the programs' `outside.go`, and the tests with their doubles, which the rule of `A-14`
-  holds; so the two rules hold disjoint files and no use is reported twice.
+- path `(^cmd/[^/]+/outside\.go$|^internal/node/host/readiness\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)`,
+  linter forbidigo, text `in its outside\.go alone`: the programs' `outside.go`, the node's notification of readiness
+  (D-5), and the tests with their doubles, which the rule of `A-14` holds; so the two rules hold disjoint files and
+  no use is reported twice.
 - linter forbidigo, text ``^use of `Transport` forbidden because "a program opens a connection``, on every path: the
   field key `Transport` of an `http.Client` literal, which forbidigo matches as `http.Transport` (Context) and reports
   by its bare source text. The type `http.Transport` is always reported as `http.Transport`, so it stays refused.
 
 ### D-3 What the linter cannot see
 
-- A zero `http.Client`, or one without `Transport`, uses `http.DefaultTransport`. forbidigo matches names, and an
-  absent field has none; refusing the type `http.Client` would refuse every wrapper of a given transport and every
-  signature that takes a client. No enabled linter refuses a literal for a field it omits. The closest maintained
-  option is `exhaustruct` with `include: ['^net/http\.Client$']`: tried on this repository, it reports every
-  `http.Client` literal that does not name `CheckRedirect`, `Jar` and `Timeout`, and it still accepts
-  `Transport: nil`. It is not adopted here: the owner did not name it, and it would make every wrapper name three
-  fields it does not set. Review holds this case.
+- A literal `http.Client{}` without the field `Transport`, in a file other than an `outside.go`, uses
+  `http.DefaultTransport`. forbidigo matches names, and an absent field has none; refusing the type `http.Client`
+  would refuse every wrapper of a given transport and every signature that takes a client. No maintained linter of
+  golangci-lint expresses it: `exhaustruct` with `include: ['^net/http\.Client$']`, tried on this repository, demands
+  that every literal name `CheckRedirect`, `Jar` and `Timeout`, and still accepts `Transport: nil`; it is not adopted.
+  A transport that is nil at run time is refused by the constructors (D-6).
 - A library's own default when it is given no client: `oauth2` without `oauth2.HTTPClient` in the context, the MCP
   SDK's transports without `HTTPClient`, `telego` without a caller. The linter reads this repository's files only.
 - A value of an allowed type that opens a connection through a field left zero: `grpc.NewClient` is refused, so a
@@ -83,19 +83,33 @@ Added to `linters.exclusions.rules`, beside the one of `http.DefaultTransport`:
   the bridge's `Listen`, which opens `127.0.0.1:0` by `listen` and serves the bridge there as before. The tests of the
   adapters keep `processtest.Bridge`, which serves in the test's process.
 
-### D-5 Not decided: the readiness dial of the node
+### D-5 The node's notification of readiness stays in its host adapter
 
-`internal/node/host/readiness.go` dials the service manager's Unix datagram socket with `net.Dialer`, and the rule
-refuses it. `ports-true` made `internal/node/host` the node's side of the machine (`A-2`) and its import rule of
-`cmd/duq-node` refuses `net`, so the dial cannot move into `cmd/duq-node/outside.go` without undoing that. Two ways,
-for the owner: (a) `host.Readiness` takes the dial as a value, built in `cmd/duq-node/outside.go`, whose import rule
-then allows `net`; (b) the rule also excludes `internal/node/host/readiness.go`, the node's side of the machine.
-Until the owner decides, the linter reports this one use.
+Decided by the lead. `internal/node/host/readiness.go` dials systemd's Unix datagram socket with `net.Dialer`. That
+socket is the node's own machine, which the node reaches through `internal/node/host` (`A-2`), not a way out to the
+network; and the import rule of `cmd/duq-node` refuses `net`. So the dial stays where it is, and the exclusion of D-2
+names that one file by its path.
+
+### D-6 A constructor refuses a nil transport
+
+Every constructor of this repository that wraps the `http.RoundTripper` it is given in an `http.Client` returns an
+error for a nil one, which the composition root returns at start (`AGENTS.md`, "Raise on an unexpected condition"):
+
+- `mcp.New` and `registry.New` (`internal/connectors`) now return `(*Client, error)`; `cmd/duq`'s
+  `ConnectorsConfig.manager` returns their error, and the core returns it before it serves.
+- `newBot` of `internal/channel/telegram`, which both the adapter's `New` and the installer's check of a token reach;
+  both already return an error.
+
+Not covered, because each cannot return an error without changing a declaration: `native.New` (the native engine),
+whose signature is `adapter.Adapter.New`, `func(Config) engine.Engine`; it is listed for the lead and left as it is.
+Neither a constructor: `compose.Machine`, a struct whose `Transport` the composition root fills, and
+`cmd/duq/healthcheck.go`, the composition root itself; `processtest.Bridge` is a test double.
 
 ## Structure
 
 - Packages changed: `cmd/duq`, `cmd/duq-node`, `internal/engine/adapter` (one field, imports `net`, allowed by its
-  rule `$gostd`), `internal/engine/mcpbridge`, `internal/engine/claude`, `internal/engine/antigravity`.
+  rule `$gostd`), `internal/engine/mcpbridge`, `internal/engine/claude`, `internal/engine/antigravity`,
+  `internal/connectors/mcp`, `internal/connectors/registry`, `internal/channel/telegram`.
 - No package, port, dependency or import rule is added.
 - Library: forbidigo, already enabled; its matching read in its source, `forbidigo.go` of v2.3.1.
 

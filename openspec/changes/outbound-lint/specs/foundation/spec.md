@@ -15,10 +15,10 @@ every command.
 ## ADDED Requirements
 
 ### Requirement: Only a program's outside.go opens a connection
-Outside tests, no Go file but `cmd/duq/outside.go` and `cmd/duq-node/outside.go` SHALL name what opens a connection
-or a listener: a dialer, a listener, a resolver, `http.Transport`, a call of `net/http` that makes its own client or
-server, an `httptest` server, a gRPC client, a pool or connection of pgx, a dial of SMTP or RPC, a socket. Every
-other file SHALL take them as values; an `http.Client` that wraps a transport it is given stays allowed.
+Outside tests, no Go file but `cmd/duq/outside.go`, `cmd/duq-node/outside.go` and the host adapter's notification
+of readiness to systemd's socket SHALL name what opens a connection or a listener: a dialer, a listener, a resolver,
+`http.Transport`, a `net/http` call that makes its own client or server, an `httptest` server, a gRPC client, a pgx
+pool or connection, an SMTP or RPC dial, a socket. Every other file SHALL take them as values.
 
 #### Scenario: Pipeline: A connection opened outside outside.go fails the linter
 - **WHEN** the linter checks a file under `internal/` or `cmd/`, other than an `outside.go` and a test, that builds a
@@ -29,3 +29,13 @@ other file SHALL take them as values; an `http.Client` that wraps a transport it
 - **WHEN** the linter checks a file under `internal/` that builds an `http.Client` whose `Transport` is a value it
   was given
 - **THEN** it reports nothing for that literal
+
+### Requirement: A client of a given transport refuses none
+A constructor of this repository that wraps the `http.RoundTripper` it is given in an `http.Client` SHALL return an
+error for a nil one: the client of the MCP servers, the client of the MCP Registry, and the bot of the Telegram
+adapter.
+
+#### Scenario: Pipeline: A client built without a transport is refused
+- **WHEN** the client of the MCP servers, the client of the MCP Registry or the Telegram channel is built with a nil
+  transport
+- **THEN** its constructor returns an error

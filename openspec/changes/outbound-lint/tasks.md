@@ -15,7 +15,7 @@ breaks it, seen reported and then removed without a commit.
 - [x] 2.2 `cmd/duq-node/outside.go` with `dialCore`
 - [x] 2.3 `adapter.Config.Listen`, set by `engineConfig`; `mcpbridge.Loopback(listen)`; the adapters `claude` and
   `antigravity` give it `cfg.Listen`
-- [ ] 2.4 The readiness dial of `internal/node/host`, by the way the owner chooses in D-5
+- [x] 2.4 The readiness dial stays in `internal/node/host/readiness.go`, excluded by its path (D-5)
 
 ## 3. The proof
 
@@ -25,9 +25,14 @@ breaks it, seen reported and then removed without a commit.
 - [x] 3.2 `Pipeline: A client that wraps a given transport passes the linter`: the same probes' `http.Client{Transport:
   rt}` is not reported
 - [x] 3.3 `Pipeline: A database that cannot be opened stops the core with its error` passes unchanged
-- [ ] 3.4 The repository passes the linter, after 2.4
+- [x] 3.4 The repository passes the linter
 
-## 4. The documents
+## 4. A nil transport
 
-- [x] 4.1 `docs/architecture.md` `A-3`: the rule and what the linter cannot tell (D-3)
-- [x] 4.2 `AGENTS.md`: `cmd/duq`, `cmd/duq-node`, `internal/engine/mcpbridge`
+- [x] 4.1 `Pipeline: A client built without a transport is refused`: a test each of `mcp.New`, `registry.New` and the
+  Telegram adapter's `New` with a nil transport, seen to fail (no error), then the refusal (D-6); `cmd/duq` returns it
+
+## 5. The documents
+
+- [x] 5.1 `docs/architecture.md` `A-3`: the rule and what the linter cannot tell (D-3)
+- [x] 5.2 `AGENTS.md`: `cmd/duq`, `cmd/duq-node`, `internal/engine/mcpbridge`

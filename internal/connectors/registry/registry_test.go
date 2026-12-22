@@ -54,7 +54,7 @@ func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 		entry("io.example/packages", "active", `null`) + `,` +
 		entry("io.example/old", "deprecated", `[{"type":"streamable-http","url":"https://old.example/mcp"}]`) +
 		`],"metadata":{"count":3}}`
-	client := New(answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
+	client := newClient(t, answer{status: http.StatusOK, body: body, requests: &requests}, "https://registry.test", 7, time.Minute)
 
 	got, err := client.Search(t.Context(), "docs and more")
 
@@ -90,7 +90,7 @@ func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 
-		_, err := New(silent{}, "https://registry.test", 7, time.Minute).Search(t.Context(), "docs")
+		_, err := newClient(t, silent{}, "https://registry.test", 7, time.Minute).Search(t.Context(), "docs")
 
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Minute {
 			t.Errorf("Search(%q) = %v after %v; want %v after %v", "docs", err, time.Since(start), context.DeadlineExceeded, time.Minute)
@@ -159,6 +159,23 @@ func TestTheClientKeepsTheContractOfTheRegistry(t *testing.T) {
 	t.Parallel()
 	connectorstest.RegistryContract(t, func(t *testing.T, r connectorstest.Registry) connectors.Registry {
 		t.Helper()
-		return New(held{t: t, r: r}, "https://registry.test", 7, time.Minute)
+		return newClient(t, held{t: t, r: r}, "https://registry.test", 7, time.Minute)
 	})
+}
+
+// newClient returns the client of New, failing the test when New refuses.
+func newClient(t *testing.T, transport http.RoundTripper, base string, limit int, timeout time.Duration) *Client {
+	t.Helper()
+	c, err := New(transport, base, limit, timeout)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return c
+}
+
+func TestNewRefusesAClientWithoutATransport(t *testing.T) {
+	t.Parallel()
+	if _, err := New(nil, "https://registry.test", 7, time.Minute); err == nil {
+		t.Error("New(nil, ...) = nil error; want the refusal of a client without a transport")
+	}
 }

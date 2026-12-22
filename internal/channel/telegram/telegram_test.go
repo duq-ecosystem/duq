@@ -317,6 +317,13 @@ func TestAChannelBuiltWithACredentialUsesIt(t *testing.T) {
 	}
 }
 
+func TestTheAdapterRefusesAChannelWithoutATransport(t *testing.T) {
+	t.Parallel()
+	if _, err := newThrough(validVariables(), nil); err == nil {
+		t.Error("New of the adapter without a transport = nil error; want the refusal of a client without a transport")
+	}
+}
+
 // integers are the variables of the adapter that hold an integer above zero.
 var integers = []string{
 	"DUQ_TELEGRAM_POLL_TIMEOUT", "DUQ_TELEGRAM_POLL_GRACE", "DUQ_TELEGRAM_CALL_TIMEOUT", "DUQ_TELEGRAM_DRAFTS_SHORT",
