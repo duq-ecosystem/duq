@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -61,6 +62,13 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 		t.Errorf("the tables after the first migrations.Up = %v; want %v", got, want)
 	}
 	columns, versions := schema(t, pool)
+	files, err := filepath.Glob(filepath.Join(repoRoot, "internal", "migrations", "*.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != len(files)+1 || versions[0] != 0 {
+		t.Errorf("goose_db_version after the first migrations.Up holds the versions %v; want 0 and one for each of %v", versions, files)
+	}
 	if err := migrations.Up(t.Context(), pool); err != nil {
 		t.Fatalf("the second migrations.Up = %v; want nil", err)
 	}
