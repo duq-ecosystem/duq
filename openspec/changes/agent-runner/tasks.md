@@ -12,4 +12,4 @@
 ## 3. Production
 
 - [x] 3.1 The lead reads the production journal for D-4 and the decision is done or dropped: done
-- [ ] 3.2 Deploy and verify `The owner talks, approves and commands as before` on the production installation
+- [x] 3.2 Deploy and verify `The owner talks, approves and commands as before` on the production installation
