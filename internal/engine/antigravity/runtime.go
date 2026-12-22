@@ -254,7 +254,8 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	return nil
 }
 
-// RequestPermission allows only offered tools originating from Duq's MCP server and rejects every other tool (A-12).
+// RequestPermission allows only offered tools originating from Duq's MCP server and rejects every other tool (A-12),
+// logging the name of the call it rejects.
 func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	allowed := false
 	rt.mu.Lock()
@@ -268,6 +269,8 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	if allowed {
 		return selectOption(params.Options, acp.PermissionOptionKindAllowOnce)
 	}
+	name, _ := params.ToolCall.Name.Value()
+	rt.cfg.Log.Warn("tool rejected", "tool", name)
 	return selectOption(params.Options, acp.PermissionOptionKindRejectOnce)
 }
 
