@@ -53,7 +53,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 - [x] 9.1 `deny: *machine` in `pairing`, `command-engine` and `toolschema`; a probe for `Pipeline: The linter refuses the machine in an inner package`
 - [x] 9.2 The thirty-five rules `only-<package>` of the table "Who imports what" of `design.md`; probes for `Pipeline: A test that imports a package of the composition root alone fails the linter`; the run without probes is `Pipeline: The tests named in a row still import what the row names`. A test that imports against a row the table does not name: stop and report
 - [x] 9.3 Delete the rule `application-tests`; a probe shows that a test of `internal/agent` that imports `internal/channel/telegram` still fails
-- [ ] 9.4 `unit-tests` denies `github.com/jackc/pgx` and `database/sql`; the two `forbidigo` patterns and their two exclusions; a probe for `Pipeline: A unit test that listens, dials or opens a database fails the linter`, each call and import in turn
+- [x] 9.4 `unit-tests` denies `github.com/jackc/pgx` and `database/sql`; the two `forbidigo` patterns and their two exclusions; a probe for `Pipeline: A unit test that listens, dials or opens a database fails the linter`, each call and import in turn
 
 ## 10. Documents and checks
 
