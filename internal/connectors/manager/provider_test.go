@@ -158,7 +158,7 @@ func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z")
 	f.keep(t, "b", connectors.Free, "z")
-	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Err: fmt.Errorf("answered with more than 1000 bytes: %w", connectors.ErrTooLarge)})
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Kind: connectors.Answered, Cause: fmt.Errorf("answered with more than 1000 bytes: %w", connectors.ErrTooLarge)}})
 	p := provider(t, f.manager)
 
 	failed, err := p.Call(t.Context(), "a_z", json.RawMessage(`{}`))

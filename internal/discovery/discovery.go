@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -181,13 +182,13 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	return tools.Result{Content: string(text)}, err
 }
 
-// call calls t of inner with the arguments after it checked them against the input schema of t: a schema that cannot
-// be read, or arguments that do not fit it, are an error result.
+// call calls t of inner with the arguments after it checked them against the input schema of t: arguments that do
+// not fit it are an error result, and a schema that cannot be read, which no provider keeps, is the error.
 func (p *Provider) call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
-	wrong, unreadable := toolschema.Check(t.Schema(), arguments)
+	wrong, err := toolschema.Check(t.Schema(), arguments)
 	switch {
-	case unreadable != nil:
-		return tools.Result{Content: "the schema of " + t.Name + " cannot be read: " + unreadable.Error(), IsError: true}, nil //nolint:nilerr // a schema Duq cannot read is an error result for the model, not a failure of the core.
+	case err != nil:
+		return tools.Result{}, fmt.Errorf("the schema of %s cannot be read: %w", t.Name, err)
 	case wrong != "":
 		return tools.Result{Content: t.Name + ": " + wrong, IsError: true}, nil
 	}
@@ -224,7 +225,10 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		if !t.Deferred {
 			continue
 		}
-		properties, required := fields(t)
+		properties, required, err := fields(t)
+		if err != nil {
+			return tools.Result{}, err
+		}
 		name := strings.ToLower(t.Name)
 		text := strings.ToLower(t.Description + " " + strings.Join(properties, " "))
 		score := 0
@@ -252,15 +256,14 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 	return tools.Result{Content: string(text)}, err
 }
 
-// fields returns the names of the top-level properties of the input schema of t and of the required ones, none of
-// either when the schema cannot be read.
-func fields(t tools.Tool) (properties, required []string) {
+// fields returns the names of the top-level properties of the input schema of t and of the required ones.
+func fields(t tools.Tool) (properties, required []string, err error) {
 	var schema struct {
 		Properties map[string]json.RawMessage `json:"properties"`
 		Required   []string                   `json:"required"`
 	}
-	if json.Unmarshal(t.Schema(), &schema) != nil {
-		return nil, nil
+	if err := json.Unmarshal(t.Schema(), &schema); err != nil {
+		return nil, nil, fmt.Errorf("the schema of %s cannot be read: %w", t.Name, err)
 	}
-	return slices.Collect(maps.Keys(schema.Properties)), schema.Required
+	return slices.Collect(maps.Keys(schema.Properties)), schema.Required, nil
 }

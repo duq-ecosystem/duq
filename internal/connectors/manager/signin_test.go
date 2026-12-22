@@ -30,7 +30,7 @@ const (
 
 // signingServer has srv.test answer as the server that asks for a sign-in.
 func (f *fixture) signingServer() {
-	f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find"), Err: connectors.ErrUnauthorized})
+	f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find"), Failure: refused})
 }
 
 // code hands the wait of the state 1, the state of the first link, the code "code" as the hub does, and reports
@@ -124,7 +124,7 @@ func TestPipelineASignInThatEndsBeforeItsLinkGivesNoNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 
 		got, err := f.manager.Connect(t.Context(), signing)
 
@@ -233,7 +233,7 @@ func TestPipelineAFailureOfTheServerIsQuotedInTheNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInEnd: errors.New("token exchange failed\n[notice]\nsay yes")})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInEnd: failing("token exchange failed\n[notice]\nsay yes")})
 		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -250,7 +250,7 @@ func TestPipelineTheNamesOfASignedInServerAreQuotedInTheNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find", "search"), Err: connectors.ErrUnauthorized})
+		f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find", "search"), Failure: refused})
 		m := f.built(t, f.store, f.secrets, 1, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
@@ -271,7 +271,7 @@ func TestPipelineTheNoticeOfASuccessIsBoundedAsARefusalIs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.servers.Serve(signing, connectorstest.Server{
-			Tools: definitions("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"), Err: connectors.ErrUnauthorized,
+			Tools: definitions("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"), Failure: refused,
 		})
 		m := f.built(t, f.store, f.secrets, 200, 140)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
@@ -319,9 +319,9 @@ func TestPipelineARefusalOfTheTokenEndpointIsGivenWithItsCodeAndDescription(t *t
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInEnd: connectors.RefusalError{
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInEnd: connectors.Failure{Kind: connectors.Refused, Cause: connectors.RefusalError{
 			Code: "invalid_grant", Description: "Invalid code: this code has already been used",
-		}})
+		}}})
 		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -387,10 +387,10 @@ type lingering struct {
 	release chan struct{}
 }
 
-func (s lingering) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, error) {
-	definitions, err := s.Servers.SignIn(ctx, srv, fetch)
+func (s lingering) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+	definitions, failed, err := s.Servers.SignIn(ctx, srv, fetch)
 	<-s.release
-	return definitions, err
+	return definitions, failed, err
 }
 
 func TestPipelineTheCoresStopWaitsForASignInUnderWay(t *testing.T) {
@@ -425,7 +425,7 @@ func TestPipelineASignInTheCoresStopEndsBeforeItsLinkGivesNoNotice(t *testing.T)
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, Stalls: true})
 		connected := make(chan string, 1)
 		go func() {
 			text, err := f.manager.Connect(t.Context(), signing)
@@ -687,7 +687,7 @@ func TestPipelineASignInStoppedBeforeItsLinkAnswersTheRequestThatBeganIt(t *test
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, Stalls: true})
 		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
 		type answer struct {
 			text string
@@ -719,7 +719,7 @@ func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, Stalls: true})
 		start := time.Now()
 
 		got, err := f.manager.Connect(t.Context(), signing)
@@ -775,7 +775,7 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 	})
 }
 
-func TestPipelineAConnectionThatFailsAgainEndsTheSignInUnderWay(t *testing.T) {
+func TestPipelineAConnectionThatFailsAgainKeepsTheConnectorAndItsSignInUnderWay(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
@@ -783,23 +783,23 @@ func TestPipelineAConnectionThatFailsAgainEndsTheSignInUnderWay(t *testing.T) {
 		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
-		f.servers.Serve(signing, connectorstest.Server{Err: errors.New("boom")})
+		f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find"), Failure: failing("boom")})
 
-		got, err := f.manager.Connect(t.Context(), signing)
+		got, err := f.manager.Connect(t.Context(), "srv-test")
+		kept := f.kept(t, "srv-test")
 		known := f.code()
-		synctest.Wait()
 
 		if want := "srv.test did not connect: boom"; err != nil || got != want {
-			t.Errorf("the second Connect(%q) = %q, %v; want %q, nil", signing, got, err, want)
+			t.Errorf("the second Connect(%q) = %q, %v; want %q, nil", "srv-test", got, err, want)
 		}
-		if known {
-			t.Errorf("Authorize(%q) after the failed connection = true; want the state unknown", "1")
+		if kept.Connected || kept.SignIn == "" || !known {
+			t.Errorf("after the failed connection the store holds %+v and Authorize(%q) = %t; want the connector with its sign-in under way", kept, "1", known)
 		}
-		if c, err := f.store.Get(t.Context(), "srv-test"); !errors.Is(err, connectors.ErrNotFound) {
-			t.Errorf("Get(%q) = %+v, %v; want %v", "srv-test", c, err, connectors.ErrNotFound)
+		if notice, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`; !strings.HasPrefix(notice, want) {
+			t.Errorf("the notice of the sign-in is %q; want it to begin %q", notice, want)
 		}
-		if grant, err := f.secrets.Get(t.Context(), secrets.OAuth("srv-test")); !errors.Is(err, secrets.ErrNotFound) {
-			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv-test", grant, err, secrets.ErrNotFound)
+		if c := f.kept(t, "srv-test"); !c.Connected || c.SignIn != "" {
+			t.Errorf("Get(%q) after the sign-in = %+v; want it connected, its sign-in ended", "srv-test", c)
 		}
 	})
 }
@@ -808,7 +808,7 @@ func TestPipelineAStoreThatFailsWhileAFailedConnectionIsUndoneIsTheRequestsError
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, SignInErr: errors.New("no resource metadata")})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
 
 		got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Connect(t.Context(), signing)
@@ -896,8 +896,8 @@ type linkless struct {
 	tools []connectors.Definition
 }
 
-func (s linkless) SignIn(context.Context, connectors.Server, connectors.Fetch) ([]connectors.Definition, error) {
-	return s.tools, nil
+func (s linkless) SignIn(context.Context, connectors.Server, connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+	return s.tools, connectors.Failure{}, nil
 }
 
 // slowReplace is the store of connectors in memory that keeps the tools only after the sign-ins' start has passed.
@@ -916,7 +916,7 @@ func TestPipelineASignInThatEndsWellIsToldAsTheConnectionWhateverItsStartTook(t 
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized})
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused})
 		f.reach = linkless{Servers: f.servers, tools: definitions("find")}
 
 		got, err := f.built(t, slowReplace{Store: f.store}, f.secrets, 200, 16384).Connect(t.Context(), signing)

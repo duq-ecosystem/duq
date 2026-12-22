@@ -9,18 +9,39 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// Servers is what Duq asks of the MCP servers the owner connected. Each method returns ErrUnauthorized for a server
-// that answered 401, an error that wraps ErrTooLarge for a response past the client's bound, and an error whose chain
-// holds the error the server's Grants returned.
+// Servers is what Duq asks of the MCP servers the owner connected. Each method returns one of three: its result; a
+// Failure, what the server did instead of what it was asked; or an error, which is Duq's own failure and nothing else,
+// and holds in its chain the error the server's Grants returned. Which of the three it is the client of the servers
+// decides where it sees it.
 type Servers interface {
 	// Tools returns the tools the server lists, every page.
-	Tools(ctx context.Context, s Server) ([]Definition, error)
+	Tools(ctx context.Context, s Server) ([]Definition, Failure, error)
 	// Call calls the tool of the server with the arguments.
-	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, error)
+	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, Failure, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
-	// returns the tools the server lists. The session is bounded by ctx alone. Over a transport Duq does not sign in
-	// over, it returns ErrNoSignIn before any request.
-	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, error)
+	// returns the tools the server lists. The session is bounded by ctx alone. A RefusalError, of fetch or of the token
+	// endpoint, is the cause of its failure, and so is ErrNoSignIn over a transport Duq does not sign in over, before
+	// any request; another error of fetch is the error.
+	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, Failure, error)
+}
+
+// Kind is what a server did instead of what it was asked.
+type Kind int
+
+const (
+	// Refused is the kind of a server that refused Duq's key or sign-in: it answered with the status 401. It is the
+	// one kind a connector is signed in to again or removed for.
+	Refused Kind = iota + 1
+	// Answered is the kind of a server whose answer Duq cannot go on with.
+	Answered
+	// Unreachable is the kind of a server no answer of which reached Duq.
+	Unreachable
+)
+
+// Failure is what a server did instead of what it was asked, and its cause in words; the zero Failure is none.
+type Failure struct {
+	Kind  Kind
+	Cause error
 }
 
 // Registry is where a server is found by its name.
@@ -42,13 +63,11 @@ type Return interface {
 // ErrReturn is the error of the return of a sign-in that failed: Duq's own part, not the server's.
 var ErrReturn = errors.New("the return of the sign-in failed")
 
-// ErrUnauthorized is the error of a server that answered with the status 401.
-var ErrUnauthorized = errors.New("the server asks for a sign-in")
-
-// ErrNoSignIn is the error of a server sent a sign-in over a transport Duq does not sign in over.
+// ErrNoSignIn is the cause of the failure of a sign-in over a transport Duq does not sign in over.
 var ErrNoSignIn = errors.New("the transport of the server is not one Duq signs in over")
 
-// ErrTooLarge is the error of a server that answered with a response longer than the client's bound.
+// ErrTooLarge is in the cause of the failure of a server that answered with a response longer than the client's
+// bound, and in the error of a registry that did.
 var ErrTooLarge = errors.New("the answer is longer than Duq reads")
 
 // RefusalError is the error an authorization server ended a sign-in with: its code and its description, as it sent

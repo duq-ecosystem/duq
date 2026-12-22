@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"google.golang.org/grpc/test/bufconn"
 )
 
 func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
@@ -85,5 +87,38 @@ func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
 		return e.Type == "input.received" && strings.Contains(string(e.Data), want)
 	}) {
 		t.Errorf("the journal holds %+v; want an input.received with the notice %s", held, want)
+	}
+}
+
+// deaf is a journal that refuses with boom the append of the notice of a sign-in the core's end cut short.
+type deaf struct{ journal.Journal }
+
+func (d deaf) Append(ctx context.Context, events ...journal.Event) error {
+	if slices.ContainsFunc(events, func(e journal.Event) bool { return strings.Contains(string(e.Data), "was not signed in to") }) {
+		return errors.New("boom")
+	}
+	return d.Journal.Append(ctx, events...)
+}
+
+func TestPipelineANoticeTheJournalDoesNotTakeEndsTheCore(t *testing.T) {
+	t.Parallel()
+	open := listening(t)
+	open.listen = func(context.Context, string) (net.Listener, error) { return bufconn.Listen(1 << 10), nil }
+	kept := connectorstest.New()
+	begun := connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP}
+	if err := errors.Join(kept.Add(t.Context(), begun), kept.SetSignIn(t.Context(), "srv", "https://as.test/authorize")); err != nil {
+		t.Fatal(err)
+	}
+	inMemory := open.database
+	open.database = func(ctx context.Context, dsn, key string) (database, error) {
+		db, err := inMemory(ctx, dsn, key)
+		db.connectors, db.connectorTools, db.journal = kept, kept, deaf{db.journal}
+		return db, err
+	}
+
+	r := runCoreWith(t, open, "rev", coreEnvironment(t))
+
+	if r.code != 1 || !strings.Contains(r.stderr, "boom") || strings.Count(r.stderr, "\n") != 1 {
+		t.Errorf("duq whose journal refuses a notice left %+v; want 1 and one line of the standard error that holds boom", r)
 	}
 }

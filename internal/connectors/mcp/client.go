@@ -2,6 +2,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,12 +44,10 @@ func New(transport http.RoundTripper, timeout time.Duration, result int, body in
 }
 
 // Tools returns the tools the server lists, every page.
-func (c *Client) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, error) {
+func (c *Client) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
 	var out []connectors.Definition
-	if err := c.session(ctx, s, list(&out)); err != nil {
-		return nil, err
-	}
-	return out, nil
+	failed, err := c.session(ctx, s, list(&out))
+	return out, failed, err
 }
 
 // list returns the work that appends to out the tools the server of a session lists, every page.
@@ -68,133 +67,153 @@ func list(out *[]connectors.Definition) func(context.Context, *sdk.ClientSession
 	}
 }
 
-// session opens a session with the server, within the client's timeout, runs work in it, and closes it. A server
-// that asks for a sign-in is refused at once, and an error after a response with the status 401 is
-// connectors.ErrUnauthorized. The SDK's transport sends a request without a token, which the server answers with 401,
-// only for the authorization server's refusal invalid_grant to renew the kept token, and fails the request at any
-// other failure of the token endpoint.
-func (c *Client) session(ctx context.Context, s connectors.Server, work func(context.Context, *sdk.ClientSession) error) error {
+// session opens a session with the server that does not sign in, within the client's timeout, runs work in it, and
+// closes it. The SDK's transport sends a request without a token, which the server answers with 401, only for the
+// authorization server's refusal invalid_grant to renew the kept token, and fails the request at any other failure of
+// the token endpoint.
+func (c *Client) session(ctx context.Context, s connectors.Server, work func(context.Context, *sdk.ClientSession) error) (connectors.Failure, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	rt, err := c.open(ctx, s, refuse, work)
-	if err = rt.told(err); err != nil && rt.unauthorized.Load() {
-		return connectors.ErrUnauthorized
-	}
-	return err
+	return c.open(ctx, s, nil, work)
 }
 
-// open opens a session with the server, which signs in by fetch when the server has OAuth, runs work in it, and
-// closes it. It returns the transport of the session, which notes what the server answered, and the error of work; a
-// failed close is logged with the host of the server.
-func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors.Fetch, work func(context.Context, *sdk.ClientSession) error) (*headers, error) {
+// open opens a session with the server, which signs in by fetch when the server has OAuth and fetch is not nil, runs
+// work in it, and closes it; a sign-in over SSE is the failure connectors.ErrNoSignIn before any request. It returns what the session ended as, read before its close: the failure of the server,
+// or Duq's own error; a failed close is logged with the host of the server.
+func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors.Fetch, work func(context.Context, *sdk.ClientSession) error) (connectors.Failure, error) {
 	u, err := url.Parse(s.URL)
-	rt := &headers{base: c.transport, values: s.Headers, body: c.body, origin: u}
-	if err != nil {
-		return rt, err
+	switch {
+	case err != nil:
+		return connectors.Failure{}, err
+	case s.Transport == connectors.SSE && s.OAuth != nil:
+		return connectors.Failure{Kind: connectors.Refused, Cause: connectors.ErrNoSignIn}, nil
 	}
+	outside := &seen{base: c.transport}
 	var handler auth.OAuthHandler
 	if s.OAuth != nil {
-		h, err := c.handler(ctx, s.OAuth, fetch)
+		h, err := c.handler(ctx, outside, s.OAuth, fetch)
 		if err != nil {
-			return rt, err
+			return connectors.Failure{}, err
 		}
 		handler = h
 	}
-	transport, err := connection(s, &http.Client{Transport: rt}, handler)
-	if err != nil {
-		return rt, err
-	}
+	server := &http.Client{Transport: &headers{seen: outside, values: s.Headers, body: c.body, origin: u, signs: fetch != nil}}
 	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, nil)
-	session, err := client.Connect(ctx, transport, nil)
+	session, err := client.Connect(ctx, connection(s, server, handler), nil)
 	if err != nil {
-		return rt, err
+		return outside.ended(err)
 	}
-	err = work(ctx, session)
+	failed, err := outside.ended(work(ctx, session))
 	if closed := session.Close(); closed != nil {
 		c.log.Error("mcp session close", "host", u.Host, "error", closed)
 	}
-	return rt, err
+	return failed, err
 }
 
 // connection returns the SDK's transport of the server over httpClient: SSE for a server of that transport, and
-// otherwise the streamable HTTP transport, signed in by handler; the SDK signs in over no other, so a handler for SSE
-// is connectors.ErrNoSignIn.
-func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuthHandler) (sdk.Transport, error) {
-	if s.Transport != connectors.SSE {
-		return &sdk.StreamableClientTransport{
-			Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
-		}, nil
+// otherwise the streamable HTTP transport, signed in by handler; the SDK signs in over no other.
+func connection(s connectors.Server, httpClient *http.Client, handler auth.OAuthHandler) sdk.Transport {
+	if s.Transport == connectors.SSE {
+		return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}
 	}
-	if handler != nil {
-		return nil, connectors.ErrNoSignIn
+	return &sdk.StreamableClientTransport{
+		Endpoint: s.URL, HTTPClient: httpClient, DisableStandaloneSSE: true, MaxRetries: -1, OAuthHandler: handler,
 	}
-	return &sdk.SSEClientTransport{Endpoint: s.URL, HTTPClient: httpClient}, nil
 }
 
-// headers is an http.RoundTripper that sets the server's headers on every request to the scheme and host of the
-// server's address, origin, and makes no request to another, noting its refusal as elsewhere; it notes a response
-// with the status 401, and fails a read of a response past body bytes, noting it as exceeded.
+// own is the error of a step of Duq's own inside a session: the fetch of a sign-in, the keeping or the renewal of a
+// grant. The SDK keeps it in the chain of the session's error.
+type own struct{ error }
+
+func (o own) Unwrap() error { return o.error }
+
+// seen is the http.RoundTripper under both HTTP clients of a session, the server's and the authorization server's. It
+// notes what the outside did, so that what ended a session is decided where it is seen: at every exchange no answer or
+// an answer, and, with its cause, what the server's own transport, headers, knows to end the session whatever follows.
+type seen struct {
+	base http.RoundTripper
+	said atomic.Pointer[connectors.Failure]
+}
+
+// note notes that the outside did what the kind says for the cause; without a cause, the cause is the error the
+// session ends with, and the note replaces none that has one.
+func (s *seen) note(kind connectors.Kind, cause error) {
+	if said := s.said.Load(); cause != nil || said == nil || said.Cause == nil {
+		s.said.Store(&connectors.Failure{Kind: kind, Cause: cause})
+	}
+}
+
+func (s *seen) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := s.base.RoundTrip(req)
+	if err != nil {
+		s.note(connectors.Unreachable, nil)
+		return nil, err
+	}
+	s.note(connectors.Answered, nil)
+	return resp, nil
+}
+
+// ended returns what a session that ended with err ended as. A step of Duq's own that failed, and a session that
+// failed before any exchange with the outside, are Duq's error; any other is the failure noted. No kind is a default.
+func (s *seen) ended(err error) (connectors.Failure, error) {
+	said := s.said.Load()
+	if _, ours := errors.AsType[own](err); err == nil || ours || said == nil {
+		return connectors.Failure{}, err
+	}
+	return connectors.Failure{Kind: said.Kind, Cause: cmp.Or(said.Cause, err)}, nil
+}
+
+// headers is the http.RoundTripper of the server's HTTP client: it sets the server's headers on every request to the
+// scheme and host of the server's address, origin, and makes no request to another; it bounds a response by body
+// bytes. It notes with its cause what ends the session: a request it refused, a response past the bound, and, in a
+// session that does not sign in, a response with the status 401.
 type headers struct {
-	base         http.RoundTripper
-	values       map[string]string
-	origin       *url.URL
-	body         int64
-	elsewhere    atomic.Pointer[error]
-	unauthorized atomic.Bool
-	exceeded     atomic.Bool
-}
-
-// told returns the error err of a session as what the server's answers make of it: the refusal of another address,
-// or connectors.ErrTooLarge with the bound after a response longer than it.
-func (h *headers) told(err error) error {
-	switch {
-	case err != nil && h.elsewhere.Load() != nil:
-		return *h.elsewhere.Load()
-	case err != nil && h.exceeded.Load():
-		return fmt.Errorf("answered with more than %d bytes: %w", h.body, connectors.ErrTooLarge)
-	}
-	return err
+	seen   *seen
+	values map[string]string
+	origin *url.URL
+	body   int64
+	signs  bool
 }
 
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != h.origin.Scheme || req.URL.Host != h.origin.Host {
 		err := fmt.Errorf("the server sent Duq to another address: %s", req.URL.Host)
-		h.elsewhere.Store(&err)
+		h.seen.note(connectors.Answered, err)
 		return nil, err
 	}
 	req = req.Clone(req.Context())
 	for name, value := range h.values {
 		req.Header.Set(name, value)
 	}
-	resp, err := h.base.RoundTrip(req)
+	resp, err := h.seen.RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		h.unauthorized.Store(true)
+	if resp.StatusCode == http.StatusUnauthorized && !h.signs {
+		h.seen.note(connectors.Refused, errSignIn)
 	}
-	resp.Body = bounded{ReadCloser: http.MaxBytesReader(nil, resp.Body, h.body), exceeded: &h.exceeded}
+	resp.Body = bounded{ReadCloser: http.MaxBytesReader(nil, resp.Body, h.body), seen: h.seen}
 	return resp, nil
 }
 
 // bounded is a body read through http.MaxBytesReader that notes a read past its bound.
 type bounded struct {
 	io.ReadCloser
-	exceeded *atomic.Bool
+	seen *seen
 }
 
 func (b bounded) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if _, past := errors.AsType[*http.MaxBytesError](err); past {
-		b.exceeded.Store(true)
+	if past, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		b.seen.note(connectors.Answered, fmt.Errorf("answered with more than %d bytes: %w", past.Limit, connectors.ErrTooLarge))
 	}
 	return n, err
 }
 
 // Call calls the tool of the server with the arguments.
-func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arguments json.RawMessage) (tools.Result, error) {
+func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
 	var out tools.Result
-	err := c.session(ctx, s, func(ctx context.Context, session *sdk.ClientSession) error {
+	failed, err := c.session(ctx, s, func(ctx context.Context, session *sdk.ClientSession) error {
 		res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: arguments})
 		if err != nil {
 			return err
@@ -218,7 +237,7 @@ func (c *Client) Call(ctx context.Context, s connectors.Server, tool string, arg
 		out = tools.Result{Content: content, IsError: res.IsError}
 		return nil
 	})
-	return out, err
+	return out, failed, err
 }
 
 // text returns the text of a text content, and the line [<type>] of a content of another type a tool's result holds.

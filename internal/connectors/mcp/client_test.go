@@ -76,6 +76,12 @@ func newClient(t *testing.T, transport http.RoundTripper, result int, body int64
 	return c
 }
 
+// either returns what a method of the client returned, its error and the cause of its failure as one error, for a
+// test that wants neither or reads their text alone.
+func either[T any](got T, failed connectors.Failure, err error) (T, error) {
+	return got, errors.Join(err, failed.Cause)
+}
+
 func TestNewRefusesAClientWithoutATransport(t *testing.T) {
 	t.Parallel()
 	if _, err := New(nil, timeout, resultLimit, bodyLimit, discard); err == nil {
@@ -99,9 +105,9 @@ func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 		&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	))
 
-	got, err := client.Tools(t.Context(), connectors.Server{
+	got, err := either(client.Tools(t.Context(), connectors.Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
-	})
+	}))
 
 	want := []connectors.Definition{
 		{Name: "a.b", Description: "Does a", InputSchema: json.RawMessage(`{"properties":{"q":{"type":"string"}},"type":"object"}`)},
@@ -123,7 +129,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	client := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
 
-	got, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: "sse"})
+	got, err := either(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: "sse"}))
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -145,7 +151,7 @@ func TestPipelineAnSSEServerThatNamesAnEndpointAtAnotherOriginIsNotFollowed(t *t
 	mux.Handle("other.test/", asked.wrap(http.NotFoundHandler()))
 	client := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
-	_, err := client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}})
+	_, err := either(client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}}))
 
 	if err == nil || !strings.Contains(err.Error(), "the server sent Duq to another address: other.test") {
 		t.Errorf("Tools() over SSE = %v; want the error %q", err, "the server sent Duq to another address: other.test")
@@ -168,7 +174,7 @@ func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *tes
 	mux.Handle("srv.test/messages", messages.wrap(handler))
 	client := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
-	got, err := client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}})
+	got, err := either(client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}}))
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -192,8 +198,16 @@ func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 		for _, d := range s.Tools {
 			listed = append(listed, &sdk.Tool{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema})
 		}
-		handler := protected(t, &authorization{}, true, listed...)
-		if s.Err == nil {
+		at := connectors.Server{URL: "https://server.test/mcp", Transport: connectors.StreamableHTTP}
+		var handler http.Handler
+		switch s.Failure.Kind {
+		case connectors.Refused:
+			handler = protected(t, &authorization{}, true, listed...)
+		case connectors.Answered:
+			handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) })
+		case connectors.Unreachable:
+			at.URL = "https://down.test/mcp"
+		default:
 			server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
 			for _, tool := range listed {
 				server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -202,8 +216,7 @@ func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 			}
 			handler = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
 		}
-		return newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard),
-			connectors.Server{URL: "https://server.test/mcp", Transport: connectors.StreamableHTTP}
+		return newClient(t, downTransport{handlerTransport{t: t, handler: handler}}, resultLimit, bodyLimit, discard), at
 	})
 }
 
@@ -228,9 +241,9 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 		})
 	client, rec := streamable(t, server)
 
-	got, err := client.Call(t.Context(), connectors.Server{
+	got, err := either(client.Call(t.Context(), connectors.Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
-	}, "z.1", json.RawMessage(`{"q":1}`))
+	}, "z.1", json.RawMessage(`{"q":1}`)))
 
 	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link]\n[resource]\nsecond", IsError: true}
 	if err != nil || got != want {
@@ -271,8 +284,8 @@ func serving(text string, options *sdk.StreamableHTTPOptions) http.Handler {
 // callTool calls the tool of the server that served is, over the streamable HTTP transport.
 func callTool(t *testing.T, client *Client) (tools.Result, error) {
 	t.Helper()
-	return client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
-		"tool", json.RawMessage(`{}`))
+	return either(client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+		"tool", json.RawMessage(`{}`)))
 }
 
 func TestAResultWithAContentOfSamplingIsAnError(t *testing.T) {
@@ -297,11 +310,30 @@ func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 	t.Parallel()
 	handler := serving(strings.Repeat("z", 1000), &sdk.StreamableHTTPOptions{JSONResponse: true})
 
-	_, err := callTool(t, newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, 1000, discard))
+	c := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, 1000, discard)
+
+	_, failed, err := c.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}, "tool", json.RawMessage(`{}`))
 
 	want := "answered with more than 1000 bytes: the answer is longer than Duq reads"
-	if !errors.Is(err, connectors.ErrTooLarge) || err.Error() != want {
-		t.Errorf("Call(%q) = %v; want %v as %q", "tool", err, connectors.ErrTooLarge, want)
+	if err != nil || failed.Kind != connectors.Answered || !errors.Is(failed.Cause, connectors.ErrTooLarge) || failed.Cause.Error() != want {
+		t.Errorf("Call() = %+v, %v; want a failure of the kind answered whose cause is %v as %q, nil", failed, err, connectors.ErrTooLarge, want)
+	}
+}
+
+func TestPipelineAnAnswerThatIsNotOneOfMCPIsTheServersFailure(t *testing.T) {
+	t.Parallel()
+	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if _, err := w.Write([]byte("<html><body>Example Domain</body></html>")); err != nil {
+			t.Log(err) // the client may close an answer it cannot read.
+		}
+	})
+	c := newClient(t, handlerTransport{t: t, handler: page}, resultLimit, bodyLimit, discard)
+
+	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/", Transport: "streamable-http"})
+
+	if err != nil || failed.Kind != connectors.Answered || failed.Cause == nil {
+		t.Errorf("Tools() of a page of HTML = %+v, %v; want a failure of the kind answered with its cause, nil", failed, err)
 	}
 }
 
@@ -376,8 +408,8 @@ func TestACallIsBoundedByTheTimeout(t *testing.T) {
 		client := newClient(t, handlerTransport{t: t, handler: silent}, resultLimit, bodyLimit, discard)
 		start := time.Now()
 
-		_, err := client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
-			"slow", json.RawMessage(`{}`))
+		_, err := either(client.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+			"slow", json.RawMessage(`{}`)))
 
 		close(release)
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) < timeout {
@@ -405,7 +437,7 @@ func TestTheWorkOfASessionWhoseCloseFailsIsItsResult(t *testing.T) {
 	client := newClient(t, failedClose{handlerTransport{t: t, handler: handler}}, resultLimit, bodyLimit,
 		slog.New(slog.NewJSONHandler(&logged, nil)))
 
-	got, err := client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"})
+	got, err := either(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}))
 
 	if want := []connectors.Definition{{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Tools() = %s, %v; want %s, nil", got, err, want)

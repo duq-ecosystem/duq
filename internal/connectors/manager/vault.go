@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -110,46 +109,28 @@ func (v *vault) renewing(ctx context.Context) error {
 	}
 }
 
-// errStore marks an error of the store of secrets: a failure of the core, never of a server.
-var errStore = errors.New("the store of secrets failed")
-
-// apart returns err as the failure of a server, or, when it holds an error of the store of secrets or of the return of
-// a sign-in, as the core's.
-func apart(err error) (failed, core error) {
-	if errors.Is(err, errStore) || errors.Is(err, connectors.ErrReturn) {
-		return nil, err
-	}
-	return err, nil
-}
-
-// readSecret returns the secret name of the store as the JSON value it holds, or secrets.ErrNotFound; a failure of the
-// store is marked by errStore.
+// readSecret returns the secret name of the store as the JSON value it holds, or secrets.ErrNotFound.
 func readSecret[T any](ctx context.Context, store secrets.Store, name secrets.Name) (T, error) {
 	var v T
 	value, err := store.Get(ctx, name)
-	switch {
-	case errors.Is(err, secrets.ErrNotFound):
+	if err != nil {
 		return v, err
-	case err != nil:
-		return v, fmt.Errorf("%w: %w", errStore, err)
 	}
 	return v, json.Unmarshal([]byte(value), &v)
 }
 
-// writeSecret keeps v as the JSON value of the secret name of the store; an error of the store is marked by
-// errStore.
+// writeSecret keeps v as the JSON value of the secret name of the store.
 func writeSecret[T any](ctx context.Context, store secrets.Store, name secrets.Name, v T) error {
 	value, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if err := store.Put(ctx, name, string(value)); err != nil {
-		return fmt.Errorf("%w: %w", errStore, err)
-	}
-	return nil
+	return store.Put(ctx, name, string(value))
 }
 
-// forget deletes the kept keys and sign-in of the connector name while it holds the one place of renewal.
+// forget deletes the kept keys and sign-in of the connector name while it holds the one place of renewal. It comes
+// before the deletion of the connector's row: the secrets and the row are kept behind two ports, which no transaction
+// spans, and in this order no secret is ever kept without its connector.
 func (v *vault) forget(ctx context.Context, name string) error {
 	if err := v.renewing(ctx); err != nil {
 		return err

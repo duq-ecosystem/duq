@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/toolschema"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -350,8 +351,8 @@ func (p *Provider) removeCard(ctx context.Context, arguments json.RawMessage) (s
 }
 
 // call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
-// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and a failure of Duq's own store
-// is the core's error.
+// unknown tool, a server that fails, or asks for a sign-in again, is an error result, and so is a sign-in removed while
+// the call renewed it; any other error is the core's.
 func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	kept, err := m.kept(ctx)
 	if err != nil {
@@ -366,20 +367,20 @@ func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessa
 	if err != nil {
 		return tools.Result{}, err
 	}
-	res, err := m.client.Call(ctx, server, tool.Name, arguments)
-	err, core := apart(err)
-	if core != nil {
-		return tools.Result{}, core
+	res, failed, err := m.client.Call(ctx, server, tool.Name, arguments)
+	if errors.Is(err, secrets.ErrNotFound) {
+		failed, err = connectors.Failure{Kind: connectors.Unreachable, Cause: err}, nil
 	}
-	if errors.Is(err, connectors.ErrUnauthorized) {
+	switch {
+	case err != nil:
+		return tools.Result{}, err
+	case failed.Kind == connectors.Refused:
 		text, err := m.begin(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
-	}
-	if errors.Is(err, connectors.ErrTooLarge) {
-		return tools.Result{Content: connector.Title + " " + err.Error(), IsError: true}, nil
-	}
-	if err != nil {
-		return tools.Result{Content: connector.Title + " did not answer: " + err.Error(), IsError: true}, nil //nolint:nilerr // a server that fails is a tool error for the model, not a failure of the core.
+	case errors.Is(failed.Cause, connectors.ErrTooLarge):
+		return tools.Result{Content: connector.Title + " " + failed.Cause.Error(), IsError: true}, nil
+	case failed.Kind != 0:
+		return tools.Result{Content: connector.Title + " did not answer: " + failed.Cause.Error(), IsError: true}, nil
 	}
 	return res, nil
 }
