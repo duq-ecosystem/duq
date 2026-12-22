@@ -472,6 +472,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/mymmrac/telego
             - github.com/cenkalti/backoff/v5
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
         channel-registry:
           list-mode: strict
           files:
