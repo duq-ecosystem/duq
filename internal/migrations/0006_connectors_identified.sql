@@ -4,7 +4,7 @@
 -- name as its identity, the name its secrets are sealed under; a connector kept after has a random UUID, which is
 -- never a connector's name, of at most 24 characters.
 ALTER TABLE connectors ADD COLUMN id text;
-UPDATE connectors SET id = name;
+UPDATE connectors SET id = name WHERE id IS NULL;
 ALTER TABLE connectors
     ALTER COLUMN id SET NOT NULL,
     ALTER COLUMN id SET DEFAULT gen_random_uuid()::text,
