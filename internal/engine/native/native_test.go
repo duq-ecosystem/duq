@@ -161,8 +161,8 @@ func TestAStepEndsWithTheErrorOfItsAnswer(t *testing.T) {
 	}{
 		{name: "401", status: http.StatusUnauthorized, is: engine.ErrSignedOut},
 		{name: "402", status: http.StatusPaymentRequired, text: "the model provider's balance is used up."},
-		{name: "body_not_json", status: http.StatusBadGateway, body: "<html>Bad Gateway</html>",
-			text: "the model provider answered 502: Bad Gateway\ninvalid character '<' looking for beginning of value"},
+		{name: "Pipeline_A_providers_error_without_a_message_is_told_by_its_status", status: http.StatusBadGateway,
+			body: "<html>Bad Gateway</html>", text: "the model provider answered 502: Bad Gateway"},
 		{name: "length", body: stream(answered("Hi", "length"), used), is: engine.ErrCutOff},
 		{name: "content_filter", body: stream(answered("", "content_filter"), used), is: engine.ErrRefused},
 		{name: "unknown_reason", body: stream(answered("Hi", "eos"), used), text: "the model call ended early: eos."},
