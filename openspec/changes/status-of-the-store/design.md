@@ -71,8 +71,8 @@ in" from "could not verify" but the text of its standard error: both end with 1.
 - **D-8 `unattended` is not exported.** Its only callers are `Deploy` and the package's tests, which reach it by
   `export_test.go` (`Unattended`), the usual form of Go. `Deploy` itself has no test (`test-pyramid`).
 - **D-9 The Antigravity adapter's reading of its CLI stays.** The exit status 1 is signed out. The measurement above
-  shows that only the CLI's text tells a failed verification from a signed-out CLI; that reading is not decided
-  (`proposal.md`). The comment of `antigravity.SignedIn` says what the CLI does.
+  shows that only the CLI's text tells a failed verification from a signed-out CLI, and a vendor's text is not
+  parsed (`proposal.md`). The comment of `antigravity.SignedIn` says what the CLI does.
 
 ## Structure
 
@@ -103,8 +103,8 @@ Dependencies of the packages do not change: `cmd/duq` calls `internal/provision`
 - **`SignedIn` of every adapter becomes the kept fact.** Refused: the `native` adapter keeps a key the provider
   revoked, so an installer on a terminal would never ask for a new one, and the turn's `run the install command on
   the server again` would lead nowhere.
-- **A kept mark of a finished Antigravity sign-in.** Refused by the decision: a new stored value that repeats what
-  the CLI keeps.
+- **A kept mark of a finished Antigravity sign-in.** Refused by the tech lead's decision (`proposal.md`): a new stored
+  value that repeats what the CLI keeps.
 - **Read the CLI's own token file.** Refused: the file's place and form are the vendor's.
 - **Check a credential of the environment with the platform.** Not decided (`proposal.md`).
 
@@ -113,6 +113,6 @@ Dependencies of the packages do not change: `cmd/duq` calls `internal/provision`
 - [A deployment over a credential the platform no longer accepts passes the first question] → the core refuses the
   credential at its start, `docker compose up --wait` fails, and the step `Deploy` is red with the core's error.
 - [A deployment over a revoked key of the `native` engine, or a lost Antigravity sign-in, succeeds] → the first turn
-  fails with `the engine is signed out; run the install command on the server again.`, as decided.
+  fails with `the engine is signed out; run the install command on the server again.`, as the tech lead decided.
 - [An installation without a terminal on a clean machine with `antigravity` starts a signed-out engine] → the same
   turn's error; the sign-in of that runtime needs a terminal in any case.
