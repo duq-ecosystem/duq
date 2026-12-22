@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -16,6 +17,14 @@ type Platform interface {
 	// Deliver delivers arrival to the running Receive under an identifier it chooses, and returns the arrival as the
 	// channel is to hand it over.
 	Deliver(arrival channel.Inbound) channel.Inbound
+	// Refuse makes the platform refuse every later send for good with text.
+	Refuse(text string)
+	// Lose makes every later send not arrive.
+	Lose()
+	// Posted is the number of messages the platform took.
+	Posted() int
+	// TwoMessages returns a text the platform shows as two messages.
+	TwoMessages() string
 }
 
 // The person who writes in the cases of the contract, and where an answer to them goes.
@@ -52,6 +61,10 @@ func scenarios(channel.Channel) []scenario {
 		{name: "an_arrival_is_handed_over_with_every_field", run: arrivals},
 		{name: "an_error_of_accept_ends_Receive_with_that_error", run: refusedArrival},
 		{name: "Receive_whose_context_ends_returns_the_contexts_error", run: endedContext},
+		{name: "Send_posts_one_message_a_call_and_tells_whether_one_follows", run: sends},
+		{name: "a_part_that_is_not_a_message_of_the_text_is_refused_and_nothing_is_posted", run: partOutside},
+		{name: "a_send_the_platform_refuses_for_good_is_refused_with_the_platforms_text", run: refusedSend},
+		{name: "a_send_that_did_not_arrive_is_an_error_that_is_not_a_refusal", run: lostSend},
 	}
 }
 
@@ -142,5 +155,50 @@ func endedContext(tb testing.TB, c channel.Channel, _ Platform) {
 		}
 	default:
 		tb.Errorf("Receive whose context ended goes on; want %v", context.Canceled)
+	}
+}
+
+func sends(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	long := p.TwoMessages()
+	for posted, send := range []struct {
+		text string
+		part int
+		more bool
+	}{{text: "hello"}, {text: long, more: true}, {text: long, part: 1}} {
+		more, err := c.Send(tb.Context(), address, send.text, send.part)
+		if err != nil || more != send.more || p.Posted() != posted+1 {
+			tb.Errorf("Send(%q, %.20q, %d) = %v, %v, and the platform took %d messages; want %v, nil and %d",
+				address, send.text, send.part, more, err, p.Posted(), send.more, posted+1)
+		}
+	}
+}
+
+func partOutside(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	for _, part := range []int{1, -1} {
+		if _, err := c.Send(tb.Context(), address, "hello", part); !errors.Is(err, channel.ErrRefused) || p.Posted() != 0 {
+			tb.Errorf("Send(%q, %q, %d) = %v, and the platform took %d messages; want %v and none",
+				address, "hello", part, err, p.Posted(), channel.ErrRefused)
+		}
+	}
+}
+
+func refusedSend(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	const text = "the chat is closed"
+	p.Refuse(text)
+	_, err := c.Send(tb.Context(), address, "hello", 0)
+	if !errors.Is(err, channel.ErrRefused) || !strings.Contains(err.Error(), text) || p.Posted() != 0 {
+		tb.Errorf("Send(%q, %q, 0) the platform refuses for good with %q = %v, and the platform took %d messages; want %v with that text and none",
+			address, "hello", text, err, p.Posted(), channel.ErrRefused)
+	}
+}
+
+func lostSend(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	p.Lose()
+	if _, err := c.Send(tb.Context(), address, "hello", 0); err == nil || errors.Is(err, channel.ErrRefused) {
+		tb.Errorf("Send(%q, %q, 0) that did not arrive = %v; want an error that is not %v", address, "hello", err, channel.ErrRefused)
 	}
 }
