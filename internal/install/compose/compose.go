@@ -1,5 +1,6 @@
 // Package compose implements the ports Stack and Machine of the installer: the one place where the installer starts a
-// program, with the environment it is given, and asks the installed core over HTTP.
+// program, with the environment it is given and the standard input its command names, and asks the installed core
+// over HTTP.
 package compose
 
 import (
@@ -26,15 +27,15 @@ type Host struct {
 	Dir string
 	// Environ is the environment, as KEY=value lines, every command runs with; nothing else of the process is inherited.
 	Environ []string
-	// In, Out and Err are the installer's streams: In is the standard input of a command, Out and Err receive what a
-	// command prints outside a step.
-	In       io.Reader
+	// Out and Err receive what a command prints outside a step.
 	Out, Err io.Writer
 }
 
 // Stack is the stack of the install directory on Docker Compose.
 type Stack struct {
 	Host
+	// In is the installer's input, the standard input of a dialogue in a container and of no other command.
+	In io.Reader
 	// Terminal says whether the installer runs on a terminal, which a dialogue in a container is then given.
 	Terminal bool
 }
@@ -53,7 +54,7 @@ var (
 
 // Compose runs docker compose for the install directory with args.
 func (s Stack) Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	return s.run(ctx, s.In, stdout, stderr, nil, "docker", append([]string{"compose", "--project-directory", s.Dir}, args...)...)
+	return s.run(ctx, nil, stdout, stderr, nil, "docker", append([]string{"compose", "--project-directory", s.Dir}, args...)...)
 }
 
 // InCore runs duq with args in a new container of the core's service.
@@ -61,14 +62,13 @@ func (s Stack) InCore(ctx context.Context, stdin string, args ...string) error {
 	return s.run(ctx, strings.NewReader(stdin), s.Out, s.Err, nil, "docker", oneOff(s.Dir, false, install.CoreService, args...)...)
 }
 
-// Status runs duq <command> --status in a new container of the service without input, for a status asks nothing, and
-// reads its exit status as yes or no.
+// Status runs duq <command> --status in a new container of the service and reads its exit status as yes or no.
 func (s Stack) Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error) {
 	return answer(s.run(ctx, nil, stdout, stderr, nil, "docker", oneOff(s.Dir, false, service, command, "--"+programs.StatusFlag)...))
 }
 
-// Dialogue runs duq <command> in a new container of the service on the installer's streams, with a terminal of the
-// installer's kind (TERM) when the installer has one.
+// Dialogue runs duq <command> in a new container of the service on the installer's input and output, with a terminal
+// of the installer's kind (TERM) when the installer has one.
 func (s Stack) Dialogue(ctx context.Context, service, command string) error {
 	return ended(s.run(ctx, s.In, s.Out, s.Err, nil, "docker", oneOff(s.Dir, s.Terminal, service, command)...))
 }
@@ -104,10 +104,9 @@ func ended(err error) error {
 	return err
 }
 
-// Run runs program with args, the installer's input on its standard input and the variables env besides the
-// environment of the installation.
+// Run runs program with args, with the variables env besides the environment of the installation.
 func (m Machine) Run(ctx context.Context, env []string, stdout, stderr io.Writer, program string, args ...string) error {
-	return m.run(ctx, m.In, stdout, stderr, env, program, args...)
+	return m.run(ctx, nil, stdout, stderr, env, program, args...)
 }
 
 // Pull pulls image.
@@ -168,8 +167,8 @@ func (m Machine) Version(ctx context.Context, port, path string) (version string
 }
 
 // run runs the program name with args in the install directory, with the environment of the installation and the
-// lines of extra. A failure names its command line and wraps its error, the *exec.ExitError of a command that ended
-// with a status other than 0.
+// lines of extra, and with stdin as its standard input, an empty one when stdin is nil. A failure names its command
+// line and wraps its error, the *exec.ExitError of a command that ended with a status other than 0.
 func (s Host) run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the installer's commands are named by the installer.
 	cmd.Dir = s.Dir

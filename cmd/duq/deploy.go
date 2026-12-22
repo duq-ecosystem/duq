@@ -25,7 +25,12 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Stack: compose.Stack{Host: p.host(dir, nil)},
-		Machine: compose.Machine{Host: p.host(dir, nil), Transport: p.open.transport}, Engines: registry.Adapters()}
-	return install.Deploy(ctx, o, args[0])
+	return install.Deploy(ctx, p.deployment(dir), args[0])
+}
+
+// deployment returns the options of a deployment to the install directory dir, with the stack and the machine of dir;
+// the stack holds no input, for a deployment runs no dialogue.
+func (p program) deployment(dir string) install.DeployOptions {
+	return install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Stack: compose.Stack{Host: p.host(dir)},
+		Machine: compose.Machine{Host: p.host(dir), Transport: p.open.transport}, Engines: registry.Adapters()}
 }

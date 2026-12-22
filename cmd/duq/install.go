@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"slices"
 	"strings"
 
@@ -33,18 +32,14 @@ func (p program) install(ctx context.Context) error {
 	return err
 }
 
-// host returns the programs of the install directory dir, run with the machine's variables, the standard input in
-// and the standard output and error of the process.
-func (p program) host(dir string, in io.Reader) compose.Host {
-	return compose.Host{Dir: dir, Environ: machineEnvironment(p.environ), In: in, Out: p.out, Err: p.err}
-}
-
-// machineEnvironment returns the lines of environ whose name starts with neither DUQ_ nor COMPOSE_: Docker Compose
-// reads every variable of the stack from .env alone.
-func machineEnvironment(environ []string) []string {
-	return slices.DeleteFunc(slices.Clone(environ), func(line string) bool {
+// host returns the programs of the install directory dir, run with the standard output and error of the process and
+// with the machine's variables: the lines of the environment whose name starts with neither DUQ_ nor COMPOSE_, for
+// Docker Compose reads every variable of the stack from .env alone.
+func (p program) host(dir string) compose.Host {
+	machine := slices.DeleteFunc(slices.Clone(p.environ), func(line string) bool {
 		return strings.HasPrefix(line, "DUQ_") || strings.HasPrefix(line, "COMPOSE_")
 	})
+	return compose.Host{Dir: dir, Environ: machine, Out: p.out, Err: p.err}
 }
 
 // installation returns the options of the installer in the install directory dir, on the terminal of
@@ -58,8 +53,8 @@ func (p program) installation(dir string) (install.Options, error) {
 	return install.Options{
 		Dir: dir, Env: p.env, Home: home,
 		Screen:       screen.For(display, p.in, p.out, p.err, p.environ),
-		Stack:        compose.Stack{Host: p.host(dir, p.in), Terminal: display.Terminal},
-		Machine:      compose.Machine{Host: p.host(dir, p.in)},
+		Stack:        compose.Stack{Host: p.host(dir), In: p.in, Terminal: display.Terminal},
+		Machine:      compose.Machine{Host: p.host(dir)},
 		Engines:      registry.Adapters(),
 		Channels:     channelregistry.Adapters(p.open.transport),
 		StoreKeySize: secretspg.KeySize,
