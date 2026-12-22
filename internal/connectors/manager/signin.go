@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/said"
 )
 
 // SignIns are the waits of the sign-ins to MCP servers under way in this process, each ended when the core stops or
@@ -125,7 +126,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, kept bool,
 	case errors.Is(err, errAnother):
 		return
 	case ok && c.Connected:
-		text = said{theirs(c.Title), ours(" is signed in.")}
+		text = said.Text{said.Theirs(c.Title), said.Ours(" is signed in.")}
 		_, err = m.store.SetSignIn(after, c.Name, "")
 	case ok:
 		text, err = m.connected(after, c, kept || linked, definitions)
@@ -143,16 +144,16 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, kept bool,
 
 // told tells the end of a sign-in to the server of c: as a notice when its link was given, framed, and otherwise to
 // the request that waits on first, as it is. The core's error err is told as Duq's failure, and text otherwise.
-func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<- began, linked bool, text said, err error) {
+func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<- began, linked bool, text said.Text, err error) {
 	switch {
 	case err != nil && linked:
-		m.notify(ctx, said{ours("Duq failed while signing in to "), theirs(c.Title), ours(": " + err.Error())}.framed(m.config.Text))
+		m.notify(ctx, said.Text{said.Ours("Duq failed while signing in to "), said.Theirs(c.Title), said.Ours(": " + err.Error())}.FramedWithin(m.config.Text))
 	case err != nil:
 		first <- began{err: err}
 	case linked:
-		m.notify(ctx, text.framed(m.config.Text))
+		m.notify(ctx, text.FramedWithin(m.config.Text))
 	default:
-		first <- began{text: text.plain()}
+		first <- began{text: text.Plain()}
 	}
 }
 
@@ -163,7 +164,7 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 // link, with c when c was not kept, and only then gives it to the request that waits on first; a store that fails
 // then ends the exchange with its error, and a store that holds the link of another sign-in ends it with errAnother,
 // after that link was given to the request.
-func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) (definitions []connectors.Definition, linked bool, failed said, err error) {
+func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept bool, first chan<- began) (definitions []connectors.Definition, linked bool, failed said.Text, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
 	start, started := context.WithTimeout(signing, m.config.SignInStart)
@@ -207,22 +208,22 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, kept boo
 
 // signInEnd returns the text of a sign-in to the server of c in signing that the server failed with failed, or that
 // the end of signing ended, and gave a link when linked.
-func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) said {
-	text := said{theirs(c.Title)}
+func signInEnd(signing context.Context, c connectors.Connector, linked bool, failed error) said.Text {
+	text := said.Text{said.Theirs(c.Title)}
 	var refused connectors.RefusalError
 	switch {
 	case errors.As(failed, &refused):
-		text = append(text, ours(" did not sign in: the authorization server refused with the error "), theirs(refused.Code))
+		text = append(text, said.Ours(" did not sign in: the authorization server refused with the error "), said.Theirs(refused.Code))
 		if refused.Description != "" {
-			text = append(text, ours(" and the description "), theirs(refused.Description))
+			text = append(text, said.Ours(" and the description "), said.Theirs(refused.Description))
 		}
 		return text
 	case errors.Is(failed, connectors.ErrNoSignIn):
-		return append(text, ours(" asks for a sign-in over a transport Duq cannot sign in over."))
+		return append(text, said.Ours(" asks for a sign-in over a transport Duq cannot sign in over."))
 	case signing.Err() != nil && !linked:
-		return append(text, ours(" did not sign in: its sign-in did not start in time"))
+		return append(text, said.Ours(" did not sign in: its sign-in did not start in time"))
 	case signing.Err() != nil:
-		return append(text, ours(" was not signed in to: the sign-in was not finished in time, and its link is no longer good."))
+		return append(text, said.Ours(" was not signed in to: the sign-in was not finished in time, and its link is no longer good."))
 	}
-	return append(text, ours(" did not sign in: "), theirs(failed.Error()))
+	return append(text, said.Ours(" did not sign in: "), said.Theirs(failed.Error()))
 }
