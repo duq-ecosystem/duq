@@ -118,12 +118,9 @@ func (c ConnectorsConfig) manager(store connectors.Store, toolStore connectors.T
 	log *slog.Logger,
 ) (*manager.Manager, error) {
 	timeout := c.Timeout.Duration()
-	servers, err := mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log)
-	if err != nil {
-		return nil, err
-	}
-	catalogue, err := connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout)
-	if err != nil {
+	servers, serversErr := mcp.New(transport, timeout, int(c.ResultLimit), int64(c.BodyLimit), log)
+	catalogue, catalogueErr := connectorsregistry.New(transport, string(c.RegistryURL), int(c.SearchLimit), timeout)
+	if err := errors.Join(serversErr, catalogueErr); err != nil {
 		return nil, err
 	}
 	return manager.New(manager.Dependencies{

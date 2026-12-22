@@ -31,6 +31,8 @@ breaks it, seen reported and then removed without a commit.
 
 - [x] 4.1 `Pipeline: A client built without a transport is refused`: a test each of `mcp.New`, `registry.New` and the
   Telegram adapter's `New` with a nil transport, seen to fail (no error), then the refusal (D-6); `cmd/duq` returns it
+- [x] 4.2 `cmd/duq` returns the refusal at start: the core run with no transport of the connectors exits with 1 and
+  the refusal; a failed listen of the bridge's loopback is the error of its offer
 
 ## 5. The documents
 
