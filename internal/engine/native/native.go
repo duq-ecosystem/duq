@@ -138,7 +138,7 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 
 func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]message, []dialog.Part, error) {
 	if len(w.ToolCalls) == 0 {
-		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.")
 	}
 	out := make([]message, 0, 1+len(w.ToolCalls))
 	out = append(out, message{

@@ -20,7 +20,7 @@ import (
 )
 
 // errNoResult is the outcome of a call whose CLI exited without a result.
-var errNoResult = errors.New("the Claude CLI exited without a result.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+var errNoResult = errors.New("the Claude CLI exited without a result.")
 
 // run is what a process of the CLI runs with: the system text, the session, and whether Duq's tools are offered.
 type run struct {

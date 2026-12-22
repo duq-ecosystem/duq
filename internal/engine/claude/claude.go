@@ -22,7 +22,7 @@ import (
 )
 
 var (
-	errLimit = errors.New("the Claude subscription's usage limit is reached.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+	errLimit = errors.New("the Claude subscription's usage limit is reached.")
 	// errTokenRefused is the outcome of a call whose token the CLI refused.
 	errTokenRefused = errors.New("the Claude CLI refused the token")
 	// errSessionLost is the outcome of a call in a session the CLI does not have.

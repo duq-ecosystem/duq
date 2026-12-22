@@ -838,6 +838,11 @@ linters:
         linters:
           - thelper
         text: should start from t\.Helper\(\)
+      - path: ^internal/engine/
+        linters:
+          - staticcheck
+          - revive
+        text: (ST1005|error-strings)
       - path: ^cmd/[^/]+/main\.go$
         linters:
           - forbidigo

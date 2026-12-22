@@ -12,7 +12,7 @@ import (
 )
 
 // errStreamEnded is the error of a stream that ends before the provider has said it is done.
-var errStreamEnded = errors.New("the model provider's stream ended early.") //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+var errStreamEnded = errors.New("the model provider's stream ended early.")
 
 // readStream reads the provider's server-sent events up to data: [DONE] into the response they make up together, and
 // gives watch, when set, the model's message as it stands after every chunk of it. A data: line carries one chunk;
