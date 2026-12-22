@@ -51,7 +51,7 @@ func sendReply(ctx context.Context, ch channel.Channel, address, name string, r 
 		}
 		return choices.SendChoices(ctx, address, r.Text, buttons)
 	case ok || r.Plain == "":
-		return send(ctx, ch, address, r.Text, 0, nil)
+		return send(ctx, ch, address, r.Text)
 	}
-	return send(ctx, ch, address, r.Text+"\n"+r.Plain, 0, nil)
+	return send(ctx, ch, address, r.Text+"\n"+r.Plain)
 }

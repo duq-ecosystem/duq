@@ -111,16 +111,12 @@ func (r *approvals) requestEvents(pending []approval.Pending) []record {
 }
 
 // show sends the card of every approval of the turn t not shown yet, and appends its approval.shown. A card that
-// cannot be sent while ctx lives is logged and closes its approval as unshown; one cut short by the end of ctx is
-// returned and left to the next start.
+// cannot be sent is logged and closes its approval as unshown.
 func (r *approvals) show(ctx context.Context, t *turn) error {
 	for len(t.owed) > 0 {
 		ap := t.owed[0]
 		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
 		msgID, err := r.cards.SendApproval(ctx, ap.Address, card)
-		if err != nil && ctx.Err() != nil {
-			return err
-		}
 		shown := record{approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}}
 		if err != nil {
 			r.log.Error("approval card not shown", "request_id", t.origin, "approval_id", ap.ID, "error", err)

@@ -359,6 +359,29 @@ func TestALaterCallSeesTheOutcomeOfAnAnsweredApprovalAsTheJournalHoldsIt(t *test
 	}
 }
 
+func TestPipelineAnApprovedCallCutShortByTheStopLeavesItsStartAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		mem := toolstest.New()
+		mem.Add(tools.Tool{Name: "delete_note", Description: "Deletes a note.", Consequences: true},
+			func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+				<-ctx.Done()
+				return tools.Result{}, ctx.Err()
+			})
+		p := approving(t, ch, mem, enginetest.New(enginetest.Answer("ok")))
+		stop := running(t, p)
+		say(t, ch, press("10", "1-1", true))
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if started, executed := data(t, p.Journal, toolStarted), data(t, p.Journal, toolExecuted); len(started) != 1 || len(executed) != 0 {
+			t.Errorf("the journal holds the starts %s and the outcomes %s; want one start and no outcome", started, executed)
+		}
+	})
+}
+
 func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

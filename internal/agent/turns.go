@@ -148,21 +148,23 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 // could not be sent while ctx lives closes the turn with answer.undelivered and its reason; a send cut short by the end
 // of ctx, or an answer.part the journal refused, is returned and leaves the turn to the next start.
 func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
-	ch := tr.channels[t.input.Channel]
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
-		var refused error
-		part := func() error {
-			refused = tr.ledger.append(ctx, t.seq, record{answerPart, noData{}})
-			return refused
-		}
-		err := send(ctx, ch, t.input.Address, text, t.parts, part)
-		if err != nil && (refused != nil || ctx.Err() != nil) {
-			return err
-		}
-		if err != nil {
-			tr.log.Error("answer not delivered", "request_id", t.origin, "error", err)
-			return tr.ledger.append(ctx, t.seq, record{answerUndelivered, undeliveredData{Error: err.Error()}})
+		for part := t.parts; ; part++ {
+			more, err := tr.channels[t.input.Channel].Send(ctx, t.input.Address, text, part)
+			if err != nil && ctx.Err() != nil {
+				return err
+			}
+			if err != nil {
+				tr.log.Error("answer not delivered", "request_id", t.origin, "error", err)
+				return tr.ledger.append(ctx, t.seq, record{answerUndelivered, undeliveredData{Error: err.Error()}})
+			}
+			if !more {
+				break
+			}
+			if err := tr.ledger.append(ctx, t.seq, record{answerPart, noData{}}); err != nil {
+				return err
+			}
 		}
 		outcome, logged = answerDelivered, "answer delivered"
 	}
