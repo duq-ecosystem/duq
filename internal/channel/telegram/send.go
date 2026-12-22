@@ -14,14 +14,17 @@ import (
 // than the characters.
 const richLimit = 32768
 
-// Send sends text, Markdown, to the chat whose decimal identifier is address, as Telegram renders it.
-func (c *Channel) Send(ctx context.Context, address, text string) error {
+// Send posts the message part of text, Markdown, to the chat whose decimal identifier is address, as Telegram renders
+// it, and reports whether text has a later message. The text is cut anew on every call: the cut is a function of the
+// text alone.
+func (c *Channel) Send(ctx context.Context, address, text string, part int) (bool, error) {
 	chatID, err := chat(address)
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = c.send(ctx, chatID, markdown(text), nil)
-	return err
+	messages := markdown(text)
+	_, err = c.send(ctx, chatID, messages[part:part+1], nil)
+	return part+1 < len(messages), err
 }
 
 // chat returns the chat whose decimal identifier is address.
@@ -51,19 +54,14 @@ func (c *Channel) send(ctx context.Context, chatID int64, messages []telego.Inpu
 	return sent, nil
 }
 
-// markdown returns the rich messages of text, Markdown that Telegram renders: one for each of its parts.
+// markdown returns the rich messages of text, Markdown that Telegram renders: its line breaks made hard, then cut.
 func markdown(text string) []telego.InputRichMessage {
-	parts := markdownParts(text)
+	parts := cutMarkdown(hardBreaks(text))
 	messages := make([]telego.InputRichMessage, len(parts))
 	for i, part := range parts {
 		messages[i] = telego.InputRichMessage{Markdown: part}
 	}
 	return messages
-}
-
-// markdownParts returns the Markdown of the messages of text: its line breaks made hard, then cut.
-func markdownParts(text string) []string {
-	return cutMarkdown(hardBreaks(text))
 }
 
 // hardBreaks returns text, Markdown, with two spaces before each line break that ends a line of words outside a

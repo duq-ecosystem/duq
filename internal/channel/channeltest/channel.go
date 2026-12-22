@@ -22,6 +22,8 @@ type Channel struct {
 	err    error
 	hold   chan struct{}
 	peers  map[string]channel.Peer
+	// messages are how many messages Send shows a text as, by the text; one for a text not named.
+	messages map[string]int
 }
 
 // handed is a message handed to Receive and the place of what the callback returned for it.
@@ -188,9 +190,26 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	}
 }
 
-// Send records "send <address>: <text>".
-func (c *Channel) Send(_ context.Context, address, text string) error {
-	return c.call("send %s: %s", address, text)
+// Messages makes Send show text as n messages.
+func (c *Channel) Messages(text string, n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.messages == nil {
+		c.messages = map[string]int{}
+	}
+	c.messages[text] = n
+}
+
+// Send records "send <address>: <text>" for a text of one message, and "send <address> <part>: <text>" for the message
+// part of a text of more, and reports whether the text has a later message.
+func (c *Channel) Send(_ context.Context, address, text string, part int) (bool, error) {
+	c.mu.Lock()
+	n := max(c.messages[text], 1)
+	c.mu.Unlock()
+	if n == 1 {
+		return false, c.call("send %s: %s", address, text)
+	}
+	return part+1 < n, c.call("send %s %d: %s", address, part, text)
 }
 
 // SendApproval records "card <address>: <id> <tool> <arguments>" and returns the message m<n> of the n-th card.

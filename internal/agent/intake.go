@@ -72,7 +72,7 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 
 // answer sends text, named what, to the address of the message m of the channel ch.
 func answer(ctx context.Context, ch channel.Channel, m channel.Inbound, text, what string) error {
-	if err := ch.Send(ctx, m.Address, text); err != nil {
+	if err := send(ctx, ch, m.Address, text, 0, nil); err != nil {
 		return fmt.Errorf("message %s: send %s: %w", origin(ch, m.ID), what, err)
 	}
 	return nil

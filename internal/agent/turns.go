@@ -141,7 +141,7 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
-		if err := ch.Send(ctx, t.input.Address, text); err != nil {
+		if err := send(ctx, ch, t.input.Address, text, 0, nil); err != nil {
 			return fmt.Errorf("deliver the answer of %s: %w", t.origin, err)
 		}
 		outcome, logged = answerDelivered, "answer delivered"

@@ -13,7 +13,10 @@ func TestPipelineAnAddressThatIsNotAChatIdentifierIsRefusedWithoutACall(t *testi
 		name, named string
 		call        func(c *Channel) error
 	}{
-		{name: "Send", named: "abc", call: func(c *Channel) error { return c.Send(t.Context(), "abc", "Hi") }},
+		{name: "Send", named: "abc", call: func(c *Channel) error {
+			_, err := c.Send(t.Context(), "abc", "Hi", 0)
+			return err
+		}},
 		{name: "SendChoices", named: "abc", call: func(c *Channel) error {
 			return c.SendChoices(t.Context(), "abc", "Hi", []channel.Choice{{ID: "engine:claude", Label: "claude"}})
 		}},
@@ -37,5 +40,23 @@ func TestPipelineAnAddressThatIsNotAChatIdentifierIsRefusedWithoutACall(t *testi
 				t.Errorf("%s made the calls %+v; want none", c.name, calls)
 			}
 		})
+	}
+}
+
+func TestPipelineATextOfTwoMessagesIsSentOneMessageACall(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, sentMessages())
+	text := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
+	for part, later := range []bool{true, false} {
+		more, err := c.Send(t.Context(), "4242", text, part)
+		if err != nil || more != later {
+			t.Errorf("Send of the part %d = %v, %v; want %v, nil", part, more, err, later)
+		}
+		if calls := r.Calls(); len(calls) != part+1 || calls[part].method != "sendRichMessage" {
+			t.Errorf("Send of the part %d made the calls %+v; want one sendRichMessage more", part, calls)
+		}
+	}
+	if joined := strings.Join(markdownOf(t, r.Calls()), ""); strings.ReplaceAll(joined, "  \n", "\n") != text {
+		t.Errorf("the Markdown of the two messages joined is %d units; want the text with its hard line breaks", len(units(joined)))
 	}
 }
