@@ -5,4 +5,4 @@
 
 ## 2. Production
 
-- [ ] 2.1 Deploy and verify `An approval asked before the deployment is decided after it` on the production installation
+- [x] 2.1 Deploy and verify `An approval asked before the deployment is decided after it` on the production installation
