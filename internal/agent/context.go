@@ -2,8 +2,10 @@ package agent
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -34,6 +36,10 @@ func system() string {
 //
 //go:embed compaction.md
 var compaction string
+
+// errTurnTooLarge is the failure of a compaction whose oldest turn no request of the engine carries with the summary
+// and the instruction.
+var errTurnTooLarge = errors.New("the oldest turn of the context is larger than one request of the engine carries")
 
 // entry is a message of the context with the seq of the input.received of its turn.
 type entry struct {
@@ -90,9 +96,6 @@ func (s *state) messages(through int64) []dialog.Message {
 	return out
 }
 
-// full reports whether the context has reached the size of the limit.
-func (s *state) full(limit int64) bool { return s.size >= limit }
-
 // request returns the model call of the turn seq: the system text, the summary, the context up to the turn and the
 // engine session.
 func (s *state) request(seq int64) engine.Request {
@@ -101,8 +104,10 @@ func (s *state) request(seq int64) engine.Request {
 
 // summarising returns the call that has the model summarise the turns of the context that started before the turn
 // current but the latest keep of them, or all of them when that leaves none, and the seq of the latest turn it
-// summarises. A context without a turn before current has nothing to summarise, and summarising fails.
-func (s *state) summarising(current int64, keep int) (engine.Request, int64, error) {
+// summarises: of those turns, the oldest that one request of the engine carries with the instruction, as fits tells.
+// A context without a turn before current has nothing to summarise, and one whose oldest turn no request carries
+// cannot be summarised: summarising fails.
+func (s *state) summarising(current int64, keep int, fits func(engine.Request) bool) (engine.Request, int64, error) {
 	var turns []int64
 	for _, e := range s.context {
 		if e.turn < current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
@@ -112,12 +117,16 @@ func (s *state) summarising(current int64, keep int) (engine.Request, int64, err
 	if len(turns) == 0 {
 		return engine.Request{}, 0, fmt.Errorf("the context holds no turn before turn %d to summarise", current)
 	}
-	through := turns[len(turns)-1]
 	if len(turns) > keep {
-		through = turns[len(turns)-keep-1]
+		turns = turns[:len(turns)-keep]
 	}
-	messages := append(s.messages(through), dialog.TextMessage(dialog.User, compaction))
-	return engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}, through, nil
+	for _, through := range slices.Backward(turns) {
+		messages := append(s.messages(through), dialog.TextMessage(dialog.User, compaction))
+		if req := (engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}); fits(req) {
+			return req, through, nil
+		}
+	}
+	return engine.Request{}, 0, errTurnTooLarge
 }
 
 // summary returns the block of the conversation's summary given to the model before the messages, the summary escaped

@@ -51,10 +51,21 @@ const sessionNotFound = -32002
 // authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
 const authenticationRequired = -32000
 
+// requestBytes is the most bytes of text of one prompt request the runtime gives the model whole: it cuts a longer one
+// without an error. Measured on the Antigravity CLI 1.5.32: 191,589 bytes passed whole and 191,590 did not; the bound
+// is of the request, not of a block or of a session.
+const requestBytes = 191_589
+
+// Fits reports whether the prompt that builds a new session from the context of the request is within requestBytes.
+func Fits(req engine.Request) bool {
+	return len(transcript.Prompt(req, true)) <= requestBytes
+}
+
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
 		New:                New,
+		Fits:               Fits,
 		RuntimeSignIn:      RuntimeSignIn,
 		RuntimeSignInSteps: runtimeSignInSteps(),
 		Login:              Login,

@@ -272,9 +272,6 @@ type state struct {
 	// session is the engine session of the latest model.replied after the latest context.compacted and the latest
 	// failed turn.
 	session string
-	// size is the size of the context: the token counts of the latest model.replied after the latest
-	// context.compacted.
-	size int64
 	// lastVersion is the version of the latest input.received of the kind version: the last one greeted.
 	lastVersion string
 	// approvals holds the still-undecided approval requests in journal order.
@@ -486,19 +483,18 @@ func (s *state) finish(t *turn, d finishedData) error {
 	return nil
 }
 
-// compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session and size.
+// compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session.
 func (s *state) compact(_ *turn, d compactedData) error {
-	s.summary, s.session, s.size = d.Summary, "", 0
+	s.summary, s.session = d.Summary, ""
 	s.context = slices.DeleteFunc(s.context, func(c entry) bool { return c.turn <= d.Through })
 	return nil
 }
 
-// reply records the model.replied of the turn t: its answer, its message in the context, its session and its size.
+// reply records the model.replied of the turn t: its answer, its message in the context and its session.
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
 	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
 	s.session = d.Session
-	s.size = d.Usage.InputTokens + d.Usage.OutputTokens
 	return nil
 }
 

@@ -96,21 +96,22 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// readCoreEngine reads from the environment the engine the core calls, and returns its name and what builds it with
-// the store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
+// readCoreEngine reads from the environment the engine the core calls, and returns it, with the adapter's measure of a
+// context against its one request, which runs in this process for either kind, and what builds it with the store of
+// secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
 // Close closes its connection, made on the first call, with nothing read of the runtime's configuration; otherwise
 // the adapter, which runs in this process.
-func (p program) readCoreEngine(log *slog.Logger) (string, func(secrets.Store) (engine.Engine, error), error) {
+func (p program) readCoreEngine(log *slog.Logger) (namedEngine, func(secrets.Store) (engine.Engine, error), error) {
 	e, err := p.readEngine()
 	if err != nil {
-		return "", nil, err
+		return namedEngine{}, nil, err
 	}
 	if e.adapter.Runtime {
 		var cfg remoteConfig
 		if err := environment.Parse(p.env, &cfg); err != nil {
-			return "", nil, err
+			return namedEngine{}, nil, err
 		}
-		return e.name, func(secrets.Store) (engine.Engine, error) {
+		return e, func(secrets.Store) (engine.Engine, error) {
 			conn, err := p.dialEngine(cfg.EngineAddr)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr }), err)
@@ -120,9 +121,9 @@ func (p program) readCoreEngine(log *slog.Logger) (string, func(secrets.Store) (
 	}
 	engineCfg, err := p.engineConfig(e, log)
 	if err != nil {
-		return "", nil, err
+		return namedEngine{}, nil, err
 	}
-	return e.name, func(store secrets.Store) (engine.Engine, error) {
+	return e, func(store secrets.Store) (engine.Engine, error) {
 		engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, store)
 		return e.adapter.New(engineCfg), nil
 	}, nil

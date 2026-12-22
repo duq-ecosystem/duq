@@ -62,7 +62,6 @@ type config struct {
 	HealthcheckConfig
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	NodeName         nodes.Name              `env:"DUQ_NODE_NAME,required,notEmpty"`
-	ContextLimit     environment.Positive    `env:"DUQ_CONTEXT_LIMIT,required,notEmpty"`
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
 	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
@@ -153,12 +152,14 @@ type setup struct {
 	config
 	engineName string
 	engine     func(secrets.Store) (engine.Engine, error)
-	channel    string
-	channels   map[string]channeladapter.Adapter
-	servers    *mcp.Client
-	catalogue  *connectorsregistry.Client
-	hub        *hub.Client
-	discover   discovery.Discovery
+	// fits is the engine adapter's measure of a context against its one request.
+	fits      func(engine.Request) bool
+	channel   string
+	channels  map[string]channeladapter.Adapter
+	servers   *mcp.Client
+	catalogue *connectorsregistry.Client
+	hub       *hub.Client
+	discover  discovery.Discovery
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.
@@ -167,7 +168,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	engineName, eng, err := p.readCoreEngine(log)
+	named, eng, err := p.readCoreEngine(log)
 	if err != nil {
 		return setup{}, err
 	}
@@ -180,7 +181,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	return setup{
-		config: cfg, engineName: engineName, engine: eng, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
+		config: cfg, engineName: named.name, engine: eng, fits: named.adapter.Fits, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
 		hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }
@@ -248,7 +249,7 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 	})
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
-		Journal: db.journal, Identity: db.identity, Limits: agent.Limits{Tokens: int64(cfg.ContextLimit), KeepTurns: int(cfg.ContextKeepTurns)},
+		Journal: db.journal, Identity: db.identity, Fits: cfg.fits, KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 	})

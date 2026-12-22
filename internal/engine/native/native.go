@@ -20,10 +20,28 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
+// requestBytes is the most bytes of text of the messages of one request: the system text, the summary, the texts of the
+// messages and the arguments of their tool calls. A text of that many bytes is at most that many tokens, the count the
+// context was bounded by before.
+const requestBytes = 150_000
+
+// Fits reports whether the messages of a call of the request are within requestBytes.
+func Fits(req engine.Request) bool {
+	size := 0
+	for _, m := range messages(req) {
+		size += len(m.Content)
+		for _, call := range m.ToolCalls {
+			size += len(call.Function.Arguments)
+		}
+	}
+	return size <= requestBytes
+}
+
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
 		New:         New,
+		Fits:        Fits,
 		Login:       Login,
 		SignedIn:    SignedIn,
 		Credentials: true,

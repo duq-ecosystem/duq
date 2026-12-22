@@ -26,14 +26,6 @@ var errNoOwner = errors.New("no owner is paired; run the install command on the 
 // errNotStarted is the error of Run and Notify called before Start has returned.
 var errNotStarted = errors.New("agent: not started")
 
-// Limits bound the context of a model call.
-type Limits struct {
-	// Tokens is the size of the context at which it is compacted.
-	Tokens int64
-	// KeepTurns is the number of latest turns a compaction leaves word for word.
-	KeepTurns int
-}
-
 // Version is the version the core runs and the notes of the versions up to it.
 type Version struct {
 	Name string
@@ -59,8 +51,12 @@ type Parts struct {
 	Tools    func(tools.Provider) tools.Provider
 	Journal  journal.Journal
 	Identity identity.Identity
-	Limits   Limits
-	Version  Version
+	// Fits reports whether the context of a request is within what one request of the engine carries: the engine's
+	// own measure, which the context is compacted by.
+	Fits func(engine.Request) bool
+	// KeepTurns is the number of latest turns a compaction leaves word for word.
+	KeepTurns int
+	Version   Version
 	// DefaultChannel is the name of the channel of Channels the owner is greeted in and shown approvals in.
 	DefaultChannel string
 	// Commands are the commands of the core the agent runs; no two have one name.
@@ -104,7 +100,7 @@ func New(p Parts) (*Agent, error) {
 		absent bool
 	}{
 		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Tools", p.Tools == nil},
-		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil}, {"Version.Notes", p.Version.Notes == nil},
+		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil}, {"Fits", p.Fits == nil}, {"Version.Notes", p.Version.Notes == nil},
 	} {
 		if part.absent {
 			return nil, fmt.Errorf("agent: no %s", part.name)
@@ -172,7 +168,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
-			log: a.parts.Log, engine: a.parts.Engine, limits: a.parts.Limits, channels: a.channels, ledger: a.ledger, approvals: ap,
+			log: a.parts.Log, engine: a.parts.Engine, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns, channels: a.channels, ledger: a.ledger, approvals: ap,
 			commands: &commands{log: a.parts.Log, commands: a.commands, channels: a.channels, ledger: a.ledger},
 			tools:    func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
 		},

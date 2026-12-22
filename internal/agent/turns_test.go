@@ -48,9 +48,10 @@ func TestASummaryWithoutTextFailsTheTurnAndCompactsNothing(t *testing.T) {
 			if text == compaction {
 				return "", dialog.Usage{}, nil
 			}
-			return "after " + text, dialog.Usage{InputTokens: 100}, nil
+			return "after " + text, dialog.Usage{}, nil
 		})
 		p.Engine = eng
+		p.Fits = holds(2)
 
 		talk(t, ch, p, "first", "hello")
 
