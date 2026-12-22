@@ -26,8 +26,7 @@ type turns struct {
 	approvals *approvals
 }
 
-// advance runs and delivers the open turns in order until none is left; an answer that could not be sent is an
-// error.
+// advance runs and delivers the open turns in order until none is left.
 func (tr *turns) advance(ctx context.Context) error {
 	for t := tr.ledger.next(); t != nil; t = tr.ledger.next() {
 		next := tr.step

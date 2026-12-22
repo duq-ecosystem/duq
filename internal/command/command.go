@@ -19,7 +19,7 @@ type Call struct {
 	// Words are the words after the command; of a press on a choice, its argument alone.
 	Words []string
 	// Reply sends a reply to whoever called the command.
-	Reply func(ctx context.Context, r Reply) error
+	Reply func(ctx context.Context, r Reply)
 }
 
 // Reply is what a command answers.

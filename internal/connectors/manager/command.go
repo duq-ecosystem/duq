@@ -30,7 +30,8 @@ func (c textCommand) Run(ctx context.Context, call command.Call) error {
 	if err != nil {
 		return err
 	}
-	return call.Reply(ctx, command.Reply{Text: text})
+	call.Reply(ctx, command.Reply{Text: text})
+	return nil
 }
 
 // keyUsage is the usage of the command key.

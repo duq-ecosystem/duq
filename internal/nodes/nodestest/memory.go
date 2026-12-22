@@ -82,7 +82,7 @@ func (m *Memory) ask(ctx context.Context, name nodes.Name, requestID string) (Pe
 	case node.peer.Waits:
 		select {
 		case <-node.gone:
-			return Peer{}, &nodes.RemoteError{Cause: "node disconnected"}
+			return Peer{}, nodes.ErrDisconnected
 		case <-ctx.Done():
 			return Peer{}, ctx.Err()
 		}

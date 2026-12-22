@@ -52,9 +52,11 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	}
 	switch {
 	case !byOwner:
-		return in.reply(ctx, ch, m, "", command.Reply{Text: stranger})
+		in.reply(ctx, ch, m, "", command.Reply{Text: stranger})
+		return nil
 	case m.Text == "":
-		return in.reply(ctx, ch, m, "", command.Reply{Text: onlyText})
+		in.reply(ctx, ch, m, "", command.Reply{Text: onlyText})
+		return nil
 	}
 	if c, ok := in.commands[m.Command]; ok {
 		return in.runCommand(ctx, ch, m, c, m.Words)

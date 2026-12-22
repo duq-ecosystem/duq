@@ -21,9 +21,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
-// errDisconnected is the error of a request whose tunnel ended before the node answered.
-var errDisconnected = &nodes.RemoteError{Cause: "node disconnected"}
-
 // errRefused ends the tunnel of a node whose name or key the core does not accept.
 var errRefused = status.Error(codes.Unauthenticated, "the node's name or key is refused")
 
@@ -72,11 +69,7 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 
 // Version asks the node name for the version it runs over its tunnel.
 func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (string, error) {
-	client, err := l.client(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	info, err := client.Info(ctx, &nodev1.InfoRequest{RequestId: requestID})
+	info, err := l.client(name).Info(ctx, &nodev1.InfoRequest{RequestId: requestID})
 	if err != nil {
 		return "", answered(ctx, err)
 	}
@@ -85,27 +78,16 @@ func (l *Link) Version(ctx context.Context, name nodes.Name, requestID string) (
 
 // SwitchEngine asks the node name over its tunnel to switch the engine of its installation.
 func (l *Link) SwitchEngine(ctx context.Context, name nodes.Name, requestID, engine string) error {
-	client, err := l.client(ctx, name)
-	if err != nil {
-		return err
-	}
-	if _, err := client.SwitchEngine(ctx, &nodev1.SwitchEngineRequest{RequestId: requestID, Engine: engine}); err != nil {
+	if _, err := l.client(name).SwitchEngine(ctx, &nodev1.SwitchEngineRequest{RequestId: requestID, Engine: engine}); err != nil {
 		return answered(ctx, err)
 	}
 	return nil
 }
 
-// client is the client of the service of the node name over its tunnel: the error of ctx when it has ended, then
-// nodes.ErrNotConnected when the name has no tunnel.
-func (l *Link) client(ctx context.Context, name nodes.Name) (nodev1.NodeServiceClient, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	tunnel := l.tunnels.KeyAsChannel(name.String())
-	if !tunnel.Ready() {
-		return nil, nodes.ErrNotConnected
-	}
-	return nodev1.NewNodeServiceClient(tunnel), nil
+// client is the client of the service of the node name over its tunnel; a call of a name with no tunnel is answered
+// with the status Unavailable.
+func (l *Link) client(name nodes.Name) nodev1.NodeServiceClient {
+	return nodev1.NewNodeServiceClient(l.tunnels.KeyAsChannel(name.String()))
 }
 
 // answered is the error of a call that failed: the error of ctx when it ended, the end of the tunnel for the status
@@ -117,7 +99,7 @@ func answered(ctx context.Context, err error) error {
 	}
 	s := status.Convert(err)
 	if s.Code() == codes.Canceled {
-		return errDisconnected
+		return nodes.ErrDisconnected
 	}
 	if s.Code() == codes.Unavailable {
 		return nodes.ErrNotConnected

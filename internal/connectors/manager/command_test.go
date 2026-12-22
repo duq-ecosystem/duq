@@ -22,9 +22,8 @@ func run(t *testing.T, m *manager.Manager, name, words string) string {
 	}
 	var replied []string
 	err := commands[i].Run(t.Context(), command.Call{ID: "example:1", Words: strings.Fields(words),
-		Reply: func(_ context.Context, r command.Reply) error {
+		Reply: func(_ context.Context, r command.Reply) {
 			replied = append(replied, r.Text)
-			return nil
 		}})
 	if err != nil || len(replied) != 1 {
 		t.Fatalf("/%s %s replied %q, %v; want one reply, nil", name, words, replied, err)
