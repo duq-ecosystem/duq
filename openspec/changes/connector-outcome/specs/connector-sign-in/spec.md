@@ -103,6 +103,12 @@ An error of the authorization server, of the callback's query or of the token en
 - **WHEN** the callback comes with its `state`, `error=x` and a description of two lines
 - **THEN** the notice is one line, and the line break is the two characters `\n` inside the quoted description
 
+#### Scenario: Pipeline: A token endpoint that names an error ends the sign-in as a refusal
+- **GIVEN** a token endpoint that answers 400 with `{"error":"invalid_grant","error_description":"used"}`
+- **WHEN** `fetch` returns an authorization
+- **THEN** `SignIn` returns an error for which `errors.As` finds a `connectors.RefusalError` with the code
+  `invalid_grant` and the description `used`, and no grant is kept
+
 ### Requirement: The reason of a failed sign-in is bounded
 
 The notice of the end of a sign-in, which holds what a server, the registry or an authorization server sent, SHALL
@@ -233,41 +239,13 @@ Neither SHALL be told as `<title> did not sign in`.
 - **WHEN** it is connected
 - **THEN** the connection returns the store's error, no notice is given, and the connector is still kept
 
-### Requirement: The sign-in of the port connectors.Servers
-
-`Servers.SignIn` SHALL sign in to a server whose `OAuth` has no grant: it gives `fetch` the authorization link and
-its `state`, waits for what `fetch` returns, keeps the grant by `OAuth.Grants.Keep`, and returns the tools the
-server lists. The session SHALL be bounded by its context alone, not by the time of a call. An error of `fetch`
-SHALL end the sign-in with that error. An answer of the token endpoint that names an error SHALL end it with
-`connectors.RefusalError` of that code and description. Over `sse` it SHALL return `ErrNoSignIn` before any request.
-
-#### Scenario: Pipeline: A sign-in is not bounded by the time of a call
-- **GIVEN** a client of the servers with the timeout of 30 seconds
-- **WHEN** `fetch` returns the authorization after 60 seconds on the test's clock
-- **THEN** `SignIn` returns the server's tools
-
-#### Scenario: Pipeline: A fetch that fails ends the sign-in with its error
-- **WHEN** `fetch` returns an error
-- **THEN** `SignIn` returns an error for which `errors.Is` finds it, and no grant is kept
-
-#### Scenario: Pipeline: A sign-in over SSE is refused before any request
-- **WHEN** `SignIn` is called for a server of the transport `sse`
-- **THEN** it returns `ErrNoSignIn`, whose text is `the transport of the server is not one Duq signs in over`, and
-  the server is asked nothing
-
-#### Scenario: Pipeline: A token endpoint that names an error ends the sign-in as a refusal
-- **GIVEN** a token endpoint that answers 400 with `{"error":"invalid_grant","error_description":"used"}`
-- **WHEN** `fetch` returns an authorization
-- **THEN** `SignIn` returns an error for which `errors.As` finds a `connectors.RefusalError` with the code
-  `invalid_grant` and the description `used`, and no grant is kept
-
 ### Requirement: The sign-ins under way are one value of the manager
 
 `manager.SignIns` SHALL hold the sign-ins under way, in memory only, by connector and by `state`: it is built with
 the context of the core's run alone, and it alone holds them. The manager SHALL hold the public address, the time
 before a link, the time of a sign-in and the function that gives the core a notice, given to `manager.New`.
-`SignIns` SHALL offer the public listener `Authorize`, and `Refuse` with the code and the description the
-authorization server sent, each acting on a `state` once and reporting whether it was known and nothing else.
+`SignIns` SHALL offer the public listener `Authorize` and `Refuse`, each acting on a `state` once and reporting
+whether it was known and nothing else.
 
 #### Scenario: Pipeline: A state is known once and only while its sign-in is under way
 - **GIVEN** a sign-in under way whose link has the state `s1`
