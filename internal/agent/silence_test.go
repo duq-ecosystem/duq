@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-func TestShown(t *testing.T) {
+func TestVisible(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, answer, text string
@@ -19,7 +19,8 @@ func TestShown(t *testing.T) {
 		{name: "a_leading_marker_line_with_white_space_before_it_is_removed", answer: " NO_REPLY\nDone.", text: "Done.", sent: true},
 		{name: "a_leading_marker_line_after_a_blank_line_is_removed", answer: "\nNO_REPLY\nDone.", text: "Done.", sent: true},
 		{name: "a_leading_and_a_trailing_marker_line_are_both_removed", answer: "NO_REPLY\nNO_REPLY x\nNO_REPLY", text: "NO_REPLY x", sent: true},
-		{name: "a_marker_line_in_the_middle_is_text", answer: "One.\nNO_REPLY\nTwo.", text: "One.\nNO_REPLY\nTwo.", sent: true},
+		{name: "a_marker_line_in_the_middle_is_removed", answer: "One.\nNO_REPLY\nTwo.", text: "One.\nTwo.", sent: true},
+		{name: "two_leading_marker_lines_are_removed", answer: "NO_REPLY\nNO_REPLY\nDone.", text: "Done.", sent: true},
 		{name: "marker_lines_alone_are_silence", answer: "NO_REPLY\n\nno_reply\n", text: "", sent: false},
 		{name: "a_trailing_marker_line_is_removed", answer: "Here it is.\n\nno_reply", text: "Here it is.", sent: true},
 		{name: "a_trailing_marker_line_with_white_space_is_removed", answer: "Here it is.\r\n  NO_REPLY \n", text: "Here it is.", sent: true},
@@ -31,9 +32,9 @@ func TestShown(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			text, sent := shown(c.answer)
+			text, sent := visible(c.answer, false)
 			if text != c.text || sent != c.sent {
-				t.Errorf("shown(%q) = %q, %v; want %q, %v", c.answer, text, sent, c.text, c.sent)
+				t.Errorf("visible(%q, false) = %q, %v; want %q, %v", c.answer, text, sent, c.text, c.sent)
 			}
 		})
 	}

@@ -1,10 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: An answer with other text is sent without its marker line
-A marker line is `NO_REPLY` in any letter case with only white space around it. The core SHALL leave out of the
-answer its last non-blank line and its first non-blank line when they are marker lines, with the white space before
-each, and SHALL send the rest unchanged, or nothing when only white space is left. A marker with other text on its
-line, and a marker line that is neither the first non-blank line nor the last, SHALL be sent as text.
+A marker line is a line of the answer that is `NO_REPLY` in any letter case with only white space around it. The
+owner SHALL never be shown a marker line, wherever it stands in the answer: the core SHALL leave out every marker
+line and send the rest without the white space around it, or nothing when only white space is left. A marker with
+punctuation, quotes or other text on its line SHALL be sent as text, and an answer without a marker line SHALL be
+sent as the model wrote it.
 
 #### Scenario: A leading marker line is removed
 - **WHEN** the model's answer is `NO_REPLY`, a line break and `Done.`
@@ -18,6 +19,10 @@ line, and a marker line that is neither the first non-blank line nor the last, S
 #### Scenario: A trailing marker line is removed
 - **WHEN** the model's answer is `Here it is.`, two line breaks and `no_reply`
 - **THEN** the owner receives `Here it is.`
+
+#### Scenario: A marker line in the middle is removed
+- **WHEN** the model's answer is the lines `One.`, `NO_REPLY` and `Two.`
+- **THEN** the owner receives the lines `One.` and `Two.`
 
 #### Scenario: A marker inside a line is text
 - **WHEN** the model's answer is `I could reply NO_REPLY here.`
@@ -41,23 +46,24 @@ of what a draft shows, and holds no rule of the marker. No other package SHALL n
 
 ### Requirement: The marker and its rule are in one file
 `silence.go` SHALL declare the constant `silence = "NO_REPLY"`, the one place of the marker, and one function,
-`visible`, that decides what the owner sees of an answer, finished or being written. `shown`, the sent answer, and
-the draft of a running turn SHALL both ask `visible`; `marker` SHALL be the only code that compares a text with the
-marker. The rule is OpenClaw's `NO_REPLY`, with both ends of one answer read.
+`visible`, that decides what the owner sees of an answer, finished or being written. The sent answer and the draft
+of a running turn SHALL both ask `visible`; `marker` SHALL be the only code that compares a text with the marker.
+The word is OpenClaw's `NO_REPLY`; the rule departs from OpenClaw's in that no marker line is shown.
 
 #### Scenario: Pipeline: The rule of the marker by rows
-- **WHEN** `shown` is given ` no_reply ` with a line break; `NO_REPLY`, a blank line and `no_reply`; `NO_REPLY` then
-  a line break and `Done.`; `NO_REPLY`, a space, a line break and `Done.`; `NO_REPLY`, a carriage return, a line break
-  and `Done.`; a space, `NO_REPLY`, a line break and `Done.`; a line break, `NO_REPLY`, a line break and `Done.`;
-  `Here it is.` then two line breaks and `no_reply`; the lines `NO_REPLY`, `NO_REPLY x` and `NO_REPLY`; the lines
-  `One.`, `NO_REPLY` and `Two.`; `I could reply NO_REPLY here.`; and `NO_REPLY.`
-- **THEN** it returns nothing sent for the first two; `Done.` for the next five; `Here it is.`; `NO_REPLY x`; and the
-  last three unchanged
+- **WHEN** `visible` is given, as a finished answer, ` no_reply ` with a line break; `NO_REPLY`, a blank line and
+  `no_reply`; `NO_REPLY` then a line break and `Done.`; `NO_REPLY`, a space, a line break and `Done.`; `NO_REPLY`, a
+  carriage return, a line break and `Done.`; a space, `NO_REPLY`, a line break and `Done.`; a line break, `NO_REPLY`,
+  a line break and `Done.`; the lines `NO_REPLY`, `NO_REPLY` and `Done.`; `Here it is.` then two line breaks and
+  `no_reply`; the lines `NO_REPLY`, `NO_REPLY x` and `NO_REPLY`; the lines `One.`, `NO_REPLY` and `Two.`;
+  `I could reply NO_REPLY here.`; and `NO_REPLY.`
+- **THEN** it returns nothing seen for the first two; `Done.` for the next six; `Here it is.`; `NO_REPLY x`; the
+  lines `One.` and `Two.`; and the last two unchanged
 
 ### Requirement: chosen-silence reads no variable and uses no library
 The capability SHALL read no variable: the marker is a constant of the code, not configuration, because the system
-text and the rule must name the same word. It SHALL use the standard library only, `strings` and `unicode`; the rule
-is written by hand, since no library holds it.
+text and the rule must name the same word. It SHALL use the standard library only, `strings`; the rule is written by
+hand, since no library holds it.
 
 #### Scenario: The marker works on an installation without a variable of it
 - **GIVEN** the production installation, whose `.env` holds no variable that names the marker
