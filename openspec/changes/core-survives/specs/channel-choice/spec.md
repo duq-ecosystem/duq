@@ -4,7 +4,8 @@
 `internal/channel` SHALL declare the port `Channel`: its name; `Receive`, which hands every arrival to the
 application's callback until the context ends; and `Send`, which posts one message of a text to an address: the
 message numbered `part`, from zero, of the messages the platform shows the text as, and reports whether the text
-has a later one. `Receive` confirms a message to the platform only after `accept` returned nil, ends with
+has a later one; a part that is not a message of the text is an error that names the part and the count, and
+nothing is posted. `Receive` confirms a message to the platform only after `accept` returned nil, ends with
 `accept`'s error, and returns nil when `ctx` ends.
 
 #### Scenario: Pipeline: A press the application did not accept is not confirmed to the platform
@@ -17,6 +18,11 @@ has a later one. `Receive` confirms a message to the platform only after `accept
 - **WHEN** `Send` is called with the part `0` and then with the part `1`
 - **THEN** each call posts one `sendRichMessage`, the first reports a later message and the second none, and the
   Markdown of the two messages joined is the text
+
+#### Scenario: Pipeline: A part outside the text is an error
+- **GIVEN** a Telegram channel talking to a transport of the test, and a text of one message
+- **WHEN** `Send` is called with the part `1`, or with the part `-1`
+- **THEN** it returns an error that names the part and the count of messages, and posts nothing
 
 ### Requirement: The value Inbound
 `internal/channel` SHALL declare `Inbound`, what arrives from a channel. Its identifier is the platform's own
