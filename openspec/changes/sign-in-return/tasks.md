@@ -100,5 +100,5 @@ added.
 
 ## Workflow follow-up
 
-- Archive after `connector-faults`, `connector-outcome` and `pipeline-trust`, once the owner accepts the change on
+- Archive after `connector-faults`, `connector-outcome`, `pipeline-trust` and `ports-true`, once the owner accepts the change on
   production.

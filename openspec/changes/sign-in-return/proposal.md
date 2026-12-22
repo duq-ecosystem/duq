@@ -101,8 +101,8 @@ None.
 
 ## Requirements of open changes this change builds on
 
-`connector-outcome` and `pipeline-trust` (merged, not archived) and `connector-faults` are archived before this
-change. `pipeline-trust` already reads no `DUQ_PUBLIC_PORT` in `The variables the installer reads and where its
+`connector-outcome`, `pipeline-trust` and `ports-true` (merged, not archived) and `connector-faults` are archived
+before this change. `pipeline-trust` already reads no `DUQ_PUBLIC_PORT` in `The variables the installer reads and where its
 commands work`, which this change leaves as it is.
 
 | Capability | Requirement | Latest text in |
@@ -111,6 +111,7 @@ commands work`, which this change leaves as it is.
 | `connector-sign-in` | `A sign-in link is good for a bounded time` | `connector-outcome` (MODIFIED) |
 | `connector-sign-in` | `The sign-ins under way are one value of the manager` | `connector-outcome` (MODIFIED) |
 | `architecture` | `The callback of a sign-in is the HTTP adapter's` | `connector-outcome` (MODIFIED) |
+| `install` | `The packages internal/provision and internal/publicaddress` | `ports-true` (MODIFIED) |
 
 Every other requirement is written from `openspec/specs/`. The code this change is written on is `master` with
 `connector-outcome` implemented: the notice of a sign-in's end, `connectors.RefusalError`, the callback that passes

@@ -43,8 +43,8 @@ a service `compose.yaml` no longer names is removed.
 
 `internal/provision` SHALL hold the use cases of the commands the installer runs in a container: the status and the
 keeping of a channel's credential, the keeping of a node's key, and the sign-in repeated after a refusal. It SHALL
-import the standard library, `internal/secrets`, `internal/nodes` and `internal/engine/adapter`; `cmd/duq` alone
-imports it.
+import the standard library, `internal/secrets`, `internal/nodes` and `internal/engine/adapter`, and only `cmd/duq`
+and the tests of `internal/engine/native` SHALL import it.
 
 #### Scenario: Pipeline: The core imports nothing of the installer
 - **WHEN** the linter runs over the repository
