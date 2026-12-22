@@ -17,4 +17,4 @@
 
 ## 4. Production
 
-- [ ] 4.1 Deploy and verify on the production installation the scenario `The owner switches the engine and back`
+- [x] 4.1 Deploy and verify on the production installation the scenario `The owner switches the engine and back`
