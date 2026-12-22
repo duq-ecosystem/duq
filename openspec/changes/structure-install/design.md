@@ -77,8 +77,11 @@ No change in flight covers these; each has a task.
   registry port and no tag loses its repository. `duq deploy` refuses a `DUQ_IMAGE` that does not end in `:<tag>`,
   naming the variable.
 - **G-8** The tests repeat themselves in `internal/install/screen`, `internal/node` and `internal/nodes/link`. They
-  are cut: one reader of the emulated screen in place of three copies, one joined pair of link and node for both
-  packages' tests, tables in place of a test per case.
+  are cut: one reader of the emulated screen in place of three copies, the real node joined to the real link in the
+  tests of `internal/node`, the link's own tests serving a node's service that tells them each step of the link, and
+  the node's a tunnel service where the link cannot give the case, tables in place of a test per case. A pair shared
+  by both packages' tests would be a package, not a test file, importing an adapter and an application, which `A-3`
+  forbids.
 - **G-9** `.golangci.yaml` has no strict rule for `internal/install/compose`, `internal/provision`,
   `internal/publicaddress`, `internal/node` and `internal/nodes/link`, and the rule of `cmd/duq-node` is lax. Each
   gets the allow list of its requirement, and each is added to the rule `unnamed` of `linter-cover`.
