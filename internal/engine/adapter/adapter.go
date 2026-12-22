@@ -46,6 +46,15 @@ type Config struct {
 	Provider Provider
 }
 
+// KeptSecret returns the secret the sign-in handed to Duq; without a kept one the engine is signed out.
+func (c Config) KeptSecret(ctx context.Context) (string, error) {
+	secret, ok, err := c.Credentials.Load(ctx)
+	if err == nil && !ok {
+		err = engine.ErrSignedOut
+	}
+	return secret, err
+}
+
 // Place is where a vendor's runtime is.
 type Place struct {
 	// Command is the absolute path of the runtime's executable.
@@ -91,6 +100,38 @@ type RefusalError struct {
 func (r RefusalError) Error() string { return r.Err.Error() }
 
 func (r RefusalError) Unwrap() error { return r.Err }
+
+// Secret is the sign-in by a secret the owner gives Duq's question: a key or a token.
+type Secret struct {
+	// Question is what the owner is asked.
+	Question string
+	// Form returns the secret of the owner's answer, or the error of an answer that has not the form of one; nil for a
+	// secret that is the answer as it is.
+	Form func(answer string) (string, error)
+	// Check asks the runtime or the provider whether it accepts the secret; a secret it refuses is a RefusalError.
+	Check func(ctx context.Context, secret string) error
+}
+
+// Login runs one attempt in the dialogue d: it asks the owner the question and, within the dialogue's check, checks
+// the secret of the answer and keeps one that is accepted in cfg.Credentials. An answer without the form of a secret
+// ends the attempt with a RefusalError before anything is checked.
+func (s Secret) Login(ctx context.Context, cfg Config, d Dialogue) error {
+	secret, err := d.Ask(ctx, s.Question)
+	if err != nil {
+		return err
+	}
+	if s.Form != nil {
+		if secret, err = s.Form(secret); err != nil {
+			return RefusalError{Err: err}
+		}
+	}
+	return d.Check(ctx, func(ctx context.Context) error {
+		if err := s.Check(ctx, secret); err != nil {
+			return err
+		}
+		return cfg.Credentials.Save(ctx, secret)
+	})
+}
 
 // Setup is what the installer needs to set the adapter's runtime up.
 type Setup struct {
