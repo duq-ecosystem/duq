@@ -33,14 +33,14 @@ its tools as it keeps any server's.
 
 #### Scenario: Pipeline: The first package Duq can run is chosen
 - **GIVEN** an entry with the packages `mcpb`, `npm` and `pypi`, in that order, all stdio
-- **WHEN** it is read from the registry
-- **THEN** its package is the `pypi` one
+- **WHEN** it is connected
+- **THEN** the kept connector's package is the `pypi` one
 
 #### Scenario: Pipeline: A package Duq cannot run is not offered
 - **GIVEN** entries without a remote whose only package is `mcpb` or `oci`, speaks `streamable-http`, or has a required
   argument without a value
-- **WHEN** the registry is searched
-- **THEN** none of them is returned
+- **WHEN** `connectors_search` is called with a query that matches each of them
+- **THEN** none of them has a line
 
 #### Scenario: Pipeline: A server with an address is connected by its address
 - **GIVEN** an entry with a `streamable-http` remote and an npm package
@@ -112,7 +112,7 @@ a declared value SHALL be given with it. No value SHALL appear in the journal or
 #### Scenario: A package server that needs a key is connected after the key
 - **GIVEN** the production installation and a server of the registry published as a package with one required
   secret variable
-- **WHEN** the owner has Duq connect it, gives a real key in the client, and asks for something its tools
+- **WHEN** the owner has Duq connect it, gives a real key as Duq asks for it, and asks for something its tools
   answer
 - **THEN** Duq first asks for the key, then answers that the server is connected, and its tool answers
 
@@ -141,3 +141,15 @@ Removing a package server SHALL end its process and delete its secret.
 - **GIVEN** a connected package server `notes` with an open session
 - **WHEN** it is removed
 - **THEN** the session is closed, and the secret `connector/notes` is gone
+
+### Requirement: The configuration of local-connectors
+
+The core SHALL read `DUQ_CONNECTORS_DIR`, an absolute path, the directory of the caches of npm and uv and the
+working directory of a package server's process, and `DUQ_CONNECTORS_START_TIMEOUT`, in seconds above zero, the
+bound of a process's start. Neither has a default in code: the core SHALL NOT start without one of them or with a
+refused value, and its error SHALL name the variable.
+
+#### Scenario: Pipeline: A wrong variable of the package servers stops the core
+- **WHEN** the core is started without `DUQ_CONNECTORS_DIR`, with `DUQ_CONNECTORS_DIR` equal to `connectors`, and
+  with `DUQ_CONNECTORS_START_TIMEOUT` equal to `0`
+- **THEN** each start fails, and its error names the variable
