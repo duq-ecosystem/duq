@@ -206,6 +206,7 @@ func (p program) core(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	defer s.signIns.Close()
 	return errors.Join(s.run(ctx, p.open.listen, addresses{http: cfg.HTTPAddr, nodes: cfg.NodesAddr, public: cfg.Addr}), s.engine.Close())
 }
 

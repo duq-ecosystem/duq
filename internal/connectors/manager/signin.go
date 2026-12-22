@@ -10,9 +10,12 @@ import (
 
 // SignIns are the sign-ins to MCP servers under way, kept in memory only, each ended when the core stops.
 type SignIns struct {
-	// run is the context the core runs in: every sign-in runs in a context made of it.
-	run context.Context //nolint:containedctx // the core's run, given once, outlives every request that begins a sign-in.
-	mu  sync.Mutex
+	// run is the context made of the core's that every sign-in runs in, and stop ends it.
+	run  context.Context //nolint:containedctx // the core's run, given once, outlives every request that begins a sign-in.
+	stop context.CancelFunc
+	// running waits for the goroutine of every sign-in.
+	running sync.WaitGroup
+	mu      sync.Mutex
 	// states holds, by the state of its link, where the callback of a sign-in under way gives what it was sent.
 	states map[string]chan callback
 	// under holds the sign-in under way of a connector, by the connector's name.
@@ -25,9 +28,17 @@ type callback struct {
 	err           error
 }
 
-// NewSignIns returns the sign-ins of the core that runs in run, each ended, telling nothing, when run ends.
+// NewSignIns returns the sign-ins of the core that runs in run, each ended, telling nothing, when run ends or the
+// sign-ins are closed.
 func NewSignIns(run context.Context) *SignIns {
-	return &SignIns{run: run, states: map[string]chan callback{}, under: map[string]*signIn{}}
+	run, stop := context.WithCancel(run)
+	return &SignIns{run: run, stop: stop, states: map[string]chan callback{}, under: map[string]*signIn{}}
+}
+
+// Close ends every sign-in under way and returns after the last ended.
+func (s *SignIns) Close() {
+	s.stop()
+	s.running.Wait()
 }
 
 // signIn is one sign-in under way.
@@ -189,7 +200,7 @@ func calling(c connectors.Connector) signInFor {
 func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor) (string, error) {
 	p, signing, started := m.signIns.join(c.Name)
 	if started {
-		go m.signIn(signing, c, f, p) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
+		m.signIns.running.Go(func() { m.signIn(signing, c, f, p) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	}
 	select {
 	case <-p.ready:

@@ -9,7 +9,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   place of renewal, which replaces the map of places by connector
 - [x] 1.3 `Pipeline: A renewal is given the grant kept last and keeps what it returns`, as the delta restates it;
   D-9: `Renew` loses the comparison, and `countedPut` is deleted
-- [ ] 1.4 `Pipeline: The core's stop waits for a sign-in under way` of `architecture`; D-2: `SignIns.Close`, and
+- [x] 1.4 `Pipeline: The core's stop waits for a sign-in under way` of `architecture`; D-2: `SignIns.Close`, and
   its call in `cmd/duq/core.go`
 - [ ] 1.5 `Pipeline: A renewal the store fails is the call's error`, against the client of the servers; D-3: the
   promise of the port (a regression test: it may pass at once)
