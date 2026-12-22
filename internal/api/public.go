@@ -61,10 +61,10 @@ func callback(signIns SignIns) http.HandlerFunc {
 	}
 }
 
-// page answers the owner's browser with the status and the text; the recorder logs a failed write.
+// page answers the owner's browser with the status and the text; withRequestID logs a failed write.
 func page(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	io.WriteString(w, text) //nolint:errcheck,gosec // the recorder logs a failed write; G705: plain text the browser does not sniff.
+	io.WriteString(w, text) //nolint:errcheck,gosec // withRequestID logs a failed write; G705: plain text the browser does not sniff.
 }
