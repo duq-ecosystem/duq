@@ -39,7 +39,8 @@ connects to Duq by MCP or by A2A.
   `internal/channel/adapter`). Application: `internal/agent`, the use cases;
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
   `internal/discovery`, the discovery of tools over the port `tools`; `internal/node`, the node's application, which
-  `cmd/duq-node` runs. What two applications share lies in a package of its own that they alone import
+  `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host`, which
+  `cmd/duq-node` alone imports. A package that takes a port takes the port's interface and declares no copy of it. What two applications share lies in a package of its own that they alone import
   (`internal/toolschema`, the check of a tool's arguments). What the core's side of the nodes' tunnel and the node
   share of its protocol lies in a package of its own that they alone import (`internal/tunnel`, the metadata a node
   opens its tunnel with). What the programs and the installer that starts them agree on lies in one package that
@@ -56,7 +57,7 @@ connects to Duq by MCP or by A2A.
   configuration, build adapters and hand them to the application, and hold no use case; where an engine's sign-in is
   kept is decided in one function of `cmd/duq`. `internal/install` and `internal/provision` are composition helpers of
   `cmd/duq`: the installer reaches the environment and the network only through its options, and `internal/provision`
-  keeps what the core's commands keep for an installation in the store it is given. `internal/publicaddress` is the
+  holds the use cases of `duq credential`, `duq node` and `duq login`. `internal/publicaddress` is the
   rule of a public address, which `cmd/duq` and `internal/install` share.
 - **A-3** Imports, as the depguard rules of `.golangci.yaml` hold them; those rules are the one list of what each
   package imports, and no document repeats it. Every package under `internal/` and `cmd/` but `internal/gen`, the
@@ -70,16 +71,18 @@ connects to Duq by MCP or by A2A.
     `internal/channel/adapter`) is imported only by the adapters and what they share, their registries,
     `internal/credentials/*`, `internal/install`, `internal/provision` and `cmd/duq`. Nothing imports a `cmd` package.
   - The ports, `internal/dialog`, `internal/approval`, `internal/agent`, `internal/connectors/manager`,
-    `internal/discovery` and `internal/node` reach nothing of the machine: none imports `net`, `net/http`, `os`,
+    `internal/discovery`, `internal/node`, `internal/pairing`, `internal/command/enginecommand` and
+    `internal/toolschema` reach nothing of the machine: none imports `net`, `net/http`, `os`,
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
   - `internal/gen` and gRPC are imported only by the adapters of a gRPC service (`internal/engine/remote`,
     `internal/nodes/link`), by the node's application (`internal/node`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
-  - Test files may import anything, but `os/exec` and `testcontainers-go` only in `test/integration` and
-    `test/compose`, and a test of the application (`internal/agent`) no package below a port but the port's
-    `<port>test`: it runs the application on the ports in memory. The tests of a composition root build it of the
-    real adapters, as the program does.
+  - Every rule holds for test files as well: a package imported only by some is imported only by them in a test, but
+    in `test/integration` and `test/compose`, which import anything. A unit test imports neither `os/exec`,
+    `testcontainers-go`, `github.com/jackc/pgx` nor `database/sql`, and opens no listener and no connection. The
+    tests of a composition root call the function its `main` calls, given the ports in memory and the transports of
+    the test.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, and the stream a
@@ -104,7 +107,8 @@ connects to Duq by MCP or by A2A.
   person.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
-  cache the adapter manages. No code outside an adapter depends on a specific runtime; switching the runtime is a
+  cache the adapter manages; its identifier is an opaque text the port returns and takes back, kept by the
+  application in the journal and read by no code outside the adapter. No code outside an adapter depends on a specific runtime; switching the runtime is a
   configuration change. Engines: the Antigravity CLI and Claude, driven through the Claude Code CLI, by subscription;
   the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are
   switched off.
