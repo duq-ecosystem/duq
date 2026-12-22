@@ -76,8 +76,8 @@ owner's `Approve`. It SHALL read the server's tools over MCP and keep the server
 
 #### Scenario: Pipeline: A call with wrong arguments does nothing and names them
 - **WHEN** `connectors_connect` is called with `{"name":"context7"}`, and with `{"server":""}`
-- **THEN** each text begins with `connectors_connect takes server;`, the first names the unknown `name`, and neither
-  the registry nor a server is asked
+- **THEN** each text begins with `connectors_connect: `, the first names the unknown `name`, and neither the registry
+  nor a server is asked
 
 #### Scenario: Pipeline: The managing tools carry their marks
 - **WHEN** the tools are listed with no connector
