@@ -168,8 +168,8 @@ func markAt(s string, span bool) string {
 	return ""
 }
 
-// thinkingParagraph returns the latest paragraph of the reasoning that has words, paragraphs being separated by an empty
-// line, without the white space around it.
+// thinkingParagraph returns the latest paragraph of the reasoning that has words, paragraphs being separated by an
+// empty line, without the white space around it.
 func thinkingParagraph(reasoning string) string {
 	paragraphs := strings.Split(reasoning, "\n\n")
 	for i := len(paragraphs) - 1; i >= 0; i-- {
