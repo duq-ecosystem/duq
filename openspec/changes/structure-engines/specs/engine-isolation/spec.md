@@ -100,15 +100,40 @@ server from the agent file alone.
   the agent file, and the third names none
 
 ### Requirement: The Antigravity engine allows only the tools Duq offers
-To a permission request of the runtime the adapter SHALL answer `allow once` only for a tool the step offers
-through Duq's MCP server, and `reject once` for every other. A step that ends without text after a rejection SHALL
-fail with `engine.ErrToolRejected`.
+The adapter SHALL answer a permission request `allow once` only for a call of a tool the step offers, and
+`reject once` for every other. A call is of an offered tool when it is `call_mcp_tool` whose input names the server
+`duq` and the tool, or its name is the tool's behind `mcp__duq__`, `mcp_duq_` or `duq/`. A step that ends without
+text after a rejection SHALL fail with `engine.ErrToolRejected`.
 
 #### Scenario: Pipeline: A built-in tool of the runtime is rejected
 - **GIVEN** a prompt of the adapter that offers the tool `read_note`
 - **WHEN** the runtime asks permission for `call_mcp_tool` of the server `duq` and the tool `read_note`, and for
   its own tool `run_command`
 - **THEN** the first is answered with the option of the kind `allow_once` and the second with `reject_once`
+
+#### Scenario: Pipeline: A tool of Duq named behind the server's prefix is allowed when offered
+- **GIVEN** a prompt of the adapter that offers the tool `read_note`
+- **WHEN** the runtime asks permission for `mcp__duq__read_note`, `mcp_duq_read_note` or `duq/read_note`, and for
+  `mcp__duq__delete_note`, `mcp_duq_delete_note` or `duq/delete_note`
+- **THEN** each of the first three is allowed and the step succeeds with the call of `read_note`, and each of the
+  last three is rejected and the step fails with `engine.ErrToolRejected`
+
+#### Scenario: Owner lists the connectors on the Antigravity engine
+- **GIVEN** the production installation on `antigravity`
+- **WHEN** the owner asks Duq in Telegram to list the connected servers
+- **THEN** Duq answers with the list of `connectors_list`, not `Turn failed: the model tried to use a tool Duq did
+  not offer.`
+
+### Requirement: The Antigravity engine logs the name of a tool it rejects
+Each permission request the adapter answers with `reject once` SHALL be logged, through the adapter's logger, at the
+level warn as `tool rejected` with the attribute `tool`, the name of the call, and none of its arguments, so that the
+form in which the runtime names a call is seen in the core's log.
+
+#### Scenario: Pipeline: A rejected tool is logged by its name
+- **GIVEN** a prompt of the adapter that offers the tool `read_note`
+- **WHEN** the runtime asks permission for `mcp__other__read_note` with the input `{"path":"a.md"}`
+- **THEN** the adapter logs one record at the level warn, `tool rejected`, whose only attribute is `tool` with the
+  value `mcp__other__read_note`
 
 ### Requirement: The Antigravity engine names the failures of the runtime
 A session request the runtime answers with the code -32000 SHALL fail the step with the signed-out error and stop
