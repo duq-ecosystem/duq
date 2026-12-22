@@ -450,7 +450,7 @@ func TestPipelineSendingANewMessageClearsTheOldCardAndTellsTheModelTheOwnerDidNo
 
 // unresolvable is a channel whose removal of a card's buttons fails with err, unrecorded.
 type unresolvable struct {
-	*channeltest.Channel
+	cards
 	err error
 }
 
@@ -460,7 +460,7 @@ func TestPipelineACardThatCannotBeEditedIsClosedByTheOwnersNextMessage(t *testin
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
-		p := parts(t, unresolvable{Channel: ch, err: errors.New("E")})
+		p := parts(t, unresolvable{cards: ch, err: errors.New("E")})
 		logged := logs(&p)
 		asked(t, p.Journal, "1-1", `{"path":"old.md"}`, "m7")
 		stop := running(t, p)
@@ -478,6 +478,45 @@ func TestPipelineACardThatCannotBeEditedIsClosedByTheOwnersNextMessage(t *testin
 		}
 		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+	})
+}
+
+// unsendable is a channel whose send of a card fails with err, unrecorded.
+type unsendable struct {
+	cards
+	err error
+}
+
+func (c unsendable) SendApproval(context.Context, string, channel.ApprovalCard) (string, error) {
+	return "", c.err
+}
+
+func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		mem := deleteNote(tools.Result{}, nil)
+		p := parts(t, unsendable{cards: ch, err: errors.New("E")})
+		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if req.Messages[len(req.Messages)-1].Text() == "one" {
+				return callingDeleteNote("Waiting.").Step(ctx, req)
+			}
+			return enginetest.Answer("ok")(ctx, req)
+		})
+		p.Gate, p.Engine = approval.NewGate(mem), eng
+
+		serve(t, p, ch, message("one", "one"), message("two", "two"))
+
+		if len(mem.Calls()) != 0 || len(data(t, p.Journal, approvalShown)) != 0 {
+			t.Errorf("delete_note was called %+v and the journal holds the cards shown %s; want neither", mem.Calls(), data(t, p.Journal, approvalShown))
+		}
+		if got, want := data(t, p.Journal, approvalDecided), []string{`{"id":"4-1","status":"unshown","error":"E"}`}; !slices.Equal(got, want) {
+			t.Errorf("the journal stores the decisions %s; want %s", got, want)
+		}
+		notice := `[unshown approval for delete_note ({"path":"old.md"}): the confirmation prompt could not be shown to the owner: E; the action did not run]`
+		if requests := eng.Requests(); len(requests) != 2 || !slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
+			t.Errorf("the engine was asked %+v; want the call for two to hold %q", requests, notice)
 		}
 	})
 }

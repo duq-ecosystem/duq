@@ -58,7 +58,7 @@ func (t *turn) messageSeen() dialog.Message {
 // of an approved call, its outcome, or that it was cut off when it was started and has no outcome.
 func (t *turn) approvalNotice() dialog.Message {
 	d := t.decided
-	if d.status == rejected {
+	if t.status == rejected {
 		return dialog.TextMessage(dialog.User, fmt.Sprintf("[rejected tool %s (%s): the owner declined this action]", d.Tool, string(d.Arguments)))
 	}
 	outcome, content := "interrupted", "The core stopped while this call ran and its outcome was not recorded: the action may have run or not. It was not run again."
