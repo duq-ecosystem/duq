@@ -168,7 +168,7 @@ func writeEnv(t *testing.T, dir string, values map[string]string) {
 		text.WriteString(key + "=" + values[key] + "\n")
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(text.String()), 0o600); err != nil {
-		t.Fatal(err)
+		t.Fatalf("WriteFile(.env) = %v; want nil", err)
 	}
 }
 
@@ -177,7 +177,7 @@ func env(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, ".env")) //nolint:gosec // G304: a file of the test's own directory.
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ReadFile(.env) = %v; want the variables", err)
 	}
 	return parse(string(data))
 }

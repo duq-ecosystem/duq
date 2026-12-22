@@ -27,13 +27,13 @@ func TestAnEmptyAddressAsksNothingMore(t *testing.T) {
 	t.Parallel()
 	values, printed, err := installed(t, with(installation(provider), "DUQ_PUBLIC_EDGE", "true"), "\n")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if values["DUQ_PUBLIC_URL"] != "" || values["DUQ_PUBLIC_EDGE"] != "false" {
-		t.Errorf("DUQ_PUBLIC_URL is %q and DUQ_PUBLIC_EDGE %q, want empty and false", values["DUQ_PUBLIC_URL"], values["DUQ_PUBLIC_EDGE"])
+		t.Errorf("DUQ_PUBLIC_URL after Run is %q and DUQ_PUBLIC_EDGE %q; want empty and false", values["DUQ_PUBLIC_URL"], values["DUQ_PUBLIC_EDGE"])
 	}
 	if printed != addressPrompt+"Duq is installed.\n" {
-		t.Errorf("printed %q, want the one question %q", printed, addressPrompt)
+		t.Errorf("Run printed %q; want the one question %q and the closing line", printed, addressPrompt)
 	}
 }
 
@@ -44,10 +44,10 @@ func TestADeploymentAsksNobodyAndKeepsTheInstallationWithoutAnAddress(t *testing
 	delete(existing, "DUQ_PUBLIC_EDGE")
 	values, _, err := installed(t, existing, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if url, ok := values["DUQ_PUBLIC_URL"]; !ok || url != "" || values["DUQ_PUBLIC_EDGE"] != "false" {
-		t.Errorf("DUQ_PUBLIC_URL is %q (%v) and DUQ_PUBLIC_EDGE %q, want empty and false", url, ok, values["DUQ_PUBLIC_EDGE"])
+		t.Errorf("DUQ_PUBLIC_URL after Run is %q (%v) and DUQ_PUBLIC_EDGE %q; want empty (true) and false", url, ok, values["DUQ_PUBLIC_EDGE"])
 	}
 }
 
@@ -55,13 +55,13 @@ func TestAnInstallationWithoutAnAddressIsAskedAtTheNextRun(t *testing.T) {
 	t.Parallel()
 	values, printed, err := installed(t, installation(provider), "https://duq.example\n2\n")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if values["DUQ_PUBLIC_URL"] != "https://duq.example" {
-		t.Errorf("DUQ_PUBLIC_URL is %q, want https://duq.example", values["DUQ_PUBLIC_URL"])
+		t.Errorf("DUQ_PUBLIC_URL after Run is %q; want %q", values["DUQ_PUBLIC_URL"], "https://duq.example")
 	}
 	if strings.Count(printed, addressPrompt) != 1 || strings.Count(printed, edgePrompt) != 1 || strings.Count(printed, "?") != 1 {
-		t.Errorf("printed %q, want the question of the address and the question of the edge once each and no other", printed)
+		t.Errorf("Run printed %q; want the question of the address and the question of the edge once each and no other", printed)
 	}
 }
 
@@ -70,10 +70,10 @@ func TestAnInstallationWithAnAddressIsNotAsked(t *testing.T) {
 	existing := with(installation(provider), "DUQ_PUBLIC_URL", "https://duq.example", "DUQ_PUBLIC_EDGE", "true")
 	values, printed, err := installed(t, existing, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if strings.Contains(printed, "?") || values["DUQ_PUBLIC_URL"] != "https://duq.example" || values["DUQ_PUBLIC_EDGE"] != "true" {
-		t.Errorf("printed %q, DUQ_PUBLIC_URL %q, DUQ_PUBLIC_EDGE %q; want nothing asked and both kept", printed,
+		t.Errorf("Run printed %q and wrote DUQ_PUBLIC_URL %q, DUQ_PUBLIC_EDGE %q; want nothing asked and both kept", printed,
 			values["DUQ_PUBLIC_URL"], values["DUQ_PUBLIC_EDGE"])
 	}
 }
@@ -82,7 +82,7 @@ func TestAChoiceThatIsNeitherTrueNorFalseStopsTheInstaller(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(provider), "DUQ_PUBLIC_URL", "https://duq.example", "DUQ_PUBLIC_EDGE", "yes")
 	if _, _, err := installed(t, existing, ""); err == nil || !strings.Contains(err.Error(), "DUQ_PUBLIC_EDGE") {
-		t.Errorf("the installer ends with %v, want an error that names DUQ_PUBLIC_EDGE", err)
+		t.Errorf("Run with DUQ_PUBLIC_EDGE=yes = %v; want an error that names DUQ_PUBLIC_EDGE", err)
 	}
 }
 
@@ -90,10 +90,10 @@ func TestAnAddressThatIsNotOneIsAskedForAgain(t *testing.T) {
 	t.Parallel()
 	values, printed, err := installed(t, installation(provider), "duq.example\nhttps://duq.example/x\nhttps://duq.example\n1\n")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if got := strings.Count(printed, addressPrompt); got != 3 || values["DUQ_PUBLIC_URL"] != "https://duq.example" {
-		t.Errorf("the address was asked %d times and DUQ_PUBLIC_URL is %q, want 3 and https://duq.example", got, values["DUQ_PUBLIC_URL"])
+		t.Errorf("Run asked the address %d times and wrote DUQ_PUBLIC_URL %q; want 3 and %q", got, values["DUQ_PUBLIC_URL"], "https://duq.example")
 	}
 }
 
@@ -101,13 +101,13 @@ func TestTheOwnersWebServerIsToldWhereToForward(t *testing.T) {
 	t.Parallel()
 	values, printed, err := installed(t, installation(provider), "https://duq.example\n2\n")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if want := edgePrompt + "Forward https://duq.example/oauth/ to http://127.0.0.1:8081\n"; !strings.Contains(printed, want) {
-		t.Errorf("printed %q, want %q", printed, want)
+		t.Errorf("Run printed %q; want it to hold %q", printed, want)
 	}
 	if values["DUQ_PUBLIC_EDGE"] != "false" || strings.Contains(values["COMPOSE_PROFILES"], "edge") {
-		t.Errorf("DUQ_PUBLIC_EDGE is %q and COMPOSE_PROFILES %q, want false and no edge", values["DUQ_PUBLIC_EDGE"], values["COMPOSE_PROFILES"])
+		t.Errorf("DUQ_PUBLIC_EDGE after Run is %q and COMPOSE_PROFILES %q; want false and no edge", values["DUQ_PUBLIC_EDGE"], values["COMPOSE_PROFILES"])
 	}
 }
 
@@ -115,11 +115,11 @@ func TestTheEdgeIsInTheStackWhenDuqServesTheAddress(t *testing.T) {
 	t.Parallel()
 	values, _, err := installed(t, installation(withRuntime), "https://duq.example\n1\n")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v; want nil", err)
 	}
 	if values["COMPOSE_PROFILES"] != "runtime,edge" || values["DUQ_PUBLIC_HOST"] != "duq.example" ||
 		values["DUQ_PUBLIC_EDGE"] != "true" {
-		t.Errorf("COMPOSE_PROFILES is %q, DUQ_PUBLIC_HOST %q and DUQ_PUBLIC_EDGE %q, want runtime,edge, duq.example and true",
+		t.Errorf("COMPOSE_PROFILES after Run is %q, DUQ_PUBLIC_HOST %q and DUQ_PUBLIC_EDGE %q; want runtime,edge, duq.example and true",
 			values["COMPOSE_PROFILES"], values["DUQ_PUBLIC_HOST"], values["DUQ_PUBLIC_EDGE"])
 	}
 }
