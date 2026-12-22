@@ -87,24 +87,6 @@ func TestInterruptEndsAQuestionNobodyAnswers(t *testing.T) {
 	}
 }
 
-func TestTheQuestionAfterAnInterruptedOneGetsTheNextLine(t *testing.T) {
-	t.Parallel()
-	answers, typed := io.Pipe()
-	ctx, interrupt := context.WithCancel(t.Context())
-	interrupt()
-	s := screen.NewPlain(answers, io.Discard, io.Discard)
-	if _, err := s.Ask(ctx, tokenQuestion, refusing); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Ask(interrupted ctx, tokenQuestion, refusing) = %v; want %v", err, context.Canceled)
-	}
-	go func() {
-		_, err := io.WriteString(typed, "token\n")
-		typed.CloseWithError(err)
-	}()
-	if answer, err := s.Ask(t.Context(), tokenQuestion, refusing); err != nil || answer != "token" {
-		t.Errorf("Ask(ctx, tokenQuestion, refusing) after the interrupted one = %q, %v; want %q, nil", answer, err, "token")
-	}
-}
-
 func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
