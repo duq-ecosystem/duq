@@ -51,7 +51,7 @@ func (p program) installation(dir string) (install.Options, error) {
 	}
 	display := screen.Measure(p.in, p.out, p.environ)
 	return install.Options{
-		Dir: dir, Env: p.env, Home: home,
+		Dir: dir, Env: p.env, Home: home, Terminal: display.Terminal,
 		Screen:       screen.For(display, p.in, p.out, p.err, p.environ),
 		Stack:        compose.Stack{Host: p.host(dir), In: p.in, Terminal: display.Terminal},
 		Machine:      compose.Machine{Host: p.host(dir)},

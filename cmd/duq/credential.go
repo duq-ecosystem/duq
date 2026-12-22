@@ -10,15 +10,32 @@ import (
 	"github.com/duq-ecosystem/duq/internal/provision"
 )
 
-// credentialCommand declares the flag --status of the command credential.
+// credentialCommand declares the flags --status and --accepted of the command credential.
 func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) error {
-	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when the credential is kept and the platform accepts it, with 3 when it is not, and with 2 on an error")
+	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when a credential is kept, with 3 when none is, and with 2 on an error")
+	accepted := flags.Bool(programs.AcceptedFlag, false, "exit with 0 when the platform accepts the kept credential, with 3 when none is kept or it refuses, and with 2 on an error")
 	return func(ctx context.Context) error {
-		if *status {
+		switch {
+		case *status:
+			return exitStatus(p.credentialKept(ctx))
+		case *accepted:
 			return exitStatus(p.credentialAccepted(ctx))
 		}
 		return p.keepCredential(ctx)
 	}
+}
+
+// credentialKept reports whether the store of secrets keeps a credential of the default channel. It asks no platform.
+func (p program) credentialKept(ctx context.Context) (kept bool, err error) {
+	name, _, err := p.channelAdapter()
+	if err != nil {
+		return false, err
+	}
+	err = p.withStore(ctx, func(db database) error {
+		_, kept, err = provision.Credential(ctx, db.secrets, name)
+		return err
+	})
+	return kept, err
 }
 
 // credentialAccepted reports whether the credential of the default channel is kept and the platform accepts it.

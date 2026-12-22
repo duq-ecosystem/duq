@@ -21,11 +21,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// loginCommand declares the flag --status of the command login.
+// loginCommand declares the flags --status and --accepted of the command login.
 func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
-	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when the runtime is signed in, with 3 when it is not, and with 2 on an error")
+	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when the engine's sign-in is kept, with 3 when it is not, and with 2 on an error or for an engine that keeps none")
+	accepted := flags.Bool(programs.AcceptedFlag, false, "exit with 0 when the engine's runtime or provider answers that it is signed in, with 3 when it is not, and with 2 on an error")
 	return func(ctx context.Context) error {
-		if *status {
+		switch {
+		case *status:
+			return exitStatus(p.signInKept(ctx))
+		case *accepted:
 			return exitStatus(p.signedIn(ctx))
 		}
 		return p.login(ctx)
@@ -58,7 +62,22 @@ func (p program) login(ctx context.Context) error {
 	}), engineCfg.Place)
 }
 
-// signedIn reports whether the configured engine's runtime is signed in.
+// signInKept reports whether the sign-in of the configured engine is kept. It asks neither a runtime nor a provider,
+// and an engine whose adapter keeps nothing of its sign-in is an error.
+func (p program) signInKept(ctx context.Context) (bool, error) {
+	adapter, engineCfg, closeDatabase, err := p.configuredEngine(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer closeDatabase()
+	if !adapter.Credentials {
+		return false, fmt.Errorf("%s: the engine keeps no sign-in", environment.Name(func(c *EngineName) *string { return &c.Engine }))
+	}
+	_, kept, err := engineCfg.Credentials.Load(ctx)
+	return kept, runtimeError(err, engineCfg.Place)
+}
+
+// signedIn asks the adapter of the configured engine whether its runtime or its provider takes it as signed in.
 func (p program) signedIn(ctx context.Context) (bool, error) {
 	adapter, engineCfg, closeDatabase, err := p.configuredEngine(ctx)
 	if err != nil {

@@ -84,7 +84,8 @@ func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit
-// status 0 means signed in, 1 signed out, and any other is an error.
+// status 0 means signed in, 1 signed out, and any other is an error. The CLI verifies its saved credentials with its
+// provider, and ends with 1 as well when it could not reach it.
 func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	err := command(ctx, cfg, "login", "--status").Run()
 	var exitErr *exec.ExitError

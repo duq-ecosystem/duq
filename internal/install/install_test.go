@@ -102,6 +102,60 @@ func TestAKeptCredentialIsNotAsked(t *testing.T) {
 	}
 }
 
+// Pipeline: On a terminal the installer asks the platform and the engine. Pipeline: Without a terminal the installer
+// reads what Duq keeps.
+func TestOnlyOnATerminalTheInstallerAsksWhatIsAccepted(t *testing.T) {
+	t.Parallel()
+	for terminal, flag := range map[bool]string{true: "accepted", false: "status"} {
+		o, s := installer(t, installation(withRuntime), nil, "", &strings.Builder{})
+		o.Terminal = terminal
+		if err := install.Run(t.Context(), o); err != nil {
+			t.Fatalf("Run = %v; want nil", err)
+		}
+		want := []call{{kind: flag, args: "duq credential"}, {kind: "status", args: "duq pair"}, {kind: flag, args: "engine login"}}
+		asked := slices.DeleteFunc(slices.Clone(s.calls), func(c call) bool { return c.kind != "status" && c.kind != "accepted" })
+		if !slices.Equal(asked, want) {
+			t.Errorf("Run with a terminal %t asked %v; want %v", terminal, asked, want)
+		}
+	}
+}
+
+// Pipeline: A kept credential the platform refuses is asked again on a terminal.
+func TestAKeptCredentialThePlatformRefusesIsAskedAgainOnATerminal(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	o, s := installer(t, installation(provider), nil, "abc\n", &out)
+	o.Terminal, s.no = true, []string{"credential"}
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	if !slices.Contains(s.calls, call{kind: "accepted", args: "duq credential"}) ||
+		!slices.Contains(s.calls, call{kind: "core", args: "credential", stdin: "abc"}) || strings.Count(out.String(), "Chat token: ") != 1 {
+		t.Errorf("Run printed %q and ran %v; want the kept credential asked of the platform, the question once and "+
+			"the answer abc given to duq credential", out.String(), s.calls)
+	}
+}
+
+// Pipeline: An engine that keeps no sign-in is signed in on a terminal only.
+func TestAnEngineThatKeepsNoSignInIsSignedInOnATerminalOnly(t *testing.T) {
+	t.Parallel()
+	for _, terminal := range []bool{true, false} {
+		o, s := installer(t, installation(keepsNone), nil, "", &strings.Builder{})
+		withoutKeptSignIn(o.Engines)
+		o.Terminal, s.no = terminal, []string{"login"}
+		if err := install.Run(t.Context(), o); err != nil {
+			t.Fatalf("Run = %v; want nil", err)
+		}
+		asked := slices.Contains(s.calls, call{kind: "accepted", args: "engine login"})
+		signedIn := slices.Contains(s.calls, call{kind: "dialogue", args: "engine login"})
+		kept := slices.Contains(s.calls, call{kind: "status", args: "engine login"})
+		if asked != terminal || signedIn != terminal || kept {
+			t.Errorf("Run with a terminal %t ran %v; want the runtime asked and the sign-in run on a terminal only, "+
+				"and no status of a kept sign-in", terminal, s.calls)
+		}
+	}
+}
+
 func TestTheNodesKeyIsGivenOnTheStandardInput(t *testing.T) {
 	t.Parallel()
 	existing := installation(provider)

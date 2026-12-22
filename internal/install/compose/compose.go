@@ -62,9 +62,9 @@ func (s Stack) InCore(ctx context.Context, stdin string, args ...string) error {
 	return s.run(ctx, strings.NewReader(stdin), s.Out, s.Err, nil, "docker", oneOff(s.Dir, false, install.CoreService, args...)...)
 }
 
-// Status runs duq <command> --status in a new container of the service and reads its exit status as yes or no.
-func (s Stack) Status(ctx context.Context, service, command string, stdout, stderr io.Writer) (bool, error) {
-	return answer(s.run(ctx, nil, stdout, stderr, nil, "docker", oneOff(s.Dir, false, service, command, "--"+programs.StatusFlag)...))
+// Status runs duq <command> --<flag> in a new container of the service and reads its exit status as yes or no.
+func (s Stack) Status(ctx context.Context, service, command, flag string, stdout, stderr io.Writer) (bool, error) {
+	return answer(s.run(ctx, nil, stdout, stderr, nil, "docker", oneOff(s.Dir, false, service, command, "--"+flag)...))
 }
 
 // Dialogue runs duq <command> in a new container of the service on the installer's input and output, with a terminal

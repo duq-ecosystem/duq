@@ -30,10 +30,13 @@ type Options struct {
 	// Env looks a variable up in the environment.
 	Env func(string) (string, bool)
 	// Home is the home directory of the installing user.
-	Home    string
-	Screen  Screen
-	Stack   Stack
-	Machine Machine
+	Home string
+	// Terminal says whether the installer runs on a terminal, where its owner answers: only there does it ask a system
+	// outside Duq.
+	Terminal bool
+	Screen   Screen
+	Stack    Stack
+	Machine  Machine
 	// Engines and Channels are the engine and channel adapters by name.
 	Engines  map[string]engineadapter.Adapter
 	Channels map[string]channeladapter.Adapter
@@ -56,9 +59,9 @@ var ErrDialogueInterrupted = errors.New("the dialogue in the container was inter
 var errNoPairing = errors.New("the channel does not implement the pairing")
 
 // Run installs Duq into the install directory, or upgrades the installation there: it writes compose.yaml and .env,
-// hands the default channel's credential to the store of secrets when it keeps none the platform accepts, gives the
-// core the node's key, pairs the owner when there is none, signs the engine in when it is signed out, starts the stack
-// and installs the node. A command that fails ends it.
+// hands the default channel's credential to the store of secrets when it keeps none, or on a terminal none the
+// platform accepts, gives the core the node's key, pairs the owner when there is none, signs the engine in when it is
+// signed out, starts the stack and installs the node. A command that fails ends it.
 func Run(ctx context.Context, o Options) error {
 	if err := o.Screen.Header(); err != nil {
 		return err
@@ -69,7 +72,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	var s statuses
 	err = o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) (err error) {
-		s, err = readStatuses(ctx, o.Stack, engineService(cfg.engine), stdout, stderr)
+		s, err = readStatuses(ctx, o.Stack, cfg.engine, o.Terminal, stdout, stderr)
 		return err
 	})
 	if err != nil {
@@ -155,29 +158,39 @@ func configure(ctx context.Context, o Options) (configured, error) {
 	return configured{values: parseEnv(text), engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), text)
 }
 
-// statuses is what the stack holds before the installer acts: whether the store of secrets keeps a credential of the
-// default channel the platform accepts, whether an owner is paired, and whether the engine is signed in.
+// statuses is what the installer need not do: kept, a credential of the default channel need not be handed; owned, an
+// owner need not be paired; signedIn, the engine need not be signed in.
 type statuses struct {
 	kept, owned, signedIn bool
 }
 
-// readStatuses brings the database up and reads the statuses of the stack, the engine's asked in the service that
-// runs it: Docker Compose starts the database for the container of the core, which is asked whether the store of
-// secrets keeps a credential of the default channel the platform accepts and whether an owner is paired, and for the
-// container that runs the engine, which is asked whether it is signed in.
-func readStatuses(ctx context.Context, stack Stack, service string, stdout, stderr io.Writer) (s statuses, err error) {
-	if s.kept, err = stack.Status(ctx, CoreService, programs.Credential, stdout, stderr); err != nil {
+// readStatuses brings the database up and reads the statuses of the stack on the engine of adapter: Docker Compose
+// starts the database for the container of the core and for the container that runs the engine. On a terminal, the
+// one place where the installer asks a system outside Duq of what is kept, the credential and the sign-in are asked
+// with --accepted: the core asks the channel's platform, and the engine's adapter its runtime or its provider.
+// Without a terminal they are asked with --status, the facts Duq itself keeps, and the sign-in of an engine whose
+// adapter keeps none is neither asked nor run. Whether an owner is paired is a fact of the database in both.
+func readStatuses(ctx context.Context, stack Stack, adapter engineadapter.Adapter, terminal bool, stdout, stderr io.Writer) (s statuses, err error) {
+	flag := programs.StatusFlag
+	if terminal {
+		flag = programs.AcceptedFlag
+	}
+	if s.kept, err = stack.Status(ctx, CoreService, programs.Credential, flag, stdout, stderr); err != nil {
 		return s, err
 	}
-	if s.owned, err = stack.Status(ctx, CoreService, programs.Pair, stdout, stderr); err != nil {
+	if s.owned, err = stack.Status(ctx, CoreService, programs.Pair, programs.StatusFlag, stdout, stderr); err != nil {
 		return s, err
 	}
-	s.signedIn, err = stack.Status(ctx, service, programs.Login, stdout, stderr)
+	if !terminal && !adapter.Credentials {
+		s.signedIn = true
+		return s, nil
+	}
+	s.signedIn, err = stack.Status(ctx, engineService(adapter), programs.Login, flag, stdout, stderr)
 	return s, err
 }
 
-// handCredential hands the credential of the default channel of cfg to the store of secrets, unless it keeps one the
-// platform accepts.
+// handCredential hands the credential of the default channel of cfg to the store of secrets, unless kept, its status
+// of the step Database, is yes.
 func handCredential(ctx context.Context, o Options, cfg configured, kept bool) error {
 	if kept {
 		return nil

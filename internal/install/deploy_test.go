@@ -27,7 +27,7 @@ func TestAnInstallationThatNeedsItsOwnerIsRefusedWithNothingReplaced(t *testing.
 
 	err := install.Unattended(t.Context(), o, withRuntime)
 
-	want := "the installation needs its owner (credential kept: true, owner paired: true, engine signed in: false): " +
+	want := "the installation needs its owner (credential kept: true, owner paired: true, sign-in kept: false): " +
 		"run the install command on a terminal"
 	if err == nil || err.Error() != want {
 		t.Errorf("Unattended over a signed-out engine = %v; want %q", err, want)
@@ -66,5 +66,27 @@ func TestAQuestionThatCannotBeAskedEndsWithItsError(t *testing.T) {
 	}
 	if err := install.Unattended(t.Context(), o, "nothing"); err == nil || !strings.Contains(err.Error(), `unknown engine "nothing"`) {
 		t.Errorf("Unattended on an engine that is no adapter = %v; want an error that names it", err)
+	}
+}
+
+// Pipeline: A run without a terminal does not ask an engine that keeps no sign-in.
+func TestARunWithoutATerminalDoesNotAskAnEngineThatKeepsNoSignIn(t *testing.T) {
+	t.Parallel()
+	o, s := unattended(t, keepsNone)
+	withoutKeptSignIn(o.Engines)
+	s.no = []string{"login"}
+
+	if err := install.Unattended(t.Context(), o, keepsNone); err != nil {
+		t.Errorf("Unattended over an engine that keeps no sign-in = %v; want nil", err)
+	}
+	asked := []call{{kind: "status", args: "duq credential"}, {kind: "status", args: "duq pair"}}
+	if !reflect.DeepEqual(s.calls, asked) {
+		t.Errorf("Unattended ran %v; want the two statuses %v and nothing else", s.calls, asked)
+	}
+
+	s.no = []string{"pair"}
+	want := "the installation needs its owner (credential kept: true, owner paired: false): run the install command on a terminal"
+	if err := install.Unattended(t.Context(), o, keepsNone); err == nil || err.Error() != want {
+		t.Errorf("Unattended over an engine that keeps no sign-in, without an owner = %v; want %q", err, want)
 	}
 }
