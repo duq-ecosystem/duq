@@ -54,10 +54,10 @@ func (rt *runtime) Process() *process.Process { return rt.proc }
 // start starts the process with the agent file of system already written, and initializes the connection. The
 // process outlives ctx: it stops with the engine's Stop or Close.
 func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
-	cfg := e.cfg
+	cfg := e.Config
 	cmd := command(context.WithoutCancel(ctx), cfg,
 		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
-	proc, err := e.spawn(cmd, cfg.Log)
+	proc, err := e.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err
 	}

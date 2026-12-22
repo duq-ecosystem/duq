@@ -32,9 +32,6 @@ var (
 	ErrToolRejected = errors.New("the model tried to use a tool Duq did not offer.")
 )
 
-// ErrClosed is the error of a step on a closed engine. No caller steps after Close, so the owner is never shown it.
-var ErrClosed = errors.New("the engine is closed")
-
 // Request is one call of the model.
 type Request struct {
 	// System is the system text.
@@ -80,10 +77,11 @@ func Message(thought bool, reasoning, text string, toolParts ...dialog.Part) dia
 	return m
 }
 
-// Engine gives the model a context and returns its next message. The caller never runs two calls at once.
+// Engine gives the model a context and returns its next message. The caller never runs two calls at once, and none
+// after Close.
 type Engine interface {
 	// Step gives the model the context and returns its next message.
 	Step(ctx context.Context, req Request) (Reply, error)
-	// Close stops the runtime.
+	// Close stops what the engine holds: its runtime, or its connection.
 	Close() error
 }

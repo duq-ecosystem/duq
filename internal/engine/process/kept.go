@@ -3,12 +3,12 @@ package process
 import (
 	"context"
 	"errors"
-	"time"
-
-	"github.com/duq-ecosystem/duq/internal/engine/adapter"
+	"log/slog"
+	"os/exec"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/step"
 )
@@ -27,29 +27,28 @@ type Answer struct {
 	Session string
 }
 
-// Kept is what an adapter of a vendor's runtime is built on: the runtime kept between steps, started again when it has
-// exited or does not serve a step, and the bridge that offers a step's tools to it.
+// Kept is what an adapter of a vendor's runtime is built on: its configuration, the runtime kept between steps,
+// started again when it has exited or does not serve a step, and the bridge that offers a step's tools to it.
 type Kept[R Runtime] struct {
-	timeout time.Duration
+	// Config is the adapter's configuration.
+	Config adapter.Config
+	// Start starts a command of the runtime: process.Start, or in a test the test's process.
+	Start   func(*exec.Cmd, *slog.Logger) (*Process, error)
 	bridge  *mcpbridge.Bridge
 	runtime R
-	closed  bool
 }
 
-// NewKept returns the frame of the configuration that offers a step's tools through bridge, with no runtime started.
-func NewKept[R Runtime](cfg adapter.Config, bridge *mcpbridge.Bridge) *Kept[R] {
-	return &Kept[R]{timeout: cfg.Timeout, bridge: bridge}
+// NewKept returns the frame of the configuration whose bridge listen serves, with no runtime started.
+func NewKept[R Runtime](cfg adapter.Config, listen mcpbridge.Listen) *Kept[R] {
+	return &Kept[R]{Config: cfg, Start: Start, bridge: mcpbridge.New(cfg.Log, listen)}
 }
 
 // Run runs run within the timeout, with the tools of the request offered to the runtime and what the model writes
 // reported to the request's watcher, and returns the reply of what the model wrote, with the tool parts the calls of the
 // step recorded. A step that fails once the time limit or ctx has ended stops the runtime, so that the next step starts
-// another; an error the provider returned fails the step. A closed engine runs no step.
+// another; an error the provider returned fails the step.
 func (k *Kept[R]) Run(ctx context.Context, req engine.Request, run func(context.Context, mcpbridge.Offer, *step.Written) (Answer, error)) (engine.Reply, error) {
-	if k.closed {
-		return engine.Reply{}, engine.ErrClosed
-	}
-	return step.Timed(ctx, k.timeout, func(ctx context.Context) (engine.Reply, error) {
+	return step.Timed(ctx, k.Config.Timeout, func(ctx context.Context) (engine.Reply, error) {
 		offer, err := k.bridge.Offer(ctx, req.Tools)
 		if err != nil {
 			return engine.Reply{}, err
@@ -93,8 +92,7 @@ func (k *Kept[R]) Stop() error {
 	return p.Stop()
 }
 
-// Close stops the kept runtime and the bridge; a closed engine runs no step.
+// Close stops the kept runtime and the bridge.
 func (k *Kept[R]) Close() error {
-	k.closed = true
 	return errors.Join(k.Stop(), k.bridge.Close())
 }
