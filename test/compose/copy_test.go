@@ -63,8 +63,8 @@ func TestACopyInterruptedWhileItsContainerIsCreatedLeavesNoContainer(t *testing.
 		var container struct {
 			ID string `json:"Id"`
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&container); err != nil {
-			t.Error(err)
+		if err := json.NewDecoder(resp.Body).Decode(&container); err != nil || container.ID == "" {
+			t.Errorf("the daemon answered docker create with the status %d and no container: %v", resp.StatusCode, err)
 			return
 		}
 		created <- container.ID
@@ -89,7 +89,13 @@ func TestACopyInterruptedWhileItsContainerIsCreatedLeavesNoContainer(t *testing.
 
 	err = machine.CopyProgram(ctx, io.Discard, stackImage(t, "postgres"), "duq", filepath.Join(t.TempDir(), "duq"))
 
-	id := <-created
+	// The copy has ended: its container's identifier was sent before it was interrupted, or never will be.
+	var id string
+	select {
+	case id = <-created:
+	default:
+		t.Fatalf("the copy ended with %v before the daemon created its container", err)
+	}
 	t.Cleanup(func() {
 		if out, err := run(t, "docker", "container", "rm", "--force", id); err != nil {
 			t.Errorf("docker container rm: %v\n%s", err, out)
