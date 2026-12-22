@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -38,6 +39,22 @@ var ErrNoSignIn = errors.New("the transport of the server is not one Duq signs i
 
 // ErrTooLarge is the error of a server that answered with a response longer than the client's bound.
 var ErrTooLarge = errors.New("the answer is longer than Duq reads")
+
+// RefusalError is the error an authorization server ended a sign-in with: its code and its description, as it sent
+// them.
+type RefusalError struct {
+	Code, Description string
+}
+
+// Error quotes the code and the description, so that a line break or a bracket of the service's text stays inside
+// the quotes.
+func (r RefusalError) Error() string {
+	text := fmt.Sprintf("the authorization server refused with the error %q", r.Code)
+	if r.Description != "" {
+		text += fmt.Sprintf(" and the description %q", r.Description)
+	}
+	return text
+}
 
 // Server is where an MCP server is and what it is sent.
 type Server struct {
