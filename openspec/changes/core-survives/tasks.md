@@ -58,7 +58,7 @@ is carried over unchanged already has its test.
 - [x] 7.2 The drafter stops by the cancelling of its model call's context: remove `stop` and the second `select`
 - [x] 7.3 `identity/postgres.Owner` in one query, the contract suite of the identity green
 - [x] 7.4 Tests: remove the tests of `internal/dialog/dialog_test.go` that compare a value with its copy; write the fixture of `events_test.go` with `content`; one builder of a pending approval in the tests of `internal/agent`
-- [ ] 7.5 `AGENTS.md`: the rows of `internal/channel`, `internal/agent` and `deploy/.env.example` as the code now is
+- [x] 7.5 `AGENTS.md`: the rows of `internal/channel`, `internal/agent` and `deploy/.env.example` as the code now is
 
 ## 8. Checks
 
