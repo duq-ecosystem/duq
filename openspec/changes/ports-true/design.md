@@ -129,7 +129,10 @@ tunnel reached the handler, and `client(name nodes.Name)` asks `KeyAsChannel(nam
 `value(ctx context.Context, key string) string` returns the first value of `metadata.ValueFromIncomingContext(ctx,
 key)`, or the empty text; `name` and `first` go, and `Authenticate` reads the metadata once a header.
 
-`link.New(keys secrets.Store) *Link`; the interface `Keys` goes.
+`link.New(keys secrets.Store) *Link`; the interface `Keys` goes. `New` returns `newLink(keys, nil)`; the unexported
+`newLink(keys secrets.Store, closed func(grpctunnel.TunnelChannel)) *Link` builds the handler with `closed` as its
+option `OnReverseTunnelClose`. The tests of the package `link`, in the package itself, build the link by `newLink`
+to wait for a tunnel's close (D-10); the package exports no test hook.
 
 ### D-4 `secrets.Name`
 
@@ -258,9 +261,12 @@ func Contract(t *testing.T, open func(t *testing.T) (n nodes.Nodes, connect func
 
 The cases are the six of the scenario `Pipeline: The link and the nodes in memory keep one contract`. For the nodes
 in memory `connect` is `Memory.Connect(name, peer)`, which replaces `Hold` and `Fail`; a waiting request blocks on a
-channel `leave` closes. For the link `connect` joins a `NodeService` of the test to the link over `bufconn`, as
-`link_test.go` does today, and `leave` closes the tunnel and waits for `OnReverseTunnelClose`, the library's own
-callback, which the test's handler options set. `Memory.Asked` stays, for the test of the lookup reads it;
+channel `leave` closes. For the link the test `TestLinkKeepsTheContract`, in the package `link`, builds the link by
+`newLink` (D-3) and serves it over `bufconn`; `connect` opens the tunnel of a `NodeService` of the test that answers
+by the `Peer`, and returns once the node is told `Accepted`; `leave` closes the tunnel from the node's side and waits
+for the call of `closed`, the handler's option `OnReverseTunnelClose`. The handler calls that option before it drops
+the tunnel from its own lists, so `closed` calls the channel's `Close`, which drops it at once: `leave` returns once
+the link no longer holds the node. No sleep. `Memory.Asked` stays, for the test of the lookup reads it;
 `TestMemoryRecordsTheRequestIdentifiersOfInformationAndSwitches`, a test of the double alone, is deleted. The cases
 of `link_test.go` the contract now holds (`a node that disconnected is not connected`, `a request waiting when the
 tunnel ends`) are deleted there.

@@ -37,11 +37,16 @@ type Link struct {
 var _ nodes.Nodes = (*Link)(nil)
 
 // New returns the link that checks a node's key against the hash keys keeps under secrets.Node of its name.
-func New(keys secrets.Store) *Link {
+func New(keys secrets.Store) *Link { return newLink(keys, nil) }
+
+// newLink returns the link of New whose handler calls closed, the option OnReverseTunnelClose of grpctunnel, once a
+// tunnel has ended and the handler no longer holds it; the tests of the package wait on it.
+func newLink(keys secrets.Store, closed func(grpctunnel.TunnelChannel)) *Link {
 	l := &Link{keys: keys}
 	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
-		AffinityKey:         func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
-		OnReverseTunnelOpen: l.accept,
+		AffinityKey:          func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
+		OnReverseTunnelOpen:  l.accept,
+		OnReverseTunnelClose: closed,
 	})
 	return l
 }
