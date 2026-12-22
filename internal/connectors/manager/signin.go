@@ -229,7 +229,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFo
 		p.give("", "", nil)
 		return
 	}
-	m.told(ctx, f, p, text, failed, err)
+	m.told(ctx, c, f, p, text, failed, err)
 }
 
 // bounded runs the sign-in p to the server of c in ctx within the sign-in's time, ending it with errLate when it gave
@@ -247,28 +247,29 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, f signInF
 	signing, cancel := context.WithTimeout(started, m.config.SignInTimeout)
 	defer cancel()
 	text, failed, err = m.signedIn(signing, c, f, p)
-	return signInEnd(signing, c, p.linked(), text, errors.Join(failed, err)), failed, err
+	return signInEnd(signing, c, p.linked(), text, failed), failed, err
 }
 
-// told tells the owner text, the end of the sign-in p to the server of c, when it gave a link; otherwise it gives the
-// request that started it the core's error err, or the text, undoing what f undoes when the server failed, or the
-// core's error of the undoing.
-func (m *Manager) told(ctx context.Context, f signInFor, p *signIn, text string, failed, err error) {
+// told tells the end of the sign-in p to the server of c: to the owner when it gave a link, and otherwise to the
+// request that started it. The core's error err undoes nothing and is told as Duq's failure; text is told otherwise,
+// after what f undoes when the server failed, or the core's error of the undoing in its place.
+func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, failed, err error) {
 	switch {
-	case p.linked():
-		m.tell(ctx, text)
-		return
+	case err != nil && p.linked():
+		m.tell(ctx, "Duq failed while signing in to "+c.Title+": "+err.Error())
 	case err != nil:
 		p.give("", "", err)
-		return
-	}
-	if failed != nil && f.failed != nil {
+	case p.linked():
+		m.tell(ctx, text)
+	case failed != nil && f.failed != nil:
 		if err := f.failed(ctx); err != nil {
 			p.give("", "", err)
 			return
 		}
+		p.give("", text, nil)
+	default:
+		p.give("", text, nil)
 	}
-	p.give("", text, nil)
 }
 
 // signInEnd returns the text of the end of a sign-in to the server of c in signing that returned text and err, and

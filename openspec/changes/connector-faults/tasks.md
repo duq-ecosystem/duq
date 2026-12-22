@@ -21,7 +21,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   error of a sign-in without a link is the error of `begin`
 - [x] 1.9 `Pipeline: A store that fails before a sign-in's link is the request's error`; D-3: `signedIn` returns
   the server's failure apart from the core's error
-- [ ] 1.10 `Pipeline: A store that fails at the end of a sign-in keeps the connector and its grant`; D-3: `told`
+- [x] 1.10 `Pipeline: A store that fails at the end of a sign-in keeps the connector and its grant`; D-3: `told`
   tells the owner Duq's failure and undoes nothing
 - [ ] 1.11 `Pipeline: A sign-in that ends well is told as the connection whatever its start took`; D-5: one timer,
   the end outside the bounds, `errLate` deleted; `Pipeline: A server that stalls its sign-in is told in time` and
