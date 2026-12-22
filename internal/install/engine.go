@@ -23,26 +23,19 @@ const (
 	runtimeProfile = "runtime"
 )
 
-// placement is where an engine runs: the service of the stack, the profile of the stack it needs, and whether its
-// runtime is installed on the machine.
-type placement struct {
-	service, profile string
-	runtime          bool
-}
-
-// placed returns where the engine of adapter runs: an adapter with a runtime in the service of the runtime, under its
-// profile, with the runtime installed; any other in the core's service.
-func placed(adapter engineadapter.Adapter) placement {
+// engineService returns the service of the stack that runs the engine of adapter: the runtime's for an adapter with a
+// runtime, the core's for any other.
+func engineService(adapter engineadapter.Adapter) string {
 	if adapter.Runtime {
-		return placement{service: runtimeService, profile: runtimeProfile, runtime: true}
+		return runtimeService
 	}
-	return placement{service: CoreService}
+	return CoreService
 }
 
-// start starts the stack of the installation on the engine of p. For an engine without a runtime it first removes the
-// runtime's service, which Docker Compose leaves running once its profile is not active.
-func start(ctx context.Context, stack Stack, p placement, stdout, stderr io.Writer) error {
-	if !p.runtime {
+// start starts the stack of the installation on the engine of adapter. For an engine without a runtime it first
+// removes the runtime's service, which Docker Compose leaves running once its profile is not active.
+func start(ctx context.Context, stack Stack, adapter engineadapter.Adapter, stdout, stderr io.Writer) error {
+	if !adapter.Runtime {
 		err := stack.Compose(ctx, []string{"--profile", runtimeProfile, "rm", "--stop", "--force", runtimeService}, stdout, stderr)
 		if err != nil {
 			return err
@@ -77,7 +70,7 @@ func channelInstall(channels map[string]channeladapter.Adapter, name string) (*c
 // installRuntime runs the vendor's installer of the runtime of the engine adapter, unless it has none or the current
 // runtime of c is an executable file, and keeps the path of the runtime it installed in c.
 func installRuntime(ctx context.Context, o Options, c configuration, adapter engineadapter.Adapter) error {
-	if current, _ := c.current(keyRuntime); !placed(adapter).runtime || executable(current) {
+	if current, _ := c.current(keyRuntime); !adapter.Runtime || executable(current) {
 		return nil
 	}
 	err := o.Screen.Step(ctx, "Engine runtime", func(ctx context.Context, stdout, stderr io.Writer) error {

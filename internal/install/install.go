@@ -67,8 +67,7 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	place := placed(cfg.engine)
-	s, err := readStatuses(ctx, o, place)
+	s, err := readStatuses(ctx, o, engineService(cfg.engine))
 	if err != nil {
 		return err
 	}
@@ -81,11 +80,11 @@ func Run(ctx context.Context, o Options) error {
 	if err := pairOwner(ctx, o, s.owned); err != nil {
 		return err
 	}
-	if err := signInEngine(ctx, o, place, s.signedIn); err != nil {
+	if err := signInEngine(ctx, o, engineService(cfg.engine), s.signedIn); err != nil {
 		return err
 	}
 	err = o.Screen.Step(ctx, "Starting Duq", func(ctx context.Context, stdout, stderr io.Writer) error {
-		return start(ctx, o.Stack, place, stdout, stderr)
+		return start(ctx, o.Stack, cfg.engine, stdout, stderr)
 	})
 	if err != nil {
 		return err
@@ -158,8 +157,8 @@ type statuses struct {
 	kept, owned, signedIn bool
 }
 
-// readStatuses brings the database up and reads the statuses, the engine's asked in the service of p that runs it.
-func readStatuses(ctx context.Context, o Options, p placement) (statuses, error) {
+// readStatuses brings the database up and reads the statuses, the engine's asked in the service that runs it.
+func readStatuses(ctx context.Context, o Options, service string) (statuses, error) {
 	var s statuses
 	err := o.Screen.Step(ctx, "Database", func(ctx context.Context, stdout, stderr io.Writer) error {
 		var err error
@@ -172,7 +171,7 @@ func readStatuses(ctx context.Context, o Options, p placement) (statuses, error)
 		if s.owned, err = o.Stack.Status(ctx, CoreService, programs.Pair, stdout, stderr); err != nil {
 			return err
 		}
-		s.signedIn, err = o.Stack.Status(ctx, p.service, programs.Login, stdout, stderr)
+		s.signedIn, err = o.Stack.Status(ctx, service, programs.Login, stdout, stderr)
 		return err
 	})
 	return s, err
@@ -204,13 +203,13 @@ func pairOwner(ctx context.Context, o Options, owned bool) error {
 	return o.Stack.Dialogue(ctx, CoreService, programs.Pair)
 }
 
-// signInEngine signs the engine in, in the service of p that runs it, on the installer's terminal, unless it is
-// signed in: the runtime's own sign-in on its own screen, or Duq's question.
-func signInEngine(ctx context.Context, o Options, p placement, signedIn bool) error {
+// signInEngine signs the engine in, in the service that runs it, on the installer's terminal, unless it is signed in:
+// the runtime's own sign-in on its own screen, or Duq's question.
+func signInEngine(ctx context.Context, o Options, service string, signedIn bool) error {
 	if signedIn {
 		return nil
 	}
-	return o.Stack.Dialogue(ctx, p.service, programs.Login)
+	return o.Stack.Dialogue(ctx, service, programs.Login)
 }
 
 // find finds out what the configuration c lacks, in the order of .env.example: it asks for the default channel among

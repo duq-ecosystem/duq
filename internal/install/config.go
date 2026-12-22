@@ -88,10 +88,9 @@ func (c configuration) value(key string) string {
 // of the loopback interface, DUQ_ENGINE_RUNTIME for an engine without one is that of .env.example, and DUQ_ENGINE_URL
 // is the engine's own without a current one.
 func (c configuration) text(adapter engineadapter.Adapter) string {
-	place := placed(adapter)
-	derived := map[string]string{keyProfiles: place.profile, keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
-	if !place.runtime {
-		derived[keyRuntime] = c.example[keyRuntime]
+	derived := map[string]string{keyProfiles: runtimeProfile, keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
+	if !adapter.Runtime {
+		derived[keyProfiles], derived[keyRuntime] = "", c.example[keyRuntime]
 	}
 	if _, ok := c.current(keyURL); !ok {
 		derived[keyURL] = adapter.Setup.URL

@@ -24,7 +24,7 @@ func lookup(known nodes.Nodes) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, errorBody{err.Error()})
 			return
 		}
-		version, err := known.Version(r.Context(), name, requestID(w))
+		version, err := known.Version(r.Context(), name, w.Header().Get(requestIDHeader))
 		var remote *nodes.RemoteError
 		switch {
 		case errors.Is(err, nodes.ErrNotConnected):
