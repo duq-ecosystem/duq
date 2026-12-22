@@ -158,7 +158,7 @@ func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) 
 func TestATextlessPrivateMessageIsHandedOverWithAnEmptyText(t *testing.T) {
 	t.Parallel()
 	got := receive(t, nil, nil, privateMessage(7, sender, "", nil))
-	if want := []channel.Inbound{{ID: "7", Sender: "4242", Address: "4242"}}; got.err != nil || !reflect.DeepEqual(got.accepted, want) {
+	if want := []channel.Inbound{{ID: "4242/1", Sender: "4242", Address: "4242"}}; got.err != nil || !reflect.DeepEqual(got.accepted, want) {
 		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", got.err, got.accepted, want)
 	}
 	if last := got.calls[len(got.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(8) {
@@ -468,10 +468,10 @@ func receive(t *testing.T, refusal error, answer func(method string) (int, strin
 	return r
 }
 
-// press is the update 55, the owner's press on a button whose callback data is data, in the private chat.
+// press is the update 55, the owner's press q9 on a button whose callback data is data, in the private chat.
 func press(data string) telego.Update {
 	return telego.Update{UpdateID: 55, CallbackQuery: &telego.CallbackQuery{
-		ID:      "cq-" + data,
+		ID:      "q9",
 		From:    telego.User{ID: sender},
 		Data:    data,
 		Message: &telego.Message{MessageID: 99, Date: 1, Chat: telego.Chat{ID: sender, Type: telego.ChatTypePrivate}},
@@ -502,19 +502,19 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 		// ended is what the error of Receive holds; empty for a run that ends with the context.
 		ended string
 	}{
-		{name: "approve", update: press("ap:7-1:1"), events: handed,
-			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+		{name: "Pipeline_A_press_is_handed_over_under_the_identifier_of_its_callback_query", update: press("ap:7-1:1"), events: handed,
+			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		{name: "reject", update: press("ap:7-2:0"), events: handed,
-			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}},
+			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}},
 		{name: "choice", update: press("ch:engine:claude"), events: handed,
-			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}},
+			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}},
 		{name: "acknowledged_too_late", update: press("ap:7-1:1"), answer: tooOld, events: handed,
-			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		{name: "not_accepted", update: press("ap:7-2:0"), refusal: errors.New("journal down"), events: []string{"getUpdates", "accept"},
-			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}, ended: "journal down"},
+			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}, ended: "journal down"},
 		{name: "another_error_of_the_acknowledgement", update: press("ap:7-1:1"), answer: failed,
 			events: []string{"getUpdates", "accept", "answerCallbackQuery"}, ended: "answerCallbackQuery",
-			accepted: []channel.Inbound{{ID: "55", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		{name: "group_chat", update: ignored(&telego.CallbackQuery{ID: "1", From: telego.User{ID: sender}, Message: groupMsg, Data: "ap:7-1:1"}), events: passed},
 		{name: "missing_message", update: ignored(&telego.CallbackQuery{ID: "2", From: telego.User{ID: sender}, Data: "ap:7-1:1"}), events: passed},
 		{name: "missing_sender", update: ignored(&telego.CallbackQuery{ID: "3", Message: privateMsg, Data: "ap:7-1:1"}), events: passed},
@@ -618,5 +618,40 @@ func TestALineBreakInsideAParagraphReachesTelegramAsALineBreak(t *testing.T) {
 	}
 	if got := draftOf(t, channel.Draft{Text: text}); got != want {
 		t.Errorf("Draft(%q) sent %q; want %q", text, got, want)
+	}
+}
+
+func TestPipelineTwoMessagesThatArriveUnderOneUpdateIdentifierAreTwoInputs(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	update := func(message int) telego.Update {
+		return telego.Update{UpdateID: 7, Message: &telego.Message{
+			MessageID: message, Date: 1, Text: "hello", From: &telego.User{ID: 5}, Chat: telego.Chat{ID: 5, Type: telego.ChatTypePrivate},
+		}}
+	}
+	var mu sync.Mutex
+	polls := [][]telego.Update{{update(41)}, {update(42)}}
+	c, _ := recording(t, func(string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(polls) == 0 {
+			cancel()
+			return http.StatusOK, `{"ok":true,"result":[]}`
+		}
+		raw, err := json.Marshal(polls[0])
+		if err != nil {
+			t.Errorf("json.Marshal(%+v) = %v; want nil", polls[0], err)
+		}
+		polls = polls[1:]
+		return http.StatusOK, `{"ok":true,"result":` + string(raw) + `}`
+	})
+	var ids []string
+	err := c.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+		ids = append(ids, m.ID)
+		return nil
+	})
+	if err != nil || !slices.Equal(ids, []string{"5/41", "5/42"}) {
+		t.Errorf("Receive = %v and handed over the identifiers %q; want nil and %q", err, ids, []string{"5/41", "5/42"})
 	}
 }

@@ -63,7 +63,8 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 }
 
 // take acts on one update: a private approval or choice callback query or a message in a private chat, with its text or
-// with an empty one, goes to accept with its sender, and every other update is ignored.
+// with an empty one, goes to accept with its sender, and every other update is ignored. A message is named by its chat
+// and its number, a press by its callback query, never by the update, whose identifier Telegram may give again.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
 	if cq := u.CallbackQuery; cq != nil {
 		return c.takeCallback(ctx, u.UpdateID, cq, accept)
@@ -75,7 +76,7 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	}
 	name, words := command(m)
 	return accept(ctx, channel.Inbound{
-		ID:      strconv.Itoa(u.UpdateID),
+		ID:      strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
 		Sender:  strconv.FormatInt(m.From.ID, 10),
 		Address: strconv.FormatInt(m.Chat.ID, 10),
 		Text:    m.Text,
@@ -93,7 +94,7 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		return nil
 	}
 	in := channel.Inbound{
-		ID:      strconv.Itoa(updateID),
+		ID:      "press/" + cq.ID,
 		Sender:  strconv.FormatInt(cq.From.ID, 10),
 		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
 	}
