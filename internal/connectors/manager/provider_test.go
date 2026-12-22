@@ -36,6 +36,38 @@ func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 	}
 }
 
+// Pipeline: The managing tools and the tools of the discovery are listed with their schemas as before.
+func TestTheManagingToolsAreListedWithTheirSchemas(t *testing.T) {
+	t.Parallel()
+	connector := `{"type":"object","properties":{"connector":{"type":"string","minLength":1,"description":"The connector's name"}},` +
+		`"required":["connector"],"additionalProperties":false}`
+	want := map[string]string{
+		"connectors_search": `{"type":"object","properties":{"query":{"type":"string","description":"Words of the server's name; may be empty"}},` +
+			`"additionalProperties":false}`,
+		"connectors_list": `{"type":"object","additionalProperties":false}`,
+		"connectors_connect": `{"type":"object","properties":{"server":{"type":"string","minLength":1,` +
+			`"description":"A name connectors_search returned, or an https:// address"}},"required":["server"],"additionalProperties":false}`,
+		"connectors_set_tools": `{"type":"object","properties":{` +
+			`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
+			`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
+			`"state":{"type":"string","enum":["asks","free","off"]}},"required":["connector","state"],"additionalProperties":false}`,
+		"connectors_refresh": connector,
+		"connectors_remove":  connector,
+	}
+
+	list, err := manager.NewProvider(newFixture(t).manager).List(t.Context())
+
+	if err != nil || len(list) != len(want) {
+		t.Fatalf("List() = %d tools, %v; want %d, nil", len(list), err, len(want))
+	}
+	for _, tool := range list {
+		var got, expected any
+		if json.Unmarshal(tool.InputSchema, &got) != nil || json.Unmarshal([]byte(want[tool.Name]), &expected) != nil || !reflect.DeepEqual(got, expected) {
+			t.Errorf("the schema of %s = %s; want %s", tool.Name, tool.InputSchema, want[tool.Name])
+		}
+	}
+}
+
 func TestTheProviderKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(t *testing.T) tools.Provider {

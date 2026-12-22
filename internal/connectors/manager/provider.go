@@ -12,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/toolschema"
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // The tools that manage the connectors.
@@ -56,18 +57,18 @@ func NewProvider(manager *Manager) *Provider {
 			Description: "Search the MCP servers Duq can connect: the servers shipped with Duq that are not connected " +
 				"yet, then the servers of the official MCP Registry whose name has the query. An empty query lists " +
 				"the shipped servers only." + asksFirst,
-			InputSchema: json.RawMessage(searchSchema),
+			InputSchema: toolschema.For[searchArguments](),
 		}, func(ctx context.Context, a searchArguments) (string, error) { return manager.Search(ctx, a.Query) }),
 		manage(tools.Tool{
 			Name:        toolList,
 			Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
-			InputSchema: json.RawMessage(listSchema),
+			InputSchema: toolschema.For[noArguments](),
 		}, func(ctx context.Context, _ noArguments) (string, error) { return manager.List(ctx) }),
 		{tools.Tool{
 			Name: toolConnect,
 			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
 				"confirms it first." + asksFirst,
-			InputSchema:  json.RawMessage(connectSchema),
+			InputSchema:  toolschema.For[connectArguments](named("server")),
 			Consequences: true,
 			Card:         p.connectCard,
 		}, func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
@@ -77,7 +78,7 @@ func NewProvider(manager *Manager) *Provider {
 		manage(tools.Tool{
 			Name:         toolSetTools,
 			Description:  setToolsText,
-			InputSchema:  setToolsSchema(),
+			InputSchema:  toolschema.For[setToolsArguments](named("connector"), aState),
 			Consequences: true,
 			Card:         p.setToolsCard,
 		}, func(ctx context.Context, a setToolsArguments) (string, error) {
@@ -87,14 +88,14 @@ func NewProvider(manager *Manager) *Provider {
 			Name: toolRefresh,
 			Description: "Read the tools of a connected server again and tell what is new, changed and gone. A new or " +
 				"changed tool asks the owner again." + asksFirst,
-			InputSchema: json.RawMessage(connectorSchema),
+			InputSchema: toolschema.For[connectorArguments](named("connector")),
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Refresh(ctx, a.Connector)
 		}),
 		manage(tools.Tool{
 			Name:         toolRemove,
 			Description:  "Remove a connected server with its tools and its key. The owner confirms it first." + asksFirst,
-			InputSchema:  json.RawMessage(connectorSchema),
+			InputSchema:  toolschema.For[connectorArguments](named("connector")),
 			Consequences: true,
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Remove(ctx, a.Connector)
@@ -103,28 +104,16 @@ func NewProvider(manager *Manager) *Provider {
 	return p
 }
 
-// connectorSchema is the input schema of a managing tool that takes a connector's name.
-const connectorSchema = `{"type":"object","properties":{"connector":{"type":"string","minLength":1,` +
-	`"description":"The connector's name"}},"required":["connector"],"additionalProperties":false}`
+// named returns the edit of a schema whose property is a name, which is not empty.
+func named(property string) func(*jsonschema.Schema) {
+	return func(s *jsonschema.Schema) { s.Properties[property].MinLength = jsonschema.Ptr(1) }
+}
 
-// searchSchema, listSchema and connectSchema are the input schemas of connectors_search, connectors_list and
-// connectors_connect.
-const (
-	searchSchema = `{"type":"object","properties":{"query":{"type":"string",` +
-		`"description":"Words of the server's name; may be empty"}},"additionalProperties":false}`
-	listSchema    = `{"type":"object","properties":{},"additionalProperties":false}`
-	connectSchema = `{"type":"object","properties":{"server":{"type":"string","minLength":1,` +
-		`"description":"A name connectors_search returned, or an https:// address"}},"required":["server"],` +
-		`"additionalProperties":false}`
-)
-
-// setToolsSchema returns the input schema of connectors_set_tools, whose state is one of the states of a tool.
-func setToolsSchema() json.RawMessage {
-	states, _ := json.Marshal(connectors.States()) //nolint:errcheck // a slice of strings always marshals.
-	return json.RawMessage(`{"type":"object","properties":{` +
-		`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
-		`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
-		`"state":{"type":"string","enum":` + string(states) + `}},"required":["connector","state"],"additionalProperties":false}`)
+// aState makes the state of the schema of connectors_set_tools one of the states of a tool.
+func aState(s *jsonschema.Schema) {
+	for _, state := range connectors.States() {
+		s.Properties["state"].Enum = append(s.Properties["state"].Enum, state)
+	}
 }
 
 // noArguments are the arguments of a managing tool that takes none.
@@ -132,23 +121,23 @@ type noArguments struct{}
 
 // searchArguments are the arguments of connectors_search.
 type searchArguments struct {
-	Query string `json:"query"`
+	Query string `json:"query,omitempty" jsonschema:"Words of the server's name; may be empty"`
 }
 
 // connectArguments are the arguments of connectors_connect.
 type connectArguments struct {
-	Server string `json:"server"`
+	Server string `json:"server" jsonschema:"A name connectors_search returned, or an https:// address"`
 }
 
 // connectorArguments are the arguments of a managing tool that takes a connector's name.
 type connectorArguments struct {
-	Connector string `json:"connector"`
+	Connector string `json:"connector" jsonschema:"The connector's name"`
 }
 
 // setToolsArguments are the arguments of connectors_set_tools.
 type setToolsArguments struct {
-	Connector string   `json:"connector"`
-	Tools     []string `json:"tools"`
+	Connector string   `json:"connector" jsonschema:"The connector's name"`
+	Tools     []string `json:"tools,omitempty" jsonschema:"The tools' names as the server names them; empty for all"`
 	State     string   `json:"state"`
 }
 

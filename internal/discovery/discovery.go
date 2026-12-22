@@ -12,6 +12,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/toolschema"
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // Limits bound what the discovery tells the model.
@@ -63,23 +64,38 @@ func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
 		tools.Tool{
 			Name:        toolSearch,
 			Description: searchText + "\nServers:\n" + p.listing(all),
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string",` +
-				`"description":"English words of what the tool does"}},"required":["query"]}`),
+			InputSchema: toolschema.For[searchArguments](open),
 		},
 		tools.Tool{
 			Name:        toolDescribe,
 			Description: "Return the whole description and input schema of a tool tool_search found.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
-				`"description":"The tool's name"}},"required":["name"]}`),
+			InputSchema: toolschema.For[describeArguments](open),
 		},
 		tools.Tool{
 			Name:        toolCall,
 			Description: "Call a tool tool_search found by its name, with arguments that fit its input schema.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
-				`"description":"The tool's name"},"arguments":{"type":"object","description":"The tool's arguments"}},` +
-				`"required":["name"]}`),
+			InputSchema: toolschema.For[callArguments](open),
 		},
 	), nil
+}
+
+// open leaves the schema of a tool of the discovery open to properties it does not name, as it always was.
+func open(s *jsonschema.Schema) { s.AdditionalProperties = nil }
+
+// searchArguments are the arguments of tool_search.
+type searchArguments struct {
+	Query string `json:"query" jsonschema:"English words of what the tool does"`
+}
+
+// describeArguments are the arguments of tool_describe.
+type describeArguments struct {
+	Name string `json:"name" jsonschema:"The tool's name"`
+}
+
+// callArguments are the arguments of tool_call, and, without the tool's arguments, of tool_describe.
+type callArguments struct {
+	Name      string          `json:"name" jsonschema:"The tool's name"`
+	Arguments json.RawMessage `json:"arguments,omitempty" jsonschema:"The tool's arguments"`
 }
 
 // listing returns one line for each group of the deferred tools of all, in the order of its first tool:
@@ -123,10 +139,7 @@ func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMess
 	if name == toolSearch {
 		return p.search(all, arguments)
 	}
-	var args struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
+	var args callArguments
 	if err := json.Unmarshal(arguments, &args); err != nil {
 		return tools.Result{Content: "The arguments of " + name + " are not JSON: " + err.Error(), IsError: true}, nil //nolint:nilerr // arguments the model wrote wrong are an error result for the model, not a failure of the core.
 	}
@@ -172,9 +185,7 @@ type found struct {
 // their score and then by their order, and the number of the others found: a word counts 3 when the name holds it, otherwise 1 when the description or the name of a
 // top-level property of the input schema does.
 func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
-	var args struct {
-		Query string `json:"query"`
-	}
+	var args searchArguments
 	var words []string
 	if json.Unmarshal(arguments, &args) == nil {
 		words = strings.FieldsFunc(strings.ToLower(args.Query), func(r rune) bool {
