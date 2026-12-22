@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/credentials/file"
 	credentialsstore "github.com/duq-ecosystem/duq/internal/credentials/store"
@@ -46,13 +48,13 @@ func (p program) login(ctx context.Context) error {
 	}
 	if adapter.RuntimeSignIn != nil {
 		if err := adapter.RuntimeSignIn(ctx, engineCfg, owner); err != nil {
-			return interrupted(ctx, runtimeError(err, engineCfg.Place.Command))
+			return interrupted(ctx, runtimeError(err, engineCfg.Place))
 		}
 	}
 	return interrupted(ctx, runtimeError(provision.SignIn(ctx, screen.ForSignIn(display, p.in, p.out, p.environ),
 		func(ctx context.Context, d engineadapter.Dialogue) error {
 			return adapter.Login(ctx, engineCfg, d)
-		}), engineCfg.Place.Command))
+		}), engineCfg.Place))
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
@@ -63,7 +65,7 @@ func (p program) signedIn(ctx context.Context) (bool, error) {
 	}
 	defer closeDatabase()
 	signedIn, err := adapter.SignedIn(ctx, engineCfg)
-	return signedIn, runtimeError(err, engineCfg.Place.Command)
+	return signedIn, runtimeError(err, engineCfg.Place)
 }
 
 // configuredEngine returns the adapter of the configured engine and the configuration of its runtime, with the place
@@ -82,84 +84,40 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	place := credentials(adapter)
-	if place != keptInStore {
-		engineCfg.Credentials = place.at(cfg.Engine, engineCfg.Place.Dir, nil)
+	if !adapter.Credentials || adapter.Runtime {
+		engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, nil)
 		return adapter, engineCfg, func() {}, nil
 	}
 	db, err := p.openStore(ctx)
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	engineCfg.Credentials = place.at(cfg.Engine, engineCfg.Place.Dir, db.secrets)
+	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, db.secrets)
 	return adapter, engineCfg, db.close, nil
 }
 
-// runtimeError names the variable of the runtime's executable in the error of a runtime whose executable, command,
-// could not be started.
-func runtimeError(err error, command string) error {
+// runtimeError names the variable of the runtime's place in the error of a runtime: DUQ_ENGINE_COMMAND when its
+// executable could not be started, DUQ_ENGINE_DIR for a path below the engine's directory.
+func runtimeError(err error, place engineadapter.Place) error {
 	var startErr *exec.Error
 	var pathErr *fs.PathError
-	if errors.As(err, &startErr) || errors.As(err, &pathErr) && pathErr.Path == command {
+	switch {
+	case errors.As(err, &startErr) || errors.As(err, &pathErr) && pathErr.Path == place.Command:
 		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineCommand }), err)
+	case pathErr != nil && strings.HasPrefix(pathErr.Path, place.Dir+string(filepath.Separator)):
+		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineDir }), err)
 	}
 	return err
 }
 
-// signInPlace is where the sign-in of an engine is kept.
-type signInPlace int
-
-const (
-	// keptNowhere is the place of an adapter that keeps nothing of its sign-in.
-	keptNowhere signInPlace = iota
-	// keptInDir is the file of the engine's directory.
-	keptInDir
-	// keptInStore is the row of the engine in the store of secrets.
-	keptInStore
-)
-
-// credentials returns where the sign-in of adapter is kept: nowhere for an adapter that keeps nothing, the file of the
-// engine's directory for an adapter with a runtime, the store of secrets for any other.
-func credentials(adapter engineadapter.Adapter) signInPlace {
+// credentials returns the sign-in of adapter for the engine named name: nothing for an adapter that keeps nothing, the
+// file of the engine's directory dir for an adapter with a runtime, the row of the engine in store for any other.
+func credentials(adapter engineadapter.Adapter, name, dir string, store secrets.Store) engineadapter.Credentials {
 	switch {
 	case !adapter.Credentials:
-		return keptNowhere
+		return nil
 	case adapter.Runtime:
-		return keptInDir
+		return file.New(dir)
 	}
-	return keptInStore
-}
-
-// at returns the sign-in kept at the place for the engine named name: in the directory dir, or in store.
-func (place signInPlace) at(name, dir string, store secrets.Store) engineadapter.Credentials {
-	switch place {
-	case keptInDir:
-		return dirCredentials{file.New(dir)}
-	case keptInStore:
-		return credentialsstore.New(store, name)
-	case keptNowhere:
-	}
-	return nil
-}
-
-// dirCredentials is the sign-in kept in the file of the engine's directory, whose errors name DUQ_ENGINE_DIR.
-type dirCredentials struct{ file *file.Credentials }
-
-func (c dirCredentials) Load(ctx context.Context) (string, bool, error) {
-	secret, ok, err := c.file.Load(ctx)
-	return secret, ok, dirError(err)
-}
-
-func (c dirCredentials) Save(ctx context.Context, secret string) error {
-	return dirError(c.file.Save(ctx, secret))
-}
-
-func (c dirCredentials) Remove(ctx context.Context) error { return dirError(c.file.Remove(ctx)) }
-
-// dirError names DUQ_ENGINE_DIR in err, an error of the engine's directory.
-func dirError(err error) error {
-	if err != nil {
-		return fmt.Errorf("%s: %w", environment.Name(func(c *RuntimePlace) any { return &c.EngineDir }), err)
-	}
-	return nil
+	return credentialsstore.New(store, name)
 }
