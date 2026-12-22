@@ -73,7 +73,7 @@ func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
-		vault:     newVault(d.Keys, connectors.ClientDocument(config.HubURL)), signIns: d.SignIns, ret: d.Return, config: config,
+		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
 	}
 }
@@ -116,20 +116,15 @@ func asked(headers []connectors.Header) []connectors.Header {
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
 	r, err := m.connector(ctx, server)
-	switch {
-	case r.refused != "" || err != nil:
+	if r.refused != "" || err != nil {
 		return r.refused, err
-	case r.kept:
-		return m.finish(ctx, r.connector)
 	}
 	return m.connect(ctx, r.connector)
 }
 
-// resolution is what a server resolves to: the connector, whether it is the kept one, and, when Duq does not connect
-// it, the text that says why.
+// resolution is what a server resolves to: the connector, or, when Duq does not connect it, the text that says why.
 type resolution struct {
 	connector connectors.Connector
-	kept      bool
 	refused   string
 }
 
@@ -138,7 +133,7 @@ type resolution struct {
 func (m *Manager) connector(ctx context.Context, server string) (resolution, error) {
 	c, err := m.store.Get(ctx, server)
 	if !errors.Is(err, connectors.ErrNotFound) {
-		return resolution{connector: c, kept: err == nil}, err
+		return resolution{connector: c}, err
 	}
 	resolved, unknown, err := m.catalogue.resolve(ctx, server)
 	switch {

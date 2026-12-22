@@ -4,6 +4,7 @@
 package connectorstest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -305,7 +306,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 		}},
 		{name: "a_sign_in_over_sse_is_no_sign_in", run: func(t *testing.T) {
 			servers, at := open(t, signing)
-			at.Transport, at.OAuth = connectors.SSE, unsigned(&grants{})
+			at.Transport, at.OAuth = connectors.SSE, unsigned(&Grants{})
 
 			_, err := servers.SignIn(t.Context(), at, func(context.Context, string, string) (connectors.Authorization, error) {
 				t.Error("SignIn() over SSE asked the fetch; want no sign-in")
@@ -318,7 +319,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 		}},
 		{name: "a_sign_in_gives_fetch_a_link_with_its_state_keeps_the_grant_and_returns_the_tools", run: func(t *testing.T) {
 			servers, at := open(t, signing)
-			kept := &grants{}
+			kept := &Grants{}
 			at.OAuth = unsigned(kept)
 			var link, given string
 
@@ -333,14 +334,14 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			if u, err := url.Parse(link); err != nil || given == "" || u.Query().Get("state") != given {
 				t.Errorf("SignIn() gave the fetch the link %q and the state %q; want a link with its state", link, given)
 			}
-			if len(kept.kept) != 1 {
-				t.Errorf("SignIn() kept the grants %s; want one", kept.kept)
+			if len(kept.Kept) != 1 {
+				t.Errorf("SignIn() kept the grants %s; want one", kept.Kept)
 			}
 		}},
 		{name: "the_error_of_a_keep_that_fails_is_in_the_error_of_the_sign_in", run: func(t *testing.T) {
 			servers, at := open(t, signing)
 			broken := errors.New("the store is broken")
-			at.OAuth = unsigned(&grants{failed: broken})
+			at.OAuth = unsigned(&Grants{Failed: broken})
 
 			_, err := servers.SignIn(t.Context(), at, func(_ context.Context, _, state string) (connectors.Authorization, error) {
 				return connectors.Authorization{Code: "code", State: state}, nil
@@ -357,7 +358,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 }
 
 // unsigned returns the OAuth of a server Duq has not signed in to, whose grants are g.
-func unsigned(g *grants) *connectors.OAuth {
+func unsigned(g *Grants) *connectors.OAuth {
 	return &connectors.OAuth{
 		Client: connectors.ClientMetadata{
 			ClientID: "https://duq.test/oauth/client.json", ClientName: "Duq", RedirectURIs: []string{"https://duq.test/oauth/callback"},
@@ -367,26 +368,37 @@ func unsigned(g *grants) *connectors.OAuth {
 	}
 }
 
-// grants are the grants of a server of the contract, kept in memory, or refused with failed when it is not nil.
-type grants struct {
+// Grants are the grants of a server in memory: Kept holds every grant kept, the last one the grant in force, and
+// Failed, when it is not nil, is what every keeping and renewal fails with.
+type Grants struct {
 	mu     sync.Mutex
-	kept   []json.RawMessage
-	failed error
+	Kept   []json.RawMessage
+	Failed error
 }
 
-func (g *grants) Keep(_ context.Context, grant json.RawMessage) error {
+// Keep keeps the grant as the one in force.
+func (g *Grants) Keep(_ context.Context, grant json.RawMessage) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.failed != nil {
-		return g.failed
+	if g.Failed == nil {
+		g.Kept = append(g.Kept, grant)
 	}
-	g.kept = append(g.kept, grant)
-	return nil
+	return g.Failed
 }
 
-// Renew is not asked by the contract, which signs in with no kept grant.
-func (*grants) Renew(context.Context, func(json.RawMessage) (json.RawMessage, error)) error {
-	return errors.New("the contract of the servers renews no grant")
+// Renew gives renew the grant in force and keeps what it returns when that differs.
+func (g *Grants) Renew(_ context.Context, renew func(kept json.RawMessage) (json.RawMessage, error)) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.Failed != nil {
+		return g.Failed
+	}
+	last := g.Kept[len(g.Kept)-1]
+	renewed, err := renew(last)
+	if err == nil && !bytes.Equal(renewed, last) {
+		g.Kept = append(g.Kept, renewed)
+	}
+	return err
 }
 
 // RegistryContract runs the contract of the port connectors.Registry against the registry open returns for r, new for

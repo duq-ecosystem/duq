@@ -198,6 +198,9 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn
 // it is. The core's error err undoes nothing and is told as Duq's failure; text is told otherwise, after what f undoes
 // when the server failed, or the core's error of the undoing in its place.
 func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text said, failed bool, err error) {
+	if err == nil && failed && f.failed != nil && !p.linked() {
+		err = f.failed(ctx)
+	}
 	switch {
 	case err != nil && p.linked():
 		failure := said{ours("Duq failed while signing in to "), theirs(c.Title), ours(": " + err.Error())}
@@ -206,12 +209,6 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor,
 		p.give("", "", err)
 	case p.linked():
 		m.notify(context.WithoutCancel(ctx), text.framed(m.config.Text))
-	case failed && f.failed != nil:
-		if err := f.failed(ctx); err != nil {
-			p.give("", "", err)
-			return
-		}
-		p.give("", text.plain(), nil)
 	default:
 		p.give("", text.plain(), nil)
 	}
