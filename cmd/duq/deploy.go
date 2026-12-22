@@ -24,9 +24,7 @@ func (p program) deploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	machine := p.host(dir)
-	machine.In = nil
 	o := install.DeployOptions{Dir: dir, Out: p.out, Err: p.err,
-		Machine: compose.Machine{Host: machine, Transport: p.open.transport}}
-	return interrupted(ctx, install.Deploy(ctx, o, args[0]))
+		Machine: compose.Machine{Host: p.host(dir, nil), Transport: p.open.transport}}
+	return install.Deploy(ctx, o, args[0])
 }

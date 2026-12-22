@@ -15,9 +15,9 @@ func (p program) credentialCommand(flags *flag.FlagSet) func(context.Context) er
 	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when the credential is kept and the platform accepts it, with 3 when it is not, and with 2 on an error")
 	return func(ctx context.Context) error {
 		if *status {
-			return interrupted(ctx, exitStatus(p.credentialAccepted(ctx)))
+			return exitStatus(p.credentialAccepted(ctx))
 		}
-		return interrupted(ctx, p.keepCredential(ctx))
+		return p.keepCredential(ctx)
 	}
 }
 

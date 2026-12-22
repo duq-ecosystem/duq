@@ -119,28 +119,30 @@ var errInterrupted = &codedError{code: programs.StatusInterrupted, err: errors.N
 // stopped with Ctrl-C: that process has printed `duq: interrupted`, so nothing more is printed.
 var errInterruptedShown = &codedError{code: programs.StatusInterrupted, silent: true, err: errors.New("interrupted")}
 
-// interrupted returns the end of a command that waits for the owner, given the error it returned in ctx, which SIGINT
-// and SIGTERM cancel. A command that failed once a signal had arrived was stopped by it, whatever the step it was at
-// returned, and one whose question on Duq's screen the owner stopped with Ctrl-C was stopped by the owner: both end
-// with errInterrupted.
-func interrupted(ctx context.Context, err error) error {
-	if err != nil && ctx.Err() != nil || errors.Is(err, install.ErrInterrupted) {
-		return errInterrupted
+// forOwner returns the command that waits for the owner, run in a context that SIGINT and SIGTERM cancel. A command
+// that failed once a signal had arrived was stopped by it, whatever the step it was at returned, and one whose
+// question on Duq's screen the owner stopped with Ctrl-C was stopped by the owner: both end with errInterrupted.
+func forOwner(command func(context.Context, []string) error) func(context.Context, []string) error {
+	return func(ctx context.Context, args []string) error {
+		err := command(ctx, args)
+		if err != nil && ctx.Err() != nil || errors.Is(err, install.ErrInterrupted) {
+			return errInterrupted
+		}
+		return err
 	}
-	return err
 }
 
 // commands returns the commands by name, each run with the arguments that follow its name.
 func (p program) commands() map[string]func(ctx context.Context, args []string) error {
 	return map[string]func(context.Context, []string) error{
 		"healthcheck":       flagged(func(*flag.FlagSet) func(context.Context) error { return p.healthcheck }),
-		programs.Login:      flagged(p.loginCommand),
-		programs.Install:    flagged(func(*flag.FlagSet) func(context.Context) error { return p.install }),
-		programs.Pair:       flagged(p.pairCommand),
-		programs.Credential: flagged(p.credentialCommand),
-		programs.Node:       flagged(p.nodeCommand),
-		"deploy":            p.deploy,
-		programs.Switch:     p.switchEngine,
+		programs.Login:      forOwner(flagged(p.loginCommand)),
+		programs.Install:    forOwner(flagged(func(*flag.FlagSet) func(context.Context) error { return p.install })),
+		programs.Pair:       forOwner(flagged(p.pairCommand)),
+		programs.Credential: forOwner(flagged(p.credentialCommand)),
+		programs.Node:       forOwner(flagged(p.nodeCommand)),
+		"deploy":            forOwner(p.deploy),
+		programs.Switch:     forOwner(p.switchEngine),
 		"engine":            p.engine,
 	}
 }

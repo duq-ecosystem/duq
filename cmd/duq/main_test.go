@@ -582,3 +582,28 @@ func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
 		})
 	}
 }
+
+// Pipeline: A command that waits for the owner and fails after a signal ends as an interrupt.
+func TestACommandThatWaitsForTheOwnerAndFailsAfterASignalEndsAsAnInterrupt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		command string
+		want    bool
+	}{
+		{command: "login", want: true}, {command: "install", want: true}, {command: "pair", want: true},
+		{command: "credential", want: true}, {command: "node", want: true}, {command: "deploy", want: true},
+		{command: "switch", want: true}, {command: "healthcheck"}, {command: "engine"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			t.Parallel()
+			signalled, signal := context.WithCancel(t.Context())
+			signal()
+			open := inMemory(identitytest.New(), secretstest.New())
+			open.executable = func() (string, error) { return "", errors.New("no program") }
+			err := coreProgram(t, open, "", "rev", nil).run(signalled, []string{tc.command})
+			if err == nil || errors.Is(err, errInterrupted) != tc.want {
+				t.Errorf("duq %s without its variables, after a signal, ended with %v; want an interrupt: %v", tc.command, err, tc.want)
+			}
+		})
+	}
+}

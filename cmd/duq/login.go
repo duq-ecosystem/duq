@@ -26,7 +26,7 @@ func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
 	status := flags.Bool(programs.StatusFlag, false, "exit with 0 when the runtime is signed in, with 3 when it is not, and with 2 on an error")
 	return func(ctx context.Context) error {
 		if *status {
-			return interrupted(ctx, exitStatus(p.signedIn(ctx)))
+			return exitStatus(p.signedIn(ctx))
 		}
 		return p.login(ctx)
 	}
@@ -39,20 +39,20 @@ func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
 func (p program) login(ctx context.Context) error {
 	adapter, engineCfg, closeDatabase, err := p.configuredEngine(ctx)
 	if err != nil {
-		return interrupted(ctx, err)
+		return err
 	}
 	defer closeDatabase()
 	owner := engineadapter.Terminal{In: p.in, Out: p.out, Err: p.err}
 	display := screen.Measure(p.in, p.out, p.environ)
 	if adapter.RuntimeSignIn != nil {
 		if err := adapter.RuntimeSignIn(ctx, engineCfg, owner); err != nil {
-			return interrupted(ctx, runtimeError(err, engineCfg.Place))
+			return runtimeError(err, engineCfg.Place)
 		}
 	}
-	return interrupted(ctx, runtimeError(provision.SignIn(ctx, screen.ForSignIn(display, p.in, p.out, p.environ),
+	return runtimeError(provision.SignIn(ctx, screen.ForSignIn(display, p.in, p.out, p.environ),
 		func(ctx context.Context, d engineadapter.Dialogue) error {
 			return adapter.Login(ctx, engineCfg, d)
-		}), engineCfg.Place))
+		}), engineCfg.Place)
 }
 
 // signedIn reports whether the configured engine's runtime is signed in.
