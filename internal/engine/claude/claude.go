@@ -150,17 +150,17 @@ func (e *Engine) token(ctx context.Context) (string, error) {
 	return token, err
 }
 
-// call gives the texts to the process as one user message, gives written what the model writes, and returns the
+// call gives the text to the process as one user message, gives written what the model writes, and returns the
 // answer the result of the CLI names. The process of a call whose context has ended is killed; an error of the kill is
 // logged.
-func (e *Engine) call(ctx context.Context, p *cli, texts []string, written *step.Written) (process.Answer, error) {
+func (e *Engine) call(ctx context.Context, p *cli, text string, written *step.Written) (process.Answer, error) {
 	defer context.AfterFunc(ctx, func() {
 		if err := p.proc.Kill(); err != nil {
 			e.Config.Log.Error("engine kill", "error", err)
 		}
 	})()
 	// A process that has no such session may exit before it reads its input: its result is still read.
-	sent := p.send(texts)
+	sent := p.send(text)
 	// failure is the error an assistant line named, and last the usage of the last model call.
 	var failure string
 	var last *usage

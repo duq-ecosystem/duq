@@ -123,7 +123,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
-		c, resp, err := rt.prompt(ctx, session, blocks(transcript.Prompt(req, fresh)), written)
+		c, resp, err := rt.prompt(ctx, session, []acp.ContentBlock{acp.TextBlock(transcript.Prompt(req, fresh))}, written)
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
@@ -158,13 +158,4 @@ func writeFiles(dir, system string, tools bool) error {
 		}
 	}
 	return nil
-}
-
-// blocks returns the prompt of a call as text blocks.
-func blocks(prompt []string) []acp.ContentBlock {
-	out := make([]acp.ContentBlock, 0, len(prompt))
-	for _, text := range prompt {
-		out = append(out, acp.TextBlock(text))
-	}
-	return out
 }

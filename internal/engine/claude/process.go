@@ -120,13 +120,11 @@ type userLine struct {
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 }
 
-// send writes the texts to the input as one user message.
-func (p *cli) send(texts []string) error {
+// send writes the text to the input as one user message.
+func (p *cli) send(text string) error {
 	line := userLine{Type: "user"}
 	line.Message.Role = "user"
-	for _, text := range texts {
-		line.Message.Content = append(line.Message.Content, textBlock{Type: "text", Text: text})
-	}
+	line.Message.Content = []textBlock{{Type: "text", Text: text}}
 	data, err := json.Marshal(line)
 	if err != nil {
 		return err
