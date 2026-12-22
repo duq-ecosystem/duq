@@ -113,3 +113,5 @@ it; "none" means no change covers it.
   a capability whose item is empty says so in one requirement ("reads no variable and uses no library").
 - **D-2** A replaced requirement keeps the titles of the scenarios it carries over, since the requirement that held
   them is removed in the same delta.
+- **D-3** The refusal of an unknown `DUQ_DEFAULT_CHANNEL` is stated as the code words it, `no channel adapter named
+  "<name>"` from the channel registry (`internal/channel/registry`); the text the delta first gave is in no code.
