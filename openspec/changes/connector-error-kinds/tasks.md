@@ -26,11 +26,19 @@
 - [x] 3.3 The tests of the sign-in's ends pass on the failure's cause (D-6, D-7 in `signin.go`)
 - [x] 3.4 Test "Pipeline: A removal that fails after the secrets is finished by the next" (D-9; the code stays)
 
+- [x] 3.5 Test "Pipeline: A sign-in removed before a call renews it is the call's failure" on the whole text, then
+  D-12 in `vault.go` and `provider.go`
+- [x] 3.6 Tests "Pipeline: The list claims a sign-in only while its link is kept" and "Pipeline: A sign-in nobody
+  finished is told", then D-13 in `Manager.List`
+
 ## 4. A schema is read where the definition is
 
 - [x] 4.1 Test "Pipeline: A definition whose schema cannot be read is left out", then D-10 in `Manager.choose`
 - [x] 4.2 Tests "Pipeline: A call of a tool with an unreadable schema is refused" and "Pipeline: A search over a
   tool with an unreadable schema fails with its name", then D-10 in `internal/discovery`
+
+- [x] 4.3 Test "Pipeline: A kept tool whose schema cannot be read is not given to the model", then D-14 in
+  `Manager.kept`
 
 ## 5. A notice not taken ends the run
 

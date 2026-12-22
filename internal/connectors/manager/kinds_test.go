@@ -178,3 +178,57 @@ func TestPipelineADefinitionWhoseSchemaCannotBeReadIsLeftOut(t *testing.T) {
 		t.Errorf("the states of the tools of srv-test are %v; want %v", tools, want)
 	}
 }
+
+func TestPipelineTheListClaimsASignInOnlyWhileItsLinkIsKept(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.waiting(t, "")
+	if got, err := f.manager.Connect(t.Context(), "srv"); err != nil || !strings.HasPrefix(got, "Srv did not connect: ") {
+		t.Fatalf("Connect(%q) of a server that cannot be reached = %q, %v; want that it did not connect, nil", "srv", got, err)
+	}
+
+	unreached, err := f.manager.List(t.Context())
+	begun := f.store.SetSignIn(t.Context(), "srv", "https://as.test/authorize")
+	linked, linkedErr := f.manager.List(t.Context())
+
+	if want := "srv — Srv, https://srv.test/mcp, not connected"; err != nil || unreached != want {
+		t.Errorf("List() of a connector whose server did not answer = %q, %v; want %q, nil", unreached, err, want)
+	}
+	if want := "srv — Srv, https://srv.test/mcp, waits for a sign-in"; begun != nil || linkedErr != nil || linked != want {
+		t.Errorf("List() of a connector with the link of a sign-in = %q, %v after %v; want %q, nil", linked, linkedErr, begun, want)
+	}
+}
+
+func TestPipelineAKeptToolWhoseSchemaCannotBeReadIsNotGivenToTheModel(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("good")})
+	f.keep(t, "srv", connectors.Free, "good", "bad")
+	if err := f.store.ReplaceTools(t.Context(), "srv", func(kept []connectors.Tool) []connectors.Tool {
+		kept[1].InputSchema = json.RawMessage(`{"type":"object","properties":[]}`)
+		return kept
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := provider(t, f.manager)
+
+	listed, err := p.List(t.Context())
+	called, callErr := p.Call(t.Context(), "srv_bad", json.RawMessage(`{}`))
+	refreshed, refreshErr := f.manager.Refresh(t.Context(), "srv")
+
+	var given []string
+	for _, tool := range listed {
+		if tool.Group == "srv" {
+			given = append(given, tool.Name)
+		}
+	}
+	if err != nil || !reflect.DeepEqual(given, []string{"srv_good"}) {
+		t.Errorf("List() gives of srv %v, %v; want srv_good alone, nil", given, err)
+	}
+	if want := `unknown tool "srv_bad"`; callErr != nil || !called.IsError || called.Content != want {
+		t.Errorf("Call(%q) = %+v, %v; want the error result %s, nil", "srv_bad", called, callErr, want)
+	}
+	if want := "Title of srv: new none; changed none; gone bad."; refreshErr != nil || refreshed != want {
+		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", refreshed, refreshErr, want)
+	}
+}

@@ -70,6 +70,17 @@ None.
   answer.
 - `tool-discovery`: a tool whose schema Duq cannot read.
 
+## What the owner sees differently in the list
+
+A connector that is kept and not connected was listed `waits for a sign-in` whenever it waited for no key. With
+this change a connector stays kept after its server could not be reached, and that line would be false. The list now
+says what is kept: `waits for a sign-in` only while the link of a sign-in is kept, and `not connected` otherwise. So
+a connector whose link went bad — the sign-in's time passed, the core stopped — is listed `not connected` too: the
+link is not kept, and asking for the connection again gives a new one. Three scenarios said `waits for a sign-in`
+there and are modified: `Pipeline: A sign-in nobody finished is told`,
+`Duq tells its owner that a kill ended a sign-in`, and the list's requirement. `local-connectors` and `mini-app`,
+which are not implemented, name the two old endings: they are written on this text when they are taken up.
+
 ## Requirements of open changes this change builds on
 
 `sign-in-return`, `audit-faults` and `signin-kept` (merged, not archived) are archived before this change. The code
@@ -80,6 +91,8 @@ this change is written on is `master` with the three implemented.
 | `external-connectors` | `A new connector is kept once there is something to keep` | `signin-kept` (ADDED) |
 | `connector-sign-in` | `The libraries of connector-sign-in` | `sign-in-return` (MODIFIED) |
 | `connector-sign-in` | `The end of a sign-in is told as what happened` | `signin-kept` (MODIFIED) |
+| `connector-sign-in` | `A sign-in and its wait end in a bounded time` | `sign-in-return` (ADDED) |
+| `connector-sign-in` | `A sign-in the core's end cut short is ended when the core starts` | `signin-kept` (ADDED) |
 
 Every other requirement is written from `openspec/specs/`. `client-interface`, which is not implemented, modifies
 `The key is kept past the model` too: it is written again on this change's text when it is taken up.

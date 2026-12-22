@@ -65,6 +65,20 @@ What the SDK gives, read in `github.com/modelcontextprotocol/go-sdk@v1.9.1`:
   `toolschema.Check` cannot read, with the others it leaves out; a definition without a schema is one of them, and
   the client of the servers gives every definition the schema the server sent. `internal/discovery` returns the error of a listed
   tool's schema, at `tool_search` (named with the tool) and at a call; `fields` returns it.
+- **D-12 A sign-in removed before a renewal has no kind.** `grants.Renew` of the manager's vault, which reads the
+  grant and finds none, returns the manager's error `errSignedOut`. The port has no value for it and gets none: a
+  `Failure` is what a server did, and the server was not asked; it is not Duq's failure either, a removal while a
+  call ran is in order. The port promises that its error holds in its chain the error `Grants` returned, so
+  `Manager.call` reads its own value back, `errors.Is(err, errSignedOut)`, and answers the error result
+  `<title> did not answer: its sign-in was removed`, as `audit-faults` fixes its beginning. It sorts no error it
+  did not make.
+- **D-13 The list says what is kept.** `Manager.List` ends the line of a connector that is not connected with
+  `, waits for a key` when a header asked of the owner has no kept value, else `, waits for a sign-in` when
+  `Connector.SignIn` holds a link, else `, not connected`. Nothing new is kept for it.
+- **D-14 A kept tool is read by the same rule.** `Manager.kept`, which reads the kept tools for the provider's list
+  and for a call, leaves out a tool whose schema `unreadable` — the function `Manager.choose` leaves a definition out
+  by — does not read: a tool kept before this change is not given to the model, a call of it is one of an unknown
+  tool, and a refresh tells it as gone. The discovery is given no such tool and guards nothing.
 - **D-11 A notice not taken ends the run.** `cmd/duq` keeps one channel of one place, `untold`: `notify` puts there,
   without waiting, the error of the first `agent.Notify` that fails, and `run` ends on it as it ends on the end of the
   HTTP server. The manager's `Notify` stays a function without a result: a sign-in that ended has nobody to return
@@ -96,7 +110,7 @@ Working lines, without blank and comment lines and without tests, before and aft
 | Package | Before | After | Why |
 |---|---|---|---|
 | `internal/connectors` (the ports) | 148 | 157 | `Kind`, its three values and `Failure`; `ErrUnauthorized` goes |
-| `internal/connectors/manager` | 1286 | 1268 | the marks, `apart` and the removal after any failure go |
+| `internal/connectors/manager` | 1286 | 1274 | the marks, `apart` and the removal after any failure go; `errSignedOut`, the third ending of the list and the rule of a kept tool come |
 | `internal/connectors/mcp` | 331 | 344 | what ended a session is decided here: `seen`, `own` |
 | `internal/connectors/connectorstest` | 731 | 746 | the contract of the port: three kinds, the refusal and the errors of a sign-in |
 | `internal/discovery` | 213 | 217 | two errors that were replaced by a value are returned |
@@ -136,8 +150,10 @@ SDK's, read in its source at the lines above.
   hub's failure in a notice; `sign-in-return` fixes it in four scenarios, and it stays.
 - [A tool kept before this change with a schema Duq cannot read fails every search] → the error names the tool; a
   refresh of its connector leaves it out.
-- [A connector kept after its server could not be reached is listed `waits for a sign-in`] → connecting it again
-  connects it, asks for the sign-in or tells the cause; the list's words are as `external-connectors` fixes them.
+- [A tool kept with an unreadable schema is still named by `/connectors` until a refresh] → it is what the store
+  holds; the model is not given it.
+- [A connector whose link went bad is listed `not connected`, where it was `waits for a sign-in`] → the link is not
+  kept, and the list says what is kept (D-13); connecting it again gives a new link.
 - [The core ends on a notice the journal does not take] → the journal is the core's one source of truth, and every
   other append it refuses ends the core; the next start ends the sign-ins left begun.
 

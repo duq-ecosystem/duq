@@ -72,6 +72,9 @@ func (v *vault) oauth(name string, g json.RawMessage) *connectors.OAuth {
 	return &connectors.OAuth{Client: v.client, Grant: g, Grants: grants{vault: v, name: name}}
 }
 
+// errSignedOut is the error of a renewal that found no grant: the sign-in was removed since the session was given it.
+var errSignedOut = errors.New("its sign-in was removed")
+
 // grants is the grant of the connector name kept as its secret, renewed while it holds the vault's one place of
 // renewal.
 type grants struct {
@@ -89,7 +92,10 @@ func (g grants) Renew(ctx context.Context, renew func(kept json.RawMessage) (jso
 	}
 	defer func() { <-g.vault.renewal }()
 	kept, err := g.vault.grant(ctx, g.name)
-	if err != nil {
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		return errSignedOut
+	case err != nil:
 		return err
 	}
 	renewed, err := renew(kept)

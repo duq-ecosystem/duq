@@ -168,7 +168,7 @@ func TestPipelineASignInRemovedBeforeACallRenewsItIsTheCallsFailure(t *testing.T
 
 	got, err := provider(t, f.built(t, f.store, f.secrets, 200, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
-	if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of srv did not answer: ") {
-		t.Errorf("Call(%q) = %+v, %v; want an error result that begins with %q, nil", "srv_find", got, err, "Title of srv did not answer: ")
+	if want := "Title of srv did not answer: its sign-in was removed"; err != nil || !got.IsError || got.Content != want {
+		t.Errorf("Call(%q) = %+v, %v; want the error result %q, nil", "srv_find", got, err, want)
 	}
 }

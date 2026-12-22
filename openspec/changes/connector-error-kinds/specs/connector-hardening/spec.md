@@ -4,8 +4,8 @@
 
 A tool definition the store cannot keep — a NUL character or invalid UTF-8 in its name, description or schema — and
 one whose input schema is not a JSON Schema Duq resolves SHALL be left out and named in `Left out:`, and the
-connection SHALL go on with the other tools. A schema is read once, where its definition is read: at the connection
-and at a refresh.
+connection SHALL go on with the other tools. A schema is read where its definition is read: at the connection, at a
+refresh, and when the kept tools are read for the model, so a tool kept before this rule is not given to the model.
 
 #### Scenario: Pipeline: A definition with a NUL character is left out
 - **GIVEN** a server that lists the tools `good` and `bad`, the description of `bad` holding a NUL character
@@ -23,6 +23,13 @@ and at a refresh.
 - **WHEN** it is connected, and then refreshed
 - **THEN** the text of the connection names `good` and holds the line `Left out: bad`, and after both the store
   holds the tool `good` alone
+
+#### Scenario: Pipeline: A kept tool whose schema cannot be read is not given to the model
+- **GIVEN** the connected connector `srv` whose store holds the tools `good` and `bad`, both `free`, the schema of
+  `bad` being `{"type":"object","properties":[]}`, and whose server lists `good` alone
+- **WHEN** the provider's tools are listed, `srv_bad` is called, and `srv` is refreshed
+- **THEN** the list gives `srv_good` and not `srv_bad`, the call is the error result `unknown tool "srv_bad"`, and
+  the refresh answers `<title>: new none; changed none; gone bad.`
 
 ### Requirement: The errors of a bounded answer
 
