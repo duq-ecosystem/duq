@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // signing is the server at https://srv.test/mcp that asks for a sign-in and lists the tool find, and asking the text
@@ -44,22 +45,22 @@ func TestTheCallbackFinishesTheConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		if got := must(t)(f.manager.Connect(t.Context(), signing)); got != asking {
-			t.Fatalf("Connect returned %q, want %q", got, asking)
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
 		if !f.code("1") {
-			t.Fatal("the state of the link is not known")
+			t.Fatalf("Authorize(%q) = false; want the state of the link known", "1")
 		}
 
 		if told, want := <-f.told, "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."; told != want {
-			t.Fatalf("the owner was told %q, want %q", told, want)
+			t.Errorf("the owner was told %q; want %q", told, want)
 		}
-		if states := f.states(t, "srv-test"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Asks}) {
-			t.Fatalf("the connector has the tools %v, want find asking", states)
+		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the states of the tools of srv-test are %v; want %v", got, want)
 		}
 		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); err != nil || grant != `{"code":"code"}` {
-			t.Fatalf("the secret oauth/srv-test is %q, %v; want the grant of the sign-in", grant, err)
+			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant %q of the sign-in, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
 		}
 	})
 }
@@ -69,18 +70,23 @@ func TestASecondRequestGetsTheSameLink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		first := must(t)(f.manager.Connect(t.Context(), signing))
+		if first, err := f.manager.Connect(t.Context(), signing); err != nil || first != asking {
+			t.Errorf("Connect(%q) = %q, %v; want %q, nil", signing, first, err, asking)
+		}
 
-		second := must(t)(f.manager.Connect(t.Context(), signing))
+		second, err := f.manager.Connect(t.Context(), signing)
 
+		if err != nil || second != asking {
+			t.Errorf("the second Connect(%q) = %q, %v; want %q, nil", signing, second, err, asking)
+		}
 		signIns := 0
 		for _, r := range f.servers.Requests(signing) {
 			if r.Server.OAuth != nil {
 				signIns++
 			}
 		}
-		if first != asking || second != first || signIns != 1 {
-			t.Fatalf("the requests were answered %q and %q after %d sign-ins; want %q twice after one", first, second, signIns, asking)
+		if signIns != 1 {
+			t.Errorf("the server was asked %d sign-ins; want one", signIns)
 		}
 		f.endOfASignIn()
 	})
@@ -91,12 +97,14 @@ func TestAStateIsKnownOnceAndOnlyWhileItsSignInIsUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		must(t)(f.manager.Connect(t.Context(), signing))
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
+			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		}
 
 		unknown, first, second := f.code("unknown"), f.code("1"), f.code("1")
 
 		if unknown || !first || second {
-			t.Fatalf("the states unknown, known and known again were known: %v, %v, %v; want false, true, false", unknown, first, second)
+			t.Errorf("Authorize of the states unknown, 1 and 1 again = %v, %v, %v; want false, true, false", unknown, first, second)
 		}
 		f.endOfASignIn()
 	})
@@ -107,15 +115,17 @@ func TestARefusalOfTheServiceIsTold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		must(t)(f.manager.Connect(t.Context(), signing))
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
+			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		}
 
 		reason, known := f.signIns.Refuse("1", "access_denied")
 
 		if !known || reason != "the service refused: access_denied" {
-			t.Fatalf("Refuse returned %q, %v; want the refusal and the state known", reason, known)
+			t.Errorf("Refuse(%q, %q) = %q, %v; want %q, true", "1", "access_denied", reason, known, "the service refused: access_denied")
 		}
 		if told, want := <-f.told, "srv.test did not sign in: the service refused: access_denied"; told != want {
-			t.Fatalf("the owner was told %q, want %q", told, want)
+			t.Errorf("the owner was told %q; want %q", told, want)
 		}
 	})
 }
@@ -138,22 +148,30 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 		f.signingServer()
 		removals := &atomic.Int32{}
 		m := f.built(t, countedRemove{Store: f.store, removals: removals}, f.secrets, 200, 16384)
-		must(t)(m.Connect(t.Context(), signing))
+		if got, err := m.Connect(t.Context(), signing); err != nil {
+			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		}
 
-		got := must(t)(m.Remove(t.Context(), "srv-test"))
+		got, err := m.Remove(t.Context(), "srv-test")
 		known := f.code("1")
 		synctest.Wait()
 
-		if got != "srv.test is removed." || known {
-			t.Fatalf("Remove returned %q and the state of its link was known: %v; want it removed and the state unknown", got, known)
+		if err != nil || got != "srv.test is removed." {
+			t.Errorf("Remove(%q) = %q, %v; want %q, nil", "srv-test", got, err, "srv.test is removed.")
+		}
+		if known {
+			t.Errorf("Authorize(%q) after Remove = true; want the state unknown", "1")
 		}
 		select {
 		case told := <-f.told:
-			t.Fatalf("the owner was told %q, want nothing", told)
+			t.Errorf("the owner was told %q; want nothing", told)
 		default:
 		}
-		if _, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) || removals.Load() != 1 {
-			t.Fatalf("the secret oauth/srv-test is kept (%v) after %d removals, want none after one", err, removals.Load())
+		if grant, err := f.secrets.Get(t.Context(), "oauth/srv-test"); !errors.Is(err, secrets.ErrNotFound) {
+			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", "oauth/srv-test", grant, err, secrets.ErrNotFound)
+		}
+		if removals.Load() != 1 {
+			t.Errorf("the store was asked %d removals; want one", removals.Load())
 		}
 	})
 }
@@ -163,18 +181,20 @@ func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		must(t)(f.manager.Connect(t.Context(), signing))
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
+			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		}
 
 		f.stop()
 		synctest.Wait()
 
 		select {
 		case told := <-f.told:
-			t.Fatalf("the owner was told %q, want nothing", told)
+			t.Errorf("the owner was told %q; want nothing", told)
 		default:
 		}
 		if f.code("1") {
-			t.Fatal("the state of the link is known after the core stopped, want it unknown")
+			t.Errorf("Authorize(%q) after the core stopped = true; want the state unknown", "1")
 		}
 	})
 }
@@ -183,7 +203,7 @@ func TestASignInEndsSilentlyWhenTheCoreStops(t *testing.T) {
 func (f *fixture) grant(t *testing.T, g string) {
 	t.Helper()
 	if err := f.secrets.Put(t.Context(), "oauth/srv", g); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 }
 
@@ -194,12 +214,14 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	f.keep(t, "srv", connectors.Free, "find")
 	f.grant(t, `{"code":"kept"}`)
 
-	_, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+	got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
-	asked := f.servers.Requests("https://srv.test/mcp")
-	if err != nil || len(asked) != 1 || asked[0].Server.OAuth == nil || string(asked[0].Server.OAuth.Grant) != `{"code":"kept"}` ||
-		asked[0].Server.OAuth.Client.ClientID != publicURL+"/oauth/client.json" {
-		t.Fatalf("Call returned %v and the server was asked %+v, want one call with the kept sign-in", err, asked)
+	if err != nil {
+		t.Errorf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
+	}
+	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 || asked[0].Server.OAuth == nil ||
+		string(asked[0].Server.OAuth.Grant) != `{"code":"kept"}` || asked[0].Server.OAuth.Client.ClientID != publicURL+"/oauth/client.json" {
+		t.Errorf("the server was asked %+v; want one call with the kept grant %s and the client %s", asked, `{"code":"kept"}`, publicURL+"/oauth/client.json")
 	}
 }
 
@@ -222,8 +244,8 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 	f.grant(t, `{"token":"t1"}`)
 	puts := &atomic.Int32{}
 	m := f.built(t, f.store, countedPut{Memory: f.secrets, puts: puts}, 200, 16384)
-	if _, err := manager.NewProvider(m).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
-		t.Fatal(err)
+	if got, err := manager.NewProvider(m).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 	}
 	grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
 	var given []string
@@ -232,17 +254,20 @@ func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing
 			given = append(given, string(kept))
 			return json.RawMessage(`{"token":"t2"}`), nil
 		}); err != nil {
-			t.Fatal(err)
+			t.Errorf("Renew = %v; want nil", err)
 		}
 	}
 
 	kept, err := f.secrets.Get(t.Context(), "oauth/srv")
 
-	if want := []string{`{"token":"t1"}`, `{"token":"t2"}`}; err != nil || kept != `{"token":"t2"}` || !reflect.DeepEqual(given, want) {
-		t.Fatalf("the renewals were given %q and the grant kept is %s, %v; want %q and the grant of t2", given, kept, err, want)
+	if want := []string{`{"token":"t1"}`, `{"token":"t2"}`}; !reflect.DeepEqual(given, want) {
+		t.Errorf("the renewals were given %q; want %q", given, want)
+	}
+	if err != nil || kept != `{"token":"t2"}` {
+		t.Errorf("Get(%q) of the secrets = %s, %v; want %s, nil", "oauth/srv", kept, err, `{"token":"t2"}`)
 	}
 	if puts.Load() != 1 {
-		t.Fatalf("the renewals wrote %d times, want once: the second returned the grant kept", puts.Load())
+		t.Errorf("the renewals wrote %d times; want once: the second returned the grant kept", puts.Load())
 	}
 }
 
@@ -253,8 +278,8 @@ func TestPipelineTwoRenewalsOfOneServerRunOneAtATime(t *testing.T) {
 		f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, `{"token":"t1"}`)
-		if _, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
-			t.Fatal(err)
+		if got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+			t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 		}
 		grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
 		given, ended, release := make(chan string, 2), make(chan error, 2), make(chan struct{})
@@ -278,10 +303,10 @@ func TestPipelineTwoRenewalsOfOneServerRunOneAtATime(t *testing.T) {
 
 		first, second := <-given, <-given
 		if err := errors.Join(<-ended, <-ended); err != nil {
-			t.Fatal(err)
+			t.Errorf("the two Renew = %v; want nil", err)
 		}
 		if first != `{"token":"t1"}` || second != `{"token":"t2"}` {
-			t.Fatalf("the renewals were given %s and %s, want t1, then what the first kept, t2", first, second)
+			t.Errorf("the renewals were given %s and %s; want %s, then what the first kept, %s", first, second, `{"token":"t1"}`, `{"token":"t2"}`)
 		}
 	})
 }
@@ -296,19 +321,19 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 
 		got, err := manager.NewProvider(f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
-		want := "Title of srv asks for a sign-in again. The owner opens: " + signing + "/authorize?state=1"
-		if err != nil || got.Content != want || !got.IsError {
-			t.Fatalf("Call returned %+v, %v; want the error %q", got, err, want)
+		want := tools.Result{Content: "Title of srv asks for a sign-in again. The owner opens: " + signing + "/authorize?state=1", IsError: true}
+		if err != nil || got != want {
+			t.Errorf("Call(%q, {}) = %+v, %v; want %+v, nil", "srv_find", got, err, want)
 		}
 		f.code("1")
 		if told := <-f.told; told != "Title of srv is signed in." {
-			t.Fatalf("the owner was told %q, want that the server is signed in", told)
+			t.Errorf("the owner was told %q; want %q", told, "Title of srv is signed in.")
 		}
-		if states := f.states(t, "srv"); !reflect.DeepEqual(states, map[string]connectors.State{"find": connectors.Free}) {
-			t.Fatalf("after the sign-in the connector has the tools %v, want find free", states)
+		if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {
+			t.Errorf("after the sign-in the states of the tools of srv are %v; want %v", got, want)
 		}
 		if grant, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || grant != `{"code":"code"}` {
-			t.Fatalf("the secret oauth/srv is %q, %v; want the new grant", grant, err)
+			t.Errorf("Get(%q) of the secrets = %q, %v; want the new grant %q, nil", "oauth/srv", grant, err, `{"code":"code"}`)
 		}
 	})
 }
@@ -318,19 +343,21 @@ func TestASignInNobodyFinishedIsTold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		must(t)(f.manager.Connect(t.Context(), signing))
+		if got, err := f.manager.Connect(t.Context(), signing); err != nil {
+			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
+		}
 		start := time.Now()
 
 		told := <-f.told
 
 		if want := "srv.test was not signed in to: the link is no longer good. Ask Duq to connect it again."; told != want {
-			t.Fatalf("the owner was told %q, want %q", told, want)
+			t.Errorf("the owner was told %q; want %q", told, want)
 		}
 		if waited := time.Since(start); waited != signInTimeout {
-			t.Fatalf("the owner was told after %v, want %v", waited, signInTimeout)
+			t.Errorf("the owner was told after %v; want %v", waited, signInTimeout)
 		}
-		if got, want := must(t)(f.manager.List(t.Context())), "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in"; got != want {
-			t.Fatalf("List returned %q, want %q", got, want)
+		if got, err := f.manager.List(t.Context()); err != nil || got != "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in" {
+			t.Errorf("List() = %q, %v; want %q, nil", got, err, "srv-test — srv.test, https://srv.test/mcp, waits for a sign-in")
 		}
 	})
 }
@@ -342,11 +369,13 @@ func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 		f.servers.Serve(signing, connectorstest.Server{Err: connectors.ErrUnauthorized, Stalls: true})
 		start := time.Now()
 
-		got := must(t)(f.manager.Connect(t.Context(), signing))
+		got, err := f.manager.Connect(t.Context(), signing)
 
-		if want := "srv.test did not sign in: its sign-in did not start in time"; got != want || time.Since(start) != timeout {
-			t.Fatalf("Connect returned %q after %v, want %q after %v", got, time.Since(start), want, timeout)
+		if want := "srv.test did not sign in: its sign-in did not start in time"; err != nil || got != want || time.Since(start) != timeout {
+			t.Errorf("Connect(%q) = %q, %v after %v; want %q, nil after %v", signing, got, err, time.Since(start), want, timeout)
 		}
-		f.expectNoConnectors(t)
+		if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
+			t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
+		}
 	})
 }
