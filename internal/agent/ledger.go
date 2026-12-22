@@ -40,7 +40,7 @@ func (l *ledger) put(ctx context.Context, origin string, data inputData) error {
 	if err != nil {
 		return err
 	}
-	err = l.journal.Append(ctx, journal.Event{Origin: origin, Type: inputReceived, Data: raw})
+	err = l.journal.Append(ctx, journal.Event{Origin: origin, Type: string(inputReceived), Data: raw})
 	if errors.Is(err, journal.ErrDuplicate) {
 		return nil
 	}
@@ -61,14 +61,14 @@ func (l *ledger) fail(ctx context.Context, seq int64, err error) error {
 	if ctx.Err() != nil {
 		return err
 	}
-	return l.append(ctx, seq, record{turnFinished, finishedData{Error: err.Error()}})
+	return l.append(ctx, seq, turnFinished.of(finishedData{Error: err.Error()}))
 }
 
 // start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one
 // append.
 func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	if !t.started {
-		records = append([]record{{turnStarted, noData{}}}, records...)
+		records = append([]record{turnStarted.of(noData{})}, records...)
 	}
 	return l.append(ctx, t.seq, records...)
 }
@@ -77,7 +77,7 @@ func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 func (l *ledger) append(ctx context.Context, seq int64, records ...record) error {
 	events := make([]journal.Event, 0, len(records))
 	for _, r := range records {
-		raw, err := json.Marshal(r.data)
+		raw, err := r.data()
 		if err != nil {
 			return err
 		}

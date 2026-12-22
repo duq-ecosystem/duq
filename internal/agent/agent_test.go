@@ -149,18 +149,18 @@ func input(t *testing.T, origin string, data inputData) journal.Event {
 }
 
 // mustEvent returns the event of the turn with the data.
-func mustEvent(t *testing.T, turn int64, eventType string, data any) journal.Event {
+func mustEvent[T any](t *testing.T, turn int64, eventType event[T], data T) journal.Event {
 	t.Helper()
 	raw, err := json.Marshal(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return journal.Event{Turn: turn, Type: eventType, Data: raw}
+	return journal.Event{Turn: turn, Type: string(eventType), Data: raw}
 }
 
 // stored returns the event of the turn whose data is the JSON as it is stored.
-func stored(turn int64, eventType, data string) journal.Event {
-	return journal.Event{Turn: turn, Type: eventType, Data: json.RawMessage(data)}
+func stored[T any](turn int64, eventType event[T], data string) journal.Event {
+	return journal.Event{Turn: turn, Type: string(eventType), Data: json.RawMessage(data)}
 }
 
 // add appends the event and returns its seq.
@@ -210,11 +210,11 @@ func typesAfter(t *testing.T, j journal.Journal, seq int64) []string {
 }
 
 // data returns the data of the events of the type, as stored, in order.
-func data(t *testing.T, j journal.Journal, eventType string) []string {
+func data[T any](t *testing.T, j journal.Journal, eventType event[T]) []string {
 	t.Helper()
 	var out []string
 	for _, e := range read(t, j) {
-		if e.Type == eventType {
+		if e.Type == string(eventType) {
 			out = append(out, string(e.Data))
 		}
 	}
@@ -363,7 +363,7 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 			t.Errorf("the engine was asked %+v and the command engine called %+v; want two requests, the first without a watcher, and no command",
 				requests, engineCommand.Calls())
 		}
-		turn := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
+		turn := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(turnFinished), string(answerDelivered)}
 		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(turn, turn); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
@@ -395,7 +395,7 @@ func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Errorf("Run() stopped during a turn = %v; want nil", err)
 		}
-		if got, want := typesAfter(t, p.Journal, greeting), []string{inputReceived, turnStarted}; !slices.Equal(got, want) {
+		if got, want := typesAfter(t, p.Journal, greeting), []string{string(inputReceived), string(turnStarted)}; !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
 		if got := ch.Calls(); len(got) != 0 {
@@ -422,11 +422,11 @@ func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *test
 		one := read(t, p.Journal)[greeting].Seq
 		var closed []string
 		for _, e := range read(t, p.Journal) {
-			if e.Turn == one && (e.Type == answerUndelivered || e.Type == answerDelivered) {
+			if e.Turn == one && (e.Type == string(answerUndelivered) || e.Type == string(answerDelivered)) {
 				closed = append(closed, e.Type+" "+string(e.Data))
 			}
 		}
-		if want := []string{answerUndelivered + ` {"error":"no route to the platform"}`}; !slices.Equal(closed, want) {
+		if want := []string{string(answerUndelivered) + ` {"error":"no route to the platform"}`}; !slices.Equal(closed, want) {
 			t.Errorf("the turn of one was closed by %q; want %q", closed, want)
 		}
 		if got := logged(); strings.Count(got, `"level":"ERROR","msg":"answer not delivered"`) != 1 {
@@ -501,7 +501,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 				ends = append(ends, e.Type)
 			}
 		}
-		if len(ends) < 2 || !slices.Equal(ends[len(ends)-2:], []string{answerPart, answerUndelivered}) {
+		if len(ends) < 2 || !slices.Equal(ends[len(ends)-2:], []string{string(answerPart), string(answerUndelivered)}) {
 			t.Errorf("the turn of one holds %v; want it to end with %s, %s", ends, answerPart, answerUndelivered)
 		}
 		notice := "[undelivered answer: 1 of its messages reached the owner before the send failed: E]"
@@ -530,7 +530,7 @@ func TestPipelineASendCutShortByTheStopLeavesTheTurnToTheNextStart(t *testing.T)
 		if err := stop(); err != nil {
 			t.Errorf("Run() = %v; want nil", err)
 		}
-		if got := typesAfter(t, p.Journal, greeting); slices.Contains(got, answerDelivered) || slices.Contains(got, answerUndelivered) {
+		if got := typesAfter(t, p.Journal, greeting); slices.Contains(got, string(answerDelivered)) || slices.Contains(got, string(answerUndelivered)) {
 			t.Errorf("the journal holds %v; want neither %s nor %s", got, answerDelivered, answerUndelivered)
 		}
 	})
@@ -584,7 +584,7 @@ func TestPipelineAnAnswerOfThreeMessagesIsRecordedMessageByMessage(t *testing.T)
 		if got, want := ch.Calls(), []string{"send 4242 0: ok", "send 4242 1: ok", "send 4242 2: ok"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		want := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerPart, answerPart, answerDelivered}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(turnFinished), string(answerPart), string(answerPart), string(answerDelivered)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
@@ -608,7 +608,7 @@ func TestPipelineAStartContinuesAnAnswerFromTheMessageAfterTheLastRecordedOne(t 
 		if got, want := ch.Calls(), []string{"send 4242 1: long answer", "send 4242 2: long answer"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		if got, want := typesAfter(t, p.Journal, last), []string{answerPart, answerDelivered}; !slices.Equal(got, want) {
+		if got, want := typesAfter(t, p.Journal, last), []string{string(answerPart), string(answerDelivered)}; !slices.Equal(got, want) {
 			t.Errorf("the journal gained %v; want %v", got, want)
 		}
 	})
@@ -625,7 +625,7 @@ func TestASilentAnswerIsWithheldWithoutTheChannel(t *testing.T) {
 		serve(t, p, ch, message("7", "ok"))
 
 		events := read(t, p.Journal)
-		if last := events[len(events)-1]; last.Type != answerWithheld || string(last.Data) != "{}" || ch.Calls() != nil {
+		if last := events[len(events)-1]; last.Type != string(answerWithheld) || string(last.Data) != "{}" || ch.Calls() != nil {
 			t.Errorf("the journal ends with %s holding %s and the channel was called %q; want %s holding {} and no call",
 				last.Type, last.Data, ch.Calls(), answerWithheld)
 		}

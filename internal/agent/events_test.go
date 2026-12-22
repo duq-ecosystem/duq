@@ -206,7 +206,7 @@ type summaryRefused struct {
 }
 
 func (j summaryRefused) Append(ctx context.Context, events ...journal.Event) error {
-	if slices.ContainsFunc(events, func(e journal.Event) bool { return e.Type == contextCompacted }) {
+	if slices.ContainsFunc(events, func(e journal.Event) bool { return e.Type == string(contextCompacted) }) {
 		return j.err
 	}
 	return j.Journal.Append(ctx, events...)
@@ -228,7 +228,7 @@ func TestPipelineAJournalThatRefusesTheSummaryStopsTheCore(t *testing.T) {
 		if err := stop(); !errors.Is(err, refused) {
 			t.Errorf("Run() = %v; want %v", err, refused)
 		}
-		if got := typesAfter(t, p.Journal, greeting); slices.Contains(got[5:], turnFinished) {
+		if got := typesAfter(t, p.Journal, greeting); slices.Contains(got[5:], string(turnFinished)) {
 			t.Errorf("the journal holds %v; want no turn.finished of hello", got)
 		}
 	})
@@ -241,7 +241,7 @@ func TestPipelineTheMarkIsWrittenFromTheStoredNameAfterARestart(t *testing.T) {
 		eng := enginetest.New(enginetest.Answer("ok"))
 		p.Engine = eng
 		help := `{"kind":"message","channel":"example","address":"4242","user":"","command":"help","message":{"role":"user","parts":[{"type":"text","content":"/help"}]}}`
-		add(t, p.Journal, journal.Event{Type: inputReceived, Origin: "example:1", Data: json.RawMessage(help)})
+		add(t, p.Journal, journal.Event{Type: string(inputReceived), Origin: "example:1", Data: json.RawMessage(help)})
 
 		if err := running(t, p)(); err != nil {
 			t.Errorf("Run() = %v; want nil", err)
