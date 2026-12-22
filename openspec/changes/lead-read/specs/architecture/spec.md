@@ -33,3 +33,35 @@ function apart from the acts that follow them. No text, timing, question or exit
 
 - **WHEN** the store of secrets keeps a credential of the default channel the platform accepts
 - **THEN** the installer asks no credential and hands none to the core, as before the change
+
+### Requirement: A port holds none of its adapter's protocol
+
+The port `nodes` SHALL NOT declare the metadata a node opens its tunnel with, and the port `secrets` SHALL NOT declare
+the size of the key of the store's cipher. The metadata SHALL be written once, in a package that only the core's side
+of the tunnel and the node import; the size SHALL be declared by the adapter of the store, and the installer SHALL be
+given it.
+
+#### Scenario: Pipeline: Only the two sides of the tunnel import its metadata
+
+- **WHEN** the linter runs
+- **THEN** it refuses an import of `internal/tunnel` in `internal/nodes` and in `internal/agent`
+
+#### Scenario: Pipeline: A node that opens its tunnel with its name and key is reached
+
+- **WHEN** a node opens its tunnel with its name and the key whose hash the store keeps under its name
+- **THEN** the core reaches it under that name
+
+#### Scenario: Pipeline: The installer generates the store's key of the size it is given
+
+- **WHEN** the installer writes a new `.env` and is given the size of the store's key
+- **THEN** `DUQ_STORE_KEY` is twice that many hexadecimal digits
+
+### Requirement: Every kind of an input has every part in its one entry
+
+The table of the kinds of an input SHALL hold, in the one entry of each kind, what precedes the step of a turn of
+that kind together with the kind's other parts; an entry that leaves out a part SHALL NOT build.
+
+#### Scenario: Pipeline: An entry of a kind that leaves out a part does not build
+
+- **WHEN** an entry of the table of the kinds of an input names fewer parts than an entry holds
+- **THEN** the core is not built

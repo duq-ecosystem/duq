@@ -46,7 +46,44 @@ it to the core), `giveNodeKey` (hands the node's key to the core), `pairOwner` (
 and `signInEngine` (signs the engine in, in the service that runs it, unless it is signed in), each called by `Run` in
 the order of today; `signInEngine` keeps `Run` within the linter's bound of complexity.
 
+**D-6. The tunnel's metadata beside the tunnel.** The new package `internal/tunnel` holds `NameHeader`
+(`duq-node-name`), `KeyHeader` (`authorization`) and `KeyScheme` (`Bearer `), moved from `internal/nodes`, with
+their texts unchanged. It imports the standard library only (the depguard rule `standard-library`), and is imported by
+`internal/nodes/link`, the core's side, and `internal/node`, the node's side: their rules `nodes-link` and `node`
+allow `internal/tunnel$`, and the rule `unnamed` excludes it. No existing place serves both: `internal/gen` is
+generated from `proto/`, which declares no constant; the port is what the application asks; the node may not import
+an adapter, nor the adapter an application.
+
+**D-7. The key size of the store with its cipher.** `internal/secrets/postgres` declares `KeySize =
+chacha20poly1305.KeySize`, which its sealer checks the key against; `secrets.KeySize` is removed. `install.Options`
+gains `StoreKeySize`, the number of bytes of the key of the store of secrets, which the installer generates for
+`DUQ_STORE_KEY`; `cmd/duq` gives it `secretspg.KeySize`. The rules of imports do not change.
+
+**D-8. One table of the kinds.** `inputKind` gains `before func(r *approvals, ctx context.Context, t *turn) error`,
+what precedes the step of a turn of the kind: `(*approvals).closeUnanswered` for a message, `(*approvals).nothingBefore`
+for a version, `(*approvals).prepare` for an approval. `turns.step` calls `t.kind.before(tr.approvals, ctx, t)`; the
+field `turns.before` and the map `Start` built are removed. The entries of `kinds` are written without field names,
+so the compiler refuses an entry that leaves out a part.
+
+**D-9. The node's variables named from their tags.** `cmd/duq-node` names `DUQ_NODE_NAME`, `DUQ_NODE_KEY` and
+`DUQ_NODE_CORE_ADDR` in its errors by `environment.Name` on its `config`, as `cmd/duq` does; the texts are unchanged.
+
+**D-10. The directory of the image's programs.** `internal/install` declares `ProgramDir = "/usr/local/bin"`, where
+the `Dockerfile` puts `duq` and `duq-node`; the installer copies `duq-node` and `internal/install/compose` copies `duq`
+from `path.Join(ProgramDir, <program>)`.
+
+**D-11. Each rule of the linter once.** The depguard rule `install-screentest` is removed: `screen-double` holds the
+same files, the package has no test file, and the allowance of both together was already `screen-double`'s
+`github.com/vito/midterm$`. The second `!**/internal/install/screen/screentest/*.go` of the rule `unnamed` is removed.
+
+**Not changed.** The installer's paths of the core (`/health` and `/nodes/` in `deploy.go`, `/oauth/` in
+`public.go`): their sources are `api.HealthPath`, the route `GET /nodes/{name}` of `internal/api` and the paths of
+the port `connectors`; the installer may import neither, and no package it and they may both import holds them. A
+new shared package for three paths is not named by the reading.
+
 ## Risks / Trade-offs
 
 Items 2–5 change no behaviour; the existing unit tests are their net and pass with only the construction of the
 manager changed.
+D-6 to D-11 change no behaviour; the existing unit tests are their net, the installer's test of its keys takes the
+store's key size from its options, and the compiler holds D-8.
