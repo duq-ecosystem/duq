@@ -10,12 +10,16 @@ the journal (`ledger.put`) and the runner is woken: the reception returns at onc
 on a choice are run in place (`runCommand`): `c.Run` is called in the goroutine of `Receive`, and its error, wrapped
 with the message and the command, is returned as the error of `accept`.
 
-**What rests on that.** `Run` wraps each part once: an error that is `context.Canceled` is the core's stop and no
-error of `Run` (`send-outcome`, D-5). That rule is right for the parts as they are meant, a runner and receptions
-that end with `context.Canceled` only when the core's context ended. It is wrong only because a command's error is
-returned as the reception's. The engine command uses the same path on purpose: when the core stops during a switch
-it returns the context's error, the message stays unconfirmed, the platform delivers it again to the core that
-starts on the new engine, and that core answers `/engine <name>` with `Engine: <name>`.
+**The runner.** One goroutine, `Agent.run`, is the one reader of the journal's order: `turns.advance` takes the
+first open turn of the fold, runs it or delivers its answer, and goes on until none is left or an answer did not
+arrive; then the runner waits for a wake-up.
+
+**What rests on the reception.** `Run` wraps each part once: an error that is `context.Canceled` is the core's stop
+and no error of `Run` (`send-outcome`, D-5). That rule is right for a runner and receptions that end with
+`context.Canceled` only when the core's context ended. It is wrong only because a command's error is returned as
+the reception's. The engine command uses the same path on purpose: when the core stops during a switch it returns
+the context's error, the message stays unconfirmed, the platform delivers it again to the core that starts on the
+new engine, and that core answers `/engine <name>` with `Engine: <name>`.
 
 **The sign-ins.** `Manager.begin` takes `SignIns.one`, reads the connector's row, starts the wait and holds the
 mutex until the wait's first answer, for every connector. `exchange` bounds the time before a link by
@@ -25,20 +29,21 @@ begins.
 
 ## Structure
 
-No package, table, column, variable, process or library is added. Two types of event are added to the journal.
+No package, table, column, variable, process, goroutine or library is added. Two types of event are added to the
+journal.
 
 | Name | What changes | Decision |
 |---|---|---|
-| `command.Call` | Gets `Keep`, a function that keeps the call past the end of the core | D-4 |
+| `command.Resumer` | New optional interface of a command: `Resume`, which answers a call the core's end cut short | D-4 |
 | `command.Command` | An error of `Run` is the command's failure, told and logged; it no longer leaves the message unaccepted | D-3 |
-| `commandtest.Command` | Records as before; nothing of `Keep` | D-4 |
-| `enginecommand.Command` | Keeps the call of a switch before it asks the node; returns nil when the core stopped | D-4 |
-| `agent.intake` (`intake.go`) | `accept` puts a call into the line and returns; it runs nothing | D-1 |
-| `agent.commands` (`command.go`) | New part: the line of the calls and the one goroutine that runs them; `reply` and `send` stay in this file | D-1, D-2, D-3 |
-| `agent.Agent.Run` (`agent.go`) | Starts the commands' part as it starts the runner and the receptions; the rule of the stop is unchanged | D-1, D-5 |
-| `agent.Agent.Start` | Gives the commands' part the kept calls of the journal; refuses one whose command or channel the core does not have | D-4 |
-| `agent.ledger` (`ledger.go`) | Appends `command.kept` and `command.ended`, as `put` appends: without reading the journal | D-4 |
-| `agent` events (`events.go`) | `command.kept`, `command.ended`, their stored forms and their fold into the kept calls of the state | D-4 |
+| `command.Call` | Unchanged | |
+| `enginecommand.Command` | Implements `Resumer` by its menu; returns nil when the core stopped during a switch | D-4 |
+| `agent.intake` (`intake.go`) | `accept` appends the command's event with its words kept in memory, and returns; it runs nothing | D-1 |
+| `agent.ledger` (`ledger.go`) | Appends `command.received` with the call's words kept under one lock, gives the runner the words of a call once, appends `command.ended` | D-1, D-2 |
+| `agent` events (`events.go`) | `command.received`, `command.ended`, their stored forms, and their fold into the open commands of the state; `next` is the first open turn or command | D-2 |
+| `agent.turns.advance` (`turns.go`) | Runs an open command where it stands in the order | D-2 |
+| `agent` (`command.go`) | The run of one command by the runner, its failure, its end, and what a restart leaves of it; `reply` and `send` stay | D-2, D-3, D-4 |
+| `agent.Agent.Run` (`agent.go`) | Unchanged: the runner and the receptions are its parts | D-5 |
 | `connectors.Store.SetSignIn` | With a link: keeps it unless the row holds one, and returns the link the row holds | D-6 |
 | `connectorstest`, `connectors/postgres` | The same, in memory and in one statement; the contract suite gets the case | D-6 |
 | `manager.SignIns` | `one` and `replace` go; holds each wait under way and what ends it; a wait takes itself out | D-6, D-7 |
@@ -55,77 +60,74 @@ offset of an unconfirmed update returns it at once); `context.AfterFunc` and its
 
 ## Decisions
 
-- **D-1 The reception puts a call into a line and returns.** `intake.accept` decides as today who sent the message
-  and what it is. For a command of the core and for a press on a choice of a command it makes the call — the
-  identifier, the words, the command, the channel and the address — hands it to the commands' part and returns nil.
-  The handing over appends the call to a slice under a mutex and signals a channel of one place, as `ledger.put`
-  wakes the runner: it never waits. The commands' part is one goroutine, started by `Run` as a part of its group:
-  it takes the first call of the line, runs it, and waits for the signal or the end of its context when the line is
-  empty.
+- **D-1 The reception appends the command's event and returns.** `intake.accept` decides as today who sent the
+  message and what it is. For a command of the core, and for a press on a choice of one, it asks the ledger to take
+  the call: the ledger appends `command.received` with the origin `<channel>:<message id>`, the channel, the
+  address and the command's name, keeps the words of the call in a map in memory under that origin, and wakes the
+  runner. The append and the keeping are done under one lock, which the runner's taking of the words shares, so the
+  runner never finds an event of this core without its words. An origin the journal holds is a repeat, as for an
+  input: nothing is appended, nothing is kept, nobody is woken, and `accept` returns nil. An error of the journal is
+  the error of `accept`, as for an input.
 
-  The line is a slice in memory, without a bound. It is needed by two requirements together: the reception returns
-  at once, and the commands run one after another in the order they came, so a call that came while another runs
-  has to be held somewhere. A channel with a buffer would stop the reception when the buffer is full. What it holds
-  is the calls the owner sent and the core has not run yet.
+  The words are in memory only. Of a press on a choice they are its one argument.
 
-- **D-2 One command at a time, in the order of the line.** The one goroutine runs one call to its end before it
-  takes the next, so a reply of a later command never precedes a reply of an earlier one. A press on a choice is a
-  call in the same line. The calls the journal kept (D-4) are in the line before the reception starts.
+- **D-2 The runner runs a command where it stands in the journal's order.** The fold keeps the commands that have
+  no end beside the open turns, and `next` returns the one of them, turn or command, with the lowest `seq`.
+  `advance` runs a command as it runs a turn: when it is the first. It takes the words of the call from the
+  ledger, which gives them once, calls `Run` of the command in the runner's context, and appends `command.ended`.
 
-  The commands run beside the turns, not in their order: `/connectors` is answered while a turn runs, as today.
+  So the order "commands answer in the order they were sent" holds by the journal: one reader, one order, for
+  messages, presses on approval cards and commands alike. A command sent during a turn runs after the turn has
+  finished, its answer has arrived and its approval cards are shown; a message sent while a command runs is
+  appended at once and answered after the command. A command stands behind an open turn before it exactly as
+  a later turn does; this change adds no rule of its own for it.
 
-- **D-3 A command's error ends in the commands' part.** When `Run` of a command returns an error, the part logs the
-  error `command failed` with `request_id` (the call's identifier), `command` and `error`, replies
-  `/<name> failed: <error>` to the call's address, and takes the next call. It asks nothing of what the error is:
-  `context.Canceled` of a context of the command's own is a failure as any other. The part itself ends in two ways
-  only: with the error of its context, from its wait, and with an error of the journal (D-4), which is the core's
-  failure as it is the runner's.
+  A command is no input: it has no turn. It closes no approval (only a message of the owner does, in the step of
+  its turn, `closeUnanswered`), starts no draft (a draft is started by the step of a turn) and adds nothing to the
+  context of the model. An approval card pending when a command comes stays pending, and its press is taken as
+  before.
 
-  At the core's stop the command that runs has its context ended and returns what it returns; when that is an
-  error, it is logged as above, and its reply is a send in an ended context, which does not arrive and is logged as
-  a reply not sent. The calls still in the line are each logged, the warning `command not run` with `request_id`
-  and `command`, and dropped.
+- **D-3 A command's error ends with the command.** When `Run` returns an error, the runner logs the error
+  `command failed` with `request_id` (the call's origin), `command` and `error`, replies
+  `/<name> failed: <error>` to the call's address, appends `command.ended`, and goes on. It asks nothing of what
+  the error is: `context.Canceled` of a context of the command's own is a failure as any other. A reply that the
+  channel did not take is logged, as today, and not sent again. The runner itself ends as before: with the error
+  of its context, or with an error of the journal.
 
-  *Rejected:* returning the command's error as the error of the part, so that the core ends and is started again.
-  It is the defect F194 moved one goroutine over: `Run` would read a command's `context.Canceled` as the stop, and
-  the part would end while the core lives. *Rejected:* logging only. The owner sent a command and would read
-  nothing.
+  At the core's stop the command that runs has its context ended and returns what it returns. The append of its
+  end is made in the ended context, in which the journal appends nothing and returns the context's error
+  (`journal.Journal`): the runner ends with it, which is the stop, and the command keeps no end, with no question
+  asked of the context.
 
-- **D-4 A call the core's end must not lose is kept by the journal, without its words.** Today the platform keeps
-  the message of a switch: it stays unconfirmed. That cannot go on. Telegram confirms by offset, every update up to
-  it, so the reception cannot take the message after `/engine claude` and leave `/engine claude` unconfirmed; a
-  poll that names the offset of an unconfirmed update returns at once, so holding the offset back is a loop without
-  a wait. A second `getUpdates` beside the first is refused by Telegram. So the fact "a switch asked by this
-  message at this address is not answered yet" has to be kept by the core, and state that survives a restart is
-  kept in Postgres, in one place.
+- **D-4 What a restart leaves of a command.** A core that starts folds the journal and finds every command without
+  an end; its memory holds no call. When the runner reaches such a command, in its order, the ledger has no words
+  for it. The runner then does not run it. If the command offers `command.Resumer`, it calls `Resume` with the
+  call's identifier, no words, and the reply to the address of the event. Otherwise it replies
+  `/<name> was not finished: Duq restarted. Send it again.` Either way it appends `command.ended`. A command the
+  core no longer has is told by the same text. An event that names a channel the core does not run is the
+  runner's error, as it is for a turn. An error of `Resume` is treated as an error of `Run` (D-3).
 
-  The port: `Call.Keep(ctx) error`. A command calls it before the work that may end the core. The ledger appends
-  `command.kept` with the call's identifier, channel, address and command name. When `Run` of a kept call returned,
-  with or without an error, the commands' part appends `command.ended` with the identifier. An append in a context
-  that has ended appends nothing and returns the context's error (`journal.Journal`): a call the stop cut short
-  keeps its `command.kept` without an end, with no question asked of the context. Both appends are made as
-  `ledger.put` makes its own, without a read of the journal: the state is the runner's, and the kept calls are read
-  from it once, in `Start`, before any goroutine runs.
+  `Resume` is the one addition to the port. It exists for the switch of the engine. Today the platform keeps the
+  message of a switch, unconfirmed, and delivers it to the core that starts. That cannot go on: Telegram confirms
+  by offset, every update up to it, so the reception cannot take the message after `/engine claude` and leave
+  `/engine claude` unconfirmed; a poll that names the offset of an unconfirmed update returns at once, so holding
+  the offset back is a loop without a wait. The journal now keeps what the platform kept, for every command, and
+  the engine command says what the answer to its cut call is: the engine the core runs on, with the choices of the
+  others, its answer to `/engine` without a name.
 
-  `Start`: after the journal is read, every kept call without an end is put into the line, in the order of the
-  journal, with its identifier, no words, and its channel and address for the reply. A kept call whose command or
-  channel the core does not have stops the start with an error that names it, as an input of an unknown kind does.
-  The call is run as any other and ended after it.
+  The engine command, for a switch to another engine, tells `Switching the engine to <name>.` and asks the node.
+  When the node answered, it tells why the engine was not switched and returns nil. When the core's context ended
+  meanwhile it tells nothing and returns nil; the runner's append of the end fails by the stop (D-3), and the core
+  that starts resumes the call.
 
-  The engine command: for a switch to another engine it calls `Keep`, tells `Switching the engine to <name>.`, and
-  asks the node. An error of `Keep` is the error of `Run`. When the node answered, it tells why the engine was not
-  switched and returns nil: the call is ended. When the core's context ended meanwhile it tells nothing and returns
-  nil: the end is not appended, and the core that starts runs `/engine` of that call without words, which answers
-  `Engine: <the engine it runs on>` with the choices of the others. No other command keeps its call.
-
-  This is the requirement "the message of an engine switch is delivered again to the new core and answered there"
-  in the form that can hold: not the platform but the journal hands the call to the new core, and what it hands
-  over has no words.
+  *Rejected:* a field of `Call` that every command reads. Three commands of the connectors would each word the same
+  refusal. *Rejected:* running `Run` with no words. `/connect` without words searches, `/key` answers its usage:
+  neither says that the command was cut short. *Rejected:* `Call.Keep`, by which a command asked for its call to be
+  kept: the runner keeps every call.
 
 - **D-5 The rule of `Run` is unchanged.** Each part ends, when the core stops, with an error that is
-  `context.Canceled`; `Run` returns nil for it and returns every other error. The commands' part is one more such
-  part. No part returns an error of a command, so the promise the rule rests on, that only the core's stop gives a
-  part `context.Canceled`, now holds for every part.
+  `context.Canceled`; `Run` returns nil for it and returns every other error. No part returns an error of a
+  command, so the promise the rule rests on, that only the core's stop gives a part `context.Canceled`, holds.
 
 - **D-6 The store's write of the link decides whose sign-in stands.** `Store.SetSignIn(ctx, name, link)` returns
   the link the row holds after it. With a link, it keeps the link only when the row holds none; with the empty
@@ -139,7 +141,8 @@ offset of an unconfirmed update returns it at once); `context.AfterFunc` and its
   When it is another, a sign-in begun at the same time stands: the wait answers its request with the text of the
   link that stands, ends its own exchange, and ends as "another sign-in stands": it writes nothing, removes
   nothing, and tells nothing more. Two requests for one server get one link, the one the store kept first; two
-  requests for two servers do not meet.
+  requests for two servers do not meet. The commands run one at a time (D-2), but the model's tools connect beside
+  them, so two requests still meet.
 
   *Rejected:* a place per connector's name taken in a `select` with the request's context (the audit's fix). The
   claim "a sign-in of this connector is beginning" would still live in the process beside the store.
@@ -147,9 +150,9 @@ offset of an unconfirmed update returns it at once); `context.AfterFunc` and its
 - **D-7 `SignIns` holds the waits under way.** By the connector's name it holds, for each wait under way, what ends
   it and returns once it ended. A wait takes its entry out when it ends. A removal ends every wait of the name and
   returns once they ended, before it deletes (`signin-kept`, D-6, which `A removed connector keeps no token`
-  needs); a connection that fails ends none (`connector-error-kinds`). The beginning of a sign-in ends no other wait: a wait
-  whose request left before its link goes on to its link, which the next request reads from the row, or to the
-  start limit. `Remove` registers nothing for a name without a wait.
+  needs); a connection that fails ends none (`connector-error-kinds`). The beginning of a sign-in ends no other
+  wait: a wait whose request left before its link goes on to its link, which the next request reads from the row,
+  or to the start limit. `Remove` registers nothing for a name without a wait.
 
 - **D-8 The start limit is stopped before the store is written.** The start limit bounds the time until the server
   gave the link. In `ready` the wait first stops the limit (`stop` of `context.AfterFunc`). When the limit had
@@ -165,43 +168,30 @@ offset of an unconfirmed update returns it at once); `context.AfterFunc` and its
   context the limit ends, and nothing is asked afterwards. It is also what `connector-sign-in` already says: the
   bounds of a sign-in cover what is asked of the server, and what Duq keeps runs outside them.
 
-## The two mechanisms for a command
+## Alternatives
 
-Both hold the five requirements of the brief. They differ in where a call lives between the reception and its end.
-
-| | A. A line in memory, and a call kept by the journal on the command's request | B. A table of calls |
-|---|---|---|
-| The reception | puts the call into the line and returns | inserts the row and returns |
-| A message during a command | taken at once | taken at once |
-| The order | the line's | the row's sequence |
-| Stored | `command.kept` and `command.ended` of a switch alone: identifier, channel, address, command | a table `command_calls`: sequence, origin, channel, address, command and the words of every call, deleted when the command returned |
-| A command's words | in memory only; never in a table | not in the journal, but at rest in the table: the key of `/key` in plain text until its command returned, and in the database's log and backups after |
-| A switch cut short | the next core runs the kept call without words and answers `Engine: <name>` with the choices | the next core runs `/engine <name>` again with its words, as today |
-| Another command cut short by a stop | not run again; logged | run again by the next core, as today |
-| Added | one field of the port, two event types and their fold | a table and its migration, a port of the calls with its double and its contract suite, an adapter of Postgres, their wiring |
-| Deleted | the run of a command in `accept`; the return of the context's error by the engine command | the same |
-
-**Recommended: A.** One fact has to outlive the core, a switch under way, and A stores that fact and nothing else.
-B stores every command to carry that one fact, puts a key at rest outside the sealed store of secrets, and adds a
-table, a port and an adapter. What A gives up is the second run of a command other than a switch after a restart
-during it.
-
-*Rejected, a third:* A with the words of the kept call in `command.kept`, so that the next core runs
-`/engine <name>` as today. The words of a command would enter the journal, which the brief forbids without
-exception.
+- **A line of the commands in memory and a goroutine beside the runner.** Refused by the owner: the commands stand
+  in the common queue.
+- **A table of calls with their words**, so that the next core runs a cut command again. Refused: the key of
+  `/key` would be at rest in plain text outside the sealed store of secrets, and a table, a port and an adapter
+  would be added. Nothing is run twice instead.
+- **The words of a command in its event.** Refused: no word of a command enters the journal.
+- **A command as an `input.received` of a kind of its own.** Refused: an input is a turn, with a step, an answer
+  and its delivery; a command has none of them, and every rule of a turn would need its exception.
 
 ## Risks
 
-- [A command cut short by the core's stop, or waiting behind it, is lost unless it kept its call] → the log holds
-  `command failed` or `command not run` with the message and the command; the owner got no reply and sends it
-  again. A deployment restarts the core, so this is the moment of every deployment.
+- [A command the core's stop cut short, or that stood behind it, is not run] → the next core tells
+  `/<name> was not finished: Duq restarted. Send it again.` A deployment restarts the core, so this is the moment
+  of every deployment. A command that had done part of its work before the stop is told by the same text.
+- [A turn that takes long holds every command, `/engine` included] → until the turn ends, at the latest by the
+  engine's bound of a call. A command that takes long, a connection up to `DUQ_CONNECTORS_TIMEOUT` or a switch,
+  holds the turns behind it.
 - [A core restarted during a switch for another reason, before the node switched] → it answers
-  `Engine: <the engine it still runs on>` with the choices, and the node may still switch after it: the owner then
-  gets the answer of the kept call from that core and nothing after the second restart, since the call was ended.
-- [A core killed after `command.kept` and before the node was asked] → the next core answers `Engine: <its engine>`
-  to a switch that never began.
-- [A message the platform delivers twice runs its command twice] → as today; a core killed between the handing over
-  and the next poll.
+  `Engine: <the engine it still runs on>` with the choices; if the node switches after it, the core that then
+  starts says nothing of the switch, since the command was ended.
+- [A core killed between the reply of a command and its `command.ended`] → the next core tells the command as not
+  finished though it was.
 - [A reply of `/<name> failed:` carries the text of an error of Duq's own store] → as `Turn failed:` does.
 - [Two sign-ins of one server begun at once both ask the authorization server] → one link is kept and given to
   both; the other exchange is ended.
@@ -210,6 +200,5 @@ exception.
 
 ## Migration Plan
 
-No migration. A journal written before this change holds no `command.kept`. A rollback to the version before
-does not start on a journal that holds `command.kept`, an event of no turn it knows: roll back only before the first
-switch of the engine on the new version, or roll forward.
+No migration. A journal written before this change holds no event of a command. A rollback to the version before
+does not start on a journal that holds `command.received`, an event of no turn it knows: roll forward.

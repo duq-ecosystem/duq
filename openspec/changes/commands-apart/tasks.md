@@ -1,45 +1,46 @@
 Each task of sections 1 to 4 is one turn of the cycle: the scenario named becomes one test, the test is seen to fail
 for the reason expected, then only the code that passes it and every earlier test is written. A scenario marked
-"regression" may pass on its first run. The mechanism is A of `design.md`.
+"regression" may pass on its first run.
 
-## 1. The reception takes and returns
+## 1. A command in the journal's order
 
-- [ ] 1.1 `Pipeline: A message handed over while a command runs is in the journal before the command ends`: the
-  test fails (the handing over of `/probe` does not return while the command waits); D-1: `intake.accept` puts the
-  call into the line, the commands' part of `command.go` runs it, `Run` starts the part
-- [ ] 1.2 `Pipeline: The second command begins after the first returned` (D-2); regression after 1.1
-- [ ] 1.3 `Pipeline: A command is answered while a turn runs`; regression
-- [ ] 1.4 `Pipeline: A command that fails is told, and the next one runs`, and `Pipeline: A command that fails
-  leaves its message handed over` as the delta words it: the test fails (the error is logged by nobody and nothing
-  is sent); D-3. `TestACommandThatStopsTheCoreEndsTheRunWithoutAnError` and the test of
+- [ ] 1.1 `Pipeline: The events of a command are read as they are stored`: the test fails (the fold refuses
+  `command.received`); D-2: the two events, their stored forms, their fold and `next` in `events.go`
+- [ ] 1.2 `Pipeline: A message handed over while a command runs is in the journal before the command ends`: the
+  test fails (the handing over of `/probe` does not return while the command waits); D-1 and D-2: `accept` appends
+  the event with the words kept by the ledger, `advance` runs the command and appends its end
+- [ ] 1.3 `Pipeline: A command waits for the turn before it, and the turn after it for the command`; regression
+  after 1.2
+- [ ] 1.4 `Pipeline: A command handed over twice runs once`; regression after 1.2
+- [ ] 1.5 `Pipeline: A command leaves a pending approval pending`; regression
+- [ ] 1.6 `Pipeline: The words of a command are in no event and no line of the log`; regression
+- [ ] 1.7 `Pipeline: The agent runs a command it was given` and `Pipeline: The engine command leaves the journal as
+  it was`, as the delta words them; `Pipeline: A press on a choice runs its command`, `Pipeline: A stranger's
+  press runs nothing`, `Pipeline: A stranger's press and an unknown choice are ignored`, `Pipeline: A reply with
+  choices is plain text in a channel without buttons`, `Pipeline: The words after a command reach it` stay green; a
+  test that read a command's reply right after the handing over waits for it by `synctest.Wait`
+
+## 2. A failure, a stop and a restart
+
+- [ ] 2.1 `Pipeline: A command that fails is told, and the next one runs`: the test fails (the runner ends with
+  the command's error); D-3. `TestACommandThatStopsTheCoreEndsTheRunWithoutAnError` and the test of
   `Pipeline: A command that fails leaves its message unconfirmed` go with the path they held
-- [ ] 1.5 `Pipeline: A command that returns a cancelled context of its own leaves the core taking messages`;
-  regression after 1.4, the test of F194
-- [ ] 1.6 `Pipeline: A stop ends the running command and names the waiting one`: the test fails (no
-  `command not run`); D-3
-- [ ] 1.7 `Pipeline: The agent runs a command it was given`, `Pipeline: A press on a choice runs its command`,
-  `Pipeline: A stranger's press runs nothing`, `Pipeline: A reply with choices is plain text in a channel without
-  buttons`, `Pipeline: The words after a command reach it` stay green; a test that read a command's reply right
-  after the handing over waits for it by `synctest.Wait`
-
-## 2. A kept call
-
-- [ ] 2.1 `Pipeline: The events of a kept call are read as they are stored`: the test fails (the fold refuses
-  `command.kept`); D-4: the two events, their stored forms and their fold in `events.go`
-- [ ] 2.2 `Pipeline: A kept call the core's stop cut short is run without its words by the next core`: the test
-  fails (`command.Call` has no `Keep`); D-4: `Call.Keep`, the appends of the ledger, the end after `Run`, the kept
-  calls in `Start`
-- [ ] 2.3 `Pipeline: A kept call that ended is not run again`; regression after 2.2
-- [ ] 2.4 `Pipeline: A kept call of a command the core does not have stops the start`: the test fails (the start
-  returns nil); D-4
-- [ ] 2.5 `Pipeline: The words of a kept call are in no event and no line of the log`; regression
-- [ ] 2.6 `Pipeline: A switch cut short by the end of the core stays kept`: the test fails (`Run` returns the
-  context's error, and nothing was kept); D-4 in `enginecommand`
-- [ ] 2.7 `Pipeline: A switch whose call cannot be kept is not asked`: the test fails (the switch is asked)
-- [ ] 2.8 `Pipeline: The engine the core runs on is answered without the node` (no call is kept),
-  `Pipeline: The engine command leaves the journal as it was`, `Pipeline: The node's error of a switch is told to
-  the owner`, `Pipeline: A node that is not connected is told`, `Pipeline: A switch that did not restart the core
-  is told` stay green
+- [ ] 2.2 `Pipeline: A command that returns a cancelled context of its own leaves the core running`; regression
+  after 2.1, the test of F194
+- [ ] 2.3 `Pipeline: A reply the channel does not take ends the command`; regression
+- [ ] 2.4 `Pipeline: A stop ends the running command and leaves it without an end`; regression
+- [ ] 2.5 `Pipeline: A command the stop cut short is told by the next core and run by none`: the test fails (the
+  second core sends nothing of the commands); D-4: the fixed text
+- [ ] 2.6 `Pipeline: A cut command the core no longer has is told by its name`; regression after 2.5
+- [ ] 2.7 `Pipeline: A command that resumes answers its cut call itself`: the test does not compile (no
+  `command.Resumer`); D-4
+- [ ] 2.8 `Pipeline: The engine command resumes with the engine and the choices`: the test does not compile (no
+  `Resume`); D-4 in `enginecommand`
+- [ ] 2.9 `Pipeline: A switch cut short by the end of the core says nothing more`: the test fails (`Run` returns
+  the context's error); D-4
+- [ ] 2.10 `Pipeline: The engine the core runs on is answered without the node`, `Pipeline: The node's error of a
+  switch is told to the owner`, `Pipeline: A node that is not connected is told`, `Pipeline: A switch that did not
+  restart the core is told` stay green
 
 ## 3. Whose sign-in stands
 
@@ -79,12 +80,15 @@ for the reason expected, then only the code that passes it and every earlier tes
 ## 6. Production
 
 - [ ] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 6.2 `A message sent while a command runs is answered`
-- [ ] 6.3 `A key given by a command is in no event`
-- [ ] 6.4 `A press switches the engine`
-- [ ] 6.5 `A name switches the engine`
-- [ ] 6.6 `A message sent during a switch is answered by the new core`
-- [ ] 6.7 `The switched engine is kept in the configuration alone`
-- [ ] 6.8 `The owner talks to Duq, approves an action and runs a command as before`
-- [ ] 6.9 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,
+- [ ] 6.2 `A message sent while a command runs is taken at once`
+- [ ] 6.3 `A command sent during a turn answers after the turn`
+- [ ] 6.4 `A command cut short by a restart is told`
+- [ ] 6.5 `A key given by a command is in no event`
+- [ ] 6.6 `A press switches the engine`
+- [ ] 6.7 `A name switches the engine`
+- [ ] 6.8 `A message sent during a switch is answered by the new core`
+- [ ] 6.9 `The switched engine is kept in the configuration alone`
+- [ ] 6.10 `The owner switches the engine as before`, `The owner lists the connectors as before` and
+  `The owner talks to Duq, approves an action and runs a command as before`
+- [ ] 6.11 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,
   `connector-error-kinds` and `send-outcome`

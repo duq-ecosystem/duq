@@ -11,37 +11,41 @@ have this one origin:
   `context.Canceled` of a context of its own ends `Receive`, and `Run` reads that error as the core's stop: the core
   stays healthy and takes nothing any more. One such path is in the code: `exchange` of the connectors' manager
   turns its start limit into the cancellation of the context its store is called in.
-- **F195, F197.** Because a command held the reception, at most one sign-in could begin at a time, and a mutex of
-  the process, `SignIns.one`, held over the network exchange of every sign-in, stood in for a fact of the store.
-  Once commands run apart from the reception that mutex would hold up every other connection, and its `Lock` does
-  not end with the request. `SignIns.stops` keeps an entry for every connector ever signed in to or removed.
+- **F195, F197.** A mutex of the process, `SignIns.one`, held over the network exchange of every sign-in, stands in
+  for a fact of the store, and its `Lock` does not end with the request. `SignIns.stops` keeps an entry for every
+  connector ever signed in to or removed.
 
 The audit's repair of F194 in `Run` (an error is the stop when it is `context.Canceled` and the context has ended)
 is not taken: it is the decision by the moment that `send-outcome` removed (its D-5). With the origin removed, no
-error of a command reaches `Run` as the reception's, and the rule of `Run` stays as it is.
+error of a command reaches `Run`, and the rule of `Run` stays as it is.
 
 ## What Changes
 
-- **The reception takes and returns.** A command of the core and a press on a choice are put into the line of the
-  commands, in memory, and the handing over returns: the message is confirmed to the platform. A message and a
-  press on an approval card sent while a command runs are appended to the journal at once.
-- **One part of the application runs the commands**, one at a time, in the order they were handed over, beside the
-  runner of the turns. It ends with the core's stop, which ends the command it runs.
+- **A command stands in the same queue as the messages.** The reception appends one event of the command to the
+  journal, `command.received` (its channel, its address and the command's name, never a word of it), keeps the
+  words in memory under the call's identifier, and returns. The runner, the one reader of the journal's order, runs
+  the command when it reaches the event, between turns, and appends `command.ended`. A press on a choice goes the
+  same way. No goroutine is added.
+- **Messages are taken at once.** A message and a press on an approval card sent while a command runs are appended
+  to the journal at once, as they are during a turn.
+- **BREAKING** (what the owner observes): a command sent during a turn is answered after the turn's answer; a
+  message sent while a command runs is answered after the command. Before, a command was answered during a turn.
 - **A command's failure is its own.** An error of `Run` is logged with its message and its command and told to the
-  owner as `/<name> failed: <error>`; the next command runs. It ends neither the reception nor the core, whatever
-  error it is.
-- **A call a command keeps is answered by the core that starts next.** The port gets `Call.Keep`: the journal holds
-  that the call is under way (`command.kept`: its identifier, channel, address and command, never a word of it)
-  until the command returned (`command.ended`). A core that starts runs every kept call that has no end, first,
-  with no words. The engine command keeps the call of a switch before it asks the node.
+  owner as `/<name> failed: <error>`; the command is ended and the runner goes on. It is the error of neither the
+  runner nor the reception, whatever error it is.
+- **Nothing is run twice.** The event has the origin of its message, so a message the platform delivers twice is a
+  repeat, as it is for an input. A core that starts and finds a command without an end has no words of it: it
+  tells the owner `/<name> was not finished: Duq restarted. Send it again.` and ends the command.
+- **The engine command answers a switch after the restart.** A command may offer `command.Resumer`: the runner
+  then asks it, in place of the fixed text, to answer a call the core's end cut short. The engine command answers
+  with the engine the core runs on and the choices of the others.
 - **BREAKING** (what the owner observes): after a switch, `Engine: <name>` of the new core carries the buttons of
   the other engines, as the answer to `/engine` does. A core that was restarted during a switch without being
-  switched answers `Engine: <the engine it still runs on>` with its buttons; before, it tried the switch again.
-- **BREAKING** (what the owner observes): a command other than a switch that the core's stop cut short, or that
-  waited behind it, is not run by the next core; the log names it. Before, the platform delivered its message
+  switched answers `Engine: <the engine it still runs on>`; before, it tried the switch again. Any other command
+  the core's end cut short is told as not finished; before, the platform delivered its message again and it ran
   again.
-- **BREAKING** for the port `command.Command`: `Call` gets `Keep`; an error of `Run` no longer leaves the message
-  unaccepted.
+- **BREAKING** for the port `command.Command`: an error of `Run` no longer leaves the message unaccepted; the
+  optional interface `command.Resumer` is added.
 - **The store decides whose sign-in stands.** `Store.SetSignIn` with a link keeps it unless the row holds one, and
   returns the link the row holds. A sign-in whose link was not kept answers its request with the link that stands
   and ends, writing and telling nothing. `SignIns.one` goes: nothing waits for a place, and a request waits only
@@ -57,15 +61,15 @@ error of a command reaches `Run` as the reception's, and the rule of `Run` stays
 
 ## Decisions for the lead
 
-The brief of the tech lead fixes the three decisions: a command leaves the reception; the store's conditional write
-of the link decides whose sign-in stands and `SignIns.one` goes; the start limit never reaches a caller as
-`context.Canceled`. `design.md` presents two mechanisms for the first and recommends one; what the recommended one
-changes for the owner is the three lines marked BREAKING above.
+None is open. The owner decided where a command runs: in the common queue, in order; a command sent during a turn
+waits for the turn's end; messages are taken at once. The brief of the tech lead fixes the rest: the store's
+conditional write of the link decides whose sign-in stands and `SignIns.one` goes; the start limit never reaches a
+caller as `context.Canceled`.
 
-One requirement of the brief does not hold as it was worded, and is held in another form (`design.md`, D-4): the
-message of a switch is not delivered again by the platform. Telegram confirms updates by an offset, all up to it,
-so a later message cannot be taken while an earlier one stays unconfirmed. What the owner observes is kept: the
-core that starts answers the switch.
+One requirement of the first brief does not hold as it was worded (`design.md`, D-4): the message of a switch is
+not delivered again by the platform. Telegram confirms updates by an offset, all up to it, so a later message
+cannot be taken while an earlier one stays unconfirmed. What the owner observes is kept: the core that starts
+answers the switch.
 
 ## Capabilities
 
@@ -75,10 +79,10 @@ None.
 
 ### Modified Capabilities
 
-- `start-signal`: where a command of the core runs, the order of the commands, what a failure of a command does,
-  the port `command.Command` and the values of a call.
+- `start-signal`: where and when a command of the core runs, what a failure of a command does, what a restart
+  leaves of a command, the port `command.Command`.
 - `engine-command`: how a switch the core's end cut short is answered, what the capability stores, the port.
-- `architecture`: the parts of the application, and the events of the journal that belong to no turn.
+- `architecture`: the events of a command in the journal, the parts of the application.
 - `connector-sign-in`: whose sign-in of a connector stands, what `manager.SignIns` holds, what the start limit
   bounds.
 - `external-connectors`: the port `connectors.Store`.
@@ -99,45 +103,43 @@ Every other requirement is written from `openspec/specs/`. `local-connectors`, w
 
 ## What is stored
 
-- Two types of event in the table `events`, behind the port `journal`, appended by the ledger:
-  - `command.kept`, with the data `{"id", "channel", "address", "command"}`: the identifier of the call
-    (`<channel>:<message id>`), the channel and the address its reply goes to, and the name of the command. It
-    exists because a call that ends the core, a switch of the engine, is owed an answer that only the next core can
-    give, and nothing else outlives the core: the platform no longer holds the message, since the reception
-    confirmed it.
-  - `command.ended`, with the data `{"id"}`: the command of that call returned. It exists because the journal is
-    never changed: without it every start would answer the call again.
-  Both have no turn and no origin. Neither holds a word of the call.
-- The words of a call are held in the memory of the core alone, from the handing over until the command returned.
+- Two types of event in the table `events`, behind the port `journal`, appended by the ledger, for every command of
+  the core and every press on a choice of one:
+  - `command.received`, with the origin `<channel>:<message id>` and the data `{"channel", "address", "command"}`:
+    the channel and the address its reply goes to, and the name of the command. It exists because the journal's
+    order is the one queue of the core: the runner reaches the command where the owner sent it, between the turns;
+    and because its origin makes a message delivered twice a repeat.
+  - `command.ended`, with the data `{"id"}`, the origin of its `command.received`: the command returned, or was
+    told as not finished. It exists because the journal is never changed: without it the runner would reach the
+    command again at every start.
+  Both have no turn. Neither holds a word of the call, and the model is given nothing of them.
+- The words of a call are held in the memory of the core alone, under the call's identifier, from the handing over
+  until the runner takes the call.
 - `connectors.sign_in` is the column it was; the write of a link into it becomes conditional.
 - Nothing else. No table, no column, no secret, no variable.
 
 ## What is deliberately absent
 
-- A table of calls, and the run of every command again after a restart. A command taken and not ended when the
-  core stops is not run by the next core, unless the command kept its call. Its words lived in memory only, so
-  nothing can run it again; the log names it and the owner sends it again. `design.md` presents the table as the
-  second mechanism, with what it costs.
-- The words of a kept call in the journal. A kept call is run again without words: the engine command then shows
-  the engine the core runs on, which is the answer a switch is owed.
+- The words of a command anywhere but in memory. A command the core's end cut short therefore cannot be run by the
+  next core: it is told as not finished, and the owner sends it again. Nothing is run twice.
 - A second attempt of a switch by the next core.
-- A bound on the line of the commands, a timeout of a command of the agent's own, a retry of a command, a
-  cancellation of a command by the owner. A command is bounded by what it calls, as today.
-- Commands run at once, each in a goroutine of its own. They would answer out of order.
-- A command as an input of the journal in the runner's order. Its words would enter the journal, and `/engine`
-  would wait behind a running turn.
+- A goroutine, a line or a queue of the commands beside the runner. A command sent during a turn waits for it, and
+  a turn waits for a command that runs.
+- A way for a command to pass a turn: `/engine` sent while a turn's model call does not return waits for the
+  engine's own bound of a call.
+- A reply of a command sent again. A reply the channel did not take is logged, and the command is ended.
+- A bound on the calls in memory, a timeout of a command of the agent's own, a cancellation of a command by the
+  owner. A command is bounded by what it calls, as today.
 - A check in `Run` of whether the context has ended when a part returns `context.Canceled`.
-- A check at the reception that a command's message was taken before. A message the platform delivers twice, a
-  core killed between the handing over and the next poll, runs its command twice, as today.
 - A place per connector taken in a `select`, in place of `SignIns.one`: the claim would still live in the process.
 - A cause of the start limit's cancellation (`context.WithCancelCause`). A port returns `ctx.Err()`, not the cause.
 - A bound of its own on the store's write of a sign-in's link. It runs within the time of the sign-in.
 
 ## Impact
 
-Code: `internal/command` (`Call.Keep`), `internal/command/enginecommand`, `internal/command/commandtest`,
-`internal/agent` (`intake.go`, `command.go`, `agent.go`, `ledger.go`, `events.go`), `internal/connectors`
-(`Store.SetSignIn`), `internal/connectors/postgres`, `internal/connectors/connectorstest` (the store in memory, the
-contract suite), `internal/connectors/manager` (`signin.go`, `manager.go`).
+Code: `internal/command` (`Resumer`), `internal/command/enginecommand`, `internal/agent` (`intake.go`,
+`command.go`, `turns.go`, `ledger.go`, `events.go`), `internal/connectors` (`Store.SetSignIn`),
+`internal/connectors/postgres`, `internal/connectors/connectorstest` (the store in memory, the contract suite),
+`internal/connectors/manager` (`signin.go`, `manager.go`).
 Configuration: none. Dependencies: none. Migrations: none. Documents: `AGENTS.md` (the rows of `internal/command`,
 `internal/agent` and `internal/connectors/manager`).
