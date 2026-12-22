@@ -78,28 +78,34 @@ func newCore(t *testing.T) core {
 	return core{link: l, stub: tunnelpb.NewTunnelServiceClient(conn)}
 }
 
-// node is the service of a node the test serves over its tunnel where the node of internal/node cannot give the case:
-// it tells its acceptance and each switch to the test, answers the information request with alpha and version, and
-// the switch, when block is set, once it is closed. The node of internal/node is joined to the link in its tests.
-type node struct {
+// unswitched is the service of a node the test serves over its tunnel that serves no switch: it tells its acceptance
+// to the test and answers the information request with alpha and version.
+type unswitched struct {
 	nodev1.UnimplementedNodeServiceServer
 	version  string
-	block    chan struct{}
 	accepted chan struct{}
-	asked    chan string
 }
 
-func newNode(version string) *node {
-	return &node{version: version, accepted: make(chan struct{}, 2), asked: make(chan string, 2)}
-}
-
-func (n *node) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
+func (n *unswitched) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
 	n.accepted <- struct{}{}
 	return &nodev1.AcceptedResponse{}, nil
 }
 
-func (n *node) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
+func (n *unswitched) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	return &nodev1.InfoResponse{Name: "alpha", Version: n.version}, nil
+}
+
+// node is the service of a node the test serves over its tunnel where the node of internal/node cannot give the case:
+// unswitched that also tells each switch to the test and answers it, when block is set, once it is closed. The node
+// of internal/node is joined to the link in its tests.
+type node struct {
+	unswitched
+	block chan struct{}
+	asked chan string
+}
+
+func newNode(version string) *node {
+	return &node{unswitched: unswitched{version: version, accepted: make(chan struct{}, 2)}, asked: make(chan string, 2)}
 }
 
 func (n *node) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
@@ -117,7 +123,7 @@ type session struct {
 }
 
 // open serves n over a tunnel opened to c as the node name with key, until the test ends.
-func (c core) open(t *testing.T, name, key string, n *node) session {
+func (c core) open(t *testing.T, name, key string, n nodev1.NodeServiceServer) session {
 	t.Helper()
 	server := grpctunnel.NewReverseTunnelServer(c.stub)
 	nodev1.RegisterNodeServiceServer(server, n)
@@ -207,5 +213,22 @@ func TestARequestWaitingWhenTheTunnelEndsFailsAsDisconnected(t *testing.T) {
 	var remote *nodes.RemoteError
 	if err := <-answer; !errors.As(err, &remote) || remote.Cause != "node disconnected" {
 		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "node disconnected")
+	}
+}
+
+func TestACallTheNodeDoesNotServeIsTheNodesAnswerNotADisconnect(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	n := &unswitched{version: "R", accepted: make(chan struct{}, 1)}
+	c.open(t, "alpha", alphaKey, n)
+	<-n.accepted
+	err := c.link.SwitchEngine(t.Context(), named(t, "alpha"), "0123", "two")
+	var remote *nodes.RemoteError
+	if !errors.As(err, &remote) || !strings.Contains(remote.Cause, "not implemented") || remote.Cause == "node disconnected" {
+		t.Errorf("SwitchEngine(%q, %q, %q) of a node that does not serve it = %v; want a *nodes.RemoteError whose text "+
+			"holds %q", "alpha", "0123", "two", err, "not implemented")
+	}
+	if version, err := c.link.Version(t.Context(), named(t, "alpha"), "0123"); err != nil || version != "R" {
+		t.Errorf("Version(%q, %q) after it = %q, %v; want %q, nil", "alpha", "0123", version, err, "R")
 	}
 }

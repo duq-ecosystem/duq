@@ -112,16 +112,21 @@ func (l *Link) client(name nodes.Name) (nodev1.NodeServiceClient, error) {
 	return nodev1.NewNodeServiceClient(tunnel), nil
 }
 
-// answered is the error of a call that failed: the error of ctx when it ended, a nodes.RemoteError with the text the
-// node's service failed with, and the end of the tunnel otherwise.
+// answered is the error of a call that failed: the error of ctx when it ended, the end of the tunnel for the status
+// Canceled, nodes.ErrNotConnected for Unavailable, no tunnel at the call, and a nodes.RemoteError with the status's
+// text for any other, what the node's side answered.
 func answered(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if s := status.Convert(err); s.Code() == codes.Unknown {
-		return &nodes.RemoteError{Cause: s.Message()}
+	switch code := status.Code(err); {
+	case code == codes.Canceled:
+		return fmt.Errorf("%w: %w", errDisconnected, err)
+	case code == codes.Unavailable:
+		return nodes.ErrNotConnected
+	default:
+		return &nodes.RemoteError{Cause: status.Convert(err).Message()}
 	}
-	return fmt.Errorf("%w: %w", errDisconnected, err)
 }
 
 // Authenticate is the stream interceptor of the server the nodes open their tunnels on. The name must be a
