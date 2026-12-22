@@ -274,6 +274,8 @@ func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
 	}
 }
 
+// Pipeline: Each tool call of a served step returns the result of its own tool.
+// Pipeline: The caller's provider is given one tool call at a time.
 func TestForwardsToolListingsAndCalls(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
@@ -585,39 +587,6 @@ func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 				t.Errorf("Recv() = %v; want the stream ended with the code InvalidArgument", err)
 			}
 			return
-		}
-	}
-}
-
-// Pipeline: Tool calls of one step that run at once get their own results.
-// Pipeline: The caller's provider is given one tool call at a time.
-func TestToolCallsThatRunAtOnceGetTheirOwnResults(t *testing.T) {
-	t.Parallel()
-	provider := toolstest.New()
-	var running atomic.Int32
-	for _, name := range []string{"first", "second"} {
-		provider.Add(tools.Tool{Name: name}, func(context.Context, json.RawMessage) (tools.Result, error) {
-			defer running.Add(-1)
-			if running.Add(1) > 1 {
-				t.Error("the provider was given two calls at once; want one at a time")
-			}
-			return tools.Result{Content: "of " + name}, nil
-		})
-	}
-	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		results := make([]tools.Result, 2)
-		errs := make([]error, 2)
-		var wg sync.WaitGroup
-		for i, name := range []string{"first", "second"} {
-			wg.Go(func() { results[i], errs[i] = req.Tools.Call(ctx, name, json.RawMessage(`{}`)) })
-		}
-		wg.Wait()
-		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, results[0].Content+","+results[1].Content)}, errors.Join(errs...)
-	}))
-	for range 20 {
-		reply, err := c.Step(t.Context(), engine.Request{Tools: provider})
-		if got := reply.Message.Text(); err != nil || got != "of first,of second" {
-			t.Errorf("Step(req) = %q, %v; want %q, nil", got, err, "of first,of second")
 		}
 	}
 }

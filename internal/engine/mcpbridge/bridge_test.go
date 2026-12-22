@@ -12,7 +12,10 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -185,6 +188,42 @@ func TestTakenGivesEveryCallFollowedByItsResponseUnderAnIdentifierOfItsOwn(t *te
 	if len(parts) != 6 {
 		t.Errorf("Taken() of the two steps = %+v; want three calls, each followed by its response", parts)
 	}
+}
+
+// Pipeline: A step's tool calls reach the provider one at a time.
+func TestTwoCallsTheRuntimeMakesAtOnceReachTheProviderOneAfterTheOther(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var running atomic.Int32
+		provider := toolstest.New()
+		provider.Add(tools.Tool{Name: "read_note"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+			defer running.Add(-1)
+			if running.Add(1) > 1 {
+				t.Error("two calls of the provider ran at once; want one after the other")
+				return tools.Result{}, nil
+			}
+			// The call the runtime made beside this one has reached the bridge once everything else in the bubble waits.
+			synctest.Wait()
+			return tools.Result{Content: string(args)}, nil
+		})
+		s, session := offered(t, slog.New(slog.DiscardHandler), provider)
+
+		var calls sync.WaitGroup
+		for _, path := range []string{"a.md", "b.md"} {
+			calls.Go(func() {
+				if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": path}}); err != nil {
+					t.Errorf("CallTool(read_note %s) = %v; want nil", path, err)
+				}
+			})
+		}
+		calls.Wait()
+
+		parts := s.Taken()
+		if len(parts) != 4 || parts[1].Type != dialog.ToolResponse || parts[1].Content != string(parts[0].Arguments) ||
+			parts[3].Type != dialog.ToolResponse || parts[3].Content != string(parts[2].Arguments) {
+			t.Errorf("Taken() = %+v; want two calls, each followed by its response", parts)
+		}
+	})
 }
 
 func TestACallAfterTheStepIsTakenIsRefused(t *testing.T) {
