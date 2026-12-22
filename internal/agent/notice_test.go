@@ -23,7 +23,7 @@ func notices(t *testing.T, j journal.Journal) []journal.Event {
 	t.Helper()
 	var out []journal.Event
 	for _, e := range read(t, j) {
-		if e.Type != inputReceived {
+		if e.Type != string(inputReceived) {
 			continue
 		}
 		var d inputData
@@ -112,7 +112,7 @@ func TestPipelineTheModelsAnswerToANoticeIsWhatTheOwnerReceives(t *testing.T) {
 		if got, want := ch.Calls(), []string{"send 4242: Done: Srv is connected."}; !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q; want %q", got, want)
 		}
-		want := []string{inputReceived, turnStarted, modelReplied, turnFinished, answerDelivered}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(turnFinished), string(answerDelivered)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
