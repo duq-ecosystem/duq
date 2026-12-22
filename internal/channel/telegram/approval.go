@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 
@@ -19,15 +20,17 @@ const (
 	approvalReject  = "0"
 )
 
-// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, in as many rich
-// messages as its arguments need, with Approve and Reject inline buttons under the last one, and returns that message's
-// identifier.
+// argumentsCut is the last paragraph of a card whose arguments do not fit it: how many of their characters it leaves out.
+const argumentsCut = "Arguments cut to fit one message; characters not shown: %d"
+
+// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, one rich message
+// with Approve and Reject inline buttons under it, and returns that message's identifier.
 func (c *Channel) SendApproval(ctx context.Context, address string, card channel.ApprovalCard) (string, error) {
 	chatID, err := chat(address)
 	if err != nil {
 		return "", err
 	}
-	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
+	sent, err := c.send(ctx, chatID, []telego.InputRichMessage{approvalCard(card)}, &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
 			{Text: "Approve", CallbackData: approvalPrefix + card.ID + ":" + approvalApprove},
 			{Text: "Reject", CallbackData: approvalPrefix + card.ID + ":" + approvalReject},
@@ -39,42 +42,30 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	return strconv.Itoa(sent.MessageID), nil
 }
 
-// approvalCard returns the rich messages of card, built as blocks so that Telegram parses nothing of it: a paragraph
-// of the tool's name bold and its description on the next line; then its arguments cut as a long text is, each part a
-// pre-formatted block of JSON, the first beside the paragraph in the room it leaves, each further one in a message of
-// its own.
-func approvalCard(card channel.ApprovalCard) []telego.InputRichMessage {
+// approvalCard returns the one rich message of card, built as blocks so that Telegram parses nothing of it: a
+// paragraph of the tool's name bold and its description on the next line, then its arguments, a pre-formatted block of
+// JSON. Arguments that the paragraph leaves no room for within richLimit are shown up to that room, never cut inside
+// a surrogate pair, and a last paragraph, whose own room is taken first, says how many characters are not shown.
+func approvalCard(card channel.ApprovalCard) telego.InputRichMessage {
 	var text telego.RichText = &telego.RichTextBold{Type: telego.TextTypeBold, Text: plain(card.Tool)}
 	heading := card.Tool
 	if card.Description != "" {
 		text = &telego.RichTextList{text, plain("\n" + card.Description)}
 		heading += "\n" + card.Description
 	}
-	first := paragraph(text)
 	arguments := units(card.Arguments)
-	if room := richLimit - len(units(heading)); room > 0 && len(arguments) > 0 {
-		end := cutAt(arguments, 0, room)
-		first.Blocks = append(first.Blocks, preformatted(decode(arguments[:end])))
-		arguments = arguments[end:]
+	shown, blocks := arguments, []telego.InputRichBlock{paragraph(text), nil}
+	if room := richLimit - len(units(heading)); len(arguments) > room {
+		shown = arguments[:whole(arguments, max(room-len(fmt.Sprintf(argumentsCut, len(arguments))), 0))]
+		blocks = append(blocks, paragraph(plain(fmt.Sprintf(argumentsCut, len(utf16.Decode(arguments[len(shown):]))))))
 	}
-	messages := []telego.InputRichMessage{first}
-	if len(arguments) == 0 {
-		return messages
-	}
-	for _, part := range cutMarkdown(decode(arguments)) {
-		messages = append(messages, telego.InputRichMessage{Blocks: []telego.InputRichBlock{preformatted(part)}})
-	}
-	return messages
+	blocks[1] = &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(decode(shown)), Language: "json"}
+	return telego.InputRichMessage{Blocks: blocks}
 }
 
-// paragraph returns the rich message of one paragraph of text.
-func paragraph(text telego.RichText) telego.InputRichMessage {
-	return telego.InputRichMessage{Blocks: []telego.InputRichBlock{&telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}}}
-}
-
-// preformatted returns the pre-formatted block of JSON of part.
-func preformatted(part string) *telego.InputRichBlockPreformatted {
-	return &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(part), Language: "json"}
+// paragraph returns the block of one paragraph of text.
+func paragraph(text telego.RichText) *telego.InputRichBlockParagraph {
+	return &telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}
 }
 
 // plain returns s as plain rich text.
