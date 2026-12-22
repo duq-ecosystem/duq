@@ -11,5 +11,4 @@ exec docker run --rm --network host \
 	--env TMPDIR="$RUNNER_TEMP" \
 	--env TESTCONTAINERS_HOST_OVERRIDE=localhost \
 	--env BASE \
-	--env GORACE \
 	"$CI_IMAGE" bash --noprofile --norc -eo pipefail "$1"

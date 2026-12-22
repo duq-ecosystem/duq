@@ -71,14 +71,11 @@ type proc struct {
 	exited bool
 }
 
-// start runs a program with exactly the given environment and the race detector options of the test run. A program
-// still running at the end of the test receives SIGTERM and must exit with code 0.
+// start runs a program with exactly the given environment. A program still running at the end of the test receives
+// SIGTERM and must exit with code 0.
 func start(t *testing.T, path string, env []string, args ...string) *proc {
 	t.Helper()
 	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), path, args...) //nolint:gosec // G204: a program the test built; it outlives the test's context and ends by SIGTERM in Cleanup.
-	if options, ok := os.LookupEnv("GORACE"); ok {
-		env = append(env, "GORACE="+options)
-	}
 	cmd.Env = env
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

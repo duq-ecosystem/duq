@@ -48,8 +48,9 @@ RUN ln -s ../lib/node_modules/@fission-ai/openspec/bin/openspec.js /usr/local/bi
  && openspec --version
 COPY --from=tools /out/ /usr/local/bin/
 
-# The caches are filled by compiling the commit the image is built from: its tests under the race detector, its
-# programs as the product image and the tests build them, the linter's analysis and the code generator. A later commit
+# The caches are filled by compiling the commit the image is built from: its tests under the race detector and with
+# the coverage the step Tests counts, its programs as the product image and the tests build them, the linter's
+# analysis and the code generator. A later commit
 # reuses every entry whose inputs it has not changed. The source is compiled in the directory the pipeline's steps
 # compile it in, since the build cache keys the packages of this module by their directory. The test data of the
 # downloaded modules is removed before anything is compiled: no build reads it, and a build that did would fail here.
@@ -61,7 +62,7 @@ RUN : "${WORKSPACE:?build argument WORKSPACE is required}" \
  && go mod download \
  && chmod -R u+w /go/pkg/mod \
  && find /go/pkg/mod -path /go/pkg/mod/cache -prune -o -type d -name testdata -prune -exec rm -r {} + \
- && go test -race -count=1 -exec /bin/true ./... \
+ && go test -race -count=1 -coverpkg=./... -exec /bin/true ./... \
  && CGO_ENABLED=0 go build -trimpath -o /tmp/programs/ ./cmd/duq ./cmd/duq-node \
  && go build -race -buildvcs=false -o /tmp/programs-race/ ./cmd/duq ./cmd/duq-node \
  && go tool protoc-gen-go --version \
