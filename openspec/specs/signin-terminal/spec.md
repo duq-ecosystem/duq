@@ -51,7 +51,8 @@ adapter.
 
 #### Scenario: Pipeline: The core refuses an unknown default channel
 - **WHEN** the core starts with `DUQ_DEFAULT_CHANNEL=nothing`
-- **THEN** it exits with the status 1 and `duq: DUQ_DEFAULT_CHANNEL: no channel adapter named "nothing"`
+- **THEN** it exits with the status 1 and
+  `duq: DUQ_DEFAULT_CHANNEL: unknown channel "nothing": one of telegram`
 
 ### Requirement: signin-terminal is built of these packages
 The capability SHALL be built of the port `adapter.Dialogue` (`internal/engine/adapter`), the command `duq login` of

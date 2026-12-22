@@ -224,8 +224,8 @@ the line to show for a refused answer, or an error when it cannot tell, asked th
 
 ### Requirement: The registry of channel adapters
 `internal/channel/registry` SHALL offer `Adapters`, the adapters by name, the one place an adapter is added, by one
-line; and `Get`, the adapter of a name, whose error for another name is
-`no channel adapter named "<name>"`. It holds nothing else.
+line; and `Get`, the adapter of a name, which answers by `Named` of `internal/channel/adapter`. It holds nothing
+else.
 
 #### Scenario: Pipeline: The installer is given the adapters as values
 - **GIVEN** the installer's options with two channel adapters given by the test, one without `Install`
@@ -245,8 +245,9 @@ secrets (`secrets`), named by `secrets.Channel(adapter)` alone. The adapters and
 ### Requirement: The configuration of channel-choice
 `DUQ_DEFAULT_CHANNEL` SHALL be the name of a registered channel adapter, a string without a default in code. The
 core and `duq pair` refuse a missing or empty one with an error that names it, and a name of no adapter with
-`DUQ_DEFAULT_CHANNEL: no channel adapter named "<name>"`, the registry's error. The variable an adapter's `Credential.Variable`
-names is read from the installer's environment only and is never written to `.env`.
+`DUQ_DEFAULT_CHANNEL: unknown channel "<name>": one of <the names, sorted>`, the error of the one lookup. The
+variable an adapter's `Credential.Variable` names is read from the installer's environment only and is never written
+to `.env`.
 
 #### Scenario: Pipeline: A core without DUQ_DEFAULT_CHANNEL names the variable
 - **WHEN** the core starts without `DUQ_DEFAULT_CHANNEL`
@@ -277,3 +278,15 @@ error that names the part and the count, and nothing is posted.
 - **GIVEN** a Telegram channel talking to a transport of the test, and a text of one message
 - **WHEN** `Send` is called with the part `1`, or with the part `-1`
 - **THEN** it returns an error that names the part and the count of messages, and posts nothing
+
+### Requirement: The channel adapter of a name is looked up by one function
+
+The adapter of a name SHALL be looked up by one function, `Named` of `internal/channel/adapter`, which `Get` of the
+registry calls with the registry's map and the installer with the channels it is given. It SHALL refuse an unknown
+name with `unknown channel "<name>": one of <the names, sorted>`.
+
+#### Scenario: Pipeline: The lookup of an unknown channel names the channels there are
+
+- **GIVEN** the adapters named `chat` and `voice`
+- **WHEN** the adapter named `fax` is looked up among them
+- **THEN** the error is `unknown channel "fax": one of chat, voice`

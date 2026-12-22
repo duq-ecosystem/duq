@@ -300,7 +300,7 @@ Postgres 18; a pairing code is five bytes of `crypto/rand` written by `encoding/
 - **GIVEN** `DUQ_DEFAULT_CHANNEL=nobody`
 - **WHEN** `duq pair` is called through the program's function
 - **THEN** it returns 1 and standard error is one line that starts with
-  `duq: DUQ_DEFAULT_CHANNEL: no channel adapter named "nobody"`
+  `duq: DUQ_DEFAULT_CHANNEL: unknown channel "nobody"`
 
 ### Requirement: A person Duq knows who is not the owner is a stranger
 A sender whose account resolves to a user who is not the owner SHALL be treated as a sender Duq does not know: a
