@@ -382,8 +382,6 @@ func (m *Manager) call(ctx context.Context, name string, arguments json.RawMessa
 	case failed.Kind == connectors.Refused:
 		text, err := m.begin(ctx, connector, true)
 		return tools.Result{Content: text, IsError: true}, err
-	case errors.Is(failed.Cause, connectors.ErrTooLarge):
-		return tools.Result{Content: connector.Title + " " + failed.Cause.Error(), IsError: true}, nil
 	case failed.Kind != 0:
 		return tools.Result{Content: connector.Title + " did not answer: " + failed.Cause.Error(), IsError: true}, nil
 	}

@@ -2,7 +2,6 @@ package manager_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -158,7 +157,7 @@ func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z")
 	f.keep(t, "b", connectors.Free, "z")
-	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Kind: connectors.Answered, Cause: fmt.Errorf("answered with more than 1000 bytes: %w", connectors.ErrTooLarge)}})
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Kind: connectors.Answered, Cause: connectors.TooLargeError{Limit: 1000}}})
 	p := provider(t, f.manager)
 
 	failed, err := p.Call(t.Context(), "a_z", json.RawMessage(`{}`))
@@ -167,7 +166,7 @@ func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	if want := (tools.Result{Content: "Title of a did not answer: no server at https://a.test/mcp", IsError: true}); err != nil || failed != want {
 		t.Errorf("Call(%q, {}) of a failing server = %+v, %v; want %+v, nil", "a_z", failed, err, want)
 	}
-	want := tools.Result{Content: "Title of b answered with more than 1000 bytes: the answer is longer than Duq reads", IsError: true}
+	want := tools.Result{Content: "Title of b did not answer: the answer is longer than the 1000 bytes Duq reads", IsError: true}
 	if errLarge != nil || large != want {
 		t.Errorf("Call(%q, {}) of a server past the bound = %+v, %v; want %+v, nil", "b_z", large, errLarge, want)
 	}

@@ -109,8 +109,24 @@ func TestAnOutcomeLongerThanTheBoundIsAFailureOfTheReturn(t *testing.T) {
 	}()
 	readies := 0
 	_, err := c.Await(t.Context(), "s1", func() { readies++ })
-	if !errors.Is(err, connectors.ErrReturn) || readies != 1 {
-		t.Errorf("Await = %v, ready called %d times; want ErrReturn and one ready", err, readies)
+	want := "the return of the sign-in failed: the answer is longer than the 64 bytes Duq reads"
+	if !errors.Is(err, connectors.ErrReturn) || err.Error() != want || readies != 1 {
+		t.Errorf("Await = %v, ready called %d times; want ErrReturn as %q and one ready", err, readies, want)
+	}
+}
+
+func TestAnOutcomeOfExactlyTheBoundIsReadWhole(t *testing.T) {
+	t.Parallel()
+	const outcome = `{"code":"c1","state":"s1"}`
+	transport, write := answering()
+	c := hub.NewClient(transport, "https://duq.example", int64(len(outcome)))
+	go func() {
+		io.WriteString(write, outcome) //nolint:errcheck,gosec // the test's pipe
+		write.Close()                  //nolint:errcheck,gosec // the test's pipe
+	}()
+	got, err := c.Await(t.Context(), "s1", func() {})
+	if err != nil || got != (connectors.Authorization{Code: "c1", State: "s1"}) {
+		t.Errorf("Await = %+v, %v; want the authorization of c1", got, err)
 	}
 }
 

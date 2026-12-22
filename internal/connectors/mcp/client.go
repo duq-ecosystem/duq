@@ -192,11 +192,11 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	if resp.StatusCode == http.StatusUnauthorized && !h.signs {
 		h.seen.note(connectors.Refused, errSignIn)
 	}
-	resp.Body = bounded{ReadCloser: http.MaxBytesReader(nil, resp.Body, h.body), seen: h.seen}
+	resp.Body = bounded{ReadCloser: connectors.Bounded(resp.Body, h.body), seen: h.seen}
 	return resp, nil
 }
 
-// bounded is a body read through http.MaxBytesReader that notes a read past its bound.
+// bounded is a body read up to its bound that notes a read past it.
 type bounded struct {
 	io.ReadCloser
 	seen *seen
@@ -204,8 +204,8 @@ type bounded struct {
 
 func (b bounded) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if past, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		b.seen.note(connectors.Answered, fmt.Errorf("answered with more than %d bytes: %w", past.Limit, connectors.ErrTooLarge))
+	if _, past := errors.AsType[connectors.TooLargeError](err); past {
+		b.seen.note(connectors.Answered, err)
 	}
 	return n, err
 }

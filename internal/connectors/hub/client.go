@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -66,7 +65,7 @@ func (c *Client) Await(ctx context.Context, state string, ready func()) (connect
 	}
 	ready()
 	var o outcome
-	if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(&o); err != nil {
+	if err := json.NewDecoder(connectors.Bounded(resp.Body, c.limit)).Decode(&o); err != nil {
 		return connectors.Authorization{}, failed(ctx, err)
 	}
 	switch {
