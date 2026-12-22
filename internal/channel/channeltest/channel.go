@@ -127,7 +127,8 @@ func (c *Channel) Hand(m channel.Inbound) error {
 	return <-accepted
 }
 
-// Fail makes every later call to the platform fail with err; nil makes them succeed again.
+// Fail makes every later call to the platform fail with err; nil makes them succeed again. A send that fails with an
+// error that is channel.ErrRefused was refused for good; one that fails with any other error did not arrive.
 func (c *Channel) Fail(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -157,6 +158,14 @@ func (c *Channel) Calls() []string {
 
 // call records the line of a call, waits while the calls are held, and returns the failure of every call.
 func (c *Channel) call(format string, args ...any) error {
+	c.record(format, args...)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+// record records the line of a call and waits while the calls are held.
+func (c *Channel) record(format string, args ...any) {
 	c.mu.Lock()
 	c.calls = append(c.calls, fmt.Sprintf(format, args...))
 	hold := c.hold
@@ -164,20 +173,18 @@ func (c *Channel) call(format string, args ...any) error {
 	if hold != nil {
 		<-hold
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.err
 }
 
 // Name returns the name of the channel.
 func (c *Channel) Name() string { return c.name }
 
-// Receive hands every message the test hands to accept until ctx ends; an error of accept ends it.
+// Receive hands every message the test hands to accept until ctx ends, and then returns the error of ctx; an error of
+// accept ends it.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return ctx.Err()
 		case h := <-c.handed:
 			err := accept(ctx, h.message)
 			h.accepted <- err
@@ -228,7 +235,8 @@ func (c *Channel) SendChoices(_ context.Context, address, text string, choices [
 	return c.call("choices %s: %s %v", address, text, choices)
 }
 
-// Draft records "draft <address> <id>: <text> | <thinking>".
-func (c *Channel) Draft(_ context.Context, address string, id int64, d channel.Draft) error {
-	return c.call("draft %s %d: %s | %s", address, id, d.Text, d.Thinking)
+// Draft records "draft <address> <id>: <text> | <thinking>"; a draft has no outcome, so the failure of every call is
+// not returned.
+func (c *Channel) Draft(_ context.Context, address string, id int64, d channel.Draft) {
+	c.record("draft %s %d: %s | %s", address, id, d.Text, d.Thinking)
 }

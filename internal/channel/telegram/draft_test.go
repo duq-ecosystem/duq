@@ -2,10 +2,9 @@ package telegram
 
 import (
 	"context"
-	"errors"
+	"log/slog"
 	"net/http"
-	"slices"
-	"strconv"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -89,10 +88,7 @@ func TestPipelineTheFinalMessageIsTheRichMessageOfTheDraftsAnswer(t *testing.T) 
 	t.Parallel()
 	const answer = "Here is **bold** text"
 	if final := sent(t, answer); len(final) != 1 || final[0] != answer {
-		t.Errorf("Send(%q) sent %q; want one message of that Markdown", answer, final)
-	}
-	if got, want := draftOf(t, channel.Draft{Thinking: "Plan", Text: answer}), "<tg-thinking>Plan</tg-thinking>\n\n"+answer; got != want {
-		t.Errorf("Draft of %q with the thinking sent %q; want %q: the final message after the thinking element", answer, got, want)
+		t.Errorf("Send(%q) sent %q; want one message of that Markdown, without a thinking element", answer, final)
 	}
 }
 
@@ -112,9 +108,7 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	t.Parallel()
 	for _, d := range []channel.Draft{{}, {Thinking: " \n"}, {Text: " \n"}} {
 		c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
-		if err := c.Draft(t.Context(), "42", 7, d); err != nil {
-			t.Errorf("Draft of %+v = %v; want nil", d, err)
-		}
+		c.Draft(t.Context(), "42", 7, d)
 		if calls := r.Calls(); len(calls) != 1 || calls[0].method != "sendMessageDraft" {
 			t.Errorf("Draft of %+v made the calls %+v; want the placeholder of sendMessageDraft", d, calls)
 		}
@@ -128,36 +122,34 @@ func elapse(d time.Duration) {
 	<-ctx.Done()
 }
 
-// drafted reports whether a Draft to the chat of address is made now, the limits of validVariables in force.
-func drafted(t *testing.T, c *Channel, address string) bool {
+// drafted reports whether a Draft to the chat of address reaches r now, the limits of validVariables in force.
+func drafted(t *testing.T, c *Channel, r *recorder, address string) bool {
 	t.Helper()
-	err := c.Draft(t.Context(), address, 7, channel.Draft{Text: "Hi"})
-	if err != nil && !errors.Is(err, channel.ErrDraftLater) {
-		t.Fatalf("Draft to %s = %v; want nil or %v", address, err, channel.ErrDraftLater)
-	}
-	return err == nil
+	before := len(r.Calls())
+	c.Draft(t.Context(), address, 7, channel.Draft{Text: "Hi"})
+	return len(r.Calls()) > before
 }
 
 func TestTheShortLimitSkipsADraft(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c, _ := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+		c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
 		for i := range 20 {
-			if !drafted(t, c, "42") {
-				t.Fatalf("Draft %d to 42 = %v; want it made", i+1, channel.ErrDraftLater)
+			if !drafted(t, c, r, "42") {
+				t.Fatalf("Draft %d to 42 was skipped; want it made", i+1)
 			}
 			elapse(100 * time.Millisecond)
 		}
 		elapse(time.Second)
-		if drafted(t, c, "42") {
-			t.Errorf("the 21st Draft within 5 seconds was made; want %v", channel.ErrDraftLater)
+		if drafted(t, c, r, "42") {
+			t.Errorf("the 21st Draft within 5 seconds was made; want it skipped")
 		}
-		if !drafted(t, c, "43") {
-			t.Errorf("Draft to another chat = %v; want it made", channel.ErrDraftLater)
+		if !drafted(t, c, r, "43") {
+			t.Errorf("Draft to another chat was skipped; want it made")
 		}
 		elapse(2 * time.Second)
-		if !drafted(t, c, "42") {
-			t.Errorf("Draft once the oldest of the 20 was 5 seconds old = %v; want it made", channel.ErrDraftLater)
+		if !drafted(t, c, r, "42") {
+			t.Errorf("Draft once the oldest of the 20 was 5 seconds old was skipped; want it made")
 		}
 	})
 }
@@ -165,42 +157,99 @@ func TestTheShortLimitSkipsADraft(t *testing.T) {
 func TestTheLongLimitSkipsADraft(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		c, _ := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
+		c, r := recording(t, func(string) (int, string) { return http.StatusOK, `{"ok":true,"result":true}` })
 		for i := range 40 {
-			if !drafted(t, c, "42") {
-				t.Fatalf("Draft %d to 42 = %v; want it made", i+1, channel.ErrDraftLater)
+			if !drafted(t, c, r, "42") {
+				t.Fatalf("Draft %d to 42 was skipped; want it made", i+1)
 			}
 			elapse(500 * time.Millisecond)
 		}
 		elapse(5 * time.Second)
-		if drafted(t, c, "42") {
-			t.Errorf("the 41st Draft within 30 seconds was made; want %v", channel.ErrDraftLater)
+		if drafted(t, c, r, "42") {
+			t.Errorf("the 41st Draft within 30 seconds was made; want it skipped")
 		}
 	})
 }
+
+// logged makes c log in JSON and returns what it has logged so far.
+func logged(c *Channel) *strings.Builder {
+	var b strings.Builder
+	c.log = slog.New(slog.NewJSONHandler(&b, nil))
+	return &b
+}
+
+// notShown is the line of the log of a draft that was not shown.
+const notShown = `"level":"ERROR","msg":"telegram draft not shown"`
 
 func TestA429HoldsTheDraftsOfTheChatWithoutACall(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, func(string) (int, string) {
 		return http.StatusTooManyRequests, `{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 3","parameters":{"retry_after":3}}`
 	})
+	log := logged(c)
 	for range 2 {
-		if err := c.Draft(t.Context(), "42", 7, channel.Draft{Text: "Hi"}); !errors.Is(err, channel.ErrDraftLater) {
-			t.Errorf("Draft refused with 429 returned %v; want %v", err, channel.ErrDraftLater)
-		}
+		c.Draft(t.Context(), "42", 7, channel.Draft{Text: "Hi"})
 	}
 	if calls := r.Calls(); len(calls) != 1 {
 		t.Errorf("two Drafts within the 429's wait made %d calls; want 1", len(calls))
 	}
+	if got := log.String(); strings.Count(got, `"msg":"telegram draft held"`) != 1 || strings.Contains(got, notShown) {
+		t.Errorf("the channel logged %s; want one telegram draft held and no error", got)
+	}
 }
 
-func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
+// Pipeline: A draft Telegram refuses is logged, and the answer is sent.
+func TestPipelineADraftTelegramRefusesIsLoggedAndTheAnswerIsSent(t *testing.T) {
 	t.Parallel()
-	for _, d := range []channel.Draft{{}, {Thinking: "Plan", Text: "Hi"}} {
-		err := unreachable(t).Draft(t.Context(), "42", 7, d)
-		if err == nil || errors.Is(err, channel.ErrDraftLater) || strings.Contains(err.Error(), credential) {
-			t.Errorf("Draft of %+v to an unreachable Telegram returned %v; want an error, not %v, without the token", d, err, channel.ErrDraftLater)
+	c, r := recording(t, func(method string) (int, string) {
+		if method == "sendRichMessageDraft" {
+			return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: RICH_MESSAGE_EMPTY"}`
 		}
+		return sentMessages()(method)
+	})
+	log := logged(c)
+	c.Draft(t.Context(), "42", 7, channel.Draft{Text: "Hi"})
+	if _, err := c.Send(t.Context(), "42", "Hi", 0); err != nil {
+		t.Errorf("Send after a refused draft = %v; want nil", err)
+	}
+	if got := log.String(); strings.Count(got, notShown) != 1 || !strings.Contains(got, "RICH_MESSAGE_EMPTY") {
+		t.Errorf("the channel logged %s; want one error telegram draft not shown with Telegram's answer", got)
+	}
+	if calls := r.Calls(); len(calls) != 2 || calls[1].method != "sendRichMessage" {
+		t.Errorf("the channel made the calls %+v; want the draft and then sendRichMessage", calls)
+	}
+}
+
+func TestADraftThatIsNotShownIsLoggedWithoutTheToken(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, address, holds string
+	}{
+		{name: "a_draft_that_cannot_reach_Telegram", address: "42", holds: "sendRichMessageDraft"},
+		{name: "an_address_that_is_not_a_chat_identifier", address: "abc", holds: `\"abc\"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ch := unreachable(t)
+			log := logged(ch)
+			ch.Draft(t.Context(), c.address, 7, channel.Draft{Thinking: "Plan", Text: "Hi"})
+			if got := log.String(); strings.Count(got, notShown) != 1 || !strings.Contains(got, c.holds) || strings.Contains(got, credential) {
+				t.Errorf("the channel logged %s; want one error telegram draft not shown that holds %s, without the token", got, c.holds)
+			}
+		})
+	}
+}
+
+// Pipeline: A draft cut short by the end of its call is not logged.
+func TestPipelineADraftCutShortByTheEndOfItsCallIsNotLogged(t *testing.T) {
+	t.Parallel()
+	c := through(t, stalled{})
+	log := logged(c)
+	ctx, end := context.WithCancel(t.Context())
+	end()
+	c.Draft(ctx, "42", 7, channel.Draft{Text: "Hi"})
+	if got := log.String(); got != "" {
+		t.Errorf("the channel logged %s; want nothing of a draft its caller ended", got)
 	}
 }
 
@@ -208,9 +257,7 @@ func TestADraftThatCannotReachTelegramIsAnErrorWithoutTheToken(t *testing.T) {
 func draftOf(t *testing.T, d channel.Draft) string {
 	t.Helper()
 	c, r := recording(t, func(string) (int, string) { return http.StatusOK, acknowledged })
-	if err := c.Draft(t.Context(), "42", 7, d); err != nil {
-		t.Fatalf("Draft of %+v = %v; want nil", d, err)
-	}
+	c.Draft(t.Context(), "42", 7, d)
 	drafts := markdownOf(t, r.Calls())
 	if len(drafts) != 1 {
 		t.Fatalf("Draft of %+v sent the drafts %q; want one", d, drafts)
@@ -218,99 +265,28 @@ func draftOf(t *testing.T, d channel.Draft) string {
 	return drafts[0]
 }
 
-func TestPipelineADraftWithItsMarksClosedFitsInOneMessage(t *testing.T) {
+// Pipeline: A draft with a block being written fits in one message.
+func TestPipelineADraftWithABlockBeingWrittenFitsInOneMessage(t *testing.T) {
 	t.Parallel()
-	answer := "**" + strings.Repeat("a", richLimit-2)
+	answer := strings.Repeat("*", richLimit)
 	if got := draftOf(t, channel.Draft{Text: answer}); len(units(got)) > richLimit {
-		t.Errorf("Draft of an answer of %d units with an open mark sent %d units; want at most %d", richLimit, len(units(got)), richLimit)
+		t.Errorf("Draft of an answer of %d marks sent %d units; want at most %d", richLimit, len(units(got)), richLimit)
 	}
 }
 
-// Pipeline: A list item that has only its marker is left out of the draft.
-func TestPipelineAListItemThatHasOnlyItsMarkerIsLeftOutOfTheDraft(t *testing.T) {
-	t.Parallel()
-	if got := draftOf(t, channel.Draft{Text: "1. **Apple**\n2. **"}); got != "1. **Apple**" {
-		t.Errorf("Draft of a list whose second item has only its marker sent %q; want %q", got, "1. **Apple**")
-	}
-}
-
-// Pipeline: A draft of a marker alone is the thinking.
-func TestPipelineADraftOfAMarkerAloneIsTheThinking(t *testing.T) {
-	t.Parallel()
-	if got, want := draftOf(t, channel.Draft{Thinking: "Plan", Text: "- "}), "<tg-thinking>Plan</tg-thinking>"; got != want {
-		t.Errorf("Draft of the thinking and a marker alone sent %q; want %q", got, want)
-	}
-	c, r := recording(t, func(string) (int, string) { return http.StatusOK, acknowledged })
-	if err := c.Draft(t.Context(), "42", 7, channel.Draft{Text: "1."}); err != nil {
-		t.Fatalf("Draft of a marker alone = %v; want nil", err)
-	}
-	if calls := r.Calls(); len(calls) != 1 || calls[0].method != "sendMessageDraft" {
-		t.Errorf("Draft of a marker alone made the calls %+v; want the placeholder of sendMessageDraft", calls)
-	}
-}
-
-// openersOnly reports whether line is a line of a code fence, or each of its words is a block opener of Telegram's
-// rich Markdown: a bullet, a number and a dot, a task box, one to six #, or a >.
-func openersOnly(line string) bool {
-	if strings.HasPrefix(line, fence) {
-		return true
-	}
-	for _, word := range strings.Fields(strings.NewReplacer(">", " > ", "[ ]", "[x]").Replace(line)) {
-		number, dotted := strings.CutSuffix(word, ".")
-		_, err := strconv.Atoi(number)
-		heading := strings.Trim(word, "#") == "" && len(word) <= 6
-		if !slices.Contains([]string{"-", "*", "+", ">", "[x]"}, word) && !heading && (!dotted || err != nil) {
-			return false
-		}
-	}
-	return true
-}
-
-// Pipeline: No prefix of an answer drafts a block of only its openers.
-func TestPipelineNoPrefixOfAnAnswerDraftsABlockOfOnlyItsOpeners(t *testing.T) {
-	t.Parallel()
-	for _, answer := range []string{
-		"1. **Apple**\n2. **Mango**\n3. **Fig**",
-		"- **Apple**\n- *Mango*\n+ Fig\n* Pear",
-		"- [ ] buy\n- [x] sold",
-		"# Fruits\n\n## Sweet\nApple",
-		">Apple\n>\n>Mango",
-		"```go\nfmt.Println(1)\n```\n\nDone",
-		"1. Fruits\n   - Apple\n   - > Mango\n> - Fig",
-	} {
-		for end := 1; end <= len(answer); end++ {
-			prefix := answer[:end]
-			got := draftOf(t, channel.Draft{Thinking: "Plan", Text: prefix})
-			lines := strings.Split(strings.TrimPrefix(got, "<tg-thinking>Plan</tg-thinking>"), "\n")
-			fences := 0
-			for _, line := range lines[:len(lines)-1] {
-				if strings.HasPrefix(line, fence) {
-					fences++
-				}
-			}
-			last := lines[len(lines)-1]
-			if last != "" && openersOnly(last) && fences%2 == 0 {
-				t.Errorf("Draft of %q sent %q, whose last line opens a block and holds nothing; want that line left out", prefix, got)
-			}
-		}
-	}
-}
-
-func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
+func TestADraftShowsItsFinishedBlocksAsMarkdownAndTheBlockBeingWrittenAsItsCharacters(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, answer, want string }{
-		{name: "bold", answer: "Here is **bold", want: "Here is **bold**"},
-		{name: "bold_over_a_line", answer: "**One\ntwo ", want: "**One  \ntwo**"},
-		{name: "a_formula", answer: "Then $$x^2 +", want: "Then $$x^2 +$$"},
-		{name: "Pipeline_A_draft_that_names_a_price_gains_no_dollar_sign", answer: "It costs $5", want: "It costs $5"},
-		{name: "marks_in_their_order", answer: "~~struck **bold", want: "~~struck **bold**~~"},
-		{name: "a_mark_just_opened", answer: "Here is **", want: "Here is"},
-		{name: "closed_marks", answer: "**a** and $x$ and ~~b~~", want: "**a** and $x$ and ~~b~~"},
-		{name: "an_earlier_paragraph", answer: "a ** b\n\nnext", want: "a ** b\n\nnext"},
-		{name: "a_code_span", answer: "`a ** b` and `c", want: "`a ** b` and `c`"},
-		{name: "an_escaped_mark", answer: `2 \*\* 3`, want: `2 \*\* 3`},
-		{name: "a_code_block", answer: "```\na ** b", want: "```\na ** b"},
-		{name: "a_mark_before_white_space", answer: "if a == b || c", want: "if a == b || c"},
+		{name: "Pipeline_The_block_being_written_is_shown_as_its_characters", answer: "Here is **bold", want: `Here is \*\*bold`},
+		{name: "Pipeline_A_finished_block_is_shown_as_its_Markdown", answer: "It is **bold**.\n\nAnd `co", want: "It is **bold**.\n\nAnd \\`co"},
+		{name: "Pipeline_A_draft_that_names_a_price_shows_the_price", answer: "It costs $5", want: `It costs \$5`},
+		{name: "a_list_being_written", answer: "1. **Apple**\n2. **", want: "1\\. \\*\\*Apple\\*\\*  \n2\\. \\*\\*"},
+		{name: "a_finished_list", answer: "- a\n- **b**\n\nNext", want: "- a  \n- **b**\n\nNext"},
+		{name: "a_code_block_being_written", answer: "Run:\n\n```go\n\tx := 1\n\nfmt", want: "Run:\n\n\\`\\`\\`go  \nx \\:\\= 1\n\nfmt"},
+		{name: "a_finished_code_block", answer: "```go\nx := 1\n\ny\n```\n\nDone", want: "```go\nx := 1\n\ny\n```\n\nDone"},
+		{name: "an_indented_line_being_written", answer: "Text\n\n    code", want: "Text\n\ncode"},
+		{name: "a_tag_being_written", answer: "<details><summary>S", want: `\<details\>\<summary\>S`},
+		{name: "a_marker_alone", answer: "- ", want: `\- `},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -318,5 +294,39 @@ func TestADraftClosesTheMarksTheAnswerLeftOpen(t *testing.T) {
 				t.Errorf("Draft of %q sent %q; want %q", c.answer, got, c.want)
 			}
 		})
+	}
+}
+
+// escapes matches a backslash and the character it makes plain.
+var escapes = regexp.MustCompile(`\\.`)
+
+// Pipeline: No prefix of an answer drafts an unfinished construct.
+func TestPipelineNoPrefixOfAnAnswerDraftsAnUnfinishedConstruct(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{
+		"1. **Apple**\n2. **Mango**\n\n3. __Fig__ costs $5 and $$x^2$$",
+		"- [ ] buy ~~now~~\n- [x] ==sold==\n\n||secret|| and `code` and [a link](https://t.me/)",
+		"# Fruits\n\n## Sweet\nApple\n\n---\n\n>Apple\n>\n>Mango",
+		"Run:\n\n```go\nfmt.Println(1)\n\nfmt.Println(2)\n```\n\nDone",
+		"| a | b |\n|:--|--:|\n| 1 | 2 |\n\n<details open><summary>S</summary>\n\nText[^1]\n\n</details>",
+	} {
+		final := hardBreaks(answer)
+		for end := 1; end <= len(answer); end++ {
+			got := richDraft(channel.Draft{Text: answer[:end]})
+			same := 0
+			for same < len(got) && same < len(final) && got[same] == final[same] {
+				same++
+			}
+			finished := ""
+			if end := strings.LastIndex(got[:same], "\n\n"); end >= 0 {
+				finished = got[:end+2]
+			}
+			if strings.Count("\n"+finished, "\n"+fence)%2 != 0 {
+				t.Errorf("Draft of %q sent %q, whose finished blocks %q end inside a code block; want whole blocks", answer[:end], got, finished)
+			}
+			if written := escapes.ReplaceAllString(got[len(finished):], ""); marks.MatchString(written) {
+				t.Errorf("Draft of %q sent %q, whose block being written holds a mark that is not escaped", answer[:end], got)
+			}
+		}
 	}
 }

@@ -35,8 +35,8 @@ func (r *approvals) closeUnanswered(ctx context.Context, t *turn) error {
 // prepare readies the turn t of a press for its step: it decides, once, the approval the press answers as the press
 // says, ends the turn without a step, in one append, when that approval is no longer open, and runs the approved call
 // once, its tool.started appended before and its outcome after; a call started before a stop is not run again. A call
-// that fails while ctx lives has its error as an error outcome; one cut short by the end of ctx leaves the turn to the
-// next start, which finds it interrupted.
+// that fails has its error as an error outcome; one the core's stop cut short has ended ctx, in which the journal
+// appends no outcome, and the next start finds the call interrupted.
 func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if t.decided == nil {
 		ap := r.ledger.approval(t.input.ApprovalID)
@@ -59,9 +59,6 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 		return err
 	}
 	res, err := r.execute(ctx, approval.Pending{Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
-	if err != nil && ctx.Err() != nil {
-		return err
-	}
 	if err != nil {
 		res = tools.Result{Content: err.Error(), IsError: true}
 	}

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -26,14 +27,15 @@ type turns struct {
 	approvals *approvals
 }
 
-// advance runs and delivers the open turns in order until none is left.
+// advance runs and delivers the open turns in order until none is left, or until the answer of one did not arrive:
+// that turn stays open, and the next advance, at the next input or the next start, sends it before any later turn.
 func (tr *turns) advance(ctx context.Context) error {
 	for t := tr.ledger.next(); t != nil; t = tr.ledger.next() {
-		next := tr.step
-		if t.finished {
-			next = tr.deliver
-		}
-		if err := next(ctx, t); err != nil {
+		if !t.finished {
+			if err := tr.step(ctx, t); err != nil {
+				return err
+			}
+		} else if arrived, err := tr.deliver(ctx, t); err != nil || !arrived {
 			return err
 		}
 	}
@@ -44,8 +46,8 @@ func (tr *turns) advance(ctx context.Context) error {
 // the turn, starts the turn, compacts its context when it has reached the limit and appends the summary, has the model
 // answer it in one call, and appends the events of its answer; a call that fails fails the turn, and a summary the
 // journal refuses is returned. While the calls run, a channel with drafts shows the turn's draft, whose id is the
-// turn's seq; a draft that fails fails the turn. A call cut short by the end of ctx leaves nothing in the journal: the
-// next start of the core runs the turn again.
+// turn's seq. A call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the
+// turn again.
 func (tr *turns) step(ctx context.Context, t *turn) error {
 	var err error
 	switch t.input.Kind {
@@ -61,15 +63,13 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	if err := tr.ledger.start(ctx, t); err != nil {
 		return err
 	}
-	call, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
 	var watch func(dialog.Message)
 	stopDrafts := func() {}
 	if drafts, ok := tr.channels[t.input.Channel].(channel.Drafts); ok {
-		live := startDrafter(call, cancel, drafts, t.input.Address, t.seq)
+		live := startDrafter(ctx, drafts, t.input.Address, t.seq)
 		watch, stopDrafts = live.watch, live.close
 	}
-	records, err := tr.compact(call, t)
+	records, err := tr.compact(ctx, t)
 	if len(records) > 0 {
 		if err := tr.ledger.append(ctx, t.seq, records...); err != nil {
 			stopDrafts()
@@ -77,10 +77,10 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		}
 	}
 	if err == nil {
-		records, err = tr.answer(call, t, watch)
+		records, err = tr.answer(ctx, t, watch)
 	}
 	stopDrafts()
-	if err = failure(call, err); err != nil {
+	if err != nil {
 		return tr.ledger.fail(ctx, t.seq, err)
 	}
 	return tr.ledger.append(ctx, t.seq, records...)
@@ -130,49 +130,51 @@ func (tr *turns) compact(call context.Context, t *turn) ([]record, error) {
 }
 
 // deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent, and shows
-// the cards of its approvals.
-func (tr *turns) deliver(ctx context.Context, t *turn) error {
+// the cards of its approvals; it reports whether the outcome arrived or was closed, so that the turn is behind.
+func (tr *turns) deliver(ctx context.Context, t *turn) (arrived bool, err error) {
 	if !t.answered {
-		if err := tr.deliverAnswer(ctx, t); err != nil {
-			return err
+		if arrived, err := tr.deliverAnswer(ctx, t); err != nil || !arrived {
+			return false, err
 		}
 	}
-	return tr.approvals.show(ctx, t)
+	return true, tr.approvals.show(ctx, t)
 }
 
 // deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
 // answer.part records, appends an answer.part after each message that has a later one and its answer.delivered after
-// the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. A message that
-// could not be sent while ctx lives closes the turn with answer.undelivered and its reason; a send cut short by the end
-// of ctx, or an answer.part the journal refused, is returned and leaves the turn to the next start.
-func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
+// the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. It is the
+// one place that reads the outcome of a send: a message the channel refused for good closes the turn with
+// answer.undelivered and its reason; a message that did not arrive, the core's stop included, appends nothing and
+// is reported, and leaves the turn open; an answer.part the journal refused is returned.
+func (tr *turns) deliverAnswer(ctx context.Context, t *turn) (arrived bool, err error) {
 	ch, ok := tr.channels[t.input.Channel]
 	if !ok {
-		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
+		return false, fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
 	}
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
 		for part := t.parts; ; part++ {
 			more, err := ch.Send(ctx, t.input.Address, text, part)
-			if err != nil && ctx.Err() != nil {
-				return err
-			}
-			if err != nil {
+			switch {
+			case errors.Is(err, channel.ErrRefused):
 				tr.log.Error("answer not delivered", "request_id", t.origin, "error", err)
-				return tr.ledger.append(ctx, t.seq, answerUndelivered.of(undeliveredData{Error: err.Error()}))
+				return true, tr.ledger.append(ctx, t.seq, answerUndelivered.of(undeliveredData{Error: err.Error()}))
+			case err != nil:
+				tr.log.Warn("answer did not arrive", "request_id", t.origin, "error", err)
+				return false, nil
 			}
 			if !more {
 				break
 			}
 			if err := tr.ledger.append(ctx, t.seq, answerPart.of(noData{})); err != nil {
-				return err
+				return false, err
 			}
 		}
 		outcome, logged = answerDelivered, "answer delivered"
 	}
 	if err := tr.ledger.append(ctx, t.seq, outcome.of(noData{})); err != nil {
-		return err
+		return false, err
 	}
 	tr.log.Info(logged, "request_id", t.origin)
-	return nil
+	return true, nil
 }

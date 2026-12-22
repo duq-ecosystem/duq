@@ -3,10 +3,13 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/mymmrac/telego"
+
+	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
 // richLimit is the most characters the Bot API accepts in the text of one rich message, the first of its rich message
@@ -16,18 +19,28 @@ const richLimit = 32768
 
 // Send posts the message part of text, Markdown, to the chat whose decimal identifier is address, as Telegram renders
 // it, and reports whether text has a later message. The text is cut anew on every call: the cut is a function of the
-// text alone. A part that is not a message of the text is an error, and nothing is posted.
+// text alone. An address that is no chat, a part that is not a message of the text, and an answer of Telegram with a
+// status from 400 to 499 other than 429, the statuses of a request that will never be taken, are channel.ErrRefused,
+// and nothing is posted; any other error is a message that did not arrive.
 func (c *Channel) Send(ctx context.Context, address, text string, part int) (bool, error) {
 	chatID, err := chat(address)
 	if err != nil {
-		return false, err
+		return false, forGood(err)
 	}
 	messages := markdown(text)
 	if part < 0 || part >= len(messages) {
-		return false, fmt.Errorf("part %d is not a message of a text of %d", part, len(messages))
+		return false, forGood(fmt.Errorf("part %d is not a message of a text of %d", part, len(messages)))
 	}
 	_, err = c.send(ctx, chatID, messages[part:part+1], nil)
+	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
+		err = forGood(err)
+	}
 	return part+1 < len(messages), err
+}
+
+// forGood returns err, the error of a message that will never be taken, as channel.ErrRefused.
+func forGood(err error) error {
+	return fmt.Errorf("%w: %w", channel.ErrRefused, err)
 }
 
 // chat returns the chat whose decimal identifier is address.
@@ -73,13 +86,9 @@ func markdown(text string) []telego.InputRichMessage {
 // break, and at the end of any other block they are nothing.
 func hardBreaks(text string) string {
 	lines := strings.Split(text, "\n")
-	inside := false
+	var code fences
 	for i, line := range lines[:len(lines)-1] {
-		if strings.HasPrefix(line, fence) {
-			inside = !inside
-			continue
-		}
-		if !inside && strings.TrimSpace(line) != "" && strings.TrimSpace(lines[i+1]) != "" {
+		if !code.take(line) && strings.TrimSpace(line) != "" && strings.TrimSpace(lines[i+1]) != "" {
 			lines[i] = line + "  "
 		}
 	}

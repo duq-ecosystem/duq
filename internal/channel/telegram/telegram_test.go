@@ -158,8 +158,8 @@ func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) 
 func TestATextlessPrivateMessageIsHandedOverWithAnEmptyText(t *testing.T) {
 	t.Parallel()
 	got := receive(t, nil, nil, privateMessage(7, sender, "", nil))
-	if want := []channel.Inbound{{ID: "4242/1", Sender: "4242", Address: "4242"}}; got.err != nil || !reflect.DeepEqual(got.accepted, want) {
-		t.Errorf("Receive returned %v and accept got %+v; want nil and %+v", got.err, got.accepted, want)
+	if want := []channel.Inbound{{ID: "4242/1", Sender: "4242", Address: "4242"}}; !errors.Is(got.err, context.Canceled) || !reflect.DeepEqual(got.accepted, want) {
+		t.Errorf("Receive returned %v and accept got %+v; want the error of its context and %+v", got.err, got.accepted, want)
 	}
 	if last := got.calls[len(got.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(8) {
 		t.Errorf("Receive's last call is %s from %v; want getUpdates from %d", last.method, last.body["offset"], 8)
@@ -197,8 +197,8 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := receive(t, nil, nil, privateMessage(7, sender, c.text, c.entities))
-			if r.err != nil || len(r.accepted) != 1 {
-				t.Fatalf("Receive returned %v and accept got %+v; want nil and one message", r.err, r.accepted)
+			if !errors.Is(r.err, context.Canceled) || len(r.accepted) != 1 {
+				t.Fatalf("Receive returned %v and accept got %+v; want the error of its context and one message", r.err, r.accepted)
 			}
 			if got := r.accepted[0]; got.Text != c.text || got.Command != c.want || !slices.Equal(got.Words, c.words) {
 				t.Errorf("Receive gave accept the text %q with the command %q and the words %q; want %q with %q and %q", got.Text, got.Command, got.Words, c.text, c.want, c.words)
@@ -554,8 +554,8 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := receive(t, c.refusal, c.answer, c.update)
-			if c.ended == "" && r.err != nil || c.ended != "" && (r.err == nil || !strings.Contains(r.err.Error(), c.ended)) {
-				t.Errorf("Receive returned %v; want an error that holds %q, or nil for none", r.err, c.ended)
+			if c.ended == "" && !errors.Is(r.err, context.Canceled) || c.ended != "" && (r.err == nil || !strings.Contains(r.err.Error(), c.ended)) {
+				t.Errorf("Receive returned %v; want an error that holds %q, or the error of its context for none", r.err, c.ended)
 			}
 			if c.logged != "" && strings.Count(r.logged, c.logged) != 1 {
 				t.Errorf("Receive logged %s; want %s once", r.logged, c.logged)
@@ -647,8 +647,8 @@ func TestALineBreakInsideAParagraphReachesTelegramAsALineBreak(t *testing.T) {
 	if got := sent(t, text); len(got) != 1 || got[0] != want {
 		t.Errorf("Send(%q) sent the messages %q; want one, %q", text, got, want)
 	}
-	if got := draftOf(t, channel.Draft{Text: text}); got != want {
-		t.Errorf("Draft(%q) sent %q; want %q", text, got, want)
+	if got := draftOf(t, channel.Draft{Text: text + "\n\n"}); got != want+"\n\n" {
+		t.Errorf("Draft(%q) sent %q; want %q", text+"\n\n", got, want+"\n\n")
 	}
 }
 
@@ -682,7 +682,7 @@ func TestPipelineTwoMessagesThatArriveUnderOneUpdateIdentifierAreTwoInputs(t *te
 		ids = append(ids, m.ID)
 		return nil
 	})
-	if err != nil || !slices.Equal(ids, []string{"5/41", "5/42"}) {
-		t.Errorf("Receive = %v and handed over the identifiers %q; want nil and %q", err, ids, []string{"5/41", "5/42"})
+	if !errors.Is(err, context.Canceled) || !slices.Equal(ids, []string{"5/41", "5/42"}) {
+		t.Errorf("Receive = %v and handed over the identifiers %q; want the error of its context and %q", err, ids, []string{"5/41", "5/42"})
 	}
 }

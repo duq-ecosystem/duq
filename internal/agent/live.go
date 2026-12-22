@@ -2,28 +2,12 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 )
-
-// draftError is the failure of a turn whose draft could not be shown.
-type draftError struct{ err error }
-
-func (e draftError) Error() string { return "the live answer could not be shown: " + e.err.Error() }
-
-// failure returns the failure of a turn's model call that ended with err: the failed draft's when a draft of the call
-// failed, whatever the call returned, else err.
-func failure(call context.Context, err error) error {
-	var d draftError
-	if errors.As(context.Cause(call), &d) {
-		return d
-	}
-	return err
-}
 
 // draftOf returns the draft of the model's message as it stands: the model's thinking, and the text the owner would be
 // sent if the answer ended there, unless that may still be the silence marker or is empty.
@@ -52,42 +36,30 @@ type drafter struct {
 	latest  atomic.Pointer[dialog.Message]
 	// changed holds at most one signal: there is a report the last draft did not show.
 	changed chan struct{}
-	cancel  context.CancelCauseFunc
+	stop    context.CancelFunc
 	done    chan struct{}
 }
 
 // startDrafter starts showing the draft id at the address through drafts, beginning with the empty draft of a turn
-// that has written nothing yet, until call ends. A draft that fails ends the drafter and cancels call with the failure
-// as the cause.
-func startDrafter(call context.Context, cancel context.CancelCauseFunc, drafts channel.Drafts, address string, id int64) *drafter {
-	d := &drafter{
-		drafts: drafts, address: address, id: id,
-		changed: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}),
-	}
+// that has written nothing yet, until it is closed or ctx ends. A draft has no outcome: the turn does not depend on it.
+func startDrafter(ctx context.Context, drafts channel.Drafts, address string, id int64) *drafter {
+	shown, stop := context.WithCancel(ctx)
+	d := &drafter{drafts: drafts, address: address, id: id, changed: make(chan struct{}, 1), stop: stop, done: make(chan struct{})}
 	d.latest.Store(&dialog.Message{})
-	go func() {
-		defer close(d.done)
-		if err := d.run(call); err != nil {
-			cancel(draftError{err})
-		}
-	}()
+	go d.run(shown)
 	return d
 }
 
-// run shows the latest message, then again on every signal, until the end of call or a failed draft, whose error it
-// returns; once the call has ended, cancelling it with that error changes nothing. A draft the channel's limits hold
-// is not a failure: the next signal tries again.
-func (d *drafter) run(call context.Context) error {
-	for call.Err() == nil {
-		if err := d.drafts.Draft(call, d.address, d.id, draftOf(*d.latest.Load())); err != nil && !errors.Is(err, channel.ErrDraftLater) {
-			return err
-		}
+// run shows the latest message, then again on every signal, until shown ends.
+func (d *drafter) run(shown context.Context) {
+	defer close(d.done)
+	for shown.Err() == nil {
+		d.drafts.Draft(shown, d.address, d.id, draftOf(*d.latest.Load()))
 		select {
-		case <-call.Done():
+		case <-shown.Done():
 		case <-d.changed:
 		}
 	}
-	return nil
 }
 
 // watch takes the model's message as it stands and signals the drafter; it never blocks.
@@ -99,9 +71,8 @@ func (d *drafter) watch(m dialog.Message) {
 	}
 }
 
-// close ends the model call, which stops the drafter, and waits until it has stopped: a draft call on its way is cut
-// short, and none starts after.
+// close stops the drafter and waits until it has stopped: a draft call on its way is cut short, and none starts after.
 func (d *drafter) close() {
-	d.cancel(nil)
+	d.stop()
 	<-d.done
 }

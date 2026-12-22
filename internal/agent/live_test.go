@@ -77,6 +77,7 @@ func TestTheDraftShowsTheThinkingBesideWhatMayBeShown(t *testing.T) {
 			synctest.Wait()
 		}
 		close(reports)
+		synctest.Wait()
 
 		if err := stop(); err != nil {
 			t.Errorf("Run() = %v; want nil", err)
@@ -142,20 +143,21 @@ func TestPipelineNoDraftAfterTheOutcome(t *testing.T) {
 	})
 }
 
-func TestPipelineADraftTheLimitsHoldEndsNothing(t *testing.T) {
+// Pipeline: A draft the platform does not show leaves the turn its answer.
+func TestPipelineADraftThePlatformDoesNotShowLeavesTheTurnItsAnswer(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
-		ch.Fail(channel.ErrDraftLater)
+		ch.Fail(errors.New("refused"))
 		write := make(chan struct{})
 		stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 			<-write
 			req.Watch(written("", "Hi"))
 			<-write
+			ch.Fail(nil)
 			return enginetest.Answer("Hi")(ctx, req)
 		})
 
-		ch.Fail(nil)
 		write <- struct{}{}
 		synctest.Wait()
 		write <- struct{}{}
@@ -170,21 +172,22 @@ func TestPipelineADraftTheLimitsHoldEndsNothing(t *testing.T) {
 	})
 }
 
-func TestPipelineARefusedDraftFailsTheTurn(t *testing.T) {
+// stalledDraft is a channel whose every draft waits until its context ends.
+type stalledDraft struct{ cards }
+
+func (stalledDraft) Draft(ctx context.Context, _ string, _ int64, _ channel.Draft) { <-ctx.Done() }
+
+// Pipeline: A draft on its way ends when the model call returns.
+func TestPipelineADraftOnItsWayEndsWhenTheModelCallReturns(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
-		ch.Fail(errors.New("refused"))
-		stop := drafting(t, ch, func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
-			<-ctx.Done()
-			ch.Fail(nil)
-			return engine.Reply{}, errors.New("signal: killed")
-		})
+		p := parts(t, stalledDraft{ch})
+		p.Engine = enginetest.New(enginetest.Answer("ok"))
 
-		if err := stop(); err != nil {
-			t.Errorf("Run() = %v; want nil", err)
-		}
-		if got, want := ch.Calls(), []string{empty, "send 4242: Turn failed: the live answer could not be shown: refused"}; !slices.Equal(got, want) {
+		serve(t, p, ch, message("7", "hello"))
+
+		if got, want := ch.Calls(), []string{"send 4242: ok"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})

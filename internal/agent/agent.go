@@ -168,8 +168,9 @@ func (a *Agent) Start(ctx context.Context) error {
 }
 
 // Run greets the owner on the version, then serves until ctx ends, and returns once everything it started has
-// stopped. It returns the first error; it alone turns an error after the end of ctx, of any of its parts, into the
-// core's stop. Start must have returned before.
+// stopped. It returns the first error of its parts. The core's stop is the end of ctx, and a part that ends by it
+// ends with the error of ctx: that error, by what it is and not by when it came, is the one that is no error of Run,
+// here and nowhere else. Start must have returned before.
 func (a *Agent) Run(ctx context.Context) error {
 	if a.started == nil {
 		return errNotStarted
@@ -177,10 +178,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	parts, work := errgroup.WithContext(ctx)
 	part := func(serve func() error) {
 		parts.Go(func() error {
-			if err := serve(); ctx.Err() == nil {
+			if err := serve(); !errors.Is(err, context.Canceled) {
 				return err
 			}
-			return nil // the one place that turns an error after the end of ctx into the core's stop (D-6).
+			return nil
 		})
 	}
 	part(func() error { return a.run(work) })

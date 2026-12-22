@@ -21,9 +21,12 @@ func New() *Journal {
 	return &Journal{}
 }
 
-// Append adds the events in order, each with the next seq, or none of them when one has an
+// Append adds the events in order, each with the next seq, or none of them when ctx has ended or one has an
 // origin the journal holds or an earlier event of the same append has.
-func (j *Journal) Append(_ context.Context, events ...journal.Event) error {
+func (j *Journal) Append(ctx context.Context, events ...journal.Event) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for i, e := range events {
