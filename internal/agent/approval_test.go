@@ -302,6 +302,60 @@ func TestPipelineACallStartedBeforeAStopIsToldToTheModelAsInterrupted(t *testing
 	})
 }
 
+func TestALaterCallSeesTheOutcomeOfAnAnsweredApprovalAsTheJournalHoldsIt(t *testing.T) {
+	t.Parallel()
+	executed := `{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`
+	for _, c := range []struct {
+		name string
+		// call are the events of the approved call after its approval.decided.
+		call []journal.Event
+		seen string
+	}{
+		{
+			name: "Pipeline_A_later_call_still_sees_the_interrupted_call",
+			call: []journal.Event{stored(0, toolStarted, `{"id":"1-1"}`)},
+			seen: interrupted,
+		},
+		{
+			name: "Pipeline_A_journal_written_before_tool.started_is_read_as_it_is",
+			call: []journal.Event{stored(0, toolExecuted, executed)},
+			seen: "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\nremoved old.md",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
+				eng := enginetest.New(enginetest.Answer("ok"))
+				p := approving(t, ch, deleteNote(tools.Result{}, nil), eng)
+				seq := add(t, p.Journal, input(t, "example:10", inputData{
+					Kind: kindApproval, Channel: "example", Address: owner, ApprovalID: "1-1", Approved: true,
+				}))
+				add(t, p.Journal, stored(seq, approvalDecided, `{"id":"1-1","status":"approved"}`))
+				for _, e := range c.call {
+					e.Turn = seq
+					add(t, p.Journal, e)
+				}
+				add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+				add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("Noted.")}))
+				add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+				add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
+
+				serve(t, p, ch, message("20", "what now?"))
+
+				requests := eng.Requests()
+				if len(requests) != 1 {
+					t.Fatalf("the engine was asked %d times; want 1", len(requests))
+				}
+				messages := requests[0].Messages
+				if i := slices.IndexFunc(messages, func(m dialog.Message) bool { return m.Text() == c.seen }); i < 0 || messages[len(messages)-1].Text() != "what now?" {
+					t.Errorf("the engine was given %v; want %q before the owner's message", messages, c.seen)
+				}
+			})
+		})
+	}
+}
+
 func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
