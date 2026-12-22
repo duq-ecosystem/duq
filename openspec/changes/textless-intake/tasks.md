@@ -5,4 +5,4 @@
 
 ## 2. Production
 
-- [ ] 2.1 Deploy and verify on the production installation the scenario `The owner's photo is answered by the fixed reply as before`
+- [x] 2.1 Deploy and verify on the production installation the scenario `The owner's photo is answered by the fixed reply as before`
