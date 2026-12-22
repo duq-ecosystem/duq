@@ -82,7 +82,7 @@ added.
 
 ## 6. Checks and production
 
-- [ ] 6.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`, `govulncheck`, `gitleaks`,
+- [x] 6.1 `go build ./...`, `go tool -modfile=tools/deps/go.mod golangci-lint run`, `govulncheck`, `gitleaks`,
       `go test -short -race -count=1 ./...`, `go test -race -count=1 -v ./...`,
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`; `grep -rn DUQ_PUBLIC` over the repository
       outside `openspec/` finds only the test of `The variables of the public address leave .env`.
