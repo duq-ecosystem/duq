@@ -129,7 +129,7 @@ func (m Machine) CopyProgram(ctx context.Context, image, path string) (err error
 	}
 	container := strings.TrimSpace(created.String())
 	defer func() { err = errors.Join(err, m.run(ctx, nil, io.Discard, m.Err, nil, "docker", "rm", container)) }()
-	if err := m.run(ctx, nil, &archive, m.Err, nil, "docker", "cp", container+":/usr/local/bin/duq", "-"); err != nil {
+	if err := m.run(ctx, nil, &archive, m.Err, nil, "docker", "cp", container+":"+install.ProgramDir+"/duq", "-"); err != nil {
 		return err
 	}
 	files := tar.NewReader(&archive)

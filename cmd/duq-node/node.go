@@ -29,14 +29,14 @@ func (p program) node(ctx context.Context) (err error) {
 		return err
 	}
 	if !nodes.ValidName(cfg.Name) {
-		return fmt.Errorf("DUQ_NODE_NAME: must match %s", nodes.NamePattern)
+		return fmt.Errorf("%s: must match %s", environment.Name(func(c *config) any { return &c.Name }), nodes.NamePattern)
 	}
 	if !nodes.ValidKey(cfg.Key) {
-		return fmt.Errorf("DUQ_NODE_KEY: must be %d hexadecimal digits", nodes.KeyDigits)
+		return fmt.Errorf("%s: must be %d hexadecimal digits", environment.Name(func(c *config) any { return &c.Key }), nodes.KeyDigits)
 	}
 	conn, err := grpc.NewClient(cfg.CoreAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return fmt.Errorf("DUQ_NODE_CORE_ADDR: %w", err)
+		return fmt.Errorf("%s: %w", environment.Name(func(c *config) any { return &c.CoreAddr }), err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	service := node.NewService(cfg.Name, p.revision, slog.New(slog.NewJSONHandler(p.out, nil)), installation(p.env),

@@ -41,6 +41,9 @@ type Options struct {
 	StoreKeySize int
 }
 
+// ProgramDir is the directory of the programs duq and duq-node in the image, where the Dockerfile puts them.
+const ProgramDir = "/usr/local/bin"
+
 // closing is the last line of an installation; after a pairing the styled screen shows the default channel's closing
 // line under it.
 const closing = "Duq is installed."
@@ -92,7 +95,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	node := filepath.Join(o.Dir, "duq-node")
 	err = o.Screen.Step(ctx, "Node", func(ctx context.Context, stdout, stderr io.Writer) error {
-		if err := o.Stack.Compose(ctx, []string{"cp", CoreService + ":/usr/local/bin/duq-node", node}, stdout, stderr); err != nil {
+		if err := o.Stack.Compose(ctx, []string{"cp", CoreService + ":" + ProgramDir + "/duq-node", node}, stdout, stderr); err != nil {
 			return err
 		}
 		return o.Machine.Run(ctx, nil, stdout, stderr, node, "install", "--env-file", filepath.Join(o.Dir, ".env"))

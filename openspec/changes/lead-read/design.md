@@ -72,7 +72,7 @@ written without field names, so the compiler refuses an entry that leaves out a 
 
 **D-10. The directory of the image's programs.** `internal/install` declares `ProgramDir = "/usr/local/bin"`, where
 the `Dockerfile` puts `duq` and `duq-node`; the installer copies `duq-node` and `internal/install/compose` copies `duq`
-from `path.Join(ProgramDir, <program>)`.
+from `ProgramDir + "/" + <program>`.
 
 **D-11. Each rule of the linter once.** The depguard rule `install-screentest` is removed: `screen-double` holds the
 same files, the package has no test file, and the allowance of both together was already `screen-double`'s
