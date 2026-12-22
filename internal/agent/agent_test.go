@@ -462,9 +462,15 @@ func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
 	})
 }
 
+// cards is a channel with approval cards and nothing else.
+type cards interface {
+	channel.Channel
+	channel.Approvals
+}
+
 // failingPart is a channel whose send of the message part of the text fails with err, unrecorded.
 type failingPart struct {
-	*channeltest.Channel
+	cards
 	text string
 	part int
 	err  error
@@ -474,7 +480,7 @@ func (c failingPart) Send(ctx context.Context, address, text string, part int) (
 	if text == c.text && part == c.part {
 		return false, c.err
 	}
-	return c.Channel.Send(ctx, address, text, part)
+	return c.cards.Send(ctx, address, text, part)
 }
 
 func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testing.T) {
@@ -482,7 +488,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		ch.Messages("after one", 3)
-		p := parts(t, failingPart{Channel: ch, text: "after one", part: 1, err: errors.New("E")})
+		p := parts(t, failingPart{cards: ch, text: "after one", part: 1, err: errors.New("E")})
 		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
 		p.Engine = eng
 
@@ -506,7 +512,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 }
 
 // stalledSend is a channel whose every send waits until its context ends and returns the context's error.
-type stalledSend struct{ *channeltest.Channel }
+type stalledSend struct{ cards }
 
 func (stalledSend) Send(ctx context.Context, _, _ string, _ int) (bool, error) {
 	<-ctx.Done()

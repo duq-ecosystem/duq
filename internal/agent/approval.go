@@ -74,7 +74,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 		}
 	}
 	d := t.decided
-	if d.status != approved || t.called || t.executed != nil {
+	if t.status != approved || t.called || t.executed != nil {
 		return nil
 	}
 	if err := r.ledger.append(ctx, t.seq, record{toolStarted, toolStartedData{ID: d.ID}}); err != nil {
@@ -113,18 +113,27 @@ func (r *approvals) requestEvents(pending []approval.Pending) []record {
 	return records
 }
 
-// show sends the card of every approval of the turn t not shown yet, and appends its approval.shown.
+// show sends the card of every approval of the turn t not shown yet, and appends its approval.shown. A card that
+// cannot be sent while ctx lives is logged and closes its approval as unshown; one cut short by the end of ctx is
+// returned and left to the next start.
 func (r *approvals) show(ctx context.Context, t *turn) error {
-	for _, ap := range t.unshown() {
+	for len(t.owed) > 0 {
+		ap := t.owed[0]
 		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
 		msgID, err := r.cards.SendApproval(ctx, ap.Address, card)
-		if err != nil {
-			return fmt.Errorf("send approval %s of %s: %w", ap.ID, t.origin, err)
-		}
-		if err := r.ledger.append(ctx, t.seq, record{approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}}); err != nil {
+		if err != nil && ctx.Err() != nil {
 			return err
 		}
-		r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		shown := record{approvalShown, approvalShownData{ID: ap.ID, MessageID: msgID}}
+		if err != nil {
+			r.log.Error("approval card not shown", "request_id", t.origin, "approval_id", ap.ID, "error", err)
+			shown = record{approvalDecided, approvalDecidedData{ID: ap.ID, Status: unshown, Error: err.Error()}}
+		} else {
+			r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		}
+		if err := r.ledger.append(ctx, t.seq, shown); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -140,17 +140,21 @@ type approvalShownData struct {
 // decision is how an approval was decided, as an approval.decided keeps it.
 type decision string
 
-// The decisions of an approval: by the owner's press, or left unanswered by the owner's next message.
+// The decisions of an approval: by the owner's press, left unanswered by the owner's next message, or closed because
+// its card could not be shown.
 const (
 	approved   decision = "approved"
 	rejected   decision = "rejected"
 	unanswered decision = "unanswered"
+	unshown    decision = "unshown"
 )
 
-// approvalDecidedData is the data of an approval.decided event.
+// approvalDecidedData is the data of an approval.decided event; Error is why the card of an unshown one could not be
+// shown.
 type approvalDecidedData struct {
 	ID     string   `json:"id"`
 	Status decision `json:"status"`
+	Error  string   `json:"error,omitempty"`
 }
 
 // toolStartedData is the data of a tool.started event.
@@ -198,27 +202,23 @@ type turn struct {
 	failure  string
 	finished bool
 	// parts is the count of the messages of its answer that were sent and have a later one.
-	parts     int
-	answered  bool
-	requested []*openApproval
-	decided   *decidedApproval
+	parts    int
+	answered bool
+	// owed are the approvals it requested whose cards are not shown yet, in order.
+	owed []*openApproval
+	// decided is the approval the press of a turn of an approval decided, as status; nil before.
+	decided *openApproval
+	status  decision
 	// called is whether its approved call was started.
 	called     bool
 	executed   *toolExecutedData
-	unanswered []openApproval
+	unanswered []*openApproval
 }
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.
 type openApproval struct {
 	approvalRequestedData
 	messageID string
-	shown     bool
-}
-
-// decidedApproval records the approval decided on a kindApproval turn.
-type decidedApproval struct {
-	approvalRequestedData
-	status decision
 }
 
 // text is what the owner is sent once the turn has finished, and whether anything is sent.
@@ -239,11 +239,6 @@ func (t *turn) approvalAnswer() (string, bool) {
 		return "", false
 	}
 	return t.modelAnswer()
-}
-
-// unshown returns the requested approvals of t that have not been shown.
-func (t *turn) unshown() []*openApproval {
-	return slices.DeleteFunc(slices.Clone(t.requested), func(ap *openApproval) bool { return ap.shown })
 }
 
 // state is the view of the journal the runner works from.
@@ -430,7 +425,7 @@ func (s *state) answered(t *turn, _ noData) error {
 // closeIfComplete closes the turn t once its answer is delivered or withheld and every approval it requested is
 // shown.
 func (s *state) closeIfComplete(t *turn) {
-	if !t.answered || len(t.unshown()) > 0 {
+	if !t.answered || len(t.owed) > 0 {
 		return
 	}
 	s.open = slices.DeleteFunc(s.open, func(o *turn) bool { return o == t })
@@ -473,7 +468,7 @@ func (s *state) reply(t *turn, d repliedData) error {
 func (s *state) requested(t *turn, d approvalRequestedData) error {
 	ap := &openApproval{approvalRequestedData: d}
 	s.approvals = append(s.approvals, ap)
-	t.requested = append(t.requested, ap)
+	t.owed = append(t.owed, ap)
 	return nil
 }
 
@@ -483,27 +478,33 @@ func (s *state) cardShown(t *turn, d approvalShownData) error {
 	if ap == nil {
 		return fmt.Errorf("approval %q is not open", d.ID)
 	}
-	ap.shown, ap.messageID = true, d.MessageID
+	ap.messageID = d.MessageID
+	t.owed = slices.DeleteFunc(t.owed, func(owed *openApproval) bool { return owed == ap })
 	s.closeIfComplete(t)
 	return nil
 }
 
-// decided records the approval.decided of the turn t: an approval left unanswered by the message of t, or the
-// decision of the press of t.
+// decided records the approval.decided of the turn t: an approval left unanswered by the message of t, the decision
+// of the press of t, or a card of t that could not be shown, which the model is told of.
 func (s *state) decided(t *turn, d approvalDecidedData) error {
-	if d.Status != approved && d.Status != rejected && d.Status != unanswered {
-		return fmt.Errorf("unknown approval status %q", d.Status)
-	}
 	ap := s.approval(d.ID)
 	if ap == nil {
 		return fmt.Errorf("approval %q is not open", d.ID)
 	}
 	s.approvals = slices.DeleteFunc(s.approvals, func(cur *openApproval) bool { return cur == ap })
-	if d.Status == unanswered {
-		t.unanswered = append(t.unanswered, *ap)
-		return nil
+	switch d.Status {
+	case unanswered:
+		t.unanswered = append(t.unanswered, ap)
+	case unshown:
+		s.tell(t, fmt.Sprintf("[unshown approval for %s (%s): the confirmation prompt could not be shown to the owner: %s; the action did not run]",
+			ap.Tool, string(ap.Arguments), d.Error))
+		t.owed = slices.DeleteFunc(t.owed, func(owed *openApproval) bool { return owed == ap })
+		s.closeIfComplete(t)
+	case approved, rejected:
+		t.decided, t.status = ap, d.Status
+	default:
+		return fmt.Errorf("unknown approval status %q", d.Status)
 	}
-	t.decided = &decidedApproval{approvalRequestedData: ap.approvalRequestedData, status: d.Status}
 	return nil
 }
 
