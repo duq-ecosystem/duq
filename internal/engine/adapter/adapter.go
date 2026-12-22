@@ -75,7 +75,7 @@ type Terminal struct {
 	Out, Err io.Writer
 }
 
-// RefusalError is the error of a sign-in attempt whose key the provider refused. The owner is shown its text and a new
+// RefusalError is the error of a sign-in attempt whose key or token was refused. The owner is shown its text and a new
 // attempt starts.
 type RefusalError struct {
 	Err error
@@ -102,9 +102,12 @@ type Setup struct {
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) (engine.Engine, error)
-	// Login runs one attempt of the sign-in of the runtime: the runtime's own sign-in on the owner's terminal t, and
-	// what Duq itself asks and checks in the dialogue d. An attempt whose key the provider refused ends with a RefusalError.
-	Login func(ctx context.Context, cfg Config, d Dialogue, t Terminal) error
+	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before the attempts of Login; nil
+	// for an adapter whose runtime has none.
+	RuntimeSignIn func(ctx context.Context, cfg Config, t Terminal) error
+	// Login runs one attempt of what Duq itself asks and checks in the dialogue d. An attempt whose key or token was
+	// refused ends with a RefusalError.
+	Login func(ctx context.Context, cfg Config, d Dialogue) error
 	// SignedIn reports whether the runtime is signed in.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
 	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials.

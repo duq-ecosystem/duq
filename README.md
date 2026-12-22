@@ -48,7 +48,8 @@ Duq runs on one of three engines:
 - `antigravity`: the Antigravity CLI, by subscription. The installer installs the CLI when it is missing and signs it
   in on the CLI's own screen: open the link the CLI shows and enter its code there.
 - `claude`: Claude through the Claude Code CLI, by your Claude subscription. The installer installs the CLI when it is
-  missing and signs it in on the CLI's own screen: open the link the CLI shows and enter its code there.
+  missing and runs its sign-in on the CLI's own screen: open the link the CLI shows and enter its code there. Then paste
+  the token the CLI prints into the installer's question.
 - `native`: Duq's own engine, which calls a model by API (DeepSeek). The installer asks for the provider's API key.
 
 A CLI runs in a container of its own, `engine`, which has no access to Duq's database or keys. The bot's token and the

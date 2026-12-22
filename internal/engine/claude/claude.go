@@ -1,7 +1,7 @@
 // Package claude is the engine adapter of the Claude Code CLI: one child process "<CLI> -p", kept between steps and
 // spoken to with its stream-json protocol, as the vendor's Agent SDKs do. The CLI's sessions are a cache of the
 // context: a session the CLI does not have is built again from the context of the call. Its sign-in is the
-// subscription token of "<CLI> setup-token", kept in Config.Credentials.
+// subscription token "<CLI> setup-token" prints, which the owner gives Duq's question, kept in Config.Credentials.
 package claude
 
 import (
@@ -33,11 +33,12 @@ var (
 // ~/.local/bin/claude.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
-		New:         New,
-		Login:       Login,
-		SignedIn:    SignedIn,
-		Credentials: true,
-		Runtime:     true,
+		New:           New,
+		RuntimeSignIn: RuntimeSignIn,
+		Login:         Login,
+		SignedIn:      SignedIn,
+		Credentials:   true,
+		Runtime:       true,
 		Setup: adapter.Setup{
 			Description: "Claude Code CLI, your Claude subscription",
 			Install:     "curl -fsSL https://claude.ai/install.sh | bash",
@@ -80,16 +81,6 @@ func command(ctx context.Context, cfg adapter.Config, token string, args ...stri
 func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 	_, ok, err := cfg.Credentials.Load(ctx)
 	return ok, err
-}
-
-// check makes one step of the CLI with the token, within the time limit: the one-word prompt of a sign-in.
-func check(ctx context.Context, cfg adapter.Config, token string) error {
-	e := newEngine(cfg, mcpbridge.Loopback)
-	_, err := e.timed(ctx, engine.Request{
-		System:   "Answer in one word.",
-		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "Hello")},
-	}, token)
-	return errors.Join(err, e.Close())
 }
 
 // Engine runs calls on the Claude Code CLI.

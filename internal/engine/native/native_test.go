@@ -495,18 +495,18 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 			if tc.down != nil {
 				cfg.Provider.Transport = down{tc.down}
 			}
-			err := native.Login(t.Context(), cfg, d, adapter.Terminal{})
+			err := native.Login(t.Context(), cfg, d)
 			if want := []string{"API key of the model provider"}; !slices.Equal(d.Asked, want) {
 				t.Errorf("Login asked %q; want %q", d.Asked, want)
 			}
 			if tc.down != nil && !errors.Is(err, tc.down) {
-				t.Errorf("Login(ctx, cfg, d, terminal) = %v; want the transport's error %v", err, tc.down)
+				t.Errorf("Login(ctx, cfg, d) = %v; want the transport's error %v", err, tc.down)
 			}
 			if tc.down == nil && ((err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err)) {
-				t.Errorf("Login(ctx, cfg, d, terminal) = %v; want %q", err, tc.err)
+				t.Errorf("Login(ctx, cfg, d) = %v; want %q", err, tc.err)
 			}
 			if refusal := (adapter.RefusalError{}); errors.As(err, &refusal) != tc.refusal {
-				t.Errorf("Login(ctx, cfg, d, terminal) = %#v; want a RefusalError: %v", err, tc.refusal)
+				t.Errorf("Login(ctx, cfg, d) = %#v; want a RefusalError: %v", err, tc.refusal)
 			}
 			if key, ok, err := kept.Load(t.Context()); err != nil || ok != tc.kept || (ok && key != "sk-sent") {
 				t.Errorf("after Login, Load() = %q, %v, %v; want kept %v", key, ok, err, tc.kept)
@@ -560,8 +560,8 @@ func TestACheckOfAKeyThatOutlastsTheTimeLimitIsTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		kept := &enginetest.Credentials{}
 		d := &enginetest.Dialogue{Answers: []string{"sk-sent"}}
-		if err := native.Login(t.Context(), onSilent(kept), d, adapter.Terminal{}); !errors.Is(err, engine.ErrTimeout) {
-			t.Errorf("Login(ctx, cfg, d, terminal) = %v; want %v", err, engine.ErrTimeout)
+		if err := native.Login(t.Context(), onSilent(kept), d); !errors.Is(err, engine.ErrTimeout) {
+			t.Errorf("Login(ctx, cfg, d) = %v; want %v", err, engine.ErrTimeout)
 		}
 		if _, ok, err := kept.Load(t.Context()); ok || err != nil {
 			t.Errorf("after Login, Load() = kept %v, %v; want false, nil", ok, err)
@@ -629,7 +629,7 @@ func TestARefusedKeyIsNotKept(t *testing.T) {
 	d := &refusalsShown{enginetest.Dialogue{Answers: []string{"sk-first", "sk-second"}}}
 
 	err := provision.SignIn(t.Context(), d, func(ctx context.Context, d adapter.Dialogue) error {
-		return native.Login(ctx, cfg, d, adapter.Terminal{})
+		return native.Login(ctx, cfg, d)
 	})
 
 	if want := []string{"sk-second"}; err != nil || !slices.Equal(kept.saved, want) {
