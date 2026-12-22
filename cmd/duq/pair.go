@@ -52,13 +52,13 @@ func (p program) pair(ctx context.Context) error {
 	})
 }
 
-// paired reports whether an owner is paired. It applies no migration: it asks the database the core has prepared.
+// paired reports whether an owner is paired.
 func (p program) paired(ctx context.Context) (bool, error) {
-	db, err := p.openDatabase(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer db.close()
-	_, _, paired, err := db.identity.Owner(ctx)
+	var paired bool
+	err := p.withStore(ctx, func(db database) error {
+		var err error
+		_, _, paired, err = db.identity.Owner(ctx)
+		return err
+	})
 	return paired, err
 }

@@ -13,9 +13,9 @@ type databaseConfig struct {
 	StoreKey    string `env:"DUQ_STORE_KEY,required,notEmpty"`
 }
 
-// openDatabase opens the core's database, with the store of secrets in it sealed under DUQ_STORE_KEY, and checks that
-// it answers.
-func (p program) openDatabase(ctx context.Context) (database, error) {
+// openStore opens the core's database, with the store of secrets in it sealed under DUQ_STORE_KEY, checks that it
+// answers and applies its migrations, as the core does at its start.
+func (p program) openStore(ctx context.Context) (database, error) {
 	var cfg databaseConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return database{}, err
@@ -27,15 +27,6 @@ func (p program) openDatabase(ctx context.Context) (database, error) {
 	if err := db.ping(ctx); err != nil {
 		db.close()
 		return database{}, fmt.Errorf("%s: database unreachable: %w", environment.Name(func(c *databaseConfig) *string { return &c.PostgresDSN }), err)
-	}
-	return db, nil
-}
-
-// openStore opens the core's database and applies its migrations, as the core does at its start.
-func (p program) openStore(ctx context.Context) (database, error) {
-	db, err := p.openDatabase(ctx)
-	if err != nil {
-		return database{}, err
 	}
 	if err := db.migrate(ctx); err != nil {
 		db.close()
