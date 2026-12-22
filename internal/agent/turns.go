@@ -18,9 +18,8 @@ import (
 type turns struct {
 	log    *slog.Logger
 	engine engine.Engine
-	// tools returns the tools of one turn, whose calls with consequences rec records as pending approvals, each named
-	// by nextID.
-	tools     func(rec approval.Recorder, nextID func() string) tools.Provider
+	// tools returns the tools of one turn, whose calls with consequences record is given as pending approvals.
+	tools     func(record func(approval.Pending)) tools.Provider
 	limits    Limits
 	channels  map[string]channel.Channel
 	ledger    *ledger
@@ -91,15 +90,15 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 // answer has the model answer the turn t in the call, and returns the events of the answer: the model's reply, the
 // approvals it requested, and the turn's end.
 func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]record, error) {
-	var rec turnRecorder
+	var pending []approval.Pending
 	req := tr.ledger.request(t.seq)
-	req.Watch, req.Tools = watch, tr.tools(&rec, ids(t.seq))
+	req.Watch, req.Tools = watch, tr.tools(func(p approval.Pending) { pending = append(pending, p) })
 	reply, err := tr.call(call, req)
 	if err != nil {
 		return nil, err
 	}
 	records := []record{modelReplied.of(repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})}
-	records = append(records, tr.approvals.requestEvents(rec.pending)...)
+	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
 }
 

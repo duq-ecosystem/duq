@@ -258,23 +258,16 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	}
 }
 
-// recorded is the recorder of a turn's pending approvals.
-type recorded []approval.Pending
-
-func (r *recorded) Record(p approval.Pending) {
-	*r = append(*r, p)
-}
-
 func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_x", Description: "Does x", Consequences: true, Deferred: true, Group: "a"}, nil)
-	var pending recorded
-	p := discover(t, approval.NewGate(mem).ForTurn(&pending, func() string { return "1-1" }), limits)
+	var pending []approval.Pending
+	p := discover(t, approval.NewGate(mem).ForTurn(func(p approval.Pending) { pending = append(pending, p) }), limits)
 
 	call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
 
-	want := recorded{{ID: "1-1", Tool: "a_x", Description: "Does x", Arguments: json.RawMessage(`{"q":1}`)}}
+	want := []approval.Pending{{Tool: "a_x", Description: "Does x", Arguments: json.RawMessage(`{"q":1}`)}}
 	if !reflect.DeepEqual(pending, want) || len(mem.Calls()) != 0 {
 		t.Errorf("Call(tool_call, a_x) recorded %+v and called %+v; want %+v and no call", pending, mem.Calls(), want)
 	}

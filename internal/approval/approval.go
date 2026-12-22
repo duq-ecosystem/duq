@@ -15,16 +15,9 @@ const confirmationRequested = "Confirmation requested from the owner in the chat
 
 // Pending holds a frozen tool call waiting for the owner's explicit confirmation.
 type Pending struct {
-	ID          string
 	Tool        string
 	Description string
 	Arguments   json.RawMessage
-}
-
-// Recorder records a pending approval request for the current turn.
-type Recorder interface {
-	// Record appends p to the step's own list.
-	Record(p Pending)
 }
 
 // Gate wraps a tools.Provider so tools marked with Consequences never run on a model call directly.
@@ -37,9 +30,10 @@ func NewGate(inner tools.Provider) *Gate {
 	return &Gate{inner: inner}
 }
 
-// ForTurn returns a per-step tools.Provider view backed by this gate, recording by rec with identifiers of nextID.
-func (g *Gate) ForTurn(rec Recorder, nextID func() string) tools.Provider {
-	return &turnView{gate: g, rec: rec, nextID: nextID}
+// ForTurn returns a per-step tools.Provider view backed by this gate, which gives record every call with
+// consequences, in order.
+func (g *Gate) ForTurn(record func(Pending)) tools.Provider {
+	return &turnView{gate: g, record: record}
 }
 
 // ExecuteApproved runs a previously gated call with its exact frozen arguments. It is the only entry point through
@@ -50,8 +44,7 @@ func (g *Gate) ExecuteApproved(ctx context.Context, p Pending) (tools.Result, er
 
 type turnView struct {
 	gate   *Gate
-	rec    Recorder
-	nextID func() string
+	record func(Pending)
 }
 
 func (v *turnView) List(ctx context.Context) ([]tools.Tool, error) {
@@ -91,6 +84,6 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 		}
 		description, arguments = card, frozen
 	}
-	v.rec.Record(Pending{ID: v.nextID(), Tool: tool.Name, Description: description, Arguments: arguments})
+	v.record(Pending{Tool: tool.Name, Description: description, Arguments: arguments})
 	return tools.Result{Content: confirmationRequested}, nil
 }
