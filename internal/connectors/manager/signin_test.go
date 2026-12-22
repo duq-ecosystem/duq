@@ -225,49 +225,28 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	}
 }
 
-// countedPut is the store of secrets in memory that counts its writes.
-type countedPut struct {
-	*secretstest.Memory
-	puts *atomic.Int32
-}
-
-func (s countedPut) Put(ctx context.Context, name, value string) error {
-	s.puts.Add(1)
-	return s.Memory.Put(ctx, name, value)
-}
-
 func TestPipelineARenewalIsGivenTheGrantKeptLastAndKeepsWhatItReturns(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{})
 	f.keep(t, "srv", connectors.Free, "find")
-	f.grant(t, `{"token":"t1"}`)
-	puts := &atomic.Int32{}
-	m := f.built(t, f.store, countedPut{Memory: f.secrets, puts: puts}, 200, 16384)
-	if got, err := provider(t, m).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+	f.grant(t, `{"n":1}`)
+	if got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
 		t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 	}
 	grants := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants
-	var given []string
-	for range 2 {
-		if err := grants.Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
-			given = append(given, string(kept))
-			return json.RawMessage(`{"token":"t2"}`), nil
-		}); err != nil {
-			t.Errorf("Renew = %v; want nil", err)
-		}
-	}
+	var given string
 
-	kept, err := f.secrets.Get(t.Context(), "oauth/srv")
+	err := grants.Renew(t.Context(), func(kept json.RawMessage) (json.RawMessage, error) {
+		given = string(kept)
+		return json.RawMessage(`{"n":2}`), nil
+	})
 
-	if want := []string{`{"token":"t1"}`, `{"token":"t2"}`}; !reflect.DeepEqual(given, want) {
-		t.Errorf("the renewals were given %q; want %q", given, want)
+	if err != nil || given != `{"n":1}` {
+		t.Errorf("Renew = %v and gave %s; want nil and %s", err, given, `{"n":1}`)
 	}
-	if err != nil || kept != `{"token":"t2"}` {
-		t.Errorf("Get(%q) of the secrets = %s, %v; want %s, nil", "oauth/srv", kept, err, `{"token":"t2"}`)
-	}
-	if puts.Load() != 1 {
-		t.Errorf("the renewals wrote %d times; want once: the second returned the grant kept", puts.Load())
+	if kept, err := f.secrets.Get(t.Context(), "oauth/srv"); err != nil || kept != `{"n":2}` {
+		t.Errorf("Get(%q) of the secrets = %s, %v; want %s, nil", "oauth/srv", kept, err, `{"n":2}`)
 	}
 }
 

@@ -7,7 +7,7 @@ that makes it and every earlier test pass. The decision named is the one of `des
   `Remove` loses its own call of `forget`
 - [x] 1.2 `Pipeline: A renewal under way at a removal keeps no grant`; D-1 and D-9: `vault.forget` takes the one
   place of renewal, which replaces the map of places by connector
-- [ ] 1.3 `Pipeline: A renewal is given the grant kept last and keeps what it returns`, as the delta restates it;
+- [x] 1.3 `Pipeline: A renewal is given the grant kept last and keeps what it returns`, as the delta restates it;
   D-9: `Renew` loses the comparison, and `countedPut` is deleted
 - [ ] 1.4 `Pipeline: The core's stop waits for a sign-in under way` of `architecture`; D-2: `SignIns.Close`, and
   its call in `cmd/duq/core.go`
