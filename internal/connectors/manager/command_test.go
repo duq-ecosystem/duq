@@ -18,7 +18,7 @@ func run(t *testing.T, m *manager.Manager, name, words string) string {
 	commands := m.Commands()
 	i := slices.IndexFunc(commands, func(c command.Command) bool { return c.Name() == name })
 	if i < 0 {
-		t.Fatalf("the manager has no command %s", name)
+		t.Fatalf("Commands() has no command %s; want one", name)
 	}
 	var replied []string
 	err := commands[i].Run(t.Context(), command.Call{ID: "example:1", Words: strings.Fields(words),
@@ -27,7 +27,7 @@ func run(t *testing.T, m *manager.Manager, name, words string) string {
 			return nil
 		}})
 	if err != nil || len(replied) != 1 {
-		t.Fatalf("/%s %s replied %q with %v, want one reply", name, words, replied, err)
+		t.Fatalf("/%s %s replied %q, %v; want one reply, nil", name, words, replied, err)
 	}
 	return replied[0]
 }
@@ -43,18 +43,18 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 		words   string
 		want    string
 	}{
-		{"connect", "", shippedLines},
-		{"connect", "some words", shippedLines},
-		{"connect", "https://example.org/mcp", "example.org is connected as example-org with 1 tools: find.\nEvery tool asks the owner before it runs."},
-		{"connectors", "refresh a", "Title of a: new none; changed none; gone none."},
-		{"connectors", "a x free", "Title of a: 1 tools set to free."},
-		{"connectors", "a off", "Title of a: 1 tools set to off."},
-		{"connectors", "remove a", "Title of a is removed."},
-		{"key", "a b", "Nothing asks for a key."},
+		{command: "connect", words: "", want: shippedLines},
+		{command: "connect", words: "some words", want: shippedLines},
+		{command: "connect", words: "https://example.org/mcp", want: "example.org is connected as example-org with 1 tools: find.\nEvery tool asks the owner before it runs."},
+		{command: "connectors", words: "refresh a", want: "Title of a: new none; changed none; gone none."},
+		{command: "connectors", words: "a x free", want: "Title of a: 1 tools set to free."},
+		{command: "connectors", words: "a off", want: "Title of a: 1 tools set to off."},
+		{command: "connectors", words: "remove a", want: "Title of a is removed."},
+		{command: "key", words: "a b", want: "Nothing asks for a key."},
 	} {
 		got := run(t, f.manager, c.command, c.words)
 		if got != c.want {
-			t.Fatalf("/%s %s returned %q, want %q", c.command, c.words, got, c.want)
+			t.Fatalf("/%s %s replied %q; want %q", c.command, c.words, got, c.want)
 		}
 	}
 }
@@ -67,9 +67,9 @@ func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 	key := run(t, f.manager, "key", "a")
 
 	if lines := strings.Split(usage, "\n"); len(lines) != 5 || !strings.HasPrefix(lines[0], "/connectors — ") {
-		t.Fatalf("/connectors a b c d returned %q, want the usage of its five forms", usage)
+		t.Errorf("/connectors a b c d replied %q; want the usage of its five forms, the first line beginning /connectors — ", usage)
 	}
 	if key != "/key <name> <key> — give a server the key it waits for" {
-		t.Fatalf("/key a returned %q, want its usage", key)
+		t.Errorf("/key a replied %q; want %q", key, "/key <name> <key> — give a server the key it waits for")
 	}
 }
