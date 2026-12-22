@@ -24,31 +24,31 @@ and fails before a sign-in link SHALL be removed with its secrets.
 
 ### Requirement: The port connectors.Store
 
-`connectors.Store` SHALL keep the connectors by five methods. `Add` keeps a connector, not connected, its sign-in
-begun or not as given, and changes nothing when its name is kept. `Get` returns a connector, `List` every connector
-by name, `Remove` deletes one with its tools, and `SetSigningIn` keeps whether its sign-in began; the three return
-`ErrNotFound` for an absent name. A transport is `streamable-http` or `sse`; `Connected` and `SigningIn` SHALL be set by the store
-alone, never from JSON.
+`connectors.Store` SHALL keep the connectors by five methods. `Add` keeps a connector, not connected and without a
+sign-in, and changes nothing when its name is kept. `Get` returns a connector, `List` every connector by name,
+`Remove` deletes one with its tools, and `SetSignIn` keeps the link of its sign-in, or, empty, that there is none;
+the three return `ErrNotFound` for an absent name. `Connected` and `SignIn` SHALL be set by the store alone, never
+from JSON.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract in memory
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
 - **THEN** every case passes: a connector added is read back not connected, a taken name keeps the first connector
-  as it was, the list is by name, a removed connector and its tools are `ErrNotFound`, a connector added with its sign-in begun is read
-  back and listed so, a sign-in is set begun and ended, and a sign-in set for an absent connector is `ErrNotFound`
+  as it was, the list is by name, a removed connector and its tools are `ErrNotFound`, a connector added with a link is kept
+  without it, a link set is listed until it is set to none, and a link set for an absent connector is `ErrNotFound`
 
 ### Requirement: The port connectors.ToolStore
 
 `connectors.ToolStore` SHALL keep the tools of a connector by three methods. `ReplaceTools` gives `replace` the
-present tools, keeps what it returns, marks the connector connected and ends its sign-in, as one change no `SetState`
-falls into. `Tools` returns the tools by position. `SetState` sets the state of the kept tools among those it is
+present tools, keeps what it returns, marks the connector connected and empties the link of its sign-in, as one
+change no `SetState` falls into. `Tools` returns the tools by position. `SetState` sets the state of the kept tools among those it is
 named; a name that is not kept changes nothing. Each returns `ErrNotFound` for a connector that is not kept.
 
 #### Scenario: Pipeline: The store of tools keeps its contract in memory
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
 - **THEN** every case passes: the tools set are read back by position, `replace` is given the present tools, a
   state is set for the named tools that are kept, a state set before a replacement that reorders the tools and one
-  set after it both land on the tool of that name, a replacement of the tools of a connector whose sign-in began
-  leaves it connected with its sign-in ended, and each method of an absent connector is `ErrNotFound`
+  set after it both land on the tool of that name, a replacement of the tools of a connector with the link of a
+  sign-in leaves it connected with none, and each method of an absent connector is `ErrNotFound`
 
 ### Requirement: What external-connectors stores
 
@@ -60,7 +60,7 @@ that nothing reads.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract on Postgres
 - **GIVEN** the tables as the migrations leave them: `0002_connectors.sql`, the one that drops
-  `connectors.created_at`, and `0005_connectors_signing_in.sql`
+  `connectors.created_at`, and `0005_connectors_sign_in.sql`
   ```sql
   CREATE TABLE connectors (
       name         text        PRIMARY KEY,
@@ -69,7 +69,7 @@ that nothing reads.
       transport    text        NOT NULL,
       headers      json        NOT NULL,
       connected_at timestamptz,
-      signing_in   boolean     NOT NULL DEFAULT false
+      sign_in      text        NOT NULL DEFAULT ''
   );
 
   CREATE TABLE connector_tools (

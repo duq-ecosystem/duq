@@ -32,7 +32,7 @@ func New() *Store {
 	return &Store{entries: map[string]*entry{}}
 }
 
-// Add keeps the connector, not connected, with its sign-in begun or not as it is given, unless one of its name is kept.
+// Add keeps the connector, not connected and with no sign-in under way, unless one of its name is kept.
 func (s *Store) Add(_ context.Context, c connectors.Connector) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -40,7 +40,7 @@ func (s *Store) Add(_ context.Context, c connectors.Connector) error {
 		return nil
 	}
 	c.Headers = slices.Clone(c.Headers)
-	c.Connected = false
+	c.Connected, c.SignIn = false, ""
 	s.entries[c.Name] = &entry{connector: c}
 	return nil
 }
@@ -93,7 +93,7 @@ func (s *Store) ReplaceTools(_ context.Context, name string, replace func(presen
 	}
 	e.tools = cloneTools(replace(cloneTools(e.tools)))
 	slices.SortFunc(e.tools, func(a, b connectors.Tool) int { return a.Position - b.Position })
-	e.connector.Connected, e.connector.SigningIn = true, false
+	e.connector.Connected, e.connector.SignIn = true, ""
 	return nil
 }
 
@@ -134,14 +134,14 @@ func (s *Store) SetState(_ context.Context, name string, tools []string, st conn
 	return nil
 }
 
-// SetSigningIn keeps whether a sign-in to the connector name began.
-func (s *Store) SetSigningIn(_ context.Context, name string, begun bool) error {
+// SetSignIn keeps link as the link of the sign-in under way to the connector name, or that there is none.
+func (s *Store) SetSignIn(_ context.Context, name, link string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[name]
 	if !ok {
 		return connectors.ErrNotFound
 	}
-	e.connector.SigningIn = begun
+	e.connector.SignIn = link
 	return nil
 }

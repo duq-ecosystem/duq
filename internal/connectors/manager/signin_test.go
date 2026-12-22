@@ -937,7 +937,7 @@ type heldReturn struct {
 	state  chan string
 }
 
-func (h heldReturn) Await(ctx context.Context, state string, ready func() error) (connectors.Authorization, error) {
+func (h heldReturn) Await(ctx context.Context, state string, ready func()) (connectors.Authorization, error) {
 	h.state <- state
 	<-h.answer
 	return h.Return.Await(ctx, state, ready)

@@ -242,7 +242,7 @@ type addresses struct {
 	http, nodes string
 }
 
-// run checks the channel, starts the agent, ends the sign-ins a core before it left begun, listens at the addresses
+// run checks the channel, starts the agent, ends the sign-ins a core before it left under way, listens at the addresses
 // through open, and serves until ctx ends or a part fails.
 func (s *server) run(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), addrs addresses) error {
 	if err := s.ch.Check(ctx); err != nil {

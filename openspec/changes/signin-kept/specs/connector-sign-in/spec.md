@@ -2,16 +2,16 @@
 
 ### Requirement: A sign-in that began is kept by the store of connectors
 
-Before it gives a link, the core SHALL keep in the store of connectors that a sign-in to the connector began, and
-SHALL keep a connector that was not kept, not connected, by the same write. The link SHALL be given only after the
-write. A write that fails SHALL end the sign-in as the error of the request that began it: no link, no notice,
-nothing kept.
+Before it gives a link, the core SHALL keep it in the row of its connector, and SHALL first keep a connector that
+was not kept. A write that fails SHALL end the sign-in as the error of the request that began it: no link, no
+notice. A request for a sign-in while the store holds a link SHALL be answered with that link; one sign-in begins at
+a time.
 
 #### Scenario: Pipeline: A sign-in that began is kept when its link is given
 - **GIVEN** a server that answers 401 and is not kept, and a hub whose answer to the wait is held back by the test
 - **WHEN** the server is connected
 - **THEN** no connector is kept while the answer is held, and once the link is given the store holds the connector,
-  not connected, with its sign-in begun
+  not connected, with the link of its sign-in
 
 #### Scenario: Pipeline: A store that cannot keep that a sign-in began gives no link
 - **GIVEN** a server that answers 401 and is not kept, and a store of connectors whose writes fail
@@ -24,29 +24,29 @@ nothing kept.
 The outcome of a sign-in whose link was given SHALL be written once: the server's tools, the connection and the end
 of the sign-in as one change when it connected the server, and the end of the sign-in alone when it signed in to a
 connected server again, failed, or was not finished in time. Nothing in the memory of the core SHALL say that a
-sign-in began or how it ended: the core holds only the open exchange with the server and the hub.
+sign-in began, what its link is or how it ended: the core holds only the open wait and what ends it.
 
 #### Scenario: Pipeline: A sign-in that connected the server is ended with its tools
 - **GIVEN** a sign-in under way at a connection, whose link was given
 - **WHEN** the return hands its `state` a code the authorization server accepts
-- **THEN** the store holds the connector connected, with the server's tools, and its sign-in is not begun
+- **THEN** the store holds the connector connected, with the server's tools and no link of a sign-in
 
 #### Scenario: Pipeline: A sign-in that failed after its link is ended alone
 - **GIVEN** a sign-in under way at a connection, whose link was given
 - **WHEN** the return hands its `state` the error `access_denied`
-- **THEN** the store holds the connector, not connected, without tools, and its sign-in is not begun
+- **THEN** the store holds the connector, not connected, without tools and with no link of a sign-in
 
 #### Scenario: Pipeline: A sign-in again is kept on the connected connector
 - **GIVEN** a connected server that answers 401 to a call
 - **WHEN** one of its tools is called, and the return then hands the `state` of the link a code
-- **THEN** after the call the store holds the connector connected, with its tools and their states, and its sign-in
-  begun; after the code its sign-in is not begun
+- **THEN** after the call the store holds the connector connected, with its tools and their states and the link of
+  its sign-in; after the code it holds no link
 
 ### Requirement: A sign-in the core's end cut short is ended when the core starts
 
 A sign-in whose link was given and which the core's end cut short, a stop or a kill, SHALL be ended when the core
-next starts: for every connector whose sign-in the store holds as begun, the core SHALL keep that it ended and give
-the notice
+next starts: for every connector the store holds a link of a sign-in for, the core SHALL keep that there is none and
+give the notice
 `"<title>" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.`.
 A core that stops SHALL write and tell nothing of a sign-in under way, and a sign-in stopped before its link SHALL
 give no notice.
@@ -68,20 +68,20 @@ give no notice.
   language, that says the link is no longer good, and `/connectors` shows the server with `waits for a sign-in`
 
 #### Scenario: Pipeline: A sign-in left begun is ended and told when the core starts
-- **GIVEN** a store that holds the connector `srv`, titled `Srv`, not connected, with its sign-in begun, the
-  connected connector `old` with its sign-in begun, and the connector `key` whose sign-in is not begun
+- **GIVEN** a store that holds the connector `srv`, titled `Srv`, not connected, with the link of a sign-in, the
+  connected connector `old` with one, and the connector `key` with none
 - **WHEN** the manager is started
 - **THEN** the notices are
   `"Title of old" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.`
   and the same for `"Srv"`, and no other
-- **AND** the store holds `srv` not connected and `old` connected with its tools, the sign-in of neither begun, and
-  a second start gives no notice
+- **AND** the store holds `srv` not connected and `old` connected with its tools, neither with a link, and a second
+  start gives no notice
 
 #### Scenario: Pipeline: The core's stop leaves a sign-in begun and tells nothing
 - **GIVEN** a sign-in under way at a connection, whose link was given
 - **WHEN** the context of the core's run ends
 - **THEN** no notice is given, the wait at the return has ended, and the store holds the connector, not connected,
-  with its sign-in begun
+  with the link of its sign-in
 
 #### Scenario: Pipeline: A sign-in the core's stop ends before its link gives no notice
 - **GIVEN** a server that answers 401 and then nothing
@@ -95,8 +95,9 @@ give no notice.
 
 The capability SHALL keep one secret per signed-in connector, `oauth/<name>`: the JSON object with `client_id`,
 `client_secret`, `token_url`, `auth_style` and `token`, the token of `golang.org/x/oauth2` with its
-`access_token`, `token_type`, `refresh_token` and `expiry`. It has no table: that a sign-in began is the column
-`connectors.signing_in`. The link is not stored: a restart ends the sign-in.
+`access_token`, `token_type`, `refresh_token` and `expiry`. It has no table: the link of the sign-in under way is
+the column `connectors.sign_in`, empty when there is none. The `state` of the link is read off it; the PKCE verifier
+is not stored: a restart ends the sign-in.
 
 #### Scenario: Pipeline: A finished sign-in is one secret under the connector's name
 - **GIVEN** a sign-in under way for the connector `srv`
@@ -147,7 +148,8 @@ that failed, or by the core's stop — SHALL answer the request that waits for i
 
 What follows an exchange of a sign-in that succeeded — the write of its outcome and its notice — and the notice of
 every other end of a sign-in SHALL run in a context the core's stop does not end, so that a sign-in whose grant was
-kept is connected and told even when the core stops meanwhile. A removal of the connector SHALL wait for it.
+kept is connected and told even when the core stops meanwhile. A removal of the connector SHALL end the wait of its
+sign-in and return once it ended.
 
 #### Scenario: Pipeline: A sign-in that ends as the core stops is still notified
 - **GIVEN** a sign-in under way whose link was given, and a function of notices that stops the core when it is called
@@ -159,12 +161,13 @@ kept is connected and told even when the core stops meanwhile. A removal of the 
   returns its tools only after the context of the core's run has ended
 - **WHEN** the return hands its `state` a code, the core's run ends, and the server's sign-in returns
 - **THEN** the notice is the text of the connection, and the store holds the connector connected, with the server's
-  tools, its sign-in not begun
+  tools and no link of a sign-in
 
 ### Requirement: The sign-ins under way are held by the manager alone
 
-`manager.SignIns` SHALL hold the exchanges of the sign-ins under way in this process, by connector, and nothing that
-outlives it: it is built with the context of the core's run alone. The manager SHALL hold the hub's address, the
+`manager.SignIns` SHALL hold the waits of the sign-ins under way in this process and what ends the last wait of a
+connector, and nothing that outlives it: it is built with the context of the core's run alone, and holds no link
+and no outcome. The manager SHALL hold the hub's address, the
 time before a link, the time of a sign-in, the return of a sign-in (`connectors.Return`) and the function that gives
 the core a notice, given to `manager.New`, and SHALL offer `Start`, called once before the core serves. No table of
 states SHALL be kept in the core.
@@ -173,29 +176,6 @@ states SHALL be kept in the core.
 - **GIVEN** a sign-in under way for the connector `srv`, waiting at a return in memory for the `state` `s1`
 - **WHEN** `srv` is removed
 - **THEN** the wait for `s1` has ended, and handing `s1` an authorization reports it unknown
-
-### Requirement: The port connectors.Return
-
-`connectors.Return` SHALL have one method, `Await(ctx, state, ready)`: it holds a wait for `state` where the browser
-returns, calls `ready` once the wait is held, and returns what the authorization server sent, as an `Authorization`
-or a `RefusalError`. When `ready` returns an error, `Await` SHALL end the wait and return that error as it is. Its
-own failures SHALL carry `connectors.ErrReturn`; the end of `ctx` SHALL return the context's error.
-
-#### Scenario: Pipeline: A wait ended by its context returns the context's error
-- **GIVEN** a client of the hub whose wait was answered 200
-- **WHEN** the context of `Await` ends before the body
-- **THEN** `Await` returns the context's error, for which `errors.Is` does not find `connectors.ErrReturn`
-
-#### Scenario: Pipeline: An outcome longer than the bound is a failure of the return
-- **GIVEN** `DUQ_CONNECTORS_BODY_LIMIT=64` and a wait whose body is an object of 100 bytes
-- **WHEN** `Await` reads it
-- **THEN** it returns an error that carries `connectors.ErrReturn`, and `ready` was called once
-
-#### Scenario: Pipeline: A wait whose ready fails ends with its error
-- **GIVEN** a client of the hub whose wait is answered 200, and a `ready` that returns the error `boom`
-- **WHEN** `Await` is called
-- **THEN** it returns an error for which `errors.Is` finds `boom` and does not find `connectors.ErrReturn`, without
-  reading an outcome
 
 ## REMOVED Requirements
 

@@ -61,7 +61,7 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			first := sample("a")
 			add(t, s, first)
 			second := sample("a")
-			second.Title, second.SigningIn = "Another", true
+			second.Title, second.SignIn = "Another", "https://as.test/authorize?state=2"
 
 			if err := s.Add(t.Context(), second); err != nil {
 				t.Errorf("Add(%q) of a taken name = %v; want nil", second.Name, err)
@@ -194,41 +194,29 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("Remove(%q) of an absent connector = %v; want %v", "c", err, connectors.ErrNotFound)
 			}
 		}},
-		{name: "a_sign_in_begun_is_read_back_and_listed_until_it_is_set_ended", run: func(t *testing.T, s Stores) {
-			begun := sample("a")
-			begun.SigningIn = true
-			add(t, s, begun)
+		{name: "the_link_of_a_sign_in_is_kept_until_it_is_set_to_none_or_the_tools_are_replaced", run: func(t *testing.T, s Stores) {
+			given, second := sample("a"), sample("b")
+			given.SignIn, second.SignIn = "https://as.test/authorize?state=1", "https://as.test/authorize?state=2"
+			add(t, s, given)
 			add(t, s, sample("b"))
-			if err := s.SetSigningIn(t.Context(), "b", true); err != nil {
-				t.Fatalf("SetSigningIn(%q, true) = %v; want nil", "b", err)
+			set := func(name, link string) {
+				t.Helper()
+				if err := s.SetSignIn(t.Context(), name, link); err != nil {
+					t.Fatalf("SetSignIn(%q, %q) = %v; want nil", name, link, err)
+				}
 			}
-			second := sample("b")
-			second.SigningIn = true
-
-			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(got, []connectors.Connector{begun, second}) {
-				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, []connectors.Connector{begun, second})
+			set("b", second.SignIn)
+			if got, err := s.List(t.Context()); err != nil || !reflect.DeepEqual(got, []connectors.Connector{sample("a"), second}) {
+				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, []connectors.Connector{sample("a"), second})
 			}
-			if err := s.SetSigningIn(t.Context(), "a", false); err != nil {
-				t.Fatalf("SetSigningIn(%q, false) = %v; want nil", "a", err)
-			}
-			if got, err := s.Get(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, sample("a")) {
-				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "a", got, err, sample("a"))
-			}
-			if err := s.SetSigningIn(t.Context(), "c", true); !errors.Is(err, connectors.ErrNotFound) {
-				t.Errorf("SetSigningIn(%q, true) of an absent connector = %v; want %v", "c", err, connectors.ErrNotFound)
-			}
-		}},
-		{name: "a_replacement_of_the_tools_ends_the_sign_in_of_the_connector", run: func(t *testing.T, s Stores) {
-			begun := sample("a")
-			begun.SigningIn = true
-			add(t, s, begun)
-
+			set("b", "")
+			set("a", given.SignIn)
 			setTools(t, s, "a", tool(0, "x", connectors.Asks))
-
-			connected := sample("a")
-			connected.Connected = true
-			if got, err := s.Get(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, connected) {
-				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "a", got, err, connected)
+			if got, err := s.List(t.Context()); err != nil || len(got) != 2 || !got[0].Connected || got[0].SignIn+got[1].SignIn != "" {
+				t.Errorf("List() = %+v, %v; want a connected and neither with a link, nil", got, err)
+			}
+			if err := s.SetSignIn(t.Context(), "c", given.SignIn); !errors.Is(err, connectors.ErrNotFound) {
+				t.Errorf("SetSignIn(%q, %q) of an absent connector = %v; want %v", "c", given.SignIn, err, connectors.ErrNotFound)
 			}
 		}},
 	}
