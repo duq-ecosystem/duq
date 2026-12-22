@@ -186,7 +186,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	}{
 		{tool: "connectors_search", arguments: json.RawMessage(`{"query":""}`), want: shippedLines},
 		{tool: "connectors_connect", arguments: connect, want: "srv.test is connected as srv-test with 1 tools: find.\nEvery tool asks the owner before it runs."},
-		{tool: "connectors_set_tools", arguments: json.RawMessage(`{"connector":"srv-test","tools":["find"],"state":"free"}`), want: "srv.test: 1 tools set to free."},
+		{tool: "connectors_set_tools", arguments: json.RawMessage(`{"connector":"srv-test","tools":["find"],"state":"free"}`), want: "srv.test: 1 tool set to free."},
 		{tool: "connectors_refresh", arguments: json.RawMessage(`{"connector":"srv-test"}`), want: "srv.test: new none; changed none; gone none."},
 		{tool: "connectors_list", arguments: json.RawMessage(`{}`), want: "srv-test — srv.test, https://srv.test/mcp\n  find: free"},
 		{tool: "connectors_remove", arguments: json.RawMessage(`{"connector":"srv-test"}`), want: "srv.test is removed."},
@@ -342,8 +342,11 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	}
 	got, err := p.Call(t.Context(), "connectors_set_tools", frozen)
 
-	if want := `{"connector":"srv","tools":["a","b"],"state":"free"}`; string(frozen) != want || !strings.HasPrefix(text, "Set how tools") {
-		t.Errorf("the card of connectors_set_tools = %q with the arguments %s; want the tool's description with %s", text, frozen, want)
+	if want := `{"connector":"srv","tools":["a","b"],"state":"free"}`; string(frozen) != want || text != "Set 2 tools of Title of srv to free" {
+		t.Errorf("the card of connectors_set_tools = %q with the arguments %s; want %q with %s", text, frozen, "Set 2 tools of Title of srv to free", want)
+	}
+	if one, frozen, _ := card(t, p, "connectors_set_tools", `{"connector":"srv","tools":["a"],"state":"off"}`); one != "Set 1 tool of Title of srv to off" || string(frozen) != `{"connector":"srv","tools":["a"],"state":"off"}` {
+		t.Errorf("the card of connectors_set_tools for the tool a = %q with the arguments %s; want %q with the tool a", one, frozen, "Set 1 tool of Title of srv to off")
 	}
 	if err != nil || got.Content != "Title of srv: 2 tools set to free." {
 		t.Errorf("Call(%q, %s) = %+v, %v; want the content %q, nil", "connectors_set_tools", frozen, got, err, "Title of srv: 2 tools set to free.")

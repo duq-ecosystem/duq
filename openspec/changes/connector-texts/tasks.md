@@ -4,13 +4,13 @@ the one of `design.md`; the number in brackets is the estimate of working lines.
 
 ## 1. The texts
 
-- [ ] 1.1 `Pipeline: The number of the tools set is told with its noun`; D-1: the function of `text.go` and the
+- [x] 1.1 `Pipeline: The number of the tools set is told with its noun`; D-1: the function of `text.go` and the
   answer of `SetTools`; the expected texts of `manager_test.go`, `command_test.go` and `provider_test.go` that
   set one tool follow [6]
-- [ ] 1.2 `Pipeline: The card of setting tools is one line of Duq's`; D-2: `setToolsCard` reads the connector and
-  returns the line; `setToolsText` is written in place as the description; `TestAllToolsAreNamedOnTheCard`
+- [x] 1.2 `Pipeline: The card of setting tools is one line of Duq's`; D-2: `setToolsCard` reads the connector and
+  returns the line; `setToolsText` stays the description only; `TestAllToolsAreNamedOnTheCard`
   asserts the line and the frozen arguments [5]
-- [ ] 1.3 `Pipeline: The card of setting the tools of a server that is not connected refuses` of
+- [x] 1.3 `Pipeline: The card of setting the tools of a server that is not connected refuses` of
   `connector-hardening` and `Pipeline: All tools are named on the card` stay green (regression tests) [0]
 
 ## 2. Checks

@@ -39,6 +39,14 @@ func names(list []string) string {
 	return strings.Join(list, ", ")
 }
 
+// toolCount returns the number of tools with its noun: "1 tool", or "<n> tools" for every other number.
+func toolCount(n int) string {
+	if n == 1 {
+		return "1 tool"
+	}
+	return strconv.Itoa(n) + " tools"
+}
+
 // states returns the states of a tool as "asks, free or off".
 func states() string {
 	names := make([]string, 0, len(connectors.States()))

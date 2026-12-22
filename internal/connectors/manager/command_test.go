@@ -47,8 +47,8 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 		{command: "connect", words: "some words", want: shippedLines},
 		{command: "connect", words: "https://example.org/mcp", want: "example.org is connected as example-org with 1 tools: find.\nEvery tool asks the owner before it runs."},
 		{command: "connectors", words: "refresh a", want: "Title of a: new none; changed none; gone none."},
-		{command: "connectors", words: "a x free", want: "Title of a: 1 tools set to free."},
-		{command: "connectors", words: "a off", want: "Title of a: 1 tools set to off."},
+		{command: "connectors", words: "a x free", want: "Title of a: 1 tool set to free."},
+		{command: "connectors", words: "a off", want: "Title of a: 1 tool set to off."},
 		{command: "connectors", words: "remove a", want: "Title of a is removed."},
 		{command: "key", words: "a b", want: "Nothing asks for a key."},
 	} {

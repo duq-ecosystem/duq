@@ -29,7 +29,7 @@ const (
 const asksFirst = " Every tool of a connected server asks the owner before each call until the owner says it may run " +
 	"freely. A key is never taken from the conversation: the owner sends /key <connector> <key> to Duq."
 
-// setToolsText is the description of connectors_set_tools, and its card.
+// setToolsText is the description of connectors_set_tools.
 const setToolsText = "Set how tools of a connected server run: asks (each call waits for the owner's confirmation), " +
 	"free (runs at once) or off (not given to the model). The owner confirms it first." + asksFirst
 
@@ -309,23 +309,24 @@ func (p *Provider) connectCard(ctx context.Context, arguments json.RawMessage) (
 	return card, frozen, "", err
 }
 
-// setToolsCard returns the tool's description as the card, and the arguments with the names of every tool of the
-// connector when they name none.
+// setToolsCard returns the line of what the call sets as the card, and the arguments with the names of every tool of
+// the connector when they name none.
 func (p *Provider) setToolsCard(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 	args, wrong, err := decode[setToolsArguments](p.managed(toolSetTools), arguments)
 	if err != nil || wrong != "" {
 		return "", nil, wrong, err
 	}
-	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
-	if errors.Is(err, connectors.ErrNotFound) {
-		return "", nil, notConnected(args.Connector), nil
+	c, told, err := p.manager.known(ctx, args.Connector, notConnected(args.Connector))
+	if told != "" || err != nil {
+		return "", nil, told, err
 	}
+	_, named, err := p.manager.named(ctx, args.Connector, args.Tools)
 	if err != nil {
 		return "", nil, "", err
 	}
 	args.Tools = named
 	frozen, err := json.Marshal(args)
-	return setToolsText, frozen, "", err
+	return "Set " + toolCount(len(named)) + " of " + c.Title + " to " + args.State, frozen, "", err
 }
 
 // call calls the tool name of a connected server with the arguments; a name that is no tool is the result of an
