@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -55,7 +56,8 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return step.Timed(ctx, e.cfg.Timeout, func(ctx context.Context) (engine.Reply, error) { return e.step(ctx, req) }, nil)
 }
 
-// step runs a call without its time limit.
+// step runs a call without its time limit: completions until one stops, the reply holding the tool parts of the step,
+// the text of the last completion and its usage.
 func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	key, ok, err := e.cfg.Credentials.Load(ctx)
 	switch {
@@ -70,7 +72,6 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 	msgs := messages(req)
 	written := step.NewWritten(req.Watch)
-	var total dialog.Usage
 	var toolParts []dialog.Part
 	for {
 		call := completionRequest{Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true}
@@ -79,15 +80,12 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		if len(resp.Choices) == 0 || resp.Choices[0].FinishReason != "tool_calls" {
-			return resp.reply(total, written.Message(toolParts...))
+		choice := resp.Choices[0]
+		if stopped, err := finished(choice.FinishReason); stopped || err != nil {
+			return engine.Reply{Message: written.Message(toolParts...), Usage: resp.Usage.dialog()}, err
 		}
-		if len(offered) == 0 {
-			return engine.Reply{}, engine.ErrToolRejected
-		}
-		total = addUsage(total, resp.Usage)
 		written.ToolCalled()
-		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, resp.Choices[0].Message)
+		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, offered, choice.Delta)
 		if err != nil {
 			return engine.Reply{}, err
 		}
@@ -96,19 +94,35 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 }
 
-func (e *Engine) complete(ctx context.Context, key string, req completionRequest, written *step.Written) (completionResponse, error) {
+// finished reports whether a completion of the finish reason ends the step, stop, or is followed by another,
+// tool_calls; every other reason fails the step with the error it names.
+func finished(reason string) (bool, error) {
+	switch reason {
+	case "stop":
+		return true, nil
+	case "tool_calls":
+		return false, nil
+	case "length":
+		return false, engine.ErrCutOff
+	case "content_filter":
+		return false, engine.ErrRefused
+	}
+	return false, fmt.Errorf("the model call ended early: %s.", reason) //nolint:staticcheck,revive // ST1005, error-strings: a sentence for the owner.
+}
+
+func (e *Engine) complete(ctx context.Context, key string, req completionRequest, written *step.Written) (chunk, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
-		return completionResponse{}, err
+		return chunk{}, err
 	}
-	var resp completionResponse
+	var resp chunk
 	err = do(ctx, e.client, request{method: http.MethodPost, url: e.cfg.Provider.URL + "/chat/completions", key: key, body: bytes.NewReader(body)}, func(body io.Reader) error {
 		var read error
 		resp, read = readStream(body, written)
 		return read
 	})
 	if err == nil && resp.Usage == nil {
-		return completionResponse{}, engine.ErrNoUsage
+		return chunk{}, engine.ErrNoUsage
 	}
 	return resp, err
 }
@@ -138,19 +152,24 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 	return defs, nil
 }
 
-func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]message, []dialog.Part, error) {
+// runToolCalls runs the tool calls of the model's message in order and returns the messages of the exchange and the
+// parts of the calls that ran. A call of a tool that is not offered runs nothing and records no part: the model is
+// answered that the tool is unknown.
+func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDefinition, w delta) ([]message, []dialog.Part, error) {
 	if len(w.ToolCalls) == 0 {
 		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.")
 	}
-	out := make([]message, 0, 1+len(w.ToolCalls))
-	out = append(out, message{
-		Role:             string(dialog.Assistant),
-		Content:          w.Content,
-		ReasoningContent: w.ReasoningContent,
-		ToolCalls:        w.ToolCalls,
-	})
-	parts := make([]dialog.Part, 0, 2*len(w.ToolCalls))
-	for _, tc := range w.ToolCalls {
+	calls := make([]toolCall, len(w.ToolCalls))
+	for i, d := range w.ToolCalls {
+		calls[i] = d.toolCall
+	}
+	out := []message{{Role: string(dialog.Assistant), Content: w.Content, ReasoningContent: w.ReasoningContent, ToolCalls: calls}}
+	parts := make([]dialog.Part, 0, 2*len(calls))
+	for _, tc := range calls {
+		if !slices.ContainsFunc(offered, func(def toolDefinition) bool { return def.Function.Name == tc.Function.Name }) {
+			out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: tools.UnknownTool(tc.Function.Name).Content})
+			continue
+		}
 		args := tools.Arguments(tc.Function.Arguments)
 		var res tools.Result
 		var err error
@@ -168,12 +187,4 @@ func runToolCalls(ctx context.Context, provider tools.Provider, w written) ([]me
 		out = append(out, message{Role: "tool", ToolCallID: tc.ID, Content: res.Content})
 	}
 	return out, parts, nil
-}
-
-func addUsage(total dialog.Usage, u *usage) dialog.Usage {
-	return dialog.Usage{
-		InputTokens:          total.InputTokens + u.PromptTokens,
-		OutputTokens:         total.OutputTokens + u.CompletionTokens,
-		CacheReadInputTokens: total.CacheReadInputTokens + u.PromptTokensDetails.CachedTokens,
-	}
 }

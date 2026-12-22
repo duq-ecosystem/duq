@@ -88,6 +88,60 @@ func answered(text, reason string) string {
 	return `{"choices":[{"delta":{"content":"` + text + `"},"finish_reason":"` + reason + `"}]}`
 }
 
+// scripted returns the provider whose n-th stream is the n-th model call of the script: its reasoning, its text, its
+// tool calls, the finish reason and, unless the script has none, its usage.
+func scripted(t *testing.T, script enginetest.Script) *provider {
+	t.Helper()
+	p := &provider{}
+	for i, call := range script.Calls {
+		var chunks []any
+		delta := func(d map[string]any) {
+			chunks = append(chunks, map[string]any{"choices": []any{map[string]any{"delta": d}}})
+		}
+		delta(map[string]any{"reasoning_content": call.Reasoning})
+		delta(map[string]any{"content": call.Text})
+		reason := "stop"
+		for j, tc := range call.Tools {
+			reason = "tool_calls"
+			delta(map[string]any{"tool_calls": []any{map[string]any{
+				"index": j, "id": fmt.Sprintf("call_%d_%d", i, j), "type": "function",
+				"function": map[string]any{"name": tc.Name, "arguments": string(tc.Arguments)},
+			}}})
+		}
+		chunks = append(chunks, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": reason}}})
+		if !script.NoUsage {
+			u := call.Usage
+			chunks = append(chunks, map[string]any{"choices": []any{}, "usage": map[string]any{
+				"prompt_tokens": u.InputTokens, "completion_tokens": u.OutputTokens,
+				"prompt_tokens_details": map[string]any{"cached_tokens": u.CacheReadInputTokens},
+			}})
+		}
+		lines := make([]string, len(chunks))
+		for k, c := range chunks {
+			b, err := json.Marshal(c)
+			if err != nil {
+				t.Fatalf("json.Marshal(%v) = %v; want nil", c, err)
+			}
+			lines[k] = string(b)
+		}
+		p.bodies = append(p.bodies, stream(lines...))
+	}
+	return p
+}
+
+// Pipeline: Every implementation of the engine port passes the one suite.
+func TestTheNativeEngineKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	enginetest.Contract(t, func(t *testing.T, script enginetest.Script) engine.Engine {
+		t.Helper()
+		eng, err := native.New(config(scripted(t, script), enginetest.Kept("sk-test")))
+		if err != nil {
+			t.Fatalf("native.New(config) = %v; want nil", err)
+		}
+		return eng
+	})
+}
+
 // asked returns a request of the user's text.
 func asked(text string, provider tools.Provider) engine.Request {
 	return engine.Request{System: "sys", Messages: []dialog.Message{dialog.TextMessage(dialog.User, text)}, Tools: provider}
@@ -118,16 +172,14 @@ func TestAStepEndsWithTheErrorOfItsAnswer(t *testing.T) {
 		{name: "length", body: stream(answered("Hi", "length"), used), is: engine.ErrCutOff},
 		{name: "content_filter", body: stream(answered("", "content_filter"), used), is: engine.ErrRefused},
 		{name: "unknown_reason", body: stream(answered("Hi", "eos"), used), text: "the model call ended early: eos."},
-		{name: "no_choice", body: stream(used), is: engine.ErrNoText},
-		{name: "no_usage", body: stream(answered("pong", "stop")), is: engine.ErrNoUsage},
+		// Pipeline: A native stream without a finish reason ended early.
+		{name: "no_finish_reason", body: stream(used), text: "the model provider's stream ended early."},
 		{name: "no_usage_of_a_tool_round", body: stream(callRead), tools: reading, is: engine.ErrNoUsage},
 		{name: "stream_ends_early", body: "data: " + answered("Hi", "") + "\n\n", text: "the model provider's stream ended early."},
 		{name: "negative_tool_call_index", body: stream(`{"choices":[{"delta":{"tool_calls":[{"index":-1,"id":"c0","function":{"name":"read"}}]}}]}`),
 			text: "the model provider sent negative tool call index -1"},
 		{name: "tool_calls_of_no_tool", body: stream(answered("", "tool_calls"), used), tools: reading,
 			text: "the model call ended with tool_calls but named no tools."},
-		{name: "tool_call_when_no_provider_offered", body: stream(callRead, used), is: engine.ErrToolRejected},
-		{name: "tool_call_when_no_tool_offered", body: stream(callRead, used), tools: toolstest.New, is: engine.ErrToolRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -246,7 +298,8 @@ func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T
 	}
 }
 
-func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
+// The native engine sends the definitions of the tools and the exchange of a tool call, split over chunks.
+func TestTheNativeEngineSendsTheExchangeOfAToolCall(t *testing.T) {
 	t.Parallel()
 	p := &provider{bodies: []string{
 		stream(
@@ -265,25 +318,9 @@ func TestNativeEngineExecutesToolCallsAndSumsUsage(t *testing.T) {
 	}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "hello note"}, nil
 	})
-	reply, err := step(t, p, asked("open a.md", mem))
+	_, err := step(t, p, asked("open a.md", mem))
 	if err != nil {
 		t.Fatalf("Step(open a.md) = %v; want nil", err)
-	}
-	wantCalls := []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)}}
-	if calls := mem.Calls(); !reflect.DeepEqual(calls, wantCalls) {
-		t.Errorf("Step(open a.md) called the tools %+v; want %+v", calls, wantCalls)
-	}
-	wantReply := engine.Reply{
-		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
-			{Type: dialog.Reasoning, Content: "Let me read it."},
-			{Type: dialog.ToolCall, ID: "call_1", Name: "read_note", Arguments: json.RawMessage(`{"path":"a.md"}`)},
-			{Type: dialog.ToolResponse, ID: "call_1", Name: "read_note", Content: "hello note"},
-			{Type: dialog.Text, Content: "Done."},
-		}},
-		Usage: dialog.Usage{InputTokens: 240, OutputTokens: 30, CacheReadInputTokens: 150},
-	}
-	if !reflect.DeepEqual(reply, wantReply) {
-		t.Errorf("Step(open a.md) = %+v; want %+v", reply, wantReply)
 	}
 	if len(p.requests) != 2 {
 		t.Fatalf("Step(open a.md) asked the provider %d times; want 2", len(p.requests))
@@ -428,28 +465,36 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 			{Type: dialog.ToolResponse, ID: "c2", Name: "second", Content: "two", IsError: true},
 			{Type: dialog.Text, Content: "All set."},
 		}},
-		Usage: dialog.Usage{InputTokens: 60, OutputTokens: 15, CacheReadInputTokens: 25},
+		Usage: dialog.Usage{InputTokens: 30, OutputTokens: 6, CacheReadInputTokens: 15},
 	}
 	if !reflect.DeepEqual(reply, wantReply) {
 		t.Errorf("Step(go) = %+v; want %+v", reply, wantReply)
 	}
 }
 
-func TestNativeEngineReturnsToolCallError(t *testing.T) {
+// Pipeline: The native engine tells the model the tool is unknown.
+func TestTheNativeEngineTellsTheModelTheToolIsUnknown(t *testing.T) {
 	t.Parallel()
-	boom := errors.New("tool exploded")
 	p := &provider{bodies: []string{
-		stream(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","type":"function","function":{"name":"fail","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, used),
+		stream(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","type":"function","function":{"name":"delete_note","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, used),
+		stream(answered("I cannot.", "stop"), used),
 	}}
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "fail"}, func(context.Context, json.RawMessage) (tools.Result, error) {
-		return tools.Result{}, boom
-	})
-	if _, err := step(t, p, asked("go", mem)); !errors.Is(err, boom) {
-		t.Errorf("Step(go) = %v; want %v", err, boom)
+	reply, err := step(t, p, asked("delete it", nil))
+	if want := dialog.TextMessage(dialog.Assistant, "I cannot."); err != nil || !reflect.DeepEqual(reply.Message, want) {
+		t.Errorf("Step(delete it) = %+v, %v; want %+v, nil", reply.Message, err, want)
 	}
-	if len(p.requests) != 1 {
-		t.Errorf("Step(go) asked the provider %d times; want 1", len(p.requests))
+	if len(p.requests) != 2 || !strings.Contains(string(p.requests[1]), `{"role":"tool","content":"unknown tool \"delete_note\"","tool_call_id":"c0"}`) {
+		t.Errorf("Step(delete it) sent %s; want a second request with the tool message of the unknown tool", p.requests)
+	}
+}
+
+// Pipeline: A native answer of stop without text is a reply.
+func TestANativeAnswerOfStopWithoutTextIsAReply(t *testing.T) {
+	t.Parallel()
+	reply, err := step(t, &provider{bodies: []string{stream(answered("", "stop"), used)}}, asked("hi", nil))
+	want := engine.Reply{Message: dialog.Message{Role: dialog.Assistant}, Usage: dialog.Usage{InputTokens: 3, OutputTokens: 1}}
+	if err != nil || !reflect.DeepEqual(reply, want) {
+		t.Errorf("Step(hi) = %+v, %v; want %+v, nil", reply, err, want)
 	}
 }
 

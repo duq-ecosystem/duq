@@ -63,37 +63,22 @@ type completionRequest struct {
 	} `json:"stream_options"`
 }
 
-// chunk is one event of the provider's stream: a piece of the model's message, or the usage of the call.
+// chunk is one event of the provider's stream, a piece of the model's message or the usage of the call, and the
+// model's message of a call that the events of its stream make up together. Usage is nil when the stream reports
+// none, which complete refuses.
 type chunk struct {
 	Choices []struct {
-		Delta struct {
-			Content          string          `json:"content"`
-			ReasoningContent string          `json:"reasoning_content"`
-			ToolCalls        []toolCallDelta `json:"tool_calls"`
-		} `json:"delta"`
+		Delta        delta  `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *usage `json:"usage"`
 }
 
-// completionResponse is the model's message of a call, made up of the chunks of its stream.
-type completionResponse struct {
-	Choices []choice
-	// Usage is nil when the stream reports no usage, which complete refuses.
-	Usage *usage
-}
-
-type choice struct {
-	Message      written
-	FinishReason string
-}
-
-// written is the model's message of a call: its reasoning, empty when it did not think, its text, and any tool calls
-// it requested.
-type written struct {
-	Content          string
-	ReasoningContent string
-	ToolCalls        []toolCall
+// delta is the model's message, or a piece of it: its reasoning, its text and the tool calls it requested.
+type delta struct {
+	Content          string          `json:"content"`
+	ReasoningContent string          `json:"reasoning_content"`
+	ToolCalls        []toolCallDelta `json:"tool_calls"`
 }
 
 // usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its
@@ -106,23 +91,9 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// reply returns the reply of the model's message, with the usage of the call added to total, or the error its missing
-// choice or its finish reason names.
-func (r completionResponse) reply(total dialog.Usage, message dialog.Message) (engine.Reply, error) {
-	if len(r.Choices) == 0 {
-		return engine.Reply{}, engine.ErrNoText
-	}
-	choice := r.Choices[0]
-	switch choice.FinishReason {
-	case "stop":
-	case "length":
-		return engine.Reply{}, engine.ErrCutOff
-	case "content_filter":
-		return engine.Reply{}, engine.ErrRefused
-	default:
-		return engine.Reply{}, fmt.Errorf("the model call ended early: %s.", choice.FinishReason)
-	}
-	return engine.Reply{Message: message, Usage: addUsage(total, r.Usage)}, nil
+// dialog returns the token counts of the usage.
+func (u *usage) dialog() dialog.Usage {
+	return dialog.Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, CacheReadInputTokens: u.PromptTokensDetails.CachedTokens}
 }
 
 // messages returns the messages of a call: the system text, the summary as a user message when there is one, and the
