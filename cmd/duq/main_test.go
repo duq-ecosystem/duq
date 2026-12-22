@@ -444,6 +444,14 @@ func TestAnUnknownCommandIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: An error of several lines ends the core with one line.
+func TestAnErrorOfSeveralLinesEndsTheCoreWithOneLine(t *testing.T) {
+	t.Parallel()
+	if r, want := runCore(t, "rev", coreEnvironment(t), "frob\n\tnicate"), (ran{code: 1, stderr: "duq: unknown command: frob nicate\n"}); r != want {
+		t.Errorf("duq with a command of two lines left %+v; want %+v", r, want)
+	}
+}
+
 func TestAnArgumentAfterACommandWithoutArgumentsIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{"healthcheck", "login", "install", "credential", "engine"} {

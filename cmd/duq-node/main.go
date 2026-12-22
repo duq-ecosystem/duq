@@ -31,10 +31,11 @@ type program struct {
 	out, err io.Writer
 }
 
-// run runs the command of args until ctx ends and returns the exit status; an error is printed to the standard error.
+// run runs the command of args until ctx ends and returns the exit status; an error is printed to the standard error
+// on one line.
 func run(ctx context.Context, p program, args []string) int {
 	if err := p.run(ctx, args); err != nil {
-		fmt.Fprintf(p.err, "duq-node: %v\n", err) //nolint:errcheck // the standard error is the last place an error is told
+		fmt.Fprint(p.err, programs.ErrorLine("duq-node", err)) //nolint:errcheck // the standard error is the last place an error is told
 		return 1
 	}
 	return 0

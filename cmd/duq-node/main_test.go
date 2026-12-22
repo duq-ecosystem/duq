@@ -41,6 +41,15 @@ func TestNodeRefusesAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
+// Pipeline: An error of several lines ends the node with one line.
+func TestAnErrorOfSeveralLinesEndsTheNodeWithOneLine(t *testing.T) {
+	t.Parallel()
+	if code, stderr := runNode(t, "rev", nodeEnvironment(), "frob\n\tnicate"); code != 1 ||
+		stderr != "duq-node: unknown command: frob nicate\n" {
+		t.Errorf("duq-node with a command of two lines = %d, stderr %q; want 1 and the error on one line", code, stderr)
+	}
+}
+
 func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 	t.Parallel()
 	env := nodeEnvironment()
