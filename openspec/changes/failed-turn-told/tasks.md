@@ -3,6 +3,8 @@
 - [x] 1.1 Test `Pipeline: The context holds a failed turn as the core's note`, seen failing: the context held
   `Turn failed: …` as a message of the assistant
 - [x] 1.2 D-1: `state.finish`
+- [x] 1.3 D-4: the test expects `failed before it produced an answer` and `instead of an answer`, seen failing on the
+  note that said `and no answer`; `state.finish`
 
 ## 2. Checks
 

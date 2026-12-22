@@ -3,9 +3,15 @@
 - **D-1** `state.finish` puts the note of a started turn that failed into the context by `state.tell`, the one way
   the core's words reach the model (`answer.undelivered` uses it), in place of the assistant's message. The note is
   built from the turn's failure and from `turn.text`, the one source of what the owner is sent.
-- **D-2** The note says three things the assistant's message did not: the turn failed and why; the owner was sent
-  the text, so nothing is undelivered; the turn's message got no answer and none is owed, which is what the
-  assistant's message stood for (`so that the model does not answer its message in a later turn`).
+- **D-2** The note says three things the assistant's message did not: the turn failed before it produced an answer,
+  and why; the owner was sent the text instead of an answer, so nothing is undelivered; no answer is owed for the
+  turn's message, which is what the assistant's message stood for (`so that the model does not answer its message in
+  a later turn`).
+- **D-4** The note says `before it produced an answer`, and not `and no answer` beside what the owner was sent, which
+  reads as an answer that existed and was not sent. It does not say that no text was written: a call that fails after
+  the model wrote text (the time limit, the length limit, a draft that could not be shown) leaves that text nowhere,
+  neither in the journal nor in the context, and the turn has no answer all the same. An answer that could not be
+  sent never reaches this note: its turn finished without an error, and it is told by `answer.undelivered`.
 - **D-3** The note stands after the turn's user message, as two user messages in a row, the form the context has
   already after an answer that could not be sent; the adapters and `internal/engine/transcript` take it as it is.
 

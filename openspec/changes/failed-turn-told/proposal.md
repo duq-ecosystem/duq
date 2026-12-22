@@ -11,8 +11,9 @@ second.
 ## What Changes
 
 - The context holds a failed turn as the core's note, a user message as every word of the core to the model is:
-  `[the turn of the message above failed: <error>. The owner was sent "Turn failed: <error>" and no answer; none is
-  owed for that message]`. It holds no `Turn failed: <error>` as a message of the assistant.
+  `[the turn of the message above failed before it produced an answer: <error>. The owner was sent "Turn failed:
+  <error>" instead of an answer; no answer is owed for that message]`. It holds no `Turn failed: <error>` as a
+  message of the assistant.
 
 Unchanged: the owner is sent `Turn failed: <error>`; a failed turn ends the engine session; the note of an answer
 that could not be sent.
