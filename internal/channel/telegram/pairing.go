@@ -22,8 +22,7 @@ func (c *Channel) Link(ctx context.Context, code string) (string, error) {
 
 // Paired waits by long polling for the first message in a private chat that carries the code, as the command start
 // of the start link or as its whole text, and returns its sender, with the chat as the address. It confirms that
-// message, and every update before it, to Telegram, so that no later receiver gets them. A failed call ends it with
-// the error.
+// message, and every update before it, to Telegram, so that no later receiver gets them.
 func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error) {
 	offset := 0
 	for {
