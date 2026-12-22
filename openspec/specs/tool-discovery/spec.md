@@ -10,15 +10,17 @@ the three tools of the discovery: the search, the description and the call, and 
 ### Requirement: The model finds a server's tools by a search
 
 While a server is connected with a tool that is not `off`, the model SHALL be given `tool_search`. It SHALL score
-each such tool by the words of the query found in its name, its description and the names of its arguments, a word
-in the name counting three times, and return a short record of at most `DUQ_TOOLS_SEARCH_LIMIT` best tools and the
-number left out.
+each such tool by the words of the query, a word in the name counting 3, and otherwise 1 when the description or
+the name of an argument holds it, and return, by score and then by the order of the list, at most
+`DUQ_TOOLS_SEARCH_LIMIT` records — the name, the first 500 characters of the description, the required arguments —
+and `more`, the number found and not returned.
 
 #### Scenario: Duq finds a tool of a connected server and uses it
 - **GIVEN** the production installation with a server of many tools connected
 - **WHEN** the owner asks Duq in Telegram for something only that server's tools can answer
-- **THEN** the model's replies in the journal hold a call of `tool_search`, then a call of `tool_call` that names a
-  tool of that server, and the owner receives the answer
+- **THEN** the model's replies in the journal hold a call of a discovery tool (`tool_search`, `tool_describe` or
+  `tool_call`) that names a tool of that server and is answered without an error result, a call of `tool_call` of
+  that tool, and the owner receives the answer
 
 #### Scenario: A model call no longer carries the servers' definitions
 - **GIVEN** the production installation on the engine `native` with the server of 64 tools connected
@@ -56,6 +58,11 @@ number left out.
 - **WHEN** `tool_search` is called with the query `zzz`, and with the query `?!`
 - **THEN** the first result is `{"tools":[],"more":0}`, and the second is the error result
   `tool_search takes query: words of what the tool does.`
+
+#### Scenario: Pipeline: A search cuts a long description
+- **GIVEN** the deferred tool `a_x` whose description is 600 characters
+- **WHEN** `tool_search` finds it
+- **THEN** its record holds the first 500 characters of the description
 
 ### Requirement: The model is told what there is to search
 
@@ -151,3 +158,74 @@ description, and SHALL NOT fail.
 
 - **WHEN** a deferred tool's schema has properties that are not an object, and the model searches
 - **THEN** the search answers, and finds that tool by its name
+
+### Requirement: Arguments that are not JSON run nothing
+
+`tool_call` and `tool_describe` whose arguments are not JSON SHALL be answered with the error result
+`The arguments of <tool> are not JSON: <cause>`, and SHALL neither call a tool nor return an error of the core. A
+tool whose schema cannot be read is answered `the schema of <name> cannot be read: <cause>`, as
+`A tool whose schema Duq cannot read is not called` requires.
+
+#### Scenario: Pipeline: Arguments that are not JSON are named and call nothing
+- **GIVEN** the deferred tool `a_x`
+- **WHEN** `tool_call` is called with the arguments `{"name":`
+- **THEN** the result is an error that begins with `The arguments of tool_call are not JSON: `, and `a_x` has not
+  run
+
+### Requirement: tool-discovery is built of these packages
+
+The capability SHALL be built of `internal/discovery`, one wrapper of a `tools.Provider` that lists what is not
+deferred and gives the three tools over what is. Besides the standard library it SHALL import `internal/tools` and
+`internal/toolschema` only, and SHALL be imported only by `cmd/duq`, which wraps with it the gate's view of every
+step. The check of a call's arguments is `internal/toolschema`'s, written once for the discovery and the
+connectors' manager.
+
+#### Scenario: Pipeline: The import rules of the discovery hold
+- **WHEN** `golangci-lint run` checks the repository
+- **THEN** `depguard` reports nothing: the strict list of `internal/discovery` allows `internal/tools` and
+  `internal/toolschema`, and the strict list of no package but `cmd/duq` allows `internal/discovery`
+
+### Requirement: The port tools.Provider as the discovery wraps it
+
+`internal/discovery` SHALL declare no port: `New` wraps a `tools.Provider` with its `Limits`, the most tools
+of a search and the most bytes of the listing, and returns a `tools.Provider`. `List` returns the error of the wrapped `List`. `Call` of a name that is not one of the three
+tools SHALL be passed to the wrapped provider unchanged, and `tool_call` SHALL call the wrapped provider under the
+found tool's own name; an error the wrapped provider returns is returned as it is.
+
+#### Scenario: Pipeline: The discovery keeps the contract of a tools provider
+- **WHEN** the contract suite of `toolstest` runs against the discovery over the provider in memory
+- **THEN** every case passes
+
+### Requirement: What tool-discovery stores
+
+The capability SHALL store nothing: no table, no secret and nothing in memory between two calls. Every list and
+every search is made from what the wrapped provider lists at that call.
+
+#### Scenario: The discovery after a restart answers for the same tools
+- **GIVEN** the production installation with a connected server whose tools are not `off`, and an answered question
+  of the owner whose turn holds a call of a discovery tool that names a tool of that server
+- **WHEN** the core is restarted, and the owner asks Duq the same question
+- **THEN** the model's replies in the journal hold a call of a discovery tool (`tool_search`, `tool_describe` or
+  `tool_call`) that names the same tool of that server, answered without an error result
+
+### Requirement: The configuration of tool-discovery
+
+The core SHALL read `DUQ_TOOLS_SEARCH_LIMIT`, the most tools one search returns, and `DUQ_TOOLS_LISTING_LIMIT`,
+the most bytes of the servers' lines in the description of `tool_search`: each an integer, refused when it is not
+above zero. Neither has a default in code: the core SHALL NOT start without one of them, and its error SHALL name
+the variable.
+
+#### Scenario: Pipeline: A limit of the discovery that is absent or not above zero stops the core
+- **WHEN** the core is started without each of the two variables in turn, and with each equal to `0`
+- **THEN** each start fails, and its error names the variable
+
+### Requirement: The libraries of tool-discovery
+
+The arguments of a call SHALL be checked against the tool's schema by `github.com/google/jsonschema-go`, through
+`toolschema.Check`, which gives the reason a call is refused or an error for a schema it cannot read. The score of a search is written
+by hand: it is the rule of this capability, three for the name and one for the rest, and no library holds it.
+
+#### Scenario: Pipeline: Arguments are checked through the whole schema
+- **GIVEN** the deferred tool `a_x` whose schema requires, in the object `page`, the integer `size` of at least 1
+- **WHEN** `tool_call` is called with `{"name":"a_x","arguments":{"page":{"size":0}}}`
+- **THEN** the result is an error that begins with `a_x: `, and `a_x` has not run
