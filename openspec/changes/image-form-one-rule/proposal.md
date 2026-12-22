@@ -23,9 +23,11 @@ Docker's words, although its own rule is to refuse a `DUQ_IMAGE` that does not e
   `DUQ_IMAGE: does not end in :<tag>: "<value>"` before it pulls anything.
 - `install.Deploy` and `builtImage` of `test/compose` call the function; their cuts are deleted, and with them the
   import of `path` in `deploy.go`.
-- The pipeline reads the repository of the product image in one place, the script `.github/ci/product`, which the
-  jobs `check` and `release` both call; the two copies of the cut in `ci.yaml` are deleted. The two jobs run in
-  different runs (a merge group, a push), so a file of the repository is the one thing they share.
+- The pipeline cuts nothing. It needed the repository of the product image and took it out of `DUQ_IMAGE` of
+  `.env.example` by cutting the tag off, in two jobs. It now holds the repository as the workflow's variable
+  `PRODUCT`, `ghcr.io/duq-ecosystem/duq`, beside the names it holds already (`ghcr.io/duq-ecosystem/duq-ci`,
+  `ghcr.io/duq-ecosystem/mirror`), and joins it with a tag it also holds: the commit, the version, `latest`. Both
+  cuts in `ci.yaml` are deleted; no step reads the form of an image.
 
 ## Capabilities
 
@@ -35,14 +37,16 @@ None.
 
 ### Modified Capabilities
 
-- `foundation`: what a deployment does with a `DUQ_IMAGE` that is not a repository and a tag; where the pipeline
-  reads the repository of the product image.
+- `foundation`: what a deployment does with a `DUQ_IMAGE` that is not a repository and a tag; the pipeline names the
+  product image by a repository it holds.
+- `install`: `The variables the installer reads and the flags of its commands` no longer says that the pipeline
+  reads `DUQ_IMAGE` of `.env.example`.
 
 ## Impact
 
 Code: `internal/install/deploy.go` (`CommitImage`, its call in `Deploy`), `test/compose/install_test.go`
-(`builtImage` calls it), `.github/ci/product` (new), `.github/workflows/ci.yaml` (two calls of it), `.golangci.yaml`
-(the import allowed to `internal/install`), `AGENTS.md` (the row of the script).
+(`builtImage` calls it), `.github/workflows/ci.yaml` (the variable `PRODUCT` of the workflow; the two cuts deleted),
+`.golangci.yaml` (the import allowed to `internal/install`).
 
 Stored: nothing.
 
@@ -55,7 +59,9 @@ Deliberately absent:
   `reference.Parse`, not `ParseNormalizedNamed`.
 - No check of `DUQ_IMAGE` by the installer: `duq install` hands the value to Docker as it is, and an image pinned by
   a digest may still be installed. Only a deployment, which replaces the tag, needs a tag.
-- No command of `duq` that prints the repository for the pipeline: the job `release` has two minutes and no Go
-  toolchain, so the pipeline's one place is a shell script of two lines.
-- No test of the script and none of `duq deploy`: the script is verified by the pipeline run that builds and
-  publishes the image by its output.
+- No reading of `.env.example` by the pipeline, and no command of `duq` that prints a repository: the pipeline is
+  not asked what an owner's `DUQ_IMAGE` means, it publishes the project's image under a name it is given. That the
+  name agrees with `DUQ_IMAGE` of `.env.example` is held by the stack tests of the job `check`: they run the image of
+  the commit that `CommitImage` names from the example, and fail when the step before them built another.
+- No `${{ github.repository }}` in the name: a run of a fork would build an image the stack tests do not look for.
+- No test of `duq deploy`.

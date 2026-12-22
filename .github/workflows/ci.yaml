@@ -11,6 +11,10 @@ defaults:
   run:
     shell: bash
 
+# The repository of the product image: every job names an image of the product by it and a tag.
+env:
+  PRODUCT: ghcr.io/duq-ecosystem/duq
+
 jobs:
   # A commit is checked once: as a pull request, and as the merge group that becomes the head of master. The merge
   # group of this repository publishes the image of its commit, the same commit the queue then pushes to master, so the
@@ -42,7 +46,6 @@ jobs:
       - name: Names
         run: |
           echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
-          echo "PRODUCT=$(.github/ci/product)" >> "$GITHUB_ENV"
 
       - name: Message contract
         shell: in-environment {0}
@@ -188,7 +191,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(cat internal/version/VERSION)
-          image=$(.github/ci/product)
           status=0
           git ls-remote --exit-code --tags origin "refs/tags/$version" || status=$?
           if [ "$status" -eq 0 ]; then
@@ -198,5 +200,5 @@ jobs:
             exit "$status"
           fi
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
-          docker buildx imagetools create --tag "$image:$version" --tag "$image:latest" "$image:$GITHUB_SHA"
+          docker buildx imagetools create --tag "$PRODUCT:$version" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
           gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest

@@ -23,12 +23,13 @@ a digest with `DUQ_IMAGE: does not end in :<tag>: "<value>"`, one that is no ima
 - **THEN** the first is refused with an error that starts with `DUQ_IMAGE: "registry.example/Duq:1": ` and the
   second with one that starts with `the commit "no tag": `
 
-### Requirement: The pipeline reads the repository of the product image in one place
+### Requirement: The pipeline names the product image by a repository it holds
 
-Every job of the pipeline that names an image of the product SHALL take its repository from the script
-`.github/ci/product`, which prints `DUQ_IMAGE` of `deploy/.env.example` without its tag.
+The pipeline SHALL name every image of the product by the variable `PRODUCT` of the workflow `ci`,
+`ghcr.io/duq-ecosystem/duq`, and a tag it holds: the commit, the version, `latest`. No step of the pipeline SHALL
+read the form of an image.
 
 #### Scenario: Pipeline: The image of a commit is built, published and released under one repository
 - **WHEN** the merge queue pushes a commit `H` whose version has no tag yet to `master`
-- **THEN** the job `check` of its merge group published `ghcr.io/duq-ecosystem/duq:H`, and the job `release` gave
-  that image the tags of the version and `latest`
+- **THEN** the job `check` of its merge group published `ghcr.io/duq-ecosystem/duq:H`, the step `Deploy` of the push
+  is green, and the job `release` gave that image the tags of the version and `latest`
