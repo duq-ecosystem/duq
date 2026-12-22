@@ -25,4 +25,4 @@
 
 ## 5. Production
 
-- [ ] 5.1 Deploy and verify on the production installation the scenarios `The owner connects a second address of a connected host` and `A tool answers after its approval on a vendor's runtime`
+- [x] 5.1 Deploy and verify on the production installation the scenarios `The owner connects a second address of a connected host` and `A tool answers after its approval on a vendor's runtime`
