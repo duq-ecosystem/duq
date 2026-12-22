@@ -164,8 +164,9 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 - Work in your own worktree and branch when another agent works in the repository. Before editing a file, read the
   open pull requests: a file another pull request rewrites is not edited until that pull request is merged; a small
   edit to a file another pull request also touches is made on your own branch and carried over at the rebase. A
-  branch reaches `master` only by a pull request with its checks green, merged by rebase; GitHub deletes the merged
-  branch.
+  pull request lives no longer than two days: an older one is finished and merged, or closed, and work larger than
+  that is cut into pull requests of that size. A branch reaches `master` only by a pull request with its checks
+  green, merged by rebase; GitHub deletes the merged branch.
 - Keep state that must survive a restart in Postgres, in exactly one place.
 - Raise on an unexpected condition. Fail fast.
 - Read timeouts, names, URLs, paths, and thresholds from configuration. Each constant has exactly one source.
