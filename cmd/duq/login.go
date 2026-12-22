@@ -104,13 +104,11 @@ func (p program) configuredEngine(ctx context.Context) (engineadapter.Adapter, e
 	if err != nil {
 		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
 	}
-	if !adapter.Credentials || adapter.Runtime {
-		engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, nil)
-		return adapter, engineCfg, func() {}, nil
-	}
-	db, err := p.openStore(ctx)
-	if err != nil {
-		return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
+	db := database{close: func() {}}
+	if keptInStore(adapter) {
+		if db, err = p.openStore(ctx); err != nil {
+			return engineadapter.Adapter{}, engineadapter.Config{}, nil, err
+		}
 	}
 	engineCfg.Credentials = credentials(adapter, cfg.Engine, engineCfg.Place.Dir, db.secrets)
 	return adapter, engineCfg, db.close, nil
@@ -130,14 +128,18 @@ func runtimeError(err error, place engineadapter.Place) error {
 	return err
 }
 
-// credentials returns the sign-in of adapter for the engine named name: nothing for an adapter that keeps nothing, the
-// file of the engine's directory dir for an adapter with a runtime, the row of the engine in store for any other.
+// keptInStore reports whether the sign-in of adapter is kept in the store of secrets: it keeps one and has no runtime.
+func keptInStore(adapter engineadapter.Adapter) bool { return adapter.Credentials && !adapter.Runtime }
+
+// credentials returns the sign-in of adapter for the engine named name: the row of the engine in store for one kept in
+// the store, which no other reads; the file of the engine's directory dir for any other adapter that keeps one;
+// nothing for an adapter that keeps nothing.
 func credentials(adapter engineadapter.Adapter, name, dir string, store secrets.Store) engineadapter.Credentials {
 	switch {
-	case !adapter.Credentials:
-		return nil
-	case adapter.Runtime:
+	case keptInStore(adapter):
+		return credentialsstore.New(store, name)
+	case adapter.Credentials:
 		return file.New(dir)
 	}
-	return credentialsstore.New(store, name)
+	return nil
 }

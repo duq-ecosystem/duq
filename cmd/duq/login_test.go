@@ -25,8 +25,9 @@ func runtimeEnvironment(t *testing.T, name string) map[string]string {
 	}
 }
 
-// TestTheSignInOfARuntimeNeedsNoDatabase runs duq login --status for each adapter with a runtime that keeps what its
-// sign-in obtains, with an empty engine directory and no database.
+// Pipeline: The status of a runtime's sign-in opens no database. TestTheSignInOfARuntimeNeedsNoDatabase runs
+// duq login --status for each adapter with a runtime that keeps what its sign-in obtains, with an empty engine
+// directory and no database.
 func TestTheSignInOfARuntimeNeedsNoDatabase(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -74,9 +75,9 @@ func TestAKeptSignInThatCannotBeReadNamesTheEnginesDirectory(t *testing.T) {
 	}
 }
 
-// TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore runs duq login --status for each adapter without a runtime
-// that keeps what its sign-in obtains, with a file credential in the engine's directory and an empty store: the store
-// is what it reads.
+// Pipeline: The status of a sign-in kept in the store reads the store. TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore
+// runs duq login --status for each adapter without a runtime that keeps what its sign-in obtains, with a file
+// credential in the engine's directory and an empty store: the store is what it reads.
 func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
