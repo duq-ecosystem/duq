@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"golang.org/x/term"
 
@@ -13,7 +14,17 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 )
 
-var errNoTerminal = errors.New("the Claude sign-in needs a terminal")
+// The form of the token "<CLI> setup-token" prints, as OpenClaw checks it: its prefix and its shortest length.
+const (
+	tokenPrefix = "sk-ant-oat01-" //nolint:gosec // G101: the prefix every such token shares, not a credential.
+	tokenLength = 80
+)
+
+var (
+	errNoTerminal  = errors.New("the Claude sign-in needs a terminal")
+	errTokenPrefix = errors.New("the token does not start with " + tokenPrefix)
+	errTokenLength = errors.New("the token is too short; paste the whole token")
+)
 
 // tokenQuestion is what the sign-in asks the owner once the CLI has printed the token.
 const tokenQuestion = "Token the Claude CLI printed above"
@@ -41,13 +52,31 @@ func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
 	return newEngine(cfg, mcpbridge.Loopback).login(ctx, d)
 }
 
+// subscriptionToken returns the answer without its white space, which the rows of a token the terminal wrapped and
+// the owner copied together bring, or the error of a result that does not have the form of a token.
+func subscriptionToken(answer string) (string, error) {
+	token := strings.Join(strings.Fields(answer), "")
+	switch {
+	case !strings.HasPrefix(token, tokenPrefix):
+		return "", errTokenPrefix
+	case len(token) < tokenLength:
+		return "", errTokenLength
+	}
+	return token, nil
+}
+
 // login asks the owner for the token in the dialogue and, within the dialogue's check, makes one step of the CLI with
 // it, the one-word prompt of a sign-in, and keeps a token the CLI accepts. A refused token ends the attempt with
-// errTokenRefused as an adapter.RefusalError. The engine is closed after its step.
+// errTokenRefused as an adapter.RefusalError; an answer without the form of a token is refused before the CLI is
+// asked. The engine is closed after its step.
 func (e *Engine) login(ctx context.Context, d adapter.Dialogue) error {
-	token, err := d.Ask(ctx, tokenQuestion)
+	answer, err := d.Ask(ctx, tokenQuestion)
 	if err != nil {
 		return err
+	}
+	token, err := subscriptionToken(answer)
+	if err != nil {
+		return adapter.RefusalError{Err: err}
 	}
 	return d.Check(ctx, func(ctx context.Context) error {
 		_, err := e.timed(ctx, engine.Request{

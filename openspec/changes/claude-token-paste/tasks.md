@@ -1,10 +1,11 @@
 ## 1. The token's form
 
-- [ ] 1.1 Test `Pipeline: The answer's white space is removed and its form checked` red, then `subscriptionToken` and
+- [x] 1.1 Test `Pipeline: The answer's white space is removed and its form checked` red, then `subscriptionToken` and
   its call in `login`
-- [ ] 1.2 Test `Pipeline: A token pasted as two rows in bracketed paste is kept whole` on the styled field
-- [ ] 1.3 Test `Pipeline: A token pasted as two rows without bracketed paste is never kept cut` on the styled field
-- [ ] 1.4 The tokens of the earlier Claude sign-in tests take the form of a subscription token
+- [x] 1.2 Test `Pipeline: A token pasted as two rows in bracketed paste is kept whole` on the styled field
+- [x] 1.3 Test `Pipeline: A token pasted as two rows without bracketed paste is never kept cut` on the styled field
+- [x] 1.4 The tokens of the earlier Claude sign-in tests take the form of a subscription token
+- [x] 1.5 `AGENTS.md`
 
 ## 2. Checks
 
