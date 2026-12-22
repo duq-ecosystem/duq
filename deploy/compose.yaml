@@ -28,8 +28,10 @@ services:
       POSTGRES_PASSWORD: ${DUQ_POSTGRES_PASSWORD:?}
     volumes:
       - postgres-data:/var/lib/postgresql
+    # Asked over TCP, as the core connects: the server the image's first start initialises the data directory with
+    # listens on the Unix socket alone, and is stopped before the server that listens on the port starts.
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "duq", "-d", "duq"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "duq", "-d", "duq"]
       <<: *healthcheck
 
   duq:
