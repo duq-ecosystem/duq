@@ -116,6 +116,32 @@ jobs:
   # when that version has no tag yet: the image the job check published gets the tags of the version and latest, and
   # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the
   # commit. The job alone holds a token that writes the repository, and one release runs at a time.
+  # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
+  # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis
+  # of a pull request is compared with. A merge group is not analysed: SonarQube Cloud analyses pull requests and
+  # branches, and the pull requests of the group are analysed already.
+  analysis:
+    if: github.event_name != 'merge_group' && github.repository == 'duq-ecosystem/duq'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Analysis
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.organization=duq-ecosystem
+            -Dsonar.projectKey=duq-ecosystem_duq
+            -Dsonar.qualitygate.wait=true
+
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
