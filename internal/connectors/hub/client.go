@@ -39,14 +39,16 @@ type Client struct {
 }
 
 // NewClient returns the client of the hub at url, https://<host>, reached through transport, which reads at most
-// bodyLimit bytes of an outcome.
+// bodyLimit bytes of an outcome and follows no redirect: a wait goes to the hub alone.
 func NewClient(transport http.RoundTripper, url string, bodyLimit int64) *Client {
-	return &Client{http: &http.Client{Transport: transport}, url: url, limit: bodyLimit}
+	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{http: &http.Client{Transport: transport, CheckRedirect: stay}, url: url, limit: bodyLimit}
 }
 
 // Await waits at the hub for the outcome of the sign-in of the state, in one request bounded by ctx alone: it calls
 // ready once the hub answered that it holds the wait, then returns the authorization, or the service's refusal as
-// connectors.RefusalError.
+// connectors.RefusalError. An outcome of another state, or with neither a code nor an error, is a failure of the
+// return.
 func (c *Client) Await(ctx context.Context, state string, ready func()) (connectors.Authorization, error) {
 	form := url.Values{stateField: {state}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+OutcomePath, strings.NewReader(form))
@@ -67,8 +69,13 @@ func (c *Client) Await(ctx context.Context, state string, ready func()) (connect
 	if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(&o); err != nil {
 		return connectors.Authorization{}, failed(ctx, err)
 	}
-	if o.Error != "" {
+	switch {
+	case o.State != state:
+		return connectors.Authorization{}, fmt.Errorf("%w: the hub answered the outcome of another state", connectors.ErrReturn)
+	case o.Error != "":
 		return connectors.Authorization{}, connectors.RefusalError{Code: o.Error, Description: o.ErrorDescription}
+	case o.Code == "":
+		return connectors.Authorization{}, fmt.Errorf("%w: the hub answered an outcome with neither a code nor an error", connectors.ErrReturn)
 	}
 	return connectors.Authorization{Code: o.Code, State: o.State, Iss: o.Iss}, nil
 }

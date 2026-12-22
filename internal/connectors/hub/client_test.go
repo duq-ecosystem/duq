@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -120,5 +121,47 @@ func TestAWaitCutWithoutAnOutcomeIsAFailureOfTheReturn(t *testing.T) {
 	_, err := c.Await(t.Context(), "s1", func() {})
 	if !errors.Is(err, connectors.ErrReturn) {
 		t.Errorf("Await = %v; want ErrReturn", err)
+	}
+}
+
+func TestARedirectOfTheHubIsAFailureOfTheReturn(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			requests := 0
+			c := hub.NewClient(roundTrip(func(r *http.Request) (*http.Response, error) {
+				requests++
+				return &http.Response{
+					StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)), Body: http.NoBody,
+					Header: http.Header{"Location": {"https://elsewhere.test/oauth/outcome"}}, Request: r,
+				}, nil
+			}), "https://duq.example", 1<<20)
+			readied := false
+			_, err := c.Await(t.Context(), "s1", func() { readied = true })
+			if !errors.Is(err, connectors.ErrReturn) || !strings.Contains(err.Error(), fmt.Sprint(status)) || readied || requests != 1 {
+				t.Errorf("Await = %v, ready called %v, %d requests; want ErrReturn naming %d, no ready, one request",
+					err, readied, requests, status)
+			}
+		})
+	}
+}
+
+func TestAnOutcomeWithoutACodeOrOfAnotherStateIsAFailureOfTheReturn(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{`{}`, `null`, `{"state":"s1"}`, `{"code":"c1","state":"s2"}`} {
+		t.Run(body, func(t *testing.T) {
+			t.Parallel()
+			transport, write := answering()
+			c := hub.NewClient(transport, "https://duq.example", 1<<20)
+			go func() {
+				io.WriteString(write, body) //nolint:errcheck,gosec // the test's pipe
+				write.Close()               //nolint:errcheck,gosec // the test's pipe
+			}()
+			got, err := c.Await(t.Context(), "s1", func() {})
+			if !errors.Is(err, connectors.ErrReturn) {
+				t.Errorf("Await of the outcome %s = %+v, %v; want ErrReturn", body, got, err)
+			}
+		})
 	}
 }

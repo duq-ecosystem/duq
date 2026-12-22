@@ -192,7 +192,9 @@ production installation, or, when its title starts with `Pipeline:`, by a pipeli
 **Never:**
 
 - Write secrets, keys, tokens, personal data, real hostnames, IP addresses, or personal names into any file or commit
-  message. Read the value from an environment variable and add the variable to `deploy/.env.example` with a placeholder.
+  message, but the address of the project's hub as the value of `DUQ_HUB_URL` in `deploy/.env.example`, the one value
+  every installation takes as it is. Read the value from an environment variable and add the variable to
+  `deploy/.env.example` with a placeholder.
 - Add a mechanism the change does not name.
 - Layer a guard, reconciliation, deduplication, or retry over a defect. Fix the place where the defect originates.
 - Add a fallback path, a silent default, or a degraded mode.
