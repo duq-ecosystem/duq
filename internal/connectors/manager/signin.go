@@ -3,6 +3,8 @@ package manager
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -240,7 +242,7 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn
 	})
 	definitions, signedOut, err := m.signedIn(signing, c, p)
 	if signedOut != nil {
-		return nil, signInEnd(signing, c, p.linked(), signedOut), err
+		return nil, bound(signInEnd(signing, c, p.linked(), signedOut), m.config.Text), err
 	}
 	return definitions, "", err
 }
@@ -282,6 +284,15 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, fai
 		return c.Title + " was not signed in to: the sign-in was not finished in time, and its link is no longer good."
 	}
 	return c.Title + " did not sign in: " + failed.Error()
+}
+
+// bound returns the text of a failed sign-in, which holds what the service sent, cut at the last whole character
+// within limit bytes and followed by the length of the whole when it is longer.
+func bound(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return fmt.Sprintf("%s… (cut: the reason was %d bytes)", strings.ToValidUTF8(text[:limit], ""), len(text))
 }
 
 // signedIn signs in to the server of c by p and returns the definitions of the server's tools, or the server's

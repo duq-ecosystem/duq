@@ -206,6 +206,27 @@ func TestTheErrorOfTheCallbackIsTheNoticeWhole(t *testing.T) {
 	}
 }
 
+func TestPipelineADescriptionLongerThanTheLimitIsCutAndSaysSo(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.signingServer()
+		m := f.built(t, f.store, f.secrets, 200, 100)
+		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
+			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
+		}
+
+		f.signIns.Refuse("1", "x", strings.Repeat("é", 150))
+
+		// The first 99 bytes, and not the first byte of the é that follows them.
+		want := `srv.test did not sign in: the authorization server refused with the error "x" and the description "` +
+			"… (cut: the reason was 400 bytes)"
+		if told := <-f.notices; told != want {
+			t.Errorf("the notice was %q; want %q", told, want)
+		}
+	})
+}
+
 func TestPipelineARefusalOfTheTokenEndpointIsGivenWithItsCodeAndDescription(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
