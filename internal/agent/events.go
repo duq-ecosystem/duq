@@ -21,9 +21,12 @@ const (
 	// answerPart follows each sent message of an answer that has a later one: their count is the message to continue
 	// from.
 	answerPart event[noData] = "answer.part"
-	// answerUndelivered closes a turn whose answer could not be sent, with the reason.
-	answerUndelivered event[undeliveredData] = "answer.undelivered"
-	answerDelivered   event[noData]          = "answer.delivered"
+	// sendFailed closes a turn at the message of its outcome whose send failed, with the cause.
+	sendFailed event[sendFailedData] = "send.failed"
+	// answerUndelivered is the send.failed of a message refused for good as earlier versions recorded it, with its
+	// error alone; journals written by them hold it.
+	answerUndelivered event[sendFailedData] = "answer.undelivered"
+	answerDelivered   event[noData]         = "answer.delivered"
 	// answerWithheld closes a turn whose answer sends nothing: nothing was sent.
 	answerWithheld event[noData] = "answer.withheld"
 	// contextCompacted records a summary of the conversation, made before the model call of the turn it names.
@@ -97,9 +100,11 @@ type finishedData struct {
 	Error string `json:"error,omitempty"`
 }
 
-// undeliveredData is the data of an answer.undelivered: why the answer could not be sent.
-type undeliveredData struct {
-	Error string `json:"error"`
+// sendFailedData is the data of a send.failed: the error of the send, and whether the platform refused the message
+// for good; a message not refused did not arrive.
+type sendFailedData struct {
+	Error   string `json:"error"`
+	Refused bool   `json:"refused,omitempty"`
 }
 
 // noData is the data of a turn.started, an answer.part, an answer.delivered and an answer.withheld: nothing.
@@ -367,7 +372,8 @@ var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: 
 	on(modelReplied, (*state).reply),
 	on(turnFinished, (*state).finish),
 	on(answerPart, (*state).part),
-	on(answerUndelivered, (*state).undelivered),
+	on(sendFailed, (*state).failed),
+	on(answerUndelivered, (*state).refused),
 	on(answerDelivered, (*state).answered),
 	on(answerWithheld, (*state).answered),
 	on(approvalRequested, (*state).requested),
@@ -415,14 +421,25 @@ func (*state) part(t *turn, _ noData) error {
 	return nil
 }
 
-// undelivered records the answer.undelivered of the turn t, which closes it as an answer does, and tells the model
-// how many messages of what the turn sent, its answer or the text of its failure, arrived and why the next did not.
-func (s *state) undelivered(t *turn, d undeliveredData) error {
+// failed records the send.failed of the turn t, which closes it as an answer does, and tells the model how many
+// messages of what the turn sent, its answer or the text of its failure, arrived, how the send of the next failed and
+// why.
+func (s *state) failed(t *turn, d sendFailedData) error {
+	how := "the next did not arrive and may or may not have been posted: "
+	if d.Refused {
+		how = "the platform refused the next for good: "
+	}
 	s.tell(t, said.Text{
-		said.Ours(fmt.Sprintf("[undelivered: %d of the messages of the answer above, or of the text sent instead of one, reached the owner before the send failed: ", t.parts)),
+		said.Ours(fmt.Sprintf("[send failed: %d of the messages of the answer above, or of the text sent instead of one, reached the owner; %s", t.parts, how)),
 		said.Theirs(d.Error), said.Ours("]"),
 	})
 	return s.answered(t, noData{})
+}
+
+// refused records the answer.undelivered of the turn t as the send.failed of a refused message that it is.
+func (s *state) refused(t *turn, d sendFailedData) error {
+	d.Refused = true
+	return s.failed(t, d)
 }
 
 // tell puts the notice, framed, into the context as a user message of the turn t. It stands after the turn's assistant
