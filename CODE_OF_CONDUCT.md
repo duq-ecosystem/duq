@@ -14,3 +14,4 @@ Report unacceptable behaviour privately to a member of the organization that own
 (<https://github.com/orgs/duq-ecosystem/people>), or with GitHub's "Report content" on the comment itself. A report is
 read by the project owner, kept confidential, and answered. The consequences follow the enforcement guidelines of the
 Contributor Covenant: a correction, a warning, a temporary ban or a permanent ban.
+
