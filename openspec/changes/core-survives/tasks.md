@@ -33,10 +33,10 @@ is carried over unchanged already has its test.
 - [x] 4.3 `Pipeline: A start continues an answer from the message after the last recorded one`
 - [x] 4.4 `Pipeline: An answer that cannot be sent closes its turn and the next turn runs`: `answer.undelivered` (D-3); remove the test of the answer that stops the core
 - [x] 4.5 `Pipeline: The model is told of the answer that was not delivered` (D-5)
-- [ ] 4.6 `Pipeline: A failed message of a long answer tells the model how many arrived`
-- [ ] 4.7 `Pipeline: A send cut short by the stop leaves the turn to the next start`
-- [ ] 4.8 `Pipeline: An answer the journal holds unsent is sent at the start`
-- [ ] 4.9 Remove the error of a channel the core does not run
+- [x] 4.6 `Pipeline: A failed message of a long answer tells the model how many arrived`
+- [x] 4.7 `Pipeline: A send cut short by the stop leaves the turn to the next start`
+- [x] 4.8 `Pipeline: An answer the journal holds unsent is sent at the start`
+- [x] 4.9 Remove the error of a channel the core does not run
 
 ## 5. Approvals
 

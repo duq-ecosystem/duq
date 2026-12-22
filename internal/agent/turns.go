@@ -136,10 +136,7 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 // could not be sent while ctx lives closes the turn with answer.undelivered and its reason; a send cut short by the end
 // of ctx, or an answer.part the journal refused, is returned and leaves the turn to the next start.
 func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
-	ch, ok := tr.channels[t.input.Channel]
-	if !ok {
-		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
-	}
+	ch := tr.channels[t.input.Channel]
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
 		var refused error
