@@ -216,8 +216,8 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector, f signInFor
 }
 
 // signIn runs the sign-in p to the server of c within its bounds, then the end of f outside them, tells its end, and
-// releases its context ctx when it returns. A sign-in ended by forget or by the core's stop, which cancel ctx, tells
-// the owner nothing, and a request that waits for its link that it was stopped.
+// releases its context ctx when it returns. A sign-in ended by forget or by the core's stop, which cancel ctx, gives
+// no notice, and tells a request that waits for its link that it was stopped.
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, f signInFor, p *signIn) {
 	defer close(p.done)
 	defer p.stop()
@@ -254,17 +254,17 @@ func (m *Manager) bounded(ctx context.Context, c connectors.Connector, p *signIn
 	return definitions, "", err
 }
 
-// told tells the end of the sign-in p to the server of c: to the owner when it gave a link, and otherwise to the
+// told tells the end of the sign-in p to the server of c: as a notice when it gave a link, and otherwise to the
 // request that started it. The core's error err undoes nothing and is told as Duq's failure; text is told otherwise,
 // after what f undoes when the server failed, or the core's error of the undoing in its place.
 func (m *Manager) told(ctx context.Context, c connectors.Connector, f signInFor, p *signIn, text string, failed bool, err error) {
 	switch {
 	case err != nil && p.linked():
-		m.tell(ctx, "Duq failed while signing in to "+c.Title+": "+err.Error())
+		m.notify(ctx, "Duq failed while signing in to "+c.Title+": "+err.Error())
 	case err != nil:
 		p.give("", "", err)
 	case p.linked():
-		m.tell(ctx, text)
+		m.notify(ctx, text)
 	case failed && f.failed != nil:
 		if err := f.failed(ctx); err != nil {
 			p.give("", "", err)

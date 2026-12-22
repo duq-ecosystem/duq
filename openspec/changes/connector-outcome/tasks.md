@@ -31,7 +31,7 @@ test pass. The decision named is the one of `design.md`; the lines are working G
   `Refuse` with a description and one result, the type `refusal` deleted (+2 −7)
 - [x] 2.3 `Pipeline: A sign-in nobody finished is told`, as the delta restates it; D-9 (+0 −0)
 - [ ] 2.4 `Pipeline: A description longer than the limit is cut and says so`; D-10 (+4 −0)
-- [ ] 2.5 `Pipeline: The end of a sign-in with a link is given as one notice and sent to nobody`,
+- [x] 2.5 `Pipeline: The end of a sign-in with a link is given as one notice and sent to nobody`,
   `Pipeline: The request that began a sign-in is answered with the link and nothing later`,
   `Pipeline: A sign-in that ends before its link gives no notice`, and the restated
   `Pipeline: The callback finishes the connection`, `Pipeline: A call of a server that signed Duq out gives a
@@ -47,7 +47,7 @@ test pass. The decision named is the one of `design.md`; the lines are working G
 
 ## 4. The composition root and the documents
 
-- [ ] 4.1 `cmd/duq/core.go`: `server.notify` in place of `server.tell`, given to the manager; D-6 (+0 −0)
+- [x] 4.1 `cmd/duq/core.go`: `server.notify` in place of `server.tell`, given to the manager; D-6 (+0 −0)
 - [ ] 4.2 `AGENTS.md`: the row of `internal/agent` (`Notify` in place of `Tell`, `notice.go` in place of `tell.go`),
   of `internal/connectors` (`Refusal`) and of `internal/api`
 

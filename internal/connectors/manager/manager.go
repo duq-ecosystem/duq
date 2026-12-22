@@ -34,8 +34,8 @@ type Manager struct {
 	vault     *vault
 	signIns   *SignIns
 	config    Config
-	// tell sends the owner a text in the default channel.
-	tell func(ctx context.Context, text string)
+	// notify gives the core a notice the model answers to the owner.
+	notify func(ctx context.Context, text string)
 }
 
 // Config is how the manager connects the servers.
@@ -62,8 +62,8 @@ type Dependencies struct {
 	Keys secrets.Store
 	// SignIns signs in to the servers.
 	SignIns *SignIns
-	// Tell tells the owner the end of a sign-in.
-	Tell func(ctx context.Context, text string)
+	// Notify gives the core the end of a sign-in whose link the owner was given, as a notice.
+	Notify func(ctx context.Context, text string)
 }
 
 // New returns the manager of the connectors built from d and configured by config.
@@ -72,7 +72,7 @@ func New(d Dependencies, config Config) *Manager {
 		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured},
 		vault:     newVault(d.Keys, connectors.ClientDocument(config.PublicURL)), signIns: d.SignIns, config: config,
-		tell: d.Tell,
+		notify: d.Notify,
 	}
 }
 

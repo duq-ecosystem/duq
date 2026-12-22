@@ -35,8 +35,8 @@ var (
 	shippedLines = "context7 — Context7: Documentation\ndeepwiki — DeepWiki: Wikis"
 )
 
-// fixture is a Manager over the stores, the servers and the registry in memory, and the texts its sign-ins told the
-// owner.
+// fixture is a Manager over the stores, the servers and the registry in memory, and the notices its sign-ins gave
+// the core.
 type fixture struct {
 	manager *manager.Manager
 	store   *connectorstest.Store
@@ -47,7 +47,7 @@ type fixture struct {
 	registry *connectorstest.Registry
 	signIns  *manager.SignIns
 	public   string
-	told     chan string
+	notices  chan string
 	// stop ends the context the sign-ins run in, as the core's stop does.
 	stop context.CancelFunc
 }
@@ -73,7 +73,7 @@ func newFixtureAt(t *testing.T, public string, entries ...connectors.Entry) *fix
 	t.Helper()
 	f := &fixture{
 		store: connectorstest.New(), secrets: secretstest.New(), servers: connectorstest.NewServers(),
-		registry: &connectorstest.Registry{Entries: entries}, public: public, told: make(chan string, 1),
+		registry: &connectorstest.Registry{Entries: entries}, public: public, notices: make(chan string, 1),
 	}
 	run, stop := context.WithCancel(context.Background())
 	f.signIns, f.stop, f.reach = manager.NewSignIns(run), stop, f.servers
@@ -87,7 +87,7 @@ func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.
 	t.Helper()
 	return manager.New(manager.Dependencies{
 		Store: store, ToolStore: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
-		SignIns: f.signIns, Tell: func(_ context.Context, text string) { f.told <- text },
+		SignIns: f.signIns, Notify: func(_ context.Context, text string) { f.notices <- text },
 	}, manager.Config{
 		PublicURL: f.public, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
 	})
