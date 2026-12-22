@@ -164,7 +164,9 @@ func (a *Agent) Start(ctx context.Context) error {
 		return err
 	}
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
-	ap := &approvals{log: a.parts.Log, cards: a.cards, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger}
+	ap := &approvals{
+		log: a.parts.Log, cards: a.cards, channels: a.channels, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger,
+	}
 	a.started = &startedParts{
 		place:   at,
 		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},

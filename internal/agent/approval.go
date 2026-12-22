@@ -16,6 +16,8 @@ type approvals struct {
 	log *slog.Logger
 	// cards are the approval cards of the default channel, where every card is shown.
 	cards channel.Approvals
+	// channels are the channels the core runs by name: a card is closed through the one it was shown in.
+	channels map[string]channel.Channel
 	// execute runs an approved call: the gate's ExecuteApproved.
 	execute func(context.Context, approval.Pending) (tools.Result, error)
 	place   place
@@ -70,10 +72,21 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 // seq. Buttons that cannot be removed are logged: the decision is a fact of the journal, and a press on a decided
 // approval runs nothing.
 func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status decision) error {
-	if err := r.cards.ResolveApproval(ctx, ap.Address, ap.messageID); err != nil {
+	if err := r.closeCard(ctx, ap); err != nil {
 		r.log.Error("approval card not closed", "approval_id", ap.ID, "error", err)
 	}
 	return r.ledger.append(ctx, seq, approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: status}))
+}
+
+// closeCard clears the buttons of the card of the approval ap through the channel the card was shown in, which a
+// switch may have left other than the default one. A channel the core does not run, or one without approvals, is an
+// error that names it.
+func (r *approvals) closeCard(ctx context.Context, ap *openApproval) error {
+	shown, ok := r.channels[ap.Channel].(channel.Approvals)
+	if !ok {
+		return fmt.Errorf("the core runs no channel %q with approvals", ap.Channel)
+	}
+	return shown.ResolveApproval(ctx, ap.Address, ap.messageID)
 }
 
 // requestEvents returns the approval.requested of the pending calls of the turn seq, named by the turn and their

@@ -4,10 +4,10 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 1. Every added channel
 
-- [ ] 1.1 `Pipeline: Two channels are one queue`; regression, in `internal/agent`
-- [ ] 1.2 `Pipeline: A turn of another channel shows its card in the default channel`; regression
-- [ ] 1.3 `Pipeline: A command cut short is resumed in the channel it was called from`; regression
-- [ ] 1.4 `Pipeline: A card is closed in the channel it was shown in`: the test fails (the removal is asked of
+- [x] 1.1 `Pipeline: Two channels are one queue`; regression, in `internal/agent`
+- [x] 1.2 `Pipeline: A turn of another channel shows its card in the default channel`; regression
+- [x] 1.3 `Pipeline: A command cut short is resumed in the channel it was called from`; regression
+- [x] 1.4 `Pipeline: A card is closed in the channel it was shown in`: the test fails (the removal is asked of
   `two`); D-8
 - [ ] 1.5 `Pipeline: The core is given every added channel` and
   `Pipeline: A channel without an account of the owner is not run`: the test fails (`two` receives nothing); D-1,
