@@ -127,12 +127,13 @@ jobs:
   # commit. The job alone holds a token that writes the repository, and one release runs at a time.
   # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
   # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis
-  # of a pull request is compared with. It is given what the tests of the job check covered. A merge group is not
+  # of a pull request is compared with. It is given what the tests of the job check covered, and runs whenever they
+  # passed: a step of check that fails after them, the deployment, does not leave master without its analysis. A merge group is not
   # analysed: SonarQube Cloud analyses pull requests and branches, and the pull requests of the group are analysed
   # already.
   analysis:
     needs: check
-    if: github.event_name != 'merge_group' && github.repository == 'duq-ecosystem/duq'
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && github.repository == 'duq-ecosystem/duq' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

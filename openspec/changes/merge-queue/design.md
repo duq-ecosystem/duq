@@ -30,3 +30,5 @@
   hands the profile to `analysis` as an artifact (`actions/upload-artifact`, `actions/download-artifact`). Without
   it the quality gate reads the coverage of new code as zero and fails. What is source, what is a test and where the
   profile is read are in `sonar-project.properties`.
+- **D-7** `analysis` runs after `check` whatever its end, unless the run is cancelled: it needs the coverage, not the
+  deployment. When the tests did not pass there is no coverage, and the step that fetches it fails the job.
