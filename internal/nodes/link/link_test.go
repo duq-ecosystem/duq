@@ -1,4 +1,4 @@
-package link_test
+package link
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"net"
 	"strings"
 	"testing"
-	"testing/synctest"
 
 	"github.com/jhump/grpctunnel"
 	"github.com/jhump/grpctunnel/tunnelpb"
@@ -19,7 +18,6 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
-	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
@@ -40,11 +38,12 @@ func named(t *testing.T, text string) nodes.Name {
 // core is the link served as the core serves it, on a store that holds the hash of alphaKey under node/alpha, and the
 // stub a node opens its tunnel with.
 type core struct {
-	link *link.Link
+	link *Link
 	stub tunnelpb.TunnelServiceClient
 }
 
-func newCore(t *testing.T) core {
+// newCore serves the link newLink builds with closed.
+func newCore(t *testing.T, closed func(grpctunnel.TunnelChannel)) core {
 	t.Helper()
 	key, err := nodes.ParseKey(alphaKey)
 	if err != nil {
@@ -54,7 +53,7 @@ func newCore(t *testing.T) core {
 	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
 		t.Fatal(err)
 	}
-	l := link.New(store)
+	l := newLink(store, closed)
 	server := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
 	server.RegisterService(l.Service())
 	listener := bufconn.Listen(1 << 20)
@@ -78,42 +77,24 @@ func newCore(t *testing.T) core {
 	return core{link: l, stub: tunnelpb.NewTunnelServiceClient(conn)}
 }
 
-// unswitched is the service of a node the test serves over its tunnel that serves no switch: it tells its acceptance
-// to the test and answers the information request with alpha and version.
-type unswitched struct {
+// node is the service of a node the test serves over its tunnel where the node of internal/node and the peer of the
+// contract cannot give the case: it serves no switch, tells its acceptance to the test and answers the information
+// request with alpha and version. The node of internal/node is joined to the link in its tests.
+type node struct {
 	nodev1.UnimplementedNodeServiceServer
 	version  string
 	accepted chan struct{}
 }
 
-func (n *unswitched) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
+func newNode(version string) *node { return &node{version: version, accepted: make(chan struct{}, 1)} }
+
+func (n *node) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
 	n.accepted <- struct{}{}
 	return &nodev1.AcceptedResponse{}, nil
 }
 
-func (n *unswitched) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
+func (n *node) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	return &nodev1.InfoResponse{Name: "alpha", Version: n.version}, nil
-}
-
-// node is the service of a node the test serves over its tunnel where the node of internal/node cannot give the case:
-// unswitched that also tells each switch to the test and answers it, when block is set, once it is closed. The node
-// of internal/node is joined to the link in its tests.
-type node struct {
-	unswitched
-	block chan struct{}
-	asked chan string
-}
-
-func newNode(version string) *node {
-	return &node{unswitched: unswitched{version: version, accepted: make(chan struct{}, 2)}, asked: make(chan string, 2)}
-}
-
-func (n *node) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
-	n.asked <- r.GetRequestId() + " " + r.GetEngine()
-	if n.block != nil {
-		<-n.block
-	}
-	return &nodev1.SwitchEngineResponse{}, nil
 }
 
 // session is one tunnel a node opened: ended receives the end of its serving, close ends it from the node's side.
@@ -140,7 +121,7 @@ func (c core) open(t *testing.T, name, key string, n nodev1.NodeServiceServer) s
 
 func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(t *testing.T) {
 	t.Parallel()
-	c := newCore(t)
+	c := newCore(t, nil)
 	n := newNode("R")
 	for _, opened := range []struct {
 		name, key string
@@ -163,28 +144,9 @@ func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(
 	}
 }
 
-// TestANodeThatDisconnectedIsNotConnected runs in a bubble, whose Wait lets the core see the end of the tunnel.
-func TestANodeThatDisconnectedIsNotConnected(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		c := newCore(t)
-		n := newNode("R")
-		opened := c.open(t, "alpha", alphaKey, n)
-		<-n.accepted
-		opened.close()
-		if err := <-opened.ended; status.Code(err) != codes.Canceled {
-			t.Errorf("the tunnel ends with %v; want the code %v of its close by the node", err, codes.Canceled)
-		}
-		synctest.Wait()
-		if version, err := c.link.Version(t.Context(), named(t, "alpha"), "0123"); !errors.Is(err, nodes.ErrNotConnected) {
-			t.Errorf("Version(%q, %q) of a disconnected node = %q, %v; want %v", "alpha", "0123", version, err, nodes.ErrNotConnected)
-		}
-	})
-}
-
 func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	t.Parallel()
-	c := newCore(t)
+	c := newCore(t, nil)
 	first, second := newNode("R1"), newNode("R2")
 	opened := c.open(t, "alpha", alphaKey, first)
 	<-first.accepted
@@ -198,28 +160,10 @@ func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	}
 }
 
-func TestARequestWaitingWhenTheTunnelEndsFailsAsDisconnected(t *testing.T) {
-	t.Parallel()
-	c := newCore(t)
-	n := newNode("R")
-	n.block = make(chan struct{})
-	t.Cleanup(func() { close(n.block) })
-	opened := c.open(t, "alpha", alphaKey, n)
-	<-n.accepted
-	answer := make(chan error, 1)
-	go func() { answer <- c.link.SwitchEngine(t.Context(), named(t, "alpha"), "0123", "two") }()
-	<-n.asked
-	opened.close()
-	var remote *nodes.RemoteError
-	if err := <-answer; !errors.As(err, &remote) || remote.Cause != "node disconnected" {
-		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "node disconnected")
-	}
-}
-
 func TestACallTheNodeDoesNotServeIsTheNodesAnswerNotADisconnect(t *testing.T) {
 	t.Parallel()
-	c := newCore(t)
-	n := &unswitched{version: "R", accepted: make(chan struct{}, 1)}
+	c := newCore(t, nil)
+	n := newNode("R")
 	c.open(t, "alpha", alphaKey, n)
 	<-n.accepted
 	err := c.link.SwitchEngine(t.Context(), named(t, "alpha"), "0123", "two")
