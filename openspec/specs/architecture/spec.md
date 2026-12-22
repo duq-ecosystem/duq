@@ -55,19 +55,6 @@ have a role (`user` or `assistant`) and parts of type `text`, `reasoning`, `tool
 - **THEN** every part's type, call identifier, tool name, arguments, content and error flag round-trip unchanged, and
   `Message.Text()` returns the concatenation of the `text` parts only
 
-### Requirement: Everything that starts a turn enters through the inbox
-An input SHALL become a turn only by being appended to the journal as one `input.received`, which names the origin,
-the kind, the channel, the address and the text. The journal is the queue of inputs: no broker and no second store
-holds one. The core SHALL append one `input.received` per origin: an input whose origin the journal already holds
-SHALL be confirmed and change nothing.
-
-#### Scenario: Input published twice is recorded once
-- **GIVEN** a running core
-- **WHEN** the channel hands the core twice the same message of the owner, with an origin O that the journal does not
-  hold and the text `hello`
-- **THEN** the owner receives exactly one answer
-- **AND** the table `events` holds exactly one row with the origin O
-
 ### Requirement: The model gets the context from the journal
 For every model call the core SHALL give the engine Duq's system text, the latest summary when any, the unsummarised
 messages in journal order, the latest post-compaction session when any, and the core's approval-gated `tools.Provider`.
@@ -102,43 +89,6 @@ name, description and input schema as offered at that call, and none of the runt
 - **GIVEN** a runtime started with a system text, a bridge address and the tools `a` and `b`
 - **WHEN** the next call offers the same, and then offers `a` with another description
 - **THEN** the runtime is kept for the first and started again for the second
-
-### Requirement: The engine runtime is signed in with one command
-`duq login` SHALL read `DUQ_ENGINE`, `DUQ_ENGINE_COMMAND` and `DUQ_ENGINE_DIR`, run the sign-in of that engine's
-runtime with the terminal of the caller, and exit with the code 0 when the runtime reports success. What the sign-in
-stores SHALL be what the core's engine later runs with. When a variable is absent or invalid or the sign-in fails,
-`duq login` SHALL write one line `duq: <error>` to standard error and exit with code 1.
-
-#### Scenario: Login signs the runtime in
-- **GIVEN** `DUQ_ENGINE_COMMAND` naming the engine's runtime and an empty `DUQ_ENGINE_DIR`
-- **WHEN** `duq login` is run and its sign-in is completed
-- **THEN** it exits with code 0
-- **AND** a core started with the same variables answers the owner
-
-#### Scenario: Login reports a missing runtime
-- **GIVEN** `DUQ_ENGINE_COMMAND` naming a file that does not exist
-- **WHEN** `duq login` is run
-- **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and contains
-  `DUQ_ENGINE_COMMAND`
-
-#### Scenario: Extra argument after login
-- **WHEN** `duq login extra` is run
-- **THEN** the exit code is 1 and standard error is `duq: unexpected argument: extra`
-
-### Requirement: Production runs the target architecture
-After the deployment of this change the production server SHALL answer the owner by the engine the core calls: the
-model provider for an engine without a runtime, and the runtime in the container of the service `engine` for an
-engine with one, signed in with `duq login`.
-
-#### Scenario: Pipeline: production answers through the core's engine
-- **GIVEN** the deployment job of the change's last commit is green and the engine is signed in
-- **WHEN** the owner writes `Reply with the single word: pong` to the bot in Telegram
-- **THEN** the owner's chat receives a message whose text contains `pong`
-- **AND** the production journal holds that turn's five events, the last one `answer.delivered`
-- **AND** after the owner writes `What is your name? Answer in one word.`, the chat receives a message whose text
-  contains `Duq`
-- **AND** after the core's container is restarted and the owner writes
-  `Which single word did I ask you to reply with?`, the chat receives a message whose text contains `pong`
 
 ### Requirement: Every engine adapter gives the runtime the summary
 An adapter SHALL give the runtime the summary of a call as the part of the conversation that precedes its messages,
@@ -193,26 +143,6 @@ failure with `the engine reported no usage.`
 #### Scenario: Engine takes user messages in a row
 - **WHEN** a call with the user messages `My word is tea.` and `What is my word?` in a row and no session runs
 - **THEN** its text contains `tea`
-
-### Requirement: Models are named by level in one table
-The file `models.json` SHALL be the only place that names a model: for each of the levels `default`, `cheap` and
-`strong` it names the model of every engine adapter. The core SHALL make every call on the model of the level
-`default` of its engine, and SHALL read no model from its environment.
-
-#### Scenario: Table names a model of every level for every adapter
-- **WHEN** the table is read
-- **THEN** each of the levels `default`, `cheap` and `strong` names a model for every registered engine adapter, and
-  the table has no other level and no other adapter
-
-#### Scenario: Core calls the model of the default level
-- **GIVEN** a running core
-- **WHEN** the owner sends a message
-- **THEN** the engine's call names the model the table names for the level `default` of the core's engine
-
-#### Scenario: Model of the environment is not read
-- **GIVEN** a core started with `DUQ_ENGINE_MODEL=m-1` in its environment
-- **WHEN** the owner sends a message
-- **THEN** the engine's call names the model of the table
 
 ### Requirement: What a sign-in obtains is kept in the database
 A key that the sign-in of an engine without a runtime hands to Duq SHALL be kept sealed in the table `secrets` of
@@ -443,17 +373,6 @@ have no behaviour for an absent provider.
 
 - **WHEN** the agent is built with two commands named `probe`
 - **THEN** it is not built and the error names `probe`
-
-### Requirement: The new packages keep the import rules
-
-The pipeline SHALL fail when `internal/command` imports anything but the standard library, when
-`internal/engine/transcript` is imported by a package other than the adapters of a vendor's CLI, or when
-`internal/credentials/store` or `internal/api` is imported by a package other than `cmd/duq`.
-
-#### Scenario: Pipeline: The linter holds the import rules of the new packages
-
-- **WHEN** the linter runs on the repository
-- **THEN** it reports no issue, and its configuration holds a depguard rule for each of the packages named above
 
 ### Requirement: The name of a node is checked in one place
 
@@ -1019,3 +938,209 @@ that kind together with the kind's other parts; an entry that leaves out a part 
 
 - **WHEN** an entry of the table of the kinds of an input names fewer parts than an entry holds
 - **THEN** the core is not built
+
+### Requirement: Production answers by the engine the core calls
+The production server SHALL answer the owner by the engine the core calls: the model provider for an engine without
+a runtime, and the runtime in the container of the service `engine` for an engine with one, signed in with
+`duq login`.
+
+#### Scenario: Production answers through the core's engine
+- **GIVEN** the deployment job of a commit is green and the engine is signed in
+- **WHEN** the owner writes `Reply with the single word: pong` to the bot in Telegram
+- **THEN** the owner's chat receives a message whose text contains `pong`
+- **AND** the production journal holds that turn's five events, the last one `answer.delivered`
+- **AND** after the owner writes `What is your name? Answer in one word.`, the chat receives a message whose text
+  contains `Duq`
+- **AND** after the core's container is restarted and the owner writes
+  `Which single word did I ask you to reply with?`, the chat receives a message whose text contains `pong`
+
+### Requirement: An origin the journal holds is a repeat
+An input SHALL become a turn only as one `input.received` of the journal, which names its origin:
+`<channel>:<message id>` for what a channel hands over, `version:<version>` for a version. The core SHALL append one
+`input.received` per origin: an input whose origin the journal holds SHALL be confirmed to the channel and change
+nothing. No broker and no second store SHALL hold an input.
+
+#### Scenario: Input published twice is recorded once
+- **GIVEN** a running core
+- **WHEN** the channel hands the core twice the same message of the owner, with an origin O that the journal does not
+  hold and the text `hello`
+- **THEN** the owner receives exactly one answer
+- **AND** the table `events` holds exactly one row with the origin O
+
+### Requirement: duq login signs the engine in with the variables its engine uses
+`duq login` SHALL read `DUQ_ENGINE` and `DUQ_ENGINE_TIMEOUT`; for an engine with a runtime also `DUQ_ENGINE_COMMAND`
+and `DUQ_ENGINE_DIR`; for one without, `DUQ_ENGINE_URL`, `DUQ_POSTGRES_DSN` and `DUQ_STORE_KEY`. It SHALL run that
+engine's sign-in on the caller's terminal and exit with 0 when it is accepted. An absent or wrong variable, or a
+failed sign-in, SHALL end it with one line `duq: <error>` and the exit code 1.
+
+#### Scenario: Login signs the runtime in
+- **GIVEN** `DUQ_ENGINE_COMMAND` naming the engine's runtime and an empty directory as `DUQ_ENGINE_DIR`
+- **WHEN** `duq login` is run and its sign-in is completed
+- **THEN** it exits with code 0
+- **AND** a core started with the same variables answers the owner
+
+#### Scenario: Login reports a missing runtime
+- **GIVEN** `DUQ_ENGINE_COMMAND` naming a file that does not exist
+- **WHEN** `duq login` is run
+- **THEN** it exits with code 1 and standard error is one line that starts with `duq: ` and contains
+  `DUQ_ENGINE_COMMAND`
+
+#### Scenario: Pipeline: A kept sign-in that cannot be read names the engine's directory
+- **GIVEN** an engine with a runtime whose `DUQ_ENGINE_DIR` holds a directory where the file of its sign-in is
+- **WHEN** `duq login --status` is run
+- **THEN** it exits with code 2 and standard error is one line that starts with `duq: DUQ_ENGINE_DIR: `
+
+#### Scenario: Extra argument after login
+- **WHEN** `duq login extra` is run
+- **THEN** the exit code is 1 and standard error is `duq: unexpected argument: extra`
+
+### Requirement: The table of models names every level for every adapter
+`internal/models/models.json` SHALL be the only place that names a model: for each of the levels `default`, `cheap`
+and `strong`, the model of every registered engine adapter and of no other. The process that runs the engine, the
+core for an engine without a runtime and `duq engine` for one with, SHALL check the table against the registered
+adapters at its start and make every call on the model of the level `default`; none SHALL read a model from its
+environment.
+
+#### Scenario: Core calls the model of the default level
+- **GIVEN** a running core
+- **WHEN** the owner sends a message
+- **THEN** the engine's call names the model the table names for the level `default` of the core's engine
+
+#### Scenario: Pipeline: A table that lacks a model of an adapter is refused
+- **WHEN** a table whose level `cheap` names no model for the adapter `a` is checked against the adapters `a` and `b`
+- **THEN** the check fails with `models.json: the level "cheap" names no model for the engine adapter "a"`
+
+#### Scenario: Pipeline: A table that names an adapter nobody registered is refused
+- **WHEN** a table that names a model of the adapter `c` at every level is checked against the adapters `a` and `b`
+- **THEN** the check fails, and its error names the level and `c`
+
+### Requirement: The core has ports, an application, adapters and composition roots
+A port package SHALL hold interfaces, their values and the constructors of those values; it SHALL import no adapter
+and none of `net`, `net/http`, `os`, `os/exec`, `database/sql` and `syscall`. The application SHALL import ports
+only. An adapter SHALL lie below its port and be imported only by a registry or a composition root. `cmd/duq` and
+`cmd/duq-node` SHALL hold wiring and no use case, and nothing SHALL import them.
+
+#### Scenario: Pipeline: A port that reaches the network fails the linter
+- **WHEN** the linter checks a file of a port package that imports `net/http`
+- **THEN** it fails
+
+### Requirement: Every package has one strict import rule
+The linter configuration SHALL hold one strict rule for every package under `internal/` and `cmd/`, allowing exactly
+what the package imports, and a last rule that refuses every import of this module to a package no rule names.
+`docs/architecture.md` SHALL state the layers and SHALL name the linter configuration as the one list of imports.
+
+#### Scenario: Pipeline: A package without a rule fails the linter
+- **WHEN** the linter checks a new package under `internal/` that imports a package of this module and that no rule
+  names
+- **THEN** it fails
+
+### Requirement: architecture is built of these packages
+The capability SHALL be built of `internal/dialog` (the values of a conversation), `internal/journal` (the port of
+the journal), `internal/journal/postgres` (the journal in Postgres), `internal/tools` (the port of the tools) and
+`internal/models` (the table of models), with the doubles `internal/journal/journaltest` and
+`internal/tools/toolstest`. All but the adapter of Postgres SHALL import the standard library only.
+
+#### Scenario: Pipeline: The linter holds the imports of the packages of architecture
+- **WHEN** the linter runs on the repository
+- **THEN** the rules of `internal/dialog`, `internal/journal`, `internal/tools` and `internal/models` allow the
+  standard library alone, and the linter reports nothing
+
+### Requirement: The adapter of the journal is imported by the composition root alone
+`internal/journal/postgres` SHALL import the standard library, `internal/journal` and `github.com/jackc/pgx/v5`, and
+SHALL be imported only by `cmd/duq` and `test/integration`. `internal/models` SHALL be imported only by `cmd/duq`.
+The packages `journaltest` and `toolstest` SHALL be imported by test files only.
+
+#### Scenario: Pipeline: The application cannot import the journal of Postgres
+- **WHEN** the linter checks a file of `internal/agent` that imports `internal/journal/postgres`
+- **THEN** it fails
+
+### Requirement: The values of a conversation
+`internal/dialog` SHALL declare `Role` (`user`, `assistant`), `PartType` (`text`, `reasoning`, `tool_call`,
+`tool_call_response`), `Part`, `Message` with its text and whether it holds a tool part (`HasToolParts`),
+`TextMessage`, the message of one text part, and `Usage`, the input tokens, the output tokens and the input tokens
+read from a prompt cache. Their JSON SHALL be the stored form of a message and SHALL keep its keys.
+
+#### Scenario: Pipeline: A message with a tool part says so
+- **WHEN** `HasToolParts` is asked of a message of one text part, and of a message that holds a `tool_call` part
+- **THEN** it answers false for the first and true for the second
+
+### Requirement: The port journal
+`journal.Journal` SHALL have `Append`, which adds events in order, all or none, and returns `journal.ErrDuplicate`
+when the journal holds an event's `Origin`; and `Read`, which returns the events with `Seq` above a given one, in
+order. An `Event` SHALL hold its sequence, its time, its turn, its type, its origin and its JSON data; the journal
+assigns `Seq` and `Time`.
+
+#### Scenario: Pipeline: An append with a held origin adds none of its events
+- **GIVEN** a journal that holds an `input.received` with the origin `o`
+- **WHEN** one append carries an event without an origin and an `input.received` with the origin `o`
+- **THEN** it returns `journal.ErrDuplicate`, and the journal holds what it held
+
+### Requirement: The port tools
+`tools.Provider` SHALL have `List`, the tools it offers, and `Call`, the call of a tool by its name with its
+arguments. A call of a name the provider
+does not offer SHALL return `tools.UnknownTool(name)` and no error; an error SHALL mean a failure of the core, not
+of the tool. `Tool.Schema()` SHALL give `tools.EmptySchema` for a tool that names no schema, and
+`tools.Arguments` an empty object for a blank text.
+
+#### Scenario: Pipeline: Every provider answers an unknown name with one result
+- **WHEN** the contract suite of the tools port calls a name the provider does not offer
+- **THEN** the result is `tools.UnknownTool` of that name, an error result, and the call returns no error
+
+### Requirement: The value of a tool
+`tools.Tool` SHALL hold its name, description, input schema, its marks `Consequences` and `Deferred`, its `Group`
+and its `Card`, absent for a tool without a card, which gives for a call the text the owner approves, the arguments
+the approved call runs with, or the refusal of a call that is not asked. `tools.Result` SHALL hold its content and
+whether it is an error.
+
+#### Scenario: Pipeline: A refusal of a card is told apart from its text
+- **WHEN** the card of a tool with consequences returns a refusal for a call
+- **THEN** the gate answers the model with the refusal as an error result, and asks the owner nothing
+
+### Requirement: The table of models is read by one package
+`internal/models` SHALL declare `Level` with `Default`, `Cheap` and `Strong`; `Table`, the model of every adapter for
+each level; `Load`, which reads the embedded `models.json`; and `Table.Check`, which, given adapters' names, fails unless every level names a model for exactly those adapters.
+`cmd/duq` SHALL call `Check` with the names of the registry of engine adapters.
+
+#### Scenario: Pipeline: The shipped table passes the check of the registered adapters
+- **WHEN** the core's function is called with a complete environment and a database that answers
+- **THEN** it does not end with an error of `models.json`
+
+### Requirement: The adapter of the journal orders the appends
+`internal/journal/postgres` SHALL append in one transaction that first takes the advisory transaction lock `1`, so
+that the order of `seq` is the order of commits and a reader of the events after N misses none. It SHALL answer the
+SQLSTATE `23505` with `journal.ErrDuplicate`, and SHALL store a `Turn` of zero and an empty `Origin` as null.
+
+#### Scenario: Pipeline: Events appended in one call read back in rising order
+- **WHEN** three events are appended in one call to the journal of Postgres and all events are read
+- **THEN** they are returned in the order given, with rising `Seq`, and a `Turn` of zero is read back as zero
+
+### Requirement: What architecture stores
+The journal SHALL be the table `events`, the one store of the conversation: rows are appended, never changed, never
+deleted, and every other view of the conversation is derived from it. `seq` orders the events; `turn` names the
+`input.received` of a turn and is null on it; `origin` is set on an `input.received` only and is unique; `data` holds
+the event's JSON. The capability SHALL keep no secret.
+
+#### Scenario: Pipeline: The migrations create the table events
+- **WHEN** the migrations are applied to an empty database
+- **THEN** the database holds the table this statement of `internal/migrations/0001_schema.sql` declares:
+
+```sql
+CREATE TABLE events (
+    seq        bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    turn       bigint      REFERENCES events (seq),
+    type       text        NOT NULL,
+    origin     text        UNIQUE,
+    data       jsonb       NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+### Requirement: The libraries and the configuration of architecture
+`internal/journal/postgres` SHALL make every statement through `github.com/jackc/pgx/v5` (`pgxpool`,
+`pgx.BeginFunc`, `pgx.CollectRows`, `pgconn.PgError`). The values of `internal/dialog` follow the message structure
+of the OpenTelemetry semantic conventions for generative AI and are written by hand: they are the stored form, and
+no library declares it. The packages of the capability SHALL read no variable of the environment.
+
+#### Scenario: Pipeline: pgx is refused outside the packages that keep state
+- **WHEN** the linter checks a file of `internal/agent` that imports `github.com/jackc/pgx/v5`
+- **THEN** it fails

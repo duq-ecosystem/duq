@@ -14,7 +14,7 @@ their kind. An `input.received` of any other kind, or of none, SHALL stop core s
 `duq: event <seq>: unknown input kind "<kind>"` and exit code 1.
 
 #### Scenario: An input is a fact of the journal with its kind
-- **GIVEN** the production installation made by the install command of this change
+- **GIVEN** the production installation
 - **WHEN** the owner sends `hello`, and the table `events` is read with `psql`
 - **THEN** the `input.received` of the version's greeting holds `"kind": "version"`, and the one of `hello` holds
   `"kind": "message"`
@@ -76,3 +76,25 @@ package of the repository SHALL import a client of one.
 #### Scenario: Pipeline: The linter refuses a client of a broker
 - **WHEN** the linter checks a file that imports `github.com/nats-io/nats.go`
 - **THEN** it fails
+
+### Requirement: input-types is built of these packages
+The capability SHALL have no package of its own. The intake of an input and the table of its kinds, one entry per
+kind, SHALL lie in `internal/agent`, the application, and an input SHALL be kept through the port `journal.Journal`
+alone. No channel adapter and no other package SHALL append an `input.received`. The capability SHALL read no
+variable and use no library.
+
+#### Scenario: Pipeline: Only the application appends to the journal
+- **WHEN** the linter checks a file of a channel adapter that imports `internal/journal`
+- **THEN** it fails
+
+### Requirement: What input-types stores
+An input SHALL be one row of the table `events` of the type `input.received`, with `turn` null and `origin` set,
+whose `data` is a JSON object of the keys `kind`, `channel`, `address`, `user` and `message`, with `command` for a
+message that begins with a command, and `approval_id` and `approved` for a press. The capability SHALL keep no
+table of its own and no secret.
+
+#### Scenario: Pipeline: The data of a message's input holds its keys
+- **GIVEN** an agent whose owner is known in its channel
+- **WHEN** the channel hands over the text `hello` of the owner
+- **THEN** the data of the `input.received` is a JSON object whose keys are `kind`, `channel`, `address`, `user`
+  and `message`, and the message is `{"role":"user","parts":[{"type":"text","content":"hello"}]}`
