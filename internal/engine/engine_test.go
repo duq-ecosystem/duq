@@ -41,7 +41,7 @@ func TestMessageHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
 			got := engine.Message(c.thought, c.reasoning, c.answer, c.toolParts...)
 			want := dialog.Message{Role: dialog.Assistant, Parts: c.want}
 			if !reflect.DeepEqual(got, want) {
-				t.Errorf("Message(%v, %q, %q, %+v) = %+v, want %+v", c.thought, c.reasoning, c.answer, c.toolParts, got, want)
+				t.Errorf("Message(%v, %q, %q, %+v) = %+v; want %+v", c.thought, c.reasoning, c.answer, c.toolParts, got, want)
 			}
 		})
 	}
