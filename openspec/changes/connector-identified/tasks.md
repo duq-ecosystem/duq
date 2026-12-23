@@ -67,10 +67,11 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 6. Production
 
-- [ ] 6.1 Before the deployment: production holds a server connected by a key and a server the owner signed in to
 - [x] 6.2 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 6.3 `The connectors kept before keep their keys and their sign-ins`
 - [ ] 6.4 `A server is connected, used and removed after the connectors were identified`
 - [x] 6.5 `A connection survives a restart`
 - [ ] 6.6 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,
   `connector-error-kinds` and `commands-apart`
+
+The tasks 6.1 and 6.3 are removed, for they cannot be done: the change is deployed, and the migration 7 of
+`tools-live-in-memory` dropped every connector and its secrets, so production holds no connector kept before.
