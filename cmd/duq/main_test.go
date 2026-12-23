@@ -84,6 +84,9 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONTEXT_KEEP_TURNS":        "10",
 		"DUQ_TOOLS_SEARCH_LIMIT":        "5",
 		"DUQ_TOOLS_LISTING_LIMIT":       "4096",
+		"DUQ_JOURNAL_TURNS":             "10",
+		"DUQ_JOURNAL_TEXT_LIMIT":        "2000",
+		"DUQ_JOURNAL_RESULT_LIMIT":      "32768",
 		"DUQ_DEFAULT_CHANNEL":           channelName,
 		"DUQ_STORE_KEY":                 strings.Repeat("0123456789abcdef", 4),
 		"DUQ_MCP_REGISTRY_URL":          "http://registry.invalid",
@@ -186,9 +189,11 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 	return outside{
 		database: func(context.Context, string, string) (database, error) {
 			connected := connectorstest.New()
+			journalStore := journaltest.New()
 			return database{
 				identity:   ids,
-				journal:    journaltest.New(),
+				journal:    journalStore,
+				records:    journalStore,
 				connectors: connected,
 				decisions:  connected,
 				secrets:    store,
@@ -316,6 +321,12 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_search_limit_of_zero", named: "DUQ_TOOLS_SEARCH_LIMIT", env: with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_listing_limit", named: "DUQ_TOOLS_LISTING_LIMIT", env: without(core, "DUQ_TOOLS_LISTING_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_listing_limit_of_zero", named: "DUQ_TOOLS_LISTING_LIMIT", env: with(core, "DUQ_TOOLS_LISTING_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_journal_turns_limit", named: "DUQ_JOURNAL_TURNS", env: without(core, "DUQ_JOURNAL_TURNS"), open: closedOutside},
+		{name: "Core_refuses_a_journal_turns_limit_of_zero", named: "DUQ_JOURNAL_TURNS", env: with(core, "DUQ_JOURNAL_TURNS", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_journal_text_limit", named: "DUQ_JOURNAL_TEXT_LIMIT", env: without(core, "DUQ_JOURNAL_TEXT_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_journal_text_limit_of_zero", named: "DUQ_JOURNAL_TEXT_LIMIT", env: with(core, "DUQ_JOURNAL_TEXT_LIMIT", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_journal_result_limit", named: "DUQ_JOURNAL_RESULT_LIMIT", env: without(core, "DUQ_JOURNAL_RESULT_LIMIT"), open: closedOutside},
+		{name: "Core_refuses_a_journal_result_limit_of_zero", named: "DUQ_JOURNAL_RESULT_LIMIT", env: with(core, "DUQ_JOURNAL_RESULT_LIMIT", "0"), open: closedOutside},
 		{name: "Pipeline_A_value_that_must_be_above_zero_is_refused_when_it_is_read", named: "DUQ_ENGINE_TIMEOUT: not above zero: 0", env: with(provider, "DUQ_ENGINE_TIMEOUT", "0"), open: closedOutside},
 		{name: "Core_refuses_a_providers_engine_without_an_address", named: "DUQ_ENGINE_URL", env: with(provider, "DUQ_ENGINE_URL", ""), open: closedOutside},
 		{name: "Pipeline_The_core_refuses_to_start_without_an_engine", named: "DUQ_ENGINE", env: with(core, "DUQ_ENGINE", ""), open: closedOutside},

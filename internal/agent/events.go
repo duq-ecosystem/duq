@@ -627,3 +627,93 @@ func (*state) awaited(t *turn, _ awaitedData) error {
 	t.awaited = true
 	return nil
 }
+
+// failureOf returns the failure descriptions recorded by e, or nil when e is not a failure.
+func failureOf(e journal.Event) []string {
+	if fn, ok := failureKinds[e.Type]; ok {
+		return fn(e)
+	}
+	return nil
+}
+
+// failureKinds maps each event type that can carry a failure to its extractor.
+var failureKinds = map[string]func(journal.Event) []string{ //nolint:gochecknoglobals // lookup table of event failure decoders.
+	string(sendFailed):        sendFailure,
+	string(answerUndelivered): sendFailure,
+	string(faultNoted): func(e journal.Event) []string {
+		return decodeFailure(e.Data, func(d faultNotedData) []string {
+			if d.Action != "" {
+				return labeled(d.Action, d.Error)
+			}
+			return labeled(e.Type, d.Error)
+		})
+	},
+	string(turnFinished): func(e journal.Event) []string {
+		return decodeFailure(e.Data, func(d finishedData) []string {
+			if d.Error == "" {
+				return nil
+			}
+			return []string{d.Error}
+		})
+	},
+	string(approvalDecided): func(e journal.Event) []string {
+		return decodeFailure(e.Data, func(d approvalDecidedData) []string {
+			if d.Status != unshown {
+				return nil
+			}
+			return labeled("approval unshown", d.Error)
+		})
+	},
+	string(toolExecuted): func(e journal.Event) []string {
+		return decodeFailure(e.Data, func(d toolExecutedData) []string {
+			if !d.IsError {
+				return nil
+			}
+			return labeled("tool error", d.Content)
+		})
+	},
+	string(modelReplied): func(e journal.Event) []string { return replyFailures(e.Data) },
+	string(engineAwaited): func(e journal.Event) []string {
+		return decodeFailure(e.Data, func(d awaitedData) []string { return labeled(string(engineAwaited), d.Error) })
+	},
+}
+
+func sendFailure(e journal.Event) []string {
+	return decodeFailure(e.Data, func(d sendFailedData) []string { return labeled(e.Type, d.Error) })
+}
+
+// decodeFailure unmarshals data into T and passes it to fn, returning nil on invalid JSON.
+func decodeFailure[T any](data json.RawMessage, fn func(T) []string) []string {
+	var d T
+	if json.Unmarshal(data, &d) != nil {
+		return nil
+	}
+	return fn(d)
+}
+
+// labeled returns "prefix: detail", or "prefix" when detail is empty.
+func labeled(prefix, detail string) []string {
+	if detail == "" {
+		return []string{prefix}
+	}
+	return []string{prefix + ": " + detail}
+}
+
+// replyFailures returns one failure line for each is_error tool_call_response part of a model.replied event.
+func replyFailures(data json.RawMessage) []string {
+	var d repliedData
+	if json.Unmarshal(data, &d) != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range d.Message.Parts {
+		if p.Type == dialog.ToolResponse && p.IsError {
+			if p.Name != "" {
+				out = append(out, p.Name+": "+p.Content)
+			} else {
+				out = append(out, "tool error: "+p.Content)
+			}
+		}
+	}
+	return out
+}

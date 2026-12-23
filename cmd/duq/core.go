@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 
 	"google.golang.org/grpc"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
@@ -67,6 +69,9 @@ type config struct {
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
 	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
+	JournalTurns     environment.Positive    `env:"DUQ_JOURNAL_TURNS,required,notEmpty"`
+	JournalText      environment.Positive    `env:"DUQ_JOURNAL_TEXT_LIMIT,required,notEmpty"`
+	JournalResult    environment.Positive    `env:"DUQ_JOURNAL_RESULT_LIMIT,required,notEmpty"`
 	ConnectorsConfig
 	PackagesConfig
 }
@@ -287,17 +292,38 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 	if err != nil {
 		return err
 	}
+	lookback, err := agent.NewLookback(db.records, agent.LookbackLimits{
+		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
+	})
+	if err != nil {
+		return err
+	}
+	allTools := extraTools{Source: provider, extra: []tools.Tool{lookback}}
 	engineCommand := enginecommand.New(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
+		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
 		Journal: db.journal, Identity: db.identity, Fits: cfg.fits, KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 	})
 	return err
+}
+
+// extraTools adds core tools to a tools.Source without changing its deferred groups.
+type extraTools struct {
+	tools.Source
+	extra []tools.Tool
+}
+
+func (e extraTools) List(ctx context.Context) ([]tools.Tool, error) {
+	list, err := e.Source.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(slices.Clone(e.extra), list...), nil
 }
 
 // server is the core that runs.

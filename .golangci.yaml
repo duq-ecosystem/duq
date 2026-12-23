@@ -315,6 +315,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/said$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/toolschema$
             - golang.org/x/sync/errgroup$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/channel/channeltest$
@@ -1069,7 +1070,7 @@ linters:
           files: ["!**/internal/tunnel/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]
         only-toolschema:
-          files: ["!**/internal/toolschema/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/test/**"]
+          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
         only-channel-telegram:
           files: ["!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/test/**"]
