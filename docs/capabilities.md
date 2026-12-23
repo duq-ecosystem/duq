@@ -72,7 +72,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | ID | The user observes | Status |
 |---|---|---|
 | `voice-messages` | Sends a voice message and is understood; can get a voice answer | planned |
-| `voice` | Live full-duplex voice over `duq-node`, Telegram voice messages with modality choice, built-in speech tools, and internal ACP brain integration backed by `duq-voice` | in-progress |
+| `voice` | Live full-duplex voice over `duq-node`, Telegram voice messages with modality choice, built-in speech tools, and internal ACP brain integration backed by `duq-voice` | done |
 | `book-narration` | Puts a book into the Obsidian vault and gets it read aloud in Duq's voice: audio by chapter appears next to the book. Comes after `voice-messages` | planned |
 | `images-and-files` | Sends a photo or a file and asks about it; receives files and images | planned |
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
@@ -111,7 +111,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `journal-read` | Duq reads its own journal of past turns to see what happened and why | in-progress |
 | `telemetry` | The owner and Duq see what Duq does and where it fails | planned |
 | `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | planned |
-| `engine-levels` | Nothing changes in the chat; the core and `duq engine` run `default`, `cheap`, and `strong` of the active engine concurrently behind the `engine` port | in-progress |
+| `engine-levels` | Nothing changes in the chat; the core and `duq engine` run `default`, `cheap`, and `strong` of the active engine concurrently behind the `engine` port | done |
 
 ### Self-development
 

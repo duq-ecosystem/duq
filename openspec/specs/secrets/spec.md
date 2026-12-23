@@ -247,3 +247,11 @@ A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the
 - **GIVEN** the engine's credentials of `native` on a store that also holds `channel/telegram`
 - **WHEN** `K` is saved, loaded, removed and loaded again
 - **THEN** the first load returns `K`, the second reports that nothing is kept, and `channel/telegram` is unchanged
+
+### Requirement: secrets.NodesTLS names the nodes TLS keypair
+
+`internal/secrets` SHALL provide `NodesTLS() Name` returning `"tls/nodes"`, sealed under `DUQ_STORE_KEY` like every other secret in `secrets`.
+
+#### Scenario: Pipeline: NodesTLS returns tls/nodes
+- **WHEN** `secrets.NodesTLS().String()` is called
+- **THEN** it returns `"tls/nodes"`

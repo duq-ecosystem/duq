@@ -1,4 +1,10 @@
-## ADDED Requirements
+# engine-levels Specification
+
+## Purpose
+
+Runs `default`, `cheap`, and `strong` model instances of the active engine concurrently behind the `engine` port and `duq engine` gRPC multiplex, with isolated per-slot runtime configurations.
+
+## Requirements
 
 ### Requirement: Concurrent engine instances across model levels
 
