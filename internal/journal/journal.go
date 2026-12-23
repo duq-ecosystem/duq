@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // Event is one fact of the conversation.
@@ -30,4 +31,33 @@ type Journal interface {
 	Append(ctx context.Context, events ...Event) error
 	// Read returns the events with Seq above after, in order.
 	Read(ctx context.Context, after int64) ([]Event, error)
+}
+
+// Records reads turns of the journal, newest first, with the time each event was recorded.
+type Records interface {
+	// Turns returns the turns matching q, newest first, each with its events in Seq order.
+	Turns(ctx context.Context, q Query) ([]Turn, error)
+}
+
+// Query bounds which turns Records.Turns returns.
+type Query struct {
+	// Turn, when above zero, asks for that one turn alone.
+	Turn int64
+	// Before, when above zero, asks for turns whose root Seq is below Before.
+	Before int64
+	// Until, when non-zero, asks for turns whose root was recorded at or before Until.
+	Until time.Time
+	// Limit is the most turns to return when Turn is zero; zero or less returns none.
+	Limit int
+}
+
+// Turn is one turn of the journal: its input.received and every event of it, in Seq order.
+type Turn struct {
+	Events []Recorded
+}
+
+// Recorded is an Event with the UTC time the journal recorded it.
+type Recorded struct {
+	Event
+	At time.Time
 }

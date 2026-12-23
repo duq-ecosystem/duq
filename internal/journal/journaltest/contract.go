@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
@@ -86,6 +87,92 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 				t.Errorf("Read(0) = %+v, %v; want no event, nil", kept, err)
 			}
 		}},
+		{name: "Pipeline_Turns_returns_turns_newest_first_and_by_single_turn", run: func(t *testing.T, j journal.Journal) {
+			rec, ok := j.(journal.Records)
+			if !ok {
+				t.Fatalf("%T does not implement journal.Records", j)
+			}
+			// Append a non-turn root event, then three turns with child events.
+			if err := j.Append(t.Context(), journal.Event{Type: "owner.greeted", Data: json.RawMessage(`{}`)}); err != nil {
+				t.Fatalf("Append(owner.greeted) = %v; want nil", err)
+			}
+			for _, origin := range []string{"t1", "t2", "t3"} {
+				if err := j.Append(t.Context(), received(origin)); err != nil {
+					t.Fatalf("Append(%q) = %v; want nil", origin, err)
+				}
+				all, err := j.Read(t.Context(), 0)
+				if err != nil {
+					t.Fatalf("Read(0) = %v; want nil", err)
+				}
+				root := all[len(all)-1].Seq
+				if err := j.Append(t.Context(),
+					journal.Event{Turn: root, Type: "turn.started", Data: json.RawMessage(`{}`)},
+					journal.Event{Turn: root, Type: "turn.finished", Data: json.RawMessage(`{}`)},
+				); err != nil {
+					t.Fatalf("Append children of %q = %v; want nil", origin, err)
+				}
+			}
+
+			// Newest first with limit 2.
+			page1, err := rec.Turns(t.Context(), journal.Query{Limit: 2})
+			if err != nil || len(page1) != 2 {
+				t.Fatalf("Turns(Limit: 2) = %+v, %v; want 2 turns, nil", page1, err)
+			}
+			if page1[0].Events[0].Origin != "t3" || page1[1].Events[0].Origin != "t2" {
+				t.Errorf("page1 origins = %q, %q; want t3, t2", page1[0].Events[0].Origin, page1[1].Events[0].Origin)
+			}
+			if got := recordedTypes(page1[0].Events); !slices.Equal(got, []string{"input.received", "turn.started", "turn.finished"}) {
+				t.Errorf("page1[0] event types = %v; want input.received, turn.started, turn.finished", got)
+			}
+			if page1[0].Events[0].At.IsZero() || page1[0].Events[0].At.Location() != time.UTC {
+				t.Errorf("At = %v; want non-zero UTC", page1[0].Events[0].At)
+			}
+
+			// Pagination via Before.
+			page2, err := rec.Turns(t.Context(), journal.Query{Before: page1[1].Events[0].Seq, Limit: 2})
+			if err != nil || len(page2) != 1 || page2[0].Events[0].Origin != "t1" {
+				t.Fatalf("Turns(Before: %d) = %+v, %v; want [t1], nil", page1[1].Events[0].Seq, page2, err)
+			}
+
+			// Single turn lookup.
+			t2Seq := page1[1].Events[0].Seq
+			one, err := rec.Turns(t.Context(), journal.Query{Turn: t2Seq})
+			if err != nil || len(one) != 1 || one[0].Events[0].Origin != "t2" || len(one[0].Events) != 3 {
+				t.Errorf("Turns(Turn: %d) = %+v, %v; want t2 with 3 events", t2Seq, one, err)
+			}
+
+			// Non-turn root seq (owner.greeted = seq 1), child seq, and unknown seq return empty.
+			for _, bad := range []int64{1, page1[1].Events[1].Seq, 9999} {
+				got, err := rec.Turns(t.Context(), journal.Query{Turn: bad})
+				if err != nil || len(got) != 0 {
+					t.Errorf("Turns(Turn: %d) = %+v, %v; want empty, nil", bad, got, err)
+				}
+			}
+
+			// Until before earliest returns empty; Until in the future returns all 3.
+			past, err := rec.Turns(t.Context(), journal.Query{Until: page2[0].Events[0].At.Add(-time.Second), Limit: 10})
+			if err != nil || len(past) != 0 {
+				t.Errorf("Turns(Until past) = %+v, %v; want empty, nil", past, err)
+			}
+			future, err := rec.Turns(t.Context(), journal.Query{Until: page1[0].Events[0].At.Add(time.Second), Limit: 10})
+			if err != nil || len(future) != 3 {
+				t.Errorf("Turns(Until future) = %+v, %v; want 3 turns, nil", future, err)
+			}
+		}},
+		{name: "Pipeline_Events_containing_null_byte_escapes_round_trip_through_Turns", run: func(t *testing.T, j journal.Journal) {
+			rec, ok := j.(journal.Records)
+			if !ok {
+				t.Fatalf("%T does not implement journal.Records", j)
+			}
+			zero := journal.Event{Type: "input.received", Origin: "z", Data: json.RawMessage(`{"content":"a\u0000b"}`)}
+			if err := j.Append(t.Context(), zero); err != nil {
+				t.Fatalf("Append(%s) = %v; want nil", zero.Data, err)
+			}
+			turns, err := rec.Turns(t.Context(), journal.Query{Limit: 1})
+			if err != nil || len(turns) != 1 || len(turns[0].Events) != 1 || !sameJSON(t, turns[0].Events[0].Data, zero.Data) {
+				t.Errorf("Turns(Limit: 1) = %+v, %v; want 1 turn holding %s", turns, err, zero.Data)
+			}
+		}},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t, open(t)) })
@@ -128,6 +215,15 @@ func sameJSON(t *testing.T, a, b json.RawMessage) bool {
 
 // types returns the types of the events, in order.
 func types(events []journal.Event) []string {
+	out := make([]string, 0, len(events))
+	for _, e := range events {
+		out = append(out, e.Type)
+	}
+	return out
+}
+
+// recordedTypes returns the types of the recorded events, in order.
+func recordedTypes(events []journal.Recorded) []string {
 	out := make([]string, 0, len(events))
 	for _, e := range events {
 		out = append(out, e.Type)

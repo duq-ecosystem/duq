@@ -49,6 +49,11 @@ func Read(schema json.RawMessage) (properties, required []string, err error) {
 	return slices.Collect(maps.Keys(s.Properties)), s.Required, nil
 }
 
+// AtLeast returns the edit of a schema that bounds property to values of at least minimum.
+func AtLeast(property string, minimum float64) func(*jsonschema.Schema) {
+	return func(s *jsonschema.Schema) { s.Properties[property].Minimum = jsonschema.Ptr(minimum) }
+}
+
 // Check returns why the arguments are not JSON or do not fit the schema, or "", and err when the schema does not
 // unmarshal or resolve.
 func Check(schema, arguments json.RawMessage) (reason string, err error) {

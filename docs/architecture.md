@@ -51,7 +51,7 @@ connects to Duq by MCP or by A2A.
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
   `internal/discovery`, the discovery of tools over the port `tools`; `internal/node`, the node's application, which
   `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host`, which
-  `cmd/duq-node` alone imports. A package that takes a port takes the port's interface and declares no copy of it. What two applications share lies in a package of its own that they alone import
+  `cmd/duq-node` alone imports. A package that takes a port takes the port's interface and declares no copy of it. What the applications share lies in a package of its own that they alone import
   (`internal/toolschema`, the check of a tool's arguments). What the core's side of the nodes' tunnel and the node
   share of its protocol lies in a package of its own that they alone import (`internal/tunnel`, the metadata a node
   opens its tunnel with). What the programs and the installer that starts them agree on lies in one package that

@@ -57,6 +57,7 @@ type outside struct {
 type database struct {
 	identity   identity.Identity
 	journal    journal.Journal
+	records    journal.Records
 	connectors connectors.Store
 	// decisions keeps what was decided of the connectors.
 	decisions connectors.Decisions
@@ -125,9 +126,11 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		return database{}, err
 	}
 	connected := connectorspg.New(pool)
+	journalStore := postgres.New(pool)
 	return database{
 		identity:   identitypg.New(pool),
-		journal:    postgres.New(pool),
+		journal:    journalStore,
+		records:    journalStore,
 		connectors: connected,
 		decisions:  connected,
 		secrets:    secretspg.New(pool, sealer),
