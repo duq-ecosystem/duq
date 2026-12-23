@@ -8,10 +8,10 @@ what the signal is. The journal is the only queue of inputs; the stack has no me
 ## Requirements
 
 ### Requirement: An input names its kind
-The data of every `input.received` SHALL hold `"kind"`: `message` for a channel message, `version` for a new-version
-notice, `approval` for the owner's press on an approval card, or `notice` for what the core tells the model of
-something that happened outside a turn. The core SHALL identify version, approval and notice inputs by their kind.
-An `input.received` of any other kind, or of none, SHALL stop core startup with
+The data of every `input.received` SHALL hold `"kind"`: `message` for a channel message, `version` for a
+new-version notice, `approval` for a press on an approval card, `notice` for what the core tells the model of
+something outside a turn, or `command` for a command of the core and a press on a choice of one. An
+`input.received` of any other kind, or of none, SHALL stop core startup with
 `duq: event <seq>: unknown input kind "<kind>"` and exit code 1.
 
 #### Scenario: An input is a fact of the journal with its kind
@@ -19,6 +19,12 @@ An `input.received` of any other kind, or of none, SHALL stop core startup with
 - **WHEN** the owner sends `hello`, and the table `events` is read with `psql`
 - **THEN** the `input.received` of the version's greeting holds `"kind": "version"`, and the one of `hello` holds
   `"kind": "message"`
+
+#### Scenario: A command is a fact of the journal with its kind
+- **GIVEN** the production installation
+- **WHEN** the owner sends `/connectors`, and the table `events` is read with `psql`
+- **THEN** the latest `input.received` holds `"kind": "command"` and `"command": "connectors"`, and the table holds
+  no row of the type `command.received` created after it
 
 #### Scenario: Pipeline: A message and a version are recorded with their kinds
 - **GIVEN** an agent of the version `1.2.3.4` on an empty journal
@@ -30,6 +36,13 @@ An `input.received` of any other kind, or of none, SHALL stop core startup with
 - **GIVEN** an agent with an open approval `1-1`
 - **WHEN** its channel hands it an approval press of the owner for `1-1`
 - **THEN** the journal holds an `input.received` of the kind `approval` with the origin of the channel's callback update
+
+#### Scenario: Pipeline: A command and a press on a choice are recorded with their kind
+- **GIVEN** an agent given the recording command `probe`
+- **WHEN** its channel hands it the owner's `/probe one two` with the identifier `7`, then the owner's press on the
+  choice `probe:x` with the identifier `8`
+- **THEN** the journal holds two `input.received` of the kind `command`, with the origins `example:7` and
+  `example:8`, whose data hold `"command":"probe"`, and `"words":["one","two"]` and `"words":["x"]`
 
 #### Scenario: Pipeline: The greeted version is read by the kind
 - **GIVEN** a journal that holds an `input.received` of the kind `message` whose origin is `version:9.9.9.9`, and no
@@ -91,8 +104,9 @@ variable and use no library.
 ### Requirement: What input-types stores
 An input SHALL be one row of the table `events` of the type `input.received`, with `turn` null and `origin` set,
 whose `data` is a JSON object of the keys `kind`, `channel`, `address`, `user` and `message`, with `command` for a
-message that begins with a command, and `approval_id` and `approved` for a press. The capability SHALL keep no
-table of its own and no secret.
+message that begins with a command and for a command of the core, `words` for a command of the core that has
+words, and `approval_id` and `approved` for a press on an approval card. The capability SHALL keep no table of its
+own and no secret.
 
 #### Scenario: Pipeline: The data of a message's input holds its keys
 - **GIVEN** an agent whose owner is known in its channel
