@@ -94,6 +94,7 @@ type config struct {
 	ClientAddr      string                   `env:"DUQ_CLIENT_ADDR,required,notEmpty"`
 	ClientCertDir   environment.AbsolutePath `env:"DUQ_CLIENT_CERT_DIR,required,notEmpty"`
 	ClientLaunchAge environment.Seconds      `env:"DUQ_CLIENT_LAUNCH_AGE,required,notEmpty"`
+	IsolatedAgents  string                   `env:"DUQ_ISOLATED_AGENTS"`
 }
 
 // VoiceConfig holds the addresses and bounds for the internal voice service (P-7).
@@ -325,7 +326,16 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
-	defer func() { err = closeServeResources(err, cfg.voiceConn, engines) }()
+	isoHandler, isoEngines, err := p.buildIsolatedHandler(cfg, db, log)
+	if err != nil {
+		return closeServeResources(err, cfg.voiceConn, engines)
+	}
+	defer func() {
+		for _, ie := range isoEngines {
+			err = errors.Join(err, ie.Close())
+		}
+		err = closeServeResources(err, cfg.voiceConn, engines)
+	}()
 	tlsCert, _, err := tunneltls.EnsureCert(ctx, db.secrets)
 	if err != nil {
 		return err
@@ -348,7 +358,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	if err := s.build(ctx, cfg, db, channels, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
+	if err := s.build(ctx, cfg, db, channels, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin), isoHandler); err != nil {
 		return err
 	}
 	s.clientHTTP = &http.Server{
@@ -434,7 +444,7 @@ func clientButtonSender(ch channel.Channel, channelName string, id interface {
 
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
 // and commands and the engine command. It opens nothing.
-func (s *server) build(ctx context.Context, cfg setup, db database, channels []channel.Channel, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
+func (s *server) build(ctx context.Context, cfg setup, db database, channels []channel.Channel, eng, cheapEng engine.Engine, clientOrigin string, isoHandler http.Handler) (err error) {
 	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
@@ -462,7 +472,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, channels []c
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	engineCommand := enginecommand.New(engines)
-	if err := s.buildClient(ctx, cfg, db, engines); err != nil {
+	if err := s.buildClient(ctx, cfg, db, engines, isoHandler); err != nil {
 		return err
 	}
 
@@ -537,7 +547,7 @@ func ensureVoiceChannel(ctx context.Context, acpAddr string, id identity.Identit
 	return channels, nil
 }
 
-func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines) error {
+func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines, isoHandler http.Handler) error {
 	webHandler, err := webapp.Handler()
 	if err != nil {
 		return err
@@ -549,6 +559,9 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, checkLaunch)
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
+	if isoHandler != nil {
+		clientMux.Handle("/api/isolated/", isoHandler)
+	}
 	clientMux.Handle("/", webHandler)
 	s.clientHandler = clientMux
 	return nil

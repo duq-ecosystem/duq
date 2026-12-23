@@ -24,6 +24,7 @@ import (
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/compose"
+	isolatedpg "github.com/duq-ecosystem/duq/internal/isolated/postgres"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
@@ -69,6 +70,7 @@ type database struct {
 	decisions connectors.Decisions
 	nodes     nodes.Store
 	secrets   secrets.Store
+	isolated  *isolatedpg.Store
 	// migrate applies the migrations the database does not have yet.
 	migrate func(ctx context.Context) error
 	// ping checks that the database answers.
@@ -188,6 +190,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		decisions:  connected,
 		nodes:      nodespg.New(pool),
 		secrets:    secretspg.New(pool, sealer),
+		isolated:   isolatedpg.New(pool),
 		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
 		ping:       pool.Ping,
 		close:      pool.Close,

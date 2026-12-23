@@ -56,6 +56,12 @@ func Connector(id string) Name { return Name{text: connectorKind + id} }
 // OAuth is the name of the sign-in to the connector of the identity id.
 func OAuth(id string) Name { return Name{text: oauthKind + id} }
 
+// IsolatedKey is the name of the SHA-256 hash of the Bearer token for the isolated agent.
+func IsolatedKey(agent string) Name { return Name{text: "isolated/" + agent} }
+
+// IsolatedProvider is the name of the API key for an isolated agent's model provider.
+func IsolatedProvider(name string) Name { return Name{text: "isolated-provider/" + name} }
+
 // Store keeps the secrets. A secret of a connector is held only while the store of connectors keeps the connector: the
 // removal of the connector removes it.
 type Store interface {

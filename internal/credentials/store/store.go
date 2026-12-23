@@ -22,6 +22,11 @@ func New(store secrets.Store, name string) *Credentials {
 	return &Credentials{store: store, name: secrets.Engine(name)}
 }
 
+// NewNamed returns credentials backed by an arbitrary secret name in store.
+func NewNamed(store secrets.Store, name secrets.Name) *Credentials {
+	return &Credentials{store: store, name: name}
+}
+
 // Load returns the kept secret and whether there is one.
 func (c *Credentials) Load(ctx context.Context) (string, bool, error) {
 	secret, err := c.store.Get(ctx, c.name)
