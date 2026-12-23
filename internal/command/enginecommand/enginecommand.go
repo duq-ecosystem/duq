@@ -3,6 +3,8 @@ package enginecommand
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -35,29 +37,33 @@ func (*Command) Description() string { return "Show the engine I run on, or swit
 
 // Run switches to the engine of the one word of the call when it is another than the core runs on, and otherwise
 // shows the menu. What engine the core runs on, the core knows itself: the node is asked for a switch only. So the
-// core that starts after a switch, which runs the call of the switch again, answers it with the menu.
+// core that starts after a switch, which runs the call of the switch again, answers it with the menu. A call that was
+// already begun before a restart and still names another engine does not ask the node again.
 func (c *Command) Run(ctx context.Context, call command.Call) error {
 	if len(call.Words) == 1 && call.Words[0] != c.current {
+		if call.Again {
+			return fmt.Errorf("the engine was not switched: Duq was started again and runs on %s", c.current)
+		}
 		return c.switchEngine(ctx, call, call.Words[0])
 	}
 	call.Reply(ctx, c.menu())
 	return nil
 }
 
-// switchEngine asks for the switch to the engine, another than the core runs on, at the request of the call, and
-// tells how it went. A switch that succeeded ends the core, and a core that still runs after one was not started
-// again on the engine.
+// switchEngine asks for the switch to the engine, another than the core runs on, at the request of the call. A switch
+// that succeeded ends the core; a core that still runs after one was not started again on the engine, and its error is
+// returned so the application tells the owner and notes the failure to the model.
 func (c *Command) switchEngine(ctx context.Context, call command.Call, engine string) error {
 	tell(ctx, call, "Switching the engine to "+engine+".")
-	answer := "Engine not switched: the stack was not started again."
-	if err := c.switchTo(ctx, call.ID, engine); err != nil {
-		answer = "Engine not switched: " + err.Error()
+	err := c.switchTo(ctx, call.ID, engine)
+	if ctx.Err() != nil {
+		// The core is stopping, as the switch stops it: the core that starts on the engine runs the call again.
+		return nil //nolint:nilerr // The core is stopping for the switch; the next core answers the call.
 	}
-	if ctx.Err() == nil {
-		// Otherwise the core is stopping, as the switch stops it: the core that starts on the engine runs the call again.
-		tell(ctx, call, answer)
+	if err != nil {
+		return fmt.Errorf("the engine was not switched: %w", err)
 	}
-	return nil
+	return errors.New("the engine was not switched: the stack was not started again")
 }
 
 // menu is the engine the core runs on, with a choice for every other engine, and the command of every other engine

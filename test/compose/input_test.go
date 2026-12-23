@@ -21,7 +21,7 @@ func TestACommandOfTheStackReadsNothingOfTheInstallersInput(t *testing.T) {
 		In:   strings.NewReader("services: {answer: {image: answer}}\n"),
 	}
 
-	err := stack.Compose(t.Context(), []string{"--file", "-", "config"}, &stdout, &stderr)
+	err := stack.Compose(t.Context(), "", []string{"--file", "-", "config"}, &stdout, &stderr)
 
 	if err == nil || !strings.Contains(stderr.String(), "empty compose file") {
 		t.Errorf("Compose of a file on the standard input = %v, printing %q and %q; want the failure of an empty file: the installer's input is not the command's",

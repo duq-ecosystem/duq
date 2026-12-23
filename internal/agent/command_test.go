@@ -85,7 +85,7 @@ func TestPipelineAMessageHandedOverWhileACommandRunsIsInTheJournalBeforeTheComma
 		say(t, ch, message("8", "hello"))
 		say(t, ch, press("9", "1-1", true))
 
-		want := []string{string(inputReceived), string(inputReceived), string(inputReceived)}
+		want := []string{string(inputReceived), string(turnStarted), string(inputReceived), string(inputReceived)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("while the command waits the journal holds %v; want %v", got, want)
 		}
@@ -465,7 +465,7 @@ func TestPipelineAStopEndsTheRunningCommandAndLeavesItWithoutAnEnd(t *testing.T)
 		if err := stop(); err != nil {
 			t.Errorf("Run() stopped during a command = %v; want nil", err)
 		}
-		want := []string{string(inputReceived), string(inputReceived)}
+		want := []string{string(inputReceived), string(turnStarted), string(inputReceived)}
 		if got := typesAfter(t, p.Journal, greeting); calls != 1 || !slices.Equal(got, want) {
 			t.Errorf("probe ran %d times and the journal holds %v; want one call and %v", calls, got, want)
 		}
@@ -485,7 +485,7 @@ func TestPipelineACommandsReplyTheStopCutShortIsNotLogged(t *testing.T) {
 		if got := logged(); strings.Contains(got, `"level":"ERROR"`) {
 			t.Errorf("the agent logged %s; want no error at the stop", got)
 		}
-		if got, want := typesAfter(t, p.Journal, greeting), []string{string(inputReceived)}; !slices.Equal(got, want) {
+		if got, want := typesAfter(t, p.Journal, greeting), []string{string(inputReceived), string(turnStarted)}; !slices.Equal(got, want) {
 			t.Errorf("the journal holds of the command %v; want %v", got, want)
 		}
 	})
@@ -578,12 +578,38 @@ func TestPipelineACommandTheStopCutShortIsRunByTheNextCoreWithItsWords(t *testin
 		serve(t, p, ch)
 		serve(t, p, ch)
 
-		want := []commandtest.Called{{ID: "example:7", Words: []string{"one"}}, {ID: "example:8", Words: []string{"two"}}}
+		want := []commandtest.Called{{ID: "example:7", Words: []string{"one"}, Again: true}, {ID: "example:8", Words: []string{"two"}}}
 		if !reflect.DeepEqual(recorded.Calls(), want) {
 			t.Errorf("the next cores ran probe %+v; want %+v, once", recorded.Calls(), want)
 		}
 		if got, want := ch.Calls()[before:], []string{"send 4242: probed", "send 4242: probed"}; !slices.Equal(got, want) {
 			t.Errorf("the next cores sent %q; want %q", got, want)
+		}
+	})
+}
+
+func TestPipelineACommandCutShortDoesNotClearTheEngineSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Engine = enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok"), Session: "sess-1"}, nil
+		})
+		serve(t, p, ch, message("1", "hi"))
+		cut(t, ch, p, probeCall("2"))
+
+		recorded := commandtest.New("probe", command.Reply{Text: "probed"}, nil)
+		p.Commands = []command.Command{recorded}
+		eng := enginetest.New(enginetest.Answer("after"))
+		p.Engine = eng
+
+		serve(t, p, ch, message("3", "next"))
+
+		if want := []commandtest.Called{{ID: "example:2", Again: true}}; !reflect.DeepEqual(recorded.Calls(), want) {
+			t.Errorf("probe ran %+v; want %+v", recorded.Calls(), want)
+		}
+		if reqs := eng.Requests(); len(reqs) != 1 || reqs[0].Session != "sess-1" {
+			t.Errorf("engine requests = %+v; want one request carrying session %q", reqs, "sess-1")
 		}
 	})
 }

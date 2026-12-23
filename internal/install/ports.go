@@ -50,8 +50,8 @@ type Check func(ctx context.Context, answer string) (problem string, err error)
 // the stack was given and, but for a dialogue, reads nothing of the installer's input; a failure names its command
 // line.
 type Stack interface {
-	// Compose runs docker compose with args, its output on stdout and stderr.
-	Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error
+	// Compose runs docker compose with envFile (when non-empty) and args, its output on stdout and stderr.
+	Compose(ctx context.Context, envFile string, args []string, stdout, stderr io.Writer) error
 	// InCore runs duq with args in a new container of the core, stdin on its standard input.
 	InCore(ctx context.Context, stdin string, args ...string) error
 	// Status runs duq <command> --<flag> in a new container of the service, with its output on stdout and stderr, and

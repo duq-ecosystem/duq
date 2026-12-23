@@ -254,8 +254,8 @@ func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *test
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	removed := slices.Index(s.calls, call{kind: "compose", args: "--profile runtime rm --stop --force engine"})
-	started := slices.Index(s.calls, call{kind: "compose", args: "up -d --wait --remove-orphans"})
+	removed := slices.Index(s.calls, call{kind: "compose", envFile: ".env", args: "--profile runtime rm --stop --force engine"})
+	started := slices.Index(s.calls, call{kind: "compose", envFile: ".env", args: "up -d --wait --remove-orphans"})
 	if removed < 0 || started < removed {
 		t.Errorf("Run ran %v; want the runtime's service removed before the start", s.calls)
 	}
@@ -458,7 +458,7 @@ func TestTheVariablesOfThePublicAddressLeaveTheEnvFile(t *testing.T) {
 			t.Errorf("%s after Run is %q; want the kept %q", key, values[key], value)
 		}
 	}
-	if out.String() != "Duq is installed.\n" || !slices.Contains(s.calls, call{kind: "compose", args: "up -d --wait --remove-orphans"}) {
+	if out.String() != "Duq is installed.\n" || !slices.Contains(s.calls, call{kind: "compose", envFile: ".env", args: "up -d --wait --remove-orphans"}) {
 		t.Errorf("Run printed %q and ran %v; want no question and up -d --wait --remove-orphans", out.String(), s.calls)
 	}
 }

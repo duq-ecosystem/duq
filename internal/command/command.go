@@ -30,6 +30,8 @@ type Call struct {
 	// Words are the words after the command; of a press on a choice, its argument alone; of a Keeper, the words its
 	// Keep returned.
 	Words []string
+	// Again is whether this call was already begun before the core stopped.
+	Again bool
 	// Reply sends a reply to whoever called the command.
 	Reply func(ctx context.Context, r Reply)
 }
