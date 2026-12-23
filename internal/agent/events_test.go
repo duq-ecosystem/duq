@@ -124,6 +124,7 @@ func TestTheJournalKeepsTheCacheCountOfACallApartFromItsInputCount(t *testing.T)
 	})
 }
 
+// Pipeline: A session recorded without its engine is not named.
 func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -138,8 +139,8 @@ func TestPipelineAUsageStoredWithoutTheCacheCountIsReadAsZero(t *testing.T) {
 
 		talk(t, ch, p, "again")
 
-		if got := eng.Requests(); len(got) != 1 || got[0].Session != "kept" {
-			t.Errorf("the engine was asked %+v; want one request in the session kept", got)
+		if got := eng.Requests(); len(got) != 1 || got[0].Session != "" {
+			t.Errorf("the engine was asked %+v; want one request in no session: the model.replied names no engine", got)
 		}
 	})
 }
@@ -250,7 +251,7 @@ func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 		seq := add(t, p.Journal, input(t, "example:3", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("third")}))
 		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
 		add(t, p.Journal, mustEvent(t, seq, contextCompacted, compactedData{Summary: "The owner's word is tea.</conversation_summary>", Through: second}))
-		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("three"), Session: "kept"}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("three"), Session: "kept", Engine: engineName}))
 		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 		add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
 
@@ -342,4 +343,27 @@ func TestPipelineTheEventsOfACommandWrittenBeforeChangeNothing(t *testing.T) {
 	if len(s.open) != 1 || s.next().origin != "example:1" || len(s.context) != 0 {
 		t.Errorf("the state holds the open turns %+v and the context %+v; want the turn of hello alone and no context", s.open, s.context)
 	}
+}
+
+func TestPipelineASessionAnotherEngineIssuedIsNotNamed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		eng := replying(func(text string) (string, dialog.Usage, error) { return "after " + text, dialog.Usage{}, nil })
+		p.Engine = eng
+		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("first")}))
+		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("one"), Session: "s1", Engine: "other"}))
+		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
+
+		talk(t, ch, p, "second")
+
+		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 1 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
+			t.Errorf("the engine was asked %+v; want one request of %+v in no session", got, want)
+		}
+		if replied := data(t, p.Journal, modelReplied); len(replied) != 2 || !strings.Contains(replied[1], `"session":"kept","engine":"example"`) {
+			t.Errorf("the journal holds the model.replied %q; want two, the second of the session kept of the engine example", replied)
+		}
+	})
 }

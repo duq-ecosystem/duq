@@ -130,7 +130,7 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	if err != nil {
 		return nil, err
 	}
-	records := []record{modelReplied.of(repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session})}
+	records := []record{tr.ledger.replied(reply)}
 	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
 }

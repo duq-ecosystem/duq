@@ -33,6 +33,9 @@ import (
 // owner is the identifier and the address of the owner in every channel of these tests.
 const owner = "4242"
 
+// engineName is the name of the engine of the agents of these tests.
+const engineName = "example"
+
 // greeting is the seq of the last event of the greeting of the version current in the journal of parts.
 const greeting = 3
 
@@ -54,7 +57,7 @@ func parts(t *testing.T, ch channel.Channel) Parts {
 	j := journaltest.New()
 	greet(t, j, current.Name)
 	return Parts{
-		Log: slog.New(slog.DiscardHandler), Engine: enginetest.New(enginetest.Answer("ok")),
+		Log: slog.New(slog.DiscardHandler), Engine: enginetest.New(enginetest.Answer("ok")), EngineName: engineName,
 		Gate: approval.NewGate(toolstest.New()), Tools: func(p tools.Provider) tools.Provider { return p },
 		Journal: j, Identity: paired(t, ch.Name()), Fits: func(engine.Request) bool { return true }, Version: current,
 		DefaultChannel: ch.Name(), Channels: []channel.Channel{ch},
@@ -184,7 +187,7 @@ func answered(t *testing.T, j journal.Journal, origin, text, answer, session str
 		Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, text),
 	}))
 	add(t, j, mustEvent(t, seq, turnStarted, noData{}))
-	add(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, answer), Session: session}))
+	add(t, j, mustEvent(t, seq, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, answer), Session: session, Engine: engineName}))
 	add(t, j, mustEvent(t, seq, turnFinished, finishedData{}))
 	add(t, j, mustEvent(t, seq, answerDelivered, noData{}))
 	return seq
@@ -259,7 +262,7 @@ func TestNewRefusesAnAbsentPart(t *testing.T) {
 		"Log": func(p *Parts) { p.Log = nil }, "Engine": func(p *Parts) { p.Engine = nil },
 		"Gate": func(p *Parts) { p.Gate = nil }, "Tools": func(p *Parts) { p.Tools = nil },
 		"Journal": func(p *Parts) { p.Journal = nil }, "Identity": func(p *Parts) { p.Identity = nil },
-		"Version.Notes": func(p *Parts) { p.Version.Notes = nil },
+		"Version.Notes": func(p *Parts) { p.Version.Notes = nil }, "EngineName": func(p *Parts) { p.EngineName = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -395,7 +398,7 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(turn, turn); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
-		reply := `{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":""}`
+		reply := `{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":"","engine":"example"}`
 		if got := data(t, p.Journal, modelReplied); !slices.Equal(got, []string{reply, reply}) {
 			t.Errorf("the journal stores the replies as %s; want %s twice", got, reply)
 		}
@@ -560,7 +563,7 @@ func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
 		p.Engine = eng
 		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("one")}))
 		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("after one"), Session: "s1"}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("after one"), Session: "s1", Engine: engineName}))
 		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 		add(t, p.Journal, stored(seq, answerUndelivered, `{"error":"E"}`))
 
@@ -1095,7 +1098,7 @@ func TestAStartOnAFinishedTurnWhoseAnswerWasNotSentKeepsTheSession(t *testing.T)
 		p.Engine = eng
 		seq := add(t, p.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("first")}))
 		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("one"), Session: "kept"}))
+		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("one"), Session: "kept", Engine: engineName}))
 		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
 
 		serve(t, p, ch, message("2", "second"))
