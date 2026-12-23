@@ -14,17 +14,36 @@ import (
 // name is the name of the command.
 const name = "engine"
 
-// Command is the engine the core runs on, the engines there are, and the switch to another.
-type Command struct {
+// Engines is the engine the core runs on, the engines there are, and the switch to another.
+type Engines struct {
 	current  string
 	names    []string
 	switchTo func(ctx context.Context, requestID, engine string) error
 }
 
-// New returns the command of the core that runs on the engine current, among the engines names, and switches to
-// another by switchTo.
-func New(current string, names []string, switchTo func(ctx context.Context, requestID, engine string) error) *Command {
-	return &Command{current: current, names: slices.Clone(names), switchTo: switchTo}
+// NewEngines returns the engine actions for current, among names, switching via switchTo.
+func NewEngines(current string, names []string, switchTo func(ctx context.Context, requestID, engine string) error) *Engines {
+	return &Engines{current: current, names: slices.Clone(names), switchTo: switchTo}
+}
+
+// Current returns the engine the core runs on and the available engine names.
+func (e *Engines) Current() (string, []string) {
+	return e.current, slices.Clone(e.names)
+}
+
+// Switch asks the node to switch the core to engine.
+func (e *Engines) Switch(ctx context.Context, requestID, engine string) error {
+	return e.switchTo(ctx, requestID, engine)
+}
+
+// Command is the command of the core that shows the engine and switches it.
+type Command struct {
+	engines *Engines
+}
+
+// New returns the command of the core over engines.
+func New(engines *Engines) *Command {
+	return &Command{engines: engines}
 }
 
 var _ command.Command = (*Command)(nil)
@@ -40,9 +59,10 @@ func (*Command) Description() string { return "Show the engine I run on, or swit
 // core that starts after a switch, which runs the call of the switch again, answers it with the menu. A call that was
 // already begun before a restart and still names another engine does not ask the node again.
 func (c *Command) Run(ctx context.Context, call command.Call) error {
-	if len(call.Words) == 1 && call.Words[0] != c.current {
+	current, _ := c.engines.Current()
+	if len(call.Words) == 1 && call.Words[0] != current {
 		if call.Again {
-			return fmt.Errorf("the engine was not switched: Duq was started again and runs on %s", c.current)
+			return fmt.Errorf("the engine was not switched: Duq was started again and runs on %s", current)
 		}
 		return c.switchEngine(ctx, call, call.Words[0])
 	}
@@ -55,7 +75,7 @@ func (c *Command) Run(ctx context.Context, call command.Call) error {
 // returned so the application tells the owner and notes the failure to the model.
 func (c *Command) switchEngine(ctx context.Context, call command.Call, engine string) error {
 	tell(ctx, call, "Switching the engine to "+engine+".")
-	err := c.switchTo(ctx, call.ID, engine)
+	err := c.engines.Switch(ctx, call.ID, engine)
 	if ctx.Err() != nil {
 		// The core is stopping, as the switch stops it: the core that starts on the engine runs the call again.
 		return nil //nolint:nilerr // The core is stopping for the switch; the next core answers the call.
@@ -69,10 +89,11 @@ func (c *Command) switchEngine(ctx context.Context, call command.Call, engine st
 // menu is the engine the core runs on, with a choice for every other engine, and the command of every other engine
 // for a channel without choices.
 func (c *Command) menu() command.Reply {
-	menu := command.Reply{Text: "Engine: " + c.current}
+	current, names := c.engines.Current()
+	menu := command.Reply{Text: "Engine: " + current}
 	var commands []string
-	for _, engine := range c.names {
-		if engine != c.current {
+	for _, engine := range names {
+		if engine != current {
 			menu.Choices = append(menu.Choices, command.Choice{Argument: engine, Label: engine})
 			commands = append(commands, "/"+name+" "+engine)
 		}

@@ -139,6 +139,14 @@ type Menu interface {
 	SetMenu(ctx context.Context, commands []Command) error
 }
 
+// Clients opens and offers the client on platforms that support Mini Apps.
+type Clients interface {
+	// SendClient delivers text to address with one button labelled label that opens url in the client.
+	SendClient(ctx context.Context, address, text, label, url string) error
+	// SetClient sets the chat's menu button at address to open url in the client under label.
+	SetClient(ctx context.Context, address, label, url string) error
+}
+
 // Peer is the person who sent a message.
 type Peer struct {
 	// ExternalID is the platform's identifier of the person.

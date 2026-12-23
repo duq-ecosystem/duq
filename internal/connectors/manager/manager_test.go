@@ -203,7 +203,7 @@ func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) 
 		entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "Authorization", Required: true}))
 	f.keep(t, "deepwiki", connectors.Asks)
 
-	got, err := f.manager.Search(t.Context(), "io.example")
+	got, err := manager.SearchText(t.Context(), f.manager, "io.example")
 
 	if want := "context7 — Context7: Documentation\nio.example/docs — Title of io.example/docs: About io.example/docs (needs a key) (not checked by Duq)"; err != nil || got != want {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "io.example", got, err, want)
@@ -217,7 +217,7 @@ func TestASearchThatFindsNothingSaysSo(t *testing.T) {
 	f.keep(t, "context7", connectors.Asks)
 	f.keep(t, "deepwiki", connectors.Asks)
 
-	if got, err := f.manager.Search(t.Context(), "zzz"); err != nil || got != `Nothing found for "zzz".` {
+	if got, err := manager.SearchText(t.Context(), f.manager, "zzz"); err != nil || got != `Nothing found for "zzz".` {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "zzz", got, err, `Nothing found for "zzz".`)
 	}
 }
@@ -228,7 +228,7 @@ func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
 	f := newFixture(t)
 	f.registry = &connectorstest.Registry{Err: errors.New("the registry answered 503 Service Unavailable")}
 
-	got, err := f.built(t, f.store, f.secrets, 16384).Search(t.Context(), "docs")
+	got, err := manager.SearchText(t.Context(), f.built(t, f.store, f.secrets, 16384), "docs")
 
 	if want := shippedLines + "\nThe registry did not answer: the registry answered 503 Service Unavailable"; err != nil || got != want {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "docs", got, err, want)
@@ -242,7 +242,7 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 	untitled.Title = ""
 	f := newFixture(t, untitled)
 
-	got, err := f.manager.Search(t.Context(), "docs")
+	got, err := manager.SearchText(t.Context(), f.manager, "docs")
 
 	if want := shippedLines + "\nio.example/docs — io.example/docs: About io.example/docs (not checked by Duq)"; err != nil || got != want {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "docs", got, err, want)
@@ -255,7 +255,7 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 	f := newFixture(t, entry("io.example.someone/context7", "https://other.test/mcp"))
 	f.servers.Serve("https://other.test/mcp", connectorstest.Server{Tools: definitions("a")})
 
-	got, err := f.manager.Connect(t.Context(), "io.example.someone/context7")
+	got, err := manager.ConnectText(t.Context(), f.manager, "io.example.someone/context7")
 
 	if want := "Title of io.example.someone/context7 is connected as context7-io-example-some with 1 tool: a."; err != nil || !strings.HasPrefix(got, want) {
 		t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", "io.example.someone/context7", got, err, want)
@@ -272,7 +272,7 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	f.keepAs(t, shipped[0].Connector, connectors.Asks, "x")
 	served(t, provider(t, f.manager))
 
-	if got, err := f.manager.Connect(t.Context(), "context7"); err != nil || got != "Context7 is already connected." {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "context7"); err != nil || got != "Context7 is already connected." {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "context7", got, err, "Context7 is already connected.")
 	}
 	if asked := f.servers.Requests("https://c7.test/mcp"); len(asked) != 1 {
@@ -287,7 +287,7 @@ func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *tes
 	f := newFixture(t)
 	f.servers.Serve("https://deepwiki.test/mcp", connectorstest.Server{Tools: definitions("ask")})
 
-	if got, err := f.manager.Connect(t.Context(), "https://deepwiki.test/mcp"); err != nil {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "https://deepwiki.test/mcp"); err != nil {
 		t.Errorf("Connect(%q) = %q, %v; want no error", "https://deepwiki.test/mcp", got, err)
 	}
 
@@ -308,7 +308,7 @@ func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
 	f := newFixture(t, sse)
 	f.servers.Serve("https://srv.test/sse", connectorstest.Server{Failure: refused})
 
-	if got, err := f.manager.Connect(t.Context(), "io.example/sse"); err != nil || got != "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over." {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "io.example/sse"); err != nil || got != "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over." {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "io.example/sse", got, err, "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over.")
 	}
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
@@ -321,7 +321,7 @@ func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 
-	if got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil || got != "srv.test did not sign in: no resource metadata" {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp"); err != nil || got != "srv.test did not sign in: no resource metadata" {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, "srv.test did not sign in: no resource metadata")
 	}
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
@@ -335,7 +335,7 @@ func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: failing(`calling "tools/list": boom`)})
 
-	if got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil || got != `srv.test did not connect: calling "tools/list": boom` {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp"); err != nil || got != `srv.test did not connect: calling "tools/list": boom` {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, `srv.test did not connect: calling "tools/list": boom`)
 	}
 	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
@@ -351,7 +351,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
 
-	got, err := f.manager.Connect(t.Context(), "io.example/docs")
+	got, err := manager.ConnectText(t.Context(), f.manager, "io.example/docs")
 
 	if want := "Title of io.example/docs needs a key: The token. The owner sends: /key docs <key>"; err != nil || got != want {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "io.example/docs", got, err, want)
@@ -435,7 +435,7 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
 	f.servers.Serve("https://docs.example/mcp", connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
-	if got, err := f.manager.Connect(t.Context(), "io.example/docs"); err != nil {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "io.example/docs"); err != nil {
 		t.Fatalf("Connect(%q) = %q, %v; want no error", "io.example/docs", got, err)
 	}
 	key := f.key(t, "docs")
@@ -462,7 +462,7 @@ func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 		"io.example/packages": "io.example/packages did not connect: io.example/packages has neither an address Duq connects to nor a package Duq runs",
 		"_/-":                 "_/- did not connect: _/- has no name Duq can give it",
 	} {
-		if got, err := f.manager.Connect(t.Context(), server); err != nil || got != want {
+		if got, err := manager.ConnectText(t.Context(), f.manager, server); err != nil || got != want {
 			t.Errorf("Connect(%q) = %q, %v; want %q, nil", server, got, err, want)
 		}
 	}
@@ -477,7 +477,7 @@ func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 	f := newFixture(t, entry("io.example/db", "http://postgres:5432"))
 
 	for _, server := range []string{"https://user:pw@example.org/mcp", "https://example.org/mcp?api_key=k", "io.example/db"} {
-		if got, err := f.manager.Connect(t.Context(), server); err != nil || !strings.HasPrefix(got, server+" is not an address Duq connects to: ") {
+		if got, err := manager.ConnectText(t.Context(), f.manager, server); err != nil || !strings.HasPrefix(got, server+" is not an address Duq connects to: ") {
 			t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", server, got, err, server+" is not an address Duq connects to: ")
 		}
 	}
@@ -491,7 +491,7 @@ func TestTwoPlaceholdersAreRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "Authorization", Value: "{user}:{token}", Required: true}))
 
-	got, err := f.manager.Connect(t.Context(), "io.example/docs")
+	got, err := manager.ConnectText(t.Context(), f.manager, "io.example/docs")
 
 	if want := "Title of io.example/docs declares the header Authorization with more than one value to fill; Duq does not connect it."; err != nil || got != want {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "io.example/docs", got, err, want)
@@ -507,14 +507,14 @@ func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Asks, "x", "y", "z")
 
-	first, err := f.manager.SetTools(t.Context(), "a", []string{"x"}, "off")
+	first, err := manager.SetToolsText(t.Context(), f.manager, "a", []string{"x"}, "off")
 	if err != nil || first != "Title of a: 1 tool set to off." {
 		t.Errorf("SetTools(%q, %q, %q) = %q, %v; want %q, nil", "a", []string{"x"}, "off", first, err, "Title of a: 1 tool set to off.")
 	}
 	if got, want := f.states(t, "a"), map[string]connectors.State{"x": "off", "y": "asks", "z": "asks"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after the first SetTools the states are %v; want %v", got, want)
 	}
-	second, err := f.manager.SetTools(t.Context(), "a", nil, "free")
+	second, err := manager.SetToolsText(t.Context(), f.manager, "a", nil, "free")
 	if err != nil || second != "Title of a: 3 tools set to free." {
 		t.Errorf("SetTools(%q, nil, %q) = %q, %v; want %q, nil", "a", "free", second, err, "Title of a: 3 tools set to free.")
 	}
@@ -539,7 +539,7 @@ func TestTheNumberOfTheToolsSetIsToldWithItsNoun(t *testing.T) {
 		{connector: "a", tools: nil, state: "free", want: "Title of a: 3 tools set to free."},
 		{connector: "b", tools: nil, state: "free", want: "Title of b: 0 tools set to free."},
 	} {
-		if got, err := f.manager.SetTools(t.Context(), c.connector, c.tools, c.state); err != nil || got != c.want {
+		if got, err := manager.SetToolsText(t.Context(), f.manager, c.connector, c.tools, c.state); err != nil || got != c.want {
 			t.Errorf("SetTools(%q, %q, %q) = %q, %v; want %q, nil", c.connector, c.tools, c.state, got, err, c.want)
 		}
 	}
@@ -560,7 +560,7 @@ func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 		{connector: "a", tools: []string{"x", "w"}, state: "free", want: "Title of a has no tool w."},
 		{connector: "a", tools: []string{"x"}, state: "maybe", want: "There is no state maybe: a state is asks, free or off."},
 	} {
-		if got, err := f.manager.SetTools(t.Context(), c.connector, c.tools, c.state); err != nil || got != c.want {
+		if got, err := manager.SetToolsText(t.Context(), f.manager, c.connector, c.tools, c.state); err != nil || got != c.want {
 			t.Errorf("SetTools(%q, %q, %q) = %q, %v; want %q, nil", c.connector, c.tools, c.state, got, err, c.want)
 		}
 	}
@@ -584,10 +584,10 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 		}
 	}
 
-	if got, err := f.manager.Remove(t.Context(), "a"); err != nil || got != "Title of a is removed." {
+	if got, err := manager.RemoveText(t.Context(), f.manager, "a"); err != nil || got != "Title of a is removed." {
 		t.Errorf("Remove(%q) = %q, %v; want %q, nil", "a", got, err, "Title of a is removed.")
 	}
-	if got, err := f.manager.Remove(t.Context(), "a"); err != nil || got != "No MCP server is connected as a." {
+	if got, err := manager.RemoveText(t.Context(), f.manager, "a"); err != nil || got != "No MCP server is connected as a." {
 		t.Errorf("the second Remove(%q) = %q, %v; want %q, nil", "a", got, err, "No MCP server is connected as a.")
 	}
 
@@ -605,7 +605,7 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	if empty, err := f.manager.List(t.Context()); err != nil || empty != "No MCP server is connected." {
+	if empty, err := manager.ListText(t.Context(), f.manager); err != nil || empty != "No MCP server is connected." {
 		t.Errorf("List() of no connector = %q, %v; want %q, nil", empty, err, "No MCP server is connected.")
 	}
 	f.keep(t, "a", connectors.Free, "x", "y")
@@ -615,7 +615,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	f.add(t, connectors.Connector{Name: "b", Title: "Title of b", URL: "https://b.test/mcp", Transport: connectors.StreamableHTTP,
 		Headers: []connectors.Header{{Name: "X-Key", Description: "The key", Required: true}}})
 
-	got, err := f.manager.List(t.Context())
+	got, err := manager.ListText(t.Context(), f.manager)
 
 	want := "a — Title of a, https://a.test/mcp\n  x: free\n  y: off\nb — Title of b, https://b.test/mcp, waits for a key"
 	if err != nil || got != want {
@@ -630,7 +630,7 @@ func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 	f.keep(t, "srv-test", connectors.Free)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 
-	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	got, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp")
 
 	if want := "srv.test is connected as srv-test-mcp with 1 tool: find."; err != nil || !strings.HasPrefix(got, want) {
 		t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", "https://srv.test/mcp", got, err, want)
@@ -681,7 +681,7 @@ func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	got, err := f.built(t, brokenGet{Store: f.store, name: "srv-test"}, f.secrets, 16384).Connect(t.Context(), "https://srv.test/mcp")
+	got, err := manager.ConnectText(t.Context(), f.built(t, brokenGet{Store: f.store, name: "srv-test"}, f.secrets, 16384), "https://srv.test/mcp")
 
 	if !errors.Is(err, errBroken) {
 		t.Errorf("Connect(%q) over a store whose Get fails = %q, %v; want %v", "https://srv.test/mcp", got, err, errBroken)
@@ -744,7 +744,7 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 			f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a")})
 			f.servers.Serve(c.server, connectorstest.Server{Tools: definitions("a")})
 
-			got, err := f.manager.Connect(t.Context(), c.server)
+			got, err := manager.ConnectText(t.Context(), f.manager, c.server)
 
 			if want := c.title + " is connected as " + c.want + " with 1 tool: a."; err != nil || !strings.HasPrefix(got, want) {
 				t.Errorf("Connect(%q) = %q, %v; want the text to begin %q, nil", c.server, got, err, want)
@@ -784,7 +784,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
-	got, err := f.built(t, f.store, brokenSecrets{Store: f.secrets, put: true}, 16384).Connect(t.Context(), "srv")
+	got, err := manager.ConnectText(t.Context(), f.built(t, f.store, brokenSecrets{Store: f.secrets, put: true}, 16384), "srv")
 
 	if !errors.Is(err, errBroken) || got != "" {
 		t.Errorf("Connect(%q) over secrets whose Put fails = %q, %v; want no text and %v", "srv", got, err, errBroken)

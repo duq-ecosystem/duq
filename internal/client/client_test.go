@@ -1,0 +1,452 @@
+package client_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/duq-ecosystem/duq/internal/client"
+	"github.com/duq-ecosystem/duq/internal/command"
+	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
+	clientv1 "github.com/duq-ecosystem/duq/internal/gen/duq/client/v1"
+	"github.com/duq-ecosystem/duq/internal/gen/duq/client/v1/clientv1connect"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/tools"
+)
+
+func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
+	t.Parallel()
+	// D-2 pairing table: ClientService RPC -> Manager/Engines action method.
+	want := map[string]string{
+		"ListConnectors":   "Manager.List",
+		"SearchConnectors": "Manager.Search",
+		"Connect":          "Manager.Connect",
+		"GiveKey":          "Manager.Key",
+		"SetTools":         "Manager.SetTools",
+		"RefreshConnector": "Manager.Refresh",
+		"RemoveConnector":  "Manager.Remove",
+		"GetEngine":        "Engines.Current",
+		"SwitchEngine":     "Engines.Switch",
+	}
+
+	svc := clientv1.File_duq_client_v1_client_proto.Services().ByName("ClientService")
+	if svc == nil {
+		t.Fatal("ClientService descriptor not found")
+	}
+	methods := svc.Methods()
+	if methods.Len() != len(want) {
+		t.Fatalf("ClientService has %d methods, pairing table has %d", methods.Len(), len(want))
+	}
+	for i := range methods.Len() {
+		name := string(methods.Get(i).Name())
+		if _, ok := want[name]; !ok {
+			t.Errorf("ClientService method %q has no entry in pairing table", name)
+		}
+	}
+
+	// Lifecycle/adapter methods on *manager.Manager that are not ClientService actions.
+	nonActions := map[string]bool{"Start": true, "Close": true, "Commands": true}
+	mgrType := reflect.TypeFor[*manager.Manager]()
+	var mgrActions []string
+	for m := range mgrType.Methods() {
+		if !nonActions[m.Name] {
+			mgrActions = append(mgrActions, "Manager."+m.Name)
+		}
+	}
+	engType := reflect.TypeFor[*enginecommand.Engines]()
+	for m := range engType.Methods() {
+		mgrActions = append(mgrActions, "Engines."+m.Name)
+	}
+
+	pairedActions := make(map[string]bool, len(want))
+	for _, a := range want {
+		pairedActions[a] = true
+	}
+	for _, a := range mgrActions {
+		if !pairedActions[a] {
+			t.Errorf("action %q has no ClientService method", a)
+		}
+	}
+	for rpc, a := range want {
+		if !slices.Contains(mgrActions, a) {
+			t.Errorf("RPC %q pairs with missing action %q", rpc, a)
+		}
+	}
+}
+
+type fixture struct {
+	store    *connectorstest.Store
+	secrets  secrets.Store
+	servers  *connectorstest.Servers
+	mgr      *manager.Manager
+	engines  *enginecommand.Engines
+	client   clientv1connect.ClientServiceClient
+	switched []string
+}
+
+func newFixture(t *testing.T, auth func(context.Context, string) error) *fixture {
+	t.Helper()
+	store := connectorstest.New()
+	sec := store.Secrets()
+	servers := connectorstest.NewServers()
+	servers.Serve("https://srv.test/mcp", connectorstest.Server{
+		Tools: []connectors.Definition{
+			{Name: "x", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			{Name: "y", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		},
+	})
+	mgr := manager.New(manager.Dependencies{
+		Store:     store,
+		Decisions: store,
+		Servers:   servers,
+		Registry:  &connectorstest.Registry{},
+		Featured: []manager.Featured{{
+			Connector:   connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP},
+			Description: "Test server",
+		}},
+		Keys:    sec,
+		SignIns: manager.NewSignIns(t.Context()),
+		Return:  &connectorstest.Return{},
+		Notify:  func(context.Context, string) {},
+	}, manager.Config{HubURL: "https://duq.example", SignInStart: time.Second, SignInTimeout: 5 * time.Second, Text: 16384})
+
+	f := &fixture{store: store, secrets: sec, servers: servers, mgr: mgr}
+	f.engines = enginecommand.NewEngines("native", []string{"native", "claude"}, func(_ context.Context, _, eng string) error {
+		f.switched = append(f.switched, eng)
+		return nil
+	})
+	if auth == nil {
+		auth = func(context.Context, string) error { return nil }
+	}
+	path, handler := client.Handler(mgr, mgr, f.engines, auth)
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	f.client = clientv1connect.NewClientServiceClient(
+		roundTripClient(mux),
+		"http://client.test",
+	)
+	return f
+}
+
+type handlerTransport struct{ h http.Handler }
+
+func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	t.h.ServeHTTP(rec, r)
+	return rec.Result(), nil
+}
+
+func roundTripClient(h http.Handler) *http.Client {
+	return &http.Client{Transport: handlerTransport{h: h}}
+}
+
+func runCommand(t *testing.T, cmds []command.Command, name string, words ...string) string {
+	t.Helper()
+	for _, c := range cmds {
+		if c.Name() == name {
+			var out string
+			if err := c.Run(t.Context(), command.Call{
+				ID:    "cmd:1",
+				Words: words,
+				Reply: func(_ context.Context, r command.Reply) { out = r.Text },
+			}); err != nil {
+				t.Fatalf("cmd %s: %v", name, err)
+			}
+			return out
+		}
+	}
+	t.Fatalf("command %q not found", name)
+	return ""
+}
+
+func TestPipelineThreeWaysLeaveTheSameState(t *testing.T) {
+	t.Parallel()
+	// 1. Command path
+	fCmd := newFixture(t, nil)
+	runCommand(t, fCmd.mgr.Commands(), "connect", "srv")
+	runCommand(t, fCmd.mgr.Commands(), "connectors", "srv", "x", "free")
+	cmdList := runCommand(t, fCmd.mgr.Commands(), "connectors")
+
+	// 2. Tool path
+	fTool := newFixture(t, nil)
+	src, err := manager.NewProvider(fTool.mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := src.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	findTool := func(name string) tools.Tool {
+		for _, tl := range listed {
+			if tl.Name == name {
+				return tl
+			}
+		}
+		t.Fatalf("tool %q not found", name)
+		return tools.Tool{}
+	}
+	_, frozenConn, _, err := findTool("connectors_connect").Card(t.Context(), json.RawMessage(`{"server":"srv"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findTool("connectors_connect").Call(t.Context(), frozenConn); err != nil {
+		t.Fatal(err)
+	}
+	_, frozenSet, _, err := findTool("connectors_set_tools").Card(t.Context(), json.RawMessage(`{"connector":"srv","tools":["x"],"state":"free"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findTool("connectors_set_tools").Call(t.Context(), frozenSet); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. ClientService RPC path
+	fRPC := newFixture(t, nil)
+	if _, err := fRPC.client.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "srv"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fRPC.client.SetTools(t.Context(), connect.NewRequest(&clientv1.SetToolsRequest{
+		Connector: "srv", Tools: []string{"x"}, State: "free",
+	})); err != nil {
+		t.Fatal(err)
+	}
+
+	s1, err := fCmd.store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := fTool.store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s3, err := fRPC.store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s1) != 1 || len(s2) != 1 || len(s3) != 1 {
+		t.Fatalf("store lengths = %d, %d, %d; want 1", len(s1), len(s2), len(s3))
+	}
+	if s1[0].Connector.Name != s2[0].Connector.Name || s1[0].Connector.Name != s3[0].Connector.Name ||
+		!reflect.DeepEqual(s1[0].States, s2[0].States) || !reflect.DeepEqual(s1[0].States, s3[0].States) {
+		t.Fatalf("states differ: cmd=%+v tool=%+v rpc=%+v", s1[0].States, s2[0].States, s3[0].States)
+	}
+
+	// Scenario: A method changes what a command shows
+	rpcShown := runCommand(t, fRPC.mgr.Commands(), "connectors")
+	if rpcShown != cmdList || !strings.Contains(rpcShown, "x: free") {
+		t.Fatalf("command after RPC = %q, want %q", rpcShown, cmdList)
+	}
+
+	// Scenario: A refusal is told as the action tells it
+	cmdRefusal := runCommand(t, fCmd.mgr.Commands(), "connectors", "remove", "nothing")
+	_, rpcErr := fRPC.client.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "nothing"}))
+	if connect.CodeOf(rpcErr) != connect.CodeFailedPrecondition || !strings.Contains(rpcErr.Error(), cmdRefusal) {
+		t.Fatalf("RemoveConnector(nothing) = %v, want failed_precondition with %q", rpcErr, cmdRefusal)
+	}
+}
+
+func TestPipelineLaunchDataDecides(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, func(_ context.Context, authHeader string) error {
+		if authHeader != "tma valid-owner" {
+			return errors.New("unauthorized")
+		}
+		return nil
+	})
+
+	// Valid owner launch data succeeds.
+	req := connect.NewRequest(&clientv1.ListConnectorsRequest{})
+	req.Header().Set("Authorization", "tma valid-owner")
+	if _, err := f.client.ListConnectors(t.Context(), req); err != nil {
+		t.Fatalf("valid owner call failed: %v", err)
+	}
+
+	// Missing, stranger, wrong token, or expired launch data all return unauthenticated.
+	for _, hdr := range []string{"", "tma stranger", "tma wrong-token", "tma expired"} {
+		bad := connect.NewRequest(&clientv1.ConnectRequest{Server: "srv"})
+		if hdr != "" {
+			bad.Header().Set("Authorization", hdr)
+		}
+		_, err := f.client.Connect(t.Context(), bad)
+		if connect.CodeOf(err) != connect.CodeUnauthenticated {
+			t.Errorf("header %q: code = %v, want unauthenticated", hdr, connect.CodeOf(err))
+		}
+	}
+	list, err := f.store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("unauthenticated calls mutated store: %+v", list)
+	}
+}
+
+type failingQueries struct{ err error }
+
+func (q failingQueries) List(context.Context) ([]connectors.ConnectorStatus, error) {
+	return nil, q.err
+}
+func (q failingQueries) Search(context.Context, string) ([]connectors.Offer, string, error) {
+	return nil, "", q.err
+}
+
+type failingCommands struct{ err error }
+
+func (c failingCommands) Connect(context.Context, string) (connectors.Outcome, error) {
+	return connectors.Outcome{}, c.err
+}
+func (c failingCommands) Key(context.Context, string, string) (connectors.Outcome, error) {
+	return connectors.Outcome{}, c.err
+}
+func (c failingCommands) SetTools(context.Context, string, []string, string) (connectors.Connector, int, error) {
+	return connectors.Connector{}, 0, c.err
+}
+func (c failingCommands) Refresh(context.Context, string) (connectors.Outcome, error) {
+	return connectors.Outcome{}, c.err
+}
+func (c failingCommands) Remove(context.Context, string) (connectors.Connector, error) {
+	return connectors.Connector{}, c.err
+}
+
+type failingEngines struct{ err error }
+
+func (e failingEngines) Current() (string, []string)                  { return "native", []string{"native"} }
+func (e failingEngines) Switch(context.Context, string, string) error { return e.err }
+
+type stubQueries struct {
+	list []connectors.ConnectorStatus
+}
+
+func (q stubQueries) List(context.Context) ([]connectors.ConnectorStatus, error) { return q.list, nil }
+func (q stubQueries) Search(context.Context, string) ([]connectors.Offer, string, error) {
+	return []connectors.Offer{{Name: "pkg", Title: "Pkg", Package: "npx pkg", NeedsKey: true, Checked: true}}, "warn", nil
+}
+
+func TestClientServiceAllMethods(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+
+	// SearchConnectors
+	sr, err := f.client.SearchConnectors(t.Context(), connect.NewRequest(&clientv1.SearchConnectorsRequest{Query: "srv"}))
+	if err != nil || len(sr.Msg.GetOffers()) != 1 || sr.Msg.GetOffers()[0].GetName() != "srv" {
+		t.Fatalf("SearchConnectors = (%+v, %v), want srv offer", sr, err)
+	}
+
+	// Connect + ListConnectors
+	if _, err := f.client.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "srv"})); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	lr, err := f.client.ListConnectors(t.Context(), connect.NewRequest(&clientv1.ListConnectorsRequest{}))
+	if err != nil || len(lr.Msg.GetConnectors()) != 1 || lr.Msg.GetConnectors()[0].GetName() != "srv" {
+		t.Fatalf("ListConnectors = (%+v, %v), want 1 srv", lr, err)
+	}
+
+	// RefreshConnector
+	rr, err := f.client.RefreshConnector(t.Context(), connect.NewRequest(&clientv1.RefreshConnectorRequest{Connector: "srv"}))
+	if err != nil || rr.Msg.GetOutcome().GetConnector().GetName() != "srv" {
+		t.Fatalf("RefreshConnector = (%+v, %v)", rr, err)
+	}
+
+	// GiveKey on unknown connector returns refusal
+	_, keyErr := f.client.GiveKey(t.Context(), connect.NewRequest(&clientv1.GiveKeyRequest{Connector: "missing", Key: "k"}))
+	if connect.CodeOf(keyErr) != connect.CodeFailedPrecondition {
+		t.Fatalf("GiveKey(missing) code = %v, want failed_precondition", connect.CodeOf(keyErr))
+	}
+
+	// GetEngine + SwitchEngine
+	ge, err := f.client.GetEngine(t.Context(), connect.NewRequest(&clientv1.GetEngineRequest{}))
+	if err != nil || ge.Msg.GetCurrent() != "native" || len(ge.Msg.GetNames()) != 2 {
+		t.Fatalf("GetEngine = (%+v, %v)", ge, err)
+	}
+	if _, err := f.client.SwitchEngine(t.Context(), connect.NewRequest(&clientv1.SwitchEngineRequest{Name: "claude"})); err != nil {
+		t.Fatalf("SwitchEngine: %v", err)
+	}
+	if len(f.switched) != 1 || f.switched[0] != "claude" {
+		t.Fatalf("switched = %v, want [claude]", f.switched)
+	}
+
+	// Package connector status mapping (Place + Left tools)
+	p, h := client.Handler(stubQueries{list: []connectors.ConnectorStatus{{
+		Connector: connectors.Connector{
+			Name:    "pkg",
+			Title:   "Pkg",
+			Package: &connectors.Package{Type: connectors.NPM, Identifier: "@org/pkg"},
+		},
+		State: "connected",
+		Tools: []connectors.ToolStatus{{Name: "t1", State: "free"}},
+		Left:  []connectors.LeftTool{{Name: "t2", Why: "bad schema"}},
+	}}}, f.mgr, f.engines, func(context.Context, string) error { return nil })
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	sc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+	sl, err := sc.ListConnectors(t.Context(), connect.NewRequest(&clientv1.ListConnectorsRequest{}))
+	if err != nil || sl.Msg.GetConnectors()[0].GetPlace() != "@org/pkg" || len(sl.Msg.GetConnectors()[0].GetLeft()) != 1 {
+		t.Fatalf("stub ListConnectors = (%+v, %v)", sl, err)
+	}
+	ss, err := sc.SearchConnectors(t.Context(), connect.NewRequest(&clientv1.SearchConnectorsRequest{Query: "pkg"}))
+	if err != nil || ss.Msg.GetWarning() != "warn" || !ss.Msg.GetOffers()[0].GetNeedsKey() {
+		t.Fatalf("stub SearchConnectors = (%+v, %v)", ss, err)
+	}
+}
+
+func TestClientServiceErrorMapping(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	p, h := client.Handler(failingQueries{err: boom}, failingCommands{err: boom}, failingEngines{err: boom}, func(context.Context, string) error { return nil })
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	c := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+
+	calls := []func() error{
+		func() error {
+			_, err := c.ListConnectors(t.Context(), connect.NewRequest(&clientv1.ListConnectorsRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.SearchConnectors(t.Context(), connect.NewRequest(&clientv1.SearchConnectorsRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.GiveKey(t.Context(), connect.NewRequest(&clientv1.GiveKeyRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.SetTools(t.Context(), connect.NewRequest(&clientv1.SetToolsRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.RefreshConnector(t.Context(), connect.NewRequest(&clientv1.RefreshConnectorRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.SwitchEngine(t.Context(), connect.NewRequest(&clientv1.SwitchEngineRequest{}))
+			return err
+		},
+	}
+	for i, call := range calls {
+		if err := call(); connect.CodeOf(err) != connect.CodeInternal {
+			t.Errorf("call %d: code = %v, want internal", i, connect.CodeOf(err))
+		}
+	}
+}

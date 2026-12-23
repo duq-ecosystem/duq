@@ -77,10 +77,10 @@ func (s *SignIns) end(name string) {
 	}
 }
 
-// began is what a sign-in answers the request that began it: the text with its link, then its end before one.
+// began is what a sign-in answers the request that began it: the outcome with its link, or its end before one.
 type began struct {
-	text string
-	err  error
+	outcome connectors.Outcome
+	err     error
 }
 
 // asks returns the text that gives the owner the link of the sign-in under way to the server of c.
@@ -94,23 +94,23 @@ func asks(c connectors.Connector) string {
 // begin answers with the link of the sign-in under way to the server of c, or begins one, and answers with its first
 // answer, its link or its end before one, or with the end of ctx. It waits for no other sign-in: of two begun at once,
 // the store keeps one link, and both answer with it. A connector that is not kept holds no link yet.
-func (m *Manager) begin(ctx context.Context, c connectors.Connector) (string, error) {
+func (m *Manager) begin(ctx context.Context, c connectors.Connector) (connectors.Outcome, error) {
 	if c.ID != "" {
 		now, err := m.store.Get(ctx, c.Name)
 		switch {
 		case err != nil:
-			return "", err
+			return connectors.Outcome{}, err
 		case now.ID == c.ID && now.SignIn != "":
-			return asks(now), nil
+			return connectors.Outcome{Connector: now, State: "waits for a sign-in", Asks: now.SignIn, Text: asks(now)}, nil
 		}
 	}
 	first := make(chan began, 2)
 	m.signIns.start(c.Name, func(signing context.Context) { m.signIn(signing, c, first) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	select {
 	case b := <-first:
-		return b.text, b.err
+		return b.outcome, b.err
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return connectors.Outcome{}, ctx.Err()
 	}
 }
 
@@ -126,24 +126,28 @@ var errAnother = errors.New("another sign-in of the connector stands")
 func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan<- began) {
 	definitions, on, linked, text, err := m.exchange(ctx, c, first)
 	after, ok := context.WithoutCancel(ctx), text == nil && err == nil
+	var outcome connectors.Outcome
 	switch {
 	case errors.Is(err, errAnother):
 		return
 	case ok && on.Connected:
 		text = said.Text{said.Theirs(on.Title), said.Ours(" is signed in.")}
 		_, err = m.store.SetSignIn(after, on, "")
+		outcome = connectors.Outcome{Connector: on, State: "connected"}
 	case ok:
-		text, err = m.connected(after, on, definitions)
+		outcome, text, err = m.connected(after, on, definitions)
 	case ctx.Err() != nil:
-		first <- began{text: c.Title + " did not sign in: its sign-in was stopped"}
+		first <- began{outcome: connectors.Outcome{Connector: c, Text: c.Title + " did not sign in: its sign-in was stopped"}}
 		return
 	case linked:
 		_, ended := m.store.SetSignIn(after, on, "")
 		err = errors.Join(err, ended)
+		outcome = connectors.Outcome{Connector: on}
 	case err == nil && !c.Connected:
 		text, err = m.unsigned(after, c, text)
+		outcome = connectors.Outcome{Connector: c}
 	}
-	m.told(after, c, first, linked, text, err)
+	m.told(after, c, first, linked, text, outcome, err)
 }
 
 // unsigned returns text, that of the sign-in to the server of c that ended before a link. The connector, which is not
@@ -158,7 +162,7 @@ func (m *Manager) unsigned(ctx context.Context, c connectors.Connector, text sai
 // told tells the end of a sign-in to the server of c: as a notice when its link was given, framed, and otherwise to
 // the request that waits on first, as it is. The core's error err is told as Duq's failure, and text otherwise; a
 // sign-in that found its connector gone after its link tells nothing.
-func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<- began, linked bool, text said.Text, err error) {
+func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<- began, linked bool, text said.Text, outcome connectors.Outcome, err error) {
 	switch {
 	case linked && errors.Is(err, connectors.ErrNotFound):
 		// The connector was removed since its link was given: its removal is what the owner was told.
@@ -169,7 +173,10 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 	case linked:
 		m.notify(ctx, text.FramedWithin(m.config.Text))
 	default:
-		first <- began{text: text.Plain()}
+		if outcome.Text == "" && text != nil {
+			outcome.Text = text.Plain()
+		}
+		first <- began{outcome: outcome}
 	}
 }
 
@@ -222,14 +229,14 @@ func (m *Manager) link(ctx context.Context, on *connectors.Connector, link strin
 	case err != nil:
 		return false, err
 	case told != nil:
-		first <- began{text: told.Plain()}
+		first <- began{outcome: connectors.Outcome{Connector: kept, Text: told.Plain()}}
 		return false, errAnother
 	}
 	*on = kept
 	if on.SignIn, err = m.store.SetSignIn(ctx, kept, link); err != nil {
 		return false, err
 	}
-	first <- began{text: asks(*on)}
+	first <- began{outcome: connectors.Outcome{Connector: *on, State: "waits for a sign-in", Asks: on.SignIn, Text: asks(*on)}}
 	if on.SignIn != link {
 		return false, errAnother
 	}

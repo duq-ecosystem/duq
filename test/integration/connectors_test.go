@@ -42,10 +42,10 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	if _, err := manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil {
 		t.Fatalf("Connect(%q) = _, %v; want nil", "https://srv.test/mcp", err)
 	}
-	set, err := manager.SetTools(t.Context(), "srv-test", nil, "free")
+	c, n, err := manager.SetTools(t.Context(), "srv-test", nil, "free")
 
-	if want := "srv.test: 1 tool set to free."; err != nil || set != want {
-		t.Fatalf("SetTools(%q, all, free) = %q, %v; want %q, nil", "srv-test", set, err, want)
+	if err != nil || c.Title != "srv.test" || n != 1 {
+		t.Fatalf("SetTools(%q, all, free) = (%+v, %d, %v); want srv.test, 1, nil", "srv-test", c, n, err)
 	}
 	list, err := store.List(t.Context())
 	if want := map[string]connectors.State{"good": connectors.Free}; err != nil || len(list) != 1 || !list[0].Connector.Connected || !reflect.DeepEqual(list[0].States, want) {

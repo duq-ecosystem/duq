@@ -53,12 +53,24 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 			Name:        toolSearch,
 			Description: searchText,
 			InputSchema: search,
-		}, func(ctx context.Context, a searchArguments) (string, error) { return manager.Search(ctx, a.Query) }),
+		}, func(ctx context.Context, a searchArguments) (string, error) {
+			offers, warning, err := manager.Search(ctx, a.Query)
+			if err != nil {
+				return "", err
+			}
+			return formatSearch(offers, warning, a.Query), nil
+		}),
 		manage(tools.Tool{
 			Name:        toolList,
 			Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
 			InputSchema: list,
-		}, func(ctx context.Context, _ noArguments) (string, error) { return manager.List(ctx) }),
+		}, func(ctx context.Context, _ noArguments) (string, error) {
+			list, err := manager.List(ctx)
+			if err != nil {
+				return "", err
+			}
+			return formatList(list), nil
+		}),
 		asking(tools.Tool{
 			Name: toolConnect,
 			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
@@ -72,7 +84,8 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 			Description: setToolsText,
 			InputSchema: setTools,
 		}, func(ctx context.Context, a setToolsArguments) (string, error) {
-			return manager.SetTools(ctx, a.Connector, a.Tools, a.State)
+			c, n, err := manager.SetTools(ctx, a.Connector, a.Tools, a.State)
+			return formatSetTools(c, n, a.State, err)
 		}), manager.setToolsCard),
 		asking(manage(tools.Tool{
 			Name: toolRemove,
@@ -80,7 +93,8 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 				"confirms it first." + asksFirst,
 			InputSchema: connector,
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
-			return manager.Remove(ctx, a.Connector)
+			c, err := manager.Remove(ctx, a.Connector)
+			return formatRemove(c, err)
 		}), manager.removeCard),
 	}
 	return source{managing: managing, manager: manager}, nil
@@ -300,7 +314,8 @@ func (m *Manager) connectFrozen(ctx context.Context, arguments json.RawMessage) 
 	if err := json.Unmarshal(arguments, &frozen); err != nil {
 		return tools.Result{}, err
 	}
-	text, err := m.connect(ctx, frozen.Connector)
+	outcome, err := m.connect(ctx, frozen.Connector)
+	text, err := m.formatOutcome(ctx, outcome, err)
 	return tools.Result{Content: text}, err
 }
 
@@ -335,14 +350,24 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 // server of the connector lists when they name none; or refuses the call of a server that failed its listing.
 func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ json.RawMessage) (string, json.RawMessage, string, error) {
 	var card string
-	told, err := m.on(ctx, args.Connector, func(c connectors.Connector) (string, error) {
+	_, err := m.on(ctx, args.Connector, func(c connectors.Connector) (connectors.Connector, error) {
 		_, chose, told, err := m.chosen(ctx, c, args.Tools)
+		if err != nil {
+			return c, err
+		}
+		if told != "" {
+			return c, connectors.ActionRefusalError{Text: told}
+		}
 		args.Tools = chose
 		card = "Set " + toolCount(len(chose)) + " of " + c.Title + " to " + args.State
-		return told, err
+		return c, nil
 	})
-	if told != "" || err != nil {
-		return "", nil, told, err
+	if err != nil {
+		var refusal connectors.ActionRefusalError
+		if errors.As(err, &refusal) {
+			return "", nil, refusal.Text, nil
+		}
+		return "", nil, "", err
 	}
 	frozen, err := json.Marshal(args)
 	return card, frozen, "", err
@@ -352,11 +377,18 @@ func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ js
 // the call of a server that is not connected.
 func (m *Manager) removeCard(ctx context.Context, args connectorArguments, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 	var card string
-	told, err := m.on(ctx, args.Connector, func(c connectors.Connector) (string, error) {
+	_, err := m.on(ctx, args.Connector, func(c connectors.Connector) (connectors.Connector, error) {
 		card = "Remove " + c.Title + " — " + place(c)
-		return "", nil
+		return c, nil
 	})
-	return card, arguments, told, err
+	if err != nil {
+		var refusal connectors.ActionRefusalError
+		if errors.As(err, &refusal) {
+			return "", nil, refusal.Text, nil
+		}
+		return "", nil, "", err
+	}
+	return card, arguments, "", nil
 }
 
 // call calls the tool of the server of the connector with the arguments; a server that fails, or asks for a sign-in
@@ -374,8 +406,9 @@ func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool
 	case err != nil:
 		return tools.Result{}, err
 	case failed.Refused:
-		text, err := m.begin(ctx, connector)
-		text, err = unlessGone(connector.Name, text, err)
+		outcome, err := m.begin(ctx, connector)
+		outcome, err = unlessGoneOutcome(connector.Name, outcome, err)
+		text, err := m.formatOutcome(ctx, outcome, err)
 		return tools.Result{Content: text, IsError: true}, err
 	case failed.Occurred():
 		return tools.Result{Content: connector.Title + " did not answer: " + failed.Cause.Error(), IsError: true}, nil

@@ -10,6 +10,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
 
 // meanwhile are servers in memory that run removal before they open a session.
@@ -69,15 +70,17 @@ func TestPipelineAConnectorRemovedDuringARequestIsToldAsNotConnected(t *testing.
 			f := newFixture(t)
 			f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 			f.reach = meanwhile{f.servers, func() {
-				if got, err := f.manager.Remove(t.Context(), "srv"); err != nil {
+				if got, err := manager.RemoveText(t.Context(), f.manager, "srv"); err != nil {
 					t.Errorf("Remove(%q) = %q, %v; want no error", "srv", got, err)
 				}
 			}}
 			m := f.built(t, f.store, f.secrets, 16384)
-			action := m.Connect
+			action := func(ctx context.Context, name string) (string, error) { return manager.ConnectText(ctx, m, name) }
 			if c.connected {
 				f.keep(t, "srv", connectors.Free, "find")
-				action = func(ctx context.Context, name string) (string, error) { return m.SetTools(ctx, name, nil, "free") }
+				action = func(ctx context.Context, name string) (string, error) {
+					return manager.SetToolsText(ctx, m, name, nil, "free")
+				}
 			} else {
 				f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
 			}
@@ -101,7 +104,7 @@ func TestPipelineTheConnectorsAndTheirToolsAreListedByOneRead(t *testing.T) {
 	f.keep(t, "two", connectors.Free, "find")
 	lists := &atomic.Int32{}
 
-	got, err := f.built(t, removedOnceListed{f.store, "one", lists}, f.secrets, 16384).List(t.Context())
+	got, err := manager.ListText(t.Context(), f.built(t, removedOnceListed{f.store, "one", lists}, f.secrets, 16384))
 
 	want := "one — Title of one, https://one.test/mcp\n  find: free\ntwo — Title of two, https://two.test/mcp\n  find: free"
 	if err != nil || got != want || lists.Load() != 1 {
@@ -130,7 +133,7 @@ func TestPipelineAConnectorRemovedBeforeItsToolsAreSetIsToldAsNotConnected(t *te
 		f := newFixture(t)
 		f.keep(t, "srv", connectors.Asks, "find")
 
-		got, err := f.built(t, removedOnceRead{f.store}, f.secrets, 16384).SetTools(t.Context(), "srv", names, "free")
+		got, err := manager.SetToolsText(t.Context(), f.built(t, removedOnceRead{f.store}, f.secrets, 16384), "srv", names, "free")
 
 		if err != nil || got != gone {
 			t.Errorf("SetTools(%q, %q) = %q, %v; want %q, nil", "srv", names, got, err, gone)
@@ -143,7 +146,7 @@ func TestPipelineAConnectorRemovedTwiceAtOnceIsRemoved(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "find")
 
-	got, err := f.built(t, removedOnceRead{f.store}, f.secrets, 16384).Remove(t.Context(), "srv")
+	got, err := manager.RemoveText(t.Context(), f.built(t, removedOnceRead{f.store}, f.secrets, 16384), "srv")
 
 	if want := "Title of srv is removed."; err != nil || got != want {
 		t.Errorf("Remove(%q) of a connector removed meanwhile = %q, %v; want %q, nil", "srv", got, err, want)

@@ -37,6 +37,8 @@ type Manager struct {
 	config    Config
 	// notify gives the core a notice the model answers to the owner.
 	notify func(ctx context.Context, text string)
+	// sendClient sends the owner a message with a button that opens the client at a path.
+	sendClient func(ctx context.Context, text, label, path string)
 }
 
 // Config is how the manager connects the servers.
@@ -68,6 +70,8 @@ type Dependencies struct {
 	Return  connectors.Return
 	// Notify gives the core the end of a sign-in whose link the owner was given, as a notice.
 	Notify func(ctx context.Context, text string)
+	// SendClient sends the owner a message with a button that opens the client at a path.
+	SendClient func(ctx context.Context, text, label, path string)
 }
 
 // New returns the manager of the connectors built from d and configured by config.
@@ -76,7 +80,7 @@ func New(d Dependencies, config Config) *Manager {
 		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]*reading{}},
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
 		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
-		notify: d.Notify,
+		notify: d.Notify, sendClient: d.SendClient,
 	}
 }
 
@@ -101,25 +105,36 @@ func (m *Manager) Start(ctx context.Context) error {
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
-// whose name has it.
-func (m *Manager) Search(ctx context.Context, query string) (string, error) {
-	var lines []string
+// whose name has it, and any warning if the registry did not answer.
+func (m *Manager) Search(ctx context.Context, query string) ([]connectors.Offer, string, error) {
+	var offers []connectors.Offer
 	for _, f := range m.catalogue.featured {
 		_, err := m.store.Get(ctx, f.Name)
 		switch {
 		case errors.Is(err, connectors.ErrNotFound):
-			lines = append(lines, serverLine(f.Name, f.Title, f.Description))
+			var pkg string
+			if f.Package != nil {
+				pkg = place(f.Connector)
+			}
+			offers = append(offers, connectors.Offer{
+				Name:        f.Name,
+				Title:       f.Title,
+				Description: f.Description,
+				Package:     pkg,
+				NeedsKey:    len(asked(f.Headers)) > 0,
+				Checked:     true,
+			})
 		case err != nil:
-			return "", err
+			return nil, "", err
 		}
 	}
+	var warning string
 	if query != "" {
-		lines = append(lines, m.catalogue.search(ctx, query)...)
+		reg, w := m.catalogue.search(ctx, query)
+		offers = append(offers, reg...)
+		warning = w
 	}
-	if len(lines) == 0 {
-		return `Nothing found for "` + query + `".`, nil
-	}
-	return strings.Join(lines, "\n"), nil
+	return offers, warning, nil
 }
 
 // asked returns the headers the owner must fill: the required ones whose declared value is empty or has a
@@ -136,10 +151,13 @@ func asked(headers []connectors.Header) []connectors.Header {
 
 // Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
-func (m *Manager) Connect(ctx context.Context, server string) (string, error) {
+func (m *Manager) Connect(ctx context.Context, server string) (connectors.Outcome, error) {
 	r, err := m.connector(ctx, server)
-	if r.refused != "" || err != nil {
-		return r.refused, err
+	if err != nil {
+		return connectors.Outcome{}, err
+	}
+	if r.refused != "" {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: r.refused}
 	}
 	return m.connect(ctx, r.connector)
 }
@@ -182,40 +200,81 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 
 // connect connects the resolved connector c, which is not kept yet. When one of its name is kept, it goes on with that
 // one at the same address, and at another address says so.
-func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, error) {
+func (m *Manager) connect(ctx context.Context, c connectors.Connector) (connectors.Outcome, error) {
 	kept, err := m.store.Get(ctx, c.Name)
 	switch {
 	case errors.Is(err, connectors.ErrNotFound):
 		kept = c
 	case err != nil:
-		return "", err
+		return connectors.Outcome{}, err
 	case !same(kept, c):
-		return elsewhere(kept).Plain(), nil
+		return connectors.Outcome{Connector: kept, Text: elsewhere(kept).Plain()}, nil
 	}
-	text, err := m.finish(ctx, kept)
-	return unlessGone(c.Name, text, err)
+	outcome, err := m.finish(ctx, kept)
+	return unlessGoneOutcome(c.Name, outcome, err)
 }
 
-// on returns what action answers for the connector kept under name, read once, and that it is not connected when
-// none is kept under the name.
-func (m *Manager) on(ctx context.Context, name string, action func(c connectors.Connector) (string, error)) (string, error) {
-	var text string
+// Key keeps key as the value of the first waiting header of connector and finishes its connection.
+func (m *Manager) Key(ctx context.Context, connector, key string) (connectors.Outcome, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}
+	}
+	if err != nil {
+		return connectors.Outcome{}, err
+	}
+	keys, err := m.vault.keys(ctx, c)
+	if err != nil {
+		return connectors.Outcome{}, err
+	}
+	h, ok := waiting(c, keys)
+	if !ok {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}
+	}
+	keys[h.Name] = fill(h.Value, key)
+	if err := put(ctx, m.vault, secrets.Connector(c.ID), keys); err != nil {
+		if errors.Is(err, secrets.ErrNoConnector) {
+			return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}
+		}
+		return connectors.Outcome{}, err
+	}
+	outcome, err := m.finish(ctx, c)
+	return unlessGoneOutcome(c.Name, outcome, err)
+}
+
+// Refresh drops any cached session/listing for connector and finishes its connection again.
+func (m *Manager) Refresh(ctx context.Context, connector string) (connectors.Outcome, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: "No MCP server is connected as " + connector + "."}
+	}
+	if err != nil {
+		return connectors.Outcome{}, err
+	}
+	m.lists.drop(c.ID)
+	outcome, err := m.finish(ctx, c)
+	return unlessGoneOutcome(c.Name, outcome, err)
+}
+
+// unlessGoneOutcome turns ErrNotFound into a Refusal that no MCP server is connected as name.
+func unlessGoneOutcome(name string, outcome connectors.Outcome, err error) (connectors.Outcome, error) {
+	if errors.Is(err, connectors.ErrNotFound) {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: "No MCP server is connected as " + name + "."}
+	}
+	return outcome, err
+}
+
+// on returns what action answers for the connector kept under name, read once, and Refusal when none is kept.
+func (m *Manager) on(ctx context.Context, name string, action func(c connectors.Connector) (connectors.Connector, error)) (connectors.Connector, error) {
+	var out connectors.Connector
 	c, err := m.store.Get(ctx, name)
 	if err == nil {
-		text, err = action(c)
+		out, err = action(c)
 	}
-	return unlessGone(name, text, err)
-}
-
-// unlessGone returns text and err, the answer about the connector name and its error, unless the error is
-// connectors.ErrNotFound: the store keeps no such connector, or the action found its connector gone, removed
-// meanwhile whatever is kept under its name since. Then the answer is that it is not connected. This is the one
-// place that tells it.
-func unlessGone(name, text string, err error) (string, error) {
 	if errors.Is(err, connectors.ErrNotFound) {
-		return "No MCP server is connected as " + name + ".", nil
+		return connectors.Connector{}, connectors.ActionRefusalError{Text: "No MCP server is connected as " + name + "."}
 	}
-	return text, err
+	return out, err
 }
 
 // elsewhere returns the answer to a connection whose name the connector kept holds at another address.
@@ -257,62 +316,69 @@ func address(raw string) (reason string, ok bool) {
 // finish goes on with the connection of the connector c, kept or not: a connected one answers by its list, read as
 // every reader reads it; any other is kept and asked for the key of its first header that waits for one, or is
 // connected by the tools its server lists, read for the text of the connection in a session of its own.
-func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, error) {
+func (m *Manager) finish(ctx context.Context, c connectors.Connector) (connectors.Outcome, error) {
 	if c.Connected {
 		return m.again(ctx, c)
 	}
 	keys, err := m.vault.keys(ctx, c)
 	if err != nil {
-		return "", err
+		return connectors.Outcome{}, err
 	}
 	if h, ok := waiting(c, keys); ok {
-		_, told, err := m.keep(ctx, c)
-		if told != nil || err != nil {
-			return told.Plain(), err
+		kept, told, err := m.keep(ctx, c)
+		if err != nil {
+			return connectors.Outcome{}, err
 		}
-		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
-			c.Title, strings.TrimSuffix(cmp.Or(h.Description, h.Name), "."), c.Name), nil
+		if told != nil {
+			return connectors.Outcome{Connector: kept, Text: told.Plain()}, nil
+		}
+		desc := strings.TrimSuffix(cmp.Or(h.Description, h.Name), ".")
+		return connectors.Outcome{
+			Connector: kept,
+			State:     "waits for a key",
+			Asks:      desc,
+			Text:      fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>", c.Title, desc, c.Name),
+		}, nil
 	}
 	read, failed, err := m.read(ctx, c)
 	switch {
 	case err != nil:
-		return "", err
+		return connectors.Outcome{}, err
 	case failed.Refused:
 		return m.begin(ctx, c)
 	case failed.Occurred():
 		text, err := m.failed(ctx, c, said.Text{said.Theirs(c.Title), said.Ours(" did not connect: "), said.Theirs(failed.Cause.Error())})
-		return text.Plain(), err
+		return connectors.Outcome{Connector: c, Text: text.Plain()}, err
 	}
-	text, err := m.connected(ctx, c, read)
-	return text.Plain(), err
+	outcome, text, err := m.connected(ctx, c, read)
+	outcome.Text = text.Plain()
+	return outcome, err
 }
 
 // again answers the connection of the connected connector c: that it is connected, that its server did not answer its
 // listing, or, for a server that refused Duq, with the link of a sign-in.
-func (m *Manager) again(ctx context.Context, c connectors.Connector) (string, error) {
+func (m *Manager) again(ctx context.Context, c connectors.Connector) (connectors.Outcome, error) {
 	_, failed, err := m.listing(ctx, c)
 	switch {
 	case err != nil:
-		return "", err
+		return connectors.Outcome{}, err
 	case failed.Refused:
 		return m.begin(ctx, c)
 	case failed.Occurred():
-		return didNotAnswer(c, failed), nil
+		return connectors.Outcome{Connector: c, Text: didNotAnswer(c, failed)}, nil
 	}
-	return c.Title + " is already connected.", nil
+	return connectors.Outcome{Connector: c, State: "connected", Text: c.Title + " is already connected."}, nil
 }
 
 // connected keeps the connector c, unless it is kept, and marks it connected, which ends its sign-in, and returns the
-// text of the connection, which names the tools Duq offers of the definitions of its server without their
-// descriptions, then those it does not offer, each with why, or that its name is connected at another address.
-// Nothing of the tools is kept.
-func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said.Text, error) {
+// outcome and text of the connection.
+func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (connectors.Outcome, said.Text, error) {
 	c, told, err := m.keep(ctx, c)
 	if told != nil || err != nil {
-		return told, err
+		return connectors.Outcome{Connector: c}, told, err
 	}
 	if err := m.decisions.SetConnected(ctx, c); err != nil {
-		return nil, err
+		return connectors.Outcome{}, nil, err
 	}
 	chosen := choose(c, definitions)
 	tools := names(chosen.offered)
@@ -320,7 +386,9 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(tools)) + ": "),
 		said.Theirs(strings.Join(tools, ", ")), said.Ours("."),
 	}
+	leftTools := make([]connectors.LeftTool, 0, len(chosen.left))
 	for i, l := range chosen.left {
+		leftTools = append(leftTools, connectors.LeftTool{Name: l.name, Why: l.why})
 		before := ", "
 		if i == 0 {
 			before = "\nNot offered: "
@@ -331,7 +399,15 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 		text = append(text, said.Ours("."))
 	}
 	text = append(text, said.Ours("\nEvery tool asks the owner before it runs."))
-	return m.withTaken(ctx, c, text)
+	text, err = m.withTaken(ctx, c, text)
+	c.Connected = true
+	return connectors.Outcome{
+		Connector: c,
+		State:     "connected",
+		Text:      text.Plain(),
+		Tools:     tools,
+		Left:      leftTools,
+	}, text, err
 }
 
 // names returns the names of the definitions.
@@ -377,55 +453,51 @@ func (m *Manager) chosen(ctx context.Context, c connectors.Connector, tools []st
 
 // SetTools keeps the state as the owner's decision about the tools of the connector named in tools, each of which its
 // server lists, or about every tool its server lists when tools is empty.
-func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
-	return m.on(ctx, connector, func(c connectors.Connector) (string, error) {
+func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (connectors.Connector, int, error) {
+	var count int
+	c, err := m.on(ctx, connector, func(c connectors.Connector) (connectors.Connector, error) {
 		if !slices.Contains(connectors.States(), connectors.State(state)) {
-			return "There is no state " + state + ": a state is " + states() + ".", nil
+			return connectors.Connector{}, connectors.ActionRefusalError{Text: "There is no state " + state + ": a state is " + states() + "."}
 		}
-		listed, tools, told, err := m.chosen(ctx, c, tools)
-		if told != "" || err != nil {
-			return told, err
+		listed, chosenTools, told, err := m.chosen(ctx, c, tools)
+		if err != nil {
+			return connectors.Connector{}, err
 		}
-		for _, name := range tools {
+		if told != "" {
+			return connectors.Connector{}, connectors.ActionRefusalError{Text: told}
+		}
+		for _, name := range chosenTools {
 			if !slices.Contains(listed, name) {
-				return c.Title + " has no tool " + name + ".", nil
+				return connectors.Connector{}, connectors.ActionRefusalError{Text: c.Title + " has no tool " + name + "."}
 			}
 		}
-		return fmt.Sprintf("%s: %s set to %s.", c.Title, toolCount(len(tools)), state),
-			m.decisions.SetState(ctx, c, tools, connectors.State(state))
+		count = len(chosenTools)
+		return c, m.decisions.SetState(ctx, c, chosenTools, connectors.State(state))
 	})
+	return c, count, err
 }
 
 // Remove ends the sign-in under way of the connector, deletes the connector with the decisions about its tools and
 // with its secrets, as the one change of the store, and closes its held session.
-func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
-	return m.on(ctx, connector, func(c connectors.Connector) (string, error) {
+func (m *Manager) Remove(ctx context.Context, connector string) (connectors.Connector, error) {
+	return m.on(ctx, connector, func(c connectors.Connector) (connectors.Connector, error) {
 		m.signIns.end(connector)
 		err := m.store.Remove(ctx, c)
 		m.lists.drop(c.ID)
-		return c.Title + " is removed.", err
+		return c, err
 	})
 }
 
-// List returns every connector, from one read of the store, with the tools its server lists (read side-by-side),
-// their states for those Duq offers and why for those it does not, what a connector that is not connected waits for by
-// what is kept of it: a key, the sign-in whose link is kept, or nothing; and that the server of a connected one did
-// not answer its listing.
-func (m *Manager) List(ctx context.Context) (string, error) {
+// List returns every connector, from one read of the store, with its state, tools, and any listing error.
+func (m *Manager) List(ctx context.Context) ([]connectors.ConnectorStatus, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(list) == 0 {
-		return "No MCP server is connected.", nil
+		return nil, nil
 	}
-	type entry struct {
-		keys   map[string]string
-		listed choice
-		failed connectors.Failure
-		err    error
-	}
-	entries := make([]entry, len(list))
+	entries := make([]listEntry, len(list))
 	var wg sync.WaitGroup
 	for i, l := range list {
 		wg.Add(1)
@@ -437,36 +509,57 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 				return
 			}
 			listed, failed, err := m.listing(ctx, c)
-			entries[i] = entry{keys: keys, listed: listed, failed: failed, err: err}
+			entries[i] = listEntry{keys: keys, listed: listed, failed: failed, err: err}
 		}(i, l.Connector)
 	}
 	wg.Wait()
-	var lines []string
+	out := make([]connectors.ConnectorStatus, 0, len(list))
 	for i, l := range list {
-		e := entries[i]
-		if e.err != nil {
-			return "", e.err
+		if entries[i].err != nil {
+			return nil, entries[i].err
 		}
-		c := l.Connector
-		line := c.Name + " — " + c.Title + ", " + place(c)
-		if state := pending(c, e.keys); state != "" {
-			line += ", " + state
-		}
-		if e.failed.Occurred() {
-			line += ", did not answer: " + e.failed.Cause.Error()
-		}
-		lines = append(lines, line)
-		if values := taken(c, e.keys); values != "" {
-			lines = append(lines, "  takes by /key: "+values)
-		}
-		for _, t := range e.listed.offered {
-			lines = append(lines, "  "+t.Name+": "+string(decided(l.States, t.Name)))
-		}
-		for _, t := range e.listed.left {
-			lines = append(lines, "  "+t.name+": not offered, "+t.why)
-		}
+		out = append(out, m.connectorStatus(l, entries[i]))
 	}
-	return strings.Join(lines, "\n"), nil
+	return out, nil
+}
+
+type listEntry struct {
+	keys   map[string]string
+	listed choice
+	failed connectors.Failure
+	err    error
+}
+
+func (m *Manager) connectorStatus(l connectors.Listed, e listEntry) connectors.ConnectorStatus {
+	c := l.Connector
+	st := pending(c, e.keys)
+	var asks string
+	switch st {
+	case "waits for a key":
+		if h, ok := waiting(c, e.keys); ok {
+			asks = strings.TrimSuffix(cmp.Or(h.Description, h.Name), ".")
+		}
+	case "waits for a sign-in":
+		asks = c.SignIn
+	}
+	if st == "" && c.Connected {
+		st = "connected"
+	}
+	var errMsg string
+	if e.failed.Occurred() {
+		errMsg = e.failed.Cause.Error()
+	}
+	toolsOut := make([]connectors.ToolStatus, 0, len(e.listed.offered))
+	for _, t := range e.listed.offered {
+		toolsOut = append(toolsOut, connectors.ToolStatus{Name: t.Name, State: decided(l.States, t.Name)})
+	}
+	leftOut := make([]connectors.LeftTool, 0, len(e.listed.left))
+	for _, t := range e.listed.left {
+		leftOut = append(leftOut, connectors.LeftTool{Name: t.name, Why: t.why})
+	}
+	return connectors.ConnectorStatus{
+		Connector: c, State: st, Asks: asks, Taken: taken(c, e.keys), Error: errMsg, Tools: toolsOut, Left: leftOut,
+	}
 }
 
 // pending returns what the connector c, whose kept keys are keys, waits for: a key, the sign-in whose link is kept,

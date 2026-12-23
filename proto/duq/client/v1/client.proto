@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+package duq.client.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/client/v1;clientv1";
+
+// ClientService is the single interface through which every client reaches the core.
+service ClientService {
+  rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
+  rpc SearchConnectors(SearchConnectorsRequest) returns (SearchConnectorsResponse);
+  rpc Connect(ConnectRequest) returns (ConnectResponse);
+  rpc GiveKey(GiveKeyRequest) returns (GiveKeyResponse);
+  rpc SetTools(SetToolsRequest) returns (SetToolsResponse);
+  rpc RefreshConnector(RefreshConnectorRequest) returns (RefreshConnectorResponse);
+  rpc RemoveConnector(RemoveConnectorRequest) returns (RemoveConnectorResponse);
+  rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
+  rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+}
+
+message ListConnectorsRequest {}
+
+message ListConnectorsResponse {
+  repeated Connector connectors = 1;
+}
+
+message Connector {
+  string name = 1;
+  string title = 2;
+  string place = 3;
+  string state = 4;
+  string asks = 5;
+  string error = 6;
+  repeated Tool tools = 7;
+  repeated LeftTool left = 8;
+}
+
+message Tool {
+  string name = 1;
+  string state = 2;
+}
+
+message LeftTool {
+  string name = 1;
+  string why = 2;
+}
+
+message SearchConnectorsRequest {
+  string query = 1;
+}
+
+message SearchConnectorsResponse {
+  repeated Offer offers = 1;
+  string warning = 2;
+}
+
+message Offer {
+  string name = 1;
+  string title = 2;
+  string description = 3;
+  string package = 4;
+  bool needs_key = 5;
+  bool checked = 6;
+}
+
+message ConnectRequest {
+  string server = 1;
+}
+
+message ConnectResponse {
+  Outcome outcome = 1;
+}
+
+message GiveKeyRequest {
+  string connector = 1;
+  string key = 2;
+}
+
+message GiveKeyResponse {
+  Outcome outcome = 1;
+}
+
+message Outcome {
+  Connector connector = 1;
+  string state = 2;
+  string asks = 3;
+  string text = 4;
+}
+
+message SetToolsRequest {
+  string connector = 1;
+  repeated string tools = 2;
+  string state = 3;
+}
+
+message SetToolsResponse {
+  Connector connector = 1;
+}
+
+message RefreshConnectorRequest {
+  string connector = 1;
+}
+
+message RefreshConnectorResponse {
+  Outcome outcome = 1;
+}
+
+message RemoveConnectorRequest {
+  string connector = 1;
+}
+
+message RemoveConnectorResponse {
+  Connector connector = 1;
+}
+
+message GetEngineRequest {}
+
+message GetEngineResponse {
+  string current = 1;
+  repeated string names = 2;
+}
+
+message SwitchEngineRequest {
+  string name = 1;
+}
+
+message SwitchEngineResponse {}

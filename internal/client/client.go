@@ -1,0 +1,190 @@
+// Package client serves ClientService over ConnectRPC and checks every request's launch data.
+package client
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"connectrpc.com/connect"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	clientv1 "github.com/duq-ecosystem/duq/internal/gen/duq/client/v1"
+	"github.com/duq-ecosystem/duq/internal/gen/duq/client/v1/clientv1connect"
+)
+
+// ConnectorQueries are the read actions over MCP connectors.
+type ConnectorQueries interface {
+	List(ctx context.Context) ([]connectors.ConnectorStatus, error)
+	Search(ctx context.Context, query string) ([]connectors.Offer, string, error)
+}
+
+// ConnectorCommands are the mutating actions over MCP connectors.
+type ConnectorCommands interface {
+	Connect(ctx context.Context, server string) (connectors.Outcome, error)
+	Key(ctx context.Context, connector, key string) (connectors.Outcome, error)
+	SetTools(ctx context.Context, connector string, tools []string, state string) (connectors.Connector, int, error)
+	Refresh(ctx context.Context, connector string) (connectors.Outcome, error)
+	Remove(ctx context.Context, connector string) (connectors.Connector, error)
+}
+
+// EngineActions are the domain actions over the active engine.
+type EngineActions interface {
+	Current() (string, []string)
+	Switch(ctx context.Context, requestID, engine string) error
+}
+
+// Handler returns the ConnectRPC path prefix and HTTP handler for ClientService, authenticating every call with check.
+func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
+	interceptor := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			if err := check(ctx, req.Header().Get("Authorization")); err != nil {
+				return nil, connect.NewError(connect.CodeUnauthenticated, err)
+			}
+			return next(ctx, req)
+		}
+	})
+	return clientv1connect.NewClientServiceHandler(&service{queries: q, commands: c, engines: e}, connect.WithInterceptors(interceptor))
+}
+
+type service struct {
+	queries  ConnectorQueries
+	commands ConnectorCommands
+	engines  EngineActions
+}
+
+func (s *service) ListConnectors(ctx context.Context, _ *connect.Request[clientv1.ListConnectorsRequest]) (*connect.Response[clientv1.ListConnectorsResponse], error) {
+	list, err := s.queries.List(ctx)
+	if err != nil {
+		return nil, toError(err)
+	}
+	out := make([]*clientv1.Connector, 0, len(list))
+	for _, item := range list {
+		out = append(out, toProtoConnector(item))
+	}
+	return connect.NewResponse(&clientv1.ListConnectorsResponse{Connectors: out}), nil
+}
+
+func (s *service) SearchConnectors(ctx context.Context, req *connect.Request[clientv1.SearchConnectorsRequest]) (*connect.Response[clientv1.SearchConnectorsResponse], error) {
+	offers, warning, err := s.queries.Search(ctx, req.Msg.GetQuery())
+	if err != nil {
+		return nil, toError(err)
+	}
+	out := make([]*clientv1.Offer, 0, len(offers))
+	for _, o := range offers {
+		out = append(out, &clientv1.Offer{
+			Name:        o.Name,
+			Title:       o.Title,
+			Description: o.Description,
+			Package:     o.Package,
+			NeedsKey:    o.NeedsKey,
+			Checked:     o.Checked,
+		})
+	}
+	return connect.NewResponse(&clientv1.SearchConnectorsResponse{Offers: out, Warning: warning}), nil
+}
+
+func (s *service) Connect(ctx context.Context, req *connect.Request[clientv1.ConnectRequest]) (*connect.Response[clientv1.ConnectResponse], error) {
+	outcome, err := s.commands.Connect(ctx, req.Msg.GetServer())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.ConnectResponse{Outcome: toProtoOutcome(outcome)}), nil
+}
+
+func (s *service) GiveKey(ctx context.Context, req *connect.Request[clientv1.GiveKeyRequest]) (*connect.Response[clientv1.GiveKeyResponse], error) {
+	outcome, err := s.commands.Key(ctx, req.Msg.GetConnector(), req.Msg.GetKey())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.GiveKeyResponse{Outcome: toProtoOutcome(outcome)}), nil
+}
+
+func (s *service) SetTools(ctx context.Context, req *connect.Request[clientv1.SetToolsRequest]) (*connect.Response[clientv1.SetToolsResponse], error) {
+	c, _, err := s.commands.SetTools(ctx, req.Msg.GetConnector(), req.Msg.GetTools(), req.Msg.GetState())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.SetToolsResponse{Connector: toProtoBaseConnector(c)}), nil
+}
+
+func (s *service) RefreshConnector(ctx context.Context, req *connect.Request[clientv1.RefreshConnectorRequest]) (*connect.Response[clientv1.RefreshConnectorResponse], error) {
+	outcome, err := s.commands.Refresh(ctx, req.Msg.GetConnector())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.RefreshConnectorResponse{Outcome: toProtoOutcome(outcome)}), nil
+}
+
+func (s *service) RemoveConnector(ctx context.Context, req *connect.Request[clientv1.RemoveConnectorRequest]) (*connect.Response[clientv1.RemoveConnectorResponse], error) {
+	c, err := s.commands.Remove(ctx, req.Msg.GetConnector())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.RemoveConnectorResponse{Connector: toProtoBaseConnector(c)}), nil
+}
+
+func (s *service) GetEngine(_ context.Context, _ *connect.Request[clientv1.GetEngineRequest]) (*connect.Response[clientv1.GetEngineResponse], error) {
+	current, names := s.engines.Current()
+	return connect.NewResponse(&clientv1.GetEngineResponse{Current: current, Names: names}), nil
+}
+
+func (s *service) SwitchEngine(ctx context.Context, req *connect.Request[clientv1.SwitchEngineRequest]) (*connect.Response[clientv1.SwitchEngineResponse], error) {
+	if err := s.engines.Switch(ctx, "client:"+req.Msg.GetName(), req.Msg.GetName()); err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.SwitchEngineResponse{}), nil
+}
+
+func toError(err error) error {
+	var refusal connectors.ActionRefusalError
+	if errors.As(err, &refusal) {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	return connect.NewError(connect.CodeInternal, err)
+}
+
+func placeOf(c connectors.Connector) string {
+	if c.Package != nil {
+		return c.Package.Identifier
+	}
+	return c.URL
+}
+
+func toProtoBaseConnector(c connectors.Connector) *clientv1.Connector {
+	return &clientv1.Connector{
+		Name:  c.Name,
+		Title: c.Title,
+		Place: placeOf(c),
+	}
+}
+
+func toProtoConnector(s connectors.ConnectorStatus) *clientv1.Connector {
+	toolsOut := make([]*clientv1.Tool, 0, len(s.Tools))
+	for _, t := range s.Tools {
+		toolsOut = append(toolsOut, &clientv1.Tool{Name: t.Name, State: string(t.State)})
+	}
+	leftOut := make([]*clientv1.LeftTool, 0, len(s.Left))
+	for _, l := range s.Left {
+		leftOut = append(leftOut, &clientv1.LeftTool{Name: l.Name, Why: l.Why})
+	}
+	return &clientv1.Connector{
+		Name:  s.Connector.Name,
+		Title: s.Connector.Title,
+		Place: placeOf(s.Connector),
+		State: s.State,
+		Asks:  s.Asks,
+		Error: s.Error,
+		Tools: toolsOut,
+		Left:  leftOut,
+	}
+}
+
+func toProtoOutcome(o connectors.Outcome) *clientv1.Outcome {
+	return &clientv1.Outcome{
+		Connector: toProtoBaseConnector(o.Connector),
+		State:     o.State,
+		Asks:      o.Asks,
+		Text:      o.Text,
+	}
+}

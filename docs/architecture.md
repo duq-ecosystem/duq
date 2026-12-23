@@ -182,12 +182,16 @@ connects to Duq by MCP or by A2A.
   behind the port `secrets`; adding a channel, a node or a key adds an adapter or a row, never a process.
 - **A-25** Real-time audio pacing, VAD, Smart Turn, and speech ONNX models stay in P-7 (`duq-voice`); P-1 keeps the
   single-turn Postgres ledger (`events`), paired node registry (`nodes`), and owner approval gate (`A-12`).
+- **A-26** Every client reaches the core only through `ClientService` (`proto/duq/client/v1`), served directly over
+  HTTPS by the core via `certmagic` (Let's Encrypt TLS-ALPN-01 on `DUQ_CLIENT_PORT`, `shortlived` profile for IP
+  origins). A chat command, a model's tool, and a handler of `ClientService` call the same action and hold no logic of
+  their own.
 
 ## Stack
 
 | Concern | Choice |
 |---|---|
-| Language | Go |
+| Language | Go (core, node), TypeScript + Preact (Mini App in `web/`) |
 | Database | Postgres 18 |
 | Messages | Protobuf, checked by Buf |
 | Specs | OpenSpec, schema `spec-driven` |

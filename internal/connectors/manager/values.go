@@ -83,6 +83,7 @@ func (m *Manager) given(ctx context.Context, c connectors.Connector, value strin
 		c.SignIn = ""
 	}
 	m.lists.drop(c.ID)
-	text, err := m.finish(ctx, c)
+	outcome, err := m.finish(ctx, c)
+	text, err := m.formatOutcome(ctx, outcome, err)
 	return c.Title + " is given " + value + ".\n" + text, err
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -50,7 +51,7 @@ func TestPipelineTheSearchNamesThePackage(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, published("notes", npm(connectors.Header{Name: "NOTES_KEY", Required: true})))
 
-	got, err := f.manager.Search(t.Context(), "notes")
+	got, err := manager.SearchText(t.Context(), f.manager, "notes")
 
 	want := shippedLines + "\nio.example/notes — Notes: About notes (runs beside Duq: npm @example/notes 1.2.0) (needs a key) (not checked by Duq)"
 	if err != nil || got != want {
@@ -110,7 +111,7 @@ func TestPipelineAPackageDuqCannotRunIsNotOffered(t *testing.T) {
 	folder.Arguments = []connectors.Argument{{Required: true}}
 	f := newFixture(t, published("a", bundle), published("b", image), published("c", remote), published("d", folder))
 
-	if got, err := f.manager.Search(t.Context(), "io.example"); err != nil || got != shippedLines {
+	if got, err := manager.SearchText(t.Context(), f.manager, "io.example"); err != nil || got != shippedLines {
 		t.Errorf("Search(io.example) = %q, %v; want the shipped servers alone", got, err)
 	}
 }
@@ -152,7 +153,7 @@ func TestPipelineTheListNamesThePackageOfAPackageServer(t *testing.T) {
 	f.serve()
 	f.connect(t)
 
-	got, err := f.manager.List(t.Context())
+	got, err := manager.ListText(t.Context(), f.manager)
 
 	if want := "notes — Notes, runs beside Duq: npm @example/notes 1.2.0"; err != nil || got != want {
 		t.Errorf("List() = %q, %v; want %q", got, err, want)
@@ -193,7 +194,7 @@ func TestPipelineAPackageWhoseProcessEndedIsStartedAgain(t *testing.T) {
 	if err != nil || got.Content != "done" || f.servers.Opened("") != before+1 {
 		t.Errorf("Call(find) after the end = %+v, %v in %d sessions; want done in one more than %d", got, err, f.servers.Opened(""), before)
 	}
-	if _, err := f.manager.Remove(t.Context(), "notes"); err != nil || f.servers.Sessions("") != 0 {
+	if _, err := manager.RemoveText(t.Context(), f.manager, "notes"); err != nil || f.servers.Sessions("") != 0 {
 		t.Errorf("Remove(notes) = %v and leaves %d sessions; want none", err, f.servers.Sessions(""))
 	}
 }

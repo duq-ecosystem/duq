@@ -9,6 +9,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 )
 
 // optional returns the header name that a server declares with value and does not require.
@@ -96,7 +97,7 @@ func TestPipelineAValueGivenWhileASignInIsUnderWayEndsTheSignIn(t *testing.T) {
 		f.add(t, connectors.Connector{
 			Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP, Headers: []connectors.Header{optional("X-Key", "")},
 		})
-		if got, err := f.manager.Connect(t.Context(), "srv-test"); err != nil || got != asking {
+		if got, err := manager.ConnectText(t.Context(), f.manager, "srv-test"); err != nil || got != asking {
 			t.Fatalf("Connect(srv-test) = %q, %v; want %q, nil", got, err, asking)
 		}
 		f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find")})

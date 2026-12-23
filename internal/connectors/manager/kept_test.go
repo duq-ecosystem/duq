@@ -41,7 +41,7 @@ func TestPipelineASignInThatBeganIsKeptWhenItsLinkIsGiven(t *testing.T) {
 		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
 		linked := make(chan string)
 		go func() {
-			got, err := m.Connect(t.Context(), signing)
+			got, err := manager.ConnectText(t.Context(), m, signing)
 			linked <- fmt.Sprint(got, err)
 		}()
 		<-held.state
@@ -82,7 +82,7 @@ func TestPipelineAStoreThatCannotKeepThatASignInBeganGivesNoLink(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
 
-		got, err := f.built(t, brokenWrites{Store: f.store}, f.secrets, 16384).Connect(t.Context(), signing)
+		got, err := manager.ConnectText(t.Context(), f.built(t, brokenWrites{Store: f.store}, f.secrets, 16384), signing)
 
 		if !errors.Is(err, errBroken) || got != "" {
 			t.Errorf("Connect(%q) over a store that keeps nothing = %q, %v; want no text and %v", signing, got, err, errBroken)
@@ -102,7 +102,7 @@ func TestPipelineASignInThatConnectedTheServerIsEndedWithItsTools(t *testing.T) 
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+		if got, err := manager.ConnectText(t.Context(), f.manager, signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
@@ -123,7 +123,7 @@ func TestPipelineASignInThatFailedAfterItsLinkIsEndedAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+		if got, err := manager.ConnectText(t.Context(), f.manager, signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
@@ -175,7 +175,7 @@ func TestPipelineASignInThatSucceededAsTheCoreStoppedIsKeptAndTold(t *testing.T)
 		release := make(chan struct{})
 		f.reach = lingering{Servers: f.servers, release: release}
 		m := f.built(t, f.store, f.secrets, 16384)
-		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
+		if got, err := manager.ConnectText(t.Context(), m, signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
@@ -233,7 +233,7 @@ func TestPipelineTheCoresStopLeavesASignInBegunAndTellsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
+		if got, err := manager.ConnectText(t.Context(), f.manager, signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
@@ -274,11 +274,11 @@ func TestPipelineANewServerThatFailsWasNeverKept(t *testing.T) {
 		writes := &atomic.Int32{}
 		m := f.built(t, countedWrites{Store: f.store, writes: writes}, f.secrets, 16384)
 
-		failed, err := m.Connect(t.Context(), "https://fails.test/mcp")
+		failed, err := manager.ConnectText(t.Context(), m, "https://fails.test/mcp")
 		if want := "fails.test did not connect: "; err != nil || !strings.HasPrefix(failed, want) {
 			t.Errorf("Connect(%q) = %q, %v; want a text that begins with %q, nil", "https://fails.test/mcp", failed, err, want)
 		}
-		refused, err := m.Connect(t.Context(), signing)
+		refused, err := manager.ConnectText(t.Context(), m, signing)
 		if want := "srv.test did not sign in: "; err != nil || !strings.HasPrefix(refused, want) {
 			t.Errorf("Connect(%q) = %q, %v; want a text that begins with %q, nil", signing, refused, err, want)
 		}
@@ -299,7 +299,7 @@ func TestPipelineANewServerIsKeptAfterItAnswered(t *testing.T) {
 		}
 	}}
 
-	if got, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), "https://srv.test/mcp"); err != nil {
+	if got, err := manager.ConnectText(t.Context(), f.built(t, f.store, f.secrets, 16384), "https://srv.test/mcp"); err != nil {
 		t.Fatalf("Connect(%q) = %q, %v; want no error", "https://srv.test/mcp", got, err)
 	}
 

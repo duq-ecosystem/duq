@@ -65,6 +65,8 @@ type Parts struct {
 	Version   Version
 	// DefaultChannel is the name of the channel of Channels the owner is greeted in and shown approvals in.
 	DefaultChannel string
+	// ClientOrigin is the HTTPS origin of the client (Mini App), set as the chat menu button when non-empty.
+	ClientOrigin string
 	// Commands are the commands of the core the agent runs; no two have one name.
 	Commands []command.Command
 	Channels []channel.Channel
@@ -178,6 +180,13 @@ func (a *Agent) Start(ctx context.Context) error {
 	}
 	if err := a.showMenu(ctx); err != nil {
 		return err
+	}
+	if a.parts.ClientOrigin != "" {
+		if clients, ok := a.channels[a.parts.DefaultChannel].(channel.Clients); ok {
+			if err := clients.SetClient(ctx, accounts[i].Address, "Duq", a.parts.ClientOrigin); err != nil {
+				return fmt.Errorf("the client menu of the channel %s: %w", a.parts.DefaultChannel, err)
+			}
+		}
 	}
 	a.ledger.answers.Store(true)
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
