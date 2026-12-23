@@ -71,10 +71,7 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 		return nil, nil
 	}
 	journaled := []string{words[0]}
-	_, err := m.on(ctx, words[0], func(c connectors.Connector, found bool) (string, error) {
-		if !found {
-			return "", nil
-		}
+	_, err := m.on(ctx, words[0], func(c connectors.Connector) (string, error) {
 		keys, err := m.vault.keys(ctx, c)
 		if err != nil {
 			return "", err
@@ -98,9 +95,9 @@ func (m *Manager) keyCommand(ctx context.Context, words []string) (string, error
 	case 1:
 		return nothingAsks, nil
 	case 2:
-		return m.on(ctx, words[0], func(c connectors.Connector, found bool) (string, error) {
-			if !found || c.ID != words[1] {
-				return notConnected(words[0]), nil
+		return m.on(ctx, words[0], func(c connectors.Connector) (string, error) {
+			if c.ID != words[1] {
+				return "", connectors.ErrNotFound
 			}
 			return m.finish(ctx, c)
 		})

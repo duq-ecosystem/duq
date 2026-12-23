@@ -179,28 +179,37 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 // connect connects the resolved connector c, which is not kept yet. When one of its name is kept, it goes on with that
 // one at the same address, and at another address says so.
 func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, error) {
-	return m.on(ctx, c.Name, func(kept connectors.Connector, found bool) (string, error) {
-		switch {
-		case !found:
-			return m.finish(ctx, c)
-		case kept.URL != c.URL:
-			return elsewhere(kept).Plain(), nil
-		}
-		return m.finish(ctx, kept)
-	})
+	kept, err := m.store.Get(ctx, c.Name)
+	switch {
+	case errors.Is(err, connectors.ErrNotFound):
+		kept = c
+	case err != nil:
+		return "", err
+	case kept.URL != c.URL:
+		return elsewhere(kept).Plain(), nil
+	}
+	text, err := m.finish(ctx, kept)
+	return unlessGone(c.Name, text, err)
 }
 
-// on returns what action answers for the connector kept under name, read once, or for none when found is false. An
-// action that finds its connector gone, which the store tells by connectors.ErrNotFound, answers that it is not
-// connected: it was removed meanwhile, whatever is kept under its name since.
-func (m *Manager) on(ctx context.Context, name string, action func(c connectors.Connector, found bool) (string, error)) (string, error) {
+// on returns what action answers for the connector kept under name, read once, and that it is not connected when
+// none is kept under the name.
+func (m *Manager) on(ctx context.Context, name string, action func(c connectors.Connector) (string, error)) (string, error) {
+	var text string
 	c, err := m.store.Get(ctx, name)
-	if err != nil && !errors.Is(err, connectors.ErrNotFound) {
-		return "", err
+	if err == nil {
+		text, err = action(c)
 	}
-	text, err := action(c, err == nil)
+	return unlessGone(name, text, err)
+}
+
+// unlessGone returns text and err, the answer about the connector name and its error, unless the error is
+// connectors.ErrNotFound: the store keeps no such connector, or the action found its connector gone, removed
+// meanwhile whatever is kept under its name since. Then the answer is that it is not connected. This is the one
+// place that tells it.
+func unlessGone(name, text string, err error) (string, error) {
 	if errors.Is(err, connectors.ErrNotFound) {
-		return notConnected(name), nil
+		return "No MCP server is connected as " + name + ".", nil
 	}
 	return text, err
 }
@@ -364,11 +373,8 @@ func (m *Manager) chosen(ctx context.Context, c connectors.Connector, tools []st
 // SetTools keeps the state as the owner's decision about the tools of the connector named in tools, each of which its
 // server lists, or about every tool its server lists when tools is empty.
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
-	return m.on(ctx, connector, func(c connectors.Connector, found bool) (string, error) {
-		switch {
-		case !found:
-			return notConnected(connector), nil
-		case !slices.Contains(connectors.States(), connectors.State(state)):
+	return m.on(ctx, connector, func(c connectors.Connector) (string, error) {
+		if !slices.Contains(connectors.States(), connectors.State(state)) {
 			return "There is no state " + state + ": a state is " + states() + ".", nil
 		}
 		listed, tools, told, err := m.chosen(ctx, c, tools)
@@ -388,10 +394,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 // Remove ends the sign-in under way of the connector, deletes its secrets, then the connector with the decisions about
 // its tools, and closes its held list: a removal that failed after the secrets is finished by the next.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
-	return m.on(ctx, connector, func(c connectors.Connector, found bool) (string, error) {
-		if !found {
-			return notConnected(connector), nil
-		}
+	return m.on(ctx, connector, func(c connectors.Connector) (string, error) {
 		m.signIns.end(connector)
 		err := m.vault.remove(ctx, c)
 		m.lists.drop(c.ID)
