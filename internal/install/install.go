@@ -131,7 +131,7 @@ func configure(ctx context.Context, o Options) (configured, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return configured{}, err
 	}
-	c := newConfiguration(existing, o.Env)
+	c := resolve(existing, o.Env)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := refuseTakenProject(ctx, o, c.value(keyProjectName)); err != nil {
 			return configured{}, err
@@ -151,11 +151,11 @@ func configure(ctx context.Context, o Options) (configured, error) {
 	if err := installRuntime(ctx, o, c, adapter); err != nil {
 		return configured{}, err
 	}
-	text := c.text(adapter)
 	if err := replace(filepath.Join(o.Dir, "compose.yaml"), deploy.Compose); err != nil {
 		return configured{}, err
 	}
-	return configured{values: parseEnv(text), engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), text)
+	values := c.variables(adapter)
+	return configured{values: values, engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), envText(values))
 }
 
 // statuses is what the installer need not do: kept, a credential of the default channel need not be handed; owned, an
@@ -228,7 +228,7 @@ func signInEngine(ctx context.Context, o Options, service string, signedIn bool)
 // the channels that implement the pairing and for the engine, and generates the database
 // password, the key of the store and the node's key.
 func find(ctx context.Context, o Options, c configuration) error {
-	if _, ok := c.current(keyDefaultChannel); !ok {
+	if _, ok := c.values[keyDefaultChannel]; !ok {
 		name, err := choose(ctx, o.Screen, "Channel", o.Channels, func(a channeladapter.Adapter) (string, bool) {
 			if a.Install == nil {
 				return "", false
@@ -238,20 +238,20 @@ func find(ctx context.Context, o Options, c configuration) error {
 		if err != nil {
 			return err
 		}
-		c.found[keyDefaultChannel] = name
+		c.values[keyDefaultChannel] = name
 	}
-	if _, ok := c.current(keyEngine); !ok {
+	if _, ok := c.values[keyEngine]; !ok {
 		name, err := choose(ctx, o.Screen, "Engine", o.Engines, func(a engineadapter.Adapter) (string, bool) {
 			return a.Setup.Description, true
 		})
 		if err != nil {
 			return err
 		}
-		c.found[keyEngine] = name
+		c.values[keyEngine] = name
 	}
 	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: o.StoreKeySize, keyNodeKey: nodes.KeyDigits / 2} {
-		if _, ok := c.current(key); !ok {
-			c.found[key] = random(n)
+		if _, ok := c.values[key]; !ok {
+			c.values[key] = random(n)
 		}
 	}
 	return nil
