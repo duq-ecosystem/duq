@@ -43,13 +43,12 @@ func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connecto
 // error of the fetch of such a session.
 var errSignIn = errors.New("the server asks for a sign-in")
 
-// handler returns the SDK's handler of the sign-in o of a session in ctx, whose exchanges outside notes: it starts
-// from the kept grant, signs in by fetch, and keeps a grant it is given or renews. A session without a fetch does not
+// handler returns the SDK's handler of the sign-in o of a session that lasts as long as ctx, which asks the
+// authorization server through authClient: it starts from the kept grant, signs in by fetch, and keeps a grant it is given or renews. A session without a fetch does not
 // sign in: asked for a code, it fails. The SDK asks for a code again within the session after a fetch that failed, as
 // it falls back from server/discover to initialize: fetch is asked once, and its error is the answer to every later
 // ask. An error of fetch is Duq's own, but the authorization server's connectors.RefusalError.
-func (c *Client) handler(ctx context.Context, outside *seen, o *connectors.OAuth, fetch connectors.Fetch) (*auth.AuthorizationCodeHandler, error) {
-	authClient := &http.Client{Transport: outside}
+func handler(ctx context.Context, authClient *http.Client, o *connectors.OAuth, fetch connectors.Fetch) (*auth.AuthorizationCodeHandler, error) {
 	var failed error
 	config := &auth.AuthorizationCodeHandlerConfig{
 		ClientIDMetadataDocumentConfig: &auth.ClientIDMetadataDocumentConfig{URL: o.Client.ClientID},
@@ -172,11 +171,11 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 		g.Token, k.token = token, token
 		return g.raw()
 	})
-	if err != nil && theirs == nil {
-		err = own{err}
+	switch {
+	case err == nil:
+		return k.token, nil
+	case theirs == nil:
+		return nil, own{err}
 	}
-	if err != nil {
-		return nil, err
-	}
-	return k.token, nil
+	return nil, asked{err}
 }

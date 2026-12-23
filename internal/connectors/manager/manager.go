@@ -74,7 +74,7 @@ type Dependencies struct {
 // New returns the manager of the connectors built from d and configured by config.
 func New(d Dependencies, config Config) *Manager {
 	return &Manager{
-		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]reading{}},
+		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]*reading{}},
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
 		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
@@ -253,7 +253,7 @@ func address(raw string) (reason string, ok bool) {
 
 // finish goes on with the connection of the connector c, kept or not: a connected one answers by its list, read as
 // every reader reads it; any other is kept and asked for the key of its first header that waits for one, or is
-// connected by the tools its server lists, read for the text of the connection and not held.
+// connected by the tools its server lists, read for the text of the connection in a session of its own.
 func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, error) {
 	if c.Connected {
 		return m.again(ctx, c)
@@ -279,8 +279,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case failed.Occurred():
 		return c.Title + " did not connect: " + failed.Cause.Error(), nil
 	}
-	read.Close()
-	text, err := m.connected(ctx, c, read.Tools)
+	text, err := m.connected(ctx, c, read)
 	return text.Plain(), err
 }
 
@@ -393,7 +392,7 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 }
 
 // Remove ends the sign-in under way of the connector, deletes the connector with the decisions about its tools and
-// with its secrets, as the one change of the store, and closes its held list.
+// with its secrets, as the one change of the store, and closes its held session.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	return m.on(ctx, connector, func(c connectors.Connector) (string, error) {
 		m.signIns.end(connector)

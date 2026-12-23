@@ -39,21 +39,22 @@ type Request struct {
 	Arguments json.RawMessage
 }
 
-// Servers are the MCP servers in memory by their address, the requests they were sent, and the listings of each that
-// are heard: returned and not closed.
+// Servers are the MCP servers in memory by their address, the requests they were sent, a refused opening among them,
+// and the sessions of each: those that are open, and the number opened.
 type Servers struct {
 	mu       sync.Mutex
 	servers  map[string]Server
 	requests []Request
 	signIns  int
-	heard    map[string][]chan struct{}
+	open     map[string][]*session
+	opened   map[string]int
 }
 
 var _ connectors.Servers = (*Servers)(nil)
 
 // NewServers returns servers in memory with none at any address.
 func NewServers() *Servers {
-	return &Servers{servers: map[string]Server{}, heard: map[string][]chan struct{}{}}
+	return &Servers{servers: map[string]Server{}, open: map[string][]*session{}, opened: map[string]int{}}
 }
 
 // Serve has the address answer as the server.
@@ -75,67 +76,140 @@ func (s *Servers) request(r Request) (Server, connectors.Failure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.requests = append(s.requests, r)
-	server, ok := s.servers[r.Server.URL]
+	return s.at(r.Server.URL)
+}
+
+// at returns the server at the address, or the failure of an address without one. The caller holds mu.
+func (s *Servers) at(address string) (Server, connectors.Failure) {
+	server, ok := s.servers[address]
 	if !ok {
-		return Server{}, connectors.Failure{Cause: fmt.Errorf("no server at %s", r.Server.URL)}
+		return Server{}, connectors.Failure{Cause: fmt.Errorf("no server at %s", address)}
 	}
 	return server, connectors.Failure{}
 }
 
-// answer keeps the request r and returns the server at its address, or its failure, or the error of its renewal.
-func (s *Servers) answer(ctx context.Context, r Request) (Server, connectors.Failure, error) {
-	server, failed := s.request(r)
+// Open opens a session with the server at the address of srv. A server that fails, and an address without a server,
+// fail the opening, which is kept as a request without a tool; an opening that is answered is no request.
+func (s *Servers) Open(_ context.Context, srv connectors.Server) (connectors.Session, connectors.Failure, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	server, failed := s.at(srv.URL)
 	if !failed.Occurred() {
 		failed = server.Failure
 	}
 	if failed.Occurred() {
-		return Server{}, failed, nil
+		s.requests = append(s.requests, Request{Server: srv})
+		return nil, failed, nil
 	}
-	if server.Renews {
-		err := r.Server.OAuth.Grants.Renew(ctx, func(kept json.RawMessage) (json.RawMessage, error) { return kept, nil })
+	out := &session{servers: s, server: srv, changed: make(chan struct{}), ended: make(chan struct{})}
+	s.open[srv.URL] = append(s.open[srv.URL], out)
+	s.opened[srv.URL]++
+	return out, connectors.Failure{}, nil
+}
+
+// Change has the server at the address say, in every open session of it, that its list changed.
+func (s *Servers) Change(address string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.open[address] {
+		close(o.changed)
+		o.changed = make(chan struct{})
+	}
+}
+
+// End has the server at the address end every open session of it.
+func (s *Servers) End(address string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.open[address] {
+		o.end()
+	}
+}
+
+// Sessions returns the number of the sessions of the address that are open: opened and not closed.
+func (s *Servers) Sessions(address string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.open[address])
+}
+
+// Opened returns the number of the sessions of the address that were opened.
+func (s *Servers) Opened(address string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.opened[address]
+}
+
+// session is a session with a server in memory, as Duq reaches it. The mu of its servers guards changed.
+type session struct {
+	servers *Servers
+	server  connectors.Server
+	changed chan struct{}
+	ended   chan struct{}
+	once    sync.Once
+}
+
+var _ connectors.Session = (*session)(nil)
+
+// errEnded is the cause of the failure of a request in a session that ended.
+var errEnded = errors.New("the session ended")
+
+// answer keeps the request of the tool, or of the list for none, and returns the server at the session's address, or
+// its failure, or the error of its renewal. An ended session answers none, and a refusal ends the session.
+func (o *session) answer(ctx context.Context, tool string, arguments json.RawMessage) (Server, connectors.Failure, error) {
+	server, failed := o.servers.request(Request{Server: o.server, Tool: tool, Arguments: arguments})
+	select {
+	case <-o.ended:
+		return Server{}, connectors.Failure{Cause: errEnded}, nil
+	default:
+	}
+	if !failed.Occurred() {
+		failed = server.Failure
+	}
+	switch {
+	case failed.Refused:
+		o.end()
+		return Server{}, failed, nil
+	case failed.Occurred():
+		return Server{}, failed, nil
+	case server.Renews:
+		err := o.server.OAuth.Grants.Renew(ctx, func(kept json.RawMessage) (json.RawMessage, error) { return kept, nil })
 		return server, failed, err
 	}
 	return server, failed, nil
 }
 
-// Tools returns the listing of the server, heard until its Close, or the server's failure or error.
-func (s *Servers) Tools(ctx context.Context, srv connectors.Server) (connectors.Listing, connectors.Failure, error) {
-	server, failed, err := s.answer(ctx, Request{Server: srv})
-	if failed.Occurred() || err != nil {
-		return connectors.Listing{}, failed, err
-	}
-	changed := make(chan struct{})
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.heard[srv.URL] = append(s.heard[srv.URL], changed)
-	return connectors.Listing{Tools: server.Tools, Changed: changed, Close: func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.heard[srv.URL] = slices.DeleteFunc(s.heard[srv.URL], func(c chan struct{}) bool { return c == changed })
-	}}, failed, nil
-}
-
-// Change has the server at the address say, to every listing of it that is heard, that its list changed.
-func (s *Servers) Change(address string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, changed := range s.heard[address] {
-		close(changed)
-	}
-	s.heard[address] = nil
-}
-
-// Heard returns the number of the listings of the address that are heard.
-func (s *Servers) Heard(address string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.heard[address])
+// Tools returns the tools of the server, or the server's failure or error.
+func (o *session) Tools(ctx context.Context) ([]connectors.Definition, connectors.Failure, error) {
+	server, failed, err := o.answer(ctx, "", nil)
+	return server.Tools, failed, err
 }
 
 // Call returns the result of the server, or its failure or error.
-func (s *Servers) Call(ctx context.Context, srv connectors.Server, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
-	server, failed, err := s.answer(ctx, Request{Server: srv, Tool: tool, Arguments: arguments})
+func (o *session) Call(ctx context.Context, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
+	server, failed, err := o.answer(ctx, tool, arguments)
 	return server.Result, failed, err
+}
+
+// Changed returns the channel the server's next word that its list changed closes.
+func (o *session) Changed() <-chan struct{} {
+	o.servers.mu.Lock()
+	defer o.servers.mu.Unlock()
+	return o.changed
+}
+
+// Ended returns the channel the end of the session closes.
+func (o *session) Ended() <-chan struct{} { return o.ended }
+
+// end ends the session.
+func (o *session) end() { o.once.Do(func() { close(o.ended) }) }
+
+// Close ends the session, which is open no more.
+func (o *session) Close() {
+	o.servers.mu.Lock()
+	defer o.servers.mu.Unlock()
+	o.end()
+	o.servers.open[o.server.URL] = slices.DeleteFunc(o.servers.open[o.server.URL], func(other *session) bool { return other == o })
 }
 
 // SignIn gives fetch the link <address>/authorize?state=<n> of a new state n, keeps the grant {"code":<code>} of the

@@ -344,6 +344,16 @@ func setState(t *testing.T, s Stores, name string, st connectors.State, tools ..
 	}
 }
 
+// opened returns the session the servers open with the server at, failing the test when none is opened.
+func opened(t *testing.T, servers connectors.Servers, at connectors.Server) connectors.Session {
+	t.Helper()
+	session, failed, err := servers.Open(t.Context(), at)
+	if err != nil || failed.Occurred() {
+		t.Fatalf("Open() = %+v, %v; want a session, no failure, nil", failed, err)
+	}
+	return session
+}
+
 // Down is the address of a server that cannot be reached: the servers of a contract reach none there.
 const Down = "https://down.test/mcp"
 
@@ -362,28 +372,36 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 		name string
 		run  func(t *testing.T)
 	}{
-		{name: "the_tools_a_server_lists_are_returned", run: func(t *testing.T) {
+		{name: "the_tools_a_server_lists_are_returned_in_a_session_that_goes_on", run: func(t *testing.T) {
 			servers, at := open(t, Server{Tools: listed})
+			session := opened(t, servers, at)
+			defer session.Close()
+			changed := session.Changed()
 
-			got, failed, err := servers.Tools(t.Context(), at)
+			got, failed, err := session.Tools(t.Context())
 
-			if err != nil || failed.Occurred() || !reflect.DeepEqual(got.Tools, listed) {
-				t.Fatalf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got.Tools, failed, err, listed)
+			if err != nil || failed.Occurred() || !reflect.DeepEqual(got, listed) {
+				t.Fatalf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
 			}
 			select {
-			case <-got.Changed:
-				t.Errorf("Tools() returned a listing that is changed; want one of a server that said nothing")
+			case <-changed:
+				t.Errorf("the session of a server that said nothing says that its list changed")
+			case <-session.Ended():
+				t.Errorf("the session of a server that answered is ended")
 			default:
 			}
-			got.Close()
 		}},
-		{name: "a_call_returns_the_servers_result", run: func(t *testing.T) {
+		{name: "every_call_of_a_session_returns_the_servers_result", run: func(t *testing.T) {
 			servers, at := open(t, Server{Tools: listed, Result: tools.Result{Content: "found"}})
+			session := opened(t, servers, at)
+			defer session.Close()
 
-			got, failed, err := servers.Call(t.Context(), at, "b", json.RawMessage(`{"q":"w"}`))
+			for range 2 {
+				got, failed, err := session.Call(t.Context(), "b", json.RawMessage(`{"q":"w"}`))
 
-			if err != nil || failed.Occurred() || got != (tools.Result{Content: "found"}) {
-				t.Errorf("Call(b) = %+v, %+v, %v; want the result found, no failure, nil", got, failed, err)
+				if err != nil || failed.Occurred() || got != (tools.Result{Content: "found"}) {
+					t.Errorf("Call(b) = %+v, %+v, %v; want the result found, no failure, nil", got, failed, err)
+				}
 			}
 		}},
 		{name: "what_a_server_did_instead_is_a_failure_with_a_cause_and_no_error_refused_for_a_401_alone", run: func(t *testing.T) {
@@ -399,13 +417,11 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 				servers, at := open(t, Server{Tools: listed, Failure: c.failure})
 				at.URL = cmp.Or(c.address, at.URL)
 
-				_, listing, err := servers.Tools(t.Context(), at)
-				_, calling, callErr := servers.Call(t.Context(), at, "b", json.RawMessage(`{}`))
+				session, failed, err := servers.Open(t.Context(), at)
 
-				refused := c.failure.Refused
-				if err != nil || callErr != nil || listing.Refused != refused || calling.Refused != refused || listing.Cause == nil || calling.Cause == nil {
-					t.Errorf("Tools(), Call(b) of a server that %s = %+v, %v and %+v, %v; want failures with a cause, refused: %t, nil",
-						c.name, listing, err, calling, callErr, refused)
+				if err != nil || session != nil || failed.Refused != c.failure.Refused || failed.Cause == nil {
+					t.Errorf("Open() of a server that %s = %v, %+v, %v; want no session, a failure with a cause, refused: %t, nil",
+						c.name, session, failed, err, c.failure.Refused)
 				}
 			}
 		}},

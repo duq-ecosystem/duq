@@ -40,16 +40,16 @@ func (s onceListed) List(ctx context.Context) ([]connectors.Listed, error) {
 	return list, err
 }
 
-// once are servers that run then once, before the first reading of tools or the first sign-in.
+// once are servers that run then once, before the first opening of a session or the first sign-in.
 type once struct {
 	*connectorstest.Servers
 	once *sync.Once
 	then func()
 }
 
-func (o once) Tools(ctx context.Context, s connectors.Server) (connectors.Listing, connectors.Failure, error) {
+func (o once) Open(ctx context.Context, s connectors.Server) (connectors.Session, connectors.Failure, error) {
 	o.once.Do(o.then)
-	return o.Servers.Tools(ctx, s)
+	return o.Servers.Open(ctx, s)
 }
 
 func (o once) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {

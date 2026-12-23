@@ -10,23 +10,17 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// meanwhile are servers in memory that run removal before they answer a request but a sign-in.
+// meanwhile are servers in memory that run removal before they open a session.
 type meanwhile struct {
 	*connectorstest.Servers
 	removal func()
 }
 
-func (m meanwhile) Tools(ctx context.Context, s connectors.Server) (connectors.Listing, connectors.Failure, error) {
+func (m meanwhile) Open(ctx context.Context, s connectors.Server) (connectors.Session, connectors.Failure, error) {
 	m.removal()
-	return m.Servers.Tools(ctx, s)
-}
-
-func (m meanwhile) Call(ctx context.Context, s connectors.Server, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
-	m.removal()
-	return m.Servers.Call(ctx, s, tool, arguments)
+	return m.Servers.Open(ctx, s)
 }
 
 // removedOnceListed is a store in memory that counts the lists it is asked for, and removes the connector name once
@@ -161,18 +155,11 @@ func TestPipelineASignInRemovedBeforeACallRenewsItIsTheCallsFailure(t *testing.T
 	f.keep(t, "srv", connectors.Free, "find")
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find"), Renews: true})
 	f.grant(t, `{"token":"t1"}`)
-	removing := &atomic.Bool{}
-	f.reach = meanwhile{f.servers, func() {
-		if !removing.Load() {
-			return
-		}
-		if err := f.secrets.Delete(t.Context(), f.oauth(t, "srv")); err != nil {
-			t.Errorf("Delete(%q) = %v; want nil", "oauth/srv", err)
-		}
-	}}
 	p := provider(t, f.built(t, f.store, f.secrets, 16384))
 	served(t, p)
-	removing.Store(true)
+	if err := f.secrets.Delete(t.Context(), f.oauth(t, "srv")); err != nil {
+		t.Fatalf("Delete(%q) = %v; want nil", "oauth/srv", err)
+	}
 
 	got, err := p.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 

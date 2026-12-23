@@ -37,21 +37,35 @@ func TestPipelineTheClientHearsAServerSayThatItsListChanged(t *testing.T) {
 		handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true})
 		client := newClient(t, handlerTransport{t: t, handler: held.wrap(handler)}, resultLimit, bodyLimit, discard)
 
-		listing, err := either(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: connectors.StreamableHTTP}))
-		if err != nil || len(listing.Tools) != 1 {
-			t.Fatalf("Tools() = %+v, %v; want the one tool, nil", listing.Tools, err)
+		session, failed, err := client.Open(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: connectors.StreamableHTTP})
+		if failed.Occurred() || err != nil {
+			t.Fatalf("Open() = %+v, %v; want a session", failed, err)
+		}
+		changed := session.Changed()
+		if listed, err := either(session.Tools(t.Context())); err != nil || len(listed) != 1 {
+			t.Fatalf("Tools() = %+v, %v; want the one tool, nil", listed, err)
 		}
 		synctest.Wait()
 		select {
-		case <-listing.Changed:
-			t.Fatal("the listing is changed before the server said so")
+		case <-changed:
+			t.Fatal("the list is changed before the server said so")
 		default:
 		}
 
 		server.AddTool(&sdk.Tool{Name: "b", InputSchema: json.RawMessage(`{"type":"object"}`)}, answer)
 
-		<-listing.Changed
-		listing.Close()
+		<-changed
+		next := session.Changed()
+		if listed, err := either(session.Tools(t.Context())); err != nil || len(listed) != 2 {
+			t.Fatalf("Tools() after the server said so = %+v, %v; want both tools, read in the same session", listed, err)
+		}
+		synctest.Wait()
+		select {
+		case <-next:
+			t.Error("the list read after the server said it changed is changed again; want it to stand until the server says so again")
+		default:
+		}
+		session.Close()
 		synctest.Wait()
 		if open := held.open.Load(); open != 0 {
 			t.Errorf("after Close the server serves %d requests of the client; want none", open)
@@ -90,25 +104,30 @@ func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T)
 				held := &streams{}
 				client := newClient(t, handlerTransport{t: t, handler: held.wrap(c.handler)}, resultLimit, bodyLimit, discard)
 
-				listing, err := either(client.Tools(t.Context(), c.at))
-				if err != nil || len(listing.Tools) != 1 {
-					t.Fatalf("Tools() = %+v, %v; want the one tool, nil", listing.Tools, err)
+				session, failed, err := client.Open(t.Context(), c.at)
+				if failed.Occurred() || err != nil {
+					t.Fatalf("Open() = %+v, %v; want a session", failed, err)
 				}
-				synctest.Wait()
-				open := held.open.Load()
+				changed := session.Changed()
+				if listed, err := either(session.Tools(t.Context())); err != nil || len(listed) != 1 {
+					t.Fatalf("Tools() = %+v, %v; want the one tool, nil", listed, err)
+				}
 
 				c.server.AddTool(&sdk.Tool{Name: "b", InputSchema: json.RawMessage(`{"type":"object"}`)}, answer)
 
 				synctest.Wait()
 				select {
-				case <-listing.Changed:
-					t.Error("the listing of a server Duq does not hear is changed")
+				case <-changed:
+					t.Error("the list of a server Duq does not hear is changed")
+				case <-session.Ended():
+					t.Error("the session of a server Duq does not hear is ended; want it open until its close")
 				default:
 				}
-				if open != 0 {
-					t.Errorf("after Tools() the server serves %d requests of the client; want none", open)
+				session.Close()
+				synctest.Wait()
+				if open := held.open.Load(); open != 0 {
+					t.Errorf("after Close the server serves %d requests of the client; want none", open)
 				}
-				listing.Close()
 			})
 		})
 	}
