@@ -5,103 +5,70 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
 	"github.com/duq-ecosystem/duq/internal/provision"
 )
 
-// shownRefusals is a screen of a sign-in that records the refusals it is shown, and fails to show each with err when
-// it is not nil.
-type shownRefusals struct {
-	refused []string
-	err     error
+// shown is a screen of a sign-in that records, in order, what it is asked to show and what the sign-in does.
+type shown struct {
+	engineadapter.Dialogue
+	did []string
 }
 
-func (*shownRefusals) Ask(context.Context, string) (string, error) { return "answer", nil }
-
-func (*shownRefusals) Check(ctx context.Context, run func(context.Context) error) error {
-	return run(ctx)
+func (s *shown) Steps(steps []string) error {
+	s.did = append(s.did, "steps: "+steps[0])
+	return nil
 }
 
-func (s *shownRefusals) Refused(_ context.Context, text string) error {
-	s.refused = append(s.refused, text)
-	return s.err
+// adapterOn returns an adapter whose runtime's own sign-in ends with runtime and whose question ends with login, each
+// recorded on s.
+func adapterOn(s *shown, runtime, login error) engineadapter.Adapter {
+	return engineadapter.Adapter{
+		RuntimeSignInSteps: []string{"Open the link."},
+		RuntimeSignIn: func(context.Context, engineadapter.Config, engineadapter.Terminal) error {
+			s.did = append(s.did, "runtime")
+			return runtime
+		},
+		Login: func(_ context.Context, _ engineadapter.Config, d engineadapter.Dialogue) error {
+			if d != engineadapter.Dialogue(s) {
+				return errors.New("the question is asked in another dialogue than the screen")
+			}
+			s.did = append(s.did, "login")
+			return login
+		},
+	}
 }
 
-func TestARefusedAttemptIsShownAndANewOneStarts(t *testing.T) {
+// Pipeline: The steps are shown before the runtime's sign-in, and Duq's question follows it
+func TestTheStepsAreShownBeforeTheRuntimesSignInAndDuqsQuestionFollowsIt(t *testing.T) {
 	t.Parallel()
-	s := &shownRefusals{}
-	attempts := 0
-	err := provision.SignIn(t.Context(), s, func(context.Context, engineadapter.Dialogue) error {
-		attempts++
-		if attempts < 3 {
-			return engineadapter.RefusalError{Err: errors.New("the provider refused this key")}
-		}
-		return nil
-	})
-	if err != nil || attempts != 3 {
-		t.Errorf("SignIn() = %v after %d attempts; want nil after 3", err, attempts)
-	}
-	if want := []string{"the provider refused this key", "the provider refused this key"}; !slices.Equal(s.refused, want) {
-		t.Errorf("SignIn() showed the refusals %q; want %q", s.refused, want)
+	s := &shown{}
+	err := provision.SignIn(t.Context(), s, adapterOn(s, nil, nil), engineadapter.Config{}, engineadapter.Terminal{})
+	if want := []string{"steps: Open the link.", "runtime", "login"}; err != nil || !slices.Equal(s.did, want) {
+		t.Errorf("SignIn() = %v after %q; want nil after %q", err, s.did, want)
 	}
 }
 
-func TestAFailureThatIsNotARefusalEndsTheSignIn(t *testing.T) {
+func TestARuntimesSignInThatFailsEndsTheSignInBeforeDuqsQuestion(t *testing.T) {
 	t.Parallel()
-	s := &shownRefusals{}
-	failure := errors.New("the runtime showed no sign-in link within 30 seconds")
-	attempts := 0
-	err := provision.SignIn(t.Context(), s, func(context.Context, engineadapter.Dialogue) error {
-		attempts++
-		return failure
-	})
-	if !errors.Is(err, failure) || attempts != 1 || len(s.refused) != 0 {
-		t.Errorf("SignIn() = %v after %d attempts, showing %q; want %v after one, showing none", err, attempts, s.refused, failure)
+	s := &shown{}
+	failed := errors.New("the runtime ended with the status 1")
+	err := provision.SignIn(t.Context(), s, adapterOn(s, failed, nil), engineadapter.Config{}, engineadapter.Terminal{})
+	if want := []string{"steps: Open the link.", "runtime"}; !errors.Is(err, failed) || !slices.Equal(s.did, want) {
+		t.Errorf("SignIn() = %v after %q; want %v after %q", err, s.did, failed, want)
 	}
 }
 
-// refusedBefore returns the login whose attempts before the attempt last are refused, and which counts its attempts in
-// attempts.
-func refusedBefore(last int, attempts *int) func(context.Context, engineadapter.Dialogue) error {
-	return func(context.Context, engineadapter.Dialogue) error {
-		*attempts++
-		if *attempts < last {
-			return engineadapter.RefusalError{Err: errors.New("the provider refused this key")}
-		}
-		return nil
-	}
-}
-
-// Pipeline: The loop ends when the screen cannot show the refusal.
-func TestTheLoopEndsWhenTheScreenCannotShowTheRefusal(t *testing.T) {
+func TestAnEngineWithoutARuntimesSignInIsAskedDuqsQuestionAlone(t *testing.T) {
 	t.Parallel()
-	unshown := errors.New("the screen is gone")
-	s := &shownRefusals{err: unshown}
-	attempts := 0
-	if err := provision.SignIn(t.Context(), s, refusedBefore(3, &attempts)); !errors.Is(err, unshown) || attempts != 1 {
-		t.Errorf("SignIn() = %v after %d attempts; want %v after one", err, attempts, unshown)
+	s := &shown{}
+	refused := errors.New("the provider is not reachable")
+	adapter := adapterOn(s, nil, refused)
+	adapter.RuntimeSignIn, adapter.RuntimeSignInSteps = nil, nil
+	err := provision.SignIn(t.Context(), s, adapter, engineadapter.Config{}, engineadapter.Terminal{})
+	if want := []string{"login"}; !errors.Is(err, refused) || !slices.Equal(s.did, want) {
+		t.Errorf("SignIn() = %v after %q; want %v after %q", err, s.did, refused, want)
 	}
-}
-
-// Pipeline: Ten refused keys are asked ten times.
-func TestTenRefusedKeysAreAskedTenTimes(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		s := &shownRefusals{}
-		attempts := 0
-		start := time.Now()
-
-		err := provision.SignIn(t.Context(), s, refusedBefore(11, &attempts))
-
-		if err != nil || attempts != 11 || len(s.refused) != 10 {
-			t.Errorf("SignIn() = %v after %d attempts, showing %d refusals; want nil after 11, showing 10", err, attempts, len(s.refused))
-		}
-		if passed := time.Since(start); passed != 0 {
-			t.Errorf("SignIn() took %v on the fake clock; want no time", passed)
-		}
-	})
 }

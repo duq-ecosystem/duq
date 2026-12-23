@@ -39,11 +39,11 @@ func SignedIn(ctx context.Context, cfg adapter.Config) (bool, error) {
 // keyQuestion is what the sign-in asks the owner.
 const keyQuestion = "API key of the model provider"
 
-// errKeyRefused ends an attempt whose key the provider refused.
+// errKeyRefused is the refusal of a key the provider refused.
 var errKeyRefused = errors.New("the provider refused this key")
 
-// Login runs one attempt of the sign-in by the API key, checked with GET <URL>/models. A key the provider refuses
-// ends the attempt with errKeyRefused as an adapter.RefusalError.
+// Login is the sign-in by the API key, checked with GET <URL>/models. A key the provider refuses is errKeyRefused as
+// an adapter.RefusalError, and is asked again.
 func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
 	return adapter.Secret{Question: keyQuestion, Check: func(ctx context.Context, key string) error {
 		err := checkKey(ctx, cfg, key)

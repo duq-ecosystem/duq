@@ -29,40 +29,39 @@ func (k *kept) Remove(context.Context) error {
 	return nil
 }
 
-// answering is a dialogue that answers every question with its answer and records the questions and the checks.
+// answering is a dialogue that answers its question once with its answer and records the question and what the check
+// of the answer returned.
 type answering struct {
 	answer  string
 	asked   []string
-	checked []error
+	refusal string
 }
 
-func (a *answering) Ask(_ context.Context, question string) (string, error) {
+func (a *answering) Ask(ctx context.Context, question string, check func(context.Context, string) (string, error)) error {
 	a.asked = append(a.asked, question)
-	return a.answer, nil
-}
-
-func (a *answering) Check(ctx context.Context, run func(context.Context) error) error {
-	err := run(ctx)
-	a.checked = append(a.checked, err)
+	var err error
+	a.refusal, err = check(ctx, a.answer)
 	return err
 }
 
-func TestAnAttemptOfASignInByASecretKeepsOnlyASecretItsCheckAccepts(t *testing.T) {
+func (*answering) Check(ctx context.Context, run func(context.Context) error) error { return run(ctx) }
+
+func TestTheCheckOfASecretsQuestionKeepsOnlyASecretItAccepts(t *testing.T) {
 	t.Parallel()
 	errForm, errDown := errors.New("the answer is no secret"), errors.New("the provider is not reachable")
-	refused := RefusalError{Err: errors.New("the secret is refused")}
 	for _, c := range []struct {
-		name   string
-		form   func(string) (string, error)
-		check  error
-		want   error
-		checks int
-		kept   string
+		name    string
+		form    func(string) (string, error)
+		check   error
+		want    error
+		refusal string
+		checks  int
+		kept    string
 	}{
 		{name: "accepted", checks: 1, kept: "answer"},
 		{name: "formed", form: func(a string) (string, error) { return strings.ToUpper(a), nil }, checks: 1, kept: "ANSWER"},
-		{name: "refused_by_its_form", form: func(string) (string, error) { return "", errForm }, want: RefusalError{Err: errForm}},
-		{name: "refused_by_its_check", check: refused, want: refused, checks: 1},
+		{name: "refused_by_its_form", form: func(string) (string, error) { return "", errForm }, refusal: "the answer is no secret"},
+		{name: "refused_by_its_check", check: RefusalError{Err: errors.New("the secret is refused")}, refusal: "the secret is refused", checks: 1},
 		{name: "failed", check: errDown, want: errDown, checks: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -73,14 +72,12 @@ func TestAnAttemptOfASignInByASecretKeepsOnlyASecretItsCheckAccepts(t *testing.T
 				checked = append(checked, secret)
 				return c.check
 			}}
-
 			err := s.Login(t.Context(), Config{Credentials: credentials}, d)
-
-			if err != c.want { //nolint:errorlint // the attempt ends with the very error of its form or of its check.
-				t.Errorf("Login(ctx, cfg, d) = %#v; want %#v", err, c.want)
+			if err != c.want || d.refusal != c.refusal { //nolint:errorlint // the question ends with the very error of its check.
+				t.Errorf("Login(ctx, cfg, d) = %#v after the refusal %q; want %#v after %q", err, d.refusal, c.want, c.refusal)
 			}
-			if !slices.Equal(d.asked, []string{"The secret"}) || len(d.checked) != c.checks || len(checked) != c.checks {
-				t.Errorf("Login asked %q, ran %d checks of the dialogue and checked %q; want one question and %d checks", d.asked, len(d.checked), checked, c.checks)
+			if !slices.Equal(d.asked, []string{"The secret"}) || len(checked) != c.checks {
+				t.Errorf("Login asked %q and checked %q; want one question and %d checks", d.asked, checked, c.checks)
 			}
 			if credentials.secret != c.kept || credentials.ok != (c.kept != "") {
 				t.Errorf("after Login the secret %q is kept: %v; want %q", credentials.secret, credentials.ok, c.kept)

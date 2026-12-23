@@ -19,7 +19,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/engine/native"
-	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -545,11 +544,11 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 		status  int
 		down    error
 		err     string
-		refusal bool
+		refused []string
 		kept    bool
 	}{
 		{name: "accepted", status: http.StatusOK, kept: true},
-		{name: "refused", status: http.StatusUnauthorized, err: "the provider refused this key", refusal: true},
+		{name: "refused", status: http.StatusUnauthorized, err: enginetest.ErrNoAnswer.Error(), refused: []string{"the provider refused this key"}},
 		{name: "failed", status: http.StatusInternalServerError, err: "the model provider answered 500: no"},
 		{name: "unreachable", down: errProviderDown},
 	} {
@@ -572,14 +571,11 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 			if tc.down == nil && ((err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err)) {
 				t.Errorf("Login(ctx, cfg, d) = %v; want %q", err, tc.err)
 			}
-			if refusal := (adapter.RefusalError{}); errors.As(err, &refusal) != tc.refusal {
-				t.Errorf("Login(ctx, cfg, d) = %#v; want a RefusalError: %v", err, tc.refusal)
+			if !slices.Equal(d.Refused, tc.refused) {
+				t.Errorf("Login showed the refusals %q; want %q", d.Refused, tc.refused)
 			}
 			if key, ok, err := kept.Load(t.Context()); err != nil || ok != tc.kept || (ok && key != "sk-sent") {
 				t.Errorf("after Login, Load() = %q, %v, %v; want kept %v", key, ok, err, tc.kept)
-			}
-			if len(d.Checked) != 1 || !errors.Is(d.Checked[0], err) {
-				t.Errorf("Login checked the key with the results %v; want one check ending with Login's error", d.Checked)
 			}
 		})
 	}
@@ -679,20 +675,14 @@ func (s *savedKeys) Save(ctx context.Context, secret string) error {
 	return s.Credentials.Save(ctx, secret)
 }
 
-// refusalsShown is the sign-in dialogue of the owner who gives its answers in order, on a screen that shows every
-// refusal.
-type refusalsShown struct{ enginetest.Dialogue }
-
-func (*refusalsShown) Refused(context.Context, string) error { return nil }
-
 // errInterrupted is the error of a question the owner ended with Ctrl-C.
 var errInterrupted = errors.New("interrupted")
 
-// interruptedAtTheQuestion is the sign-in screen of the owner who presses Ctrl-C at the question.
-type interruptedAtTheQuestion struct{ refusalsShown }
+// interruptedAtTheQuestion is the sign-in dialogue of the owner who presses Ctrl-C at the question.
+type interruptedAtTheQuestion struct{ enginetest.Dialogue }
 
-func (*interruptedAtTheQuestion) Ask(context.Context, string) (string, error) {
-	return "", errInterrupted
+func (*interruptedAtTheQuestion) Ask(context.Context, string, func(context.Context, string) (string, error)) error {
+	return errInterrupted
 }
 
 // An interrupted sign-in leaves nothing behind.
@@ -700,12 +690,10 @@ func TestAnInterruptedSignInKeepsNothingAndAsksTheProviderNothing(t *testing.T) 
 	t.Parallel()
 	kept, p := &savedKeys{}, &provider{}
 
-	err := provision.SignIn(t.Context(), &interruptedAtTheQuestion{}, func(ctx context.Context, d adapter.Dialogue) error {
-		return native.Login(ctx, config(p, kept), d)
-	})
+	err := native.Login(t.Context(), config(p, kept), &interruptedAtTheQuestion{})
 
 	if !errors.Is(err, errInterrupted) || len(kept.saved) != 0 || len(p.requests) != 0 {
-		t.Errorf("SignIn() = %v, saved %q after %d requests; want %v, nothing saved and no request", err, kept.saved, len(p.requests), errInterrupted)
+		t.Errorf("Login() = %v, saved %q after %d requests; want %v, nothing saved and no request", err, kept.saved, len(p.requests), errInterrupted)
 	}
 }
 
@@ -714,13 +702,35 @@ func TestARefusedKeyIsNotKept(t *testing.T) {
 	t.Parallel()
 	kept := &savedKeys{}
 	cfg := adapter.Config{Timeout: time.Minute, Provider: adapter.Provider{URL: "http://provider.invalid", Transport: keyed{accepted: "sk-second"}}, Credentials: kept}
-	d := &refusalsShown{enginetest.Dialogue{Answers: []string{"sk-first", "sk-second"}}}
+	d := &enginetest.Dialogue{Answers: []string{"sk-first", "sk-second"}}
 
-	err := provision.SignIn(t.Context(), d, func(ctx context.Context, d adapter.Dialogue) error {
-		return native.Login(ctx, cfg, d)
-	})
+	err := native.Login(t.Context(), cfg, d)
 
 	if want := []string{"sk-second"}; err != nil || !slices.Equal(kept.saved, want) {
-		t.Errorf("SignIn() = %v and saved %q; want nil and %q", err, kept.saved, want)
+		t.Errorf("Login() = %v and saved %q; want nil and %q", err, kept.saved, want)
 	}
+	if want := []string{"the provider refused this key"}; !slices.Equal(d.Refused, want) {
+		t.Errorf("Login() showed the refusals %q; want %q", d.Refused, want)
+	}
+}
+
+// Pipeline: Ten refused keys are asked ten times.
+func TestTenRefusedKeysAreAskedTenTimes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		kept := &savedKeys{}
+		cfg := adapter.Config{Timeout: time.Minute, Provider: adapter.Provider{URL: "http://provider.invalid", Transport: keyed{accepted: "sk-good"}}, Credentials: kept}
+		d := &enginetest.Dialogue{Answers: append(slices.Repeat([]string{"sk-bad"}, 10), "sk-good")}
+		start := time.Now()
+
+		err := native.Login(t.Context(), cfg, d)
+
+		if err != nil || len(d.Asked) != 11 || len(d.Refused) != 10 || !slices.Equal(kept.saved, []string{"sk-good"}) {
+			t.Errorf("Login() = %v after %d answers and %d refusals, saving %q; want nil after 11 and 10, saving the eleventh key",
+				err, len(d.Asked), len(d.Refused), kept.saved)
+		}
+		if passed := time.Since(start); passed != 0 {
+			t.Errorf("Login() took %v on the fake clock; want no time", passed)
+		}
+	})
 }

@@ -69,6 +69,11 @@ func (d *display) rowOf(text string) int {
 	return slices.IndexFunc(d.Rows(), func(row string) bool { return strings.TrimRight(row, " ") == text })
 }
 
+// rowWith returns the index of the first row of the screen that holds text, or -1.
+func (d *display) rowWith(text string) int {
+	return slices.IndexFunc(d.Rows(), func(row string) bool { return strings.Contains(row, text) })
+}
+
 // answered is what a question returned.
 type answered struct {
 	text string
@@ -99,6 +104,9 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 	if got := <-chosen; got.err != nil || got.text != "two" {
 		t.Errorf("Choose(ctx, Engine, engines) = %q, %v; want %q, nil", got.text, got.err, "two")
 	}
+	if text := d.WaitFor(t, "✓ Engine: two"); strings.Contains(text, "the second engine") {
+		t.Errorf("an answered menu left its options on the screen; want the check mark alone:\n%s", text)
+	}
 }
 
 func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
@@ -119,6 +127,64 @@ func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 	d.typeKeys(t, strings.Repeat(backspace, 3)+"good"+enter)
 	if got := <-asked; got.err != nil || got.text != "good" {
 		t.Errorf("Ask(ctx, tokenQuestion, refusing) = %q, %v; want %q, nil", got.text, got.err, "good")
+	}
+}
+
+// Pipeline: The check of an answer is shown under the field while it runs.
+func TestTheCheckOfAnAnswerIsShownUnderTheFieldWhileItRuns(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	release := make(chan struct{})
+	var checked []string
+	asked := make(chan answered, 1)
+	go func() {
+		token, err := d.styled().Ask(t.Context(), tokenQuestion, func(_ context.Context, answer string) (string, error) {
+			checked = append(checked, answer)
+			<-release
+			return "", nil
+		})
+		asked <- answered{token, err}
+	}()
+	d.WaitFor(t, "The chat bot token")
+	d.typeKeys(t, " good "+enter)
+	d.WaitFor(t, "🦆", "Checking the answer")
+	if field, check := d.rowWith("The chat bot token"), d.rowWith("Checking the answer"); field < 0 || check <= field {
+		t.Errorf("the check is drawn at the row %d and the field at %d; want the check under the field, which stays:\n%s", check, field, d.Text())
+	}
+	d.typeKeys(t, "typed while it is checked"+enter)
+	close(release)
+	if got := <-asked; got.err != nil || got.text != "good" {
+		t.Errorf("Ask(ctx, tokenQuestion, check) = %q, %v; want %q, nil", got.text, got.err, "good")
+	}
+	if !slices.Equal(checked, []string{"good"}) {
+		t.Errorf("Ask asked its check of %q; want of the answer once, without the spaces around it", checked)
+	}
+	if text := d.Text(); strings.Contains(text, "Checking the answer") || strings.Contains(text, "The chat bot token") {
+		t.Errorf("an accepted answer left the field or its check on the screen; want neither:\n%s", text)
+	}
+}
+
+// Pipeline: Ctrl-C while an answer is checked stops the check.
+func TestCtrlCWhileAnAnswerIsCheckedStopsTheCheck(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	var stopped bool
+	asked := make(chan answered, 1)
+	go func() {
+		token, err := d.styled().Ask(t.Context(), tokenQuestion, func(ctx context.Context, _ string) (string, error) {
+			<-ctx.Done()
+			stopped = true
+			return "", ctx.Err()
+		})
+		asked <- answered{token, err}
+	}()
+	d.WaitFor(t, "The chat bot token")
+	d.typeKeys(t, "token"+enter)
+	d.WaitFor(t, "Checking the answer")
+	d.typeKeys(t, ctrlC)
+	if got := <-asked; !errors.Is(got.err, install.ErrInterrupted) || !stopped {
+		t.Errorf("Ask(ctx, tokenQuestion, check) = %q, %v with the check stopped: %t; want %v after the check stopped",
+			got.text, got.err, stopped, install.ErrInterrupted)
 	}
 }
 

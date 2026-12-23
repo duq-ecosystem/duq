@@ -76,10 +76,12 @@ type Provider struct {
 
 // Dialogue is where a sign-in talks to the owner on Duq's own screen of the installation's terminal.
 type Dialogue interface {
-	// Ask asks the owner for a value and returns it without the spaces around it, never empty.
-	Ask(ctx context.Context, question string) (string, error)
-	// Check runs run, which works on the owner's last answer, while the owner is shown that it is being checked, then
-	// shows the outcome; it returns run's error.
+	// Ask asks the owner the question until check accepts the answer, which it is given without the spaces around it
+	// and never empty. A refusal check returns is shown under the question, which stays for the next answer; an error
+	// of check ends the question. While check runs, the owner is shown that the answer is being checked.
+	Ask(ctx context.Context, question string, check func(ctx context.Context, answer string) (refusal string, err error)) error
+	// Check runs run, the check of a sign-in that asks the owner nothing, while the owner is shown that it is being
+	// checked, then shows the outcome; it returns run's error.
 	Check(ctx context.Context, run func(ctx context.Context) error) error
 }
 
@@ -92,8 +94,8 @@ type Terminal struct {
 	Out, Err io.Writer
 }
 
-// RefusalError is the error of a sign-in attempt whose key or token was refused. The owner is shown its text and a new
-// attempt starts.
+// RefusalError is the error of the check of a key or a token that was refused. The owner is shown its text under the
+// question, which stays for the next answer.
 type RefusalError struct {
 	Err error
 }
@@ -113,24 +115,25 @@ type Secret struct {
 	Check func(ctx context.Context, secret string) error
 }
 
-// Login runs one attempt in the dialogue d: it asks the owner the question and, within the dialogue's check, checks
-// the secret of the answer and keeps one that is accepted in cfg.Credentials. An answer without the form of a secret
-// ends the attempt with a RefusalError before anything is checked.
+// Login asks the owner the question in the dialogue d until an answer is accepted: its check refuses an answer
+// without the form of a secret before anything is asked of the runtime or the provider, refuses a secret whose check
+// ends with a RefusalError, and keeps an accepted secret in cfg.Credentials.
 func (s Secret) Login(ctx context.Context, cfg Config, d Dialogue) error {
-	secret, err := d.Ask(ctx, s.Question)
-	if err != nil {
-		return err
-	}
-	if s.Form != nil {
-		if secret, err = s.Form(secret); err != nil {
-			return RefusalError{Err: err}
+	return d.Ask(ctx, s.Question, func(ctx context.Context, answer string) (string, error) {
+		secret := answer
+		if s.Form != nil {
+			var err error
+			if secret, err = s.Form(answer); err != nil {
+				return err.Error(), nil //nolint:nilerr // the error of the form is the refusal the owner is shown.
+			}
 		}
-	}
-	return d.Check(ctx, func(ctx context.Context) error {
 		if err := s.Check(ctx, secret); err != nil {
-			return err
+			if refusal, refused := errors.AsType[RefusalError](err); refused {
+				return refusal.Error(), nil
+			}
+			return "", err
 		}
-		return cfg.Credentials.Save(ctx, secret)
+		return "", cfg.Credentials.Save(ctx, secret)
 	})
 }
 
@@ -157,14 +160,14 @@ type Adapter struct {
 	// RequestBytes returns the most bytes of that text one request carries on the model of the window: the bound of the
 	// adapter's runtime, or, for an adapter whose runtime has none, what the window carries, Window.RequestBytes.
 	RequestBytes func(Window) (int, error)
-	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before the attempts of Login; nil
+	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before Login; nil
 	// for an adapter whose runtime has none.
 	RuntimeSignIn func(ctx context.Context, cfg Config, t Terminal) error
 	// RuntimeSignInSteps tells the owner, in order, what the screen of RuntimeSignIn asks of them and what follows it.
 	// Duq's screen of a sign-in shows the steps before RuntimeSignIn runs, and nothing when there are none.
 	RuntimeSignInSteps []string
-	// Login runs one attempt of what Duq itself asks and checks in the dialogue d. An attempt whose key or token was
-	// refused ends with a RefusalError.
+	// Login asks and checks in the dialogue d what Duq itself asks of the owner, until the sign-in is accepted or
+	// fails. A key or a token that is refused is asked again by the dialogue's question.
 	Login func(ctx context.Context, cfg Config, d Dialogue) error
 	// SignedIn is the adapter's own question of whether it is signed in, which may ask its runtime or its provider. It
 	// is asked on the installer's terminal alone; a run without a terminal reads what Config.Credentials keeps.

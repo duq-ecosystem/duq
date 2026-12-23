@@ -18,7 +18,8 @@ type Screen interface {
 	Header() error
 	// Choose asks the question until one of options is chosen, and returns its name.
 	Choose(ctx context.Context, question string, options []Option) (string, error)
-	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it.
+	// Ask asks the question until check accepts the answer, and returns the answer without the spaces around it. A
+	// problem of check is shown under the question, which stays for the next answer.
 	Ask(ctx context.Context, question Question, check Check) (string, error)
 	// Step runs run with the writers its output goes to, and shows that it runs and how it ended.
 	Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error
@@ -38,9 +39,11 @@ type Question struct {
 	Description string
 	// Prompt is the line a plain screen asks with.
 	Prompt string
+	// Accepted is the line a terminal shows after a check mark once the answer is accepted.
+	Accepted string
 }
 
-// Check checks an answer. A problem asks the question again and is shown with it; an error ends the question.
+// Check checks an answer. A problem is shown under the question, which stays; an error ends the question.
 type Check func(ctx context.Context, answer string) (problem string, err error)
 
 // Stack is the installation's stack on Docker Compose. A command runs in the install directory with the environment

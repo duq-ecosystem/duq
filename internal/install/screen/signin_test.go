@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
-
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
@@ -20,8 +18,7 @@ const signInQuestion = "Secret of the test"
 // signIn is Duq's screen of a sign-in.
 type signIn interface {
 	Steps(steps []string) error
-	Ask(ctx context.Context, question string) (string, error)
-	Refused(ctx context.Context, text string) error
+	Ask(ctx context.Context, question string, check func(ctx context.Context, answer string) (string, error)) error
 	Check(ctx context.Context, run func(ctx context.Context) error) error
 }
 
@@ -35,37 +32,77 @@ func plainSignIn(answers string, out io.Writer) signIn {
 	return screen.ForSignIn(screen.Display{}, strings.NewReader(answers), out, nil)
 }
 
-func TestEmptyCodeIsAskedAgainUnderTheField(t *testing.T) {
+// keyRefusal is the refusal of the sign-in tests.
+const keyRefusal = "the provider refused this key"
+
+// provider is the check of a sign-in's answer that accepts the answer accepted alone and records what it is asked.
+type provider struct {
+	accepted string
+	asked    []string
+}
+
+func (p *provider) check(_ context.Context, answer string) (string, error) {
+	p.asked = append(p.asked, answer)
+	if answer != p.accepted {
+		return keyRefusal, nil
+	}
+	return "", nil
+}
+
+// Pipeline: An empty answer is asked again
+func TestAnEmptyAnswerIsRefusedUnderTheFieldBeforeItsCheck(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	asked := make(chan answered, 1)
-	go func() {
-		code, err := d.signIn().Ask(t.Context(), signInQuestion)
-		asked <- answered{code, err}
-	}()
+	p := &provider{accepted: "code#state"}
+	asked := make(chan error, 1)
+	go func() { asked <- d.signIn().Ask(t.Context(), signInQuestion, p.check) }()
 	d.WaitFor(t, signInQuestion)
 	d.typeKeys(t, "  "+enter)
 	d.WaitFor(t, "The answer is empty.")
 	d.typeKeys(t, "code#state"+enter)
-	if got := <-asked; got.err != nil || got.text != "code#state" {
-		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %q, nil", got.text, got.err, "code#state")
+	if err := <-asked; err != nil || !slices.Equal(p.asked, []string{"code#state"}) {
+		t.Errorf("Ask(ctx, signInQuestion, check) = %v, and asked its check of %q; want nil and the one answer that is not empty", err, p.asked)
+	}
+}
+
+// Pipeline: A refused sign-in is shown and tried again
+func TestARefusedSignInIsShownUnderTheFieldWhichStays(t *testing.T) {
+	t.Parallel()
+	d := newDisplay(t)
+	p := &provider{accepted: "sk-good"}
+	asked := make(chan error, 1)
+	go func() { asked <- d.signIn().Ask(t.Context(), signInQuestion, p.check) }()
+	d.WaitFor(t, signInQuestion)
+	d.typeKeys(t, "sk-bad"+enter)
+	text := d.WaitFor(t, keyRefusal)
+	if field, answer, refusal := d.rowWith(signInQuestion), d.rowWith("sk-bad"), d.rowWith(keyRefusal); field < 0 || answer <= field || refusal <= answer {
+		t.Errorf("the question is drawn at the row %d, the refused answer at %d and the refusal at %d; want the refusal under the field, which stays with its answer:\n%s",
+			field, answer, refusal, text)
+	}
+	if strings.Count(text, signInQuestion) != 1 || strings.Contains(text, "✗") {
+		t.Errorf("a refused answer drew a second field or a cross; want the one field and the refusal under it:\n%s", text)
+	}
+	d.typeKeys(t, strings.Repeat(backspace, 3)+"good"+enter)
+	if err := <-asked; err != nil || !slices.Equal(p.asked, []string{"sk-bad", "sk-good"}) {
+		t.Errorf("Ask(ctx, signInQuestion, check) = %v, and asked its check of %q; want nil and each answer once", err, p.asked)
+	}
+	if text := d.WaitFor(t, "✓ Signed in"); strings.Contains(text, signInQuestion) || strings.Contains(text, keyRefusal) {
+		t.Errorf("an accepted answer left the field or the refusal on the screen; want the check mark alone:\n%s", text)
 	}
 }
 
 func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
-	asked := make(chan answered, 1)
-	go func() {
-		code, err := d.signIn().Ask(t.Context(), signInQuestion)
-		asked <- answered{code, err}
-	}()
+	p := &provider{}
+	asked := make(chan error, 1)
+	go func() { asked <- d.signIn().Ask(t.Context(), signInQuestion, p.check) }()
 	d.WaitFor(t, signInQuestion)
 	d.typeKeys(t, "sk-")
 	d.WaitFor(t, "sk-")
 	d.typeKeys(t, ctrlC)
-	if got := <-asked; !errors.Is(got.err, install.ErrInterrupted) {
-		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %v", got.text, got.err, install.ErrInterrupted)
+	if err := <-asked; !errors.Is(err, install.ErrInterrupted) || len(p.asked) != 0 {
+		t.Errorf("Ask(ctx, signInQuestion, check) = %v, and asked its check of %q; want %v and no check", err, p.asked, install.ErrInterrupted)
 	}
 	if _, err := io.WriteString(d, "next\n"); err != nil {
 		t.Fatalf("writing a line after the question: %v", err)
@@ -75,28 +112,19 @@ func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 	}
 }
 
-func TestPlainCodeIsAskedAgainAfterAnEmptyLine(t *testing.T) {
+// Pipeline: The plain sign-in prints a refusal as a line and asks again
+func TestThePlainSignInPrintsARefusalAsALineAndAsksAgain(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	code, err := plainSignIn("\n  \ncode#state\n", &out).Ask(t.Context(), signInQuestion)
-	if err != nil || code != "code#state" {
-		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %q, nil", code, err, "code#state")
+	p := &provider{accepted: "key"}
+	if err := plainSignIn("\n  \nbad\n key \n", &out).Ask(t.Context(), signInQuestion, p.check); err != nil {
+		t.Fatalf("Ask(ctx, signInQuestion, check) = %v; want nil", err)
 	}
-	if want := strings.Repeat(signInQuestion+": ", 3); out.String() != want {
-		t.Errorf("Ask wrote %q; want %q", out.String(), want)
+	if !slices.Equal(p.asked, []string{"bad", "key"}) {
+		t.Errorf("Ask asked its check of %q; want of each answer that is not empty, without the spaces around it", p.asked)
 	}
-}
-
-// Pipeline: The plain dialogue returns the answer without its spaces.
-func TestThePlainDialogueReturnsTheAnswerWithoutItsSpaces(t *testing.T) {
-	t.Parallel()
-	const question = "API key of the model provider"
-	var out strings.Builder
-	key, err := plainSignIn("\n key \n", &out).Ask(t.Context(), question)
-	if err != nil || key != "key" {
-		t.Errorf("Ask(ctx, %q) = %q, %v; want %q, nil", question, key, err, "key")
-	}
-	if want := strings.Repeat(question+": ", 2); out.String() != want {
+	const prompt = signInQuestion + ": "
+	if want := strings.Repeat(prompt+"The answer is empty.\n", 2) + prompt + keyRefusal + "\n" + prompt; out.String() != want {
 		t.Errorf("Ask wrote %q; want %q", out.String(), want)
 	}
 }
@@ -105,54 +133,23 @@ func TestThePlainDialogueReturnsTheAnswerWithoutItsSpaces(t *testing.T) {
 func TestThePlainCheckReturnsTheErrorOfWhatItRan(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	err := plainSignIn("", &out).Check(t.Context(), func(context.Context) error {
-		return engineadapter.RefusalError{Err: errors.New("the provider refused this key")}
-	})
-	if refusal := (engineadapter.RefusalError{}); !errors.As(err, &refusal) {
-		t.Errorf("Check(ctx, run) = %#v; want a RefusalError", err)
+	failed := errors.New("the runtime is signed out")
+	if err := plainSignIn("", &out).Check(t.Context(), func(context.Context) error { return failed }); !errors.Is(err, failed) {
+		t.Errorf("Check(ctx, run) = %v; want %v", err, failed)
 	}
-	if strings.Contains(out.String(), "Signed in") {
-		t.Errorf("Check printed %q; want no Signed in", out.String())
+	if out.String() != "" {
+		t.Errorf("Check printed %q; want nothing", out.String())
 	}
 }
 
-func TestTheRefusalIsShownOnARowOfItsOwnAboveTheNextQuestion(t *testing.T) {
-	t.Parallel()
-	d := newDisplay(t)
-	s := d.signIn()
-	const refusal = "the provider refused this key"
-	if err := s.Refused(t.Context(), refusal); err != nil {
-		t.Fatalf("Refused(ctx, refusal) = %v; want nil", err)
-	}
-	asked := make(chan answered, 1)
-	go func() {
-		code, err := s.Ask(t.Context(), signInQuestion)
-		asked <- answered{code, err}
-	}()
-	if text := d.WaitFor(t, signInQuestion); strings.Index(text, refusal) > strings.Index(text, signInQuestion) {
-		t.Errorf("Refused, then Ask, drew the refusal under the question; want it above:\n%s", text)
-	}
-	if d.rowOf("✗ "+refusal) < 0 {
-		t.Errorf("Refused drew the refusal on a shared row; want a row of its own:\n%s", d.Text())
-	}
-	d.typeKeys(t, "key"+enter)
-	if got := <-asked; got.err != nil || got.text != "key" {
-		t.Errorf("Ask(ctx, signInQuestion) = %q, %v; want %q, nil", got.text, got.err, "key")
-	}
-}
-
-func TestThePlainRefusalAndCheckAreLines(t *testing.T) {
+func TestThePlainCheckPrintsSignedIn(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
-	s := plainSignIn("", &out)
-	if err := s.Refused(t.Context(), "the provider refused this key"); err != nil {
-		t.Fatalf("Refused(ctx, refusal) = %v; want nil", err)
-	}
-	if err := s.Check(t.Context(), func(context.Context) error { return nil }); err != nil {
+	if err := plainSignIn("", &out).Check(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("Check(ctx, run) = %v; want nil", err)
 	}
-	if got, want := out.String(), "the provider refused this key\nSigned in\n"; got != want {
-		t.Errorf("Refused and Check printed %q; want %q", got, want)
+	if got, want := out.String(), "Signed in\n"; got != want {
+		t.Errorf("Check printed %q; want %q", got, want)
 	}
 }
 

@@ -8,8 +8,10 @@ import (
 	"image"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
@@ -74,35 +76,17 @@ func (s *Styled) program() []tea.ProgramOption {
 		tea.WithColorProfile(s.display.Profile)}
 }
 
-// styledSignIn is the styled screen of a sign-in: its own Ask, Refused and Check.
-type styledSignIn struct {
-	*Styled
-}
-
 // Steps shows the heading in the accent colour and the numbered steps under it, a line each.
-func (s styledSignIn) Steps(steps []string) error {
+func (s *Styled) Steps(steps []string) error {
 	_, err := fmt.Fprint(s.lines, numbered(lipgloss.NewStyle().Bold(true).Foreground(accent).Render(stepsHeading), steps))
 	return err
 }
 
-// Refused shows the text after a cross, on a line of its own.
-func (s styledSignIn) Refused(_ context.Context, text string) error {
-	_, err := fmt.Fprintln(s.lines, mark(false, text))
+// Wait runs run while the spinner of a step turns beside the title, then shows a check mark with the line run
+// returned, or a cross with the title.
+func (s *Styled) Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error {
+	_, err := s.spin(ctx, title, run, nil)
 	return err
-}
-
-// Check runs run while the spinner of a step turns beside "Checking the answer", then shows a check mark with
-// "Signed in", or a cross with "Checking the answer".
-func (s styledSignIn) Check(ctx context.Context, run func(ctx context.Context) error) error {
-	_, err := s.spin(ctx, checking, func(ctx context.Context) (string, error) {
-		return signedIn, run(ctx)
-	}, nil)
-	return err
-}
-
-// Ask shows an input field with the question as its title, which stays with a problem under it while it is empty.
-func (s styledSignIn) Ask(ctx context.Context, question string) (string, error) {
-	return s.Styled.Ask(ctx, install.Question{Title: question}, notEmpty)
 }
 
 // Header shows the wordmark and what the installer does.
@@ -113,64 +97,160 @@ func (s *Styled) Header() error {
 	return err
 }
 
-// Choose shows a menu of the options, each with its description.
+// Choose shows a menu of the options, each with its description, then a check mark with the question and the name
+// chosen.
 func (s *Styled) Choose(ctx context.Context, question string, options []install.Option) (string, error) {
 	var name string
 	choices := make([]huh.Option[string], 0, len(options))
 	for _, option := range options {
 		choices = append(choices, huh.NewOption(option.Name+" — "+option.Description, option.Name))
 	}
-	if err := s.form(ctx, huh.NewSelect[string]().Title(question).Options(choices...).Value(&name)); err != nil {
+	if err := s.field(ctx, &field{}, huh.NewSelect[string]().Title(question).Options(choices...).Value(&name)); err != nil {
 		return "", err
 	}
-	return name, nil
+	_, err := fmt.Fprintln(s.lines, mark(true, question+": "+name))
+	return name, err
 }
 
-// Ask shows an input field. A problem of check is shown under the field, which stays; an error of check lets the
-// field through and ends the question.
+// Ask shows an input field, which stays until check accepts its answer. While check runs, the spinner of a step
+// turns under the field beside "Checking the answer"; a problem of check is shown under the field; an error of check
+// ends the question. An accepted answer leaves a check mark with the question's accepted line in place of the field.
 func (s *Styled) Ask(ctx context.Context, question install.Question, check install.Check) (string, error) {
-	var answer string
-	var failed error
-	validate := func(value string) error {
-		if failed != nil {
-			return nil //nolint:nilerr // the error of check is kept in failed and ends the question.
-		}
-		problem, err := check(ctx, strings.TrimSpace(value))
-		switch {
-		case err != nil:
-			failed = err
-			return nil //nolint:nilerr // the error of check is kept in failed and ends the question.
-		case problem != "":
-			return errors.New(problem)
-		}
-		return nil
-	}
-	input := huh.NewInput().Title(question.Title).Description(question.Description).Value(&answer).Validate(validate)
-	if err := s.form(ctx, input); err != nil {
+	work, stop := context.WithCancel(ctx)
+	defer stop()
+	f := &field{check: func(answer string) checked {
+		problem, err := check(work, answer)
+		return checked{answer: answer, problem: problem, err: err}
+	}}
+	input := huh.NewInput().Title(question.Title).Description(question.Description).Value(&f.typed).Validate(f.problem)
+	err := s.field(ctx, f, input)
+	stop()
+	f.checks.Wait()
+	switch {
+	case err != nil:
 		return "", err
+	case f.outcome.err != nil:
+		return "", f.outcome.err
 	}
-	if failed != nil {
-		return "", failed
-	}
-	return strings.TrimSpace(answer), nil
+	_, err = fmt.Fprintln(s.lines, mark(true, question.Accepted))
+	return f.outcome.answer, err
 }
 
-// form runs a form of the one field on the terminal. WithProgramOptions replaces the options of the program, so it
-// comes before WithInput and WithOutput, which add to them.
-func (s *Styled) form(ctx context.Context, field huh.Field) error {
-	err := huh.NewForm(huh.NewGroup(field)).
-		WithProgramOptions(s.program()...).
-		WithTheme(huh.ThemeFunc(theme)).
-		WithInput(s.in).
-		WithOutput(s.out).
-		RunWithContext(ctx)
+// field runs the program of f, the form of the one field input, on the terminal.
+func (s *Styled) field(ctx context.Context, f *field, input huh.Field) error {
+	f.keys = huh.NewDefaultKeyMap()
+	f.form = huh.NewForm(huh.NewGroup(input)).WithKeyMap(f.keys).WithTheme(huh.ThemeFunc(theme))
+	f.form.SubmitCmd, f.form.CancelCmd = tea.Quit, tea.Interrupt
+	f.spinner = spinner.New(spinner.WithSpinner(s.spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(accent)))
+	f.results = make(chan checked, 1)
+	_, err := tea.NewProgram(f, append(s.program(), tea.WithInput(s.in), tea.WithOutput(s.out), tea.WithContext(ctx))...).Run()
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, huh.ErrUserAborted):
+	case errors.Is(err, tea.ErrInterrupted):
 		return install.ErrInterrupted
 	}
 	return err
+}
+
+// checked is the outcome of the check of an answer: the problem that refuses it, or the error that ends the question.
+type checked struct {
+	answer  string
+	problem string
+	err     error
+}
+
+// field is the program of one question: a form of huh with one field, as huh is put into a program of Bubble Tea. A
+// key that submits the field first starts the check of the answer, off the program's loop, and reaches the form with
+// the outcome, which the validation of the field reads: huh shows a problem under the field, which stays.
+type field struct {
+	form    *huh.Form
+	keys    *huh.KeyMap
+	spinner spinner.Model
+	// typed is what the field holds.
+	typed string
+	// check checks an answer; nil for a field that is not checked.
+	check   func(answer string) checked
+	checks  sync.WaitGroup
+	results chan checked
+	// checking is whether the field takes no key: a check runs, or has ended otherwise than with a problem. submitted
+	// is the key that started the check.
+	checking  bool
+	submitted tea.KeyPressMsg
+	// outcome is the outcome of the last check, until the field is typed in again.
+	outcome checked
+}
+
+// problem is the validation of the field: the problem of the last check.
+func (f *field) problem(string) error {
+	if f.outcome.problem == "" {
+		return nil
+	}
+	return errors.New(f.outcome.problem)
+}
+
+func (f *field) Init() tea.Cmd { return f.form.Init() }
+
+// Update gives the form every message but those of a check. The outcome of a check reaches the form as the key that
+// submitted the answer; only a refused answer opens the field to the keys again.
+func (f *field) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case checked:
+		f.checking, f.outcome = msg.problem == "", msg
+		f.form.WithShowHelp(true)
+		return f.pass(f.submitted)
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		if f.checking {
+			f.spinner, cmd = f.spinner.Update(msg)
+		}
+		return f, cmd
+	case tea.PasteMsg:
+		if f.checking {
+			return f, nil
+		}
+	case tea.KeyPressMsg:
+		return f.press(msg)
+	}
+	return f.pass(msg)
+}
+
+// press takes a key: none but the key that quits while a check runs, and a key that submits a checked field as the
+// start of the check of what the field holds, without the spaces around it, during which the form shows no help of
+// its keys.
+func (f *field) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, f.keys.Quit):
+	case f.checking:
+		return f, nil
+	case f.check != nil && key.Matches(msg, f.keys.Input.Next, f.keys.Input.Submit):
+		f.checking, f.submitted = true, msg
+		f.form.WithShowHelp(false)
+		answer := strings.TrimSpace(f.typed)
+		f.checks.Go(func() { f.results <- f.check(answer) })
+		return f, tea.Batch(f.spinner.Tick, func() tea.Msg { return <-f.results })
+	default:
+		f.outcome = checked{}
+	}
+	return f.pass(msg)
+}
+
+// pass gives msg to the form.
+func (f *field) pass(msg tea.Msg) (tea.Model, tea.Cmd) {
+	_, cmd := f.form.Update(msg)
+	return f, cmd
+}
+
+// View draws the form and, while a check runs, the spinner beside "Checking the answer" under it, where the form
+// shows the help of its keys when none runs. Like a form huh runs itself, it asks the terminal to report its focus.
+func (f *field) View() tea.View {
+	content := f.form.View()
+	if f.checking && f.form.State == huh.StateNormal {
+		content += "\n\n" + f.spinner.View() + " " + checking
+	}
+	view := tea.NewView(content)
+	view.ReportFocus = true
+	return view
 }
 
 // theme is the huh theme of the accent colour.
@@ -216,8 +296,7 @@ func (s *Styled) Pair(ctx context.Context, prompt, link, title string, run func(
 		if _, err := fmt.Fprintf(s.lines, "%s:\n%s\n", prompt, link); err != nil {
 			return err
 		}
-		_, err := s.spin(ctx, title, run, nil)
-		return err
+		return s.Wait(ctx, title, run)
 	}
 	code, err := s.linkCode(link)
 	if err != nil {

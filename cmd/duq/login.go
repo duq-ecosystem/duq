@@ -38,9 +38,8 @@ func (p program) loginCommand(flags *flag.FlagSet) func(context.Context) error {
 
 // login runs the sign-in of the configured engine's runtime, with what the core's engine later runs with, on the
 // terminal of the process: the steps the adapter declares of its runtime's own sign-in on Duq's screen of a sign-in,
-// that sign-in once on its own screen there, then attempts of Duq's questions and checks on Duq's screen until one is
-// not refused. Ctrl-C in a question of the sign-in ends it as an
-// interrupt does.
+// that sign-in once on its own screen there, then Duq's question and check on Duq's screen, where a refused answer
+// is asked again. Ctrl-C in a question of the sign-in ends it as an interrupt does.
 func (p program) login(ctx context.Context) error {
 	adapter, engineCfg, closeDatabase, err := p.configuredEngine(ctx)
 	if err != nil {
@@ -49,17 +48,7 @@ func (p program) login(ctx context.Context) error {
 	defer closeDatabase()
 	owner := engineadapter.Terminal{In: p.in, Out: p.out, Err: p.err}
 	signIn := screen.ForSignIn(screen.Measure(p.in, p.out, p.environ), p.in, p.out, p.environ)
-	if adapter.RuntimeSignIn != nil {
-		if err := signIn.Steps(adapter.RuntimeSignInSteps); err != nil {
-			return err
-		}
-		if err := adapter.RuntimeSignIn(ctx, engineCfg, owner); err != nil {
-			return runtimeError(err, engineCfg.Place)
-		}
-	}
-	return runtimeError(provision.SignIn(ctx, signIn, func(ctx context.Context, d engineadapter.Dialogue) error {
-		return adapter.Login(ctx, engineCfg, d)
-	}), engineCfg.Place)
+	return runtimeError(provision.SignIn(ctx, signIn, adapter, engineCfg, owner), engineCfg.Place)
 }
 
 // signInKept reports whether the sign-in of the configured engine is kept. It asks neither a runtime nor a provider,
