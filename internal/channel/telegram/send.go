@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mymmrac/telego"
+	ta "github.com/mymmrac/telego/telegoapi"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -37,6 +39,31 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 	}
 	return part+1 < len(messages), err
 }
+
+// SendVoice sends synthesized OGG/Opus voice bytes to the chat whose decimal identifier is address.
+func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte) error {
+	chatID, err := chat(address)
+	if err != nil {
+		return forGood(err)
+	}
+	_, err = c.bot.SendVoice(ctx, &telego.SendVoiceParams{
+		ChatID: telego.ChatID{ID: chatID},
+		Voice:  telego.InputFile{File: voiceReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
+	})
+	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
+		return forGood(err)
+	}
+	return err
+}
+
+type voiceReader struct {
+	*bytes.Reader
+	name string
+}
+
+func (v voiceReader) Name() string { return v.name }
+
+var _ ta.NamedReader = voiceReader{}
 
 // forGood returns err, the error of a message that will never be taken, as channel.ErrRefused.
 func forGood(err error) error {

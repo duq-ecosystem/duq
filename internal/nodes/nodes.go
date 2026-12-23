@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"time"
 )
 
 // namePattern is the pattern of a node name.
@@ -102,4 +103,22 @@ type Nodes interface {
 	// SwitchEngine asks the node name to switch the engine of its installation to engine under the request identifier
 	// requestID; it returns nil when the node switched.
 	SwitchEngine(ctx context.Context, name Name, requestID, engine string) error
+}
+
+// Record holds the persisted metadata and audio capabilities of a paired node.
+type Record struct {
+	Name       Name
+	AudioIn    bool
+	AudioOut   bool
+	WakeWord   bool
+	Version    string
+	PairedAt   time.Time
+	LastSeenAt time.Time
+}
+
+// Store persists paired node capabilities and last-seen timestamps.
+type Store interface {
+	Upsert(ctx context.Context, r Record) error
+	Touch(ctx context.Context, name Name, at time.Time) error
+	List(ctx context.Context) ([]Record, error)
 }

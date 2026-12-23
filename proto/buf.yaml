@@ -2,6 +2,17 @@ version: v2
 lint:
   use:
     - STANDARD
+  ignore_only:
+    # VoiceService and NodeVoiceService share AudioUp/AudioDown (and SynthesizeChunk) to match duq-voice 1:1.
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - duq/voice/v1/voice.proto
+      - duq/node/v1/node.proto
+    RPC_REQUEST_STANDARD_NAME:
+      - duq/voice/v1/voice.proto
+      - duq/node/v1/node.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - duq/voice/v1/voice.proto
+      - duq/node/v1/node.proto
 breaking:
   use:
     - FILE

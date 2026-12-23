@@ -112,6 +112,7 @@ linters:
             - "**/internal/journal/*.go"
             - "**/internal/nodes/*.go"
             - "**/internal/secrets/*.go"
+            - "**/internal/speech/*.go"
             - "**/internal/tools/*.go"
           allow:
             - $gostd
@@ -326,6 +327,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/said$
+            - github.com/duq-ecosystem/duq/internal/speech$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
             - golang.org/x/sync/errgroup$
@@ -335,6 +337,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/identity/identitytest$
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/speech/speechtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
         # Pipeline: The ACP library is used by the Antigravity adapter only
@@ -450,6 +453,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tunnel$
@@ -458,6 +462,87 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+        nodes-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/nodes/postgres/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/jackc/pgx/v5
+        tunnel-tls:
+          list-mode: strict
+          files:
+            - "**/internal/tunnel/tls/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - google.golang.org/grpc
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+            - github.com/duq-ecosystem/duq/internal/tunnel/tls$
+        speech-grpc:
+          list-mode: strict
+          files:
+            - "**/internal/speech/grpc/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
+            - github.com/duq-ecosystem/duq/internal/speech$
+            - google.golang.org/grpc
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/speech/speechtest$
+        speech-double:
+          list-mode: strict
+          files:
+            - "**/internal/speech/speechtest/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/speech$
+        speech-tools:
+          list-mode: strict
+          files:
+            - "**/internal/speech/tools/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/speech$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/speech/speechtest$
+            - github.com/duq-ecosystem/duq/internal/speech/tools$
+        channel-voice:
+          list-mode: strict
+          files:
+            - "**/internal/channel/voice/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/adapter$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/channel/voice$
+        voice-acpserver:
+          list-mode: strict
+          files:
+            - "**/internal/voice/acpserver/*.go"
+          allow:
+            - $gostd
+            - github.com/coder/acp-go-sdk
+            - github.com/duq-ecosystem/duq/internal/agent$
+            - github.com/duq-ecosystem/duq/internal/channel/voice$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/identity$
+            - github.com/duq-ecosystem/duq/internal/identity/identitytest$
+            - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+            - github.com/duq-ecosystem/duq/internal/voice/acpserver$
         secrets-postgres:
           list-mode: strict
           files:
@@ -524,6 +609,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
+            - github.com/duq-ecosystem/duq/internal/channel/voice$
         # Pipeline: The import rules of the connectors hold
         connectors-manager:
           list-mode: strict
@@ -681,6 +767,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/node/host$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
+            - github.com/duq-ecosystem/duq/internal/tunnel/tls$
             - github.com/duq-ecosystem/duq/internal/version$
             - google.golang.org/grpc
           deny:
@@ -763,6 +850,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/channel/registry$
+            - github.com/duq-ecosystem/duq/internal/channel/voice$
             - github.com/duq-ecosystem/duq/internal/command/enginecommand$
             - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/connectors/hub$
@@ -780,7 +868,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/remote$
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/packages/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/identity/postgres$
             - github.com/duq-ecosystem/duq/internal/install$
@@ -793,12 +883,18 @@ linters:
             - github.com/duq-ecosystem/duq/internal/models$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/nodes/link$
+            - github.com/duq-ecosystem/duq/internal/nodes/postgres$
             - github.com/duq-ecosystem/duq/internal/pairing$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/postgres$
+            - github.com/duq-ecosystem/duq/internal/speech$
+            - github.com/duq-ecosystem/duq/internal/speech/grpc$
+            - github.com/duq-ecosystem/duq/internal/speech/tools$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/tunnel/tls$
             - github.com/duq-ecosystem/duq/internal/version$
+            - github.com/duq-ecosystem/duq/internal/voice/acpserver$
             - code.dny.dev/ssrf$
             - github.com/jackc/pgx/v5
             - google.golang.org/grpc
@@ -932,6 +1028,7 @@ linters:
             - "!**/internal/channel/*.go"
             - "!**/internal/channel/registry/*.go"
             - "!**/internal/channel/telegram/*.go"
+            - "!**/internal/channel/voice/*.go"
             - "!**/internal/child/*.go"
             - "!**/internal/command/*.go"
             - "!**/internal/command/enginecommand/*.go"
@@ -967,13 +1064,20 @@ linters:
             - "!**/internal/models/*.go"
             - "!**/internal/nodes/*.go"
             - "!**/internal/nodes/link/*.go"
+            - "!**/internal/nodes/postgres/*.go"
             - "!**/internal/pairing/*.go"
             - "!**/internal/said/*.go"
             - "!**/internal/secrets/*.go"
             - "!**/internal/secrets/postgres/*.go"
+            - "!**/internal/speech/*.go"
+            - "!**/internal/speech/grpc/*.go"
+            - "!**/internal/speech/speechtest/*.go"
+            - "!**/internal/speech/tools/*.go"
             - "!**/internal/tools/*.go"
             - "!**/internal/toolschema/*.go"
             - "!**/internal/tunnel/*.go"
+            - "!**/internal/tunnel/tls/*.go"
+            - "!**/internal/voice/acpserver/*.go"
             - "!**/internal/install/compose/*.go"
             - "!**/internal/provision/*.go"
             - "!**/internal/programs/*.go"
@@ -1062,7 +1166,7 @@ linters:
         # Pipeline: The tests named in a row still import what the row names
         # Pipeline: The import rules of the gate hold
         only-approval:
-          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/test/**"]
+          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/speech/tools/*", "!**/internal/voice/acpserver/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
         # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
@@ -1119,6 +1223,27 @@ linters:
         only-tunnel:
           files: ["!**/internal/tunnel/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]
+        only-tunnel-tls:
+          files: ["!**/internal/tunnel/tls/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel/tls$, desc: *only}]
+        only-nodes-postgres:
+          files: ["!**/internal/nodes/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/postgres$, desc: *only}]
+        only-speech-grpc:
+          files: ["!**/internal/speech/grpc/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/speech/grpc$, desc: *only}]
+        only-speech-speechtest:
+          files: ["!$test", "!**/test/**", "!**/internal/speech/speechtest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/speech/speechtest$, desc: *only}]
+        only-speech-tools:
+          files: ["!**/internal/speech/tools/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/speech/tools$, desc: *only}]
+        only-channel-voice:
+          files: ["!**/internal/channel/voice/*", "!**/internal/channel/registry/*", "!**/internal/voice/acpserver/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/voice$, desc: *only}]
+        only-voice-acpserver:
+          files: ["!**/internal/voice/acpserver/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/voice/acpserver$, desc: *only}]
         only-toolschema:
           files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
@@ -1127,7 +1252,7 @@ linters:
           files: ["!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/telegram$, desc: *only}]
         only-channel-adapter:
-          files: ["!**/internal/channel/adapter/*", "!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/internal/install/*", "!**/cmd/duq/*", "!**/test/**"]
+          files: ["!**/internal/channel/adapter/*", "!**/internal/channel/telegram/*", "!**/internal/channel/voice/*", "!**/internal/channel/registry/*", "!**/internal/install/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/adapter$, desc: *only}]
         # Pipeline: An engine adapter is imported by the registry only
         only-engine-native:

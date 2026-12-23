@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"golang.org/x/sync/errgroup"
 )
@@ -67,6 +68,10 @@ type Parts struct {
 	// Commands are the commands of the core the agent runs; no two have one name.
 	Commands []command.Command
 	Channels []channel.Channel
+	// Speech is the optional speech port for voice message transcription and synthesis.
+	Speech speech.Speech
+	// OnApprovalDone is optionally called when a kindApproval turn finishes and is delivered.
+	OnApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
 }
 
 // Agent is Duq: it builds its parts, starts them and runs them.
@@ -181,11 +186,12 @@ func (a *Agent) Start(ctx context.Context) error {
 	}
 	a.started = &startedParts{
 		place:   at,
-		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, place: at, ledger: a.ledger},
+		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, speech: a.parts.Speech, commands: a.commands, place: at, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, engineDown: a.parts.EngineDown, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at,
+			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone,
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return wrapCalls(a.parts.Log, a.parts.Tools(a.parts.Gate.ForTurn(record)))
 			},
@@ -261,6 +267,61 @@ func (a *Agent) Run(ctx context.Context) error {
 		})
 	}
 	return parts.Wait()
+}
+
+// Snapshot returns the latest lock-free conversation snapshot for the fast talker, or nil before the first fold.
+func (a *Agent) Snapshot() *Snapshot {
+	return a.ledger.snapshot.Load()
+}
+
+// CommitTalk appends one atomic kind="talk" turn batch to the journal without touching pending approvals.
+func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error {
+	user := "owner"
+	if a.started != nil {
+		user = a.started.place.owner
+	}
+	records := []record{
+		inputReceived.of(inputData{
+			Kind:     kindTalk,
+			Channel:  "voice",
+			Address:  "voice",
+			User:     user,
+			Modality: "voice",
+			Node:     node,
+			Message:  dialog.TextMessage(dialog.User, userText),
+		}),
+		turnStarted.of(noData{}),
+		modelReplied.of(repliedData{
+			Message:     dialog.TextMessage(dialog.Assistant, playedText),
+			Usage:       usage,
+			Engine:      a.parts.EngineName,
+			Level:       "cheap",
+			Modality:    "voice",
+			Interrupted: interrupted,
+		}),
+		turnFinished.of(finishedData{}),
+		answerDelivered.of(noData{}),
+	}
+	events := make([]journal.Event, 0, len(records))
+	for i, r := range records {
+		raw, err := r.data()
+		if err != nil {
+			return err
+		}
+		ev := journal.Event{Type: r.eventType, Data: raw}
+		if i == 0 {
+			ev.Origin = origin
+		}
+		events = append(events, ev)
+	}
+	if err := a.parts.Journal.Append(ctx, events...); err != nil {
+		if errors.Is(err, journal.ErrDuplicate) {
+			return nil
+		}
+		return err
+	}
+	a.ledger.signalWake()
+	return nil
 }
 
 // run is the runner: it greets the owner, then advances the open turns, waits for a wake-up when it cannot advance,

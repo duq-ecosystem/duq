@@ -46,8 +46,15 @@ func (j *Journal) AppendAt(ctx context.Context, at time.Time, events ...journal.
 		}
 	}
 	utc := at.UTC()
+	var batchTurn int64
 	for _, e := range events {
 		e.Seq = int64(len(j.events)) + 1
+		if e.Turn == 0 && e.Type != "input.received" && batchTurn != 0 {
+			e.Turn = batchTurn
+		}
+		if e.Type == "input.received" {
+			batchTurn = e.Seq
+		}
 		j.events = append(j.events, journal.Recorded{Event: e, At: utc})
 	}
 	return nil

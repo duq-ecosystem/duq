@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package duq.voice.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1";
+
+// VoiceService is the gRPC contract served by duq-voice (P-7) to the core (P-1).
+service VoiceService {
+  // Transcribe converts an audio clip into text.
+  rpc Transcribe(TranscribeRequest) returns (TranscribeResponse);
+  // Synthesize streams synthesized audio chunks for the given text.
+  rpc Synthesize(SynthesizeRequest) returns (stream SynthesizeChunk);
+  // Converse initiates a proactive voice conversation on a paired node.
+  rpc Converse(ConverseRequest) returns (ConverseResponse);
+  // Stream carries full-duplex 20 ms Opus audio and control frames.
+  rpc Stream(stream AudioUp) returns (stream AudioDown);
+}
+
+// TranscribeRequest carries raw audio bytes and their MIME type.
+message TranscribeRequest {
+  bytes audio = 1;
+  string mime_type = 2; // "audio/ogg", "audio/wav", "audio/pcm;rate=16000"
+}
+
+// TranscribeResponse returns the recognized text and audio duration.
+message TranscribeResponse {
+  string text = 1;
+  uint32 duration_ms = 2;
+}
+
+// SynthesizeRequest asks for speech synthesis of text in the requested format.
+message SynthesizeRequest {
+  string text = 1;
+  string format = 2; // "ogg_opus" (default) or "pcm_s16le"
+}
+
+// SynthesizeChunk is a chunk of synthesized audio.
+message SynthesizeChunk {
+  uint64 seq = 1;
+  bytes audio = 2;
+  uint32 duration_ms = 3;
+  bool eof = 4;
+}
+
+// ConverseRequest starts a proactive voice turn on a paired node.
+message ConverseRequest {
+  string node = 1;
+  string prompt = 2;
+}
+
+// ConverseResponse reports whether the proactive conversation started on the node.
+message ConverseResponse {
+  bool started = 1;
+  string node = 2;
+}
+
+// Control instructs the node audio pipeline during playback or arbitration.
+enum Control {
+  CONTROL_UNSPECIFIED = 0;
+  CONTROL_START_MIC = 1;
+  CONTROL_HOLD = 2;
+  CONTROL_RESUME = 3;
+  CONTROL_CLEAR = 4;
+}
+
+// AudioUp is an uplink audio and telemetry frame from a node to duq-voice.
+message AudioUp {
+  string node = 1;
+  uint64 epoch = 2;
+  uint64 seq = 3;
+  bytes opus_frame = 4;    // 20 ms Opus @ 16 kHz mono
+  uint64 ack_down_seq = 5; // last AudioDown.seq actually played by device speaker
+  float wake_score = 6;    // >0 when openWakeWord triggered
+}
+
+// AudioDown is a downlink audio or control frame from duq-voice to a node.
+message AudioDown {
+  string node = 1;
+  uint64 epoch = 2;
+  uint64 seq = 3;
+  bytes opus_frame = 4;
+  Control control = 5;
+}

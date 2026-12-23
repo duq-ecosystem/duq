@@ -50,10 +50,17 @@ type entry struct {
 // messageSeen returns the message of a turn of a message, a version or a notice as the model sees it: preceded by the
 // mark of its command and by the mark of a notice.
 func (t *turn) messageSeen() dialog.Message {
-	if t.input.Command == "" && t.input.Kind != kindNotice {
+	if t.input.Command == "" && t.input.Kind != kindNotice && t.input.Modality == "" {
 		return t.input.Message
 	}
 	var b strings.Builder
+	if t.input.Modality != "" {
+		modes := "text,voice"
+		if t.input.Channel == "voice" {
+			modes = "voice"
+		}
+		fmt.Fprintf(&b, "[channel: %s, modality: %s, reply_modes: %s]\n", t.input.Channel, t.input.Modality, modes)
+	}
 	if t.input.Command != "" {
 		fmt.Fprintf(&b, "[%s%s]\n", commandMark, t.input.Command)
 	}

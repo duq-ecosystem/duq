@@ -25,6 +25,20 @@ type Inbound struct {
 	Words []string
 	// Press is the button press the message is, an ApprovalPress or a ChoicePress; nil for a message of text.
 	Press Press
+	// Voice is the inbound voice attachment, if the message carried one.
+	Voice *VoiceAttachment
+}
+
+// VoiceAttachment holds an inbound voice message's audio bytes and MIME type.
+type VoiceAttachment struct {
+	Audio    []byte
+	MimeType string
+}
+
+// VoiceSender is a channel that can deliver synthesized voice replies.
+type VoiceSender interface {
+	// SendVoice sends OGG/Opus audio bytes to address.
+	SendVoice(ctx context.Context, address string, oggBytes []byte) error
 }
 
 // Press is a button press: an ApprovalPress or a ChoicePress, the only types that implement it.

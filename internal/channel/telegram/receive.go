@@ -2,6 +2,9 @@ package telegram
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -86,14 +89,67 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		return nil
 	}
 	name, words := c.command(m)
-	return accept(ctx, channel.Inbound{
+	text := m.Text
+	if text == "" {
+		text = m.Caption
+	}
+	in := channel.Inbound{
 		ID:      strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
 		Sender:  strconv.FormatInt(m.From.ID, 10),
 		Address: strconv.FormatInt(m.Chat.ID, 10),
-		Text:    m.Text,
+		Text:    text,
 		Command: name,
 		Words:   words,
-	})
+	}
+	if m.Voice != nil {
+		voice, err := c.downloadVoice(ctx, m.Voice)
+		if err != nil {
+			return err
+		}
+		in.Voice = voice
+	}
+	return accept(ctx, in)
+}
+
+func (c *Channel) downloadVoice(ctx context.Context, v *telego.Voice) (*channel.VoiceAttachment, error) {
+	maxBytes := int64(c.vars.VoiceMaxBytes)
+	if v.FileSize > maxBytes {
+		return nil, fmt.Errorf("telegram voice attachment (%d bytes) exceeds DUQ_VOICE_MAX_BYTES (%d)", v.FileSize, maxBytes)
+	}
+	file, err := c.bot.GetFile(ctx, &telego.GetFileParams{FileID: v.FileID})
+	if err != nil {
+		return nil, fmt.Errorf("telegram getFile: %w", err)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, c.vars.CallTimeout.Duration())
+	defer cancel()
+	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, c.bot.FileDownloadURL(file.FilePath), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&http.Client{Transport: c.transport}).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("telegram download voice: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close() //nolint:errcheck // best-effort close on HTTP error status.
+		return nil, fmt.Errorf("telegram download voice: HTTP %d", resp.StatusCode)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	closeErr := resp.Body.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("telegram read voice: %w", readErr)
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("telegram close voice body: %w", closeErr)
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("telegram voice attachment exceeds DUQ_VOICE_MAX_BYTES (%d)", maxBytes)
+	}
+	mimeType := v.MimeType
+	if mimeType == "" {
+		mimeType = "audio/ogg"
+	}
+	return &channel.VoiceAttachment{Audio: data, MimeType: mimeType}, nil
 }
 
 // takeCallback handles one callback query update: valid approval button presses and choice button presses in private

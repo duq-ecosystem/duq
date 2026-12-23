@@ -1,0 +1,74 @@
+// Package grpc implements speech.Speech over gRPC to duq-voice (P-7).
+package grpc
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"google.golang.org/grpc"
+
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	"github.com/duq-ecosystem/duq/internal/speech"
+)
+
+// Client calls VoiceService over a gRPC connection.
+type Client struct {
+	client voicev1.VoiceServiceClient
+}
+
+var _ speech.Speech = (*Client)(nil)
+
+// New returns a Speech client over conn.
+func New(conn grpc.ClientConnInterface) *Client {
+	return &Client{client: voicev1.NewVoiceServiceClient(conn)}
+}
+
+// Transcribe sends audio to VoiceService.Transcribe and returns the recognized text.
+func (c *Client) Transcribe(ctx context.Context, audio []byte, mimeType string) (string, error) {
+	resp, err := c.client.Transcribe(ctx, &voicev1.TranscribeRequest{
+		Audio:    audio,
+		MimeType: mimeType,
+	})
+	if err != nil {
+		return "", err
+	}
+	return resp.GetText(), nil
+}
+
+// Synthesize streams synthesized audio chunks from VoiceService.Synthesize and returns the assembled bytes.
+func (c *Client) Synthesize(ctx context.Context, text, format string) ([]byte, error) {
+	stream, err := c.client.Synthesize(ctx, &voicev1.SynthesizeRequest{
+		Text:   text,
+		Format: format,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []byte
+	for {
+		chunk, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, chunk.GetAudio()...)
+		if chunk.GetEof() {
+			return out, nil
+		}
+	}
+}
+
+// Converse starts a proactive voice turn on node with prompt.
+func (c *Client) Converse(ctx context.Context, node, prompt string) (bool, error) {
+	resp, err := c.client.Converse(ctx, &voicev1.ConverseRequest{
+		Node:   node,
+		Prompt: prompt,
+	})
+	if err != nil {
+		return false, err
+	}
+	return resp.GetStarted(), nil
+}

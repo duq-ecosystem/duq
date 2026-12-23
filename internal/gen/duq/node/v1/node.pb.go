@@ -7,6 +7,7 @@
 package nodev1
 
 import (
+	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -146,6 +147,9 @@ type InfoResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	AudioIn       bool                   `protobuf:"varint,3,opt,name=audio_in,json=audioIn,proto3" json:"audio_in,omitempty"`
+	AudioOut      bool                   `protobuf:"varint,4,opt,name=audio_out,json=audioOut,proto3" json:"audio_out,omitempty"`
+	WakeWord      bool                   `protobuf:"varint,5,opt,name=wake_word,json=wakeWord,proto3" json:"wake_word,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -192,6 +196,27 @@ func (x *InfoResponse) GetVersion() string {
 		return x.Version
 	}
 	return ""
+}
+
+func (x *InfoResponse) GetAudioIn() bool {
+	if x != nil {
+		return x.AudioIn
+	}
+	return false
+}
+
+func (x *InfoResponse) GetAudioOut() bool {
+	if x != nil {
+		return x.AudioOut
+	}
+	return false
+}
+
+func (x *InfoResponse) GetWakeWord() bool {
+	if x != nil {
+		return x.WakeWord
+	}
+	return false
 }
 
 // SwitchEngineRequest asks a node to switch the engine of its installation to engine; request_id is the identifier of
@@ -289,15 +314,18 @@ var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\"\x11\n" +
+	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x18duq/voice/v1/voice.proto\"\x11\n" +
 	"\x0fAcceptedRequest\"\x12\n" +
 	"\x10AcceptedResponse\",\n" +
 	"\vInfoRequest\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\"<\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\"\x91\x01\n" +
 	"\fInfoResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\"L\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x19\n" +
+	"\baudio_in\x18\x03 \x01(\bR\aaudioIn\x12\x1b\n" +
+	"\taudio_out\x18\x04 \x01(\bR\baudioOut\x12\x1b\n" +
+	"\twake_word\x18\x05 \x01(\bR\bwakeWord\"L\n" +
 	"\x13SwitchEngineRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
@@ -306,7 +334,9 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12S\n" +
-	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponseB>Z<github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1b\x06proto3"
+	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponse2P\n" +
+	"\x10NodeVoiceService\x12<\n" +
+	"\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x010\x01B>Z<github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1b\x06proto3"
 
 var (
 	file_duq_node_v1_node_proto_rawDescOnce sync.Once
@@ -328,16 +358,20 @@ var file_duq_node_v1_node_proto_goTypes = []any{
 	(*InfoResponse)(nil),         // 3: duq.node.v1.InfoResponse
 	(*SwitchEngineRequest)(nil),  // 4: duq.node.v1.SwitchEngineRequest
 	(*SwitchEngineResponse)(nil), // 5: duq.node.v1.SwitchEngineResponse
+	(*v1.AudioUp)(nil),           // 6: duq.voice.v1.AudioUp
+	(*v1.AudioDown)(nil),         // 7: duq.voice.v1.AudioDown
 }
 var file_duq_node_v1_node_proto_depIdxs = []int32{
 	0, // 0: duq.node.v1.NodeService.Accepted:input_type -> duq.node.v1.AcceptedRequest
 	2, // 1: duq.node.v1.NodeService.Info:input_type -> duq.node.v1.InfoRequest
 	4, // 2: duq.node.v1.NodeService.SwitchEngine:input_type -> duq.node.v1.SwitchEngineRequest
-	1, // 3: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
-	3, // 4: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
-	5, // 5: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
-	3, // [3:6] is the sub-list for method output_type
-	0, // [0:3] is the sub-list for method input_type
+	6, // 3: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	1, // 4: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
+	3, // 5: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
+	5, // 6: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
+	7, // 7: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	4, // [4:8] is the sub-list for method output_type
+	0, // [0:4] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -356,7 +390,7 @@ func file_duq_node_v1_node_proto_init() {
 			NumEnums:      0,
 			NumMessages:   6,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_duq_node_v1_node_proto_goTypes,
 		DependencyIndexes: file_duq_node_v1_node_proto_depIdxs,

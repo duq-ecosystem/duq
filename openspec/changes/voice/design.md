@@ -17,7 +17,7 @@ This change integrates `duq-voice` (`P-7`) with Duq (`P-1`, `P-2`, `P-4`, `P-5`)
 
 ## Decisions
 
-### D-1. Database DDL (`internal/migrations/0010_voice.sql`)
+### D-1. Database DDL (`internal/migrations/0011_voice.sql`)
 
 ```sql
 -- +goose Up
@@ -82,7 +82,7 @@ ON CONFLICT (channel, external_id) DO NOTHING;
 |---|---|---|
 | `internal/secrets` | `NodesTLS() Name` | Returns `"tls/nodes"` for the sealed ECDSA P-256 cert+key JSON. |
 | `internal/tunnel/tls` | TLS + SPKI helper | Generates self-signed ECDSA P-256 cert on first start if `secrets.NodesTLS()` is absent; builds `credentials.TransportCredentials` for `P-1` and SPKI SHA-256 verifier for `duq-node` (`DUQ_NODE_TLS_PIN`). |
-| `internal/nodes` & `internal/nodes/postgres` | Node registry port & PG store | `Store` (`Upsert`, `Touch`, `List`) backed by `nodes` table (`0010_voice.sql`). |
+| `internal/nodes` & `internal/nodes/postgres` | Node registry port & PG store | `Store` (`Upsert`, `Touch`, `List`) backed by `nodes` table (`0011_voice.sql`). |
 | `internal/nodes/link` | Node gRPC & audio proxy | Authenticates `duq-node-name` + `authorization`, updates `nodes` via `InfoResponse`, implements `NodeVoiceService.Stream` by overwriting `AudioUp.node` with the authenticated node name and proxying bidirectionally to `voicev1.VoiceServiceClient.Stream`. |
 | `internal/speech` & `internal/speech/grpc` & `internal/speech/speechtest` | Speech port (`A-4`, 3 methods) | `Speech` interface (`Transcribe`, `Synthesize`, `Converse`), gRPC client dialed via `p.dialService(cfg.VoiceAddr)`, and `speechtest.Memory` + `Contract`. |
 | `internal/speech/tools` | Built-in core tools | Registers `voice_synthesize`, `voice_transcribe`, `voice_converse`, `set_reply` (`Consequences: false`) through `approval.Gate`. |
