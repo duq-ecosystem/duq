@@ -623,7 +623,7 @@ the `host:port` of the service `engine`; for one without, `DUQ_ENGINE_TIMEOUT`, 
 - **THEN** it returns 1 and standard error is one line that starts with `duq: DUQ_NODE_NAME: `
 
 ### Requirement: The core reads the bounds it gives the application
-The core SHALL read, each an integer above zero, `DUQ_CONTEXT_LIMIT`, `DUQ_TOOLS_SEARCH_LIMIT`,
+The core SHALL read, each an integer above zero, `DUQ_TOOLS_SEARCH_LIMIT`,
 `DUQ_TOOLS_LISTING_LIMIT`, `DUQ_CONNECTORS_SEARCH_LIMIT`, `DUQ_CONNECTORS_TIMEOUT`,
 `DUQ_CONNECTORS_SIGNIN_TIMEOUT`, `DUQ_CONNECTORS_TOOLS_LIMIT`, `DUQ_CONNECTORS_TEXT_LIMIT`,
 `DUQ_CONNECTORS_RESULT_LIMIT` and `DUQ_CONNECTORS_BODY_LIMIT`; `DUQ_CONTEXT_KEEP_TURNS`, zero or more; and

@@ -52,7 +52,6 @@ tokens the runtime reported as read from its prompt cache, and zero when it repo
 - **WHEN** its `model.replied` is appended and the journal is read again
 - **THEN** the usage in the data of that `model.replied` is
   `{"input_tokens":1200,"output_tokens":50,"cache_read_input_tokens":1000}`
-- **AND** the size of the context is 1250 tokens
 
 ### Requirement: The native engine reports the provider's cached tokens
 The engine adapter `native` SHALL report as `cache_read_input_tokens` the `prompt_tokens_details.cached_tokens` of the
@@ -122,18 +121,6 @@ and no part of its own.
 - **WHEN** the context of the second turn's call is assembled
 - **THEN** it begins with the message `[command /help]`, a line break and `/help`, exactly as the first call gave it
 
-### Requirement: The usage of a call is one value of internal/dialog
-The usage SHALL be `dialog.Usage{InputTokens, OutputTokens, CacheReadInputTokens int64}`, stored as
-`{"input_tokens":n,"output_tokens":n,"cache_read_input_tokens":n}`. `CacheReadInputTokens` SHALL never be added to
-`InputTokens`; the size of the context SHALL be `InputTokens + OutputTokens`. `engine.Reply.Usage` carries it from
-every adapter, and no other type holds token counts.
-
-#### Scenario: Pipeline: The cache count does not change the size of the context
-- **GIVEN** a call whose engine reports 1200 input tokens, 1000 of them read from the cache, and 50 output tokens,
-  and a context limit of 1251
-- **WHEN** the owner sends the next message
-- **THEN** no `context.compacted` is appended
-
 ### Requirement: What prompt-cache stores
 The capability SHALL store nothing of its own: the field `cache_read_input_tokens` of the usage in the `data` of
 `model.replied` and of `context.compacted`, rows of the table `events` that `telegram-text-turn` states. A row
@@ -141,8 +128,8 @@ written before the field existed SHALL be read with the count zero. It keeps no 
 
 #### Scenario: Pipeline: A usage stored without the cache count is read as zero
 - **GIVEN** a journal whose `model.replied` holds the usage `{"input_tokens":7,"output_tokens":3}`
-- **WHEN** the agent starts
-- **THEN** the start succeeds, and the size of the context is 10 tokens
+- **WHEN** the agent starts and the owner sends a message
+- **THEN** the start succeeds, and the message is answered in the session that `model.replied` names
 
 ### Requirement: prompt-cache reads no variable and uses no library
 The capability SHALL read no variable and use no library: the provider's cache is the provider's, switched on by
@@ -154,3 +141,14 @@ cache of its own.
 - **WHEN** the owner sends two messages in a row and receives both answers
 - **THEN** the usage of the second turn's `model.replied` holds `cache_read_input_tokens` not above its
   `input_tokens`
+
+### Requirement: The usage of a call is the one value dialog.Usage
+The usage SHALL be `dialog.Usage{InputTokens, OutputTokens, CacheReadInputTokens int64}`, stored as
+`{"input_tokens":n,"output_tokens":n,"cache_read_input_tokens":n}`. `CacheReadInputTokens` SHALL never be added to
+`InputTokens`. `engine.Reply.Usage` carries it from every adapter, and no other type holds token counts. The counts
+are a record of the call: the core decides nothing by them.
+
+#### Scenario: Pipeline: The usage is stored under its three names
+- **GIVEN** a call whose engine reports 1200 input tokens, 1000 of them read from the cache, and 50 output tokens
+- **WHEN** the data of its `model.replied` is read
+- **THEN** its `input_tokens` is 1200 and its `cache_read_input_tokens` is 1000, each under its own name

@@ -10,22 +10,43 @@ failure does.
 ## Requirements
 
 ### Requirement: The core compacts the context at the limit
-The size of the context is the sum of the input and output token counts of the latest `model.replied` after the
-latest `context.compacted`, or zero. Before a model call of a turn, when the size is `DUQ_CONTEXT_LIMIT` or more, the
-core SHALL have the model summarise the old part of the conversation in one call and SHALL append the summary as
-`context.compacted` between the `turn.started` and the `model.replied` of that turn.
+The limit of the context is what one request of the engine carries, as the adapter of the engine the core runs on
+measures it; no variable sets it. Before a model call of a turn, while one request does not carry the context of
+that call, the core SHALL have the model summarise the old part of the conversation in one call and SHALL append the
+summary as `context.compacted` between the `turn.started` and the `model.replied` of that turn. No call SHALL be
+given a context one request does not carry.
 
 #### Scenario: Context under the limit is not compacted
-- **GIVEN** a running core with one kept turn and a limit above the size the next two turns reach
+- **GIVEN** a running core with one kept turn, whose context one request of the engine carries with the next two turns
 - **WHEN** the owner sends `one`, then `two`, and both answers arrive
 - **THEN** the table `events` holds no new `context.compacted`
 
 #### Scenario: Context over the limit is compacted
-- **GIVEN** a running core with one kept turn, whose latest `model.replied` reports token counts that sum to the limit
-  or more
+- **GIVEN** a running core with one kept turn, whose context one request of the engine does not carry with the
+  owner's next message
 - **WHEN** the owner sends a message and the answer arrives
 - **THEN** the events of that turn are, in order, `input.received`, `turn.started`, `context.compacted`,
   `model.replied`, `turn.finished`, `answer.delivered`
+
+#### Scenario: Latest message reaches the model in a conversation larger than one request
+- **GIVEN** a running core on an engine with sessions, whose journal holds more turns than one request of the engine
+  carries, and whose latest turn failed
+- **WHEN** the owner sends `What did I just ask you to remember?` after `Remember the word heron.`
+- **THEN** the turn holds a `context.compacted` before its `model.replied`, and the answer contains `heron`
+
+#### Scenario: Pipeline: A context over the engine's request is compacted before the call
+- **GIVEN** an agent with no kept turn, whose journal holds two answered turns, and an engine whose one request
+  carries either of them with the summarising instruction and not both with the owner's next message
+- **WHEN** the owner sends `third`
+- **THEN** the engine is called twice, each time with a request it carries: the summarising call of the first turn,
+  then, in no session, the summary, the second turn word for word and `third`
+
+#### Scenario: Pipeline: A context far over the engine's request is compacted until it fits
+- **GIVEN** an agent with no kept turn, whose journal holds three answered turns, and an engine whose one request
+  carries one of them with the summary and the summarising instruction and not two with the owner's next message
+- **WHEN** the owner sends `fourth`
+- **THEN** the turn holds two `context.compacted`, through the first turn and through the second, and the third call
+  carries the summary, the third turn word for word and `fourth`
 
 ### Requirement: The model gets the summary and the latest turns
 After a compaction the core SHALL give the model, in every call, the system text of Duq, the latest summary, and the
@@ -51,10 +72,11 @@ after a compaction. The summarised messages SHALL stay in the journal.
 - **THEN** the answer contains `tea`
 
 ### Requirement: A compaction summarises what is older than the latest turns
-The summarising call SHALL carry the previous summary, when there is one, then the messages of every turn older than
-the `DUQ_CONTEXT_KEEP_TURNS` latest turns that started before the current one, then the instruction of Duq. When no
-turn is older than those, it SHALL carry every turn that started before the current one. A context SHALL hold one
-summary at most.
+The summarising call SHALL carry the previous summary, when there is one, the turns older than the
+`DUQ_CONTEXT_KEEP_TURNS` latest that started before the current one, or every earlier turn when none is older, and
+the instruction of Duq: of those turns, from the oldest, as many as one request of the engine carries. When it does
+not carry the oldest, the turn SHALL fail with the error of the scenario below and no call is made. A context SHALL
+hold one summary at most.
 
 #### Scenario: Compaction with nothing older summarises every earlier turn
 - **GIVEN** a running core with five kept turns, whose context reaches the limit with its first turn
@@ -67,6 +89,14 @@ summary at most.
 - **THEN** the summarising call carries the previous summary, then the messages of the earlier turns that the
   previous summary does not reach except the latest of them, then the instruction of Duq
 - **AND** the context of the following call holds only the new summary
+
+#### Scenario: Pipeline: A turn larger than the engine's request fails the turn
+- **GIVEN** an agent whose journal holds one answered turn, and an engine whose one request does not carry that turn
+  with the summarising instruction
+- **WHEN** the owner sends `second`
+- **THEN** the answer is
+  `Turn failed: context compaction failed: the oldest turn of the context is larger than one request of the engine carries`
+- **AND** the engine is not called
 
 ### Requirement: A compaction is recorded in the journal
 The data of `context.compacted` SHALL hold the summary, the `seq` of the `input.received` of the latest summarised
@@ -105,39 +135,23 @@ written as the turn's failure.
 - **WHEN** the owner sends `hello`
 - **THEN** `Run` returns `E`, and the journal holds no `turn.finished` of that turn
 
-### Requirement: The limits come from the configuration
-The core SHALL read `DUQ_CONTEXT_LIMIT`, a positive number of tokens, and `DUQ_CONTEXT_KEEP_TURNS`, a number of
-turns that is zero or more, from its environment, and SHALL refuse to start without either. `.env.example` SHALL
-list both, and the installer SHALL add them to an existing configuration.
-
-#### Scenario: Core refuses to start without the context limit
-- **WHEN** the core is started without `DUQ_CONTEXT_LIMIT`
-- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_LIMIT`
-
-#### Scenario: Core refuses a context limit of zero
-- **WHEN** the core is started with `DUQ_CONTEXT_LIMIT` set to `0`
-- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_LIMIT`
-
-#### Scenario: Core refuses a negative number of kept turns
-- **WHEN** the core is started with `DUQ_CONTEXT_KEEP_TURNS` set to `-1`
-- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_KEEP_TURNS`
-
-#### Scenario: Installer adds the context limits to an existing configuration
-- **GIVEN** an install directory whose `.env` has neither `DUQ_CONTEXT_LIMIT` nor `DUQ_CONTEXT_KEEP_TURNS`
-- **WHEN** `duq install` runs there
-- **THEN** the `.env` holds both with the values of `.env.example`, and every other value is kept
-
 ### Requirement: context-compaction is built of these packages
-The capability SHALL be built in `internal/agent` alone: in `turns.go` the summarising call before a turn's model
-call; in `context.go` the choice of the latest summarised turn and the summary's block; in `events.go` the stored
-form and the fold of `context.compacted`; and the file `compaction.md`, the summarising instruction, embedded. It
-SHALL use the port `engine.Engine` and no other package of its own.
+The capability SHALL be built in `internal/agent` (`turns.go`, `context.go`, `events.go` and the embedded
+`compaction.md`), on the port `engine.Engine` and the measure `adapter.Adapter.Fits`, which the application is given
+and does not import. Each engine adapter SHALL hold its bound as one constant, in bytes of the text it sends:
+`antigravity` 191,589, the most the Antigravity CLI was measured to give the model whole; `claude` and `native`
+150,000.
 
 #### Scenario: Pipeline: The summarising call is a call of the engine port
 - **GIVEN** an agent with one kept turn whose context has reached the limit
 - **WHEN** the owner sends a message
 - **THEN** the engine's `Step` is called twice: first with the text of `compaction.md` as its last message, no
   tools, no session and no watcher, then with the turn's context
+
+#### Scenario: Pipeline: An engine adapter measures a context against its one request
+- **GIVEN** the adapters `antigravity`, `claude` and `native`
+- **WHEN** each is asked whether a context fits whose text, as the adapter sends it, is its bound, and one byte more
+- **THEN** each answers that the first fits and the second does not
 
 ### Requirement: The summary's block is built by the application
 The application SHALL give the engine, as `engine.Request.Summary`, the summary wrapped as
@@ -162,16 +176,6 @@ the conversation. Its `data` SHALL be `{"summary":"<text>","through":<seq>,"usag
 - **WHEN** the agent starts and the owner sends a message
 - **THEN** the model call carries that summary and the messages of the third turn and of the new one only
 
-### Requirement: The limits reach the application as agent.Limits
-`cmd/duq` SHALL read `DUQ_CONTEXT_LIMIT`, an `environment.Positive`, refused by `internal/environment` when
-absent, empty, not a number or not above zero, and `DUQ_CONTEXT_KEEP_TURNS`, an `int`, refused when absent, empty,
-not a number, or below zero with `DUQ_CONTEXT_KEEP_TURNS: below zero: <n>`. It SHALL give them as
-`agent.Limits{Tokens int64, KeepTurns int}`. Neither has a default in code.
-
-#### Scenario: Pipeline: A context limit that is not a number stops the core
-- **WHEN** the core is started with `DUQ_CONTEXT_LIMIT` set to `many`
-- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_LIMIT`
-
 ### Requirement: The libraries of context-compaction
 The capability SHALL use no library: the summary is the model's, asked through the engine port, and the vendor's
 own compaction is switched off (`A-11`). The choice of the turns to summarise is written by hand, since it is the
@@ -192,3 +196,19 @@ kept ones: the summarising call SHALL carry every one of them, as it does when t
 - **WHEN** the owner sends a third message
 - **THEN** the summarising call carries the messages of the first and the second turn, then the instruction of Duq,
   and `context.compacted` names the second turn as the latest summarised
+
+### Requirement: The kept turns come from the configuration
+The core SHALL read `DUQ_CONTEXT_KEEP_TURNS`, an `environment.NonNegative` without a default in code, refused when
+absent, empty, not a number or below zero, and give it to the application as `agent.Parts.KeepTurns`.
+`.env.example` SHALL list it, and the installer SHALL add it to an existing configuration. `cmd/duq` SHALL give the
+application, as `agent.Parts.Fits`, the measure of the adapter of `DUQ_ENGINE`; an agent without it SHALL NOT be
+built.
+
+#### Scenario: Core refuses a number of kept turns below zero
+- **WHEN** the core is started with `DUQ_CONTEXT_KEEP_TURNS` set to `-1`
+- **THEN** it exits with a non-zero code and its error names `DUQ_CONTEXT_KEEP_TURNS`
+
+#### Scenario: Installer adds the kept turns to an existing configuration
+- **GIVEN** an install directory whose `.env` has no `DUQ_CONTEXT_KEEP_TURNS`
+- **WHEN** `duq install` runs there
+- **THEN** the `.env` holds it with the value of `.env.example`, and every other value is kept
