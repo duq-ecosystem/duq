@@ -71,7 +71,8 @@ type Store interface {
 	Get(ctx context.Context, name string) (Connector, error)
 	// List returns every connector, by name, each with its decisions, as one read.
 	List(ctx context.Context) ([]Listed, error)
-	// Remove deletes the connector c with its decisions; it is no error when c is not kept.
+	// Remove deletes the connector c with its decisions and with the secrets the store of secrets keeps for its
+	// identity, as one change; it is no error when c is not kept.
 	Remove(ctx context.Context, c Connector) error
 	// SetSignIn keeps link as the link of the sign-in under way to the connector c, unless the connector holds
 	// one, which stays; or, link empty, that there is none. It returns the link the connector then holds; ErrNotFound

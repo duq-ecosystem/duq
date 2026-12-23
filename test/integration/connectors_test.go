@@ -10,27 +10,29 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
-	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 func TestTheConnectorsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
-	connectorstest.Contract(t, func(t *testing.T) connectorstest.Stores {
+	connectorstest.Contract(t, func(t *testing.T) (connectorstest.Stores, secrets.Store) {
 		t.Helper()
-		return connectorspg.New(migratedPool(t))
+		pool := migratedPool(t)
+		return connectorspg.New(pool), newSecrets(t, pool)
 	})
 }
 
 func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	t.Parallel()
-	store := connectorspg.New(migratedPool(t))
+	pool := migratedPool(t)
+	store := connectorspg.New(pool)
 	servers := connectorstest.NewServers()
 	servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: []connectors.Definition{
 		{Name: "good", Description: "Does\x00good", InputSchema: json.RawMessage(`{"type":"object","description":"\u0000"}`)},
 		{Name: "b\x00d", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}})
 	manager := manager.New(manager.Dependencies{
-		Store: store, Decisions: store, Servers: servers, Registry: &connectorstest.Registry{}, Keys: secretstest.New(),
+		Store: store, Decisions: store, Servers: servers, Registry: &connectorstest.Registry{}, Keys: newSecrets(t, pool),
 		SignIns: manager.NewSignIns(t.Context()),
 	}, manager.Config{SignInStart: time.Minute, SignInTimeout: time.Minute, Text: 16384})
 

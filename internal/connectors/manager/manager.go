@@ -60,7 +60,8 @@ type Dependencies struct {
 	// Registry and Featured, the shipped list, are where a server is found.
 	Registry connectors.Registry
 	Featured []Featured
-	// Keys is the store of secrets that keeps the servers' keys and sign-ins.
+	// Keys is the store of secrets that keeps the servers' keys and sign-ins, of the database of Store: the removal
+	// of a connector removes them.
 	Keys secrets.Store
 	// SignIns holds the waits of the sign-ins under way, and Return is where a sign-in takes what the authorization
 	// server sent.
@@ -75,7 +76,7 @@ func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]reading{}},
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
-		vault:     &vault{secrets: d.Keys, connectors: d.Store, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
+		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
 	}
 }
@@ -391,12 +392,12 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	})
 }
 
-// Remove ends the sign-in under way of the connector, deletes its secrets, then the connector with the decisions about
-// its tools, and closes its held list: a removal that failed after the secrets is finished by the next.
+// Remove ends the sign-in under way of the connector, deletes the connector with the decisions about its tools and
+// with its secrets, as the one change of the store, and closes its held list.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	return m.on(ctx, connector, func(c connectors.Connector) (string, error) {
 		m.signIns.end(connector)
-		err := m.vault.remove(ctx, c)
+		err := m.store.Remove(ctx, c)
 		m.lists.drop(c.ID)
 		return c.Title + " is removed.", err
 	})

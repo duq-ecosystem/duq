@@ -8,7 +8,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// Memory is a store of secrets in memory.
+// Memory is a store of secrets in memory, of a database that keeps no connector: the secrets of connectors are kept
+// by the store of connectors in memory, connectorstest.Store.
 type Memory struct {
 	mu     sync.Mutex
 	values map[secrets.Name]string
@@ -32,8 +33,11 @@ func (m *Memory) Get(_ context.Context, name secrets.Name) (string, error) {
 	return value, nil
 }
 
-// Put keeps value as the secret name.
+// Put keeps value as the secret name, unless it is a secret of a connector, none of which is kept.
 func (m *Memory) Put(_ context.Context, name secrets.Name, value string) error {
+	if _, ok := name.Of(); ok {
+		return secrets.ErrNoConnector
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.values[name] = value

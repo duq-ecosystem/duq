@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // entry is a kept connector with the decisions about its tools.
@@ -16,19 +17,67 @@ type entry struct {
 	states    map[string]connectors.State
 }
 
-// Store is the store of connectors in memory.
+// Store is the store of connectors in memory, and the database of the secrets it offers by Secrets.
 type Store struct {
 	mu      sync.Mutex
 	entries map[string]*entry
 	// given counts the identities given.
 	given int
+	// secrets holds the secrets of the database: those of the kept connectors, and those of no connector.
+	secrets map[secrets.Name]string
 }
 
 var _ Stores = (*Store)(nil)
 
 // New returns an empty store in memory.
 func New() *Store {
-	return &Store{entries: map[string]*entry{}}
+	return &Store{entries: map[string]*entry{}, secrets: map[secrets.Name]string{}}
+}
+
+// Secrets returns the store of secrets of the database of s: a secret of a connector is held only while s keeps the
+// connector.
+func (s *Store) Secrets() secrets.Store {
+	return vault{s}
+}
+
+// vault is the secrets of the database of a store of connectors.
+type vault struct{ of *Store }
+
+// identified reports whether s keeps a connector of the identity id. The caller holds the lock.
+func (s *Store) identified(id string) bool {
+	for _, e := range s.entries {
+		if e.connector.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (k vault) Get(_ context.Context, name secrets.Name) (string, error) {
+	k.of.mu.Lock()
+	defer k.of.mu.Unlock()
+	value, ok := k.of.secrets[name]
+	if !ok {
+		return "", secrets.ErrNotFound
+	}
+	return value, nil
+}
+
+func (k vault) Put(_ context.Context, name secrets.Name, value string) error {
+	k.of.mu.Lock()
+	defer k.of.mu.Unlock()
+	if id, ok := name.Of(); ok && !k.of.identified(id) {
+		return secrets.ErrNoConnector
+	}
+	k.of.secrets[name] = value
+	return nil
+}
+
+func (k vault) Delete(_ context.Context, name secrets.Name) error {
+	k.of.mu.Lock()
+	defer k.of.mu.Unlock()
+	delete(k.of.secrets, name)
+	return nil
 }
 
 // kept returns the entry of the connector of the identity of c, or connectors.ErrNotFound. The caller holds the lock.
@@ -83,12 +132,16 @@ func (s *Store) List(context.Context) ([]connectors.Listed, error) {
 	return out, nil
 }
 
-// Remove deletes the connector c with its decisions.
+// Remove deletes the connector c with its decisions and its secrets.
 func (s *Store) Remove(_ context.Context, c connectors.Connector) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.kept(c); err == nil {
 		delete(s.entries, c.Name)
+		maps.DeleteFunc(s.secrets, func(name secrets.Name, _ string) bool {
+			id, ok := name.Of()
+			return ok && id == c.ID
+		})
 	}
 	return nil
 }

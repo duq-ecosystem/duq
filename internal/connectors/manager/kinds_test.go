@@ -117,21 +117,12 @@ func TestPipelineAServerThatCannotBeReachedAtACallBeginsNoSignIn(t *testing.T) {
 	})
 }
 
-// removesSecond is a store of connectors in memory whose first removal fails.
-type removesSecond struct {
-	*connectorstest.Store
-	failed *bool
-}
+// brokenRemoval is a store of connectors in memory whose removal fails.
+type brokenRemoval struct{ *connectorstest.Store }
 
-func (s removesSecond) Remove(ctx context.Context, c connectors.Connector) error {
-	if !*s.failed {
-		*s.failed = true
-		return errBroken
-	}
-	return s.Store.Remove(ctx, c)
-}
+func (brokenRemoval) Remove(context.Context, connectors.Connector) error { return errBroken }
 
-func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.T) {
+func TestPipelineARemovalThatFailsRemovesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "find")
@@ -139,26 +130,19 @@ func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.
 	if err := f.secrets.Put(t.Context(), f.key(t, "srv"), `{"X-Key":"k"}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/srv", err)
 	}
-	m := f.built(t, removesSecond{Store: f.store, failed: new(bool)}, f.secrets, 16384)
 
-	first, err := m.Remove(t.Context(), "srv")
+	got, err := f.built(t, brokenRemoval{f.store}, f.secrets, 16384).Remove(t.Context(), "srv")
 
 	if !errors.Is(err, errBroken) {
-		t.Errorf("the first Remove(%q) = %q, %v; want %v", "srv", first, err, errBroken)
+		t.Errorf("Remove(%q) over a store whose removal fails = %q, %v; want %v", "srv", got, err, errBroken)
 	}
 	if c, err := f.store.Get(t.Context(), "srv"); err != nil {
 		t.Errorf("Get(%q) after the failed Remove = %+v, %v; want the connector kept", "srv", c, err)
 	}
-	for _, name := range []secrets.Name{f.key(t, "srv"), f.oauth(t, "srv")} {
-		if secret, err := f.secrets.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
-			t.Errorf("Get(%v) of the secrets after the failed Remove = %q, %v; want %v", name, secret, err, secrets.ErrNotFound)
+	for name, want := range map[secrets.Name]string{f.key(t, "srv"): `{"X-Key":"k"}`, f.oauth(t, "srv"): `{"token":"t1"}`} {
+		if secret, err := f.secrets.Get(t.Context(), name); err != nil || secret != want {
+			t.Errorf("Get(%v) of the secrets after the failed Remove = %q, %v; want %q, nil", name, secret, err, want)
 		}
-	}
-	if second, err := m.Remove(t.Context(), "srv"); err != nil || second != "Title of srv is removed." {
-		t.Errorf("the second Remove(%q) = %q, %v; want %q, nil", "srv", second, err, "Title of srv is removed.")
-	}
-	if c, err := f.store.Get(t.Context(), "srv"); !errors.Is(err, connectors.ErrNotFound) {
-		t.Errorf("Get(%q) after the second Remove = %+v, %v; want %v", "srv", c, err, connectors.ErrNotFound)
 	}
 }
 

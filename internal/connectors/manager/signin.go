@@ -141,7 +141,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan
 		_, ended := m.store.SetSignIn(after, on, "")
 		err = errors.Join(err, ended)
 	case err == nil && c.ID != "" && !c.Connected:
-		err = m.vault.remove(after, c)
+		err = m.store.Remove(after, c)
 	}
 	m.told(after, c, first, linked, text, err)
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -513,7 +512,7 @@ func TestPipelineARenewalUnderWayAtARemovalKeepsNoGrant(t *testing.T) {
 			t.Fatalf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 		}
 		grants, name := f.servers.Requests("https://srv.test/mcp")[0].Server.OAuth.Grants, f.oauth(t, "srv")
-		renewed, removed, release := make(chan error, 1), make(chan error, 1), make(chan struct{})
+		renewed, release := make(chan error, 1), make(chan struct{})
 		go func() {
 			renewed <- grants.Renew(t.Context(), func(json.RawMessage) (json.RawMessage, error) {
 				<-release
@@ -522,21 +521,13 @@ func TestPipelineARenewalUnderWayAtARemovalKeepsNoGrant(t *testing.T) {
 		}()
 		synctest.Wait()
 
-		go func() {
-			_, err := f.manager.Remove(t.Context(), "srv")
-			removed <- err
-		}()
-		synctest.Wait()
-		select {
-		case err := <-removed:
-			t.Errorf("Remove(%q) returned %v before the renewal ended; want it to wait", "srv", err)
-			removed <- err
-		default:
+		if got, err := f.manager.Remove(t.Context(), "srv"); err != nil {
+			t.Errorf("Remove(%q) while its grant is renewed = %q, %v; want it removed, nil", "srv", got, err)
 		}
 		close(release)
 
-		if err := errors.Join(<-renewed, <-removed); err != nil {
-			t.Errorf("Renew and Remove(%q) = %v; want nil", "srv", err)
+		if err := <-renewed; !errors.Is(err, connectors.ErrSignedOut) {
+			t.Errorf("Renew that ended after the removal of its connector = %v; want %v", err, connectors.ErrSignedOut)
 		}
 		if grant, err := f.secrets.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", name, grant, err, secrets.ErrNotFound)
@@ -741,18 +732,21 @@ func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	})
 }
 
-// namedPut is the store of secrets in memory that records the names it writes.
+// namedPut is the store of secrets in memory that records the names it keeps a value under.
 type namedPut struct {
-	*secretstest.Memory
+	secrets.Store
 	mu    *sync.Mutex
 	names *[]string
 }
 
 func (s namedPut) Put(ctx context.Context, name secrets.Name, value string) error {
-	s.mu.Lock()
-	*s.names = append(*s.names, name.String())
-	s.mu.Unlock()
-	return s.Memory.Put(ctx, name, value)
+	err := s.Store.Put(ctx, name, value)
+	if err == nil {
+		s.mu.Lock()
+		*s.names = append(*s.names, name.String())
+		s.mu.Unlock()
+	}
+	return err
 }
 
 func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) {
@@ -762,7 +756,7 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 		f.signingServer()
 		var mu sync.Mutex
 		var names []string
-		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &names}, 16384)
+		m := f.built(t, f.store, namedPut{Store: f.secrets, mu: &mu, names: &names}, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -820,17 +814,17 @@ func TestPipelineAStoreThatFailsWhileAFailedConnectionIsUndoneIsTheRequestsError
 		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
 
-		got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 16384).Connect(t.Context(), signing)
+		got, err := f.built(t, brokenRemoval{f.store}, f.secrets, 16384).Connect(t.Context(), signing)
 
 		if !errors.Is(err, errBroken) || strings.HasPrefix(got, "srv.test did not sign in: ") {
-			t.Errorf("Connect(%q) over secrets whose Delete fails = %q, %v; want %v and no text that begins %q", signing, got, err, errBroken, "srv.test did not sign in: ")
+			t.Errorf("Connect(%q) over a store whose removal fails = %q, %v; want %v and no text that begins %q", signing, got, err, errBroken, "srv.test did not sign in: ")
 		}
 	})
 }
 
 // readsFailOnceAsked is the store of secrets in memory whose reads fail once the server at address was asked.
 type readsFailOnceAsked struct {
-	*secretstest.Memory
+	secrets.Store
 	servers *connectorstest.Servers
 	address string
 }
@@ -839,7 +833,7 @@ func (s readsFailOnceAsked) Get(ctx context.Context, name secrets.Name) (string,
 	if len(s.servers.Requests(s.address)) > 0 {
 		return "", errBroken
 	}
-	return s.Memory.Get(ctx, name)
+	return s.Store.Get(ctx, name)
 }
 
 func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.T) {
@@ -848,7 +842,7 @@ func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.
 		f := newFixture(t)
 		f.signingServer()
 		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
-		m := f.built(t, f.store, readsFailOnceAsked{Memory: f.secrets, servers: f.servers, address: signing}, 16384)
+		m := f.built(t, f.store, readsFailOnceAsked{Store: f.secrets, servers: f.servers, address: signing}, 16384)
 
 		got, err := m.Connect(t.Context(), signing)
 		synctest.Wait()

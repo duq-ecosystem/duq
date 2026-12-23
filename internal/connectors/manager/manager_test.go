@@ -13,7 +13,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
-	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -48,7 +47,8 @@ func failing(text string) connectors.Failure {
 type fixture struct {
 	manager *manager.Manager
 	store   *connectorstest.Store
-	secrets *secretstest.Memory
+	// secrets is the store of secrets of the database of store.
+	secrets secrets.Store
 	servers *connectorstest.Servers
 	// reach is what the manager reaches the servers by: servers, unless a test wraps them.
 	reach    connectors.Servers
@@ -75,9 +75,10 @@ func provider(t *testing.T, m *manager.Manager) tools.Provider {
 func newFixture(t *testing.T, entries ...connectors.Entry) *fixture {
 	t.Helper()
 	f := &fixture{
-		store: connectorstest.New(), secrets: secretstest.New(), servers: connectorstest.NewServers(),
+		store: connectorstest.New(), servers: connectorstest.NewServers(),
 		registry: &connectorstest.Registry{Entries: entries}, ret: connectorstest.NewReturn(), notices: make(chan string, 1),
 	}
+	f.secrets = f.store.Secrets()
 	run, stop := context.WithCancel(context.Background())
 	f.signIns, f.stop, f.reach = manager.NewSignIns(run), stop, f.servers
 	f.manager = f.built(t, f.store, f.secrets, 16384)
@@ -636,31 +637,24 @@ func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
 	}
 }
 
-// brokenSecrets is the store of secrets in memory whose Get, Put or Delete fails.
+// brokenSecrets is the store of secrets in memory whose Get or Put fails.
 type brokenSecrets struct {
-	*secretstest.Memory
-	get, put, del bool
+	secrets.Store
+	get, put bool
 }
 
 func (s brokenSecrets) Put(ctx context.Context, name secrets.Name, value string) error {
 	if s.put {
 		return errBroken
 	}
-	return s.Memory.Put(ctx, name, value)
+	return s.Store.Put(ctx, name, value)
 }
 
 func (s brokenSecrets) Get(ctx context.Context, name secrets.Name) (string, error) {
 	if s.get {
 		return "", errBroken
 	}
-	return s.Memory.Get(ctx, name)
-}
-
-func (s brokenSecrets) Delete(ctx context.Context, name secrets.Name) error {
-	if s.del {
-		return errBroken
-	}
-	return s.Memory.Delete(ctx, name)
+	return s.Store.Get(ctx, name)
 }
 
 func TestPipelineAListingFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
@@ -668,23 +662,10 @@ func TestPipelineAListingFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "a")
 
-	got, err := provider(t, f.built(t, f.store, brokenSecrets{Memory: f.secrets, get: true}, 16384)).List(t.Context())
+	got, err := provider(t, f.built(t, f.store, brokenSecrets{Store: f.secrets, get: true}, 16384)).List(t.Context())
 
 	if !errors.Is(err, errBroken) || len(got) != 0 {
 		t.Errorf("List() over secrets whose Get fails = %d tools, %v; want none and %v", len(got), err, errBroken)
-	}
-}
-
-func TestPipelineARemovalThatFailsKeepsNoSecretWithoutItsConnector(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.keep(t, "a", connectors.Free, "x")
-
-	if got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 16384).Remove(t.Context(), "a"); !errors.Is(err, errBroken) {
-		t.Errorf("Remove(%q) over secrets whose Delete fails = %q, %v; want %v", "a", got, err, errBroken)
-	}
-	if c, err := f.store.Get(t.Context(), "a"); err != nil {
-		t.Errorf("Get(%q) after the failed Remove = %+v, %v; want the connector kept", "a", c, err)
 	}
 }
 
@@ -726,7 +707,7 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
-	got, err := provider(t, f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+	got, err := provider(t, f.built(t, f.store, brokenSecrets{Store: f.secrets, put: true}, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 	if !errors.Is(err, errBroken) || got != (tools.Result{}) {
 		t.Errorf("Call(%q) over secrets whose Put fails = %+v, %v; want no result and %v", "srv_find", got, err, errBroken)
@@ -748,7 +729,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
-	got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 16384).Connect(t.Context(), "srv")
+	got, err := f.built(t, f.store, brokenSecrets{Store: f.secrets, put: true}, 16384).Connect(t.Context(), "srv")
 
 	if !errors.Is(err, errBroken) || got != "" {
 		t.Errorf("Connect(%q) over secrets whose Put fails = %q, %v; want no text and %v", "srv", got, err, errBroken)
