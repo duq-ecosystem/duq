@@ -486,3 +486,19 @@ step to step, SHALL NOT be the call's identifier.
 - **GIVEN** a bridge whose runtime numbers its requests from one in every session
 - **WHEN** the runtime calls a tool twice in one step and once in the next step, from a new session
 - **THEN** the three calls have three identifiers, none empty, and each response holds the identifier of its call
+
+### Requirement: The parts of a prompt are one text, apart by an empty line
+`transcript.Prompt` SHALL return one text. Its parts, which are the summary, the history block and the text of each
+message after the last assistant message, SHALL each be apart from the next by one empty line, so that a runtime,
+which reads the text blocks of one prompt as one text, is given no two parts run together. An adapter SHALL send
+the text as the one text block of its prompt.
+
+#### Scenario: Pipeline: Messages in a row are given apart
+- **GIVEN** a request of the user messages `My word is tea.` and `What is my word?`
+- **WHEN** `Prompt` is called with `fresh` true, and with `fresh` false
+- **THEN** each returns `My word is tea.`, one empty line and `What is my word?`
+
+#### Scenario: Pipeline: The summary, the history and the message are given apart
+- **GIVEN** a request with the summary `earlier`, a user message, an assistant message and the user message `next`
+- **WHEN** `Prompt` is called with `fresh` true
+- **THEN** it returns `earlier`, one empty line, the history block, one empty line and `next`
