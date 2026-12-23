@@ -102,22 +102,27 @@ func (r *approvals) requestEvents(seq int64, pending []approval.Pending) []recor
 	return records
 }
 
-// show sends the card of every approval of the turn t not shown yet, and appends its approval.shown. A card that
-// cannot be sent is logged and closes its approval as unshown.
+// show sends the card of every approval of the turn t not shown yet, one at a time, and appends its approval.shown;
+// a card that cannot be sent closes its approval as unshown. It is the one place that reads the outcome of the send
+// of a card, by the rule of an answer's message: the outcome is logged once the journal holds it, and a send the
+// core's stop cut short ends in a context in which the journal appends nothing, so the card is sent by the next
+// start.
 func (r *approvals) show(ctx context.Context, t *turn) error {
 	for len(t.owed) > 0 {
 		ap := t.owed[0]
 		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
-		msgID, err := r.cards.SendApproval(ctx, ap.Address, card)
+		msgID, cause := r.cards.SendApproval(ctx, ap.Address, card)
 		shown := approvalShown.of(approvalShownData{ID: ap.ID, MessageID: msgID})
-		if err != nil {
-			r.log.Error("approval card not shown", "request_id", t.origin, "approval_id", ap.ID, "error", err)
-			shown = approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: unshown, Error: err.Error()})
-		} else {
-			r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
+		if cause != nil {
+			shown = approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: unshown, Error: cause.Error()})
 		}
 		if err := r.ledger.append(ctx, t.seq, shown); err != nil {
 			return err
+		}
+		if cause != nil {
+			r.log.Error("approval card not shown", "request_id", t.origin, "approval_id", ap.ID, "error", cause)
+		} else {
+			r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)
 		}
 	}
 	return nil
