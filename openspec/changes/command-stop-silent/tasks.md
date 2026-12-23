@@ -10,6 +10,9 @@ the reason expected, then only the code that passes it and every earlier test is
 - [x] 1.3 `Pipeline: A command's reply that fails in an ended context of its own is logged while the core runs`,
   `Pipeline: A stranger's reply the stop cut short is logged`, and the tests of the three replies
   that cannot be sent and of a command that fails stay green (regression tests)
+- [x] 1.4 `Pipeline: A card whose close the stop cut short is closed by the next core`: the test fails (the log holds
+  the error `approval card not closed`); D-1. `Pipeline: A card that cannot be edited is closed by the owner's next
+  message` stays green (regression test)
 
 ## 2. Checks
 

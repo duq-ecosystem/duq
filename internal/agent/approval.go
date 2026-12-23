@@ -70,9 +70,10 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 
 // decide clears the buttons of the card of the approval ap and appends its approval.decided as status to the turn
 // seq. Buttons that cannot be removed are logged: the decision is a fact of the journal, and a press on a decided
-// approval runs nothing.
+// approval runs nothing. A removal the core's stop cut short is not: it has ended ctx, in which the journal appends no
+// decision, and the next start decides again.
 func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status decision) error {
-	if err := r.closeCard(ctx, ap); err != nil {
+	if err := r.closeCard(ctx, ap); err != nil && ctx.Err() == nil {
 		r.log.Error("approval card not closed", "approval_id", ap.ID, "error", err)
 	}
 	return r.ledger.append(ctx, seq, approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: status}))

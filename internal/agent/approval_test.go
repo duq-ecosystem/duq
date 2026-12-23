@@ -558,6 +558,44 @@ func TestPipelineACardThatCannotBeEditedIsClosedByTheOwnersNextMessage(t *testin
 	})
 }
 
+// stalledClose is a channel whose every removal of a card's buttons waits until its context ends and returns the
+// context's error.
+type stalledClose struct{ cards }
+
+func (stalledClose) ResolveApproval(ctx context.Context, _, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestPipelineACardWhoseCloseTheStopCutShortIsClosedByTheNextCore(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledClose{ch})
+		logged := logs(&p)
+		asked(t, p.Journal, "1-1", `{"path":"old.md"}`, "m7")
+
+		serve(t, p, ch, message("20", "never mind"))
+
+		if got := logged(); strings.Contains(got, `"level":"ERROR"`) {
+			t.Errorf("the agent logged %s; want no error at the stop", got)
+		}
+		if got := data(t, p.Journal, approvalDecided); len(got) != 0 {
+			t.Errorf("the journal stores the decisions %s after the stop; want none", got)
+		}
+
+		p.Channels = []channel.Channel{ch.Approvals()}
+		serve(t, p, ch)
+
+		if got, want := data(t, p.Journal, approvalDecided), []string{`{"id":"1-1","status":"unanswered"}`}; !slices.Equal(got, want) {
+			t.Errorf("the journal stores the decisions %s of the next core; want %s", got, want)
+		}
+		if got, want := ch.Calls(), []string{"resolve 4242 m7", "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the next core called the channel %q; want %q", got, want)
+		}
+	})
+}
+
 // unsendable is a channel whose send of a card fails with err, unrecorded.
 type unsendable struct {
 	cards
