@@ -7,13 +7,18 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// serverLine returns the line of a server in a search.
-func serverLine(name, title, description string, key bool) string {
-	line := name + " — " + title + ": " + description
-	if key {
-		line += " (needs a key)"
+// unchecked is the mark of a server that is not shipped with Duq, which the project did not check: on its line in a
+// search and on the card of its connection.
+const unchecked = "not checked by Duq"
+
+// serverLine returns the line of a server in a search, which ends with its marks, each in brackets.
+func serverLine(name, title, description string, marks ...string) string {
+	var line strings.Builder
+	line.WriteString(name + " — " + title + ": " + description)
+	for _, mark := range marks {
+		line.WriteString(" (" + mark + ")")
 	}
-	return line
+	return line.String()
 }
 
 // title returns the title of the registry entry e, or its name when it has none.

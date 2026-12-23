@@ -257,8 +257,9 @@ func (m *Manager) connectFrozen(ctx context.Context, arguments json.RawMessage) 
 	return tools.Result{Content: text}, err
 }
 
-// connectCard resolves the server of the arguments as Connect does, and returns the card of its connection and the
-// arguments with the resolved connector, or why Duq does not connect it.
+// connectCard resolves the server of the arguments as Connect does, and returns the card of its connection, which
+// ends with the mark of a server that is not checked, and the arguments with the resolved connector, or why Duq does
+// not connect it.
 func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json.RawMessage) (string, json.RawMessage, string, error) {
 	r, err := m.connector(ctx, args.Server)
 	if r.refused != "" || err != nil {
@@ -272,6 +273,9 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 	}
 	if len(asks) > 0 {
 		card += "\nAsks for: " + strings.Join(asks, ", ")
+	}
+	if !m.catalogue.checked(c.URL) {
+		card += "\n" + unchecked
 	}
 	frozen, err := json.Marshal(frozenConnect{Connector: c})
 	return card, frozen, "", err
