@@ -202,8 +202,28 @@ func TestPipelineTheDraftNeverShowsTheMarker(t *testing.T) {
 		"Here it is.\nNO_": "Here it is.", "Here it is.\n\nno_reply ": "Here it is.", "Here it is.\nNo, thanks": "Here it is.\nNo, thanks",
 		"NO_REPLY.": "NO_REPLY.", "I could reply NO_REPLY here.": "I could reply NO_REPLY here.", "One.\nNO_REPLY\nTwo.": "One.\nTwo.", "NO_REPLY\nNO_REPLY\nDone.": "Done.",
 	} {
-		if got := draftOf(written("", answer)).Text; got != want {
-			t.Errorf("draftOf(%q).Text = %q; want %q", answer, got, want)
-		}
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
+				write := make(chan struct{})
+				stop := drafting(t, ch, func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					<-write
+					req.Watch(written("", answer))
+					<-ctx.Done()
+					return engine.Reply{}, ctx.Err()
+				})
+
+				write <- struct{}{}
+				synctest.Wait()
+
+				if got, want := ch.Calls(), []string{empty, "draft 4242 4: " + want + " | "}; !slices.Equal(got, want) {
+					t.Errorf("the channel %s was called %q while the model wrote %q; want %q", ch.Name(), got, answer, want)
+				}
+				if err := stop(); err != nil {
+					t.Errorf("Run() = %v; want nil", err)
+				}
+			})
+		})
 	}
 }
