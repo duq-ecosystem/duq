@@ -412,3 +412,84 @@ func TestServeDefaultSessionAndApprovalNotice(t *testing.T) {
 		t.Fatal("Prompt without VoiceChannel expected error")
 	}
 }
+
+func TestACPServerRestartUniqueOrigins(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	vch := voice.New(slog.New(slog.DiscardHandler))
+	ag, err := agent.New(agent.Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.New(enginetest.Answer("default-ok")),
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        agent.Version{Name: "1.0.0", Notes: func(string) ([]agent.Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram"), vch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ag.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	cheapEng := enginetest.New(enginetest.Answer("ок"))
+	for range 2 {
+		srv := acpserver.New(acpserver.Config{
+			EngineName:   "native",
+			CheapEngine:  cheapEng,
+			Snapshot:     ag.Snapshot,
+			CommitTalk:   ag.CommitTalk,
+			VoiceChannel: vch,
+			Log:          slog.New(slog.DiscardHandler),
+		})
+		sConn, cConn := net.Pipe()
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			if err := srv.ServeConn(ctx, sConn); err != nil && !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		}()
+		c := acp.NewClientSideConnection(&testClient{}, cConn, cConn)
+		if _, err := c.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
+			t.Fatal(err)
+		}
+		meta, err := json.Marshal(map[string]any{"level": "cheap", "node": "server"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess, err := c.NewSession(ctx, acp.NewSessionRequest{Cwd: "/", McpServers: []acp.McpServer{}, Meta: acp.Meta{"duq": meta}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Prompt(ctx, acp.PromptRequest{SessionId: sess.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("привет")}}); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if err := cConn.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+
+	events, err := j.Read(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 10 {
+		t.Fatalf("len(events) = %d, want 10 across two server boots", len(events))
+	}
+	if events[0].Origin == events[5].Origin {
+		t.Fatalf("duplicate Origin %q across server boots", events[0].Origin)
+	}
+}

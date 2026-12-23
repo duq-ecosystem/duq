@@ -4,6 +4,7 @@ package acpserver
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ type Config struct {
 // Server accepts ACP connections from duq-voice (P-7) and routes cheap/default sessions.
 type Server struct {
 	cfg    Config
+	bootID string
 	nextID atomic.Uint64
 	mu     sync.Mutex
 	conns  map[*connHandler]struct{}
@@ -44,8 +46,9 @@ type Server struct {
 // New returns a new internal ACP Server.
 func New(cfg Config) *Server {
 	return &Server{
-		cfg:   cfg,
-		conns: make(map[*connHandler]struct{}),
+		cfg:    cfg,
+		bootID: rand.Text()[:12],
+		conns:  make(map[*connHandler]struct{}),
 	}
 }
 
@@ -349,7 +352,7 @@ func (h *connHandler) commitCheapTurn(ctx context.Context, sess *sessionState, m
 	if node == "" {
 		node = sess.node
 	}
-	origin := fmt.Sprintf("voice:%s-%d", sess.id, h.srv.nextID.Add(1))
+	origin := fmt.Sprintf("voice:%s-%s-%d", h.srv.bootID, sess.id, h.srv.nextID.Add(1))
 	return h.srv.cfg.CommitTalk(ctx, origin, node, userText, playedText, interrupted, usage)
 }
 
@@ -357,7 +360,7 @@ func (h *connHandler) promptDefault(ctx context.Context, sess *sessionState, use
 	if h.srv.cfg.VoiceChannel == nil {
 		return acp.PromptResponse{}, errors.New("acpserver: voice channel is not configured")
 	}
-	id := fmt.Sprintf("default-%s-%d", sess.id, h.srv.nextID.Add(1))
+	id := fmt.Sprintf("default-%s-%s-%d", h.srv.bootID, sess.id, h.srv.nextID.Add(1))
 	answer, err := h.srv.cfg.VoiceChannel.Ask(ctx, id, userText)
 	if ctx.Err() != nil {
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil //nolint:nilerr // canceled prompt returns StopReasonCancelled cleanly.
