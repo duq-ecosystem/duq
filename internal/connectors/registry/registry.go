@@ -98,6 +98,7 @@ type input struct {
 	Value       string `json:"value"`
 	Default     string `json:"default"`
 	IsRequired  bool   `json:"isRequired"`
+	Format      string `json:"format"`
 }
 
 // published is a package of an entry.
@@ -118,7 +119,7 @@ func (p published) kept() connectors.Published {
 	out := connectors.Published{Type: p.RegistryType, Identifier: p.Identifier, Version: p.Version, Transport: p.Transport.Type}
 	for _, a := range p.PackageArguments {
 		out.Arguments = append(out.Arguments, connectors.Argument{
-			Name: a.Name, Value: cmp.Or(a.Value, a.Default), Required: a.IsRequired,
+			Name: a.Name, Value: cmp.Or(a.Value, a.Default), Required: a.IsRequired, Boolean: a.Format == "boolean",
 		})
 	}
 	for _, v := range p.EnvironmentVariables {

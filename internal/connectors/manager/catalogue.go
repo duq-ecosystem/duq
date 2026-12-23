@@ -70,7 +70,7 @@ func served(e connectors.Entry) (connectors.Connector, bool) {
 		return connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}, true
 	}
 	if p, ok := runnable(e); ok {
-		return connectors.Connector{Title: title(e), Transport: connectors.Stdio, Headers: variables(p), Package: &connectors.Package{
+		return connectors.Connector{Title: title(e), Transport: connectors.Stdio, Headers: p.Variables, Package: &connectors.Package{
 			Type: p.Type, Identifier: p.Identifier, Version: p.Version, Arguments: arguments(p),
 		}}, true
 	}

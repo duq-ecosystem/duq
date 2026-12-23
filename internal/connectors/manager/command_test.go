@@ -87,7 +87,8 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	const keyUsage = "/key <name> <key> — give a server the key it waits for"
+	const keyUsage = "/key <name> <key> — give a server the key it waits for\n" +
+		"/key <name> <value> <key> — give a server a value it takes, by the name of the value"
 
 	usage := run(t, f.manager, "connectors", "a b c d")
 	f.waiting(t, "", token)

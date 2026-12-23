@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -29,15 +28,14 @@ func (v *vault) keys(ctx context.Context, c connectors.Connector) (map[string]st
 }
 
 // headers returns the headers the server of c is sent: the kept values the owner gave, and the declared value of
-// every required header that is not asked of the owner.
+// every other header that has a constant one.
 func (v *vault) headers(ctx context.Context, c connectors.Connector) (map[string]string, error) {
 	headers, err := v.keys(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	ask := asked(c.Headers)
 	for _, h := range c.Headers {
-		if h.Required && !slices.Contains(ask, h) {
+		if _, given := headers[h.Name]; !given && constant(h.Value) {
 			headers[h.Name] = h.Value
 		}
 	}
