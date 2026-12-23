@@ -375,3 +375,82 @@ func TestPipelineAToolListErrorIsReturnedAsIs(t *testing.T) {
 		}
 	})
 }
+
+func TestTellOnlyTextCancelledContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledSend{ch})
+		logged := logs(&p)
+		stop := running(t, p)
+		handed := make(chan error, 1)
+		go func() { handed <- ch.Hand(message("7", "")) }()
+		synctest.Wait()
+		if err := stop(); err != nil {
+			t.Fatalf("Run() = %v", err)
+		}
+		if err := <-handed; !errors.Is(err, context.Canceled) {
+			t.Errorf("Hand(empty text) when stopped = %v; want context.Canceled", err)
+		}
+		if got := logged(); strings.Contains(got, "reply not sent") {
+			t.Errorf("logged %s; want no reply not sent on stop", got)
+		}
+	})
+}
+
+func TestIntakeIgnoresPressFromStranger(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		stop := running(t, p)
+		say(t, ch, channel.Inbound{ID: "p1", Sender: "stranger", Address: "stranger", Press: channel.ApprovalPress{ID: "1-1", Approved: true}})
+		say(t, ch, channel.Inbound{ID: "p2", Sender: owner, Address: owner, Press: channel.ChoicePress{ID: "unknown:1"}})
+		if err := stop(); err != nil {
+			t.Fatalf("Run() = %v", err)
+		}
+		if got := typesAfter(t, p.Journal, greeting); len(got) != 0 {
+			t.Errorf("journal events = %v; want none for ignored presses", got)
+		}
+	})
+}
+
+func TestWakeForFailureJournalError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch)
+		j := &failingJournal{Journal: p.Journal}
+		p.Journal = j
+		a := started(t, p)
+
+		seq := add(t, j.Journal, input(t, "example:1", inputData{Kind: kindMessage, Channel: "example", Address: owner, Message: user("one")}))
+		add(t, j.Journal, mustEvent(t, seq, turnStarted, noData{}))
+		add(t, j.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("after one")}))
+		add(t, j.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+		add(t, j.Journal, stored(seq, sendFailed, `{"error":"E"}`))
+		if err := a.ledger.refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		j.failing.Store(true)
+		if _, err := a.ledger.wakeForFailure(t.Context(), a.started.place); !errors.Is(err, errJournal) {
+			t.Errorf("wakeForFailure with failing journal = %v; want errJournal", err)
+		}
+	})
+}
+
+func TestFoldRejectsUnknownEventAndApprovalStatus(t *testing.T) {
+	t.Parallel()
+	s := state{engine: engineName}
+	if err := s.fold([]journal.Event{{Seq: 1, Type: string(inputReceived), Origin: "example:1", Data: json.RawMessage(`{"kind":"message","channel":"example","address":"4242","message":{"role":"user","parts":[{"type":"text","content":"hi"}]}}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.fold([]journal.Event{{Seq: 2, Turn: 1, Type: "unknown.event", Data: json.RawMessage(`{}`)}}); err == nil {
+		t.Error("fold(unknown.event) = nil; want error")
+	}
+	if err := s.fold([]journal.Event{
+		{Seq: 3, Turn: 1, Type: string(approvalRequested), Data: json.RawMessage(`{"id":"1-1","tool":"x"}`)},
+		{Seq: 4, Turn: 1, Type: string(approvalDecided), Data: json.RawMessage(`{"id":"1-1","status":"bogus"}`)},
+	}); err == nil {
+		t.Error("fold(bogus approval status) = nil; want error")
+	}
+}
