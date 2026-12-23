@@ -204,13 +204,11 @@ the model. An approval pending when a command comes SHALL stay pending, and its 
   for the command, and the next model call holds nothing of `/probe`
 
 ### Requirement: A failure of a command is told and ends nothing
-
-When `Run` of a command returns an error, the runner SHALL log the error `command failed` with `request_id`, the
-call's origin, `command` and `error`, SHALL reply `/<name> failed: <the error's text>` to the address of the call,
-SHALL end the turn of the command as it ends one that returned without an error, and SHALL go on. An error of a
-command, whatever it is, `context.Canceled` included, SHALL be the error of neither the runner nor the reception,
-and SHALL NOT be the failure of a turn the model is told of. A reply the channel did not take SHALL be logged and
-not sent again.
+When `Run` of a command returns an error while the core runs, the runner SHALL log the error `command failed` with
+`request_id`, the call's origin, `command` and `error`, reply `/<name> failed: <the error's text>` to the call's
+address, end the turn as without an error, and go on. No error of a command, `context.Canceled` included, SHALL be the
+runner's or the reception's, or a failure the model is told of. A reply the channel did not take while the core runs
+SHALL be logged and not sent again.
 
 #### Scenario: Pipeline: A command that fails is told, and the next one runs
 - **GIVEN** the agent running with the command `probe`, whose `Run` returns the error `E` once
@@ -236,7 +234,8 @@ not sent again.
 
 A command SHALL run in the context of the runner. When the core stops, the command that runs SHALL have its
 context ended, nothing SHALL be appended for it or for a command behind it, and `Run` of the agent SHALL return
-nil.
+nil. An error the command then returns SHALL be neither logged as an error nor told to the owner: the core that
+starts runs the command again.
 
 #### Scenario: Pipeline: A stop ends the running command and leaves it without an end
 - **GIVEN** the agent running with the command `probe`, which waits for the end of its context and returns its
@@ -245,6 +244,12 @@ nil.
   the run ends
 - **THEN** `Run` returns nil, `probe` was called once, and the journal holds of the two commands two
   `input.received` and no other event
+
+#### Scenario: Pipeline: A command the stop made fail is neither logged nor told
+- **GIVEN** the agent running with the command `probe`, which waits for the end of its context and returns its
+  error
+- **WHEN** the channel hands over the owner's `/probe`, and the context of the run ends
+- **THEN** `Run` returns nil, the log holds no line of the level `ERROR`, and the channel is asked to send nothing
 
 ### Requirement: The journal keeps the words of a command and never its secret
 
