@@ -683,14 +683,15 @@ on the standard library only, for `cmd/duq` and `internal/install`.
 
 ### Requirement: The package deploy and the install script
 
-The package `deploy` SHALL hold `compose.yaml` and `.env.example` embedded as the strings `Compose` and
-`EnvExample`, import the standard library only, and be imported only by `internal/install` and the tests of
-`test/compose`. `scripts/install.sh` SHALL be one POSIX `sh` function called on its last line, which checks root and
-Docker, takes `duq` out of the image into a file beside its place, renames that file to `<DUQ_DIR>/duq`, and runs
+The package `deploy` SHALL hold `compose.yaml` and `.env.example` embedded as `Compose` and `EnvExample`, import
+the standard library only, and be imported only by `internal/install` and the tests of `test/compose`.
+`scripts/install.sh` SHALL be one POSIX `sh` brace group closed by `}` on its last line, which checks root and
+Docker, takes `duq` out of the image into a file beside its place, renames it to `<DUQ_DIR>/duq`, and runs
 `<DUQ_DIR>/duq install` on the terminal.
 
 #### Scenario: A partly downloaded install script does nothing
-- **WHEN** the install command of `README.md` is cut off before the last line of the script reaches `sh`
+- **WHEN** the install command of `README.md` is cut off at any byte before the closing `}` of the script reaches
+  `sh`
 - **THEN** nothing is pulled, written or started on the machine
 
 #### Scenario: The install command run again replaces the program whole
