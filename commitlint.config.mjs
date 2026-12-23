@@ -1,5 +1,5 @@
 // The template of a commit message, checked on every commit of a pull request and of a merge group. Its text for a
-// person is the section "Commit messages" of AGENTS.md; the types that release are read by .github/ci/raise.
+// person is the section "Commit messages" of AGENTS.md; the types that release are read by the job raise of ci.yaml.
 const releasing = ['feat', 'improve', 'fix'];
 const silent = ['refactor', 'test', 'docs', 'spec', 'ci', 'build', 'chore'];
 const template =
