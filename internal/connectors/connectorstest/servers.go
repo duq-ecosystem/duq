@@ -30,6 +30,8 @@ type Server struct {
 	Stalls        bool
 	// SignInEnd ends a sign-in, once its fetch returned the authorization, as a token endpoint that refuses it does.
 	SignInEnd connectors.Failure
+	// Silent is a server whose list changes cannot be heard: its sessions return nil from Changed.
+	Silent bool
 }
 
 // Request is what a server was sent: the server as Duq reaches it, and for a call the tool and its arguments.
@@ -101,7 +103,11 @@ func (s *Servers) Open(_ context.Context, srv connectors.Server) (connectors.Ses
 		s.requests = append(s.requests, Request{Server: srv})
 		return nil, failed, nil
 	}
-	out := &session{servers: s, server: srv, changed: make(chan struct{}), ended: make(chan struct{})}
+	var changed chan struct{}
+	if !server.Silent {
+		changed = make(chan struct{})
+	}
+	out := &session{servers: s, server: srv, changed: changed, ended: make(chan struct{})}
 	s.open[srv.URL] = append(s.open[srv.URL], out)
 	s.opened[srv.URL]++
 	return out, connectors.Failure{}, nil
@@ -112,6 +118,9 @@ func (s *Servers) Change(address string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, o := range s.open[address] {
+		if o.changed == nil {
+			continue
+		}
 		close(o.changed)
 		o.changed = make(chan struct{})
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -205,9 +204,9 @@ func (d Discovery) search(deferred []tools.Tool, arguments json.RawMessage) (too
 	}
 	matches := []found{}
 	for _, t := range deferred {
-		properties, required, err := fields(t)
+		properties, required, err := toolschema.Read(t.Schema())
 		if err != nil {
-			return tools.Result{}, err
+			return tools.Result{}, fmt.Errorf("the schema of %s cannot be read: %w", t.Name, err)
 		}
 		name := strings.ToLower(t.Name)
 		text := strings.ToLower(t.Description + " " + strings.Join(properties, " "))
@@ -234,16 +233,4 @@ func (d Discovery) search(deferred []tools.Tool, arguments json.RawMessage) (too
 		More  int     `json:"more"`
 	}{Tools: matches[:shown], More: len(matches) - shown})
 	return tools.Result{Content: string(text)}, err
-}
-
-// fields returns the names of the top-level properties of the input schema of t and of the required ones.
-func fields(t tools.Tool) (properties, required []string, err error) {
-	var schema struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-		Required   []string                   `json:"required"`
-	}
-	if err := json.Unmarshal(t.Schema(), &schema); err != nil {
-		return nil, nil, fmt.Errorf("the schema of %s cannot be read: %w", t.Name, err)
-	}
-	return slices.Collect(maps.Keys(schema.Properties)), schema.Required, nil
 }

@@ -19,7 +19,7 @@ type lists struct {
 }
 
 // reading is the session of a server, and the list read in it: what Duq chose of its tools, and the channel the
-// server's word that the list changed closes; changed is nil until a list is read.
+// server's word that the list changed closes; changed is nil until a list is read or when changes cannot be heard.
 type reading struct {
 	session connectors.Session
 	changed <-chan struct{}

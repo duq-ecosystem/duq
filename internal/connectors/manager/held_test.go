@@ -417,3 +417,45 @@ func TestPipelineAnApprovedCallFindsItsToolAfterARestart(t *testing.T) {
 		t.Errorf("Call(a_x) = %+v, %v, after the requests %+v; want done, nil, after the list and the call of x with {\"q\":1}", got, err, asked)
 	}
 }
+
+func TestPipelineAServerWhoseChangesCannotBeHeardIsReadEachTime(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "b", connectors.Free, "x")
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Tools: definitions("x"), Silent: true})
+	p := provider(t, f.manager)
+
+	first := served(t, p)
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Tools: definitions("x", "y"), Silent: true})
+	second := served(t, p)
+
+	if !reflect.DeepEqual(first, []string{"b_x"}) || !reflect.DeepEqual(second, []string{"b_x", "b_y?"}) {
+		t.Errorf("the lists are %v and %v; want [b_x] and [b_x b_y?]", first, second)
+	}
+	if n, opened := f.listings("https://b.test/mcp"), f.servers.Opened("https://b.test/mcp"); n != 2 || opened != 1 {
+		t.Errorf("the server was asked for its list %d times in %d sessions; want twice, in the one session", n, opened)
+	}
+}
+
+func TestPipelineABooleanOrArraySchemaIsLeftOutWhereTheListIsRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "good")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: []connectors.Definition{
+		{Name: "good", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "bool", InputSchema: json.RawMessage(`true`)},
+		{Name: "arr", InputSchema: json.RawMessage(`[]`)},
+	}})
+	p := provider(t, f.manager)
+
+	got := served(t, p)
+	listed, err := f.manager.List(t.Context())
+
+	if !reflect.DeepEqual(got, []string{"a_good"}) {
+		t.Errorf("served() = %v; want [a_good]", got)
+	}
+	if err != nil || !strings.Contains(listed, "bool: not offered, its input schema is not one Duq reads") ||
+		!strings.Contains(listed, "arr: not offered, its input schema is not one Duq reads") {
+		t.Errorf("List() = %q, %v; want bool and arr left out with their reason", listed, err)
+	}
+}

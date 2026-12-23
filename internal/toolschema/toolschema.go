@@ -4,8 +4,11 @@ package toolschema
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -24,6 +27,26 @@ func For[T any](edits ...func(*jsonschema.Schema)) (json.RawMessage, error) {
 		edit(s)
 	}
 	return json.Marshal(s)
+}
+
+// Read reads a tool's input schema and returns the names of its top-level properties and of its required ones.
+// It accepts a JSON object that resolves as a JSON Schema, and nothing else.
+func Read(schema json.RawMessage) (properties, required []string, err error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(schema, &object); err != nil {
+		return nil, nil, err
+	}
+	if object == nil {
+		return nil, nil, errors.New("the schema is not a JSON object")
+	}
+	var s jsonschema.Schema
+	if err := json.Unmarshal(schema, &s); err != nil {
+		return nil, nil, err
+	}
+	if _, err := s.Resolve(nil); err != nil {
+		return nil, nil, err
+	}
+	return slices.Collect(maps.Keys(s.Properties)), s.Required, nil
 }
 
 // Check returns why the arguments are not JSON or do not fit the schema, or "", and err when the schema does not
