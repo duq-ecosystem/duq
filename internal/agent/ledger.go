@@ -20,11 +20,17 @@ type ledger struct {
 	state
 }
 
-// load reads the journal at the start of the core. A turn that was running when the core stopped is run again in a
-// new engine session: the runtime's session may hold its message unanswered.
-func (l *ledger) load(ctx context.Context) error {
+// load reads the journal at the start of the core and has check take every open turn, whose error is its own. A turn
+// that was running when the core stopped is run again in a new engine session: the runtime's session may hold its
+// message unanswered.
+func (l *ledger) load(ctx context.Context, check func(*turn) error) error {
 	if err := l.refresh(ctx); err != nil {
 		return err
+	}
+	for _, t := range l.open {
+		if err := check(t); err != nil {
+			return err
+		}
 	}
 	if slices.ContainsFunc(l.open, func(t *turn) bool { return t.started && !t.finished }) {
 		l.session = ""

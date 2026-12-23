@@ -704,20 +704,25 @@ func TestPipelineASendCutShortByTheStopLeavesTheTurnToTheNextStart(t *testing.T)
 	})
 }
 
-func TestAnOpenTurnOfAChannelTheCoreDoesNotRunStopsTheCore(t *testing.T) {
+func TestPipelineAnOpenTurnOfAChannelTheCoreDoesNotRunStopsTheStart(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		_, p := example(t)
-		seq := add(t, p.Journal, input(t, "gone:one", inputData{Kind: kindMessage, Channel: "gone", Address: owner, Message: user("one")}))
-		add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
-		add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{Message: assistant("after one")}))
-		add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+	_, p := example(t)
+	eng := enginetest.New(enginetest.Answer("ok"))
+	p.Engine = eng
+	add(t, p.Journal, input(t, "gone:one", inputData{Kind: kindMessage, Channel: "gone", Address: owner, Message: user("one")}))
+	a, err := New(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-		err := running(t, p)()
-		if want := `turn gone:one names the channel "gone", which the core does not run`; err == nil || err.Error() != want {
-			t.Errorf("Run() = %v; want %s", err, want)
-		}
-	})
+	err = a.Start(t.Context())
+
+	if want := `turn gone:one names the channel "gone", which the core does not run`; err == nil || err.Error() != want {
+		t.Errorf("Start() = %v; want %s", err, want)
+	}
+	if got := eng.Requests(); len(got) != 0 {
+		t.Errorf("the engine was called %d times; want no call", len(got))
+	}
 }
 
 func TestPipelineAnAnswerTheJournalHoldsUnsentIsSentAtTheStart(t *testing.T) {

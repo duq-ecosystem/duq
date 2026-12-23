@@ -178,10 +178,7 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 // error, and nothing sends it or a later one again. A send the core's stop cut short ends in a context in which the
 // journal appends nothing, so its turn stays as it was for the next start; what the journal refused is returned.
 func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
-	ch, ok := tr.channels[t.input.Channel]
-	if !ok {
-		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
-	}
+	ch := tr.channels[t.input.Channel]
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
 		for part := t.parts; ; part++ {

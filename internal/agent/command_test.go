@@ -495,21 +495,23 @@ func TestPipelineACommandTheStopCutShortIsRunByTheNextCoreWithItsWords(t *testin
 	})
 }
 
-func TestPipelineACutCommandTheCoreNoLongerHasStopsTheRunner(t *testing.T) {
+func TestPipelineACutCommandTheCoreNoLongerHasStopsTheStart(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ch, p := example(t)
-		add(t, p.Journal, input(t, "example:7", inputData{Kind: kindCommand, Channel: "example", Address: owner, Command: "gone"}))
+	ch, p := example(t)
+	add(t, p.Journal, input(t, "example:7", inputData{Kind: kindCommand, Channel: "example", Address: owner, Command: "gone"}))
+	a, err := New(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-		err := running(t, p)()
+	err = a.Start(t.Context())
 
-		if want := `turn example:7 names the command "gone", which the core does not have`; err == nil || err.Error() != want {
-			t.Errorf("Run() = %v; want %s", err, want)
-		}
-		if got := ch.Calls(); len(got) != 0 {
-			t.Errorf("the channel was called %q; want nothing sent", got)
-		}
-	})
+	if want := `turn example:7 names the command "gone", which the core does not have`; err == nil || err.Error() != want {
+		t.Errorf("Start() = %v; want %s", err, want)
+	}
+	if got := ch.Calls(); len(got) != 0 {
+		t.Errorf("the channel was called %q; want nothing sent", got)
+	}
 }
 
 func TestPipelineACoreOnAJournalWithACommandWrittenBeforeRunsNothingOfIt(t *testing.T) {

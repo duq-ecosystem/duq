@@ -147,7 +147,8 @@ func byName[P interface{ Name() string }](kind string, parts []P) (map[string]P,
 
 // Start finds the owner and the address of the owner's account in the default channel, gives that place to the parts,
 // and reads the journal. Without an owner it fails with errNoOwner, and without an account of the owner in the
-// default channel with an error that names it. A turn that was running when the core stopped stays open, and Run runs
+// default channel with an error that names it, and with an open turn the core cannot run with the error of runnable.
+// A turn that was running when the core stopped stays open, and Run runs
 // it again in a new engine session; a finished turn whose answer was not delivered stays open, and Run delivers it
 // before it runs the next turn.
 func (a *Agent) Start(ctx context.Context) error {
@@ -162,7 +163,7 @@ func (a *Agent) Start(ctx context.Context) error {
 	if i < 0 {
 		return fmt.Errorf("the owner has no account in the default channel %s", a.parts.DefaultChannel)
 	}
-	if err := a.ledger.load(ctx); err != nil {
+	if err := a.ledger.load(ctx, a.runnable); err != nil {
 		return err
 	}
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
@@ -178,6 +179,19 @@ func (a *Agent) Start(ctx context.Context) error {
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap,
 			tools: func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
 		},
+	}
+	return nil
+}
+
+// runnable is the error of an open turn of the journal this core cannot run: one of a channel it does not run, or of
+// a command it does not have. It is asked once, of the turns the start finds: every later turn comes from a channel
+// and a command of this core.
+func (a *Agent) runnable(t *turn) error {
+	if _, ok := a.channels[t.input.Channel]; !ok {
+		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
+	}
+	if _, ok := a.commands[t.input.Command]; t.input.Kind == kindCommand && !ok {
+		return fmt.Errorf("turn %s names the command %q, which the core does not have", t.origin, t.input.Command)
 	}
 	return nil
 }
