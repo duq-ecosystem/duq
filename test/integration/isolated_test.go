@@ -48,8 +48,12 @@ func TestIsolatedPostgresStore(t *testing.T) {
 		t.Fatalf("Complete() error = %v", err)
 	}
 	c3, err := store.Claim(ctx, "demo", "req-pg-1", exp)
-	if err != nil || c3.State != isolated.IdempotencyDone || string(c3.Response) != `{"text":"ok"}` {
+	if err != nil || c3.State != isolated.IdempotencyDone {
 		t.Fatalf("Claim 3 = %+v, err=%v", c3, err)
+	}
+	var gotResp map[string]string
+	if err := json.Unmarshal(c3.Response, &gotResp); err != nil || gotResp["text"] != "ok" {
+		t.Fatalf("Claim 3 = %+v, unmarshal=%v err=%v", c3, gotResp, err)
 	}
 
 	if _, err := store.Claim(ctx, "demo", "req-pg-2", exp); err != nil {
