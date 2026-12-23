@@ -95,9 +95,8 @@ func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 	if lines := strings.Split(usage, "\n"); len(lines) != 4 || !strings.HasPrefix(lines[0], "/connectors — ") || strings.Contains(usage, "again") {
 		t.Errorf("/connectors a b c d replied %q; want the usage of its four forms, none of which reads a server again, the first line beginning /connectors — ", usage)
 	}
-	// A key is one word: one of several words, or broken by a line break, is a form /key does not know, and nothing
-	// of it is kept.
-	for _, words := range []string{"a", "srv abc def", "srv abc\ndef"} {
+	// A call without a key is a form /key does not know, and nothing of it is kept.
+	for _, words := range []string{"", "srv"} {
 		journaled, replied, err := called(t, named(t, f.manager, "key"), strings.Fields(words))
 		if err != nil || len(journaled) != 0 || !slices.Equal(replied, []string{keyUsage}) {
 			t.Errorf("/key %q gave the journal %q and replied %q, %v; want no word, %q and nil", words, journaled, replied, err, keyUsage)
@@ -129,6 +128,27 @@ func TestPipelineTheKeyIsKeptWhenTheMessageIsHandedOver(t *testing.T) {
 	}
 	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 0 {
 		t.Errorf("the server was asked %+v; want nothing asked before the command is run", asked)
+	}
+}
+
+func TestPipelineAKeyOfSeveralWordsIsKeptWhole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
+	f.add(t, connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Headers: []connectors.Header{
+		{Name: "Authorization", Description: "The key", Required: true},
+	}})
+
+	journaled, replied, err := called(t, named(t, f.manager, "key"), []string{"srv", "Bearer", "abc", "def"})
+
+	if want := []string{"srv", f.kept(t, "srv").ID}; err != nil || !slices.Equal(journaled, want) {
+		t.Errorf("/key srv Bearer abc def gave the journal %q, %v; want %q, nil", journaled, err, want)
+	}
+	if len(replied) != 1 || !strings.HasPrefix(replied[0], "Srv is connected as srv with 1 tool: find.") {
+		t.Errorf("/key srv Bearer abc def replied %q; want the text of the connection", replied)
+	}
+	if secret, err := f.secrets.Get(t.Context(), f.key(t, "srv")); err != nil || secret != `{"Authorization":"Bearer abc def"}` {
+		t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", "connector/srv", secret, err, `{"Authorization":"Bearer abc def"}`)
 	}
 }
 

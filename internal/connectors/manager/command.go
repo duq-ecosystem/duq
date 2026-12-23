@@ -62,14 +62,15 @@ func connectorsUsage() string {
 }
 
 // keepKey keeps the key of the call <name> <key> of the command key as the value of the first header of the kept
-// connector name that waits for one, and returns the words the journal is given, none of which is the key: the name
-// and the identity of the connector whose header waited, the name alone when nothing waits for a key, and none for a
-// call of another form. It asks the server nothing. A connector gone before its key was written keeps no key, and
+// connector name that waits for one, and returns the words the journal is given, none of which is of the key: the
+// name and the identity of the connector whose header waited, the name alone when nothing waits for a key, and none
+// for a call without a key. The key is every word after the name, joined by one space each. It asks the server nothing. A connector gone before its key was written keeps no key, and
 // the run of the command, which finds another or none under the name, says so.
 func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error) {
-	if len(words) != 2 {
+	if len(words) < 2 {
 		return nil, nil
 	}
+	key := strings.Join(words[1:], " ")
 	journaled := []string{words[0]}
 	_, err := m.on(ctx, words[0], func(c connectors.Connector) (string, error) {
 		keys, err := m.vault.keys(ctx, c)
@@ -81,7 +82,7 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 			return "", nil
 		}
 		journaled = append(journaled, c.ID)
-		keys[h.Name] = fill(h.Value, words[1])
+		keys[h.Name] = fill(h.Value, key)
 		return "", put(ctx, m.vault, secrets.Connector(c.ID), keys)
 	})
 	return journaled, err
