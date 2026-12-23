@@ -1,6 +1,7 @@
 package manager_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -457,5 +458,110 @@ func TestPipelineABooleanOrArraySchemaIsLeftOutWhereTheListIsRead(t *testing.T) 
 	if err != nil || !strings.Contains(listed, "bool: not offered, its input schema is not one Duq reads") ||
 		!strings.Contains(listed, "arr: not offered, its input schema is not one Duq reads") {
 		t.Errorf("List() = %q, %v; want bool and arr left out with their reason", listed, err)
+	}
+}
+
+func TestPipelineSourceAsksNoServerAtListOrGroupsAndRefuses401WithoutSignIn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.keep(t, "b", connectors.Free, "y")
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Tools: definitions("y"), Failure: refused})
+	s := source(t, f.manager)
+
+	if _, err := s.List(t.Context()); err != nil {
+		t.Fatalf("List() = %v; want nil", err)
+	}
+	groups, err := s.Groups(t.Context())
+	if err != nil || len(groups) != 2 {
+		t.Fatalf("Groups() = %d, %v; want 2, nil", len(groups), err)
+	}
+	if len(f.servers.Requests("https://a.test/mcp")) != 0 || len(f.servers.Requests("https://b.test/mcp")) != 0 {
+		t.Fatalf("List/Groups asked servers before Read")
+	}
+	if groups[0].Held != nil || groups[1].Held != nil {
+		t.Fatalf("Held before Read = %v, %v; want nil, nil", groups[0].Held, groups[1].Held)
+	}
+
+	// Reading group a populates Held on subsequent Groups().
+	aTools, aRefused, err := groups[0].Read(t.Context())
+	if err != nil || aRefused != "" || len(aTools) != 1 || aTools[0].Name != "a_x" {
+		t.Fatalf("groups[0].Read() = %+v, %q, %v; want a_x", aTools, aRefused, err)
+	}
+	groupsAfter, err := s.Groups(t.Context())
+	if err != nil || len(groupsAfter[0].Held) != 1 || groupsAfter[0].Held[0].Name != "a_x" {
+		t.Errorf("Groups() after Read = %+v, %v; want Held=[a_x]", groupsAfter[0].Held, err)
+	}
+	// After the server signals listChanged, Held becomes nil again.
+	f.servers.Change("https://a.test/mcp")
+	groupsChanged, err := s.Groups(t.Context())
+	if err != nil || groupsChanged[0].Held != nil {
+		t.Errorf("Groups() after Change = %+v, %v; want Held=nil", groupsChanged[0].Held, err)
+	}
+
+	// Reading group b (401) returns the sign-in refusal string and starts no sign-in.
+	_, bRefused, err := groups[1].Read(t.Context())
+	wantRefused := "Title of b asks Duq to sign in again: connect it again with connectors_connect"
+	if err != nil || bRefused != wantRefused {
+		t.Errorf("groups[1].Read() = %q, %v; want %q, nil", bRefused, err, wantRefused)
+	}
+	if got := f.kept(t, "b"); got.SignIn != "" {
+		t.Errorf("b.SignIn = %q; want empty (no sign-in begun by search)", got.SignIn)
+	}
+}
+
+func TestPipelineConnectorsListReadsServersSideBySide(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.keep(t, "b", connectors.Free, "y")
+
+	// Barrier: both servers must be opened concurrently before either finishes.
+	aStarted, bStarted := make(chan struct{}), make(chan struct{})
+	f.reach = concurrentServers{
+		Servers: f.servers,
+		onOpen: func(url string) {
+			switch url {
+			case "https://a.test/mcp":
+				close(aStarted)
+				<-bStarted
+			case "https://b.test/mcp":
+				close(bStarted)
+				<-aStarted
+			}
+		},
+	}
+	m := f.built(t, f.store, f.secrets, 16384)
+
+	got, err := m.List(t.Context())
+	if err != nil || !strings.Contains(got, "a — Title of a") || !strings.Contains(got, "b — Title of b") {
+		t.Errorf("List() = %q, %v; want both servers listed after concurrent read", got, err)
+	}
+}
+
+type concurrentServers struct {
+	*connectorstest.Servers
+	onOpen func(url string)
+}
+
+func (c concurrentServers) Open(ctx context.Context, s connectors.Server) (connectors.Session, connectors.Failure, error) {
+	c.onOpen(s.URL)
+	return c.Servers.Open(ctx, s)
+}
+
+type failingListStore struct {
+	connectorstest.Stores
+	err error
+}
+
+func (s failingListStore) List(context.Context) ([]connectors.Listed, error) { return nil, s.err }
+
+func TestPipelineSourceGroupsReturnsStoreError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	boom := errors.New("store broken")
+	m := f.built(t, failingListStore{Stores: f.store, err: boom}, f.secrets, 16384)
+	if _, err := source(t, m).Groups(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("Groups() err = %v; want %v", err, boom)
 	}
 }

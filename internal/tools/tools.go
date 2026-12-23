@@ -24,12 +24,70 @@ type Tool struct {
 	// Card, nil for a tool without one, returns what the owner approves for a call with the arguments: the card's
 	// text and the frozen arguments the approved call runs with; or, refused not empty, why the call is refused.
 	Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage, refused string, err error)
-	// Deferred reports whether the tool is found by a search instead of being listed to the model.
-	Deferred bool
-	// Group is the name of what the tool belongs to, such as its connector.
-	Group string
 	// Call runs the tool with the arguments. An error is a failure of the core, not of the tool.
 	Call func(ctx context.Context, arguments json.RawMessage) (Result, error)
+}
+
+// GroupSeparator separates a group's name from a tool's name in a model-facing tool name.
+const GroupSeparator = "_"
+
+// GroupOf returns the group name of a tool's model-facing name (the part before the first GroupSeparator), and
+// whether one is present.
+func GroupOf(name string) (string, bool) {
+	group, _, ok := strings.Cut(name, GroupSeparator)
+	if !ok || group == "" {
+		return "", false
+	}
+	return group, true
+}
+
+// Group is a named group of deferred tools, such as one connected MCP server: Held is the list already in memory
+// (nil when not read yet), and Read reads the group's tools, returning the list, a refusal message for the model
+// when the server did not answer, or an error of the core.
+type Group struct {
+	Name string
+	Held []Tool
+	Read func(ctx context.Context) (list []Tool, refused string, err error)
+}
+
+// Source offers the core's own tools and the named groups of deferred tools.
+type Source interface {
+	// List returns the core's own tools, each with its Call.
+	List(ctx context.Context) ([]Tool, error)
+	// Groups returns the named groups of deferred tools without asking any group to read its list.
+	Groups(ctx context.Context) ([]Group, error)
+}
+
+// Find resolves name in groups: it finds the group named by GroupOf(name), checks its Held tools first, and
+// otherwise calls Read of that group alone. It returns found=true with the tool when found; a non-empty refused when
+// Read refused; found=false with empty refused and nil err when no such group or tool exists; or an error of the core.
+func Find(ctx context.Context, groups []Group, name string) (tool Tool, refused string, found bool, err error) {
+	groupName, ok := GroupOf(name)
+	if !ok {
+		return Tool{}, "", false, nil
+	}
+	i := slices.IndexFunc(groups, func(g Group) bool { return g.Name == groupName })
+	if i < 0 {
+		return Tool{}, "", false, nil
+	}
+	g := groups[i]
+	if g.Held != nil {
+		if j := slices.IndexFunc(g.Held, func(t Tool) bool { return t.Name == name }); j >= 0 {
+			return g.Held[j], "", true, nil
+		}
+		return Tool{}, "", false, nil
+	}
+	if g.Read == nil {
+		return Tool{}, "", false, nil
+	}
+	list, refused, err := g.Read(ctx)
+	if err != nil || refused != "" {
+		return Tool{}, refused, false, err
+	}
+	if j := slices.IndexFunc(list, func(t Tool) bool { return t.Name == name }); j >= 0 {
+		return list[j], "", true, nil
+	}
+	return Tool{}, "", false, nil
 }
 
 // Schema returns the input schema of the tool, EmptySchema when it names none.

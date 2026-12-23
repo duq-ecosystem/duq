@@ -357,7 +357,7 @@ func TestPipelineAToolListErrorIsReturnedAsIs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
 		listErr := errors.New("list broken")
-		p.Tools = func(tools.Provider) tools.Provider {
+		p.Tools = func(tools.Source) tools.Provider {
 			return tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
 				return nil, listErr
 			})

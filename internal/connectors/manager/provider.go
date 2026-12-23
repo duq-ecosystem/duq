@@ -37,9 +37,9 @@ const searchText = "Search the MCP servers Duq can connect: the servers shipped 
 const setToolsText = "Set how tools of a connected server run: asks (each call waits for the owner's confirmation), " +
 	"free (runs at once) or off (not given to the model). The owner confirms it first." + asksFirst
 
-// NewProvider returns the provider of the tools that manage the connectors manager manages, then of the tools of the
+// NewProvider returns the source of the tools that manage the connectors manager manages, and of the groups of the
 // connected servers; or why the schemas of the managing tools cannot be built.
-func NewProvider(manager *Manager) (tools.Provider, error) {
+func NewProvider(manager *Manager) (tools.Source, error) {
 	search, errSearch := toolschema.For[searchArguments]()
 	list, errList := toolschema.For[noArguments]()
 	connect, errConnect := toolschema.For[connectArguments](named("server"))
@@ -83,13 +83,22 @@ func NewProvider(manager *Manager) (tools.Provider, error) {
 			return manager.Remove(ctx, a.Connector)
 		}), manager.removeCard),
 	}
-	return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
-		served, err := manager.served(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return append(slices.Clone(managing), served...), nil
-	}), nil
+	return source{managing: managing, manager: manager}, nil
+}
+
+// source is the tools.Source of the connectors manager: List returns the managing tools without asking any server,
+// and Groups returns one tools.Group per connected server.
+type source struct {
+	managing []tools.Tool
+	manager  *Manager
+}
+
+func (s source) List(context.Context) ([]tools.Tool, error) {
+	return slices.Clone(s.managing), nil
+}
+
+func (s source) Groups(ctx context.Context) ([]tools.Group, error) {
+	return s.manager.groups(ctx)
 }
 
 // named returns the edit of a schema whose property is a name, which is not empty.
@@ -222,36 +231,62 @@ func unreadable(schema json.RawMessage) bool {
 	return err != nil
 }
 
-// served returns every tool the connected servers list that the owner did not set off, by the connector's name and the
-// server's order, the connectors from one read of the store: deferred, of the group of its connector's name, and
-// called on the server of the connector it was read with. A server that failed its listing has no tool in it.
-func (m *Manager) served(ctx context.Context) ([]tools.Tool, error) {
+// groups reads the store once and returns one tools.Group per connected connector, without asking any server.
+// Held holds the tools already in memory (with off tools omitted), or nil when none is held; Read calls listing,
+// turning a server failure into a refusal string without beginning a sign-in.
+func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []tools.Tool
+	var out []tools.Group
 	for _, l := range list {
-		c := l.Connector
-		listed, _, err := m.listing(ctx, c)
-		if err != nil {
-			return nil, err
+		c, states := l.Connector, l.States
+		if !c.Connected {
+			continue
 		}
-		for _, t := range listed.offered {
-			runs := decided(l.States, t.Name)
-			if runs == connectors.Off {
-				continue
-			}
-			out = append(out, tools.Tool{
-				Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: runs == connectors.Asks,
-				Card: serverCard(c, t), Deferred: true, Group: c.Name,
-				Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
-					return m.call(ctx, c, t.Name, arguments)
-				},
-			})
+		var held []tools.Tool
+		if chosen, ok := m.lists.heldChoice(c.ID); ok {
+			held = m.buildTools(c, states, chosen.offered)
 		}
+		out = append(out, tools.Group{
+			Name: c.Name,
+			Held: held,
+			Read: func(ctx context.Context) ([]tools.Tool, string, error) {
+				listed, failed, err := m.listing(ctx, c)
+				switch {
+				case err != nil:
+					return nil, "", err
+				case failed.Refused:
+					return nil, c.Title + " asks Duq to sign in again: connect it again with connectors_connect", nil
+				case failed.Occurred():
+					return nil, didNotAnswer(c, failed), nil
+				}
+				return m.buildTools(c, states, listed.offered), "", nil
+			},
+		})
 	}
 	return out, nil
+}
+
+// buildTools builds the non-nil slice of model-facing tools for connector c from offered definitions, omitting tools
+// decided off.
+func (m *Manager) buildTools(c connectors.Connector, states map[string]connectors.State, offered []connectors.Definition) []tools.Tool {
+	out := make([]tools.Tool, 0, len(offered))
+	for _, t := range offered {
+		runs := decided(states, t.Name)
+		if runs == connectors.Off {
+			continue
+		}
+		out = append(out, tools.Tool{
+			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: runs == connectors.Asks,
+			Card: serverCard(c, t),
+			Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+				return m.call(ctx, c, t.Name, arguments)
+			},
+		})
+	}
+	return out
 }
 
 // frozenConnect are the arguments of connectors_connect as its card froze them: the connector it resolved.

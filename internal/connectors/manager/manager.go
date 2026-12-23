@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -406,45 +407,64 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	})
 }
 
-// List returns every connector, from one read of the store, with the tools its server lists, their states for those
-// Duq offers and why for those it does not, what a connector that is not connected waits for by what is kept of it: a
-// key, the sign-in whose link is kept, or nothing; and that the server of a connected one did not answer its listing.
+// List returns every connector, from one read of the store, with the tools its server lists (read side-by-side),
+// their states for those Duq offers and why for those it does not, what a connector that is not connected waits for by
+// what is kept of it: a key, the sign-in whose link is kept, or nothing; and that the server of a connected one did
+// not answer its listing.
 func (m *Manager) List(ctx context.Context) (string, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
 		return "", err
 	}
+	if len(list) == 0 {
+		return "No MCP server is connected.", nil
+	}
+	type entry struct {
+		keys   map[string]string
+		listed choice
+		failed connectors.Failure
+		err    error
+	}
+	entries := make([]entry, len(list))
+	var wg sync.WaitGroup
+	for i, l := range list {
+		wg.Add(1)
+		go func(i int, c connectors.Connector) {
+			defer wg.Done()
+			keys, err := m.vault.keys(ctx, c)
+			if err != nil {
+				entries[i].err = err
+				return
+			}
+			listed, failed, err := m.listing(ctx, c)
+			entries[i] = entry{keys: keys, listed: listed, failed: failed, err: err}
+		}(i, l.Connector)
+	}
+	wg.Wait()
 	var lines []string
-	for _, l := range list {
-		c := l.Connector
-		keys, err := m.vault.keys(ctx, c)
-		if err != nil {
-			return "", err
+	for i, l := range list {
+		e := entries[i]
+		if e.err != nil {
+			return "", e.err
 		}
+		c := l.Connector
 		line := c.Name + " — " + c.Title + ", " + place(c)
-		if state := pending(c, keys); state != "" {
+		if state := pending(c, e.keys); state != "" {
 			line += ", " + state
 		}
-		listed, failed, err := m.listing(ctx, c)
-		switch {
-		case err != nil:
-			return "", err
-		case failed.Occurred():
-			line += ", did not answer: " + failed.Cause.Error()
+		if e.failed.Occurred() {
+			line += ", did not answer: " + e.failed.Cause.Error()
 		}
 		lines = append(lines, line)
-		if values := taken(c, keys); values != "" {
+		if values := taken(c, e.keys); values != "" {
 			lines = append(lines, "  takes by /key: "+values)
 		}
-		for _, t := range listed.offered {
+		for _, t := range e.listed.offered {
 			lines = append(lines, "  "+t.Name+": "+string(decided(l.States, t.Name)))
 		}
-		for _, t := range listed.left {
+		for _, t := range e.listed.left {
 			lines = append(lines, "  "+t.name+": not offered, "+t.why)
 		}
-	}
-	if len(lines) == 0 {
-		return "No MCP server is connected.", nil
 	}
 	return strings.Join(lines, "\n"), nil
 }

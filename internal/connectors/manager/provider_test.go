@@ -91,8 +91,8 @@ func TestTheListHoldsWhatTheServerListsWithoutTheToolsThatAreOff(t *testing.T) {
 		t.Fatalf("List() = %d tools, %v; want the five managing tools and two, nil", len(list), err)
 	}
 	want := []tools.Tool{
-		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true, Deferred: true, Group: "a"},
-		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`), Deferred: true, Group: "b"},
+		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true},
+		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
 	for i := range list {
 		list[i].Card, list[i].Call = nil, nil

@@ -58,7 +58,7 @@ func parts(t *testing.T, ch channel.Channel) Parts {
 	greet(t, j, current.Name)
 	return Parts{
 		Log: slog.New(slog.DiscardHandler), Engine: enginetest.New(enginetest.Answer("ok")), EngineName: engineName,
-		Gate: approval.NewGate(toolstest.New()), Tools: func(p tools.Provider) tools.Provider { return p },
+		Gate: approval.NewGate(toolstest.New()), Tools: func(s tools.Source) tools.Provider { return tools.ProviderFunc(s.List) },
 		Journal: j, Identity: paired(t, ch.Name()), Fits: func(engine.Request) bool { return true }, Version: current,
 		DefaultChannel: ch.Name(), Channels: []channel.Channel{ch},
 	}

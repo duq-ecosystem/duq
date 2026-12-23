@@ -52,8 +52,8 @@ type Parts struct {
 	// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
 	// approvals, and the run of an approved call.
 	Gate *approval.Gate
-	// Tools wraps the tools of a turn the gate gives before the model is given them.
-	Tools    func(tools.Provider) tools.Provider
+	// Tools wraps the source of a turn the gate gives before the model is given its provider.
+	Tools    func(tools.Source) tools.Provider
 	Journal  journal.Journal
 	Identity identity.Identity
 	// Fits reports whether the context of a request is within what one request of the engine carries: the engine's

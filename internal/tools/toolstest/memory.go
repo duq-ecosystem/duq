@@ -25,14 +25,18 @@ type entry struct {
 	run  Handler
 }
 
-// Memory is an in-memory tools.Provider that records every call of a tool it offers.
+// Memory is an in-memory tools.Provider and tools.Source that records every call of a tool it offers.
 type Memory struct {
 	mu      sync.Mutex
 	entries []entry
+	groups  []tools.Group
 	calls   []Call
 }
 
-var _ tools.Provider = (*Memory)(nil)
+var (
+	_ tools.Provider = (*Memory)(nil)
+	_ tools.Source   = (*Memory)(nil)
+)
 
 // New returns an empty in-memory tools provider.
 func New() *Memory {
@@ -52,6 +56,63 @@ func (m *Memory) Add(tool tools.Tool, run Handler) {
 		return
 	}
 	m.entries = append(m.entries, e)
+}
+
+// AddGroup registers a group of deferred tools. Calling AddGroup again with the same name replaces it in place.
+func (m *Memory) AddGroup(g tools.Group) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i := slices.IndexFunc(m.groups, func(cur tools.Group) bool { return cur.Name == g.Name }); i >= 0 {
+		m.groups[i] = g
+		return
+	}
+	m.groups = append(m.groups, g)
+}
+
+// AddGroupTool registers tool in the named group as a held tool whose calls are recorded in m.Calls.
+func (m *Memory) AddGroupTool(group string, tool tools.Tool, run Handler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	copied := tool
+	copied.InputSchema = bytes.Clone(tool.InputSchema)
+	e := entry{tool: copied, run: run}
+	copied.Call = func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+		return m.call(ctx, e, arguments)
+	}
+	i := slices.IndexFunc(m.groups, func(cur tools.Group) bool { return cur.Name == group })
+	if i < 0 {
+		m.groups = append(m.groups, tools.Group{Name: group, Held: []tools.Tool{copied}})
+		return
+	}
+	g := &m.groups[i]
+	if j := slices.IndexFunc(g.Held, func(cur tools.Tool) bool { return cur.Name == copied.Name }); j >= 0 {
+		g.Held[j] = copied
+		return
+	}
+	g.Held = append(g.Held, copied)
+}
+
+// Groups returns the registered groups of deferred tools in insertion order.
+func (m *Memory) Groups(ctx context.Context) ([]tools.Group, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]tools.Group, len(m.groups))
+	for i, g := range m.groups {
+		out[i] = g
+		if g.Held != nil {
+			out[i].Held = slices.Clone(g.Held)
+		}
+		if g.Read == nil && g.Held != nil {
+			held := out[i].Held
+			out[i].Read = func(context.Context) ([]tools.Tool, string, error) {
+				return held, "", nil
+			}
+		}
+	}
+	return out, nil
 }
 
 // List returns copies of the registered tools in insertion order; the Call of each records the call and runs the

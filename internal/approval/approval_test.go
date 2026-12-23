@@ -3,6 +3,7 @@ package approval
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -79,7 +80,7 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 			gate, mem := gated()
 			var recorded []Pending
 
-			got, err := gate.ForTurn(func(p Pending) { recorded = append(recorded, p) }).Call(t.Context(), c.tool, json.RawMessage(c.arguments))
+			got, err := tools.ProviderFunc(gate.ForTurn(func(p Pending) { recorded = append(recorded, p) }).List).Call(t.Context(), c.tool, json.RawMessage(c.arguments))
 
 			if err != nil || got != c.want || !reflect.DeepEqual(mem.Calls(), append([]toolstest.Call{}, c.called...)) || !reflect.DeepEqual(recorded, c.recorded) {
 				t.Errorf("Call(%s, %s) = %+v, %v, called %+v and recorded %+v; want %+v, nil, called %+v and recorded %+v",
@@ -124,6 +125,109 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(*testing.T) tools.Provider {
 		gate, _ := gated()
-		return gate.ForTurn(func(Pending) {})
+		return tools.ProviderFunc(gate.ForTurn(func(Pending) {}).List)
 	})
+}
+
+func TestGateWrapsGroupHeldAndReadToolsAndExecuteApprovedReadsOnlyTargetGroup(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	var readA, readB, ranA int
+	mem.AddGroup(tools.Group{
+		Name: "a",
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			readA++
+			return []tools.Tool{{
+				Name: "a_del", Description: "Delete", Consequences: true,
+				Call: func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+					ranA++
+					return tools.Result{Content: "deleted " + string(args)}, nil
+				},
+			}}, "", nil
+		},
+	})
+	mem.AddGroup(tools.Group{
+		Name: "b",
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			readB++
+			return nil, "", errors.New("should not be read")
+		},
+	})
+	mem.AddGroupTool("c", tools.Tool{Name: "c_act", Description: "Act", Consequences: true}, nil)
+
+	gate := NewGate(mem)
+	var recorded []Pending
+	turn := gate.ForTurn(func(p Pending) { recorded = append(recorded, p) })
+	groups, err := turn.Groups(t.Context())
+	if err != nil || len(groups) != 3 {
+		t.Fatalf("Groups() = %d, %v; want 3, nil", len(groups), err)
+	}
+	// Held tool in group c is gated.
+	res, err := groups[2].Held[0].Call(t.Context(), json.RawMessage(`{"k":1}`))
+	if err != nil || res.Content != confirmationRequested || len(recorded) != 1 || recorded[0].Tool != "c_act" {
+		t.Fatalf("Held Call(c_act) = %+v, %v, recorded=%+v; want pending c_act", res, err, recorded)
+	}
+	// Read tool in group a is gated.
+	aTools, refused, err := groups[0].Read(t.Context())
+	if err != nil || refused != "" || len(aTools) != 1 {
+		t.Fatalf("Read(a) = %d, %q, %v; want 1 tool", len(aTools), refused, err)
+	}
+	res, err = aTools[0].Call(t.Context(), json.RawMessage(`{"x":2}`))
+	if err != nil || res.Content != confirmationRequested || ranA != 0 || len(recorded) != 2 || recorded[1].Tool != "a_del" {
+		t.Fatalf("Read Call(a_del) = %+v, %v, ranA=%d, recorded=%+v; want pending a_del", res, err, ranA, recorded)
+	}
+	// ExecuteApproved reads only group a (not b) and executes a_del.
+	got, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "a_del", Arguments: json.RawMessage(`{ "x": 2 }`)})
+	if err != nil || got.Content != `deleted {"x":2}` || ranA != 1 || readB != 0 {
+		t.Errorf("ExecuteApproved(a_del) = %+v, %v, ranA=%d, readB=%d; want deleted, nil, 1, 0", got, err, ranA, readB)
+	}
+}
+
+func TestExecuteApprovedHandlesGroupRefusalAndError(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	boom := errors.New("store broken")
+	mem.AddGroup(tools.Group{
+		Name: "down",
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			return nil, "Down did not answer: timeout", nil
+		},
+	})
+	mem.AddGroup(tools.Group{
+		Name: "err",
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			return nil, "", boom
+		},
+	})
+	gate := NewGate(mem)
+
+	res, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "down_x", Arguments: json.RawMessage(`{}`)})
+	if err != nil || !res.IsError || res.Content != "Down did not answer: timeout" {
+		t.Errorf("ExecuteApproved(down_x) = %+v, %v; want refusal error result", res, err)
+	}
+	if _, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "err_x", Arguments: json.RawMessage(`{}`)}); !errors.Is(err, boom) {
+		t.Errorf("ExecuteApproved(err_x) err = %v; want %v", err, boom)
+	}
+}
+
+type failingSource struct {
+	listErr, groupsErr error
+}
+
+func (f failingSource) List(context.Context) ([]tools.Tool, error) { return nil, f.listErr }
+
+func (f failingSource) Groups(context.Context) ([]tools.Group, error) { return nil, f.groupsErr }
+
+func TestGatePropagatesSourceErrors(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	if _, err := NewGate(failingSource{listErr: boom}).ExecuteApproved(t.Context(), Pending{Tool: "a_x"}); !errors.Is(err, boom) {
+		t.Errorf("ExecuteApproved(listErr) = %v; want %v", err, boom)
+	}
+	if _, err := NewGate(failingSource{groupsErr: boom}).ExecuteApproved(t.Context(), Pending{Tool: "a_x"}); !errors.Is(err, boom) {
+		t.Errorf("ExecuteApproved(groupsErr) = %v; want %v", err, boom)
+	}
+	if _, err := NewGate(failingSource{groupsErr: boom}).ForTurn(func(Pending) {}).Groups(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("ForTurn.Groups(groupsErr) = %v; want %v", err, boom)
+	}
 }
