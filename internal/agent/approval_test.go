@@ -466,8 +466,11 @@ func TestPipelineSendingANewMessageClearsTheOldCardAndTellsTheModelTheOwnerDidNo
 		if got, want := data(t, p.Journal, approvalDecided), []string{`{"id":"1-1","status":"unanswered"}`}; !slices.Equal(got, want) {
 			t.Errorf("the journal stores the decisions %s; want %s", got, want)
 		}
-		want := "[unanswered approval for delete_note ({\"path\":\"old.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\nactually wait, what is inside old.md?"
-		if got := lastSeen(t, eng); got != want {
+		want := []string{
+			"[unanswered approval for delete_note ({\"path\":\"old.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]",
+			"actually wait, what is inside old.md?",
+		}
+		if got := seenLast(t, eng, 2); !slices.Equal(got, want) {
 			t.Errorf("the model was given %q; want %q", got, want)
 		}
 	})
@@ -658,10 +661,12 @@ func TestOpenApprovalsAreClosedInOrderBeforeACommandOfTheMessenger(t *testing.T)
 		if got := ch.Calls(); !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q; want %q", got, want)
 		}
-		seen := "[unanswered approval for delete_note ({\"path\":\"a.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\n" +
-			"[unanswered approval for delete_note ({\"path\":\"b.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]\n" +
-			"[command /status]\n/status"
-		if got := lastSeen(t, eng); got != seen {
+		seen := []string{
+			"[unanswered approval for delete_note ({\"path\":\"a.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]",
+			"[unanswered approval for delete_note ({\"path\":\"b.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]",
+			"[command /status]\n/status",
+		}
+		if got := seenLast(t, eng, 3); !slices.Equal(got, seen) {
 			t.Errorf("the model was given %q; want %q", got, seen)
 		}
 	})

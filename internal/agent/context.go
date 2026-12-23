@@ -13,9 +13,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/said"
 )
 
-// The marks that precede the text of a message the model is given, the same in the system text that tells the model
-// about them: the command of the messenger an owner's message was sent as, an approval it left unanswered, and the
-// core's notice.
+// The marks of what the model is given, the same in the system text that tells the model about them: before the text
+// of a message, the command of the messenger it was sent as and the core's notice; and the beginning of what the
+// model is told of an approval a message left unanswered.
 const (
 	commandMark    = "command /"
 	unansweredMark = "unanswered approval for"
@@ -48,15 +48,12 @@ type entry struct {
 }
 
 // messageSeen returns the message of a turn of a message, a version or a notice as the model sees it: preceded by the
-// notice of every approval it left unanswered, by the mark of its command, and by the mark of a notice.
+// mark of its command and by the mark of a notice.
 func (t *turn) messageSeen() dialog.Message {
-	if len(t.unanswered) == 0 && t.input.Command == "" && t.input.Kind != kindNotice {
+	if t.input.Command == "" && t.input.Kind != kindNotice {
 		return t.input.Message
 	}
 	var b strings.Builder
-	for _, ap := range t.unanswered {
-		fmt.Fprintf(&b, "[%s %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]\n", unansweredMark, ap.Tool, string(ap.Arguments))
-	}
 	if t.input.Command != "" {
 		fmt.Fprintf(&b, "[%s%s]\n", commandMark, t.input.Command)
 	}

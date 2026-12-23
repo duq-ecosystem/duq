@@ -215,9 +215,8 @@ type turn struct {
 	decided *openApproval
 	status  decision
 	// called is whether its approved call was started.
-	called     bool
-	executed   *toolExecutedData
-	unanswered []*openApproval
+	called   bool
+	executed *toolExecutedData
 }
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.
@@ -406,9 +405,9 @@ func (s *state) refused(t *turn, d sendFailedData) error {
 	return s.failed(t, d)
 }
 
-// tell puts the notice, framed, into the context as a user message of the turn t. It stands after the turn's assistant
-// message, so the next model call gives it to the engine session as it gives every message after the last assistant
-// one.
+// tell puts the notice, framed, into the context as a user message of the turn t, where the fold stands: before the
+// message of a turn not started yet, and otherwise after the turn's assistant message, so that the next model call
+// gives it to the engine session as it gives every message after the last assistant one.
 func (s *state) tell(t *turn, notice said.Text) {
 	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice.Framed())})
 }
@@ -485,8 +484,8 @@ func (s *state) cardShown(t *turn, d approvalShownData) error {
 	return nil
 }
 
-// decided records the approval.decided of the turn t: an approval left unanswered by the message of t, the decision
-// of the press of t, or a card of t that could not be shown, which the model is told of.
+// decided records the approval.decided of the turn t: an approval left unanswered by the message of t or a card of t
+// that could not be shown, both of which the model is told of, or the decision of the press of t.
 func (s *state) decided(t *turn, d approvalDecidedData) error {
 	ap := s.approval(d.ID)
 	if ap == nil {
@@ -495,7 +494,7 @@ func (s *state) decided(t *turn, d approvalDecidedData) error {
 	s.approvals = slices.DeleteFunc(s.approvals, func(cur *openApproval) bool { return cur == ap })
 	switch d.Status {
 	case unanswered:
-		t.unanswered = append(t.unanswered, ap)
+		s.tell(t, said.Text{said.Ours(fmt.Sprintf("[%s %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]", unansweredMark, ap.Tool, string(ap.Arguments)))})
 	case unshown:
 		s.tell(t, said.Text{
 			said.Ours(fmt.Sprintf("[unshown approval for %s (%s): the confirmation prompt could not be shown to the owner: ", ap.Tool, string(ap.Arguments))),
