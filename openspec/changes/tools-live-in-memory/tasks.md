@@ -55,7 +55,7 @@ Each task is one scenario turned into a test, seen red for the reason expected, 
 
 ## 5. Production
 
-- [ ] 5.1 `The owner connects the servers again after the new version`
+- [x] 5.1 `The owner connects the servers again after the new version`
 - [ ] 5.2 `A server's tools are read again after a restart`, `A connection survives a restart`
 - [ ] 5.3 `Duq frees a server's tools on the owner's word`, `A free tool answers a question`,
   `A tool that asks waits for the owner`, `Duq removes a server on the owner's word`

@@ -152,7 +152,7 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
 
 ## 12. Deployment and verification on production
 
-- [ ] 12.1 Merge by a pull request with its checks green; the pipeline deploys `master`.
+- [x] 12.1 Merge by a pull request with its checks green; the pipeline deploys `master`.
 - [ ] 12.2 On each engine in turn (`/engine`): `Core answers through the native engine`, `Native engine names the
       model of the configuration`, `Core answers through the Claude engine`, `Claude engine keeps its process between
       steps`, `Core answers through the Antigravity engine`, `The owner talks to Duq on the engine of a vendor's CLI

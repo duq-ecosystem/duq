@@ -20,9 +20,9 @@ by a test of the repository (no test reads the text of a workflow).
 
 ## 3. The runs that verify
 
-- [ ] 3.1 The merge group of this pull request: `Pipeline: A merge group is checked and published, and not
+- [x] 3.1 The merge group of this pull request: `Pipeline: A merge group is checked and published, and not
   deployed`, `Pipeline: a green merge group publishes the image`
-- [ ] 3.2 The push the queue makes: `Pipeline: passing push is green`,
+- [x] 3.2 The push the queue makes: `Pipeline: passing push is green`,
   `Pipeline: a push to master is deployed within the limit`, `Pipeline: green push is deployed`,
   `Pipeline: Master is analysed with the coverage of its merge group`
 - [ ] 3.3 `Pipeline: A deployment run again leaves production on its commit`: the job `release` of 3.2 run again

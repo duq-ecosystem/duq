@@ -15,6 +15,6 @@
 
 ## 3. Production
 
-- [ ] 3.1 `Pipeline: A deployment that asked the installation first deploys its commit`: the first push after the
+- [x] 3.1 `Pipeline: A deployment that asked the installation first deploys its commit`: the first push after the
   one that deploys this change
 - [ ] 3.2 `A deployment over a signed-out engine replaces nothing`

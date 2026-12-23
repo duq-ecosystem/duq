@@ -22,10 +22,10 @@
 
 ## 5. Checks
 
-- [ ] 5.1 The job `check` of the pull request and of the merge group is green
+- [x] 5.1 The job `check` of the pull request and of the merge group is green
 
 ## 6. Production
 
-- [ ] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 6.2 `A switch to the engine that runs starts nothing anew`
+- [x] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
+- [x] 6.2 `A switch to the engine that runs starts nothing anew`
 - [ ] 6.3 Archive the change: `openspec-archive-change`

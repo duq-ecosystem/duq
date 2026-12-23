@@ -24,6 +24,6 @@ reason expected, then only the code that passes it and every earlier test is wri
 
 ## 4. The pipeline run and the archive
 
-- [ ] 4.1 `Pipeline: The image of a commit is built, published and released under one repository`: the merge group
+- [x] 4.1 `Pipeline: The image of a commit is built, published and released under one repository`: the merge group
   and the push that merge this change, and the next release of a version
 - [ ] 4.2 Archive the change: `openspec-archive-change`

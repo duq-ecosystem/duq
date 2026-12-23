@@ -6,4 +6,4 @@
 
 ## 2. Pipeline
 
-- [ ] 2.1 `Pipeline: A node whose readiness fails ends with its error`
+- [x] 2.1 `Pipeline: A node whose readiness fails ends with its error`
