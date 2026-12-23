@@ -149,7 +149,19 @@ func listenClientTLS(ctx context.Context, addr, host, certDir string) (net.Liste
 	}
 	tlsCfg := cfg.TLSConfig()
 	tlsCfg.NextProtos = append([]string{"h2", "http/1.1"}, tlsCfg.NextProtos...)
+	tlsCfg.GetCertificate = wrapClientGetCertificate(host, tlsCfg.GetCertificate)
 	return tls.NewListener(l, tlsCfg), nil
+}
+
+func wrapClientGetCertificate(host string, base func(*tls.ClientHelloInfo) (*tls.Certificate, error)) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if hello.ServerName == "" {
+			h := *hello
+			h.ServerName = host
+			return base(&h)
+		}
+		return base(hello)
+	}
 }
 
 // openPostgres returns the core's database in Postgres at dsn, with the store of secrets sealed under storeKey.

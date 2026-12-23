@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -70,6 +71,25 @@ func TestPipelineACMEProfileForIPAndDomain(t *testing.T) {
 		if got := acmeProfile(tc.host); got != tc.want {
 			t.Errorf("acmeProfile(%q) = %q, want %q", tc.host, got, tc.want)
 		}
+	}
+}
+
+func TestWrapClientGetCertificate(t *testing.T) {
+	t.Parallel()
+	var seen []string
+	wrapped := wrapClientGetCertificate("203.0.113.10", func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		seen = append(seen, hello.ServerName)
+		return &tls.Certificate{}, nil
+	})
+	if _, err := wrapped(&tls.ClientHelloInfo{ServerName: ""}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wrapped(&tls.ClientHelloInfo{ServerName: "10.113.0.203.in-addr.arpa"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"203.0.113.10", "10.113.0.203.in-addr.arpa"}
+	if !slices.Equal(seen, want) {
+		t.Fatalf("seen ServerNames = %v, want %v", seen, want)
 	}
 }
 
