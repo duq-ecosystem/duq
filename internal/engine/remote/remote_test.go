@@ -376,6 +376,25 @@ func TestToolCallErrorFailsStepAndCancelsServedEngine(t *testing.T) {
 	}
 }
 
+// A step through the client that fails once its context has ended returns the error of the context.
+func TestAStepThroughTheClientThatFailsOnceItsContextHasEndedIsStopped(t *testing.T) {
+	t.Parallel()
+	caller, stop := context.WithCancel(t.Context())
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "ping"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		stop()
+		return tools.Result{}, errors.New("journal append failed")
+	})
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		_, err := req.Tools.Call(ctx, "ping", json.RawMessage(`{}`))
+		return engine.Reply{}, err
+	}))
+
+	if _, err := c.Step(caller, engine.Request{Tools: provider}); !errors.Is(err, context.Canceled) {
+		t.Errorf("Step(req) whose tool failed once the caller had stopped = %v; want %v", err, context.Canceled)
+	}
+}
+
 // toolCallServer starts every Run with the tool call call and serves it until the client ends it.
 type toolCallServer struct {
 	enginev2.UnimplementedEngineServiceServer

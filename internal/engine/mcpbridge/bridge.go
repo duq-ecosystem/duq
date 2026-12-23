@@ -28,13 +28,14 @@ var errNoActiveStep = errors.New("no active step")
 // close.
 type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
-// step is one step: its provider, what fails it, the turn the one call that runs holds, and the tool parts its calls
-// recorded.
+// step is one step: its provider, what stops it, the turn the one call that runs holds, the tool parts its calls
+// recorded, and the errors the provider returned for its calls.
 type step struct {
 	provider tools.Provider
-	fail     func(error)
+	stop     func()
 	turn     chan struct{}
 	parts    []dialog.Part
+	failed   error
 }
 
 // Bridge serves the tools of a step over MCP, gives the provider the calls a runtime makes one after the other, as
@@ -108,10 +109,10 @@ type Offer struct {
 }
 
 // Offer begins a step whose tools are the provider's and returns where the runtime reaches them; the zero Offer when
-// provider is nil or lists none. An error the provider returns for a call, a failure of the core, is given to fail at
-// once, which ends the step. The listener starts with the first offer of tools and serves every later one, so that a
-// kept runtime is not started again between steps.
-func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, fail func(error)) (Offer, error) {
+// provider is nil or lists none. An error the provider returns for a call, a failure of the core, is the failure of
+// the step, which Taken returns, and stop is called at once, which ends the step. The listener starts with the first
+// offer of tools and serves every later one, so that a kept runtime is not started again between steps.
+func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()) (Offer, error) {
 	var listed []tools.Tool
 	if provider != nil {
 		var err error
@@ -126,7 +127,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, fail func(e
 	b.mu.Lock()
 	removed := b.registered
 	b.registered = names
-	b.step = &step{provider: provider, fail: fail, turn: make(chan struct{}, 1)}
+	b.step = &step{provider: provider, stop: stop, turn: make(chan struct{}, 1)}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
 	for _, t := range listed {
@@ -157,17 +158,17 @@ func (b *Bridge) served(ctx context.Context) (string, error) {
 	return url, nil
 }
 
-// Taken ends the step: it returns the tool parts the step's calls recorded, and refuses every later call until the
-// next offer.
-func (b *Bridge) Taken() []dialog.Part {
+// Taken ends the step: it returns the tool parts the step's calls recorded and the failure of the step, the errors
+// the provider returned for its calls, and refuses every later call until the next offer.
+func (b *Bridge) Taken() ([]dialog.Part, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.step
 	b.step = nil
 	if st == nil {
-		return nil
+		return nil, nil
 	}
-	return st.parts
+	return st.parts, st.failed
 }
 
 // Close ends the step and stops the listener, if it has started, returning what ended it other than Close.
@@ -206,7 +207,8 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 			b.log.Error("tool of an ended step", "tool", name, "error", err)
 			return nil, err
 		case err != nil:
-			st.fail(err)
+			st.failed = errors.Join(st.failed, err)
+			st.stop()
 			return nil, err
 		}
 		// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.

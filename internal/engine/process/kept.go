@@ -49,16 +49,16 @@ func NewKept[R Runtime](cfg adapter.Config, listen mcpbridge.Listen) *Kept[R] {
 // stops the runtime, which may hold the rest of it, so that the next step starts another.
 func (k *Kept[R]) Run(ctx context.Context, req engine.Request, run func(context.Context, mcpbridge.Offer, *step.Written) (Answer, error)) (engine.Reply, error) {
 	return step.Timed(ctx, k.Config.Timeout, func(ctx context.Context) (engine.Reply, error) {
-		running, fail := context.WithCancelCause(ctx)
-		defer fail(nil)
-		offer, err := k.bridge.Offer(ctx, req.Tools, fail)
+		running, stop := context.WithCancel(ctx)
+		defer stop()
+		offer, err := k.bridge.Offer(ctx, req.Tools, stop)
 		if err != nil {
 			return engine.Reply{}, err
 		}
 		written := step.NewWritten(req.Watch)
 		answer, err := run(running, offer, written)
-		parts := k.bridge.Taken()
-		if failed := context.Cause(running); failed != nil && ctx.Err() == nil {
+		parts, failed := k.bridge.Taken()
+		if failed != nil {
 			return engine.Reply{}, failed
 		}
 		if err != nil {

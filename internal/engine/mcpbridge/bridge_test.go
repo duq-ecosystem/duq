@@ -61,10 +61,20 @@ func (s *served) connect(t *testing.T, offer mcpbridge.Offer) *mcp.ClientSession
 	return session
 }
 
-// unfailed is the fail of a step no tool of which is expected to fail in the core.
-func unfailed(t *testing.T) func(error) {
+// taken ends the step of s, no tool of which is expected to have failed in the core, and returns its tool parts.
+func taken(t *testing.T, s *served) []dialog.Part {
 	t.Helper()
-	return func(err error) { t.Errorf("the step was failed with %v; want no failure", err) }
+	parts, err := s.Taken()
+	if err != nil {
+		t.Fatalf("Taken() = _, %v; want no failure of the step", err)
+	}
+	return parts
+}
+
+// unfailed is the stop of a step no tool of which is expected to fail in the core.
+func unfailed(t *testing.T) func() {
+	t.Helper()
+	return func() { t.Error("the step was stopped; want no failure") }
 }
 
 // offered serves the provider's tools and connects a runtime to them.
@@ -73,11 +83,11 @@ func offered(t *testing.T, log *slog.Logger, provider tools.Provider) (*served, 
 	return offeredTo(t, log, provider, unfailed(t))
 }
 
-// offeredTo is offered whose step fail fails.
-func offeredTo(t *testing.T, log *slog.Logger, provider tools.Provider, fail func(error)) (*served, *mcp.ClientSession) {
+// offeredTo is offered whose step stop stops.
+func offeredTo(t *testing.T, log *slog.Logger, provider tools.Provider, stop func()) (*served, *mcp.ClientSession) {
 	t.Helper()
 	s := serve(log)
-	offer, err := s.Offer(t.Context(), provider, fail)
+	offer, err := s.Offer(t.Context(), provider, stop)
 	if err != nil {
 		t.Fatalf("Offer(provider) = %v; want nil", err)
 	}
@@ -163,7 +173,7 @@ func TestTakenGivesEveryCallFollowedByItsResponseUnderAnIdentifierOfItsOwn(t *te
 			t.Fatalf("CallTool(read_note %s) = %v; want nil", path, err)
 		}
 	}
-	first := s.Taken()
+	first := taken(t, s)
 	offer, err := s.Offer(t.Context(), provider, unfailed(t))
 	if err != nil {
 		t.Fatalf("Offer(provider) = %v; want nil", err)
@@ -171,7 +181,8 @@ func TestTakenGivesEveryCallFollowedByItsResponseUnderAnIdentifierOfItsOwn(t *te
 	if _, err := s.connect(t, offer).CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "c.md"}}); err != nil {
 		t.Fatalf("CallTool(read_note c.md) from a new session = %v; want nil", err)
 	}
-	parts := slices.Concat(first, s.Taken())
+	second := taken(t, s)
+	parts := slices.Concat(first, second)
 	ids := map[string]bool{}
 	for i := 0; i+1 < len(parts); i += 2 {
 		call, response := parts[i], parts[i+1]
@@ -218,7 +229,7 @@ func TestTwoCallsTheRuntimeMakesAtOnceReachTheProviderOneAfterTheOther(t *testin
 		}
 		calls.Wait()
 
-		parts := s.Taken()
+		parts := taken(t, s)
 		if len(parts) != 4 || parts[1].Type != dialog.ToolResponse || parts[1].Content != string(parts[0].Arguments) ||
 			parts[3].Type != dialog.ToolResponse || parts[3].Content != string(parts[2].Arguments) {
 			t.Errorf("Taken() = %+v; want two calls, each followed by its response", parts)
@@ -231,7 +242,7 @@ func TestACallAfterTheStepIsTakenIsRefused(t *testing.T) {
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "read_note"}, answering("", false))
 	s, session := offered(t, slog.New(slog.DiscardHandler), provider)
-	s.Taken()
+	taken(t, s)
 
 	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note"})
 
@@ -248,16 +259,16 @@ func TestTheProvidersErrorFailsTheStepAtOnce(t *testing.T) {
 	provider.Add(tools.Tool{Name: "boom"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 		return tools.Result{}, failed
 	})
-	var cause error
-	s, session := offeredTo(t, slog.New(slog.DiscardHandler), provider, func(err error) { cause = err })
+	var stopped atomic.Bool
+	s, session := offeredTo(t, slog.New(slog.DiscardHandler), provider, func() { stopped.Store(true) })
 
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "boom"})
 
-	if err == nil || !errors.Is(cause, failed) {
-		t.Errorf("CallTool(boom) = %+v, %v and the step was failed with %v; want an error of the call and the step failed with %v", res, err, cause, failed)
+	if err == nil || !stopped.Load() {
+		t.Errorf("CallTool(boom) = %+v, %v and the step was stopped: %v; want an error of the call and the step stopped", res, err, stopped.Load())
 	}
-	if parts := s.Taken(); parts != nil {
-		t.Errorf("Taken() = %+v; want no part of the failed call", parts)
+	if parts, cause := s.Taken(); parts != nil || !errors.Is(cause, failed) {
+		t.Errorf("Taken() = %+v, %v; want no part of the failed call, and %v", parts, cause, failed)
 	}
 }
 
@@ -329,7 +340,7 @@ func TestPipelineALateErrorOfAToolDoesNotFailTheNextStep(t *testing.T) {
 		t.Fatal("CallTool(slow) = nil; want the error of the call")
 	}
 
-	if parts := s.Taken(); parts != nil || !strings.Contains(logged.String(), "late failure") {
-		t.Errorf("Taken() after a new offer = %+v and the log holds %q; want nil and the late error logged", parts, logged.String())
+	if parts, cause := s.Taken(); parts != nil || cause != nil || !strings.Contains(logged.String(), "late failure") {
+		t.Errorf("Taken() after a new offer = %+v, %v and the log holds %q; want nil, nil and the late error logged", parts, cause, logged.String())
 	}
 }

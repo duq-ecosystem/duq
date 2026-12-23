@@ -10,9 +10,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 )
 
-// Timed runs step within timeout. A step that fails once the time limit or ctx has ended returns engine.ErrTimeout,
-// or the error of ctx when ctx ended first. The error of a step that fails is joined with the error of stop, when it
-// is set, which stops what the step left running.
+// Timed runs step within timeout. A step that fails once the time limit has ended returns engine.ErrTimeout, unless
+// its caller stopped it (engine.Stopped). The error of a step that fails is joined with the error of stop, when it is
+// set, which stops what the step left running.
 func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -21,9 +21,7 @@ func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.
 		return out, nil
 	}
 	if limited.Err() != nil {
-		if err = ctx.Err(); err == nil {
-			err = engine.ErrTimeout
-		}
+		err = engine.Stopped(ctx, engine.ErrTimeout)
 	}
 	if stop != nil {
 		err = errors.Join(err, stop())

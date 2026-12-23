@@ -1,7 +1,9 @@
 package engine_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -44,5 +46,19 @@ func TestMessageHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
 				t.Errorf("Message(%v, %q, %q, %+v) = %+v; want %+v", c.thought, c.reasoning, c.answer, c.toolParts, got, want)
 			}
 		})
+	}
+}
+
+// A step that fails once its context has ended returns the error of the context, and its failure before.
+func TestAStepThatFailsOnceItsContextHasEndedIsStopped(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("the runtime wrote no JSON")
+	if err := engine.Stopped(t.Context(), failed); !errors.Is(err, failed) {
+		t.Errorf("Stopped(a running context, failed) = %v; want %v", err, failed)
+	}
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := engine.Stopped(ended, failed); !errors.Is(err, context.Canceled) || errors.Is(err, failed) {
+		t.Errorf("Stopped(an ended context, failed) = %v; want %v alone", err, context.Canceled)
 	}
 }
