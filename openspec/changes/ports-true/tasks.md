@@ -76,6 +76,8 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 - [x] 11.1 Merge by rebase after the four changes; the run of `master` deploys; read `Pipeline: A deployment reads the versions through the machine` off that run
 - [x] 11.2 On the production installation: `The server's node is connected under its name after the values`, `The node of the server stays connected under its name`, `The unit of the node is installed and started as before the move`
 - [x] 11.3 On the production installation: `The owner approves a call after the gate is given as itself`, `The owner is answered and offered the engines after the ports are narrowed`
-- [ ] 11.3.1 Left of 11.3: `The kept secrets are read under their names after the type`: a connected server that has a key
-- [ ] 11.4 A defect found in 11.1 to 11.3 is fixed, by a test first, before the change is called done
+- [x] 11.3.1 Left of 11.3: `The kept secrets are read under their names after the type`: a connected server that has a
+  key: seen on production on 23.12, version 0.3.5.4: the core started again, with the server `ai.bowmark/bowmark`,
+  which asks for a key and takes any word
+- [x] 11.4 A defect found in 11.1 to 11.3 is fixed, by a test first, before the change is called done: none was found
 - [ ] 11.5 Archive `ports-true` after `structure-core`, `structure-agent`, `structure-install`, `pipeline-trust` and `connector-faults`

@@ -68,6 +68,7 @@ for the reason expected, then only the code that passes it and every earlier tes
   `A command sent during a turn answers after the turn`, `A command cut short by a restart is answered after it`
 - [x] 5.1.1 Of `The switched engine is kept in the configuration alone`: the stack recreated after the switch by two
   deployments, `.env` names the engine switched to, and Duq answers on it
-- [ ] 5.1.2 Left of 5.1: `A server with a key is connected`; `A key given by a command is in no event`, with a server
+- [x] 5.1.2 Left of 5.1: `A server with a key is connected`; `A key given by a command is in no event`, with a server
   that the key connects; of the scenario of 5.1.1, the core that starts answers `/engine` with the engine switched to
-  and sends nothing by itself
+  and sends nothing by itself: seen on production on 23.12, version 0.3.5.4, with the server `ai.bowmark/bowmark`,
+  which asks for a key and takes any word

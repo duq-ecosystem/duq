@@ -68,7 +68,8 @@ for the reason expected, then only the code that passes it and every earlier tes
 ## 6. Production
 
 - [x] 6.2 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 6.4 `A server is connected, used and removed after the connectors were identified`
+- [x] 6.4 `A server is connected, used and removed after the connectors were identified`: seen on production on 23.12,
+  version 0.3.5.4, with the server `ai.bowmark/bowmark`, which asks for a key and takes any word
 - [x] 6.5 `A connection survives a restart`
 - [ ] 6.6 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,
   `connector-error-kinds` and `commands-apart`

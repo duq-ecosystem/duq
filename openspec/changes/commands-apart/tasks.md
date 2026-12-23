@@ -86,7 +86,8 @@ for the reason expected, then only the code that passes it and every earlier tes
 The task 6.4 (`A command cut short by a restart is told`) is removed: `commands-are-inputs` replaced what it expects
 by `A command cut short by a restart is answered after it`, verified on production by its task 5.1.
 
-- [ ] 6.5 `A key given by a command is in no event`
+- [x] 6.5 `A key given by a command is in no event`: seen on production on 23.12, version 0.3.5.4, with the server
+  `ai.bowmark/bowmark`, which asks for a key and takes any word
 - [x] 6.6 `A press switches the engine`
 - [x] 6.7 `A name switches the engine`
 - [x] 6.8 `A message sent during a switch is answered by the new core`
@@ -94,8 +95,8 @@ by `A command cut short by a restart is answered after it`, verified on producti
   holds the command as one input with its closed turn
 - [x] 6.9.1 The same scenario: the stack recreated after the switch by two deployments, `.env` names the engine
   switched to, and Duq answers on it
-- [ ] 6.9.2 Left of 6.9: the same scenario: the core that starts answers `/engine` with the engine switched to and
-  sends nothing by itself
+- [x] 6.9.2 Left of 6.9: the same scenario: the core that starts answers `/engine` with the engine switched to and
+  sends nothing by itself: seen on production on 23.12, version 0.3.5.4
 - [x] 6.10 `The owner switches the engine as before`, `The owner lists the connectors as before` and
   `The owner talks to Duq, approves an action and runs a command as before`
 - [ ] 6.11 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,

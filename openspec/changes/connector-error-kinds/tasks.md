@@ -55,6 +55,8 @@
   its owner that a kill ended a sign-in"
 - [x] 6.4.1 Of "Duq tells an address that is no MCP server and goes on", on the production installation: the refusal
   with its cause, and the message after it answered
-- [ ] 6.4.2 Left of 6.4: On the production installation: of the scenario of 6.4.1, `/connectors` not naming
-  `example-com`; "Duq tells its owner in its own words that a service refused the sign-in", "Duq tells its owner that
-  a link nobody used is no longer good", "A server with a key is connected"
+- [x] 6.4.2 Of 6.4: of the scenario of 6.4.1, `/connectors` not naming `example-com`; "A server with a key is
+  connected": seen on production on 23.12, version 0.3.5.4, with the server `ai.bowmark/bowmark`,
+  which asks for a key and takes any word
+- [ ] 6.4.3 Left of 6.4: "Duq tells its owner in its own words that a service refused the sign-in", "Duq tells its
+  owner that a link nobody used is no longer good"
