@@ -3,6 +3,7 @@ package install
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,73 +41,72 @@ const (
 	Local    = "http://" + loopback + ":" // NOSONAR: the loopback address of the core's own port on this host, which no TLS guards.
 )
 
-// configuration is what .env is resolved from: the existing .env, the environment, and what the installer found out
-// in this run.
+// configuration is the variables of .env by name: example holds those of .env.example, and values those the
+// installation has a value of, the ones the installer found out in this run among them.
 type configuration struct {
-	existing map[string]string
-	env      func(key string) (string, bool)
-	found    map[string]string
-	example  map[string]string
+	example, values map[string]string
 }
 
-func newConfiguration(existing map[string]string, env func(string) (string, bool)) configuration {
-	return configuration{existing: existing, env: env, found: map[string]string{}, example: parseEnv(deploy.EnvExample)}
+// resolve returns the configuration of the installation whose .env holds existing, in a run whose environment is env.
+// The installation has of a variable, by the order of preference: the value of the environment first for DUQ_IMAGE,
+// so that a run upgrades, and for DUQ_ENGINE, so that a run switches the engine; then that of the existing .env, then
+// that of the environment. The existing .env of another engine gives no variable of the engine.
+func resolve(existing map[string]string, env func(string) (string, bool)) configuration {
+	current := func(key string) (string, bool) {
+		value, inEnv := env(key)
+		if kept, ok := existing[key]; ok && (!inEnv || key != keyImage && key != keyEngine) {
+			return kept, true
+		}
+		return value, inEnv
+	}
+	engine, _ := current(keyEngine)
+	if kept, ok := existing[keyEngine]; !ok || kept != engine {
+		existing = maps.Clone(existing)
+		delete(existing, keyURL)
+		delete(existing, keyRuntime)
+	}
+	c := configuration{example: parseEnv(deploy.EnvExample), values: map[string]string{}}
+	for key := range c.example {
+		if value, ok := current(key); ok {
+			c.values[key] = value
+		}
+	}
+	return c
 }
 
-// current returns the value the installation has of key, by the order of preference: the environment first for
-// DUQ_IMAGE, so that a run upgrades, and for DUQ_ENGINE, so that a run switches the engine; then the existing .env, then
-// the environment. The existing .env of another engine gives no variable of the engine.
-func (c configuration) current(key string) (string, bool) {
-	value, inEnv := c.env(key)
-	if inEnv && (key == keyImage || key == keyEngine) {
-		return value, true
-	}
-	kept, ok := c.existing[key]
-	switch key {
-	case keyURL, keyRuntime:
-		ok = ok && c.value(keyEngine) == c.existing[keyEngine]
-	}
-	if ok {
-		return kept, true
-	}
-	return value, inEnv
-}
-
-// value returns the value of key: what the installer found out, else the current one, else that of .env.example.
+// value returns the value of key: the one the installation has, else that of .env.example.
 func (c configuration) value(key string) string {
-	if value, ok := c.found[key]; ok {
-		return value
-	}
-	if value, ok := c.current(key); ok {
+	if value, ok := c.values[key]; ok {
 		return value
 	}
 	return c.example[key]
 }
 
-// text returns the text of .env: the lines of .env.example, each variable with its value. The variables the installer
+// variables returns every variable of .env with its value on the engine of adapter. The variables the installer
 // derives are never kept: COMPOSE_PROFILES follows the placement of the engine, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT
 // of the loopback interface, DUQ_ENGINE_RUNTIME for an engine without one is that of .env.example, and DUQ_ENGINE_URL
-// is the engine's own without a current one.
-func (c configuration) text(adapter engineadapter.Adapter) string {
-	derived := map[string]string{keyProfiles: runtimeProfile, keyNodeCoreAddr: loopback + ":" + c.value(keyNodesPort)}
+// is the engine's own when the installation has none.
+func (c configuration) variables(adapter engineadapter.Adapter) map[string]string {
+	vars := maps.Clone(c.example)
+	maps.Copy(vars, c.values)
+	vars[keyProfiles], vars[keyNodeCoreAddr] = runtimeProfile, loopback+":"+vars[keyNodesPort]
 	if !adapter.Runtime {
-		derived[keyProfiles], derived[keyRuntime] = "", c.example[keyRuntime]
+		vars[keyProfiles], vars[keyRuntime] = "", c.example[keyRuntime]
 	}
-	if _, ok := c.current(keyURL); !ok {
-		derived[keyURL] = adapter.Setup.URL
+	if _, ok := c.values[keyURL]; !ok {
+		vars[keyURL] = adapter.Setup.URL
 	}
+	return vars
+}
+
+// envText returns the text of .env: the lines of .env.example, each variable with its value of vars.
+func envText(vars map[string]string) string {
 	var out strings.Builder
 	for line := range strings.Lines(deploy.EnvExample) {
-		key, _, ok := variable(line)
-		if !ok {
-			out.WriteString(line)
-			continue
+		if key, _, ok := variable(line); ok {
+			line = key + "=" + vars[key] + "\n"
 		}
-		value, ok := derived[key]
-		if !ok {
-			value = c.value(key)
-		}
-		out.WriteString(key + "=" + value + "\n")
+		out.WriteString(line)
 	}
 	return out.String()
 }

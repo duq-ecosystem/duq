@@ -45,11 +45,11 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 			}
 			env[keyRuntime] = path
 		}
-		c := newConfiguration(existing, func(key string) (string, bool) {
+		c := resolve(existing, func(key string) (string, bool) {
 			value, ok := env[key]
 			return value, ok
 		})
-		if err := replace(filepath.Join(o.Dir, ".env"), c.text(adapter)); err != nil {
+		if err := replace(filepath.Join(o.Dir, ".env"), envText(c.variables(adapter))); err != nil {
 			return err
 		}
 	}
