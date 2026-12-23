@@ -86,8 +86,8 @@ added.
       `go test -short -race -count=1 ./...`, `go test -race -count=1 -v ./...`,
       `npx --yes @fission-ai/openspec@2.4.1 validate --all --strict`; `grep -rn DUQ_PUBLIC` over the repository
       outside `openspec/` finds only the test of `The variables of the public address leave .env`.
-- [ ] 6.2 The hub runs at the product's site from its own repository (design, Migration Plan), and
-      `https://<the site>/oauth/client.json` answers from another machine.
+- [x] 6.2 The hub runs at the product's site from its own repository (design, Migration Plan), and
+      `https://<the site>/oauth/client.json` answers from another machine: answered 200 on 23.12.
 - [x] 6.3 Merge by a pull request with its checks green; the pipeline deploys production. On production:
       `The owner signs in to a server from the chat`, `A tool of a signed-in server answers`,
       `A sign-in survives a restart`, `An installation runs the copies`.

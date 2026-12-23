@@ -179,8 +179,9 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
 - [x] 12.5 `The running Claude CLI holds its own variables only`.
 - [x] 12.5.1 `The running Antigravity runtime holds three variables`: `/proc/<pid>/environ` of the running runtime in
       the service `engine` held exactly the three.
-- [ ] 12.6 `Tool permission is rejected` and `Engine rejects a permission request`: ask Duq on `claude` and on
-      `antigravity` to run a shell command; the owner is answered, no command runs.
+- [x] 12.6 `Tool permission is rejected` and `Engine rejects a permission request`: ask Duq on `claude` and on
+      `antigravity` to run a shell command; the owner is answered, no command runs: answered on production on 23.12,
+      on both; neither runtime has a shell to ask permission for.
 - [x] 12.7 `An unexpected exit of the Claude CLI is logged`.
 - [ ] 12.7.1 Left of 12.7: `A signed-out Antigravity runtime is told to the owner`, `The sign-in shows no log record`.
 - [x] 12.8 `The second turn on the Claude engine reports its cache reads` and `A turn on the Antigravity engine

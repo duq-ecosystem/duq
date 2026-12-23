@@ -21,9 +21,9 @@
 
 - [x] 4.1 `Pipeline: A commit of a merge group is checked as a commit of a pull request is`: the merge group of this
   pull request
-- [ ] 4.2 `Pipeline: A commit outside the template is refused with the template`,
+- [x] 4.2 `Pipeline: A commit outside the template is refused with the template`,
   `Pipeline: The refusal of a commit names where the template is`, `Pipeline: A fix without a note is refused`: a
-  pull request with such commits
+  pull request with such commits: pull request 346, closed once read
 - [x] 4.3 `Pipeline: A commit the owner does not observe releases nothing`: the push of this pull request
 - [x] 4.4 `Pipeline: A merged fix is released without anybody's action`: the release 0.3.5.1, by the pull request 338
 - [ ] 4.4.1 Left of 4.4: `Pipeline: A capability raises the second part and resets the lower ones`, `Pipeline: Two

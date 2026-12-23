@@ -33,5 +33,7 @@
 
 ## 5. Production
 
-- [ ] 5.1 "The owner removes a server and connects it again after its secrets go with it"
+- [x] 5.1 "The owner removes a server and connects it again after its secrets go with it": seen on production on
+  23.12, version 0.3.5.4, with the server `ai.bowmark/bowmark`, which asks for a key and takes any word; its key was
+  kept before a restart of the core, not before the deployment of this change, which was over
 - [ ] 5.2 Archive the change: `openspec-archive-change`, after the changes it builds on

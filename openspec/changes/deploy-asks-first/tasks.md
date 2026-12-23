@@ -17,4 +17,5 @@
 
 - [x] 3.1 `Pipeline: A deployment that asked the installation first deploys its commit`: the first push after the
   one that deploys this change
-- [ ] 3.2 `A deployment over a signed-out engine replaces nothing`
+- [x] 3.2 `A deployment over a signed-out engine replaces nothing`: run 51367723477 of `b2740023`: refused with that
+  line, nothing replaced; run again, deployed
