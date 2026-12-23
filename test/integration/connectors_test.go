@@ -13,6 +13,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
+// Pipeline: The stores of connectors and of secrets keep their contracts on Postgres.
+// Pipeline: The store of connectors keeps its contract on Postgres.
 func TestTheConnectorsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
 	connectorstest.Contract(t, func(t *testing.T) (connectorstest.Stores, secrets.Store) {

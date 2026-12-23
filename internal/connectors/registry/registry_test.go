@@ -47,6 +47,7 @@ func entry(name, status, remotes string) string {
 		`"statusChangedAt":"2026-12-01T00:00:00Z","publishedAt":"2026-12-01T00:00:00Z","isLatest":true}}}`
 }
 
+// Pipeline: The client of the registry keeps the active servers with their remotes.
 func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
@@ -106,6 +107,7 @@ func (silent) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, req.Context().Err()
 }
 
+// Pipeline: A registry that stalls is told in time.
 func TestARegistryThatStallsIsToldInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -199,6 +201,7 @@ func (h held) listed(e connectors.Entry, status string) string {
 	return string(body)
 }
 
+// Pipeline: The client of the registry keeps the packages of an entry.
 func TestTheClientKeepsTheContractOfTheRegistry(t *testing.T) {
 	t.Parallel()
 	connectorstest.RegistryContract(t, func(t *testing.T, r connectorstest.Registry) connectors.Registry {

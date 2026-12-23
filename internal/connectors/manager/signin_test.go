@@ -119,6 +119,7 @@ func TestPipelineTheRequestThatBeganASignInIsAnsweredWithTheLinkAndNothingLater(
 	})
 }
 
+// Pipeline: A server that cannot be signed in to says why.
 func TestPipelineASignInThatEndsBeforeItsLinkGivesNoNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -130,10 +131,14 @@ func TestPipelineASignInThatEndsBeforeItsLinkGivesNoNotice(t *testing.T) {
 		if want := "srv.test did not sign in: "; err != nil || !strings.HasPrefix(got, want) {
 			t.Errorf("Connect(%q) = %q, %v; want a text that begins %q, nil", signing, got, err, want)
 		}
+		if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
+			t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
+		}
 		f.noNotice(t)
 	})
 }
 
+// Pipeline: A second request gets the same link.
 func TestASecondRequestGetsTheSameLink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -172,6 +177,7 @@ func TestTheErrorOfTheCallbackIsTheNoticeWhole(t *testing.T) {
 			want: `"srv.test" did not sign in: the authorization server refused with the error "invalid_grant" and the description "Invalid code: this code has already been used"`,
 		},
 		{
+			// Pipeline: A refusal of the service is told.
 			name: "Pipeline_A_refusal_without_a_description_ends_after_its_code",
 			code: "access_denied",
 			want: `"srv.test" did not sign in: the authorization server refused with the error "access_denied"`,
@@ -345,6 +351,9 @@ func (s countedRemove) Remove(ctx context.Context, c connectors.Connector) error
 	return s.Store.Remove(ctx, c)
 }
 
+// Pipeline: A removed connector ends its sign-in silently.
+// Pipeline: A removed connector keeps no token.
+// Pipeline: A removed connector ends its wait.
 func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -453,6 +462,7 @@ func (f *fixture) grant(t *testing.T, g string) {
 	}
 }
 
+// Pipeline: The kept sign-in goes with every call.
 func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -714,6 +724,7 @@ func TestPipelineASignInStoppedBeforeItsLinkAnswersTheRequestThatBeganIt(t *test
 	})
 }
 
+// Pipeline: A server that stalls its sign-in is told in time.
 func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

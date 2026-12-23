@@ -175,6 +175,7 @@ func TestTheCardsOfAPackageServerNameItsPackage(t *testing.T) {
 	}
 }
 
+// Pipeline: A process that ended is started again.
 func TestPipelineAPackageWhoseProcessEndedIsStartedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, published("notes", npm()))
@@ -210,7 +211,8 @@ func TestPipelineAPackageThatDoesNotStartIsTold(t *testing.T) {
 	}
 }
 
-// Pipeline: The variables of a process. Pipeline: A package waits for every value it requires.
+// Pipeline: The variables of a process.
+// Pipeline: A package waits for every value it requires.
 func TestPipelineAPackageIsGivenItsVariables(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, published("notes", npm(

@@ -8,7 +8,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/packages"
 )
 
-// Pipeline: A killed package leaves no process behind. The program has the environment of its command and no other,
+// Pipeline: The end of a session kills what the package started.
+// The program has the environment of its command and no other,
 // and the child it leaves holds its output, which ends once the child is killed with it.
 func TestThePackagesProgramIsKilledWithWhatItStarted(t *testing.T) {
 	t.Parallel()

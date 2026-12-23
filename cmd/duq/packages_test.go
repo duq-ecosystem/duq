@@ -13,6 +13,7 @@ func packagesEnvironment(t *testing.T) map[string]string {
 	return map[string]string{"DUQ_PACKAGES_GRPC_ADDR": ":9092", "DUQ_PACKAGES_DIR": t.TempDir(), "PATH": "/nonexistent"}
 }
 
+// Pipeline: A wrong variable of the packages stops the program.
 func TestPackagesNamesAVariableItCannotRunWith(t *testing.T) {
 	t.Parallel()
 	valid := packagesEnvironment(t)
