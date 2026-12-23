@@ -604,20 +604,6 @@ resource, SHALL be the server's failure.
 - **THEN** the call returns a failure that is not `Refused` with the cause
   `a tool's result holds a resource without its contents`
 
-### Requirement: A refresh reads the server of a connected connector only
-
-A refresh of a kept connector that is not connected SHALL ask its server nothing, keep nothing, and answer
-`<title> is not refreshed: <state>.`, the state being what `/connectors` says of it: `waits for a key`,
-`waits for a sign-in` or `not connected`.
-
-#### Scenario: Pipeline: A refresh of a connector that is not connected asks its server nothing
-- **GIVEN** a kept connector titled `Srv` that waits for a key, one that waits for a sign-in and one that waits for
-  neither, none connected, the server of each listing the tool `x` to anybody
-- **WHEN** each is refreshed
-- **THEN** the texts are `Srv is not refreshed: waits for a key.`, `Srv is not refreshed: waits for a sign-in.` and
-  `Srv is not refreshed: not connected.`, no server is asked, and each connector is kept without a tool, not
-  connected
-
 ### Requirement: A new connector is kept once there is something to keep
 A connection of a server not kept SHALL write its connector only when it waits for a key, the link of its sign-in is
 given, or the server answered with its tools; one that fails SHALL write and delete nothing. A connector kept before
@@ -670,40 +656,6 @@ is not one of MCP included, SHALL be told with its cause and SHALL remove nothin
 - **THEN** the result is an error that begins with `<title> did not answer: `, no sign-in is begun, and the
   connector, its tools and the secret `oauth/<name>` are as they were
 
-### Requirement: A write names the connector it was read as
-
-The store SHALL give a connector an identity when it keeps it, and give it to no other, one kept later under its name
-included. Every write that follows a read of a connector — its tools, their states, its keys, its grant, the link of
-its sign-in — SHALL be made for that identity and change nothing of a connector kept under its name since. An action
-whose connector is gone SHALL answer `No MCP server is connected as <name>.`; it is no error of the core.
-
-#### Scenario: Pipeline: A key given while its connector is replaced reaches no server of the other
-- **GIVEN** a connector `srv` at `https://one.test/mcp` that waits for a key, and a store that, once `srv` was
-  read, removes it and keeps a connector `srv` at `https://two.test/mcp` that asks for the same header
-- **WHEN** the owner sends `/key srv abc`
-- **THEN** the answer is `No MCP server is connected as srv.` without an error, the kept `srv` waits for a key,
-  and the server at `https://two.test/mcp` is asked nothing
-
-#### Scenario: Pipeline: A refresh that ends after its connector was replaced leaves the other as it is
-- **GIVEN** a connected connector `srv` at `https://one.test/mcp` whose server has not yet answered a refresh
-- **WHEN** `srv` is removed, a connector `srv` at `https://two.test/mcp` is kept with the tool `b` set to `free`,
-  and the first server then answers with the tool `a`
-- **THEN** the refresh answers `No MCP server is connected as srv.` without an error, and `srv` holds `b`, `free`,
-  alone
-
-#### Scenario: Pipeline: A call whose connector was replaced carries no key of the other
-- **GIVEN** a connected connector `srv` at `https://one.test/mcp` with the tool `find`, and a store that, once the
-  connectors were listed, removes it and keeps a connector `srv` at `https://two.test/mcp` with a key of its own
-- **WHEN** `srv_find` is called
-- **THEN** the server at `https://two.test/mcp` is asked nothing, and no request carries its key
-
-#### Scenario: A server is connected, used and removed after the connectors were identified
-- **GIVEN** the production installation with the new version deployed
-- **WHEN** the owner connects a server that asks for a key and sends the key, asks Duq something its tool answers
-  and approves the card, removes the server, and connects it again
-- **THEN** Duq tells the connection with its tools, the answer holds what the server returned, Duq tells the
-  removal, and the second connection asks for the key again
-
 ### Requirement: A secret is kept only for a connector that is kept
 
 A key or a grant SHALL be written only for a connector the store keeps at the write, in the one statement that
@@ -735,47 +687,6 @@ holds it, the connection SHALL go on with that connector.
 - **GIVEN** a server that is not kept and lists the tool `find`
 - **WHEN** it is connected and, while its tools are read, connected again
 - **THEN** both answers say that it is connected, and the store holds one connector, connected, with `find`
-
-### Requirement: A connector removed while it is used is no error of the core
-
-When a connector is removed while an action on it is under way, the action SHALL answer `No MCP server is connected as
-<name>.` and write nothing. The list of the connectors and the tools given to the model SHALL each be made of one read
-of the connectors with their tools. A removal of a connector removed meanwhile SHALL answer as a removal. A call of a
-tool whose sign-in is removed while the call renews it SHALL be the call's failure. None of these SHALL be an error of
-the core.
-
-#### Scenario: Pipeline: A connector removed during its refresh is told as not connected
-- **GIVEN** a connected connector `srv` whose server has not yet answered a refresh
-- **WHEN** `srv` is removed, and the server then answers
-- **THEN** the refresh answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
-
-#### Scenario: Pipeline: A connector removed during its connection is told as not connected
-- **GIVEN** a connector `srv` kept and not connected, whose server has not yet answered the connection
-- **WHEN** `srv` is removed, and the server then answers
-- **THEN** the connection answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
-
-#### Scenario: Pipeline: The connectors and their tools are listed by one read
-- **GIVEN** the connected connectors `one` and `two`, and a store that counts what it is asked and removes `one`
-  once the connectors were listed
-- **WHEN** `/connectors` is answered, and when the tools are given to the model
-- **THEN** there is no error, each asked the store for the list once and for the tools of no connector, and each
-  names the tools of both, as they were read
-
-#### Scenario: Pipeline: A connector removed before its tools are set is told as not connected
-- **GIVEN** a connected connector `srv`, and a store that removes it once it was read
-- **WHEN** its tools are set to `free`, or the card of `connectors_set_tools` is made for it
-- **THEN** the answer is `No MCP server is connected as srv.` without an error
-
-#### Scenario: Pipeline: A connector removed twice at once is removed
-- **GIVEN** a connected connector `srv` titled `Srv`, and a store that removes it once it was read
-- **WHEN** `srv` is removed
-- **THEN** the answer is `Srv is removed.` without an error
-
-#### Scenario: Pipeline: A sign-in removed before a call renews it is the call's failure
-- **GIVEN** a connected connector `srv` with a kept sign-in, and a server whose call renews the grant after the
-  sign-in was removed
-- **WHEN** its tool is called
-- **THEN** the call returns an error result that begins with `<title> did not answer: `, and no error
 
 ### Requirement: The same actions are commands of the core, kept as inputs
 
@@ -1186,3 +1097,66 @@ core stops, every session SHALL be closed.
 - **WHEN** the client of `internal/connectors/mcp` reads the tools of each in a session, and a tool is added
 - **THEN** the session's `Changed` is not closed, the session is not ended, and after `Close` the server holds no
   stream of the client
+
+### Requirement: Every write names the connector it was read as
+
+The store SHALL give a connector an identity when it keeps it, and give it to no other, one kept later under its name
+included. Every write that follows a read of a connector — its tools, their states, its keys, its grant, the link of
+its sign-in — SHALL be made for that identity and change nothing of a connector kept under its name since. An action
+whose connector is gone SHALL answer `No MCP server is connected as <name>.`; it is no error of the core.
+
+#### Scenario: Pipeline: A key given while its connector is replaced reaches no server of the other
+- **GIVEN** a connector `srv` at `https://one.test/mcp` that waits for a key, and a store that, once `srv` was
+  read, removes it and keeps a connector `srv` at `https://two.test/mcp` that asks for the same header
+- **WHEN** the owner sends `/key srv abc`
+- **THEN** the answer is `No MCP server is connected as srv.` without an error, the kept `srv` waits for a key,
+  and the server at `https://two.test/mcp` is asked nothing
+
+#### Scenario: Pipeline: A call whose connector was replaced carries no key of the other
+- **GIVEN** a connected connector `srv` at `https://one.test/mcp` with the tool `find`, and a store that, once the
+  connectors were listed, removes it and keeps a connector `srv` at `https://two.test/mcp` with a key of its own
+- **WHEN** `srv_find` is called
+- **THEN** the server at `https://two.test/mcp` is asked nothing, and no request carries its key
+
+#### Scenario: A server is connected, used and removed after the connectors were identified
+- **GIVEN** the production installation with the new version deployed
+- **WHEN** the owner connects a server that asks for a key and sends the key, asks Duq something its tool answers
+  and approves the card, removes the server, and connects it again
+- **THEN** Duq tells the connection with its tools, the answer holds what the server returned, Duq tells the
+  removal, and the second connection asks for the key again
+
+### Requirement: Removing a connector while it is used is no error of the core
+
+When a connector is removed while an action on it is under way, the action SHALL answer `No MCP server is connected as
+<name>.` and write nothing. The list of the connectors and the tools given to the model SHALL each be made of one read
+of the connectors with their tools. A removal of a connector removed meanwhile SHALL answer as a removal. A call of a
+tool whose sign-in is removed while the call renews it SHALL be the call's failure. None of these SHALL be an error of
+the core.
+
+#### Scenario: Pipeline: A connector removed during its connection is told as not connected
+- **GIVEN** a connector `srv` kept and not connected, whose server has not yet answered the connection
+- **WHEN** `srv` is removed, and the server then answers
+- **THEN** the connection answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
+
+#### Scenario: Pipeline: The connectors and their tools are listed by one read
+- **GIVEN** the connected connectors `one` and `two`, and a store that counts what it is asked and removes `one`
+  once the connectors were listed
+- **WHEN** `/connectors` is answered, and when the tools are given to the model
+- **THEN** there is no error, each asked the store for the list once and for the tools of no connector, and each
+  names the tools of both, as they were read
+
+#### Scenario: Pipeline: A connector removed before its tools are set is told as not connected
+- **GIVEN** a connected connector `srv`, and a store that removes it once it was read
+- **WHEN** its tools are set to `free`, or the card of `connectors_set_tools` is made for it
+- **THEN** the answer is `No MCP server is connected as srv.` without an error
+
+#### Scenario: Pipeline: A connector removed twice at once is removed
+- **GIVEN** a connected connector `srv` titled `Srv`, and a store that removes it once it was read
+- **WHEN** `srv` is removed
+- **THEN** the answer is `Srv is removed.` without an error
+
+#### Scenario: Pipeline: A sign-in removed before a call renews it is the call's failure
+- **GIVEN** a connected connector `srv` with a kept sign-in, and a server whose call renews the grant after the
+  sign-in was removed
+- **WHEN** its tool is called
+- **THEN** the call returns an error result that begins with `<title> did not answer: `, and no error

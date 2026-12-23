@@ -347,10 +347,6 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
-            - github.com/charmbracelet/x/ansi
-            - github.com/creack/pty
-            - github.com/muesli/cancelreader
-            - github.com/vito/midterm
             - golang.org/x/term
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/tools$

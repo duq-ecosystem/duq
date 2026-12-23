@@ -249,17 +249,6 @@ write `claude/mcp.json`, mode 0600, the address and bearer value of the bridge; 
 - **WHEN** the adapter writes the MCP configuration for a bridge's address and bearer value
 - **THEN** `claude/mcp.json` has the mode 0600 and names the server `duq` with that address and `Authorization`
 
-### Requirement: The libraries of engine-claude
-The capability SHALL use `github.com/modelcontextprotocol/go-sdk` (the bridge), the standard library's `uuid` (a
-session's identifier), and for the sign-in `github.com/creack/pty`, `github.com/vito/midterm` (the CLI's screen),
-`github.com/charmbracelet/x/ansi`, `github.com/muesli/cancelreader` and `golang.org/x/term`. Written by hand SHALL be
-only the CLI's stream-json lines and the token's reading off the screen, a workaround.
-
-#### Scenario: Pipeline: A control sequence cut between two writes passes whole
-- **GIVEN** the sign-in's pass-through after the token has appeared on the CLI's screen
-- **WHEN** the CLI's output brings a control sequence in two writes, with text around it
-- **THEN** the owner's terminal receives the sequence whole and none of the text
-
 ### Requirement: The Claude CLI signs in on the owner's terminal
 `duq login` with the engine `claude` SHALL run `claude setup-token` once, with the owner's terminal as its standard
 streams, and SHALL read nothing of what the CLI shows. It SHALL refuse an input that is not a terminal without
@@ -492,3 +481,13 @@ The Claude adapter SHALL declare the steps of its runtime's sign-in, which `duq 
 - **THEN** the terminal shows `The steps of this sign-in:` and the five steps of the Claude adapter, numbered, a row
   each, then an empty row, then the Claude CLI's own screen; an owner who does what the steps say ends with
   `Duq is installed.`
+
+### Requirement: The libraries of the Claude adapter
+The capability SHALL use `github.com/modelcontextprotocol/go-sdk` (the bridge), the standard library's `uuid` (a
+session's identifier), and for the sign-in `golang.org/x/term`. Written by hand SHALL be only the CLI's stream-json
+lines.
+
+#### Scenario: Pipeline: The Claude adapter imports no pseudo-terminal library
+- **WHEN** a file of `internal/engine/claude` imports `github.com/creack/pty`, `github.com/vito/midterm`,
+  `github.com/charmbracelet/x/ansi` or `github.com/muesli/cancelreader`
+- **THEN** the linter fails the pipeline
