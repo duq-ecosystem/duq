@@ -422,7 +422,7 @@ manager of the connectors SHALL call neither the registry nor the store of secre
 - **THEN** Duq lists the servers, answers the first with the tool's result, and shows a card for the second and
   answers after the approval
 
-### Requirement: The application is made of parts with one duty each
+### Requirement: The application separates its duties and does not import discovery
 
 The application SHALL be made of parts with one duty each: one keeps the journal and its fold, one takes what
 arrives from the channels and runs nothing, one leads the approvals, one runs the turns and the commands in the
@@ -791,23 +791,6 @@ unexported field tagged `env`, or an unexported struct field that holds such a f
 - **WHEN** a configuration struct holding an exported, named (not embedded) struct field whose variable has a value
   that does not parse is read
 - **THEN** the reader ends with an error that starts with the name of that variable
-
-### Requirement: A function of the connectors' manager and of the installer has one duty and one result
-
-`Manager.connector` SHALL return one resolution of a server and an error; `manager.New` SHALL take one value of its
-dependencies and the manager's configuration; the sign-in of a connector SHALL be bounded by one function and told by
-another; the installer's `configure` SHALL return one value, and the reading of the stack's three statuses SHALL be a
-function apart from the acts that follow them. No text, timing, question or exit status SHALL change.
-
-#### Scenario: Pipeline: A server that stalls its sign-in is told in time
-
-- **WHEN** a server gives no link of its sign-in within the sign-in's start
-- **THEN** the request that connects it is answered that its sign-in did not start in time, as before the change
-
-#### Scenario: Pipeline: A kept credential is not asked
-
-- **WHEN** the store of secrets keeps a credential of the default channel the platform accepts
-- **THEN** the installer asks no credential and hands none to the core, as before the change
 
 ### Requirement: A port holds none of its adapter's protocol
 
@@ -1393,3 +1376,20 @@ or that the application must take apart.
 #### Scenario: Pipeline: A store keeps the decisions it is given and no other
 - **WHEN** the contract suite of the connectors' store sets a state for two names of a connector, and lists
 - **THEN** the store holds exactly those two decisions, for the store of Postgres and the store in memory
+
+### Requirement: Each function of the connectors' manager and installer has one duty and one result
+
+`Manager.connector` SHALL return one resolution of a server and an error; `manager.New` SHALL take one value of its
+dependencies and the manager's configuration; the sign-in of a connector SHALL be bounded by one function and told by
+another; the installer's `configure` SHALL return one value, and the reading of the stack's three statuses SHALL be a
+function apart from the acts that follow them. No text, timing, question or exit status SHALL change.
+
+#### Scenario: Pipeline: A server that stalls its sign-in is told in time after the split
+
+- **WHEN** a server gives no link of its sign-in within the sign-in's start
+- **THEN** the request that connects it is answered that its sign-in did not start in time, as before the change
+
+#### Scenario: Pipeline: A kept credential is not asked
+
+- **WHEN** the store of secrets keeps a credential of the default channel the platform accepts
+- **THEN** the installer asks no credential and hands none to the core, as before the change

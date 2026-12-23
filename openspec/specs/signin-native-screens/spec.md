@@ -69,17 +69,6 @@ long as the owner takes; only the check of the answer is bounded, by `DUQ_ENGINE
 - **WHEN** the install command runs there
 - **THEN** its `.env` holds neither
 
-### Requirement: signin-native-screens is built of these packages
-The capability SHALL be built of `signin.go` of `internal/engine/claude` and of `internal/engine/antigravity`, each
-the `Login` of its adapter, and of `adapter.Terminal` of `internal/engine/adapter`. No other file of the repository
-SHALL start a runtime's sign-in, and `signin.go` of `claude` SHALL be the only file that reads a runtime's screen.
-Their import rules are those of `engine-claude` and `engine-isolation`.
-
-#### Scenario: Pipeline: The pseudo-terminal's libraries are used by the Claude adapter only
-- **WHEN** a file outside `internal/engine/claude` and outside the tests of `test/integration` imports
-  `github.com/creack/pty` or `github.com/vito/midterm`
-- **THEN** the linter fails the pipeline
-
 ### Requirement: The owner's terminal given to a sign-in
 `adapter.Terminal` SHALL carry the owner's terminal: its input file and its output and error streams. An adapter's
 `Login` SHALL run the runtime's own sign-in on that terminal and Duq's check in the `Dialogue` it is given, and SHALL return the runtime's failure as its error; it names `the Claude sign-in needs a terminal`, `the
@@ -112,9 +101,9 @@ terminal's, no variable.
 - **THEN** it exits with 2 and one error line that begins with `duq: DUQ_ENGINE_COMMAND:`
 
 ### Requirement: The libraries of signin-native-screens
-The Claude sign-in SHALL use `github.com/creack/pty`, `github.com/vito/midterm`, `github.com/charmbracelet/x/ansi`,
-`github.com/muesli/cancelreader` and `golang.org/x/term` (`engine-claude`). The Antigravity sign-in SHALL use
-`os/exec` alone: `agy login --no-browser` with the owner's terminal as its streams, then `agy login --status`.
+The Claude sign-in SHALL use `golang.org/x/term` (`engine-claude`) to check that its input is a terminal and
+`process.SignIn` to run `claude setup-token` on the owner's terminal. The Antigravity sign-in SHALL use
+`process.SignIn` to run `agy login --no-browser` with the owner's terminal as its streams, then `agy login --status`.
 Nothing of either CLI's dialogue SHALL be written by hand.
 
 #### Scenario: Pipeline: The Antigravity adapter uses no terminal library
@@ -162,3 +151,13 @@ The Antigravity adapter SHALL declare the steps of its runtime's sign-in, which 
 - **WHEN** the sign-in step comes
 - **THEN** the terminal shows `The steps of this sign-in:` and the three steps of the Antigravity adapter, numbered, a
   row each, then an empty row, then the lines of `agy login --no-browser`
+
+### Requirement: The packages of signin-native-screens
+The capability SHALL be built of `signin.go` of `internal/engine/claude` and of `internal/engine/antigravity`,
+`SignIn` of `internal/engine/process`, and `adapter.Terminal` of `internal/engine/adapter`. No adapter SHALL read a
+runtime's screen. Their import rules are those of `engine-claude` and `engine-isolation`.
+
+#### Scenario: Pipeline: No engine adapter imports a pseudo-terminal library
+- **WHEN** a file under `internal/engine/` imports `github.com/creack/pty`, `github.com/vito/midterm` or
+  `github.com/muesli/cancelreader`
+- **THEN** the linter fails the pipeline

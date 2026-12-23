@@ -3,24 +3,9 @@
 ## Purpose
 
 A vendor's runtime, the program of somebody else that a subscription engine starts, runs in a container of its own:
-apart from Duq's database, bus and keys, with its own sign-in. The core reaches it through the engine port.
+apart from Duq's database and keys, with its own sign-in. The core reaches it through the engine port.
 
 ## Requirements
-
-### Requirement: A stopped service fails the turn at once
-A model call while the service `engine` is not running SHALL fail at once, and the turn SHALL fail as a turn whose
-engine fails. No call SHALL wait for the service to appear.
-
-#### Scenario: A stopped runtime's service fails the turn
-- **GIVEN** the production installation with the engine `claude`
-- **WHEN** `docker compose stop engine` is run and the owner sends `hello`
-- **THEN** the owner receives an answer that starts with `Turn failed: `
-- **AND** after `docker compose start engine` the owner's next message is answered
-
-#### Scenario: Pipeline: A step to a service that is down fails at once
-- **GIVEN** a client of the engine service whose connection has no server
-- **WHEN** a step is called without a deadline
-- **THEN** it returns an error
 
 ### Requirement: The runtime's sign-in is kept with the runtime
 What the sign-in of an engine with a runtime hands to Duq SHALL be kept in the file `credential` of the engine's
@@ -37,29 +22,6 @@ directory, readable by its owner only, and not in the database. `duq login` for 
 - **GIVEN** `DUQ_ENGINE=claude` with its runtime's variables, and neither `DUQ_POSTGRES_DSN` nor `DUQ_STORE_KEY`
 - **WHEN** `duq login --status` runs with an empty engine directory
 - **THEN** it exits with 3 and prints nothing to standard error
-
-### Requirement: A vendor's runtime runs in its own container, verified on the stack
-For an engine whose adapter starts a vendor's program, the stack SHALL run `duq engine` as the service `engine`,
-with the runtime's executable and the volume `engine-data` mounted there, and the core SHALL call the engine through
-it. The core SHALL start no program, and its container SHALL have no mount of a runtime and no volume `engine-data`.
-For an engine without a runtime the stack SHALL run no service `engine`.
-
-#### Scenario: The core's container holds no runtime
-- **GIVEN** the production installation with the engine `claude`
-- **WHEN** `docker inspect` of the core's container is read and `docker compose top duq` is run during a turn
-- **THEN** the container has no mount of the runtime and no volume `engine-data`, and it runs the one process `duq`
-
-#### Scenario: The engine is switched to a subscription runtime and back
-- **GIVEN** the production installation with the engine `native`
-- **WHEN** the install command switches the engine to a subscription runtime and its sign-in is completed, the owner
-  sends `hello`, the install command switches the engine back to `native`, and the owner sends `hello` again
-- **THEN** both messages are answered, the first while the service `engine` runs and the second while no container of
-  it exists
-
-#### Scenario: Pipeline: The runtime's command refuses an engine without a runtime
-- **GIVEN** `DUQ_ENGINE=native`
-- **WHEN** `duq engine` is started
-- **THEN** it exits with 1 and standard error is `duq: DUQ_ENGINE: the engine native has no runtime`
 
 ### Requirement: The runtime's container holds nothing of Duq, verified on the stack
 The service `engine` SHALL be given no address or password of the database, no `DUQ_STORE_KEY` and no key of a

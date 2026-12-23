@@ -3,7 +3,7 @@
 ## Purpose
 
 The processes of Duq start from one command and one configuration file, report their own state, reach each other over
-the bus by a versioned message contract, and every change to the repository is checked, published, and deployed by
+gRPC by a versioned message contract, and every change to the repository is checked, published, and deployed by
 one pipeline.
 
 Scenario titles are unique. A scenario is verified on the production installation against the real services before
