@@ -29,11 +29,10 @@ after the first, and when a completion ends with `stop`, where a message there i
 ## MODIFIED Requirements
 
 ### Requirement: The request and the reply of a step
-`engine.Request` SHALL carry the system text, the summary, the messages, the session, the watcher of the model's
-message so far, the step's tools, and `Joining`, the messages that arrive while the step runs; `engine.Reply` SHALL carry
-the model's message, the usage of the step's last model call, the session, and `Joined`, how many of the messages of
-`Joining`, from the first on, the model read before it ended the step. `engine.Message` SHALL be the one builder of the
-model's message: reasoning, the tool parts of the step in the order they ran, the text.
+`engine.Request` SHALL carry the system text, the summary, the messages, the session, the watcher of the model's message
+so far, the tools, and `Joining`, the messages that arrive while the step runs; `engine.Reply` the model's message, the
+usage of the step's last model call, the session, and `Joined`, how many messages of `Joining`, from the first on, the
+model read. `engine.Message` SHALL be the one builder of the model's message: reasoning, tool parts in order, text.
 
 #### Scenario: Pipeline: The one builder of the model's message orders its parts
 - **WHEN** `engine.Message` is given a reasoning, two tool parts and a text

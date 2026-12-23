@@ -1,11 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: The Claude engine writes the messages of a running step to the CLI
-The CLI SHALL be started with `--replay-user-messages`, so that it writes back each message it takes. The adapter SHALL
-take messages of `Request.Joining` once the CLI has written back the message that began the step, and write each as one
-more `user` line. It SHALL count the blocks of text the CLI writes back, as the CLI joins several lines into one of several
-blocks. A `result` SHALL end the step when every written message was written back; otherwise the answer is kept and the step
-goes on to the next `result`. No message SHALL be written after the result that ended the step.
+The CLI SHALL be started with `--replay-user-messages`. Once it has written back the message that began the step, the
+adapter SHALL write each message of `Request.Joining` as one more `user` line, and count the blocks of text the CLI
+writes back: it joins several lines into one of several blocks. A `result` SHALL end the step when every written message
+was written back; otherwise the answer is kept and the step goes on. No message SHALL be written after the last `result`.
 
 #### Scenario: Pipeline: A recorded message during a tool is read before the one result
 - **GIVEN** the recording `joined-tool`, in which two lines written while a tool runs are written back after its result as

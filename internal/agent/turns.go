@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -107,7 +108,8 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	stopDrafts()
 	if errors.Is(failure, engine.ErrUnreachable) {
 		tr.log.Info("step cut by the stop of the engine's service", "request_id", t.origin)
-		return nil
+		// The step took the wake-ups of what came during it, and nothing is appended that reads the journal.
+		return tr.ledger.refresh(ctx)
 	}
 	if failure != nil {
 		return tr.ledger.append(ctx, t.seq, turnFinished.of(finishedData{Error: failure.Error()}))
@@ -130,17 +132,34 @@ func (tr *turns) fit(call context.Context, t *turn) (failure, err error) {
 	return nil, nil
 }
 
-// answer has the model answer the turn t in the call, and returns the events of the answer: the model's reply, the
-// approvals it requested, and the turn's end.
+// answer has the model answer the turn t in the call, and returns the events of the answer: the messages that joined the
+// turn, the model's reply, the approvals it requested, and the turn's end.
 func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]record, error) {
 	var pending []approval.Pending
+	asked := make(chan struct{})
+	ask := sync.OnceFunc(func() { close(asked) })
 	req := tr.ledger.request(t.seq)
-	req.Watch, req.Tools = watch, tr.tools(func(p approval.Pending) { pending = append(pending, p) })
+	req.Watch, req.Tools = watch, tr.tools(func(p approval.Pending) {
+		ask()
+		pending = append(pending, p)
+	})
+	joining := tr.join(call, t, req, asked)
+	if joining != nil {
+		req.Joining = joining.messages
+	}
 	reply, err := tr.call(call, t, req)
+	joining.stop()
 	if err != nil {
 		return nil, err
 	}
-	records := []record{tr.ledger.replied(reply)}
+	records, err := joining.records(reply.Joined)
+	if err != nil {
+		return nil, err
+	}
+	if reply.Joined > 0 {
+		tr.log.Info("messages joined the turn", "request_id", t.origin, "count", reply.Joined)
+	}
+	records = append(records, tr.ledger.replied(reply))
 	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
 }

@@ -22,9 +22,10 @@ send SHALL stop the core.
 
 ### Requirement: The events of a turn have these stored forms
 An answered turn SHALL leave, in this order, `input.received`, `turn.started`, `model.replied`, `turn.finished`,
-`answer.delivered`; a message that joined another turn SHALL leave `input.received` and `turn.joined`. Their `data` SHALL be the JSON of structs declared in `internal/agent/events.go`, which hold no
-type of another package but `dialog.Message` and `dialog.Usage`. An event of a type the fold does not know, or of a
-turn that is not open, SHALL stop the start with an error that names its `seq`.
+`answer.delivered`; a message that joined another turn, `input.received` and `turn.joined`. Their `data` SHALL be the
+JSON of structs declared in `internal/agent/events.go`, which hold no type of another package but `dialog.Message` and
+`dialog.Usage`. An event of a type the fold does not know, or of a turn that is not open, SHALL stop the start with an
+error that names its `seq`.
 
 #### Scenario: A turn is stored as five events
 - **GIVEN** a running core and the journal's latest row

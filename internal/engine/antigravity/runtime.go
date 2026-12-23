@@ -283,9 +283,10 @@ func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <
 			}
 		case a := <-answers:
 			if p.later && a.n == p.open {
-				if err := rt.replaced(c, a); err != nil {
-					return acp.PromptResponse{}, 0, err
+				if a.err != nil {
+					return acp.PromptResponse{}, 0, a.err
 				}
+				rt.replaced(c, a.resp.Usage)
 				next = joining
 			}
 			if last := p.answered(a); last != nil {
@@ -320,42 +321,26 @@ func (p *prompts) answered(a answered) *answered {
 	return nil
 }
 
-// replaced records the usage, if any, with which the runtime answered a prompt of the call that a later one replaced,
-// or returns the failure it ended with instead.
-func (rt *runtime) replaced(c *call, a answered) error {
-	if a.err != nil {
-		return a.err
+// replaced records the usage, nil for none, with which the runtime answered a prompt of the call that a later one
+// replaced; that answer ends nothing, whatever its stop reason.
+func (rt *runtime) replaced(c *call, reported *acp.Usage) {
+	if reported == nil {
+		return
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if err := c.failure(a.resp); err != nil {
-		return err
-	}
-	if a.resp.Usage != nil {
-		c.replaced = append(c.replaced, usage(a.resp.Usage))
-	}
-	return nil
-}
-
-// failure returns the failure the runtime ended a prompt of the call with, or nil.
-func (c *call) failure(resp acp.PromptResponse) error {
-	switch {
-	case resp.StopReason == acp.StopReasonMaxTokens:
-		return engine.ErrCutOff
-	case resp.StopReason == acp.StopReasonRefusal:
-		return engine.ErrRefused
-	case resp.Usage == nil && strings.HasPrefix(strings.TrimSpace(c.lastChunk), failureMark):
-		return fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
-	}
-	return nil
+	c.replaced = append(c.replaced, usage(reported))
 }
 
 // answer returns the answer of the call that the runtime ended with resp, joined messages after its first prompt.
 func (c *call) answer(resp acp.PromptResponse, joined int) (process.Answer, error) {
-	if err := c.failure(resp); err != nil {
-		return process.Answer{}, err
-	}
 	switch {
+	case resp.StopReason == acp.StopReasonMaxTokens:
+		return process.Answer{}, engine.ErrCutOff
+	case resp.StopReason == acp.StopReasonRefusal:
+		return process.Answer{}, engine.ErrRefused
+	case resp.Usage == nil && strings.HasPrefix(strings.TrimSpace(c.lastChunk), failureMark):
+		return process.Answer{}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
 	case resp.Usage == nil:
 		return process.Answer{}, engine.ErrNoUsage
 	case c.unread != nil:
