@@ -45,6 +45,8 @@ type Note struct {
 type Parts struct {
 	Log    *slog.Logger
 	Engine engine.Engine
+	// EngineName is the name of the engine Engine is: the one whose sessions the agent has it continue.
+	EngineName string
 	// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
 	// approvals, and the run of an approved call.
 	Gate *approval.Gate
@@ -105,7 +107,7 @@ func New(p Parts) (*Agent, error) {
 		name   string
 		absent bool
 	}{
-		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"Gate", p.Gate == nil}, {"Tools", p.Tools == nil},
+		{"Log", p.Log == nil}, {"Engine", p.Engine == nil}, {"EngineName", p.EngineName == ""}, {"Gate", p.Gate == nil}, {"Tools", p.Tools == nil},
 		{"Journal", p.Journal == nil}, {"Identity", p.Identity == nil}, {"Fits", p.Fits == nil}, {"Version.Notes", p.Version.Notes == nil},
 	} {
 		if part.absent {
@@ -114,7 +116,7 @@ func New(p Parts) (*Agent, error) {
 	}
 	a := &Agent{
 		parts:  p,
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1)},
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{engine: p.EngineName}},
 	}
 	var err error
 	if a.channels, err = byName("channels", p.Channels); err != nil {

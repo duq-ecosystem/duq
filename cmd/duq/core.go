@@ -273,7 +273,7 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
+		Log: s.log, Engine: eng, EngineName: cfg.engineName, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
 		Journal: db.journal, Identity: db.identity, Fits: cfg.fits, KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,

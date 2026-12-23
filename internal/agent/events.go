@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/said"
 )
@@ -89,6 +90,9 @@ type repliedData struct {
 	Message dialog.Message `json:"message"`
 	Usage   dialog.Usage   `json:"usage"`
 	Session string         `json:"session"`
+	// Engine is the name of the engine that replied, whose runtime alone knows the session; empty in a journal
+	// written before replies kept it.
+	Engine string `json:"engine"`
 }
 
 // compactedData is the data of a context.compacted: the summary of the turns up to the one whose input.received has
@@ -237,6 +241,8 @@ func (t *turn) text() (string, bool) {
 
 // state is the view of the journal the runner works from.
 type state struct {
+	// engine is the name of the engine the core runs.
+	engine string
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
@@ -249,7 +255,8 @@ type state struct {
 	// summary is the summary of the latest context.compacted.
 	summary string
 	// session is the engine session of the latest model.replied after the latest context.compacted and the latest
-	// failed turn.
+	// failed turn, when the engine the core runs is the one that replied: a session is a name in the runtime of the
+	// engine that issued it, and no other engine is asked for it.
 	session string
 	// versions are the versions of the input.received of the kind version, in order: the ones greeted.
 	versions []string
@@ -461,11 +468,20 @@ func (s *state) compact(_ *turn, d compactedData) error {
 	return nil
 }
 
-// reply records the model.replied of the turn t: its answer, its message in the context and its session.
+// replied returns the model.replied of the reply, which the engine the core runs made.
+func (s *state) replied(reply engine.Reply) record {
+	return modelReplied.of(repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session, Engine: s.engine})
+}
+
+// reply records the model.replied of the turn t: its answer, its message in the context and, when the engine the
+// core runs made it, its session; the reply of another engine leaves no session.
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
 	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
-	s.session = d.Session
+	s.session = ""
+	if d.Engine == s.engine {
+		s.session = d.Session
+	}
 	return nil
 }
 
