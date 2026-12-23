@@ -77,8 +77,8 @@ func withRequestID(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-// writeJSON writes body, a struct of strings and booleans, as JSON with the given status.
-func writeJSON(w http.ResponseWriter, status int, body any) {
+// writeJSON writes body, one of the bodies this adapter answers with, as JSON with the given status.
+func writeJSON[B healthBody | nodeInfo | errorBody](w http.ResponseWriter, status int, body B) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(body) //nolint:errcheck,gosec // such a body always encodes, and withRequestID logs a failed write.
