@@ -4,7 +4,7 @@
 
 Generic isolated agent execution inside Duq (`P-1`) on the native engine: Bearer-authenticated HTTP API (`/api/isolated/*`), per-agent and per-branch model/provider routing, isolated Postgres sessions, idempotency, client-defined tool capture, and usage accounting without access to the main agent's journal, identity, connectors, or nodes.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Isolated agent boundary and configuration
 Duq SHALL support optional isolated agents configured via `DUQ_ISOLATED_AGENTS` inside `P-1` using `native.Engine`. Isolated agents SHALL NOT read or write the main agent's `events`, `users`, `channel_accounts`, `connectors`, or `nodes`.
