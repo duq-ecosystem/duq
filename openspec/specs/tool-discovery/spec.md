@@ -134,8 +134,8 @@ as that tool: a tool in the state `asks` runs only after the owner's confirmatio
 ### Requirement: A connection is told without the tools' descriptions
 
 The text of a connection SHALL be `<title> is connected as <name> with <n> tools: `, with `1 tool` for one, followed
-by the tools' names separated by `, ` and a full stop, then the line of the tools left out when there is one, then
-`Every tool asks the owner before it runs.`.
+by the names of the tools Duq offers of the server's list, separated by `, `, and a full stop, then
+`Every tool asks the owner before it runs.`. It SHALL name no tool Duq does not offer.
 
 #### Scenario: Pipeline: The text of a connection names the tools on one line
 - **GIVEN** a server titled `Srv` with the tools `a` and `b`, each with a description

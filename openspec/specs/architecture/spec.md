@@ -633,28 +633,6 @@ apart from a failure in the runner alone.
   another, and sends `/engine`
 - **THEN** each is answered as before the change
 
-### Requirement: A rule of the connectors is written once
-
-The state a tool keeps over a refresh and whether Duq connects a server of the registry SHALL be decided in
-`internal/connectors/manager` alone. An adapter of the connectors SHALL hold no such rule, and a port SHALL carry no
-value that its adapter must complete or that the application must take apart.
-
-#### Scenario: Pipeline: A store keeps the states it is given
-
-- **WHEN** the contract suite of the tools' store sets tools whose states differ from the kept ones
-- **THEN** the store holds exactly the states given, for the store of Postgres and the store in memory
-
-#### Scenario: Pipeline: A refresh keeps the state of an unchanged tool
-
-- **WHEN** the manager refreshes a server whose tool `a` is kept `free` and unchanged, and whose tool `b` changed
-- **THEN** the store is given `a` as `free` and `b` as `asks`
-
-#### Scenario: The owner's connectors work as before
-
-- **WHEN** the new version is deployed, and the owner sends `/connectors`, turns a tool off and on, and has a tool
-  of a connected server called
-- **THEN** the list, the cards and the answers are as before
-
 ### Requirement: What the adapters of a vendor's runtime share is written once
 
 The step bounded by its timeout, the kept process started again when it is gone, the offer of a step's tools
@@ -1400,3 +1378,14 @@ SHALL append neither.
   `command.ended`
 - **WHEN** an agent with the recording command `probe` starts and runs on it
 - **THEN** `probe` is not called, nothing is sent of it, and the journal gains no event of it
+
+### Requirement: A rule of the connectors is written in the manager alone
+
+Which state a tool without a decision has, which tools of a server's list Duq offers, when a list is read again
+and whether Duq connects a server of the registry SHALL be decided in `internal/connectors/manager` alone. An
+adapter of the connectors SHALL hold no such rule, and a port SHALL carry no value that its adapter must complete
+or that the application must take apart.
+
+#### Scenario: Pipeline: A store keeps the decisions it is given and no other
+- **WHEN** the contract suite of the connectors' store sets a state for two names of a connector, and lists
+- **THEN** the store holds exactly those two decisions, for the store of Postgres and the store in memory
