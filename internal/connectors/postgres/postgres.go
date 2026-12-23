@@ -13,11 +13,11 @@ import (
 )
 
 // columns are the columns of a connectors.Connector, by the names of its fields.
-const columns = `id, name, title, url, transport, headers, connected_at IS NOT NULL AS connected, sign_in`
+const columns = `id, name, title, url, transport, headers, connected_at IS NOT NULL AS connected, sign_in, package`
 
 // selectListed reads every connector with the decisions about its tools, by the connector's name: one row per
 // decision, and one row without a decision for a connector that has none.
-const selectListed = `SELECT c.id, c.name, c.title, c.url, c.transport, c.headers, c.connected_at IS NOT NULL, c.sign_in,
+const selectListed = `SELECT c.id, c.name, c.title, c.url, c.transport, c.headers, c.connected_at IS NOT NULL, c.sign_in, c.package,
 	t.connector IS NOT NULL, COALESCE(t.name, ''), COALESCE(t.state, '')
 	FROM connectors c LEFT JOIN connector_tools t ON t.connector = c.id ORDER BY c.name`
 
@@ -43,9 +43,9 @@ func (s *Store) Add(ctx context.Context, c connectors.Connector) (connectors.Con
 	if err != nil {
 		return connectors.Connector{}, err
 	}
-	rows, err := s.pool.Query(ctx, `INSERT INTO connectors (name, title, url, transport, headers)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
-		RETURNING `+columns, c.Name, c.Title, c.URL, c.Transport, headers)
+	rows, err := s.pool.Query(ctx, `INSERT INTO connectors (name, title, url, transport, headers, package)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+		RETURNING `+columns, c.Name, c.Title, c.URL, c.Transport, headers, c.Package)
 	if err != nil {
 		return connectors.Connector{}, err
 	}
@@ -77,7 +77,7 @@ func (s *Store) List(ctx context.Context) ([]connectors.Listed, error) {
 	var tool string
 	var state connectors.State
 	_, err = pgx.ForEachRow(rows, []any{
-		&c.ID, &c.Name, &c.Title, &c.URL, &c.Transport, &c.Headers, &c.Connected, &c.SignIn, &decided, &tool, &state,
+		&c.ID, &c.Name, &c.Title, &c.URL, &c.Transport, &c.Headers, &c.Connected, &c.SignIn, &c.Package, &decided, &tool, &state,
 	}, func() error {
 		if len(list) == 0 || list[len(list)-1].Connector.ID != c.ID {
 			list = append(list, connectors.Listed{Connector: c, States: map[string]connectors.State{}})
@@ -85,7 +85,7 @@ func (s *Store) List(ctx context.Context) ([]connectors.Listed, error) {
 		if decided {
 			list[len(list)-1].States[tool] = state
 		}
-		c.Headers = nil
+		c.Headers, c.Package = nil, nil
 		return nil
 	})
 	return list, err

@@ -415,7 +415,7 @@ func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 		entry("_/-", "https://srv.test/mcp"))
 	for server, want := range map[string]string{
 		"io.example/missing":  "io.example/missing did not connect: the registry has no io.example/missing",
-		"io.example/packages": "io.example/packages did not connect: io.example/packages has no remote address Duq connects to",
+		"io.example/packages": "io.example/packages did not connect: io.example/packages has neither an address Duq connects to nor a package Duq runs",
 		"_/-":                 "_/- did not connect: _/- has no name Duq can give it",
 	} {
 		if got, err := f.manager.Connect(t.Context(), server); err != nil || got != want {

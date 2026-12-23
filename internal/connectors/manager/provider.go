@@ -176,18 +176,30 @@ func asking[T any](
 // cardLine is the most characters of the first line of a server's description on the card of its tool.
 const cardLine = 200
 
-// serverCard returns the card of the tool t of the server of c: the connector's title, its host and the tool, then
+// serverCard returns the card of the tool t of the server of c: the connector's title, its host or package and the tool, then
 // the first line of the tool's description, of at most cardLine characters; the arguments are frozen as they are
 // given.
 func serverCard(c connectors.Connector, t connectors.Definition) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
 	return func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
-		u, err := url.Parse(c.URL)
+		host, err := host(c)
 		if err != nil {
 			return "", nil, "", err
 		}
 		first, _, _ := strings.Cut(t.Description, "\n")
-		return c.Title + " (" + u.Host + "): " + t.Name + "\n" + shortened(first), arguments, "", nil
+		return c.Title + " (" + host + "): " + t.Name + "\n" + shortened(first), arguments, "", nil
 	}
+}
+
+// host returns the host of the server of c, or the identifier of its package.
+func host(c connectors.Connector) (string, error) {
+	if c.Package != nil {
+		return c.Package.Identifier, nil
+	}
+	u, err := url.Parse(c.URL)
+	if err != nil {
+		return "", err
+	}
+	return u.Host, nil
 }
 
 // shortened returns line whole when it has at most cardLine characters, and otherwise its words within cardLine
@@ -266,7 +278,10 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 		return "", nil, r.refused, err
 	}
 	c := r.connector
-	card := "Connect " + c.Title + " — " + c.URL + " (" + c.Transport + ")"
+	card := "Connect " + c.Title + " — " + place(c)
+	if c.Package == nil {
+		card += " (" + c.Transport + ")"
+	}
 	var asks []string
 	for _, h := range asked(c.Headers) {
 		asks = append(asks, h.Name)
@@ -303,7 +318,7 @@ func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ js
 func (m *Manager) removeCard(ctx context.Context, args connectorArguments, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 	var card string
 	told, err := m.on(ctx, args.Connector, func(c connectors.Connector) (string, error) {
-		card = "Remove " + c.Title + " — " + c.URL
+		card = "Remove " + c.Title + " — " + place(c)
 		return "", nil
 	})
 	return card, arguments, told, err

@@ -35,8 +35,8 @@ func (c *catalogue) checked(address string) bool {
 	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.URL == address })
 }
 
-// search returns the lines of the servers of the registry whose name has the query, each with its marks, that it
-// needs a key and that it is not checked, after the line of a registry that did not answer.
+// search returns the lines of the servers of the registry whose name has the query, each with its marks, the
+// package Duq runs, that it needs a key and that it is not checked, after the line of a registry that did not answer.
 func (c *catalogue) search(ctx context.Context, query string) []string {
 	var lines []string
 	entries, err := c.registry.Search(ctx, query)
@@ -44,20 +44,37 @@ func (c *catalogue) search(ctx context.Context, query string) []string {
 		lines = append(lines, "The registry did not answer: "+err.Error())
 	}
 	for _, e := range entries {
-		r, ok := remote(e)
+		s, ok := served(e)
 		if !ok {
 			continue
 		}
 		var marks []string
-		if len(asked(r.Headers)) > 0 {
+		if s.Package != nil {
+			marks = append(marks, place(s))
+		}
+		if len(asked(s.Headers)) > 0 {
 			marks = append(marks, "needs a key")
 		}
-		if !c.checked(r.URL) {
+		if !c.checked(s.URL) {
 			marks = append(marks, unchecked)
 		}
 		lines = append(lines, serverLine(e.Name, title(e), e.Description, marks...))
 	}
 	return lines
+}
+
+// served returns the connector, without a name, of the server of the registry entry e as Duq reaches it: by the
+// remote it connects, or else by the package it runs; and whether it reaches it.
+func served(e connectors.Entry) (connectors.Connector, bool) {
+	if r, ok := remote(e); ok {
+		return connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}, true
+	}
+	if p, ok := runnable(e); ok {
+		return connectors.Connector{Title: title(e), Transport: connectors.Stdio, Headers: variables(p), Package: &connectors.Package{
+			Type: p.Type, Identifier: p.Identifier, Version: p.Version, Arguments: arguments(p),
+		}}, true
+	}
+	return connectors.Connector{}, false
 }
 
 // remote returns the remote of the registry entry e that Duq connects: its first of a transport Duq connects over,
@@ -97,14 +114,14 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 		if unknown != nil {
 			return connectors.Connector{}, unknown, nil
 		}
-		r, ok := remote(e)
+		s, ok := served(e)
 		if !ok {
-			return connectors.Connector{}, fmt.Errorf("%s has no remote address Duq connects to", server), nil
+			return connectors.Connector{}, fmt.Errorf("%s has neither an address Duq connects to nor a package Duq runs", server), nil
 		}
-		resolved = connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}
+		resolved = s
 		first, second = entryNames(e.Name)
 	}
-	resolved.Name, err = c.free(ctx, first, second, resolved.URL)
+	resolved.Name, err = c.free(ctx, first, second, resolved)
 	if err == nil && resolved.Name == "" {
 		return connectors.Connector{}, fmt.Errorf("%s has no name Duq can give it", server), nil
 	}
@@ -112,9 +129,9 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 }
 
 // free returns first, or second when first is empty, the name of a shipped server, or the name of a connector kept,
-// as it looks, at another address than at. It promises nothing of the name: the store answers for it when the
+// as it looks, for another server than that of the connector of. It promises nothing of the name: the store answers for it when the
 // connector is kept.
-func (c *catalogue) free(ctx context.Context, first, second, at string) (string, error) {
+func (c *catalogue) free(ctx context.Context, first, second string, of connectors.Connector) (string, error) {
 	if first == "" || c.shipped(first) {
 		return second, nil
 	}
@@ -122,7 +139,7 @@ func (c *catalogue) free(ctx context.Context, first, second, at string) (string,
 	if errors.Is(err, connectors.ErrNotFound) {
 		return first, nil
 	}
-	if err == nil && kept.URL != at {
+	if err == nil && !same(kept, of) {
 		return second, nil
 	}
 	return first, err

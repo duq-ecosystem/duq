@@ -29,28 +29,39 @@ import (
 type Client struct {
 	log       *slog.Logger
 	transport http.RoundTripper
-	timeout   time.Duration
-	result    int
-	body      int64
+	packages  connectors.Packages
+	Limits
 }
 
-// New returns the client that reaches the servers through transport, bounds the opening of a session and each
-// request in it by timeout, cuts a call's result at result bytes, fails a request at a response of more than body
-// bytes, and logs to log a failed close of a session; it refuses a nil transport.
-func New(transport http.RoundTripper, timeout time.Duration, result int, body int64, log *slog.Logger) (*Client, error) {
+// Limits are the bounds of a client: Start bounds the opening of a session with a server of a package, whose first
+// start downloads it, and Timeout that of any other and each request in a session; a call's result is cut at Result
+// bytes, and a request fails at a response of more than Body bytes.
+type Limits struct {
+	Start, Timeout time.Duration
+	Result         int
+	Body           int64
+}
+
+// New returns the client that reaches the servers through transport, and those published as packages through
+// packages, within limits, and logs to log a failed close of a session; it refuses a nil transport.
+func New(transport http.RoundTripper, packages connectors.Packages, limits Limits, log *slog.Logger) (*Client, error) {
 	if transport == nil {
 		return nil, errors.New("the client of the MCP servers has no transport")
 	}
-	return &Client{transport: transport, timeout: timeout, result: result, body: body, log: log}, nil
+	return &Client{transport: transport, packages: packages, Limits: limits, log: log}, nil
 }
 
-// Open opens a session with the server that does not sign in, within the client's timeout: the SDK's session, in
+// Open opens a session with the server that does not sign in, within the client's bound of an opening: the SDK's session, in
 // which the server is heard and which carries the session identifier of a server that gave one. The SDK's transport
 // sends a request without a token, which the server answers with 401, only for the authorization server's refusal
 // invalid_grant to renew the kept token, and fails the request at any other failure of the token endpoint.
 func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Session, connectors.Failure, error) {
 	life := context.WithoutCancel(ctx)
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	bound := c.Timeout
+	if s.Package != nil {
+		bound = c.Start
+	}
+	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	out := &session{client: c, changed: make(chan struct{}), ended: make(chan struct{})}
 	ctx, said := noting(ctx)
@@ -96,7 +107,7 @@ func (s *session) Call(ctx context.Context, tool string, arguments json.RawMessa
 		if err != nil {
 			return err
 		}
-		if limit := s.client.result; len(content) > limit {
+		if limit := s.client.Result; len(content) > limit {
 			bound := limit
 			for !utf8.RuneStart(content[bound]) {
 				bound--
@@ -112,10 +123,12 @@ func (s *session) Call(ctx context.Context, tool string, arguments json.RawMessa
 // request runs work, one request in the session, within the client's timeout, and returns what it ended as. A
 // session the server refused Duq in is ended: its sign-in is the one it was opened with.
 func (s *session) request(ctx context.Context, work func(context.Context) error) (connectors.Failure, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.client.timeout)
+	ctx, cancel := context.WithTimeout(ctx, s.client.Timeout)
 	defer cancel()
 	ctx, said := noting(ctx)
-	failed, err := said.ended(work(ctx))
+	err := work(ctx)
+	s.program.note(said)
+	failed, err := said.ended(err)
 	if failed.Refused {
 		s.end()
 	}
@@ -182,10 +195,12 @@ func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors
 }
 
 // opened is an open session of the SDK with a server, and its close, which runs once and logs a failed close with
-// the host of the server.
+// the host or the package of the server.
 type opened struct {
 	session *sdk.ClientSession
 	close   func()
+	// program is the program of the server's package, or nil for a server with an address.
+	program *program
 }
 
 // errOverSSE is the error of the opening of a session that would sign in over SSE, noted as the refusal
@@ -199,6 +214,9 @@ var errOverSSE = errors.New("a sign-in over SSE")
 // bounded by the client's timeout, the SDK asking for a token with no context of the request it is for. It returns the
 // session, or the error its opening ended with, which the note of ctx tells from the server's failure.
 func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch connectors.Fetch, options *sdk.ClientOptions) (opened, error) {
+	if s.Package != nil {
+		return c.run(ctx, s, options)
+	}
 	u, err := url.Parse(s.URL)
 	switch {
 	case err != nil:
@@ -212,7 +230,7 @@ func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch c
 	if s.OAuth != nil {
 		authClient := &http.Client{Transport: base}
 		if fetch == nil {
-			authClient.Timeout = c.timeout
+			authClient.Timeout = c.Timeout
 		}
 		h, err := handler(life, authClient, s.OAuth, fetch)
 		if err != nil {
@@ -220,15 +238,21 @@ func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch c
 		}
 		signIn = h
 	}
-	server := &http.Client{Transport: &headers{outside: base, values: s.Headers, body: c.body, origin: u, signs: fetch != nil}}
+	server := &http.Client{Transport: &headers{outside: base, values: s.Headers, body: c.Body, origin: u, signs: fetch != nil}}
+	return c.begin(ctx, connection(s, server, signIn), options, "host", u.Host)
+}
+
+// begin opens, in ctx, a session of a client of the options over the transport; a failed close of it is logged with
+// the attribute key of the value of.
+func (c *Client) begin(ctx context.Context, over sdk.Transport, options *sdk.ClientOptions, key, of string) (opened, error) {
 	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, options)
-	session, err := client.Connect(ctx, connection(s, server, signIn), nil)
+	session, err := client.Connect(ctx, over, nil)
 	if err != nil {
 		return opened{}, err
 	}
 	return opened{session: session, close: sync.OnceFunc(func() {
 		if closed := session.Close(); closed != nil {
-			c.log.Error("mcp session close", "host", u.Host, "error", closed)
+			c.log.Error("mcp session close", key, of, "error", closed)
 		}
 	})}, nil
 }

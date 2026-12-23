@@ -67,9 +67,12 @@ services:
       DUQ_CONNECTORS_BODY_LIMIT: ${DUQ_CONNECTORS_BODY_LIMIT:?}
       DUQ_HUB_URL: ${DUQ_HUB_URL:?}
       DUQ_ENGINE_ADDR: engine:9091
+      DUQ_PACKAGES_ADDR: packages:9092
+      DUQ_PACKAGES_START_TIMEOUT: ${DUQ_PACKAGES_START_TIMEOUT:?}
     networks:
       - default
       - runtime
+      - packages
     ports:
       - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
       - 127.0.0.1:${DUQ_NODES_PORT:?}:9090
@@ -79,6 +82,8 @@ services:
       engine:
         condition: service_healthy
         required: false
+      packages:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/usr/local/bin/duq", "healthcheck"]
       <<: *healthcheck
@@ -109,10 +114,31 @@ services:
       test: ["CMD", "/usr/local/bin/duq", "engine", "healthcheck"]
       <<: *healthcheck
 
+  # The MCP servers published as packages, somebody else's programs, apart from the database and Duq's keys.
+  packages:
+    <<: *service
+    image: ${DUQ_IMAGE:?}
+    command: ["packages"]
+    # Collects the processes a killed package leaves behind.
+    init: true
+    environment:
+      DUQ_PACKAGES_DIR: &packages-dir /var/lib/duq/packages
+      DUQ_PACKAGES_GRPC_ADDR: ":9092"
+    networks:
+      - packages
+    volumes:
+      - {type: volume, source: packages, target: *packages-dir }
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/duq", "packages", "healthcheck"]
+      <<: *healthcheck
+
 networks:
   # The core and the runtime's service only: no route from the runtime to Postgres.
   runtime:
+  # The core and the packages' service only.
+  packages:
 
 volumes:
   postgres-data:
   engine-data:
+  packages:

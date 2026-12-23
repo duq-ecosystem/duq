@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package duq.packages.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/packages/v1;packagesv1";
+
+// PackageService runs the MCP servers published as packages.
+service PackageService {
+  // Run runs one package until the client ends the call: the client starts it with the package and sends what the
+  // program reads; the server sends what the program writes and, when the program ended by itself, its end last.
+  rpc Run(stream RunRequest) returns (stream RunResponse);
+}
+
+// Package is what is run.
+message Package {
+  // The type is the registry the package is published in: npm or pypi.
+  string type = 1;
+  string identifier = 2;
+  string version = 3;
+  repeated string arguments = 4;
+  // The variables are what the package is given in its environment.
+  map<string, string> variables = 5;
+}
+
+// RunRequest is the package, first, and then the pieces of the program's standard input.
+message RunRequest {
+  oneof event {
+    Package package = 1;
+    bytes input = 2;
+  }
+}
+
+// End is the end of a program that ended by itself.
+message End {
+  // The error output is its last words on its standard error, or how it exited when it wrote none.
+  string error_output = 1;
+}
+
+// RunResponse is a piece of the program's standard output, or its end.
+message RunResponse {
+  oneof event {
+    bytes output = 1;
+    End end = 2;
+  }
+}

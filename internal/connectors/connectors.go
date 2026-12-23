@@ -16,7 +16,26 @@ const (
 	StreamableHTTP = "streamable-http"
 	// SSE is the SSE transport of the 2024-11-05 version of MCP.
 	SSE = "sse"
+	// Stdio is the transport of a server published as a package: the standard input and output of its program.
+	Stdio = "stdio"
 )
+
+// The types of a package Duq runs.
+const (
+	// PyPI is the type of a package of the Python Package Index.
+	PyPI = "pypi"
+	// NPM is the type of a package of the npm registry.
+	NPM = "npm"
+)
+
+// Package is what a server without an address is published as, which Duq runs to reach it.
+type Package struct {
+	// Type is PyPI or NPM.
+	Type       string   `json:"type"`
+	Identifier string   `json:"identifier"`
+	Version    string   `json:"version"`
+	Arguments  []string `json:"arguments"`
+}
 
 // Connector is a connected MCP server.
 type Connector struct {
@@ -25,10 +44,14 @@ type Connector struct {
 	ID    string `json:"-"`
 	Name  string `json:"name"`
 	Title string `json:"title"`
-	URL   string `json:"url"`
-	// Transport is StreamableHTTP or SSE.
-	Transport string   `json:"transport"`
-	Headers   []Header `json:"headers"`
+	// URL is the server's address, or empty for a server published as a package.
+	URL string `json:"url"`
+	// Transport is StreamableHTTP or SSE, or Stdio for a server published as a package.
+	Transport string `json:"transport"`
+	// Headers are what the server is sent: its headers, or the variables of its package.
+	Headers []Header `json:"headers"`
+	// Package is what the server is published as, or nil for a server with an address.
+	Package *Package `json:"package,omitempty"`
 	// Connected reports whether the connection was finished, and SignIn is the link of the sign-in to the server whose
 	// outcome is not kept yet, or empty: facts of the store alone, never read from JSON.
 	Connected bool   `json:"-"`

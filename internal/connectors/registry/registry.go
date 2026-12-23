@@ -2,6 +2,7 @@
 package registry
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -77,15 +78,11 @@ type response struct {
 		Title       string `json:"title"`
 		Description string `json:"description"`
 		Remotes     []struct {
-			Type    string `json:"type"`
-			URL     string `json:"url"`
-			Headers []struct {
-				Name        string `json:"name"`
-				Description string `json:"description"`
-				Value       string `json:"value"`
-				IsRequired  bool   `json:"isRequired"`
-			} `json:"headers"`
+			Type    string  `json:"type"`
+			URL     string  `json:"url"`
+			Headers []input `json:"headers"`
 		} `json:"remotes"`
+		Packages []published `json:"packages"`
 	} `json:"server"`
 	Meta struct {
 		Official struct {
@@ -94,7 +91,45 @@ type response struct {
 	} `json:"_meta"`
 }
 
-// entry returns the entry of r with its remotes, and whether it is active.
+// input is a value a server asks for: a header, an environment variable or an argument.
+type input struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Value       string `json:"value"`
+	Default     string `json:"default"`
+	IsRequired  bool   `json:"isRequired"`
+}
+
+// published is a package of an entry.
+type published struct {
+	RegistryType string `json:"registryType"`
+	Identifier   string `json:"identifier"`
+	Version      string `json:"version"`
+	Transport    struct {
+		Type string `json:"type"`
+	} `json:"transport"`
+	PackageArguments     []input `json:"packageArguments"`
+	EnvironmentVariables []input `json:"environmentVariables"`
+}
+
+// kept returns the package as the port gives it; the value of an argument or a variable that declares none is its
+// default.
+func (p published) kept() connectors.Published {
+	out := connectors.Published{Type: p.RegistryType, Identifier: p.Identifier, Version: p.Version, Transport: p.Transport.Type}
+	for _, a := range p.PackageArguments {
+		out.Arguments = append(out.Arguments, connectors.Argument{
+			Name: a.Name, Value: cmp.Or(a.Value, a.Default), Required: a.IsRequired,
+		})
+	}
+	for _, v := range p.EnvironmentVariables {
+		out.Variables = append(out.Variables, connectors.Header{
+			Name: v.Name, Description: v.Description, Value: cmp.Or(v.Value, v.Default), Required: v.IsRequired,
+		})
+	}
+	return out
+}
+
+// entry returns the entry of r with its remotes and its packages, and whether it is active.
 func (r response) entry() (connectors.Entry, bool) {
 	e := connectors.Entry{Name: r.Server.Name, Title: r.Server.Title, Description: r.Server.Description}
 	for _, remote := range r.Server.Remotes {
@@ -105,6 +140,9 @@ func (r response) entry() (connectors.Entry, bool) {
 			})
 		}
 		e.Remotes = append(e.Remotes, connectors.Remote{Transport: remote.Type, URL: remote.URL, Headers: headers})
+	}
+	for _, p := range r.Server.Packages {
+		e.Packages = append(e.Packages, p.kept())
 	}
 	return e, r.Meta.Official.Status == "active"
 }

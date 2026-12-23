@@ -63,6 +63,26 @@ func Contract(t *testing.T, open func(t *testing.T) (Stores, secrets.Store)) {
 				t.Errorf("Get(%q) = %+v, %v; want no headers, nil", "a", got, err)
 			}
 		}},
+		{name: "a_package_is_kept_with_its_connector", run: func(t *testing.T, s Stores) {
+			want := sample("a")
+			want.URL, want.Transport = "", connectors.Stdio
+			want.Package = &connectors.Package{
+				Type: connectors.NPM, Identifier: "@example/notes", Version: "1.2.0", Arguments: []string{"serve"},
+			}
+			want.Headers = []connectors.Header{{Name: "NOTES_KEY", Description: "The key", Required: true}}
+			want.ID = add(t, s, want).ID
+			add(t, s, sample("b"))
+
+			got, err := s.Get(t.Context(), "a")
+			listed, listErr := s.List(t.Context())
+
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", "a", got, err, want)
+			}
+			if listErr != nil || len(listed) != 2 || !reflect.DeepEqual(listed[0].Connector, want) || listed[1].Connector.Package != nil {
+				t.Errorf("List() = %+v, %v; want %+v and a connector without a package", listed, listErr, want)
+			}
+		}},
 		{name: "a_taken_name_keeps_the_first_connector", run: func(t *testing.T, s Stores) {
 			first := add(t, s, sample("a"))
 			second := sample("a")
@@ -548,7 +568,15 @@ func RegistryContract(t *testing.T, open func(t *testing.T, r Registry) connecto
 	}}
 	weather := connectors.Entry{Name: "io.example/weather", Title: "Weather", Description: "About weather",
 		Remotes: []connectors.Remote{{Transport: connectors.SSE, URL: "https://weather.test/sse"}}}
-	held := Registry{Entries: []connectors.Entry{docs, weather}}
+	notes := connectors.Entry{Name: "io.example/notes", Title: "Notes", Description: "About notes", Packages: []connectors.Published{
+		{
+			Type: connectors.NPM, Identifier: "@example/notes", Version: "1.2.0", Transport: connectors.Stdio,
+			Arguments: []connectors.Argument{{Value: "serve", Required: true}, {Name: "--root"}},
+			Variables: []connectors.Header{{Name: "NOTES_KEY", Description: "The key", Required: true}, {Name: "MODE", Value: "fast"}},
+		},
+		{Type: "oci", Identifier: "example.test/notes:1.2.0", Transport: connectors.Stdio},
+	}}
+	held := Registry{Entries: []connectors.Entry{docs, weather, notes}}
 	scenarios := []struct {
 		name string
 		run  func(t *testing.T)
@@ -565,6 +593,13 @@ func RegistryContract(t *testing.T, open func(t *testing.T, r Registry) connecto
 
 			if err != nil || !reflect.DeepEqual(got, weather) {
 				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", weather.Name, got, err, weather)
+			}
+		}},
+		{name: "an_entry_has_its_packages", run: func(t *testing.T) {
+			got, err := open(t, held).Get(t.Context(), notes.Name)
+
+			if err != nil || !reflect.DeepEqual(got, notes) {
+				t.Errorf("Get(%q) = %+v, %v; want %+v, nil", notes.Name, got, err, notes)
 			}
 		}},
 		{name: "a_get_of_a_name_the_registry_does_not_hold_is_an_error", run: func(t *testing.T) {

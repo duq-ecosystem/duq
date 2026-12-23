@@ -81,6 +81,7 @@ flowchart LR
         core["duq, the core<br/>one Go process"]
         core <-->|SQL| pg[("Postgres<br/>the only store of state<br/>and of sealed keys")]
         core -->|gRPC| engine["engine container<br/>antigravity or claude CLI"]
+        core -->|gRPC| packages["packages container<br/>MCP servers from npm and PyPI"]
     end
     core -->|HTTPS| provider["Model provider<br/>native engine"]
     node["duq-node<br/>acts on its machine"] -->|gRPC, with its key| core
@@ -90,7 +91,9 @@ Everything that makes Duq what it is lives in the core: the journal of the conve
 call, the order of turns, the compaction of a long conversation, the keys. Every input, a message or the notice of a
 new version, is a fact of the journal, which is also the queue of inputs. The tools of the MCP servers you connect are
 not given to the model with every call: the model finds the one a request needs by a search over their names and
-descriptions, and calls it through the same confirmation as any other tool. A model runtime is replaceable behind one
+descriptions, and calls it through the same confirmation as any other tool. A
+server that has no address and is published as a package of npm or PyPI runs beside Duq, in a container that holds none
+of its keys. A model runtime is replaceable behind one
 port and keeps nothing Duq depends on. `docs/architecture.md` states the processes, their connections and the rules
 the linter enforces; `docs/capabilities.md` lists what Duq does today and what is planned.
 

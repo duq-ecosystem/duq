@@ -166,9 +166,28 @@ func (h held) listed(e connectors.Entry, status string) string {
 		}
 		remotes = append(remotes, map[string]any{"type": r.Transport, "url": r.URL, "headers": headers})
 	}
+	packages := make([]map[string]any, 0, len(e.Packages))
+	for _, p := range e.Packages {
+		arguments := make([]map[string]any, 0, len(p.Arguments))
+		for _, a := range p.Arguments {
+			arguments = append(arguments, map[string]any{"name": a.Name, "value": a.Value, "isRequired": a.Required})
+		}
+		variables := make([]map[string]any, 0, len(p.Variables))
+		for _, v := range p.Variables {
+			variables = append(variables, map[string]any{
+				"name": v.Name, "description": v.Description, "default": v.Value, "isRequired": v.Required,
+			})
+		}
+		packages = append(packages, map[string]any{
+			"registryType": p.Type, "identifier": p.Identifier, "version": p.Version,
+			"transport": map[string]any{"type": p.Transport}, "packageArguments": arguments, "environmentVariables": variables,
+		})
+	}
 	body, err := json.Marshal(map[string]any{
-		"server": map[string]any{"name": e.Name, "title": e.Title, "description": e.Description, "remotes": remotes},
-		"_meta":  map[string]any{"io.modelcontextprotocol.registry/official": map[string]any{"status": status}},
+		"server": map[string]any{
+			"name": e.Name, "title": e.Title, "description": e.Description, "remotes": remotes, "packages": packages,
+		},
+		"_meta": map[string]any{"io.modelcontextprotocol.registry/official": map[string]any{"status": status}},
 	})
 	if err != nil {
 		h.t.Error(err)

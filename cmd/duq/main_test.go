@@ -93,6 +93,8 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONNECTORS_RESULT_LIMIT":   "100000",
 		"DUQ_CONNECTORS_BODY_LIMIT":     "10485760",
 		"DUQ_HUB_URL":                   "https://duq.example",
+		"DUQ_PACKAGES_ADDR":             "packages.invalid:9092",
+		"DUQ_PACKAGES_START_TIMEOUT":    "120",
 	}
 }
 
@@ -160,7 +162,7 @@ func closedOutside(t *testing.T) outside {
 		listen: func(context.Context, string) (net.Listener, error) {
 			return nil, opened("a listener")
 		},
-		engineDial: func(context.Context, string) (net.Conn, error) { return nil, opened("the engine's address") },
+		serviceDial: func(context.Context, string) (net.Conn, error) { return nil, opened("the address of a service") },
 	}
 }
 
@@ -334,6 +336,9 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_hubs_address_with_a_path", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "https://duq.example/x"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_that_is_not_HTTPS", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "http://duq.example"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_engines_address", named: "DUQ_ENGINE_ADDR", env: without(core, "DUQ_ENGINE_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_address_of_the_packages", named: "DUQ_PACKAGES_ADDR", env: without(core, "DUQ_PACKAGES_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_bound_of_a_packages_start", named: "DUQ_PACKAGES_START_TIMEOUT", env: without(core, "DUQ_PACKAGES_START_TIMEOUT"), open: closedOutside},
+		{name: "Core_refuses_a_bound_of_a_packages_start_of_zero", named: "DUQ_PACKAGES_START_TIMEOUT", env: with(core, "DUQ_PACKAGES_START_TIMEOUT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_default_channel", named: "DUQ_DEFAULT_CHANNEL", env: without(core, "DUQ_DEFAULT_CHANNEL"), open: closedOutside},
 		{name: "A_missing_variable_of_the_default_channel_stops_the_core", named: "DUQ_EXAMPLE_ADDRESS", env: without(core, "DUQ_EXAMPLE_ADDRESS"), open: withKeptCredential},
 	}
@@ -471,7 +476,7 @@ func TestAnUnknownCommandIsRefused(t *testing.T) {
 
 func TestAnArgumentAfterACommandWithoutArgumentsIsRefused(t *testing.T) {
 	t.Parallel()
-	for _, command := range []string{"healthcheck", "login", "install", "credential", "engine"} {
+	for _, command := range []string{"healthcheck", "login", "install", "credential", "engine", "packages"} {
 		t.Run(command, func(t *testing.T) {
 			t.Parallel()
 			if r, want := runCore(t, "rev", coreEnvironment(t), command, "extra"), (ran{code: 1, stderr: "duq: unexpected argument: extra\n"}); r != want {
@@ -618,6 +623,7 @@ func TestACommandThatWaitsForTheOwnerAndFailsAfterASignalEndsAsAnInterrupt(t *te
 		{name: "switch_to_an_engine_that_is_none", args: []string{"switch", "none"}, installed: true, want: true},
 		{name: "healthcheck", args: []string{"healthcheck"}},
 		{name: "engine", args: []string{"engine"}},
+		{name: "packages", args: []string{"packages"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

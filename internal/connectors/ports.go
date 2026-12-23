@@ -41,6 +41,20 @@ type Session interface {
 	Close()
 }
 
+// Packages runs the servers published as packages, apart from Duq.
+type Packages interface {
+	// Run starts the program of the package with the variables and returns its standard input and output. ctx bounds
+	// the start alone: the program runs until Close. A read past the end of a program that ended by itself is a
+	// PackageEndedError.
+	Run(ctx context.Context, p Package, variables map[string]string) (io.ReadWriteCloser, error)
+}
+
+// PackageEndedError is the error of a package whose program ended by itself, with its last words on its standard
+// error: the cause of the failure of its server.
+type PackageEndedError struct{ Output string }
+
+func (e PackageEndedError) Error() string { return "the package ended: " + e.Output }
+
 // Failure is what a server did instead of what it was asked, by its cause in words; the zero Failure is none.
 type Failure struct {
 	// Refused reports that the server refused Duq's key or sign-in: it answered with the status 401. It is the one
@@ -125,9 +139,12 @@ func (r RefusalError) Error() string {
 // Server is where an MCP server is and what it is sent.
 type Server struct {
 	URL string
-	// Transport is StreamableHTTP or SSE.
+	// Transport is StreamableHTTP or SSE, or Stdio for a server of a package.
 	Transport string
-	Headers   map[string]string
+	// Headers are the values of the headers, or of the variables of the package, by their names.
+	Headers map[string]string
+	// Package is what is run to reach the server, or nil for a server with an address.
+	Package *Package
 	// OAuth is how the sessions sign in to the server, or nil for a server Duq has not signed in to.
 	OAuth *OAuth
 }
@@ -182,7 +199,7 @@ type Authorization struct {
 // sent to the redirect address.
 type Fetch func(ctx context.Context, link, state string) (Authorization, error)
 
-// Header is a header a server declares.
+// Header is a header a server declares, or a variable its package declares.
 type Header struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -199,6 +216,26 @@ type Entry struct {
 	Title       string
 	Description string
 	Remotes     []Remote
+	Packages    []Published
+}
+
+// Published is a package a server of the registry is published as, as the registry gives it.
+type Published struct {
+	// Type is the registry of the package, such as NPM or PyPI, and Transport how its program speaks MCP, such as Stdio.
+	Type       string
+	Identifier string
+	Version    string
+	Transport  string
+	Arguments  []Argument
+	Variables  []Header
+}
+
+// Argument is an argument the program of a package is given: Name and then Value, for a named one, or Value alone.
+type Argument struct {
+	Name string
+	// Value is the declared value, or empty when none is declared.
+	Value    string
+	Required bool
 }
 
 // Remote is an address a server of the registry is reached at, as the registry gives it.
