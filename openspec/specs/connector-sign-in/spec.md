@@ -130,10 +130,10 @@ servers alone reads the object.
 
 ### Requirement: The sign-in of the port connectors.Servers
 
-`Servers.SignIn` SHALL sign in to a server whose `OAuth` has no grant: it gives `fetch` the authorization link and
-its `state`, waits for what `fetch` returns, keeps the grant by `OAuth.Grants.Keep`, and returns the tools the
-server lists. The session SHALL be bounded by its context alone, not by the time of a call. An error of `fetch`
-SHALL end the sign-in with that error. Over `sse` it SHALL return `ErrNoSignIn` before any request.
+`Servers.SignIn` SHALL sign in to a server whose `OAuth` has no grant: it gives `fetch` the link and its `state`,
+keeps the grant by `OAuth.Grants.Keep`, and returns the server's tools, bounded by its context alone. An error of
+`fetch` SHALL be the sign-in's error, but a `connectors.RefusalError`, which SHALL be the cause of its failure. Over
+`sse` it SHALL return a failure whose cause is `ErrNoSignIn`, before any request.
 
 #### Scenario: Pipeline: A sign-in is not bounded by the time of a call
 - **GIVEN** a client of the servers with the timeout of 30 seconds
@@ -142,12 +142,16 @@ SHALL end the sign-in with that error. Over `sse` it SHALL return `ErrNoSignIn` 
 
 #### Scenario: Pipeline: A fetch that fails ends the sign-in with its error
 - **WHEN** `fetch` returns an error
-- **THEN** `SignIn` returns an error for which `errors.Is` finds it, and no grant is kept
+- **THEN** `SignIn` returns no failure and an error for which `errors.Is` finds it, and no grant is kept
+
+#### Scenario: Pipeline: A refusal the fetch returns is the cause of the sign-in's failure
+- **WHEN** `fetch` returns the `connectors.RefusalError` of the code `access_denied`
+- **THEN** `SignIn` returns no error and a failure whose cause is that `RefusalError`, and no grant is kept
 
 #### Scenario: Pipeline: A sign-in over SSE is refused before any request
 - **WHEN** `SignIn` is called for a server of the transport `sse`
-- **THEN** it returns `ErrNoSignIn`, whose text is `the transport of the server is not one Duq signs in over`, and
-  the server is asked nothing
+- **THEN** it returns a failure whose cause is `ErrNoSignIn`, whose text is
+  `the transport of the server is not one Duq signs in over`, and the server is asked nothing
 
 ### Requirement: What connector-sign-in stores
 
@@ -185,12 +189,12 @@ only the table of the sign-ins under way, which the SDK leaves to its caller, an
 #### Scenario: Pipeline: A refused renewal is unauthorized
 - **GIVEN** a kept grant whose token has expired, and a token endpoint that answers `invalid_grant`
 - **WHEN** the client of the servers calls a tool
-- **THEN** the call returns `ErrUnauthorized`
+- **THEN** the call returns a failure of the kind `Refused`
 
 #### Scenario: Pipeline: An unreachable token endpoint is not unauthorized
 - **GIVEN** a kept grant whose token has expired, and a token endpoint that cannot be reached
 - **WHEN** the client of the servers calls a tool
-- **THEN** the call returns an error that is not `ErrUnauthorized`
+- **THEN** the call returns a failure of the kind `Unreachable` and no error
 
 ### Requirement: A store that fails in a sign-in is told as Duq's failure
 
@@ -214,10 +218,9 @@ connector that was not kept SHALL stay not kept. Neither SHALL be told as `<titl
 ### Requirement: The end of a sign-in is told as what happened
 
 A sign-in SHALL be told as `its sign-in did not start in time` only when it failed without a link within
-`DUQ_CONNECTORS_TIMEOUT`; the two bounds of a sign-in cover what is asked of the server, and what Duq keeps after
-it runs outside them. A sign-in stopped before its link — by the removal of its connector, by a connection of it
-that failed, or by the core's stop — SHALL answer the request that waits for it
-`<title> did not sign in: its sign-in was stopped`, never an empty text.
+`DUQ_CONNECTORS_TIMEOUT`; what Duq keeps after it runs outside its bounds. A sign-in stopped before its link, by the
+removal of its connector or by the core's stop, SHALL answer the request that waits for it `<title> did not sign in:
+its sign-in was stopped`. A connection that fails SHALL NOT stop a sign-in under way.
 
 #### Scenario: Pipeline: A sign-in that ends well is told as the connection whatever its start took
 - **GIVEN** a server that answers 401 and whose sign-in returns its tools without a link, and a store that keeps
@@ -233,11 +236,10 @@ that failed, or by the core's stop — SHALL answer the request that waits for i
 
 ### Requirement: The end of a sign-in reaches Duq as an input
 
-The end of a sign-in whose link the owner was given — the connection with its tools, a sign-in again, a refusal, a
-link no longer good, another failure of the server, Duq's own failure — SHALL be given to the core as one notice
-(`input-types`): an input the model answers in the owner's conversation. The core SHALL send the owner no text of
-its own about it. A notice the journal cannot keep SHALL be logged with its error, and the sign-in SHALL end as it
-did.
+The end of a sign-in whose link the owner was given SHALL be given to the core as one notice (`input-types`), an
+input the model answers in the owner's conversation, and the core SHALL send the owner no text of its own about it.
+A notice the journal does not take SHALL end the core with the journal's error, as every other append it refuses
+does: the outcome is written before its notice.
 
 #### Scenario: Duq tells its owner in its own words that a service refused the sign-in
 - **GIVEN** the production installation with its public address
@@ -270,6 +272,12 @@ did.
 - **GIVEN** a server that answers 401 and has no resource metadata, and a manager whose notices are recorded
 - **WHEN** it is connected
 - **THEN** the text of the connection begins with `<title> did not sign in: `, and no notice is recorded
+
+#### Scenario: Pipeline: A notice the journal does not take ends the core
+- **GIVEN** a core whose store holds a connector with the link of a sign-in, and whose journal refuses the append of
+  a notice with `boom`
+- **WHEN** the core is started
+- **THEN** it ends with the status 1 and one line of its standard error that holds `boom`
 
 ### Requirement: A notice is given past the core's stop
 
@@ -313,8 +321,9 @@ refusal, the text of another failure of the server. The answer of the request th
 
 ### Requirement: The authorization server's error reaches the model whole
 
-An error of the authorization server, of the callback's query or of the token endpoint, SHALL end the sign-in as
-`connectors.RefusalError` with its code and description, neither replaced nor left out, and the notice SHALL be
+An error of the authorization server, of the callback's query or of the token endpoint, SHALL end the sign-in as a
+failure whose cause is `connectors.RefusalError` with its code and description, neither replaced nor left out, and
+the notice SHALL be
 `"<title>" did not sign in: the authorization server refused with the error "<code>" and the description
 "<description>"`; without a description, the text ends after the quoted code.
 
@@ -327,8 +336,8 @@ An error of the authorization server, of the callback's query or of the token en
 
 #### Scenario: Pipeline: A refusal of the token endpoint is given with its code and description
 - **GIVEN** a sign-in under way whose link was given, to a server whose sign-in ends, once it has the
-  authorization, with the `connectors.RefusalError` of the code `invalid_grant` and the description
-  `Invalid code: this code has already been used`
+  authorization, with a failure whose cause is the `connectors.RefusalError` of the code `invalid_grant` and the
+  description `Invalid code: this code has already been used`
 - **WHEN** the callback comes with its `state` and a code
 - **THEN** the notice is the same text as for that error of the callback
 
@@ -346,8 +355,7 @@ An error of the authorization server, of the callback's query or of the token en
 #### Scenario: Pipeline: A token endpoint that names an error ends the sign-in as a refusal
 - **GIVEN** a token endpoint that answers 400 with `{"error":"invalid_grant","error_description":"used"}`
 - **WHEN** `fetch` returns an authorization
-- **THEN** `SignIn` returns an error for which `errors.As` finds a `connectors.RefusalError` with the code
-  `invalid_grant` and the description `used`, and no grant is kept
+- **THEN** `SignIn` returns no error and a failure whose cause is a `connectors.RefusalError` with the code
 
 ### Requirement: The reason of a failed sign-in is bounded
 
@@ -547,15 +555,15 @@ error.
 ### Requirement: A sign-in and its wait end in a bounded time
 
 A sign-in under way SHALL end `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds after it started, and when the core stops; its
-wait at the hub ends with it, since the wait is one request in the sign-in's context.
+wait at the hub ends with it, since the wait is one request in the sign-in's context. A connector whose sign-in
+ended without connecting it waits for no sign-in: its link is no longer kept.
 
 #### Scenario: Pipeline: A sign-in nobody finished is told
 - **GIVEN** a sign-in under way at a connection
 - **WHEN** `DUQ_CONNECTORS_SIGNIN_TIMEOUT` seconds pass without an outcome
 - **THEN** the notice is
   `"<title>" was not signed in to: the sign-in was not finished in time, and its link is no longer good.`
-- **AND** the connector is kept, not connected, `/connectors` shows it with `waits for a sign-in`, and its wait has
-  ended
+- **AND** the connector is kept, not connected, `/connectors` shows it with `not connected`, and its wait has ended
 
 #### Scenario: Pipeline: A refusal of the service is told
 - **GIVEN** a sign-in under way at a connection, waiting at a return in memory
@@ -638,7 +646,7 @@ give no notice.
 - **WHEN** the owner asks Duq to connect an MCP server that asks for OAuth, approves the card, does not open the
   link, and the core's container is killed (`docker kill`) and started again
 - **THEN** once the core is healthy the owner receives in Telegram one message written by Duq, in the owner's
-  language, that says the link is no longer good, and `/connectors` shows the server with `waits for a sign-in`
+  language, that says the link is no longer good, and `/connectors` shows the server with `not connected`
 
 #### Scenario: Pipeline: A sign-in left begun is ended and told when the core starts
 - **GIVEN** a store that holds the connector `srv`, titled `Srv`, not connected, with the link of a sign-in, the

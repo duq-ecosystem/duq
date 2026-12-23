@@ -149,28 +149,12 @@ by the tools' names separated by `, ` and a full stop, then the line of the tool
 - **THEN** the text is `Srv is connected as srv with 1 tool: find.` and the line
   `Every tool asks the owner before it runs.`
 
-### Requirement: A tool whose schema Duq cannot read is not called
-
-`tool_call` of a tool whose input schema is not a JSON Schema Duq resolves SHALL answer with an error result that
-names the tool and the cause, and SHALL NOT call the tool. `tool_search` SHALL score such a tool by its name and its
-description, and SHALL NOT fail.
-
-#### Scenario: Pipeline: A call of a tool with an unreadable schema is refused
-
-- **WHEN** the model calls through `tool_call` a deferred tool whose schema does not resolve
-- **THEN** the result is an error naming the tool, and the provider is not called
-
-#### Scenario: Pipeline: A search passes a tool with an unreadable schema
-
-- **WHEN** a deferred tool's schema has properties that are not an object, and the model searches
-- **THEN** the search answers, and finds that tool by its name
-
 ### Requirement: Arguments that are not JSON run nothing
 
 `tool_call` and `tool_describe` whose arguments are not JSON SHALL be answered with the error result
 `The arguments of <tool> are not JSON: <cause>`, and SHALL neither call a tool nor return an error of the core. A
-tool whose schema cannot be read is answered `the schema of <name> cannot be read: <cause>`, as
-`A tool whose schema Duq cannot read is not called` requires.
+tool whose schema cannot be read is the error `the schema of <name> cannot be read: <cause>`, as
+`A schema Duq cannot read is an error of the core` requires.
 
 #### Scenario: Pipeline: Arguments that are not JSON are named and call nothing
 - **GIVEN** the deferred tool `a_x`
@@ -253,3 +237,20 @@ through the approval gate as that tool.
 - **GIVEN** the deferred tool `a_x` whose schema requires the string `q`
 - **WHEN** `a_x` is called with `{"q":"w"}`
 - **THEN** `a_x` is called with `{"q":"w"}`, and the result is the tool's own
+
+### Requirement: A schema Duq cannot read is an error of the core
+
+`tool_call` of a deferred tool whose input schema is not a JSON Schema Duq resolves SHALL NOT call the tool, and
+`tool_search` over a deferred tool whose schema it cannot read SHALL NOT score it as a tool without properties: each
+SHALL return an error of the core that names the tool and the cause. Such a tool is left out where its definition is
+read (`connector-hardening`).
+
+#### Scenario: Pipeline: A call of a tool with an unreadable schema is refused
+
+- **WHEN** the model calls through `tool_call` a deferred tool whose schema does not resolve
+- **THEN** the call returns an error naming the tool and no result, and the provider is not called
+
+#### Scenario: Pipeline: A search over a tool with an unreadable schema fails with its name
+
+- **WHEN** a deferred tool's schema has properties that are not an object, and the model searches
+- **THEN** the search returns an error naming that tool and no result
