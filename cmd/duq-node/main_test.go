@@ -21,7 +21,7 @@ func nodeEnvironment() map[string]string {
 func closedOutside(t *testing.T) outside {
 	t.Helper()
 	return outside{
-		dial: func(string) (*grpc.ClientConn, error) {
+		dial: func(string, string) (*grpc.ClientConn, error) {
 			t.Error("the run dialled the core")
 			return nil, errors.New("no core")
 		},
@@ -95,7 +95,7 @@ func TestACoreTheNodeCannotDialIsToldByTheVariableOfItsAddress(t *testing.T) {
 	t.Parallel()
 	open := closedOutside(t)
 	open.executable = func() (string, error) { return t.TempDir(), nil }
-	open.dial = func(addr string) (*grpc.ClientConn, error) { return nil, errors.New("no way to " + addr) }
+	open.dial = func(addr, _ string) (*grpc.ClientConn, error) { return nil, errors.New("no way to " + addr) }
 	if code, stderr := runNodeWith(t, open, "rev", nodeEnvironment()); code != 1 ||
 		stderr != "duq-node: DUQ_NODE_CORE_ADDR: no way to passthrough:///core\n" {
 		t.Errorf("duq-node whose dial fails = %d, stderr %q; want 1 and the failure under DUQ_NODE_CORE_ADDR", code, stderr)

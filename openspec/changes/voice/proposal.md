@@ -10,14 +10,14 @@ Duq currently supports text-only Telegram turns. To deliver both live full-duple
 
 - Add Compose service `voice` (`P-7`, `DUQ_VOICE_IMAGE`) on internal network `voice` with `duq` (`P-1`), exposing `VoiceService` (`:9094`) to `P-1` and dialing `P-1`'s internal ACP listener (`:9093`).
 - Add `proto/duq/voice/v1/voice.proto` and extend `proto/duq/node/v1/node.proto` with node audio capabilities (`audio_in`, `audio_out`, `wake_word`) and `NodeVoiceService.Stream`.
-- Add migration `internal/migrations/0010_voice.sql` creating table `nodes`, backfilling existing `node/*` secrets, and seeding the owner's `'voice'` account in `channel_accounts`.
+- Add migration `internal/migrations/0011_voice.sql` creating table `nodes`, backfilling existing `node/*` secrets, and seeding the owner's `'voice'` account in `channel_accounts`.
 - Add `secrets.NodesTLS()` (`tls/nodes`) storing the ECDSA P-256 TLS keypair for `DUQ_NODES_PORT`, plus `DUQ_NODE_TLS_PIN` verification on `duq-node`.
 - Add `internal/speech`, `internal/speech/grpc`, `internal/speech/speechtest`, `internal/speech/tools`, `internal/channel/voice`, `internal/voice/acpserver`, and `internal/nodes/postgres`.
 - Extend `internal/channel` & `internal/channel/telegram` for incoming/outgoing voice notes (`DUQ_VOICE_MAX_BYTES`), and `internal/agent` for modality tags (`[channel: ..., modality: ..., reply_modes: ...]`), lock-free `Snapshot` reads, and atomic `kind: "talk"` events.
 
 ## What is stored
 
-- **Postgres table `nodes`** (`0010_voice.sql`): paired device registry (`name`, `audio_in`, `audio_out`, `wake_word`, `version`, `paired_at`, `last_seen_at`) so the model knows which room/device can be targeted by `voice_converse` even when `secrets.Store` has no `List`.
+- **Postgres table `nodes`** (`0011_voice.sql`): paired device registry (`name`, `audio_in`, `audio_out`, `wake_word`, `version`, `paired_at`, `last_seen_at`) so the model knows which room/device can be targeted by `voice_converse` even when `secrets.Store` has no `List`.
 - **Postgres table `secrets`**: `tls/nodes` (sealed XChaCha20-Poly1305 ECDSA P-256 cert+key) and `channel/voice` (marker enabling built-in `internal/channel/voice` via `addedChannels`).
 - **Postgres table `channel_accounts`**: `'voice'` account for the paired owner.
 - **Postgres table `events`**: reuses existing `events` table (`0001_schema.sql` + `0003_events_json.sql`), adding optional JSON fields `modality`, `node` on `input.received` (plus `kind: "talk"`), and `level`, `modality`, `interrupted` on `model.replied`.
@@ -49,4 +49,4 @@ Duq currently supports text-only Telegram turns. To deliver both live full-duple
 
 - `deploy/compose.yaml`, `deploy/.env.example`, `.golangci.yaml`, `docs/architecture.md`, `docs/capabilities.md`.
 - `proto/duq/voice/v1/voice.proto`, `proto/duq/node/v1/node.proto`, `internal/gen`.
-- `internal/migrations/0010_voice.sql`, `internal/secrets`, `internal/nodes/*`, `internal/speech/*`, `internal/channel/*`, `internal/voice/acpserver`, `internal/agent/*`, `cmd/duq/*`, `cmd/duq-node/*`.
+- `internal/migrations/0011_voice.sql`, `internal/secrets`, `internal/nodes/*`, `internal/speech/*`, `internal/channel/*`, `internal/voice/acpserver`, `internal/agent/*`, `cmd/duq/*`, `cmd/duq-node/*`.

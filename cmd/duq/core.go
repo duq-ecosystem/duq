@@ -16,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
+	"github.com/duq-ecosystem/duq/internal/channel/voice"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
@@ -27,12 +28,19 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
+	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/speech"
+	speechgrpc "github.com/duq-ecosystem/duq/internal/speech/grpc"
+	speechtools "github.com/duq-ecosystem/duq/internal/speech/tools"
 	"github.com/duq-ecosystem/duq/internal/tools"
+	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 	"github.com/duq-ecosystem/duq/internal/version"
+	"github.com/duq-ecosystem/duq/internal/voice/acpserver"
 )
 
 // EngineName names the engine adapter.
@@ -74,6 +82,14 @@ type config struct {
 	JournalResult    environment.Positive    `env:"DUQ_JOURNAL_RESULT_LIMIT,required,notEmpty"`
 	ConnectorsConfig
 	PackagesConfig
+	VoiceConfig
+}
+
+// VoiceConfig holds the addresses and bounds for the internal voice service (P-7).
+type VoiceConfig struct {
+	VoiceAddr     string               `env:"DUQ_VOICE_ADDR"`
+	VoiceACPAddr  string               `env:"DUQ_VOICE_ACP_ADDR"`
+	VoiceMaxBytes environment.Positive `env:"DUQ_VOICE_MAX_BYTES" envDefault:"10485760"`
 }
 
 // PackagesConfig is where the service that runs the packages is, and the seconds the start of one may take.
@@ -214,14 +230,17 @@ type setup struct {
 	engineName string
 	engines    map[models.Level]func(secrets.Store) (engine.Engine, error)
 	// fits is the engine adapter's measure of a context against its one request per model level.
-	fits      map[models.Level]func(engine.Request) bool
-	channel   string
-	channels  map[string]channeladapter.Adapter
-	servers   *mcp.Client
-	packages  *packages.Client
-	catalogue *connectorsregistry.Client
-	hub       *hub.Client
-	discover  discovery.Discovery
+	fits        map[models.Level]func(engine.Request) bool
+	channel     string
+	channels    map[string]channeladapter.Adapter
+	servers     *mcp.Client
+	packages    *packages.Client
+	catalogue   *connectorsregistry.Client
+	hub         *hub.Client
+	discover    discovery.Discovery
+	speech      speech.Speech
+	voiceClient voicev1.VoiceServiceClient
+	voiceConn   *grpc.ClientConn
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.
@@ -257,10 +276,22 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	}, log)
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
+	var sp speech.Speech
+	var vc voicev1.VoiceServiceClient
+	var voiceConn *grpc.ClientConn
+	var voiceErr error
+	if cfg.VoiceAddr != "" {
+		voiceConn, voiceErr = p.dialService(cfg.VoiceAddr)
+		if voiceErr == nil {
+			sp = speechgrpc.New(voiceConn)
+			vc = voicev1.NewVoiceServiceClient(voiceConn)
+		}
+	}
 	return setup{
 		config: cfg, engineName: named.name, engines: engines, fits: measures, channel: name, channels: adapters,
 		servers: servers, packages: run, catalogue: catalogue, hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
-	}, errors.Join(serversErr, catalogueErr, discoverErr)
+		speech: sp, voiceClient: vc, voiceConn: voiceConn,
+	}, errors.Join(serversErr, catalogueErr, discoverErr, voiceErr)
 }
 
 // serve owns what the core of cfg runs on its database db. It builds every added channel from its kept credential
@@ -285,10 +316,23 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		}
 		engines[level] = eng
 	}
+	tlsCert, _, err := tunneltls.EnsureCert(ctx, db.secrets)
+	if err != nil {
+		return err
+	}
 	work, end := context.WithCancelCause(ctx)
-	s := &server{log: log, nodes: link.New(db.secrets, log), signIns: manager.NewSignIns(work), end: end}
-	s.link = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
+	s := &server{
+		log:     log,
+		nodes:   link.New(db.secrets, log, link.WithStore(db.nodes), link.WithVoiceClient(cfg.voiceClient)),
+		signIns: manager.NewSignIns(work),
+		end:     end,
+	}
+	s.link = grpc.NewServer(
+		grpc.Creds(tunneltls.ServerCredentials(tlsCert)),
+		grpc.StreamInterceptor(s.nodes.Authenticate),
+	)
 	s.link.RegisterService(s.nodes.Service())
+	nodev1.RegisterNodeVoiceServiceServer(s.link, s.nodes)
 	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
 		Handler:     api.Core(log, db.ping, p.revision, s.nodes),
 		BaseContext: func(net.Listener) context.Context { return work },
@@ -299,17 +343,20 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		shut := s.http.Shutdown(context.WithoutCancel(work))
 		s.signIns.Close()
 		s.connectors.Close()
-		closeErrs := make([]error, 0, 3+len(engines))
+		closeErrs := make([]error, 0, 4+len(engines))
 		closeErrs = append(closeErrs, ended(work), shut, cfg.packages.Close())
+		if cfg.voiceConn != nil {
+			closeErrs = append(closeErrs, cfg.voiceConn.Close())
+		}
 		for _, eng := range engines {
 			closeErrs = append(closeErrs, eng.Close())
 		}
 		err = errors.Join(closeErrs...)
 	}()
-	if err := s.build(cfg, db, channels, engines[models.Default]); err != nil {
+	if err := s.build(cfg, db, channels, engines[models.Default], engines[models.Cheap]); err != nil {
 		return err
 	}
-	return s.run(work, p.open.listen, cfg.HTTPAddr, cfg.NodesAddr)
+	return s.run(work, p.open.listen, cfg.HTTPAddr, cfg.NodesAddr, cfg.VoiceACPAddr)
 }
 
 // ended returns what ended ctx, its cause, and nil when the cause is the stop: the error context.Canceled, by what
@@ -323,7 +370,7 @@ func ended(ctx context.Context) error {
 
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
 // and commands and the engine command. It opens nothing.
-func (s *server) build(cfg setup, db database, channels []channel.Channel, eng engine.Engine) (err error) {
+func (s *server) build(cfg setup, db database, channels []channel.Channel, eng, cheapEng engine.Engine) (err error) {
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
 		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub,
@@ -341,7 +388,11 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 	if err != nil {
 		return err
 	}
-	allTools := extraTools{Source: provider, extra: []tools.Tool{lookback}}
+	extra := []tools.Tool{lookback}
+	if cfg.speech != nil {
+		extra = append(extra, speechtools.List(cfg.speech)...)
+	}
+	allTools := extraTools{Source: provider, extra: extra}
 	engineCommand := enginecommand.New(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
@@ -351,8 +402,32 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 		Journal: db.journal, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
+		Speech: cfg.speech,
+		OnApprovalDone: func(ctx context.Context, tool string, approved bool, outcome string) {
+			if s.acp != nil {
+				s.acp.NotifyApprovalDone(ctx, tool, approved, outcome)
+			}
+		},
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	var vch *voice.Channel
+	for _, ch := range channels {
+		if vc, ok := ch.(*voice.Channel); ok {
+			vch = vc
+			break
+		}
+	}
+	s.acp = acpserver.New(acpserver.Config{
+		EngineName:   cfg.engineName,
+		CheapEngine:  cheapEng,
+		Snapshot:     s.agent.Snapshot,
+		CommitTalk:   s.agent.CommitTalk,
+		VoiceChannel: vch,
+		Log:          s.log,
+	})
+	return nil
 }
 
 // extraTools adds core tools to a tools.Source without changing its deferred groups.
@@ -382,6 +457,7 @@ type server struct {
 	connectors *manager.Manager
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
+	acp   *acpserver.Server
 	// end ends the context of the run with what ended it.
 	end context.CancelCauseFunc
 }
@@ -389,7 +465,7 @@ type server struct {
 // run starts the agent, ends the sign-ins a core before it left under way, listens through open at the addresses
 // for HTTP and for nodes, and serves in work: the end of a server ends work with its error, and run returns when the
 // agent, which work ends, has returned.
-func (s *server) run(work context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nodesAddr string) error {
+func (s *server) run(work context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nodesAddr, acpAddr string) error {
 	if err := s.agent.Start(work); err != nil {
 		return err
 	}
@@ -399,6 +475,13 @@ func (s *server) run(work context.Context, open func(ctx context.Context, addr s
 	listener, nodesListener, err := listen(work, open, httpAddr, nodesAddr)
 	if err != nil {
 		return err
+	}
+	if acpAddr != "" {
+		acpListener, err := open(work, acpAddr)
+		if err != nil {
+			return errors.Join(err, listener.Close(), nodesListener.Close())
+		}
+		go func() { s.end(s.acp.Serve(work, acpListener)) }()
 	}
 	s.log.Info("listening", "addr", listener.Addr().String())
 	go func() { s.end(s.http.Serve(listener)) }()

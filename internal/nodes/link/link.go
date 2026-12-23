@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"io"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jhump/grpctunnel"
 	"github.com/jhump/grpctunnel/tunnelpb"
@@ -17,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
@@ -25,23 +28,44 @@ import (
 // errRefused ends the tunnel of a node whose name or key the core does not accept.
 var errRefused = status.Error(codes.Unauthenticated, "the node's name or key is refused")
 
+// Option configures optional capabilities of Link.
+type Option func(*Link)
+
+// WithStore attaches a nodes.Store to persist node capabilities and last_seen_at.
+func WithStore(store nodes.Store) Option {
+	return func(l *Link) { l.store = store }
+}
+
+// WithVoiceClient attaches the P-7 VoiceService client for proxying NodeVoiceService.Stream.
+func WithVoiceClient(client voicev1.VoiceServiceClient) Option {
+	return func(l *Link) { l.voice = client }
+}
+
 // Link accepts the tunnels of the nodes and asks the nodes through them.
 type Link struct {
+	nodev1.UnimplementedNodeVoiceServiceServer
 	keys    secrets.Store
 	log     *slog.Logger
 	tunnels *grpctunnel.TunnelServiceHandler
+	store   nodes.Store
+	voice   voicev1.VoiceServiceClient
 }
 
 var _ nodes.Nodes = (*Link)(nil)
 
 // New returns the link that checks a node's key against the hash keys keeps under secrets.Node of its name, and logs
 // to log the failure of a node to take its acceptance.
-func New(keys secrets.Store, log *slog.Logger) *Link { return newLink(keys, log, nil) }
+func New(keys secrets.Store, log *slog.Logger, opts ...Option) *Link {
+	return newLink(keys, log, nil, opts...)
+}
 
 // newLink returns the link of New whose handler calls closed, the option OnReverseTunnelClose of grpctunnel, once a
 // tunnel has ended and the handler no longer holds it; the tests of the package wait on it.
-func newLink(keys secrets.Store, log *slog.Logger, closed func(grpctunnel.TunnelChannel)) *Link {
+func newLink(keys secrets.Store, log *slog.Logger, closed func(grpctunnel.TunnelChannel), opts ...Option) *Link {
 	l := &Link{keys: keys, log: log}
+	for _, opt := range opts {
+		opt(l)
+	}
 	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
 		AffinityKey:          func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
 		OnReverseTunnelOpen:  l.accept,
@@ -66,9 +90,33 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 			older.Close()
 		}
 	}
-	if _, err := nodev1.NewNodeServiceClient(ch).Accepted(ch.Context(), &nodev1.AcceptedRequest{}); err != nil {
+	client := nodev1.NewNodeServiceClient(ch)
+	if _, err := client.Accepted(ch.Context(), &nodev1.AcceptedRequest{}); err != nil {
 		l.log.Error("node not accepted", "node", n, "error", err)
 		ch.Close()
+		return
+	}
+	if l.store == nil {
+		return
+	}
+	name, err := nodes.ParseName(n)
+	if err != nil {
+		return
+	}
+	info, err := client.Info(ch.Context(), &nodev1.InfoRequest{})
+	if err != nil {
+		l.log.Warn("node info failed on accept", "node", n, "error", err)
+		return
+	}
+	if err := l.store.Upsert(ch.Context(), nodes.Record{
+		Name:       name,
+		AudioIn:    info.GetAudioIn(),
+		AudioOut:   info.GetAudioOut(),
+		WakeWord:   info.GetWakeWord(),
+		Version:    info.GetVersion(),
+		LastSeenAt: time.Now().UTC(),
+	}); err != nil {
+		l.log.Warn("persist node info failed", "node", n, "error", err)
 	}
 }
 
@@ -127,24 +175,98 @@ func answered(ctx context.Context, err error) error {
 // nodes.Name and the key a nodes.Key whose hash equals the one kept under node/<name>; otherwise the stream ends with
 // the status Unauthenticated before it reaches handler.
 func (l *Link) Authenticate(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-	ctx := ss.Context()
+	if _, err := l.authenticate(ss.Context()); err != nil {
+		return err
+	}
+	return handler(srv, ss)
+}
+
+func (l *Link) authenticate(ctx context.Context) (nodes.Name, error) {
 	text, bearer := strings.CutPrefix(value(ctx, tunnel.KeyHeader), tunnel.KeyScheme)
 	n, nameErr := nodes.ParseName(value(ctx, tunnel.NameHeader))
 	key, keyErr := nodes.ParseKey(text)
 	if !bearer || nameErr != nil || keyErr != nil {
-		return errRefused
+		return nodes.Name{}, errRefused
 	}
 	kept, err := l.keys.Get(ctx, secrets.Node(n.String()))
 	if errors.Is(err, secrets.ErrNotFound) {
-		return errRefused
+		return nodes.Name{}, errRefused
 	}
+	if err != nil {
+		return nodes.Name{}, err
+	}
+	if subtle.ConstantTimeCompare([]byte(key.Hash()), []byte(kept)) != 1 {
+		return nodes.Name{}, errRefused
+	}
+	return n, nil
+}
+
+// Stream proxies an authenticated node's full-duplex audio stream to P-7 (VoiceService.Stream),
+// overwriting AudioUp.node with the authenticated node name.
+func (l *Link) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.AudioDown]) error {
+	name, err := l.authenticate(stream.Context())
 	if err != nil {
 		return err
 	}
-	if subtle.ConstantTimeCompare([]byte(key.Hash()), []byte(kept)) != 1 {
-		return errRefused
+	if l.voice == nil {
+		return status.Error(codes.Unavailable, "voice service is not configured")
 	}
-	return handler(srv, ss)
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	upstream, err := l.voice.Stream(ctx)
+	if err != nil {
+		return err
+	}
+
+	downErr := make(chan error, 1)
+	go func() {
+		downErr <- forwardDown(stream, upstream)
+	}()
+	upErr := forwardUp(stream, upstream, name.String())
+	cancel()
+	errDown := <-downErr
+	if upErr != nil {
+		return upErr
+	}
+	return errDown
+}
+
+func forwardUp(
+	src grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.AudioDown],
+	dst grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown],
+	nodeName string,
+) error {
+	for {
+		msg, err := src.Recv()
+		if errors.Is(err, io.EOF) {
+			return dst.CloseSend()
+		}
+		if err != nil {
+			return err
+		}
+		msg.Node = nodeName
+		if err := dst.Send(msg); err != nil {
+			return err
+		}
+	}
+}
+
+func forwardDown(
+	dst grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.AudioDown],
+	src grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown],
+) error {
+	for {
+		msg, err := src.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := dst.Send(msg); err != nil {
+			return err
+		}
+	}
 }
 
 // value is the first value of key in the incoming metadata of ctx, or the empty text.

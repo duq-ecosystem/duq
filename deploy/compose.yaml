@@ -73,13 +73,17 @@ services:
       DUQ_ENGINE_ADDR: engine:9091
       DUQ_PACKAGES_ADDR: packages:9092
       DUQ_PACKAGES_START_TIMEOUT: ${DUQ_PACKAGES_START_TIMEOUT:?}
+      DUQ_VOICE_ADDR: ${DUQ_VOICE_ADDR:?}
+      DUQ_VOICE_ACP_ADDR: ${DUQ_VOICE_ACP_ADDR:?}
+      DUQ_VOICE_MAX_BYTES: ${DUQ_VOICE_MAX_BYTES:?}
     networks:
       - default
       - runtime
       - packages
+      - voice
     ports:
       - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
-      - 127.0.0.1:${DUQ_NODES_PORT:?}:9090
+      - ${DUQ_NODES_PORT:?}:9090
     depends_on:
       postgres:
         condition: service_healthy
@@ -136,13 +140,34 @@ services:
       test: ["CMD", "/usr/local/bin/duq", "packages", "healthcheck"]
       <<: *healthcheck
 
+  # Real-time speech service (P-7), apart from Postgres, Duq's keys, and public ports.
+  voice:
+    <<: *service
+    image: ${DUQ_VOICE_IMAGE:?}
+    profiles: ["voice"]
+    environment:
+      DUQ_VOICE_GRPC_ADDR: ":9094"
+      DUQ_VOICE_BRAIN_TRANSPORT: "tcp"
+      DUQ_VOICE_BRAIN_ADDR: "duq:9093"
+    networks:
+      - voice
+    volumes:
+      - {type: volume, source: voice-models, target: /var/lib/duq-voice/models }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import grpc; ch=grpc.insecure_channel('127.0.0.1:9094'); grpc.channel_ready_future(ch).result(timeout=2)"]
+      <<: *healthcheck
+
 networks:
   # The core and the runtime's service only: no route from the runtime to Postgres.
   runtime:
   # The core and the packages' service only.
   packages:
+  # The core and the voice service only: no route to Postgres or external networks.
+  voice:
+    internal: true
 
 volumes:
   postgres-data:
   engine-data:
   packages:
+  voice-models:

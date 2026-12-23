@@ -17,6 +17,7 @@ type config struct {
 	Name         nodes.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
 	CoreAddr     string     `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
 	Key          nodes.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
+	TLSPin       string     `env:"DUQ_NODE_TLS_PIN"`
 	NotifySocket string     `env:"NOTIFY_SOCKET"`
 }
 
@@ -31,7 +32,7 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 	if err != nil {
 		return err
 	}
-	conn, err := p.open.dial(cfg.CoreAddr)
+	conn, err := p.open.dial(cfg.CoreAddr, cfg.TLSPin)
 	if err != nil {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.CoreAddr }), err)
 	}

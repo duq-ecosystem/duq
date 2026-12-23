@@ -37,10 +37,19 @@ func (j *Journal) Append(ctx context.Context, events ...journal.Event) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, appendLock); err != nil {
 			return err
 		}
+		var batchTurn int64
 		for _, e := range events {
-			if _, err := tx.Exec(ctx, `INSERT INTO events (turn, type, origin, data) VALUES (NULLIF($1::bigint, 0), $2, NULLIF($3, ''), $4)`,
-				e.Turn, e.Type, e.Origin, e.Data); err != nil {
+			turn := e.Turn
+			if turn == 0 && e.Type != "input.received" && batchTurn != 0 {
+				turn = batchTurn
+			}
+			var seq int64
+			if err := tx.QueryRow(ctx, `INSERT INTO events (turn, type, origin, data) VALUES (NULLIF($1::bigint, 0), $2, NULLIF($3, ''), $4) RETURNING seq`,
+				turn, e.Type, e.Origin, e.Data).Scan(&seq); err != nil {
 				return err
+			}
+			if e.Type == "input.received" {
+				batchTurn = seq
 			}
 		}
 		return nil

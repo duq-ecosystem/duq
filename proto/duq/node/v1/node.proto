@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package duq.node.v1;
 
+import "duq/voice/v1/voice.proto";
+
 option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1";
 
 // NodeService is what the core asks of a node. The node serves it over a reverse tunnel of grpctunnel that it opens
@@ -32,6 +34,15 @@ message InfoRequest {
 message InfoResponse {
   string name = 1;
   string version = 2;
+  bool audio_in = 3;
+  bool audio_out = 4;
+  bool wake_word = 5;
+}
+
+// NodeVoiceService proxies authenticated node audio streams from P-1 to P-7.
+service NodeVoiceService {
+  // Stream carries full-duplex audio frames between an authenticated node and P-7.
+  rpc Stream(stream duq.voice.v1.AudioUp) returns (stream duq.voice.v1.AudioDown);
 }
 
 // SwitchEngineRequest asks a node to switch the engine of its installation to engine; request_id is the identifier of

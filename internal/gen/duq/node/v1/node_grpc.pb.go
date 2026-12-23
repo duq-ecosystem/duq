@@ -8,6 +8,7 @@ package nodev1
 
 import (
 	context "context"
+	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -207,5 +208,107 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
+	Metadata: "duq/node/v1/node.proto",
+}
+
+const (
+	NodeVoiceService_Stream_FullMethodName = "/duq.node.v1.NodeVoiceService/Stream"
+)
+
+// NodeVoiceServiceClient is the client API for NodeVoiceService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// NodeVoiceService proxies authenticated node audio streams from P-1 to P-7.
+type NodeVoiceServiceClient interface {
+	// Stream carries full-duplex audio frames between an authenticated node and P-7.
+	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[v1.AudioUp, v1.AudioDown], error)
+}
+
+type nodeVoiceServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewNodeVoiceServiceClient(cc grpc.ClientConnInterface) NodeVoiceServiceClient {
+	return &nodeVoiceServiceClient{cc}
+}
+
+func (c *nodeVoiceServiceClient) Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[v1.AudioUp, v1.AudioDown], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeVoiceService_ServiceDesc.Streams[0], NodeVoiceService_Stream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[v1.AudioUp, v1.AudioDown]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeVoiceService_StreamClient = grpc.BidiStreamingClient[v1.AudioUp, v1.AudioDown]
+
+// NodeVoiceServiceServer is the server API for NodeVoiceService service.
+// All implementations must embed UnimplementedNodeVoiceServiceServer
+// for forward compatibility.
+//
+// NodeVoiceService proxies authenticated node audio streams from P-1 to P-7.
+type NodeVoiceServiceServer interface {
+	// Stream carries full-duplex audio frames between an authenticated node and P-7.
+	Stream(grpc.BidiStreamingServer[v1.AudioUp, v1.AudioDown]) error
+	mustEmbedUnimplementedNodeVoiceServiceServer()
+}
+
+// UnimplementedNodeVoiceServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedNodeVoiceServiceServer struct{}
+
+func (UnimplementedNodeVoiceServiceServer) Stream(grpc.BidiStreamingServer[v1.AudioUp, v1.AudioDown]) error {
+	return status.Error(codes.Unimplemented, "method Stream not implemented")
+}
+func (UnimplementedNodeVoiceServiceServer) mustEmbedUnimplementedNodeVoiceServiceServer() {}
+func (UnimplementedNodeVoiceServiceServer) testEmbeddedByValue()                          {}
+
+// UnsafeNodeVoiceServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to NodeVoiceServiceServer will
+// result in compilation errors.
+type UnsafeNodeVoiceServiceServer interface {
+	mustEmbedUnimplementedNodeVoiceServiceServer()
+}
+
+func RegisterNodeVoiceServiceServer(s grpc.ServiceRegistrar, srv NodeVoiceServiceServer) {
+	// If the following call panics, it indicates UnimplementedNodeVoiceServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&NodeVoiceService_ServiceDesc, srv)
+}
+
+func _NodeVoiceService_Stream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(NodeVoiceServiceServer).Stream(&grpc.GenericServerStream[v1.AudioUp, v1.AudioDown]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeVoiceService_StreamServer = grpc.BidiStreamingServer[v1.AudioUp, v1.AudioDown]
+
+// NodeVoiceService_ServiceDesc is the grpc.ServiceDesc for NodeVoiceService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var NodeVoiceService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "duq.node.v1.NodeVoiceService",
+	HandlerType: (*NodeVoiceServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Stream",
+			Handler:       _NodeVoiceService_Stream_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "duq/node/v1/node.proto",
 }

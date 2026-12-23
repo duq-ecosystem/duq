@@ -11,6 +11,7 @@ Rules are numbered; cite the ID.
 | P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child, apart from every other process |
 | P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, apart from every other process |
+| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (VAD, Smart Turn, ASR, Piper TTS), 20 ms Opus pacing, and dual-session ACP client on the internal `voice` network |
 
 P-3, the message bus, is gone with the bus; the numbers of the others are kept, as the rules and the specs cite them.
 
@@ -158,6 +159,7 @@ connects to Duq by MCP or by A2A.
   at once, A2A for a task handed to a system with its own agents, whose outcome returns as an input of the journal. A
   third-party MCP server is connected by its address, or by the package it is
   published as, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
+  Internal ACP is permitted exclusively on the private `voice` network between P-1 and P-7.
 - **A-18** Nothing polls. A thing that happens later arrives as an event. The one exception is the long polling of an
   outside API that offers nothing else, named in the design of its change, as the Telegram Bot API's `getUpdates`.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
@@ -178,6 +180,8 @@ connects to Duq by MCP or by A2A.
 - **A-24** Duq is one whole: the brain, its keys and its doors are one process. Everything that talks to people is
   an adapter of the port `channel`, everything that acts on a machine is a node behind the port `nodes`, every key is
   behind the port `secrets`; adding a channel, a node or a key adds an adapter or a row, never a process.
+- **A-25** Real-time audio pacing, VAD, Smart Turn, and speech ONNX models stay in P-7 (`duq-voice`); P-1 keeps the
+  single-turn Postgres ledger (`events`), paired node registry (`nodes`), and owner approval gate (`A-12`).
 
 ## Stack
 

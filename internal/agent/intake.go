@@ -10,6 +10,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/said"
+	"github.com/duq-ecosystem/duq/internal/speech"
 )
 
 // stranger is the reply to a message of anybody but the owner.
@@ -23,6 +24,7 @@ const onlyText = "Only text messages are supported."
 type intake struct {
 	log      *slog.Logger
 	identity identity.Identity
+	speech   speech.Speech
 	// commands are the commands of the core by name.
 	commands map[string]command.Command
 	place    place
@@ -51,15 +53,38 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 			notSent(in.log, origin(ch, m.ID), err)
 		}
 		return nil
+	case m.Voice != nil:
+		return in.acceptVoice(ctx, ch, m, user)
 	case m.Text == "":
 		return in.tellOnlyText(ctx, ch, m)
 	}
 	if c, ok := in.commands[m.Command]; ok {
 		return in.command(ctx, ch, m, user, c, m.Words)
 	}
+	var modality string
+	if ch.Name() == "voice" {
+		modality = "voice"
+	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Command: m.Command,
+		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: modality, Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
+	})
+}
+
+func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {
+	if in.speech == nil {
+		return in.tellOnlyText(ctx, ch, m)
+	}
+	text, err := in.speech.Transcribe(ctx, m.Voice.Audio, m.Voice.MimeType)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(text) == "" {
+		return in.tellOnlyText(ctx, ch, m)
+	}
+	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "voice",
+		Message: dialog.TextMessage(dialog.User, text),
 	})
 }
 

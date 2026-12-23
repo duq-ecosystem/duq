@@ -2,7 +2,7 @@
 
 ### Requirement: Node connections use ECDSA P-256 TLS with SPKI pinning and persist node capabilities
 
-`DUQ_NODES_PORT` (`9090`) SHALL serve gRPC over TLS using an ECDSA P-256 certificate stored under `secrets.NodesTLS()` (`tls/nodes`). `duq-node` SHALL pin the core's certificate SPKI SHA-256 digest via `DUQ_NODE_TLS_PIN` (with no system-CA fallback). Upon accepting a node tunnel, `link.Link` SHALL persist `version`, `audio_in`, `audio_out`, `wake_word`, and `last_seen_at` into Postgres table `nodes` (`0010_voice.sql`).
+`DUQ_NODES_PORT` (`9090`) SHALL serve gRPC over TLS using an ECDSA P-256 certificate stored under `secrets.NodesTLS()` (`tls/nodes`). `duq-node` SHALL pin the core's certificate SPKI SHA-256 digest via `DUQ_NODE_TLS_PIN` (with no system-CA fallback). Upon accepting a node tunnel, `link.Link` SHALL persist `version`, `audio_in`, `audio_out`, `wake_word`, and `last_seen_at` into Postgres table `nodes` (`0011_voice.sql`).
 
 #### Scenario: Pipeline: Node rejects mismatched SPKI pin
 - **GIVEN** a core serving TLS on `bufconn`/loopback with cert A and `duq-node` configured with `DUQ_NODE_TLS_PIN` of cert B

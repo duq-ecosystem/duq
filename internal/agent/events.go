@@ -8,7 +8,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
-	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/said"
 )
@@ -75,14 +74,17 @@ const (
 	kindApproval kind = "approval"
 	kindNotice   kind = "notice"
 	kindCommand  kind = "command"
+	kindTalk     kind = "talk"
 )
 
 // inputData is the data of an input.received.
 type inputData struct {
-	Kind    kind   `json:"kind"`
-	Channel string `json:"channel"`
-	Address string `json:"address"`
-	User    string `json:"user"`
+	Kind     kind   `json:"kind"`
+	Channel  string `json:"channel"`
+	Address  string `json:"address"`
+	User     string `json:"user"`
+	Modality string `json:"modality,omitempty"`
+	Node     string `json:"node,omitempty"`
 	// Command is the name of the command of the messenger the message begins with, or of the command of the core an
 	// input of the kind command calls; empty for none, and for an input of a journal written before inputs kept it.
 	Command string `json:"command,omitempty"`
@@ -105,7 +107,10 @@ type repliedData struct {
 	Session string         `json:"session"`
 	// Engine is the name of the engine that replied, whose runtime alone knows the session; empty in a journal
 	// written before replies kept it.
-	Engine string `json:"engine"`
+	Engine      string `json:"engine"`
+	Level       string `json:"level,omitempty"`
+	Modality    string `json:"modality,omitempty"`
+	Interrupted bool   `json:"interrupted,omitempty"`
 }
 
 // compactedData is the data of a context.compacted: the summary of the turns up to the one whose input.received has
@@ -404,7 +409,7 @@ func opened(e journal.Event) (*turn, error) {
 		return nil, err
 	}
 	switch t.input.Kind {
-	case kindMessage, kindVersion, kindApproval, kindNotice, kindCommand:
+	case kindMessage, kindVersion, kindApproval, kindNotice, kindCommand, kindTalk:
 		return t, nil
 	default:
 		return nil, fmt.Errorf("unknown input kind %q", t.input.Kind)
@@ -430,7 +435,7 @@ func (s *state) received(e journal.Event) error {
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	switch t.input.Kind {
-	case kindMessage, kindVersion, kindNotice:
+	case kindMessage, kindVersion, kindNotice, kindTalk:
 		s.context = append(s.context, entry{turn: t.seq, message: t.messageSeen()})
 		s.untold, s.again = 0, false
 	case kindApproval:
@@ -545,11 +550,6 @@ func (s *state) compact(_ *turn, d compactedData) error {
 	s.summary, s.session = d.Summary, ""
 	s.context = slices.DeleteFunc(s.context, func(c entry) bool { return c.turn <= d.Through })
 	return nil
-}
-
-// replied returns the model.replied of the reply, which the engine the core runs made.
-func (s *state) replied(reply engine.Reply) record {
-	return modelReplied.of(repliedData{Message: reply.Message, Usage: reply.Usage, Session: reply.Session, Engine: s.engine})
 }
 
 // reply records the model.replied of the turn t: its answer, its message in the context and, when the engine the

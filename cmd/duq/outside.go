@@ -25,6 +25,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
+	"github.com/duq-ecosystem/duq/internal/nodes"
+	nodespg "github.com/duq-ecosystem/duq/internal/nodes/postgres"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
@@ -61,6 +63,7 @@ type database struct {
 	connectors connectors.Store
 	// decisions keeps what was decided of the connectors.
 	decisions connectors.Decisions
+	nodes     nodes.Store
 	secrets   secrets.Store
 	// migrate applies the migrations the database does not have yet.
 	migrate func(ctx context.Context) error
@@ -133,6 +136,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		records:    journalStore,
 		connectors: connected,
 		decisions:  connected,
+		nodes:      nodespg.New(pool),
 		secrets:    secretspg.New(pool, sealer),
 		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
 		ping:       pool.Ping,

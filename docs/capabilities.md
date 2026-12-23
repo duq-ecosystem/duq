@@ -72,6 +72,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | ID | The user observes | Status |
 |---|---|---|
 | `voice-messages` | Sends a voice message and is understood; can get a voice answer | planned |
+| `voice` | Live full-duplex voice over `duq-node`, Telegram voice messages with modality choice, built-in speech tools, and internal ACP brain integration backed by `duq-voice` | in-progress |
 | `book-narration` | Puts a book into the Obsidian vault and gets it read aloud in Duq's voice: audio by chapter appears next to the book. Comes after `voice-messages` | planned |
 | `images-and-files` | Sends a photo or a file and asks about it; receives files and images | planned |
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |

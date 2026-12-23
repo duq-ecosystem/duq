@@ -6,10 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
+
+// Snapshot is an immutable, lock-free view of the conversation context for the fast talker (cheap tier).
+type Snapshot struct {
+	System   string
+	Summary  string
+	Messages []dialog.Message
+}
 
 const failureWakeText = "Something failed after your last answer, and nobody was waiting for its outcome. The lines in square brackets above say what failed and why. Nothing is repeated by itself: decide what to do now, such as sending your owner again what did not arrive, doing it another way, or staying silent."
 
@@ -22,7 +31,8 @@ type ledger struct {
 	// new on each.
 	wake chan struct{}
 	// answers reports whether the default channel has answered since the last failed send or unshown card.
-	answers atomic.Bool
+	answers  atomic.Bool
+	snapshot atomic.Pointer[Snapshot]
 	state
 }
 
@@ -127,11 +137,27 @@ func (l *ledger) await(ctx context.Context) error {
 	}
 }
 
-// refresh folds the events appended since the last read into the state.
+// refresh folds the events appended since the last read into the state and publishes an updated Snapshot.
 func (l *ledger) refresh(ctx context.Context) error {
 	events, err := l.journal.Read(ctx, l.last)
 	if err != nil {
 		return err
 	}
-	return l.fold(events)
+	if err := l.fold(events); err != nil {
+		return err
+	}
+	l.publishSnapshot()
+	return nil
+}
+
+func (l *ledger) publishSnapshot() {
+	msgs := make([]dialog.Message, len(l.context))
+	for i, e := range l.context {
+		msgs[i] = e.message
+	}
+	l.snapshot.Store(&Snapshot{
+		System:   system(),
+		Summary:  summary(l.summary),
+		Messages: slices.Clip(msgs),
+	})
 }

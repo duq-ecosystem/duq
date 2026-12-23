@@ -13,6 +13,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -30,10 +31,13 @@ type turns struct {
 	keepTurns int
 	channels  map[string]channel.Channel
 	// commands are the commands of the core by name.
-	commands  map[string]command.Command
-	ledger    *ledger
-	approvals *approvals
-	place     place
+	commands       map[string]command.Command
+	ledger         *ledger
+	approvals      *approvals
+	place          place
+	speech         speech.Speech
+	onApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
+	replyModes     map[int64]string
 }
 
 // advance runs the open turns in the order of the journal, one at a time: it runs and delivers a turn, until none is
@@ -82,7 +86,7 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		err = tr.approvals.closeUnanswered(ctx, t)
 	case kindApproval:
 		err = tr.approvals.prepare(ctx, t)
-	case kindVersion, kindNotice, kindCommand:
+	case kindVersion, kindNotice, kindCommand, kindTalk:
 	}
 	if err != nil || t.finished {
 		return err
@@ -147,6 +151,12 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	if joining != nil {
 		req.Joining = joining.messages
 	}
+	call = speech.WithReplyMode(call, func(modality string) {
+		if tr.replyModes == nil {
+			tr.replyModes = make(map[int64]string)
+		}
+		tr.replyModes[t.seq] = modality
+	})
 	reply, err := tr.call(call, t, req)
 	joining.stop()
 	if err != nil {
@@ -159,9 +169,28 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	if reply.Joined > 0 {
 		tr.log.Info("messages joined the turn", "request_id", t.origin, "count", reply.Joined)
 	}
-	records = append(records, tr.ledger.replied(reply))
+	var level string
+	if t.input.Modality != "" {
+		level = "default"
+	}
+	replied := repliedData{
+		Message:  reply.Message,
+		Usage:    reply.Usage,
+		Session:  reply.Session,
+		Engine:   tr.ledger.engine,
+		Level:    level,
+		Modality: tr.replyModality(t),
+	}
+	records = append(records, modelReplied.of(replied))
 	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
+}
+
+func (tr *turns) replyModality(t *turn) string {
+	if m, ok := tr.replyModes[t.seq]; ok && m != "" {
+		return m
+	}
+	return t.input.Modality
 }
 
 // call has the engine take the request; a reply without tool parts whose text is nothing but white space is
@@ -217,7 +246,17 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 	if err := tr.approvals.show(ctx, t); err != nil || t.answered {
 		return err
 	}
-	return tr.deliverAnswer(ctx, t)
+	if err := tr.deliverAnswer(ctx, t); err != nil {
+		return err
+	}
+	if t.input.Kind == kindApproval && t.decided != nil && tr.onApprovalDone != nil {
+		outcome := "rejected"
+		if t.status == approved {
+			outcome = "approved"
+		}
+		tr.onApprovalDone(ctx, t.decided.Tool, t.status == approved, outcome)
+	}
+	return nil
 }
 
 // deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
@@ -230,6 +269,11 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	ch := tr.channels[t.input.Channel]
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
+		if tr.replyModality(t) == "voice" && tr.speech != nil {
+			if vs, ok := ch.(channel.VoiceSender); ok {
+				return tr.deliverVoice(ctx, t, vs, text)
+			}
+		}
 		for part := t.parts; ; part++ {
 			more, err := ch.Send(ctx, t.input.Address, text, part)
 			if err != nil {
@@ -244,10 +288,27 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 		}
 		outcome, logged = answerDelivered, "answer delivered"
 	}
+	delete(tr.replyModes, t.seq)
 	if err := tr.ledger.append(ctx, t.seq, outcome.of(noData{})); err != nil {
 		return err
 	}
 	tr.log.Info(logged, "request_id", t.origin)
+	return nil
+}
+
+func (tr *turns) deliverVoice(ctx context.Context, t *turn, vs channel.VoiceSender, text string) error {
+	delete(tr.replyModes, t.seq)
+	audio, err := tr.speech.Synthesize(ctx, text, "ogg_opus")
+	if err != nil {
+		return tr.sendFailed(ctx, t, err)
+	}
+	if err := vs.SendVoice(ctx, t.input.Address, audio); err != nil {
+		return tr.sendFailed(ctx, t, err)
+	}
+	if err := tr.ledger.append(ctx, t.seq, answerDelivered.of(noData{})); err != nil {
+		return err
+	}
+	tr.log.Info("answer delivered", "request_id", t.origin)
 	return nil
 }
 

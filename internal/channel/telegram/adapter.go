@@ -31,6 +31,8 @@ type variables struct {
 	DraftsShortSeconds environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS,required,notEmpty"`
 	DraftsLong         environment.Positive `env:"DUQ_TELEGRAM_DRAFTS_LONG,required,notEmpty"`
 	DraftsLongSeconds  environment.Seconds  `env:"DUQ_TELEGRAM_DRAFTS_LONG_SECONDS,required,notEmpty"`
+	// VoiceMaxBytes bounds the size of an inbound voice attachment downloaded from Telegram.
+	VoiceMaxBytes environment.Positive `env:"DUQ_VOICE_MAX_BYTES" envDefault:"10485760"`
 }
 
 // API is the variables of the Bot API's address and of the time bound of a call, which the installer's check of a
