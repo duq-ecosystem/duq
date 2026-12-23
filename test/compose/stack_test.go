@@ -23,6 +23,7 @@ type service struct {
 }
 
 // Pipeline: The services beside the core become healthy on the real Docker Compose.
+// Pipeline: The image runs both kinds of package.
 // The runtime is the test's own executable file: the service engine mounts it, and nothing runs it.
 func TestTheServicesBesideTheCoreBecomeHealthy(t *testing.T) {
 	t.Parallel()

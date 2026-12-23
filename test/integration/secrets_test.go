@@ -40,6 +40,7 @@ func TestTheSecretsInPostgresKeepTheContract(t *testing.T) {
 	})
 }
 
+// Pipeline: A value is read back and is not stored readable.
 func TestAValueIsReadBackAndIsNotStoredReadable(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)

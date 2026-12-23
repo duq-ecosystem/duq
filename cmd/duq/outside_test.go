@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 )
 
+// Pipeline: A private address is refused at the dial.
 func TestPipelineASharedOrReservedAddressIsRefusedAtTheDial(t *testing.T) {
 	t.Parallel()
 	// The control the dialer runs is asked alone, with the network and the address a dialer gives it: no socket is made.

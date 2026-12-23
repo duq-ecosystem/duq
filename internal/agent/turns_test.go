@@ -15,6 +15,7 @@ func TestAnAnswerWithoutTextFailsItsTurnAndTheNextMessageIsAnswered(t *testing.T
 	t.Parallel()
 	for _, c := range []struct{ name, answer string }{
 		{name: "no_text", answer: ""},
+		// Pipeline: An answer of white space fails the turn.
 		{name: "white_space", answer: " \n\t"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

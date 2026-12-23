@@ -46,6 +46,8 @@ func tables(t *testing.T, pool *pgxpool.Pool) []string {
 }
 
 // Pipeline: The migrations create the table events.
+// Pipeline: The migrations create the tables of the people.
+// Pipeline: The migrations create the table secrets.
 // Pipeline: A migrated database names the migrations it has.
 // Pipeline: The migrations apply once.
 func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {

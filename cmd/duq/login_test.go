@@ -233,3 +233,12 @@ func TestTheStepsOfARuntimesSignInAreShownBeforeItRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestPipelineTheSignInStartsWithoutTimeLimits(t *testing.T) {
+	t.Parallel()
+	env := runtimeEnvironment(t, runtimeEngine(t))
+	r := runCore(t, "rev", env, "login")
+	if r.code != 1 || !strings.Contains(told(r), "DUQ_ENGINE_COMMAND") {
+		t.Errorf("duq login without sign-in time limits left %+v; want 1 and one line naming DUQ_ENGINE_COMMAND", r)
+	}
+}

@@ -324,6 +324,8 @@ func TestPipelineACommandLeavesTheEventsOfATurn(t *testing.T) {
 	})
 }
 
+// Pipeline: The engine command leaves an input of its kind and nothing for the model.
+// Pipeline: The connector commands are inputs of their kind.
 func TestPipelineACommandLeavesAnInputOfItsKindAndNothingForTheModel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -375,6 +377,7 @@ func TestPipelineTheReplyOfACommandIsShownAsItIsWritten(t *testing.T) {
 
 // Pipeline: A press on a choice runs its command.
 // Pipeline: A stranger's press runs nothing.
+// Pipeline: A stranger's press and an unknown choice are ignored.
 func TestPipelineAPressOnAChoiceRunsItsCommandForTheOwnerAlone(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -697,6 +700,7 @@ func TestAReplyWithChoicesIsShownAsTheChannelCan(t *testing.T) {
 	}{
 		{
 			// Pipeline: A reply with choices is plain text in a channel without buttons.
+			// Pipeline: A channel without buttons gets the commands as text.
 			name:  "a_channel_without_choices_gets_the_plain_line",
 			view:  (*channeltest.Channel).Approvals,
 			reply: reply,

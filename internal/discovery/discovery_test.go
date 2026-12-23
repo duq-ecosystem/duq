@@ -391,6 +391,7 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 }
 
 // Pipeline: A call of a tool with consequences becomes its pending approval.
+// Pipeline: A tool found by a search passes the gate as the tool it names.
 func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()

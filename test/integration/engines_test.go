@@ -75,6 +75,7 @@ func readUntil(t *testing.T, shown *bufio.Reader, text string) string {
 // sign-in with a pseudo-terminal as the owner's terminal, reads that terminal until the CLI's link appears on it, then
 // stops the sign-in: it types no code, completes no sign-in and needs no account.
 // Pipeline: The vendors' installed CLIs are still checked on every push.
+// Pipeline: The installed Claude CLI shows its sign-in on the owner's terminal.
 func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	t.Parallel()
 	command := installed(t, claude.Adapter().Setup)
@@ -102,6 +103,7 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 // command. It runs the adapter's sign-in with a pseudo-terminal as the owner's terminal, reads that terminal until the
 // CLI asks for the code, types a made-up code there as the owner would, and requires the CLI's refusal on that
 // terminal, a failed sign-in and a runtime that is still signed out. It completes no sign-in and needs no account.
+// Pipeline: The installed Antigravity CLI signs in on the owner's terminal.
 func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	t.Parallel()
 	command := installed(t, antigravity.Adapter().Setup)

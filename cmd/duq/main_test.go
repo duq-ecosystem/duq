@@ -317,6 +317,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_to_start_without_the_store_key", named: "DUQ_STORE_KEY", env: without(core, "DUQ_STORE_KEY"), open: closedOutside},
 		{name: "Pipeline_Store_key_of_a_wrong_form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
 		{name: "Pipeline_A_count_of_kept_turns_below_zero_stops_the_core", named: "DUQ_CONTEXT_KEEP_TURNS: below zero: -1", env: with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), open: closedOutside},
+		// Pipeline: A limit of the discovery that is absent or not above zero stops the core.
 		{name: "Core_refuses_to_start_without_the_search_limit", named: "DUQ_TOOLS_SEARCH_LIMIT", env: without(core, "DUQ_TOOLS_SEARCH_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_search_limit_of_zero", named: "DUQ_TOOLS_SEARCH_LIMIT", env: with(core, "DUQ_TOOLS_SEARCH_LIMIT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_listing_limit", named: "DUQ_TOOLS_LISTING_LIMIT", env: without(core, "DUQ_TOOLS_LISTING_LIMIT"), open: closedOutside},
@@ -331,10 +332,12 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_providers_engine_without_an_address", named: "DUQ_ENGINE_URL", env: with(provider, "DUQ_ENGINE_URL", ""), open: closedOutside},
 		{name: "Pipeline_The_core_refuses_to_start_without_an_engine", named: "DUQ_ENGINE", env: with(core, "DUQ_ENGINE", ""), open: closedOutside},
 		{name: "Pipeline_An_engine_nobody_registered_stops_the_core", named: "DUQ_ENGINE: ", env: with(core, "DUQ_ENGINE", "nobody"), open: closedOutside},
+		// Pipeline: A wrong variable of the catalogue stops the core.
 		{name: "Core_refuses_to_start_without_the_registrys_address", named: "DUQ_MCP_REGISTRY_URL", env: without(core, "DUQ_MCP_REGISTRY_URL"), open: closedOutside},
 		{name: "Core_refuses_a_registrys_address_that_is_not_one", named: "DUQ_MCP_REGISTRY_URL", env: with(core, "DUQ_MCP_REGISTRY_URL", "registry"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_connectors_search_limit", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: without(core, "DUQ_CONNECTORS_SEARCH_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_connectors_search_limit_of_zero", named: "DUQ_CONNECTORS_SEARCH_LIMIT", env: with(core, "DUQ_CONNECTORS_SEARCH_LIMIT", "0"), open: closedOutside},
+		// Pipeline: A bound that is absent or not above zero stops the core.
 		{name: "Core_refuses_to_start_without_the_connectors_time_limit", named: "DUQ_CONNECTORS_TIMEOUT", env: without(core, "DUQ_CONNECTORS_TIMEOUT"), open: closedOutside},
 		{name: "Pipeline_A_bound_that_is_not_above_zero_stops_the_core", named: "DUQ_CONNECTORS_TIMEOUT: not above zero: 0", env: with(core, "DUQ_CONNECTORS_TIMEOUT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_sign-ins_time_limit", named: "DUQ_CONNECTORS_SIGNIN_TIMEOUT", env: without(core, "DUQ_CONNECTORS_SIGNIN_TIMEOUT"), open: closedOutside},
@@ -345,14 +348,19 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_a_bound_of_a_calls_result_of_zero", named: "DUQ_CONNECTORS_RESULT_LIMIT", env: with(core, "DUQ_CONNECTORS_RESULT_LIMIT", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_bound_of_a_response", named: "DUQ_CONNECTORS_BODY_LIMIT", env: without(core, "DUQ_CONNECTORS_BODY_LIMIT"), open: closedOutside},
 		{name: "Core_refuses_a_bound_of_a_response_of_zero", named: "DUQ_CONNECTORS_BODY_LIMIT", env: with(core, "DUQ_CONNECTORS_BODY_LIMIT", "0"), open: closedOutside},
+		// Pipeline: A wrong variable of the sign-in stops the core.
 		{name: "Core_refuses_to_start_without_the_hubs_address", named: "DUQ_HUB_URL", env: without(core, "DUQ_HUB_URL"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_with_a_path", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "https://duq.example/x"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_that_is_not_HTTPS", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "http://duq.example"), open: closedOutside},
+		// Pipeline: The core of a runtime's engine refuses to start without the service's address.
+		// Pipeline: Engine address absent.
 		{name: "Core_refuses_to_start_without_the_engines_address", named: "DUQ_ENGINE_ADDR", env: without(core, "DUQ_ENGINE_ADDR"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_address_of_the_packages", named: "DUQ_PACKAGES_ADDR", env: without(core, "DUQ_PACKAGES_ADDR"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_bound_of_a_packages_start", named: "DUQ_PACKAGES_START_TIMEOUT", env: without(core, "DUQ_PACKAGES_START_TIMEOUT"), open: closedOutside},
 		{name: "Core_refuses_a_bound_of_a_packages_start_of_zero", named: "DUQ_PACKAGES_START_TIMEOUT", env: with(core, "DUQ_PACKAGES_START_TIMEOUT", "0"), open: closedOutside},
+		// Pipeline: A core without DUQ_DEFAULT_CHANNEL names the variable.
 		{name: "Core_refuses_to_start_without_the_default_channel", named: "DUQ_DEFAULT_CHANNEL", env: without(core, "DUQ_DEFAULT_CHANNEL"), open: closedOutside},
+		// Pipeline: A missing variable of the default channel stops the core.
 		{name: "A_missing_variable_of_the_default_channel_stops_the_core", named: "DUQ_EXAMPLE_ADDRESS", env: without(core, "DUQ_EXAMPLE_ADDRESS"), open: withKeptCredential},
 	}
 	for _, scenario := range scenarios {
@@ -434,6 +442,8 @@ func TestTheCoresLogIsLinesOfJSON(t *testing.T) {
 }
 
 // Pipeline: A channel nobody registered cannot pair.
+// Pipeline: The core refuses an unknown default channel.
+// Pipeline: An unknown default channel stops the core.
 func TestTheCoreAndThePairingRefuseAnUnknownDefaultChannel(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{"core": nil, "pairing": {"pair"}} {

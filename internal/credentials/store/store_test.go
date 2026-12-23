@@ -14,6 +14,10 @@ func TestTheStoreKeepsTheContract(t *testing.T) {
 	enginetest.CredentialsContract(t, store.New(secretstest.New(), "example"))
 }
 
+// Pipeline: The engine's credentials are one row of the store.
+// Pipeline: The key is kept under the engine's name and nothing else is touched.
+// Pipeline: The engine's key in the store leaves the channel's credential unchanged.
+// Pipeline: The names of two kinds do not meet.
 func TestTheEngineCredentialsAreTheirRowOfTheStoreAndNoOther(t *testing.T) {
 	t.Parallel()
 	secretStore := secretstest.New()

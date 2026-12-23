@@ -96,6 +96,7 @@ func qrRows(modules [][]bool) int {
 
 // Pipeline: The link is one hyperlink to the exact link under the prompt.
 // Pipeline: The hyperlink of a link ends with ST.
+// Pipeline: The pairing link is one hyperlink with one hint line under it.
 func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -115,6 +116,7 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 }
 
 // Pipeline: Without colours the link stays a hyperlink.
+// Pipeline: Without colours the pairing link keeps its hyperlink and its hint.
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.Ascii)
@@ -137,6 +139,7 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 }
 
 // Pipeline: A dumb terminal shows the link alone.
+// Pipeline: A dumb terminal gets the pairing link as text.
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.NoTTY)
@@ -147,6 +150,7 @@ func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 }
 
 // Pipeline: The link is on the screen before the wait begins.
+// Pipeline: The QR code under the hint is the pairing link.
 func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -211,7 +215,9 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 		rows, cols int
 		drawn      bool
 	}{
+		// Pipeline: A terminal exactly as large as the QR code needs shows it.
 		{name: "exactly_as_large_as_needed", rows: height, cols: width, drawn: true},
+		// Pipeline: A terminal too narrow or too short shows no QR code.
 		{name: "one_column_narrower", rows: height, cols: width - 1},
 		{name: "one_row_shorter", rows: height - 1, cols: width},
 	} {

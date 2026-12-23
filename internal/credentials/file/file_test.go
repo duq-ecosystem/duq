@@ -14,6 +14,7 @@ func TestTheFileKeepsTheContract(t *testing.T) {
 	enginetest.CredentialsContract(t, file.New(t.TempDir()))
 }
 
+// Pipeline: The kept token is a file only its owner reads.
 func TestTheSavedFileIsReadableByItsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

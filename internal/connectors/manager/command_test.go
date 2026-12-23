@@ -72,6 +72,7 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 	}{
 		{command: "connect", words: "", want: shippedLines},
 		{command: "connect", words: "some words", want: shippedLines},
+		// Pipeline: The text of a connection of one tool counts it as one.
 		{command: "connect", words: "https://example.org/mcp", want: "example.org is connected as example-org with 1 tool: find.\nEvery tool asks the owner before it runs."},
 		{command: "connectors", words: "a x free", want: "Title of a: 1 tool set to free."},
 		{command: "connectors", words: "a off", want: "Title of a: 1 tool set to off."},

@@ -3,6 +3,7 @@ package adapter
 import "testing"
 
 // Pipeline: The lookup of an unknown engine names the engines there are.
+// Pipeline: An unknown engine is refused by name.
 func TestTheLookupOfAnUnknownEngineNamesTheEnginesThereAre(t *testing.T) {
 	t.Parallel()
 	engines := map[string]Adapter{"vendor": {Runtime: true}, "provider": {}}

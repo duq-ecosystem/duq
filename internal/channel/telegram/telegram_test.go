@@ -284,6 +284,7 @@ func updatesOf(t *testing.T, updates ...telego.Update) func(string) (int, string
 	}
 }
 
+// Pipeline: A Telegram message carries the code as a start command or as itself.
 func TestAMessageCarriesTheCodeAsAStartCommandOrAsItself(t *testing.T) {
 	t.Parallel()
 	const code, other = "K7PQ2MXA", 7
@@ -327,6 +328,7 @@ func TestPipelineMessageWithoutTheCodeDoesNotPair(t *testing.T) {
 	}
 }
 
+// Pipeline: The Telegram link names the bot and the code.
 func TestTheTelegramLinkNamesTheBotAndTheCode(t *testing.T) {
 	t.Parallel()
 	ch, _ := recording(t, func(string) (int, string) {
@@ -396,6 +398,7 @@ var integers = []string{
 
 // Pipeline: An adapter builds its channel without a call to the platform.
 // Pipeline: A number of the Telegram adapter that is not above zero is refused by its name.
+// Pipeline: A draft limit of zero stops the core.
 func TestTheAdapterBuildsItsChannelWithoutACallOrNamesWhatItRefuses(t *testing.T) {
 	t.Parallel()
 	type row struct {
@@ -591,6 +594,7 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 		// Pipeline: A pressed choice arrives with the identifier it was sent with.
 		{name: "choice", update: press("ch:engine:claude"), events: handed,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}},
+		// Pipeline: A press acknowledged too late is still taken.
 		{name: "acknowledged_too_late", update: press("ap:7-1:1"), answer: tooOld, events: handed,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		// Pipeline: A press the application did not accept is not confirmed to the platform.

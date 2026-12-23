@@ -309,6 +309,7 @@ func TestTheNativeRequestOfATurnBeginsWithTheRequestOfTheTurnBefore(t *testing.T
 }
 
 // The native engine sends the definitions of the tools and the exchange of a tool call, split over chunks.
+// Pipeline: A tool call is followed by its response.
 func TestTheNativeEngineSendsTheExchangeOfAToolCall(t *testing.T) {
 	t.Parallel()
 	p := &provider{bodies: []string{
