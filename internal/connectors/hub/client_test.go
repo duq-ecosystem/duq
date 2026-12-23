@@ -28,6 +28,7 @@ func answering() (http.RoundTripper, *io.PipeWriter) {
 	}), write
 }
 
+// Pipeline: The client takes the outcome once the hub holds the wait.
 func TestTheClientTakesTheOutcomeOfTheHubOnceItHoldsTheWait(t *testing.T) {
 	t.Parallel()
 	transport, write := answering()
@@ -58,6 +59,7 @@ func TestTheClientGivesTheServicesRefusal(t *testing.T) {
 	}
 }
 
+// Pipeline: A refused wait names the status.
 func TestAHubThatRefusesTheWaitIsAFailureOfTheReturn(t *testing.T) {
 	t.Parallel()
 	c := hub.NewClient(roundTrip(func(*http.Request) (*http.Response, error) {
@@ -70,6 +72,7 @@ func TestAHubThatRefusesTheWaitIsAFailureOfTheReturn(t *testing.T) {
 	}
 }
 
+// Pipeline: The client asks the hub's outcome with the state.
 func TestTheClientAsksTheHubsOutcomeWithTheState(t *testing.T) {
 	t.Parallel()
 	var asked *http.Request
@@ -88,6 +91,7 @@ func TestTheClientAsksTheHubsOutcomeWithTheState(t *testing.T) {
 	}
 }
 
+// Pipeline: A wait ended by its context returns the context's error.
 func TestAWaitEndedByItsContextReturnsTheContextsError(t *testing.T) {
 	t.Parallel()
 	transport, _ := answering()
@@ -99,6 +103,8 @@ func TestAWaitEndedByItsContextReturnsTheContextsError(t *testing.T) {
 	}
 }
 
+// Pipeline: An outcome of the hub past the bound names the bound.
+// Pipeline: An outcome longer than the bound is a failure of the return.
 func TestAnOutcomeLongerThanTheBoundIsAFailureOfTheReturn(t *testing.T) {
 	t.Parallel()
 	transport, write := answering()
@@ -115,6 +121,7 @@ func TestAnOutcomeLongerThanTheBoundIsAFailureOfTheReturn(t *testing.T) {
 	}
 }
 
+// Pipeline: A body of exactly the bound is read whole.
 func TestAnOutcomeOfExactlyTheBoundIsReadWhole(t *testing.T) {
 	t.Parallel()
 	const outcome = `{"code":"c1","state":"s1"}`
@@ -141,6 +148,7 @@ func TestAWaitCutWithoutAnOutcomeIsAFailureOfTheReturn(t *testing.T) {
 	}
 }
 
+// Pipeline: A redirect of the hub is not followed.
 func TestARedirectOfTheHubIsAFailureOfTheReturn(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
@@ -164,6 +172,7 @@ func TestARedirectOfTheHubIsAFailureOfTheReturn(t *testing.T) {
 	}
 }
 
+// Pipeline: An outcome that is no outcome of the state is Duq's failure.
 func TestAnOutcomeWithoutACodeOrOfAnotherStateIsAFailureOfTheReturn(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{`{}`, `null`, `{"state":"s1"}`, `{"code":"c1","state":"s2"}`} {

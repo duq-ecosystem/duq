@@ -58,6 +58,7 @@ func giveKey(t *testing.T, m *manager.Manager, name, key string) (string, error)
 	return strings.Join(replied, "\n"), err
 }
 
+// Pipeline: The commands map to the actions.
 func TestTheCommandsMapToTheActions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -84,6 +85,7 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 	}
 }
 
+// Pipeline: An unknown form gets the usage.
 func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

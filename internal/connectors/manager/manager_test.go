@@ -196,6 +196,7 @@ func (f *fixture) states(t *testing.T, name string) map[string]connectors.State 
 	return nil
 }
 
+// Pipeline: The search tells the shipped servers first and the registry's after.
 func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, connectors.Entry{Name: "io.example/packages"},
@@ -209,6 +210,7 @@ func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) 
 	}
 }
 
+// Pipeline: A search that finds nothing says so.
 func TestASearchThatFindsNothingSaysSo(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -220,6 +222,7 @@ func TestASearchThatFindsNothingSaysSo(t *testing.T) {
 	}
 }
 
+// Pipeline: A search tells a registry that did not answer.
 func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -232,6 +235,7 @@ func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
 	}
 }
 
+// Pipeline: A registry entry without a title is told by its name.
 func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 	t.Parallel()
 	untitled := entry("io.example/docs", "https://docs.example/mcp")
@@ -245,6 +249,7 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 	}
 }
 
+// Pipeline: A registry server does not take a shipped name.
 func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example.someone/context7", "https://other.test/mcp"))
@@ -260,6 +265,7 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 	}
 }
 
+// Pipeline: A connected server is not connected again.
 func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -274,6 +280,7 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	}
 }
 
+// Pipeline: A shipped server's address connects the shipped server.
 func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -292,6 +299,7 @@ func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *tes
 	}
 }
 
+// Pipeline: A server that asks for a sign-in over SSE is refused.
 func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
 	t.Parallel()
 	sse := entry("io.example/sse", "https://srv.test/sse")
@@ -320,6 +328,7 @@ func TestAServerThatCannotBeSignedInToSaysWhy(t *testing.T) {
 	}
 }
 
+// Pipeline: A server that fails is told with its cause.
 func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -336,6 +345,7 @@ func TestAServerThatFailsIsToldWithItsCause(t *testing.T) {
 // token is a required header of the token that the owner fills.
 var token = connectors.Header{Name: "Authorization", Description: "The token.", Value: "Bearer {token}", Required: true}
 
+// Pipeline: A server of the registry that needs a key waits for it.
 func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
@@ -358,6 +368,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 }
 
+// Pipeline: The key fills the declared value.
 // TestTheKeyFillsTheDeclaredValue shows Pipeline: A server is reached with its kept key, too.
 func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	t.Parallel()
@@ -378,6 +389,7 @@ func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	}
 }
 
+// Pipeline: A key nobody asked for is refused.
 func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -393,6 +405,7 @@ func TestAKeyNobodyAskedForIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: Every waiting header is asked for in turn.
 func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -415,6 +428,7 @@ func TestEveryWaitingHeaderIsAskedForInTurn(t *testing.T) {
 	}
 }
 
+// Pipeline: A connection that fails after the key keeps neither the connector nor its key.
 func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", token))
@@ -435,6 +449,8 @@ func TestAConnectionThatFailsAfterTheKeyKeepsNeitherTheConnectorNorItsKey(t *tes
 	}
 }
 
+// Pipeline: A server the registry does not know or Duq cannot reach is told.
+// Pipeline: A server without a name of its own takes the second or is refused.
 func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, connectors.Entry{Name: "io.example/packages", Remotes: []connectors.Remote{{Transport: "stdio"}}},
@@ -453,6 +469,7 @@ func TestAServerTheRegistryDoesNotKnowOrDuqCannotReachIsTold(t *testing.T) {
 	}
 }
 
+// Pipeline: An address that is not one is refused.
 func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/db", "http://postgres:5432"))
@@ -467,6 +484,7 @@ func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: Two placeholders are refused.
 func TestTwoPlaceholdersAreRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "Authorization", Value: "{user}:{token}", Required: true}))
@@ -481,6 +499,7 @@ func TestTwoPlaceholdersAreRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: Tools are set by name, and all at once.
 func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -502,6 +521,7 @@ func TestToolsAreSetByNameAndAllAtOnce(t *testing.T) {
 	}
 }
 
+// Pipeline: The number of the tools set is told with its noun.
 func TestTheNumberOfTheToolsSetIsToldWithItsNoun(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -523,6 +543,7 @@ func TestTheNumberOfTheToolsSetIsToldWithItsNoun(t *testing.T) {
 	}
 }
 
+// Pipeline: An unknown connector, tool or state is named.
 func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -546,6 +567,7 @@ func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 	}
 }
 
+// Pipeline: Removing the connector deletes its sign-in.
 // TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn shows Pipeline: Forgetting a server removes its key and
 // its grant, too.
 func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
@@ -576,6 +598,7 @@ func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	}
 }
 
+// Pipeline: The list names every connector with its tools and states.
 func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -597,6 +620,7 @@ func TestTheListNamesEveryConnectorWithItsToolsAndStates(t *testing.T) {
 	}
 }
 
+// Pipeline: A taken name gets the second part after a dash.
 func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -613,6 +637,7 @@ func TestPipelineAnAddressOfAConnectedHostGetsItsOwnName(t *testing.T) {
 	}
 }
 
+// Pipeline: A name kept elsewhere after the card is told with its address.
 func TestPipelineAnApprovedConnectionDoesNotBecomeAnotherConnector(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -695,6 +720,7 @@ func TestPipelineAListingFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
 	}
 }
 
+// Pipeline: A name is made of a registry name or of a host.
 func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ server, title, want string }{

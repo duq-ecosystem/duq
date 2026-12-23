@@ -118,6 +118,7 @@ func streamable(t *testing.T, server *sdk.Server) (*Client, *recorder) {
 	return newClient(t, handlerTransport{t: t, handler: rec.wrap(handler)}, resultLimit, bodyLimit, discard), rec
 }
 
+// Pipeline: The client of the servers names what a server answered.
 func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 	t.Parallel()
 	client, rec := streamable(t, newServer(
@@ -210,6 +211,8 @@ func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *tes
 	}
 }
 
+// Pipeline: A refusal the fetch returns is the cause of the sign-in's failure.
+// Pipeline: A sign-in over SSE is refused before any request.
 func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 	t.Parallel()
 	connectorstest.ServersContract(t, func(t *testing.T, s connectorstest.Server) (connectors.Servers, connectors.Server) {
@@ -238,6 +241,8 @@ func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 	})
 }
 
+// Pipeline: A call reaches a server through the SDK's session.
+// Pipeline: Every kind of content is its line.
 func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 	t.Parallel()
 	server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
@@ -329,6 +334,9 @@ func TestAResultWithAContentOfSamplingIsAnError(t *testing.T) {
 	}
 }
 
+// Pipeline: Structured content alone is its JSON.
+// Pipeline: A result that holds nothing is the empty text.
+// Pipeline: Structured content beside content is not read.
 func TestTheModelReadsAResultWithStructuredContent(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -377,6 +385,7 @@ func TestPipelineAnEmbeddedResourceWithoutAResourceIsTheServersFailure(t *testin
 	}
 }
 
+// Pipeline: A response past the bound is too large with the bound.
 func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 	t.Parallel()
 	handler := serving(strings.Repeat("z", 1000), &sdk.StreamableHTTPOptions{JSONResponse: true})
@@ -452,6 +461,9 @@ func TestPipelineAResponseOfExactlyTheBoundIsRead(t *testing.T) {
 	}
 }
 
+// Pipeline: A long result is cut.
+// Pipeline: A result is cut between characters.
+// Pipeline: A long result of structured content is cut.
 func TestALongResultIsCut(t *testing.T) {
 	t.Parallel()
 	text := func(text string) sdk.CallToolResult {
@@ -483,6 +495,7 @@ func TestALongResultIsCut(t *testing.T) {
 	}
 }
 
+// Pipeline: A call is bounded by the timeout.
 func TestACallIsBoundedByTheTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

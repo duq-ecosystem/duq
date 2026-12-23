@@ -57,6 +57,7 @@ func (s removedOnceRead) Get(ctx context.Context, name string) (connectors.Conne
 // gone is the answer about the connector srv that is not kept.
 const gone = "No MCP server is connected as srv."
 
+// Pipeline: A connector removed during its connection is told as not connected.
 func TestPipelineAConnectorRemovedDuringARequestIsToldAsNotConnected(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

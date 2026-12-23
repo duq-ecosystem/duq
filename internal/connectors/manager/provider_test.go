@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
+// Pipeline: The managing tools carry their marks.
 func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 	t.Parallel()
 
@@ -67,6 +68,7 @@ func TestTheManagingToolsAreListedWithTheirSchemas(t *testing.T) {
 	}
 }
 
+// Pipeline: The provider of the connectors keeps the contract of a tools provider.
 func TestTheProviderKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(t *testing.T) tools.Provider {
@@ -75,6 +77,7 @@ func TestTheProviderKeepsTheContract(t *testing.T) {
 	})
 }
 
+// Pipeline: The list holds what the server lists, without the tools that are off.
 func TestTheListHoldsWhatTheServerListsWithoutTheToolsThatAreOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -102,6 +105,7 @@ func TestTheListHoldsWhatTheServerListsWithoutTheToolsThatAreOff(t *testing.T) {
 	}
 }
 
+// Pipeline: A call goes to the server under the tool's own name.
 func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -122,6 +126,7 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	}
 }
 
+// Pipeline: A constant required header is sent as declared.
 func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "X-Version", Value: "2", Required: true}))
@@ -185,6 +190,8 @@ func TestACallOfAToolOfAServerReadsTheConnectorsOnce(t *testing.T) {
 	}
 }
 
+// Pipeline: A call of a server that fails is an error result.
+// Pipeline: A response past the bound fails the call.
 func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -230,6 +237,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 	}
 }
 
+// Pipeline: A call with wrong arguments does nothing and names them.
 func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -293,6 +301,7 @@ func card(t *testing.T, p tools.Provider, name, arguments string) (string, json.
 	return text, frozen, refused
 }
 
+// Pipeline: The card of a connection is the resolved server.
 func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	t.Parallel()
 	notes := entry("io.example/notes", "https://notes.example/mcp", connectors.Header{Name: "Authorization", Description: "The token", Required: true})
@@ -347,6 +356,7 @@ func TestPipelineTheCardOfAKeptServerThatIsNotShippedCarriesTheMark(t *testing.T
 	}
 }
 
+// Pipeline: An address is connected over the transport its path names.
 func TestAnAddressIsConnectedOverTheTransportItsPathNames(t *testing.T) {
 	t.Parallel()
 	for address, transport := range map[string]string{
@@ -389,6 +399,9 @@ func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *tes
 	}
 }
 
+// Pipeline: All tools are named on the card.
+// Pipeline: The card of setting tools is one line of Duq's.
+// Pipeline: A tool without a decision asks by the manager's rule.
 func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -417,6 +430,7 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	}
 }
 
+// Pipeline: The card of setting the tools of a server that is not connected refuses.
 func TestTheCardOfSettingTheToolsOfAServerThatIsNotConnectedRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -445,6 +459,8 @@ func TestTheCardOfARemovalNamesTheServerAndItsAddress(t *testing.T) {
 	}
 }
 
+// Pipeline: A server's description does not fill the card.
+// Pipeline: A server's description is cut between words.
 func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, first, want string }{

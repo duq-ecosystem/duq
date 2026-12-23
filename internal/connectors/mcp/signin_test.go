@@ -93,6 +93,7 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 	}
 }
 
+// Pipeline: The link carries what the specification asks.
 func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)})}, resultLimit, bodyLimit, discard)
@@ -127,6 +128,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	}
 }
 
+// Pipeline: A server without a Client ID Metadata Document registers Duq.
 func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}
@@ -148,6 +150,8 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 	}
 }
 
+// Pipeline: Two calls renew once.
+// Pipeline: A renewed token is kept.
 func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}
@@ -195,6 +199,7 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 	})
 }
 
+// Pipeline: A sign-in is not bounded by the time of a call.
 func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -217,6 +222,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 	})
 }
 
+// Pipeline: A fetch that fails ends the sign-in with its error.
 func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, handlerTransport{t: t, handler: protected(t, &authorization{}, true)}, resultLimit, bodyLimit, discard)
@@ -332,6 +338,7 @@ func TestPipelineAKeptSignInWithoutARefreshTokenGivesItsToken(t *testing.T) {
 	}
 }
 
+// Pipeline: A refused renewal is unauthorized.
 func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
@@ -353,6 +360,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	}
 }
 
+// Pipeline: An unreachable token endpoint is not unauthorized.
 func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, resultLimit, bodyLimit, discard)
@@ -362,6 +370,23 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 
 	if err != nil || failed.Refused || failed.Cause == nil || !strings.Contains(failed.Cause.Error(), "unreachable") {
 		t.Errorf("Tools() with an unreachable token endpoint = %+v, %v; want a failure that is no refusal whose cause holds %q, nil", failed, err, "unreachable")
+	}
+}
+
+func TestPipelineAFailingTokenEndpointIsNotASignOut(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.Handle("server.test/", protected(t, &authorization{}, true, &sdk.Tool{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)}))
+	mux.HandleFunc("failing.test/token", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	})
+	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
+
+	_, failed, err := callOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+		OAuth: expired("https://failing.test/token")}, "c", json.RawMessage(`{}`))
+
+	if err != nil || failed.Refused || failed.Cause == nil || !strings.Contains(failed.Cause.Error(), "Service Unavailable") {
+		t.Errorf("Call() with a 503 token endpoint = %+v, %v; want a failure that is no refusal naming Service Unavailable, nil", failed, err)
 	}
 }
 
