@@ -931,10 +931,9 @@ read from a prompt cache. Their JSON SHALL be the stored form of a message and S
 - **THEN** it answers false for the first and true for the second
 
 ### Requirement: The port journal
-`journal.Journal` SHALL have `Append`, which adds events in order, all or none, returns `journal.ErrDuplicate` when
-the journal holds an event's `Origin`, and in a context that has ended adds nothing and returns the context's error;
-and `Read`, which returns the events with `Seq` above a given one, in order. An `Event` SHALL hold its sequence, its
-turn, its type, its origin and its JSON data, and no time: nothing reads one. The journal assigns `Seq`.
+`journal.Journal` SHALL have `Append` (all or none, `ErrDuplicate` on held `Origin`, context error if ended) and
+`Read` (events with `Seq` above a given one, in order). `journal.Records` SHALL have `Turns(ctx, Query) ([]Turn, error)`
+returning turns newest first, each holding its `Recorded` events (with UTC `At`) in ascending `Seq` order.
 
 #### Scenario: Pipeline: An append with a held origin adds none of its events
 - **GIVEN** a journal that holds an `input.received` with the origin `o`
@@ -945,6 +944,12 @@ turn, its type, its origin and its JSON data, and no time: nothing reads one. Th
 - **GIVEN** an empty journal, in memory and in Postgres, and a context that was cancelled
 - **WHEN** an `input.received` is appended in that context
 - **THEN** `Append` returns an error that is `context.Canceled`, and the journal holds no event
+
+#### Scenario: Pipeline: Turns returns turns newest first and by single turn
+- **GIVEN** a journal in memory and in Postgres holding multiple turns with child events
+- **WHEN** `Turns` is called with `Limit`, `Before`, `Until`, and `Turn`
+- **THEN** it returns matching turns newest first with events in ascending `Seq` order and UTC timestamps, and returns
+  empty for an unknown or non-turn `Turn`
 
 ### Requirement: The port tools
 `tools.Provider` SHALL have `List`, the tools it offers, each with its `Call`, and `Call`, the call of a tool by its

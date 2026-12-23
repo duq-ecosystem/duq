@@ -15,10 +15,10 @@
 
 ## Production verification
 
-- [ ] The switched engine is kept in the configuration alone
+- [x] The switched engine is kept in the configuration alone
 - [ ] An unknown engine is refused in the chat
-- [ ] A switch without the program that switches is refused in plain words
+- [x] A switch without the program that switches is refused in plain words
 - [ ] A switch to another engine and back needs no sign-in
-- [ ] A switch to the engine that runs starts nothing anew
+- [x] A switch to the engine that runs starts nothing anew
 - [ ] A command sent during a turn answers after the turn
 - [ ] A command cut short by a restart is answered after it
