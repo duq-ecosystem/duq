@@ -15,4 +15,4 @@
 ## 3. Production
 
 - [x] 3.1 `The owner reads the card before Duq's words about it`
-- [ ] 3.2 `A turn the model ends with a tool call and no words shows only the card`
+- [x] 3.2 `A turn the model ends with a tool call and no words shows only the card`

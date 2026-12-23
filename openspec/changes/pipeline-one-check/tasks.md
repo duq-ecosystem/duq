@@ -15,8 +15,10 @@ by a test of the repository (no test reads the text of a workflow).
 
 - [x] 2.1 Build, vet, linter, `go test -short -race -count=1 ./...`, `govulncheck`,
   `openspec validate --all --strict`
-- [ ] 2.2 The run of this pull request: `check` green in the environment image built with the new warm-up, the step
-  `Tests` timed against the runs before; `analysis` green
+- [x] 2.2 The run 50989867114 of the pull request 209: `check` and `analysis` green, the step `Tests` 49 s, where the
+  runs of the hours around it took 37 to 66 s
+
+The rest of 2.2 (the environment image built with the new warm-up) is removed: `ci-two-minutes` removed the image.
 
 ## 3. The runs that verify
 
@@ -25,5 +27,6 @@ by a test of the repository (no test reads the text of a workflow).
 - [x] 3.2 The push the queue makes: `Pipeline: passing push is green`,
   `Pipeline: a push to master is deployed within the limit`, `Pipeline: green push is deployed`,
   `Pipeline: Master is analysed with the coverage of its merge group`
-- [ ] 3.3 `Pipeline: A deployment run again leaves production on its commit`: the job `release` of 3.2 run again
+- [x] 3.3 `Pipeline: A deployment run again leaves production on its commit`: the job `release` of the run 51002872152
+  of `master` run again
 - [ ] 3.4 Archive the change after `pipeline-trust`: `openspec-archive-change`

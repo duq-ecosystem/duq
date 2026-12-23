@@ -58,10 +58,12 @@ Each task is one scenario turned into a test, seen red for the reason expected, 
 - [x] 5.1 `The owner connects the servers again after the new version`
 - [x] 5.2 Of `A server's tools are read again after a restart` and `A connection survives a restart`: after the
   core is started again `context7` is listed, and a tool of it set to `free` is called with no card and answers
-- [ ] 5.2.1 Left of 5.2: the same scenarios: `/connectors` after the restart lists the tools as `free`
+- [x] 5.2.1 The rest of 5.2, the same scenarios: `/connectors` after the restart lists the tools as `free`; seen on
+  `deepwiki`
 - [x] 5.3 `A free tool answers a question`, `A tool that asks waits for the owner`, `Duq removes a server on the
   owner's word`; of `Duq frees a server's tools on the owner's word`, the card approved and the tools run with no card
-- [ ] 5.3.1 Left of 5.3: `Duq frees a server's tools on the owner's word`: `/connectors` shows the tools as `free`
+- [x] 5.3.1 The rest of 5.3, `Duq frees a server's tools on the owner's word`: `/connectors` shows the tools as
+  `free`; seen on `deepwiki`
 
 ## 6. The archive
 

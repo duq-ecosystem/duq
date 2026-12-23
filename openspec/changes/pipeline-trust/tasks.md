@@ -5,8 +5,19 @@ then the code. A removal is done with the tests green before and after. The esti
 ## 1. The pipeline
 
 - [x] 1.1 Take out of the branch what the withdrawn design put in (D-1): the jobs `image` and `refresh`, the mode `master` of the action `environment`, `REGISTRY_TOKEN`, the permissions and the limit by the files of a push. `ci.yaml`, the action and `environment.yaml` are then what `master` holds but for tasks 1.5 to 1.7; `AGENTS.md` follows (`Pipeline: a push to master without its environment image fails at once`)
-- [ ] 1.7 `ci.yaml` (D-3): the step `Deploy` moves from `check` to the job `release`, after its checkout and before the step `Release`; `check` loses its `concurrency`. Verified by the run of `master` after the merge (`Pipeline: a push to master stays within the limit`, `Pipeline: green push is deployed`), by its job `release` run again (`Pipeline: A deployment run again leaves production on its commit`) and by the first run of `master` the limit stops (`Pipeline: A push whose checks are stopped by the limit deploys nothing`)
-- [ ] 1.6 The merge group (D-12): `merge_group` in `ci.yaml`, `BASE` from `merge_group.base_sha`, `gh-readonly-queue/**` ignored by `environment.yaml`. Verified by the first pull request merged through the queue once the owner has enabled it (`Pipeline: A merge group is checked and neither published nor deployed`)
+- [x] 1.7 `ci.yaml` (D-3): the step `Deploy` moves from `check` to the job `release`, after its checkout and before
+  the step `Release`; `check` loses its `concurrency`. Verified by the run 50983124695 of `master` (`Pipeline: a push
+  to master stays within the limit`: `check` 111 s, `release` 19 s; `Pipeline: green push is deployed`) and by the job
+  `release` of the run 51002872152 run again (`Pipeline: A deployment run again leaves production on its commit`)
+
+The rest of 1.7 (`Pipeline: A push whose checks are stopped by the limit deploys nothing`) is removed: a push to
+`master` checks nothing since `ci-two-minutes`.
+
+The task 1.6 (the merge group, `Pipeline: A merge group is checked and neither published nor deployed`) is removed:
+`pipeline-one-check` replaced it, and `ci-two-minutes` now states which merge groups are checked, by `Pipeline: a
+merge group of checked files is not checked again` and `Pipeline: a merge group of new files is checked`, which its
+own task 1.3 verifies.
+
 - [x] 1.5 The reaper (D-4): `TESTCONTAINERS_RYUK_DISABLED` in `TestMain` of `test/integration`; remove the reaper's lines of `environment.yaml` and `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX` of `in-environment`. Verified by the run of the pull request (`Pipeline: The tests pull no image the repository does not pin`)
 
 ## 2. The installer and the programs
@@ -44,11 +55,20 @@ then the code. A removal is done with the tests green before and after. The esti
 
 ## 5. Deployment and production
 
-- [ ] 5.1 Merge by rebase; the run of `master` publishes in `check` and deploys in `release`; read the `Pipeline:` scenarios of task 1.7 off that run; write to the owner, from the jobs API, the seconds from each of the first five pushes to the end of `Deploy` (question 1 of the proposal)
+- [x] 5.1 Merge by rebase; the run of `master` publishes in `check` and deploys in `release`; the `Pipeline:`
+  scenarios of task 1.7 are read off its runs. From the push to the end of `Deploy`, by the jobs API: the first three
+  pushes were not deployed (50978744287 and 50982373099 failed in `Deploy`, 50982371190 was stopped at two minutes in
+  `check`); the next two took 158 s (50983124695) and 128 s (50983738299)
+
+The rest of 5.1 (the numbers written to the owner, question 1 of the proposal) is removed: the owner's rule of
+`ci-two-minutes` answers the question, two minutes from the push to production.
+
 - [x] 5.2 On the production installation: `Stack refuses a missing variable`, `Install with a relative path`, `Install with a missing environment file`, `Install without the flag`, `Install with an unknown flag`, `Install with an extra argument`, `Install into a missing unit directory`, `Install when the unit cannot replace its target`
-- [ ] 5.2.1 Left of 5.2: `Install when systemctl fails`; `Stack starts from the example configuration`: of it `docker compose up -d --wait` ending 0, the versions and the message answered after `down` and `up` are verified, and the list of its published ports is left
+- [x] 5.2.1 `Stack starts from the example configuration`: the list of its published ports
+- [ ] 5.2.2 Left of 5.2: `Install when systemctl fails`
 - [x] 5.3 On the production installation: `Login status of a signed-in runtime`, `An installation is the files of its directory`, `The install command run again replaces the program whole`, `A partly downloaded install script does nothing`, `A switch of the engine in the chat keeps the image of the installation`
-- [ ] 5.3.1 Left of 5.3: `Signed-in engine is not signed in again`, `Refused token signs the engine out`, `Engine with a revoked key is signed out`
+- [x] 5.3.1 `Signed-in engine is not signed in again`
+- [ ] 5.3.2 Left of 5.3: `Refused token signs the engine out`, `Engine with a revoked key is signed out`
 - [ ] 5.5 A defect found in 5.1 to 5.4 is fixed, by a test first, before the change is called done
 - [ ] 5.6 Archive `pipeline-trust` after `structure-install`, `structure-core`, `structure-engines` and `claude-token-question`
 

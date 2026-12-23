@@ -8,7 +8,7 @@
 
 - [x] 2.1 `go build ./... && go vet ./...`, the linter, `go test -short -race -count=1 ./...` and
   `openspec validate --all --strict` pass
-- [ ] 2.2 The jobs `check`, `image` and `analysis` of the pull request are green
+- [x] 2.2 The jobs `check`, `image` and `analysis` of the pull request 326 are green
 
 ## 3. Production
 

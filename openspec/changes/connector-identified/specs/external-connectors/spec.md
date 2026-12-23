@@ -66,6 +66,47 @@ holds it, the connection SHALL go on with that connector.
 - **WHEN** it is connected and, while its tools are read, connected again
 - **THEN** both answers say that it is connected, and the store holds one connector, connected, with `find`
 
+### Requirement: A connector removed while it is used is no error of the core
+
+When a connector is removed while an action on it is under way, the action SHALL answer `No MCP server is connected as
+<name>.` and write nothing. The list of the connectors and the tools given to the model SHALL each be made of one read
+of the connectors with their tools. A removal of a connector removed meanwhile SHALL answer as a removal. A call of a
+tool whose sign-in is removed while the call renews it SHALL be the call's failure. None of these SHALL be an error of
+the core.
+
+#### Scenario: Pipeline: A connector removed during its refresh is told as not connected
+- **GIVEN** a connected connector `srv` whose server has not yet answered a refresh
+- **WHEN** `srv` is removed, and the server then answers
+- **THEN** the refresh answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
+
+#### Scenario: Pipeline: A connector removed during its connection is told as not connected
+- **GIVEN** a connector `srv` kept and not connected, whose server has not yet answered the connection
+- **WHEN** `srv` is removed, and the server then answers
+- **THEN** the connection answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
+
+#### Scenario: Pipeline: The connectors and their tools are listed by one read
+- **GIVEN** the connected connectors `one` and `two`, and a store that counts what it is asked and removes `one`
+  once the connectors were listed
+- **WHEN** `/connectors` is answered, and when the tools are given to the model
+- **THEN** there is no error, each asked the store for the list once and for the tools of no connector, and each
+  names the tools of both, as they were read
+
+#### Scenario: Pipeline: A connector removed before its tools are set is told as not connected
+- **GIVEN** a connected connector `srv`, and a store that removes it once it was read
+- **WHEN** its tools are set to `free`, or the card of `connectors_set_tools` is made for it
+- **THEN** the answer is `No MCP server is connected as srv.` without an error
+
+#### Scenario: Pipeline: A connector removed twice at once is removed
+- **GIVEN** a connected connector `srv` titled `Srv`, and a store that removes it once it was read
+- **WHEN** `srv` is removed
+- **THEN** the answer is `Srv is removed.` without an error
+
+#### Scenario: Pipeline: A sign-in removed before a call renews it is the call's failure
+- **GIVEN** a connected connector `srv` with a kept sign-in, and a server whose call renews the grant after the
+  sign-in was removed
+- **WHEN** its tool is called
+- **THEN** the call returns an error result that begins with `<title> did not answer: `, and no error
+
 ## MODIFIED Requirements
 
 ### Requirement: The port connectors.Store
@@ -156,43 +197,10 @@ values the owner gave, by the header's name. Nothing else is stored, and no colu
 - **WHEN** the new version is deployed, and the owner asks Duq something a tool of each server answers
 - **THEN** both tools answer, and the owner is asked for no key and no sign-in
 
+## REMOVED Requirements
+
 ### Requirement: A connector removed while it is used is told as not connected
-
-When a connector is removed while an action on it is under way, the action SHALL answer `No MCP server is connected as
-<name>.` and write nothing. The list of the connectors and the tools given to the model SHALL each be made of one read
-of the connectors with their tools. A removal of a connector removed meanwhile SHALL answer as a removal. A call of a
-tool whose sign-in is removed while the call renews it SHALL be the call's failure. None of these SHALL be an error of
-the core.
-
-#### Scenario: Pipeline: A connector removed during its refresh is told as not connected
-- **GIVEN** a connected connector `srv` whose server has not yet answered a refresh
-- **WHEN** `srv` is removed, and the server then answers
-- **THEN** the refresh answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
-
-#### Scenario: Pipeline: A connector removed during its connection is told as not connected
-- **GIVEN** a connector `srv` kept and not connected, whose server has not yet answered the connection
-- **WHEN** `srv` is removed, and the server then answers
-- **THEN** the connection answers `No MCP server is connected as srv.` without an error, and `srv` is not kept
-
-#### Scenario: Pipeline: The connectors and their tools are listed by one read
-- **GIVEN** the connected connectors `one` and `two`, and a store that counts what it is asked and removes `one`
-  once the connectors were listed
-- **WHEN** `/connectors` is answered, and when the tools are given to the model
-- **THEN** there is no error, each asked the store for the list once and for the tools of no connector, and each
-  names the tools of both, as they were read
-
-#### Scenario: Pipeline: A connector removed before its tools are set is told as not connected
-- **GIVEN** a connected connector `srv`, and a store that removes it once it was read
-- **WHEN** its tools are set to `free`, or the card of `connectors_set_tools` is made for it
-- **THEN** the answer is `No MCP server is connected as srv.` without an error
-
-#### Scenario: Pipeline: A connector removed twice at once is removed
-- **GIVEN** a connected connector `srv` titled `Srv`, and a store that removes it once it was read
-- **WHEN** `srv` is removed
-- **THEN** the answer is `Srv is removed.` without an error
-
-#### Scenario: Pipeline: A sign-in removed before a call renews it is the call's failure
-- **GIVEN** a connected connector `srv` with a kept sign-in, and a server whose call renews the grant after the
-  sign-in was removed
-- **WHEN** its tool is called
-- **THEN** the call returns an error result that begins with `<title> did not answer: `, and no error
+**Reason**: Its scenario `Pipeline: A connector removed while the lists are read is left out` told of two reads, and
+the connectors and their tools are listed by one. Everything else it stated is stated by
+`A connector removed while it is used is no error of the core`.
+**Migration**: None.

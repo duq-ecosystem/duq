@@ -21,7 +21,7 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production
 
-- [ ] 3.1 Deploy, and verify on the production installation: `A restart in the middle of a command logs no error`
+- [x] 3.1 Deploy, and verify on the production installation: `A restart in the middle of a command logs no error`
 
 ## 4. The archive
 

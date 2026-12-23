@@ -31,7 +31,8 @@ lines.
 
 - [x] 4.1 Deploy; `An upgrade stays in the project of its installation`, by the install command run again on
   the server
-- [ ] 4.1.1 Left of 4.1: the same is seen in the run of the deployment
+- [x] 4.1.1 The same is seen in the run of the deployment: the job `release` of the run 51341483465 prints no line
+  `Compose project` and ends its installation with `Duq is installed.`
 - [x] 4.2 `The install command does not enter a project the machine already has`: on the production server, with
   `DUQ_DIR` set to an empty directory and `COMPOSE_PROJECT_NAME` set to the name of the installation's project;
   the identifiers of the containers are read by `docker ps` before and after, and the directory is removed

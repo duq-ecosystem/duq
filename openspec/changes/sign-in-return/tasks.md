@@ -91,10 +91,10 @@ added.
 - [x] 6.3 Merge by a pull request with its checks green; the pipeline deploys production. On production:
       `The owner signs in to a server from the chat`, `A tool of a signed-in server answers`,
       `A sign-in survives a restart`, `An installation runs the copies`.
-- [ ] 6.3.1 Left of 6.3: `An upgrade removes the edge of an installation that ran it`;
-      `The owner uses the servers connected through the hub as before`, a tool switched off and on again;
-      `Stack starts from the example configuration`, the two published ports and no other;
-      `The installer installs as before without an address`.
+- [x] 6.3.1 `Stack starts from the example configuration`, the two published ports and no other
+- [ ] 6.3.2 Left of 6.3: `An upgrade removes the edge of an installation that ran it`; `The owner uses the servers
+      connected through the hub as before`, a tool switched off and on again; `The installer installs as before
+      without an address`
 
 The task 6.4 (an installation on a machine without a public address) is removed, not done by the
 owner's decision: no installation on a separate machine.
