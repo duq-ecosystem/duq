@@ -199,12 +199,21 @@ func handCredential(ctx context.Context, o Options, cfg configured, kept bool) e
 	if err != nil {
 		return err
 	}
-	return o.Stack.InCore(ctx, credential, programs.Credential)
+	_, err = o.Stack.InCore(ctx, credential, programs.Credential)
+	return err
 }
 
-// giveNodeKey gives the core the node's key of values, the variables of the written .env.
+// giveNodeKey gives the core the node's key of values, receives the core's TLS SPKI pin, and updates .env when set.
 func giveNodeKey(ctx context.Context, o Options, values map[string]string) error {
-	return o.Stack.InCore(ctx, values[keyNodeKey], programs.Node, "--"+programs.NameFlag, values[keyNodeName])
+	pin, err := o.Stack.InCore(ctx, values[keyNodeKey], programs.Node, "--"+programs.NameFlag, values[keyNodeName], "--"+programs.TLSPinFlag)
+	if err != nil {
+		return err
+	}
+	if pin == "" || pin == values[keyNodeTLSPin] {
+		return nil
+	}
+	values[keyNodeTLSPin] = pin
+	return replace(filepath.Join(o.Dir, envFile), deploy.Env(values))
 }
 
 // pairOwner pairs the owner, unless one is paired.

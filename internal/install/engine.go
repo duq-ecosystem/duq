@@ -18,6 +18,7 @@ const CoreService = "duq"
 const (
 	runtimeService = "engine"
 	runtimeProfile = "runtime"
+	voiceProfile   = "voice"
 	envFile        = ".env"
 	nextEnvFile    = ".env.next"
 )

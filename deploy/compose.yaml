@@ -143,7 +143,7 @@ services:
   # Real-time speech service (P-7), apart from Postgres, Duq's keys, and public ports.
   voice:
     <<: *service
-    image: ${DUQ_VOICE_IMAGE:?}
+    image: ${DUQ_VOICE_IMAGE:-ghcr.io/duq-ecosystem/duq-voice:latest}
     profiles: ["voice"]
     environment:
       DUQ_VOICE_GRPC_ADDR: ":9094"

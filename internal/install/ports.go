@@ -52,8 +52,8 @@ type Check func(ctx context.Context, answer string) (problem string, err error)
 type Stack interface {
 	// Compose runs docker compose with envFile (when non-empty) and args, its output on stdout and stderr.
 	Compose(ctx context.Context, envFile string, args []string, stdout, stderr io.Writer) error
-	// InCore runs duq with args in a new container of the core, stdin on its standard input.
-	InCore(ctx context.Context, stdin string, args ...string) error
+	// InCore runs duq with args in a new container of the core, stdin on its standard input, returning its trimmed stdout.
+	InCore(ctx context.Context, stdin string, args ...string) (string, error)
 	// Status runs duq <command> --<flag> in a new container of the service, with its output on stdout and stderr, and
 	// returns true for the exit status 0 and false for programs.StatusNo; any other end is an error that names the
 	// command. The flag is programs.StatusFlag, which asks a fact Duq keeps, or programs.AcceptedFlag, which asks a

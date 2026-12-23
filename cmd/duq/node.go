@@ -3,21 +3,25 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/provision"
+	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 )
 
-// nodeCommand declares the flag --name of the command node.
+// nodeCommand declares the flags --name and --tls-pin of the command node.
 func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	name := flags.String(programs.NameFlag, "", "the name of the node whose key the standard input holds")
-	return func(ctx context.Context) error { return p.keepNodeKey(ctx, *name) }
+	tlsPin := flags.Bool(programs.TLSPinFlag, false, "print the SHA-256 SPKI pin of DUQ_NODES_PORT")
+	return func(ctx context.Context) error { return p.keepNodeKey(ctx, *name, *tlsPin) }
 }
 
 // keepNodeKey reads the key of the node named text from the standard input to its end, cuts one trailing line break,
-// and keeps its hash in the store of secrets; the name is parsed first, then the key.
-func (p program) keepNodeKey(ctx context.Context, text string) error {
+// and keeps its hash in the store of secrets; the name is parsed first, then the key. When tlsPin is true, it also
+// ensures the nodes TLS certificate exists and prints its SPKI pin to stdout.
+func (p program) keepNodeKey(ctx context.Context, text string, tlsPin bool) error {
 	name, err := nodes.ParseName(text)
 	if err != nil {
 		return err
@@ -31,6 +35,17 @@ func (p program) keepNodeKey(ctx context.Context, text string) error {
 		return err
 	}
 	return p.withStore(ctx, func(db database) error {
-		return provision.NodeKey(ctx, db.secrets, name, key)
+		if err := provision.NodeKey(ctx, db.secrets, name, key); err != nil {
+			return err
+		}
+		if !tlsPin {
+			return nil
+		}
+		_, pin, err := tunneltls.EnsureCert(ctx, db.secrets)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(p.out, pin)
+		return err
 	})
 }

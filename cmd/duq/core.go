@@ -30,6 +30,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/environment"
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
@@ -305,6 +306,10 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
+	channels, err = ensureVoiceChannel(ctx, cfg.VoiceACPAddr, db.identity, channels, log)
+	if err != nil {
+		return err
+	}
 	engines := make(map[models.Level]engine.Engine, len(cfg.engines))
 	for level, makeEng := range cfg.engines {
 		eng, err := makeEng(db.secrets)
@@ -442,6 +447,25 @@ func (e extraTools) List(ctx context.Context) ([]tools.Tool, error) {
 		return nil, err
 	}
 	return append(slices.Clone(e.extra), list...), nil
+}
+
+func ensureVoiceChannel(ctx context.Context, acpAddr string, id identity.Identity, channels []channel.Channel, log *slog.Logger) ([]channel.Channel, error) {
+	if acpAddr == "" {
+		return channels, nil
+	}
+	_, accounts, hasOwner, err := id.Owner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if hasOwner && !slices.ContainsFunc(accounts, func(a identity.Account) bool { return a.Channel == voice.Name }) {
+		if err := id.PairOwner(ctx, identity.Account{Channel: voice.Name, ExternalID: "owner", Address: voice.Name}); err != nil {
+			return nil, err
+		}
+	}
+	if !slices.ContainsFunc(channels, func(ch channel.Channel) bool { return ch.Name() == voice.Name }) {
+		channels = append(channels, voice.New(log))
+	}
+	return channels, nil
 }
 
 // server is the core that runs.

@@ -97,9 +97,9 @@ ON CONFLICT (channel, external_id) DO NOTHING;
 - Add `only-speech`, `only-speech-grpc`, `only-speech-tools`, `only-acpserver`, `only-nodes-postgres` import rules matching existing `only-*` rules in `.golangci.yaml`.
 - Exception in `.golangci.yaml` (`forbidigo`): none needed in `P-1` because the `150 ms` wake-word arbitration window and `20 ms` pacer both live in `duq-voice` (`P-7`).
 - `deploy/compose.yaml`:
-  - `voice` (`P-7`): `image: ${DUQ_VOICE_IMAGE:?}`, `cap_drop: [ALL]`, `no-new-privileges:true`, `networks: [voice]`, `volumes: [voice-models:/var/lib/duq-voice/models]`, `environment: { DUQ_VOICE_GRPC_ADDR: ":9094", DUQ_VOICE_BRAIN_TRANSPORT: "tcp", DUQ_VOICE_BRAIN_ADDR: "duq:9093" }`, `healthcheck` on gRPC health.
+  - `voice` (`P-7`): `image: ${DUQ_VOICE_IMAGE:-ghcr.io/duq-ecosystem/duq-voice:latest}`, `profiles: ["voice"]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `networks: [voice]`, `volumes: [voice-models:/var/lib/duq-voice/models]`, `environment: { DUQ_VOICE_GRPC_ADDR: ":9094", DUQ_VOICE_BRAIN_TRANSPORT: "tcp", DUQ_VOICE_BRAIN_ADDR: "duq:9093" }`, `healthcheck` on gRPC health.
   - `duq` (`P-1`): adds `voice` network, `DUQ_VOICE_ADDR: voice:9094`, `DUQ_VOICE_ACP_ADDR: :9093`, `DUQ_VOICE_MAX_BYTES`, and publishes `${DUQ_NODES_PORT:?}:9090`.
-- `deploy/.env.example`: adds `DUQ_VOICE_IMAGE`, `DUQ_VOICE_ADDR`, `DUQ_VOICE_ACP_ADDR`, `DUQ_VOICE_MAX_BYTES`, `DUQ_NODE_TLS_PIN`.
+- `deploy/.env.example`: adds `DUQ_VOICE_IMAGE` (empty by default; setting it activates the `voice` Compose profile), `DUQ_VOICE_ADDR`, `DUQ_VOICE_ACP_ADDR`, `DUQ_VOICE_MAX_BYTES`, `DUQ_NODE_TLS_PIN` (provisioned by `duq node --tls-pin` during `duq install`).
 
 ## Risks / Trade-offs
 
