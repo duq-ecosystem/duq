@@ -25,6 +25,8 @@ type Answer struct {
 	Usage dialog.Usage
 	// Session is the runtime's session of the answer.
 	Session string
+	// Joined is how many of the messages of the request's Joining the model read.
+	Joined int
 }
 
 // Kept is what an adapter of a vendor's runtime is built on: its configuration, the runtime kept between steps,
@@ -64,7 +66,7 @@ func (k *Kept[R]) Run(ctx context.Context, req engine.Request, run func(context.
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		return engine.Reply{Message: written.Message(parts...), Usage: answer.Usage, Session: answer.Session}, nil
+		return engine.Reply{Message: written.Message(parts...), Usage: answer.Usage, Session: answer.Session, Joined: answer.Joined}, nil
 	}, k.Stop)
 }
 

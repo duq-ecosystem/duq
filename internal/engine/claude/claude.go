@@ -131,7 +131,7 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 		if err != nil {
 			return process.Answer{}, err
 		}
-		answer, err := e.call(ctx, p, transcript.Prompt(req, want.session == ""), written)
+		answer, err := e.call(ctx, p, req, want.session == "", written)
 		if !errors.Is(err, errSessionLost) {
 			return answer, err
 		}
@@ -139,7 +139,7 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 		if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
 			return process.Answer{}, err
 		}
-		return e.call(ctx, p, transcript.Prompt(req, true), written)
+		return e.call(ctx, p, req, true, written)
 	})
 }
 
@@ -149,17 +149,20 @@ func (e *Engine) running(want run, token string, offer mcpbridge.Offer) (*cli, e
 	return e.Running(func(p *cli) bool { return p.run == want }, func() (*cli, error) { return e.start(token, want, offer) })
 }
 
-// call gives the text to the process as one user message, gives written what the model writes, and returns the
-// answer the result of the CLI names. The process of a call whose context has ended is killed; an error of the kill is
-// logged.
-func (e *Engine) call(ctx context.Context, p *cli, text string, written *step.Written) (process.Answer, error) {
+// call gives the process the context of the request, for a fresh session or the one that holds the earlier messages, as
+// one user message, and once the CLI has taken it, the messages that join the step. It gives written what the model
+// writes, and returns the answer of the result after which the CLI has taken every message. The process of a call whose
+// context has ended is killed; an error of the kill is logged.
+func (e *Engine) call(ctx context.Context, p *cli, req engine.Request, fresh bool, written *step.Written) (process.Answer, error) {
 	defer context.AfterFunc(ctx, func() {
 		if err := p.proc.Kill(); err != nil {
 			e.Config.Log.Error("engine kill", "error", err)
 		}
 	})()
 	// A process that has no such session may exit before it reads its input: its result is still read.
-	sent := p.send(text)
+	sent := p.send(transcript.Prompt(req, fresh))
+	joining := &joining{cli: p, messages: req.Joining, stop: make(chan struct{})}
+	defer joining.close()
 	// failure is the error an assistant line named, and last the usage of the last model call.
 	var failure string
 	var last *usage
@@ -168,11 +171,24 @@ func (e *Engine) call(ctx context.Context, p *cli, text string, written *step.Wr
 		if err != nil {
 			return process.Answer{}, errors.Join(sent, err)
 		}
+		taken, err := line.taken()
+		if err != nil {
+			return process.Answer{}, err
+		}
+		joining.taken(taken)
 		line.write(written)
 		last = line.count(last)
 		switch {
 		case line.Type == "result":
-			return e.result(p, line, failure, last)
+			answer, err := e.result(p, line, failure, last)
+			if err != nil {
+				return process.Answer{}, err
+			}
+			if joined, ended := joining.end(); ended {
+				answer.Joined = joined
+				return answer, nil
+			}
+			written.Answered()
 		case line.Type == "assistant" && line.Error != "":
 			failure = line.Error
 		}

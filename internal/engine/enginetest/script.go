@@ -18,8 +18,11 @@ type Script struct {
 	NoUsage bool
 }
 
-// Call is one model call: what the model thinks and writes, the tools it calls, and the usage of the call.
+// Call is one model call: the messages of the owner it reads that arrived during the call before it, what the model
+// thinks and writes, the tools it calls, and the usage of the call. A call that follows one without a tool follows an
+// answer that its messages continue.
 type Call struct {
+	Joined    []string
 	Reasoning string
 	Text      string
 	Tools     []ToolCall
@@ -37,18 +40,32 @@ func (s Script) Last() Call {
 	return s.Calls[len(s.Calls)-1]
 }
 
-// Scripted returns the engine in memory that plays the script by the port's contract: it reports what the model writes
-// after every model call, runs the calls of the tools the request offers and refuses every other, and returns the
-// reasoning, the tool parts, the text of the last model call and its usage.
+// Answered reports whether the model call before the call n ended an answer.
+func (s Script) Answered(n int) bool {
+	return n > 0 && len(s.Calls[n-1].Tools) == 0
+}
+
+// Scripted returns the engine in memory that plays the script by the port's contract: it takes the messages each model
+// call reads, reports what the model writes after every model call, runs the calls of the tools the request offers and
+// refuses every other, and returns the reasoning, the tool parts, the answers with the text of the last model call, its
+// usage and the count of the messages.
 func Scripted(script Script) *Engine {
 	return New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		var reasoning, text string
+		var reasoning, answers, text string
+		joined := 0
 		var parts []dialog.Part
 		for i, call := range script.Calls {
+			if err := joining(ctx, req.Joining, call.Joined); err != nil {
+				return engine.Reply{}, err
+			}
+			joined += len(call.Joined)
+			if script.Answered(i) {
+				answers += text + "\n\n"
+			}
 			reasoning += call.Reasoning
 			text = call.Text
 			if req.Watch != nil {
-				req.Watch(engine.Message(reasoning != "", reasoning, text))
+				req.Watch(engine.Message(reasoning != "", reasoning, answers+text))
 			}
 			called, err := run(ctx, req.Tools, i, call.Tools)
 			if err != nil {
@@ -59,8 +76,25 @@ func Scripted(script Script) *Engine {
 		if script.NoUsage {
 			return engine.Reply{}, engine.ErrNoUsage
 		}
-		return engine.Reply{Message: engine.Message(reasoning != "", reasoning, text, parts...), Usage: script.Last().Usage}, nil
+		return engine.Reply{
+			Message: engine.Message(reasoning != "", reasoning, answers+text, parts...), Usage: script.Last().Usage, Joined: joined,
+		}, nil
 	})
+}
+
+// joining takes the messages of the texts from messages, in order; another message is an error.
+func joining(ctx context.Context, messages <-chan dialog.Message, texts []string) error {
+	for _, text := range texts {
+		select {
+		case m := <-messages:
+			if m.Text() != text {
+				return fmt.Errorf("the message %q joined the step; want %q", m.Text(), text)
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // run runs the tool calls of the model call n that provider, which may be nil, offers, and returns their parts.

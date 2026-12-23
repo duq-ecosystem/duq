@@ -222,10 +222,12 @@ func (x *Usage) GetCacheReadInputTokens() int64 {
 
 // Reply is what a successful model call returns.
 type Reply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Message       *Message               `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
-	Usage         *Usage                 `protobuf:"bytes,2,opt,name=usage,proto3" json:"usage,omitempty"`
-	Session       string                 `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Message *Message               `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
+	Usage   *Usage                 `protobuf:"bytes,2,opt,name=usage,proto3" json:"usage,omitempty"`
+	Session string                 `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
+	// joined is how many of the joining messages, from the first on, the model read.
+	Joined        int32 `protobuf:"varint,4,opt,name=joined,proto3" json:"joined,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -279,6 +281,13 @@ func (x *Reply) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *Reply) GetJoined() int32 {
+	if x != nil {
+		return x.Joined
+	}
+	return 0
 }
 
 // Failure is the text of the error a failed model call ended with.
@@ -593,6 +602,7 @@ type RunRequest struct {
 	//
 	//	*RunRequest_Start
 	//	*RunRequest_ToolResult
+	//	*RunRequest_Joining
 	Event         isRunRequest_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -653,6 +663,15 @@ func (x *RunRequest) GetToolResult() *ToolResult {
 	return nil
 }
 
+func (x *RunRequest) GetJoining() *Message {
+	if x != nil {
+		if x, ok := x.Event.(*RunRequest_Joining); ok {
+			return x.Joining
+		}
+	}
+	return nil
+}
+
 type isRunRequest_Event interface {
 	isRunRequest_Event()
 }
@@ -665,9 +684,16 @@ type RunRequest_ToolResult struct {
 	ToolResult *ToolResult `protobuf:"bytes,2,opt,name=tool_result,json=toolResult,proto3,oneof"`
 }
 
+type RunRequest_Joining struct {
+	// joining is a message of the owner that arrived while the call runs.
+	Joining *Message `protobuf:"bytes,3,opt,name=joining,proto3,oneof"`
+}
+
 func (*RunRequest_Start) isRunRequest_Event() {}
 
 func (*RunRequest_ToolResult) isRunRequest_Event() {}
+
+func (*RunRequest_Joining) isRunRequest_Event() {}
 
 // RunResponse is one event sent by the server on a Run stream.
 type RunResponse struct {
@@ -802,11 +828,12 @@ const file_duq_engine_v2_engine_proto_rawDesc = "" +
 	"\x05Usage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x125\n" +
-	"\x17cache_read_input_tokens\x18\x03 \x01(\x03R\x14cacheReadInputTokens\"\x7f\n" +
+	"\x17cache_read_input_tokens\x18\x03 \x01(\x03R\x14cacheReadInputTokens\"\x97\x01\n" +
 	"\x05Reply\x120\n" +
 	"\amessage\x18\x01 \x01(\v2\x16.duq.engine.v2.MessageR\amessage\x12*\n" +
 	"\x05usage\x18\x02 \x01(\v2\x14.duq.engine.v2.UsageR\x05usage\x12\x18\n" +
-	"\asession\x18\x03 \x01(\tR\asession\"\x1d\n" +
+	"\asession\x18\x03 \x01(\tR\asession\x12\x16\n" +
+	"\x06joined\x18\x04 \x01(\x05R\x06joined\"\x1d\n" +
 	"\aFailure\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"_\n" +
 	"\x04Tool\x12\x12\n" +
@@ -827,12 +854,13 @@ const file_duq_engine_v2_engine_proto_rawDesc = "" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x122\n" +
 	"\bmessages\x18\x03 \x03(\v2\x16.duq.engine.v2.MessageR\bmessages\x12\x18\n" +
 	"\asession\x18\x04 \x01(\tR\asession\x12)\n" +
-	"\x05tools\x18\x05 \x03(\v2\x13.duq.engine.v2.ToolR\x05tools\"\x84\x01\n" +
+	"\x05tools\x18\x05 \x03(\v2\x13.duq.engine.v2.ToolR\x05tools\"\xb8\x01\n" +
 	"\n" +
 	"RunRequest\x12/\n" +
 	"\x05start\x18\x01 \x01(\v2\x17.duq.engine.v2.RunStartH\x00R\x05start\x12<\n" +
 	"\vtool_result\x18\x02 \x01(\v2\x19.duq.engine.v2.ToolResultH\x00R\n" +
-	"toolResultB\a\n" +
+	"toolResult\x122\n" +
+	"\ajoining\x18\x03 \x01(\v2\x16.duq.engine.v2.MessageH\x00R\ajoiningB\a\n" +
 	"\x05event\"\xe4\x01\n" +
 	"\vRunResponse\x122\n" +
 	"\awatched\x18\x01 \x01(\v2\x16.duq.engine.v2.MessageH\x00R\awatched\x126\n" +
@@ -877,17 +905,18 @@ var file_duq_engine_v2_engine_proto_depIdxs = []int32{
 	5,  // 4: duq.engine.v2.RunStart.tools:type_name -> duq.engine.v2.Tool
 	8,  // 5: duq.engine.v2.RunRequest.start:type_name -> duq.engine.v2.RunStart
 	7,  // 6: duq.engine.v2.RunRequest.tool_result:type_name -> duq.engine.v2.ToolResult
-	1,  // 7: duq.engine.v2.RunResponse.watched:type_name -> duq.engine.v2.Message
-	6,  // 8: duq.engine.v2.RunResponse.tool_call:type_name -> duq.engine.v2.ToolCall
-	3,  // 9: duq.engine.v2.RunResponse.reply:type_name -> duq.engine.v2.Reply
-	4,  // 10: duq.engine.v2.RunResponse.failure:type_name -> duq.engine.v2.Failure
-	9,  // 11: duq.engine.v2.EngineService.Run:input_type -> duq.engine.v2.RunRequest
-	10, // 12: duq.engine.v2.EngineService.Run:output_type -> duq.engine.v2.RunResponse
-	12, // [12:13] is the sub-list for method output_type
-	11, // [11:12] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	1,  // 7: duq.engine.v2.RunRequest.joining:type_name -> duq.engine.v2.Message
+	1,  // 8: duq.engine.v2.RunResponse.watched:type_name -> duq.engine.v2.Message
+	6,  // 9: duq.engine.v2.RunResponse.tool_call:type_name -> duq.engine.v2.ToolCall
+	3,  // 10: duq.engine.v2.RunResponse.reply:type_name -> duq.engine.v2.Reply
+	4,  // 11: duq.engine.v2.RunResponse.failure:type_name -> duq.engine.v2.Failure
+	9,  // 12: duq.engine.v2.EngineService.Run:input_type -> duq.engine.v2.RunRequest
+	10, // 13: duq.engine.v2.EngineService.Run:output_type -> duq.engine.v2.RunResponse
+	13, // [13:14] is the sub-list for method output_type
+	12, // [12:13] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_duq_engine_v2_engine_proto_init() }
@@ -898,6 +927,7 @@ func file_duq_engine_v2_engine_proto_init() {
 	file_duq_engine_v2_engine_proto_msgTypes[9].OneofWrappers = []any{
 		(*RunRequest_Start)(nil),
 		(*RunRequest_ToolResult)(nil),
+		(*RunRequest_Joining)(nil),
 	}
 	file_duq_engine_v2_engine_proto_msgTypes[10].OneofWrappers = []any{
 		(*RunResponse_Watched)(nil),

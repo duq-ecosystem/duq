@@ -317,8 +317,8 @@ func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T
 		!slices.Contains((*starts)[0], "--strict-mcp-config") ||
 		!slices.Contains((*starts)[0], "--tools") ||
 		!slices.Equal((*starts)[0][len((*starts)[0])-4:], []string{"--mcp-config", path, "--allowedTools", "mcp__duq__*"}) ||
-		slices.Contains((*starts)[1], "--mcp-config") {
-		t.Errorf("Step wrote the configuration of mode %o and started the CLI with %q; want mode 600, strict MCP config and tools only", info.Mode().Perm(), *starts)
+		slices.Contains((*starts)[1], "--mcp-config") || !slices.Contains((*starts)[0], "--replay-user-messages") {
+		t.Errorf("Step wrote the configuration of mode %o and started the CLI with %q; want mode 600, the messages written back, strict MCP config and tools only", info.Mode().Perm(), *starts)
 	}
 	if len(parts) != 3 || parts[0].Name != "read_note" || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1 {
 		t.Errorf("Step(req) with tools returned the parts %+v and called the provider %d times; want the call of read_note, its response, the text and one call", parts, len(provider.Calls()))

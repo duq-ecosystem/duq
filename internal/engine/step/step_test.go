@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -27,6 +28,23 @@ func TestTheTextSoFarIsDroppedAtAToolCall(t *testing.T) {
 	}}
 	if len(watched) == 0 || !reflect.DeepEqual(watched[len(watched)-1], want) || !reflect.DeepEqual(written.Message(), want) {
 		t.Errorf("the watcher got %+v and Message() = %+v; want both to end with %+v", watched, written.Message(), want)
+	}
+}
+
+// Pipeline: An answer that a message continues is kept.
+func TestAnAnswerThatAMessageContinuesIsKept(t *testing.T) {
+	t.Parallel()
+	var watched []string
+	written := step.NewWritten(func(m dialog.Message) { watched = append(watched, m.Text()) })
+	written.Text("A\n")
+	written.Answered()
+	written.Answered()
+	written.Text("Let me look.")
+	written.ToolCalled()
+	written.Text("\n\nB")
+	want := []string{"A\n", "A\n\nLet me look.", "A", "A\n\nB"}
+	if !slices.Equal(watched, want) || written.Message().Text() != "A\n\nB" {
+		t.Errorf("the watcher got %q and Message() has the text %q; want %q and the last of them", watched, written.Message().Text(), want)
 	}
 }
 

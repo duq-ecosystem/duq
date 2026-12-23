@@ -7,7 +7,7 @@ option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2;eng
 // EngineService is the engine port: one model call that reports what the model writes while it answers.
 service EngineService {
   // Run runs one model call: the client starts it with the request and answers each tool call of the served engine
-  // with its result; the server sends the message as it stands while the model answers, the tool calls, and last the
+  // with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
   // reply or the failure.
   rpc Run(stream RunRequest) returns (stream RunResponse);
 }
@@ -40,6 +40,8 @@ message Reply {
   Message message = 1;
   Usage usage = 2;
   string session = 3;
+  // joined is how many of the joining messages, from the first on, the model read.
+  int32 joined = 4;
 }
 
 // Failure is the text of the error a failed model call ended with.
@@ -82,6 +84,8 @@ message RunRequest {
   oneof event {
     RunStart start = 1;
     ToolResult tool_result = 2;
+    // joining is a message of the owner that arrived while the call runs.
+    Message joining = 3;
   }
 }
 

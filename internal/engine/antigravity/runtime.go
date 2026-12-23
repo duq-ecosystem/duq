@@ -28,25 +28,36 @@ type runtime struct {
 	offer mcpbridge.Offer
 	proc  *process.Process
 	conn  *acp.ClientSideConnection
+	// steered is whether the runtime takes a prompt into a running one.
+	steered bool
 	// sessions holds the sessions this process has created or loaded.
 	sessions map[string]bool
 
 	mu sync.Mutex
-	// call is the running prompt. An update outside it, such as the history the runtime replays while it loads a
+	// call is the running call. An update outside it, such as the history the runtime replays while it loads a
 	// session, is dropped.
 	call *call
 }
 
-// call is one prompt: what the runtime sends during it goes to written.
+// call is one step: a prompt, with the later prompts of the messages that join it. What the runtime sends during it goes
+// to written.
 type call struct {
 	session acp.SessionId
 	written *step.Written
+	// begun is closed by begin once the model works on the first prompt: only then is another one a prompt into a
+	// running one.
+	begun chan struct{}
+	begin func()
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime says so in
 	// one message chunk that begins with failureMark, and ends the prompt without usage.
 	lastChunk string
-	// counted is the usage of the prompt's model calls so far, added together as the runtime reports it after each of
-	// them, and before is what it was before the last of them.
-	counted, before dialog.Usage
+	// counted are the usages the runtime reported after each model call: that of the model calls so far, added together.
+	counted []dialog.Usage
+	// replaced are the usages the runtime answered the prompts with that a later one replaced: after each of them it
+	// counts the model calls anew, and after an answer without a usage it goes on counting.
+	replaced []dialog.Usage
+	// ended is set once a model call has ended, until the next one writes or a tool is asked for.
+	ended bool
 	// unread is the error of a usage update the counts could not be read from: the library only logs the error of an
 	// update, so the call keeps it and the answer fails with it.
 	unread error
@@ -74,10 +85,22 @@ func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer
 	rt := &runtime{cfg: cfg, system: system, offer: offer, proc: proc, sessions: map[string]bool{}}
 	rt.conn = acp.NewClientSideConnection(rt, proc.Stdin, proc.Stdout)
 	rt.conn.SetLogger(cfg.Log)
-	if _, err := rt.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
+	initialized, err := rt.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
+	if err != nil {
 		return nil, errors.Join(rt.cause(err), proc.Stop())
 	}
+	rt.steered = initialized.AgentInfo != nil && steered(initialized.AgentInfo.Version)
 	return rt, nil
+}
+
+// steered reports whether the runtime of the version takes a prompt into a running one, as it does from 1.5.31 on; it
+// declares no capability for it. A version that is not three numbers is not known to.
+func steered(version string) bool {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return false
+	}
+	return slices.Compare([]int{major, minor, patch}, []int{1, 5, 31}) >= 0
 }
 
 // serves reports whether the process was started for the system text, the MCP bridge's address and the tools of
@@ -189,10 +212,15 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 	return nil
 }
 
-// prompt sends the blocks into the session and returns the call, with what the runtime sent during it, and the
-// runtime's response that ended it; written gets what the model writes.
-func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.ContentBlock, written *step.Written) (*call, acp.PromptResponse, error) {
-	c := &call{session: acp.SessionId(session), written: written}
+// newCall returns a call in the session that gives written what the model writes.
+func newCall(session string, written *step.Written) *call {
+	begun := make(chan struct{})
+	return &call{session: acp.SessionId(session), written: written, begun: begun, begin: sync.OnceFunc(func() { close(begun) })}
+}
+
+// prompt has the runtime answer the text in the call, with the messages of joining as later prompts, and returns the
+// answer; an error of the connection says what caused it.
+func (rt *runtime) prompt(ctx context.Context, c *call, text string, joining <-chan dialog.Message) (process.Answer, error) {
 	rt.mu.Lock()
 	rt.call = c
 	rt.mu.Unlock()
@@ -201,31 +229,159 @@ func (rt *runtime) prompt(ctx context.Context, session string, blocks []acp.Cont
 		rt.call = nil
 		rt.mu.Unlock()
 	}()
-	// Once the call is no longer the running prompt, no update reaches it.
-	resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: blocks})
-	return c, resp, err
+	if !rt.steered {
+		joining = nil
+	}
+	resp, joined, err := rt.converse(ctx, c, text, joining)
+	if err != nil {
+		return process.Answer{}, rt.cause(err)
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return c.answer(resp, joined)
 }
 
-// answer returns the answer of the call that the runtime ended with resp.
-func (c *call) answer(resp acp.PromptResponse) (process.Answer, error) {
+// answered is what the runtime answered the n-th prompt of a call, counted from zero, with.
+type answered struct {
+	n    int
+	resp acp.PromptResponse
+	err  error
+}
+
+// converse sends the text into the session of the call, and each message of joining as one more prompt while the one
+// before it is open: the runtime then answers the one before and goes on with the work, so that the answer of the last
+// prompt ends the call. It returns that answer and how many messages the runtime took. The first message is received
+// once the model works on the text, and the next one once the runtime has answered the prompt that the one before it
+// replaced. A later prompt that fails while the one before it is open was not taken: no more are sent, and the call
+// goes on under the open one. When the call ends with a prompt still unanswered, that prompt is cancelled.
+func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <-chan dialog.Message) (acp.PromptResponse, int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	var sending sync.WaitGroup
+	defer sending.Wait()
+	defer cancel()
+	answers := make(chan answered, 2)
+	send := func(n int, text string) {
+		sending.Go(func() {
+			resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
+			answers <- answered{n, resp, err}
+		})
+	}
+	send(0, text)
+	var p prompts
+	// next gives the next message, or nothing while the one before it is not known to be taken.
+	var next <-chan dialog.Message
+	begun := c.begun
+	for {
+		select {
+		case <-begun:
+			begun, next = nil, joining
+		case m, more := <-next:
+			next = nil
+			if more {
+				p.later = true
+				send(p.open+1, m.Text())
+			}
+		case a := <-answers:
+			if p.later && a.n == p.open {
+				if err := rt.replaced(c, a); err != nil {
+					return acp.PromptResponse{}, 0, err
+				}
+				next = joining
+			}
+			if last := p.answered(a); last != nil {
+				return last.resp, p.open, last.err
+			}
+		}
+	}
+}
+
+// prompts is where a call stands: the number of the prompt the runtime works on, whether the one after it is sent and
+// not known to be taken, and the answer of that later one when it is read before the answer of the open one.
+type prompts struct {
+	open  int
+	later bool
+	early *answered
+}
+
+// answered records the answer of the open prompt or of the later one, and returns the answer that ends the call, or nil
+// when the runtime goes on.
+func (p *prompts) answered(a answered) *answered {
+	switch {
+	case a.n == p.open && !p.later:
+		return &a
+	case a.n == p.open:
+		p.open, p.later = p.open+1, false
+		return p.early
+	case a.err != nil:
+		p.later = false
+	default:
+		p.early = &a
+	}
+	return nil
+}
+
+// replaced records the usage, if any, with which the runtime answered a prompt of the call that a later one replaced,
+// or returns the failure it ended with instead.
+func (rt *runtime) replaced(c *call, a answered) error {
+	if a.err != nil {
+		return a.err
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if err := c.failure(a.resp); err != nil {
+		return err
+	}
+	if a.resp.Usage != nil {
+		c.replaced = append(c.replaced, usage(a.resp.Usage))
+	}
+	return nil
+}
+
+// failure returns the failure the runtime ended a prompt of the call with, or nil.
+func (c *call) failure(resp acp.PromptResponse) error {
 	switch {
 	case resp.StopReason == acp.StopReasonMaxTokens:
-		return process.Answer{}, engine.ErrCutOff
+		return engine.ErrCutOff
 	case resp.StopReason == acp.StopReasonRefusal:
-		return process.Answer{}, engine.ErrRefused
+		return engine.ErrRefused
 	case resp.Usage == nil && strings.HasPrefix(strings.TrimSpace(c.lastChunk), failureMark):
-		return process.Answer{}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
+		return fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
+	}
+	return nil
+}
+
+// answer returns the answer of the call that the runtime ended with resp, joined messages after its first prompt.
+func (c *call) answer(resp acp.PromptResponse, joined int) (process.Answer, error) {
+	if err := c.failure(resp); err != nil {
+		return process.Answer{}, err
+	}
+	switch {
 	case resp.Usage == nil:
 		return process.Answer{}, engine.ErrNoUsage
 	case c.unread != nil:
 		return process.Answer{}, c.unread
 	}
-	sum := usage(resp.Usage)
-	return process.Answer{Usage: dialog.Usage{
-		InputTokens:          sum.InputTokens - c.before.InputTokens,
-		OutputTokens:         sum.OutputTokens - c.before.OutputTokens,
-		CacheReadInputTokens: sum.CacheReadInputTokens - c.before.CacheReadInputTokens,
+	sum, before := usage(resp.Usage), c.before()
+	return process.Answer{Joined: joined, Usage: dialog.Usage{
+		InputTokens:          sum.InputTokens - before.InputTokens,
+		OutputTokens:         sum.OutputTokens - before.OutputTokens,
+		CacheReadInputTokens: sum.CacheReadInputTokens - before.CacheReadInputTokens,
 	}}, nil
+}
+
+// before returns the usage the runtime had counted before the last model call: the one it reported before the last, or
+// nothing when it began to count anew after it. The counts only grow until then, so each usage of a replaced prompt is
+// the first one reported equal to it after the replaced prompt before.
+func (c *call) before() dialog.Usage {
+	var before dialog.Usage
+	replaced := c.replaced
+	for _, counted := range c.counted[:max(len(c.counted)-1, 0)] {
+		before = counted
+		if len(replaced) > 0 && counted == replaced[0] {
+			before, replaced = dialog.Usage{}, replaced[1:]
+		}
+	}
+	return before
 }
 
 // usage returns the usage the runtime reports: its input tokens leave out what it read from its cache, so the input is
@@ -252,8 +408,10 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 	u := params.Update
 	switch {
 	case u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil:
+		c.goesOn()
 		c.written.Reasoning(u.AgentThoughtChunk.Content.Text.Text)
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
+		c.goesOn()
 		c.lastChunk = u.AgentMessageChunk.Content.Text.Text
 		c.written.Text(c.lastChunk)
 	case u.UsageUpdate != nil && u.UsageUpdate.Meta["antigravity"] != nil:
@@ -266,9 +424,20 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 		if c.unread != nil {
 			return c.unread
 		}
-		c.before, c.counted = c.counted, usage(reported.TurnUsage)
+		c.begin()
+		c.counted, c.ended = append(c.counted, usage(reported.TurnUsage)), true
 	}
 	return nil
+}
+
+// goesOn records that the model writes: when its call before ended without asking for a tool, that was an answer, and
+// it goes on because of a message that joined the step.
+func (c *call) goesOn() {
+	c.begin()
+	if c.ended {
+		c.ended = false
+		c.written.Answered()
+	}
 }
 
 // RequestPermission allows only offered tools originating from Duq's MCP server and rejects every other tool (A-12),
@@ -278,6 +447,8 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	allowed := false
 	rt.mu.Lock()
 	if c := rt.call; c != nil && c.session == params.SessionId {
+		c.begin()
+		c.ended = false
 		c.written.ToolCalled()
 		allowed = allowsTool(rt.offer.Tools, params.ToolCall)
 	}
