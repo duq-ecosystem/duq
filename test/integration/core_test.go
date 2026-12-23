@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"maps"
 	"net"
 	"strings"
 	"syscall"
@@ -24,15 +25,10 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_STORE_KEY":        storeKey,
 		"DUQ_MCP_REGISTRY_URL": "http://127.0.0.1:" + closedPort(t),
 	}
-	var env []string
-	for line := range strings.Lines(deploy.EnvExample) {
-		line = strings.TrimSuffix(line, "\n")
-		key, _, ok := strings.Cut(line, "=")
-		if _, set := values[key]; ok && !set && !strings.HasPrefix(line, "#") {
-			env = append(env, line)
-		}
-	}
-	for key, value := range values {
+	vars := deploy.Variables(deploy.EnvExample)
+	maps.Copy(vars, values)
+	env := make([]string, 0, len(vars))
+	for key, value := range vars {
 		env = append(env, key+"="+value)
 	}
 	return env

@@ -172,7 +172,7 @@ func installer(t *testing.T, existing, env map[string]string, answers string, ou
 // installation returns the variables of an installation on the engine named engine, paired in chat, whose other
 // variables differ from .env.example.
 func installation(engine string) map[string]string {
-	values := parse(deploy.EnvExample)
+	values := deploy.Variables(deploy.EnvExample)
 	values["DUQ_DEFAULT_CHANNEL"] = chat
 	values["DUQ_POSTGRES_PASSWORD"] = "password"
 	values["DUQ_STORE_KEY"] = strings.Repeat("0123456789abcdef", 4)
@@ -188,16 +188,7 @@ func installation(engine string) map[string]string {
 // writeEnv writes values into the .env of dir, in the lines of .env.example.
 func writeEnv(t *testing.T, dir string, values map[string]string) {
 	t.Helper()
-	var text strings.Builder
-	for line := range strings.Lines(deploy.EnvExample) {
-		key, _, isVariable := strings.Cut(line, "=")
-		if !isVariable || strings.HasPrefix(line, "#") {
-			text.WriteString(line)
-			continue
-		}
-		text.WriteString(key + "=" + values[key] + "\n")
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(text.String()), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(deploy.Env(values)), 0o600); err != nil {
 		t.Fatalf("WriteFile(.env) = %v; want nil", err)
 	}
 }
@@ -209,18 +200,7 @@ func env(t *testing.T, dir string) map[string]string {
 	if err != nil {
 		t.Fatalf("ReadFile(.env) = %v; want the variables", err)
 	}
-	return parse(string(data))
-}
-
-// parse returns the variables of the KEY=value lines of text.
-func parse(text string) map[string]string {
-	vars := map[string]string{}
-	for line := range strings.Lines(text) {
-		if key, value, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "="); ok && !strings.HasPrefix(line, "#") {
-			vars[key] = value
-		}
-	}
-	return vars
+	return deploy.Variables(string(data))
 }
 
 // with returns values with the variables of changes.
