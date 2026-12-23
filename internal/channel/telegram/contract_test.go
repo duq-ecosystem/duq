@@ -17,6 +17,7 @@ import (
 )
 
 // Pipeline: The registered channel adapters keep the contract.
+// Pipeline: The channel Recovery contract signals once after a failed poll.
 func TestPipelineTheChannelKeepsTheContractOfThePort(t *testing.T) {
 	t.Parallel()
 	channeltest.Contract(t, func(t *testing.T) (channel.Channel, channeltest.Platform) {

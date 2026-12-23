@@ -344,6 +344,7 @@ func TestPipelineTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
 }
 
 // Pipeline: Claude uses distinct MCP config files per slot.
+// Pipeline: Non-default slot writes mcp-cheap.json.
 func TestSlotIsolatesMCPConfigPath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

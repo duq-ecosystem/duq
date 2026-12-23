@@ -133,6 +133,7 @@ func TestGateViewKeepsToolsContract(t *testing.T) {
 	})
 }
 
+// Pipeline: An approved call of an unread group reads only that group.
 func TestGateWrapsGroupHeldAndReadToolsAndExecuteApprovedReadsOnlyTargetGroup(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()

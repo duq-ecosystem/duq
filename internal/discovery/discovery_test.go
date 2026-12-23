@@ -106,6 +106,7 @@ func TestTheDescriptionListsTheServersWithTheirTools(t *testing.T) {
 	}
 }
 
+// Pipeline: An unread server is named without asking it.
 func TestAnUnreadServerIsNamedWithoutAskingIt(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -254,6 +255,7 @@ func TestASearchCutsALongDescription(t *testing.T) {
 	}
 }
 
+// Pipeline: A search targeting one server reads only that server.
 func TestASearchTargetingOneServerReadsOnlyThatServerAndUnknownServerNamesGroups(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -279,6 +281,7 @@ func TestASearchTargetingOneServerReadsOnlyThatServerAndUnknownServerNamesGroups
 	}
 }
 
+// Pipeline: A search reports servers that failed to answer.
 func TestASearchWithoutServerReadsAllGroupsSideBySideAndReportsFailures(t *testing.T) {
 	t.Parallel()
 	aStarted, bStarted := make(chan struct{}), make(chan struct{})

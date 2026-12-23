@@ -41,25 +41,6 @@ logs nothing.
 - **THEN** `Run` returns nil, the journal holds none of `answer.delivered`, `answer.undelivered` and
   `send.failed` of that turn, and the log holds no `answer not delivered`
 
-### Requirement: A failed send is never sent again
-After a `send.failed` the core SHALL send neither the message that failed nor the messages after it: not when an
-input arrives, not after a start. A finished turn without `send.failed`, whose send was never tried or was cut short by
-the core's stop, SHALL be sent after the start as before: that is its first send.
-
-#### Scenario: Pipeline: No model call and no send follow a failed send
-- **GIVEN** an agent whose channel fails the send of the answer to `one` once with an error that is not
-  `channel.ErrRefused`, and sends after it succeed
-- **WHEN** the owner sends `one`
-- **THEN** the channel was asked to send the answer to `one` once, the engine was called a second time with the failure
-  notice, and its new answer was sent to the owner
-
-#### Scenario: Pipeline: A Turn failed text that cannot be sent closes its turn
-- **GIVEN** an agent whose engine fails the step of `one` with `X`, and whose channel fails the send of `Turn failed: X`
-  with `E` and succeeds afterwards
-- **WHEN** the owner sends `one`
-- **THEN** the channel was sent `Turn failed: X` once, the journal of `one` ends with `turn.finished` holding
-  `{"error":"X"}` and `send.failed` holding `{"error":"E"}`, and the engine is called again for the failure
-
 ### Requirement: A reply of the core that cannot be sent is logged
 A failed core reply (`reply not sent`) SHALL be logged. A stranger's failed reply starts no turn and stores nothing. A
 failed owner `Only text messages are supported.` reply SHALL append `input.received` (`notice`, origin
@@ -193,3 +174,28 @@ exits.
 - **GIVEN** a journal ending with `send.failed`
 - **WHEN** the first agent starts and runs, and then a second agent starts and runs
 - **THEN** the first agent makes one failure turn, and the second makes none
+
+### Requirement: The core itself never sends a failed send again
+After a `send.failed` the core SHALL send neither the message that failed nor the messages after it: not when an
+input arrives, not after a start. A finished turn without `send.failed`, whose send was never tried or was cut short by
+the core's stop, SHALL be sent after the start as before: that is its first send.
+
+#### Scenario: Pipeline: The core itself sends nothing again after a failed send
+- **GIVEN** an agent whose channel fails the send of the answer to `one` once with an error that is not
+  `channel.ErrRefused`, and sends after it succeed
+- **WHEN** the owner sends `one`
+- **THEN** the channel was asked to send the answer to `one` once, the engine was called a second time with the failure
+  notice, and its new answer was sent to the owner
+
+#### Scenario: Pipeline: A Turn failed text that cannot be sent closes its turn
+- **GIVEN** an agent whose engine fails the step of `one` with `X`, and whose channel fails the send of `Turn failed: X`
+  with `E` and succeeds afterwards
+- **WHEN** the owner sends `one`
+- **THEN** the channel was sent `Turn failed: X` once, the journal of `one` ends with `turn.finished` holding
+  `{"error":"X"}` and `send.failed` holding `{"error":"E"}`, and the engine is called again for the failure
+
+## REMOVED Requirements
+
+### Requirement: A failed send is never sent again
+**Reason**: Replaced with updated rule where the core itself sends nothing again while the model is called for the failure.
+**Migration**: None.

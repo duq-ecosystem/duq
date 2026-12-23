@@ -114,6 +114,7 @@ func Contract(t *testing.T, open func(t *testing.T) journal.Journal) {
 			}
 
 			// Newest first with limit 2.
+			// Pipeline: Turns returns turns newest first and by single turn.
 			page1, err := rec.Turns(t.Context(), journal.Query{Limit: 2})
 			if err != nil || len(page1) != 2 {
 				t.Fatalf("Turns(Limit: 2) = %+v, %v; want 2 turns, nil", page1, err)

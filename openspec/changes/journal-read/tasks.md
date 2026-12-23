@@ -9,3 +9,7 @@
 - [x] Implement `NewLookback` and `failureOf` in `internal/agent/lookback.go` with unit tests for all 12 pipeline scenarios and the failure table.
 - [x] Wire `DUQ_JOURNAL_TURNS`, `DUQ_JOURNAL_TEXT_LIMIT`, `DUQ_JOURNAL_RESULT_LIMIT` and `journal` tool in `deploy/.env.example`, `deploy/compose.yaml`, `cmd/duq/core.go`, `cmd/duq/outside.go`, and tests.
 - [x] Run unit tests, Postgres integration tests, linter, OpenSpec strict validation, and coverage check; open PR and wait for CI.
+
+## Production verification
+
+- [ ] Duq looks back at its own journal in chat
