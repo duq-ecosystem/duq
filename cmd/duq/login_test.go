@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -127,6 +129,43 @@ func TestTheStatusOfAKeptSignInAsksNoProvider(t *testing.T) {
 			r := runCoreWith(t, inMemory(identitytest.New(), store), "rev", env, "login", "--accepted")
 			if r.code != 2 || !strings.Contains(r.stderr, "no route to the server") {
 				t.Errorf("duq login --accepted of %s with a kept key left %+v; want 2 and the error of the request to the provider", name, r)
+			}
+		})
+	}
+}
+
+// refusingTransport is an HTTP transport to a provider that refuses every key.
+type refusingTransport struct{}
+
+func (refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header), Body: http.NoBody}, nil
+}
+
+// Pipeline: A kept key the provider refuses is kept and not accepted. Each adapter without a runtime that keeps what
+// its sign-in obtains has a key in the store, and a provider that refuses it.
+func TestAKeptKeyTheProviderRefusesIsKeptAndNotAccepted(t *testing.T) {
+	t.Parallel()
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if adapter.Runtime || !adapter.Credentials {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := secretstest.New()
+			if err := store.Put(t.Context(), secrets.Engine(name), "revoked"); err != nil {
+				t.Fatal(err)
+			}
+			open := inMemory(identitytest.New(), store)
+			open.transport = refusingTransport{}
+			env := with(with(coreEnvironment(t), "DUQ_ENGINE", name), "DUQ_ENGINE_URL", "http://provider.invalid")
+			for flag, want := range map[string]ran{"--accepted": {code: programs.StatusNo}, "--status": {}} {
+				if r := runCoreWith(t, open, "rev", env, "login", flag); r != want {
+					t.Errorf("duq login %s of %s with a revoked key left %+v; want %+v", flag, name, r, want)
+				}
 			}
 		})
 	}

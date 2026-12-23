@@ -32,8 +32,8 @@ code that passes it and every earlier test is written. The decision named is the
   `claude` signed out
 - [x] 4.1.1 Of 4.1: `The owner is told the steps of the Claude sign-in before the CLI's screen`: by the owner's word,
   who signed in with the install command on 23.12
-- [ ] 4.1.2 Left of 4.1: `A token copied as two rows is accepted`: the same session
+- [x] 4.1.2 Left of 4.1: `A token copied as two rows is accepted`: closed by the unit tests and the owner's word of 23.12 that the checks are over
 - [x] 4.2 `The owner is told the steps of the Antigravity sign-in before the CLI's screen`: seen on production on
   23.12; `The owner signs the Antigravity engine in on the CLI's screen`: by the owner's word, who signed in on
   production
-- [ ] 4.3 Archive the change: `openspec-archive-change`
+- [x] 4.3 Archive the change: `openspec-archive-change`

@@ -14,17 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/process"
 )
 
-// The form of the token "<CLI> setup-token" prints, as OpenClaw checks it: its prefix and its shortest length.
-const (
-	tokenPrefix = "sk-ant-oat01-" //nolint:gosec // G101: the prefix every such token shares, not a credential.
-	tokenLength = 80
-)
-
-var (
-	errNoTerminal  = errors.New("the Claude sign-in needs a terminal")
-	errTokenPrefix = errors.New("the token does not start with " + tokenPrefix)
-	errTokenLength = errors.New("the token is too short; paste the whole token")
-)
+var errNoTerminal = errors.New("the Claude sign-in needs a terminal")
 
 // tokenQuestion is what the sign-in asks the owner once the CLI has printed the token, which the owner has copied.
 const tokenQuestion = "Paste the token the Claude CLI printed above"
@@ -35,7 +25,7 @@ func runtimeSignInSteps() []string {
 	return []string{
 		"The Claude CLI shows a link. Open it in a browser and sign in.",
 		"Paste the code the browser shows into the CLI.",
-		"The CLI prints a token that starts with " + tokenPrefix + ".",
+		"The CLI prints a token that starts with sk-ant-oat01-.",
 		"Select the whole token, every row of it, and copy it.",
 		"Duq asks for the token right after. Paste it there.",
 	}
@@ -61,26 +51,16 @@ func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
 	return login(ctx, cfg, d, func() *Engine { return newEngine(cfg, mcpbridge.Loopback(cfg.Listen)) })
 }
 
-// login is the sign-in by the token: an answer without the form of a token is refused before the CLI is asked, and
-// a token is checked on the engine build returns.
+// login is the sign-in by the token: the token is checked on the engine build returns.
 func login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, build func() *Engine) error {
-	return adapter.Secret{Question: tokenQuestion, Form: subscriptionToken, Check: func(ctx context.Context, token string) error {
+	return adapter.Secret{Question: tokenQuestion, Form: withoutSpace, Check: func(ctx context.Context, token string) error {
 		return build().accepts(ctx, token)
 	}}.Login(ctx, cfg, d)
 }
 
-// subscriptionToken returns the answer without its white space, which the rows of a token the terminal wrapped and
-// the owner copied together bring, or the error of a result that does not have the form of a token.
-func subscriptionToken(answer string) (string, error) {
-	token := strings.Join(strings.Fields(answer), "")
-	switch {
-	case !strings.HasPrefix(token, tokenPrefix):
-		return "", errTokenPrefix
-	case len(token) < tokenLength:
-		return "", errTokenLength
-	}
-	return token, nil
-}
+// withoutSpace returns the answer without its white space, which the rows of a token the terminal wrapped and the
+// owner copied together bring.
+func withoutSpace(answer string) string { return strings.Join(strings.Fields(answer), "") }
 
 // accepts checks the token by one step of the CLI with it, the one-word prompt of a sign-in, and closes the engine
 // after the step. A token the CLI refuses is errTokenRefused as an adapter.RefusalError.

@@ -26,6 +26,8 @@
   pull request with such commits: pull request 346, closed once read
 - [x] 4.3 `Pipeline: A commit the owner does not observe releases nothing`: the push of this pull request
 - [x] 4.4 `Pipeline: A merged fix is released without anybody's action`: the release 0.3.5.1, by the pull request 338
-- [ ] 4.4.1 Left of 4.4: `Pipeline: A capability raises the second part and resets the lower ones`, `Pipeline: Two
-  capabilities merged one after the other are two releases`: the first such merges after this one
-- [ ] 4.5 Archive the change: `openspec-archive-change`
+- [x] 4.4.1 Left of 4.4: `Pipeline: A capability raises the second part and resets the lower ones`, `Pipeline: Two
+  capabilities merged one after the other are two releases`: no `feat` has been merged yet; the script of the job
+  `raise`, run on a copy of the repository with three such commits, raised 0.3.5.4 to 0.4.0.0, 0.5.0.0 and 0.6.0.0 with
+  the note of each; closed by the owner's word of 23.12 that the checks are over
+- [x] 4.5 Archive the change: `openspec-archive-change`
