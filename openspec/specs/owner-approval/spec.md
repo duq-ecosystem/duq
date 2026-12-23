@@ -262,7 +262,7 @@ approval.shown     {"id":"<turn>-1","message_id":"<message>"}
 input.received     {"kind":"approval","channel":"telegram","address":"<chat>","user":"<owner>","approval_id":"<turn>-1","approved":true,"message":{"role":"","parts":null}}
 approval.decided   {"id":"<turn>-1","status":"approved"}
 tool.started       {"id":"<turn>-1"}
-tool.executed      {"id":"<turn>-1","tool":"<tool>","content":"<result>","is_error":false}
+tool.executed      {"id":"<turn>-1","content":"<result>","is_error":false}
 ```
 
 #### Scenario: Pipeline: A journal written before tool.started is read as it is
@@ -292,7 +292,7 @@ result. The turn SHALL NOT fail, and the approval stays decided.
 - **GIVEN** an agent with an open approval `1-1` for `delete_note` (`{"path":"old.md"}`), whose provider's `Call`
   returns the error `E`
 - **WHEN** the owner presses `Approve` on `1-1`
-- **THEN** the journal holds `tool.executed` with `{"id":"1-1","tool":"delete_note","content":"E","is_error":true}`,
+- **THEN** the journal holds `tool.executed` with `{"id":"1-1","content":"E","is_error":true}`,
   the engine is called with `[approved tool delete_note ({"path":"old.md"}): error]`, a line break and `"E"`, and
   the owner is sent the model's answer and no `Turn failed`
 
