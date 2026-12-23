@@ -507,34 +507,6 @@ connectors SHALL have at most five methods.
 - **WHEN** two sessions of one server find their token expired
 - **THEN** the first renews it and keeps the grant, and the second takes the kept grant
 
-### Requirement: The callback of a sign-in is the HTTP adapter's
-
-The inbound HTTP adapter SHALL read the callback of a sign-in and answer the browser. The sign-ins SHALL hold no
-HTTP. The adapter SHALL give the sign-ins the `error` and the `error_description` of the query as they were sent,
-and SHALL write neither into its answer.
-
-#### Scenario: Pipeline: The callback answers the browser as before
-
-- **WHEN** the public listener receives a callback with a known state and a code, with a known state and an error,
-  and with an unknown state
-- **THEN** it answers 200 `Signed in. Return to the chat with Duq.`, 200
-  `Not signed in. Return to the chat with Duq.` whatever the error and its description, and 404
-  `This sign-in link is no longer good. Ask Duq to connect the server again.`
-
-#### Scenario: Pipeline: The callback gives the sign-ins the error and its description unchanged
-
-- **WHEN** the public listener receives a callback with a known state, `error=invalid_grant` and
-  `error_description=Invalid code: this code has already been used`
-- **THEN** the sign-ins are refused that state with the code `invalid_grant` and the description
-  `Invalid code: this code has already been used`
-
-#### Scenario: The owner manages and uses the connected servers as before
-
-- **WHEN** the owner sends `/connectors`, asks for a tool of a server connected by a sign-in and approves its card,
-  asks Duq to search the catalogue for a word, and asks Duq to switch a tool of a connector off and on again
-- **THEN** the connectors are listed, the tool's answer follows the approval, servers of the registry are named, and
-  the tool's state changes after each approval
-
 ### Requirement: Every package has an import rule
 
 Every Go package of this repository outside `internal/gen` and the tests' packages SHALL be matched by a strict
@@ -1091,30 +1063,6 @@ no library declares it. The packages of the capability SHALL read no variable of
 - **WHEN** the linter checks a file of `internal/agent` that imports `github.com/jackc/pgx/v5`
 - **THEN** it fails
 
-### Requirement: The installer is an application with ports
-
-`internal/install` SHALL import no adapter, no adapter registry, `os/exec` and `net/http`; it SHALL reach the
-terminal and Docker Compose through the ports `Screen` and `Stack` it declares. `cmd/duq` SHALL hold no use case of
-the installation: a channel's credential, a node's key and the sign-in loop are the package `internal/provision`.
-
-#### Scenario: Pipeline: The installer may not start a program
-
-- **WHEN** a file of `internal/install` imports `os/exec`, `net/http`, `internal/engine/registry` or
-  `internal/channel/registry`
-- **THEN** the linter refuses it
-
-#### Scenario: Pipeline: The answers of the public address do not depend on their order
-
-- **WHEN** the installer is asked for `DUQ_PUBLIC_EDGE` before `DUQ_PUBLIC_URL`, and in another run after it, with
-  the same answers typed
-- **THEN** both runs write the same two values, and each question is printed once
-
-#### Scenario: The installer installs as before
-
-- **WHEN** the install command of `README.md` is run on a clean machine with the engine of a vendor's runtime, and
-  then `/engine` switches to another engine and back
-- **THEN** every question, line and result is as before the change, and Duq answers the owner after each step
-
 ### Requirement: The core's composition root demands only what it uses
 
 The core SHALL demand of its environment only the variables its engine uses.
@@ -1348,3 +1296,39 @@ but for emptiness, and `docs/architecture.md` `A-11` SHALL say so.
 - **WHEN** the owner sends a second message
 - **THEN** the second step's request holds the session `kept`, and the journal's `model.replied` of the first turn
   holds `"session":"kept"`
+
+### Requirement: The callback of a sign-in is the hub's
+
+The redirect address of every installation SHALL be the project's hub's `GET /oauth/callback`, a system outside
+this repository, which hands the query to the installation's wait as it was sent. The core SHALL serve no callback
+and hold no HTTP of a sign-in; the manager's sign-ins SHALL take the outcome through the port `connectors.Return`
+only, which `internal/connectors/hub` implements over HTTP.
+
+#### Scenario: Pipeline: The core has no route of a sign-in
+- **WHEN** the handler `Core` is asked `GET /oauth/callback` and `GET /oauth/client.json`
+- **THEN** each answer is 404
+
+#### Scenario: The owner uses the servers connected through the hub as before
+- **WHEN** the owner sends `/connectors`, asks for a tool of a server connected by a sign-in through the hub and
+  approves its card, and asks Duq to switch a tool of that connector off and on again
+- **THEN** the connectors are listed, the tool's answer follows the approval, and the tool's state changes after
+  each approval
+
+### Requirement: The installer is an application with its ports
+
+`internal/install` SHALL import no adapter, no adapter registry, `os/exec` and `net/http`; it SHALL reach the
+terminal and Docker Compose through the ports `Screen` and `Stack` it declares. `cmd/duq` SHALL hold no use case of
+the installation: a channel's credential, a node's key and the sign-in loop are the package `internal/provision`.
+
+#### Scenario: Pipeline: The installer may start no program
+
+- **WHEN** a file of `internal/install` imports `os/exec`, `net/http`, `internal/engine/registry` or
+  `internal/channel/registry`
+- **THEN** the linter refuses it
+
+#### Scenario: The installer installs as before without an address
+
+- **WHEN** the install command of `README.md` is run on a clean machine with the engine of a vendor's runtime, and
+  then `/engine` switches to another engine and back
+- **THEN** every question, line and result is as before the change but those of a public address, which are gone,
+  and Duq answers the owner after each step

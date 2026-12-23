@@ -12,8 +12,8 @@ spec states what that command does and what the owner sees.
 
 `duq install` SHALL write `compose.yaml` and `.env` into the install directory. `.env` holds exactly the variables of
 `.env.example`, in its order. A value is, in this order: for `DUQ_IMAGE` and `DUQ_ENGINE`, the installer's
-environment; the existing `.env`; the environment; what the installer finds out; `.env.example`. `COMPOSE_PROFILES`
-and `DUQ_PUBLIC_HOST` are computed on every run. `DUQ_STORE_KEY` and `DUQ_POSTGRES_PASSWORD` are generated once.
+environment; the existing `.env`; the environment; what the installer finds out; `.env.example`. `COMPOSE_PROFILES` is
+computed on every run. `DUQ_STORE_KEY` and `DUQ_POSTGRES_PASSWORD` are generated once.
 `.env` SHALL hold no credential of a channel.
 
 #### Scenario: Existing configuration is kept
@@ -326,9 +326,8 @@ braille spinner.
 ### Requirement: Without a terminal the installer prints plain lines
 
 When its standard input or its standard output is not a terminal, the installer SHALL print each choice as the lines
-`<n>) <option>` and `<question> [1-<n>]: ` (`Channel`, `Engine`, `Does Duq serve this address itself?`), the prompt
-of the channel's credential and of the public address, the line of a refused answer, the forwarding line of the
-public address, the output of every command it runs as that command prints it, and the closing line
+`<n>) <option>` and `<question> [1-<n>]: ` (`Channel`, `Engine`), the prompt of the channel's credential, the line of
+a refused answer, the output of every command it runs as that command prints it, and the closing line
 `Duq is installed.`, and nothing else of its own.
 
 #### Scenario: Pipeline: Plain questions are lines
@@ -433,45 +432,6 @@ that installs it. It SHALL NOT install a runtime.
 - **WHEN** `duq switch` runs with no argument, and with two
 - **THEN** each exits with the status 2 and prints `usage: duq switch <engine>`
 
-### Requirement: The installer asks for the public address
-
-After the engine's questions the installer SHALL ask `Public address of Duq` unless `.env` holds an address, and
-keep the answer as `DUQ_PUBLIC_URL`. The answer may be empty, and input that has ended SHALL be an empty answer; any
-other answer than `https://<host>` without a path SHALL be asked for again. For an address the installer SHALL ask
-`Does Duq serve this address itself?` and keep the answer as `DUQ_PUBLIC_EDGE`, `true` or `false`.
-
-#### Scenario: The owner gives the installation its address
-- **WHEN** the owner runs the install command on production and gives the installation's domain
-- **THEN** `.env` holds `DUQ_PUBLIC_URL` with that address, and the stack is up
-
-#### Scenario: Pipeline: An empty address asks nothing more
-- **WHEN** the owner leaves `Public address of Duq` empty
-- **THEN** `.env` holds `DUQ_PUBLIC_URL=` and `DUQ_PUBLIC_EDGE=false`, and the second question is not asked
-
-#### Scenario: Pipeline: A deployment asks nobody and keeps the installation without an address
-- **GIVEN** an installation whose `.env` has no `DUQ_PUBLIC_URL`
-- **WHEN** the installer runs with no input, as a deployment runs it
-- **THEN** it ends without an error, and `.env` holds `DUQ_PUBLIC_URL=` and `DUQ_PUBLIC_EDGE=false`
-
-#### Scenario: Pipeline: An installation without an address is asked at the next run
-- **GIVEN** an installation whose `.env` holds `DUQ_PUBLIC_URL=`
-- **WHEN** the owner runs the installer and answers `https://duq.example`, then that Duq does not serve it
-- **THEN** `.env` holds `DUQ_PUBLIC_URL=https://duq.example`, and no other question was asked
-
-#### Scenario: Pipeline: An installation with an address is not asked
-- **GIVEN** an installation whose `.env` holds `DUQ_PUBLIC_URL=https://duq.example` and `DUQ_PUBLIC_EDGE=true`
-- **WHEN** the installer runs
-- **THEN** neither question is asked
-
-#### Scenario: Pipeline: A choice that is neither true nor false stops the installer
-- **GIVEN** `.env` with `DUQ_PUBLIC_EDGE=yes`
-- **WHEN** the installer or `duq switch` runs
-- **THEN** it fails and names `DUQ_PUBLIC_EDGE`
-
-#### Scenario: Pipeline: An address that is not one is asked for again
-- **WHEN** the owner answers `duq.example`, then `https://duq.example/x`, then `https://duq.example`
-- **THEN** the question is asked three times, and `.env` holds `DUQ_PUBLIC_URL=https://duq.example`
-
 ### Requirement: One install command sets Duq up, verified on the stack
 
 `README.md` SHALL state one install command. It runs `install.sh`, which SHALL refuse to run without root rights or
@@ -493,33 +453,6 @@ node connected, the owner greeted. On success `install.sh` SHALL print nothing o
 #### Scenario: Install script refuses a machine without Docker
 - **WHEN** `install.sh` is run where no `docker` program is found
 - **THEN** it exits with a non-zero status and prints `install: Docker with the Compose plugin is required`
-
-### Requirement: Duq serves its public address itself, or the owner's web server does
-With `DUQ_PUBLIC_EDGE=true` the stack SHALL run the service `edge`, Caddy, which listens on the ports 80 and 443,
-obtains the certificate of the address's host and forwards every request to the core's public port. With `false`
-the stack SHALL run no such service, and the installer SHALL print
-`Forward https://<host>/oauth/ to http://127.0.0.1:<DUQ_PUBLIC_PORT>`. `duq switch` SHALL keep the choice.
-
-#### Scenario: Pipeline: The installer puts the edge in the profiles when Duq serves the address
-- **GIVEN** `.env` with `DUQ_ENGINE=antigravity`, `DUQ_PUBLIC_URL=https://duq.example` and `DUQ_PUBLIC_EDGE=true`
-- **WHEN** the installer writes the configuration
-- **THEN** `COMPOSE_PROFILES` is `runtime,edge` and `DUQ_PUBLIC_HOST` is `duq.example`
-
-#### Scenario: The edge serves the public address
-- **GIVEN** the production installation, whose owner answered that Duq serves its public address
-- **WHEN** `https://<the production domain>/oauth/client.json` is requested from another machine
-- **THEN** the service `edge` of the stack listens on the ports 80 and 443, and the answer is Duq's client document
-  over the certificate of that domain
-
-#### Scenario: Pipeline: The owner's web server is told where to forward
-- **WHEN** the owner gives `https://duq.example` and answers that Duq does not serve it
-- **THEN** the installer prints `Forward https://duq.example/oauth/ to http://127.0.0.1:8081`, and
-  `COMPOSE_PROFILES` has no `edge`
-
-#### Scenario: Pipeline: A switch of the engine keeps the edge
-- **GIVEN** an installation with `DUQ_PUBLIC_EDGE=true` on the engine `native`
-- **WHEN** `duq switch antigravity` runs
-- **THEN** `COMPOSE_PROFILES` is `runtime,edge`
 
 ### Requirement: The installer gives the channel's credential to the store of secrets
 
@@ -624,7 +557,7 @@ on a line of its own.
 The capability SHALL be built of: `internal/install`, the use cases; `internal/install/screen`, the terminal, and
 `screentest`, the emulated terminal its tests and `test/compose` read; `internal/install/compose`, what the
 installer does outside its process; `internal/provision`, what `duq credential`, `duq node` and `duq login` do;
-`internal/publicaddress`; `deploy`, the two embedded files; and `scripts/install.sh`. `cmd/duq` wires them.
+`deploy`, the two embedded files; and `scripts/install.sh`. `cmd/duq` wires them.
 
 #### Scenario: Pipeline: The linter holds the imports of the packages of install
 - **WHEN** the linter runs over the repository
@@ -634,7 +567,7 @@ installer does outside its process; `internal/provision`, what `duq credential`,
 ### Requirement: The package internal/install
 
 `internal/install` SHALL import the standard library without `os/exec`, `net` and `net/http`, and `deploy`,
-`internal/atomicfile`, `internal/publicaddress`, `internal/engine/adapter`, `internal/channel/adapter`,
+`internal/atomicfile`, `internal/engine/adapter`, `internal/channel/adapter`,
 `internal/nodes` and `internal/secrets`. It SHALL reach the terminal, Docker and the core only through its ports,
 and SHALL read no environment but the lookup it is given. Its importers are `cmd/duq`, `internal/install/screen`
 and `internal/install/compose`.
@@ -669,18 +602,6 @@ environment it is built with and nothing of its own process, and asks the instal
 - **THEN** the commit's `duq install` has ended with a healthy stack and an installed node, and `GET /health` and
   `GET /nodes/<DUQ_NODE_NAME>` report the commit, by the commands this package builds
 
-### Requirement: The packages internal/provision and internal/publicaddress
-
-`internal/provision` SHALL hold the use cases of the commands the installer runs in a container. It SHALL import
-the standard library, `internal/secrets`, `internal/nodes` and `internal/engine/adapter`, and only `cmd/duq` and the
-tests of `internal/engine/native` SHALL import it. `internal/publicaddress` SHALL hold `Valid(address string) bool`
-on the standard library only, for `cmd/duq` and `internal/install`.
-
-#### Scenario: Pipeline: The core does not import the installer for its own configuration
-- **WHEN** the core reads `DUQ_PUBLIC_URL=https://duq.example/x`
-- **THEN** it refuses the value by `publicaddress.Valid`, and no file of `cmd/duq` that runs the core imports
-  `internal/install`
-
 ### Requirement: The package deploy and the install script
 
 The package `deploy` SHALL hold `compose.yaml` and `.env.example` embedded as `Compose` and `EnvExample`, import
@@ -699,25 +620,6 @@ Docker, takes `duq` out of the image into a file beside its place, renames it to
 - **WHEN** the install command of `README.md` is run again
 - **THEN** `<DUQ_DIR>/duq` is another inode than `I`, the directory holds no other file than `compose.yaml`, `.env`,
   `duq` and `duq-node`, and the command ends with `Duq is installed.`
-
-### Requirement: The port Screen of the installer
-
-`internal/install` SHALL declare `Screen`: `Dialogue` (`Header`, `Choose`, `Ask`, `Tell`, `Done`) and `Steps`
-(`Step`). A question interrupted by Ctrl-C SHALL return `ErrInterrupted`; one of a plain screen whose input ended,
-`ErrNoAnswer`. A problem a check returns SHALL ask again with the problem shown; an error of a check ends the
-question with it. `Step` SHALL return its work's error, and after a cancelled context the context's error once the
-work has returned.
-
-#### Scenario: Pipeline: A question whose check fails ends with the error of the check
-- **GIVEN** the plain screen and the styled screen
-- **WHEN** a question is answered and its check returns an error
-- **THEN** the question returns that error and is not asked again
-
-#### Scenario: Pipeline: The forwarding line is told through the screen
-- **WHEN** the owner gives `https://duq.example` to an installer on a screen in memory and answers that Duq does not
-  serve it
-- **THEN** the screen was told `Forward https://duq.example/oauth/ to http://127.0.0.1:8081` by `Tell`, and the
-  installer wrote nothing to a stream of its own
 
 ### Requirement: The screens of the pairing and of a sign-in
 
@@ -772,9 +674,8 @@ secrets only: `DUQ_POSTGRES_PASSWORD`, `DUQ_STORE_KEY`, `DUQ_NODE_KEY`. `duq cre
 
 Of `.env` the installer SHALL decide: `DUQ_POSTGRES_PASSWORD`, `DUQ_STORE_KEY` and `DUQ_NODE_KEY` (32, 64 and 64
 generated hexadecimal digits); `DUQ_DEFAULT_CHANNEL` and `DUQ_ENGINE` (an adapter's name; another stops it, naming
-the variable); `DUQ_ENGINE_URL`; `DUQ_ENGINE_RUNTIME` (an executable file, or `/dev/null`); `COMPOSE_PROFILES`;
-`DUQ_PUBLIC_URL` (empty or `https://<host>`); `DUQ_PUBLIC_HOST`; `DUQ_PUBLIC_EDGE` (`true` or `false`; another
-stops it). No variable has a default in code.
+the variable); `DUQ_ENGINE_URL`; `DUQ_ENGINE_RUNTIME` (an executable file, or `/dev/null`); `COMPOSE_PROFILES`, `runtime` for an engine with a
+runtime and empty otherwise. No variable has a default in code.
 
 #### Scenario: Pipeline: A default channel that is no adapter stops the installer
 - **GIVEN** `.env` with `DUQ_DEFAULT_CHANNEL=pigeon`, which no channel adapter is named
@@ -1017,3 +918,71 @@ error naming the path.
 - **THEN** without a credential the status answers no and the core ends with
   `duq: the channel <name> has no credential; run the install command on the server`; with one the status asks the
   platform about it and the core builds its channel from it
+
+### Requirement: The install command asks nothing about an address
+
+The installer SHALL ask only: the channel, the channel's credential, the engine when it is not given, the engine's
+sign-in, and the pairing. It SHALL ask, print and keep nothing of a public address, a domain or a port of the
+machine, and SHALL install the same way on a machine without a public address.
+
+#### Scenario: The owner installs Duq on a machine without a public address
+- **GIVEN** a machine the internet cannot reach, with Docker, behind a router that forwards no port to it
+- **WHEN** the owner runs the install command of `README.md` there with the engine `native`
+- **THEN** the owner was asked the channel, the bot's token, the provider's key and to open the pairing link, and
+  nothing else, and Duq greets the owner in Telegram
+
+#### Scenario: Pipeline: The installer asks the questions of the first versions
+- **GIVEN** an empty install directory and an installer on a plain screen in memory
+- **WHEN** it runs and every question is answered
+- **THEN** the questions asked were `Channel`, `Engine`, the channel's credential and the engine's sign-in, in this
+  order, and the screen was told no line that holds `address` or `Forward`
+
+### Requirement: The variables of the public address leave an installation
+
+The installer SHALL write no `DUQ_PUBLIC_URL`, `DUQ_PUBLIC_HOST`, `DUQ_PUBLIC_EDGE` or `DUQ_PUBLIC_PORT` into `.env`:
+an installation that has them loses them at its next run, by the rule that `.env` holds exactly the variables of
+`.env.example`, and keeps every other value. It SHALL start the stack with `--remove-orphans`, so that a container of
+a service `compose.yaml` no longer names is removed.
+
+#### Scenario: Pipeline: The variables of the public address leave .env
+- **GIVEN** an install directory whose `.env` holds every variable of `.env.example`, and
+  `DUQ_PUBLIC_URL=https://duq.example`, `DUQ_PUBLIC_HOST=duq.example`, `DUQ_PUBLIC_EDGE=true` and
+  `DUQ_PUBLIC_PORT=8081`
+- **WHEN** the installer runs with no input
+- **THEN** it asks nothing, `.env` holds none of the four and every other value it held, and the stack was started
+  with `up -d --wait --remove-orphans`
+
+#### Scenario: An upgrade removes the edge of an installation that ran it
+- **GIVEN** an installation whose stack runs the service `edge`
+- **WHEN** the install command of `README.md` is run there again
+- **THEN** no container of `edge` exists, nothing of the stack listens on the ports 80 and 443, and Duq answers the
+  owner's message
+
+### Requirement: The package internal/provision
+
+`internal/provision` SHALL hold the use cases of the commands the installer runs in a container: the status and the
+keeping of a channel's credential, the keeping of a node's key, and the sign-in repeated after a refusal. It SHALL
+import the standard library, `internal/secrets`, `internal/nodes` and `internal/engine/adapter`, and only `cmd/duq`
+and the tests of `internal/engine/native` SHALL import it.
+
+#### Scenario: Pipeline: The core imports nothing of the installer
+- **WHEN** the linter runs over the repository
+- **THEN** no file of `cmd/duq` that runs the core imports `internal/install`, and no package imports
+  `internal/publicaddress`, which does not exist
+
+### Requirement: The port Screen of the installer asks and steps
+
+`internal/install` SHALL declare `Screen`: `Dialogue` (`Header`, `Choose`, `Ask`, `Done`) and `Steps` (`Step`). A
+question interrupted by Ctrl-C SHALL return `ErrInterrupted`; one of a plain screen whose input ended,
+`ErrNoAnswer`. A problem a check returns SHALL ask again with the problem shown; an error of a check ends the
+question with it. `Step` SHALL return its work's error, and after a cancelled context the context's error once the
+work has returned.
+
+#### Scenario: Pipeline: A question whose check fails ends with its check's error
+- **GIVEN** the plain screen and the styled screen
+- **WHEN** a question is answered and its check returns an error
+- **THEN** the question returns that error and is not asked again
+
+#### Scenario: Pipeline: The installer writes nothing past its screen
+- **WHEN** an installer on a screen in memory runs to its end
+- **THEN** every line it showed went through the screen, and it wrote nothing to a stream of its own
