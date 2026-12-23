@@ -313,9 +313,9 @@ func TestPipelineNoPrefixOfAnAnswerDraftsAnUnfinishedConstruct(t *testing.T) {
 		"Run:\n\n```go\nfmt.Println(1)\n\nfmt.Println(2)\n```\n\nDone",
 		"| a | b |\n|:--|--:|\n| 1 | 2 |\n\n<details open><summary>S</summary>\n\nText[^1]\n\n</details>",
 	} {
-		final := hardBreaks(answer)
+		final := sent(t, answer)[0]
 		for end := 1; end <= len(answer); end++ {
-			got := richDraft(channel.Draft{Text: answer[:end]})
+			got := draftOf(t, channel.Draft{Text: answer[:end]})
 			same := 0
 			for same < len(got) && same < len(final) && got[same] == final[same] {
 				same++

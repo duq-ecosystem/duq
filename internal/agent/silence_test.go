@@ -1,10 +1,15 @@
 package agent
 
 import (
+	"slices"
 	"testing"
+	"testing/synctest"
+
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 )
 
-func TestVisible(t *testing.T) {
+func TestTheOwnerIsSentWhatIsVisibleOfAnAnswer(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, answer, text string
@@ -32,10 +37,21 @@ func TestVisible(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			text, sent := visible(c.answer, false)
-			if text != c.text || sent != c.sent {
-				t.Errorf("visible(%q, false) = %q, %v; want %q, %v", c.answer, text, sent, c.text, c.sent)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
+				p := parts(t, ch.Approvals())
+				p.Engine = enginetest.New(enginetest.Answer(c.answer))
+
+				serve(t, p, ch, message("7", "hello"))
+
+				var want []string
+				if c.sent {
+					want = []string{"send 4242: " + c.text}
+				}
+				if got := ch.Calls(); !slices.Equal(got, want) {
+					t.Errorf("the channel %s was called %q for the answer %q; want %q", ch.Name(), got, c.answer, want)
+				}
+			})
 		})
 	}
 }
