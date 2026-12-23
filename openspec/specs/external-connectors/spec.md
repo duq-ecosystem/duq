@@ -317,12 +317,14 @@ another one of them but `internal/connectors`.
 
 ### Requirement: The port connectors.Store
 
-`connectors.Store` SHALL keep the connectors, and nothing a server says of a tool. `Add`, `Get`, `Remove` and
-`SetSignIn` are as `connector-identified` left them. `List` returns all by name, each with the owner's decisions
-about its tools by the tool's name, as one read.
+`connectors.Store` SHALL keep the connectors, and nothing a server says of a tool. `Add`, `Get` and `SetSignIn` are
+as `connector-identified` left them. `Remove` deletes the connector given with the decisions about its tools and
+with the secrets the store of secrets keeps for its identity, as one change; one that is gone is no error. `List`
+returns all by name, each with the owner's decisions about its tools by the tool's name, as one read.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract in memory
-- **WHEN** the contract suite of `connectorstest` runs against the store in memory
+- **WHEN** the contract suite of `connectorstest` runs against the store in memory and the store of secrets it
+  offers
 - **THEN** every case passes: a connector added is returned with an identity and read back with it, not connected,
   a taken name returns the first connector as it was, the list is by name with the decisions of each connector, a
   removed connector is `ErrNotFound` by its name and its removal again is no error, a connector added under the
@@ -330,9 +332,17 @@ about its tools by the tool's name, as one read.
   connector added with a link is kept without it, a link set is returned and listed until it is set to none, a
   second link set while one is held returns the first and leaves it held, a link set for a removed connector is
   `ErrNotFound` and leaves the connector kept under its name without one, a connector marked connected is listed
-  connected with no link, a state set for names is listed for each, a state set again replaces the first, and a
+  connected with no link, a state set for names is listed for each, a state set again replaces the first, a
   mark and a state set for a removed connector are `ErrNotFound` and leave the connector kept under its name as it
-  was
+  was, the two secrets of a kept connector each read their own value and deleting one leaves the other, a removed
+  connector leaves neither of its secrets and leaves a secret of another connector and one of no connector as they
+  were, and a secret put for a removed connector is `secrets.ErrNoConnector` and is not kept
+
+#### Scenario: Pipeline: The stores of connectors and of secrets keep their contracts on Postgres
+- **GIVEN** the tables as the migrations leave them
+- **WHEN** the contract suite of `connectorstest` runs against the adapters of Postgres of the two ports on one
+  database, and the contract suite of `secretstest` against the adapter of the store of secrets
+- **THEN** every case of both passes
 
 ### Requirement: The port connectors.Servers
 
@@ -481,7 +491,7 @@ secrets.
 
 #### Scenario: Pipeline: A store that fails while a failed connection is undone is the request's error
 - **GIVEN** a connector kept and not connected whose server answers 401 and cannot be signed in to, and a store of
-  secrets whose deletions fail
+  connectors whose removals fail
 - **WHEN** it is connected again
 - **THEN** the connection returns the store's error, and no text that begins with `<title> did not sign in: `
 
@@ -661,10 +671,10 @@ whose connector is gone SHALL answer `No MCP server is connected as <name>.`; it
 
 ### Requirement: A secret is kept only for a connector that is kept
 
-A key or a grant SHALL be written only for a connector the store keeps at the write: the write and the removal of a
-connector take one place, in which a write asks the store for its connector first, and a removal deletes the
-secrets, then the connector. A write for a connector that is gone SHALL write nothing and be answered as an action
-whose connector is gone. No secret SHALL be left for a connector that is not kept.
+A key or a grant SHALL be written only for a connector the store keeps at the write, in the one statement that
+writes it: the store of secrets refuses the secret of a connector that is not kept with `secrets.ErrNoConnector`.
+A write for a connector that is gone SHALL write nothing and be answered as an action whose connector is gone. No
+secret SHALL be left for a connector that is not kept: the secrets of a connector are deleted with it.
 
 #### Scenario: Pipeline: A key given while its connector is removed is no key of the next
 - **GIVEN** a connector `srv` that waits for a key, and a store that removes it once it was read
@@ -830,9 +840,9 @@ SHALL delete the server, the owner's decisions about its tools and its secret, a
 
 The manager SHALL return a failure of the core as an error and tell only a failure of the server as text. An
 answered call SHALL be its result whatever the close of its session returns. A removal SHALL end the wait of the
-connector's sign-in, delete its secrets, then its row with the decisions about its tools: two ports no transaction
-spans, in the order that leaves no secret without its connector. A sign-in its removal ended SHALL tell nothing. A
-cut result SHALL be valid UTF-8.
+connector's sign-in, then delete the connector with the decisions about its tools and with its secrets as one
+change of the database: all of it is gone, or none of it. A sign-in its removal ended SHALL tell nothing. A cut
+result SHALL be valid UTF-8.
 
 #### Scenario: Pipeline: A listing fails as the core when the core fails
 
@@ -844,16 +854,10 @@ cut result SHALL be valid UTF-8.
 - **WHEN** the store of connectors fails while a name is checked
 - **THEN** the connection returns the error
 
-#### Scenario: Pipeline: A removal that fails keeps no secret without its connector
-
-- **WHEN** the store of secrets fails at a removal
-- **THEN** the connector is still kept
-
-#### Scenario: Pipeline: A removal that fails after the secrets is finished by the next
-- **GIVEN** a connector `srv` with its two secrets, and a store of connectors whose first deletion fails
-- **WHEN** `srv` is removed twice
-- **THEN** the first removal returns the store's error and leaves `srv` kept with neither secret, and the second
-  answers `<title> is removed.` and leaves no connector `srv`
+#### Scenario: Pipeline: A removal that fails removes nothing
+- **GIVEN** a connector `srv` with its two secrets, and a store of connectors whose removal fails
+- **WHEN** `srv` is removed
+- **THEN** the removal returns the store's error, and `srv` is still kept with both secrets
 
 #### Scenario: Pipeline: A removed connector ends its sign-in silently
 
@@ -864,6 +868,13 @@ cut result SHALL be valid UTF-8.
 
 - **WHEN** the bound of a result falls inside a character of several bytes
 - **THEN** the kept text ends before that character
+
+#### Scenario: The owner removes a server and connects it again after its secrets go with it
+- **GIVEN** the production installation with the new version deployed, and a server connected before it that asked
+  for a key
+- **WHEN** the owner asks Duq something that server's tool answers, removes the server, and connects it again
+- **THEN** the tool answers with the key kept before the deployment, Duq tells the removal, the table `secrets`
+  holds no row of the removed connector, and the second connection asks for the key again
 
 ### Requirement: Duq connects a server by its name or its address
 
