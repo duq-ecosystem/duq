@@ -122,8 +122,9 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 			want:   engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
 		},
 		{
-			// Pipeline: A model call the Claude CLI repeats by itself is answered. The CLI announces a repeated call in
-			// a system line that names the error's category (https://code.claude.com/docs/en/headless#handle-api-retries).
+			// Pipeline: A model call the Claude CLI repeats by itself is answered.
+			// The CLI announces a repeated call in a system line that names the error's category
+			// (https://code.claude.com/docs/en/headless#handle-api-retries).
 			name: "a_call_the_cli_repeats",
 			script: []string{
 				`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":429,"error":"rate_limit","session_id":"s1"}`,
@@ -178,8 +179,8 @@ func TestASessionTheCLIDoesNotHaveIsReplacedByANewOne(t *testing.T) {
 	}
 }
 
-// Pipeline: The recorded stream of a Claude CLI that has no credential it accepts signs the engine out. The recording
-// is of a CLI given no token: it is where the CLI names authentication_failed without a sign-in to record with.
+// Pipeline: The recorded stream of a Claude CLI that has no credential it accepts signs the engine out.
+// The recording is of a CLI given no token: it is where the CLI names authentication_failed without a sign-in to record with.
 func TestATokenTheCLIRefusesIsRemovedAndTheEngineSignedOut(t *testing.T) {
 	t.Parallel()
 	credentials := enginetest.Kept("token")
@@ -224,6 +225,7 @@ func reports(t *testing.T, lines ...string) []dialog.Message {
 	return got
 }
 
+// Pipeline: The Claude stream lines become reports.
 func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
 	t.Parallel()
 	got := reports(t,
@@ -252,6 +254,7 @@ func TestTheClaudeStreamLinesBecomeReports(t *testing.T) {
 	}
 }
 
+// Pipeline: A new thought after text shows the thinking again.
 func TestANewThoughtAfterAToolUseShowsTheThinkingWithoutTheText(t *testing.T) {
 	t.Parallel()
 	got := reports(t,
@@ -271,6 +274,8 @@ func TestANewThoughtAfterAToolUseShowsTheThinkingWithoutTheText(t *testing.T) {
 }
 
 // Pipeline: The tools of a step reach the runtime of a test through Step.
+// Pipeline: Claude CLI arguments allow only Duq's loopback MCP server when tools are present.
+// Pipeline: The MCP configuration is a file only its owner reads.
 func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	e, starts := playing(t, enginetest.Script{Calls: []enginetest.Call{
@@ -294,13 +299,45 @@ func TestAStepOffersDuqsToolsToTheCLIInAConfigurationOfItsOwnerOnly(t *testing.T
 	if err != nil {
 		t.Fatalf("Stat(%q): %v", path, err)
 	}
+	raw, err := fs.ReadFile(os.DirFS(filepath.Join(e.Config.Place.Dir, "claude")), "mcp.json")
+	if err != nil {
+		t.Fatalf("ReadFile(%q): %v", path, err)
+	}
+	var mcpCfg struct {
+		McpServers map[string]struct {
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &mcpCfg); err != nil || mcpCfg.McpServers["duq"].URL == "" || !strings.HasPrefix(mcpCfg.McpServers["duq"].Headers["Authorization"], "Bearer ") {
+		t.Errorf("mcp.json = %s (%v); want server duq with url and Authorization", raw, err)
+	}
 	parts := reply.Message.Parts
 	if info.Mode().Perm() != 0o600 || len(*starts) != 2 || len((*starts)[0]) < 4 ||
+		!slices.Contains((*starts)[0], "--strict-mcp-config") ||
+		!slices.Contains((*starts)[0], "--tools") ||
 		!slices.Equal((*starts)[0][len((*starts)[0])-4:], []string{"--mcp-config", path, "--allowedTools", "mcp__duq__*"}) ||
 		slices.Contains((*starts)[1], "--mcp-config") {
-		t.Errorf("Step wrote the configuration of mode %o and started the CLI with %q; want mode 600, named with tools only", info.Mode().Perm(), *starts)
+		t.Errorf("Step wrote the configuration of mode %o and started the CLI with %q; want mode 600, strict MCP config and tools only", info.Mode().Perm(), *starts)
 	}
 	if len(parts) != 3 || parts[0].Name != "read_note" || parts[1].Content != `body of {"path":"a.md"}` || len(provider.Calls()) != 1 {
 		t.Errorf("Step(req) with tools returned the parts %+v and called the provider %d times; want the call of read_note, its response, the text and one call", parts, len(provider.Calls()))
+	}
+}
+
+// Pipeline: The Claude CLI is asked for its thinking.
+func TestPipelineTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
+	t.Parallel()
+	e, commands := scripted(t, enginetest.Kept("token"), []string{begun, done, counted, ended})
+	if _, err := e.Step(t.Context(), hello); err != nil {
+		t.Fatalf("Step(hello) = %v; want nil", err)
+	}
+	if len(*commands) != 1 {
+		t.Fatalf("Step started %d processes; want 1", len(*commands))
+	}
+	args := (*commands)[0].args
+	i := slices.Index(args, "--thinking-display")
+	if !slices.Contains(args, "--include-partial-messages") || i < 0 || i+1 >= len(args) || args[i+1] != "summarized" {
+		t.Errorf("Step started the CLI with %q; want --include-partial-messages and --thinking-display summarized", args)
 	}
 }

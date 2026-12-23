@@ -41,6 +41,7 @@ func names(t *testing.T, p tools.Provider) []string {
 	return out
 }
 
+// Pipeline: The discovery keeps the contract of a tools provider.
 func TestDiscoveryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(*testing.T) tools.Provider {
@@ -51,6 +52,7 @@ func TestDiscoveryKeepsTheContract(t *testing.T) {
 	})
 }
 
+// Pipeline: The model is listed the tools of the core and the three tools of the discovery.
 func TestTheModelIsListedTheToolsOfTheCoreAndTheThreeToolsOfTheDiscovery(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -65,6 +67,7 @@ func TestTheModelIsListedTheToolsOfTheCoreAndTheThreeToolsOfTheDiscovery(t *test
 	}
 }
 
+// Pipeline: Without a deferred tool nothing is added.
 func TestWithoutADeferredToolNothingIsAdded(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -95,6 +98,7 @@ func searchDescription(t *testing.T, listing int) string {
 	return list[i].Description
 }
 
+// Pipeline: The description lists the servers with their tools.
 func TestTheDescriptionListsTheServersWithTheirTools(t *testing.T) {
 	t.Parallel()
 	if got := searchDescription(t, 4096); !strings.HasSuffix(got, "\na: a_x, a_y\nb: b_z") {
@@ -126,6 +130,7 @@ func TestAnUnreadServerIsNamedWithoutAskingIt(t *testing.T) {
 	}
 }
 
+// Pipeline: A long list becomes the numbers of tools.
 func TestALongListBecomesTheNumbersOfTools(t *testing.T) {
 	t.Parallel()
 	if got := searchDescription(t, 10); !strings.HasSuffix(got, "\na: 2 tools\nb: 1 tool") {
@@ -169,6 +174,7 @@ func call(t *testing.T, p tools.Provider, name, arguments string) tools.Result {
 	return res
 }
 
+// Pipeline: A word in the name counts more than one in the description.
 func TestAWordInTheNameCountsMoreThanOneInTheDescription(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -189,6 +195,7 @@ func TestAWordInTheNameCountsMoreThanOneInTheDescription(t *testing.T) {
 	}
 }
 
+// Pipeline: A word matches the name of an argument.
 func TestAWordMatchesTheNameOfAnArgument(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -202,6 +209,7 @@ func TestAWordMatchesTheNameOfAnArgument(t *testing.T) {
 	}
 }
 
+// Pipeline: A search returns no more than the limit.
 func TestASearchReturnsNoMoreThanTheLimit(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -217,6 +225,7 @@ func TestASearchReturnsNoMoreThanTheLimit(t *testing.T) {
 	}
 }
 
+// Pipeline: A search that finds nothing and a query without a word say so.
 func TestASearchThatFindsNothingAndAQueryWithoutAWordSaySo(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -233,6 +242,7 @@ func TestASearchThatFindsNothingAndAQueryWithoutAWordSaySo(t *testing.T) {
 	}
 }
 
+// Pipeline: A search cuts a long description.
 func TestASearchCutsALongDescription(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -304,6 +314,7 @@ func TestASearchReturnsErrorResultWhenNoGroupCouldBeRead(t *testing.T) {
 	}
 }
 
+// Pipeline: A description is the kept definition.
 func TestADescriptionIsTheKeptDefinition(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -355,6 +366,7 @@ func TestToolDescribeAndToolCallReadOnlyTargetGroupWhenUnread(t *testing.T) {
 	}
 }
 
+// Pipeline: A call reaches the tool with its arguments.
 func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -378,6 +390,7 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	}
 }
 
+// Pipeline: A call of a tool with consequences becomes its pending approval.
 func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -423,6 +436,7 @@ func TestACallThroughTheDiscoveryAndTheGateListsTheProviderOnce(t *testing.T) {
 	}
 }
 
+// Pipeline: Arguments that do not fit the schema call nothing.
 func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -441,6 +455,7 @@ func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 // requiresQ is the schema of a tool that requires the string q.
 const requiresQ = `{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`
 
+// Pipeline: A deferred tool called by its own name is not offered.
 func TestPipelineADeferredToolCalledByItsOwnNameIsNotOfferedAndCallsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -456,6 +471,7 @@ func TestPipelineADeferredToolCalledByItsOwnNameIsNotOfferedAndCallsNothing(t *t
 	}
 }
 
+// Pipeline: A name that is not found calls nothing.
 func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -506,6 +522,7 @@ func TestPipelineASearchOverAToolWithAnUnreadableSchemaFailsWithItsName(t *testi
 	}
 }
 
+// Pipeline: Arguments that are not JSON are named and call nothing.
 func TestArgumentsThatAreNotJSONAreNamedAndCallNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()

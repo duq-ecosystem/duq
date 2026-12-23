@@ -149,6 +149,7 @@ func TestPipelineATextIsSentAsItsMarkdown(t *testing.T) {
 	}
 }
 
+// Pipeline: A call that cannot reach Telegram is told without the token.
 func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) {
 	t.Parallel()
 	err := unreachable(t).Check(t.Context())
@@ -188,6 +189,7 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 		{name: "start_with_text", text: "/start hello", entities: commandEntity(0, 6), want: "start", words: []string{"hello"}},
 		{name: "start_with_a_deep_link_parameter", text: "/start K7PQ2MXA", entities: commandEntity(0, 6), want: "start", words: []string{"K7PQ2MXA"}},
 		{name: "another_command", text: "/help", entities: commandEntity(0, 5), want: "help"},
+		// Pipeline: The adapter cuts a command's name and its words.
 		{name: "engine_with_the_bots_username_and_a_word", text: "/engine@duq_bot native", entities: commandEntity(0, 15), want: "engine", words: []string{"native"}},
 		{name: "start_without_an_entity", text: "/start"},
 		{name: "slash_without_an_entity", text: "/notacommand"},
@@ -392,6 +394,8 @@ var integers = []string{
 	"DUQ_TELEGRAM_DRAFTS_SHORT_SECONDS", "DUQ_TELEGRAM_DRAFTS_LONG", "DUQ_TELEGRAM_DRAFTS_LONG_SECONDS",
 }
 
+// Pipeline: An adapter builds its channel without a call to the platform.
+// Pipeline: A number of the Telegram adapter that is not above zero is refused by its name.
 func TestTheAdapterBuildsItsChannelWithoutACallOrNamesWhatItRefuses(t *testing.T) {
 	t.Parallel()
 	type row struct {
@@ -472,6 +476,7 @@ func TestPipelineARefusedCredentialIsToldApartFromAnAcceptedOne(t *testing.T) {
 	}
 }
 
+// Pipeline: The check of a credential the platform cannot be asked about is an error.
 func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	t.Parallel()
 	value := lookupOf(map[string]string{"DUQ_TELEGRAM_API_URL": "https://api.telegram.invalid", "DUQ_TELEGRAM_CALL_TIMEOUT": "30"})
@@ -483,6 +488,7 @@ func TestTheCredentialCheckOfAnUnreachableTelegramIsAnError(t *testing.T) {
 	}
 }
 
+// Pipeline: The check names an absent variable once.
 func TestTheCredentialCheckNamesAnAbsentAddressOnce(t *testing.T) {
 	t.Parallel()
 	reason, err := Adapter(unreachableTransport{}).Install.Credential.Check(t.Context(), credential, lookupOf(nil))
@@ -581,10 +587,13 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
 		{name: "reject", update: press("ap:7-2:0"), events: handed,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}},
+		// Pipeline: Telegram hands a press on a choice to the core.
+		// Pipeline: A pressed choice arrives with the identifier it was sent with.
 		{name: "choice", update: press("ch:engine:claude"), events: handed,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ChoicePress{ID: "engine:claude"}}}},
 		{name: "acknowledged_too_late", update: press("ap:7-1:1"), answer: tooOld, events: handed,
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-1", Approved: true}}}},
+		// Pipeline: A press the application did not accept is not confirmed to the platform.
 		{name: "not_accepted", update: press("ap:7-2:0"), refusal: errors.New("journal down"), events: []string{"getUpdates", "accept"},
 			accepted: []channel.Inbound{{ID: "press/q9", Sender: "4242", Address: "4242", Press: channel.ApprovalPress{ID: "7-2", Approved: false}}}, ended: "journal down"},
 		{name: "Pipeline_A_press_whose_acknowledgement_fails_is_confirmed_and_the_failure_logged", update: press("ap:7-1:1"), answer: failed,
@@ -638,6 +647,7 @@ func TestReceiveEndsWhenTelegramRejectsTheToken(t *testing.T) {
 	}
 }
 
+// Pipeline: The message that carries the code is confirmed before its sender is returned.
 func TestPairedConfirmsTheCodesMessageByAskingForOneUpdate(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, updatesOf(t, privateMessage(9, sender, "/start K7PQ2MXA", commandEntity(0, 6))))
@@ -777,6 +787,7 @@ func sent(t *testing.T, text string) []string {
 	return markdownOf(t, r.Calls())
 }
 
+// Pipeline: A line break inside a paragraph is sent as a hard line break.
 func TestALineBreakInsideAParagraphReachesTelegramAsALineBreak(t *testing.T) {
 	t.Parallel()
 	const text = "first\nsecond\n\n- item\n- item\n\n```\ncode\nmore\n```"

@@ -3,6 +3,7 @@ package screen_test
 import (
 	"context"
 	"image/color"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/boombuler/barcode/qr"
 	"github.com/charmbracelet/colorprofile"
+
+	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
 // hint is the line under a link that says how to open and how to copy it.
@@ -91,6 +94,8 @@ func qrRows(modules [][]bool) int {
 	return (len(modules) + 1) / 2
 }
 
+// Pipeline: The link is one hyperlink to the exact link under the prompt.
+// Pipeline: The hyperlink of a link ends with ST.
 func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -109,6 +114,7 @@ func TestPairingLinkIsOneHyperlinkUnderThePromptWithTheHint(t *testing.T) {
 	}
 }
 
+// Pipeline: Without colours the link stays a hyperlink.
 func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.Ascii)
@@ -130,6 +136,7 @@ func TestPairingLinkWithoutColoursKeepsTheHyperlinkWithoutAQRCode(t *testing.T) 
 	}
 }
 
+// Pipeline: A dumb terminal shows the link alone.
 func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.NoTTY)
@@ -139,6 +146,7 @@ func TestPairingLinkOnADumbTerminalIsThePromptAndTheLinkAlone(t *testing.T) {
 	}
 }
 
+// Pipeline: The link is on the screen before the wait begins.
 func TestQRCodeUnderTheHintIsThePairingLink(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -217,5 +225,20 @@ func TestQRCodeIsDrawnOnlyWhereItFits(t *testing.T) {
 					size.drawn, d.Text())
 			}
 		})
+	}
+}
+
+// Pipeline: The screen reads the terminal from the environment it is given.
+func TestPipelineTheScreenReadsTheTerminalFromTheEnvironmentItIsGiven(t *testing.T) {
+	t.Parallel()
+	env := []string{"TERM=dumb"}
+	d := newDisplayOf(t, 30, 100, colorprofile.Detect(io.Discard, env))
+	p := screen.ForPairing(d.terminal, d.keys, d, env)
+	if err := p.Pair(t.Context(), "Open this link in the chat", pairingLink, "Waiting for you in the chat",
+		func(context.Context) (string, error) { return "Owner: Ann", nil }); err != nil {
+		t.Fatalf("Pair = %v; want nil", err)
+	}
+	if raw, want := d.Raw(), "Open this link in the chat:\n"+pairingLink+"\n"; !strings.HasPrefix(raw, want) {
+		t.Errorf("Pair with TERM=dumb drew %q; want it to begin %q without escape sequences", raw, want)
 	}
 }

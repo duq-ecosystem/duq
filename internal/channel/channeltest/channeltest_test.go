@@ -47,6 +47,7 @@ func TestPipelineTheChannelInMemoryTellsTheButtonsOfWhatItTook(t *testing.T) {
 	}
 }
 
+// Pipeline: The case of the menu runs on the channels that offer it.
 func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.T) {
 	t.Parallel()
 	// optional returns the ports the cases listed for c are of: the word before the first underscore of each name

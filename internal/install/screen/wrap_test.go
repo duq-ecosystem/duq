@@ -45,6 +45,7 @@ const (
 // linkPrompt is the prompt of the links of the wrapping tests.
 const linkPrompt = "Open this link"
 
+// Pipeline: The link is one line the terminal wraps at 40, 80 and 120 columns.
 func TestTheLinkIsOneLineTheTerminalWrapsAndStaysSelectable(t *testing.T) {
 	t.Parallel()
 	for _, width := range wrapWidths {

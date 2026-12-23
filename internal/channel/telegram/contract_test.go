@@ -16,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 )
 
+// Pipeline: The registered channel adapters keep the contract.
 func TestPipelineTheChannelKeepsTheContractOfThePort(t *testing.T) {
 	t.Parallel()
 	channeltest.Contract(t, func(t *testing.T) (channel.Channel, channeltest.Platform) {

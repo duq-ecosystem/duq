@@ -27,9 +27,11 @@ func runtimeEnvironment(t *testing.T, name string) map[string]string {
 	}
 }
 
-// Pipeline: The status of a runtime's sign-in opens no database. TestTheSignInOfARuntimeNeedsNoDatabase runs
-// duq login --status for each adapter with a runtime that keeps what its sign-in obtains, with an empty engine
-// directory and no database.
+// Pipeline: The sign-in of a runtime needs no database.
+// Pipeline: The status of a runtime's sign-in opens no database.
+// Pipeline: A signed-out engine answers its status with 3.
+// TestTheSignInOfARuntimeNeedsNoDatabase runs duq login --status for each adapter with a runtime that keeps what its
+// sign-in obtains, with an empty engine directory and no database.
 func TestTheSignInOfARuntimeNeedsNoDatabase(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -103,9 +105,10 @@ func TestTheSignInOfAnEngineWithoutARuntimeIsKeptInTheStore(t *testing.T) {
 	}
 }
 
-// Pipeline: The status of a kept sign-in asks no provider. Pipeline: The adapter's question of a kept key reaches the
-// provider. Each adapter without a runtime that keeps what its sign-in obtains has a key in the store, and a provider
-// no request reaches.
+// Pipeline: The status of a kept sign-in asks no provider.
+// Pipeline: The adapter's question of a kept key reaches the provider.
+// Each adapter without a runtime that keeps what its sign-in obtains has a key in the store, and a provider no request
+// reaches.
 func TestTheStatusOfAKeptSignInAsksNoProvider(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -141,8 +144,9 @@ func (refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header), Body: http.NoBody}, nil
 }
 
-// Pipeline: A kept key the provider refuses is kept and not accepted. Each adapter without a runtime that keeps what
-// its sign-in obtains has a key in the store, and a provider that refuses it.
+// Pipeline: A kept key the provider refuses is kept and not accepted.
+// Each adapter without a runtime that keeps what its sign-in obtains has a key in the store, and a provider that
+// refuses it.
 func TestAKeptKeyTheProviderRefusesIsKeptAndNotAccepted(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -171,9 +175,9 @@ func TestAKeptKeyTheProviderRefusesIsKeptAndNotAccepted(t *testing.T) {
 	}
 }
 
-// Pipeline: An engine that keeps no sign-in has no status. Each adapter that keeps nothing of its sign-in refuses the
-// status, and answers --accepted by asking its runtime: Pipeline: The sign-in of a runtime names the variable of a
-// missing executable.
+// Pipeline: An engine that keeps no sign-in has no status.
+// Pipeline: The sign-in of a runtime names the variable of a missing executable.
+// Each adapter that keeps nothing of its sign-in refuses the status, and answers --accepted by asking its runtime.
 func TestAnEngineThatKeepsNoSignInHasNoStatus(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -198,8 +202,9 @@ func TestAnEngineThatKeepsNoSignInHasNoStatus(t *testing.T) {
 	}
 }
 
-// Pipeline: The steps of a runtime's sign-in are shown before it runs. Each adapter that declares steps is signed in
-// without a terminal and with a runtime that does not exist, so that its sign-in fails before it shows anything.
+// Pipeline: The steps of a runtime's sign-in are shown before it runs.
+// Each adapter that declares steps is signed in without a terminal and with a runtime that does not exist, so that its
+// sign-in fails before it shows anything.
 func TestTheStepsOfARuntimesSignInAreShownBeforeItRuns(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {

@@ -50,8 +50,8 @@ func TestPipelineAStepThatFailsWithinItsTimeStopsWhatItLeftRunning(t *testing.T)
 	}
 }
 
-// Pipeline: A step that fails after its context ended returns the context's error. The stop, which fails, is seen to
-// have run by its error, a part of the error of the end that came first.
+// Pipeline: A step that fails after its context ended returns the context's error.
+// The stop, which fails, is seen to have run by its error, a part of the error of the end that came first.
 func TestAStepEndsWithTheErrorOfTheEndThatCameFirstAndStopsWhatItLeftRunning(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

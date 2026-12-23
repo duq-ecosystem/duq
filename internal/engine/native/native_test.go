@@ -168,6 +168,8 @@ func TestAStepEndsWithTheErrorOfItsAnswer(t *testing.T) {
 		// Pipeline: A native stream without a finish reason ended early.
 		{name: "no_finish_reason", body: stream(used), text: "the model provider's stream ended early."},
 		{name: "no_usage_of_a_tool_round", body: stream(callRead), tools: reading, is: engine.ErrNoUsage},
+		// Pipeline: A stream that ends before it is done fails the step.
+		// Pipeline: A provider's stream that ends early fails the call.
 		{name: "stream_ends_early", body: "data: " + answered("Hi", "") + "\n\n", text: "the model provider's stream ended early."},
 		// Pipeline: A negative tool call index fails the step.
 		{name: "negative_tool_call_index", body: stream(`{"choices":[{"delta":{"tool_calls":[{"index":-1,"id":"c0","function":{"name":"read"}}]}}]}`),
@@ -214,6 +216,7 @@ func TestAStepWithoutAKeptKeyIsSignedOut(t *testing.T) {
 }
 
 // Pipeline: The model's thinking reaches the watcher.
+// Pipeline: The provider's chunks become reports.
 func TestTheModelsThinkingReachesTheWatcher(t *testing.T) {
 	t.Parallel()
 	p := &provider{bodies: []string{": keep-alive\n\n" + stream(
@@ -537,6 +540,7 @@ func TestTextOnlyRequestOmitsToolsAndMatchesLegacyJSON(t *testing.T) {
 }
 
 // Pipeline: A key the provider refuses is a refusal and an unreachable provider is not.
+// Pipeline: The native key is checked inside the dialogue's check.
 func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -549,6 +553,8 @@ func TestTheSignInKeepsAKeyTheProviderAccepts(t *testing.T) {
 	}{
 		{name: "accepted", status: http.StatusOK, kept: true},
 		{name: "refused", status: http.StatusUnauthorized, err: enginetest.ErrNoAnswer.Error(), refused: []string{"the provider refused this key"}},
+		// Pipeline: A failed check keeps nothing.
+		// Pipeline: A failure that is not a refusal ends the sign-in.
 		{name: "failed", status: http.StatusInternalServerError, err: "the model provider answered 500: no"},
 		{name: "unreachable", down: errProviderDown},
 	} {
@@ -698,6 +704,7 @@ func TestAnInterruptedSignInKeepsNothingAndAsksTheProviderNothing(t *testing.T) 
 }
 
 // Pipeline: A refused key is not kept.
+// Pipeline: A refused key is shown once and the next one is accepted.
 func TestARefusedKeyIsNotKept(t *testing.T) {
 	t.Parallel()
 	kept := &savedKeys{}

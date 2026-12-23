@@ -67,6 +67,7 @@ func TestPipelineATextOfTwoMessagesIsSentOneMessageACall(t *testing.T) {
 	}
 }
 
+// Pipeline: A part outside the text is an error.
 func TestAPartOutsideTheTextIsAnErrorWithoutACall(t *testing.T) {
 	t.Parallel()
 	for _, part := range []int{-1, 1} {
@@ -194,4 +195,28 @@ func TestPipelineALongPollIsNotCutAtTheBoundOfACall(t *testing.T) {
 			t.Errorf("Receive = %v and handed over %q; want the error of its context and Telegram's answer %q", err, texts, "hello")
 		}
 	})
+}
+
+// Pipeline: Every text and every card leaves the adapter by sendRichMessage.
+func TestPipelineEveryTextAndEveryCardLeavesTheAdapterBySendRichMessage(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, sentMessages())
+	if _, err := c.Send(t.Context(), "4242", "Hi", 0); err != nil {
+		t.Fatalf("Send = %v; want nil", err)
+	}
+	if err := c.SendChoices(t.Context(), "4242", "Pick", []channel.Choice{{ID: "a", Label: "A"}}); err != nil {
+		t.Fatalf("SendChoices = %v; want nil", err)
+	}
+	if _, err := c.SendApproval(t.Context(), "4242", channel.ApprovalCard{ID: "1-1", Tool: "x"}); err != nil {
+		t.Fatalf("SendApproval = %v; want nil", err)
+	}
+	calls := r.Calls()
+	if len(calls) != 3 {
+		t.Fatalf("made %d calls; want 3", len(calls))
+	}
+	for i, call := range calls {
+		if call.method != "sendRichMessage" {
+			t.Errorf("call %d used %q; want sendRichMessage", i, call.method)
+		}
+	}
 }

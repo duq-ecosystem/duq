@@ -101,6 +101,7 @@ func answering(content string, isError bool) toolstest.Handler {
 }
 
 // Pipeline: The bridge refuses a request without its bearer value.
+// Pipeline: A request without the bridge's bearer value is refused.
 func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
@@ -237,6 +238,7 @@ func TestTwoCallsTheRuntimeMakesAtOnceReachTheProviderOneAfterTheOther(t *testin
 	})
 }
 
+// Pipeline: A tool called outside a step is refused.
 func TestACallAfterTheStepIsTakenIsRefused(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
@@ -246,8 +248,8 @@ func TestACallAfterTheStepIsTakenIsRefused(t *testing.T) {
 
 	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note"})
 
-	if err == nil || len(provider.Calls()) != 0 {
-		t.Errorf("CallTool(read_note) after Taken() = %v and reached the provider %d times; want an error and no call", err, len(provider.Calls()))
+	if err == nil || !strings.Contains(err.Error(), "no active step") || len(provider.Calls()) != 0 {
+		t.Errorf("CallTool(read_note) after Taken() = %v and reached the provider %d times; want no active step and no call", err, len(provider.Calls()))
 	}
 }
 

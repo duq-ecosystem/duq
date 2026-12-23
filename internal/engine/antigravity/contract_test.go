@@ -96,6 +96,7 @@ func (a *acpAgent) callTool(ctx context.Context, name string, arguments json.Raw
 }
 
 // Pipeline: Every implementation of the engine port passes the one suite.
+// Pipeline: The Antigravity engine does not join the text around a tool call.
 func TestTheAntigravityEngineKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	enginetest.Contract(t, func(t *testing.T, script enginetest.Script) engine.Engine {

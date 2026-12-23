@@ -91,6 +91,7 @@ func TestResolveApprovalRemovesTheButtons(t *testing.T) {
 		resolved bool
 	}{
 		{name: "removed", status: http.StatusOK, body: `{"ok":true,"result":true}`, resolved: true},
+		// Pipeline: A card resolved twice is resolved.
 		{name: "already_removed", status: http.StatusBadRequest, body: `{"ok":false,"error_code":400,"description":"Bad Request: message is not modified: ` +
 			`specified new message content and reply markup are exactly the same"}`, resolved: true},
 		{name: "another_error", status: http.StatusBadRequest, body: `{"ok":false,"error_code":400,"description":"Bad Request: message to edit not found"}`},
