@@ -55,9 +55,18 @@ func RuntimeSignIn(ctx context.Context, cfg adapter.Config, t adapter.Terminal) 
 	return process.SignIn(cmd, t, "Claude")
 }
 
-// Login asks the owner for the token the CLI printed, checks it by one step of the CLI and keeps it.
+// Login asks the owner for the token the CLI printed until one is accepted, and keeps it. Each token is checked by
+// one step of the CLI on an engine of its own.
 func Login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue) error {
-	return newEngine(cfg, mcpbridge.Loopback(cfg.Listen)).login(ctx, d)
+	return login(ctx, cfg, d, func() *Engine { return newEngine(cfg, mcpbridge.Loopback(cfg.Listen)) })
+}
+
+// login is the sign-in by the token: an answer without the form of a token is refused before the CLI is asked, and
+// a token is checked on the engine build returns.
+func login(ctx context.Context, cfg adapter.Config, d adapter.Dialogue, build func() *Engine) error {
+	return adapter.Secret{Question: tokenQuestion, Form: subscriptionToken, Check: func(ctx context.Context, token string) error {
+		return build().accepts(ctx, token)
+	}}.Login(ctx, cfg, d)
 }
 
 // subscriptionToken returns the answer without its white space, which the rows of a token the terminal wrapped and
@@ -73,18 +82,15 @@ func subscriptionToken(answer string) (string, error) {
 	return token, nil
 }
 
-// login runs one attempt of the sign-in by the token: an answer without the form of a token is refused before the CLI
-// is asked; a token is checked by one step of the CLI with it, the one-word prompt of a sign-in, and one the CLI
-// refuses ends the attempt with errTokenRefused as an adapter.RefusalError. The engine is closed after its step.
-func (e *Engine) login(ctx context.Context, d adapter.Dialogue) error {
-	return adapter.Secret{Question: tokenQuestion, Form: subscriptionToken, Check: func(ctx context.Context, token string) error {
-		_, err := e.timed(ctx, engine.Request{
-			System:   "Answer in one word.",
-			Messages: []dialog.Message{dialog.TextMessage(dialog.User, "Hello")},
-		}, token)
-		if err = errors.Join(err, e.Close()); errors.Is(err, errTokenRefused) {
-			return adapter.RefusalError{Err: err}
-		}
-		return err
-	}}.Login(ctx, e.Config, d)
+// accepts checks the token by one step of the CLI with it, the one-word prompt of a sign-in, and closes the engine
+// after the step. A token the CLI refuses is errTokenRefused as an adapter.RefusalError.
+func (e *Engine) accepts(ctx context.Context, token string) error {
+	_, err := e.timed(ctx, engine.Request{
+		System:   "Answer in one word.",
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "Hello")},
+	}, token)
+	if err = errors.Join(err, e.Close()); errors.Is(err, errTokenRefused) {
+		return adapter.RefusalError{Err: err}
+	}
+	return err
 }

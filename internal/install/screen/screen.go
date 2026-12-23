@@ -15,10 +15,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install"
 )
 
-// The texts of the check of a sign-in's answer: the same for every engine.
+// The texts of the check of an answer and of a sign-in: the same for every question and every engine.
 const (
-	checking = "Checking the answer"
-	signedIn = "Signed in"
+	checking    = "Checking the answer"
+	signedIn    = "Signed in"
+	emptyAnswer = "The answer is empty."
 )
 
 // stepsHeading is the line above the steps of a runtime's sign-in: the same for every engine.
@@ -36,14 +37,6 @@ func numbered(heading string, steps []string) string {
 		fmt.Fprintf(&text, "%d. %s\n", n+1, step)
 	}
 	return text.String() + "\n"
-}
-
-// notEmpty refuses an empty answer: a sign-in has nothing to do with one.
-func notEmpty(_ context.Context, answer string) (string, error) {
-	if answer == "" {
-		return "The answer is empty.", nil
-	}
-	return "", nil
 }
 
 // Display is what a screen is drawn on: whether it is a terminal, and the colour profile of one. A program of the
@@ -90,18 +83,50 @@ func ForPairing(d Display, in io.Reader, out io.Writer, environ []string) interf
 
 // ForSignIn returns Duq's screen of an engine's sign-in, as For chooses it.
 func ForSignIn(d Display, in io.Reader, out io.Writer, environ []string) interface {
-	// Ask asks the question until the answer is not empty, and returns it without the spaces around it.
-	Ask(ctx context.Context, question string) (string, error)
-	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.
-	Refused(ctx context.Context, text string) error
-	// Check runs run while it shows that the answer is being checked, then shows the outcome; it returns run's error.
+	// Ask asks the question until check accepts the answer, which it is given without the spaces around it and never
+	// empty: a refusal of check is shown under the question, which stays for the next answer, and an error of check
+	// ends the question. While check runs it shows that the answer is being checked.
+	Ask(ctx context.Context, question string, check func(ctx context.Context, answer string) (refusal string, err error)) error
+	// Check runs run while it shows that the sign-in is being checked, then shows the outcome; it returns run's error.
 	Check(ctx context.Context, run func(ctx context.Context) error) error
 	// Steps shows, before a runtime's own sign-in, what its screen asks of the owner: the steps numbered under a
 	// heading, then an empty line; nothing when there are no steps.
 	Steps(steps []string) error
 } {
 	if d.Terminal {
-		return styledSignIn{newStyled(d, in, out, environ)}
+		return signIn{newStyled(d, in, out, environ)}
 	}
-	return plainSignIn{NewPlain(in, out, nil)}
+	return signIn{NewPlain(in, out, nil)}
 }
+
+// signIn is Duq's screen of an engine's sign-in: a question and a wait of the installer's screen it is shown on.
+type signIn struct {
+	on interface {
+		Ask(ctx context.Context, question install.Question, check install.Check) (string, error)
+		Wait(ctx context.Context, title string, run func(ctx context.Context) (string, error)) error
+		Steps(steps []string) error
+	}
+}
+
+// Ask asks the question of the screen, with the plain prompt "<question>: ", whose check refuses an empty answer
+// before check is asked.
+func (s signIn) Ask(ctx context.Context, question string, check func(ctx context.Context, answer string) (string, error)) error {
+	_, err := s.on.Ask(ctx, install.Question{Title: question, Prompt: question + ": ", Accepted: signedIn},
+		func(ctx context.Context, answer string) (string, error) {
+			if answer == "" {
+				return emptyAnswer, nil
+			}
+			return check(ctx, answer)
+		})
+	return err
+}
+
+// Check waits for run beside "Checking the answer", then shows "Signed in".
+func (s signIn) Check(ctx context.Context, run func(ctx context.Context) error) error {
+	return s.on.Wait(ctx, checking, func(ctx context.Context) (string, error) {
+		return signedIn, run(ctx)
+	})
+}
+
+// Steps shows the steps on the screen.
+func (s signIn) Steps(steps []string) error { return s.on.Steps(steps) }

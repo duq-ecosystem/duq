@@ -1,9 +1,11 @@
 package screen_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,16 +55,30 @@ func (f *field) typeKeys(t *testing.T, keys string) {
 	}
 }
 
-// ask asks the token question in the background and returns where its answer arrives.
-func (f *field) ask(t *testing.T) <-chan answered {
+// ask asks the token question in the background, with a check that accepts the whole token alone, and returns what
+// the check was asked, once the question has ended.
+func (f *field) ask(t *testing.T) <-chan []string {
 	t.Helper()
-	asked := make(chan answered, 1)
+	asked := make(chan []string, 1)
 	go func() {
-		text, err := f.signIn.Ask(t.Context(), claudeQuestion)
-		asked <- answered{text, err}
+		var checked []string
+		err := f.signIn.Ask(t.Context(), claudeQuestion, func(_ context.Context, answer string) (string, error) {
+			checked = append(checked, answer)
+			if withoutSpace(answer) != token {
+				return cutRefusal, nil
+			}
+			return "", nil
+		})
+		if err != nil {
+			t.Errorf("Ask(ctx, %q, check) = %v; want nil", claudeQuestion, err)
+		}
+		asked <- checked
 	}()
 	return asked
 }
+
+// cutRefusal is the refusal of a token that is not whole.
+const cutRefusal = "the token is not whole"
 
 // pasted returns text as a terminal in bracketed paste mode sends it pasted.
 func pasted(text string) string { return "\x1b[200~" + text + "\x1b[201~" }
@@ -78,9 +94,8 @@ func TestATokenPastedAsTwoRowsInBracketedPasteIsKeptWhole(t *testing.T) {
 	f.WaitFor(t, claudeQuestion)
 	f.typeKeys(t, pasted(token[:80]+"\r\n"+token[80:]))
 	f.typeKeys(t, enter)
-	if got := <-asked; got.err != nil || withoutSpace(got.text) != token {
-		t.Errorf("Ask(ctx, %q) = %q, %v; want one answer of the two rows, the whole token but white space, nil",
-			claudeQuestion, got.text, got.err)
+	if got := <-asked; len(got) != 1 || withoutSpace(got[0]) != token {
+		t.Errorf("the check of %q was asked of %q; want of one answer of the two rows, the whole token but white space", claudeQuestion, got)
 	}
 }
 
@@ -91,27 +106,14 @@ func TestATokenPastedAsTwoRowsWithoutBracketedPasteIsNeverKeptCut(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newField(t, cols)
-			answers := []string{token[:cols], token[cols:]}
 			asked := f.ask(t)
 			f.WaitFor(t, claudeQuestion)
 			f.typeKeys(t, token[:cols]+enter)
-			for i, want := range answers {
-				if got := <-asked; got.err != nil || got.text != want {
-					t.Fatalf("Ask(ctx, %q) %d = %q, %v; want the row %q, nil", claudeQuestion, i+1, got.text, got.err, want)
-				}
-				refusal := []string{"the first row is refused", "the second row is refused"}[i]
-				if err := f.signIn.Refused(t.Context(), refusal); err != nil {
-					t.Fatalf("Refused(ctx, %q) = %v; want nil", refusal, err)
-				}
-				asked = f.ask(t)
-				f.WaitFor(t, "✗ "+refusal)
-				if i == 0 {
-					f.typeKeys(t, token[cols:]+enter)
-				}
-			}
-			f.typeKeys(t, pasted(token)+enter)
-			if got := <-asked; got.err != nil || got.text != token {
-				t.Errorf("Ask(ctx, %q) after the rows = %q, %v; want the whole token, nil", claudeQuestion, got.text, got.err)
+			f.WaitFor(t, cutRefusal)
+			f.typeKeys(t, token[cols:]+enter)
+			if got, want := <-asked, []string{token[:cols], token}; !slices.Equal(got, want) {
+				t.Errorf("the check of %q was asked of %q; want of the first row, refused, then of the whole token, the second row typed after the first in the field that stays",
+					claudeQuestion, got)
 			}
 		})
 	}

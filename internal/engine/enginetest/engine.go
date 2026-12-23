@@ -4,6 +4,7 @@ package enginetest
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -53,20 +54,32 @@ func (e *Engine) Requests() []engine.Request {
 	return slices.Clone(e.requests)
 }
 
-// Dialogue is a sign-in dialogue in which the owner gives the answers in order. It records the questions and the
-// errors of the checks it ran.
+// ErrNoAnswer ends a question of a Dialogue whose answers are all refused.
+var ErrNoAnswer = errors.New("enginetest: the dialogue has no answer left")
+
+// Dialogue is a sign-in dialogue in which the owner gives the answers in order. It records the questions, each as
+// often as it was answered, the refusals it was shown and the errors of the checks it ran.
 type Dialogue struct {
 	Answers []string
 	Asked   []string
+	Refused []string
 	Checked []error
 }
 
-// Ask records the question and returns the next answer.
-func (d *Dialogue) Ask(_ context.Context, question string) (string, error) {
-	d.Asked = append(d.Asked, question)
-	answer := d.Answers[0]
-	d.Answers = d.Answers[1:]
-	return answer, nil
+// Ask answers the question with the next answers until check accepts one, and records each refusal. A question
+// whose answers are all refused ends with ErrNoAnswer.
+func (d *Dialogue) Ask(ctx context.Context, question string, check func(context.Context, string) (string, error)) error {
+	for len(d.Answers) > 0 {
+		d.Asked = append(d.Asked, question)
+		answer := d.Answers[0]
+		d.Answers = d.Answers[1:]
+		refusal, err := check(ctx, answer)
+		if err != nil || refusal == "" {
+			return err
+		}
+		d.Refused = append(d.Refused, refusal)
+	}
+	return ErrNoAnswer
 }
 
 // Check runs run and records its error.

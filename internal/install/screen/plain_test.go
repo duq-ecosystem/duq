@@ -98,7 +98,7 @@ func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testin
 	if name != "two" {
 		t.Errorf("Choose(ctx, Engine, engines) = %q; want %q", name, "two")
 	}
-	want := "1) one\n2) two\n3) three\nEngine [1-3]: Engine [1-3]: "
+	want := "1) one\n2) two\n3) three\nEngine [1-3]: Answer with a number from 1 to 3.\nEngine [1-3]: "
 	if out.String() != want {
 		t.Errorf("Choose printed %q; want %q", out.String(), want)
 	}

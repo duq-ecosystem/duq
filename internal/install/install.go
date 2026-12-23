@@ -275,7 +275,8 @@ func askCredential(ctx context.Context, o Options, credential channeladapter.Cre
 	if answer, ok := o.Env(credential.Variable); ok && answer != "" {
 		return answer, nil
 	}
-	question := Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt}
+	question := Question{Title: credential.Title, Description: credential.Description, Prompt: credential.Prompt,
+		Accepted: credential.Title}
 	return o.Screen.Ask(ctx, question, func(ctx context.Context, answer string) (string, error) {
 		return credential.Check(ctx, answer, func(key string) (string, bool) {
 			value, ok := values[key]

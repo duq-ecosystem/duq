@@ -31,35 +31,10 @@ func NewPlain(in io.Reader, out, errOut io.Writer) *Plain {
 	return &Plain{answers: bufio.NewReader(in), out: out, errOut: errOut}
 }
 
-// plainSignIn is the plain screen of a sign-in: its own Ask, Refused, Check and Steps.
-type plainSignIn struct {
-	*Plain
-}
-
 // Steps prints the heading and the numbered steps as lines.
-func (p plainSignIn) Steps(steps []string) error {
+func (p *Plain) Steps(steps []string) error {
 	_, err := fmt.Fprint(p.out, numbered(stepsHeading, steps))
 	return err
-}
-
-// Refused prints the text as a line.
-func (p plainSignIn) Refused(_ context.Context, text string) error {
-	_, err := fmt.Fprintln(p.out, text)
-	return err
-}
-
-// Check runs run and prints "Signed in" as a line after a success.
-func (p plainSignIn) Check(ctx context.Context, run func(ctx context.Context) error) error {
-	return p.Wait(ctx, checking, func(ctx context.Context) (string, error) {
-		return signedIn, run(ctx)
-	})
-}
-
-// Ask asks with the question until a line is not empty.
-func (p plainSignIn) Ask(ctx context.Context, question string) (string, error) {
-	return p.until(ctx, question+": ", func(_ context.Context, answer string) (string, bool, error) {
-		return answer, answer != "", nil
-	})
 }
 
 // Header prints nothing.
@@ -70,50 +45,42 @@ func (p *Plain) Step(ctx context.Context, _ string, run func(ctx context.Context
 	return run(ctx, p.out, p.errOut)
 }
 
-// Choose prints the options by number and asks for a number until one names an option.
+// Choose prints the options by number and asks for the number of one.
 func (p *Plain) Choose(ctx context.Context, question string, options []install.Option) (string, error) {
 	for n, option := range options {
 		if _, err := fmt.Fprintf(p.out, "%d) %s\n", n+1, option.Name); err != nil {
 			return "", err
 		}
 	}
-	return p.until(ctx, fmt.Sprintf("%s [1-%d]: ", question, len(options)), func(_ context.Context, answer string) (string, bool, error) {
+	var name string
+	prompt := fmt.Sprintf("%s [1-%d]: ", question, len(options))
+	_, err := p.Ask(ctx, install.Question{Prompt: prompt}, func(_ context.Context, answer string) (string, error) {
 		if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(options) {
-			return options[n-1].Name, true, nil
+			name = options[n-1].Name
+			return "", nil
 		}
-		return "", false, nil
+		return fmt.Sprintf("Answer with a number from 1 to %d.", len(options)), nil
 	})
+	return name, err
 }
 
-// Ask asks with the question's prompt until check accepts the answer, printing each problem as a line.
+// Ask asks with the question's prompt until check accepts the answer, printing each problem as a line; an error of
+// check ends the question.
 func (p *Plain) Ask(ctx context.Context, question install.Question, check install.Check) (string, error) {
-	return p.until(ctx, question.Prompt, func(ctx context.Context, answer string) (string, bool, error) {
-		problem, err := check(ctx, answer)
-		if problem == "" {
-			return answer, true, err
-		}
-		return problem, false, err
-	})
-}
-
-// until asks with the prompt until accept accepts an answer, and returns what accept returned for it. A refusal prints
-// the line accept returned with it, when it returned one.
-func (p *Plain) until(ctx context.Context, prompt string, accept func(ctx context.Context, answer string) (string, bool, error)) (string, error) {
 	for {
-		answer, err := p.ask(ctx, prompt)
+		answer, err := p.ask(ctx, question.Prompt)
 		if err != nil {
 			return "", err
 		}
-		value, accepted, err := accept(ctx, answer)
-		switch {
-		case err != nil:
+		problem, err := check(ctx, answer)
+		if err != nil {
 			return "", err
-		case accepted:
-			return value, nil
-		case value != "":
-			if _, err := fmt.Fprintln(p.out, value); err != nil {
-				return "", err
-			}
+		}
+		if problem == "" {
+			return answer, nil
+		}
+		if _, err := fmt.Fprintln(p.out, problem); err != nil {
+			return "", err
 		}
 	}
 }

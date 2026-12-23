@@ -1,5 +1,5 @@
 // Package provision is what the core's commands keep for an installation: the credential of the default channel and
-// the hash of a node's key in the store of secrets, and the sign-in of the engine until the provider accepts it.
+// the hash of a node's key in the store of secrets, and the sign-in of the engine.
 package provision
 
 import (
@@ -47,24 +47,25 @@ func NodeKey(ctx context.Context, store secrets.Store, name nodes.Name, key node
 	return store.Put(ctx, secrets.Node(name.String()), key.Hash())
 }
 
-// Screen is Duq's screen of an engine's sign-in: the dialogue of each attempt and the refusal of the one before.
+// Screen is Duq's screen of an engine's sign-in: the dialogue of its question and check, and the steps of a runtime's
+// own sign-in.
 type Screen interface {
 	engineadapter.Dialogue
-	// Refused shows the text of an attempt the runtime or the provider refused, above the next attempt.
-	Refused(ctx context.Context, text string) error
+	// Steps shows, before a runtime's own sign-in, what its screen asks of the owner.
+	Steps(steps []string) error
 }
 
-// SignIn runs attempts of login through s until one ends otherwise than refused. The text of a refused attempt is
-// shown on s, and the next attempt starts.
-func SignIn(ctx context.Context, s Screen, login func(context.Context, engineadapter.Dialogue) error) error {
-	for {
-		err := login(ctx, s)
-		var refusal engineadapter.RefusalError
-		if !errors.As(err, &refusal) {
+// SignIn signs the engine of adapter in with cfg: it shows on s the steps the adapter declares of its runtime's own
+// sign-in and runs that sign-in once on the owner's terminal, for an adapter that has one, then asks and checks on s
+// what Duq itself asks, where a refused answer is asked again by the question.
+func SignIn(ctx context.Context, s Screen, adapter engineadapter.Adapter, cfg engineadapter.Config, owner engineadapter.Terminal) error {
+	if adapter.RuntimeSignIn != nil {
+		if err := s.Steps(adapter.RuntimeSignInSteps); err != nil {
 			return err
 		}
-		if err := s.Refused(ctx, refusal.Error()); err != nil {
+		if err := adapter.RuntimeSignIn(ctx, cfg, owner); err != nil {
 			return err
 		}
 	}
+	return adapter.Login(ctx, cfg, s)
 }
