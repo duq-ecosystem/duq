@@ -7,6 +7,18 @@ the user's devices. Any developer can deploy it on their own server. Licensed un
 
 Development is spec-driven: every capability is specified as an OpenSpec change before any code is written.
 
+## The first rule: CI/CD takes two minutes at most
+
+Every run of CI/CD ends within two minutes of the event that started it, and a push to `master` is on production
+within two minutes of the push. A run that takes longer fails. This is the owner's rule, and nothing weighs against
+it.
+
+- Whatever you add (a test, a check, a dependency, a tool, a step) you add within this limit: read what the runs of
+  your pull request took before it and after it, and state both in the pull request.
+- What does not fit is made faster, or runs beside the others. A check is never removed or weakened for it, the limit
+  is never raised, and nothing is checked twice.
+- All of CI/CD is the one file `.github/workflows/ci.yaml`: no script, action or workflow beside it.
+
 ## Repository structure
 
 | Path | Contents | Read when |
@@ -27,11 +39,7 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `deploy/.env.example` | Every variable of the configuration, with a placeholder and its rules; the one list the installer asks from | Adding or changing a variable |
 | `deploy/embed.go`, `deploy/env.go` | `compose.yaml` and `.env.example` embedded for the installer; the one rule of a line of `.env`: its variables (`Variables`) and its text in the lines of `.env.example` (`Env`) | Changing what an installation holds or how a `.env` is read |
 | `Dockerfile` | The image of the core and the node; its `ARG BUILDER` is the one place of the Go image | Changing how the programs are packaged |
-| `.github/workflows/ci.yaml` | The pipeline: the job `check` of a pull request and of a merge group (the checks and the image, which the merge group keeps as an artifact; its token writes nothing), the job `analysis`, the job `release` of a push to `master`, which checks nothing again (the publication of that image, the deployment, then the release of a version that has no tag yet), and the job `raise` of that push, which opens the pull request of the next release as the project's GitHub App and puts it into the queue | Changing a check, the deployment or how a version is released |
-| `.github/workflows/environment.yaml` | At every push: builds the CI environment image by `.github/actions/environment`, the one place of the image's inputs and of its name, the image of `master` at a push to `master` and the image of the branches at any other; at a push to a branch, copies the Docker Hub images the repository names into the project's mirror (an image of `gcr.io` is pulled as it is) | Changing how the pipeline's environment is built, or the version of an upstream image |
-| `.github/actions/environment` | The CI environment image of the checked-out files, built, pushed or pulled; the one place of its inputs and of its two names, that of `master` (for `master` and its merge groups) and that of the branches | Changing how the pipeline's environment is built |
-| `.github/ci/in-environment` | The shell of every step of the pipeline that runs in the CI environment image: the workspace, the runner's temporary directory, the Docker daemon and the network as on the runner | Changing where a step of the pipeline runs or what it is given |
-| `.github/ci/raise` | The commit of the next release: the version raised by the type of the first commit that waits for a release, its notes from that commit's body, the trailer `Released` that names the commit | Changing which part of the version a type raises or what a release takes |
+| `.github/workflows/ci.yaml` | The whole of CI/CD, in this one file and no script beside it. Every job is stopped at two minutes and a run that takes longer fails; nothing is checked twice. A pull request: the jobs `check` (commits, contract, linter, vulnerabilities, specs, secrets), `tests` in three parts and `mirror` (copies of the Docker Hub images the repository names) side by side, then `analysis` (SonarQube Cloud). A merge group: `checked`, and the same checks only when `master` has moved since. A push to `master`: `release` (the image, the deployment, the release of a version without a tag), `raise` (the pull request of the next release), `compile` (the compiled files the next pull requests start from) | Changing a check, the deployment or how a version is released |
 | `commitlint.config.mjs` | The template of a commit message as commitlint checks it: the types, the scope, the note of a released commit, and the text a refusal ends with | Changing a type of commit or the template |
 | `sonar-project.properties` | The code analysis of SonarQube Cloud, run by the job `analysis` of `ci.yaml`: the project, what is source and what is a test, where the coverage of the tests is read | Changing what the code analysis reads |
 | `.golangci.yaml` | The linter: formatting, the forbidden calls, the import rules of `A-3`, which hold for test files too (a package's strict rule names what its tests import besides, and one rule `only-<package>` for each package below that only some import, each double among them), the bounds on code size | Changing a linter rule or an import rule |
@@ -125,7 +133,6 @@ go test -short -race -count=1 ./...                                # the unit te
 go test -race -count=1 -v ./...                                    # all tests, as the pipeline runs them; needs Docker, gcc, curl, the image above and the network to the Claude CLI's download
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose --file deploy/compose.yaml --env-file .env up -d --wait  # run the stack from .env at the root
-docker build -f build/ci/Dockerfile --build-arg GO_IMAGE=$(sed -n 's/^ARG BUILDER=//p' Dockerfile) --build-arg WORKSPACE=$PWD -t duq-ci .  # the pipeline's environment; the pipeline builds it when its inputs change
 ```
 
 ## Workflow

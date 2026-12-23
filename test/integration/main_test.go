@@ -84,7 +84,7 @@ func setUp(m *testing.M) (int, error) {
 
 // terminate removes a container of the run, when it was started.
 func terminate(c testcontainers.Container) {
-	if err := testcontainers.TerminateContainer(c); err != nil {
+	if err := testcontainers.TerminateContainer(c, testcontainers.StopTimeout(0)); err != nil {
 		fmt.Fprintln(os.Stderr, "integration: terminate container:", err)
 	}
 }
