@@ -107,12 +107,14 @@ func (l lookback) parse(raw json.RawMessage) (args lookbackArguments, until time
 }
 
 type turnSummary struct {
-	Turn     int64    `json:"turn"`
-	At       string   `json:"at"`
-	Kind     kind     `json:"kind"`
-	Input    string   `json:"input,omitempty"`
-	Answer   string   `json:"answer,omitempty"`
-	Outcome  string   `json:"outcome"`
+	Turn    int64  `json:"turn"`
+	At      string `json:"at"`
+	Kind    kind   `json:"kind"`
+	Input   string `json:"input,omitempty"`
+	Answer  string `json:"answer,omitempty"`
+	Outcome string `json:"outcome"`
+	// Into is the turn that took the message, of the outcome joined alone.
+	Into     int64    `json:"into,omitempty"`
 	Failures []string `json:"failures,omitempty"`
 }
 
@@ -224,7 +226,18 @@ func summarizeTurn(t journal.Turn) turnSummary {
 		s.Answer = cutEllipsis(ans, summaryCut)
 	}
 	s.Outcome = turnOutcome(in.Kind, hasReplied, hasDelivered, hasWithheld, hasSendFailed, finishedErr)
+	s.joined(t)
 	return s
+}
+
+// joined makes s the summary of a message that joined another turn, when that is how the turn t ended.
+func (s *turnSummary) joined(t journal.Turn) {
+	for _, ev := range t.Events {
+		var d joinedData
+		if ev.Type == string(turnJoined) && json.Unmarshal(ev.Data, &d) == nil {
+			s.Outcome, s.Into = "joined", d.Into
+		}
+	}
 }
 
 func inputSummary(in inputData) string {

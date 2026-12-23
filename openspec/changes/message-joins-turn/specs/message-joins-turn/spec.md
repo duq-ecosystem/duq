@@ -104,3 +104,12 @@ a turn that was cut SHALL be taken again and be offered them again.
 #### Scenario: Pipeline: A cut step offers its messages again
 - **WHEN** a step of `one` that took `two` is cut, by the core's stop or by the stop of the engine's service
 - **THEN** `one` is run again, `two` is offered again, and each is answered once
+
+### Requirement: The tool `journal` tells which turn took a message
+The tool `journal` SHALL list the turn of a message that joined another with the `outcome` `joined` and, as `into`, the
+sequence number of the turn that took it. No other turn SHALL have `into`.
+
+#### Scenario: Pipeline: The tool journal tells a joined message from an open one
+- **GIVEN** a journal in which `two` joined the turn of `one`
+- **WHEN** `journal` lists the turns
+- **THEN** the turn of `two` has the outcome `joined` and the turn of `one` as `into`
