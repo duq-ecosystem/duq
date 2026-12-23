@@ -11,4 +11,5 @@ exec docker run --rm --network host \
 	--env TMPDIR="$RUNNER_TEMP" \
 	--env TESTCONTAINERS_HOST_OVERRIDE=localhost \
 	--env BASE \
+	--env TIP \
 	"$CI_IMAGE" bash --noprofile --norc -eo pipefail "$1"

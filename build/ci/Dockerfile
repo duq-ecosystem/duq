@@ -36,16 +36,19 @@ RUN cd deps \
 FROM ghcr.io/duq-ecosystem/mirror/docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
 
 FROM ghcr.io/duq-ecosystem/mirror/node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS openspec
-RUN npm install --global --ignore-scripts @fission-ai/openspec@2.4.1
+RUN npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
 
 FROM go AS base
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/
 COPY --from=openspec /usr/local/bin/node /usr/local/bin/
 COPY --from=openspec /usr/local/lib/node_modules/@fission-ai/openspec /usr/local/lib/node_modules/@fission-ai/openspec
+COPY --from=openspec /usr/local/lib/node_modules/@commitlint /usr/local/lib/node_modules/@commitlint
 RUN ln -s ../lib/node_modules/@fission-ai/openspec/bin/openspec.js /usr/local/bin/openspec \
+ && ln -s ../lib/node_modules/@commitlint/cli/cli.js /usr/local/bin/commitlint \
  && git config --system safe.directory '*' \
- && openspec --version
+ && openspec --version \
+ && commitlint --version
 COPY --from=tools /out/ /usr/local/bin/
 
 # The caches are filled by compiling the commit the image is built from: its tests under the race detector and with

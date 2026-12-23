@@ -27,16 +27,18 @@ Development is spec-driven: every capability is specified as an OpenSpec change 
 | `deploy/.env.example` | Every variable of the configuration, with a placeholder and its rules; the one list the installer asks from | Adding or changing a variable |
 | `deploy/embed.go` | `compose.yaml` and `.env.example` embedded for the installer | Changing what an installation holds |
 | `Dockerfile` | The image of the core and the node; its `ARG BUILDER` is the one place of the Go image | Changing how the programs are packaged |
-| `.github/workflows/ci.yaml` | The pipeline: the job `check` of a pull request and of a merge group (the checks and the image, which the merge group publishes), the job `analysis`, and the job `release` of a push to `master`, which checks nothing again (the deployment, then the release of a version that has no tag yet) | Changing a check, the deployment or how a version is released |
+| `.github/workflows/ci.yaml` | The pipeline: the job `check` of a pull request and of a merge group (the checks and the image, which the merge group publishes), the job `analysis`, the job `release` of a push to `master`, which checks nothing again (the deployment, then the release of a version that has no tag yet), and the job `raise` of that push, which opens the pull request of the next release as the project's GitHub App and puts it into the queue | Changing a check, the deployment or how a version is released |
 | `.github/workflows/environment.yaml` | At every push to a branch: copies the Docker Hub images the repository names into the project's mirror (an image of `gcr.io` is pulled as it is), and builds the CI environment image by `.github/actions/environment`, the one place of the image's inputs | Changing how the pipeline's environment is built, or the version of an upstream image |
 | `.github/actions/environment` | The CI environment image of the checked-out files, built, pushed or pulled; the one place of its inputs | Changing how the pipeline's environment is built |
 | `.github/ci/in-environment` | The shell of every step of the pipeline that runs in the CI environment image: the workspace, the runner's temporary directory, the Docker daemon and the network as on the runner | Changing where a step of the pipeline runs or what it is given |
+| `.github/ci/raise` | The commit of the next release: the version raised by the type of the first commit that waits for a release, its notes from that commit's body, the trailer `Released` that names the commit | Changing which part of the version a type raises or what a release takes |
+| `commitlint.config.mjs` | The template of a commit message as commitlint checks it: the types, the scope, the note of a released commit, and the text a refusal ends with | Changing a type of commit or the template |
 | `sonar-project.properties` | The code analysis of SonarQube Cloud, run by the job `analysis` of `ci.yaml`: the project, what is source and what is a test, where the coverage of the tests is read | Changing what the code analysis reads |
 | `.golangci.yaml` | The linter: formatting, the forbidden calls, the import rules of `A-3`, which hold for test files too (a package's strict rule names what its tests import besides, and one rule `only-<package>` for each package below that only some import, each double among them), the bounds on code size | Changing a linter rule or an import rule |
 | `proto/buf.yaml`, `proto/buf.gen.yaml` | The Buf lint and breaking rules of `proto/`, and the generation of `internal/gen` | Retiring a message or changing code generation |
 | `cmd/duq` | The core and its composition root, with its commands (`healthcheck`, `login`, `pair`, `credential`, `node`, `engine`, `install`, `switch`, `deploy`); `main` calls one function, given all the program takes of the machine: the environment is read in `main.go` alone and what opens a connection or a listener, and the stack and the machine an installation is run through, are built in `outside.go` alone; where an engine's sign-in is kept is decided in one place, `credentials` (`login.go`): nowhere, the file of the engine's directory for an adapter with a runtime, the store of secrets otherwise; `featured.go`, the servers shipped with Duq, told first, as a literal; `install` and `switch` work in the directory of the program, and no variable of Duq reaches a program the installer starts (`install.go`); the core builds and runs every added channel, a registered one whose credential is kept and in which the owner has an account, the default one first (`channel.go`) | Working on the core |
 | `cmd/duq-node` | The node's composition root, with `duq-node install`: its configuration and its wiring, no adapter; `main` calls one function, given all the program takes of the machine: the dial of the core and the path of the program (`outside.go`) | Working on the node |
-| `internal/version` | The build revision, set by the linker; `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user | Releasing a version: only `VERSION` and its notes are edited |
+| `internal/version` | The build revision, set by the linker; `VERSION`, the one place of the version, and `notes/<version>.md`, what each version brought told to a user; both are written by the release pull request of the pipeline, never by hand, a raise of `major` apart | Changing how the programs know their version |
 | `internal/dialog` | The values of a conversation: messages, their parts and roles, the message of one text part (`TextMessage`), the parts of a tool call and of its response (`ToolCalled`), the usage of a call | Changing the form of a message |
 | `internal/said` | A text of Duq in pieces, its own words and the words it did not write (`Ours`, `Theirs`), and the one frame that quotes the others' (`Framed`, `FramedWithin`) | Putting words of a server, a tool or a failure into a text of Duq |
 | `internal/engine` | The engine port (`A-11`): what a model call takes and returns, the errors every adapter names; interfaces, values and their constructors only; how an adapter is built and signed in is `internal/engine/adapter` | Changing what every engine adapter offers |
@@ -147,6 +149,50 @@ A change must leave an implementer with no open question. Its spec delta states 
 states what is stored (every table, with the reason it exists) and what is deliberately absent; its design names every
 mechanism. Every requirement has at least one scenario. Scenario titles are unique; a scenario is verified on the
 production installation, or, when its title starts with `Pipeline:`, by a pipeline run.
+
+## Commit messages
+
+The subject of every commit is `<type>(<change>): <sentence>`: `<change>` is the OpenSpec change of the commit, or
+a word for what it touches when it has none; `<sentence>` says what is different now. The pipeline refuses a pull
+request with a commit of another form (`commitlint.config.mjs`), and reads the type to release: this is the one
+place where a change says whether the person who talks to Duq observes it.
+
+| Type | The commit | Released as |
+|---|---|---|
+| `feat` | completes a capability: something new the person who talks to Duq can do, whatever the number of rows of `docs/capabilities.md` it took | `minor` raised by one |
+| `improve` | makes something the person could already do behave in a new way | `patch` raised by one |
+| `fix` | makes Duq do what its requirements in force already said | `fix` raised by one |
+| `refactor`, `test`, `docs`, `spec`, `ci`, `build`, `chore` | changes nothing the person observes: the code's form, a test, a document, an OpenSpec artifact or its archive, the pipeline, the build, the rest | nothing |
+
+A raised part returns the parts after it to `0`. `major` rises only on the project owner's word.
+
+Each commit of the type `feat`, `improve` or `fix` is a release of its own, so one change the person observes is
+one such commit; the other commits of its pull request are of the types that release nothing. The body of that
+commit is the note of its version, which Duq tells its owner and the GitHub release shows: lines in English, each
+one thing the person can do now or notices, in Duq's voice ("I", "you"), not what changed in the code. Trailers
+(`Co-Authored-By`) come after the body and are not part of the note. A commit of another type may have any body.
+
+```
+feat(voice-messages): a voice message is understood and answered
+
+- You can send me a voice message: I hear it and answer it as I answer a text.
+```
+
+```
+improve(external-connectors): a server's tools are read from the server each time
+
+- I read the tools of a connected server from the server itself, so a tool it added is there at once.
+```
+
+```
+fix(owner-approval): a late press on a card no longer stops Duq
+
+- A press on an approval card that is already closed no longer stops me.
+```
+
+```
+refactor(core-structure): the commands of the core are values
+```
 
 ## Boundaries
 

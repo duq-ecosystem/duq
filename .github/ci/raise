@@ -1,0 +1,38 @@
+#!/bin/bash
+# The commit of the next release, made on the branch release cut from HEAD, and its version printed; nothing when no
+# commit waits for a release. A release is of one commit: the first of the type feat, improve or fix after the commit
+# the last release names in its trailer Released, or after the last commit that wrote the version by hand. The type
+# names the part of major.minor.patch.fix that rises, the parts after it return to 0, and the body of the commit
+# without its trailers is the notes of the version.
+set -euo pipefail
+
+last=$(git log -1 --format=%H -- internal/version/VERSION)
+released=$(git log -1 --format='%(trailers:key=Released,valueonly)' "$last")
+next=$(git log --reverse --format='%H %s' "${released:-$last}..HEAD" | grep -m 1 -E '^[0-9a-f]+ (feat|improve|fix)\(' || true)
+if [ -z "$next" ]; then
+  exit 0
+fi
+commit=${next%% *}
+subject=${next#* }
+
+IFS=. read -r major minor patch fix < internal/version/VERSION
+case "${subject%%(*}" in
+  feat) version="$major.$((minor + 1)).0.0" ;;
+  improve) version="$major.$minor.$((patch + 1)).0" ;;
+  fix) version="$major.$minor.$patch.$((fix + 1))" ;;
+esac
+
+body=$(git log -1 --format=%b "$commit")
+trailers=$(git log -1 --format='%(trailers)' "$commit")
+note=${body%"$trailers"}
+if [ -z "${note//[[:space:]]/}" ]; then
+  echo "the commit $commit is released and has no note in its body" >&2
+  exit 1
+fi
+
+git checkout --quiet -B release
+echo "$version" > internal/version/VERSION
+printf '%s\n' "$note" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "internal/version/notes/$version.md"
+git add internal/version/VERSION "internal/version/notes/$version.md"
+git commit --quiet -m "chore(release): $version" -m "Released: $commit"
+echo "$version"
