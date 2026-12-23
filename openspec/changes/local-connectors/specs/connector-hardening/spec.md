@@ -17,7 +17,8 @@ the tool, and the first line of the server's description, past 200 characters cu
 - **GIVEN** a registry entry `io.example/notes` titled `Notes` at `https://notes.example/mcp`, which asks for the
   header `Authorization`
 - **WHEN** the model calls `connectors_connect` with `io.example/notes`
-- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)` and `Asks for: Authorization`
+- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)`, `Asks for: Authorization` and
+  `not checked by Duq`
 - **AND** when the registry answers another address after the card, the approved call connects
   `https://notes.example/mcp`
 
@@ -27,10 +28,10 @@ the tool, and the first line of the server's description, past 200 characters cu
 - **THEN** it is kept as `github-io-github-someone`
 
 #### Scenario: Pipeline: All tools are named on the card
-- **GIVEN** a connector `srv` with the tools `a` and `b`
-- **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools, a refresh then adds `c`, and
-  the owner approves
-- **THEN** the card names `a` and `b`, and `c` stays `asks`
+- **GIVEN** a connector `srv` whose server lists the tools `a` and `b`
+- **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools, the server then lists `c` too
+  and says that its list changed, and the owner approves
+- **THEN** the approved call sets `a` and `b`, and `c` is `asks`
 
 #### Scenario: Pipeline: A server's description does not fill the card
 - **GIVEN** a tool `x` of `srv` at `notes.example` whose description is three lines, the first a word of 300
