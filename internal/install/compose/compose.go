@@ -60,9 +60,11 @@ func (s Stack) Compose(ctx context.Context, envFile string, args []string, stdou
 	return s.run(ctx, nil, stdout, stderr, nil, "docker", append(cmd, args...)...)
 }
 
-// InCore runs duq with args in a new container of the core's service.
-func (s Stack) InCore(ctx context.Context, stdin string, args ...string) error {
-	return s.run(ctx, strings.NewReader(stdin), s.Out, s.Err, nil, "docker", oneOff(s.Dir, false, install.CoreService, args...)...)
+// InCore runs duq with args in a new container of the core's service and returns its trimmed standard output.
+func (s Stack) InCore(ctx context.Context, stdin string, args ...string) (string, error) {
+	var out bytes.Buffer
+	err := s.run(ctx, strings.NewReader(stdin), &out, s.Err, nil, "docker", oneOff(s.Dir, false, install.CoreService, args...)...)
+	return strings.TrimSpace(out.String()), err
 }
 
 // Status runs duq <command> --<flag> in a new container of the service and reads its exit status as yes or no.

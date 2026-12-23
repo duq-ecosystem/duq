@@ -67,7 +67,7 @@ func (loginInterruptStack) Status(_ context.Context, _, command, _ string, _, _ 
 	return command != "login", nil
 }
 
-func (loginInterruptStack) InCore(context.Context, string, ...string) error { return nil }
+func (loginInterruptStack) InCore(context.Context, string, ...string) (string, error) { return "", nil }
 
 func (s loginInterruptStack) Dialogue(ctx context.Context, _ bool, _, command string) error {
 	if command != "login" {

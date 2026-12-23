@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
@@ -24,6 +25,8 @@ const (
 	// which the installer derives from it.
 	keyNodesPort    = "DUQ_NODES_PORT"
 	keyNodeCoreAddr = "DUQ_NODE_CORE_ADDR"
+	keyNodeTLSPin   = "DUQ_NODE_TLS_PIN"
+	keyVoiceImage   = "DUQ_VOICE_IMAGE"
 	keyEngine       = "DUQ_ENGINE"
 	keyURL          = "DUQ_ENGINE_URL"
 	keyRuntime      = "DUQ_ENGINE_RUNTIME"
@@ -88,10 +91,17 @@ func (c configuration) value(key string) string {
 func (c configuration) variables(adapter engineadapter.Adapter) map[string]string {
 	vars := maps.Clone(c.example)
 	maps.Copy(vars, c.values)
-	vars[keyProfiles], vars[keyNodeCoreAddr] = runtimeProfile, loopback+":"+vars[keyNodesPort]
-	if !adapter.Runtime {
-		vars[keyProfiles], vars[keyRuntime] = "", c.example[keyRuntime]
+	vars[keyNodeCoreAddr] = loopback + ":" + vars[keyNodesPort]
+	var profiles []string
+	if adapter.Runtime {
+		profiles = append(profiles, runtimeProfile)
+	} else {
+		vars[keyRuntime] = c.example[keyRuntime]
 	}
+	if vars[keyVoiceImage] != "" {
+		profiles = append(profiles, voiceProfile)
+	}
+	vars[keyProfiles] = strings.Join(profiles, ",")
 	if _, ok := c.values[keyURL]; !ok {
 		vars[keyURL] = adapter.Setup.URL
 	}

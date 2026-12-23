@@ -176,8 +176,8 @@ func TestTheNodesKeyIsGivenOnTheStandardInput(t *testing.T) {
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	if !slices.Contains(s.calls, call{kind: "core", args: "node --name server", stdin: existing["DUQ_NODE_KEY"]}) {
-		t.Errorf("Run ran %v; want duq node --name server given the node's key on its standard input", s.calls)
+	if !slices.Contains(s.calls, call{kind: "core", args: "node --name server --tls-pin", stdin: existing["DUQ_NODE_KEY"]}) {
+		t.Errorf("Run ran %v; want duq node --name server --tls-pin given the node's key on its standard input", s.calls)
 	}
 }
 
@@ -545,5 +545,30 @@ func TestPipelineTheInstallerWritesNothingPastItsScreen(t *testing.T) {
 	want := []string{"header", "step:Database", "step:Starting Duq", "step:Node", "done:Duq is installed."}
 	if !slices.Equal(scr.events, want) {
 		t.Errorf("Run called the screen with %q; want %q", scr.events, want)
+	}
+}
+
+func TestVoiceImageProfileAndTLSPinProvisioning(t *testing.T) {
+	t.Parallel()
+	o, s := installer(t, nil, map[string]string{
+		"DUQ_ENGINE":          provider,
+		"DUQ_DEFAULT_CHANNEL": chat,
+		"DUQ_VOICE_IMAGE":     "ghcr.io/duq-ecosystem/duq-voice:latest",
+	}, "\n", &strings.Builder{})
+	s.nodePin = "sha256:testpin"
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	got := env(t, o.Dir)
+	if got["COMPOSE_PROFILES"] != "voice" {
+		t.Errorf("COMPOSE_PROFILES = %q; want %q", got["COMPOSE_PROFILES"], "voice")
+	}
+	if got["DUQ_NODE_TLS_PIN"] != "sha256:testpin" {
+		t.Errorf("DUQ_NODE_TLS_PIN = %q; want %q", got["DUQ_NODE_TLS_PIN"], "sha256:testpin")
+	}
+	o2, s2 := installer(t, installation(provider), nil, "", &strings.Builder{})
+	s2.failed = map[string]error{"core node": errors.New("node failed")}
+	if err := install.Run(t.Context(), o2); err == nil {
+		t.Fatal("Run with core node error expected error")
 	}
 }

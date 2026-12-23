@@ -44,6 +44,7 @@ type stack struct {
 	runtimePath string
 	// copyStderr is what a copy of a program writes to its standard error.
 	copyStderr string
+	nodePin    string
 }
 
 func (s *stack) Compose(_ context.Context, envFile string, args []string, stdout, _ io.Writer) error {
@@ -75,9 +76,17 @@ func (s *stack) Dialogue(_ context.Context, terminal bool, service, command stri
 	return s.failed["dialogue "+command]
 }
 
-func (s *stack) InCore(_ context.Context, stdin string, args ...string) error {
+func (s *stack) InCore(_ context.Context, stdin string, args ...string) (string, error) {
 	s.calls = append(s.calls, call{kind: "core", args: strings.Join(args, " "), stdin: stdin})
-	return nil
+	if len(args) > 0 {
+		if err := s.failed["core "+args[0]]; err != nil {
+			return "", err
+		}
+		if args[0] == "node" && s.nodePin != "" {
+			return s.nodePin, nil
+		}
+	}
+	return "", nil
 }
 
 // Run records the program; sh -c is the runtime's installer, recorded as a shell command with HOME of env.
