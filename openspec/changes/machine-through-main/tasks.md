@@ -24,7 +24,7 @@ for the reason expected, then only the code that passes it and every earlier tes
 - [x] 3.1 `AGENTS.md`: the rows of `cmd/duq`, `cmd/duq-node` and `internal/node/host`
 - [x] 3.2 `go build ./...`, `go vet ./...`, the linter, `go test -short -race -count=1 ./...`,
   `openspec validate --all --strict`
-- [ ] 3.3 The checks of the pull request are green, and it is merged by rebase
+- [x] 3.3 The checks of the pull request are green, and it is merged by rebase
 
 ## 4. Production and the archive
 

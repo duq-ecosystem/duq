@@ -25,6 +25,6 @@ fail for the reason expected, then only the code that passes it and every earlie
 
 ## 4. Production and the archive
 
-- [ ] 4.1 `Latest message reaches the model in a conversation larger than one request`: on the production
+- [x] 4.1 `Latest message reaches the model in a conversation larger than one request`: on the production
   installation, whose context is over the bound
 - [ ] 4.2 Archive the change: `openspec-archive-change`

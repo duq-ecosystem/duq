@@ -60,17 +60,17 @@ for the reason expected, then only the code that passes it and every earlier tes
   `internal/connectors`, `internal/connectors/postgres` and `internal/secrets`
 - [x] 5.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
   `go test -race -count=1 ./test/integration/...`, `govulncheck`, `openspec validate --all --strict`
-- [ ] 5.3 The description of the pull request gives, for `internal/connectors`, `internal/connectors/manager`,
+- [x] 5.3 The description of the pull request gives, for `internal/connectors`, `internal/connectors/manager`,
   `internal/connectors/postgres` and `internal/connectors/connectorstest`, the lines of working code and the
   linter's findings before and after
-- [ ] 5.4 The checks of the pull request are green, and it is merged by rebase
+- [x] 5.4 The checks of the pull request are green, and it is merged by rebase
 
 ## 6. Production
 
 - [ ] 6.1 Before the deployment: production holds a server connected by a key and a server the owner signed in to
-- [ ] 6.2 Deploy: the job `release` is green, and `GET /health` reports the commit
+- [x] 6.2 Deploy: the job `release` is green, and `GET /health` reports the commit
 - [ ] 6.3 `The connectors kept before keep their keys and their sign-ins`
 - [ ] 6.4 `A server is connected, used and removed after the connectors were identified`
-- [ ] 6.5 `A connection survives a restart`
+- [x] 6.5 `A connection survives a restart`
 - [ ] 6.6 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,
   `connector-error-kinds` and `commands-apart`

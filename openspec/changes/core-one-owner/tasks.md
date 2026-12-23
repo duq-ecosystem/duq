@@ -42,12 +42,12 @@ outside of the test, its listeners and its HTTP requests are in memory, and noth
 - [x] 4.2 The description of the pull request gives, for `cmd/duq`, the lines of working code and the linter's
   findings before and after; the working code of `cmd/duq` and of `core.go` is not more than before, and
   `engine.go` is three lines more: D-6 adds the context, its wait and the deferred close
-- [ ] 4.3 The checks of the pull request are green, and it is merged by rebase
+- [x] 4.3 The checks of the pull request are green, and it is merged by rebase
 
 ## 5. Production
 
-- [ ] 5.1 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 5.2 `Core stops on SIGTERM` and `A core stopped and started again serves the owner as before`
-- [ ] 5.3 `The service of the runtime stops with the status 0`
+- [x] 5.1 Deploy: the job `release` is green, and `GET /health` reports the commit
+- [x] 5.2 `Core stops on SIGTERM` and `A core stopped and started again serves the owner as before`
+- [x] 5.3 `The service of the runtime stops with the status 0`
 - [ ] 5.4 Archive the change: `openspec-archive-change`, after the merged changes of `foundation` and
   `engine-isolation` before it

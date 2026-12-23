@@ -39,13 +39,13 @@
 - [x] 6.1 `AGENTS.md`: the rows of `internal/connectors/manager` and `internal/connectors/postgres`
 - [x] 6.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`, `go test -race -count=1
   ./test/integration/...`, `govulncheck`, `openspec validate --all --strict`
-- [ ] 6.3 The jobs `check` and `analysis` of the pull request are green, and the merge queue merges it
+- [x] 6.3 The jobs `check` and `analysis` of the pull request are green, and the merge queue merges it
 
 ## 7. Production
 
-- [ ] 7.1 Deploy: the job `release` is green, and `GET /health` reports the commit
+- [x] 7.1 Deploy: the job `release` is green, and `GET /health` reports the commit
 - [ ] 7.2 `Duq tells its owner that a restart ended a sign-in`
 - [ ] 7.3 `Duq tells its owner that a kill ended a sign-in`
-- [ ] 7.4 `A connection survives a restart`
+- [x] 7.4 `A connection survives a restart`
 - [ ] 7.5 `The owner connects, uses and removes a server after the faults are closed`
 - [ ] 7.6 Archive the change: `openspec-archive-change`, after `sign-in-return` and `audit-faults`

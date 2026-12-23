@@ -70,16 +70,16 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 - [x] 5.1 `AGENTS.md`: the rows of `internal/command`, `internal/agent` and `internal/connectors/manager`; the
   comments of the port `command.Command`
-- [ ] 5.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
+- [x] 5.2 `go build ./...`, the linter, `go test -short -race -count=1 ./...`,
   `go test -race -count=1 ./test/integration/...`, `govulncheck`, `openspec validate --all --strict`
 - [x] 5.3 The description of the pull request gives, for `internal/agent`, `internal/command`,
   `internal/command/enginecommand`, `internal/connectors` and `internal/connectors/manager`, the lines of working
   code and the linter's findings before and after
-- [ ] 5.4 The checks of the pull request are green, and it is merged by rebase
+- [x] 5.4 The checks of the pull request are green, and it is merged by rebase
 
 ## 6. Production
 
-- [ ] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
+- [x] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
 - [ ] 6.2 `A message sent while a command runs is taken at once`
 - [x] 6.3 `A command sent during a turn answers after the turn`
 - [ ] 6.4 `A command cut short by a restart is told`

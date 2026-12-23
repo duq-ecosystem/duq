@@ -73,7 +73,7 @@ estimate of the working lines of each group is in `design.md`, by the group's nu
 
 ## 11. Deployment and production
 
-- [ ] 11.1 Merge by rebase after the four changes; the run of `master` deploys; read `Pipeline: A deployment reads the versions through the machine` off that run
+- [x] 11.1 Merge by rebase after the four changes; the run of `master` deploys; read `Pipeline: A deployment reads the versions through the machine` off that run
 - [ ] 11.2 On the production installation: `The server's node is connected under its name after the values`, `The node of the server stays connected under its name`, `The unit of the node is installed and started as before the move`
 - [ ] 11.3 On the production installation: `The kept secrets are read under their names after the type`, `The owner approves a call after the gate is given as itself`, `The owner is answered and offered the engines after the ports are narrowed`
 - [ ] 11.4 A defect found in 11.1 to 11.3 is fixed, by a test first, before the change is called done

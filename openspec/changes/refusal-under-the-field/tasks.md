@@ -34,7 +34,7 @@ code that passes it and every earlier test is written. The decision named is the
 
 ## 4. Production
 
-- [ ] 4.1 `A refused token of the installer stays in its field`
+- [x] 4.1 `A refused token of the installer stays in its field`
 - [ ] 4.2 `A refused key ends the install command`, `A refused token is asked again`,
   `A cut token is refused before the CLI is asked`,
   `A token row as wide as the terminal is refused by the CLI and asked again`,
