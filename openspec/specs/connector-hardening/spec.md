@@ -30,11 +30,11 @@ its remote address is loopback, private, link-local, unspecified or multicast, w
 
 ### Requirement: A card shows what will happen, in Duq's words
 
-The card of `connectors_connect` SHALL show the resolved title, address and transport and the headers asked for,
-and its approval SHALL connect exactly that. The card of `connectors_set_tools` SHALL name the tools. The card of a
-server's tool SHALL show the connector, its host and the tool, and of the server's description only the first
-line, past 200 characters cut between words and followed by `…`. A registry server SHALL NOT be kept under the
-name of a shipped server.
+The card of `connectors_connect` SHALL show the resolved title, the address and transport or the package, and the
+headers or variables asked for; its approval SHALL connect exactly that. The card of `connectors_set_tools` SHALL
+name the tools. The card of a server's tool SHALL show the connector, its host or package, the tool, and the first
+line of its description, past 200 characters cut between words and followed by `…`. A registry server SHALL NOT take
+a shipped server's name.
 
 #### Scenario: The owner sees where a connection goes
 - **GIVEN** the production installation
@@ -228,8 +228,9 @@ SHALL fail a request whose answer is longer with the `TooLargeError` of that bou
 ### Requirement: The card of connectors_remove says what is removed
 
 The card of `connectors_remove` SHALL be the one line `Remove <title> — <address>` of the kept connector the call
-names, and SHALL hold nothing of the description of `connectors_remove`, which is written for the model. The card
-for a name that is not kept SHALL refuse the call with `No MCP server is connected as <name>.`.
+names, the address of a package server being `runs beside Duq: <type> <identifier> <version>`, and SHALL hold nothing
+of the description of `connectors_remove`, which is written for the model. The card for a name that is not kept SHALL
+refuse the call with `No MCP server is connected as <name>.`.
 
 #### Scenario: The owner sees what is removed, and no text written for the model
 - **GIVEN** `deepwiki` connected on production
