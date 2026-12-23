@@ -64,6 +64,7 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 			want: asked, recorded: pending("connect", "Connect Notes", `{"server":"notes","connector":"resolved"}`),
 		},
 		{
+			// Pipeline: A refusal of a card is told apart from its text.
 			name: "the_cards_refusal_is_told", tool: "connect", arguments: `{"server":"unknown"}`,
 			want: tools.Result{Content: "unknown is not known", IsError: true},
 		},

@@ -8,6 +8,7 @@ import (
 )
 
 // Pipeline: A replaced file is whole or untouched.
+// Pipeline: A replaced file is synced before it takes its name.
 func TestWriteReplacesTheFileWholeWithItsModeAndLeavesNoOther(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []fs.FileMode{0o600, 0o644} {
@@ -33,6 +34,7 @@ func TestWriteReplacesTheFileWholeWithItsModeAndLeavesNoOther(t *testing.T) {
 	}
 }
 
+// Pipeline: A write that fails leaves the older file and no other.
 func TestAWriteThatFailsLeavesTheFileAndNoOther(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

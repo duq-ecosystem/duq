@@ -235,6 +235,7 @@ func TestASignedOutRuntimeIsStoppedAndTheStepSignedOut(t *testing.T) {
 }
 
 // Pipeline: Another description of a tool starts another runtime.
+// Pipeline: The Antigravity adapter starts the runtime again for other tools.
 func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 	t.Parallel()
 	e, starts := served(t, &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}})
@@ -319,6 +320,7 @@ func TestARejectedToolIsLoggedByItsNameOnly(t *testing.T) {
 }
 
 // Pipeline: The agent file of the Antigravity CLI is written whole as before.
+// Pipeline: The Antigravity adapter asks the runtime for Duq's tools whole.
 func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *testing.T) {
 	t.Parallel()
 	a := &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}

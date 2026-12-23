@@ -260,6 +260,8 @@ func TestACallWithWrongArgumentsDoesNothingAndNamesThem(t *testing.T) {
 	}
 }
 
+// Pipeline: A managing tool refuses an argument it does not take.
+// Pipeline: A managing tool called with arguments that are not JSON says so.
 func TestAManagingToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

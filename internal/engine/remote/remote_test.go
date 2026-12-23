@@ -326,6 +326,7 @@ func TestTheStopOfTheEnginesServiceDuringAStepCutsTheStep(t *testing.T) {
 
 // Pipeline: Each tool call of a served step returns the result of its own tool.
 // Pipeline: The caller's provider is given one tool call at a time.
+// Pipeline: Remote engine forwards tool listings and tool calls over gRPC.
 func TestForwardsToolListingsAndCalls(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()

@@ -15,6 +15,7 @@ import (
 
 // Pipeline: The stores of connectors and of secrets keep their contracts on Postgres.
 // Pipeline: The store of connectors keeps its contract on Postgres.
+// Pipeline: A store keeps the decisions it is given and no other.
 func TestTheConnectorsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
 	connectorstest.Contract(t, func(t *testing.T) (connectorstest.Stores, secrets.Store) {

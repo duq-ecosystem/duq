@@ -50,6 +50,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// Pipeline: A run of the integration tests leaves no container.
 // setUp starts the Postgres of the run, runs the tests and removes it.
 func setUp(m *testing.M) (int, error) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))

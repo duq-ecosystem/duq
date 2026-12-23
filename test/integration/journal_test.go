@@ -8,6 +8,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 )
 
+// Pipeline: Events appended in one call read back in rising order.
+// Pipeline: The journal's contract holds for the double and for Postgres.
 func TestTheJournalInPostgresKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	journaltest.Contract(t, func(t *testing.T) journal.Journal {

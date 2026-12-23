@@ -73,6 +73,7 @@ func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 	interruptInstaller(t, image, installation(t, image), &syscall.SysProcAttr{Setsid: true, Setctty: true}, nil, "Database")
 }
 
+// Pipeline: The installer on a fresh machine never meets a database that refuses.
 func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	image := builtImage(t)
@@ -242,6 +243,7 @@ func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
 	}
 }
 
+// Pipeline: The installer asks a status the program answers.
 func TestThePipedAnswerAfterTheStatusesReachesItsQuestion(t *testing.T) {
 	t.Parallel()
 	image := builtImage(t)

@@ -193,6 +193,7 @@ func (r *running) accepted(t *testing.T) {
 }
 
 // Pipeline: An information request is answered by the node of the name.
+// Pipeline: A node that opens its tunnel with its name and key is reached.
 func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()

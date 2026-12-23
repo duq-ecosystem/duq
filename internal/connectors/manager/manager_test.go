@@ -281,6 +281,7 @@ func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 }
 
 // Pipeline: A shipped server's address connects the shipped server.
+// Pipeline: A shipped server resolves without the registry.
 func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -370,6 +371,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 
 // Pipeline: The key fills the declared value.
 // TestTheKeyFillsTheDeclaredValue shows Pipeline: A server is reached with its kept key, too.
+// Pipeline: A server is reached with its kept key.
 func TestTheKeyFillsTheDeclaredValue(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -570,6 +572,7 @@ func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 // Pipeline: Removing the connector deletes its sign-in.
 // TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn shows Pipeline: Forgetting a server removes its key and
 // its grant, too.
+// Pipeline: Forgetting a server removes its key and its grant.
 func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

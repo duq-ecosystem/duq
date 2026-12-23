@@ -28,6 +28,8 @@ func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 }
 
 // Pipeline: The person who sends the code becomes the owner.
+// Pipeline: A person who sends the pairing code becomes the owner.
+// Pipeline: The consumers of the ports run on the ports in memory.
 func TestAPersonWhoSendsThePairingCodeBecomesTheOwner(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()

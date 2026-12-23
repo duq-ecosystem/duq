@@ -79,6 +79,7 @@ func TestEngineRefusesAnUnknownEngineName(t *testing.T) {
 }
 
 // Pipeline: The runtime's command refuses an engine without a runtime.
+// Pipeline: The service of the runtime refuses an engine without a runtime.
 func TestEngineRefusesAnEngineWithoutARuntime(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -220,6 +221,7 @@ func TestCoreReadsNeitherTheRuntimesCommandNorItsDirectory(t *testing.T) {
 }
 
 // Pipeline: The native adapter is given no place of a runtime.
+// Pipeline: A core on an engine without a runtime starts without the runtime's variables.
 func TestACoreOnAnEngineWithoutARuntimeStartsWithoutTheRuntimesVariables(t *testing.T) {
 	t.Parallel()
 	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")

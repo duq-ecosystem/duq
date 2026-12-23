@@ -47,6 +47,7 @@ func assistant(text string) dialog.Message { return dialog.TextMessage(dialog.As
 
 // Pipeline: The context holds a failed turn as the core's note.
 // Pipeline: a failed turn keeps the beginning of the context.
+// Pipeline: A turn is folded from the journal as before.
 func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -77,6 +78,7 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 	})
 }
 
+// Pipeline: The application returns the session it was given, unread.
 func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -244,6 +246,7 @@ func TestPipelineTheMarkIsWrittenFromTheStoredNameAfterARestart(t *testing.T) {
 }
 
 // Pipeline: The engine is given the summary in its block.
+// Pipeline: The summary block is in the request.
 func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

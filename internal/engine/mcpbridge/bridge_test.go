@@ -253,6 +253,7 @@ func TestACallAfterTheStepIsTakenIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: The bridge fails the step on a core error.
 // Pipeline: A tool that fails in the core fails its step at once.
 func TestTheProvidersErrorFailsTheStepAtOnce(t *testing.T) {
 	t.Parallel()

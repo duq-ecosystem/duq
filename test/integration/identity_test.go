@@ -8,6 +8,7 @@ import (
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 )
 
+// Pipeline: The identity's contract holds for the double and for Postgres.
 func TestTheIdentityInPostgresKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	identitytest.Contract(t, func(t *testing.T) identity.Identity {

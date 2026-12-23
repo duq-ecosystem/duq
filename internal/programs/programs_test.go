@@ -8,6 +8,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
+// Pipeline: An error of several lines is told on one line.
 func TestAnErrorOfSeveralLinesIsToldOnOneLine(t *testing.T) {
 	t.Parallel()
 	var stderr strings.Builder

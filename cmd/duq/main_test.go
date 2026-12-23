@@ -292,6 +292,7 @@ func withPostgres(t *testing.T) outside {
 	return open
 }
 
+// Pipeline: A missing variable is reported without starting a process.
 func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 	t.Parallel()
 	core := coreEnvironment(t)
@@ -354,6 +355,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 	}
 }
 
+// Pipeline: Every wrong variable of the core is told on one line.
 func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
 	t.Parallel()
 	env := with(with(with(coreEnvironment(t), "DUQ_HUB_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_TOOLS_SEARCH_LIMIT", "0")
@@ -388,6 +390,7 @@ func listening(t *testing.T) outside {
 	return open
 }
 
+// Pipeline: A node address that is no address stops the core.
 func TestANodeAddressThatIsNoAddressStopsTheCore(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, listening(t), "rev", with(coreEnvironment(t), "DUQ_NODES_ADDR", "nowhere"))
@@ -396,6 +399,9 @@ func TestANodeAddressThatIsNoAddressStopsTheCore(t *testing.T) {
 	}
 }
 
+// Pipeline: The core's log is lines of JSON.
+// Pipeline: The shipped table passes the check of the registered adapters.
+// Pipeline: The tests of the core run on the registered adapters.
 func TestTheCoresLogIsLinesOfJSON(t *testing.T) {
 	t.Parallel()
 	r := runCoreWith(t, listening(t), "rev", coreEnvironment(t))
@@ -450,6 +456,7 @@ func TestACommandThatOpensTheStoreRefusesAKeyOfAWrongForm(t *testing.T) {
 	}
 }
 
+// Pipeline: A database that cannot be opened stops the core with its error.
 func TestAnErrorOfSeveralLinesIsPrintedOnOne(t *testing.T) {
 	t.Parallel()
 	open := closedOutside(t)

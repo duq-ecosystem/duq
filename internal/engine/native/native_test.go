@@ -162,11 +162,14 @@ func TestAStepEndsWithTheErrorOfItsAnswer(t *testing.T) {
 		{name: "402", status: http.StatusPaymentRequired, text: "the model provider's balance is used up."},
 		{name: "Pipeline_A_providers_error_without_a_message_is_told_by_its_status", status: http.StatusBadGateway,
 			body: "<html>Bad Gateway</html>", text: "the model provider answered 502: Bad Gateway"},
+		// Pipeline: Engine reports an answer that was cut off.
 		{name: "length", body: stream(answered("Hi", "length"), used), is: engine.ErrCutOff},
+		// Pipeline: Engine reports a refusal.
 		{name: "content_filter", body: stream(answered("", "content_filter"), used), is: engine.ErrRefused},
 		{name: "unknown_reason", body: stream(answered("Hi", "eos"), used), text: "the model call ended early: eos."},
 		// Pipeline: A native stream without a finish reason ended early.
 		{name: "no_finish_reason", body: stream(used), text: "the model provider's stream ended early."},
+		// Pipeline: Engine reports an answer without usage.
 		{name: "no_usage_of_a_tool_round", body: stream(callRead), tools: reading, is: engine.ErrNoUsage},
 		// Pipeline: A stream that ends before it is done fails the step.
 		// Pipeline: A provider's stream that ends early fails the call.
@@ -338,6 +341,7 @@ func TestTheNativeEngineSendsTheExchangeOfAToolCall(t *testing.T) {
 }
 
 // Pipeline: Arguments that are not JSON are answered as an error.
+// Pipeline: The native engine answers a malformed tool call.
 func TestTheNativeEngineAnswersAMalformedToolCall(t *testing.T) {
 	t.Parallel()
 	p := &provider{bodies: []string{
@@ -609,6 +613,7 @@ func onSilent(credentials adapter.Credentials) adapter.Config {
 	return adapter.Config{Timeout: time.Second, Provider: adapter.Provider{URL: "http://provider.invalid", Transport: silent{}}, Credentials: credentials}
 }
 
+// Pipeline: Engine ends a call at the time limit.
 // Pipeline: A step that outlasts its time limit is the timeout.
 func TestAStepThatOutlastsItsTimeLimitIsTheTimeout(t *testing.T) {
 	t.Parallel()

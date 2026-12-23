@@ -29,6 +29,7 @@ func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
 	}
 }
 
+// Pipeline: The installer generates the store's key of the size it is given.
 func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 	t.Parallel()
 	o, _ := installer(t, nil, map[string]string{"DUQ_ENGINE": provider, "DUQ_DEFAULT_CHANNEL": chat}, "\n", &strings.Builder{})
@@ -90,6 +91,7 @@ func TestTheCredentialIsAskedUntilTheChannelAcceptsIt(t *testing.T) {
 	}
 }
 
+// Pipeline: A kept credential is not asked.
 func TestAKeptCredentialIsNotAsked(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder

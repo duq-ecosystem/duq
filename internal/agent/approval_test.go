@@ -90,6 +90,7 @@ func approving(t *testing.T, ch *channeltest.Channel, mem *toolstest.Memory, eng
 	return p
 }
 
+// Pipeline: A requested approval keeps its keys in the journal.
 func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultChannel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -356,6 +357,7 @@ func TestPipelineACallStartedBeforeAStopIsToldToTheModelAsInterrupted(t *testing
 	})
 }
 
+// Pipeline: The events read what was stored before.
 func TestALaterCallSeesTheOutcomeOfAnAnsweredApprovalAsTheJournalHoldsIt(t *testing.T) {
 	t.Parallel()
 	executed := `{"id":"1-1","tool":"delete_note","content":"removed old.md","is_error":false}`
