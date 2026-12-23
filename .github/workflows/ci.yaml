@@ -126,6 +126,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
+      - name: Images
+        if: matrix.part != 'unit'
+        run: |
+          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" deploy/compose.yaml ${{ matrix.part == 'compose' && 'Dockerfile' || '' }}); do
+            nohup docker pull --quiet "$image" > /dev/null 2>&1 &
+          done
+
       - name: Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -159,6 +167,7 @@ jobs:
         if: matrix.part == 'compose'
         run: |
           mkdir -p ~/image/build ~/image/mod
+          go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null &
           docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
           target "builder" {
             context = "$HOME/image"
@@ -172,6 +181,7 @@ jobs:
             output = ["type=docker"]
           }
           EOF
+          wait $!
 
       - name: Tests
         run: |
@@ -242,6 +252,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Scanner of before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.sonar
+            /opt/hostedtoolcache/sonar-scanner-cli
+          key: sonar-${{ github.sha }}
+          restore-keys: sonar-
+
       - name: Coverage
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
@@ -268,6 +287,15 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: -Dsonar.qualitygate.wait=true
+
+      - name: Keep the scanner
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.sonar
+            /opt/hostedtoolcache/sonar-scanner-cli
+          key: sonar-${{ github.sha }}
 
       - name: The tests of compose
         if: github.event_name != 'push'
@@ -316,6 +344,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
+      - name: Images
+        run: |
+          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" Dockerfile); do
+            nohup docker pull --quiet "$image" > /dev/null 2>&1 &
+          done
 
       - name: Image compiled before
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
