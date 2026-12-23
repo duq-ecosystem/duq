@@ -108,24 +108,19 @@ func (r RefusalError) Unwrap() error { return r.Err }
 type Secret struct {
 	// Question is what the owner is asked.
 	Question string
-	// Form returns the secret of the owner's answer, or the error of an answer that has not the form of one; nil for a
-	// secret that is the answer as it is.
-	Form func(answer string) (string, error)
+	// Form returns the secret of the owner's answer; nil for a secret that is the answer as it is.
+	Form func(answer string) string
 	// Check asks the runtime or the provider whether it accepts the secret; a secret it refuses is a RefusalError.
 	Check func(ctx context.Context, secret string) error
 }
 
-// Login asks the owner the question in the dialogue d until an answer is accepted: its check refuses an answer
-// without the form of a secret before anything is asked of the runtime or the provider, refuses a secret whose check
-// ends with a RefusalError, and keeps an accepted secret in cfg.Credentials.
+// Login asks the owner the question in the dialogue d until an answer is accepted: its check refuses a
+// secret whose check ends with a RefusalError, and keeps an accepted secret in cfg.Credentials.
 func (s Secret) Login(ctx context.Context, cfg Config, d Dialogue) error {
 	return d.Ask(ctx, s.Question, func(ctx context.Context, answer string) (string, error) {
 		secret := answer
 		if s.Form != nil {
-			var err error
-			if secret, err = s.Form(answer); err != nil {
-				return err.Error(), nil //nolint:nilerr // the error of the form is the refusal the owner is shown.
-			}
+			secret = s.Form(answer)
 		}
 		if err := s.Check(ctx, secret); err != nil {
 			if refusal, refused := errors.AsType[RefusalError](err); refused {

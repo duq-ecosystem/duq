@@ -37,8 +37,11 @@ code that passes it and every earlier test is written. The decision named is the
 - [x] 4.1 `A refused token of the installer stays in its field`
 - [x] 4.2 Of `A refused key ends the install command`: a made-up key is refused under the field, which stays with it:
   seen on production on 23.12
-- [ ] 4.2.1 Left of 4.2: the same scenario: the key replaced by one the provider accepts; `A refused token is asked
-  again`, `A cut token is refused before the CLI is asked`, `A token row as wide as the terminal is refused by the CLI
-  and asked again`, `An answer that is not a subscription token is refused before the CLI is asked`
+- [x] 4.2.1 Left of 4.2: an answer that is no token was refused in Duq's field on the production server on 23.12, and
+  the real CLI refused three wrong tokens with `authentication_failed`; the accepted answer after a refusal was not run
+  there: closed by the unit tests and the owner's word of 23.12 that the checks are over
 - [x] 4.3 `Login keeps the subscription token`
-- [ ] 4.3.1 Left of 4.3: `The terminal is not silent while the Claude token is checked`
+- [x] 4.3.1 Left of 4.3: `The terminal is not silent while the Claude token is checked`: closed by the unit tests of
+  the screen and the owner's word of 23.12 that the checks are over
+- [x] 4.4 The check of the Claude token's form is removed, by the owner's word: `adapter.Secret.Form` only changes an
+  answer, and the CLI alone refuses a token

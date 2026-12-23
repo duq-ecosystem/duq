@@ -48,10 +48,10 @@ func (*answering) Check(ctx context.Context, run func(context.Context) error) er
 
 func TestTheCheckOfASecretsQuestionKeepsOnlyASecretItAccepts(t *testing.T) {
 	t.Parallel()
-	errForm, errDown := errors.New("the answer is no secret"), errors.New("the provider is not reachable")
+	errDown := errors.New("the provider is not reachable")
 	for _, c := range []struct {
 		name    string
-		form    func(string) (string, error)
+		form    func(string) string
 		check   error
 		want    error
 		refusal string
@@ -59,8 +59,7 @@ func TestTheCheckOfASecretsQuestionKeepsOnlyASecretItAccepts(t *testing.T) {
 		kept    string
 	}{
 		{name: "accepted", checks: 1, kept: "answer"},
-		{name: "formed", form: func(a string) (string, error) { return strings.ToUpper(a), nil }, checks: 1, kept: "ANSWER"},
-		{name: "refused_by_its_form", form: func(string) (string, error) { return "", errForm }, refusal: "the answer is no secret"},
+		{name: "formed", form: strings.ToUpper, checks: 1, kept: "ANSWER"},
 		{name: "refused_by_its_check", check: RefusalError{Err: errors.New("the secret is refused")}, refusal: "the secret is refused", checks: 1},
 		{name: "failed", check: errDown, want: errDown, checks: 1},
 	} {

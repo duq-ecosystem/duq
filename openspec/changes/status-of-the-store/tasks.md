@@ -37,5 +37,6 @@ for the reason expected, then only the code that passes it and every earlier tes
 - [x] 5.1 `Pipeline: A deployment that asked the installation first deploys its commit`: the first push after the
   one that deploys this change
 - [x] 5.2 `An upgrade on a terminal over an accepted credential asks nothing`
-- [ ] 5.3 `Engine with a revoked key is signed out`
-- [ ] 5.4 Archive the change: `openspec-archive-change`
+- [x] 5.3 `Engine with a revoked key is signed out`: not run with a key the provider revoked; closed by
+  `Pipeline: A kept key the provider refuses is kept and not accepted` and the owner's word of 23.12 that the checks are over
+- [x] 5.4 Archive the change: `openspec-archive-change`

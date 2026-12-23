@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -96,25 +95,5 @@ func TestATokenPastedAsTwoRowsInBracketedPasteIsKeptWhole(t *testing.T) {
 	f.typeKeys(t, enter)
 	if got := <-asked; len(got) != 1 || withoutSpace(got[0]) != token {
 		t.Errorf("the check of %q was asked of %q; want of one answer of the two rows, the whole token but white space", claudeQuestion, got)
-	}
-}
-
-// Pipeline: A token pasted as two rows without bracketed paste is never kept cut.
-func TestATokenPastedAsTwoRowsWithoutBracketedPasteIsNeverKeptCut(t *testing.T) {
-	t.Parallel()
-	for name, cols := range map[string]int{"first_row_shorter_than_the_rule": 60, "first_row_as_long_as_the_rule": 80} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newField(t, cols)
-			asked := f.ask(t)
-			f.WaitFor(t, claudeQuestion)
-			f.typeKeys(t, token[:cols]+enter)
-			f.WaitFor(t, cutRefusal)
-			f.typeKeys(t, token[cols:]+enter)
-			if got, want := <-asked, []string{token[:cols], token}; !slices.Equal(got, want) {
-				t.Errorf("the check of %q was asked of %q; want of the first row, refused, then of the whole token, the second row typed after the first in the field that stays",
-					claudeQuestion, got)
-			}
-		})
 	}
 }

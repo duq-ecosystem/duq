@@ -21,8 +21,7 @@ a line and the prompt again. A code a runtime's own sign-in refuses SHALL be the
 
 `adapter.RefusalError` SHALL wrap the error of a refused check of a key or a token and have its text; the native
 adapter SHALL return it for the status 401 of `GET <URL>/models`, with `the provider refused this key`.
-`Secret.Login` SHALL give the text of a `RefusalError`, and of an answer without the form of a secret, to the
-dialogue's question as the refusal of the answer; every other failure SHALL end the question as it is.
+`Secret.Login` SHALL give the text of a `RefusalError` to the dialogue's question as the refusal of the answer; every other failure SHALL end the question as it is.
 
 #### Scenario: Pipeline: A key the provider refuses is a refusal and an unreachable provider is not
 - **GIVEN** the native engine's sign-in, with a provider that answers 401, and with a transport that fails
@@ -40,10 +39,10 @@ screen's question: the styled screen asks again by the validation of its field, 
 `Ask`.
 
 #### Scenario: Pipeline: The question of a secret keeps only a secret its check accepts
-- **GIVEN** a sign-in by a secret, with a form that changes the answer or refuses it, and a check that accepts,
-  refuses or fails
+- **GIVEN** a sign-in by a secret, with a form that changes the answer, and a check that accepts, refuses or
+  fails
 - **WHEN** its question is answered once in each case
-- **THEN** an accepted secret is kept as its form returned it; an answer its form or its check refuses is the
+- **THEN** an accepted secret is kept as its form returned it; an answer its check refuses is the
   question's refusal with the text of the refusal, and keeps nothing; a failed check ends the question with its
   error
 

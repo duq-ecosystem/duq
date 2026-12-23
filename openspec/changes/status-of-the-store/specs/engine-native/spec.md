@@ -22,3 +22,8 @@ kept sign-in; whether the provider accepts it SHALL be asked by `duq login --acc
 - **WHEN** `duq login --accepted` runs, then `duq login --status`
 - **THEN** the first exits with 3 and the second with 0
 - **AND** the install command on a terminal asks `API key of the model provider`
+
+#### Scenario: Pipeline: A kept key the provider refuses is kept and not accepted
+- **GIVEN** a kept key and a provider that answers 401
+- **WHEN** `duq login --accepted` and `duq login --status` run
+- **THEN** the first exits with 3 and the second with 0
