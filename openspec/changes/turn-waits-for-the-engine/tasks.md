@@ -18,6 +18,6 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `A deployment during a turn does not fail it`, `A
-  message sent while the runtime's service is stopped is answered when it starts`
+- [x] 3.1 Deploy, and verify on the production installation: `A deployment during a turn does not fail it`
+- [ ] 3.1.1 Left of 3.1: `A message sent while the runtime's service is stopped is answered when it starts`
 - [ ] 3.2 Archive the change: `openspec-archive-change`

@@ -30,7 +30,9 @@
 ## 4. Production
 
 - [ ] 4.1 `A server keeps what a call told it for the next call`: verified on the production installation
-- [ ] 4.2 `A server's tools are read again after a restart`: verified on the production installation
+- [x] 4.2 Of `A server's tools are read again after a restart`: the core started again calls a `free` tool of
+  `context7` and answers, on the production installation
+- [ ] 4.2.1 Left of 4.2: the same scenario: `/connectors` after the restart lists the tools with the one that is `free`
 
 ## 5. The archive
 

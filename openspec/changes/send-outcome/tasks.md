@@ -53,9 +53,11 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 5. Production and the archive
 
-- [ ] 5.1 Deploy, and verify on the production installation: `Formatting appears when its block is finished`, `A list
-  and a code block are written without a failed turn`, `A core stopped during a turn answers after its start`, and,
-  unchanged by this change, `Owner sees the answer grow`, `After the turn the chat holds the answer once`, `A long
-  answer streams and arrives whole`, `Lines of plain text keep their line breaks`, `An escaped mark is shown as its
-  character`, `A long answer leaves one answer.part before its answer.delivered`
+- [x] 5.1 Deploy, and verify on the production installation: `Formatting appears when its block is finished`,
+  `A core stopped during a turn answers after its start`, and, unchanged by this change, `Owner sees the answer grow`,
+  `After the turn the chat holds the answer once`, `A long answer streams and arrives whole`, `Lines of plain text keep
+  their line breaks`, `An escaped mark is shown as its character`, `A long answer leaves one answer.part before its
+  answer.delivered`
+- [ ] 5.1.1 Left of 5.1: `A list and a code block are written without a failed turn`: one answer with a list and a
+  code block came on `native` with no failed turn; the two messages of the scenario, three times each, are not sent
 - [ ] 5.2 Archive the change: `openspec-archive-change`

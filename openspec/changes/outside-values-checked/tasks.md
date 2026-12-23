@@ -25,5 +25,5 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 4. Production and the archive
 
-- [ ] 4.1 Deploy, and verify on the production installation: `Two tools of one answer run on the native engine`
+- [x] 4.1 Deploy, and verify on the production installation: `Two tools of one answer run on the native engine`
 - [ ] 4.2 Archive the change: `openspec-archive-change`

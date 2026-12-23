@@ -12,7 +12,7 @@
 
 ## 3. Production
 
-- [ ] 3.1 `A key with a space is given`: verified on the production installation
+- [x] 3.1 `A key with a space is given`: verified on the production installation
 
 ## 4. The archive
 

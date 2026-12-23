@@ -20,7 +20,7 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: the owner sends
+- [x] 3.1 Deploy, and verify on the production installation: the owner sends
   `Reply with only a code block fenced by ~~~ that holds three short lines of Python.` and the final message is one
   code block whose lines end with no space
 - [ ] 3.2 Archive the change: `openspec-archive-change`

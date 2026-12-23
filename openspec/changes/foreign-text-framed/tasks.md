@@ -30,6 +30,6 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 4. Production and the archive
 
-- [ ] 4.1 Deploy, and verify on the production installation: `An approved call leaves its start before its
+- [x] 4.1 Deploy, and verify on the production installation: `An approved call leaves its start before its
   outcome`, `Duq does not take a failed turn for an answer that was not delivered`
 - [ ] 4.2 Archive the change after `send-outcome`: `openspec-archive-change`

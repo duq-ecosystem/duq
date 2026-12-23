@@ -80,15 +80,18 @@ for the reason expected, then only the code that passes it and every earlier tes
 ## 6. Production
 
 - [x] 6.1 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 6.2 `A message sent while a command runs is taken at once`
+- [x] 6.2 `A message sent while a command runs is taken at once`
 - [x] 6.3 `A command sent during a turn answers after the turn`
 - [ ] 6.4 `A command cut short by a restart is told`
 - [ ] 6.5 `A key given by a command is in no event`
 - [x] 6.6 `A press switches the engine`
 - [x] 6.7 `A name switches the engine`
-- [ ] 6.8 `A message sent during a switch is answered by the new core`
-- [ ] 6.9 `The switched engine is kept in the configuration alone`
-- [ ] 6.10 `The owner switches the engine as before`, `The owner lists the connectors as before` and
+- [x] 6.8 `A message sent during a switch is answered by the new core`
+- [x] 6.9 Of `The switched engine is kept in the configuration alone`: `.env` names the engine, and the journal
+  holds the command as one input with its closed turn
+- [ ] 6.9.1 Left of 6.9: the same scenario: the stack restarted after the switch, the core that starts answers
+  `/engine` with the engine switched to and sends nothing by itself
+- [x] 6.10 `The owner switches the engine as before`, `The owner lists the connectors as before` and
   `The owner talks to Duq, approves an action and runs a command as before`
 - [ ] 6.11 Archive the change: `openspec-archive-change`, after `signin-kept`, `sign-in-return`, `audit-faults`,
   `connector-error-kinds` and `send-outcome`

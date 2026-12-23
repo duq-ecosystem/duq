@@ -27,10 +27,11 @@ code that passes it and every earlier test is written. The decision named is the
 
 ## 4. Production
 
-- [ ] 4.1 `The owner is told the steps of the Claude sign-in before the CLI's screen`, with
-  `The owner signs the Claude engine in on the CLI's screen`, `Login keeps the subscription token` and
-  `A token copied as two rows is accepted`: the install command on the production server with the engine `claude`
-  signed out
+- [x] 4.1 `Login keeps the subscription token`, and `The owner signs the Claude engine in on the CLI's
+  screen` but for the steps shown before that screen: the install command on the production server with the engine
+  `claude` signed out
+- [ ] 4.1.1 Left of 4.1: `The owner is told the steps of the Claude sign-in before the CLI's screen` and
+  `A token copied as two rows is accepted`: the same session
 - [ ] 4.2 `The owner is told the steps of the Antigravity sign-in before the CLI's screen`, with
   `The owner signs the Antigravity engine in on the CLI's screen`: the same with the engine `antigravity`
 - [ ] 4.3 Archive the change: `openspec-archive-change`

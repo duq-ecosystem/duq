@@ -44,8 +44,10 @@
 ## 7. Production
 
 - [x] 7.1 Deploy: the job `release` is green, and `GET /health` reports the commit
-- [ ] 7.2 `Duq tells its owner that a restart ended a sign-in`
-- [ ] 7.3 `Duq tells its owner that a kill ended a sign-in`
+- [x] 7.2 `Duq tells its owner that a restart ended a sign-in`
+- [x] 7.3 `Duq tells its owner that a kill ended a sign-in`
 - [x] 7.4 `A connection survives a restart`
-- [ ] 7.5 `The owner connects, uses and removes a server after the faults are closed`
+- [x] 7.5 Of `The owner connects, uses and removes a server after the faults are closed`: the connection with
+  its sign-in, the tool's answer after the card, the removal
+- [ ] 7.5.1 Left of 7.5: the same scenario: `/connectors` names the server before the removal
 - [ ] 7.6 Archive the change: `openspec-archive-change`, after `sign-in-return` and `audit-faults`

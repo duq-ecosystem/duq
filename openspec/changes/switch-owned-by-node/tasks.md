@@ -28,6 +28,8 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 4. Production and the archive
 
-- [ ] 4.1 Deploy, and verify on the production installation: `The engine Duq runs on is asked of the node`,
-  `A switch from the chat is ended in the node's log`, `An unknown engine is refused in the chat`
+- [x] 4.1 Deploy, and verify on the production installation: `A switch from the chat is ended in the node's
+  log`, `An unknown engine is refused in the chat`
+- [ ] 4.1.1 Left of 4.1: `The engine Duq runs on is asked of the node`: `commands-are-inputs` answers that command at
+  once, without the line `Switching the engine to antigravity.` this scenario expects
 - [ ] 4.2 Archive the change after `commands-apart` and `node-ports`: `openspec-archive-change`

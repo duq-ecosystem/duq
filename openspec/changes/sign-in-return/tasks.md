@@ -88,15 +88,16 @@ added.
       outside `openspec/` finds only the test of `The variables of the public address leave .env`.
 - [ ] 6.2 The hub runs at the product's site from its own repository (design, Migration Plan), and
       `https://<the site>/oauth/client.json` answers from another machine.
-- [ ] 6.3 Merge by a pull request with its checks green; the pipeline deploys production. Verify on production:
-      `An upgrade removes the edge of an installation that ran it`, `The owner signs in to a server from the chat`,
-      `A tool of a signed-in server answers`, `A sign-in survives a restart`,
-      `The owner uses the servers connected through the hub as before`,
-      `Stack starts from the example configuration`, `An installation runs the copies`,
+- [x] 6.3 Merge by a pull request with its checks green; the pipeline deploys production. On production:
+      `The owner signs in to a server from the chat`, `A tool of a signed-in server answers`,
+      `A sign-in survives a restart`, `An installation runs the copies`.
+- [ ] 6.3.1 Left of 6.3: `An upgrade removes the edge of an installation that ran it`;
+      `The owner uses the servers connected through the hub as before`, a tool switched off and on again;
+      `Stack starts from the example configuration`, the two published ports and no other;
       `The installer installs as before without an address`.
-- [ ] 6.4 On a machine without a public address (behind a router that forwards no port): verify
-      `The owner installs Duq on a machine without a public address` and
-      `An installation the internet cannot reach signs in to a server`.
+
+The task 6.4 (an installation on a machine without a public address) is removed, not done by the
+owner's decision: no installation on a separate machine.
 
 ## Workflow follow-up
 

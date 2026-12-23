@@ -13,5 +13,5 @@
 
 ## 3. Production
 
-- [ ] 3.1 `An approved call is stored as these events`: on the production installation, the row `tool.executed` of
+- [x] 3.1 `An approved call is stored as these events`: on the production installation, the row `tool.executed` of
   an approved call holds `id`, `content` and `is_error`

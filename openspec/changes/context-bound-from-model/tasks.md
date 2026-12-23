@@ -20,6 +20,6 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production and the archive
 
-- [ ] 3.1 On the production installation, on `claude` and on `native`: a conversation whose context is over 150,000
+- [x] 3.1 On the production installation, on `claude` and on `native`: a conversation whose context is over 150,000
   bytes and under the bound of its engine is answered with no new `context.compacted`
 - [ ] 3.2 Archive the change after `context-fits-request`: `openspec-archive-change`

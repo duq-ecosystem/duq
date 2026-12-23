@@ -33,6 +33,6 @@ its first run.
 
 ## 5. Production and the archive
 
-- [ ] 5.1 Deploy, and verify on the production installation: `The node installed again starts under its unit` and
+- [x] 5.1 Deploy, and verify on the production installation: `The node installed again starts under its unit` and
   `A turn on the Antigravity engine is answered with its usage as before`
 - [ ] 5.2 Archive the change: `openspec-archive-change`

@@ -58,4 +58,14 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 5. Production
 
-- [ ] 5.1 Every scenario of the delta without `Pipeline:` is verified on the production installation
+- [x] 5.1 On the production installation: `The owner switches the engine as before`,
+  `The owner lists the connectors as before`, `The engine Duq runs on is answered at once`,
+  `An unknown engine is refused in the chat`,
+  `A switch without the program that switches is refused in plain words`, `A press switches the engine`,
+  `A name switches the engine`, `A message sent during a switch is answered by the new core`,
+  `The commands show and change the connections`, `An input is a fact of the journal with its kind`,
+  `A command is a fact of the journal with its kind`, `A message sent while a command runs is taken at once`,
+  `A command sent during a turn answers after the turn`, `A command cut short by a restart is answered after it`
+- [ ] 5.1.1 Left of 5.1: `A server with a key is connected`; `A key given by a command is in no event`, with a server
+  that the key connects; `The switched engine is kept in the configuration alone`, the stack restarted after the
+  switch
