@@ -3,6 +3,7 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -47,13 +48,47 @@ func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte
 		return forGood(err)
 	}
 	_, err = c.bot.SendVoice(ctx, &telego.SendVoiceParams{
-		ChatID: telego.ChatID{ID: chatID},
-		Voice:  telego.InputFile{File: voiceReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
+		ChatID:   telego.ChatID{ID: chatID},
+		Voice:    telego.InputFile{File: voiceReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
+		Duration: oggDurationSeconds(oggBytes),
 	})
 	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
 		return forGood(err)
 	}
 	return err
+}
+
+// oggDurationSeconds computes the rounded duration in seconds from an Ogg/Opus stream's granule positions.
+func oggDurationSeconds(b []byte) int {
+	var preSkip uint16
+	if off := bytes.Index(b, []byte("OpusHead")); off >= 0 && off+12 <= len(b) {
+		preSkip = binary.LittleEndian.Uint16(b[off+10 : off+12])
+	}
+	var lastGranule uint64
+	for i := 0; i+27 <= len(b); {
+		if !bytes.Equal(b[i:i+4], []byte("OggS")) {
+			break
+		}
+		granule := binary.LittleEndian.Uint64(b[i+6 : i+14])
+		if granule != ^uint64(0) && granule > 0 {
+			lastGranule = granule
+		}
+		nSegs := int(b[i+26])
+		segEnd := i + 27 + nSegs
+		if segEnd > len(b) {
+			break
+		}
+		bodyLen := 0
+		for _, s := range b[i+27 : segEnd] {
+			bodyLen += int(s)
+		}
+		i = segEnd + bodyLen
+	}
+	if lastGranule <= uint64(preSkip) {
+		return 0
+	}
+	samples := lastGranule - uint64(preSkip)
+	return max(1, int((samples+24000)/48000))
 }
 
 type voiceReader struct {
