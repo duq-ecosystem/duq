@@ -14,10 +14,10 @@ the deleted code and is done when every test passes without it. Estimates of wor
       read `input_tokens` of the two `model.replied` events of the journal. Read on 22.12.2026: 88590, then 44565.
       The runtime adds up a prompt's model calls; what it reports of each is fact 3 of `design.md`, and task 7.8
       is its code.
-- [ ] 1.3 Native: the same two turns on `native` before the change; the first `input_tokens` is expected to be the
-      larger (the sum this change removes). Record both numbers for 12.3.
 
-The facts of 1.1 and 1.3 are not yet observed on production; the code was written before them. Four code tasks rest
+The task 1.3 is removed, for it cannot be done: it read `native` before the change, and the change is deployed.
+
+The fact of 1.1 is not yet observed on production; the code was written before it. Four code tasks rest
 on facts only production shows, and their tests show the adapter's logic against what a fake runtime is made to say,
 not the vendor's runtime: 6.2 (the Claude CLI's stream carries the usage of each model call, fact 1.1), 7.5 (the
 Antigravity runtime names a tool of Duq behind `mcp_duq_` and no other way), 7.6 (the Antigravity runtime takes
@@ -159,7 +159,7 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
       as before`, and the scenarios of `Every engine adapter keeps one contract`, `Every engine adapter bounds a
       call and names its failures` and `The model gets the context from the journal` that are not `Pipeline:`.
 - [ ] 12.3 On each engine: `An answer after a tool holds only the answer` and `The context's size after a turn with
-      a tool is the size of its last call`; compare with the numbers of 1.2 and 1.3.
+      a tool is the size of its last call`; compare with the numbers of 1.2.
       Antigravity, read on 22.12.2026 on 267ca8f8, Antigravity CLI 1.5.32: the recorded exchange of a turn with a
       tool (`internal/engine/antigravity/testdata/tool.jsonl`) holds a usage update of 2449, 66, 46942 after the
       first model call and of 4665, 191, 94284 after the second and in the answer; the journal's `model.replied` of
