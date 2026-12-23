@@ -679,3 +679,46 @@ func TestLookbackEmptyJournalAndEdgeCases(t *testing.T) {
 		t.Error("Call(turn=2 with bad json) = nil; want error")
 	}
 }
+
+func TestLookbackErrorsAndFailureEdgeCases(t *testing.T) {
+	t.Parallel()
+	valid := LookbackLimits{Turns: 10, Text: 2000, Result: 32768}
+	for _, bad := range []struct {
+		records journal.Records
+		limits  LookbackLimits
+	}{
+		{nil, valid},
+		{journaltest.New(), LookbackLimits{Turns: 0, Text: 2000, Result: 32768}},
+		{journaltest.New(), LookbackLimits{Turns: 10, Text: 0, Result: 32768}},
+		{journaltest.New(), LookbackLimits{Turns: 10, Text: 2000, Result: 0}},
+	} {
+		if _, err := NewLookback(bad.records, bad.limits); err == nil {
+			t.Errorf("NewLookback(%v, %+v) = nil; want error", bad.records != nil, bad.limits)
+		}
+	}
+
+	tool, err := NewLookback(failingRecords{err: errors.New("db down")}, valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := tool.Call(t.Context(), json.RawMessage(`{bad`))
+	if err != nil || !res.IsError {
+		t.Errorf("Call(bad json) = (%+v, %v); want IsError", res, err)
+	}
+	if _, err := tool.Call(t.Context(), json.RawMessage(`{}`)); err == nil {
+		t.Error("Call({}) with failing records = nil; want error")
+	}
+
+	if got := failureOf(journal.Event{Type: string(faultNoted), Data: mustMarshal(t, faultNotedData{Error: "oops"})}); !slices.Equal(got, []string{"fault.noted: oops"}) {
+		t.Errorf("failureOf(fault.noted empty action) = %v; want fault.noted: oops", got)
+	}
+	if got := failureOf(journal.Event{Type: string(faultNoted), Data: json.RawMessage(`{bad`)}); len(got) != 0 {
+		t.Errorf("failureOf(corrupt json) = %v; want nil", got)
+	}
+	if _, err := tool.Call(t.Context(), json.RawMessage(`{"failed":true}`)); err == nil {
+		t.Error("Call({failed:true}) with failing records = nil; want error")
+	}
+	if res, err := tool.Call(t.Context(), json.RawMessage(`{"turn":0}`)); err != nil || !res.IsError {
+		t.Errorf("Call({turn:0}) = (%+v, %v); want IsError", res, err)
+	}
+}
