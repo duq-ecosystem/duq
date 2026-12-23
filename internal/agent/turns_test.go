@@ -30,7 +30,7 @@ func TestAnAnswerWithoutTextFailsItsTurnAndTheNextMessageIsAnswered(t *testing.T
 
 				talk(t, ch, p, "first", "second")
 
-				want := []string{"send 4242: Turn failed: the engine returned no text.", "send 4242: after second"}
+				want := []string{`send 4242: Turn failed: the engine returned no text\.`, "send 4242: after second"}
 				if got := ch.Calls(); !slices.Equal(got, want) {
 					t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 				}
@@ -55,7 +55,7 @@ func TestASummaryWithoutTextFailsTheTurnAndCompactsNothing(t *testing.T) {
 
 		talk(t, ch, p, "first", "hello")
 
-		want := []string{"send 4242: after first", "send 4242: Turn failed: context compaction failed: the engine returned no text."}
+		want := []string{"send 4242: after first", `send 4242: Turn failed: context compaction failed: the engine returned no text\.`}
 		if got := ch.Calls(); !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
