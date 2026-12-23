@@ -1,4 +1,11 @@
-## ADDED Requirements
+# local-connectors Specification
+
+## Purpose
+
+An MCP server published as an npm or PyPI package, without an address, is connected and used like any other, and runs
+in a container that holds nothing of Duq.
+
+## Requirements
 
 ### Requirement: A server published as a package is found and connected like any other
 
