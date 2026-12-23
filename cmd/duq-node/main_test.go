@@ -64,15 +64,17 @@ func TestNodeRefusesAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
+// Pipeline: A node without one of its variables does not start.
 func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 	t.Parallel()
 	env := nodeEnvironment()
 	delete(env, "DUQ_NODE_CORE_ADDR")
-	if code, stderr := runNode(t, "rev", env); code != 1 || !strings.Contains(stderr, "DUQ_NODE_CORE_ADDR") {
-		t.Errorf("duq-node without DUQ_NODE_CORE_ADDR = %d, stderr %q; want 1 and DUQ_NODE_CORE_ADDR named", code, stderr)
+	if code, stderr := runNode(t, "rev", env); code != 1 || strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "DUQ_NODE_CORE_ADDR") {
+		t.Errorf("duq-node without DUQ_NODE_CORE_ADDR = %d, stderr %q; want 1 and one line naming DUQ_NODE_CORE_ADDR", code, stderr)
 	}
 }
 
+// Pipeline: A name and a key are read from a variable.
 func TestANameAndAKeyAreReadFromAVariable(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ variable, value, stderr string }{

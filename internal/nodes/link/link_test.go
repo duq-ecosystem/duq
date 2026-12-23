@@ -118,6 +118,8 @@ func (c core) open(t *testing.T, name, key string, n nodev1.NodeServiceServer) s
 	return session{ended: ended, close: cancel}
 }
 
+// Pipeline: A tunnel with a wrong key is refused before it opens.
+// Pipeline: A tunnel under another key, an unknown name or an invalid name is refused.
 func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(t *testing.T) {
 	t.Parallel()
 	c := newCore(t, nil)
@@ -191,6 +193,7 @@ func TestANodeThatFailsTheAcceptanceIsLoggedAndItsTunnelIsClosed(t *testing.T) {
 	}
 }
 
+// Pipeline: A second tunnel of a name closes the first.
 func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	t.Parallel()
 	c := newCore(t, nil)
@@ -207,6 +210,7 @@ func TestASecondTunnelOfANameClosesTheFirst(t *testing.T) {
 	}
 }
 
+// Pipeline: A call the node does not serve is the node's answer, not a disconnect.
 func TestACallTheNodeDoesNotServeIsTheNodesAnswerNotADisconnect(t *testing.T) {
 	t.Parallel()
 	c := newCore(t, nil)

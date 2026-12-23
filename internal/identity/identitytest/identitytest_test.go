@@ -6,6 +6,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity"
 )
 
+// Pipeline: An unknown account resolves to nobody.
+// Pipeline: The first pairing creates the owner.
+// Pipeline: Pairing again in a channel replaces the owner's account.
+// Pipeline: Pairing the same account again keeps one account.
+// Pipeline: The owner is returned with the accounts of every channel.
+// Pipeline: Pairing in another channel makes no second owner.
 func TestTheIdentityInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	Contract(t, func(*testing.T) identity.Identity { return New() })

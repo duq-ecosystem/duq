@@ -12,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/pairing"
 )
 
+// Pipeline: Pairing codes are random characters of the alphabet.
 func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 	t.Parallel()
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -26,6 +27,7 @@ func TestPairingCodesAreRandomCharactersOfTheAlphabet(t *testing.T) {
 	}
 }
 
+// Pipeline: The person who sends the code becomes the owner.
 func TestAPersonWhoSendsThePairingCodeBecomesTheOwner(t *testing.T) {
 	t.Parallel()
 	ids := identitytest.New()

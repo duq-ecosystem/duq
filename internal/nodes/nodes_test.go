@@ -30,6 +30,7 @@ func TestTheCheckTakesANameOfThePatternAndRefusesAnyOther(t *testing.T) {
 	}
 }
 
+// Pipeline: A key of another form is no key.
 func TestAKeyOfAnotherFormIsNoKey(t *testing.T) {
 	t.Parallel()
 	text := strings.Repeat("0123456789abcdef", 4)
