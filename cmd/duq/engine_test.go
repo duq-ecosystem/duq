@@ -131,6 +131,34 @@ func TestAModelWithoutAWindowStopsTheCore(t *testing.T) {
 	}
 }
 
+// Pipeline: Core startup validates windows for all levels of native engine.
+func TestFitsAllFailsWhenCheapOrStrongHasNoWindow(t *testing.T) {
+	t.Parallel()
+	for _, missing := range []models.Level{models.Cheap, models.Strong} {
+		t.Run(string(missing), func(t *testing.T) {
+			t.Parallel()
+			levels := map[models.Level]map[string]string{
+				models.Default: {"a": "m-default"},
+				models.Cheap:   {"a": "m-cheap"},
+				models.Strong:  {"a": "m-strong"},
+			}
+			windows := map[string]models.Window{
+				"m-default": {Context: 1000, Output: 100},
+				"m-cheap":   {Context: 1000, Output: 100},
+				"m-strong":  {Context: 1000, Output: 100},
+			}
+			delete(windows, levels[missing]["a"])
+			table := models.Table{Levels: levels, Windows: windows}
+			bounded := engineadapter.Adapter{RequestBytes: engineadapter.Window.RequestBytes}
+			_, err := fitsAll(table, namedEngine{name: "a", adapter: bounded})
+			want := `models.json: the model "` + levels[missing]["a"] + `" of the engine adapter "a": no context window above the longest answer`
+			if err == nil || err.Error() != want {
+				t.Errorf("fitsAll with missing %s window = %v; want %s", missing, err, want)
+			}
+		})
+	}
+}
+
 // Pipeline: The shipped table gives every engine its measure.
 func TestTheShippedTableGivesEveryEngineItsMeasure(t *testing.T) {
 	t.Parallel()

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -339,5 +340,68 @@ func TestPipelineTheClaudeCLIIsAskedForItsThinking(t *testing.T) {
 	i := slices.Index(args, "--thinking-display")
 	if !slices.Contains(args, "--include-partial-messages") || i < 0 || i+1 >= len(args) || args[i+1] != "summarized" {
 		t.Errorf("Step started the CLI with %q; want --include-partial-messages and --thinking-display summarized", args)
+	}
+}
+
+// Pipeline: Claude uses distinct MCP config files per slot.
+func TestSlotIsolatesMCPConfigPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	creds := enginetest.Kept("token")
+	type slotRun struct {
+		slot     string
+		wantFile string
+		args     []string
+		err      error
+	}
+	runs := []*slotRun{
+		{slot: "", wantFile: "mcp.json"},
+		{slot: "cheap", wantFile: "mcp-cheap.json"},
+	}
+	var wg sync.WaitGroup
+	for _, r := range runs {
+		wg.Add(1)
+		go func(r *slotRun) {
+			defer wg.Done()
+			e := newEngine(adapter.Config{
+				Model: "model", Slot: r.slot, Timeout: time.Minute, Log: slog.New(slog.DiscardHandler),
+				Credentials: creds, Place: adapter.Place{Command: "/runtime/claude", Dir: dir},
+			}, (&processtest.Bridge{}).Listen)
+			e.Start = processtest.Spawn(func(args, _ []string) *process.Process {
+				r.args = args
+				proc, out := processtest.Awaiting(e.Config.Log, io.Discard)
+				go func() {
+					writeLines(out, []string{begun, counted, ended})
+					if err := out.Close(); err != nil {
+						t.Errorf("Close: %v", err)
+					}
+				}()
+				return proc
+			})
+			t.Cleanup(func() {
+				if err := e.Close(); err != nil {
+					t.Errorf("Close: %v", err)
+				}
+			})
+			provider := toolstest.New()
+			provider.Add(tools.Tool{Name: "read_note"}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+				return tools.Result{Content: "ok"}, nil
+			})
+			_, r.err = e.Step(t.Context(), engine.Request{System: "system", Messages: hello.Messages, Tools: provider})
+		}(r)
+	}
+	wg.Wait()
+	for _, r := range runs {
+		if r.err != nil {
+			t.Fatalf("slot %q Step = %v; want nil", r.slot, r.err)
+		}
+		wantPath := filepath.Join(dir, "claude", r.wantFile)
+		if _, err := os.Stat(wantPath); err != nil {
+			t.Fatalf("slot %q Stat(%q): %v", r.slot, wantPath, err)
+		}
+		idx := slices.Index(r.args, "--mcp-config")
+		if idx < 0 || idx+1 >= len(r.args) || r.args[idx+1] != wantPath {
+			t.Errorf("slot %q args = %q; want --mcp-config %q", r.slot, r.args, wantPath)
+		}
 	}
 }

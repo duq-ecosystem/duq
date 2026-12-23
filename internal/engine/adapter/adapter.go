@@ -33,6 +33,8 @@ type Credentials interface {
 type Config struct {
 	// Model is the runtime's identifier of the model.
 	Model string
+	// Slot is the level slot ("", "cheap", "strong") for isolating per-slot runtime files.
+	Slot string
 	// Timeout is the longest a call may take.
 	Timeout time.Duration
 	// Log receives what the runtime reports outside its protocol.

@@ -77,7 +77,7 @@ func (rt *runtime) Process() *process.Process { return rt.proc }
 func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
 	cfg := e.Config
 	cmd := command(context.WithoutCancel(ctx), cfg,
-		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName, "--include-default-customizations=false")
+		"acp", "--cli_dir_name="+settingsDir, "--agent", agentName(cfg.Slot), "--include-default-customizations=false")
 	proc, err := e.Start(cmd, cfg.Log)
 	if err != nil {
 		return nil, err

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -422,5 +423,69 @@ func TestASessionRequestNamesDuqsServerOnlyWhenToolsAreOffered(t *testing.T) {
 	}
 	if !reflect.DeepEqual(a.servers, want) {
 		t.Fatalf("the session requests named the MCP servers %+v; want %+v", a.servers, want)
+	}
+}
+
+// Pipeline: Antigravity uses distinct agent files per slot.
+func TestSlotIsolatesAgentFileAndFlag(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	log := slog.New(slog.DiscardHandler)
+	type slotRun struct {
+		slot     string
+		wantName string
+		args     []string
+		err      error
+	}
+	runs := []*slotRun{
+		{slot: "", wantName: "duq"},
+		{slot: "cheap", wantName: "duq-cheap"},
+	}
+	var wg sync.WaitGroup
+	for _, r := range runs {
+		wg.Add(1)
+		go func(r *slotRun) {
+			defer wg.Done()
+			a := &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
+			bridge := &processtest.Bridge{}
+			e := newEngine(adapter.Config{
+				Model: "model", Slot: r.slot, Timeout: time.Minute, Log: log,
+				Place: adapter.Place{Command: "/runtime/agy", Dir: dir},
+			}, bridge.Listen)
+			e.Start = processtest.Spawn(func(args, _ []string) *process.Process {
+				r.args = args
+				input, toAgent := io.Pipe()
+				proc, out := processtest.Awaiting(log, toAgent)
+				a.conn = acp.NewAgentSideConnection(a, out, input)
+				t.Cleanup(func() {
+					if err := toAgent.Close(); err != nil {
+						t.Errorf("closing the runtime's input: %v", err)
+					}
+				})
+				return proc
+			})
+			t.Cleanup(func() {
+				if err := e.Close(); err != nil {
+					t.Errorf("Close: %v", err)
+				}
+			})
+			_, r.err = e.Step(t.Context(), conversation)
+		}(r)
+	}
+	wg.Wait()
+	for _, r := range runs {
+		if r.err != nil {
+			t.Fatalf("slot %q Step = %v; want nil", r.slot, r.err)
+		}
+		if !slices.Contains(r.args, "--agent") || !slices.Contains(r.args, r.wantName) {
+			t.Errorf("slot %q started with args %q; want --agent %s", r.slot, r.args, r.wantName)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, ".gemini", "config", "agents", r.wantName+".md")) //nolint:gosec // G304: test temp dir path.
+		if err != nil {
+			t.Fatalf("slot %q reading agent file: %v", r.slot, err)
+		}
+		if !strings.Contains(string(data), "name: \""+r.wantName+"\"") {
+			t.Errorf("slot %q agent file = %q; want name %q", r.slot, string(data), r.wantName)
+		}
 	}
 }

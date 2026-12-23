@@ -110,6 +110,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `journal-read` | Duq reads its own journal of past turns to see what happened and why | in-progress |
 | `telemetry` | The owner and Duq see what Duq does and where it fails | planned |
 | `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | planned |
+| `engine-levels` | Nothing changes in the chat; the core and `duq engine` run `default`, `cheap`, and `strong` of the active engine concurrently behind the `engine` port | in-progress |
 
 ### Self-development
 
