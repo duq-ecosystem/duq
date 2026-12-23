@@ -140,10 +140,19 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan
 	case linked:
 		_, ended := m.store.SetSignIn(after, on, "")
 		err = errors.Join(err, ended)
-	case err == nil && c.ID != "" && !c.Connected:
-		err = m.store.Remove(after, c)
+	case err == nil && !c.Connected:
+		text, err = m.unsigned(after, c, text)
 	}
 	m.told(after, c, first, linked, text, err)
+}
+
+// unsigned returns text, that of the sign-in to the server of c that ended before a link. The connector, which is not
+// connected, is kept when its server takes a value, as failed keeps it, and is otherwise removed when it was kept.
+func (m *Manager) unsigned(ctx context.Context, c connectors.Connector, text said.Text) (said.Text, error) {
+	if c.ID == "" || len(takes(c)) > 0 {
+		return m.failed(ctx, c, text)
+	}
+	return text, m.store.Remove(ctx, c)
 }
 
 // told tells the end of a sign-in to the server of c: as a notice when its link was given, framed, and otherwise to

@@ -571,7 +571,7 @@ func RegistryContract(t *testing.T, open func(t *testing.T, r Registry) connecto
 	notes := connectors.Entry{Name: "io.example/notes", Title: "Notes", Description: "About notes", Packages: []connectors.Published{
 		{
 			Type: connectors.NPM, Identifier: "@example/notes", Version: "1.2.0", Transport: connectors.Stdio,
-			Arguments: []connectors.Argument{{Value: "serve", Required: true}, {Name: "--root"}},
+			Arguments: []connectors.Argument{{Value: "serve", Required: true}, {Name: "--root"}, {Name: "--start", Required: true, Boolean: true}},
 			Variables: []connectors.Header{{Name: "NOTES_KEY", Description: "The key", Required: true}, {Name: "MODE", Value: "fast"}},
 		},
 		{Type: "oci", Identifier: "example.test/notes:1.2.0", Transport: connectors.Stdio},

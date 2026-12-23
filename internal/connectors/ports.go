@@ -236,6 +236,8 @@ type Argument struct {
 	// Value is the declared value, or empty when none is declared.
 	Value    string
 	Required bool
+	// Boolean reports that the argument is declared as one that is true or false.
+	Boolean bool
 }
 
 // Remote is an address a server of the registry is reached at, as the registry gives it.

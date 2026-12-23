@@ -170,7 +170,11 @@ func (h held) listed(e connectors.Entry, status string) string {
 	for _, p := range e.Packages {
 		arguments := make([]map[string]any, 0, len(p.Arguments))
 		for _, a := range p.Arguments {
-			arguments = append(arguments, map[string]any{"name": a.Name, "value": a.Value, "isRequired": a.Required})
+			format := "string"
+			if a.Boolean {
+				format = "boolean"
+			}
+			arguments = append(arguments, map[string]any{"name": a.Name, "value": a.Value, "isRequired": a.Required, "format": format})
 		}
 		variables := make([]map[string]any, 0, len(p.Variables))
 		for _, v := range p.Variables {

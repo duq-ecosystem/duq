@@ -21,9 +21,6 @@ import (
 // placeholder matches the {variable} of the declared value of a header.
 var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
 
-// nothingAsks is the answer to a key no connector waits for.
-const nothingAsks = "Nothing asks for a key."
-
 // Manager holds the actions over the connectors. Each returns the text told to the owner; a failure of a server or of
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
@@ -129,7 +126,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 func asked(headers []connectors.Header) []connectors.Header {
 	var out []connectors.Header
 	for _, h := range headers {
-		if h.Required && (h.Value == "" || placeholder.MatchString(h.Value)) {
+		if h.Required && !constant(h.Value) {
 			out = append(out, h)
 		}
 	}
@@ -282,7 +279,8 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case failed.Refused:
 		return m.begin(ctx, c)
 	case failed.Occurred():
-		return c.Title + " did not connect: " + failed.Cause.Error(), nil
+		text, err := m.failed(ctx, c, said.Text{said.Theirs(c.Title), said.Ours(" did not connect: "), said.Theirs(failed.Cause.Error())})
+		return text.Plain(), err
 	}
 	text, err := m.connected(ctx, c, read)
 	return text.Plain(), err
@@ -331,7 +329,8 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	if len(chosen.left) > 0 {
 		text = append(text, said.Ours("."))
 	}
-	return append(text, said.Ours("\nEvery tool asks the owner before it runs.")), nil
+	text = append(text, said.Ours("\nEvery tool asks the owner before it runs."))
+	return m.withTaken(ctx, c, text)
 }
 
 // names returns the names of the definitions.
@@ -348,14 +347,14 @@ func didNotAnswer(c connectors.Connector, failed connectors.Failure) string {
 	return c.Title + " did not answer: " + failed.Cause.Error()
 }
 
-// fill returns the declared value of a header asked of the owner with its placeholder replaced by key, or key when
-// nothing is declared.
+// fill returns the declared value of a header with its one placeholder replaced by key, or key when nothing with one
+// placeholder is declared.
 func fill(declared, key string) string {
-	if declared == "" {
+	at := placeholder.FindAllStringIndex(declared, -1)
+	if len(at) != 1 {
 		return key
 	}
-	at := placeholder.FindStringIndex(declared)
-	return declared[:at[0]] + key + declared[at[1]:]
+	return declared[:at[0][0]] + key + declared[at[0][1]:]
 }
 
 // chosen returns the names of the tools the server of the connector c lists, and the names chosen of them: tools, or
@@ -434,6 +433,9 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 			line += ", did not answer: " + failed.Cause.Error()
 		}
 		lines = append(lines, line)
+		if values := taken(c, keys); values != "" {
+			lines = append(lines, "  takes by /key: "+values)
+		}
 		for _, t := range listed.offered {
 			lines = append(lines, "  "+t.Name+": "+string(decided(l.States, t.Name)))
 		}
