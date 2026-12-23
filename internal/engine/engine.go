@@ -49,6 +49,9 @@ type Request struct {
 	// Tools, when set, offers the request's tools through the core's approval gate. It is given the tool calls of the
 	// step one after the other, in the order the model made them, never two at once.
 	Tools tools.Provider
+	// Joining, when set, gives the owner's messages that arrive while the step runs, in their order. An engine receives
+	// from it when it can pass a message on, and must not wait for it. It is closed when no more will come.
+	Joining <-chan dialog.Message
 	// Waiting, when set, is called once, on the goroutine that called Step, when the engine has not been in reach for
 	// the bound of its adapter; the step goes on waiting. An engine without a service never calls it.
 	Waiting func()
@@ -57,13 +60,17 @@ type Request struct {
 // Reply is the outcome of one call.
 type Reply struct {
 	// Message has the role assistant: a reasoning part when the model thought, then the tool parts of the step in the
-	// order they ran, each call followed by its response, then a text part.
+	// order they ran, each call followed by its response, then a text part: the text of the last model call, after the
+	// answers that a message of Request.Joining continued, an empty line between them.
 	Message dialog.Message
 	// Usage is the token counts of this call: InputTokens is the whole input, its cache reads included, so that the
 	// input and output tokens together are the size of the context.
 	Usage dialog.Usage
 	// Session is the session to name in the next call; empty for an engine without sessions.
 	Session string
+	// Joined is how many of the messages of Request.Joining, from the first on, the model read before it ended the step.
+	// One the engine received and the model did not read is not counted.
+	Joined int
 }
 
 // Message returns the model's message: a reasoning part when it thought, then the tool parts of the step, then a text

@@ -56,6 +56,10 @@ type replay struct {
 	lines  []recorded
 	bridge *processtest.Bridge
 	tools  *toolstest.Memory
+	// joining, when it is set, is the messages that join the step: each prompt after the first is one.
+	joining chan dialog.Message
+	// kept is an answer of the adapter that came before the request the recording holds before it.
+	kept json.RawMessage
 
 	mu      sync.Mutex
 	prompts [][]acp.ContentBlock
@@ -84,7 +88,7 @@ func replayed(t *testing.T, name string) (*Engine, *replay) {
 		}
 		r.lines = append(r.lines, line)
 	}
-	for _, tool := range []string{"connectors_list", "tool_call"} {
+	for _, tool := range []string{"connectors_list", "tool_call", "ask_wiki_question"} {
 		r.tools.Add(tools.Tool{Name: tool}, func(context.Context, json.RawMessage) (tools.Result, error) {
 			return tools.Result{Content: "result of " + tool}, nil
 		})
@@ -129,12 +133,11 @@ func (r *replay) play(ctx context.Context, input io.Reader, out io.Writer) error
 		}
 		switch {
 		case line.From == "duq":
-			var message json.RawMessage
-			var got frame
-			if err := sent.Decode(&message); err != nil {
-				return err
+			if want.Method == acp.AgentMethodSessionPrompt && r.joining != nil && len(r.sent()) > 0 {
+				r.joining <- dialog.TextMessage(dialog.User, want.Params.Prompt[0].Text.Text)
 			}
-			if err := json.Unmarshal(message, &got); err != nil {
+			message, got, err := r.next(sent, want)
+			if err != nil {
 				return err
 			}
 			if string(got.ID) != string(want.ID) || got.Method != want.Method || want.Method == "" && !sameJSON(message, line.Message) {
@@ -158,8 +161,33 @@ func (r *replay) play(ctx context.Context, input io.Reader, out io.Writer) error
 			}
 		}
 	}
+	if r.kept != nil {
+		return fmt.Errorf("the adapter sent %s; the recording holds no such message", r.kept)
+	}
 	_, err := io.Copy(io.Discard, io.MultiReader(sent.Buffered(), input))
 	return err
+}
+
+// next returns the adapter's next message, for the message want of the recording. The adapter answers a request of the
+// runtime apart from the requests it sends, so an answer that comes before the request want is kept for its own turn.
+func (r *replay) next(sent *json.Decoder, want frame) (json.RawMessage, frame, error) {
+	message := r.kept
+	r.kept = nil
+	for {
+		if message == nil {
+			if err := sent.Decode(&message); err != nil {
+				return nil, frame{}, err
+			}
+		}
+		var got frame
+		if err := json.Unmarshal(message, &got); err != nil {
+			return nil, frame{}, err
+		}
+		if got.Method != "" || want.Method == "" || r.kept != nil {
+			return message, got, nil
+		}
+		r.kept, message = message, nil
+	}
 }
 
 // call calls the tool as the runtime did, through Duq's server as the adapter's session request named it.
@@ -299,6 +327,47 @@ func TestARecordedToolCallAndThePromptAfterItAreAnswered(t *testing.T) {
 	if asked.Message.Text() != "I've requested that from DeepWiki — tap the confirmation card so it can run." || !asked.Message.HasToolParts() ||
 		!strings.HasPrefix(answered.Message.Text(), "According to DeepWiki, `golang/example` is a collection of Go programs") || answered.Message.HasToolParts() {
 		t.Errorf("two steps on the recording replied %+v and %+v; want the tool call with the text after it, then the answer alone", asked.Message, answered.Message)
+	}
+}
+
+// Pipeline: A recorded prompt sent during a tool is answered once.
+// Pipeline: A recorded prompt sent during an answer continues it.
+// Pipeline: A recorded prompt the runtime refuses leaves the step to the first.
+// Pipeline: The counts that begin anew after a replaced prompt are the last model call's.
+func TestARecordedMessageThatJoinsAStepIsReadAndCounted(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		recording, begins, ends string
+		joined                  int
+		usage                   dialog.Usage
+	}{
+		{
+			recording: "joined-tool", joined: 1, begins: "The React reconciler compares", ends: "before committing updates PINEAPPLE",
+			usage: dialog.Usage{InputTokens: 1929, OutputTokens: 486},
+		},
+		{
+			recording: "joined-answer", joined: 1, begins: "The sea has always stood", ends: "a source of life, perspective, and endless wonder.\n\nParis",
+			usage: dialog.Usage{InputTokens: 4926, OutputTokens: 47},
+		},
+		{
+			recording: "joined-refused", begins: "The reconciler is the part of React", ends: "what UI changes need to be made.",
+			usage: dialog.Usage{InputTokens: 1874, OutputTokens: 35},
+		},
+	} {
+		t.Run(c.recording, func(t *testing.T) {
+			t.Parallel()
+			e, r := replayed(t, c.recording)
+			r.joining = make(chan dialog.Message)
+			req := conversation
+			req.Tools, req.Joining = r.tools, r.joining
+
+			reply, err := e.Step(t.Context(), req)
+
+			text := reply.Message.Text()
+			if err != nil || reply.Joined != c.joined || reply.Usage != c.usage || !strings.HasPrefix(text, c.begins) || !strings.HasSuffix(text, c.ends) {
+				t.Errorf("Step on the recording = %+v, %v; want a text from %q to %q, the usage %+v and %d joined", reply, err, c.begins, c.ends, c.usage, c.joined)
+			}
+		})
 	}
 }
 

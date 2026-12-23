@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,7 +102,7 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 	}
 	received := make(chan engine.Request, 1)
 	c := client(t, enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
-		req.Watch = nil
+		req.Watch, req.Joining = nil, nil
 		received <- req
 		return want, nil
 	}))
@@ -688,6 +689,40 @@ func TestAStepThroughTheServiceKeepsTheEnginesContract(t *testing.T) {
 		t.Helper()
 		return client(t, enginetest.Scripted(script))
 	})
+}
+
+// Pipeline: A message and a tool's result cross the service together. The provider's call returns once every message was
+// forwarded, while the served engine takes none.
+func TestAMessageAndAToolsResultCrossTheServiceTogether(t *testing.T) {
+	t.Parallel()
+	texts := []string{"not that file", "the other one", "please"}
+	joining := make(chan dialog.Message)
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "read_note"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		for _, text := range texts {
+			joining <- dialog.TextMessage(dialog.User, text)
+		}
+		return tools.Result{Content: "the note"}, nil
+	})
+	var read []string
+	c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		res, err := req.Tools.Call(ctx, "read_note", json.RawMessage(`{}`))
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		read = append(read, res.Content)
+		for range texts[1:] {
+			m := <-req.Joining
+			read = append(read, m.Text())
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Done."), Joined: len(texts) - 1}, nil
+	}))
+
+	reply, err := c.Step(t.Context(), engine.Request{Tools: provider, Joining: joining})
+
+	if want := []string{"the note", texts[0], texts[1]}; err != nil || reply.Joined != 2 || !slices.Equal(read, want) {
+		t.Errorf("Step(req) = %d joined, %v after the engine read %q; want 2, nil and %q", reply.Joined, err, read, want)
+	}
 }
 
 // Pipeline: Closing the remote client closes its connection.

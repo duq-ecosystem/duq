@@ -29,7 +29,7 @@ const (
 // EngineService is the engine port: one model call that reports what the model writes while it answers.
 type EngineServiceClient interface {
 	// Run runs one model call: the client starts it with the request and answers each tool call of the served engine
-	// with its result; the server sends the message as it stands while the model answers, the tool calls, and last the
+	// with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
 	// reply or the failure.
 	Run(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunRequest, RunResponse], error)
 }
@@ -62,7 +62,7 @@ type EngineService_RunClient = grpc.BidiStreamingClient[RunRequest, RunResponse]
 // EngineService is the engine port: one model call that reports what the model writes while it answers.
 type EngineServiceServer interface {
 	// Run runs one model call: the client starts it with the request and answers each tool call of the served engine
-	// with its result; the server sends the message as it stands while the model answers, the tool calls, and last the
+	// with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
 	// reply or the failure.
 	Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error
 	mustEmbedUnimplementedEngineServiceServer()

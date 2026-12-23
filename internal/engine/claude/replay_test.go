@@ -1,15 +1,22 @@
 package claude
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
+	"github.com/duq-ecosystem/duq/internal/engine/process"
+	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 )
 
 const (
@@ -74,6 +81,87 @@ func TestTheRecordedCLIAnswersASecondMessageInTheProcessOfTheFirst(t *testing.T)
 	}
 	if got := []engine.Reply{first, second}; err != nil || !reflect.DeepEqual(got, want) || len(*commands) != 1 {
 		t.Errorf("two steps on the recording = %+v, %v after %d starts; want %+v, nil after one start", got, err, len(*commands), want)
+	}
+}
+
+// exchange is one line of a recording of messages that join a step: what the adapter (duq) or the CLI (runtime) wrote.
+type exchange struct {
+	From    string          `json:"from"`
+	Message json.RawMessage `json:"message"`
+}
+
+// exchanged returns the lines of the recording named name of messages that join a step.
+func exchanged(t *testing.T, name string) []exchange {
+	t.Helper()
+	lines := recorded(t, name)
+	out := make([]exchange, len(lines))
+	for i, l := range lines {
+		if err := json.Unmarshal([]byte(l), &out[i]); err != nil {
+			t.Fatalf("the line %q of the recording %s: %v", l, name, err)
+		}
+	}
+	return out
+}
+
+// Pipeline: A recorded message during a tool is read before the one result.
+// Pipeline: Recorded messages during an answer are read after its result.
+func TestRecordedMessagesThatJoinAStepAreReadAndCounted(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		recording, begins, ends string
+		usage                   dialog.Usage
+	}{
+		{
+			recording: "joined-tool", begins: "MANGO: React's reconciler", ends: "like the DOM. PINEAPPLE",
+			usage: dialog.Usage{InputTokens: 3112, OutputTokens: 105, CacheReadInputTokens: 2684},
+		},
+		{
+			recording: "joined-answer", begins: "**The Sea**\n\nThe sea is the oldest storyteller", ends: ".\n\nParis.\n\nRome.",
+			usage: dialog.Usage{InputTokens: 2811, OutputTokens: 11, CacheReadInputTokens: 2565},
+		},
+	} {
+		t.Run(c.recording, func(t *testing.T) {
+			t.Parallel()
+			lines := exchanged(t, c.recording)
+			messages := make(chan dialog.Message)
+			in := make(input, len(lines))
+			e := newEngine(adapter.Config{
+				Model: "model", Timeout: time.Minute, Log: slog.New(slog.DiscardHandler), Credentials: enginetest.Kept("token"),
+				Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
+			}, (&processtest.Bridge{}).Listen)
+			e.Start = processtest.Spawn(func([]string, []string) *process.Process {
+				proc, out := processtest.Awaiting(e.Config.Log, in)
+				go func() {
+					for i, l := range lines {
+						if l.From == "runtime" {
+							writeLines(out, []string{string(l.Message)})
+							continue
+						}
+						// The first message is the context of the step, which is the test's own.
+						want := texts(t, l.Message)
+						if i > 0 {
+							messages <- dialog.TextMessage(dialog.User, want[0])
+						}
+						if got := texts(t, <-in); i > 0 && !slices.Equal(got, want) {
+							t.Errorf("the adapter wrote the message %q; want %q", got, want)
+						}
+					}
+				}()
+				return proc
+			})
+			req := hello
+			req.Joining = messages
+
+			reply, err := e.Step(t.Context(), req)
+
+			text := reply.Message.Text()
+			if err != nil || reply.Joined != 2 || reply.Usage != c.usage || !strings.HasPrefix(text, c.begins) || !strings.HasSuffix(text, c.ends) {
+				t.Errorf("Step on the recording = %+v, %v; want a text from %q to %q, the usage %+v and 2 joined", reply, err, c.begins, c.ends, c.usage)
+			}
+			if err := e.Close(); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		})
 	}
 }
 

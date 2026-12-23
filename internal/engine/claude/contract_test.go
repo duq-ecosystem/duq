@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -20,8 +21,17 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/process/processtest"
 )
 
-// playing returns an engine whose every start of the CLI runs a process that plays the script, and the arguments of
-// every start.
+// input is what the adapter wrote to a CLI's input, one line each.
+type input chan []byte
+
+// Write takes one line: the adapter writes each whole.
+func (in input) Write(line []byte) (int, error) {
+	in <- bytes.Clone(line)
+	return len(line), nil
+}
+
+// playing returns an engine whose every start of the CLI runs a process that plays the script for each step, and the
+// arguments of every start.
 func playing(t *testing.T, script enginetest.Script) (*Engine, *[][]string) {
 	t.Helper()
 	bridge := &processtest.Bridge{}
@@ -32,8 +42,19 @@ func playing(t *testing.T, script enginetest.Script) (*Engine, *[][]string) {
 	var starts [][]string
 	e.Start = processtest.Spawn(func(args, _ []string) *process.Process {
 		starts = append(starts, args)
-		proc, out := processtest.Awaiting(e.Config.Log, io.Discard)
-		go func() { writeLines(out, play(t, bridge, args, script)) }()
+		// The adapter writes no more lines than the messages of a case before the CLI reads them.
+		in := make(input, 8)
+		proc, out := processtest.Awaiting(e.Config.Log, in)
+		go func() {
+			p := &player{script: script, bridge: bridge, in: in, out: out, recording: recorded(t, "resumed")}
+			p.play(t, args)
+		}()
+		t.Cleanup(func() {
+			if err := proc.Stop(); err != nil {
+				t.Errorf("stopping the CLI: %v", err)
+			}
+			close(in)
+		})
 		return proc
 	})
 	t.Cleanup(func() {
@@ -44,53 +65,161 @@ func playing(t *testing.T, script enginetest.Script) (*Engine, *[][]string) {
 	return e, &starts
 }
 
-// play returns the lines of the CLI's stream of the script, calling, as the CLI does, every tool of the script that
-// Duq's server of the MCP configuration of args lists. Each line is a line of the recording resumed, a model call that
-// thinks and writes, with what the script says in place of what the model said: a model call starts with its input
-// and cache counts and ends with its output count, unless the script has no usage, and the result line holds the sum
-// of the calls. The two lines of a tool use are written by hand, as the Messages API names a block of a tool use
-// (https://platform.claude.com/docs/en/build-with-claude/streaming): no recording holds a tool call, which needs
-// Duq's bridge.
-func play(t *testing.T, bridge *processtest.Bridge, args []string, script enginetest.Script) []string {
+// player is the CLI of a test: it answers each message that begins a step with the script. Each line it writes is a line
+// of the recording resumed, a model call that thinks and writes, or of joined-answer, a message written back, with what
+// the script says in place of what the recorded one says: a model call starts with its input and cache counts and ends
+// with its output count, unless the script has no usage, and a result line holds the sum of the calls. The two lines of a
+// tool use are written by hand, as the Messages API names a block of a tool use
+// (https://platform.claude.com/docs/en/build-with-claude/streaming).
+type player struct {
+	script    enginetest.Script
+	bridge    *processtest.Bridge
+	in        input
+	out       io.Writer
+	recording []string
+	// session is the CLI's session with Duq's server, and listed are the names of the tools it lists.
+	session *mcp.ClientSession
+	listed  []string
+	// input and output are the sums of the counts of the step's model calls.
+	input, output int64
+}
+
+// play plays the script for every message that begins a step, until the CLI is stopped.
+func (p *player) play(t *testing.T, args []string) {
 	t.Helper()
-	session, listed := connect(t, bridge, args)
-	rec := recorded(t, "resumed")
-	lines := []string{line(t, rec, `"subtype":"init"`, nil), line(t, rec, `"subtype":"status"`, nil)}
-	var sum struct{ in, out int64 }
-	for _, call := range script.Calls {
-		u := call.Usage
-		sum.in, sum.out = sum.in+u.InputTokens, sum.out+u.OutputTokens
-		lines = append(lines, line(t, rec, `"type":"message_start"`, func(l map[string]any) {
-			counts(t, script, inner(t, l, "event", "message"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, 1)
-		}))
-		if call.Reasoning != "" {
-			lines = append(lines, line(t, rec, `"content_block":{"type":"thinking"`, nil),
-				line(t, rec, `"type":"thinking_delta"`, func(l map[string]any) { inner(t, l, "event", "delta")["thinking"] = call.Reasoning }))
+	p.session, p.listed = connect(t, p.bridge, args)
+	for first := range p.in {
+		p.input, p.output = 0, 0
+		written := p.write(line(t, p.recording, `"subtype":"init"`, nil), line(t, p.recording, `"subtype":"status"`, nil), writtenBack(t, texts(t, first)...))
+		for i := 0; written && i < len(p.script.Calls); i++ {
+			written = p.takes(t, i) && p.write(p.model(t, p.script.Calls[i])...) && p.calls(t, p.script.Calls[i])
 		}
-		if call.Text != "" {
-			lines = append(lines, line(t, rec, `"content_block":{"type":"text"`, nil),
-				line(t, rec, `"type":"text_delta"`, func(l map[string]any) { inner(t, l, "event", "delta")["text"] = call.Text }))
+		if !written || !p.write(p.result(t, p.script.Last())) {
+			return
 		}
-		for _, tc := range call.Tools {
-			name := toolPrefix + tc.Name
-			lines = append(lines,
-				marshalled(t, map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "tool_use", "name": name}}}),
-				marshalled(t, map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": name}}}}))
-			if slices.Contains(listed, tc.Name) {
-				if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.Name, Arguments: tc.Arguments}); err != nil {
-					// The bridge has failed the step, which kills the CLI: it writes nothing more.
-					return lines
-				}
+	}
+}
+
+// write writes the lines and reports whether the output took them.
+func (p *player) write(lines ...string) bool {
+	for _, l := range lines {
+		if _, err := io.WriteString(p.out, l+"\n"); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// takes takes the messages the model call i reads, once they came, and writes them back as the CLI does: after a tool's
+// result each on a line of its own, and after an answer all on one line, behind the result of that answer.
+func (p *player) takes(t *testing.T, i int) bool {
+	t.Helper()
+	want := p.script.Calls[i].Joined
+	if len(want) == 0 {
+		return true
+	}
+	var got []string
+	for range want {
+		message, open := <-p.in
+		if !open {
+			return false
+		}
+		got = append(got, texts(t, message)...)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the CLI was given the messages %q during the step; want %q", got, want)
+	}
+	if p.script.Answered(i) {
+		return p.write(p.result(t, p.script.Calls[i-1]), writtenBack(t, got...))
+	}
+	for _, text := range got {
+		if !p.write(writtenBack(t, text)) {
+			return false
+		}
+	}
+	return true
+}
+
+// model returns the lines of the model call.
+func (p *player) model(t *testing.T, call enginetest.Call) []string {
+	t.Helper()
+	u := call.Usage
+	p.input, p.output = p.input+u.InputTokens, p.output+u.OutputTokens
+	lines := []string{line(t, p.recording, `"type":"message_start"`, func(l map[string]any) {
+		counts(t, p.script, inner(t, l, "event", "message"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, 1)
+	})}
+	if call.Reasoning != "" {
+		lines = append(lines, line(t, p.recording, `"content_block":{"type":"thinking"`, nil),
+			line(t, p.recording, `"type":"thinking_delta"`, func(l map[string]any) { inner(t, l, "event", "delta")["thinking"] = call.Reasoning }))
+	}
+	if call.Text != "" {
+		lines = append(lines, line(t, p.recording, `"content_block":{"type":"text"`, nil),
+			line(t, p.recording, `"type":"text_delta"`, func(l map[string]any) { inner(t, l, "event", "delta")["text"] = call.Text }))
+	}
+	for _, tc := range call.Tools {
+		name := toolPrefix + tc.Name
+		lines = append(lines,
+			marshalled(t, map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "tool_use", "name": name}}}),
+			marshalled(t, map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": name}}}}))
+	}
+	return append(lines, line(t, p.recording, `"type":"message_delta"`, func(l map[string]any) {
+		counts(t, p.script, inner(t, l, "event"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, u.OutputTokens)
+	}))
+}
+
+// calls calls, as the CLI does, every tool of the model call that Duq's server lists. It reports whether the step goes
+// on: a call the bridge fails has failed the step, which kills the CLI.
+func (p *player) calls(t *testing.T, call enginetest.Call) bool {
+	t.Helper()
+	for _, tc := range call.Tools {
+		if slices.Contains(p.listed, tc.Name) {
+			if _, err := p.session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.Name, Arguments: tc.Arguments}); err != nil {
+				return false
 			}
 		}
-		lines = append(lines, line(t, rec, `"type":"message_delta"`, func(l map[string]any) {
-			counts(t, script, inner(t, l, "event"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, u.OutputTokens)
-		}))
 	}
-	return append(lines, line(t, rec, `"type":"result"`, func(l map[string]any) {
-		l["result"] = script.Last().Text
-		counts(t, script, l, sum.in, 0, sum.out)
-	}))
+	return true
+}
+
+// result returns the result line of the step so far, whose last model call is call.
+func (p *player) result(t *testing.T, call enginetest.Call) string {
+	t.Helper()
+	return line(t, p.recording, `"type":"result"`, func(l map[string]any) {
+		l["result"] = call.Text
+		counts(t, p.script, l, p.input, 0, p.output)
+	})
+}
+
+// texts returns the texts of the user message of a line.
+func texts(t *testing.T, line []byte) []string {
+	t.Helper()
+	var message userLine
+	if err := json.Unmarshal(line, &message); err != nil {
+		t.Errorf("the CLI was given the line %q: %v", line, err)
+	}
+	out := make([]string, 0, len(message.Message.Content))
+	for _, block := range message.Message.Content {
+		out = append(out, block.Text)
+	}
+	return out
+}
+
+// writtenBack returns the line in which the CLI writes back the messages of the texts, a line of the recording
+// joined-answer.
+func writtenBack(t *testing.T, texts ...string) string {
+	t.Helper()
+	recording := exchanged(t, "joined-answer")
+	lines := make([]string, len(recording))
+	for i, l := range recording {
+		lines[i] = string(l.Message)
+	}
+	return line(t, lines, `"isReplay":true`, func(l map[string]any) {
+		blocks := make([]any, len(texts))
+		for i, text := range texts {
+			blocks[i] = map[string]any{"type": "text", "text": text}
+		}
+		inner(t, l, "message")["content"] = blocks
+	})
 }
 
 // counts gives holder, the value of a recorded line that holds a usage, the counts in place of the recorded ones, or

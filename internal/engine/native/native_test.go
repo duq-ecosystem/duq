@@ -24,9 +24,11 @@ import (
 )
 
 // provider is a model provider of the test: it records the body of every request and answers the n-th with the
-// status, 200 when it is zero, and the n-th body.
+// status, 200 when it is zero, and the n-th body. With a script, it answers a request with the body of the script's
+// model call that follows the model calls the request holds, once the request ends with the messages that call reads.
 type provider struct {
 	status   int
+	script   *enginetest.Script
 	bodies   []string
 	requests [][]byte
 }
@@ -40,14 +42,22 @@ func (p *provider) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	p.requests = append(p.requests, body)
-	if len(p.requests) > len(p.bodies) {
+	n := len(p.requests) - 1
+	if p.script != nil {
+		n = strings.Count(string(body), `"role":"assistant"`)
+		read := strings.Join(p.script.Calls[n].Joined, "\\n\\n")
+		if read != "" && !strings.Contains(string(body), `{"role":"user","content":"`+read+`"}]`) {
+			return nil, fmt.Errorf("the request of the model call %d is %s; want it to end with %q", n, body, read)
+		}
+	}
+	if n >= len(p.bodies) {
 		return nil, errors.New("unexpected extra provider request")
 	}
 	status := p.status
 	if status == 0 {
 		status = http.StatusOK
 	}
-	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(p.bodies[len(p.requests)-1]))}, nil
+	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(p.bodies[n]))}, nil
 }
 
 // config returns the configuration of the native engine on p with the key kept by credentials.
@@ -88,7 +98,7 @@ func answered(text, reason string) string {
 // tool calls, the finish reason and, unless the script has none, its usage.
 func scripted(t *testing.T, script enginetest.Script) *provider {
 	t.Helper()
-	p := &provider{}
+	p := &provider{script: &script}
 	for i, call := range script.Calls {
 		var chunks []any
 		delta := func(d map[string]any) {

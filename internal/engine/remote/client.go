@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -92,11 +94,12 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := c.service.Run(runCtx)
+	opened, err := c.service.Run(runCtx)
 	if err != nil {
 		return engine.Reply{}, reached(err)
 	}
-	if err := sendRequest(stream, &enginev2.RunRequest{
+	stream := &clientStream{stream: opened}
+	if err := stream.send(&enginev2.RunRequest{
 		Event: &enginev2.RunRequest_Start{Start: &enginev2.RunStart{
 			System:   req.System,
 			Summary:  req.Summary,
@@ -107,25 +110,63 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	}); err != nil {
 		return engine.Reply{}, err
 	}
-	return receiveRun(ctx, stream, req)
+	forwarding, stop := context.WithCancel(runCtx)
+	forwarded := make(chan struct{})
+	go func() {
+		defer close(forwarded)
+		stream.forward(forwarding, req.Joining)
+	}()
+	// A send the stream holds up ends with the stream.
+	defer func() { stop(); cancel(); <-forwarded }()
+	reply, err := stream.receive(ctx, req)
+	if err != nil {
+		return engine.Reply{}, err
+	}
+	stop()
+	<-forwarded
+	if err := opened.CloseSend(); err != nil {
+		return engine.Reply{}, reached(err)
+	}
+	return reply, nil
 }
 
-// sendRequest sends r; the end of the stream is no error of the send, as the next receive returns what ended it.
-func sendRequest(stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse], r *enginev2.RunRequest) error {
-	err := stream.Send(r)
+// clientStream is the client's side of the stream of one step. The results of its tool calls and the messages that
+// join it are sent by two goroutines, one at a time.
+type clientStream struct {
+	stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse]
+	mu     sync.Mutex
+}
+
+// forward sends the messages of joining until it is closed, ctx ends or the stream does; what ended the stream is the
+// error of its next receive.
+func (s *clientStream) forward(ctx context.Context, joining <-chan dialog.Message) {
+	for {
+		select {
+		case m, open := <-joining:
+			if !open || s.send(&enginev2.RunRequest{Event: &enginev2.RunRequest_Joining{Joining: toMessage(m)}}) != nil {
+				return
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// send sends r; the end of the stream is no error of the send, as the next receive returns what ended it.
+func (s *clientStream) send(r *enginev2.RunRequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := s.stream.Send(r)
 	if err == nil || errors.Is(err, io.EOF) {
 		return nil
 	}
 	return reached(err)
 }
 
-func receiveRun(
-	ctx context.Context,
-	stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse],
-	req engine.Request,
-) (engine.Reply, error) {
+// receive serves the events of the served engine until its reply or its failure.
+func (s *clientStream) receive(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	for {
-		resp, err := stream.Recv()
+		resp, err := s.stream.Recv()
 		if err != nil {
 			return engine.Reply{}, reached(err)
 		}
@@ -135,15 +176,12 @@ func receiveRun(
 				req.Watch(fromMessage(event.Watched))
 			}
 		case *enginev2.RunResponse_ToolCall:
-			if err := runToolCall(ctx, stream, req.Tools, event.ToolCall); err != nil {
+			if err := s.runToolCall(ctx, req.Tools, event.ToolCall); err != nil {
 				return engine.Reply{}, err
 			}
 		case *enginev2.RunResponse_Failure:
 			return engine.Reply{}, errors.New(event.Failure.GetText())
 		case *enginev2.RunResponse_Reply:
-			if err := stream.CloseSend(); err != nil {
-				return engine.Reply{}, reached(err)
-			}
 			return fromReply(event.Reply), nil
 		default:
 			return engine.Reply{}, fmt.Errorf("remote: unexpected event %T", event)
@@ -153,12 +191,7 @@ func receiveRun(
 
 // runToolCall runs the served engine's tool call on the provider and sends its result; a call when no tool was
 // offered is an error.
-func runToolCall(
-	ctx context.Context,
-	stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse],
-	provider tools.Provider,
-	tc *enginev2.ToolCall,
-) error {
+func (s *clientStream) runToolCall(ctx context.Context, provider tools.Provider, tc *enginev2.ToolCall) error {
 	if provider == nil {
 		return fmt.Errorf("remote: the engine called the tool %q in a call that offered no tool", tc.GetName())
 	}
@@ -166,7 +199,7 @@ func runToolCall(
 	if err != nil {
 		return err
 	}
-	return sendRequest(stream, &enginev2.RunRequest{Event: &enginev2.RunRequest_ToolResult{
+	return s.send(&enginev2.RunRequest{Event: &enginev2.RunRequest_ToolResult{
 		ToolResult: &enginev2.ToolResult{Id: tc.GetId(), Content: res.Content, IsError: res.IsError},
 	}})
 }

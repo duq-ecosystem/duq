@@ -11,8 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/coder/acp-go-sdk"
-
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -123,7 +121,7 @@ func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd 
 }
 
 // Step gives the context to the runtime in the session of the request, or in a session built from the context, with
-// the tools of the offer, giving written what the model writes.
+// the tools of the offer and the messages that join the step, giving written what the model writes.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
 		rt, err := e.running(ctx, req.System, offer)
@@ -137,11 +135,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
-		c, resp, err := rt.prompt(ctx, session, []acp.ContentBlock{acp.TextBlock(transcript.Prompt(req, fresh))}, written)
-		if err != nil {
-			return process.Answer{}, rt.cause(err)
-		}
-		answer, err := c.answer(resp)
+		answer, err := rt.prompt(ctx, newCall(session, written), transcript.Prompt(req, fresh), req.Joining)
 		answer.Session = session
 		return answer, err
 	})

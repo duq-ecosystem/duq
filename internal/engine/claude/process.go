@@ -64,7 +64,8 @@ const toolPrefix = "mcp__" + mcpbridge.ServerName + "__"
 
 // arguments returns the arguments of the CLI for the model of cfg and r: a new session when fresh, else the one to
 // resume. The CLI writes the events of the call as they happen, with the words of the model's thinking, which the CLI
-// leaves out unless asked (--thinking-display is how the Agent SDK asks for it). With tools, Duq's loopback MCP server
+// leaves out unless asked (--thinking-display is how the Agent SDK asks for it), and writes back each message of the
+// user when it takes it. With tools, Duq's loopback MCP server
 // of the MCP configuration is the sole allowed tool source.
 func arguments(cfg adapter.Config, r run, fresh bool) []string {
 	sessionFlag := "--resume"
@@ -73,7 +74,7 @@ func arguments(cfg adapter.Config, r run, fresh bool) []string {
 	}
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--include-partial-messages", "--thinking-display", "summarized",
+		"--include-partial-messages", "--thinking-display", "summarized", "--replay-user-messages",
 		"--model", cfg.Model, "--system-prompt", r.system,
 		"--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
 		sessionFlag, r.session,
@@ -157,6 +158,12 @@ type outputLine struct {
 			Text     string `json:"text"`
 		} `json:"delta"`
 	} `json:"event"`
+	// IsReplay is set on a user line that writes back what the CLI took of its input: Message holds a block for each
+	// line of the input it took at once.
+	IsReplay bool `json:"isReplay"`
+	Message  struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
 	// Error is the error of an assistant line.
 	Error                string   `json:"error"`
 	IsError              bool     `json:"is_error"`
@@ -224,6 +231,19 @@ func (l outputLine) count(last *usage) *usage {
 		return &counted
 	}
 	return last
+}
+
+// taken returns how many messages of its input the CLI writes back in the line: the blocks of the line, as the CLI
+// joins the messages that came while the model wrote into one.
+func (l outputLine) taken() (int, error) {
+	if !l.IsReplay {
+		return 0, nil
+	}
+	var blocks []textBlock
+	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
+		return 0, fmt.Errorf("the Claude CLI wrote back the message %s: %w", l.Message.Content, err)
+	}
+	return len(blocks), nil
 }
 
 // failure returns the text of a failed result: the result, or the first of its errors.

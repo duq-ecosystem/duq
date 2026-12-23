@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,6 +45,12 @@ type acpAgent struct {
 	exits bool
 	// script, when it is set, is what the model does in every prompt, in place of the fields above.
 	script *enginetest.Script
+	// version is the version the runtime names; empty is 1.5.32.
+	version string
+	// running is the script being played, which is given the prompts that come meanwhile, and nil while there is none.
+	running *playback
+	// playing counts the scripts being played, which end with the connection.
+	playing sync.WaitGroup
 	// bridge is the test's listener of the adapter's bridge, and dir the runtime's directory.
 	bridge *processtest.Bridge
 	dir    string
@@ -61,7 +68,10 @@ type acpAgent struct {
 func (*acpAgent) Cancel(context.Context, acp.CancelNotification) error { return nil }
 
 func (a *acpAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
-	return acp.InitializeResponse{ProtocolVersion: acp.ProtocolVersionNumber, AuthMethods: []acp.AuthMethod{}}, nil
+	return acp.InitializeResponse{
+		ProtocolVersion: acp.ProtocolVersionNumber, AuthMethods: []acp.AuthMethod{},
+		AgentInfo: &acp.Implementation{Name: "agy", Version: cmp.Or(a.version, "1.5.32")},
+	}, nil
 }
 
 func (a *acpAgent) NewSession(_ context.Context, req acp.NewSessionRequest) (acp.NewSessionResponse, error) {
@@ -91,7 +101,7 @@ func (a *acpAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.Promp
 		return acp.PromptResponse{}, a.out.Close()
 	}
 	if a.script != nil {
-		return a.play(ctx, req.SessionId)
+		return a.converse(ctx, req)
 	}
 	for _, u := range a.updates {
 		if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: req.SessionId, Update: u}); err != nil {
@@ -129,9 +139,18 @@ func logged(t *testing.T, a *acpAgent, log *slog.Logger) (*Engine, *int) {
 	a.bridge, a.dir = &processtest.Bridge{}, t.TempDir()
 	e := newEngine(adapter.Config{Model: "model", Timeout: time.Minute, Log: log, Place: adapter.Place{Command: "/runtime/agy", Dir: a.dir}}, a.bridge.Listen)
 	starts := 0
+	var before io.Closer
 	e.Start = processtest.Spawn(func([]string, []string) *process.Process {
 		starts++
+		if before != nil {
+			// The runtime before has been killed: its connection ends, and with it the script it plays.
+			if err := before.Close(); err != nil {
+				t.Errorf("closing the input of the killed runtime: %v", err)
+			}
+			a.playing.Wait()
+		}
 		input, toAgent := io.Pipe()
+		before = toAgent
 		proc, out := processtest.Awaiting(log, toAgent)
 		a.out = out
 		a.conn = acp.NewAgentSideConnection(a, out, input)
@@ -218,6 +237,22 @@ func TestAUsageUpdateWithoutItsTurnUsageFailsTheStep(t *testing.T) {
 	want := "the Antigravity CLI reported a usage update without its turn usage."
 	if reply, err := e.Step(t.Context(), conversation); err == nil || err.Error() != want {
 		t.Errorf("Step(conversation) = %+v, %v; want the error %q", reply, err, want)
+	}
+}
+
+// Pipeline: A runtime that takes no later prompt is sent none.
+func TestARuntimeThatTakesNoSecondPromptIsSentNone(t *testing.T) {
+	t.Parallel()
+	for _, version := range []string{"1.5.30", "1.4.99", "a development build"} {
+		joining := make(chan dialog.Message, 1)
+		joining <- dialog.TextMessage(dialog.User, "not that file")
+		a := &acpAgent{version: version, updates: []acp.SessionUpdate{acp.UpdateAgentMessageText("Done.")}, response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}}
+		e, _ := served(t, a)
+		req := conversation
+		req.Joining = joining
+		if reply, err := e.Step(t.Context(), req); err != nil || reply.Joined != 0 || len(a.prompts) != 1 || len(joining) != 1 {
+			t.Errorf("Step(req) with the version %q = %+v, %v after %d prompts, %d messages left; want 0 joined, nil, 1 and 1", version, reply, err, len(a.prompts), len(joining))
+		}
 	}
 }
 

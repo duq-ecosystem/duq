@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -85,6 +86,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 	msgs := messages(req)
 	written := step.NewWritten(req.Watch)
 	var toolParts []dialog.Part
+	joined := 0
 	for {
 		call := completionRequest{Model: e.cfg.Model, Messages: msgs, Tools: offered, Stream: true}
 		call.StreamOptions.IncludeUsage = true
@@ -93,16 +95,49 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 			return engine.Reply{}, err
 		}
 		choice := resp.Choices[0]
-		if stopped, err := finished(choice.FinishReason); stopped || err != nil {
-			return engine.Reply{Message: written.Message(toolParts...), Usage: resp.Usage.dialog()}, err
+		stopped, err := finished(choice.FinishReason)
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		if stopped {
+			arrived, n := arrivals(req.Joining)
+			if n == 0 {
+				return engine.Reply{Message: written.Message(toolParts...), Usage: resp.Usage.dialog(), Joined: joined}, nil
+			}
+			written.Answered()
+			msgs = append(msgs, message{Role: string(dialog.Assistant), Content: choice.Delta.Content})
+			msgs, joined = append(msgs, arrived...), joined+n
+			continue
 		}
 		written.ToolCalled()
 		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, offered, choice.Delta)
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		msgs = append(msgs, nextMsgs...)
 		toolParts = append(toolParts, parts...)
+		arrived, n := arrivals(req.Joining)
+		msgs, joined = append(append(msgs, nextMsgs...), arrived...), joined+n
+	}
+}
+
+// arrivals receives the messages that are there to join the step, without waiting for one, and returns how many they are
+// and the one message of the user they make, none when there is none: neighbouring messages of one role are joined, as
+// in the context (messages).
+func arrivals(joining <-chan dialog.Message) ([]message, int) {
+	var texts []string
+	for {
+		select {
+		case m, open := <-joining:
+			if open {
+				texts = append(texts, m.Text())
+				continue
+			}
+		default:
+		}
+		if len(texts) == 0 {
+			return nil, 0
+		}
+		return []message{{Role: string(dialog.User), Content: strings.Join(texts, "\n\n")}}, len(texts)
 	}
 }
 

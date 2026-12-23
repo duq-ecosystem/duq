@@ -44,7 +44,13 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 	if !ok {
 		return status.Errorf(codes.InvalidArgument, "remote: expected start event, got %T", first.GetEvent())
 	}
-	rs := &runStream{stream: stream, ended: make(chan struct{})}
+	rs := &runStream{stream: stream, arrived: make(chan dialog.Message), ended: make(chan struct{})}
+	joining := make(chan dialog.Message)
+	joined := make(chan struct{})
+	go func() {
+		defer close(joined)
+		rs.join(joining)
+	}()
 	watched := make(chan dialog.Message, 1)
 	sent := make(chan struct{})
 	go func() {
@@ -69,6 +75,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 			}
 			watched <- m
 		},
+		Joining: joining,
 	}
 	if listed := fromTools(start.Start.GetTools()); len(listed) > 0 {
 		req.Tools = remoteTools(listed, rs)
@@ -85,6 +92,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 	err = rs.send(last)
 	// The reader ends when the client half-closes, sends what the service does not take, or the stream's context ends.
 	<-rs.ended
+	<-joined
 	if status.Code(rs.recvErr) == codes.InvalidArgument {
 		return rs.recvErr
 	}
@@ -113,6 +121,8 @@ type runStream struct {
 	// the result of the latest while it is in flight.
 	calls   int
 	waiting chan *enginev2.ToolResult
+	// arrived gives the messages that join the step to join, as the reader receives them, until ended is closed.
+	arrived chan dialog.Message
 	ended   chan struct{}
 	recvErr error
 }
@@ -155,6 +165,29 @@ func (r *runStream) deliver(res *enginev2.ToolResult) error {
 	return nil
 }
 
+// join gives joining, one at a time and in their order, the messages the reader receives, and closes it once the
+// reader has ended. It keeps those the engine has not taken yet, so that the reader, which also brings the results of
+// the tool calls, never waits for the engine.
+func (r *runStream) join(joining chan<- dialog.Message) {
+	defer close(joining)
+	var kept []dialog.Message
+	for {
+		var out chan<- dialog.Message
+		var next dialog.Message
+		if len(kept) > 0 {
+			out, next = joining, kept[0]
+		}
+		select {
+		case m := <-r.arrived:
+			kept = append(kept, m)
+		case out <- next:
+			kept = kept[1:]
+		case <-r.ended:
+			return
+		}
+	}
+}
+
 func (r *runStream) endErr() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -181,12 +214,15 @@ func (r *runStream) receive() {
 			err = recvErr
 			return
 		}
-		res, ok := req.GetEvent().(*enginev2.RunRequest_ToolResult)
-		if !ok {
-			err = status.Errorf(codes.InvalidArgument, "remote: expected tool result, got %T", req.GetEvent())
-			return
+		switch event := req.GetEvent().(type) {
+		case *enginev2.RunRequest_ToolResult:
+			err = r.deliver(event.ToolResult)
+		case *enginev2.RunRequest_Joining:
+			r.arrived <- fromMessage(event.Joining)
+		default:
+			err = status.Errorf(codes.InvalidArgument, "remote: expected a tool result or a joining message, got %T", event)
 		}
-		if err = r.deliver(res.ToolResult); err != nil {
+		if err != nil {
 			return
 		}
 	}

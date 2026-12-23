@@ -64,6 +64,7 @@ func toReply(reply engine.Reply) *enginev2.Reply {
 			CacheReadInputTokens: reply.Usage.CacheReadInputTokens,
 		},
 		Session: reply.Session,
+		Joined:  int32(reply.Joined), //nolint:gosec // G115: a step reads no more messages than a person writes while it runs.
 	}
 }
 
@@ -76,6 +77,7 @@ func fromReply(r *enginev2.Reply) engine.Reply {
 			CacheReadInputTokens: r.GetUsage().GetCacheReadInputTokens(),
 		},
 		Session: r.GetSession(),
+		Joined:  int(r.GetJoined()),
 	}
 }
 
