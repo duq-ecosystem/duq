@@ -265,12 +265,11 @@ the server is.
 - **THEN** the request to `https://srv.test/messages?sessionid=1` carries `X-Key`, and the tools are returned
 
 ### Requirement: A connector is dropped cleanly
-
-Dropping a connector — its removal, or the end before a link of the sign-in its server's refusal began — SHALL first
-end its sign-in under way, then delete its secrets in the one place a renewal takes. A connection of a kept
-connector that fails otherwise SHALL drop nothing. Only the authorization server's `invalid_grant` SHALL be told as
-a sign-in that ended. Renewals SHALL be made one at a time. An error the callback was sent SHALL be shown to nobody
-as the core's text.
+Dropping a connector, by its removal or by the end before a link of the sign-in its server's refusal began, SHALL end
+its sign-in under way, then delete it with its secrets as one change. Another failed connection SHALL drop nothing.
+Only `invalid_grant` SHALL be told as a sign-in that ended. Renewals SHALL run one at a time; a removal waits for
+none, and one that ends after it SHALL keep nothing and end with `connectors.ErrSignedOut`. A callback's error SHALL
+not be shown as the core's text.
 
 #### Scenario: Pipeline: A removed connector keeps no token
 - **GIVEN** a sign-in under way for `srv`
@@ -287,7 +286,8 @@ as the core's text.
 #### Scenario: Pipeline: A renewal under way at a removal keeps no grant
 - **GIVEN** a connector `srv` with the secret `oauth/srv`, and a renewal of its grant under way
 - **WHEN** `srv` is removed before the renewal ends, and the renewal then ends
-- **THEN** the removal returns after the renewal, and the store of secrets has no `oauth/srv`
+- **THEN** the removal returns before the renewal ends, the renewal returns `connectors.ErrSignedOut`, and the store
+  of secrets has no `oauth/srv`
 
 #### Scenario: Pipeline: A failing token endpoint is not a sign-out
 - **GIVEN** a signed-in connector whose token endpoint answers 503
