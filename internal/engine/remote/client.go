@@ -19,6 +19,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
+	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -27,20 +28,28 @@ type Client struct {
 	conn      *grpc.ClientConn
 	service   enginev2.EngineServiceClient
 	health    grpc_health_v1.HealthClient
+	level     models.Level
 	downAfter time.Duration
 }
 
 var _ engine.Engine = (*Client)(nil)
 
-// NewClient returns the client of the engine served on conn, which its Close closes.
+// NewLevelClient returns a client for level on the engine served on conn, which its Close closes.
 // If the service does not answer within downAfter, Step calls req.Waiting once and continues waiting.
-func NewClient(conn *grpc.ClientConn, downAfter time.Duration) *Client {
+func NewLevelClient(conn *grpc.ClientConn, level models.Level, downAfter time.Duration) *Client {
 	return &Client{
 		conn:      conn,
 		service:   enginev2.NewEngineServiceClient(conn),
 		health:    grpc_health_v1.NewHealthClient(conn),
+		level:     level,
 		downAfter: downAfter,
 	}
+}
+
+// NewClient returns the client of the default-level engine served on conn, which its Close closes.
+// If the service does not answer within downAfter, Step calls req.Waiting once and continues waiting.
+func NewClient(conn *grpc.ClientConn, downAfter time.Duration) *Client {
+	return NewLevelClient(conn, models.Default, downAfter)
 }
 
 // Step gives the served engine the context and returns its next message. It waits via gRPC health checks before
@@ -106,6 +115,7 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 			Messages: toMessages(req.Messages),
 			Session:  req.Session,
 			Tools:    protoTools,
+			Level:    string(c.level),
 		}},
 	}); err != nil {
 		return engine.Reply{}, err

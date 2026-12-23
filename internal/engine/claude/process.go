@@ -86,7 +86,13 @@ func arguments(cfg adapter.Config, r run, fresh bool) []string {
 }
 
 // mcpConfigPath returns the path of the CLI's MCP configuration file.
-func mcpConfigPath(cfg adapter.Config) string { return filepath.Join(cliDir(cfg), "mcp.json") }
+func mcpConfigPath(cfg adapter.Config) string {
+	name := "mcp.json"
+	if cfg.Slot != "" {
+		name = "mcp-" + cfg.Slot + ".json"
+	}
+	return filepath.Join(cliDir(cfg), name)
+}
 
 // writeMCPConfig writes the CLI's MCP configuration file pointing to Duq's loopback bridge, which the CLI presents
 // authorization to, into the CLI's directory, which the CLI's command has created.

@@ -125,15 +125,46 @@ func modelsTable() (models.Table, error) {
 	return table, table.Check(registry.Names())
 }
 
-// fits returns the measure of a context against one request of the engine e on the model the table names for it at
-// the level default; an engine bounded by the window of a model the table states none of is an error that names both.
-func fits(table models.Table, e namedEngine) (func(engine.Request) bool, error) {
-	model := table.Levels[models.Default][e.name]
+// allLevels returns the ordered list of model levels built for the active engine.
+func allLevels() []models.Level { return []models.Level{models.Default, models.Cheap, models.Strong} }
+
+// levelSlot returns the adapter slot name for level: empty for default, the level name otherwise.
+func levelSlot(level models.Level) string {
+	if level == models.Default {
+		return ""
+	}
+	return string(level)
+}
+
+// fitsLevel returns the measure of a context against one request of the engine e on the model the table names for it
+// at level; an engine bounded by the window of a model the table states none of is an error that names both.
+func fitsLevel(table models.Table, e namedEngine, level models.Level) (func(engine.Request) bool, error) {
+	model := table.Levels[level][e.name]
 	measure, err := e.adapter.Fits(engineadapter.Window(table.Windows[model]))
 	if err != nil {
 		return nil, fmt.Errorf("models.json: the model %q of the engine adapter %q: %w", model, e.name, err)
 	}
 	return measure, nil
+}
+
+// fits returns the measure of a context against one request of the engine e on the model the table names for it at
+// the level default.
+func fits(table models.Table, e namedEngine) (func(engine.Request) bool, error) {
+	return fitsLevel(table, e, models.Default)
+}
+
+// fitsAll returns the measures of a context for every level of e.
+func fitsAll(table models.Table, e namedEngine) (map[models.Level]func(engine.Request) bool, error) {
+	levels := allLevels()
+	measures := make(map[models.Level]func(engine.Request) bool, len(levels))
+	for _, level := range levels {
+		measure, err := fitsLevel(table, e, level)
+		if err != nil {
+			return nil, err
+		}
+		measures[level] = measure
+	}
+	return measures, nil
 }
 
 // engineConfig reads the configuration the engine e gets in the program that runs its adapter, logging to log: the
@@ -181,9 +212,9 @@ func (p program) core(ctx context.Context) error {
 type setup struct {
 	config
 	engineName string
-	engine     func(secrets.Store) (engine.Engine, error)
-	// fits is the engine adapter's measure of a context against its one request on the model of the level default.
-	fits      func(engine.Request) bool
+	engines    map[models.Level]func(secrets.Store) (engine.Engine, error)
+	// fits is the engine adapter's measure of a context against its one request per model level.
+	fits      map[models.Level]func(engine.Request) bool
 	channel   string
 	channels  map[string]channeladapter.Adapter
 	servers   *mcp.Client
@@ -199,7 +230,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	named, eng, err := p.readCoreEngine(log, cfg.EngineDownAfter.Duration())
+	named, engines, err := p.readCoreEngines(log, cfg.EngineDownAfter.Duration())
 	if err != nil {
 		return setup{}, err
 	}
@@ -207,7 +238,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err != nil {
 		return setup{}, err
 	}
-	measure, err := fits(table, named)
+	measures, err := fitsAll(table, named)
 	if err != nil {
 		return setup{}, err
 	}
@@ -227,7 +258,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	return setup{
-		config: cfg, engineName: named.name, engine: eng, fits: measure, channel: name, channels: adapters,
+		config: cfg, engineName: named.name, engines: engines, fits: measures, channel: name, channels: adapters,
 		servers: servers, packages: run, catalogue: catalogue, hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }
@@ -243,9 +274,16 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
-	eng, err := cfg.engine(db.secrets)
-	if err != nil {
-		return err
+	engines := make(map[models.Level]engine.Engine, len(cfg.engines))
+	for level, makeEng := range cfg.engines {
+		eng, err := makeEng(db.secrets)
+		if err != nil {
+			for _, built := range engines {
+				err = errors.Join(err, built.Close())
+			}
+			return err
+		}
+		engines[level] = eng
 	}
 	work, end := context.WithCancelCause(ctx)
 	s := &server{log: log, nodes: link.New(db.secrets, log), signIns: manager.NewSignIns(work), end: end}
@@ -261,9 +299,14 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		shut := s.http.Shutdown(context.WithoutCancel(work))
 		s.signIns.Close()
 		s.connectors.Close()
-		err = errors.Join(ended(work), shut, cfg.packages.Close(), eng.Close())
+		closeErrs := make([]error, 0, 3+len(engines))
+		closeErrs = append(closeErrs, ended(work), shut, cfg.packages.Close())
+		for _, eng := range engines {
+			closeErrs = append(closeErrs, eng.Close())
+		}
+		err = errors.Join(closeErrs...)
 	}()
-	if err := s.build(cfg, db, channels, eng); err != nil {
+	if err := s.build(cfg, db, channels, engines[models.Default]); err != nil {
 		return err
 	}
 	return s.run(work, p.open.listen, cfg.HTTPAddr, cfg.NodesAddr)
@@ -305,7 +348,7 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
-		Journal: db.journal, Identity: db.identity, Fits: cfg.fits, KeepTurns: int(cfg.ContextKeepTurns),
+		Journal: db.journal, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 	})

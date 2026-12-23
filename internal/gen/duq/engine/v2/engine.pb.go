@@ -526,6 +526,7 @@ type RunStart struct {
 	Messages      []*Message             `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
 	Session       string                 `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
 	Tools         []*Tool                `protobuf:"bytes,5,rep,name=tools,proto3" json:"tools,omitempty"`
+	Level         string                 `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -593,6 +594,13 @@ func (x *RunStart) GetTools() []*Tool {
 		return x.Tools
 	}
 	return nil
+}
+
+func (x *RunStart) GetLevel() string {
+	if x != nil {
+		return x.Level
+	}
+	return ""
 }
 
 // RunRequest is one event sent by the client on a Run stream.
@@ -848,13 +856,14 @@ const file_duq_engine_v2_engine_proto_rawDesc = "" +
 	"ToolResult\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x19\n" +
-	"\bis_error\x18\x03 \x01(\bR\aisError\"\xb5\x01\n" +
+	"\bis_error\x18\x03 \x01(\bR\aisError\"\xcb\x01\n" +
 	"\bRunStart\x12\x16\n" +
 	"\x06system\x18\x01 \x01(\tR\x06system\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x122\n" +
 	"\bmessages\x18\x03 \x03(\v2\x16.duq.engine.v2.MessageR\bmessages\x12\x18\n" +
 	"\asession\x18\x04 \x01(\tR\asession\x12)\n" +
-	"\x05tools\x18\x05 \x03(\v2\x13.duq.engine.v2.ToolR\x05tools\"\xb8\x01\n" +
+	"\x05tools\x18\x05 \x03(\v2\x13.duq.engine.v2.ToolR\x05tools\x12\x14\n" +
+	"\x05level\x18\x06 \x01(\tR\x05level\"\xb8\x01\n" +
 	"\n" +
 	"RunRequest\x12/\n" +
 	"\x05start\x18\x01 \x01(\v2\x17.duq.engine.v2.RunStartH\x00R\x05start\x12<\n" +

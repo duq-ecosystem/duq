@@ -23,8 +23,13 @@ import (
 // settingsDir is the name the runtime keeps this adapter's settings under.
 const settingsDir = "duq"
 
-// agentName is the name of the agent file that replaces the runtime's own agent.
-const agentName = "duq"
+// agentName returns the name of the agent file that replaces the runtime's own agent for slot.
+func agentName(slot string) string {
+	if slot == "" {
+		return "duq"
+	}
+	return "duq-" + slot
+}
 
 // settings make the runtime ask permission for every tool that remains.
 const settings = `{"toolPermission":"strict"}`
@@ -145,7 +150,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 // started with another system text, MCP bridge address or offered tools.
 func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Offer) (*runtime, error) {
 	return e.Running(func(rt *runtime) bool { return rt.serves(system, offer) }, func() (*runtime, error) {
-		if err := writeFiles(e.Config.Place.Dir, system, offer.URL != ""); err != nil {
+		if err := writeFiles(e.Config.Place.Dir, e.Config.Slot, system, offer.URL != ""); err != nil {
 			return nil, err
 		}
 		return e.start(ctx, system, offer)
@@ -153,10 +158,11 @@ func (e *Engine) running(ctx context.Context, system string, offer mcpbridge.Off
 }
 
 // writeFiles replaces the settings file and the agent file the runtime reads.
-func writeFiles(dir, system string, tools bool) error {
+func writeFiles(dir, slot, system string, tools bool) error {
 	settingsPath := filepath.Join(dir, ".gemini", "antigravity-cli", settingsDir, "settings.json")
-	agentPath := filepath.Join(dir, ".gemini", "config", "agents", agentName+".md")
-	agent := fmt.Sprintf(agentFile, agentName, tools, system)
+	name := agentName(slot)
+	agentPath := filepath.Join(dir, ".gemini", "config", "agents", name+".md")
+	agent := fmt.Sprintf(agentFile, name, tools, system)
 	for path, data := range map[string]string{settingsPath: settings, agentPath: agent} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err

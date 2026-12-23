@@ -15,34 +15,44 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
+	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// Server serves EngineService from an engine.Engine.
-type Server struct {
-	enginev2.UnimplementedEngineServiceServer
-
+type slotState struct {
 	engine engine.Engine
 	// running is the one place a step of the engine takes: a step the core cancelled ends here after it ended there.
 	running chan struct{}
 }
 
-// NewServer returns the server of e.
+// Server serves EngineService from one or more engine.Engine instances keyed by model level.
+type Server struct {
+	enginev2.UnimplementedEngineServiceServer
+
+	slots map[models.Level]*slotState
+}
+
+// NewLevelsServer returns a server serving engines by model level.
+func NewLevelsServer(engines map[models.Level]engine.Engine) *Server {
+	slots := make(map[models.Level]*slotState, len(engines))
+	for level, eng := range engines {
+		slots[level] = &slotState{engine: eng, running: make(chan struct{}, 1)}
+	}
+	return &Server{slots: slots}
+}
+
+// NewServer returns the server of e on the default level.
 func NewServer(e engine.Engine) *Server {
-	return &Server{engine: e, running: make(chan struct{}, 1)}
+	return NewLevelsServer(map[models.Level]engine.Engine{models.Default: e})
 }
 
 // Run runs one step of the served engine over a bidirectional stream, forwarding tool listings and tool calls. The
 // messages the engine reports while it answers are sent by a goroutine of their own, so that Watch does not block: of
 // those it has not sent yet, it sends the latest. A report that cannot be sent fails the call.
 func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) error {
-	first, err := stream.Recv()
+	start, slot, err := s.recvStart(stream)
 	if err != nil {
 		return err
-	}
-	start, ok := first.GetEvent().(*enginev2.RunRequest_Start)
-	if !ok {
-		return status.Errorf(codes.InvalidArgument, "remote: expected start event, got %T", first.GetEvent())
 	}
 	rs := &runStream{stream: stream, arrived: make(chan dialog.Message), ended: make(chan struct{})}
 	joining := make(chan dialog.Message)
@@ -63,10 +73,10 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		}
 	}()
 	req := engine.Request{
-		System:   start.Start.GetSystem(),
-		Summary:  start.Start.GetSummary(),
-		Messages: fromMessages(start.Start.GetMessages()),
-		Session:  start.Start.GetSession(),
+		System:   start.GetSystem(),
+		Summary:  start.GetSummary(),
+		Messages: fromMessages(start.GetMessages()),
+		Session:  start.GetSession(),
 		Watch: func(m dialog.Message) {
 			// Watch is called in order, by one goroutine: the slot the latest message goes to is free once emptied.
 			select {
@@ -77,11 +87,11 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		},
 		Joining: joining,
 	}
-	if listed := fromTools(start.Start.GetTools()); len(listed) > 0 {
+	if listed := fromTools(start.GetTools()); len(listed) > 0 {
 		req.Tools = remoteTools(listed, rs)
 	}
 	go rs.receive()
-	reply, err := s.step(stream.Context(), req)
+	reply, err := slot.step(stream.Context(), req)
 	// Step calls Watch no more once it has returned.
 	close(watched)
 	<-sent
@@ -100,7 +110,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 }
 
 // step gives the engine the request once the step before has ended, or returns the error of ctx when ctx ends first.
-func (s *Server) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+func (s *slotState) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	select {
 	case s.running <- struct{}{}:
 	case <-ctx.Done():
@@ -260,4 +270,25 @@ func (r *runStream) call(ctx context.Context, name string, arguments json.RawMes
 	case <-ctx.Done():
 		return tools.Result{}, ctx.Err()
 	}
+}
+
+// recvStart reads the initial RunStart event and returns it together with its target level slot.
+func (s *Server) recvStart(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) (*enginev2.RunStart, *slotState, error) {
+	first, err := stream.Recv()
+	if err != nil {
+		return nil, nil, err
+	}
+	start, ok := first.GetEvent().(*enginev2.RunRequest_Start)
+	if !ok {
+		return nil, nil, status.Errorf(codes.InvalidArgument, "remote: expected start event, got %T", first.GetEvent())
+	}
+	level := models.Level(start.Start.GetLevel())
+	if level == "" {
+		level = models.Default
+	}
+	slot, ok := s.slots[level]
+	if !ok {
+		return nil, nil, status.Errorf(codes.InvalidArgument, "remote: unknown engine level %q", level)
+	}
+	return start.Start, slot, nil
 }

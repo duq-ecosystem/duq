@@ -415,6 +415,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
+            - github.com/duq-ecosystem/duq/internal/models$
             - github.com/duq-ecosystem/duq/internal/tools$
             - google.golang.org/grpc
             # Its tests also import:
@@ -958,7 +959,7 @@ linters:
           files: ["!**/internal/discovery/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/discovery$, desc: *only}]
         only-models:
-          files: ["!**/internal/models/*", "!**/cmd/duq/*", "!**/test/**"]
+          files: ["!**/internal/models/*", "!**/internal/engine/remote/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/models$, desc: *only}]
         only-install-compose:
           files: ["!**/internal/install/compose/*", "!**/cmd/duq/*", "!**/test/**"]

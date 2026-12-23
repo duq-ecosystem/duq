@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
+	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -51,6 +52,10 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 	if !e.adapter.Runtime {
 		return fmt.Errorf("%s: the engine %s has no runtime", environment.Name(func(c *EngineName) *string { return &c.Engine }), e.name)
 	}
+	table, err := modelsTable()
+	if err != nil {
+		return err
+	}
 	engineCfg, err := p.engineConfig(e, slog.New(slog.NewJSONHandler(p.out, nil)))
 	if err != nil {
 		return err
@@ -60,11 +65,23 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("%s: %w", addrName, err)
 	}
-	engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, nil)
-	eng := e.adapter.New(engineCfg)
-	defer func() { err = errors.Join(err, eng.Close()) }()
+	levels := allLevels()
+	creds := credentials(e.adapter, e.name, engineCfg.Place.Dir, nil)
+	engines := make(map[models.Level]engine.Engine, len(levels))
+	for _, level := range levels {
+		cfgLevel := engineCfg
+		cfgLevel.Model = table.Levels[level][e.name]
+		cfgLevel.Slot = levelSlot(level)
+		cfgLevel.Credentials = creds
+		engines[level] = e.adapter.New(cfgLevel)
+	}
+	defer func() {
+		for _, eng := range engines {
+			err = errors.Join(err, eng.Close())
+		}
+	}()
 	return serveUntil(ctx, lis, func(server *grpc.Server) {
-		enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
+		enginev2.RegisterEngineServiceServer(server, remote.NewLevelsServer(engines))
 	})
 }
 
@@ -113,11 +130,11 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// readCoreEngine reads from the environment the engine the core calls, and returns it and what builds it with the
-// store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
-// Close closes its connection, made on the first call, with nothing read of the runtime's configuration; otherwise
-// the adapter, which runs in this process.
-func (p program) readCoreEngine(log *slog.Logger, downAfter time.Duration) (namedEngine, func(secrets.Store) (engine.Engine, error), error) {
+// readCoreEngines reads from the environment the engine the core calls, and returns it and per-level builders with the
+// store of secrets: for an adapter with a runtime, clients of the engine port served at DUQ_ENGINE_ADDR, whose Close
+// closes their connection, made on the first call, with nothing read of the runtime's configuration; otherwise the
+// adapter per level, which runs in this process.
+func (p program) readCoreEngines(log *slog.Logger, downAfter time.Duration) (namedEngine, map[models.Level]func(secrets.Store) (engine.Engine, error), error) {
 	e, err := p.readEngine()
 	if err != nil {
 		return namedEngine{}, nil, err
@@ -127,20 +144,38 @@ func (p program) readCoreEngine(log *slog.Logger, downAfter time.Duration) (name
 		if err := environment.Parse(p.env, &cfg); err != nil {
 			return namedEngine{}, nil, err
 		}
-		return e, func(secrets.Store) (engine.Engine, error) {
-			conn, err := p.dialService(cfg.EngineAddr)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr }), err)
+		levels := allLevels()
+		addrVar := environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr })
+		builders := make(map[models.Level]func(secrets.Store) (engine.Engine, error), len(levels))
+		for _, level := range levels {
+			builders[level] = func(secrets.Store) (engine.Engine, error) {
+				conn, err := p.dialService(cfg.EngineAddr)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", addrVar, err)
+				}
+				return remote.NewLevelClient(conn, level, downAfter), nil
 			}
-			return remote.NewClient(conn, downAfter), nil
-		}, nil
+		}
+		return e, builders, nil
+	}
+	table, err := modelsTable()
+	if err != nil {
+		return namedEngine{}, nil, err
 	}
 	engineCfg, err := p.engineConfig(e, log)
 	if err != nil {
 		return namedEngine{}, nil, err
 	}
-	return e, func(store secrets.Store) (engine.Engine, error) {
-		engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, store)
-		return e.adapter.New(engineCfg), nil
-	}, nil
+	levels := allLevels()
+	builders := make(map[models.Level]func(secrets.Store) (engine.Engine, error), len(levels))
+	for _, level := range levels {
+		cfgLevel := engineCfg
+		cfgLevel.Model = table.Levels[level][e.name]
+		cfgLevel.Slot = levelSlot(level)
+		builders[level] = func(store secrets.Store) (engine.Engine, error) {
+			cfgLevel.Credentials = credentials(e.adapter, e.name, cfgLevel.Place.Dir, store)
+			return e.adapter.New(cfgLevel), nil
+		}
+	}
+	return e, builders, nil
 }

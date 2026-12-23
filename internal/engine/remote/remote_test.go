@@ -28,6 +28,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
+	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -893,4 +894,79 @@ func TestPipelineContextCancellationWhileWaitingReturnsContextErrorWithoutCallin
 			t.Errorf("Step = %v, waiting=%d; want context.Canceled, 0", err, waiting.Load())
 		}
 	})
+}
+
+// Pipeline: Default and cheap levels execute concurrently over EngineService.
+func TestPipelineDefaultAndCheapExecuteConcurrently(t *testing.T) {
+	t.Parallel()
+	defStarted := make(chan struct{})
+	gate := make(chan struct{})
+	lis := serve(t, NewLevelsServer(map[models.Level]engine.Engine{
+		models.Default: enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+			close(defStarted)
+			select {
+			case <-gate:
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "default ok")}, nil
+			case <-ctx.Done():
+				return engine.Reply{}, ctx.Err()
+			}
+		}),
+		models.Cheap: enginetest.New(enginetest.Answer("cheap ok")),
+	}))
+
+	defClient := NewLevelClient(connect(t, lis), models.Default, 30*time.Second)
+	cheapClient := NewLevelClient(connect(t, lis), models.Cheap, 30*time.Second)
+
+	type outcome struct {
+		reply engine.Reply
+		err   error
+	}
+	defDone := make(chan outcome, 1)
+	go func() {
+		reply, err := defClient.Step(t.Context(), engine.Request{})
+		defDone <- outcome{reply, err}
+	}()
+
+	<-defStarted
+
+	cheapReply, err := cheapClient.Step(t.Context(), engine.Request{})
+	if err != nil || cheapReply.Message.Text() != "cheap ok" {
+		t.Fatalf("cheap Step = (%+v, %v); want cheap ok, nil", cheapReply, err)
+	}
+	select {
+	case out := <-defDone:
+		t.Fatalf("default Step finished before gate was closed: %+v", out)
+	default:
+	}
+
+	close(gate)
+	defOut := <-defDone
+	if defOut.err != nil || defOut.reply.Message.Text() != "default ok" {
+		t.Fatalf("default Step = (%+v, %v); want default ok, nil", defOut.reply, defOut.err)
+	}
+}
+
+// Pipeline: Empty level in RunStart selects default.
+func TestPipelineEmptyLevelSelectsDefault(t *testing.T) {
+	t.Parallel()
+	lis := serve(t, NewLevelsServer(map[models.Level]engine.Engine{
+		models.Default: enginetest.New(enginetest.Answer("default ok")),
+		models.Cheap:   enginetest.New(enginetest.Answer("cheap ok")),
+	}))
+	reply, err := NewClient(connect(t, lis), 30*time.Second).Step(t.Context(), engine.Request{})
+	if err != nil || reply.Message.Text() != "default ok" {
+		t.Fatalf("Step = (%+v, %v); want default ok, nil", reply, err)
+	}
+}
+
+// Pipeline: Unknown level in RunStart fails with InvalidArgument.
+func TestPipelineUnknownLevelFailsWithInvalidArgument(t *testing.T) {
+	t.Parallel()
+	lis := serve(t, NewLevelsServer(map[models.Level]engine.Engine{
+		models.Default: enginetest.New(enginetest.Answer("default ok")),
+	}))
+	_, err := NewLevelClient(connect(t, lis), models.Level("unknown"), 30*time.Second).Step(t.Context(), engine.Request{})
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "unknown") {
+		t.Fatalf("Step error = %v (code %v); want InvalidArgument naming %q", err, status.Code(err), "unknown")
+	}
 }
