@@ -30,7 +30,6 @@ func entryNames(name string) (first, second string) {
 // managing tools, and the words of /connectors.
 const (
 	managingPrefix = "connectors"
-	wordRefresh    = "refresh"
 	wordRemove     = "remove"
 )
 
@@ -39,7 +38,7 @@ const (
 func connectorName(s string) string {
 	name := strings.Trim(outsideName.ReplaceAllString(strings.ToLower(s), "-"), "-")
 	name = strings.TrimRight(name[:min(len(name), nameLength)], "-")
-	if slices.Contains([]string{managingPrefix, wordRefresh, wordRemove}, name) {
+	if slices.Contains([]string{managingPrefix, wordRemove}, name) {
 		return name + "-mcp"
 	}
 	return name

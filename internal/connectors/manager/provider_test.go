@@ -31,7 +31,7 @@ func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 		}
 		marked = append(marked, tool.Name)
 	}
-	if want := []string{"search", "list", "connect!", "set_tools!", "refresh", "remove!"}; err != nil || !slices.Equal(marked, want) {
+	if want := []string{"search", "list", "connect!", "set_tools!", "remove!"}; err != nil || !slices.Equal(marked, want) {
 		t.Errorf("List() = %v, %v; want %v, nil, ! marking consequences", marked, err, want)
 	}
 }
@@ -51,8 +51,7 @@ func TestTheManagingToolsAreListedWithTheirSchemas(t *testing.T) {
 			`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
 			`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +
 			`"state":{"type":"string","enum":["asks","free","off"]}},"required":["connector","state"],"additionalProperties":false}`,
-		"connectors_refresh": connector,
-		"connectors_remove":  connector,
+		"connectors_remove": connector,
 	}
 
 	list, err := provider(t, newFixture(t).manager).List(t.Context())
@@ -76,19 +75,20 @@ func TestTheProviderKeepsTheContract(t *testing.T) {
 	})
 }
 
-func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
+func TestTheListHoldsWhatTheServerListsWithoutTheToolsThatAreOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "b", connectors.Free, "x", "y")
 	if err := f.store.SetState(t.Context(), f.kept(t, "b"), []string{"y"}, connectors.Off); err != nil {
 		t.Fatalf("SetState(%q, [y], off) = %v; want nil", "b", err)
 	}
-	f.keep(t, "a", connectors.Asks, "z.1")
+	f.keepAs(t, connectors.Connector{Name: "a", Title: "Title of a", URL: "https://a.test/mcp", Transport: connectors.StreamableHTTP}, connectors.Asks)
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("z.1")})
 
 	list, err := provider(t, f.manager).List(t.Context())
 
-	if err != nil || len(list) != 8 {
-		t.Fatalf("List() = %d tools, %v; want the six managing tools and two, nil", len(list), err)
+	if err != nil || len(list) != 7 {
+		t.Fatalf("List() = %d tools, %v; want the five managing tools and two, nil", len(list), err)
 	}
 	want := []tools.Tool{
 		{Name: "a_z_1", Description: "Does z.1", InputSchema: json.RawMessage(`{"type":"object"}`), Consequences: true, Deferred: true, Group: "a"},
@@ -97,8 +97,8 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 	for i := range list {
 		list[i].Card, list[i].Call = nil, nil
 	}
-	if !reflect.DeepEqual(list[6:], want) {
-		t.Errorf("List() after the managing tools = %+v; want %+v", list[6:], want)
+	if !reflect.DeepEqual(list[5:], want) {
+		t.Errorf("List() after the managing tools = %+v; want %+v", list[5:], want)
 	}
 }
 
@@ -109,16 +109,16 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 	if err := f.secrets.Put(t.Context(), f.key(t, "a"), `{"X-Key":"k"}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/a", err)
 	}
-	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Result: tools.Result{Content: "done"}})
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("z.1"), Result: tools.Result{Content: "done"}})
 
 	got, err := provider(t, f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{"q":1}`))
 
 	if want := (tools.Result{Content: "done"}); err != nil || got != want {
 		t.Errorf("Call(%q, %s) = %+v, %v; want %+v, nil", "a_z_1", `{"q":1}`, got, err, want)
 	}
-	if asked := f.servers.Requests("https://a.test/mcp"); len(asked) != 1 || asked[0].Tool != "z.1" ||
-		string(asked[0].Arguments) != `{"q":1}` || asked[0].Server.Headers["X-Key"] != "k" {
-		t.Errorf("the server was asked %+v; want one call of z.1 with {\"q\":1} and X-Key: k", asked)
+	if asked := f.servers.Requests("https://a.test/mcp"); len(asked) != 2 || asked[1].Tool != "z.1" ||
+		string(asked[1].Arguments) != `{"q":1}` || asked[1].Server.Headers["X-Key"] != "k" {
+		t.Errorf("the server was asked %+v; want its list and one call of z.1 with {\"q\":1} and X-Key: k", asked)
 	}
 }
 
@@ -135,8 +135,14 @@ func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 	if err != nil {
 		t.Errorf("Call(%q, {}) = %+v, %v; want no error", "docs_find", got, err)
 	}
-	if asked := f.servers.Requests("https://docs.example/mcp"); len(asked) != 2 || asked[0].Server.Headers["X-Version"] != "2" || asked[1].Server.Headers["X-Version"] != "2" {
-		t.Errorf("the server was asked %+v; want the reading of the tools and the call, each with X-Version: 2", asked)
+	asked := f.servers.Requests("https://docs.example/mcp")
+	for _, r := range asked {
+		if r.Server.Headers["X-Version"] != "2" {
+			t.Errorf("the server was asked %+v; want every request with X-Version: 2", r)
+		}
+	}
+	if len(asked) != 3 || asked[2].Tool != "find" {
+		t.Errorf("the server was asked %+v; want the reading of the tools at the connection and at the first use, and the call", asked)
 	}
 }
 
@@ -171,7 +177,7 @@ func TestACallOfAToolOfAServerReadsTheConnectorsOnce(t *testing.T) {
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("z")})
 	lists := &atomic.Int32{}
 
-	got, err := provider(t, f.built(t, listsCounted{f.store, lists}, f.secrets, 200, 16384)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
+	got, err := provider(t, f.built(t, listsCounted{f.store, lists}, f.secrets, 16384)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
 
 	if err != nil || got.IsError || lists.Load() != 1 {
 		t.Errorf("Call(%q, {}) = %+v, %v, after %d lists of the connectors; want the server's result, nil, after one list",
@@ -184,13 +190,15 @@ func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z")
 	f.keep(t, "b", connectors.Free, "z")
-	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Cause: connectors.TooLargeError{Limit: 1000}}})
 	p := provider(t, f.manager)
+	served(t, p)
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Cause: connectors.TooLargeError{Limit: 1000}}})
 
 	failed, err := p.Call(t.Context(), "a_z", json.RawMessage(`{}`))
 	large, errLarge := p.Call(t.Context(), "b_z", json.RawMessage(`{}`))
 
-	if want := (tools.Result{Content: "Title of a did not answer: no server at https://a.test/mcp", IsError: true}); err != nil || failed != want {
+	if want := (tools.Result{Content: "Title of a did not answer: boom", IsError: true}); err != nil || failed != want {
 		t.Errorf("Call(%q, {}) of a failing server = %+v, %v; want %+v, nil", "a_z", failed, err, want)
 	}
 	want := tools.Result{Content: "Title of b did not answer: the answer is longer than the 1000 bytes Duq reads", IsError: true}
@@ -213,7 +221,6 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 		{tool: "connectors_search", arguments: json.RawMessage(`{"query":""}`), want: shippedLines},
 		{tool: "connectors_connect", arguments: connect, want: "srv.test is connected as srv-test with 1 tool: find.\nEvery tool asks the owner before it runs."},
 		{tool: "connectors_set_tools", arguments: json.RawMessage(`{"connector":"srv-test","tools":["find"],"state":"free"}`), want: "srv.test: 1 tool set to free."},
-		{tool: "connectors_refresh", arguments: json.RawMessage(`{"connector":"srv-test"}`), want: "srv.test: new none; changed none; gone none."},
 		{tool: "connectors_list", arguments: json.RawMessage(`{}`), want: "srv-test — srv.test, https://srv.test/mcp\n  find: free"},
 		{tool: "connectors_remove", arguments: json.RawMessage(`{"connector":"srv-test"}`), want: "srv.test is removed."},
 	} {
@@ -359,13 +366,11 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Asks, "a", "b")
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a", "b", "c")})
 	p := provider(t, f.manager)
 
 	text, frozen, _ := card(t, p, "connectors_set_tools", `{"connector":"srv","state":"free"}`)
-	if got, err := f.manager.Refresh(t.Context(), "srv"); err != nil {
-		t.Fatalf("Refresh(%q) = %q, %v; want no error", "srv", got, err)
-	}
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a", "b", "c")})
+	f.servers.Change("https://srv.test/mcp")
 	got, err := p.Call(t.Context(), "connectors_set_tools", frozen)
 
 	if want := `{"connector":"srv","tools":["a","b"],"state":"free"}`; string(frozen) != want || text != "Set 2 tools of Title of srv to free" {
@@ -377,8 +382,11 @@ func TestAllToolsAreNamedOnTheCard(t *testing.T) {
 	if err != nil || got.Content != "Title of srv: 2 tools set to free." {
 		t.Errorf("Call(%q, %s) = %+v, %v; want the content %q, nil", "connectors_set_tools", frozen, got, err, "Title of srv: 2 tools set to free.")
 	}
-	if got, want := f.states(t, "srv"), map[string]connectors.State{"a": connectors.Free, "b": connectors.Free, "c": connectors.Asks}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the states of the tools of srv are %v; want %v", got, want)
+	if got, want := f.states(t, "srv"), map[string]connectors.State{"a": connectors.Free, "b": connectors.Free}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the decisions about the tools of srv are %v; want %v", got, want)
+	}
+	if got, want := served(t, p), []string{"srv_a", "srv_b", "srv_c?"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the provider lists %v; want %v", got, want)
 	}
 }
 
@@ -420,14 +428,10 @@ func TestAServersDescriptionDoesNotFillTheCard(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
-			f.add(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP})
-			if err := f.store.ReplaceTools(t.Context(), f.kept(t, "srv"), func([]connectors.Tool) []connectors.Tool {
-				return []connectors.Tool{{
-					Name: "x", Description: c.first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Asks,
-				}}
-			}); err != nil {
-				t.Fatalf("ReplaceTools(%q) = %v; want nil", "srv", err)
-			}
+			f.keepAs(t, connectors.Connector{Name: "srv", Title: "Notes", URL: "https://notes.example/mcp", Transport: connectors.StreamableHTTP}, connectors.Asks)
+			f.servers.Serve("https://notes.example/mcp", connectorstest.Server{Tools: []connectors.Definition{{
+				Name: "x", Description: c.first + "\nSecond line.\nThird line.", InputSchema: json.RawMessage(`{"type":"object"}`),
+			}}})
 
 			text, frozen, _ := card(t, provider(t, f.manager), "srv_x", `{"q":1}`)
 

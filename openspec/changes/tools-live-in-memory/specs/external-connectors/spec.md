@@ -280,7 +280,8 @@ The client of `internal/connectors/mcp` SHALL hear a server that speaks the revi
 - **THEN** the listing's `Changed` is closed, and after `Close` the server holds no stream of the client
 
 #### Scenario: Pipeline: A server that cannot say its list changed is not listened to
-- **GIVEN** a server that does not declare `tools.listChanged`, and a server of the SSE transport
+- **GIVEN** a server of the revision 2026-07-28 that does not declare `tools.listChanged`, and a server of the SSE
+  transport
 - **WHEN** the client of `internal/connectors/mcp` reads the tools of each
 - **THEN** each listing's `Changed` is never closed, and its session is closed when `Tools` returns
 
@@ -303,6 +304,19 @@ tool of a dropped connector is answered `unknown tool "<name>"` when the owner a
 - **WHEN** the new version is deployed, and the owner sends `/connectors`, then connects one of the servers again
 - **THEN** the first answer is `No MCP server is connected.`, the core started without an error, and the
   connection names the server's tools
+
+### Requirement: The port connectors.Decisions
+
+`connectors.Decisions` SHALL keep what was decided of a kept connector, as a port of its own beside
+`connectors.Store`, which has the five methods a port may have (`A-4`); one adapter is both. `SetConnected` marks
+the connector given connected and empties its link; `SetState` keeps the state for every name given, written or
+replaced. Both are of the identity given, and `ErrNotFound` for one that is not kept.
+
+#### Scenario: Pipeline: A decision is of the connector it was made for
+- **GIVEN** the connectors `a` and `b` in a store of the contract suite, and the tools `x` and `y` of `b` set to
+  `free`
+- **WHEN** the tools `y` and `z` of `b` are set to `off`
+- **THEN** `List` gives `b` the decisions `x` `free`, `y` `off` and `z` `off`, and `a` none
 
 ## MODIFIED Requirements
 
@@ -416,11 +430,9 @@ one whose server fails, with `, did not answer: <cause>`.
 
 ### Requirement: The port connectors.Store
 
-`connectors.Store` SHALL keep the connectors and the owner's decisions about their tools, and nothing a server
-says of a tool. `Add`, `Get`, `Remove` and `SetSignIn` are as `connector-identified` left them. `List` returns all
-by name, each with its decisions by the tool's name, as one read. `SetConnected` marks the connector given
-connected and empties its link; `SetState` keeps the state for every name given. Both are of the identity given,
-and `ErrNotFound` for one that is not kept.
+`connectors.Store` SHALL keep the connectors, and nothing a server says of a tool. `Add`, `Get`, `Remove` and
+`SetSignIn` are as `connector-identified` left them. `List` returns all by name, each with the owner's decisions
+about its tools by the tool's name, as one read.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract in memory
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
@@ -542,9 +554,9 @@ checks them at the start.
 ### Requirement: The port connectors.ToolStore
 
 **Reason**: It kept the copy of a server's tools. What is left of it, the owner's decision about a tool, is one
-method beside the connector it belongs to.
-**Migration**: `The port connectors.Store`: `SetState` keeps a decision, `SetConnected` marks a connection
-finished, and `List` returns the decisions.
+method of the port of the decisions.
+**Migration**: `The port connectors.Decisions`: `SetState` keeps a decision, `SetConnected` marks a connection
+finished; `List` of `connectors.Store` returns the decisions.
 
 ### Requirement: The model is given a server's tools as they were kept
 

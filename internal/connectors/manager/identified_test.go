@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +47,7 @@ type once struct {
 	then func()
 }
 
-func (o once) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
+func (o once) Tools(ctx context.Context, s connectors.Server) (connectors.Listing, connectors.Failure, error) {
 	o.once.Do(o.then)
 	return o.Servers.Tools(ctx, s)
 }
@@ -87,7 +86,7 @@ func TestPipelineAKeyGivenWhileItsConnectorIsRemovedIsNoKeyOfTheNext(t *testing.
 	var mu sync.Mutex
 	var written []string
 
-	got, err := giveKey(t, f.built(t, removing, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 200, 16384), "srv", "abc")
+	got, err := giveKey(t, f.built(t, removing, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 16384), "srv", "abc")
 	f.waiting(t, "", token)
 	next, nextErr := f.manager.Connect(t.Context(), "srv")
 
@@ -108,7 +107,7 @@ func TestPipelineAKeyGivenWhileItsConnectorIsReplacedReachesNoServerOfTheOther(t
 	f.add(t, srvAt("https://one.test/mcp", token))
 	replacing := onceRead{f.store, &sync.Once{}, func() { f.replace(t, srvAt("https://two.test/mcp", token)) }}
 
-	got, err := giveKey(t, f.built(t, replacing, f.secrets, 200, 16384), "srv", "abc")
+	got, err := giveKey(t, f.built(t, replacing, f.secrets, 16384), "srv", "abc")
 
 	if err != nil || got != gone {
 		t.Errorf("Key(%q, %q) of a connector replaced meanwhile = %q, %v; want %q, nil", "srv", "abc", got, err, gone)
@@ -121,44 +120,27 @@ func TestPipelineAKeyGivenWhileItsConnectorIsReplacedReachesNoServerOfTheOther(t
 	}
 }
 
-func TestPipelineARefreshThatEndsAfterItsConnectorWasReplacedLeavesTheOtherAsItIs(t *testing.T) {
+func TestPipelineASettingOfTheToolsThatEndsAfterItsConnectorWasReplacedLeavesTheOtherAsItIs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://one.test/mcp", connectorstest.Server{Tools: definitions("a")})
-	f.add(t, srvAt("https://one.test/mcp"))
-	b := connectors.Tool{Name: "b", Description: "Does b", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Free}
-	keep := func(tool connectors.Tool) {
-		if err := f.store.ReplaceTools(t.Context(), f.kept(t, "srv"), func([]connectors.Tool) []connectors.Tool { return []connectors.Tool{tool} }); err != nil {
-			t.Errorf("ReplaceTools(%q) = %v; want nil", "srv", err)
-		}
-	}
-	keep(connectors.Tool{Name: "a", State: connectors.Free})
-	f.reach = once{f.servers, &sync.Once{}, func() {
-		f.replace(t, srvAt("https://two.test/mcp"))
-		keep(b)
-	}}
+	f.keepAs(t, srvAt("https://one.test/mcp"), connectors.Asks, "a")
+	f.reach = once{f.servers, &sync.Once{}, func() { f.replace(t, srvAt("https://two.test/mcp")) }}
 
-	got, err := f.built(t, f.store, f.secrets, 200, 16384).Refresh(t.Context(), "srv")
+	got, err := f.built(t, f.store, f.secrets, 16384).SetTools(t.Context(), "srv", nil, "free")
 
 	if err != nil || got != gone {
-		t.Errorf("Refresh(%q) of a connector replaced meanwhile = %q, %v; want %q, nil", "srv", got, err, gone)
+		t.Errorf("SetTools(%q) of a connector replaced meanwhile = %q, %v; want %q, nil", "srv", got, err, gone)
 	}
-	if tools, err := f.store.Tools(t.Context(), f.kept(t, "srv")); err != nil || !reflect.DeepEqual(tools, []connectors.Tool{b}) {
-		t.Errorf("Tools(%q) = %+v, %v; want the tool of the other connector alone, %+v, nil", "srv", tools, err, b)
+	if c, decisions := f.kept(t, "srv"), f.states(t, "srv"); c.URL != "https://two.test/mcp" || c.Connected || len(decisions) != 0 {
+		t.Errorf("the connector kept under the name is %+v with the decisions %v; want the other one, not connected, with none", c, decisions)
 	}
 }
 
 func TestPipelineACallWhoseConnectorWasReplacedCarriesNoKeyOfTheOther(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://one.test/mcp", connectorstest.Server{})
 	f.servers.Serve("https://two.test/mcp", connectorstest.Server{})
-	f.add(t, srvAt("https://one.test/mcp"))
-	if err := f.store.ReplaceTools(t.Context(), f.kept(t, "srv"), func([]connectors.Tool) []connectors.Tool {
-		return []connectors.Tool{{Name: "find", InputSchema: json.RawMessage(`{"type":"object"}`), State: connectors.Free}}
-	}); err != nil {
-		t.Fatalf("ReplaceTools(%q) = %v; want nil", "srv", err)
-	}
+	f.keepAs(t, srvAt("https://one.test/mcp"), connectors.Free, "find")
 	replacing := onceListed{f.store, &sync.Once{}, func() {
 		f.replace(t, srvAt("https://two.test/mcp", token))
 		if err := f.secrets.Put(t.Context(), f.key(t, "srv"), `{"Authorization":"Bearer other"}`); err != nil {
@@ -166,7 +148,7 @@ func TestPipelineACallWhoseConnectorWasReplacedCarriesNoKeyOfTheOther(t *testing
 		}
 	}}
 
-	if got, err := provider(t, f.built(t, replacing, f.secrets, 200, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
+	if got, err := provider(t, f.built(t, replacing, f.secrets, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`)); err != nil {
 		t.Errorf("Call(%q) = %+v, %v; want no error", "srv_find", got, err)
 	}
 
@@ -189,7 +171,7 @@ func TestPipelineAConnectionThatEndsAfterAnotherAddressTookItsNameConnectsNothin
 	var secondErr error
 	f.reach = once{f.servers, &sync.Once{}, func() { second, secondErr = f.manager.Connect(t.Context(), "https://same.test/two") }}
 
-	first, err := f.built(t, f.store, f.secrets, 200, 16384).Connect(t.Context(), "https://same.test/one")
+	first, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), "https://same.test/one")
 
 	if want := "same.test is connected as same-test with 1 tool: second."; secondErr != nil || !strings.HasPrefix(second, want) {
 		t.Errorf("the second Connect = %q, %v; want it to begin %q, nil", second, secondErr, want)
@@ -197,8 +179,8 @@ func TestPipelineAConnectionThatEndsAfterAnotherAddressTookItsNameConnectsNothin
 	if want := "same-test is connected at another address: https://same.test/two."; err != nil || first != want {
 		t.Errorf("the first Connect = %q, %v; want %q, nil", first, err, want)
 	}
-	if c := f.kept(t, "same-test"); c.URL != "https://same.test/two" || !reflect.DeepEqual(f.states(t, "same-test"), map[string]connectors.State{"second": connectors.Asks}) {
-		t.Errorf("the connector %q is %+v with the tools %v; want it at %q with the tool second alone", "same-test", c, f.states(t, "same-test"), "https://same.test/two")
+	if c := f.kept(t, "same-test"); c.URL != "https://same.test/two" || !c.Connected {
+		t.Errorf("the connector %q is %+v; want it at %q, connected", "same-test", c, "https://same.test/two")
 	}
 }
 
@@ -210,15 +192,15 @@ func TestPipelineTwoConnectionsOfOneAddressBothConnectIt(t *testing.T) {
 	var secondErr error
 	f.reach = once{f.servers, &sync.Once{}, func() { second, secondErr = f.manager.Connect(t.Context(), "https://srv.test/mcp") }}
 
-	first, err := f.built(t, f.store, f.secrets, 200, 16384).Connect(t.Context(), "https://srv.test/mcp")
+	first, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), "https://srv.test/mcp")
 
 	want := "srv.test is connected as srv-test with 1 tool: find.\nEvery tool asks the owner before it runs."
 	if err != nil || secondErr != nil || first != want || second != want {
 		t.Errorf("the two Connect = %q, %v and %q, %v; want %q, nil of both", first, err, second, secondErr, want)
 	}
 	list, err := f.store.List(t.Context())
-	if err != nil || len(list) != 1 || !list[0].Connector.Connected || len(list[0].Tools) != 1 || list[0].Tools[0].Name != "find" {
-		t.Errorf("List() of the store = %+v, %v; want one connector, connected, with find, nil", list, err)
+	if err != nil || len(list) != 1 || !list[0].Connector.Connected || len(list[0].States) != 0 {
+		t.Errorf("List() of the store = %+v, %v; want one connector, connected, with no decision, nil", list, err)
 	}
 }
 
@@ -229,7 +211,7 @@ func TestPipelineASignInThatEndsAfterItsConnectorWasReplacedKeepsNothing(t *test
 		f.signingServer()
 		var mu sync.Mutex
 		var written []string
-		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 200, 16384)
+		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -259,7 +241,7 @@ func TestPipelineASignInWhoseNameAnotherAddressTookGivesNoLink(t *testing.T) {
 		taken := &sync.Once{}
 		f.reach = signInAfter{f.servers, func() { taken.Do(func() { f.add(t, other) }) }}
 
-		got, err := f.built(t, f.store, f.secrets, 200, 16384).Connect(t.Context(), signing)
+		got, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), signing)
 		f.noNotice(t)
 
 		if want := "srv-test is connected at another address: https://two.test/mcp."; err != nil || got != want {
@@ -297,7 +279,7 @@ func TestPipelineASignInWhoseConnectorWasRemovedBeforeItsLinkAnswersItsRequest(t
 			}
 		}}
 
-		got, err := f.built(t, f.store, f.secrets, 200, 16384).Connect(t.Context(), "srv-test")
+		got, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), "srv-test")
 		f.noNotice(t)
 
 		if want := "No MCP server is connected as srv-test."; err != nil || got != want {

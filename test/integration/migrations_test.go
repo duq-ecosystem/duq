@@ -81,20 +81,26 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 	}
 }
 
-func TestPipelineTheSecretsOfTheConnectorsKeptBeforeAreSealedUnderTheirIdentities(t *testing.T) {
+func TestPipelineTheMigrationKeepsNoConnectionAndNoSecretOfOne(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
-	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 6;
-		ALTER TABLE connectors DROP COLUMN id;
-		INSERT INTO connectors (name, title, url, transport, headers) VALUES ('srv', 'Srv', 'https://srv.test/mcp', 'streamable-http', '[]')`); err != nil {
-		t.Fatalf("the database as it was before the identity = %v; want nil", err)
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 7;
+		DROP TABLE connector_tools;
+		CREATE TABLE connector_tools (
+			connector text NOT NULL REFERENCES connectors (name) ON DELETE CASCADE, position integer NOT NULL, name text NOT NULL,
+			description text NOT NULL, input_schema json NOT NULL, state text NOT NULL, PRIMARY KEY (connector, position));
+		INSERT INTO connectors (name, title, url, transport, headers, connected_at) VALUES ('srv', 'Srv', 'https://srv.test/mcp', 'streamable-http', '[]', now());
+		INSERT INTO connector_tools VALUES ('srv', 0, 'find', 'Finds', '{"type":"object"}', 'free');
+		INSERT INTO users (owner) VALUES (true)`); err != nil {
+		t.Fatalf("the database as it was before the migration 7 = %v; want nil", err)
+	}
+	kept, err := connectorspg.New(pool).Get(t.Context(), "srv")
+	if err != nil {
+		t.Fatalf("Get(%q) = %v; want nil", "srv", err)
 	}
 	store := newSecrets(t, pool)
-	before := map[secrets.Name]string{
-		secrets.Connector("srv"): `{"X-Key":"k"}`, secrets.OAuth("srv"): `{"token":"t"}`, secrets.Connector("gone"): `{"X-Key":"left"}`,
-	}
-	for name, value := range before {
-		if err := store.Put(t.Context(), name, value); err != nil {
+	for _, name := range []secrets.Name{secrets.Connector(kept.ID), secrets.OAuth(kept.ID), secrets.Channel("chat")} {
+		if err := store.Put(t.Context(), name, "value of "+name.String()); err != nil {
 			t.Fatalf("Put(%q) = %v; want nil", name, err)
 		}
 	}
@@ -103,20 +109,23 @@ func TestPipelineTheSecretsOfTheConnectorsKeptBeforeAreSealedUnderTheirIdentitie
 		t.Fatalf("migrations.Up over a connector kept before = %v; want nil", err)
 	}
 
-	kept, err := connectorspg.New(pool).Get(t.Context(), "srv")
-	if err != nil || kept.ID == "" || kept.ID == "srv" {
-		t.Fatalf("Get(%q) = %+v, %v; want the connector with an identity that is not its name, nil", "srv", kept, err)
+	if list, err := connectorspg.New(pool).List(t.Context()); err != nil || len(list) != 0 {
+		t.Errorf("List() of the connectors = %+v, %v; want none, nil", list, err)
 	}
-	for name, want := range map[secrets.Name]string{
-		secrets.Connector(kept.ID): before[secrets.Connector("srv")], secrets.OAuth(kept.ID): before[secrets.OAuth("srv")],
-	} {
-		if got, err := store.Get(t.Context(), name); err != nil || got != want {
-			t.Errorf("Get(%q) of the secrets = %q, %v; want %q, nil", name, got, err, want)
-		}
+	columns, _ := schema(t, pool)
+	want := []string{"connector_tools.connector text", "connector_tools.name text", "connector_tools.state text"}
+	if got := slices.DeleteFunc(slices.Clone(columns), func(c string) bool { return !strings.HasPrefix(c, "connector_tools.") }); !slices.Equal(got, want) {
+		t.Errorf("the columns of connector_tools = %v; want %v", got, want)
 	}
-	for _, name := range []secrets.Name{secrets.Connector("srv"), secrets.OAuth("srv"), secrets.Connector("gone")} {
+	for _, name := range []secrets.Name{secrets.Connector(kept.ID), secrets.OAuth(kept.ID)} {
 		if got, err := store.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want %v", name, got, err, secrets.ErrNotFound)
 		}
+	}
+	if got, err := store.Get(t.Context(), secrets.Channel("chat")); err != nil || got != "value of channel/chat" {
+		t.Errorf("Get(%q) of the secrets = %q, %v; want it as it was, nil", "channel/chat", got, err)
+	}
+	if users := column[int64](t, pool, `SELECT count(*) FROM users WHERE owner`); !slices.Equal(users, []int64{1}) {
+		t.Errorf("the owners after the migration are %v; want the one kept before", users)
 	}
 }

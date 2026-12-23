@@ -1,0 +1,367 @@
+package manager_test
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/tools"
+)
+
+// served returns the names of the tools of the servers the provider p lists, after the managing tools, each followed
+// by ? when it has consequences.
+func served(t *testing.T, p tools.Provider) []string {
+	t.Helper()
+	list, err := p.List(t.Context())
+	if err != nil {
+		t.Fatalf("List() = _, %v; want nil", err)
+	}
+	var out []string
+	for _, tool := range list {
+		switch {
+		case strings.HasPrefix(tool.Name, "connectors_"):
+		case tool.Consequences:
+			out = append(out, tool.Name+"?")
+		default:
+			out = append(out, tool.Name)
+		}
+	}
+	return out
+}
+
+// listings returns the number of the times the server at the address was asked for its list.
+func (f *fixture) listings(address string) int {
+	n := 0
+	for _, r := range f.servers.Requests(address) {
+		if r.Tool == "" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPipelineAHeldListIsNotReadAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	p := provider(t, f.manager)
+
+	first, second := served(t, p), served(t, p)
+	got, err := p.Call(t.Context(), "a_x", json.RawMessage(`{}`))
+
+	if err != nil || got.IsError || !reflect.DeepEqual(first, []string{"a_x"}) || !reflect.DeepEqual(second, first) {
+		t.Errorf("the lists are %v and %v, and the call = %+v, %v; want a_x twice and the server's result, nil", first, second, got, err)
+	}
+	if n := f.listings("https://a.test/mcp"); n != 1 {
+		t.Errorf("the server was asked for its list %d times; want once", n)
+	}
+}
+
+func TestPipelineAServerThatSaysItsListChangedIsReadAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x")
+	p := provider(t, f.manager)
+	served(t, p)
+
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x", "y")})
+	f.servers.Change("https://a.test/mcp")
+	got := served(t, p)
+
+	if want := []string{"a_x?", "a_y?"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the list after the server said it changed is %v; want %v", got, want)
+	}
+	if n, heard := f.listings("https://a.test/mcp"), f.servers.Heard("https://a.test/mcp"); n != 2 || heard != 1 {
+		t.Errorf("the server was asked for its list %d times and is heard by %d listings; want twice and one", n, heard)
+	}
+}
+
+func TestPipelineAServerThatDoesNotAnswerItsListingHasNoToolsUntilItAnswers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free)
+	f.keep(t, "b", connectors.Free, "x")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
+	p := provider(t, f.manager)
+
+	first := served(t, p)
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("y")})
+	second := served(t, p)
+
+	if !reflect.DeepEqual(first, []string{"b_x"}) || !reflect.DeepEqual(second, []string{"a_y?", "b_x"}) {
+		t.Errorf("the lists are %v and %v; want [b_x] and [a_y? b_x]", first, second)
+	}
+}
+
+func TestPipelineAServerThatSignedDuqOutHasNoToolsAndBeginsNoSignIn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x"), Failure: refused})
+
+	got := served(t, provider(t, f.manager))
+
+	if len(got) != 0 || f.kept(t, "a").SignIn != "" || f.signIns.Entries() != 0 {
+		t.Errorf("the list is %v and the connector %+v; want no tool and no sign-in", got, f.kept(t, "a"))
+	}
+}
+
+func TestPipelineAConnectorThatIsNotConnectedIsNotListedForTheModel(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.add(t, connectors.Connector{Name: "a", Title: "A", URL: "https://a.test/mcp", Transport: connectors.StreamableHTTP,
+		Headers: []connectors.Header{{Name: "X-Key", Required: true}}})
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x")})
+
+	got := served(t, provider(t, f.manager))
+
+	if asked := f.servers.Requests("https://a.test/mcp"); len(got) != 0 || len(asked) != 0 {
+		t.Errorf("the list is %v after %d requests to the server; want no tool and no request", got, len(asked))
+	}
+}
+
+func TestPipelineClosingTheManagerClosesEveryHeldList(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.keep(t, "b", connectors.Free, "y")
+	served(t, provider(t, f.manager))
+	before := f.servers.Heard("https://a.test/mcp") + f.servers.Heard("https://b.test/mcp")
+
+	f.manager.Close()
+
+	if after := f.servers.Heard("https://a.test/mcp") + f.servers.Heard("https://b.test/mcp"); before != 2 || after != 0 {
+		t.Errorf("the servers are heard by %d listings before the close and %d after; want 2 and none", before, after)
+	}
+}
+
+func TestPipelineRemovingDeletesTheServerItsDecisionsAndItsSecret(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	key := f.key(t, "a")
+	if err := f.secrets.Put(t.Context(), key, `{"X-Key":"k"}`); err != nil {
+		t.Fatalf("Put(%q) = %v; want nil", key, err)
+	}
+	p := provider(t, f.manager)
+	served(t, p)
+
+	got, err := p.Call(t.Context(), "connectors_remove", json.RawMessage(`{"connector":"a"}`))
+
+	if err != nil || got.Content != "Title of a is removed." {
+		t.Errorf("Call(connectors_remove, a) = %+v, %v; want the content %q, nil", got, err, "Title of a is removed.")
+	}
+	_, kept := f.store.Get(t.Context(), "a")
+	_, secret := f.secrets.Get(t.Context(), key)
+	if heard := f.servers.Heard("https://a.test/mcp"); !errors.Is(kept, connectors.ErrNotFound) || secret == nil || heard != 0 {
+		t.Errorf("after the removal Get(a) = %v, the secret's error is %v and the server is heard by %d listings; want %v, an error and none",
+			kept, secret, heard, connectors.ErrNotFound)
+	}
+}
+
+func TestPipelineTheToolsDuqOffersOfAListAreChosenOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	listed := append(definitions("a.b", "a_b", "nul\x00"),
+		connectors.Definition{Name: "broken", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)})
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: listed})
+	p := provider(t, f.manager)
+
+	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	if want := "srv.test is connected as srv-test with 1 tool: a.b.\nEvery tool asks the owner before it runs."; err != nil || text != want {
+		t.Fatalf("Connect() = %q, %v; want %q, nil", text, err, want)
+	}
+	offered := served(t, p)
+	list, errList := f.manager.List(t.Context())
+	set, errSet := f.manager.SetTools(t.Context(), "srv-test", nil, "free")
+
+	if !reflect.DeepEqual(offered, []string{"srv-test_a_b?"}) {
+		t.Errorf("the provider lists %v; want srv-test_a_b alone, with consequences", offered)
+	}
+	if want := "srv-test — srv.test, https://srv.test/mcp\n  a.b: asks"; errList != nil || list != want {
+		t.Errorf("List() = %q, %v; want %q, nil", list, errList, want)
+	}
+	if want := "srv.test: 1 tool set to free."; errSet != nil || set != want {
+		t.Errorf("SetTools(all, free) = %q, %v; want %q, nil", set, errSet, want)
+	}
+	if got, want := f.states(t, "srv-test"), map[string]connectors.State{"a.b": connectors.Free}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the decisions are %v; want %v", got, want)
+	}
+}
+
+func TestPipelineConnectingKeepsTheServerAndNothingOfItsTools(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a.b", "a_b", strings.Repeat("n", 60))})
+
+	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+
+	if want := "srv.test is connected as srv-test with 1 tool: a.b.\nEvery tool asks the owner before it runs."; err != nil || text != want {
+		t.Errorf("Connect() = %q, %v; want %q, nil", text, err, want)
+	}
+	if kept, decisions := f.kept(t, "srv-test"), f.states(t, "srv-test"); !kept.Connected || len(decisions) != 0 {
+		t.Errorf("the store holds %+v with the decisions %v; want it connected, with none", kept, decisions)
+	}
+	if got := served(t, provider(t, f.manager)); !reflect.DeepEqual(got, []string{"srv-test_a_b?"}) {
+		t.Errorf("the provider lists %v; want srv-test_a_b alone, with consequences", got)
+	}
+	if heard := f.servers.Heard("https://srv.test/mcp"); heard != 1 {
+		t.Errorf("the server is heard by %d listings; want the one of the first use", heard)
+	}
+}
+
+func TestPipelineAServerOfManyToolsWithLongDescriptionsIsOfferedWhole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	names := make([]string, 0, 300)
+	for i := range 300 {
+		names = append(names, "t"+strconv.Itoa(i))
+	}
+	listed := definitions(names...)
+	long := strings.Repeat("d", 20000)
+	listed[299].Description = long
+	listed[299].InputSchema = json.RawMessage(`{"type":"object","description":"` + long + `"}`)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: listed})
+
+	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	list, errList := provider(t, f.manager).List(t.Context())
+
+	if err != nil || !strings.HasPrefix(text, "srv.test is connected as srv-test with 300 tools: t0, t1, ") {
+		t.Errorf("Connect() = %.80q, %v; want the connection of 300 tools, nil", text, err)
+	}
+	if errList != nil || len(list) != 305 {
+		t.Fatalf("List() = %d tools, %v; want the five managing tools and 300, nil", len(list), errList)
+	}
+	if last := list[304]; last.Description != long || string(last.InputSchema) != string(listed[299].InputSchema) {
+		t.Errorf("the last tool has a description of %d bytes and a schema of %d; want them whole, %d and %d",
+			len(last.Description), len(last.InputSchema), len(long), len(listed[299].InputSchema))
+	}
+}
+
+func TestPipelineAListingPastTheBoundOfAResponseFailsWhole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: connectors.Failure{Cause: connectors.TooLargeError{Limit: 1000}}})
+
+	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+
+	if want := "srv.test did not connect: the answer is longer than the 1000 bytes Duq reads"; err != nil || text != want {
+		t.Errorf("Connect() = %q, %v; want %q, nil", text, err, want)
+	}
+	if _, kept := f.store.Get(t.Context(), "srv-test"); !errors.Is(kept, connectors.ErrNotFound) || len(served(t, provider(t, f.manager))) != 0 {
+		t.Errorf("Get(srv-test) = %v; want %v, and no tool offered", kept, connectors.ErrNotFound)
+	}
+}
+
+func TestPipelineConnectingAConnectedServerThatFailsSaysSo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
+
+	got, err := f.manager.Connect(t.Context(), "a")
+
+	if want := "Title of a did not answer: boom"; err != nil || got != want {
+		t.Errorf("Connect(a) = %q, %v; want %q, nil", got, err, want)
+	}
+}
+
+func TestPipelineConnectingAConnectedServerThatSignedDuqOutGivesALink(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x"), Failure: refused})
+	t.Cleanup(f.signIns.Close)
+
+	got, err := f.manager.Connect(t.Context(), "a")
+
+	if want := "Title of a asks for a sign-in again. The owner opens: https://a.test/mcp/authorize?state=1"; err != nil || got != want {
+		t.Errorf("Connect(a) = %q, %v; want %q, nil", got, err, want)
+	}
+}
+
+func TestPipelineTheListTellsAServerThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	f.keep(t, "b", connectors.Free, "y")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
+
+	got, err := f.manager.List(t.Context())
+
+	want := "a — Title of a, https://a.test/mcp, did not answer: boom\nb — Title of b, https://b.test/mcp\n  y: free"
+	if err != nil || got != want {
+		t.Errorf("List() = %q, %v; want %q, nil", got, err, want)
+	}
+}
+
+func TestPipelineSettingTheToolsOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
+	p := provider(t, f.manager)
+	before := f.states(t, "a")
+
+	unknown, errUnknown := f.manager.SetTools(t.Context(), "b", nil, "free")
+	failed, errFailed := f.manager.SetTools(t.Context(), "a", nil, "free")
+	_, _, refusal := card(t, p, "connectors_set_tools", `{"connector":"a","state":"free"}`)
+
+	if errUnknown != nil || unknown != "No MCP server is connected as b." {
+		t.Errorf("SetTools(b) = %q, %v; want %q, nil", unknown, errUnknown, "No MCP server is connected as b.")
+	}
+	if want := "Title of a did not answer: boom"; errFailed != nil || failed != want || refusal != want {
+		t.Errorf("SetTools(a) = %q, %v, and its card refuses %q; want %q, nil, and the same refusal", failed, errFailed, refusal, want)
+	}
+	if got := f.states(t, "a"); !reflect.DeepEqual(got, before) {
+		t.Errorf("the decisions of a are %v; want them as they were, %v", got, before)
+	}
+}
+
+func TestPipelineADecisionIsByTheToolsNameWhateverTheServerSaysOfTheTool(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "a", "b")
+	for tool, state := range map[string]string{"a": "free", "b": "off"} {
+		if got, err := f.manager.SetTools(t.Context(), "srv", []string{tool}, state); err != nil {
+			t.Fatalf("SetTools(%s, %s) = %q, %v; want no error", tool, state, got, err)
+		}
+	}
+	p := provider(t, f.manager)
+	other := connectors.Definition{Name: "a", Description: "Does another thing", InputSchema: json.RawMessage(`{"type":"object","required":["q"]}`)}
+
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append([]connectors.Definition{other}, definitions("c")...)})
+	f.servers.Change("https://srv.test/mcp")
+	list, err := p.List(t.Context())
+	changed := served(t, p)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a", "b", "c")})
+	f.servers.Change("https://srv.test/mcp")
+	back := served(t, p)
+
+	if err != nil || len(list) != 7 || list[5].Description != "Does another thing" || string(list[5].InputSchema) != string(other.InputSchema) {
+		t.Errorf("List() = %+v, %v; want srv_a with the new description and schema", list, err)
+	}
+	if want := []string{"srv_a", "srv_c?"}; !reflect.DeepEqual(changed, want) || !reflect.DeepEqual(back, want) {
+		t.Errorf("the lists are %v and, with b listed again, %v; want %v both times", changed, back, want)
+	}
+}
+
+func TestPipelineAnApprovedCallFindsItsToolAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Asks, "x")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x"), Result: tools.Result{Content: "done"}})
+	anew := provider(t, f.built(t, f.store, f.secrets, 16384))
+
+	got, err := anew.Call(t.Context(), "a_x", json.RawMessage(`{"q":1}`))
+
+	asked := f.servers.Requests("https://a.test/mcp")
+	if err != nil || got.Content != "done" || len(asked) != 2 || asked[0].Tool != "" || asked[1].Tool != "x" || string(asked[1].Arguments) != `{"q":1}` {
+		t.Errorf("Call(a_x) = %+v, %v, after the requests %+v; want done, nil, after the list and the call of x with {\"q\":1}", got, err, asked)
+	}
+}

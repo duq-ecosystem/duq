@@ -70,7 +70,7 @@ func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
 	inMemory := open.database
 	open.database = func(ctx context.Context, dsn, key string) (database, error) {
 		db, err := inMemory(ctx, dsn, key)
-		db.connectors, db.connectorTools, db.journal = kept, kept, events
+		db.connectors, db.decisions, db.journal = kept, kept, events
 		return db, err
 	}
 
@@ -115,7 +115,7 @@ func TestPipelineANoticeTheJournalDoesNotTakeEndsTheCore(t *testing.T) {
 	inMemory := open.database
 	open.database = func(ctx context.Context, dsn, key string) (database, error) {
 		db, err := inMemory(ctx, dsn, key)
-		db.connectors, db.connectorTools, db.journal = kept, kept, deaf{db.journal}
+		db.connectors, db.decisions, db.journal = kept, kept, deaf{db.journal}
 		return db, err
 	}
 

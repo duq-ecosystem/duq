@@ -15,24 +15,20 @@ import (
 // columns are the columns of a connectors.Connector, by the names of its fields.
 const columns = `id, name, title, url, transport, headers, connected_at IS NOT NULL AS connected, sign_in`
 
-// selectListed reads every connector with its tools, by the connector's name and the tool's position: one row per
-// tool, and one row without a tool for a connector that has none.
+// selectListed reads every connector with the decisions about its tools, by the connector's name: one row per
+// decision, and one row without a decision for a connector that has none.
 const selectListed = `SELECT c.id, c.name, c.title, c.url, c.transport, c.headers, c.connected_at IS NOT NULL, c.sign_in,
-	t.connector IS NOT NULL, COALESCE(t.position, 0), COALESCE(t.name, ''), COALESCE(t.description, ''),
-	COALESCE(t.input_schema, 'null'), COALESCE(t.state, '')
-	FROM connectors c LEFT JOIN connector_tools t ON t.connector = c.name`
+	t.connector IS NOT NULL, COALESCE(t.name, ''), COALESCE(t.state, '')
+	FROM connectors c LEFT JOIN connector_tools t ON t.connector = c.id ORDER BY c.name`
 
-// byPosition orders the rows of selectListed.
-const byPosition = ` ORDER BY c.name, t.position`
-
-// Store keeps the connectors and their tools.
+// Store keeps the connectors and the owner's decisions about their tools.
 type Store struct {
 	pool *pgxpool.Pool
 }
 
 var (
 	_ connectors.Store     = (*Store)(nil)
-	_ connectors.ToolStore = (*Store)(nil)
+	_ connectors.Decisions = (*Store)(nil)
 )
 
 // New returns the store in the database of pool.
@@ -69,38 +65,33 @@ func (s *Store) Get(ctx context.Context, name string) (connectors.Connector, err
 	return c, err
 }
 
-// List returns every connector, by name, each with its tools, by position, in one statement.
+// List returns every connector, by name, each with its decisions, in one statement.
 func (s *Store) List(ctx context.Context) ([]connectors.Listed, error) {
-	return s.listed(ctx, selectListed+byPosition)
-}
-
-// listed returns the connectors the statement of selectListed reads, each with its tools.
-func (s *Store) listed(ctx context.Context, statement string, arguments ...any) ([]connectors.Listed, error) {
-	rows, err := s.pool.Query(ctx, statement, arguments...)
+	rows, err := s.pool.Query(ctx, selectListed)
 	if err != nil {
 		return nil, err
 	}
 	var list []connectors.Listed
 	var c connectors.Connector
-	var t connectors.Tool
-	var has bool
+	var decided bool
+	var tool string
+	var state connectors.State
 	_, err = pgx.ForEachRow(rows, []any{
-		&c.ID, &c.Name, &c.Title, &c.URL, &c.Transport, &c.Headers, &c.Connected, &c.SignIn,
-		&has, &t.Position, &t.Name, &t.Description, &t.InputSchema, &t.State,
+		&c.ID, &c.Name, &c.Title, &c.URL, &c.Transport, &c.Headers, &c.Connected, &c.SignIn, &decided, &tool, &state,
 	}, func() error {
 		if len(list) == 0 || list[len(list)-1].Connector.ID != c.ID {
-			list = append(list, connectors.Listed{Connector: c})
+			list = append(list, connectors.Listed{Connector: c, States: map[string]connectors.State{}})
 		}
-		if has {
-			list[len(list)-1].Tools = append(list[len(list)-1].Tools, t)
+		if decided {
+			list[len(list)-1].States[tool] = state
 		}
-		c.Headers, t.InputSchema = nil, nil
+		c.Headers = nil
 		return nil
 	})
 	return list, err
 }
 
-// Remove deletes the connector c; its tools go with it by the foreign key.
+// Remove deletes the connector c; its decisions go with it by the foreign key.
 func (s *Store) Remove(ctx context.Context, c connectors.Connector) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM connectors WHERE id = $1`, c.ID)
 	return err
@@ -122,66 +113,26 @@ func (s *Store) SetSignIn(ctx context.Context, c connectors.Connector, link stri
 	return held, err
 }
 
-// ReplaceTools gives replace the tools of the connector c and keeps those it returns, marks it connected and ends
-// its sign-in, in one transaction that holds the connector's row, taken by its identity, locked, as SetState does:
-// the name of that row is the name of c until the transaction ends.
-func (s *Store) ReplaceTools(ctx context.Context, c connectors.Connector, replace func(present []connectors.Tool) []connectors.Tool) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE connectors SET connected_at = now(), sign_in = '' WHERE id = $1`, c.ID)
-		if err := affected(tag.RowsAffected(), err); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT position, name, description, input_schema, state FROM connector_tools WHERE connector = $1`, c.Name)
-		if err != nil {
-			return err
-		}
-		present, err := pgx.CollectRows(rows, pgx.RowToStructByName[connectors.Tool])
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM connector_tools WHERE connector = $1`, c.Name); err != nil {
-			return err
-		}
-		for _, t := range replace(present) {
-			if _, err := tx.Exec(ctx, `INSERT INTO connector_tools (connector, position, name, description, input_schema, state)
-				VALUES ($1, $2, $3, $4, $5, $6)`, c.Name, t.Position, t.Name, t.Description, t.InputSchema, t.State); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+// SetConnected marks the connector c connected and ends its sign-in, in one statement.
+func (s *Store) SetConnected(ctx context.Context, c connectors.Connector) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE connectors SET connected_at = now(), sign_in = '' WHERE id = $1`, c.ID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return connectors.ErrNotFound
+	}
+	return err
 }
 
-// Tools returns the tools of the connector c, by position, or connectors.ErrNotFound when it is not kept, in one
-// statement.
-func (s *Store) Tools(ctx context.Context, c connectors.Connector) ([]connectors.Tool, error) {
-	list, err := s.listed(ctx, selectListed+` WHERE c.id = $1`+byPosition, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	if len(list) == 0 {
-		return nil, connectors.ErrNotFound
-	}
-	return list[0].Tools, nil
-}
-
-// SetState sets the state of the kept tools of the connector c that tools names, in one transaction that holds the
-// connector's row, taken by its identity, locked, so that it lands before or after a replacement of the tools.
+// SetState keeps st as the decision about every tool of the connector c that tools names, in one statement that holds
+// the connector's row, taken by its identity, locked: a connector removed meanwhile is not kept, and none of its
+// decisions is written.
 func (s *Store) SetState(ctx context.Context, c connectors.Connector, tools []string, st connectors.State) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `SELECT FROM connectors WHERE id = $1 FOR UPDATE`, c.ID)
-		if err := affected(tag.RowsAffected(), err); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `UPDATE connector_tools SET state = $3 WHERE connector = $1 AND name = ANY($2)`,
-			c.Name, tools, st)
-		return err
-	})
-}
-
-// affected returns err, or connectors.ErrNotFound when the statement changed no row.
-func affected(rows int64, err error) error {
-	if err == nil && rows == 0 {
+	var kept bool
+	err := s.pool.QueryRow(ctx, `WITH kept AS (SELECT id FROM connectors WHERE id = $1 FOR UPDATE), decided AS (
+			INSERT INTO connector_tools (connector, name, state)
+			SELECT kept.id, t.name, $3 FROM kept, unnest($2::text[]) AS t (name)
+			ON CONFLICT (connector, name) DO UPDATE SET state = EXCLUDED.state)
+		SELECT EXISTS (SELECT FROM kept)`, c.ID, tools, st).Scan(&kept)
+	if err == nil && !kept {
 		return connectors.ErrNotFound
 	}
 	return err

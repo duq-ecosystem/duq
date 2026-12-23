@@ -2,6 +2,7 @@ package integration
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -25,24 +26,24 @@ func TestTheStoreKeepsWhatTheManagerGivesIt(t *testing.T) {
 	store := connectorspg.New(migratedPool(t))
 	servers := connectorstest.NewServers()
 	servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: []connectors.Definition{
-		{Name: "good", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "good", Description: "Does\x00good", InputSchema: json.RawMessage(`{"type":"object","description":"\u0000"}`)},
 		{Name: "b\x00d", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}})
 	manager := manager.New(manager.Dependencies{
-		Store: store, ToolStore: store, Servers: servers, Registry: &connectorstest.Registry{}, Keys: secretstest.New(),
+		Store: store, Decisions: store, Servers: servers, Registry: &connectorstest.Registry{}, Keys: secretstest.New(),
 		SignIns: manager.NewSignIns(t.Context()),
-	}, manager.Config{SignInStart: time.Minute, SignInTimeout: time.Minute, Tools: 200, Text: 16384})
+	}, manager.Config{SignInStart: time.Minute, SignInTimeout: time.Minute, Text: 16384})
 
 	if _, err := manager.Connect(t.Context(), "https://srv.test/mcp"); err != nil {
 		t.Fatalf("Connect(%q) = _, %v; want nil", "https://srv.test/mcp", err)
 	}
+	set, err := manager.SetTools(t.Context(), "srv-test", nil, "free")
 
-	kept, err := store.Get(t.Context(), "srv-test")
-	if err != nil {
-		t.Fatalf("Get(%q) = _, %v; want nil", "srv-test", err)
+	if want := "srv.test: 1 tool set to free."; err != nil || set != want {
+		t.Fatalf("SetTools(%q, all, free) = %q, %v; want %q, nil", "srv-test", set, err, want)
 	}
-	tools, err := store.Tools(t.Context(), kept)
-	if err != nil || len(tools) != 1 || tools[0].Name != "good" {
-		t.Errorf("Tools(%q) = %+v, %v; want the tool good alone, nil", "srv-test", tools, err)
+	list, err := store.List(t.Context())
+	if want := map[string]connectors.State{"good": connectors.Free}; err != nil || len(list) != 1 || !list[0].Connector.Connected || !reflect.DeepEqual(list[0].States, want) {
+		t.Errorf("List() = %+v, %v; want the connector, connected, with the decision %v, nil", list, err, want)
 	}
 }

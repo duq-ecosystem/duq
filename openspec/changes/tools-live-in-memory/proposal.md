@@ -39,8 +39,8 @@ and the owner's decisions about its tools.
   No other table and no other secret is touched.
 - **Gone:** `DUQ_CONNECTORS_TOOLS_LIMIT`; the bound of a tool's description and schema; `connectors_refresh`,
   `/connectors refresh` and the reserved connector name `refresh`; the line `Left out:`; the return of a tool to
-  `asks` when its definition changed; the port `connectors.ToolStore` (its one remaining method is `SetState` of
-  `connectors.Store`); the type `connectors.Tool`; the columns `position`, `description` and `input_schema`.
+  `asks` when its definition changed; the port `connectors.ToolStore` (in its place the port `connectors.Decisions`,
+  `SetConnected` and `SetState`, beside `connectors.Store`, which has the five methods a port may have); the type `connectors.Tool`; the columns `position`, `description` and `input_schema`.
 - **`DUQ_CONNECTORS_TEXT_LIMIT` keeps its name and its other use**: the bytes of the text of the end of a sign-in.
   It is not renamed: one variable less in an installation's `.env` to change, and the name says what it bounds, a
   text.
