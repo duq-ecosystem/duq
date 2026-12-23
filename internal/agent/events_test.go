@@ -45,6 +45,8 @@ func talk(t *testing.T, ch *channeltest.Channel, p Parts, texts ...string) {
 func user(text string) dialog.Message      { return dialog.TextMessage(dialog.User, text) }
 func assistant(text string) dialog.Message { return dialog.TextMessage(dialog.Assistant, text) }
 
+// Pipeline: The context holds a failed turn as the core's note.
+// Pipeline: a failed turn keeps the beginning of the context.
 func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -69,8 +71,8 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 			user(`[the turn of the message above failed before it produced an answer: "the model did not answer in time". The core sends the owner "Turn failed: the model did not answer in time" instead of an answer; no answer is owed for that message]`),
 			user("third"),
 		}
-		if !reflect.DeepEqual(third.Messages, want) || third.Session != "" {
-			t.Errorf("the third turn was given %v in the session %q; want %v in a new session", third.Messages, third.Session, want)
+		if !reflect.DeepEqual(third.Messages, want) || third.Session != "" || !reflect.DeepEqual(third.Messages[:len(requests[1].Messages)], requests[1].Messages) {
+			t.Errorf("the third turn was given %v in the session %q; want %v in a new session continuing %v", third.Messages, third.Session, want, requests[1].Messages)
 		}
 	})
 }
@@ -106,7 +108,8 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 	})
 }
 
-// Pipeline: the journal keeps the cache count of a call. Pipeline: The usage is stored under its three names.
+// Pipeline: the journal keeps the cache count of a call.
+// Pipeline: The usage is stored under its three names.
 func TestTheJournalKeepsTheCacheCountOfACallApartFromItsInputCount(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -240,6 +243,7 @@ func TestPipelineTheMarkIsWrittenFromTheStoredNameAfterARestart(t *testing.T) {
 	})
 }
 
+// Pipeline: The engine is given the summary in its block.
 func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -266,6 +270,10 @@ func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 	})
 }
 
+// Pipeline: The summarising call is a call of the engine port.
+// Pipeline: the summarising call continues the context.
+// Pipeline: the next turn's context continues the previous one.
+// Pipeline: A message turn with a command mark keeps the beginning of the context.
 func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -281,14 +289,17 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 		if len(got) != 5 || len(got[2].Messages) < 4 {
 			t.Fatalf("the engine was asked %+v; want 5 requests, the third of at least 4 messages", got)
 		}
-		third, summarising, fourth := got[2], got[3], got[4]
+		first, second, third, summarising, fourth := got[0], got[1], got[2], got[3], got[4]
+		if !reflect.DeepEqual(third.Messages, append(slices.Clone(second.Messages), assistant("after second"), user("third"))) {
+			t.Errorf("the third call was given %v; want %v followed by the second answer and third", third.Messages, second.Messages)
+		}
 		if want := append(slices.Clone(third.Messages[:4]), user(compaction)); !reflect.DeepEqual(summarising.Messages, want) || summarising.Tools != nil ||
 			summarising.Session != "" || summarising.Watch != nil || fourth.Watch == nil {
 			t.Errorf("the summarising call was given %v with the tools %v in the session %q; want %v without tools, session and watcher",
 				summarising.Messages, summarising.Tools, summarising.Session, want)
 		}
-		if third.Messages[0].Text() != "[command /help]\n/help" {
-			t.Errorf("the turn of the command was given as %q; want %q", third.Messages[0].Text(), "[command /help]\n/help")
+		if first.Messages[0].Text() != "[command /help]\n/help" || !reflect.DeepEqual(second.Messages[0], first.Messages[0]) || !reflect.DeepEqual(third.Messages[0], first.Messages[0]) {
+			t.Errorf("the turn of the command was given as %q, %q, %q; want %q", first.Messages[0].Text(), second.Messages[0].Text(), third.Messages[0].Text(), "[command /help]\n/help")
 		}
 		if want := []dialog.Message{user("third"), assistant("after third"), user("fourth")}; fourth.Summary != "<conversation_summary>\nsummary\n</conversation_summary>" ||
 			!reflect.DeepEqual(fourth.Messages, want) || fourth.Tools == nil {

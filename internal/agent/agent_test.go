@@ -256,6 +256,8 @@ func seenLast(t *testing.T, eng *enginetest.Engine, n int) []string {
 	return texts
 }
 
+// Pipeline: The agent is not built without a required part.
+// Pipeline: An agent without the name of its engine is refused.
 func TestNewRefusesAnAbsentPart(t *testing.T) {
 	t.Parallel()
 	for name, absent := range map[string]func(*Parts){
@@ -288,6 +290,7 @@ func TestNewRefusesWhatTheAgentCannotRunOn(t *testing.T) {
 			change: func(p *Parts) { p.DefaultChannel = "signal" },
 		},
 		{
+			// Pipeline: New refuses a default channel that cannot show approvals.
 			name: "Pipeline_An_agent_is_not_built_on_a_default_channel_without_approvals",
 			want: "agent: the default channel plain does not support approvals",
 			change: func(p *Parts) {
@@ -334,6 +337,7 @@ func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 			want:     "no owner is paired; run the install command on the server",
 		},
 		{
+			// Pipeline: A default channel without an account stops the start.
 			name:     "no_account_in_the_default_channel",
 			identity: paired(t, "other"),
 			want:     "the owner has no account in the default channel example",
@@ -358,6 +362,7 @@ func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 	}
 }
 
+// Pipeline: An input of an unknown kind stops the start.
 func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, k := range []kind{"reminder", ""} {
@@ -377,6 +382,9 @@ func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: A repeated origin is kept once by the ledger.
+// Pipeline: A command the core does not own enters the journal.
+// Pipeline: The data of a message's input holds its keys.
 func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -412,6 +420,7 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 	})
 }
 
+// Pipeline: A stop during a model call leaves the turn open.
 func TestPipelineACoreThatIsStoppedDuringATurnRecordsNoFailure(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -968,6 +977,7 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 			want: "send 41: " + stranger,
 		},
 		{
+			// Pipeline: A stranger's textless message gets the stranger's reply.
 			name: "a_strangers_message_without_text",
 			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41"},
 			want: "send 41: " + stranger,
@@ -982,6 +992,7 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe", Words: []string{"one"}},
 			want: "send 41: " + stranger,
 		},
+		// Pipeline: The owner's textless message gets the fixed reply.
 		{name: "the_owners_message_without_text", m: message("7", ""), want: "send 4242: " + onlyText},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -1110,6 +1121,7 @@ func (j *failingJournal) Append(ctx context.Context, events ...journal.Event) er
 	return j.Journal.Append(ctx, events...)
 }
 
+// Pipeline: A journal that fails does not confirm the message.
 func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -1129,6 +1141,7 @@ func TestAJournalThatFailsDoesNotConfirmTheMessage(t *testing.T) {
 	})
 }
 
+// Pipeline: An input appended before a stop is answered after the start.
 func TestPipelineAnInterruptedTurnIsGivenToTheEngineAgainWithoutASession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

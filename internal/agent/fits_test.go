@@ -68,7 +68,7 @@ func fitting(t *testing.T, p Parts, requests []engine.Request) {
 	}
 }
 
-// Context over the engine's request is compacted before the call.
+// Pipeline: A context over the engine's request is compacted before the call.
 func TestAContextOverOneRequestOfTheEngineIsCompactedSoThatTheLatestMessageReachesTheModel(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestAContextOverOneRequestOfTheEngineIsCompactedSoThatTheLatestMessageReach
 	})
 }
 
-// Context far over the engine's request is compacted until it fits.
+// Pipeline: A context far over the engine's request is compacted until it fits.
 func TestAContextFarOverOneRequestOfTheEngineIsCompactedUntilItFits(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestAContextFarOverOneRequestOfTheEngineIsCompactedUntilItFits(t *testing.T
 	})
 }
 
-// Turn larger than the engine's request fails the turn.
+// Pipeline: A turn larger than the engine's request fails the turn.
 func TestATurnLargerThanOneRequestOfTheEngineFailsTheTurnAndIsNotSentCut(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
