@@ -193,16 +193,16 @@ wrong.
 ### Requirement: A server's key is asked of the owner
 
 For a server that declares a required header whose value is empty or holds one `{placeholder}`, marked secret or
-not, connecting SHALL keep the connector, ask the server nothing and answer
-`<title> needs a key: <the header's description>. The owner sends: /key <name> <key>`. Several such headers SHALL
-be asked for in turn, one `/key` each. `/key` for a connector that waits for no key SHALL be answered
-`Nothing asks for a key.`.
+not, connecting SHALL keep the connector, ask the server nothing, send the owner `<title> needs a key: <the
+header's description>` with the client's button, and answer `<title> needs a key. Duq showed the owner where to
+give it.`. Several such headers SHALL be asked for in turn. `/key` for a connector that waits for no key SHALL be answered `Nothing asks for a key.`.
 
 #### Scenario: Pipeline: A server of the registry that needs a key waits for it
 - **GIVEN** a registry entry whose required header `Authorization`, not marked secret, declares `Bearer {api_key}`
 - **WHEN** it is connected
-- **THEN** the text ends with `The owner sends: /key <name> <key>`, the server is asked nothing, and `/connectors`
-  shows the connector with `waits for a key`
+- **THEN** the text is `<title> needs a key. Duq showed the owner where to give it.`, the owner is sent
+  `<title> needs a key: <description>` with the button of the client, the server is asked nothing, and
+  `/connectors` shows the connector with `waits for a key`
 
 #### Scenario: Pipeline: Every waiting header is asked for in turn
 - **GIVEN** a waiting connector with the required headers `X-User` and `X-Key`, both without a value
@@ -215,17 +215,16 @@ be asked for in turn, one `/key` each. `/key` for a connector that waits for no 
 - **THEN** the owner is sent `Nothing asks for a key.`, and no secret is kept
 
 ### Requirement: The key is kept past the model
-
-`/key <name> <key>` SHALL offer `command.Keeper`; its key is every word after the name, one space between. Its
-`Keep` SHALL keep, in the secret `connector/<name>`, the value of the first waiting header, and give the journal
-the name and the connector's identity; with nothing waiting, the name alone; else no word. Its run SHALL finish
-that connection. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
-after it SHALL drop connector and secret.
+`GiveKey` of `ClientService` and `/key <name> <key>`, which SHALL offer `command.Keeper` and whose key is every word
+after the name, SHALL keep the value of the first waiting header in the secret of the connector and finish the
+connection. The journal SHALL be given the name and the connector's identity; with nothing waiting, the name; else no
+word. The key SHALL NOT reach the journal, the model or `connectors`. Only a server's refusal after it SHALL drop
+connector and secret.
 
 #### Scenario: A server with a key is connected
-- **WHEN** the owner asks Duq to connect a server of the registry that declares a required header with a placeholder, approves
-  the card, and sends the `/key <name> <key>` Duq asked for
-- **THEN** the core answers that the server is connected and names its tools
+- **WHEN** the owner asks Duq to connect a server of the registry that declares a required header with a
+  placeholder, approves the card, presses the button Duq sends, and gives the key in the client
+- **THEN** the client shows the server connected with its tools
 - **AND** the journal holds no event with the key
 
 #### Scenario: A key with a space is given

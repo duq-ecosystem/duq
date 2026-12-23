@@ -26,6 +26,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
+// Pipeline: An action without a method fails the tests
+// Pipeline: The handlers reach no store
 func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	t.Parallel()
 	// D-2 pairing table: ClientService RPC -> Manager/Engines action method.
@@ -171,6 +173,7 @@ func runCommand(t *testing.T, cmds []command.Command, name string, words ...stri
 	return ""
 }
 
+// Pipeline: The three ways leave the same state
 func TestPipelineThreeWaysLeaveTheSameState(t *testing.T) {
 	t.Parallel()
 	// 1. Command path
@@ -244,13 +247,13 @@ func TestPipelineThreeWaysLeaveTheSameState(t *testing.T) {
 		t.Fatalf("states differ: cmd=%+v tool=%+v rpc=%+v", s1[0].States, s2[0].States, s3[0].States)
 	}
 
-	// Scenario: A method changes what a command shows
+	// Pipeline: A method changes what a command shows
 	rpcShown := runCommand(t, fRPC.mgr.Commands(), "connectors")
 	if rpcShown != cmdList || !strings.Contains(rpcShown, "x: free") {
 		t.Fatalf("command after RPC = %q, want %q", rpcShown, cmdList)
 	}
 
-	// Scenario: A refusal is told as the action tells it
+	// Pipeline: A refusal is told as the action tells it
 	cmdRefusal := runCommand(t, fCmd.mgr.Commands(), "connectors", "remove", "nothing")
 	_, rpcErr := fRPC.client.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "nothing"}))
 	if connect.CodeOf(rpcErr) != connect.CodeFailedPrecondition || !strings.Contains(rpcErr.Error(), cmdRefusal) {
@@ -258,6 +261,7 @@ func TestPipelineThreeWaysLeaveTheSameState(t *testing.T) {
 	}
 }
 
+// Pipeline: The launch data decides
 func TestPipelineLaunchDataDecides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, func(_ context.Context, authHeader string) error {

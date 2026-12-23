@@ -59,6 +59,7 @@ func TestPipelineAPublicAddressOnAnotherPortIsDialed(t *testing.T) {
 	}
 }
 
+// Pipeline: IP hosts select the shortlived ACME profile
 func TestPipelineACMEProfileForIPAndDomain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
