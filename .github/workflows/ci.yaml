@@ -273,13 +273,6 @@ jobs:
         if: github.event_name != 'push'
         run: until gh run download "$GITHUB_RUN_ID" --name coverage-compose 2> /dev/null; do sleep 2; done
 
-      - name: Two minutes
-        run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
-          taken=$(($(date +%s) - $(date --date "$started" +%s)))
-          echo "the run has taken $taken seconds"
-          [ "$taken" -le 120 ]
-
       - name: Keep the coverage
         if: github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -294,6 +287,13 @@ jobs:
         with:
           name: ${{ env.CHECKED }}
           path: go.mod
+
+      - name: Two minutes
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          taken=$(($(date +%s) - $(date --date "$started" +%s)))
+          echo "the run has taken $taken seconds"
+          [ "$taken" -le 117 ] # GitHub ends the job and the run in the three seconds left
 
   # A push to master publishes the image of its commit, deploys it, and releases the version of its commit, read from
   # internal/version/VERSION, when that version has no tag yet: the image gets the tags of the version and latest, and
