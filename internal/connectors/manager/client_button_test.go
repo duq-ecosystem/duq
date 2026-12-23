@@ -13,6 +13,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
+// Pipeline: The button opens the server in the client
 func TestPipelineSendClientButtonForKeyAndSignIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -69,7 +70,7 @@ func TestPipelineSendClientButtonForKeyAndSignIn(t *testing.T) {
 		t.Fatalf("SendClient = %+v, want %+v", got, want)
 	}
 
-	// Sign-in via command also sends Open Duq button.
+	// Pipeline: A sign-in is shown with the button
 	got = nil
 	f.servers.Serve("https://auth.test/mcp", connectorstest.Server{
 		Tools:   []connectors.Definition{{Name: "ping"}},

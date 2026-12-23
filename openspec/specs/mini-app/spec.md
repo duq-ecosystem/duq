@@ -1,4 +1,10 @@
-## ADDED Requirements
+# mini-app Specification
+
+## Purpose
+
+The `mini-app` capability provides the Telegram Mini App served directly from the core's HTTPS origin, enabling the owner to manage MCP connectors, API keys, OAuth sign-in, tool states, and active engines via `ClientService` authenticated with Telegram launch data.
+
+## Requirements
 
 ### Requirement: Duq has a client in Telegram
 

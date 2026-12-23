@@ -1,4 +1,10 @@
-## ADDED Requirements
+# client-interface Specification
+
+## Purpose
+
+The `client-interface` capability exposes `ClientService` (`proto/duq/client/v1`) directly from the core over HTTPS (with Let's Encrypt TLS-ALPN-01 certificates for both IP origins and domain names) as the single authenticated interface for Duq clients, delegating to the same domain actions used by chat commands and model tools.
+
+## Requirements
 
 ### Requirement: Every client works through one interface
 

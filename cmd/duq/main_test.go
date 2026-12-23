@@ -358,6 +358,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_to_start_without_the_hubs_address", named: "DUQ_HUB_URL", env: without(core, "DUQ_HUB_URL"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_with_a_path", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "https://duq.example/x"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_that_is_not_HTTPS", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "http://duq.example"), open: closedOutside},
+		// Pipeline: Wrong client configuration stops the core
 		{name: "Core_refuses_to_start_without_the_client_launch_age", named: "DUQ_CLIENT_LAUNCH_AGE", env: without(core, "DUQ_CLIENT_LAUNCH_AGE"), open: closedOutside},
 		{name: "Core_refuses_a_client_launch_age_of_zero", named: "DUQ_CLIENT_LAUNCH_AGE", env: with(core, "DUQ_CLIENT_LAUNCH_AGE", "0"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_client_origin", named: "DUQ_CLIENT_ORIGIN", env: without(core, "DUQ_CLIENT_ORIGIN"), open: closedOutside},

@@ -9,6 +9,14 @@ import (
 	"github.com/duq-ecosystem/duq/internal/webapp"
 )
 
+// Held by web/src/App.test.tsx Vitest suite:
+// Pipeline: Every call carries the launch data
+// Pipeline: A switch calls the method
+// Pipeline: Removing asks first
+// Pipeline: A server of the catalogue is labelled
+// Pipeline: The key goes by its method
+// Pipeline: The return from a sign-in reads the server again
+// Pipeline: A press switches after the confirmation
 func TestPipelineThePageIsInTheProgram(t *testing.T) {
 	t.Parallel()
 	h, err := webapp.Handler()
