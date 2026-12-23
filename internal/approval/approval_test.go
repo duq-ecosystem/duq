@@ -103,6 +103,23 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 	}
 }
 
+func TestAnApprovedCallPassesTheGateAsEveryCallDoes(t *testing.T) {
+	t.Parallel()
+	gate, mem := gated()
+
+	got, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "delete_note", Arguments: json.RawMessage(`{ "path": "old.md" }`)})
+
+	want := []toolstest.Call{{Name: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
+	if err != nil || got.IsError || !reflect.DeepEqual(mem.Calls(), want) {
+		t.Errorf("ExecuteApproved(delete_note) = %+v, %v and called %+v; want a result, nil and called %+v, the arguments compacted by the gate",
+			got, err, mem.Calls(), want)
+	}
+	gone, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "drop_db", Arguments: json.RawMessage(`{}`)})
+	if want := tools.UnknownTool("drop_db"); err != nil || gone != want || len(mem.Calls()) != 1 {
+		t.Errorf("ExecuteApproved(drop_db) = %+v, %v and called %+v; want %+v, nil and no further call", gone, err, mem.Calls(), want)
+	}
+}
+
 func TestGateViewKeepsToolsContract(t *testing.T) {
 	t.Parallel()
 	toolstest.Contract(t, func(*testing.T) tools.Provider {
