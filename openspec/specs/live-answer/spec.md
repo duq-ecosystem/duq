@@ -241,8 +241,9 @@ succeeds SHALL hold the text of its reply; a call without a watcher SHALL report
 - **THEN** the call fails with `the model provider's stream ended early.`
 
 #### Scenario: Pipeline: The runtime's chunks become reports
-- **WHEN** the Antigravity runtime sends a thought chunk `Plan`, then message chunks `Hel` and `lo` during a prompt
-- **THEN** the adapter reports the reasoning `Plan`, then the reasoning with the texts `Hel` and `Hello`
+- **WHEN** the Antigravity runtime sends a thought chunk and then the message chunk `again` during a prompt, as the
+  recording `lost` holds them
+- **THEN** the adapter reports the reasoning of the thought chunk, then that reasoning with the text `again`
 
 ### Requirement: A draft leaves nothing in the journal
 The core SHALL keep nothing of a draft: the journal of a turn shown in drafts SHALL hold the same events as the
