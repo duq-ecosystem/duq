@@ -13,6 +13,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command"
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -82,6 +83,11 @@ type place struct {
 	channel string
 	owner   string
 	address string
+}
+
+// input returns the core's own input of the kind k with the text, addressed to the owner.
+func (p place) input(k kind, text string) inputData {
+	return inputData{Kind: k, Channel: p.channel, Address: p.address, User: p.owner, Message: dialog.TextMessage(dialog.User, text)}
 }
 
 // startedParts are the parts of an agent that know the place of the owner.
@@ -168,9 +174,9 @@ func (a *Agent) Start(ctx context.Context) error {
 		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
-			log: a.parts.Log, engine: a.parts.Engine, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns, channels: a.channels, ledger: a.ledger, approvals: ap,
-			commands: &commands{log: a.parts.Log, commands: a.commands, channels: a.channels, ledger: a.ledger},
-			tools:    func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
+			log: a.parts.Log, engine: a.parts.Engine, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
+			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap,
+			tools: func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
 		},
 	}
 	return nil

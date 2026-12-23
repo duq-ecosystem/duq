@@ -5,8 +5,6 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
-
-	"github.com/duq-ecosystem/duq/internal/dialog"
 )
 
 // versionNote is the text of the input of a version: the version twice, then the notes of the versions it tells
@@ -35,8 +33,5 @@ func (g *greeter) greet(ctx context.Context) error {
 		told = append(told, fmt.Sprintf("Version %s:\n%s\n", n.Version, n.Text))
 	}
 	text := fmt.Sprintf(versionNote, g.version.Name, g.version.Name, strings.Join(told, "\n"))
-	return g.ledger.put(ctx, versionOrigin+g.version.Name, inputData{
-		Kind: kindVersion, Channel: g.place.channel, Address: g.place.address, User: g.place.owner,
-		Message: dialog.TextMessage(dialog.User, text),
-	})
+	return g.ledger.put(ctx, versionOrigin+g.version.Name, g.place.input(kindVersion, text))
 }
