@@ -214,7 +214,7 @@ its bound as a failure with that cause, which the manager SHALL tell as every fa
 #### Scenario: Pipeline: A response past the bound is too large with the bound
 - **GIVEN** a client of the servers with the bound of 1000 bytes, and a server whose response is longer
 - **WHEN** a tool of it is called
-- **THEN** the call returns a failure of the kind `Answered` whose cause is the `TooLargeError` of 1000, with the
+- **THEN** the call returns a failure that is not `Refused` whose cause is the `TooLargeError` of 1000, with the
   text `the answer is longer than the 1000 bytes Duq reads`
 
 #### Scenario: Pipeline: An outcome of the hub past the bound names the bound

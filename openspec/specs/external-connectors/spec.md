@@ -518,24 +518,24 @@ name.
 ### Requirement: The port connectors.Servers
 
 `Tools`, `Call` and `SignIn` (`connector-sign-in`) of `connectors.Servers` SHALL each return one of three: the
-result; a `connectors.Failure` with its cause, of the kind `Refused` for a 401, `Answered` for an answer Duq cannot
-go on with, `Unreachable` for none; or an error, Duq's own failure, a session without any exchange included. The
+result; a `connectors.Failure` with its cause, `Refused` for a 401 and not `Refused` for any other answer Duq cannot
+go on with and for none; or an error, Duq's own failure, a session without any exchange included. The
 cause of a response past the bound SHALL be a `TooLargeError`. An error another requirement names for what a server
 did is that cause.
 
 #### Scenario: Pipeline: The client of the servers names what a server answered
 - **WHEN** the client of `internal/connectors/mcp` reads the tools of a server of two pages, of one that answers
   401, and of one whose response is past the bound
-- **THEN** it returns the tools of both pages, sent the server's headers; a failure of the kind `Refused`; and a
-  failure of the kind `Answered` whose cause is the `TooLargeError` of the bound
+- **THEN** it returns the tools of both pages, sent the server's headers; a failure that is `Refused`; and a
+  failure that is not `Refused` whose cause is the `TooLargeError` of the bound
 
 #### Scenario: Pipeline: The servers in memory and the client of the servers keep one contract
 - **WHEN** the suite of the port `Servers` of `connectorstest` runs against the servers in memory and against the
   client of `internal/connectors/mcp` over a server of the test
 - **THEN** every case passes for both: the tools a server lists are returned; a call returns the server's result
-  for the tool and the arguments it was sent; a server that answers 401 is a failure of the kind `Refused`; a server
-  that answers with an error of its own is one of the kind `Answered`; a server that cannot be reached is one of the
-  kind `Unreachable`; a sign-in over `sse` is a failure whose cause is `ErrNoSignIn`; a sign-in gives `fetch` a link
+  for the tool and the arguments it was sent; a server that answers 401 is a failure that is `Refused`; a server
+  that answers with an error of its own, and a server that cannot be reached, are each a failure that is not
+  `Refused`; a sign-in over `sse` is a failure whose cause is `ErrNoSignIn`; a sign-in gives `fetch` a link
   with its state, keeps the grant by `Keep` and returns the tools; a `RefusalError` of `fetch` is the cause of the
   sign-in's failure; and the error of a `Keep` that fails, and of a `fetch` that fails otherwise, is in the error of
   the sign-in, which returns no failure
@@ -553,7 +553,7 @@ did is that cause.
 #### Scenario: Pipeline: An answer that is not one of MCP is the server's failure
 - **GIVEN** a server that answers every request with the status 200 and a page of HTML
 - **WHEN** the client of `internal/connectors/mcp` reads its tools
-- **THEN** it returns a failure of the kind `Answered` and no error
+- **THEN** it returns a failure that is not `Refused` and no error
 
 ### Requirement: The port connectors.Registry
 
@@ -747,7 +747,7 @@ resource, SHALL be the server's failure.
 
 - **GIVEN** a tool whose result holds an embedded resource that holds no resource
 - **WHEN** it is called
-- **THEN** the call returns a failure of the kind answered with the cause
+- **THEN** the call returns a failure that is not `Refused` with the cause
   `a tool's result holds a resource without its contents`
 
 ### Requirement: A refresh reads the server of a connected connector only

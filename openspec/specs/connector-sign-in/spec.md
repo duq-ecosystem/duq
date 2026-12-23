@@ -195,12 +195,12 @@ only the table of the sign-ins under way, which the SDK leaves to its caller, an
 #### Scenario: Pipeline: A refused renewal is unauthorized
 - **GIVEN** a kept grant whose token has expired, and a token endpoint that answers `invalid_grant`
 - **WHEN** the client of the servers calls a tool
-- **THEN** the call returns a failure of the kind `Refused`
+- **THEN** the call returns a failure that is `Refused`
 
 #### Scenario: Pipeline: An unreachable token endpoint is not unauthorized
 - **GIVEN** a kept grant whose token has expired, and a token endpoint that cannot be reached
 - **WHEN** the client of the servers calls a tool
-- **THEN** the call returns a failure of the kind `Unreachable` and no error
+- **THEN** the call returns a failure that is not `Refused` and no error
 
 ### Requirement: A store that fails in a sign-in is told as Duq's failure
 
