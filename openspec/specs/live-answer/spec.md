@@ -212,7 +212,8 @@ white space is left, the draft SHALL show the thinking only, no text.
 ### Requirement: Every engine adapter reports the message as it is written
 Every engine adapter SHALL, for a call with a watcher, report the model's message each time its runtime reports
 progress: a reasoning part with the runtime's own text of the thinking so far once the model has started to think, and
-a text part with the text so far as the reply would hold it if the call ended there. The last report of a call that
+a text part with the text so far as the reply would hold it if the call ended there, an answer that a joined message
+continues included. The last report of a call that
 succeeds SHALL hold the text of its reply; a call without a watcher SHALL report nothing.
 
 #### Scenario: Engine reports the text before the reply

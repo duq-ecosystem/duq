@@ -60,7 +60,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | 38 | `connector-sign-in` | A connected MCP server that asks for OAuth is signed in to from the chat, as the MCP authorization specification says | done |
 | 39 | `tool-discovery` | With more tools than a model chooses well among, Duq gives the model a search over them instead of every definition | done |
 | 40 | `local-connectors` | An MCP server published as a package runs on the server in a container of its own and is connected like any other | done |
-| 41 | `message-joins-turn` | A message sent while Duq works is taken into that work: a correction is followed, and one answer covers everything sent | in-progress |
+| 41 | `message-joins-turn` | A message sent while Duq works is taken into that work: a correction is followed, and one answer covers everything sent | done |
 | 42 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
 | 43 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |
 | 44 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | planned |

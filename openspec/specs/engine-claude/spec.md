@@ -29,8 +29,8 @@ a step (`engine-native`).
 
 #### Scenario: Pipeline: Claude CLI arguments allow only Duq's loopback MCP server when tools are present
 - **WHEN** the `claude` adapter builds CLI arguments with a loopback MCP configuration file
-- **THEN** the arguments keep `--tools ""` and `--strict-mcp-config` and pass `--mcp-config` and
-  `--allowedTools mcp__duq__*`
+- **THEN** the arguments keep `--tools ""` and `--strict-mcp-config` and pass `--replay-user-messages`, `--mcp-config`
+  and `--allowedTools mcp__duq__*`
 
 ### Requirement: The Claude engine is paid by the subscription
 The adapter SHALL give the CLI the subscription token of the sign-in and SHALL NOT let `ANTHROPIC_API_KEY` or
@@ -491,3 +491,22 @@ lines.
 - **WHEN** a file of `internal/engine/claude` imports `github.com/creack/pty`, `github.com/vito/midterm`,
   `github.com/charmbracelet/x/ansi` or `github.com/muesli/cancelreader`
 - **THEN** the linter fails the pipeline
+
+### Requirement: The Claude engine writes the messages of a running step to the CLI
+The CLI SHALL be started with `--replay-user-messages`. Once it has written back the message that began the step, the
+adapter SHALL write each message of `Request.Joining` as one more `user` line, and count the blocks of text the CLI
+writes back: it joins several lines into one of several blocks. A `result` SHALL end the step when every written message
+was written back; otherwise the answer is kept and the step goes on. No message SHALL be written after the last `result`.
+
+#### Scenario: Pipeline: A recorded message during a tool is read before the one result
+- **GIVEN** the recording `joined-tool`, in which two lines written while a tool runs are written back after its result as
+  two lines, before the one `result`
+- **WHEN** a step runs on it and is given the two messages
+- **THEN** the reply is the one answer, and `Joined` is 2
+
+#### Scenario: Pipeline: Recorded messages during an answer are read after its result
+- **GIVEN** the recording `joined-answer`, in which two lines written while the model writes its answer are written back
+  after its `result` as one line of two blocks, before a second `result`
+- **WHEN** a step runs on it and is given the two messages
+- **THEN** the reply holds the first answer, an empty line and the second, with the usage of the second model call, and
+  `Joined` is 2
