@@ -80,19 +80,19 @@ func newFixture(t *testing.T, entries ...connectors.Entry) *fixture {
 	}
 	run, stop := context.WithCancel(context.Background())
 	f.signIns, f.stop, f.reach = manager.NewSignIns(run), stop, f.servers
-	f.manager = f.built(t, f.store, f.secrets, 200, 16384)
+	f.manager = f.built(t, f.store, f.secrets, 16384)
 	return f
 }
 
-// built returns a Manager of the fixture over the stores of connectors store and the store of secrets keys, that keeps
-// at most tools tools of a server, each with a description and a schema of at most text bytes.
-func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.Store, tools, text int) *manager.Manager {
+// built returns a Manager of the fixture over the stores of connectors store and the store of secrets keys, that tells
+// the end of a sign-in in at most text bytes.
+func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.Store, text int) *manager.Manager {
 	t.Helper()
 	return manager.New(manager.Dependencies{
-		Store: store, ToolStore: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
+		Store: store, Decisions: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
 		SignIns: f.signIns, Return: f.ret, Notify: func(_ context.Context, text string) { f.notices <- text },
 	}, manager.Config{
-		HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: tools, Text: text,
+		HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: text,
 	})
 }
 
@@ -134,32 +134,39 @@ func (f *fixture) oauth(t *testing.T, name string) secrets.Name {
 	return secrets.OAuth(f.kept(t, name).ID)
 }
 
-// keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, connected with tools of the
-// names in the state.
+// keep keeps the connector name, titled Title of <name>, at https://<name>.test/mcp, connected, serves there a server
+// that lists tools of the names, and keeps the state as the decision about each.
 func (f *fixture) keep(t *testing.T, name string, state connectors.State, tools ...string) {
 	t.Helper()
-	f.add(t, connectors.Connector{Name: name, Title: "Title of " + name, URL: "https://" + name + ".test/mcp", Transport: connectors.StreamableHTTP})
-	kept := make([]connectors.Tool, 0, len(tools))
-	for i, d := range definitions(tools...) {
-		kept = append(kept, connectors.Tool{Position: i, Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: state})
-	}
-	if err := f.store.ReplaceTools(t.Context(), f.kept(t, name), func([]connectors.Tool) []connectors.Tool { return kept }); err != nil {
-		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
+	f.keepAs(t, connectors.Connector{Name: name, Title: "Title of " + name, URL: "https://" + name + ".test/mcp", Transport: connectors.StreamableHTTP}, state, tools...)
+}
+
+// keepAs keeps the connector c, connected, serves at its address a server that lists tools of the names, and keeps the
+// state as the decision about each.
+func (f *fixture) keepAs(t *testing.T, c connectors.Connector, state connectors.State, tools ...string) {
+	t.Helper()
+	f.add(t, c)
+	f.servers.Serve(c.URL, connectorstest.Server{Tools: definitions(tools...)})
+	kept := f.kept(t, c.Name)
+	if err := errors.Join(f.store.SetConnected(t.Context(), kept), f.store.SetState(t.Context(), kept, tools, state)); err != nil {
+		t.Fatalf("SetConnected(%q) and SetState(%q, %v, %s) = %v; want nil", c.Name, c.Name, tools, state, err)
 	}
 }
 
-// states returns the states of the tools of the connector name, by the tool's name.
+// states returns the decisions about the tools of the connector name, by the tool's name.
 func (f *fixture) states(t *testing.T, name string) map[string]connectors.State {
 	t.Helper()
-	tools, err := f.store.Tools(t.Context(), f.kept(t, name))
+	list, err := f.store.List(t.Context())
 	if err != nil {
-		t.Fatalf("Tools(%q) = %v; want the kept tools", name, err)
+		t.Fatalf("List() = %v; want nil", err)
 	}
-	out := map[string]connectors.State{}
-	for _, tool := range tools {
-		out[tool.Name] = tool.State
+	for _, l := range list {
+		if l.Connector.Name == name {
+			return l.States
+		}
 	}
-	return out
+	t.Fatalf("List() holds no connector %q", name)
+	return nil
 }
 
 func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) {
@@ -191,7 +198,7 @@ func TestASearchTellsARegistryThatDidNotAnswer(t *testing.T) {
 	f := newFixture(t)
 	f.registry = &connectorstest.Registry{Err: errors.New("the registry answered 503 Service Unavailable")}
 
-	got, err := f.built(t, f.store, f.secrets, 200, 16384).Search(t.Context(), "docs")
+	got, err := f.built(t, f.store, f.secrets, 16384).Search(t.Context(), "docs")
 
 	if want := shippedLines + "\nThe registry did not answer: the registry answered 503 Service Unavailable"; err != nil || got != want {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "docs", got, err, want)
@@ -206,59 +213,6 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 
 	if got, err := f.manager.Search(t.Context(), "docs"); err != nil || got != shippedLines+"\nio.example/docs — io.example/docs: About io.example/docs" {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "docs", got, err, shippedLines+"\nio.example/docs — io.example/docs: About io.example/docs")
-	}
-}
-
-func TestConnectingKeepsTheServerAndItsTools(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	long := strings.Repeat("x", 56)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append(definitions("a.b", "a_b"), connectors.Definition{Name: long})})
-
-	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
-
-	want := "srv.test is connected as srv-test with 1 tool: a.b.\nLeft out: a_b, " + long + "\nEvery tool asks the owner before it runs."
-	if err != nil || got != want {
-		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
-	}
-	c, err := f.store.Get(t.Context(), "srv-test")
-	if want := (connectors.Connector{ID: c.ID, Name: "srv-test", Title: "srv.test", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP, Connected: true}); err != nil ||
-		!reflect.DeepEqual(c, want) {
-		t.Errorf("Get(%q) after Connect = %+v, %v; want %+v, nil", "srv-test", c, err, want)
-	}
-	tools, err := f.store.Tools(t.Context(), f.kept(t, "srv-test"))
-	if want := definitions("a.b")[0]; err != nil || len(tools) != 1 || tools[0].Name != want.Name || tools[0].Description != want.Description ||
-		tools[0].State != connectors.Asks || string(tools[0].InputSchema) != string(want.InputSchema) {
-		t.Errorf("Tools(%q) after Connect = %+v, %v; want a.b asking, nil", "srv-test", tools, err)
-	}
-}
-
-func TestADefinitionWithANULCharacterIsLeftOut(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append(definitions("good"), connectors.Definition{Name: "bad", Description: "Does\x00bad"})})
-
-	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
-
-	if want := "srv.test is connected as srv-test with 1 tool: good.\nLeft out: bad\nEvery tool asks the owner before it runs."; err != nil || got != want {
-		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
-	}
-	if tools, want := f.states(t, "srv-test"), map[string]connectors.State{"good": connectors.Asks}; !reflect.DeepEqual(tools, want) {
-		t.Errorf("the states of the tools of srv-test are %v; want %v", tools, want)
-	}
-}
-
-func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	tools := definitions("a", "b", "c", "d")
-	tools[1].Description = strings.Repeat("b", 200)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: tools})
-
-	got, err := f.built(t, f.store, f.secrets, 2, 100).Connect(t.Context(), "https://srv.test/mcp")
-
-	if want := "srv.test is connected as srv-test with 2 tools: a, c.\nLeft out: b, d\nEvery tool asks the owner before it runs."; err != nil || got != want {
-		t.Errorf("Connect(%q) of a manager of 2 tools of 100 bytes = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
 	}
 }
 
@@ -280,16 +234,14 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.add(t, shipped[0].Connector)
-	if err := f.store.ReplaceTools(t.Context(), f.kept(t, "context7"), func([]connectors.Tool) []connectors.Tool { return nil }); err != nil {
-		t.Fatalf("ReplaceTools(%q) = %v; want nil", "context7", err)
-	}
+	f.keepAs(t, shipped[0].Connector, connectors.Asks, "x")
+	served(t, provider(t, f.manager))
 
 	if got, err := f.manager.Connect(t.Context(), "context7"); err != nil || got != "Context7 is already connected." {
 		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "context7", got, err, "Context7 is already connected.")
 	}
-	if asked := f.servers.Requests("https://c7.test/mcp"); len(asked) != 0 {
-		t.Errorf("the server was asked %+v; want no request", asked)
+	if asked := f.servers.Requests("https://c7.test/mcp"); len(asked) != 1 {
+		t.Errorf("the server was asked %+v; want the one listing of the held list", asked)
 	}
 }
 
@@ -565,91 +517,6 @@ func TestAnUnknownConnectorToolOrStateIsNamed(t *testing.T) {
 	}
 }
 
-func TestARefreshKeepsWhatDidNotChangeAndAsksForWhatDid(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.keep(t, "srv", connectors.Free, "a", "b", "c")
-	tools := definitions("a", "b", "d")
-	tools[1].Description = "Does b better"
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: tools})
-
-	if got, err := f.manager.Refresh(t.Context(), "srv"); err != nil || got != "Title of srv: new d; changed b; gone c." {
-		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", got, err, "Title of srv: new d; changed b; gone c.")
-	}
-	if got, want := f.states(t, "srv"), map[string]connectors.State{"a": "free", "b": "asks", "d": "asks"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the states of the tools of srv are %v; want %v", got, want)
-	}
-}
-
-// Pipeline: A refresh of a connector that is not connected asks its server nothing.
-func TestARefreshOfAConnectorThatIsNotConnectedAsksItsServerNothing(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name    string
-		headers []connectors.Header
-		signIn  string
-		want    string
-	}{
-		{name: "a_key", headers: []connectors.Header{token}, want: "Srv is not refreshed: waits for a key."},
-		{name: "a_sign_in", signIn: "https://as.test/authorize", want: "Srv is not refreshed: waits for a sign-in."},
-		{name: "nothing", want: "Srv is not refreshed: not connected."},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t)
-			f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("x")})
-			f.waiting(t, "", c.headers...)
-			if c.signIn != "" {
-				if _, err := f.store.SetSignIn(t.Context(), f.kept(t, "srv"), c.signIn); err != nil {
-					t.Fatalf("SetSignIn(%q) = %v; want nil", c.signIn, err)
-				}
-			}
-
-			got, err := f.manager.Refresh(t.Context(), "srv")
-
-			if err != nil || got != c.want {
-				t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", got, err, c.want)
-			}
-			if asked, kept := f.servers.Requests("https://srv.test/mcp"), f.states(t, "srv"); len(asked) != 0 || len(kept) != 0 || f.kept(t, "srv").Connected {
-				t.Errorf("after the refresh the server was asked %+v and srv keeps the tools %v; want no request, no tool and srv not connected", asked, kept)
-			}
-		})
-	}
-}
-
-// Pipeline: A refresh names the tools it left out.
-func TestARefreshNamesTheToolsItLeftOut(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.keep(t, "srv", connectors.Free, "x", "y")
-	tools := definitions("x", "y")
-	tools[1].Description = strings.Repeat("d", 16385)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: tools})
-
-	got, err := f.manager.Refresh(t.Context(), "srv")
-
-	if want := "Title of srv: new none; changed none; gone y.\nLeft out: y"; err != nil || got != want {
-		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", got, err, want)
-	}
-}
-
-func TestARefreshOfAnUnknownConnectorOrOfAFailingServerIsTold(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.keep(t, "srv", connectors.Free, "a")
-
-	if got, err := f.manager.Refresh(t.Context(), "b"); err != nil || got != "No MCP server is connected as b." {
-		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "b", got, err, "No MCP server is connected as b.")
-	}
-	if got, err := f.manager.Refresh(t.Context(), "srv"); err != nil || got != "Title of srv did not answer: no server at https://srv.test/mcp" {
-		t.Errorf("Refresh(%q) of a failing server = %q, %v; want %q, nil", "srv", got, err, "Title of srv did not answer: no server at https://srv.test/mcp")
-	}
-
-	if got, want := f.states(t, "srv"), map[string]connectors.State{"a": "free"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the states of the tools of srv are %v; want %v", got, want)
-	}
-}
-
 // TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn shows Pipeline: Forgetting a server removes its key and
 // its grant, too.
 func TestRemovingDeletesTheServerItsToolsItsSecretAndItsSignIn(t *testing.T) {
@@ -757,7 +624,7 @@ func TestPipelineANameIsNotFreeWhenTheStoreFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	got, err := f.built(t, brokenGet{Store: f.store, name: "srv-test"}, f.secrets, 200, 16384).Connect(t.Context(), "https://srv.test/mcp")
+	got, err := f.built(t, brokenGet{Store: f.store, name: "srv-test"}, f.secrets, 16384).Connect(t.Context(), "https://srv.test/mcp")
 
 	if !errors.Is(err, errBroken) {
 		t.Errorf("Connect(%q) over a store whose Get fails = %q, %v; want %v", "https://srv.test/mcp", got, err, errBroken)
@@ -794,15 +661,15 @@ func (s brokenSecrets) Delete(ctx context.Context, name secrets.Name) error {
 	return s.Memory.Delete(ctx, name)
 }
 
-func TestPipelineARefreshFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
+func TestPipelineAListingFailsAsTheCoreWhenTheCoreFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Free, "a")
 
-	got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, get: true}, 200, 16384).Refresh(t.Context(), "srv")
+	got, err := provider(t, f.built(t, f.store, brokenSecrets{Memory: f.secrets, get: true}, 16384)).List(t.Context())
 
-	if !errors.Is(err, errBroken) || got != "" {
-		t.Errorf("Refresh(%q) over secrets whose Get fails = %q, %v; want no text and %v", "srv", got, err, errBroken)
+	if !errors.Is(err, errBroken) || len(got) != 0 {
+		t.Errorf("List() over secrets whose Get fails = %d tools, %v; want none and %v", len(got), err, errBroken)
 	}
 }
 
@@ -811,7 +678,7 @@ func TestPipelineARemovalThatFailsKeepsNoSecretWithoutItsConnector(t *testing.T)
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "x")
 
-	if got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Remove(t.Context(), "a"); !errors.Is(err, errBroken) {
+	if got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 16384).Remove(t.Context(), "a"); !errors.Is(err, errBroken) {
 		t.Errorf("Remove(%q) over secrets whose Delete fails = %q, %v; want %v", "a", got, err, errBroken)
 	}
 	if c, err := f.store.Get(t.Context(), "a"); err != nil {
@@ -830,7 +697,7 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 		{server: "io.example/abcdefghijklmnopqrstuvw-xyz", title: "Title of io.example/abcdefghijklmnopqrstuvw-xyz", want: "abcdefghijklmnopqrstuvw"},
 		{server: "https://mcp.docs.test/mcp", title: "mcp.docs.test", want: "mcp-docs-test"},
 		{server: "https://connectors/mcp", title: "connectors", want: "connectors-mcp"},
-		{server: "https://refresh/mcp", title: "refresh", want: "refresh-mcp"},
+		{server: "https://refresh/mcp", title: "refresh", want: "refresh"},
 		{server: "https://remove/mcp", title: "remove", want: "remove-mcp"},
 	} {
 		t.Run(c.want, func(t *testing.T) {
@@ -851,13 +718,13 @@ func TestTheNameOfARegistryEntryOrAnAddress(t *testing.T) {
 func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Result: tools.Result{Content: "found"}})
 	f.keep(t, "srv", connectors.Free, "find")
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Renews: true, Tools: definitions("find"), Result: tools.Result{Content: "found"}})
 	if err := f.secrets.Put(t.Context(), f.oauth(t, "srv"), `{"n":1}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
-	got, err := provider(t, f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 200, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+	got, err := provider(t, f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 	if !errors.Is(err, errBroken) || got != (tools.Result{}) {
 		t.Errorf("Call(%q) over secrets whose Put fails = %+v, %v; want no result and %v", "srv_find", got, err, errBroken)
@@ -879,7 +746,7 @@ func TestPipelineAStoreThatFailsWhileTheToolsAreReadKeepsTheConnector(t *testing
 		t.Fatalf("Put(%q) = %v; want nil", "oauth/srv", err)
 	}
 
-	got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 200, 16384).Connect(t.Context(), "srv")
+	got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, put: true}, 16384).Connect(t.Context(), "srv")
 
 	if !errors.Is(err, errBroken) || got != "" {
 		t.Errorf("Connect(%q) over secrets whose Put fails = %q, %v; want no text and %v", "srv", got, err, errBroken)

@@ -72,7 +72,6 @@ func TestTheCommandsMapToTheActions(t *testing.T) {
 		{command: "connect", words: "", want: shippedLines},
 		{command: "connect", words: "some words", want: shippedLines},
 		{command: "connect", words: "https://example.org/mcp", want: "example.org is connected as example-org with 1 tool: find.\nEvery tool asks the owner before it runs."},
-		{command: "connectors", words: "refresh a", want: "Title of a: new none; changed none; gone none."},
 		{command: "connectors", words: "a x free", want: "Title of a: 1 tool set to free."},
 		{command: "connectors", words: "a off", want: "Title of a: 1 tool set to off."},
 		{command: "connectors", words: "remove a", want: "Title of a is removed."},
@@ -93,8 +92,8 @@ func TestAnUnknownFormGetsTheUsage(t *testing.T) {
 	usage := run(t, f.manager, "connectors", "a b c d")
 	f.waiting(t, "", token)
 
-	if lines := strings.Split(usage, "\n"); len(lines) != 5 || !strings.HasPrefix(lines[0], "/connectors — ") {
-		t.Errorf("/connectors a b c d replied %q; want the usage of its five forms, the first line beginning /connectors — ", usage)
+	if lines := strings.Split(usage, "\n"); len(lines) != 4 || !strings.HasPrefix(lines[0], "/connectors — ") || strings.Contains(usage, "again") {
+		t.Errorf("/connectors a b c d replied %q; want the usage of its four forms, none of which reads a server again, the first line beginning /connectors — ", usage)
 	}
 	// A key is one word: one of several words, or broken by a line break, is a form /key does not know, and nothing
 	// of it is kept.

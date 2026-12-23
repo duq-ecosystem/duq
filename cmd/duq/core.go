@@ -68,16 +68,15 @@ type config struct {
 	ConnectorsConfig
 }
 
-// ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call of an
-// MCP server may take, the seconds a sign-in to one may take, the hub a sign-in returns through, and the bounds of what
-// a server or the hub sends: the tools kept of a server, the bytes of a tool's description and schema, of a call's
-// result, and of one response.
+// ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call or one
+// listing of an MCP server may take, the seconds a sign-in to one may take, the hub a sign-in returns through, and the
+// bounds of what a server or the hub sends: the bytes of the text of the end of a sign-in, of a call's result, and of
+// one response.
 type ConnectorsConfig struct {
 	RegistryURL   environment.WebAddress `env:"DUQ_MCP_REGISTRY_URL,required,notEmpty"`
 	SearchLimit   environment.Positive   `env:"DUQ_CONNECTORS_SEARCH_LIMIT,required,notEmpty"`
 	Timeout       environment.Seconds    `env:"DUQ_CONNECTORS_TIMEOUT,required,notEmpty"`
 	SignInTimeout environment.Seconds    `env:"DUQ_CONNECTORS_SIGNIN_TIMEOUT,required,notEmpty"`
-	ToolsLimit    environment.Positive   `env:"DUQ_CONNECTORS_TOOLS_LIMIT,required,notEmpty"`
 	TextLimit     environment.Positive   `env:"DUQ_CONNECTORS_TEXT_LIMIT,required,notEmpty"`
 	ResultLimit   environment.Positive   `env:"DUQ_CONNECTORS_RESULT_LIMIT,required,notEmpty"`
 	BodyLimit     environment.Positive   `env:"DUQ_CONNECTORS_BODY_LIMIT,required,notEmpty"`
@@ -214,8 +213,8 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 // serve owns what the core of cfg runs on its database db. It builds every added channel from its kept credential
 // and has its platform accept it; then it opens the engine, the context of the run and, in it, the sign-ins, the
 // HTTP server and the link of the nodes, and from there every return passes the one closing: the end of the
-// context, of the link, of the HTTP server and its requests, of the sign-ins under way, and of the engine. It
-// returns what first ended the context, with the errors of the closing.
+// context, of the link, of the HTTP server and its requests, of the sign-ins under way, of the held lists of the
+// servers' tools, and of the engine. It returns what first ended the context, with the errors of the closing.
 func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Logger) (err error) {
 	channels, err := addedChannels(ctx, cfg.channel, cfg.channels, p.env, db, log)
 	if err != nil {
@@ -238,6 +237,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		s.link.Stop()
 		shut := s.http.Shutdown(context.WithoutCancel(work))
 		s.signIns.Close()
+		s.connectors.Close()
 		err = errors.Join(ended(work), shut, eng.Close())
 	}()
 	if err := s.build(cfg, db, channels, eng); err != nil {
@@ -259,11 +259,11 @@ func ended(ctx context.Context) error {
 // and commands and the engine command. It opens nothing.
 func (s *server) build(cfg setup, db database, channels []channel.Channel, eng engine.Engine) (err error) {
 	s.connectors = manager.New(manager.Dependencies{
-		Store: db.connectors, ToolStore: db.connectorTools, Servers: cfg.servers, Registry: cfg.catalogue,
+		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
 		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub,
 	}, manager.Config{
 		HubURL: string(cfg.HubURL), SignInStart: cfg.Timeout.Duration(), SignInTimeout: cfg.SignInTimeout.Duration(),
-		Tools: int(cfg.ToolsLimit), Text: int(cfg.TextLimit),
+		Text: int(cfg.TextLimit),
 	})
 	provider, err := manager.NewProvider(s.connectors)
 	if err != nil {

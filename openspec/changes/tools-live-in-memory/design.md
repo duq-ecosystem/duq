@@ -25,7 +25,7 @@ its source (`mcp/client.go`, `mcp/streamable.go`, `mcp/streamable_client.go`, `m
 
 | Package | Change |
 |---|---|
-| `internal/connectors` | `Servers.Tools` returns a `Listing`: the definitions, `Changed`, a channel closed when the server said the list changed, and `Close`, which ends the hearing. `Store` gains `SetConnected` and `SetState`; `List` returns each connector with the owner's decisions, `Listed.States`. `ToolStore`, `Tool` and `ReplaceTools` are deleted |
+| `internal/connectors` | `Servers.Tools` returns a `Listing`: the definitions, `Changed`, a channel closed when the server said the list changed, and `Close`, which ends the hearing. A second port, `Decisions`, has `SetConnected` and `SetState`, since `Store` has the five methods a port may have (`A-4`); `List` returns each connector with the owner's decisions, `Listed.States`. `ToolStore`, `Tool` and `ReplaceTools` are deleted |
 | `internal/connectors/mcp` | `Tools` gives the SDK's client a `ToolListChangedHandler` that closes `Changed`, and leaves open the session in which the SDK listens; any other session is closed as before |
 | `internal/connectors/manager` | `lists`, the held listings by the connector's identity; `Manager.listing`, the one reader of a kept connector's tools; `offered`, the one choice of the tools Duq offers of a list; `Manager.Close`. `Refresh`, `keepTools`, `keptTools`, `leftOut`, `choose`, `merged`, `unchanged`, `named`, `names`, `wordRefresh`, `toolRefresh` and `Config.Tools` are deleted |
 | `internal/connectors/postgres` | The store on the new tables; `ReplaceTools` and `Tools` are deleted |
@@ -63,11 +63,11 @@ do not change. No library is added: the notification is heard by the SDK Duq alr
   `<title> did not answer: <cause>`. A connection of a connected server answers the same, or, for a failure that
   is `Refused`, begins the sign-in again by `begin`, as the call of a tool does: without it a server that signed
   Duq out while no list was held could not be signed in to again.
-- **D-6 The owner's decisions.** `Store.SetState` keeps the state for every name it is given, the row written or
+- **D-6 The owner's decisions.** `Decisions.SetState` keeps the state for every name it is given, the row written or
   replaced. `Store.List` returns each connector with its decisions by the tool's name. A listed tool without a
   decision is `asks`. A decision is never deleted but with its connector. `SetTools` names only tools the server
   lists: another name is answered `<title> has no tool <name>.`, and no name means every tool of the list.
-- **D-7 Connected.** `connectors.connected_at` still says that the connection was finished; `Store.SetConnected`
+- **D-7 Connected.** `connectors.connected_at` still says that the connection was finished; `Decisions.SetConnected`
   sets it and empties the link of the sign-in, the part of `ReplaceTools` that was not about tools. Only a
   connected connector's server is listed for the model.
 - **D-8 The first listing of a connection.** A connection reads the list before the connector is kept, so that a
@@ -100,3 +100,8 @@ do not change. No library is added: the notification is heard by the SDK Duq alr
   answers with an error costs one exchange. The owner sees the cause in `/connectors` and removes the server.
 - A server of a revision before 2026-07-28, and one whose stream ended, is read again only after a start.
 - The first use after a connection lists the server a second time.
+- The SDK's own server hears in the revision 2026-07-28 only when it keeps no session (`Stateless`); a server that
+  keeps sessions answers an earlier revision and is read again only after a start.
+- The card of `connectors_set_tools` reads the connector and then its list: a connector removed between the two has
+  a card, and the approved call answers that it is not connected.
+- A list read for a connector that is removed while it is read is held until the core ends.

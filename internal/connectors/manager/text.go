@@ -29,14 +29,6 @@ func notConnected(name string) string {
 	return "No MCP server is connected as " + name + "."
 }
 
-// names returns the names joined by commas, or none when there is none.
-func names(list []string) string {
-	if len(list) == 0 {
-		return "none"
-	}
-	return strings.Join(list, ", ")
-}
-
 // toolCount returns the number of tools with its noun: "1 tool", or "<n> tools" for every other number.
 func toolCount(n int) string {
 	if n == 1 {

@@ -31,7 +31,7 @@ connects to Duq by MCP or by A2A.
 
 - **Connector**: a system outside Duq that the owner connected and that Duq uses when the model decides to. Duq
   reaches a connector by MCP or by A2A; the protocol is a property of the connector, kept with it, and not a kind
-  the owner chooses between. Every connector is in one list, is connected, listed, refreshed and removed by the same
+  the owner chooses between. Every connector is in one list, is connected, listed and removed by the same
   actions, and its calls pass the same approval gate (`A-12`).
 
 ## Rules

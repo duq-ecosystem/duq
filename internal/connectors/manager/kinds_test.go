@@ -44,8 +44,8 @@ type unclassified struct {
 	err error
 }
 
-func (u unclassified) Tools(context.Context, connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
-	return nil, connectors.Failure{}, u.err
+func (u unclassified) Tools(context.Context, connectors.Server) (connectors.Listing, connectors.Failure, error) {
+	return connectors.Listing{}, connectors.Failure{}, u.err
 }
 
 func TestPipelineAnErrorNobodySawAServerMakeIsTheCoresAndRemovesNothing(t *testing.T) {
@@ -55,7 +55,7 @@ func TestPipelineAnErrorNobodySawAServerMakeIsTheCoresAndRemovesNothing(t *testi
 	f.reach = unclassified{Servers: f.servers, err: broken}
 	f.waiting(t, `{"X-Key":"k"}`)
 
-	got, err := f.built(t, f.store, f.secrets, 200, 16384).Connect(t.Context(), "srv")
+	got, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), "srv")
 
 	if !errors.Is(err, broken) || got != "" {
 		t.Errorf("Connect(%q) over servers that fail as Duq = %q, %v; want no text and %v", "srv", got, err, broken)
@@ -95,8 +95,11 @@ func TestPipelineAServerThatCannotBeReachedAtACallBeginsNoSignIn(t *testing.T) {
 		f := newFixture(t)
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, `{"token":"t1"}`)
+		p := provider(t, f.manager)
+		served(t, p)
+		f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: failing("the server cannot be reached")})
 
-		got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+		got, err := p.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 		if err != nil || !got.IsError || !strings.HasPrefix(got.Content, "Title of srv did not answer: ") {
 			t.Errorf("Call(%q) = %+v, %v; want an error result that begins with %q, nil", "srv_find", got, err, "Title of srv did not answer: ")
@@ -136,7 +139,7 @@ func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.
 	if err := f.secrets.Put(t.Context(), f.key(t, "srv"), `{"X-Key":"k"}`); err != nil {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/srv", err)
 	}
-	m := f.built(t, removesSecond{Store: f.store, failed: new(bool)}, f.secrets, 200, 16384)
+	m := f.built(t, removesSecond{Store: f.store, failed: new(bool)}, f.secrets, 16384)
 
 	first, err := m.Remove(t.Context(), "srv")
 
@@ -156,26 +159,6 @@ func TestPipelineARemovalThatFailsAfterTheSecretsIsFinishedByTheNext(t *testing.
 	}
 	if c, err := f.store.Get(t.Context(), "srv"); !errors.Is(err, connectors.ErrNotFound) {
 		t.Errorf("Get(%q) after the second Remove = %+v, %v; want %v", "srv", c, err, connectors.ErrNotFound)
-	}
-}
-
-func TestPipelineADefinitionWhoseSchemaCannotBeReadIsLeftOut(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append(definitions("good"),
-		connectors.Definition{Name: "bad", Description: "Does bad", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)})})
-
-	got, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
-	refreshed, refreshErr := f.manager.Refresh(t.Context(), "srv-test")
-
-	if want := "srv.test is connected as srv-test with 1 tool: good.\nLeft out: bad\nEvery tool asks the owner before it runs."; err != nil || got != want {
-		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
-	}
-	if want := "srv.test: new none; changed none; gone none.\nLeft out: bad"; refreshErr != nil || refreshed != want {
-		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv-test", refreshed, refreshErr, want)
-	}
-	if tools, want := f.states(t, "srv-test"), map[string]connectors.State{"good": connectors.Asks}; !reflect.DeepEqual(tools, want) {
-		t.Errorf("the states of the tools of srv-test are %v; want %v", tools, want)
 	}
 }
 
@@ -199,36 +182,21 @@ func TestPipelineTheListClaimsASignInOnlyWhileItsLinkIsKept(t *testing.T) {
 	}
 }
 
-func TestPipelineAKeptToolWhoseSchemaCannotBeReadIsNotGivenToTheModel(t *testing.T) {
+func TestPipelineAToolWhoseSchemaCannotBeReadIsNoToolOfTheModel(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("good")})
 	f.keep(t, "srv", connectors.Free, "good", "bad")
-	if err := f.store.ReplaceTools(t.Context(), f.kept(t, "srv"), func(kept []connectors.Tool) []connectors.Tool {
-		kept[1].InputSchema = json.RawMessage(`{"type":"object","properties":[]}`)
-		return kept
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: append(definitions("good"),
+		connectors.Definition{Name: "bad", Description: "Does bad", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)})})
 	p := provider(t, f.manager)
 
-	listed, err := p.List(t.Context())
+	given := served(t, p)
 	called, callErr := p.Call(t.Context(), "srv_bad", json.RawMessage(`{}`))
-	refreshed, refreshErr := f.manager.Refresh(t.Context(), "srv")
 
-	var given []string
-	for _, tool := range listed {
-		if tool.Group == "srv" {
-			given = append(given, tool.Name)
-		}
-	}
-	if err != nil || !reflect.DeepEqual(given, []string{"srv_good"}) {
-		t.Errorf("List() gives of srv %v, %v; want srv_good alone, nil", given, err)
+	if !reflect.DeepEqual(given, []string{"srv_good"}) {
+		t.Errorf("List() gives of srv %v; want srv_good alone", given)
 	}
 	if want := `unknown tool "srv_bad"`; callErr != nil || !called.IsError || called.Content != want {
 		t.Errorf("Call(%q) = %+v, %v; want the error result %s, nil", "srv_bad", called, callErr, want)
-	}
-	if want := "Title of srv: new none; changed none; gone bad."; refreshErr != nil || refreshed != want {
-		t.Errorf("Refresh(%q) = %q, %v; want %q, nil", "srv", refreshed, refreshErr, want)
 	}
 }

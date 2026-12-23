@@ -96,13 +96,17 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 		}},
 		{name: "a_state_set_again_replaces_the_first_for_that_name_only", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
-			setState(t, s, "a", connectors.Free, "x", "y")
+			add(t, s, sample("b"))
+			setState(t, s, "b", connectors.Free, "x", "y")
 
-			setState(t, s, "a", connectors.Off, "y", "z")
+			setState(t, s, "b", connectors.Off, "y", "z")
 
 			want := map[string]connectors.State{"x": connectors.Free, "y": connectors.Off, "z": connectors.Off}
-			if got := states(t, s, "a"); !reflect.DeepEqual(got, want) {
-				t.Errorf("the decisions of %q = %+v; want %+v", "a", got, want)
+			if got := states(t, s, "b"); !reflect.DeepEqual(got, want) {
+				t.Errorf("the decisions of %q = %+v; want %+v", "b", got, want)
+			}
+			if got := states(t, s, "a"); len(got) != 0 {
+				t.Errorf("the decisions of %q = %+v; want none", "a", got)
 			}
 		}},
 		{name: "a_connector_marked_connected_is_listed_connected_with_its_decisions_and_no_link", run: func(t *testing.T, s Stores) {

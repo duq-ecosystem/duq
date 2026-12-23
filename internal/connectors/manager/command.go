@@ -56,7 +56,6 @@ const keyUsage = "/key <name> <key> — give a server the key it waits for"
 func connectorsUsage() string {
 	command := "/" + managingPrefix
 	return command + " — list the connected servers with their tools\n" +
-		command + " " + wordRefresh + " <name> — read the tools of a server again\n" +
 		command + " " + wordRemove + " <name> — remove a server\n" +
 		command + " <name> <state> — set every tool of a server to " + states() + "\n" +
 		command + " <name> <tool> <state> — set one tool of a server to " + states()
@@ -122,13 +121,11 @@ func (m *Manager) connectCommand(ctx context.Context, words []string) (string, e
 	return m.Search(ctx, strings.Join(words, " "))
 }
 
-// connectorsCommand lists, refreshes or removes the connectors, or sets the states of their tools.
+// connectorsCommand lists or removes the connectors, or sets the states of their tools.
 func (m *Manager) connectorsCommand(ctx context.Context, words []string) (string, error) {
 	switch {
 	case len(words) == 0:
 		return m.List(ctx)
-	case len(words) == 2 && words[0] == wordRefresh:
-		return m.Refresh(ctx, words[1])
 	case len(words) == 2 && words[0] == wordRemove:
 		return m.Remove(ctx, words[1])
 	case len(words) == 2:

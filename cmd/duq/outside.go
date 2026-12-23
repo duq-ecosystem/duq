@@ -58,9 +58,9 @@ type database struct {
 	identity   identity.Identity
 	journal    journal.Journal
 	connectors connectors.Store
-	// connectorTools keeps the tools of the connectors.
-	connectorTools connectors.ToolStore
-	secrets        secrets.Store
+	// decisions keeps what was decided of the connectors.
+	decisions connectors.Decisions
+	secrets   secrets.Store
 	// migrate applies the migrations the database does not have yet.
 	migrate func(ctx context.Context) error
 	// ping checks that the database answers.
@@ -126,13 +126,13 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	}
 	connected := connectorspg.New(pool)
 	return database{
-		identity:       identitypg.New(pool),
-		journal:        postgres.New(pool),
-		connectors:     connected,
-		connectorTools: connected,
-		secrets:        secretspg.New(pool, sealer),
-		migrate:        func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
-		ping:           pool.Ping,
-		close:          pool.Close,
+		identity:   identitypg.New(pool),
+		journal:    postgres.New(pool),
+		connectors: connected,
+		decisions:  connected,
+		secrets:    secretspg.New(pool, sealer),
+		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
+		ping:       pool.Ping,
+		close:      pool.Close,
 	}, nil
 }

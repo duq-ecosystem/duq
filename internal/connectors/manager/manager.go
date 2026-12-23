@@ -3,7 +3,6 @@
 package manager
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/said"
@@ -29,8 +27,10 @@ const nothingAsks = "Nothing asks for a key."
 // the registry is text that says so, and only a failure of the core is an error.
 type Manager struct {
 	store     connectors.Store
-	toolStore connectors.ToolStore
+	decisions connectors.Decisions
 	client    connectors.Servers
+	// lists holds the servers' lists of tools that were read.
+	lists     *lists
 	catalogue *catalogue
 	vault     *vault
 	signIns   *SignIns
@@ -46,15 +46,15 @@ type Config struct {
 	HubURL string
 	// SignInStart is the time a sign-in may take to give its link, and SignInTimeout the time it may take in all.
 	SignInStart, SignInTimeout time.Duration
-	// Tools is the most tools kept of a server, and Text the most bytes of a tool's description and of its schema.
-	Tools, Text int
+	// Text is the most bytes of the text of the end of a sign-in.
+	Text int
 }
 
 // Dependencies are what the manager is built from.
 type Dependencies struct {
-	// Store keeps the connectors, and ToolStore their tools.
+	// Store keeps the connectors, and Decisions what was decided of them.
 	Store     connectors.Store
-	ToolStore connectors.ToolStore
+	Decisions connectors.Decisions
 	// Servers reaches the servers.
 	Servers connectors.Servers
 	// Registry and Featured, the shipped list, are where a server is found.
@@ -73,7 +73,7 @@ type Dependencies struct {
 // New returns the manager of the connectors built from d and configured by config.
 func New(d Dependencies, config Config) *Manager {
 	return &Manager{
-		store: d.Store, toolStore: d.ToolStore, client: d.Servers,
+		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]connectors.Listing{}},
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
 		vault:     &vault{secrets: d.Keys, connectors: d.Store, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
@@ -241,11 +241,12 @@ func address(raw string) (reason string, ok bool) {
 	return "", true
 }
 
-// finish says that the connector c, kept or not, is connected, or keeps it and asks for the key of its first header that
-// waits for one, or reads the tools of c and keeps them with it, each asking the owner.
+// finish goes on with the connection of the connector c, kept or not: a connected one answers by its list, read as
+// every reader reads it; any other is kept and asked for the key of its first header that waits for one, or is
+// connected by the tools its server lists, read for the text of the connection and not held.
 func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, error) {
 	if c.Connected {
-		return c.Title + " is already connected.", nil
+		return m.again(ctx, c)
 	}
 	keys, err := m.vault.keys(ctx, c)
 	if err != nil {
@@ -259,7 +260,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
 			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
 	}
-	definitions, failed, err := m.definitions(ctx, c)
+	read, failed, err := m.read(ctx, c)
 	switch {
 	case err != nil:
 		return "", err
@@ -268,93 +269,56 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	case failed.Occurred():
 		return c.Title + " did not connect: " + failed.Cause.Error(), nil
 	}
-	text, err := m.connected(ctx, c, definitions)
+	read.Close()
+	text, err := m.connected(ctx, c, read.Tools)
 	return text.Plain(), err
 }
 
-// connected keeps the connector c, unless it is kept, and the tools of the definitions of its server, each asking the
-// owner, which ends its sign-in, and returns the text of the connection, which names the tools without their
-// descriptions, or that its name is connected at another address.
+// again answers the connection of the connected connector c: that it is connected, that its server did not answer its
+// listing, or, for a server that refused Duq, with the link of a sign-in.
+func (m *Manager) again(ctx context.Context, c connectors.Connector) (string, error) {
+	_, failed, err := m.listing(ctx, c)
+	switch {
+	case err != nil:
+		return "", err
+	case failed.Refused:
+		return m.begin(ctx, c)
+	case failed.Occurred():
+		return didNotAnswer(c, failed), nil
+	}
+	return c.Title + " is already connected.", nil
+}
+
+// connected keeps the connector c, unless it is kept, and marks it connected, which ends its sign-in, and returns the
+// text of the connection, which names the tools Duq offers of the definitions of its server without their
+// descriptions, or that its name is connected at another address. Nothing of the tools is kept.
 func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said.Text, error) {
 	c, told, err := m.keep(ctx, c)
 	if told != nil || err != nil {
 		return told, err
 	}
-	k, err := m.keepTools(ctx, c, definitions)
-	if err != nil {
+	if err := m.decisions.SetConnected(ctx, c); err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(k.tools))
-	for _, t := range k.tools {
-		names = append(names, t.Name)
-	}
-	return slices.Concat(said.Text{
-		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(k.tools)) + ": "),
-		said.Theirs(strings.Join(names, ", ")), said.Ours("."),
-	}, leftOut(k.left), said.Text{said.Ours("\nEvery tool asks the owner before it runs.")}), nil
+	tools := names(offered(c, definitions))
+	return said.Text{
+		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(tools)) + ": "),
+		said.Theirs(strings.Join(tools, ", ")), said.Ours("."), said.Ours("\nEvery tool asks the owner before it runs."),
+	}, nil
 }
 
-// keptTools is what keeping the tools of a server did: the tools chosen of its definitions, the names of those the
-// connector had not, of those that changed and of those it has no more, and the names left out.
-type keptTools struct {
-	tools                      []connectors.Tool
-	added, changed, gone, left []string
-}
-
-// keepTools keeps, as the tools of the kept connector c, those chosen of the definitions of its server, an unchanged
-// one with its state and any other asking the owner. A connection and a refresh both end here, so neither can lose
-// what was left out.
-func (m *Manager) keepTools(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (keptTools, error) {
-	var k keptTools
-	k.tools, k.left = m.choose(c, definitions)
-	err := m.toolStore.ReplaceTools(ctx, c, func(present []connectors.Tool) []connectors.Tool {
-		var tools []connectors.Tool
-		tools, k.added, k.changed, k.gone = merged(present, k.tools)
-		return tools
-	})
-	return k, err
-}
-
-// leftOut returns the line of the names of the tools left out, or nothing when there is none.
-func leftOut(left []string) said.Text {
-	if len(left) == 0 {
-		return nil
-	}
-	return said.Text{said.Ours("\nLeft out: "), said.Theirs(strings.Join(left, ", "))}
-}
-
-// definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
-func (m *Manager) definitions(ctx context.Context, c connectors.Connector) ([]connectors.Definition, connectors.Failure, error) {
-	s, err := m.vault.server(ctx, c)
-	if err != nil {
-		return nil, connectors.Failure{}, err
-	}
-	return m.client.Tools(ctx, s)
-}
-
-// choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
-// leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
-// one's, a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8, a tool
-// whose description or schema is longer than the manager's text, a tool whose input schema cannot be read, and the
-// tools past the manager's tools.
-func (m *Manager) choose(c connectors.Connector, definitions []connectors.Definition) ([]connectors.Tool, []string) {
-	var kept []connectors.Tool
-	var left []string
-	seen := map[string]bool{}
+// names returns the names of the definitions.
+func names(definitions []connectors.Definition) []string {
+	out := make([]string, 0, len(definitions))
 	for _, d := range definitions {
-		model := toolName(c.Name, d.Name)
-		text := d.Name + d.Description + string(d.InputSchema)
-		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
-			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || unreadable(d.InputSchema) || len(kept) == m.config.Tools {
-			left = append(left, d.Name)
-			continue
-		}
-		seen[model] = true
-		kept = append(kept, connectors.Tool{
-			Position: len(kept), Name: d.Name, Description: d.Description, InputSchema: d.InputSchema, State: connectors.Asks,
-		})
+		out = append(out, d.Name)
 	}
-	return kept, left
+	return out
+}
+
+// didNotAnswer returns the answer about the kept connector c whose server failed its listing with failed.
+func didNotAnswer(c connectors.Connector, failed connectors.Failure) string {
+	return c.Title + " did not answer: " + failed.Cause.Error()
 }
 
 // fill returns the declared value of a header asked of the owner with its placeholder replaced by key, or key when
@@ -367,20 +331,25 @@ func fill(declared, key string) string {
 	return declared[:at[0]] + key + declared[at[1]:]
 }
 
-// named returns the kept tools of the connector c and the names chosen: tools, or the names of all its kept tools when
-// tools is empty, from one read of the store.
-func (m *Manager) named(ctx context.Context, c connectors.Connector, tools []string) ([]connectors.Tool, []string, error) {
-	kept, err := m.toolStore.Tools(ctx, c)
-	if err != nil || len(tools) > 0 {
-		return kept, tools, err
+// chosen returns the names of the tools the server of the connector c lists, and the names chosen of them: tools, or
+// all of them when tools is empty; or what is told of a server that failed its listing.
+func (m *Manager) chosen(ctx context.Context, c connectors.Connector, tools []string) (listed, chose []string, told string, err error) {
+	definitions, failed, err := m.listing(ctx, c)
+	switch {
+	case err != nil:
+		return nil, nil, "", err
+	case failed.Occurred():
+		return nil, nil, didNotAnswer(c, failed), nil
 	}
-	for _, t := range kept {
-		tools = append(tools, t.Name)
+	listed = names(definitions)
+	if len(tools) == 0 {
+		return listed, listed, "", nil
 	}
-	return kept, tools, nil
+	return listed, tools, "", nil
 }
 
-// SetTools sets the tools of the connector named in tools, or all its tools when tools is empty, to the state.
+// SetTools keeps the state as the owner's decision about the tools of the connector named in tools, each of which its
+// server lists, or about every tool its server lists when tools is empty.
 func (m *Manager) SetTools(ctx context.Context, connector string, tools []string, state string) (string, error) {
 	return m.on(ctx, connector, func(c connectors.Connector, found bool) (string, error) {
 		switch {
@@ -389,60 +358,37 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 		case !slices.Contains(connectors.States(), connectors.State(state)):
 			return "There is no state " + state + ": a state is " + states() + ".", nil
 		}
-		kept, tools, err := m.named(ctx, c, tools)
-		if err != nil {
-			return "", err
+		listed, tools, told, err := m.chosen(ctx, c, tools)
+		if told != "" || err != nil {
+			return told, err
 		}
 		for _, name := range tools {
-			if !slices.ContainsFunc(kept, func(t connectors.Tool) bool { return t.Name == name }) {
+			if !slices.Contains(listed, name) {
 				return c.Title + " has no tool " + name + ".", nil
 			}
 		}
 		return fmt.Sprintf("%s: %s set to %s.", c.Title, toolCount(len(tools)), state),
-			m.toolStore.SetState(ctx, c, tools, connectors.State(state))
+			m.decisions.SetState(ctx, c, tools, connectors.State(state))
 	})
 }
 
-// Refresh reads the tools of the connected connector again: an unchanged tool keeps its state, a new or changed one
-// asks. One that is not connected is told with what it waits for, and its server is asked nothing.
-func (m *Manager) Refresh(ctx context.Context, connector string) (string, error) {
-	return m.on(ctx, connector, func(c connectors.Connector, found bool) (string, error) {
-		if !found {
-			return notConnected(connector), nil
-		}
-		keys, err := m.vault.keys(ctx, c)
-		if err != nil {
-			return "", err
-		}
-		if state := pending(c, keys); state != "" {
-			return c.Title + " is not refreshed: " + state + ".", nil
-		}
-		definitions, failed, err := m.definitions(ctx, c)
-		switch {
-		case err != nil:
-			return "", err
-		case failed.Occurred():
-			return c.Title + " did not answer: " + failed.Cause.Error(), nil
-		}
-		k, err := m.keepTools(ctx, c, definitions)
-		return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(k.added), names(k.changed), names(k.gone)) + leftOut(k.left).Plain(), err
-	})
-}
-
-// Remove ends the sign-in under way of the connector, and deletes its secrets, then the connector with its tools: a
-// removal that failed after the secrets is finished by the next.
+// Remove ends the sign-in under way of the connector, deletes its secrets, then the connector with the decisions about
+// its tools, and closes its held list: a removal that failed after the secrets is finished by the next.
 func (m *Manager) Remove(ctx context.Context, connector string) (string, error) {
 	return m.on(ctx, connector, func(c connectors.Connector, found bool) (string, error) {
 		if !found {
 			return notConnected(connector), nil
 		}
 		m.signIns.end(connector)
-		return c.Title + " is removed.", m.vault.remove(ctx, c)
+		err := m.vault.remove(ctx, c)
+		m.lists.drop(c.ID)
+		return c.Title + " is removed.", err
 	})
 }
 
-// List returns every connector with its tools and their states, from one read of the store, and what a connector that
-// is not connected waits for by what is kept of it: a key, the sign-in whose link is kept, or nothing.
+// List returns every connector, from one read of the store, with the tools its server lists and their states, what a
+// connector that is not connected waits for by what is kept of it: a key, the sign-in whose link is kept, or nothing;
+// and that the server of a connected one did not answer its listing.
 func (m *Manager) List(ctx context.Context) (string, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -459,9 +405,16 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		if state := pending(c, keys); state != "" {
 			line += ", " + state
 		}
+		listed, failed, err := m.listing(ctx, c)
+		switch {
+		case err != nil:
+			return "", err
+		case failed.Occurred():
+			line += ", did not answer: " + failed.Cause.Error()
+		}
 		lines = append(lines, line)
-		for _, t := range l.Tools {
-			lines = append(lines, "  "+t.Name+": "+string(t.State))
+		for _, t := range listed {
+			lines = append(lines, "  "+t.Name+": "+string(decided(l.States, t.Name)))
 		}
 	}
 	if len(lines) == 0 {
@@ -483,33 +436,4 @@ func pending(c connectors.Connector, keys map[string]string) string {
 		return "not connected"
 	}
 	return ""
-}
-
-// merged returns the tools of after to keep in place of present, each unchanged one with its present state, and the
-// names of the tools of after that present has not, of those that changed, and of the tools of present that after
-// has not.
-func merged(present, after []connectors.Tool) (tools []connectors.Tool, added, changed, gone []string) {
-	tools = slices.Clone(after)
-	for i, t := range tools {
-		j := slices.IndexFunc(present, func(p connectors.Tool) bool { return p.Name == t.Name })
-		switch {
-		case j < 0:
-			added = append(added, t.Name)
-		case unchanged(t, present[j]):
-			tools[i].State = present[j].State
-		default:
-			changed = append(changed, t.Name)
-		}
-	}
-	for _, p := range present {
-		if !slices.ContainsFunc(after, func(t connectors.Tool) bool { return t.Name == p.Name }) {
-			gone = append(gone, p.Name)
-		}
-	}
-	return tools, added, changed, gone
-}
-
-// unchanged reports whether the tools a and b have the same name, description and schema.
-func unchanged(a, b connectors.Tool) bool {
-	return a.Name == b.Name && a.Description == b.Description && bytes.Equal(a.InputSchema, b.InputSchema)
 }

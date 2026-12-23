@@ -21,7 +21,6 @@ const (
 	toolList     = managingPrefix + "_list"
 	toolConnect  = managingPrefix + "_connect"
 	toolSetTools = managingPrefix + "_set_tools"
-	toolRefresh  = managingPrefix + "_refresh"
 	toolRemove   = managingPrefix + "_remove"
 )
 
@@ -75,17 +74,10 @@ func NewProvider(manager *Manager) (tools.Provider, error) {
 		}, func(ctx context.Context, a setToolsArguments) (string, error) {
 			return manager.SetTools(ctx, a.Connector, a.Tools, a.State)
 		}), manager.setToolsCard),
-		manage(tools.Tool{
-			Name: toolRefresh,
-			Description: "Read the tools of a connected server again and tell what is new, changed and gone. A new or " +
-				"changed tool asks the owner again." + asksFirst,
-			InputSchema: connector,
-		}, func(ctx context.Context, a connectorArguments) (string, error) {
-			return manager.Refresh(ctx, a.Connector)
-		}),
 		asking(manage(tools.Tool{
-			Name:        toolRemove,
-			Description: "Remove a connected server with its tools and its key. The owner confirms it first." + asksFirst,
+			Name: toolRemove,
+			Description: "Remove a connected server with what the owner decided about its tools and its key. The owner " +
+				"confirms it first." + asksFirst,
 			InputSchema: connector,
 		}, func(ctx context.Context, a connectorArguments) (string, error) {
 			return manager.Remove(ctx, a.Connector)
@@ -93,7 +85,10 @@ func NewProvider(manager *Manager) (tools.Provider, error) {
 	}
 	return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
 		served, err := manager.served(ctx)
-		return append(slices.Clone(managing), served...), err
+		if err != nil {
+			return nil, err
+		}
+		return append(slices.Clone(managing), served...), nil
 	}), nil
 }
 
@@ -184,7 +179,7 @@ const cardLine = 200
 // serverCard returns the card of the tool t of the server of c: the connector's title, its host and the tool, then
 // the first line of the tool's description, of at most cardLine characters; the arguments are frozen as they are
 // given.
-func serverCard(c connectors.Connector, t connectors.Tool) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+func serverCard(c connectors.Connector, t connectors.Definition) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
 	return func(_ context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 		u, err := url.Parse(c.URL)
 		if err != nil {
@@ -209,16 +204,15 @@ func shortened(line string) string {
 	return string(runes[:cardLine]) + "…"
 }
 
-// unreadable reports whether schema is no JSON Schema Duq resolves: a tool with such a schema is neither kept nor
-// given to the model.
+// unreadable reports whether schema is no JSON Schema Duq resolves: a tool with such a schema is not offered.
 func unreadable(schema json.RawMessage) bool {
 	_, err := toolschema.Check(schema, nil)
 	return err != nil
 }
 
-// served returns every kept tool that is not off and whose schema Duq reads, of every connector, by the connector's
-// name and the tool's position, from one read of the store: deferred, of the group of its connector's name, and
-// called on the server of the connector it was read with.
+// served returns every tool the connected servers list that the owner did not set off, by the connector's name and the
+// server's order, the connectors from one read of the store: deferred, of the group of its connector's name, and
+// called on the server of the connector it was read with. A server that failed its listing has no tool in it.
 func (m *Manager) served(ctx context.Context) ([]tools.Tool, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -227,15 +221,20 @@ func (m *Manager) served(ctx context.Context) ([]tools.Tool, error) {
 	var out []tools.Tool
 	for _, l := range list {
 		c := l.Connector
-		for _, t := range l.Tools {
-			if t.State == connectors.Off || unreadable(t.InputSchema) {
+		listed, _, err := m.listing(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range listed {
+			runs := decided(l.States, t.Name)
+			if runs == connectors.Off {
 				continue
 			}
 			out = append(out, tools.Tool{
-				Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: t.State == connectors.Asks,
+				Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: runs == connectors.Asks,
 				Card: serverCard(c, t), Deferred: true, Group: c.Name,
 				Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
-					return m.call(ctx, c, t, arguments)
+					return m.call(ctx, c, t.Name, arguments)
 				},
 			})
 		}
@@ -278,18 +277,18 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 	return card, frozen, "", err
 }
 
-// setToolsCard returns the line of what the call sets as the card, and the arguments with the names of every tool of
-// the connector when they name none.
+// setToolsCard returns the line of what the call sets as the card, and the arguments with the names of every tool the
+// server of the connector lists when they name none; or refuses the call of a server that failed its listing.
 func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ json.RawMessage) (string, json.RawMessage, string, error) {
 	var card string
 	told, err := m.on(ctx, args.Connector, func(c connectors.Connector, found bool) (string, error) {
 		if !found {
 			return notConnected(args.Connector), nil
 		}
-		_, named, err := m.named(ctx, c, args.Tools)
-		args.Tools = named
-		card = "Set " + toolCount(len(named)) + " of " + c.Title + " to " + args.State
-		return "", err
+		_, chose, told, err := m.chosen(ctx, c, args.Tools)
+		args.Tools = chose
+		card = "Set " + toolCount(len(chose)) + " of " + c.Title + " to " + args.State
+		return told, err
 	})
 	if told != "" || err != nil {
 		return "", nil, told, err
@@ -310,12 +309,12 @@ func (m *Manager) removeCard(ctx context.Context, args connectorArguments, argum
 // call calls the tool of the server of the connector with the arguments; a server that fails, or asks for a sign-in
 // again, is an error result, and so are connectors.ErrSignedOut, which the port returns in the chain of its error, and
 // a sign-in that found the connector gone; any other error is the core's.
-func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool connectors.Tool, arguments json.RawMessage) (tools.Result, error) {
+func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool string, arguments json.RawMessage) (tools.Result, error) {
 	server, err := m.vault.server(ctx, connector)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	res, failed, err := m.client.Call(ctx, server, tool.Name, arguments)
+	res, failed, err := m.client.Call(ctx, server, tool, arguments)
 	switch {
 	case errors.Is(err, connectors.ErrSignedOut):
 		return tools.Result{Content: connector.Title + " did not answer: " + connectors.ErrSignedOut.Error(), IsError: true}, nil

@@ -71,8 +71,8 @@ func TestPipelineTheCallbackFinishesTheConnection(t *testing.T) {
 		if told, want := <-f.notices, `"srv.test" is connected as "srv-test" with 1 tool: "find".`+"\nEvery tool asks the owner before it runs."; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
 		}
-		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
-			t.Errorf("the states of the tools of srv-test are %v; want %v", got, want)
+		if c, got := f.kept(t, "srv-test"), f.states(t, "srv-test"); !c.Connected || len(got) != 0 {
+			t.Errorf("the connector is %+v with the decisions %v; want it connected, with none", c, got)
 		}
 		if grant, err := f.secrets.Get(t.Context(), f.oauth(t, "srv-test")); err != nil || grant != `{"code":"code"}` {
 			t.Errorf("Get(%q) of the secrets = %q, %v; want the grant %q of the sign-in, nil", "oauth/srv-test", grant, err, `{"code":"code"}`)
@@ -213,7 +213,7 @@ func TestPipelineADescriptionLongerThanTheLimitIsCutAndSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		m := f.built(t, f.store, f.secrets, 200, 150)
+		m := f.built(t, f.store, f.secrets, 150)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -251,14 +251,14 @@ func TestPipelineTheNamesOfASignedInServerAreQuotedInTheNotice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find", "search"), Failure: refused})
-		m := f.built(t, f.store, f.secrets, 1, 16384)
+		m := f.built(t, f.store, f.secrets, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
 		f.code()
 
-		want := `"srv.test" is connected as "srv-test" with 1 tool: "find".` + "\n" + `Left out: "search"` + "\n" +
+		want := `"srv.test" is connected as "srv-test" with 2 tools: "find, search".` + "\n" +
 			"Every tool asks the owner before it runs."
 		if told := <-f.notices; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
@@ -273,7 +273,7 @@ func TestPipelineTheNoticeOfASuccessIsBoundedAsARefusalIs(t *testing.T) {
 		f.servers.Serve(signing, connectorstest.Server{
 			Tools: definitions("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"), Failure: refused,
 		})
-		m := f.built(t, f.store, f.secrets, 200, 140)
+		m := f.built(t, f.store, f.secrets, 140)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -295,13 +295,13 @@ func TestPipelineASignInThatEndsAsTheCoreStopsIsStillNotified(t *testing.T) {
 		f.signingServer()
 		var stopped error
 		m := manager.New(manager.Dependencies{
-			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
+			Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
 			Notify: func(ctx context.Context, text string) {
 				f.stop()
 				stopped = ctx.Err()
 				f.notices <- text
 			},
-		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -352,7 +352,7 @@ func TestPipelineARemovedConnectorEndsItsSignInSilentlyAndKeepsNoToken(t *testin
 		f := newFixture(t)
 		f.signingServer()
 		removals := &atomic.Int32{}
-		m := f.built(t, countedRemove{Store: f.store, removals: removals}, f.secrets, 200, 16384)
+		m := f.built(t, countedRemove{Store: f.store, removals: removals}, f.secrets, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil {
 			t.Fatalf("Connect(%q) = %q, %v; want no error", signing, got, err)
 		}
@@ -401,7 +401,7 @@ func TestPipelineTheCoresStopWaitsForASignInUnderWay(t *testing.T) {
 		f.signingServer()
 		release, closed := make(chan struct{}), make(chan struct{})
 		f.reach = lingering{Servers: f.servers, release: release}
-		m := f.built(t, f.store, f.secrets, 200, 16384)
+		m := f.built(t, f.store, f.secrets, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -466,9 +466,14 @@ func TestTheKeptSignInGoesWithEveryCall(t *testing.T) {
 	if err != nil {
 		t.Errorf("Call(%q, {}) = %+v, %v; want no error", "srv_find", got, err)
 	}
-	if asked := f.servers.Requests("https://srv.test/mcp"); len(asked) != 1 || asked[0].Server.OAuth == nil ||
-		string(asked[0].Server.OAuth.Grant) != `{"code":"kept"}` || asked[0].Server.OAuth.Client.ClientID != hubURL+"/oauth/client.json" {
-		t.Errorf("the server was asked %+v; want one call with the kept grant %s and the client %s", asked, `{"code":"kept"}`, hubURL+"/oauth/client.json")
+	asked := f.servers.Requests("https://srv.test/mcp")
+	for _, r := range asked {
+		if r.Server.OAuth == nil || string(r.Server.OAuth.Grant) != `{"code":"kept"}` || r.Server.OAuth.Client.ClientID != hubURL+"/oauth/client.json" {
+			t.Errorf("the server was asked %+v; want the kept grant %s and the client %s", r, `{"code":"kept"}`, hubURL+"/oauth/client.json")
+		}
+	}
+	if len(asked) != 2 || asked[1].Tool != "find" {
+		t.Errorf("the server was asked %+v; want its list and one call", asked)
 	}
 }
 
@@ -634,11 +639,13 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.signingServer()
 		f.keep(t, "srv", connectors.Free, "find")
 		f.grant(t, `{"code":"old"}`)
+		p := provider(t, f.manager)
+		served(t, p)
+		f.signingServer()
 
-		got, err := provider(t, f.manager).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
+		got, err := p.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 		want := tools.Result{Content: "Title of srv asks for a sign-in again. The owner opens: " + signing + "/authorize?state=1", IsError: true}
 		if err != nil || got != want {
@@ -755,7 +762,7 @@ func TestPipelineAFinishedSignInIsOneSecretUnderTheConnectorsName(t *testing.T) 
 		f.signingServer()
 		var mu sync.Mutex
 		var names []string
-		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &names}, 200, 16384)
+		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &names}, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -813,7 +820,7 @@ func TestPipelineAStoreThatFailsWhileAFailedConnectionIsUndoneIsTheRequestsError
 		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
 		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
 
-		got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 200, 16384).Connect(t.Context(), signing)
+		got, err := f.built(t, f.store, brokenSecrets{Memory: f.secrets, del: true}, 16384).Connect(t.Context(), signing)
 
 		if !errors.Is(err, errBroken) || strings.HasPrefix(got, "srv.test did not sign in: ") {
 			t.Errorf("Connect(%q) over secrets whose Delete fails = %q, %v; want %v and no text that begins %q", signing, got, err, errBroken, "srv.test did not sign in: ")
@@ -841,7 +848,7 @@ func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.
 		f := newFixture(t)
 		f.signingServer()
 		f.add(t, connectors.Connector{Name: "srv-test", Title: "srv.test", URL: signing, Transport: connectors.StreamableHTTP})
-		m := f.built(t, f.store, readsFailOnceAsked{Memory: f.secrets, servers: f.servers, address: signing}, 200, 16384)
+		m := f.built(t, f.store, readsFailOnceAsked{Memory: f.secrets, servers: f.servers, address: signing}, 16384)
 
 		got, err := m.Connect(t.Context(), signing)
 		synctest.Wait()
@@ -860,12 +867,12 @@ func TestPipelineAStoreThatFailsBeforeASignInsLinkIsTheRequestsError(t *testing.
 	})
 }
 
-// brokenReplace is the store of connectors in memory whose ReplaceTools fails.
-type brokenReplace struct {
+// brokenConnected is the store of connectors in memory that fails to mark a connector connected.
+type brokenConnected struct {
 	*connectorstest.Store
 }
 
-func (brokenReplace) ReplaceTools(context.Context, connectors.Connector, func([]connectors.Tool) []connectors.Tool) error {
+func (brokenConnected) SetConnected(context.Context, connectors.Connector) error {
 	return errBroken
 }
 
@@ -874,7 +881,7 @@ func TestPipelineAStoreThatFailsAtTheEndOfASignInKeepsTheConnectorAndItsGrant(t 
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.signingServer()
-		m := f.built(t, brokenReplace{Store: f.store}, f.secrets, 200, 16384)
+		m := f.built(t, brokenConnected{Store: f.store}, f.secrets, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
@@ -903,16 +910,17 @@ func (s linkless) SignIn(context.Context, connectors.Server, connectors.Fetch) (
 	return s.tools, connectors.Failure{}, nil
 }
 
-// slowReplace is the store of connectors in memory that keeps the tools only after the sign-ins' start has passed.
-type slowReplace struct {
+// slowConnected is the store of connectors in memory that marks a connector connected only after the sign-ins' start
+// has passed.
+type slowConnected struct {
 	*connectorstest.Store
 }
 
-func (s slowReplace) ReplaceTools(ctx context.Context, c connectors.Connector, replace func([]connectors.Tool) []connectors.Tool) error {
+func (s slowConnected) SetConnected(ctx context.Context, c connectors.Connector) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	<-wait.Done()
-	return s.Store.ReplaceTools(ctx, c, replace)
+	return s.Store.SetConnected(ctx, c)
 }
 
 func TestPipelineASignInThatEndsWellIsToldAsTheConnectionWhateverItsStartTook(t *testing.T) {
@@ -922,13 +930,13 @@ func TestPipelineASignInThatEndsWellIsToldAsTheConnectionWhateverItsStartTook(t 
 		f.servers.Serve(signing, connectorstest.Server{Failure: refused})
 		f.reach = linkless{Servers: f.servers, tools: definitions("find")}
 
-		got, err := f.built(t, slowReplace{Store: f.store}, f.secrets, 200, 16384).Connect(t.Context(), signing)
+		got, err := f.built(t, slowConnected{Store: f.store}, f.secrets, 16384).Connect(t.Context(), signing)
 
 		if want := "srv.test is connected as srv-test with 1 tool: find.\nEvery tool asks the owner before it runs."; err != nil || got != want {
 			t.Errorf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, want)
 		}
-		if got, want := f.states(t, "srv-test"), map[string]connectors.State{"find": connectors.Asks}; !reflect.DeepEqual(got, want) {
-			t.Errorf("the states of the tools of srv-test are %v; want %v", got, want)
+		if c, got := f.kept(t, "srv-test"), f.states(t, "srv-test"); !c.Connected || len(got) != 0 {
+			t.Errorf("the connector is %+v with the decisions %v; want it connected, with none", c, got)
 		}
 	})
 }
@@ -953,9 +961,9 @@ func TestPipelineTheLinkWaitsForTheHub(t *testing.T) {
 		f.signingServer()
 		held := heldReturn{Return: f.ret, answer: make(chan struct{}), state: make(chan string, 1)}
 		m := manager.New(manager.Dependencies{
-			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
+			Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
 			Return: held, Notify: func(_ context.Context, text string) { f.notices <- text },
-		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
 		var got string
 		connected := make(chan struct{})
 		go func() {
@@ -1115,9 +1123,9 @@ func TestPipelineTwoSignInsOfOneServerBegunAtOnceGiveOneLink(t *testing.T) {
 		f.signingServer()
 		held := heldReturn{Return: f.ret, answer: make(chan struct{}), state: make(chan string, 2)}
 		m := manager.New(manager.Dependencies{
-			Store: f.store, ToolStore: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
+			Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns,
 			Return: held, Notify: func(_ context.Context, text string) { f.notices <- text },
-		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Tools: 200, Text: 16384})
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
 		first, second := connecting(t.Context(), m, signing), connecting(t.Context(), m, signing)
 		states := []string{<-held.state, <-held.state}
 
@@ -1186,7 +1194,7 @@ func TestPipelineALinkGivenInTimeIsKeptAndGivenWhateverTheStoreTakes(t *testing.
 		f.signingServer()
 		ended := errors.New("the store was not asked")
 
-		got, err := f.built(t, slowLink{Store: f.store, ended: &ended}, f.secrets, 200, 16384).Connect(t.Context(), signing)
+		got, err := f.built(t, slowLink{Store: f.store, ended: &ended}, f.secrets, 16384).Connect(t.Context(), signing)
 
 		if err != nil || got != asking || ended != nil {
 			t.Errorf("Connect(%q) = %q, %v, and the store's context ended with %v; want %q, nil and a context that had not ended",
@@ -1230,7 +1238,7 @@ func TestPipelineALinkGivenAfterTheStartLimitIsNotKept(t *testing.T) {
 		f.reach = late{Servers: f.servers}
 		asked := 0
 
-		got, err := f.built(t, countedLinks{Store: f.store, asked: &asked}, f.secrets, 200, 16384).Connect(t.Context(), signing)
+		got, err := f.built(t, countedLinks{Store: f.store, asked: &asked}, f.secrets, 16384).Connect(t.Context(), signing)
 
 		if want := "srv.test did not sign in: its sign-in did not start in time"; err != nil || got != want || asked != 0 {
 			t.Errorf("Connect(%q) = %q, %v, and the store was asked to keep %d links; want %q, nil and none", signing, got, err, asked, want)
