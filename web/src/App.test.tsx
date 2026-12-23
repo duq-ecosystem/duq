@@ -1,0 +1,264 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, fireEvent, waitFor, cleanup } from '@testing-library/preact';
+import { createRouterTransport } from '@connectrpc/connect';
+import { ClientService } from './gen/duq/client/v1/client_pb';
+import { App } from './App';
+import { authInterceptor } from './api';
+import type { TelegramWebApp } from './telegram';
+
+function setupTelegram(initData = 'd') {
+  let mainClick: (() => void) | undefined;
+  let backClick: (() => void) | undefined;
+  const events: Record<string, Array<() => void>> = {};
+  const confirmQueue: boolean[] = [];
+
+  const tg: TelegramWebApp = {
+    initData,
+    ready: vi.fn(),
+    expand: vi.fn(),
+    MainButton: {
+      setText: vi.fn(),
+      show: vi.fn(),
+      hide: vi.fn(),
+      onClick: vi.fn((cb) => {
+        mainClick = cb;
+      }),
+      offClick: vi.fn((cb) => {
+        if (mainClick === cb) mainClick = undefined;
+      }),
+    },
+    BackButton: {
+      show: vi.fn(),
+      hide: vi.fn(),
+      onClick: vi.fn((cb) => {
+        backClick = cb;
+      }),
+      offClick: vi.fn((cb) => {
+        if (backClick === cb) backClick = undefined;
+      }),
+    },
+    showConfirm: vi.fn((_msg, cb) => {
+      cb(confirmQueue.shift() ?? false);
+    }),
+    showAlert: vi.fn(),
+    openLink: vi.fn(),
+    onEvent: vi.fn((name, cb) => {
+      events[name] = events[name] ?? [];
+      events[name].push(cb);
+    }),
+    offEvent: vi.fn((name, cb) => {
+      events[name] = (events[name] ?? []).filter((f) => f !== cb);
+    }),
+  };
+  window.Telegram = { WebApp: tg };
+
+  return {
+    tg,
+    pressMain: () => mainClick?.(),
+    pressBack: () => backClick?.(),
+    emit: (name: string) => events[name]?.forEach((cb) => cb()),
+    pushConfirm: (...answers: boolean[]) => confirmQueue.push(...answers),
+  };
+}
+
+describe('Mini App', () => {
+  beforeEach(() => {
+    cleanup();
+    window.location.hash = '#/';
+  });
+
+  it('carries launch data on every call', async () => {
+    setupTelegram('d');
+    const authHeaders: string[] = [];
+    const base = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+      });
+    });
+    const transport: typeof base = {
+      ...base,
+      unary: async (method, signal, timeoutMs, header, message, options) => {
+        const h = new Headers(header);
+        authHeaders.push(h.get('Authorization') ?? '');
+        return base.unary(method, signal, timeoutMs, h, message, options);
+      },
+    };
+    // Wrap with authInterceptor via makeTransport logic: test authInterceptor directly with router.
+    const wrapped: typeof base = {
+      ...base,
+      unary: (method, signal, timeoutMs, header, message, options) =>
+        authInterceptor()(async (req) => {
+          authHeaders.push(req.header.get('Authorization') ?? '');
+          return base.unary(method, signal, timeoutMs, req.header, message, options);
+        })({
+          stream: false,
+          service: method.parent,
+          method,
+          url: '/',
+          init: {},
+          signal: signal ?? new AbortController().signal,
+          header: new Headers(header),
+          contextValues: options?.contextValues ?? ({} as never),
+          message: message as never,
+        }),
+    };
+
+    render(<App transport={wrapped} />);
+    await waitFor(() => expect(authHeaders).toContain('tma d'));
+  });
+
+  it('calls SetTools when switching a tool state', async () => {
+    setupTelegram();
+    window.location.hash = '#/connectors/srv';
+    const setCalls: Array<{ connector: string; tools: string[]; state: string }> = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [
+            {
+              name: 'srv',
+              title: 'Srv',
+              place: 'https://srv.test/mcp',
+              state: 'connected',
+              tools: [{ name: 'x', state: 'asks' }],
+            },
+          ],
+        }),
+        setTools: (req) => {
+          setCalls.push({ connector: req.connector, tools: req.tools, state: req.state });
+          return { connector: { name: 'srv', title: 'Srv' } };
+        },
+      });
+    });
+
+    const { getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('x')).toBeTruthy());
+    fireEvent.click(getByText('free'));
+    await waitFor(() => expect(setCalls).toEqual([{ connector: 'srv', tools: ['x'], state: 'free' }]));
+    expect(getByText('free').className).toContain('active');
+  });
+
+  it('asks confirmation before removing', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/connectors/srv';
+    let removed = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [{ name: 'srv', title: 'Srv', place: 'https://srv.test/mcp', state: 'connected' }],
+        }),
+        removeConnector: () => {
+          removed++;
+          return { connector: { name: 'srv' } };
+        },
+      });
+    });
+
+    const { getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Remove')).toBeTruthy());
+
+    mock.pushConfirm(false, true);
+    fireEvent.click(getByText('Remove'));
+    expect(removed).toBe(0);
+
+    fireEvent.click(getByText('Remove'));
+    await waitFor(() => expect(removed).toBe(1));
+    expect(window.location.hash).toBe('#/');
+  });
+
+  it('labels unshipped catalogue servers', async () => {
+    setupTelegram();
+    window.location.hash = '#/add';
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        searchConnectors: () => ({
+          offers: [
+            { name: 'context7', title: 'Context7', description: 'Docs', checked: true },
+            { name: 'io.example/docs', title: 'Example Docs', description: 'External', checked: false },
+          ],
+        }),
+      });
+    });
+
+    const { getByText, queryAllByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Example Docs')).toBeTruthy());
+    expect(queryAllByText('Not checked by Duq')).toHaveLength(1);
+  });
+
+  it('sends key via GiveKey and empties the field', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/connectors/srv';
+    const keys: Array<{ connector: string; key: string }> = [];
+    let state = 'waits for a key';
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [{ name: 'srv', title: 'Srv', place: 'https://srv.test/mcp', state, asks: 'API key' }],
+        }),
+        giveKey: (req) => {
+          keys.push({ connector: req.connector, key: req.key });
+          state = 'connected';
+          return { outcome: { connector: { name: 'srv' }, state: 'connected' } };
+        },
+      });
+    });
+
+    const { getByLabelText } = render(<App transport={transport} />);
+    const input = await waitFor(() => getByLabelText('Key') as HTMLInputElement);
+    fireEvent.input(input, { target: { value: 'abc' } });
+    mock.pressMain();
+    await waitFor(() => expect(keys).toEqual([{ connector: 'srv', key: 'abc' }]));
+    expect(input.value).toBe('');
+  });
+
+  it('re-reads connector on activated event after Sign in', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/connectors/srv';
+    let listCalls = 0;
+    let state = 'waits for a sign-in';
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => {
+          listCalls++;
+          return {
+            connectors: [
+              { name: 'srv', title: 'Srv', place: 'https://srv.test/mcp', state, asks: 'https://as.test/auth' },
+            ],
+          };
+        },
+      });
+    });
+
+    const { getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(mock.tg.MainButton.show).toHaveBeenCalled());
+    mock.pressMain();
+    expect(mock.tg.openLink).toHaveBeenCalledWith('https://as.test/auth');
+    await waitFor(() => expect(mock.tg.onEvent).toHaveBeenCalledWith('activated', expect.any(Function)));
+
+    state = 'connected';
+    mock.emit('activated');
+    await waitFor(() => expect(listCalls).toBe(2));
+    await waitFor(() => expect(getByText('connected')).toBeTruthy());
+  });
+
+  it('switches engine after confirmation', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/engine';
+    const switched: string[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        getEngine: () => ({ current: 'native', names: ['native', 'claude'] }),
+        switchEngine: (req) => {
+          switched.push(req.name);
+          return {};
+        },
+      });
+    });
+
+    const { getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('claude')).toBeTruthy());
+    mock.pushConfirm(true);
+    fireEvent.click(getByText('claude'));
+    await waitFor(() => expect(switched).toEqual(['claude']));
+  });
+});

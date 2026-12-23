@@ -2,14 +2,14 @@
 
 ### Requirement: Every client works through one interface
 
-The core SHALL serve `ClientService` of `proto/duq/client/v1` on the handler of its hub link, and it SHALL be the
+The core SHALL serve `ClientService` of `proto/duq/client/v1` on its HTTPS client listener, and it SHALL be the
 only way a client reaches the core. Each of its methods SHALL call the same action a chat command and a model's
 tool call: listing, searching, connecting, giving a key, setting tools' states, refreshing and removing connectors,
 showing and switching the engine.
 
 #### Scenario: A client lists what the chat lists
 - **GIVEN** the production installation with a connected server
-- **WHEN** `ListConnectors` is called at the installation's client origin with the owner's launch data, and the
+- **WHEN** `ListConnectors` is called at `DUQ_CLIENT_ORIGIN` with the owner's launch data, and the
   owner sends `/connectors`
 - **THEN** both name the same servers, tools and states
 
@@ -51,7 +51,7 @@ installation's: the bot's token SHALL NOT leave it.
 
 #### Scenario: A stranger's client gets nothing
 - **GIVEN** the production installation
-- **WHEN** `ListConnectors` is called at the installation's client origin from another machine without launch data
+- **WHEN** `ListConnectors` is called at `DUQ_CLIENT_ORIGIN` from another machine without launch data
 - **THEN** the answer is `unauthenticated`
 
 #### Scenario: Pipeline: The launch data decides
@@ -60,86 +60,48 @@ installation's: the bot's token SHALL NOT leave it.
 - **WHEN** a method is called with each
 - **THEN** the first is answered, and the other three are `unauthenticated` with no action called
 
-### Requirement: The installation holds its link to the hub
+### Requirement: The installation serves its client over direct HTTPS
 
-At its start the core SHALL dial `<DUQ_HUB_URL>/link` as a WebSocket through its transport of the outside, with
-`Authorization: Bearer <the key of hub/link>`, and serve HTTP/2 over it: `ClientService` and the client's page. It
-SHALL open the link again after each end, after the pause of the node's tunnel, and SHALL listen on no port for
-it. A refusal of the key, 401, SHALL stop the core and name the status.
+The core SHALL serve `ClientService` and the client's page over TLS on `DUQ_CLIENT_ADDR` using Let's Encrypt
+TLS-ALPN-01 (`certmagic`), storing certificates in `DUQ_CLIENT_CERT_DIR`. When `DUQ_CLIENT_ORIGIN` has an IP
+address host, it SHALL request the `shortlived` ACME profile; when it has a domain name host, it SHALL use the
+default profile.
 
-#### Scenario: The client is reached with no port open
-- **GIVEN** the production installation, whose machine has no inbound port open to the internet
+#### Scenario: The client is reached over HTTPS by IP without a domain
+- **GIVEN** the production installation with `DUQ_CLIENT_ORIGIN=https://<server-ip>` and `DUQ_CLIENT_PORT=443`
 - **WHEN** the owner opens the client from the chat
-- **THEN** the client lists the connected servers
+- **THEN** the client connects over valid HTTPS and lists the connected servers
 
-#### Scenario: Pipeline: The link serves the interface over HTTP/2
-- **GIVEN** a hub of the test that accepts the WebSocket and speaks HTTP/2 as its client over it
-- **WHEN** the core's link dials it, and the hub sends `ListConnectors` with the owner's launch data
-- **THEN** the dial carries `Authorization: Bearer <key>`, and the answer is the list of the connectors
-
-#### Scenario: Pipeline: A link that ended is opened again
-- **GIVEN** a link held by a hub of the test, on the fake clock
-- **WHEN** the hub closes it
-- **THEN** the core dials again after the first pause of the node's tunnel
-
-#### Scenario: Pipeline: A key the hub refuses stops the core
-- **GIVEN** a hub of the test that answers the dial 401
-- **WHEN** the core starts
-- **THEN** the start fails, and its error names the hub's status 401
-
-### Requirement: The link id is derived from the installation's key
-
-The core SHALL keep 32 random bytes in the secret `hub/link`, made at its first start when the store holds none.
-The link id SHALL be the first 26 characters of the lower-case base32, without padding, of the key's SHA-256, and
-the client origin `https://<link id>.<host of DUQ_HUB_URL>`. No table SHALL be kept for it, here or at the hub.
-
-#### Scenario: Pipeline: The id is the key's
-- **GIVEN** the key of 32 zero bytes and `DUQ_HUB_URL` equal to `https://duq.example`
-- **WHEN** the client origin is made
-- **THEN** it is `https://<the first 26 characters of the lower-case base32 of SHA-256 of the key>.duq.example`
-
-#### Scenario: Pipeline: The key is made once
-- **GIVEN** a store of secrets without `hub/link`
-- **WHEN** the core starts twice
-- **THEN** the store holds one `hub/link` of 32 bytes, and both starts make the same client origin
-
-### Requirement: What the core expects of the hub for the client
-
-The core SHALL expect the hub to answer the dial of `/link` with a WebSocket upgrade, 401 for a key that is not 32
-bytes and 409 for an id whose link is held; to be the HTTP/2 client over the WebSocket's binary messages; and to
-forward every request of the client origin over that link with its method, path, query, headers and body
-untouched, keeping nothing of it.
-
-#### Scenario: Pipeline: The launch data reaches the installation untouched
-- **GIVEN** a hub of the test that forwards a request of the client origin with `Authorization: tma d`
-- **WHEN** the link's handler receives it
-- **THEN** its `Authorization` is `tma d`, and its path and body are those the hub was sent
+#### Scenario: Pipeline: IP hosts select the shortlived ACME profile
+- **WHEN** the ACME profile is chosen for an IPv4 address, an IPv6 address, and a domain name
+- **THEN** the IPv4 and IPv6 addresses return `shortlived`, and the domain name returns empty
 
 ### Requirement: Duq shows the owner where to act in the client
 
 When a connection outside the client stops at a key or begins a sign-in, Duq SHALL send the owner a message with the
-button `Open Duq` that opens the client origin at `/#/connectors/<name>`. For a key it SHALL tell the model only
+button `Open Duq` that opens `DUQ_CLIENT_ORIGIN` at `/#/connectors/<name>`. For a key it SHALL tell the model only
 that the owner was shown where to give it.
 
 #### Scenario: Pipeline: The button opens the server in the client
-- **GIVEN** the client origin `https://abc.duq.example`
+- **GIVEN** `DUQ_CLIENT_ORIGIN` equal to `https://203.0.113.10`
 - **WHEN** the model connects the server `srv`, which needs a key
 - **THEN** the owner is sent `<title> needs a key: <description>` with the button `Open Duq` that opens
-  `https://abc.duq.example/#/connectors/srv`
+  `https://203.0.113.10/#/connectors/srv`
 - **AND** the tool's result is `<title> needs a key. Duq showed the owner where to give it.`
 
 #### Scenario: Pipeline: A sign-in is shown with the button
-- **GIVEN** the client origin `https://abc.duq.example` and a server `srv` that answers 401
+- **GIVEN** `DUQ_CLIENT_ORIGIN` equal to `https://203.0.113.10` and a server `srv` that answers 401
 - **WHEN** the model connects it
 - **THEN** the owner is sent `<title> asks for a sign-in.` with the button `Open Duq` that opens
-  `https://abc.duq.example/#/connectors/srv`
+  `https://203.0.113.10/#/connectors/srv`
 
 ### Requirement: The configuration of client-interface
 
-The core SHALL read `DUQ_CLIENT_LAUNCH_AGE`, in seconds above zero, the oldest launch data it answers, and
-`DUQ_HUB_URL` as `sign-in-return` states it. `DUQ_CLIENT_LAUNCH_AGE` has no default in code: the core SHALL NOT
-start without it or with a refused value, and its error SHALL name the variable.
+The core SHALL read `DUQ_CLIENT_ORIGIN` (`https://<host>` without a path), `DUQ_CLIENT_ADDR`,
+`DUQ_CLIENT_CERT_DIR` (absolute path), and `DUQ_CLIENT_LAUNCH_AGE` (seconds above zero) with no defaults in code;
+missing or refused values SHALL stop the core with an error naming the variable.
 
-#### Scenario: Pipeline: A wrong age of the launch data stops the core
-- **WHEN** the core is started without `DUQ_CLIENT_LAUNCH_AGE`, and with it equal to `0`
+#### Scenario: Pipeline: Wrong client configuration stops the core
+- **WHEN** the core is started without `DUQ_CLIENT_LAUNCH_AGE`, with it equal to `0`, without `DUQ_CLIENT_ORIGIN`,
+  with `http://` in `DUQ_CLIENT_ORIGIN`, without `DUQ_CLIENT_ADDR`, or without `DUQ_CLIENT_CERT_DIR`
 - **THEN** each start fails, and its error names the variable

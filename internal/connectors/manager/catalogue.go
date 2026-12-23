@@ -35,32 +35,33 @@ func (c *catalogue) checked(address string) bool {
 	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.URL == address })
 }
 
-// search returns the lines of the servers of the registry whose name has the query, each with its marks, the
-// package Duq runs, that it needs a key and that it is not checked, after the line of a registry that did not answer.
-func (c *catalogue) search(ctx context.Context, query string) []string {
-	var lines []string
+// search returns the servers of the registry whose name has the query, and any registry error warning.
+func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Offer, string) {
+	var warning string
 	entries, err := c.registry.Search(ctx, query)
 	if err != nil {
-		lines = append(lines, "The registry did not answer: "+err.Error())
+		warning = "The registry did not answer: " + err.Error()
 	}
+	var offers []connectors.Offer
 	for _, e := range entries {
 		s, ok := served(e)
 		if !ok {
 			continue
 		}
-		var marks []string
+		var pkg string
 		if s.Package != nil {
-			marks = append(marks, place(s))
+			pkg = place(s)
 		}
-		if len(asked(s.Headers)) > 0 {
-			marks = append(marks, "needs a key")
-		}
-		if !c.checked(s.URL) {
-			marks = append(marks, unchecked)
-		}
-		lines = append(lines, serverLine(e.Name, title(e), e.Description, marks...))
+		offers = append(offers, connectors.Offer{
+			Name:        e.Name,
+			Title:       title(e),
+			Description: e.Description,
+			Package:     pkg,
+			NeedsKey:    len(asked(s.Headers)) > 0,
+			Checked:     c.checked(s.URL),
+		})
 	}
-	return lines
+	return offers, warning
 }
 
 // served returns the connector, without a name, of the server of the registry entry e as Duq reaches it: by the

@@ -11,13 +11,19 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc/test/bufconn"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
+	"github.com/duq-ecosystem/duq/internal/environment"
+	"github.com/duq-ecosystem/duq/internal/identity"
+	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/programs"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 // idle is a listener in memory nobody connects to: Accept waits until the test breaks it or it is closed.
@@ -67,6 +73,9 @@ func serving(t *testing.T) *served {
 	listeners <- s.http
 	listeners <- s.nodes
 	s.open.listen = func(context.Context, string) (net.Listener, error) { return <-listeners, nil }
+	s.open.clientTLS = func(context.Context, string, string, string) (net.Listener, error) {
+		return &idle{broken: make(chan error, 1), closed: make(chan struct{})}, nil
+	}
 	s.open.serviceDial = func(context.Context, string) (net.Conn, error) { return nil, errors.New("no engine") }
 	inMemory := s.open.database
 	s.open.database = func(ctx context.Context, dsn, key string) (database, error) {
@@ -263,4 +272,119 @@ func TestPipelineANodeListenerThatCannotBeOpenedClosesTheHTTPListener(t *testing
 	default:
 		t.Error("the listener of HTTP is open after the refusal of the second; want it closed")
 	}
+}
+
+type clientButtonChannel struct {
+	*channeltest.Channel
+	sent []string
+	err  error
+}
+
+func (c *clientButtonChannel) SendClient(_ context.Context, addr, text, label, url string) error {
+	c.sent = append(c.sent, addr+"|"+text+"|"+label+"|"+url)
+	return c.err
+}
+
+func (c *clientButtonChannel) SetClient(context.Context, string, string, string) error {
+	return nil
+}
+
+func TestLaunchValidator(t *testing.T) {
+	t.Parallel()
+	sec := secretstest.New()
+	id := identitytest.New()
+	cfg := setup{
+		channel: "tg",
+		channels: map[string]channeladapter.Adapter{
+			"tg": {
+				ValidateLaunch: func(raw, cred string, _ time.Duration) (string, error) {
+					if raw == "good" && cred == "bot-tok" {
+						return "ext-1", nil
+					}
+					if raw == "other" {
+						return "ext-2", nil
+					}
+					return "", errors.New("bad signature")
+				},
+			},
+		},
+	}
+	cfg.ClientLaunchAge = environment.Seconds{Positive: 60}
+	db := database{secrets: sec, identity: id}
+
+	// Missing credential in secrets fails validation.
+	v, err := launchValidator(t.Context(), cfg, db)
+	if err != nil {
+		t.Fatalf("launchValidator(no cred): %v", err)
+	}
+	if err := v(t.Context(), "tma good"); err == nil {
+		t.Fatal("expected error when credential is absent")
+	}
+
+	if err := sec.Put(t.Context(), secrets.Channel("tg"), "bot-tok"); err != nil {
+		t.Fatal(err)
+	}
+	v, err = launchValidator(t.Context(), cfg, db)
+	if err != nil {
+		t.Fatalf("launchValidator: %v", err)
+	}
+	if err := v(t.Context(), "bearer good"); err == nil {
+		t.Fatal("expected error without tma prefix")
+	}
+	if err := v(t.Context(), "tma bad"); err == nil {
+		t.Fatal("expected error on bad signature")
+	}
+	if err := v(t.Context(), "tma good"); err == nil {
+		t.Fatal("expected error when owner does not exist")
+	}
+
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "tg", ExternalID: "ext-1", Address: "chat-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v(t.Context(), "tma other"); err == nil {
+		t.Fatal("expected error for non-owner external ID")
+	}
+	if err := v(t.Context(), "tma good"); err != nil {
+		t.Fatalf("valid owner launch rejected: %v", err)
+	}
+}
+
+func TestClientButtonSender(t *testing.T) {
+	t.Parallel()
+	plain := channeltest.New("tg")
+	id := identitytest.New()
+	if fn := clientButtonSender(plain, "tg", id, "https://duq.example", slog.Default()); fn != nil {
+		t.Fatal("expected nil sender for channel without Clients")
+	}
+
+	ch := &clientButtonChannel{Channel: plain}
+	fn := clientButtonSender(ch, "tg", id, "https://duq.example", slog.New(slog.DiscardHandler))
+	if fn == nil {
+		t.Fatal("expected non-nil sender")
+	}
+	// No owner yet: no send.
+	fn(t.Context(), "hi", "Open", "/#/add")
+	if len(ch.sent) != 0 {
+		t.Fatalf("sent without owner: %v", ch.sent)
+	}
+	// Owner paired on a different channel: no send.
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "other", ExternalID: "1", Address: "a1"}); err != nil {
+		t.Fatal(err)
+	}
+	fn(t.Context(), "hi", "Open", "/#/add")
+	if len(ch.sent) != 0 {
+		t.Fatalf("sent for wrong channel: %v", ch.sent)
+	}
+	// Owner account on tg: sends and handles error.
+	id2 := identitytest.New()
+	if err := id2.PairOwner(t.Context(), identity.Account{Channel: "tg", ExternalID: "2", Address: "chat-2"}); err != nil {
+		t.Fatal(err)
+	}
+	fn2 := clientButtonSender(ch, "tg", id2, "https://duq.example", slog.New(slog.DiscardHandler))
+	fn2(t.Context(), "hi", "Open", "/#/add")
+	if len(ch.sent) != 1 || ch.sent[0] != "chat-2|hi|Open|https://duq.example/#/add" {
+		t.Fatalf("sent = %v", ch.sent)
+	}
+	ch.err = errors.New("send failed")
+	fn2(t.Context(), "hi2", "Open", "/#/add")
 }

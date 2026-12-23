@@ -19,7 +19,7 @@ func run(ctx context.Context, switchTo func(context.Context, string, string) err
 // runAgain is run with call.Again set to again.
 func runAgain(ctx context.Context, again bool, switchTo func(context.Context, string, string) error, words ...string) ([]command.Reply, error) {
 	var replies []command.Reply
-	c := enginecommand.New("three", []string{"one", "two", "three"}, switchTo)
+	c := enginecommand.New(enginecommand.NewEngines("three", []string{"one", "two", "three"}, switchTo))
 	err := c.Run(ctx, command.Call{ID: "example:7", Words: words, Again: again, Reply: func(_ context.Context, r command.Reply) {
 		replies = append(replies, r)
 	}})
@@ -131,7 +131,7 @@ func TestPipelineASwitchCutShortByTheEndOfTheCoreSaysNothingMore(t *testing.T) {
 func TestPipelineTheEngineCommandDoesNotSeeALaterChangeOfTheNamesItWasGiven(t *testing.T) {
 	t.Parallel()
 	names := []string{"one", "three"}
-	c := enginecommand.New("three", names, nil)
+	c := enginecommand.New(enginecommand.NewEngines("three", names, nil))
 	names[0] = "changed"
 	var got command.Reply
 

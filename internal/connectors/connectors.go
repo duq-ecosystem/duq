@@ -112,3 +112,53 @@ type Decisions interface {
 	// kept for it; ErrNotFound when c is not kept.
 	SetState(ctx context.Context, c Connector, tools []string, s State) error
 }
+
+// Offer is a server returned by a search of the shipped list and the registry.
+type Offer struct {
+	Name        string
+	Title       string
+	Description string
+	Package     string
+	NeedsKey    bool
+	Checked     bool
+}
+
+// LeftTool is a tool a server listed that Duq does not offer, and why.
+type LeftTool struct {
+	Name string
+	Why  string
+}
+
+// Outcome is the result of connecting, giving a key, or refreshing a connector.
+type Outcome struct {
+	Connector Connector
+	State     string
+	Asks      string
+	Text      string
+	Tools     []string
+	Left      []LeftTool
+}
+
+// ToolStatus is a tool of a connector with the owner's decision for it.
+type ToolStatus struct {
+	Name  string
+	State State
+}
+
+// ConnectorStatus is a kept connector with its current state, tools, and any listing error.
+type ConnectorStatus struct {
+	Connector Connector
+	State     string
+	Asks      string
+	Taken     string
+	Error     string
+	Tools     []ToolStatus
+	Left      []LeftTool
+}
+
+// ActionRefusalError is an owner-facing refusal of an action.
+type ActionRefusalError struct {
+	Text string
+}
+
+func (r ActionRefusalError) Error() string { return r.Text }

@@ -82,7 +82,9 @@ jobs:
           restore-keys: go-check-
 
       - name: Tools
-        run: npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+        run: |
+          npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+          npm --prefix web ci --ignore-scripts
 
       # Pipeline: A commit outside the template is refused with the template
       # Pipeline: A commit of a merge group is checked as a commit of a pull request is
@@ -125,6 +127,23 @@ jobs:
       - name: Secrets
         run: go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 
+  web:
+    needs: checked
+    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Mini App
+        run: |
+          npm --prefix web ci --ignore-scripts
+          npm --prefix web test
+          npm --prefix web run build
+
   # Pipeline: tests pass without credentials
   # The tests, each package in one part; the part compose runs on the image of the commit.
   tests:
@@ -137,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [unit, integration, compose]
+        part: [unit-1, unit-2, unit-3, integration, compose]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,7 +166,7 @@ jobs:
       # Pipeline: The tests pull no image the repository does not pin
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
       - name: Images
-        if: matrix.part != 'unit'
+        if: "!startsWith(matrix.part, 'unit')"
         run: |
           for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" deploy/compose.yaml ${{ matrix.part == 'compose' && 'Dockerfile' || '' }}); do
             nohup docker pull --quiet "$image" > /dev/null 2>&1 &
@@ -168,7 +187,7 @@ jobs:
             ~/.cache/golangci-lint
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
-          restore-keys: go-${{ matrix.part }}-
+          restore-keys: go-${{ startsWith(matrix.part, 'unit') && 'unit' || matrix.part }}-
 
       - name: Image compiled before
         if: matrix.part == 'compose'
@@ -212,7 +231,9 @@ jobs:
       - name: Tests
         run: |
           case "${{ matrix.part }}" in
-            unit) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
+            unit-1) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==1') ;;
+            unit-2) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==2') ;;
+            unit-3) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==0') ;;
             *) packages=./test/${{ matrix.part }}/... ;;
           esac
           go test -race -count=1 -v -coverpkg=./... -coverprofile=profile $packages
@@ -304,7 +325,7 @@ jobs:
                 '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
               gh run download "${run:?no run checked these files}" --name "coverage-$tree" ;;
             *)
-              for part in unit integration; do
+              for part in unit-1 unit-2 unit-3 integration; do
                 until gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; do sleep 2; done
               done ;;
           esac
@@ -499,7 +520,7 @@ jobs:
             ~/.cache/golangci-lint
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
-          restore-keys: go-${{ matrix.part }}-
+          restore-keys: go-${{ startsWith(matrix.part, 'unit') && 'unit' || matrix.part }}-
 
       - name: Compile
         run: |

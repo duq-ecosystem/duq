@@ -58,6 +58,21 @@ func TestPipelineAPublicAddressOnAnotherPortIsDialed(t *testing.T) {
 	}
 }
 
+func TestPipelineACMEProfileForIPAndDomain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		host, want string
+	}{
+		{"203.0.113.10", "shortlived"},
+		{"2001:db8::1", "shortlived"},
+		{"duq.example", ""},
+	} {
+		if got := acmeProfile(tc.host); got != tc.want {
+			t.Errorf("acmeProfile(%q) = %q, want %q", tc.host, got, tc.want)
+		}
+	}
+}
+
 func TestPipelineTheCoreEndsTheSignInsLeftBegunBeforeItServes(t *testing.T) {
 	t.Parallel()
 	open := listening(t)

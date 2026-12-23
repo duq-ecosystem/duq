@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -22,6 +23,9 @@ type Adapter struct {
 	// Install is what the installer needs to pair the owner in the channel and make it the default one; nil for an
 	// adapter the installer does not offer.
 	Install *Install
+	// ValidateLaunch checks signed launch data from a client of this channel against credential and maxAge, returning
+	// the platform's external user identifier; nil for a channel with no client launch validation.
+	ValidateLaunch func(initData, credential string, maxAge time.Duration) (externalUserID string, err error)
 }
 
 // Checked is a channel that pairs the owner and whose credential the composition root can check with its platform

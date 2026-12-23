@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"syscall"
 
 	"code.dny.dev/ssrf"
+	"github.com/caddyserver/certmagic"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -47,6 +49,8 @@ type outside struct {
 	// listen listens on TCP at an address: the core's two, the ones duq engine and duq packages serve at, and the
 	// loopback one a runtime reaches Duq's tools at.
 	listen func(ctx context.Context, addr string) (net.Listener, error)
+	// clientTLS listens on TCP at addr with TLS managed by certmagic for host, storing certificates in certDir.
+	clientTLS func(ctx context.Context, addr, host, certDir string) (net.Listener, error)
 	// serviceDial connects to the address of a service of the stack: the engine's or the packages'.
 	serviceDial func(ctx context.Context, addr string) (net.Conn, error)
 	// stack returns the stack of an installation that Docker Compose runs as described, and machine its machine on
@@ -89,6 +93,7 @@ func realOutside() outside {
 		listen: func(ctx context.Context, addr string) (net.Listener, error) {
 			return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 		},
+		clientTLS: listenClientTLS,
 		serviceDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
@@ -112,6 +117,37 @@ func public() func(network, address string, conn syscall.RawConn) error {
 		}
 		return nil
 	}
+}
+
+// acmeProfile returns "shortlived" when host is an IP literal (required by Let's Encrypt for IP certificates) and ""
+// for a domain name.
+func acmeProfile(host string) string {
+	if net.ParseIP(host) != nil {
+		return "shortlived"
+	}
+	return ""
+}
+
+// listenClientTLS opens a TCP listener at addr wrapped in TLS managed by certmagic for host via TLS-ALPN-01.
+func listenClientTLS(ctx context.Context, addr, host, certDir string) (net.Listener, error) {
+	cfg := certmagic.NewDefault()
+	cfg.Storage = &certmagic.FileStorage{Path: certDir}
+	cfg.Issuers = []certmagic.Issuer{
+		certmagic.NewACMEIssuer(cfg, certmagic.ACMEIssuer{
+			CA:                   certmagic.LetsEncryptProductionCA,
+			Agreed:               true,
+			DisableHTTPChallenge: true,
+			Profile:              acmeProfile(host),
+		}),
+	}
+	if err := cfg.ManageAsync(ctx, []string{host}); err != nil {
+		return nil, err
+	}
+	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return tls.NewListener(l, cfg.TLSConfig()), nil
 }
 
 // openPostgres returns the core's database in Postgres at dsn, with the store of secrets sealed under storeKey.

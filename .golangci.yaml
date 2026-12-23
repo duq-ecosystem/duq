@@ -599,6 +599,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/mymmrac/telego
             - github.com/cenkalti/backoff/v5
+            - github.com/telegram-mini-apps/init-data-golang$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/channel/channeltest$
         channel-registry:
@@ -851,6 +852,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/channel/registry$
             - github.com/duq-ecosystem/duq/internal/channel/voice$
+            - github.com/duq-ecosystem/duq/internal/client$
             - github.com/duq-ecosystem/duq/internal/command/enginecommand$
             - github.com/duq-ecosystem/duq/internal/connectors$
             - github.com/duq-ecosystem/duq/internal/connectors/hub$
@@ -895,7 +897,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tunnel/tls$
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/internal/voice/acpserver$
+            - github.com/duq-ecosystem/duq/internal/webapp$
             - code.dny.dev/ssrf$
+            - github.com/caddyserver/certmagic$
             - github.com/jackc/pgx/v5
             - google.golang.org/grpc
             # Its tests also import:
@@ -1086,11 +1090,39 @@ linters:
             - "!**/internal/engine/adapter/*.go"
             - "!**/internal/channel/adapter/*.go"
             - "!**/internal/version/*.go"
+            - "!**/internal/client/*.go"
+            - "!**/internal/webapp/*.go"
             - "!**/cmd/duq/*.go"
             - "!**/cmd/duq-node/*.go"
           deny:
             - pkg: github.com/duq-ecosystem/duq
               desc: a package is given its own import rule in .golangci.yaml before it imports a package of this module (A-3)
+        client:
+          list-mode: strict
+          files:
+            - "**/internal/client/*.go"
+          allow:
+            - $gostd
+            - connectrpc.com/connect$
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/client/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/client/v1/clientv1connect$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/client$
+            - github.com/duq-ecosystem/duq/internal/command$
+            - github.com/duq-ecosystem/duq/internal/command/enginecommand$
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+            - github.com/duq-ecosystem/duq/internal/connectors/manager$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/tools$
+        webapp:
+          list-mode: strict
+          files:
+            - "**/internal/webapp/*.go"
+          allow:
+            - $gostd
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/webapp$
         only-api:
           files: ["!**/internal/api/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/api$, desc: &only "a package is imported only by the packages its row of AGENTS.md names, in tests too (A-3)"}]
@@ -1107,8 +1139,14 @@ linters:
         only-install-compose:
           files: ["!**/internal/install/compose/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/install/compose$, desc: *only}]
+        only-client:
+          files: ["!**/internal/client/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/client$, desc: *only}]
+        only-webapp:
+          files: ["!**/internal/webapp/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/webapp$, desc: *only}]
         only-command-enginecommand:
-          files: ["!**/internal/command/enginecommand/*", "!**/cmd/duq/*", "!**/test/**"]
+          files: ["!**/internal/command/enginecommand/*", "!**/internal/client/*_test.go", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/command/enginecommand$, desc: *only}]
         only-channel-registry:
           files: ["!**/internal/channel/registry/*", "!**/cmd/duq/*", "!**/test/**"]
@@ -1121,7 +1159,7 @@ linters:
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/remote$, desc: *only}]
         # Pipeline: The ports of the connectors import no application
         only-connectors-manager:
-          files: ["!**/internal/connectors/manager/*", "!**/cmd/duq/*", "!**/test/**"]
+          files: ["!**/internal/connectors/manager/*", "!**/internal/client/*_test.go", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$, desc: *only}]
         # Pipeline: The connectors do not import their clients
         only-connectors-mcp:

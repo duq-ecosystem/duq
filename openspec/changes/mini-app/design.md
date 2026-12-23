@@ -1,8 +1,8 @@
 ## Context
 
-`client-interface` serves `ClientService` by ConnectRPC on the handler of the hub link, reached by the owner's
-phone at the installation's client origin `https://<link id>.<host of DUQ_HUB_URL>`, and checks every request by
-Telegram's launch data. The installation has no public address of its own. A Mini App is a page that loads `https://telegram.org/js/telegram-web-app.js`, which gives
+`client-interface` serves `ClientService` by ConnectRPC on the core's HTTPS listener at `DUQ_CLIENT_ORIGIN`, and
+checks every request by Telegram's launch data. A Mini App is a page that loads
+`https://telegram.org/js/telegram-web-app.js`, which gives
 it `window.Telegram.WebApp`: the launch data (`initData`), the theme as the CSS variables `--tg-theme-*`, the main
 and the back button, `showConfirm`, `openLink`, and the event `activated` when the owner returns to it. A page is
 opened by a button `web_app` of a message or by the chat's menu button, which a bot sets by `setChatMenuButton`,
@@ -21,9 +21,8 @@ a new capability adds a screen and nothing else.
 
 `web/` is a Vite project in TypeScript with Preact. `buf generate` writes the client of `ClientService` into
 `web/src/gen`; the pipeline fails when the generated files differ from the committed ones. A stage of `Dockerfile`
-on the Node.js image of the mirror runs `npm ci` and `vite build`; `internal/webapp` embeds `web/dist` with
-`go:embed`, and the handler of the hub link serves it at `/`, beside the path of `ClientService`. Page and
-interface share the client origin, so no cross-origin rule is needed.
+on the Node.js image of the mirror runs `npm ci` and `vite build`; `internal/webapp` embeds `dist` with `go:embed`, and the core's HTTPS client server serves it at `/`, beside the path
+of `ClientService`. Page and interface share the client origin, so no cross-origin rule is needed.
 
 ### D-2. The transport
 

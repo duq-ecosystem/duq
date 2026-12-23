@@ -6,8 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
+	"time"
 
 	"github.com/mymmrac/telego"
+	initdata "github.com/telegram-mini-apps/init-data-golang"
 
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -75,7 +78,22 @@ func Adapter(transport http.RoundTripper) adapter.Adapter {
 				Written: "It has written to you in Telegram.",
 			},
 		},
+		ValidateLaunch: validateLaunch,
 	}
+}
+
+func validateLaunch(raw, credential string, maxAge time.Duration) (string, error) {
+	if err := initdata.Validate(raw, credential, maxAge); err != nil {
+		return "", err
+	}
+	parsed, err := initdata.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if parsed.User.ID == 0 {
+		return "", errors.New("launch data has no user")
+	}
+	return strconv.FormatInt(parsed.User.ID, 10), nil
 }
 
 // checkToken asks Telegram, at the Bot API address of the configuration lookup returns and through transport, whether

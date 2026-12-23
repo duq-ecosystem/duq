@@ -18,6 +18,8 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_HTTP_ADDR":        "127.0.0.1:0",
 		"DUQ_POSTGRES_DSN":     "postgres://duq:duq@127.0.0.1:" + closedPort(t) + "/duq",
 		"DUQ_NODES_ADDR":       "127.0.0.1:0",
+		"DUQ_CLIENT_ADDR":      "127.0.0.1:0",
+		"DUQ_CLIENT_CERT_DIR":  t.TempDir(),
 		"DUQ_ENGINE_COMMAND":   "/nonexistent/runtime",
 		"DUQ_ENGINE_DIR":       t.TempDir(),
 		"DUQ_ENGINE_ADDR":      "127.0.0.1:" + closedPort(t),

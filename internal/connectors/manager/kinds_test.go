@@ -11,6 +11,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
@@ -56,7 +57,7 @@ func TestPipelineAnErrorNobodySawAServerMakeIsTheCoresAndRemovesNothing(t *testi
 	f.reach = unclassified{Servers: f.servers, err: broken}
 	f.waiting(t, `{"X-Key":"k"}`)
 
-	got, err := f.built(t, f.store, f.secrets, 16384).Connect(t.Context(), "srv")
+	got, err := manager.ConnectText(t.Context(), f.built(t, f.store, f.secrets, 16384), "srv")
 
 	if !errors.Is(err, broken) || got != "" {
 		t.Errorf("Connect(%q) over servers that fail as Duq = %q, %v; want no text and %v", "srv", got, err, broken)
@@ -69,7 +70,7 @@ func TestPipelineAKeptConnectorWhoseServerDoesNotAnswerStaysKept(t *testing.T) {
 	f := newFixture(t)
 	f.waiting(t, `{"X-Key":"k"}`)
 
-	got, err := f.manager.Connect(t.Context(), "srv")
+	got, err := manager.ConnectText(t.Context(), f.manager, "srv")
 
 	if want := "Srv did not connect: no server at https://srv.test/mcp"; err != nil || got != want {
 		t.Errorf("Connect(%q) of a server that cannot be reached = %q, %v; want %q, nil", "srv", got, err, want)
@@ -132,7 +133,7 @@ func TestPipelineARemovalThatFailsRemovesNothing(t *testing.T) {
 		t.Fatalf("Put(%q) = %v; want nil", "connector/srv", err)
 	}
 
-	got, err := f.built(t, brokenRemoval{f.store}, f.secrets, 16384).Remove(t.Context(), "srv")
+	got, err := manager.RemoveText(t.Context(), f.built(t, brokenRemoval{f.store}, f.secrets, 16384), "srv")
 
 	if !errors.Is(err, errBroken) {
 		t.Errorf("Remove(%q) over a store whose removal fails = %q, %v; want %v", "srv", got, err, errBroken)
@@ -151,13 +152,13 @@ func TestPipelineTheListClaimsASignInOnlyWhileItsLinkIsKept(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.waiting(t, "")
-	if got, err := f.manager.Connect(t.Context(), "srv"); err != nil || !strings.HasPrefix(got, "Srv did not connect: ") {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "srv"); err != nil || !strings.HasPrefix(got, "Srv did not connect: ") {
 		t.Fatalf("Connect(%q) of a server that cannot be reached = %q, %v; want that it did not connect, nil", "srv", got, err)
 	}
 
-	unreached, err := f.manager.List(t.Context())
+	unreached, err := manager.ListText(t.Context(), f.manager)
 	_, begun := f.store.SetSignIn(t.Context(), f.kept(t, "srv"), "https://as.test/authorize")
-	linked, linkedErr := f.manager.List(t.Context())
+	linked, linkedErr := manager.ListText(t.Context(), f.manager)
 
 	if want := "srv — Srv, https://srv.test/mcp, not connected"; err != nil || unreached != want {
 		t.Errorf("List() of a connector whose server did not answer = %q, %v; want %q, nil", unreached, err, want)

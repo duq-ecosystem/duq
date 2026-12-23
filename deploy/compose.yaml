@@ -70,6 +70,10 @@ services:
       DUQ_CONNECTORS_RESULT_LIMIT: ${DUQ_CONNECTORS_RESULT_LIMIT:?}
       DUQ_CONNECTORS_BODY_LIMIT: ${DUQ_CONNECTORS_BODY_LIMIT:?}
       DUQ_HUB_URL: ${DUQ_HUB_URL:?}
+      DUQ_CLIENT_ORIGIN: ${DUQ_CLIENT_ORIGIN:?}
+      DUQ_CLIENT_ADDR: ":8443"
+      DUQ_CLIENT_CERT_DIR: /var/lib/duq/certs
+      DUQ_CLIENT_LAUNCH_AGE: ${DUQ_CLIENT_LAUNCH_AGE:?}
       DUQ_ENGINE_ADDR: engine:9091
       DUQ_PACKAGES_ADDR: packages:9092
       DUQ_PACKAGES_START_TIMEOUT: ${DUQ_PACKAGES_START_TIMEOUT:?}
@@ -84,6 +88,9 @@ services:
     ports:
       - 127.0.0.1:${DUQ_HTTP_PORT:?}:8080
       - ${DUQ_NODES_PORT:?}:9090
+      - ${DUQ_CLIENT_PORT:?}:8443
+    volumes:
+      - certs-data:/var/lib/duq/certs
     depends_on:
       postgres:
         condition: service_healthy
@@ -169,5 +176,6 @@ networks:
 volumes:
   postgres-data:
   engine-data:
+  certs-data:
   packages:
   voice-models:

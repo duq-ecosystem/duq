@@ -79,10 +79,10 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 		return nil, nil
 	}
 	journaled := []string{words[0]}
-	_, err := m.on(ctx, words[0], func(c connectors.Connector) (string, error) {
+	_, err := m.on(ctx, words[0], func(c connectors.Connector) (connectors.Connector, error) {
 		keys, err := m.vault.keys(ctx, c)
 		if err != nil {
-			return "", err
+			return c, err
 		}
 		key := words[1:]
 		h, byName := declared(c, key)
@@ -92,13 +92,16 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 		} else {
 			var waits bool
 			if h, waits = waiting(c, keys); !waits {
-				return "", nil
+				return c, nil
 			}
 			journaled = append(journaled, c.ID)
 		}
 		keys[h.Name] = fill(h.Value, strings.Join(key, " "))
-		return "", put(ctx, m.vault, secrets.Connector(c.ID), keys)
+		return c, put(ctx, m.vault, secrets.Connector(c.ID), keys)
 	})
+	if errors.As(err, new(connectors.ActionRefusalError)) {
+		err = nil
+	}
 	return journaled, err
 }
 
@@ -111,15 +114,28 @@ func (m *Manager) keyCommand(ctx context.Context, words []string) (string, error
 	case 1:
 		return m.nothingAsks(ctx, words[0])
 	case 2, 3:
-		return m.on(ctx, words[0], func(c connectors.Connector) (string, error) {
+		var text string
+		_, err := m.on(ctx, words[0], func(c connectors.Connector) (connectors.Connector, error) {
 			if c.ID != words[1] {
-				return "", connectors.ErrNotFound
+				return connectors.Connector{}, connectors.ErrNotFound
 			}
 			if len(words) == 3 {
-				return m.given(ctx, c, words[2])
+				var err error
+				text, err = m.given(ctx, c, words[2])
+				return c, err
 			}
-			return m.finish(ctx, c)
+			outcome, err := m.finish(ctx, c)
+			text, err = m.formatOutcome(ctx, outcome, err)
+			return c, err
 		})
+		if err != nil {
+			var refusal connectors.ActionRefusalError
+			if errors.As(err, &refusal) {
+				return refusal.Text, nil
+			}
+			return "", err
+		}
+		return text, nil
 	default:
 		return keyUsage, nil
 	}
@@ -144,23 +160,36 @@ func (m *Manager) connectCommand(ctx context.Context, words []string) (string, e
 	if len(words) == 1 {
 		server := words[0]
 		if strings.Contains(server, "/") || m.catalogue.shipped(server) {
-			return m.Connect(ctx, server)
+			outcome, err := m.Connect(ctx, server)
+			return m.formatOutcome(ctx, outcome, err)
 		}
 	}
-	return m.Search(ctx, strings.Join(words, " "))
+	query := strings.Join(words, " ")
+	offers, warning, err := m.Search(ctx, query)
+	if err != nil {
+		return "", err
+	}
+	return formatSearch(offers, warning, query), nil
 }
 
 // connectorsCommand lists or removes the connectors, or sets the states of their tools.
 func (m *Manager) connectorsCommand(ctx context.Context, words []string) (string, error) {
 	switch {
 	case len(words) == 0:
-		return m.List(ctx)
+		list, err := m.List(ctx)
+		if err != nil {
+			return "", err
+		}
+		return formatList(list), nil
 	case len(words) == 2 && words[0] == wordRemove:
-		return m.Remove(ctx, words[1])
+		c, err := m.Remove(ctx, words[1])
+		return formatRemove(c, err)
 	case len(words) == 2:
-		return m.SetTools(ctx, words[0], nil, words[1])
+		c, n, err := m.SetTools(ctx, words[0], nil, words[1])
+		return formatSetTools(c, n, words[1], err)
 	case len(words) == 3:
-		return m.SetTools(ctx, words[0], words[1:2], words[2])
+		c, n, err := m.SetTools(ctx, words[0], words[1:2], words[2])
+		return formatSetTools(c, n, words[2], err)
 	default:
 		return connectorsUsage(), nil
 	}

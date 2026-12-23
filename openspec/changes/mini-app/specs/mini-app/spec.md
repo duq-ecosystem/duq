@@ -16,7 +16,7 @@ its start. The Mini App SHALL call the core only through `ClientService`, with t
 - **THEN** the request has `Authorization: tma d`
 
 #### Scenario: Pipeline: The page is in the program
-- **WHEN** `GET /` is called on the handler of the hub link
+- **WHEN** `GET /` is called on `webapp.Handler()`
 - **THEN** the answer is the page's `index.html`
 
 ### Requirement: The owner manages the connected servers in the client

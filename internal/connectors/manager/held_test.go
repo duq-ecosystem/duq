@@ -11,6 +11,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -94,7 +95,7 @@ func TestPipelineEveryRequestToAServerIsOfItsOneSession(t *testing.T) {
 			t.Errorf("Call(a_x) = %+v, %v; want the server's result, nil", got, err)
 		}
 	}
-	if _, err := f.manager.List(t.Context()); err != nil {
+	if _, err := manager.ListText(t.Context(), f.manager); err != nil {
 		t.Errorf("List() = %v; want nil", err)
 	}
 
@@ -215,7 +216,7 @@ func TestPipelineTheToolsDuqOffersOfAListAreChosenOnce(t *testing.T) {
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: listed})
 	p := provider(t, f.manager)
 
-	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	text, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp")
 	if want := "srv.test is connected as srv-test with 1 tool: a.b.\n" +
 		"Not offered: a_b (its name for the model is the one of an earlier tool), " +
 		"nul\x00 (its name holds a NUL character), broken (its input schema is not one Duq reads).\n" +
@@ -223,8 +224,8 @@ func TestPipelineTheToolsDuqOffersOfAListAreChosenOnce(t *testing.T) {
 		t.Fatalf("Connect() = %q, %v; want %q, nil", text, err, want)
 	}
 	offered := served(t, p)
-	list, errList := f.manager.List(t.Context())
-	set, errSet := f.manager.SetTools(t.Context(), "srv-test", nil, "free")
+	list, errList := manager.ListText(t.Context(), f.manager)
+	set, errSet := manager.SetToolsText(t.Context(), f.manager, "srv-test", nil, "free")
 
 	if !reflect.DeepEqual(offered, []string{"srv-test_a_b?"}) {
 		t.Errorf("the provider lists %v; want srv-test_a_b alone, with consequences", offered)
@@ -249,7 +250,7 @@ func TestPipelineConnectingKeepsTheServerAndNothingOfItsTools(t *testing.T) {
 	long := strings.Repeat("n", 60)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a.b", "a_b", long)})
 
-	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	text, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp")
 
 	if want := "srv.test is connected as srv-test with 1 tool: a.b.\n" +
 		"Not offered: a_b (its name for the model is the one of an earlier tool), " +
@@ -281,7 +282,7 @@ func TestPipelineAServerOfManyToolsWithLongDescriptionsIsOfferedWhole(t *testing
 	listed[299].InputSchema = json.RawMessage(`{"type":"object","description":"` + long + `"}`)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: listed})
 
-	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	text, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp")
 	list, errList := provider(t, f.manager).List(t.Context())
 
 	if err != nil || !strings.HasPrefix(text, "srv.test is connected as srv-test with 300 tools: t0, t1, ") {
@@ -301,7 +302,7 @@ func TestPipelineAListingPastTheBoundOfAResponseFailsWhole(t *testing.T) {
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Failure: connectors.Failure{Cause: connectors.TooLargeError{Limit: 1000}}})
 
-	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
+	text, err := manager.ConnectText(t.Context(), f.manager, "https://srv.test/mcp")
 
 	if want := "srv.test did not connect: the answer is longer than the 1000 bytes Duq reads"; err != nil || text != want {
 		t.Errorf("Connect() = %q, %v; want %q, nil", text, err, want)
@@ -317,7 +318,7 @@ func TestPipelineConnectingAConnectedServerThatFailsSaysSo(t *testing.T) {
 	f.keep(t, "a", connectors.Free, "x")
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
 
-	got, err := f.manager.Connect(t.Context(), "a")
+	got, err := manager.ConnectText(t.Context(), f.manager, "a")
 
 	if want := "Title of a did not answer: boom"; err != nil || got != want {
 		t.Errorf("Connect(a) = %q, %v; want %q, nil", got, err, want)
@@ -331,7 +332,7 @@ func TestPipelineConnectingAConnectedServerThatSignedDuqOutGivesALink(t *testing
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("x"), Failure: refused})
 	t.Cleanup(f.signIns.Close)
 
-	got, err := f.manager.Connect(t.Context(), "a")
+	got, err := manager.ConnectText(t.Context(), f.manager, "a")
 
 	if want := "Title of a asks for a sign-in again. The owner opens: https://a.test/mcp/authorize?state=1"; err != nil || got != want {
 		t.Errorf("Connect(a) = %q, %v; want %q, nil", got, err, want)
@@ -345,7 +346,7 @@ func TestPipelineTheListTellsAServerThatDoesNotAnswer(t *testing.T) {
 	f.keep(t, "b", connectors.Free, "y")
 	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Failure: failing("boom")})
 
-	got, err := f.manager.List(t.Context())
+	got, err := manager.ListText(t.Context(), f.manager)
 
 	want := "a — Title of a, https://a.test/mcp, did not answer: boom\nb — Title of b, https://b.test/mcp\n  y: free"
 	if err != nil || got != want {
@@ -361,8 +362,8 @@ func TestPipelineSettingTheToolsOfAnUnknownConnectorOrOfAFailingServerIsTold(t *
 	p := provider(t, f.manager)
 	before := f.states(t, "a")
 
-	unknown, errUnknown := f.manager.SetTools(t.Context(), "b", nil, "free")
-	failed, errFailed := f.manager.SetTools(t.Context(), "a", nil, "free")
+	unknown, errUnknown := manager.SetToolsText(t.Context(), f.manager, "b", nil, "free")
+	failed, errFailed := manager.SetToolsText(t.Context(), f.manager, "a", nil, "free")
 	_, _, refusal := card(t, p, "connectors_set_tools", `{"connector":"a","state":"free"}`)
 
 	if errUnknown != nil || unknown != "No MCP server is connected as b." {
@@ -381,7 +382,7 @@ func TestPipelineADecisionIsByTheToolsNameWhateverTheServerSaysOfTheTool(t *test
 	f := newFixture(t)
 	f.keep(t, "srv", connectors.Asks, "a", "b")
 	for tool, state := range map[string]string{"a": "free", "b": "off"} {
-		if got, err := f.manager.SetTools(t.Context(), "srv", []string{tool}, state); err != nil {
+		if got, err := manager.SetToolsText(t.Context(), f.manager, "srv", []string{tool}, state); err != nil {
 			t.Fatalf("SetTools(%s, %s) = %q, %v; want no error", tool, state, got, err)
 		}
 	}
@@ -450,7 +451,7 @@ func TestPipelineABooleanOrArraySchemaIsLeftOutWhereTheListIsRead(t *testing.T) 
 	p := provider(t, f.manager)
 
 	got := served(t, p)
-	listed, err := f.manager.List(t.Context())
+	listed, err := manager.ListText(t.Context(), f.manager)
 
 	if !reflect.DeepEqual(got, []string{"a_good"}) {
 		t.Errorf("served() = %v; want [a_good]", got)
@@ -533,7 +534,7 @@ func TestPipelineConnectorsListReadsServersSideBySide(t *testing.T) {
 	}
 	m := f.built(t, f.store, f.secrets, 16384)
 
-	got, err := m.List(t.Context())
+	got, err := manager.ListText(t.Context(), m)
 	if err != nil || !strings.Contains(got, "a — Title of a") || !strings.Contains(got, "b — Title of b") {
 		t.Errorf("List() = %q, %v; want both servers listed after concurrent read", got, err)
 	}

@@ -97,6 +97,10 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_CONNECTORS_RESULT_LIMIT":   "100000",
 		"DUQ_CONNECTORS_BODY_LIMIT":     "10485760",
 		"DUQ_HUB_URL":                   "https://duq.example",
+		"DUQ_CLIENT_ORIGIN":             "https://203.0.113.10",
+		"DUQ_CLIENT_ADDR":               "127.0.0.1:0",
+		"DUQ_CLIENT_CERT_DIR":           t.TempDir(),
+		"DUQ_CLIENT_LAUNCH_AGE":         "86400",
 		"DUQ_PACKAGES_ADDR":             "packages.invalid:9092",
 		"DUQ_PACKAGES_START_TIMEOUT":    "120",
 	}
@@ -354,6 +358,12 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_to_start_without_the_hubs_address", named: "DUQ_HUB_URL", env: without(core, "DUQ_HUB_URL"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_with_a_path", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "https://duq.example/x"), open: closedOutside},
 		{name: "Core_refuses_a_hubs_address_that_is_not_HTTPS", named: "DUQ_HUB_URL", env: with(core, "DUQ_HUB_URL", "http://duq.example"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_client_launch_age", named: "DUQ_CLIENT_LAUNCH_AGE", env: without(core, "DUQ_CLIENT_LAUNCH_AGE"), open: closedOutside},
+		{name: "Core_refuses_a_client_launch_age_of_zero", named: "DUQ_CLIENT_LAUNCH_AGE", env: with(core, "DUQ_CLIENT_LAUNCH_AGE", "0"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_client_origin", named: "DUQ_CLIENT_ORIGIN", env: without(core, "DUQ_CLIENT_ORIGIN"), open: closedOutside},
+		{name: "Core_refuses_an_invalid_client_origin", named: "DUQ_CLIENT_ORIGIN", env: with(core, "DUQ_CLIENT_ORIGIN", "http://203.0.113.10"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_client_addr", named: "DUQ_CLIENT_ADDR", env: without(core, "DUQ_CLIENT_ADDR"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_client_cert_dir", named: "DUQ_CLIENT_CERT_DIR", env: without(core, "DUQ_CLIENT_CERT_DIR"), open: closedOutside},
 		// Pipeline: The core of a runtime's engine refuses to start without the service's address.
 		// Pipeline: Engine address absent.
 		{name: "Core_refuses_to_start_without_the_engines_address", named: "DUQ_ENGINE_ADDR", env: without(core, "DUQ_ENGINE_ADDR"), open: closedOutside},
@@ -402,6 +412,13 @@ func listening(t *testing.T) outside {
 		return channeltest.New(channelName), nil
 	}})
 	open.listen = func(_ context.Context, addr string) (net.Listener, error) {
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			return nil, err
+		}
+		lis := bufconn.Listen(1 << 10)
+		return lis, lis.Close()
+	}
+	open.clientTLS = func(_ context.Context, addr, _, _ string) (net.Listener, error) {
 		if _, _, err := net.SplitHostPort(addr); err != nil {
 			return nil, err
 		}

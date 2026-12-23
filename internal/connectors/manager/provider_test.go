@@ -11,6 +11,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
+	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -132,7 +133,7 @@ func TestAConstantRequiredHeaderIsSentAsDeclared(t *testing.T) {
 	f := newFixture(t, entry("io.example/docs", "https://docs.example/mcp", connectors.Header{Name: "X-Version", Value: "2", Required: true}))
 	f.servers.Serve("https://docs.example/mcp", connectorstest.Server{Tools: definitions("find")})
 
-	if got, err := f.manager.Connect(t.Context(), "io.example/docs"); err != nil {
+	if got, err := manager.ConnectText(t.Context(), f.manager, "io.example/docs"); err != nil {
 		t.Fatalf("Connect(%q) = %q, %v; want no error", "io.example/docs", got, err)
 	}
 	got, err := provider(t, f.manager).Call(t.Context(), "docs_find", json.RawMessage(`{}`))
@@ -390,7 +391,7 @@ func TestAnApprovedConnectionOfAConnectorRemovedSinceItsCardReadsItsTools(t *tes
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
 	p := provider(t, f.manager)
 	_, frozen, _ := card(t, p, "connectors_connect", `{"server":"srv"}`)
-	if got, err := f.manager.Remove(t.Context(), "srv"); err != nil {
+	if got, err := manager.RemoveText(t.Context(), f.manager, "srv"); err != nil {
 		t.Fatalf("Remove(%q) = %q, %v; want no error", "srv", got, err)
 	}
 

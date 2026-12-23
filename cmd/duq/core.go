@@ -7,7 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -17,6 +20,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/voice"
+	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
@@ -34,6 +38,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/speech"
 	speechgrpc "github.com/duq-ecosystem/duq/internal/speech/grpc"
@@ -42,6 +47,7 @@ import (
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 	"github.com/duq-ecosystem/duq/internal/version"
 	"github.com/duq-ecosystem/duq/internal/voice/acpserver"
+	"github.com/duq-ecosystem/duq/internal/webapp"
 )
 
 // EngineName names the engine adapter.
@@ -84,6 +90,10 @@ type config struct {
 	ConnectorsConfig
 	PackagesConfig
 	VoiceConfig
+	ClientOrigin    environment.Origin       `env:"DUQ_CLIENT_ORIGIN,required,notEmpty"`
+	ClientAddr      string                   `env:"DUQ_CLIENT_ADDR,required,notEmpty"`
+	ClientCertDir   environment.AbsolutePath `env:"DUQ_CLIENT_CERT_DIR,required,notEmpty"`
+	ClientLaunchAge environment.Seconds      `env:"DUQ_CLIENT_LAUNCH_AGE,required,notEmpty"`
 }
 
 // VoiceConfig holds the addresses and bounds for the internal voice service (P-7).
@@ -302,6 +312,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 // servers' tools, of the connection to the packages, and of the engine. It returns what first ended the context, with
 // the errors of the closing.
 func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Logger) (err error) {
+	defer func() { err = errors.Join(err, cfg.packages.Close()) }()
 	channels, err := addedChannels(ctx, cfg.channel, cfg.channels, p.env, db, log)
 	if err != nil {
 		return err
@@ -310,17 +321,11 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
-	engines := make(map[models.Level]engine.Engine, len(cfg.engines))
-	for level, makeEng := range cfg.engines {
-		eng, err := makeEng(db.secrets)
-		if err != nil {
-			for _, built := range engines {
-				err = errors.Join(err, built.Close())
-			}
-			return err
-		}
-		engines[level] = eng
+	engines, err := openEngines(cfg.engines, db.secrets)
+	if err != nil {
+		return err
 	}
+	defer func() { err = closeServeResources(err, cfg.voiceConn, engines) }()
 	tlsCert, _, err := tunneltls.EnsureCert(ctx, db.secrets)
 	if err != nil {
 		return err
@@ -342,26 +347,58 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		Handler:     api.Core(log, db.ping, p.revision, s.nodes),
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
-	defer func() {
-		end(err)
-		s.link.Stop()
-		shut := s.http.Shutdown(context.WithoutCancel(work))
-		s.signIns.Close()
-		s.connectors.Close()
-		closeErrs := make([]error, 0, 4+len(engines))
-		closeErrs = append(closeErrs, ended(work), shut, cfg.packages.Close())
-		if cfg.voiceConn != nil {
-			closeErrs = append(closeErrs, cfg.voiceConn.Close())
-		}
-		for _, eng := range engines {
-			closeErrs = append(closeErrs, eng.Close())
-		}
-		err = errors.Join(closeErrs...)
-	}()
-	if err := s.build(cfg, db, channels, engines[models.Default], engines[models.Cheap]); err != nil {
+	defer func() { err = s.shutdown(work, err) }()
+	if err := s.build(ctx, cfg, db, channels, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
 	}
-	return s.run(work, p.open.listen, cfg.HTTPAddr, cfg.NodesAddr, cfg.VoiceACPAddr)
+	s.clientHTTP = &http.Server{
+		Handler:           s.clientHandler,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return work },
+	}
+	return s.run(work, p.open, cfg)
+}
+
+func openEngines(builders map[models.Level]func(secrets.Store) (engine.Engine, error), store secrets.Store) (map[models.Level]engine.Engine, error) {
+	engines := make(map[models.Level]engine.Engine, len(builders))
+	for level, makeEng := range builders {
+		eng, err := makeEng(store)
+		if err != nil {
+			for _, built := range engines {
+				err = errors.Join(err, built.Close())
+			}
+			return nil, err
+		}
+		engines[level] = eng
+	}
+	return engines, nil
+}
+
+func closeServeResources(err error, voiceConn *grpc.ClientConn, engines map[models.Level]engine.Engine) error {
+	closeErrs := make([]error, 0, 2+len(engines))
+	closeErrs = append(closeErrs, err)
+	if voiceConn != nil {
+		closeErrs = append(closeErrs, voiceConn.Close())
+	}
+	for _, eng := range engines {
+		closeErrs = append(closeErrs, eng.Close())
+	}
+	return errors.Join(closeErrs...)
+}
+
+func (s *server) shutdown(work context.Context, err error) error {
+	s.end(err)
+	s.link.Stop()
+	shut := s.http.Shutdown(context.WithoutCancel(work))
+	var clientShut error
+	if s.clientHTTP != nil {
+		clientShut = s.clientHTTP.Shutdown(context.WithoutCancel(work))
+	}
+	s.signIns.Close()
+	if s.connectors != nil {
+		s.connectors.Close()
+	}
+	return errors.Join(ended(work), shut, clientShut)
 }
 
 // ended returns what ended ctx, its cause, and nil when the cause is the stop: the error context.Canceled, by what
@@ -373,12 +410,35 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
+func clientButtonSender(ch channel.Channel, channelName string, id interface {
+	Owner(context.Context) (identity.User, []identity.Account, bool, error)
+}, clientOrigin string, log *slog.Logger) func(context.Context, string, string, string) {
+	clients, ok := ch.(channel.Clients)
+	if !ok {
+		return nil
+	}
+	return func(ctx context.Context, text, label, path string) {
+		_, accounts, ok, err := id.Owner(ctx)
+		if err != nil || !ok {
+			return
+		}
+		i := slices.IndexFunc(accounts, func(a identity.Account) bool { return a.Channel == channelName })
+		if i < 0 {
+			return
+		}
+		if err := clients.SendClient(ctx, accounts[i].Address, text, label, clientOrigin+path); err != nil {
+			log.Error("send client button failed", "error", err)
+		}
+	}
+}
+
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
 // and commands and the engine command. It opens nothing.
-func (s *server) build(cfg setup, db database, channels []channel.Channel, eng, cheapEng engine.Engine) (err error) {
+func (s *server) build(ctx context.Context, cfg setup, db database, channels []channel.Channel, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
+	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
-		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub,
+		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub, SendClient: sendClient,
 	}, manager.Config{
 		HubURL: string(cfg.HubURL), SignInStart: cfg.Timeout.Duration(), SignInTimeout: cfg.SignInTimeout.Duration(),
 		Text: int(cfg.TextLimit),
@@ -398,15 +458,20 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng, 
 		extra = append(extra, speechtools.List(cfg.speech)...)
 	}
 	allTools := extraTools{Source: provider, extra: extra}
-	engineCommand := enginecommand.New(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
+	engines := enginecommand.NewEngines(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
+	engineCommand := enginecommand.New(engines)
+	if err := s.buildClient(ctx, cfg, db, engines); err != nil {
+		return err
+	}
+
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
 		Journal: db.journal, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
+		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 		Speech: cfg.speech,
 		OnApprovalDone: func(ctx context.Context, tool string, approved bool, outcome string) {
 			if s.acp != nil {
@@ -417,6 +482,11 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng, 
 	if err != nil {
 		return err
 	}
+	s.acp = s.newACPServer(cfg.engineName, cheapEng, channels)
+	return nil
+}
+
+func (s *server) newACPServer(engineName string, cheapEng engine.Engine, channels []channel.Channel) *acpserver.Server {
 	var vch *voice.Channel
 	for _, ch := range channels {
 		if vc, ok := ch.(*voice.Channel); ok {
@@ -424,15 +494,14 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng, 
 			break
 		}
 	}
-	s.acp = acpserver.New(acpserver.Config{
-		EngineName:   cfg.engineName,
+	return acpserver.New(acpserver.Config{
+		EngineName:   engineName,
 		CheapEngine:  cheapEng,
 		Snapshot:     s.agent.Snapshot,
 		CommitTalk:   s.agent.CommitTalk,
 		VoiceChannel: vch,
 		Log:          s.log,
 	})
-	return nil
 }
 
 // extraTools adds core tools to a tools.Source without changing its deferred groups.
@@ -468,14 +537,65 @@ func ensureVoiceChannel(ctx context.Context, acpAddr string, id identity.Identit
 	return channels, nil
 }
 
+func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines) error {
+	webHandler, err := webapp.Handler()
+	if err != nil {
+		return err
+	}
+	checkLaunch, err := launchValidator(ctx, cfg, db)
+	if err != nil {
+		return err
+	}
+	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, checkLaunch)
+	clientMux := http.NewServeMux()
+	clientMux.Handle(clientPath, clientHandler)
+	clientMux.Handle("/", webHandler)
+	s.clientHandler = clientMux
+	return nil
+}
+
+func launchValidator(ctx context.Context, cfg setup, db database) (func(context.Context, string) error, error) {
+	cred, kept, err := provision.Credential(ctx, db.secrets, cfg.channel)
+	if err != nil {
+		return nil, err
+	}
+	validate := cfg.channels[cfg.channel].ValidateLaunch
+	maxAge := cfg.ClientLaunchAge.Duration()
+	return func(ctx context.Context, authHeader string) error {
+		if !kept || validate == nil {
+			return errors.New("client launch validation unavailable")
+		}
+		raw, ok := strings.CutPrefix(authHeader, "tma ")
+		if !ok {
+			return errors.New("missing tma authorization")
+		}
+		uid, err := validate(raw, cred, maxAge)
+		if err != nil {
+			return err
+		}
+		_, accounts, ok, err := db.identity.Owner(ctx)
+		if err != nil || !ok {
+			return errors.New("owner not found")
+		}
+		if !slices.ContainsFunc(accounts, func(a identity.Account) bool {
+			return a.Channel == cfg.channel && a.ExternalID == uid
+		}) {
+			return errors.New("not the owner")
+		}
+		return nil
+	}, nil
+}
+
 // server is the core that runs.
 type server struct {
 	log *slog.Logger
 	// nodes serves the streams of the nodes and asks the nodes through them, on the server link; http is the server of
 	// the health check and of the lookup of a node. Both are built without serving, and run has them serve.
-	nodes *link.Link
-	link  *grpc.Server
-	http  *http.Server
+	nodes         *link.Link
+	link          *grpc.Server
+	http          *http.Server
+	clientHTTP    *http.Server
+	clientHandler http.Handler
 	// signIns are the sign-ins to the servers of the connectors, and connectors their manager, which run starts.
 	signIns    *manager.SignIns
 	connectors *manager.Manager
@@ -489,27 +609,36 @@ type server struct {
 // run starts the agent, ends the sign-ins a core before it left under way, listens through open at the addresses
 // for HTTP and for nodes, and serves in work: the end of a server ends work with its error, and run returns when the
 // agent, which work ends, has returned.
-func (s *server) run(work context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nodesAddr, acpAddr string) error {
+func (s *server) run(work context.Context, open outside, cfg setup) error {
 	if err := s.agent.Start(work); err != nil {
 		return err
 	}
 	if err := s.connectors.Start(work); err != nil {
 		return err
 	}
-	listener, nodesListener, err := listen(work, open, httpAddr, nodesAddr)
+	listener, nodesListener, err := listen(work, open.listen, cfg.HTTPAddr, cfg.NodesAddr)
 	if err != nil {
 		return err
 	}
-	if acpAddr != "" {
-		acpListener, err := open(work, acpAddr)
+	if cfg.VoiceACPAddr != "" {
+		acpListener, err := open.listen(work, cfg.VoiceACPAddr)
 		if err != nil {
 			return errors.Join(err, listener.Close(), nodesListener.Close())
 		}
 		go func() { s.end(s.acp.Serve(work, acpListener)) }()
 	}
-	s.log.Info("listening", "addr", listener.Addr().String())
+	u, err := url.Parse(string(cfg.ClientOrigin))
+	if err != nil || u.Hostname() == "" {
+		return errors.Join(fmt.Errorf("%s: invalid origin %q", environment.Name(func(c *config) *environment.Origin { return &c.ClientOrigin }), cfg.ClientOrigin), listener.Close(), nodesListener.Close())
+	}
+	clientListener, err := open.clientTLS(work, cfg.ClientAddr, u.Hostname(), string(cfg.ClientCertDir))
+	if err != nil {
+		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.ClientAddr }), err), listener.Close(), nodesListener.Close())
+	}
+	s.log.Info("listening", "addr", listener.Addr().String(), "client_addr", clientListener.Addr().String())
 	go func() { s.end(s.http.Serve(listener)) }()
 	go func() { s.end(s.link.Serve(nodesListener)) }()
+	go func() { s.end(s.clientHTTP.Serve(clientListener)) }()
 	return s.agent.Run(work)
 }
 
