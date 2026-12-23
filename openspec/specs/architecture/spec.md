@@ -67,8 +67,7 @@ name, description and input schema as offered at that call, and none of the runt
 
 #### Scenario: Model is offered no tools
 - **WHEN** the owner asks Duq to run a command on its machine and no tool provider offers a command tool
-- **THEN** no command runs, and the owner receives an answer or
-  `Turn failed: the model tried to use a tool Duq did not offer.`
+- **THEN** no command runs, and the owner receives an answer or `Turn failed: the engine returned no text.`
 
 #### Scenario: The model calls a tool by its schema at the first try
 - **GIVEN** each engine in turn, and `context7` connected with its tools asking
@@ -109,40 +108,6 @@ and SHALL report the token counts the runtime reported.
 #### Scenario: Engine reports the usage of the runtime
 - **WHEN** a call runs
 - **THEN** it returns the input and output token counts the runtime reported for that call
-
-### Requirement: Every engine adapter bounds a call and names its failures
-A call that takes longer than the time limit of the engine's configuration SHALL fail with
-`the model did not answer in time.` An answer the model did not finish SHALL fail with
-`the model's answer was cut off at its length limit.`, a refusal with `the model refused to answer.`, an answer
-without text with `the engine returned no text.`, and an answer for which the runtime reports no token counts and no
-failure with `the engine reported no usage.`
-
-#### Scenario: Engine ends a call at the time limit
-- **GIVEN** an engine with a time limit
-- **WHEN** a call takes longer than that limit
-- **THEN** it returns an error whose text is `the model did not answer in time.`
-- **AND** a following call is answered
-
-#### Scenario: Engine reports an answer that was cut off
-- **WHEN** the model's answer to a call ends at its length limit
-- **THEN** the call returns an error whose text is `the model's answer was cut off at its length limit.`
-
-#### Scenario: Engine reports a refusal
-- **WHEN** the model refuses to answer a call
-- **THEN** the call returns an error whose text is `the model refused to answer.`
-
-#### Scenario: Engine reports an answer without text
-- **WHEN** the model's answer to a call holds no text
-- **THEN** the call returns an error whose text is `the engine returned no text.`
-
-#### Scenario: Engine reports an answer without usage
-- **WHEN** the runtime's answer to a call has text and reports no token counts, and the runtime does not report a
-  failure of its model request that way
-- **THEN** the call returns an error whose text is `the engine reported no usage.`
-
-#### Scenario: Engine takes user messages in a row
-- **WHEN** a call with the user messages `My word is tea.` and `What is my word?` in a row and no session runs
-- **THEN** its text contains `tea`
 
 ### Requirement: What a sign-in obtains is kept in the database
 A key that the sign-in of an engine without a runtime hands to Duq SHALL be kept sealed in the table `secrets` of
@@ -185,8 +150,8 @@ platform.
 ### Requirement: Every engine adapter keeps one contract
 Every engine adapter SHALL answer from the request's context: without a session, with a kept or lost session, and in a
 new engine instance. It SHALL give the runtime the request's system text and `Request.Tools` (none when nil or empty),
-disable and reject every built-in runtime tool, forward calls to `Request.Tools` through `Request.Tools.Call`, and
-answer the next call after a failure or runtime exit.
+disable and reject every built-in runtime tool without failing the call by it, forward calls to `Request.Tools`
+through `Request.Tools.Call`, and answer the next call after a failure or runtime exit.
 
 #### Scenario: Engine answers from a context
 - **WHEN** a call with a user message and no session runs
@@ -224,8 +189,7 @@ answer the next call after a failure or runtime exit.
 
 #### Scenario: Engine rejects a permission request
 - **WHEN** the runtime asks permission to use a built-in tool during a call
-- **THEN** the call rejects it, and when it ends without text returns an error whose text is
-  `the model tried to use a tool Duq did not offer.`
+- **THEN** the call rejects it, no built-in tool runs, and the call returns the model's next answer
 - **AND** a following call is answered
 
 #### Scenario: Pipeline: Remote engine forwards tool listings and tool calls over gRPC
@@ -272,17 +236,17 @@ The table of models SHALL name `claude-opus-5-5` for the level `default` of the 
 - **THEN** the engine's call names the model `claude-opus-5-5`
 
 ### Requirement: A failure the runtime reports fails the call with its text
-When an engine's runtime reports the failure of its model request in place of an answer, the call SHALL fail with the
-runtime's own text of that failure. The Antigravity runtime reports it as a message chunk and a prompt that ends with
-no token counts; that call SHALL fail with `the Antigravity CLI failed: <the chunk's text without the white space
-around it>`.
+When an engine's runtime reports the failure of its model request in place of an answer, the call SHALL fail with an
+error that holds the runtime's own text of that failure. The Antigravity runtime reports it as a message chunk that
+begins, after its white space, with `⚠`, and a prompt that ends with no token counts; that call SHALL fail with
+`the engine reported no usage. The Antigravity CLI said: <the chunk's text without the white space around it>`.
 
 #### Scenario: Pipeline: The Antigravity runtime's failed request fails the call with its text
 - **WHEN** during a prompt the Antigravity runtime sends the message chunk
-  `\n⚠ agent executor error: generating and executing: request failed: Post "U": Bad Gateway\n` and ends the prompt
-  with `end_turn` and no usage
-- **THEN** the call returns an error whose text is
-  `the Antigravity CLI failed: ⚠ agent executor error: generating and executing: request failed: Post "U": Bad Gateway`
+  `\n⚠ There was a network issue connecting to the server, please try again.\n` and ends the prompt with `end_turn`
+  and no usage, as the recording `failed` holds it
+- **THEN** the call returns an error whose text is `the engine reported no usage. The Antigravity CLI said: ⚠ There
+  was a network issue connecting to the server, please try again.`
 
 ### Requirement: A tool call with arguments that are not JSON is answered to the model
 
@@ -502,38 +466,18 @@ of the registry; only the composition root SHALL import them.
   and asks Duq to search the catalogue for a word
 - **THEN** the connectors are listed, the tool's answer follows the approval, and servers of the registry are named
 
-### Requirement: Every engine keeps one contract of a reply and of its errors
-
-The reply of every engine adapter SHALL hold its parts in the order the engine port states: the reasoning when the
-model thought, the tool parts of the step, the text. The engine reached over gRPC SHALL return every error the engine
-port names as that error.
-
-#### Scenario: Pipeline: A reply has its parts in the port's order
-
-- **WHEN** a step of an engine adapter ends with reasoning, tool calls and a text
-- **THEN** its message holds the reasoning part, then the tool parts, then the text part
-
-#### Scenario: Pipeline: Every error of the port crosses the engine service
-
-- **WHEN** the served engine fails a call with an error the engine port names
-- **THEN** the client of the engine port returns an error that is that error
-
-#### Scenario: Pipeline: A tool call with no tool offered ends the call
-
-- **WHEN** the engine service sends a tool call in a call that offered no tool
-- **THEN** the call ends with an error that names the tool
-
 ### Requirement: The engine port holds no logic of its adapters
 
-The engine port package SHALL hold interfaces, values and their constructors. What the adapters share to start a
-runtime and to bound a step SHALL be in a package only the adapters import. An engine adapter SHALL read nothing of
+The engine port package SHALL hold interfaces, values and their constructors. What the adapters share to bound a
+step and to start a runtime SHALL be in packages only the adapters import. An engine adapter SHALL read nothing of
 the machine's environment past its configuration.
 
 #### Scenario: Pipeline: The shared code of the adapters is imported by the adapters only
 
 - **WHEN** the linter runs
-- **THEN** it refuses an import of `internal/engine/process` anywhere but `internal/engine/native`,
-  `internal/engine/claude` and `internal/engine/antigravity`
+- **THEN** it refuses an import of `internal/engine/step` anywhere but `internal/engine/native`,
+  `internal/engine/claude`, `internal/engine/antigravity` and `internal/engine/process`, and an import of
+  `internal/engine/process` anywhere but `internal/engine/claude` and `internal/engine/antigravity`
 
 #### Scenario: The owner talks to Duq on the engine of a vendor's CLI as before
 
@@ -1306,3 +1250,52 @@ of an engine adapter whose request is bounded by them. No other place SHALL stat
 #### Scenario: Pipeline: The shipped table gives every engine its measure
 - **WHEN** the core reads the measure of each registered engine adapter from the shipped table of models
 - **THEN** none fails
+
+### Requirement: Every engine adapter bounds a call and names each failure
+A call that takes longer than the time limit of the engine's configuration SHALL fail with
+`the model did not answer in time.` An answer the model did not finish SHALL fail with
+`the model's answer was cut off at its length limit.`, a refusal with `the model refused to answer.`, an answer
+without text with `the engine returned no text.`, and an answer for which the runtime reports no token counts with an
+error whose text begins with `the engine reported no usage.`
+
+#### Scenario: Pipeline: Engine ends a call at the time limit
+- **GIVEN** an engine with a time limit
+- **WHEN** a call takes longer than that limit
+- **THEN** it returns an error whose text is `the model did not answer in time.`
+- **AND** a following call is answered
+
+#### Scenario: Pipeline: Engine reports an answer that was cut off
+- **WHEN** the model's answer to a call ends at its length limit
+- **THEN** the call returns an error whose text is `the model's answer was cut off at its length limit.`
+
+#### Scenario: Pipeline: Engine reports a refusal
+- **WHEN** the model refuses to answer a call
+- **THEN** the call returns an error whose text is `the model refused to answer.`
+
+#### Scenario: Pipeline: Engine reports an answer without text
+- **WHEN** the model's answer to a call holds no text
+- **THEN** the call returns an error whose text is `the engine returned no text.`
+
+#### Scenario: Pipeline: Engine reports an answer without usage
+- **WHEN** the runtime's answer to a call has text and reports no token counts
+- **THEN** the call returns an error whose text begins with `the engine reported no usage.`
+
+#### Scenario: Engine takes user messages in a row
+- **WHEN** a call with the user messages `My word is tea.` and `What is my word?` in a row and no session runs
+- **THEN** its text contains `tea`
+
+### Requirement: Every engine's reply holds its parts in one order
+
+The reply of every engine SHALL hold its parts in the order the engine port states: the reasoning when the model
+thought, the tool parts of the step in the order they ran, the text of the last model call. The client of the engine
+service SHALL end a call in which the service asks for a tool though none was offered.
+
+#### Scenario: Pipeline: A reply has its parts in the port's order
+
+- **WHEN** a step of an engine adapter ends with reasoning, tool calls and a text
+- **THEN** its message holds the reasoning part, then the tool parts, then the text part
+
+#### Scenario: Pipeline: A tool call with no tool offered ends the call
+
+- **WHEN** the engine service sends a tool call in a call that offered no tool
+- **THEN** the call ends with an error that names the tool
