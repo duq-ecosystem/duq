@@ -398,8 +398,8 @@ names a copy the registry lacks SHALL make it from Docker Hub with the digest un
 
 #### Scenario: An installation runs the copies
 - **WHEN** Duq is installed or upgraded
-- **THEN** its Postgres container, and its Caddy container when the service `edge` runs, run images of
-  `ghcr.io/duq-ecosystem/mirror`
+- **THEN** its Postgres container runs an image of `ghcr.io/duq-ecosystem/mirror`, and no container of the
+  installation runs Caddy
 
 ### Requirement: Deployment installs the commit with its own installer
 `duq deploy <hash>` SHALL deploy the commit to the install directory, the directory of the program it runs: it SHALL
@@ -502,10 +502,9 @@ dots, `major.minor.patch.fix`. A version of another form SHALL fail the pipeline
 
 ### Requirement: The stack starts with one command
 With Docker and a `.env` that sets every variable of `.env.example`, `docker compose up -d --wait` SHALL start
-Postgres and the core, the service `engine` when `COMPOSE_PROFILES` names `runtime` and the service `edge` when it
-names `edge`, and SHALL exit with 0 only once each service with a health check is healthy. The core's HTTP, node and
-public ports SHALL be published on `127.0.0.1` only, at `DUQ_HTTP_PORT`, `DUQ_NODES_PORT` and `DUQ_PUBLIC_PORT`;
-`edge` alone publishes 80 and 443.
+Postgres and the core, and the service `engine` when `COMPOSE_PROFILES` names `runtime`, and SHALL exit with 0
+only once each service with a health check is healthy. The core's HTTP and node ports SHALL be published on
+`127.0.0.1` only, at `DUQ_HTTP_PORT` and `DUQ_NODES_PORT`; the stack SHALL publish no other port.
 
 #### Scenario: Stack starts from the example configuration
 - **GIVEN** the install directory of the production server, whose `.env` the install command made from
@@ -514,8 +513,8 @@ public ports SHALL be published on `127.0.0.1` only, at `DUQ_HTTP_PORT`, `DUQ_NO
 - **THEN** the command exits with code 0
 - **AND** `GET /health` returns 200 with `version` equal to `H`
 - **AND** `GET /nodes/<DUQ_NODE_NAME>` returns 200 with `version` equal to `H`
-- **AND** `docker compose ps --format json` shows the three published ports of the core bound to `127.0.0.1` only,
-  and no other published port but 80 and 443 of the service `edge` when it runs
+- **AND** `docker compose ps --format json` shows the two published ports of the core bound to `127.0.0.1` only,
+  and no other published port
 - **AND** a text message of the owner in Telegram is answered, also after `docker compose down` followed by
   `docker compose up -d --wait`
 
@@ -581,10 +580,10 @@ wrong form SHALL end the program with one line `<program>: <error>` that names t
 - **AND** standard error contains `DUQ_HTTP_ADDR`
 
 ### Requirement: The core reads where it listens and what it stores in
-The core SHALL read `DUQ_HTTP_ADDR`, `DUQ_NODES_ADDR` and `DUQ_PUBLIC_ADDR`, each a `host:port` it listens on,
+The core SHALL read `DUQ_HTTP_ADDR` and `DUQ_NODES_ADDR`, each a `host:port` it listens on,
 refused when it cannot be listened on; `DUQ_POSTGRES_DSN`, a connection string of pgx, refused when it does not
-parse or the database does not answer; and `DUQ_STORE_KEY`, 64 hexadecimal digits. `DUQ_PUBLIC_URL` SHALL be
-present, and empty or `https://<host>` without a path.
+parse or the database does not answer; and `DUQ_STORE_KEY`, 64 hexadecimal digits. It SHALL listen on no
+third address.
 
 #### Scenario: Pipeline: A node address that is no address stops the core
 - **GIVEN** a complete environment with `DUQ_NODES_ADDR=nowhere`
@@ -684,23 +683,14 @@ every command.
 - **THEN** it returns 1, standard error is one line that starts with `duq: `, and nothing listens
 
 ### Requirement: The inbound HTTP adapter owns the routes
-`internal/api` SHALL import the standard library, `internal/connectors` and `internal/nodes`, and be imported only
-by `cmd/duq`, which SHALL name no route. The handler `Core` SHALL serve `GET /health` and `GET /nodes/{name}`; the
-handler `Public` SHALL serve `GET /oauth/client.json` and `GET /oauth/callback`.
+`internal/api` SHALL import the standard library, `internal/programs` and `internal/nodes`, and be imported only by
+`cmd/duq`, which SHALL name no route. The handler `Core` SHALL serve `GET /health` and `GET /nodes/{name}`, and
+`internal/api` SHALL serve nothing else.
 
 #### Scenario: Pipeline: The handler of the core serves its two routes and no other
 - **WHEN** the handler `Core` returns, built on nodes in memory without a node, is asked `GET /health`,
   `GET /nodes/ghost` and `GET /other`
 - **THEN** it answers 200, 404 with `{"error":"node not found"}`, and 404, each with an `X-Request-Id`
-
-### Requirement: The port of the sign-ins of the HTTP adapter
-`api.SignIns` SHALL have `Authorize` and `Refuse`. Each SHALL give the sign-in of a state, once, what the
-authorization server sent, and report whether the state was known; `Refuse` also returns the text the browser is
-shown. The lookup of a node SHALL ask the nodes for its information by the port `nodes`.
-
-#### Scenario: Pipeline: A refused sign-in shows the browser its reason
-- **WHEN** the public handler receives a callback with a known state and the error `access_denied`
-- **THEN** it answers 200 with `Not signed in: <the reason Refuse returned>. Return to the chat with Duq.`
 
 ### Requirement: The reader of a configuration struct
 `internal/environment` SHALL offer `Lookup`, the lookup of `KEY=value` lines; `Parse`, which reads a configuration
