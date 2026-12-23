@@ -228,12 +228,7 @@ func (a *Agent) run(ctx context.Context) error {
 	err := a.started.greeter.greet(ctx)
 	for err == nil {
 		if err = a.started.turns.advance(ctx); err == nil {
-			select {
-			case <-ctx.Done():
-				err = ctx.Err()
-			case <-a.ledger.wake:
-				err = a.ledger.refresh(ctx)
-			}
+			err = a.ledger.await(ctx)
 		}
 	}
 	return err

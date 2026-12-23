@@ -87,6 +87,17 @@ func (l *ledger) append(ctx context.Context, seq int64, records ...record) error
 	return l.refresh(ctx)
 }
 
+// await waits for a wake-up and folds what the journal has new into the state. It ends with the error of ctx when ctx
+// ends first.
+func (l *ledger) await(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-l.wake:
+		return l.refresh(ctx)
+	}
+}
+
 // refresh folds the events appended since the last read into the state.
 func (l *ledger) refresh(ctx context.Context) error {
 	events, err := l.journal.Read(ctx, l.last)
