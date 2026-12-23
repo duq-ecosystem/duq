@@ -155,10 +155,10 @@ type toolStartedData struct {
 	ID string `json:"id"`
 }
 
-// toolExecutedData is the data of a tool.executed event.
+// toolExecutedData is the data of a tool.executed event: the outcome of the approved call of the approval ID, whose
+// tool and arguments its approval.requested holds.
 type toolExecutedData struct {
 	ID      string `json:"id"`
-	Tool    string `json:"tool"`
 	Content string `json:"content"`
 	IsError bool   `json:"is_error"`
 }
@@ -225,15 +225,12 @@ type openApproval struct {
 	messageID string
 }
 
-// text is what the owner is sent once the turn has finished, and whether anything is sent: nothing of a command,
-// which sent its replies itself, and nothing of a press on an approval no longer pending, whose turn ended without a
-// step.
+// text is what the owner is sent once the turn has finished, and whether anything is sent: the failure of a failed
+// turn, and otherwise what is seen of the model's answer. A turn that ended without a step, of a command or of a press
+// on an approval no longer pending, has no answer, and nothing is sent of it.
 func (t *turn) text() (string, bool) {
 	if t.failure != "" {
 		return "Turn failed: " + t.failure, true
-	}
-	if t.input.Kind == kindCommand || t.input.Kind == kindApproval && t.decided == nil {
-		return "", false
 	}
 	return visible(t.answer, false)
 }

@@ -64,7 +64,7 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if err != nil {
 		res = tools.Result{Content: err.Error(), IsError: true}
 	}
-	executed := toolExecutedData{ID: d.ID, Tool: d.Tool, Content: res.Content, IsError: res.IsError}
+	executed := toolExecutedData{ID: d.ID, Content: res.Content, IsError: res.IsError}
 	return r.ledger.append(ctx, t.seq, toolExecuted.of(executed))
 }
 
