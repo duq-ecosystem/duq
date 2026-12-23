@@ -65,6 +65,8 @@ func (*testClient) WaitForTerminalExit(context.Context, acp.WaitForTerminalExitR
 	return acp.WaitForTerminalExitResponse{}, nil
 }
 
+// Pipeline: Architecture rules document P-7 and internal ACP boundary
+// Pipeline: Talker turn preserves pending Telegram approval card
 func TestACPServerCheapCancelAndCommitTalk(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -157,6 +159,7 @@ func TestACPServerCheapCancelAndCommitTalk(t *testing.T) {
 		t.Fatalf("NewSession() error = %v", err)
 	}
 
+	// Pipeline: Canceled talker speculation leaves zero events in the journal
 	// 1. Canceled speculation leaves zero events in the journal.
 	doneCancel := make(chan error, 1)
 	go func() {
@@ -181,6 +184,7 @@ func TestACPServerCheapCancelAndCommitTalk(t *testing.T) {
 		t.Fatalf("canceled speculation left %d events in journal, want 0", len(events))
 	}
 
+	// Pipeline: Committed talker reply appends atomic kind=talk batch with played_text
 	// 2. Completed cheap turn with _meta.duq.playedText commits atomic kind="talk" batch.
 	playedMeta, err := json.Marshal(map[string]any{"playedText": "Хорошо, посмотрю.", "interrupted": true})
 	if err != nil {

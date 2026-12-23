@@ -40,6 +40,8 @@ func (v *voiceCapableChannel) SendVoice(_ context.Context, _ string, oggBytes []
 	return nil
 }
 
+// Pipeline: Telegram voice note records modality=voice in input.received
+// Pipeline: Inbound Telegram voice message is transcribed and answered by voice
 func TestAgentTelegramVoiceNoteAndReply(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()

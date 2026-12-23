@@ -33,6 +33,7 @@ func callTool(ctx context.Context, t *testing.T, src tools.Source, name string, 
 	return list[i].Call(ctx, raw)
 }
 
+// Pipeline: Built-in voice_converse tool invokes Speech.Converse
 func TestSpeechToolsThroughApprovalGate(t *testing.T) {
 	t.Parallel()
 	mem := speechtest.New()

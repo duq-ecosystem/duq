@@ -53,6 +53,7 @@ func (f *fakeVoiceServer) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp
 	}
 }
 
+// Pipeline: NodeVoiceService overwrites spoofed node name before forwarding to P-7
 func TestNodeVoiceServiceOverwritesSpoofedNode(t *testing.T) {
 	t.Parallel()
 	key, err := nodes.ParseKey(alphaKey)

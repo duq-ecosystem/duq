@@ -34,6 +34,7 @@ func (f *fakeVoiceService) Converse(_ context.Context, req *voicev1.ConverseRequ
 	return &voicev1.ConverseResponse{Started: true, Node: req.GetNode()}, nil
 }
 
+// Pipeline: Core connects to Speech over internal dialService
 func TestClientContract(t *testing.T) {
 	t.Parallel()
 	speechtest.Contract(t, func(t *testing.T) speech.Speech {
