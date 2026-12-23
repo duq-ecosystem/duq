@@ -1,5 +1,11 @@
 name: ci
 
+# The whole of CI/CD: there is no other file of it. Every job is stopped at two minutes, and a run that has taken
+# longer from its event fails; the deployment is stopped at two minutes from the push.
+#
+# Nothing is checked twice. A pull request is checked as what master becomes by it, each check once, the jobs side by
+# side. Its merge group is checked again only when master has moved since, which makes other files of it. A push to
+# master checks nothing: it builds, deploys and releases.
 on:
   push:
     branches: [master]
@@ -11,164 +17,288 @@ defaults:
   run:
     shell: bash
 
-# The repository of the product image: every job names an image of the product by it and a tag.
 env:
   PRODUCT: ghcr.io/duq-ecosystem/duq
+  BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
 
 jobs:
-  # A commit is checked once: as a pull request, and as the merge group that becomes the head of master. The merge
-  # group keeps the image of its commit, the same commit the queue then pushes to master, as an artifact of its run,
-  # so the push checks nothing again: it publishes that image and deploys it. The job runs the code of a branch, so
-  # its token writes nothing: it reads the repository and the packages.
-  check:
-    if: github.event_name != 'push'
+  # Of a merge group: the run that checked these files upon this commit of master, by the artifact it kept.
+  checked:
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 2
     permissions:
       contents: read
-      packages: read
-    env:
-      BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+      actions: read
+    outputs:
+      run: ${{ steps.checked.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checked
+        id: checked
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=checked-$BASE-$(git rev-parse 'HEAD^{tree}')" --jq \
+            '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: checked
+    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      # The CI environment image is built by the workflow `environment` at every push: a pull request runs in the
-      # image of the branches, a merge group in the image of master; a run whose image the registry lacks builds its
-      # own and loads it.
-      - name: Environment
-        uses: ./.github/actions/environment
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          mode: load
+          go-version-file: go.mod
+          cache: false
 
-      - name: Names
-        run: |
-          echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
+      - name: Compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-check-${{ github.sha }}
+          restore-keys: go-check-
 
-      # Every commit of the pull request, or of the merge group, follows the template of commitlint.config.mjs.
+      - name: Tools
+        run: npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+
       - name: Commits
-        shell: in-environment {0}
         env:
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: commitlint --from "$BASE" --to "$TIP"
 
       - name: Message contract
-        shell: in-environment {0}
         run: |
-          buf lint proto
+          go tool -modfile=tools/deps/go.mod buf lint proto
           rm -r internal/gen
-          buf generate proto --template proto/buf.gen.yaml
+          go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.yaml
           changes=$(git status --porcelain)
           if [ -n "$changes" ]; then
             echo "generated code is not current:"
             echo "$changes"
             exit 1
           fi
-          buf breaking proto --against ".git#ref=$BASE,subdir=proto"
+          go tool -modfile=tools/deps/go.mod buf breaking proto --against ".git#ref=$BASE,subdir=proto"
 
       - name: Linter
-        shell: in-environment {0}
-        run: golangci-lint run
+        run: go tool -modfile=tools/deps/go.mod golangci-lint run
 
       - name: Vulnerability scan
-        shell: in-environment {0}
-        run: govulncheck ./...
+        run: go tool -modfile=tools/deps/go.mod govulncheck ./...
 
       - name: Specs
-        shell: in-environment {0}
         run: openspec validate --all --strict
 
       - name: Secrets
-        shell: in-environment {0}
-        run: gitleaks git .
+        run: go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 
-      - name: Build the image of the commit
-        run: docker build --build-arg BUILDER="$CI_IMAGE" --build-arg REVISION="$GITHUB_SHA" -t "$PRODUCT:$GITHUB_SHA" .
-
-      - name: Tests
-        shell: in-environment {0}
-        run: go test -race -count=1 -v -coverpkg=./... -coverprofile="$TMPDIR/coverage.out" ./...
-
-      # What the tests covered, for the job analysis.
-      - name: Coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage
-          path: ${{ runner.temp }}/coverage.out
-          if-no-files-found: error
-          retention-days: 1
-
-      # The image built above, which the tests ran on, of a merge group whose every check passed: the job release of
-      # the push of its commit publishes it.
-      - name: Save the image
-        if: github.event_name == 'merge_group'
-        run: docker save --output "$RUNNER_TEMP/image.tar" "$PRODUCT:$GITHUB_SHA"
-
-      - name: Image
-        if: github.event_name == 'merge_group'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: image
-          path: ${{ runner.temp }}/image.tar
-          if-no-files-found: error
-
-  # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
-  # the repository: of a pull request of a branch of this repository, which it fails when the quality gate fails, and
-  # of master, which the analysis of a pull request is compared with. It is given what the tests of the job check
-  # covered: of a pull request in its own run, of master in the run of the merge group that checked the commit. A merge
-  # group is not analysed: SonarQube Cloud analyses pull requests and branches, and the pull requests of the group are
-  # analysed already. A pull request of a fork is not analysed: its run has no token.
-  analysis:
-    needs: check
-    if: >-
-      !cancelled() && needs.check.result != 'failure' && github.repository == 'duq-ecosystem/duq'
-      && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+  # The tests, each package in one part; the part compose runs on the image of the commit.
+  tests:
+    needs: checked
+    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 2
     permissions:
       contents: read
-      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [unit, integration, compose]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: The run that checked the commit
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: go-${{ matrix.part }}-
+
+      - name: Image compiled before
+        if: matrix.part == 'compose'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-image-${{ github.sha }}
+          restore-keys: go-image-
+
+      - name: Build the image of the commit
+        if: matrix.part == 'compose'
         run: |
-          checked=$GITHUB_RUN_ID
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            checked=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --event merge_group --commit "$GITHUB_SHA" \
-              --limit 1 --json databaseId --jq '.[].databaseId')
-          fi
-          echo "CHECKED=${checked:?no run of a merge group checked this commit}" >> "$GITHUB_ENV"
+          mkdir -p ~/image/build ~/image/mod
+          docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
+          target "builder" {
+            context = "$HOME/image"
+            dockerfile-inline = "FROM $(sed -n 's/^ARG BUILDER=//p' Dockerfile)\nCOPY build /root/.cache/go-build\nCOPY mod /go/pkg/mod"
+          }
+          target "image" {
+            context = "."
+            contexts = { builder = "target:builder" }
+            args = { BUILDER = "builder", REVISION = "$GITHUB_SHA" }
+            tags = ["$PRODUCT:$GITHUB_SHA"]
+            output = ["type=docker"]
+          }
+          EOF
+
+      - name: Tests
+        run: |
+          case "${{ matrix.part }}" in
+            unit) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
+            *) packages=./test/${{ matrix.part }}/... ;;
+          esac
+          go test -race -count=1 -v -coverpkg=./... -coverprofile=profile $packages
+          awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > coverage-${{ matrix.part }}.out
 
       - name: Coverage
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage
-          run-id: ${{ env.CHECKED }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: coverage-${{ matrix.part }}
+          path: coverage-${{ matrix.part }}.out
+          if-no-files-found: error
+          retention-days: 1
+
+  # A Docker Hub image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
+  # with the digest of the original. A copy the registry lacks is made from Docker Hub.
+  mirror:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Copy the upstream images
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          mirror=ghcr.io/duq-ecosystem/mirror
+          grep -ohE "$mirror/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" \
+            Dockerfile deploy/compose.yaml |
+            sort -u | while read -r copy; do
+            if docker buildx imagetools inspect "$copy" > /dev/null 2>&1; then
+              echo "$copy exists"
+              continue
+            fi
+            docker buildx imagetools create --tag "${copy%@*}" "docker.io/${copy#"$mirror/"}"
+            docker buildx imagetools inspect "$copy" > /dev/null
+          done
+
+  # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
+  # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis of
+  # a pull request is compared with. A pull request of a fork is not analysed: its run has no token. It starts
+  # with the tests and takes what each part covered once that part passed: without all three it fails at the limit. The
+  # part compose, whose coverage would only raise what the gate asks to be high, is not waited for by the analysis
+  # itself. Then the job keeps the coverage and the name of the checked files.
+  analysis:
+    needs: checked
+    if: "!cancelled() && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Coverage
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "TREE=$tree" >> "$GITHUB_ENV"
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-$tree" --jq \
+                '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
+              gh run download "${run:?no run checked these files}" --name "coverage-$tree" ;;
+            *)
+              for part in unit integration; do
+                until gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; do sleep 2; done
+              done ;;
+          esac
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE=$(git rev-parse 'HEAD^1')
+          fi
+          echo "CHECKED=checked-$BASE-$tree" >> "$GITHUB_ENV"
 
       - name: Analysis
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: -Dsonar.qualitygate.wait=true
 
-  # A push to master of this repository publishes the image of its commit, the one the merge group that checked it
-  # built and kept, deploys it, and then releases the version of its commit, read from internal/version/VERSION, when
-  # that version has no tag yet: the image gets the tags of the version and latest, and the GitHub release of the
-  # version, whose notes are internal/version/notes/<version>.md, creates its tag on the commit. It is the whole
-  # pipeline of a push but its analysis, and is stopped the moment it has run for two minutes. The job takes the
-  # environment production, whose secrets the deployment uses and which admits master only; it alone holds a token
-  # that writes the repository and the product image, and one of it runs at a time.
+      - name: The tests of compose
+        if: github.event_name != 'push'
+        run: until gh run download "$GITHUB_RUN_ID" --name coverage-compose 2> /dev/null; do sleep 2; done
+
+      - name: Two minutes
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          taken=$(($(date +%s) - $(date --date "$started" +%s)))
+          echo "the run has taken $taken seconds"
+          [ "$taken" -le 120 ]
+
+      - name: Keep the coverage
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ env.TREE }}
+          path: coverage-*.out
+          if-no-files-found: error
+
+      - name: Keep the name of the checked files
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.CHECKED }}
+          path: go.mod
+
+  # A push to master publishes the image of its commit, deploys it, and releases the version of its commit, read from
+  # internal/version/VERSION, when that version has no tag yet: the image gets the tags of the version and latest, and
+  # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the
+  # commit. The job takes the environment production, whose secrets the deployment uses and which admits master only.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
@@ -181,21 +311,41 @@ jobs:
       contents: write
       packages: write
       actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The runner is fresh: the repository of the product image has exactly the tag of the commit, loaded from the
-      # artifact of the run of the merge group that checked the commit, and receives only that tag.
+      - name: Image compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-image-${{ github.sha }}
+          restore-keys: go-image-
+
       - name: Publish
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          checked=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --event merge_group --commit "$GITHUB_SHA" \
-            --limit 1 --json databaseId --jq '.[].databaseId')
-          gh run download "${checked:?no run of a merge group checked this commit}" --repo "$GITHUB_REPOSITORY" \
-            --name image --dir "$RUNNER_TEMP"
-          docker load --quiet --input "$RUNNER_TEMP/image.tar"
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          echo "STARTED=$(date --date "$started" +%s)" >> "$GITHUB_ENV"
+          mkdir -p ~/image/build ~/image/mod
+          docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
+          target "builder" {
+            context = "$HOME/image"
+            dockerfile-inline = "FROM $(sed -n 's/^ARG BUILDER=//p' Dockerfile)\nCOPY build /root/.cache/go-build\nCOPY mod /go/pkg/mod"
+          }
+          target "image" {
+            context = "."
+            contexts = { builder = "target:builder" }
+            args = { BUILDER = "builder", REVISION = "$GITHUB_SHA" }
+            tags = ["$PRODUCT:$GITHUB_SHA"]
+            output = ["type=docker"]
+          }
+          EOF
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
@@ -214,7 +364,7 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
+          timeout $((STARTED + 120 - $(date +%s))) ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
             "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
       - name: Release
@@ -233,8 +383,69 @@ jobs:
           docker buildx imagetools create --tag "$PRODUCT:$version" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
           gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest
 
+  # A push to master compiles what the jobs of the next pull requests start from. It checks nothing. What is kept is
+  # found again only by the same list of paths, so every job names the same one.
+  compile:
+    if: github.event_name == 'push' && github.repository == 'duq-ecosystem/duq'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, unit, integration, compose, image]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: go-${{ matrix.part }}-
+
+      - name: Compile
+        run: |
+          case "${{ matrix.part }}" in
+            check)
+              go tool -modfile=tools/deps/go.mod buf --version
+              go tool -modfile=tools/gitleaks/go.mod gitleaks version
+              go tool -modfile=tools/deps/go.mod govulncheck -version
+              go tool protoc-gen-go --version
+              go tool -modfile=tools/deps/go.mod golangci-lint run ;;
+            unit) go test -race -exec /bin/true -coverpkg=./... $(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
+            image) GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/... ;;
+            integration)
+              go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
+              go build -race -buildvcs=false -o "$RUNNER_TEMP/" ./cmd/duq ./cmd/duq-node ;;
+            compose) go test -race -exec /bin/true -coverpkg=./... ./test/compose/... ;;
+          esac
+
+      - name: Keep
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-${{ matrix.part }}-${{ github.sha }}
+
   # A push to master of this repository opens the pull request of the next release, when a commit waits for one and
-  # no release pull request is open, and puts it into the merge queue: .github/ci/raise makes its commit, the version
+  # no release pull request is open, and puts it into the merge queue: the version is
   # raised by the type of the first commit that waits and its notes from that commit's body. The push of its merge
   # is released by the job release, and opens the release of the next commit that waits. The pull request is the
   # project's GitHub App's, so that its merge group runs this pipeline.
@@ -276,12 +487,37 @@ jobs:
           id=$(gh api "/users/$APP[bot]" --jq .id)
           git config user.name "$APP[bot]"
           git config user.email "$id+$APP[bot]@users.noreply.github.com"
-          version=$(.github/ci/raise)
-          if [ -z "$version" ]; then
+          last=$(git log -1 --format=%H -- internal/version/VERSION)
+          released=$(git log -1 --format='%(trailers:key=Released,valueonly)' "$last")
+          next=$(git log --reverse --format='%H %s' "${released:-$last}..HEAD" | grep -m 1 -E '^[0-9a-f]+ (feat|improve|fix)\(' || true)
+          if [ -z "$next" ]; then
             echo "no commit waits for a release"
             exit 0
           fi
+          commit=${next%% *}
+          subject=${next#* }
+
+          IFS=. read -r major minor patch fix < internal/version/VERSION
+          case "${subject%%(*}" in
+            feat) version="$major.$((minor + 1)).0.0" ;;
+            improve) version="$major.$minor.$((patch + 1)).0" ;;
+            fix) version="$major.$minor.$patch.$((fix + 1))" ;;
+          esac
+
+          body=$(git log -1 --format=%b "$commit")
+          trailers=$(git log -1 --format='%(trailers)' "$commit")
+          note=${body%"$trailers"}
+          if [ -z "${note//[[:space:]]/}" ]; then
+            echo "the commit $commit is released and has no note in its body" >&2
+            exit 1
+          fi
+
+          git checkout --quiet -B release
+          echo "$version" > internal/version/VERSION
+          printf '%s\n' "$note" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "internal/version/notes/$version.md"
+          git add internal/version/VERSION "internal/version/notes/$version.md"
+          git commit --quiet -m "chore(release): $version" -m "Released: $commit"
           git push --force origin release
           gh pr create --base master --head release --title "chore(release): $version" \
-            --body "The release $version, opened by the pipeline: the version raised and its notes, by .github/ci/raise."
+            --body "The release $version, opened by the pipeline: the version raised and its notes."
           gh pr merge release --auto --rebase
