@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"time"
 
 	"google.golang.org/grpc"
 	grpchealth "google.golang.org/grpc/health"
@@ -116,7 +117,7 @@ type remoteConfig struct {
 // store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
 // Close closes its connection, made on the first call, with nothing read of the runtime's configuration; otherwise
 // the adapter, which runs in this process.
-func (p program) readCoreEngine(log *slog.Logger) (namedEngine, func(secrets.Store) (engine.Engine, error), error) {
+func (p program) readCoreEngine(log *slog.Logger, downAfter time.Duration) (namedEngine, func(secrets.Store) (engine.Engine, error), error) {
 	e, err := p.readEngine()
 	if err != nil {
 		return namedEngine{}, nil, err
@@ -131,7 +132,7 @@ func (p program) readCoreEngine(log *slog.Logger) (namedEngine, func(secrets.Sto
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr }), err)
 			}
-			return remote.NewClient(conn), nil
+			return remote.NewClient(conn, downAfter), nil
 		}, nil
 	}
 	engineCfg, err := p.engineConfig(e, log)

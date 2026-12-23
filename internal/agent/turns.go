@@ -18,8 +18,9 @@ import (
 // turns runs the turns, on the engine or, a turn of a command of the core, by its command, one at a time in journal
 // order, compacts the context of the turns, and delivers their answers.
 type turns struct {
-	log    *slog.Logger
-	engine engine.Engine
+	log        *slog.Logger
+	engine     engine.Engine
+	engineDown string
 	// tools returns the tools of one turn, whose calls with consequences record is given as pending approvals.
 	tools func(record func(approval.Pending)) tools.Provider
 	// fits reports whether the context of a request is within what one request of the engine carries.
@@ -135,7 +136,7 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 	var pending []approval.Pending
 	req := tr.ledger.request(t.seq)
 	req.Watch, req.Tools = watch, tr.tools(func(p approval.Pending) { pending = append(pending, p) })
-	reply, err := tr.call(call, req)
+	reply, err := tr.call(call, t, req)
 	if err != nil {
 		return nil, err
 	}
@@ -146,12 +147,33 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 
 // call has the engine take the request; a reply without tool parts whose text is nothing but white space is
 // engine.ErrNoText, for every engine.
-func (tr *turns) call(ctx context.Context, req engine.Request) (engine.Reply, error) {
+func (tr *turns) call(ctx context.Context, t *turn, req engine.Request) (engine.Reply, error) {
+	req.Waiting = func() { tr.notifyEngineDown(ctx, t) }
 	reply, err := tr.engine.Step(ctx, req)
 	if err == nil && !reply.Message.HasToolParts() && strings.TrimSpace(reply.Message.Text()) == "" {
 		err = engine.ErrNoText
 	}
 	return reply, err
+}
+
+// notifyEngineDown sends Parts.EngineDown to the owner in the default channel once per turn and records engine.awaited.
+func (tr *turns) notifyEngineDown(ctx context.Context, t *turn) {
+	if t.awaited || tr.engineDown == "" {
+		return
+	}
+	ch := tr.channels[tr.place.channel]
+	err := send(ctx, ch, tr.place.address, tr.engineDown)
+	if ctx.Err() != nil {
+		return
+	}
+	var d awaitedData
+	if err != nil {
+		d.Error = err.Error()
+		tr.log.Error("engine down notice not sent", "request_id", t.origin, "error", err)
+	}
+	if err := tr.ledger.append(ctx, t.seq, engineAwaited.of(d)); err != nil {
+		tr.log.Error("engine awaited event not appended", "request_id", t.origin, "error", err)
+	}
 }
 
 // compact returns the context.compacted of the summary the model makes, in the call, of the oldest turns of the
@@ -161,7 +183,7 @@ func (tr *turns) compact(call context.Context, t *turn) (record, error) {
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
-	reply, err := tr.call(call, req)
+	reply, err := tr.call(call, t, req)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}

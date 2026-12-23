@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -20,21 +22,29 @@ import (
 
 // Client is an engine.Engine whose steps are served by a Server at the other end of a connection.
 type Client struct {
-	conn    *grpc.ClientConn
-	service enginev2.EngineServiceClient
+	conn      *grpc.ClientConn
+	service   enginev2.EngineServiceClient
+	health    grpc_health_v1.HealthClient
+	downAfter time.Duration
 }
 
 var _ engine.Engine = (*Client)(nil)
 
 // NewClient returns the client of the engine served on conn, which its Close closes.
-func NewClient(conn *grpc.ClientConn) *Client {
-	return &Client{conn: conn, service: enginev2.NewEngineServiceClient(conn)}
+// If the service does not answer within downAfter, Step calls req.Waiting once and continues waiting.
+func NewClient(conn *grpc.ClientConn, downAfter time.Duration) *Client {
+	return &Client{
+		conn:      conn,
+		service:   enginev2.NewEngineServiceClient(conn),
+		health:    grpc_health_v1.NewHealthClient(conn),
+		downAfter: downAfter,
+	}
 }
 
-// Step gives the served engine the context and returns its next message. It waits until the connection is ready, by
-// gRPC's wait-for-ready: an engine's service that does not serve yet fails no step. A call that gRPC finds Unavailable
-// once it began, which the stop of the service cut, fails with engine.ErrUnreachable, and a step that fails once ctx
-// has ended with the error of ctx (engine.Stopped).
+// Step gives the served engine the context and returns its next message. It waits via gRPC health checks before
+// opening the stream: if the service does not serve within downAfter, it calls req.Waiting once and waits until the
+// service answers or ctx ends. A call that gRPC finds Unavailable once it began fails with engine.ErrUnreachable, and
+// a step that fails once ctx has ended returns the error of ctx (engine.Stopped).
 func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	reply, err := c.run(ctx, req)
 	if err != nil {
@@ -43,8 +53,35 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return reply, nil
 }
 
+// waitReady checks the standard gRPC health service before opening the step stream.
+func (c *Client) waitReady(ctx context.Context, waiting func()) error {
+	waitCtx, cancel := context.WithTimeout(ctx, c.downAfter)
+	_, err := c.health.Check(waitCtx, &grpc_health_v1.HealthCheckRequest{}, grpc.WaitForReady(true))
+	cancel()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if status.Code(err) == codes.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded) {
+		if waiting != nil {
+			waiting()
+		}
+		_, err = c.health.Check(ctx, &grpc_health_v1.HealthCheckRequest{}, grpc.WaitForReady(true))
+		if err != nil {
+			return reached(err)
+		}
+		return nil
+	}
+	return reached(err)
+}
+
 // run runs the step on the served engine.
 func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	if err := c.waitReady(ctx, req.Waiting); err != nil {
+		return engine.Reply{}, err
+	}
 	var protoTools []*enginev2.Tool
 	if req.Tools != nil {
 		list, err := req.Tools.List(ctx)
@@ -55,7 +92,7 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := c.service.Run(runCtx, grpc.WaitForReady(true))
+	stream, err := c.service.Run(runCtx)
 	if err != nil {
 		return engine.Reply{}, reached(err)
 	}

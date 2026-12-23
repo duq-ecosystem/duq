@@ -49,6 +49,9 @@ type Request struct {
 	// Tools, when set, offers the request's tools through the core's approval gate. It is given the tool calls of the
 	// step one after the other, in the order the model made them, never two at once.
 	Tools tools.Provider
+	// Waiting, when set, is called once, on the goroutine that called Step, when the engine has not been in reach for
+	// the bound of its adapter; the step goes on waiting. An engine without a service never calls it.
+	Waiting func()
 }
 
 // Reply is the outcome of one call.

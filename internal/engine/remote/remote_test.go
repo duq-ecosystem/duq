@@ -12,11 +12,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
+	grpchealth "google.golang.org/grpc/health"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
@@ -31,15 +34,16 @@ import (
 // client returns a Client of a Server that serves e, joined by bufconn.
 func client(t *testing.T, e engine.Engine) *Client {
 	t.Helper()
-	return NewClient(connect(t, serve(t, NewServer(e))))
+	return NewClient(connect(t, serve(t, NewServer(e))), 30*time.Second)
 }
 
-// serve serves the engine service server on a listener of the test's process until the test ends.
+// serve serves the engine service server and health server on a listener of the test's process until the test ends.
 func serve(t *testing.T, server enginev2.EngineServiceServer, options ...grpc.ServerOption) *bufconn.Listener {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer(options...)
 	enginev2.RegisterEngineServiceServer(srv, server)
+	grpc_health_v1.RegisterHealthServer(srv, grpchealth.NewServer())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(lis) }()
 	t.Cleanup(func() {
@@ -277,7 +281,7 @@ func TestAStepWaitsUntilTheEnginesServiceServes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("grpc.NewClient: %v", err)
 		}
-		c := NewClient(conn)
+		c := NewClient(conn, 30*time.Second)
 
 		got, err := c.Step(t.Context(), engine.Request{})
 		if err != nil || got.Session != "served" || !refused {
@@ -295,6 +299,7 @@ func TestTheStopOfTheEnginesServiceDuringAStepCutsTheStep(t *testing.T) {
 	entered := make(chan struct{})
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
+	grpc_health_v1.RegisterHealthServer(srv, grpchealth.NewServer())
 	enginev2.RegisterEngineServiceServer(srv, NewServer(enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
 		close(entered)
 		<-ctx.Done()
@@ -302,7 +307,7 @@ func TestTheStopOfTheEnginesServiceDuringAStepCutsTheStep(t *testing.T) {
 	})))
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(lis) }()
-	c := NewClient(connect(t, lis))
+	c := NewClient(connect(t, lis), 30*time.Second)
 	result := make(chan error, 1)
 	go func() {
 		_, err := c.Step(t.Context(), engine.Request{})
@@ -464,7 +469,7 @@ func TestAToolCallWithNoToolOfferedEndsTheCall(t *testing.T) {
 	t.Parallel()
 	c := NewClient(connect(t, serve(t, toolCallServer{
 		call: &enginev2.ToolCall{Id: "tc-1", Name: "ping", Arguments: []byte(`{}`)},
-	})))
+	})), 30*time.Second)
 
 	_, err := c.Step(t.Context(), engine.Request{})
 	if err == nil || !strings.Contains(err.Error(), `"ping"`) {
@@ -691,7 +696,7 @@ func TestClosingTheRemoteClientClosesItsConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("grpc.NewClient: %v", err)
 	}
-	if err := NewClient(conn).Close(); err != nil || conn.GetState() != connectivity.Shutdown {
+	if err := NewClient(conn, 30*time.Second).Close(); err != nil || conn.GetState() != connectivity.Shutdown {
 		t.Errorf("Close() = %v and left the connection %v; want nil and %v", err, conn.GetState(), connectivity.Shutdown)
 	}
 }
@@ -724,9 +729,131 @@ func TestTheHandlerOfAStepReturnsAfterItsReader(t *testing.T) {
 		lis := serve(t, NewServer(enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
 			return engine.Reply{}, failed
 		})), grpc.StreamInterceptor(interceptor))
-		_, err := NewClient(connect(t, lis)).Step(t.Context(), engine.Request{})
+		_, err := NewClient(connect(t, lis), 30*time.Second).Step(t.Context(), engine.Request{})
 		if (err != nil) != (failed != nil) || !<-returned {
 			t.Errorf("Step(req) of a step that fails with %v = %v, or the handler returned before its reader ended; want the step's outcome, after the reader", failed, err)
 		}
 	}
+}
+
+func TestPipelineAServingServiceDoesNotCallWaitingAndRunsOneHealthCheckBeforeTheStream(t *testing.T) {
+	t.Parallel()
+	var methods []string
+	var mu sync.Mutex
+	record := func(method string) {
+		mu.Lock()
+		methods = append(methods, method)
+		mu.Unlock()
+	}
+	lis := serve(t, NewServer(enginetest.New(enginetest.Answer("ok"))),
+		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			record(info.FullMethod)
+			return handler(ctx, req)
+		}),
+		grpc.StreamInterceptor(func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			record(info.FullMethod)
+			return handler(srv, ss)
+		}),
+	)
+	var waiting atomic.Int32
+	c := NewClient(connect(t, lis), 30*time.Second)
+	reply, err := c.Step(t.Context(), engine.Request{Waiting: func() { waiting.Add(1) }})
+	if err != nil || reply.Message.Text() != "ok" || waiting.Load() != 0 {
+		t.Fatalf("Step = (%+v, %v), waiting=%d; want ok, nil, 0", reply, err, waiting.Load())
+	}
+	want := []string{"/grpc.health.v1.Health/Check", "/duq.engine.v2.EngineService/Run"}
+	if !reflect.DeepEqual(methods, want) {
+		t.Errorf("calls = %q; want %q", methods, want)
+	}
+}
+
+func TestPipelineDelayedServiceWaitBounds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		delay       time.Duration
+		wantWaiting int32
+	}{
+		{name: "Pipeline_A_service_starting_within_the_bound_replies_without_calling_Waiting", delay: 10 * time.Second, wantWaiting: 0},
+		{name: "Pipeline_A_service_starting_after_the_bound_calls_Waiting_once_and_then_replies", delay: time.Hour, wantWaiting: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var ready atomic.Bool
+				lis := serve(t, NewServer(enginetest.New(enginetest.Answer("ok"))))
+				conn, err := grpc.NewClient("passthrough:///engine",
+					grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+						if !ready.Load() {
+							return nil, errors.New("connection refused")
+						}
+						return lis.DialContext(ctx)
+					}),
+					grpc.WithTransportCredentials(insecure.NewCredentials()))
+				if err != nil {
+					t.Fatalf("grpc.NewClient: %v", err)
+				}
+				t.Cleanup(func() {
+					if err := conn.Close(); err != nil {
+						t.Errorf("Close: %v", err)
+					}
+				})
+
+				c := NewClient(conn, 30*time.Second)
+				var waiting atomic.Int32
+				done := make(chan error, 1)
+				var reply engine.Reply
+				go func() {
+					var err error
+					reply, err = c.Step(t.Context(), engine.Request{Waiting: func() { waiting.Add(1) }})
+					done <- err
+				}()
+
+				waitCtx, cancel := context.WithTimeout(t.Context(), tc.delay)
+				<-waitCtx.Done()
+				cancel()
+				ready.Store(true)
+
+				if err := <-done; err != nil || reply.Message.Text() != "ok" {
+					t.Fatalf("Step = (%+v, %v); want ok, nil", reply, err)
+				}
+				if got := waiting.Load(); got != tc.wantWaiting {
+					t.Errorf("Waiting calls = %d; want %d", got, tc.wantWaiting)
+				}
+			})
+		})
+	}
+}
+
+func TestPipelineContextCancellationWhileWaitingReturnsContextErrorWithoutCallingWaiting(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn, err := grpc.NewClient("passthrough:///engine",
+			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+				return nil, errors.New("connection refused")
+			}),
+			grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatalf("grpc.NewClient: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		})
+
+		c := NewClient(conn, 30*time.Second)
+		ctx, cancel := context.WithCancel(t.Context())
+		var waiting atomic.Int32
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Step(ctx, engine.Request{Waiting: func() { waiting.Add(1) }})
+			done <- err
+		}()
+		synctest.Wait()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) || waiting.Load() != 0 {
+			t.Errorf("Step = %v, waiting=%d; want context.Canceled, 0", err, waiting.Load())
+		}
+	})
 }

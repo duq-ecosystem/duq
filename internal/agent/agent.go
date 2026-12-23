@@ -47,6 +47,8 @@ type Parts struct {
 	Engine engine.Engine
 	// EngineName is the name of the engine Engine is: the one whose sessions the agent has it continue.
 	EngineName string
+	// EngineDown is the message sent to the owner when the engine's service has not answered in time.
+	EngineDown string
 	// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
 	// approvals, and the run of an approved call.
 	Gate *approval.Gate
@@ -182,7 +184,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, place: at, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
-			log: a.parts.Log, engine: a.parts.Engine, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
+			log: a.parts.Log, engine: a.parts.Engine, engineDown: a.parts.EngineDown, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at,
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return wrapCalls(a.parts.Log, a.parts.Tools(a.parts.Gate.ForTurn(record)))
