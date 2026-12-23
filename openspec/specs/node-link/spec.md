@@ -247,18 +247,6 @@ name).
 - **WHEN** a field of `InfoResponse` is renumbered in `node.proto`
 - **THEN** `buf breaking` against `master` fails
 
-### Requirement: The ports Installation and Readiness of the node
-
-`internal/node` SHALL declare `Installation` (`Switch(ctx context.Context, engine string) error`) and `Readiness`
-(`Ready(ctx context.Context) error`); `internal/node/host` implements both. A failed `Ready` SHALL end the node with
-`readiness notification: <error>`. `node.NewService` takes the node's `nodes.Name`, and `node.Run` its `nodes.Key`;
-`Run` serves the tunnels and returns `ErrRefused` for a refused key.
-
-#### Scenario: Pipeline: A node whose readiness fails ends with its error
-- **GIVEN** the node's application with a readiness that fails with `no socket`
-- **WHEN** the core accepts the node's tunnel
-- **THEN** `Run` returns an error whose text is `readiness notification: no socket`, and opens no second tunnel
-
 ### Requirement: What node-link stores
 
 The capability SHALL have no table. The core keeps of a node one secret, `node/<name>`, the lowercase hexadecimal
@@ -386,3 +374,16 @@ library, `internal/atomicfile` and `internal/programs`, and only `cmd/duq-node` 
 - **WHEN** the install command of `README.md` is run again
 - **THEN** `systemctl is-active duq-node` prints `active`, the unit file names the node's program and the `.env` of
   the install directory, and the journal of the unit holds a `ready` line written after the command
+
+### Requirement: The node's application is given two functions of the machine
+
+`node.NewService` SHALL take, after the node's `nodes.Name`, the revision and the log, two functions, and
+`internal/node` SHALL declare no interface for them: the switch of the installation's engine and the readiness,
+which `cmd/duq-node` gives of `internal/node/host`. A failed readiness SHALL end the node with
+`readiness notification: <error>`. `node.Run` takes the node's `nodes.Key` and returns `ErrRefused` for a refused
+key.
+
+#### Scenario: Pipeline: A node whose readiness fails ends with its error
+- **GIVEN** the node's application with a readiness that fails with `no socket`
+- **WHEN** the core accepts the node's tunnel
+- **THEN** `Run` returns an error whose text is `readiness notification: no socket`, and opens no second tunnel
