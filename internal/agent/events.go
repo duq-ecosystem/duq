@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -243,7 +244,7 @@ type openApproval struct {
 // on an approval no longer pending, has no answer, and nothing is sent of it.
 func (t *turn) text() (string, bool) {
 	if t.failure != "" {
-		return "Turn failed: " + t.failure, true
+		return channel.Plain("Turn failed: " + t.failure), true
 	}
 	return visible(t.answer, false)
 }

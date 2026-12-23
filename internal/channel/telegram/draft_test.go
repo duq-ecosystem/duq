@@ -327,7 +327,7 @@ func TestPipelineNoPrefixOfAnAnswerDraftsAnUnfinishedConstruct(t *testing.T) {
 			if strings.Count("\n"+finished, "\n```")%2 != 0 {
 				t.Errorf("Draft of %q sent %q, whose finished blocks %q end inside a code block; want whole blocks", answer[:end], got, finished)
 			}
-			if written := escapes.ReplaceAllString(got[len(finished):], ""); marks.MatchString(written) {
+			if written := escapes.ReplaceAllString(got[len(finished):], "x"); channel.Plain(written) != written {
 				t.Errorf("Draft of %q sent %q, whose block being written holds a mark that is not escaped", answer[:end], got)
 			}
 		}

@@ -39,7 +39,8 @@ func (tr *turns) command(ctx context.Context, t *turn) error {
 }
 
 // reply sends r, a reply of the command name, to the address in ch: in a channel with choices, its text with its
-// choices, if any, as buttons that call the command again; otherwise its text followed by its plain line.
+// choices, if any, as buttons that call the command again; otherwise its text followed by its plain line. The text of
+// a command is not Markdown, and is shown as it is written.
 func reply(ctx context.Context, ch channel.Channel, address, name string, r command.Reply) error {
 	choices, ok := ch.(channel.Choices)
 	switch {
@@ -48,11 +49,11 @@ func reply(ctx context.Context, ch channel.Channel, address, name string, r comm
 		for _, c := range r.Choices {
 			buttons = append(buttons, channel.Choice{ID: name + ":" + c.Argument, Label: c.Label})
 		}
-		return choices.SendChoices(ctx, address, r.Text, buttons)
+		return choices.SendChoices(ctx, address, channel.Plain(r.Text), buttons)
 	case ok || r.Plain == "":
-		return send(ctx, ch, address, r.Text)
+		return send(ctx, ch, address, channel.Plain(r.Text))
 	default:
-		return send(ctx, ch, address, r.Text+"\n"+r.Plain)
+		return send(ctx, ch, address, channel.Plain(r.Text+"\n"+r.Plain))
 	}
 }
 

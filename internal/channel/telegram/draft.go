@@ -5,7 +5,6 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -70,15 +69,6 @@ func richDraft(d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-// marks matches a character that writes a mark of Telegram's rich Markdown
-// (https://core.telegram.org/bots/api#rich-markdown-style): the backslash, the backtick and the tilde of code and of
-// a fence, the marks of emphasis, of marked text, of a spoiler and of a formula, the brackets of a link, of media and
-// of a footnote, the pipe of a table, the opening of a tag and of an entity, and what opens a block at the start of
-// a line: a heading, a quotation, a list, the full stop or the bracket after a list's number. A backslash before one
-// makes it the character it is (https://spec.commonmark.org/0.31.2/#backslash-escapes). Every other character is sent
-// as it is: Telegram shows the backslash put before a comma.
-var marks = regexp.MustCompile("[\\\\`~*_=|$\\[\\]<&#>+.)-]")
-
 // asWritten returns answer, the Markdown of an answer that is still written, as Telegram is certain to draw it: the
 // blocks it has finished, those before the last empty line that is outside a fenced code block and has a line after
 // it, as they are, and the block being written as its characters, every mark of it escaped and no line of it
@@ -93,7 +83,7 @@ func asWritten(answer string) string {
 		}
 	}
 	for i, line := range lines[finished:] {
-		lines[finished+i] = marks.ReplaceAllString(strings.TrimLeft(line, " \t"), `\$0`)
+		lines[finished+i] = channel.Plain(strings.TrimLeft(line, " \t"))
 	}
 	return strings.Join(lines, "\n")
 }

@@ -341,6 +341,32 @@ func TestPipelineACommandLeavesAnInputOfItsKindAndNothingForTheModel(t *testing.
 	})
 }
 
+func TestPipelineTheReplyOfACommandIsShownAsItIsWritten(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		reply command.Reply
+		want  string
+	}{
+		"a text":              {command.Reply{Text: "Send /key srv <key>"}, `send 4242: Send /key srv \<key\>`},
+		"a text with choices": {command.Reply{Text: "a_b", Choices: []command.Choice{{Argument: "one", Label: "one"}}}, `choices 4242: a\_b [{probe:one one}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch := channeltest.New("example")
+				p := parts(t, ch.Choices())
+				p.Commands = []command.Command{commandtest.New("probe", c.reply, nil)}
+
+				serve(t, p, ch, probeCall("7"))
+
+				if got := ch.Calls(); !slices.Equal(got, []string{c.want}) {
+					t.Errorf("the channel was called %q; want %q", got, c.want)
+				}
+			})
+		})
+	}
+}
+
 func TestPipelineAPressOnAChoiceRunsItsCommandForTheOwnerAlone(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
