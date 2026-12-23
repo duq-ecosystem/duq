@@ -91,7 +91,8 @@ func (s *Store) List(ctx context.Context) ([]connectors.Listed, error) {
 	return list, err
 }
 
-// Remove deletes the connector c; its decisions go with it by the foreign key.
+// Remove deletes the connector c; its decisions and its secrets go with it by their foreign keys, in the one
+// statement.
 func (s *Store) Remove(ctx context.Context, c connectors.Connector) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM connectors WHERE id = $1`, c.ID)
 	return err

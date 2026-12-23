@@ -759,7 +759,10 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         engine-double:
           list-mode: strict
           files:

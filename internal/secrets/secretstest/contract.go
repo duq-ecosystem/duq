@@ -7,7 +7,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
-// Contract runs the contract of secrets.Store, each case on an empty store that newStore returns.
+// Contract runs the contract of secrets.Store, each case on an empty store that newStore returns, of a database that
+// keeps no connector.
 func Contract(t *testing.T, newStore func(t *testing.T) secrets.Store) {
 	t.Helper()
 	scenarios := []struct {
@@ -49,18 +50,16 @@ func Contract(t *testing.T, newStore func(t *testing.T) secrets.Store) {
 			}
 		})
 	}
-	t.Run("the_names_of_two_kinds_do_not_meet", func(t *testing.T) {
+	t.Run("the_secret_of_a_connector_that_is_not_kept_is_refused", func(t *testing.T) {
 		t.Parallel()
 		store := newStore(t)
-		connector, oauth := secrets.Connector("a"), secrets.OAuth("a")
-		put(t, store, connector, "headers")
-		put(t, store, oauth, "sign-in")
-		if value, err := store.Get(t.Context(), connector); value != "headers" || err != nil {
-			t.Errorf("Get(%q) = %q, %v; want %q, nil", connector, value, err, "headers")
-		}
-		remove(t, store, connector)
-		if value, err := store.Get(t.Context(), oauth); value != "sign-in" || err != nil {
-			t.Errorf("Get(%q) after the delete of %q = %q, %v; want %q, nil", oauth, connector, value, err, "sign-in")
+		for _, name := range []secrets.Name{secrets.Connector("a"), secrets.OAuth("a")} {
+			if err := store.Put(t.Context(), name, "value"); !errors.Is(err, secrets.ErrNoConnector) {
+				t.Errorf("Put(%q) with no connector kept = %v; want %v", name, err, secrets.ErrNoConnector)
+			}
+			if value, err := store.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
+				t.Errorf("Get(%q) after the refused Put = %q, %v; want %v", name, value, err, secrets.ErrNotFound)
+			}
 		}
 	})
 }

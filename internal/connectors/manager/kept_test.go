@@ -14,8 +14,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
-	"github.com/duq-ecosystem/duq/internal/secrets"
-	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 // connected is the notice of the connection of srv.test with its tool find.
@@ -267,25 +265,14 @@ func (s countedWrites) Remove(ctx context.Context, c connectors.Connector) error
 	return s.Store.Remove(ctx, c)
 }
 
-// countedDeletes is the store of secrets in memory that counts what it was asked to delete.
-type countedDeletes struct {
-	*secretstest.Memory
-	deletes *atomic.Int32
-}
-
-func (s countedDeletes) Delete(ctx context.Context, name secrets.Name) error {
-	s.deletes.Add(1)
-	return s.Memory.Delete(ctx, name)
-}
-
 func TestPipelineANewServerThatFailsWasNeverKept(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		f.servers.Serve("https://fails.test/mcp", connectorstest.Server{Failure: failing("boom")})
 		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInFailure: failing("no resource metadata")})
-		writes, deletes := &atomic.Int32{}, &atomic.Int32{}
-		m := f.built(t, countedWrites{Store: f.store, writes: writes}, countedDeletes{Memory: f.secrets, deletes: deletes}, 16384)
+		writes := &atomic.Int32{}
+		m := f.built(t, countedWrites{Store: f.store, writes: writes}, f.secrets, 16384)
 
 		failed, err := m.Connect(t.Context(), "https://fails.test/mcp")
 		if want := "fails.test did not connect: "; err != nil || !strings.HasPrefix(failed, want) {
@@ -296,9 +283,8 @@ func TestPipelineANewServerThatFailsWasNeverKept(t *testing.T) {
 			t.Errorf("Connect(%q) = %q, %v; want a text that begins with %q, nil", signing, refused, err, want)
 		}
 
-		if writes.Load() != 0 || deletes.Load() != 0 {
-			t.Errorf("the store of connectors was asked %d additions and removals, and the store of secrets %d deletions; want none",
-				writes.Load(), deletes.Load())
+		if writes.Load() != 0 {
+			t.Errorf("the store of connectors was asked %d additions and removals; want none", writes.Load())
 		}
 	})
 }

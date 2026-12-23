@@ -86,7 +86,7 @@ func TestPipelineAKeyGivenWhileItsConnectorIsRemovedIsNoKeyOfTheNext(t *testing.
 	var mu sync.Mutex
 	var written []string
 
-	got, err := giveKey(t, f.built(t, removing, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 16384), "srv", "abc")
+	got, err := giveKey(t, f.built(t, removing, namedPut{Store: f.secrets, mu: &mu, names: &written}, 16384), "srv", "abc")
 	f.waiting(t, "", token)
 	next, nextErr := f.manager.Connect(t.Context(), "srv")
 
@@ -211,7 +211,7 @@ func TestPipelineASignInThatEndsAfterItsConnectorWasReplacedKeepsNothing(t *test
 		f.signingServer()
 		var mu sync.Mutex
 		var written []string
-		m := f.built(t, f.store, namedPut{Memory: f.secrets, mu: &mu, names: &written}, 16384)
+		m := f.built(t, f.store, namedPut{Store: f.secrets, mu: &mu, names: &written}, 16384)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}

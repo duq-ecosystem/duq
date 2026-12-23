@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/duq-ecosystem/duq/internal/connectors"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -81,10 +82,63 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 	}
 }
 
+// seal keeps "value of <name>" as the secret name in the table secrets as it was before the migration 8, which had
+// no column of the connector.
+func seal(t *testing.T, pool *pgxpool.Pool, name secrets.Name) {
+	t.Helper()
+	sealed := sealer(t).Seal(name.String(), "value of "+name.String())
+	if _, err := pool.Exec(t.Context(), `INSERT INTO secrets (name, sealed) VALUES ($1, $2)`, name.String(), sealed); err != nil {
+		t.Fatalf("the secret %q as it was kept before the migration 8 = %v; want nil", name, err)
+	}
+}
+
+func TestPipelineTheMigrationKeepsTheSecretsOfTheKeptConnectorsAndNoOther(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	connected, store := connectorspg.New(pool), newSecrets(t, pool)
+	kept, err := connected.Add(t.Context(), connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP})
+	if err != nil {
+		t.Fatalf("Add(%q) = %v; want nil", "srv", err)
+	}
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 8;
+		ALTER TABLE secrets DROP COLUMN connector`); err != nil {
+		t.Fatalf("the database as it was before the migration 8 = %v; want nil", err)
+	}
+	of, stays := []secrets.Name{secrets.Connector(kept.ID), secrets.OAuth(kept.ID)}, secrets.Channel("chat")
+	for _, name := range append(slices.Clone(of), secrets.OAuth("gone"), stays) {
+		seal(t, pool, name)
+	}
+
+	if err := migrations.Up(t.Context(), pool, sealer(t).Reseal); err != nil {
+		t.Fatalf("migrations.Up over a connector with its secrets = %v; want nil", err)
+	}
+
+	for _, name := range append(slices.Clone(of), stays) {
+		if got, err := store.Get(t.Context(), name); err != nil || got != "value of "+name.String() {
+			t.Errorf("Get(%q) after the migration = %q, %v; want it as it was, nil", name, got, err)
+		}
+	}
+	if got, err := store.Get(t.Context(), secrets.OAuth("gone")); !errors.Is(err, secrets.ErrNotFound) {
+		t.Errorf("Get(%q) of a secret of no connector after the migration = %q, %v; want %v", "oauth/gone", got, err, secrets.ErrNotFound)
+	}
+	if err := connected.Remove(t.Context(), kept); err != nil {
+		t.Fatalf("Remove(%q) = %v; want nil", "srv", err)
+	}
+	for _, name := range of {
+		if got, err := store.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
+			t.Errorf("Get(%q) after the removal of its connector = %q, %v; want %v", name, got, err, secrets.ErrNotFound)
+		}
+	}
+	if got, err := store.Get(t.Context(), stays); err != nil || got != "value of channel/chat" {
+		t.Errorf("Get(%q) after the removal of a connector = %q, %v; want it as it was, nil", stays, got, err)
+	}
+}
+
 func TestPipelineTheMigrationKeepsNoConnectionAndNoSecretOfOne(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
-	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 7;
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id >= 7;
+		ALTER TABLE secrets DROP COLUMN connector;
 		DROP TABLE connector_tools;
 		CREATE TABLE connector_tools (
 			connector text NOT NULL REFERENCES connectors (name) ON DELETE CASCADE, position integer NOT NULL, name text NOT NULL,
@@ -100,9 +154,7 @@ func TestPipelineTheMigrationKeepsNoConnectionAndNoSecretOfOne(t *testing.T) {
 	}
 	store := newSecrets(t, pool)
 	for _, name := range []secrets.Name{secrets.Connector(kept.ID), secrets.OAuth(kept.ID), secrets.Channel("chat")} {
-		if err := store.Put(t.Context(), name, "value of "+name.String()); err != nil {
-			t.Fatalf("Put(%q) = %v; want nil", name, err)
-		}
+		seal(t, pool, name)
 	}
 
 	if err := migrations.Up(t.Context(), pool, sealer(t).Reseal); err != nil {

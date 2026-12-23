@@ -1,5 +1,5 @@
 // Package connectorstest holds the contracts of the store of connectors, of the servers and of the registry, each as
-// one suite of tests, and the store, the servers (Servers, Server, Request) and the registry (Registry) in memory that
+// one suite of tests, and the store, with the secrets of its connectors, the servers (Servers, Server, Request) and the registry (Registry) in memory that
 // pass them, which a test prepares to answer for the outside. It is imported by tests only.
 package connectorstest
 
@@ -11,10 +11,12 @@ import (
 	"errors"
 	"net/url"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -25,8 +27,8 @@ type Stores interface {
 }
 
 // Contract runs the contract of the store of connectors and of their decisions against the stores open returns, a new
-// empty one for each test.
-func Contract(t *testing.T, open func(t *testing.T) Stores) {
+// empty one for each test, with the store of secrets of the same database: a secret of a connector goes with it.
+func Contract(t *testing.T, open func(t *testing.T) (Stores, secrets.Store)) {
 	t.Helper()
 	scenarios := []struct {
 		name string
@@ -197,7 +199,80 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 		}},
 	}
 	for _, scenario := range scenarios {
-		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t, open(t)) })
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := open(t)
+			scenario.run(t, s)
+		})
+	}
+	t.Run("the_two_secrets_of_a_kept_connector_do_not_meet", func(t *testing.T) {
+		t.Parallel()
+		s, keys := open(t)
+		c := add(t, s, sample("a"))
+		put(t, keys, secrets.Connector(c.ID), "headers")
+		put(t, keys, secrets.OAuth(c.ID), "sign-in")
+
+		if err := keys.Delete(t.Context(), secrets.Connector(c.ID)); err != nil {
+			t.Fatalf("Delete(%q) = %v; want nil", secrets.Connector(c.ID), err)
+		}
+
+		if value, err := keys.Get(t.Context(), secrets.Connector(c.ID)); !errors.Is(err, secrets.ErrNotFound) {
+			t.Errorf("Get(%q) after its delete = %q, %v; want %v", secrets.Connector(c.ID), value, err, secrets.ErrNotFound)
+		}
+		if value, err := keys.Get(t.Context(), secrets.OAuth(c.ID)); value != "sign-in" || err != nil {
+			t.Errorf("Get(%q) after the delete of %q = %q, %v; want %q, nil", secrets.OAuth(c.ID), secrets.Connector(c.ID), value, err, "sign-in")
+		}
+	})
+	t.Run("a_removed_connector_leaves_none_of_its_secrets_and_every_other", func(t *testing.T) {
+		t.Parallel()
+		s, keys := open(t)
+		removed, other := add(t, s, sample("a")), add(t, s, sample("b"))
+		stay := []secrets.Name{secrets.Connector(other.ID), secrets.OAuth(other.ID), secrets.Channel("example")}
+		gone := []secrets.Name{secrets.Connector(removed.ID), secrets.OAuth(removed.ID)}
+		for _, name := range append(slices.Clone(stay), gone...) {
+			put(t, keys, name, "value of "+name.String())
+		}
+
+		if err := s.Remove(t.Context(), removed); err != nil {
+			t.Fatalf("Remove(%q) = %v; want nil", "a", err)
+		}
+
+		for _, name := range gone {
+			if value, err := keys.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
+				t.Errorf("Get(%q) after the removal of its connector = %q, %v; want %v", name, value, err, secrets.ErrNotFound)
+			}
+		}
+		for _, name := range stay {
+			if value, err := keys.Get(t.Context(), name); value != "value of "+name.String() || err != nil {
+				t.Errorf("Get(%q) after the removal of another connector = %q, %v; want it as it was, nil", name, value, err)
+			}
+		}
+	})
+	t.Run("a_secret_put_for_a_removed_connector_is_refused_and_not_kept", func(t *testing.T) {
+		t.Parallel()
+		s, keys := open(t)
+		removed := add(t, s, sample("a"))
+		if err := s.Remove(t.Context(), removed); err != nil {
+			t.Fatalf("Remove(%q) = %v; want nil", "a", err)
+		}
+		add(t, s, sample("a"))
+
+		for _, name := range []secrets.Name{secrets.Connector(removed.ID), secrets.OAuth(removed.ID)} {
+			if err := keys.Put(t.Context(), name, "value"); !errors.Is(err, secrets.ErrNoConnector) {
+				t.Errorf("Put(%q) for a removed connector = %v; want %v", name, err, secrets.ErrNoConnector)
+			}
+			if value, err := keys.Get(t.Context(), name); !errors.Is(err, secrets.ErrNotFound) {
+				t.Errorf("Get(%q) after the refused Put = %q, %v; want %v", name, value, err, secrets.ErrNotFound)
+			}
+		}
+	})
+}
+
+// put keeps value as the secret name of keys.
+func put(t *testing.T, keys secrets.Store, name secrets.Name, value string) {
+	t.Helper()
+	if err := keys.Put(t.Context(), name, value); err != nil {
+		t.Fatalf("Put(%q) = %v; want nil", name, err)
 	}
 }
 

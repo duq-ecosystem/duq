@@ -82,7 +82,7 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 		}
 		journaled = append(journaled, c.ID)
 		keys[h.Name] = fill(h.Value, words[1])
-		return "", put(ctx, m.vault, c, secrets.Connector, keys)
+		return "", put(ctx, m.vault, secrets.Connector(c.ID), keys)
 	})
 	return journaled, err
 }

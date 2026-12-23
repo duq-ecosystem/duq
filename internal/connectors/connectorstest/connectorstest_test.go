@@ -4,11 +4,21 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
 func TestTheStoreInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
-	Contract(t, func(*testing.T) Stores { return New() })
+	Contract(t, func(*testing.T) (Stores, secrets.Store) {
+		s := New()
+		return s, s.Secrets()
+	})
+}
+
+func TestTheSecretsOfTheStoreInMemoryKeepTheContractOfTheirPort(t *testing.T) {
+	t.Parallel()
+	secretstest.Contract(t, func(*testing.T) secrets.Store { return New().Secrets() })
 }
 
 func TestTheServersInMemoryKeepTheContract(t *testing.T) {
