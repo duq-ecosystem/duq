@@ -99,6 +99,9 @@ services:
         required: false
       packages:
         condition: service_healthy
+      voice:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "/usr/local/bin/duq", "healthcheck"]
       <<: *healthcheck
