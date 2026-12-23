@@ -81,6 +81,7 @@ func TestEnsureCertAndPinVerification(t *testing.T) {
 		t.Fatalf("matching pin Invoke = %v (code %v), want Unimplemented", err, status.Code(err))
 	}
 
+	// Pipeline: Node rejects mismatched SPKI pin
 	// Mismatched pin fails TLS handshake before any RPC.
 	if err := dialWithPin(pinB); err == nil || status.Code(err) != codes.Unavailable {
 		t.Fatalf("mismatched pin Invoke = %v (code %v), want Unavailable", err, status.Code(err))
