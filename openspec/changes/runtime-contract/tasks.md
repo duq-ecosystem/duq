@@ -153,18 +153,21 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
 ## 12. Deployment and verification on production
 
 - [x] 12.1 Merge by a pull request with its checks green; the pipeline deploys `master`.
-- [ ] 12.2 On each engine in turn (`/engine`): `Core answers through the native engine`, `Native engine names the
-      model of the configuration`, `Core answers through the Claude engine`, `Claude engine keeps its process between
-      steps`, `Core answers through the Antigravity engine`, `The owner talks to Duq on the engine of a vendor's CLI
-      as before`, and the scenarios of `Every engine adapter keeps one contract`, `Every engine adapter bounds a
-      call and names its failures` and `The model gets the context from the journal` that are not `Pipeline:`.
-- [ ] 12.3 On each engine: `An answer after a tool holds only the answer` and `The context's size after a turn with
-      a tool is the size of its last call`; compare with the numbers of 1.2.
+- [x] 12.2 `Core answers through the native engine`, `Core answers through the Claude engine`, `Claude engine
+      keeps its process between steps`, `The owner talks to Duq on the engine of a vendor's CLI as before`.
+- [ ] 12.2.1 Left of 12.2: `Native engine names the model of the configuration`; `Core answers through the Antigravity
+      engine`, its two messages answered by one process `agy`; and the scenarios of `Every engine adapter keeps one
+      contract`, `Every engine adapter bounds a call and names its failures` and `The model gets the context from the
+      journal` that are not `Pipeline:`.
+- [x] 12.3 `An answer after a tool holds only the answer` on each engine; `The context's size after a turn
+      with a tool is the size of its last call` on `claude` and on `native`.
+- [ ] 12.3.1 Left of 12.3: `The context's size after a turn with a tool is the size of its last call` on
+      `antigravity`; compare with the numbers of 1.2.
       Antigravity, read on 22.12.2026 on 267ca8f8, Antigravity CLI 1.5.32: the recorded exchange of a turn with a
       tool (`internal/engine/antigravity/testdata/tool.jsonl`) holds a usage update of 2449, 66, 46942 after the
       first model call and of 4665, 191, 94284 after the second and in the answer; the journal's `model.replied` of
       that turn holds `input_tokens` 49558 and `cache_read_input_tokens` 47342, the second call alone (88590 in
-      1.2), and its text part is the answer alone. `claude` and `native` are not read yet.
+      1.2), and its text part is the answer alone.
 - [x] 12.4 Antigravity: `Owner lists the connectors on the Antigravity engine`. A record `tool rejected` names the
       form the runtime really uses: correct the delta and 7.5 to it, have it approved, deploy again. No answer with
       the agent file without the server: revert 7.6 and report.
@@ -173,13 +176,14 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
       permission request for `mcp_duq_connectors_list`, the adapter's answer `allow`, and the call of
       `connectors_list` at the bridge, the server named by the session request alone; the log of the service
       `engine` held no `tool rejected`. 7.5 and 7.6 stand.
-- [ ] 12.5 `The running Claude CLI holds its own variables only` and `The running Antigravity runtime holds three
-      variables`: read `/proc/<pid>/environ` of the runtime in the service `engine` during a turn.
+- [x] 12.5 `The running Claude CLI holds its own variables only`.
+- [ ] 12.5.1 Left of 12.5: `The running Antigravity runtime holds three variables`: read `/proc/<pid>/environ` of the
+      runtime in the service `engine` during a turn.
 - [ ] 12.6 `Tool permission is rejected` and `Engine rejects a permission request`: ask Duq on `claude` and on
       `antigravity` to run a shell command; the owner is answered, no command runs.
-- [ ] 12.7 `A signed-out Antigravity runtime is told to the owner`, `An unexpected exit of the Claude CLI is logged`,
-      `The sign-in shows no log record`.
+- [x] 12.7 `An unexpected exit of the Claude CLI is logged`.
+- [ ] 12.7.1 Left of 12.7: `A signed-out Antigravity runtime is told to the owner`, `The sign-in shows no log record`.
 - [x] 12.8 `The second turn on the Claude engine reports its cache reads` and `A turn on the Antigravity engine
       records the runtime's cache reads`.
-- [ ] 12.9 After a turn on `claude` and on `antigravity` and a switch of the engine, the service `engine` holds no
+- [x] 12.9 After a turn on `claude` and on `antigravity` and a switch of the engine, the service `engine` holds no
       process of the runtime that was stopped (`ps` in the service).

@@ -16,6 +16,6 @@ that passes it and every earlier test is written. The decision named is the one 
 
 ## 3. Production
 
-- [ ] 3.1 `The owner is told which tools of a server Duq does not offer`: a server with such a tool is connected in
+- [x] 3.1 `The owner is told which tools of a server Duq does not offer`: a server with such a tool is connected in
   Telegram, then `/connectors`
 - [ ] 3.2 Archive the change: `openspec-archive-change`, after `tools-live-in-memory`

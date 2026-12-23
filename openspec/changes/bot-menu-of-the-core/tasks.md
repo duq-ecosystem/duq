@@ -30,6 +30,6 @@ fail for the reason expected, then only the code that passes it and every earlie
 
 ## 5. Production and the archive
 
-- [ ] 5.1 Deploy, and verify on the production installation: `The bot's menu shows the commands of the core and no
+- [x] 5.1 Deploy, and verify on the production installation: `The bot's menu shows the commands of the core and no
   other`, `The owner reads what a command does beside its name`
 - [ ] 5.2 Archive the change: `openspec-archive-change`

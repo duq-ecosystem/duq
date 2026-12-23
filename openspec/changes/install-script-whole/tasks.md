@@ -15,6 +15,6 @@ checked once by hand (`design.md`, Verification) and on the production installat
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Verify on the production installation: `A partly downloaded install script does nothing`, for every cut
+- [x] 3.1 Verify on the production installation: `A partly downloaded install script does nothing`, for every cut
   inside the last line, and `The install command run again replaces the program whole`
 - [ ] 3.2 Archive the change after `pipeline-trust`: `openspec-archive-change`

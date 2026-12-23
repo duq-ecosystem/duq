@@ -39,4 +39,5 @@ code that passes it and every earlier test is written. The decision named is the
   `A cut token is refused before the CLI is asked`,
   `A token row as wide as the terminal is refused by the CLI and asked again`,
   `An answer that is not a subscription token is refused before the CLI is asked`
-- [ ] 4.3 `The terminal is not silent while the Claude token is checked`, `Login keeps the subscription token`
+- [x] 4.3 `Login keeps the subscription token`
+- [ ] 4.3.1 Left of 4.3: `The terminal is not silent while the Claude token is checked`

@@ -15,5 +15,7 @@ reason expected, then only the code that passes it and every earlier test is wri
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `A paragraph being written shows no backslash`
+- [x] 3.1 Deploy, and on the production installation, of `A paragraph being written shows no backslash`: the
+  final message shows no backslash, and the draft shows none in its thinking part
+- [ ] 3.1.1 Left of 3.1: the same scenario: the answer's own part of the draft
 - [ ] 3.2 Archive the change after `send-outcome`: `openspec-archive-change`

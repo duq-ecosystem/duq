@@ -16,6 +16,6 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `The first answer after a switch of the engine starts
+- [x] 3.1 Deploy, and verify on the production installation: `The first answer after a switch of the engine starts
   a session of the new engine`, `A turn is stored as five events`
 - [ ] 3.2 Archive the change: `openspec-archive-change`

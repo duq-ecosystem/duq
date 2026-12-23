@@ -24,6 +24,6 @@ code that passes it and every earlier test is written. The decision named is the
 ## 4. Production
 
 - [x] 4.1 `The owner sees in a search which servers are not checked`: `/connect notion` in Telegram
-- [ ] 4.2 `The owner sees on the card that a server is not checked`: the owner asks Duq to connect a server by an
+- [x] 4.2 `The owner sees on the card that a server is not checked`: the owner asks Duq to connect a server by an
   address, then a shipped one, and reads the two cards
 - [ ] 4.3 Archive the change: `openspec-archive-change`, after `tools-live-in-memory`

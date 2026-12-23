@@ -28,7 +28,7 @@ for the reason expected, then only the code that passes it and every earlier tes
 
 ## 4. Production and the archive
 
-- [ ] 4.1 Deploy, and verify on the production installation:
+- [x] 4.1 Deploy, and verify on the production installation:
   `The unit of the node is installed and started as before the move` and
   `A switch of the engine in the chat keeps the image of the installation`
 - [ ] 4.2 Archive the change: `openspec-archive-change`, after `ports-true`

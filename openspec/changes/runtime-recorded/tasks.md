@@ -36,6 +36,6 @@ run.
 
 ## 4. Production and the archive
 
-- [ ] 4.1 Deploy, and verify on the production installation: `A runtime ended while it answers is told without the
+- [x] 4.1 Deploy, and verify on the production installation: `A runtime ended while it answers is told without the
   answer's words`
 - [ ] 4.2 Archive the change: `openspec-archive-change`
