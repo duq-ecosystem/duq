@@ -119,16 +119,30 @@ var errInterrupted = &codedError{code: programs.StatusInterrupted, err: errors.N
 var errInterruptedShown = &codedError{code: programs.StatusInterrupted, silent: true, err: errors.New("interrupted")}
 
 // forOwner returns the command that waits for the owner, run in a context that SIGINT and SIGTERM cancel. A command
-// that failed once a signal had arrived was stopped by it, whatever the step it was at returned, and one whose
-// question on Duq's screen the owner stopped with Ctrl-C was stopped by the owner: both end with errInterrupted.
+// that failed once a signal had arrived was stopped by it, whatever the step it was at returned; one whose question
+// on Duq's screen the owner stopped with Ctrl-C, or whose program the owner's Ctrl-C ended, was stopped by the
+// owner: all end with errInterrupted.
 func forOwner(command func(context.Context, []string) error) func(context.Context, []string) error {
 	return func(ctx context.Context, args []string) error {
 		err := command(ctx, args)
-		if err != nil && ctx.Err() != nil || errors.Is(err, install.ErrInterrupted) {
+		if err != nil && ctx.Err() != nil || errors.Is(err, install.ErrInterrupted) || programInterrupted(err) {
 			return errInterrupted
 		}
 		return err
 	}
+}
+
+// programInterrupted reports whether err holds the end of a program, as *exec.ExitError tells it, that the owner's
+// Ctrl-C ended: SIGINT ended it, the signal a terminal sends its foreground programs, which may end one before the
+// signal is known here; or it exited with the status of an interrupt, as a runtime's own sign-in does, which reads
+// the terminal's bytes itself.
+func programInterrupted(err error) bool {
+	var program interface{ Sys() any }
+	if !errors.As(err, &program) {
+		return false
+	}
+	status, waited := program.Sys().(syscall.WaitStatus)
+	return waited && (status.Signal() == syscall.SIGINT || status.ExitStatus() == programs.StatusInterrupted)
 }
 
 // commands returns the commands by name, each run with the arguments that follow its name.

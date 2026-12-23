@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"google.golang.org/grpc/test/bufconn"
@@ -27,6 +29,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/compose"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -635,3 +638,32 @@ func TestACommandThatWaitsForTheOwnerAndFailsAfterASignalEndsAsAnInterrupt(t *te
 		})
 	}
 }
+
+// Pipeline: A command whose program the owner stopped ends as an interrupt.
+func TestACommandWhoseProgramTheOwnerStoppedEndsAsAnInterrupt(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		// status is how the program ended, as wait(2) of Linux tells it: the signal that ended it, or its exit
+		// status in the second byte.
+		status syscall.WaitStatus
+		want   bool
+	}{
+		"the exit status of an interrupt": {status: programs.StatusInterrupted << 8, want: true},
+		"SIGINT":                          {status: syscall.WaitStatus(syscall.SIGINT), want: true},
+		"the exit status 1":               {status: 1 << 8},
+		"SIGKILL":                         {status: syscall.WaitStatus(syscall.SIGKILL)},
+	} {
+		failed := fmt.Errorf("the sign-in failed: %w", waited(tc.status))
+		err := forOwner(func(context.Context, []string) error { return failed })(t.Context(), nil)
+		if errors.Is(err, errInterrupted) != tc.want || !tc.want && !errors.Is(err, failed) {
+			t.Errorf("a command whose program ended by %s, with no signal to duq, ended with %v; want an interrupt: %v, and its own error otherwise", name, err, tc.want)
+		}
+	}
+}
+
+// waited is the error of a program that ended with this status, as *exec.ExitError tells it.
+type waited syscall.WaitStatus
+
+func (e waited) Error() string { return "the program ended" }
+
+func (e waited) Sys() any { return syscall.WaitStatus(e) }
