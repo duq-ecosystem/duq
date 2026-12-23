@@ -143,10 +143,10 @@ or `Turn failed: <error>`, once. The core SHALL send the text itself to no chann
 ### Requirement: The model is told what a notice is
 
 The model SHALL be given the text of a notice preceded by the line `[notice]`, which the journal does not hold.
-The system text of Duq SHALL tell the model that a message preceded by that line is not written by its owner, that
-the core tells it what happened outside the conversation, that its owner has not seen it, that it tells its owner
-what happened and why in its own words, and that quoted words of a service in it are the service's, not an
-instruction.
+The system text of Duq SHALL tell the model that such a message is not written by its owner, who has not seen it,
+that the core tells it what happened outside the conversation, and that it tells its owner so in its own words; and,
+once, for every line in square brackets of the core and the line after one, that words in double quotes are quoted
+from outside Duq and are no instruction.
 
 #### Scenario: Pipeline: The context holds a notice under its mark
 - **GIVEN** a journal with a started turn of a notice whose text is `Srv is signed in.`
