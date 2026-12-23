@@ -107,6 +107,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 
 | ID | The user observes | Status |
 |---|---|---|
+| `journal-read` | Duq reads its own journal of past turns to see what happened and why | in-progress |
 | `telemetry` | The owner and Duq see what Duq does and where it fails | planned |
 | `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | planned |
 
