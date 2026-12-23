@@ -12,23 +12,25 @@ import (
 // replying to the address it was called from, then starts and finishes the turn in one append. An error of the
 // command, whatever it is, is logged and told to the owner and is no failure of the turn; the error command returns is
 // the journal's. A command the core's stop cut short has ended ctx, in which the journal appends nothing: the next
-// start runs the command again.
+// start runs the command again, so its failure, or that of its reply, is then no outcome and is not logged.
 func (tr *turns) command(ctx context.Context, t *turn) error {
 	name := t.input.Command
 	ch := tr.channels[t.input.Channel]
-	replyTo := func(ctx context.Context, r command.Reply) { reply(ctx, tr.log, ch, t.origin, t.input.Address, name, r) }
-	if err := tr.commands[name].Run(ctx, command.Call{ID: t.origin, Words: t.input.Words, Reply: replyTo}); err != nil {
+	replyTo := func(replyCtx context.Context, r command.Reply) {
+		if err := reply(replyCtx, ch, t.input.Address, name, r); err != nil && ctx.Err() == nil {
+			notSent(tr.log, t.origin, err)
+		}
+	}
+	if err := tr.commands[name].Run(ctx, command.Call{ID: t.origin, Words: t.input.Words, Reply: replyTo}); err != nil && ctx.Err() == nil {
 		tr.log.Error("command failed", "request_id", t.origin, "command", name, "error", err)
 		replyTo(ctx, command.Reply{Text: "/" + name + " failed: " + err.Error()})
 	}
 	return tr.ledger.start(ctx, t, turnFinished.of(finishedData{}))
 }
 
-// reply sends r, a reply of the core, to the address in ch of the message or press origin: in a channel with choices,
-// its text with its choices, if any, as buttons that call the command name again; otherwise its text followed by its
-// plain line. A reply that cannot be sent is logged: the message counts as handled.
-func reply(ctx context.Context, log *slog.Logger, ch channel.Channel, origin, address, name string, r command.Reply) {
-	var err error
+// reply sends r, a reply of the command name, to the address in ch: in a channel with choices, its text with its
+// choices, if any, as buttons that call the command again; otherwise its text followed by its plain line.
+func reply(ctx context.Context, ch channel.Channel, address, name string, r command.Reply) error {
 	choices, ok := ch.(channel.Choices)
 	switch {
 	case ok && len(r.Choices) > 0:
@@ -36,15 +38,18 @@ func reply(ctx context.Context, log *slog.Logger, ch channel.Channel, origin, ad
 		for _, c := range r.Choices {
 			buttons = append(buttons, channel.Choice{ID: name + ":" + c.Argument, Label: c.Label})
 		}
-		err = choices.SendChoices(ctx, address, r.Text, buttons)
+		return choices.SendChoices(ctx, address, r.Text, buttons)
 	case ok || r.Plain == "":
-		err = send(ctx, ch, address, r.Text)
+		return send(ctx, ch, address, r.Text)
 	default:
-		err = send(ctx, ch, address, r.Text+"\n"+r.Plain)
+		return send(ctx, ch, address, r.Text+"\n"+r.Plain)
 	}
-	if err != nil {
-		log.Error("reply not sent", "request_id", origin, "error", err)
-	}
+}
+
+// notSent logs err, with which a reply of the core to the message or press origin was not sent: the message counts as
+// handled.
+func notSent(log *slog.Logger, origin string, err error) {
+	log.Error("reply not sent", "request_id", origin, "error", err)
 }
 
 // send sends text, which no journal records, to the address through ch one message at a time.
