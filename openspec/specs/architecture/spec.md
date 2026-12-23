@@ -293,13 +293,14 @@ as an error.
 
 The application SHALL know no command of the core by name. It SHALL take its commands as values of one interface
 and run the one whose name the owner's message or press carries. A message of the owner with any other command SHALL
-enter the journal as an input. A press of anybody but the owner, or on a choice of no command, SHALL be ignored.
+enter the journal as an input of the kind `message`. A press of anybody but the owner, or on a choice of no command,
+SHALL be ignored.
 
 #### Scenario: Pipeline: The agent runs a command it was given
 
 - **WHEN** the agent is built with a command named `probe` and the owner sends `/probe one two`
 - **THEN** the command runs once with the words `one` and `two`, its reply is sent to the owner, and the journal
-  gains one `command.received` and one `command.ended`, neither with a word of the message
+  gains one `input.received` of the kind `command` and the events of its turn
 
 #### Scenario: Pipeline: A press on a choice runs its command
 
@@ -320,8 +321,8 @@ enter the journal as an input. A press of anybody but the owner, or on a choice 
 #### Scenario: The owner lists the connectors as before
 
 - **WHEN** the owner sends `/connectors`
-- **THEN** Duq answers with the list of the connected servers, and the journal keeps of the message the two events
-  of a command and no input
+- **THEN** Duq answers with the list of the connected servers, and the journal keeps of the message one input of
+  the kind `command` with its turn
 
 ### Requirement: The application is built only from all its parts
 
@@ -1039,10 +1040,10 @@ SQLSTATE `23505` with `journal.ErrDuplicate`, and SHALL store a `Turn` of zero a
 
 ### Requirement: What architecture stores
 The journal SHALL be the table `events`, the one store of the conversation: rows are appended, never changed, never
-deleted, and every other view of it is derived from it. `seq` orders the events; `turn` names the `input.received`
-of a turn and is null on it and on the events of a command; `origin` is set on an `input.received` and on a
-`command.received` only and is unique; `data` holds the event's JSON as the core wrote it. The capability SHALL
-keep no secret.
+deleted. `seq` orders the events; `turn` names the `input.received` of a turn and is null on it; `origin` is set on
+an `input.received` only and is unique; `data` holds the event's JSON. A journal written before MAY hold
+`command.received`, with an origin, and `command.ended`, both with a null `turn`. The capability SHALL keep no
+secret.
 
 #### Scenario: Pipeline: The migrations create the table events
 - **WHEN** the migrations are applied to an empty database
@@ -1340,21 +1341,6 @@ the installation: a channel's credential, a node's key and the sign-in loop are 
 - **THEN** every question, line and result is as before the change but those of a public address, which are gone,
   and Duq answers the owner after each step
 
-### Requirement: The events of a command belong to no turn
-
-The journal SHALL hold two events of a command of the core, both with a null `turn`: `command.received`, with the
-origin of its message or press and the data `channel`, `address` and `command`, and `command.ended`, with the data
-`id`, that origin. The fold SHALL hold the commands without an end, and the first of the open turns and commands
-SHALL be the one with the lowest `seq`. The model SHALL be given nothing of them.
-
-#### Scenario: Pipeline: The events of a command are read as they are stored
-- **WHEN** an `input.received` of the owner's `hello`, a `command.received` with the origin `example:7` and the
-  data `{"channel":"example","address":"4242","command":"probe"}`, a `command.received` with the origin
-  `example:8`, and a `command.ended` with the data `{"id":"example:7"}`, given as literal text in the test, are
-  folded
-- **THEN** the first open is the turn of `hello`, the state holds one command without an end, `example:8`, the
-  context of the model is as it is without the three events, and storing the same facts again gives the same JSON
-
 ### Requirement: Words Duq did not write are framed by one package
 A text of Duq that holds words Duq did not write SHALL be built as a `said.Text` of `internal/said`, of pieces
 `Ours` and `Theirs`. `Framed` SHALL return it with every piece of theirs in Go's quoted form, each in a frame of
@@ -1374,3 +1360,31 @@ import the standard library only.
 - **WHEN** it is framed within 60 bytes, and within 93 bytes
 - **THEN** the first is `"srv" said "ééééééé"… (cut: the text was 93 bytes)`, and the second is the text framed
   whole
+
+### Requirement: A command of the core is a turn of the journal
+
+A command of the core SHALL be an `input.received` of the kind `command`, which opens a turn as every input does:
+the fold SHALL hold one list of open turns and no list of commands, and the first open turn SHALL be the one the
+runner runs. The fold SHALL put no message of a turn of a command into the context of the model. The fold SHALL
+read `command.received` and `command.ended` of a journal written before as events that change nothing; the core
+SHALL append neither.
+
+#### Scenario: Pipeline: A command stands among the open turns in the journal's order
+- **WHEN** an `input.received` of the owner's `hello`, and an `input.received` of the kind `command` with the origin
+  `example:7`, the command `probe` and the words `one` and `two`, given as literal text in the test, are folded
+- **THEN** the open turns are the turn of `hello` and then the turn of the command, with its name and its words,
+  and storing the same facts again gives the same JSON
+
+#### Scenario: Pipeline: The events of a command written before change nothing
+- **WHEN** an `input.received` of the owner's `hello`, a `command.received` with the origin `example:7` and the
+  data `{"channel":"example","address":"4242","command":"probe"}`, a `command.received` with the origin
+  `example:8`, and a `command.ended` with the data `{"id":"example:7"}`, given as literal text in the test, are
+  folded
+- **THEN** the fold returns no error, the one open turn is the turn of `hello`, and the context of the model is as
+  it is without the three events
+
+#### Scenario: Pipeline: A core on a journal with a command written before runs nothing of it
+- **GIVEN** a journal that holds a `command.received` of the command `probe` with the origin `example:7` and no
+  `command.ended`
+- **WHEN** an agent with the recording command `probe` starts and runs on it
+- **THEN** `probe` is not called, nothing is sent of it, and the journal gains no event of it

@@ -51,14 +51,16 @@ without one as written; a text that begins with `/` without the platform's mark 
 
 ### Requirement: start-signal is built of these packages
 The capability SHALL be built of `internal/command`, the port of the core's own commands; `internal/agent`, whose
-`intake.go` puts a command's name into the input and whose `command.go` runs the core's commands past the journal,
-and whose `context.go` writes the mark; `internal/command/enginecommand`, the command `/engine`;
-`internal/command/commandtest`, a recording command for tests; and the channel adapter, which names the command.
+`intake.go` puts a command's name into the input, of a command of the core with its words, whose `command.go` runs
+the command of a turn, and whose `context.go` writes the mark; `internal/command/enginecommand`, the command
+`/engine`; `internal/command/commandtest`, a recording command for tests; and the channel adapter, which names the
+command.
 
 #### Scenario: Pipeline: A command the core does not own enters the journal
 - **GIVEN** an agent given the one command `engine`
 - **WHEN** the channel hands over the owner's `/help` with the command `help`
-- **THEN** the command `engine` is not run, and the journal holds an `input.received` whose `command` is `help`
+- **THEN** the command `engine` is not run, and the journal holds an `input.received` of the kind `message` whose
+  `command` is `help`
 
 ### Requirement: The package internal/command imports the standard library only
 `internal/command` SHALL hold the interface `Command`, the values `Call`, `Reply` and `Choice`, and no logic. It
@@ -105,10 +107,10 @@ reaches the node only through the function of the switch, which `cmd/duq` gives 
 - **THEN** its reply offers the one choice `native`
 
 ### Requirement: What start-signal stores
-The capability SHALL store the field `command` in the `data` of an `input.received` of the kind `message`, a row of
-the table `events` that `telegram-text-turn` states: the command's name without the slash, absent for none. The mark
-`[command /<name>]` SHALL NOT be stored: it is written when the context is assembled. A command of the core stores
-nothing. No secret is kept.
+The capability SHALL store the field `command` in the `data` of an `input.received`: a command's name without the
+slash, absent for none. Of an input of the kind `message` it is the command the message begins with; the mark
+`[command /<name>]` SHALL NOT be stored. Of an input of the kind `command` it is the command of the core, and the
+field `words` holds the words of the call as the journal keeps them. No secret is kept.
 
 #### Scenario: Pipeline: The mark is written from the stored name after a restart
 - **GIVEN** a journal with an `input.received` whose message text is `/help` and whose `command` is `help`
@@ -138,37 +140,37 @@ other text of a stranger.
   and the journal holds no new event
 
 ### Requirement: A command stands in the journal's order and the reception returns
-
-For a command of the core, and for a press on a choice of one, the reception SHALL append `command.received` to
-the journal, keep the words of the call in memory under its origin, and return: it SHALL run nothing. A message of
-the owner and a press on an approval card handed over while a command runs SHALL be appended to the journal at
-once. An origin the journal holds SHALL be a repeat: nothing is appended and the command is not run again.
+For a command of the core, and for a press on a choice of one, the reception SHALL append one `input.received` of the
+kind `command`, with the command's name and the words of the call, and return: it SHALL run nothing and keep no word
+of the call in memory. A message of the owner and a press on an approval card handed over while a command runs SHALL
+be appended to the journal at once. An origin the journal holds SHALL be a repeat: nothing is appended and the command
+is not run again.
 
 #### Scenario: A message sent while a command runs is taken at once
 - **GIVEN** the production installation
 - **WHEN** the owner sends `/connect` with the address of a server that answers nothing, and at once `hello`
 - **THEN** the owner receives the reply to `/connect` and then the answer to `hello`, and in the table `events`
-  the `input.received` of `hello` was created before the `command.ended` of the command
+  the `input.received` of `hello` was created before the `turn.finished` of the command
 
 #### Scenario: Pipeline: A message handed over while a command runs is in the journal before the command ends
 - **GIVEN** the agent running with the command `probe`, which waits until the test lets it return
 - **WHEN** the channel hands over the owner's `/probe`, then the owner's `hello`, then the owner's press on an
   approval card
 - **THEN** each handing over returns nil while `probe` waits, and the journal holds the `input.received` of `hello`
-  and of the press, and no `command.ended`, before `probe` returns
+  and of the press, and no `turn.finished` of the command, before `probe` returns
 
 #### Scenario: Pipeline: A command handed over twice runs once
 - **GIVEN** the agent running with the recording command `probe`
 - **WHEN** the channel hands over the owner's `/probe` with the identifier `7` twice
-- **THEN** both are handed over with nil, `probe` was called once, and the journal holds one `command.received`
+- **THEN** both are handed over with nil, `probe` was called once, and the journal holds one `input.received`
   with the origin `example:7`
 
 ### Requirement: Commands and turns run in the order they were sent
-
-The runner SHALL run a command when it is the first of the open turns and commands in the journal's order, one at a
-time, and SHALL append `command.ended` when it returned. A command sent during a turn SHALL run after that turn's
-answer; a message sent while a command runs SHALL be answered after the command. The application SHALL start no
-goroutine for a command.
+A command SHALL be a turn of the journal: the runner SHALL run it when its turn is the first open one, one at a time,
+in place of a model call, and end it with the events of a turn: `turn.started` and `turn.finished`, appended together
+when the command returned, and `answer.withheld`. A command sent during a turn SHALL run after that turn's answer; a
+message sent while a command runs SHALL be answered after it. The application SHALL start no goroutine and have no
+type of event for a command.
 
 #### Scenario: A command sent during a turn answers after the turn
 - **GIVEN** the production installation
@@ -183,10 +185,16 @@ goroutine for a command.
 - **THEN** `probe` is not called while the engine waits, and the channel is sent the answer to `one`, the two
   replies of `probe` in the order of the calls, and the answer to `two`, in this order
 
+#### Scenario: Pipeline: A command leaves the events of a turn
+- **GIVEN** the agent running with the recording command `probe`
+- **WHEN** the channel hands over the owner's `/probe`
+- **THEN** the journal holds of it `input.received`, `turn.started`, `turn.finished` and `answer.withheld`, in this
+  order, and no other event
+
 ### Requirement: A command is no input of the model
 
-A command SHALL have no turn: it SHALL close no approval, start no draft, and add nothing to the context of the
-model. An approval pending when a command comes SHALL stay pending, and its press SHALL be taken as before.
+The turn of a command SHALL close no approval, start no draft, call no engine and add nothing to the context of
+the model. An approval pending when a command comes SHALL stay pending, and its press SHALL be taken as before.
 
 #### Scenario: Pipeline: A command leaves a pending approval pending
 - **GIVEN** the agent running with the recording command `probe`, and a turn that requested an approval whose card
@@ -195,37 +203,21 @@ model. An approval pending when a command comes SHALL stay pending, and its pres
 - **THEN** the journal holds no `approval.decided` before the press, the approved call runs, no draft was shown
   for the command, and the next model call holds nothing of `/probe`
 
-### Requirement: The words of a command are kept nowhere
-
-The words of a call SHALL be held in the memory of the core alone, from the handing over until the runner takes
-the call. The core SHALL append them to no event of the journal, write them to no table and put them into no line
-of the log.
-
-#### Scenario: A key given by a command is in no event
-- **GIVEN** the production installation with a connector that waits for a key
-- **WHEN** the owner sends `/key <name> <key>`
-- **THEN** the owner is answered that the server is connected, and no row of the table `events` holds the key
-
-#### Scenario: Pipeline: The words of a command are in no event and no line of the log
-- **GIVEN** the agent running with the recording command `probe`
-- **WHEN** the channel hands over the owner's `/probe s3cret`
-- **THEN** `probe` is called with the word `s3cret`, the journal holds a `command.received` and a `command.ended`,
-  and neither an event of the journal nor a line of the log holds `s3cret`
-
 ### Requirement: A failure of a command is told and ends nothing
 
 When `Run` of a command returns an error, the runner SHALL log the error `command failed` with `request_id`, the
 call's origin, `command` and `error`, SHALL reply `/<name> failed: <the error's text>` to the address of the call,
-SHALL append `command.ended`, and SHALL go on. An error of a command, whatever it is, `context.Canceled` included,
-SHALL be the error of neither the runner nor the reception. A reply the channel did not take SHALL be logged and
+SHALL end the turn of the command as it ends one that returned without an error, and SHALL go on. An error of a
+command, whatever it is, `context.Canceled` included, SHALL be the error of neither the runner nor the reception,
+and SHALL NOT be the failure of a turn the model is told of. A reply the channel did not take SHALL be logged and
 not sent again.
 
 #### Scenario: Pipeline: A command that fails is told, and the next one runs
 - **GIVEN** the agent running with the command `probe`, whose `Run` returns the error `E` once
 - **WHEN** the channel hands over the owner's `/probe` with the identifier `7`, then `/probe` again
 - **THEN** both are handed over with nil, the channel is sent `/probe failed: E` and then the reply of the second
-  call, the journal holds two `command.ended`, and the log holds one `command failed` with the request `example:7`
-  and the command `probe`
+  call, the journal holds two `turn.finished` without an error, and the log holds one `command failed` with the
+  request `example:7` and the command `probe`
 
 #### Scenario: Pipeline: A command that returns a cancelled context of its own leaves the core running
 - **GIVEN** the agent running with the command `probe`, whose `Run` returns an error that is `context.Canceled`
@@ -237,54 +229,76 @@ not sent again.
 #### Scenario: Pipeline: A reply the channel does not take ends the command
 - **GIVEN** the agent running with the recording command `probe`, on a channel whose next send fails
 - **WHEN** the channel hands over the owner's `/probe`, then the owner's `hello`
-- **THEN** the channel was asked to send the reply of `probe` once, the journal holds its `command.ended`, and
-  `hello` is answered
+- **THEN** the channel was asked to send the reply of `probe` once, the journal holds the `answer.withheld` of the
+  command, and `hello` is answered
 
 ### Requirement: The core's stop ends a running command
 
 A command SHALL run in the context of the runner. When the core stops, the command that runs SHALL have its
-context ended, no `command.ended` SHALL be appended for it or for a command behind it, and `Run` of the agent
-SHALL return nil.
+context ended, nothing SHALL be appended for it or for a command behind it, and `Run` of the agent SHALL return
+nil.
 
 #### Scenario: Pipeline: A stop ends the running command and leaves it without an end
 - **GIVEN** the agent running with the command `probe`, which waits for the end of its context and returns its
   error
 - **WHEN** the channel hands over the owner's `/probe` twice, with the identifiers `7` and `8`, and the context of
   the run ends
-- **THEN** `Run` returns nil, `probe` was called once, and the journal holds two `command.received` and no
-  `command.ended`
+- **THEN** `Run` returns nil, `probe` was called once, and the journal holds of the two commands two
+  `input.received` and no other event
 
-### Requirement: A command the core's end cut short is told and not run
+### Requirement: The journal keeps the words of a command and never its secret
 
-When the runner reaches a `command.received` without an end whose words its memory does not hold, it SHALL NOT run
-the command. It SHALL call `Resume` of a command that offers `command.Resumer`, with the call's identifier and no
-words, and otherwise SHALL reply `/<name> was not finished: Duq restarted. Send it again.` to the address of the
-event; then it SHALL append `command.ended`. A command the core does not have SHALL be told by the same text.
+The words of a call SHALL be kept in the `input.received` of the command and nowhere else. A command that offers
+`command.Keeper` SHALL be given the words of its call by the reception before the journal is given anything: it
+keeps the secret among them and returns the words the journal keeps. An error of `Keep` SHALL fail the handing
+over: nothing is appended and the message is not confirmed. The core SHALL put no word of a command into a line of
+the log.
 
-#### Scenario: A command cut short by a restart is told
+#### Scenario: A key given by a command is in no event
+- **GIVEN** the production installation with a connector that waits for a key
+- **WHEN** the owner sends `/key <name> <key>`
+- **THEN** the owner is answered that the server is connected, no row of the table `events` holds the key, and the
+  `input.received` of the command holds the server's name
+
+#### Scenario: Pipeline: The journal is given the words a keeper returned
+- **GIVEN** the agent running with a command `probe` that offers `command.Keeper`, whose `Keep` returns the first
+  word alone, and records what it is called with
+- **WHEN** the channel hands over the owner's `/probe name s3cret`
+- **THEN** `Keep` was called once with `name` and `s3cret`, `Run` was called with the one word `name`, and neither
+  an event of the journal nor a line of the log holds `s3cret`
+
+#### Scenario: Pipeline: A keeper that fails leaves nothing in the journal
+- **GIVEN** the agent running with a command `probe` whose `Keep` returns the error `E`
+- **WHEN** the channel hands over the owner's `/probe name s3cret`
+- **THEN** handing it over fails with `E`, `Run` is not called, and the journal holds no input of the command
+
+#### Scenario: Pipeline: The words of a command are in no line of the log
+- **GIVEN** the agent running with the recording command `probe`
+- **WHEN** the channel hands over the owner's `/probe w0rd`
+- **THEN** `probe` is called with the word `w0rd`, and no line of the log holds `w0rd`
+
+### Requirement: A command the core's end cut short is run again
+
+A core that starts SHALL run every command whose turn the journal holds open, in the journal's order, with the
+words the journal keeps, as it runs a command it received itself. A turn of a command that is not among the
+commands of the core SHALL be the runner's error, which names the turn and the command.
+
+#### Scenario: A command cut short by a restart is answered after it
 - **GIVEN** the production installation
 - **WHEN** the owner sends `/connect` with the address of a server that answers nothing, and
   `docker compose restart duq` is run before the reply
-- **THEN** once the core is healthy the owner receives
-  `/connect was not finished: Duq restarted. Send it again.` once, and the server is not connected
+- **THEN** once the core is healthy the owner receives the reply to `/connect` once, and is not told to send the
+  command again
 
-#### Scenario: Pipeline: A command the stop cut short is told by the next core and run by none
+#### Scenario: Pipeline: A command the stop cut short is run by the next core with its words
 - **GIVEN** a journal in memory, and an agent on it whose command `probe` waits for the end of its context
 - **WHEN** the channel hands over the owner's `/probe one` and `/probe two`, the context of the run ends, and a
   second agent starts and runs on the same journal with a recording command `probe`
-- **THEN** the second `probe` is not called, the channel is sent
-  `/probe was not finished: Duq restarted. Send it again.` twice, the journal holds two `command.ended`, and a
-  third agent on the same journal sends nothing
+- **THEN** the second `probe` is called twice, with `one` and then with `two`, its two replies are sent, and a
+  third agent on the same journal calls no command and sends nothing
 
-#### Scenario: Pipeline: A command that resumes answers its cut call itself
-- **GIVEN** a journal that holds a `command.received` of the command `probe` with the origin `example:7` and no
-  `command.ended`
-- **WHEN** an agent starts and runs on it with a command `probe` that offers `command.Resumer`
-- **THEN** `Resume` is called once, with the identifier `example:7` and no words, its reply is sent to the address
-  of the event, `Run` of the command is not called, and the journal holds the `command.ended`
-
-#### Scenario: Pipeline: A cut command the core no longer has is told by its name
-- **GIVEN** a journal that holds a `command.received` of the command `gone` without a `command.ended`
+#### Scenario: Pipeline: A cut command the core no longer has stops the runner
+- **GIVEN** a journal that holds an `input.received` of the kind `command` of the command `gone` with the origin
+  `example:7` and nothing after it
 - **WHEN** an agent without the command `gone` starts and runs on it
-- **THEN** the channel is sent `/gone was not finished: Duq restarted. Send it again.`, and the journal holds the
-  `command.ended`
+- **THEN** `Run` returns an error that names `example:7` and `gone`, and nothing is sent

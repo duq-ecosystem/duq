@@ -110,37 +110,6 @@ Removing SHALL be a tool with consequences and SHALL delete the server, its tool
 - **WHEN** `connectors_remove` is called for `a`
 - **THEN** the store holds no connector `a`, the secret is gone, and the text is `<title> is removed.`
 
-### Requirement: The same actions are commands of the core for debugging
-
-`/connect`, `/connectors` and `/key` of the owner SHALL be answered by the core itself with the text of the action,
-at once and without a card, and SHALL NOT be appended to the journal. `/connect` with one word that holds a slash or
-names a shipped server connects it, and searches any other words; `/connectors` lists, refreshes, removes or sets
-states. A form the command does not know SHALL be answered with its usage. A stranger's command SHALL get the
-stranger's reply.
-
-#### Scenario: The commands show and change the connections
-- **GIVEN** the production installation with `context7` connected
-- **WHEN** the owner sends `/connectors`, then `/connectors context7 off`, then `/connectors`
-- **THEN** the first answer lists the tools of `context7` with their states, and the last lists them all as `off`
-
-#### Scenario: Pipeline: The commands map to the actions
-- **WHEN** the owner sends `/connect`, `/connect some words`, `/connect https://example.org/mcp`,
-  `/connectors refresh a`, `/connectors remove a` and `/connectors a x free`
-- **THEN** the search with an empty query, the search of `some words`, the connection of the address, the refresh,
-  the removal and the setting of `x` to `free` are called, and the owner is sent the text of each
-
-#### Scenario: Pipeline: The connector commands leave the journal as it was
-- **WHEN** the owner sends `/connect`, `/connectors` and `/key a b`
-- **THEN** the journal holds no `input.received` of them
-
-#### Scenario: Pipeline: An unknown form gets the usage
-- **WHEN** the owner sends `/connectors a b c d`
-- **THEN** the owner is sent the usage of `/connectors`, one line per form
-
-#### Scenario: Pipeline: A stranger connects nothing
-- **WHEN** a stranger sends `/connect https://example.org/mcp`
-- **THEN** the stranger is sent the stranger's reply, and no action is called
-
 ### Requirement: A second address of a host is another server
 
 A server the owner gives by an https address SHALL be named so that its name is not the name of a kept connector at
@@ -381,11 +350,11 @@ be asked for in turn, one `/key` each. `/key` for a connector that waits for no 
 
 ### Requirement: The key is kept past the model
 
-`/key <name> <key>` SHALL be a command of the core. It SHALL keep, in the secret `connector/<name>`, the header's
-value — the key, or the declared value with its placeholder replaced by the key — and finish the connection. The key
-SHALL NOT reach the journal, the model or the table `connectors`. A connection after the key SHALL keep neither the
-connector nor the secret only when the server refuses it, a 401 without a sign-in link; any other failure keeps
-both.
+`/key <name> <key>` SHALL offer `command.Keeper`: at the handing over it SHALL keep, in the secret
+`connector/<name>`, the value of the first header that waits for a key, and give the journal the server's name and
+its connector's identity; with nothing waiting, the name alone; else no word. Its run SHALL finish the
+connection of that connector. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
+after the key SHALL drop connector and secret.
 
 #### Scenario: A server with a key is connected
 - **WHEN** the owner asks Duq to connect a server of the registry that declares a required header with a placeholder, approves
@@ -399,7 +368,20 @@ both.
 - **WHEN** the owner sends `/key srv abc`
 - **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc`, the tools are read with it, and
   the owner is sent the text of the connection
-- **AND** the journal holds no input of the message
+- **AND** the words the journal is given are `srv` and the identity of the connector, and not `abc`
+
+#### Scenario: Pipeline: The key is kept when the message is handed over
+- **GIVEN** a waiting connector `srv` whose required header `Authorization` has no value
+- **WHEN** `Keep` of the command `key` is called with `srv` and `abc`, and `Run` is not called
+- **THEN** the secret `connector/srv` holds `Authorization` equal to `abc`, the server was asked nothing, and
+  `Keep` returned `srv` and the identity of the connector
+
+#### Scenario: Pipeline: A key nothing waits for is not kept
+- **GIVEN** a connected connector `srv` and no connector `other`
+- **WHEN** `Keep` of the command `key` is called with `srv` and `abc`, then with `other` and `abc`, and `Run` with
+  the words each returned
+- **THEN** `Keep` returned `srv`, then `other`, no secret holds `abc`, and both are answered
+  `Nothing asks for a key.`
 
 #### Scenario: Pipeline: A connection that fails after the key keeps neither the connector nor its key
 - **GIVEN** a waiting connector `srv` whose server refuses the key and cannot be signed in to
@@ -412,6 +394,12 @@ both.
 - **WHEN** the owner sends `/key srv abc`
 - **THEN** the text begins with `<title> did not connect: `, and the connector `srv` and the secret `connector/srv`,
   which holds the key, are kept
+
+#### Scenario: Pipeline: A key whose command is run again goes on with the connection
+- **GIVEN** a waiting connector `srv` whose key was kept by `Keep`, which returned `srv` and its identity
+- **WHEN** `Run` of the command `key` is called twice with those words
+- **THEN** the first answers with the text of the connection, the second `<title> is already connected.`, and the
+  secret `connector/srv` holds the key once, as the value of `Authorization`
 
 ### Requirement: The list tells what every connector waits for
 
@@ -934,3 +922,35 @@ the core.
   sign-in was removed
 - **WHEN** its tool is called
 - **THEN** the call returns an error result that begins with `<title> did not answer: `, and no error
+
+### Requirement: The same actions are commands of the core, kept as inputs
+
+`/connect`, `/connectors` and `/key` of the owner SHALL be answered by the core itself with the text of the action,
+without a card, and SHALL be appended to the journal as inputs of the kind `command`. `/connect` with one word that
+holds a slash or names a shipped server connects it, and searches any other words; `/connectors` lists, refreshes,
+removes or sets states. An unknown form SHALL be answered with its usage, a stranger with the stranger's reply.
+
+#### Scenario: The commands show and change the connections
+- **GIVEN** the production installation with `context7` connected
+- **WHEN** the owner sends `/connectors`, then `/connectors context7 off`, then `/connectors`
+- **THEN** the first answer lists the tools of `context7` with their states, and the last lists them all as `off`
+
+#### Scenario: Pipeline: The commands map to the actions
+- **WHEN** the owner sends `/connect`, `/connect some words`, `/connect https://example.org/mcp`,
+  `/connectors refresh a`, `/connectors remove a` and `/connectors a x free`
+- **THEN** the search with an empty query, the search of `some words`, the connection of the address, the refresh,
+  the removal and the setting of `x` to `free` are called, and the owner is sent the text of each
+
+#### Scenario: Pipeline: An unknown form gets the usage
+- **WHEN** the owner sends `/connectors a b c d`, `/key a` and `/key a b c`
+- **THEN** the owner is sent the usage of `/connectors`, one line per form, and twice the usage of `/key`, and the
+  journal is given no word of the two calls of `/key`
+
+#### Scenario: Pipeline: A stranger connects nothing
+- **WHEN** a stranger sends `/connect https://example.org/mcp`
+- **THEN** the stranger is sent the stranger's reply, and no action is called
+
+#### Scenario: Pipeline: The connector commands are inputs of their kind
+- **WHEN** the owner sends `/connect`, `/connectors` and `/key a b`
+- **THEN** the journal holds three `input.received` of the kind `command` and none of the kind `message` of them,
+  and no event holds `b`
