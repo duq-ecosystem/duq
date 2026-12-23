@@ -57,10 +57,10 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	}
 	switch {
 	case !byOwner:
-		reply(ctx, in.log, ch, origin(ch, m.ID), m.Address, "", command.Reply{Text: stranger})
+		in.tell(ctx, ch, m, stranger)
 		return nil
 	case m.Text == "":
-		reply(ctx, in.log, ch, origin(ch, m.ID), m.Address, "", command.Reply{Text: onlyText})
+		in.tell(ctx, ch, m, onlyText)
 		return nil
 	}
 	if c, ok := in.commands[m.Command]; ok {
@@ -70,6 +70,14 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
+}
+
+// tell sends text, the whole answer to the message m, to its address in ch. A text that cannot be sent is logged,
+// whatever the cause: no core sends it again.
+func (in *intake) tell(ctx context.Context, ch channel.Channel, m channel.Inbound, text string) {
+	if err := send(ctx, ch, m.Address, text); err != nil {
+		notSent(in.log, origin(ch, m.ID), err)
+	}
 }
 
 // command appends to the journal the call of the command c of the core with the words, made by the message or press

@@ -469,6 +469,92 @@ func TestPipelineAStopEndsTheRunningCommandAndLeavesItWithoutAnEnd(t *testing.T)
 	})
 }
 
+func TestPipelineACommandsReplyTheStopCutShortIsNotLogged(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledSend{ch})
+		p.Commands = []command.Command{commandtest.New("probe", command.Reply{Text: "probed"}, nil)}
+		logged := logs(&p)
+
+		serve(t, p, ch, probeCall("7"))
+
+		if got := logged(); strings.Contains(got, `"level":"ERROR"`) {
+			t.Errorf("the agent logged %s; want no error at the stop", got)
+		}
+		if got, want := typesAfter(t, p.Journal, greeting), []string{string(inputReceived)}; !slices.Equal(got, want) {
+			t.Errorf("the journal holds of the command %v; want %v", got, want)
+		}
+	})
+}
+
+func TestPipelineACommandTheStopMadeFailIsNeitherLoggedNorTold(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Commands = []command.Command{probe(untilStopped)}
+		logged := logs(&p)
+
+		serve(t, p, ch, probeCall("7"))
+
+		if got := logged(); strings.Contains(got, `"level":"ERROR"`) {
+			t.Errorf("the agent logged %s; want no error at the stop", got)
+		}
+		if got := ch.Calls(); len(got) != 0 {
+			t.Errorf("the channel was called %q; want nothing sent", got)
+		}
+	})
+}
+
+func TestPipelineACommandsReplyThatFailsInAnEndedContextOfItsOwnIsLoggedWhileTheCoreRuns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledSend{ch})
+		p.Commands = []command.Command{probe(func(ctx context.Context, call command.Call) error {
+			own, end := context.WithCancel(ctx)
+			end()
+			call.Reply(own, command.Reply{Text: "probed"})
+			return nil
+		})}
+		logged := logs(&p)
+
+		serve(t, p, ch, probeCall("7"))
+
+		line := `"level":"ERROR","msg":"reply not sent","request_id":"example:7","error":"context canceled"`
+		if got := logged(); strings.Count(got, line) != 1 {
+			t.Errorf("the agent logged %s; want one %s", got, line)
+		}
+		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, commandEvents) {
+			t.Errorf("the journal holds of the command %v; want %v", got, commandEvents)
+		}
+	})
+}
+
+func TestPipelineAStrangersReplyTheStopCutShortIsLogged(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledSend{ch})
+		logged := logs(&p)
+		stop := running(t, p)
+		handed := make(chan error, 1)
+		go func() { handed <- ch.Hand(channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "hello"}) }()
+		synctest.Wait()
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if err := <-handed; err != nil {
+			t.Errorf("Hand(hello of a stranger) = %v; want nil", err)
+		}
+		line := `"level":"ERROR","msg":"reply not sent","request_id":"example:7","error":"context canceled"`
+		if got := logged(); strings.Count(got, line) != 1 {
+			t.Errorf("the agent logged %s; want one %s", got, line)
+		}
+	})
+}
+
 // cut runs an agent of the parts whose command probe waits for the core's stop, hands it the messages and stops it:
 // the journal of the parts then holds their commands without an end.
 func cut(t *testing.T, ch *channeltest.Channel, p Parts, messages ...channel.Inbound) {
