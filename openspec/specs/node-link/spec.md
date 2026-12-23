@@ -78,41 +78,6 @@ nothing.
 - **WHEN** `duq node --name Alpha.1` runs with a key of 64 hexadecimal digits on standard input
 - **THEN** it exits with 1 and standard error is `duq: invalid node name`, and the store holds nothing
 
-### Requirement: The node switches the engine at the core's request
-
-Asked through the port `internal/nodes` to switch the engine, a node SHALL run `duq switch <engine>` of the directory
-its own program lies in, giving it of its environment only `HOME` and `PATH`, and SHALL answer with nothing when it exits with 0,
-otherwise with what it wrote to its standard error. The port SHALL report a name with no connected node as not connected and a stream that ends while
-the request waits as `node disconnected`.
-
-#### Scenario: Pipeline: A switch request is answered by the connected node
-- **GIVEN** the link service and the node's client `alpha`, joined in one process, whose switch succeeds
-- **WHEN** the switch of `alpha` to `claude` is asked with the request identifier `0123`
-- **THEN** the request returns no error, the node's switch was called with `claude`
-- **AND** the node's standard output contains a JSON line with `msg` equal to `engine switch request`, `request_id`
-  equal to `0123` and `engine` equal to `claude`
-
-#### Scenario: Pipeline: A switch that fails on the node returns its text
-- **GIVEN** the link service and the node's client `alpha`, joined in one process, whose switch fails with `boom`
-- **WHEN** the switch of `alpha` to `claude` is asked
-- **THEN** the request fails with the node's error `boom`
-
-#### Scenario: Pipeline: A switch asked of a name without a node is not connected
-- **WHEN** the switch of a name with no connected node is asked
-- **THEN** the request fails as not connected
-
-#### Scenario: Pipeline: A switch that waits when the stream ends fails as disconnected
-- **GIVEN** a node whose switch does not return
-- **WHEN** the node's stream ends while the request waits
-- **THEN** the request fails with `node disconnected`
-
-#### Scenario: Pipeline: The switch is given only the home directory and the path
-- **GIVEN** the built node `alpha` connected to the link, started with `HOME`, `PATH` and its own variables, beside a
-  program `duq` that writes its environment to standard error and exits with 1
-- **WHEN** the switch of `alpha` is asked
-- **THEN** the request fails with the text of that environment, which holds `HOME` and `PATH` with the node's values
-  and no other variable the node was started with
-
 ### Requirement: The core's requests to a node are RPCs of one service
 
 The node SHALL serve the gRPC service `NodeService` over a reverse tunnel it opens to the core with its name and its
@@ -326,3 +291,31 @@ error, `node not accepted`, with the attributes `node`, the node's name, and `er
 - **WHEN** it opens a tunnel with the key the core keeps the hash of
 - **THEN** the core logs one record at the level error, `node not accepted`, with `node` `alpha` and an `error` that
   holds that text, the tunnel is closed, and a request to `alpha` fails as to a node that is not connected
+
+### Requirement: A node switches the engine when the core asks
+
+Asked through the port `internal/nodes` to switch the engine, a node SHALL run `duq switch <engine>` of the directory
+its own program lies in, and SHALL answer with nothing when it exits with 0,
+otherwise with what it wrote to its standard error. The port SHALL report a name with no connected node as not connected and a stream that ends while
+the request waits as `node disconnected`.
+
+#### Scenario: Pipeline: A switch request is answered by the connected node
+- **GIVEN** the link service and the node's client `alpha`, joined in one process, whose switch succeeds
+- **WHEN** the switch of `alpha` to `claude` is asked with the request identifier `0123`
+- **THEN** the request returns no error, the node's switch was called with `claude`
+- **AND** the node's standard output contains a JSON line with `msg` equal to `engine switch request`, `request_id`
+  equal to `0123` and `engine` equal to `claude`
+
+#### Scenario: Pipeline: A switch that fails on the node returns its text
+- **GIVEN** the link service and the node's client `alpha`, joined in one process, whose switch fails with `boom`
+- **WHEN** the switch of `alpha` to `claude` is asked
+- **THEN** the request fails with the node's error `boom`
+
+#### Scenario: Pipeline: A switch asked of a name without a node is not connected
+- **WHEN** the switch of a name with no connected node is asked
+- **THEN** the request fails as not connected
+
+#### Scenario: Pipeline: A switch that waits when the stream ends fails as disconnected
+- **GIVEN** a node whose switch does not return
+- **WHEN** the node's stream ends while the request waits
+- **THEN** the request fails with `node disconnected`

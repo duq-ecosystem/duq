@@ -40,7 +40,7 @@ the provider accepts the kept key.
 #### Scenario: Engine with a revoked key is signed out
 - **GIVEN** the engine `native` with a kept key that the provider no longer accepts
 - **WHEN** `duq login --status` runs
-- **THEN** it exits with 1
+- **THEN** it exits with 3
 
 ### Requirement: The native engine names the provider's refusals
 A response of the provider with a status other than 200 SHALL fail the step. The status 401 SHALL be the signed-out
@@ -89,7 +89,7 @@ key kept. The install command SHALL then end as an interruption.
 - **GIVEN** `duq login` with the engine `native` without a key, at `API key of the model provider` on a terminal
 - **WHEN** the owner presses Ctrl-C
 - **THEN** it exits with 130, standard error is `duq: interrupted`, shown on a line of its own, the terminal echoes and
-  edits lines again, and `duq login --status` exits with 1
+  edits lines again, and `duq login --status` exits with 3
 
 #### Scenario: Ctrl-C at the key question ends the installer
 - **GIVEN** the install command with the engine `native` at `API key of the model provider` on a terminal
