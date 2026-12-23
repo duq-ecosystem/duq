@@ -16,10 +16,12 @@ import (
 // The types of the events, kept in the append-only journal (A-6).
 const (
 	// The events of a turn, in the order a delivered answer leaves them.
-	inputReceived event[inputData]    = "input.received"
-	turnStarted   event[noData]       = "turn.started"
-	modelReplied  event[repliedData]  = "model.replied"
-	turnFinished  event[finishedData] = "turn.finished"
+	inputReceived event[inputData] = "input.received"
+	turnStarted   event[noData]    = "turn.started"
+	// turnJoined closes the turn of a message the model read during another turn, whose answer answers it.
+	turnJoined   event[joinedData]   = "turn.joined"
+	modelReplied event[repliedData]  = "model.replied"
+	turnFinished event[finishedData] = "turn.finished"
 	// answerPart follows each sent message of an answer that has a later one: their count is the message to continue
 	// from.
 	answerPart event[noData] = "answer.part"
@@ -89,6 +91,11 @@ type inputData struct {
 	ApprovalID string         `json:"approval_id,omitempty"`
 	Approved   bool           `json:"approved,omitempty"`
 	Message    dialog.Message `json:"message"`
+}
+
+// joinedData is the data of a turn.joined: the seq of the input.received of the turn that took the message.
+type joinedData struct {
+	Into int64 `json:"into"`
 }
 
 // repliedData is the data of a model.replied.
@@ -187,15 +194,23 @@ type awaitedData struct {
 // event is a type of event whose data is a T: an event is written and folded with the data of its type only.
 type event[T any] string
 
-// record is an event of a turn before it is marshalled: its type and its data.
+// record is an event of a turn before it is marshalled: its type and its data, and the turn when it is another than the
+// one it is appended with.
 type record struct {
 	eventType string
 	data      func() ([]byte, error)
+	turn      int64
+}
+
+// in returns the record as an event of the turn.
+func (r record) in(turn int64) record {
+	r.turn = turn
+	return r
 }
 
 // of returns the record of an event of the type e with its data.
 func (e event[T]) of(data T) record {
-	return record{string(e), func() ([]byte, error) { return json.Marshal(data) }}
+	return record{eventType: string(e), data: func() ([]byte, error) { return json.Marshal(data) }}
 }
 
 // handler is the handler of the events of one type of an open turn.
@@ -364,6 +379,7 @@ func (s *state) apply(e journal.Event) error {
 // turnEvents are the handlers of the events of an open turn, one for each type.
 var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: a slice cannot be a constant.
 	on(turnStarted, (*state).start),
+	on(turnJoined, (*state).joined),
 	on(contextCompacted, (*state).compact),
 	on(modelReplied, (*state).reply),
 	on(turnFinished, (*state).finish),
@@ -381,18 +397,28 @@ var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: 
 	on(engineAwaited, (*state).awaited),
 }
 
-// received opens the turn of the input.received e; the version of an input of a version is greeted.
-func (s *state) received(e journal.Event) error {
+// opened returns the turn the input.received e opens.
+func opened(e journal.Event) (*turn, error) {
 	t := &turn{seq: e.Seq, origin: e.Origin}
 	if err := json.Unmarshal(e.Data, &t.input); err != nil {
-		return err
+		return nil, err
 	}
 	switch t.input.Kind {
-	case kindVersion:
-		s.versions = append(s.versions, strings.TrimPrefix(e.Origin, versionOrigin))
-	case kindMessage, kindApproval, kindNotice, kindCommand:
+	case kindMessage, kindVersion, kindApproval, kindNotice, kindCommand:
+		return t, nil
 	default:
-		return fmt.Errorf("unknown input kind %q", t.input.Kind)
+		return nil, fmt.Errorf("unknown input kind %q", t.input.Kind)
+	}
+}
+
+// received opens the turn of the input.received e; the version of an input of a version is greeted.
+func (s *state) received(e journal.Event) error {
+	t, err := opened(e)
+	if err != nil {
+		return err
+	}
+	if t.input.Kind == kindVersion {
+		s.versions = append(s.versions, strings.TrimPrefix(e.Origin, versionOrigin))
 	}
 	s.open = append(s.open, t)
 	return nil
@@ -415,6 +441,16 @@ func (s *state) start(t *turn, _ noData) error {
 	case kindCommand:
 	}
 	return nil
+}
+
+// joined records the turn.joined of the turn t: its message, as the model sees it, is a part of the context of the turn
+// that took it, whose answer answers it, and nothing is owed of t.
+func (s *state) joined(t *turn, d joinedData) error {
+	if s.turn(d.Into) == nil {
+		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
+	}
+	s.context = append(s.context, entry{turn: d.Into, message: t.messageSeen()})
+	return s.answered(t, noData{})
 }
 
 // part records the answer.part of the turn t.

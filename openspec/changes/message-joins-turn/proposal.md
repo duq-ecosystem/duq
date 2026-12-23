@@ -27,7 +27,6 @@ port has no way in for a message once a step has begun.
 - `live-answer`: the draft of a step that went on after an answer
 - `telegram-text-turn`: a second message, and the events of a turn that took one
 - `input-types`: the order of the inputs
-- `start-signal`: a message sent during a turn, and the command as a barrier
 
 ## Impact
 

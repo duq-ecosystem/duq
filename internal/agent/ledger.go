@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -98,8 +99,8 @@ func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	return l.append(ctx, t.seq, records...)
 }
 
-// append appends the records as events of the turn seq, or of no turn when seq is zero, in one append and reads the
-// journal.
+// append appends the records as events of the turn seq, or of no turn when seq is zero, but a record of another turn as
+// an event of that one, in one append and reads the journal.
 func (l *ledger) append(ctx context.Context, seq int64, records ...record) error {
 	events := make([]journal.Event, 0, len(records))
 	for _, r := range records {
@@ -107,7 +108,7 @@ func (l *ledger) append(ctx context.Context, seq int64, records ...record) error
 		if err != nil {
 			return err
 		}
-		events = append(events, journal.Event{Turn: seq, Type: r.eventType, Data: raw})
+		events = append(events, journal.Event{Turn: cmp.Or(r.turn, seq), Type: r.eventType, Data: raw})
 	}
 	if err := l.journal.Append(ctx, events...); err != nil {
 		return err

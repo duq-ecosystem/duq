@@ -39,8 +39,8 @@ message. One goroutine writes the lines. The reader counts the replayed blocks; 
 `Answered()` and reads on. "Nothing is outstanding, end" and "write one more line" are decided under one lock.
 
 **D-5. antigravity.** One loop owns the prompts of a step and selects between the next message and the answers of the open
-prompts, so the end and one more prompt are decided in one place without a lock. A later prompt is sent only when no other later one
-waits. When the runtime has answered both, the earlier is replaced. A later prompt that fails while the earlier is open was not
+prompts, so the end and one more prompt are decided in one place without a lock. The first later prompt is sent once the model works on the step's
+own, and another only when no later one waits. When the runtime has answered both, the earlier is replaced. A later prompt that fails while the earlier is open was not
 read: it is not counted, and no more are sent in the step.
 
 - An answer ends at the model call after a usage update that no permission request followed.
@@ -59,8 +59,8 @@ next call in the session does not send it again.
 
 **D-8. The feeder.** For the length of the call one goroutine offers messages to `Joining`, one at a time: first the inputs
 open behind the running turn, then what the journal gets, read after the last seq it knows at each `ledger.wake`. It does not touch the
-state of the ledger, which the runner folds after the step; the runner reads the journal after every step before it waits, so a
-wake-up the feeder took is not lost. It is stopped and waited for before anything is appended.
+state of the ledger, which the runner folds after the step; the runner reads the journal after every step before it waits, also after a
+step that was cut and appended nothing, so a wake-up the feeder took is not lost. It is stopped and waited for before anything is appended.
 
 **D-9. What fits.** A message with which the context would not fit one request is a barrier: its own turn compacts.
 

@@ -2,10 +2,10 @@
 
 ### Requirement: A message sent while a turn runs joins it
 While the model answers a turn, the core SHALL offer the engine the owner's messages that wait behind it and those that
-arrive, in the order of the journal, and the model SHALL be given each at its next model call. A message the model read
-SHALL be a part of the running turn: it starts no turn of its own, and the turn's one answer answers it. A message the
-model did not read SHALL be a turn of its own, after the running one. Any turn that calls the model SHALL take messages;
-the call that compacts the context SHALL take none.
+arrive, in the order of the journal, each read at the next model call. A message the model read SHALL be a part of the
+running turn: it starts no turn, and the turn's one answer answers it. A message the model did not read SHALL be a turn
+of its own, after the running one. Any turn that calls the model SHALL take messages; the call that compacts the context
+SHALL take none.
 
 #### Scenario: A correction sent during the work is followed
 - **GIVEN** the production installation on each engine in turn
@@ -38,11 +38,10 @@ the call that compacts the context SHALL take none.
 - **THEN** the turn fails with an error that says so
 
 ### Requirement: Nothing overtakes what stands before a message
-Only a message of the channel and the address of the running turn SHALL join it, and only while no input of another kind
-or place stands before it in the journal: a command, a press on a button or a notice is a turn after the running one, and
-so is every message behind it. No message SHALL join while an approval waits for the owner, of an earlier turn or
-requested in the running step: such a message closes the approval as a turn of its own (`owner-approval`). A message with
-which the context would be more than one request of the engine carries SHALL NOT join, and nor SHALL any behind it.
+Only a message of the channel and the address of the running turn SHALL join it. The first input behind the turn that
+cannot join SHALL hold back every one after it: a command, a press on a button, a notice, a message of another place, and
+a message with which the context would be more than one request of the engine carries. No message SHALL join while an
+approval waits for the owner, of an earlier turn or of the running step: it closes the approval as a turn of its own.
 
 #### Scenario: Pipeline: A command is a barrier
 - **GIVEN** an agent whose engine runs a step of `one`
