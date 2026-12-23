@@ -1,4 +1,4 @@
-// Package discovery gives the model the deferred tools of a provider through a search, a description and a call.
+// Package discovery gives the model the deferred tools of a source through a search, a description and a call.
 package discovery
 
 import (
@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -36,6 +37,9 @@ const searchText = "Find tools of the connected servers by words of what they do
 	"the description and the required arguments of each tool found. Read a tool's whole definition with " +
 	"tool_describe, and call it with tool_call."
 
+// notReadYet is what the description of tool_search says for a server whose tools are not in memory yet.
+const notReadYet = "not read yet, a search reads it"
+
 // Discovery is the discovery of tools within its limits, with the input schemas of its three tools.
 type Discovery struct {
 	limits                                   Limits
@@ -51,39 +55,41 @@ func New(limits Limits) (Discovery, error) {
 		errors.Join(errSearch, errDescribe, errCall)
 }
 
-// Of returns the provider of the tools of inner that are not deferred, in their order, then, when inner has a deferred
-// tool, of the three tools that find, describe and call the deferred ones it lists at that call.
-func (d Discovery) Of(inner tools.Provider) tools.Provider {
+// Of returns the provider of the tools of inner, then, when inner has at least one group, of the three tools that
+// find, describe and call the tools of those groups without asking any server at list time.
+func (d Discovery) Of(inner tools.Source) tools.Provider {
 	return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
-		all, err := inner.List(ctx)
+		listed, err := inner.List(ctx)
 		if err != nil {
 			return nil, err
 		}
-		listed := slices.DeleteFunc(slices.Clone(all), func(t tools.Tool) bool { return t.Deferred })
-		if len(listed) == len(all) {
-			return listed, nil
+		groups, err := inner.Groups(ctx)
+		if err != nil {
+			return nil, err
 		}
-		deferred := slices.DeleteFunc(slices.Clone(all), func(t tools.Tool) bool { return !t.Deferred })
-		return append(listed,
+		if len(groups) == 0 {
+			return slices.Clone(listed), nil
+		}
+		return append(slices.Clone(listed),
 			tools.Tool{
 				Name:        toolSearch,
-				Description: searchText + "\nServers:\n" + d.listing(deferred),
+				Description: searchText + "\nServers:\n" + d.listing(groups),
 				InputSchema: d.searchSchema,
-				Call: func(_ context.Context, arguments json.RawMessage) (tools.Result, error) {
-					return d.search(deferred, arguments)
+				Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+					return d.search(ctx, groups, arguments)
 				},
 			},
 			tools.Tool{
 				Name:        toolDescribe,
 				Description: "Return the whole description and input schema of a tool tool_search found.",
 				InputSchema: d.describeSchema,
-				Call:        named(toolDescribe, deferred, describe),
+				Call:        named(toolDescribe, groups, describe),
 			},
 			tools.Tool{
 				Name:        toolCall,
 				Description: "Call a tool tool_search found by its name, with arguments that fit its input schema.",
 				InputSchema: d.callSchema,
-				Call:        named(toolCall, deferred, call),
+				Call:        named(toolCall, groups, call),
 			},
 		), nil
 	})
@@ -94,7 +100,8 @@ func open(s *jsonschema.Schema) { s.AdditionalProperties = nil }
 
 // searchArguments are the arguments of tool_search.
 type searchArguments struct {
-	Query string `json:"query" jsonschema:"English words of what the tool does"`
+	Query  string `json:"query" jsonschema:"English words of what the tool does"`
+	Server string `json:"server,omitempty" jsonschema:"Optional server name to search only that server"`
 }
 
 // describeArguments are the arguments of tool_describe.
@@ -108,49 +115,58 @@ type callArguments struct {
 	Arguments json.RawMessage `json:"arguments,omitempty" jsonschema:"The tool's arguments"`
 }
 
-// listing returns one line for each group of the deferred tools, in the order of its first tool:
-// "<group>: <name>, <name>", or "<group>: <n> tools" ("1 tool" for one) when those lines are longer than the listing limit.
-func (d Discovery) listing(deferred []tools.Tool) string {
-	var groups []string
-	names := map[string][]string{}
-	for _, t := range deferred {
-		if _, ok := names[t.Group]; !ok {
-			groups = append(groups, t.Group)
+// listing returns one line for each group, in order: "<group>: <name>, <name>" when its tools are held and
+// "<group>: not read yet, a search reads it" when not; when those lines are longer than the listing limit, held groups
+// become "<group>: <n> tools" ("1 tool" for one).
+func (d Discovery) listing(groups []tools.Group) string {
+	lines := make([]string, len(groups))
+	for i, g := range groups {
+		if g.Held == nil {
+			lines[i] = g.Name + ": " + notReadYet
+			continue
 		}
-		names[t.Group] = append(names[t.Group], t.Name)
-	}
-	lines := make([]string, 0, len(groups))
-	for _, g := range groups {
-		lines = append(lines, g+": "+strings.Join(names[g], ", "))
+		names := make([]string, len(g.Held))
+		for j, t := range g.Held {
+			names[j] = t.Name
+		}
+		lines[i] = g.Name + ": " + strings.Join(names, ", ")
 	}
 	if text := strings.Join(lines, "\n"); len(text) <= d.limits.Listing {
 		return text
 	}
 	for i, g := range groups {
-		lines[i] = g + ": " + strconv.Itoa(len(names[g])) + " tools"
-		if len(names[g]) == 1 {
-			lines[i] = g + ": 1 tool"
+		if g.Held == nil {
+			continue
+		}
+		lines[i] = g.Name + ": " + strconv.Itoa(len(g.Held)) + " tools"
+		if len(g.Held) == 1 {
+			lines[i] = g.Name + ": 1 tool"
 		}
 	}
 	return strings.Join(lines, "\n")
 }
 
-// named returns the call of the tool name of the discovery, describe or call: it gives act the deferred tool the
-// arguments name, with the arguments they hold for it, and answers a name that is no deferred tool with an error
-// result.
+// named returns the call of the tool name of the discovery, describe or call: it resolves the tool in groups via
+// tools.Find, gives act the tool with the arguments they hold for it, answers a server refusal as an error result, and
+// answers a name that is not found with an error result.
 func named(
-	name string, deferred []tools.Tool, act func(context.Context, tools.Tool, json.RawMessage) (tools.Result, error),
+	name string, groups []tools.Group, act func(context.Context, tools.Tool, json.RawMessage) (tools.Result, error),
 ) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
 		var args callArguments
 		if err := json.Unmarshal(arguments, &args); err != nil {
 			return tools.Result{Content: "The arguments of " + name + " are not JSON: " + err.Error(), IsError: true}, nil //nolint:nilerr // arguments the model wrote wrong are an error result for the model, not a failure of the core.
 		}
-		i := slices.IndexFunc(deferred, func(t tools.Tool) bool { return t.Name == args.Name })
-		if i < 0 {
+		tool, refused, found, err := tools.Find(ctx, groups, args.Name)
+		switch {
+		case err != nil:
+			return tools.Result{}, err
+		case refused != "":
+			return tools.Result{Content: refused, IsError: true}, nil
+		case !found:
 			return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
 		}
-		return act(ctx, deferred[i], tools.Arguments(string(args.Arguments)))
+		return act(ctx, tool, tools.Arguments(string(args.Arguments)))
 	}
 }
 
@@ -188,25 +204,61 @@ type found struct {
 	score       int
 }
 
-// search returns the Search best of the deferred tools that the words of the query of the arguments find, by
-// their score and then by their order, and the number of the others found: a word counts 3 when the name holds it, otherwise 1 when the description or the name of a
-// top-level property of the input schema does.
-func (d Discovery) search(deferred []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
-	var args searchArguments
-	var words []string
-	if json.Unmarshal(arguments, &args) == nil {
-		words = strings.FieldsFunc(strings.ToLower(args.Query), func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		})
+// failedServer is a group whose server did not answer during a search.
+type failedServer struct {
+	Server string `json:"server"`
+	Error  string `json:"error"`
+}
+
+// groupRead holds the outcome of reading one group during a search.
+type groupRead struct {
+	tools   []tools.Tool
+	refused string
+	err     error
+}
+
+// readGroups reads every group in targets side-by-side and returns their outcomes in target order.
+func readGroups(ctx context.Context, targets []tools.Group) []groupRead {
+	results := make([]groupRead, len(targets))
+	var wg sync.WaitGroup
+	for i, g := range targets {
+		wg.Add(1)
+		go func(i int, g tools.Group) {
+			defer wg.Done()
+			if g.Read != nil {
+				results[i].tools, results[i].refused, results[i].err = g.Read(ctx)
+				return
+			}
+			results[i].tools = g.Held
+		}(i, g)
 	}
-	if len(words) == 0 {
-		return tools.Result{Content: "tool_search takes query: words of what the tool does.", IsError: true}, nil
+	wg.Wait()
+	return results
+}
+
+// selectTargets returns the groups to search for server (all groups when empty), or an error text naming the groups.
+func selectTargets(groups []tools.Group, server string) ([]tools.Group, string) {
+	if server == "" {
+		return groups, ""
 	}
+	i := slices.IndexFunc(groups, func(g tools.Group) bool { return g.Name == server })
+	if i < 0 {
+		names := make([]string, len(groups))
+		for j, g := range groups {
+			names[j] = g.Name
+		}
+		return nil, "No server " + server + ". Connected servers: " + strings.Join(names, ", ") + "."
+	}
+	return groups[i : i+1], ""
+}
+
+// scoreTools scores available tools against words and returns those with a positive score, ordered by score then list order.
+func scoreTools(available []tools.Tool, words []string) ([]found, error) {
 	matches := []found{}
-	for _, t := range deferred {
+	for _, t := range available {
 		properties, required, err := toolschema.Read(t.Schema())
 		if err != nil {
-			return tools.Result{}, fmt.Errorf("the schema of %s cannot be read: %w", t.Name, err)
+			return nil, fmt.Errorf("the schema of %s cannot be read: %w", t.Name, err)
 		}
 		name := strings.ToLower(t.Name)
 		text := strings.ToLower(t.Description + " " + strings.Join(properties, " "))
@@ -227,10 +279,51 @@ func (d Discovery) search(deferred []tools.Tool, arguments json.RawMessage) (too
 		}
 	}
 	slices.SortStableFunc(matches, func(a, b found) int { return b.score - a.score })
+	return matches, nil
+}
+
+// search returns the Search best of the tools in the target groups that the words of the query find, by their score
+// and then by their order, and the number of the others found: a word counts 3 when the name holds it, otherwise 1
+// when the description or the name of a top-level property of the input schema does.
+func (d Discovery) search(ctx context.Context, groups []tools.Group, arguments json.RawMessage) (tools.Result, error) {
+	var args searchArguments
+	var words []string
+	if json.Unmarshal(arguments, &args) == nil {
+		words = strings.FieldsFunc(strings.ToLower(args.Query), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
+	}
+	if len(words) == 0 {
+		return tools.Result{Content: "tool_search takes query: words of what the tool does.", IsError: true}, nil
+	}
+	targets, missing := selectTargets(groups, args.Server)
+	if missing != "" {
+		return tools.Result{Content: missing, IsError: true}, nil
+	}
+	results := readGroups(ctx, targets)
+	var available []tools.Tool
+	var failed []failedServer
+	readOK := 0
+	for i, r := range results {
+		switch {
+		case r.err != nil:
+			return tools.Result{}, r.err
+		case r.refused != "":
+			failed = append(failed, failedServer{Server: targets[i].Name, Error: r.refused})
+		default:
+			readOK++
+			available = append(available, r.tools...)
+		}
+	}
+	matches, err := scoreTools(available, words)
+	if err != nil {
+		return tools.Result{}, err
+	}
 	shown := min(len(matches), d.limits.Search)
 	text, err := json.Marshal(struct {
-		Tools []found `json:"tools"`
-		More  int     `json:"more"`
-	}{Tools: matches[:shown], More: len(matches) - shown})
-	return tools.Result{Content: string(text)}, err
+		Tools  []found        `json:"tools"`
+		More   int            `json:"more"`
+		Failed []failedServer `json:"failed,omitempty"`
+	}{Tools: matches[:shown], More: len(matches) - shown, Failed: failed})
+	return tools.Result{Content: string(text), IsError: readOK == 0 && len(failed) > 0}, err
 }

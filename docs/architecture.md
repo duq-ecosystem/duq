@@ -135,10 +135,11 @@ connects to Duq by MCP or by A2A.
   switched off.
 - **A-12** P-4 runs as a host service with root rights, never inside a container. Every tool call from every engine
   (including runtime adapters serving tools over the loopback MCP bridge `internal/engine/mcpbridge` built on
-  `github.com/modelcontextprotocol/go-sdk`) passes through `internal/approval`; a tool marked with consequences runs
-  only after the owner's explicit confirmation (`owner-approval`). A tool of a connected server is not listed to the
-  model: `internal/discovery` over the gate's view of a step finds it by `tool_search` and calls it by `tool_call`,
-  which reaches the gate as the tool it names (`tool-discovery`).
+  `github.com/modelcontextprotocol/go-sdk`) passes through `internal/approval`, which wraps a `tools.Source` and
+  returns a `tools.Source`; a tool marked with consequences runs only after the owner's explicit confirmation
+  (`owner-approval`). A tool of a connected server is not listed to the model and no server is asked at list time:
+  `internal/discovery` wraps the gate's `tools.Source` into a `tools.Provider`, finds tools by `tool_search` and calls
+  them by `tool_call`, which reaches the gate as the tool it names (`tool-discovery`).
 - **A-13** A scenario is verified on the production installation against the real Telegram, the real engine runtimes
   and the real model provider before its change is archived. A defect found there is fixed before the capability is
   called done.

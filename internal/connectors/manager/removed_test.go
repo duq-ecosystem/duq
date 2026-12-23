@@ -113,7 +113,7 @@ func TestPipelineTheConnectorsAndTheirToolsAreListedByOneRead(t *testing.T) {
 
 	var deferred []string
 	for _, tool := range listed {
-		if tool.Deferred {
+		if !strings.HasPrefix(tool.Name, "connectors_") {
 			deferred = append(deferred, tool.Name)
 		}
 	}

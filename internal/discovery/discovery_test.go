@@ -17,8 +17,8 @@ import (
 
 var limits = discovery.Limits{Search: 5, Listing: 4096}
 
-// discover returns the provider of the discovery within limits over the tools of inner.
-func discover(t *testing.T, inner tools.Provider, limits discovery.Limits) tools.Provider {
+// discover returns the provider of the discovery within limits over the source inner.
+func discover(t *testing.T, inner tools.Source, limits discovery.Limits) tools.Provider {
 	t.Helper()
 	d, err := discovery.New(limits)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestDiscoveryKeepsTheContract(t *testing.T) {
 	toolstest.Contract(t, func(*testing.T) tools.Provider {
 		mem := toolstest.New()
 		mem.Add(tools.Tool{Name: "core"}, nil)
-		mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+		mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, nil)
 		return discover(t, mem, limits)
 	})
 }
@@ -55,12 +55,13 @@ func TestTheModelIsListedTheToolsOfTheCoreAndTheThreeToolsOfTheDiscovery(t *test
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "core"}, nil)
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
-	mem.Add(tools.Tool{Name: "b_y", Deferred: true, Group: "b"}, nil)
+	reads := 0
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) { reads++; return nil, "", nil }})
+	mem.AddGroup(tools.Group{Name: "b", Read: func(context.Context) ([]tools.Tool, string, error) { reads++; return nil, "", nil }})
 
 	got := names(t, discover(t, mem, limits))
-	if want := []string{"core", "tool_search", "tool_describe", "tool_call"}; !slices.Equal(got, want) {
-		t.Errorf("List() = %v; want %v", got, want)
+	if want := []string{"core", "tool_search", "tool_describe", "tool_call"}; !slices.Equal(got, want) || reads != 0 {
+		t.Errorf("List() = %v, reads=%d; want %v, 0", got, reads, want)
 	}
 }
 
@@ -76,13 +77,13 @@ func TestWithoutADeferredToolNothingIsAdded(t *testing.T) {
 }
 
 // searchDescription returns the description of tool_search a discovery with the listing limit gives over the
-// deferred tools a_x, a_y and b_z.
+// held tools a_x, a_y and b_z.
 func searchDescription(t *testing.T, listing int) string {
 	t.Helper()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
-	mem.Add(tools.Tool{Name: "a_y", Deferred: true, Group: "a"}, nil)
-	mem.Add(tools.Tool{Name: "b_z", Deferred: true, Group: "b"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_y"}, nil)
+	mem.AddGroupTool("b", tools.Tool{Name: "b_z"}, nil)
 	list, err := discover(t, mem, discovery.Limits{Search: 5, Listing: listing}).List(t.Context())
 	if err != nil {
 		t.Fatalf("List() = _, %v; want nil", err)
@@ -101,6 +102,30 @@ func TestTheDescriptionListsTheServersWithTheirTools(t *testing.T) {
 	}
 }
 
+func TestAnUnreadServerIsNamedWithoutAskingIt(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	reads := 0
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) { reads++; return nil, "", nil }})
+	mem.AddGroupTool("b", tools.Tool{Name: "b_z"}, nil)
+
+	list, err := discover(t, mem, limits).List(t.Context())
+	if err != nil || reads != 0 {
+		t.Fatalf("List() = _, %v, reads=%d; want nil, 0", err, reads)
+	}
+	if got := list[0].Description; !strings.HasSuffix(got, "\na: not read yet, a search reads it\nb: b_z") {
+		t.Errorf("tool_search description = %q; want unread notice for a and b_z for b", got)
+	}
+	// Over the listing limit, unread groups keep their notice while held groups show counts.
+	shortList, err := discover(t, mem, discovery.Limits{Search: 5, Listing: 10}).List(t.Context())
+	if err != nil {
+		t.Fatalf("List(short) = _, %v; want nil", err)
+	}
+	if got := shortList[0].Description; !strings.HasSuffix(got, "\na: not read yet, a search reads it\nb: 1 tool") {
+		t.Errorf("tool_search short description = %q; want unread notice for a and 1 tool for b", got)
+	}
+}
+
 func TestALongListBecomesTheNumbersOfTools(t *testing.T) {
 	t.Parallel()
 	if got := searchDescription(t, 10); !strings.HasSuffix(got, "\na: 2 tools\nb: 1 tool") {
@@ -112,10 +137,10 @@ func TestALongListBecomesTheNumbersOfTools(t *testing.T) {
 func TestTheToolsOfTheDiscoveryAreListedWithTheirSchemas(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, nil)
 	want := map[string]string{
-		"tool_search": `{"type":"object","properties":{"query":{"type":"string","description":"English words of what the tool does"}},` +
-			`"required":["query"]}`,
+		"tool_search": `{"type":"object","properties":{"query":{"type":"string","description":"English words of what the tool does"},` +
+			`"server":{"type":"string","description":"Optional server name to search only that server"}},"required":["query"]}`,
 		"tool_describe": `{"type":"object","properties":{"name":{"type":"string","description":"The tool's name"}},"required":["name"]}`,
 		"tool_call": `{"type":"object","properties":{"name":{"type":"string","description":"The tool's name"},` +
 			`"arguments":{"type":"object","description":"The tool's arguments"}},"required":["name"]}`,
@@ -147,11 +172,11 @@ func call(t *testing.T, p tools.Provider, name, arguments string) tools.Result {
 func TestAWordInTheNameCountsMoreThanOneInTheDescription(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_note", Description: "Writes a page", Deferred: true, Group: "a",
+	mem.AddGroupTool("a", tools.Tool{Name: "a_note", Description: "Writes a page",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`)}, nil)
-	mem.Add(tools.Tool{Name: "a_page", Description: "Reads it", Deferred: true, Group: "a",
+	mem.AddGroupTool("a", tools.Tool{Name: "a_page", Description: "Reads it",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)}, nil)
-	mem.Add(tools.Tool{Name: "b_time", Description: "Tells the time", Deferred: true, Group: "b"}, nil)
+	mem.AddGroupTool("b", tools.Tool{Name: "b_time", Description: "Tells the time"}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"Page"}`)
 	want := `{"tools":[{"name":"a_page","description":"Reads it","required":["id"]},` +
@@ -167,9 +192,9 @@ func TestAWordInTheNameCountsMoreThanOneInTheDescription(t *testing.T) {
 func TestAWordMatchesTheNameOfAnArgument(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Description: "Does it", Deferred: true, Group: "a",
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", Description: "Does it",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"title":{"type":"string"}}}`)}, nil)
-	mem.Add(tools.Tool{Name: "a_y", Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_y"}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"title"}`)
 	if want := `{"tools":[{"name":"a_x","description":"Does it","required":null}],"more":0}`; res != (tools.Result{Content: want}) {
@@ -181,7 +206,7 @@ func TestASearchReturnsNoMoreThanTheLimit(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	for _, name := range []string{"a_page_1", "a_page_2", "a_page_3"} {
-		mem.Add(tools.Tool{Name: name, Deferred: true, Group: "a"}, nil)
+		mem.AddGroupTool("a", tools.Tool{Name: name}, nil)
 	}
 
 	res := call(t, discover(t, mem, discovery.Limits{Search: 2, Listing: 4096}), "tool_search", `{"query":"page"}`)
@@ -195,7 +220,7 @@ func TestASearchReturnsNoMoreThanTheLimit(t *testing.T) {
 func TestASearchThatFindsNothingAndAQueryWithoutAWordSaySo(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Description: "Does it", Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", Description: "Does it"}, nil)
 	p := discover(t, mem, limits)
 
 	nothing := tools.Result{Content: `{"tools":[],"more":0}`}
@@ -211,11 +236,71 @@ func TestASearchThatFindsNothingAndAQueryWithoutAWordSaySo(t *testing.T) {
 func TestASearchCutsALongDescription(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Description: strings.Repeat("é", 600), Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", Description: strings.Repeat("é", 600)}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"x"}`)
 	if want := `"description":"` + strings.Repeat("é", 500) + `"`; !strings.Contains(res.Content, want) {
 		t.Errorf("Call(tool_search, x) = %+v; want %s in it, the description cut at 500 characters", res, want)
+	}
+}
+
+func TestASearchTargetingOneServerReadsOnlyThatServerAndUnknownServerNamesGroups(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	var readA, readB int
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) {
+		readA++
+		return []tools.Tool{{Name: "a_find", Description: "Find"}}, "", nil
+	}})
+	mem.AddGroup(tools.Group{Name: "b", Read: func(context.Context) ([]tools.Tool, string, error) {
+		readB++
+		return []tools.Tool{{Name: "b_find", Description: "Find"}}, "", nil
+	}})
+	p := discover(t, mem, limits)
+
+	res := call(t, p, "tool_search", `{"query":"find","server":"a"}`)
+	if res.IsError || !strings.Contains(res.Content, "a_find") || strings.Contains(res.Content, "b_find") || readA != 1 || readB != 0 {
+		t.Errorf("Call(tool_search, server=a) = %+v, readA=%d, readB=%d; want a_find only and readB=0", res, readA, readB)
+	}
+
+	unknown := call(t, p, "tool_search", `{"query":"find","server":"zzz"}`)
+	if !unknown.IsError || !strings.Contains(unknown.Content, "a, b") {
+		t.Errorf("Call(tool_search, server=zzz) = %+v; want error naming groups a, b", unknown)
+	}
+}
+
+func TestASearchWithoutServerReadsAllGroupsSideBySideAndReportsFailures(t *testing.T) {
+	t.Parallel()
+	aStarted, bStarted := make(chan struct{}), make(chan struct{})
+	mem := toolstest.New()
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) {
+		close(aStarted)
+		<-bStarted
+		return nil, "A did not answer: timeout", nil
+	}})
+	mem.AddGroup(tools.Group{Name: "b", Read: func(context.Context) ([]tools.Tool, string, error) {
+		close(bStarted)
+		<-aStarted
+		return []tools.Tool{{Name: "b_find", Description: "Find"}}, "", nil
+	}})
+
+	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"find"}`)
+	want := `{"tools":[{"name":"b_find","description":"Find","required":null}],"more":0,"failed":[{"server":"a","error":"A did not answer: timeout"}]}`
+	if res != (tools.Result{Content: want}) {
+		t.Errorf("Call(tool_search) = %+v; want %s", res, want)
+	}
+}
+
+func TestASearchReturnsErrorResultWhenNoGroupCouldBeRead(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) {
+		return nil, "A did not answer: timeout", nil
+	}})
+
+	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"find"}`)
+	if !res.IsError || !strings.Contains(res.Content, `"failed":[{"server":"a","error":"A did not answer: timeout"}]`) {
+		t.Errorf("Call(tool_search) = %+v; want IsError=true with failed array", res)
 	}
 }
 
@@ -224,7 +309,7 @@ func TestADescriptionIsTheKeptDefinition(t *testing.T) {
 	mem := toolstest.New()
 	description := strings.Repeat("d", 600)
 	schema := `{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`
-	mem.Add(tools.Tool{Name: "a_x", Description: description, InputSchema: json.RawMessage(schema), Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", Description: description, InputSchema: json.RawMessage(schema)}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_describe", `{"name":"a_x"}`)
 	want := `{"name":"a_x","description":"` + description + `","input_schema":` + schema + `}`
@@ -236,10 +321,44 @@ func TestADescriptionIsTheKeptDefinition(t *testing.T) {
 	}
 }
 
+func TestToolDescribeAndToolCallReadOnlyTargetGroupWhenUnread(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	var readA, readB, ranA int
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) {
+		readA++
+		return []tools.Tool{{Name: "a_x", Description: "Does x", Call: func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+			ranA++
+			return tools.Result{Content: "ok " + string(args)}, nil
+		}}}, "", nil
+	}})
+	mem.AddGroup(tools.Group{Name: "b", Read: func(context.Context) ([]tools.Tool, string, error) {
+		readB++
+		return nil, "", errors.New("should not read b")
+	}})
+	mem.AddGroup(tools.Group{Name: "down", Read: func(context.Context) ([]tools.Tool, string, error) {
+		return nil, "Down did not answer: boom", nil
+	}})
+	p := discover(t, mem, limits)
+
+	desc := call(t, p, "tool_describe", `{"name":"a_x"}`)
+	if desc.IsError || !strings.Contains(desc.Content, `"name":"a_x"`) || readA != 1 || readB != 0 {
+		t.Errorf("tool_describe(a_x) = %+v, readA=%d, readB=%d", desc, readA, readB)
+	}
+	got := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+	if got.IsError || got.Content != `ok {"q":1}` || ranA != 1 || readB != 0 {
+		t.Errorf("tool_call(a_x) = %+v, ranA=%d, readB=%d", got, ranA, readB)
+	}
+	ref := call(t, p, "tool_call", `{"name":"down_x"}`)
+	if !ref.IsError || ref.Content != "Down did not answer: boom" {
+		t.Errorf("tool_call(down_x) = %+v; want refusal error result", ref)
+	}
+}
+
 func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, func(_ context.Context, arguments json.RawMessage) (tools.Result, error) {
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, func(_ context.Context, arguments json.RawMessage) (tools.Result, error) {
 		return tools.Result{Content: "ran with " + string(arguments)}, nil
 	})
 	p := discover(t, mem, limits)
@@ -262,7 +381,7 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Description: "Does x", Consequences: true, Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", Description: "Does x", Consequences: true}, nil)
 	var pending []approval.Pending
 	p := discover(t, approval.NewGate(mem).ForTurn(func(p approval.Pending) { pending = append(pending, p) }), limits)
 
@@ -274,30 +393,40 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	}
 }
 
+type countedSource struct {
+	inner tools.Source
+	lists int
+}
+
+func (c *countedSource) List(ctx context.Context) ([]tools.Tool, error) {
+	c.lists++
+	return c.inner.List(ctx)
+}
+
+func (c *countedSource) Groups(ctx context.Context) ([]tools.Group, error) {
+	return c.inner.Groups(ctx)
+}
+
 // Pipeline: A tool found once is called without being found again.
 func TestACallThroughTheDiscoveryAndTheGateListsTheProviderOnce(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
-	lists := 0
-	counted := tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
-		lists++
-		return mem.List(ctx)
-	})
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, nil)
+	counted := &countedSource{inner: mem}
 	p := discover(t, approval.NewGate(counted).ForTurn(func(approval.Pending) {}), limits)
 
 	res := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
 
-	if calls := mem.Calls(); res.IsError || len(calls) != 1 || lists != 1 {
-		t.Errorf("Call(tool_call, a_x) = %+v, called %+v after %d lists of the provider; want the tool called once after one list",
-			res, calls, lists)
+	if calls := mem.Calls(); res.IsError || len(calls) != 1 || counted.lists != 1 {
+		t.Errorf("Call(tool_call, a_x) = %+v, called %+v after %d lists of the source; want the tool called once after one list",
+			res, calls, counted.lists)
 	}
 }
 
 func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":` +
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", InputSchema: json.RawMessage(`{"type":"object","properties":` +
 		`{"page":{"type":"object","properties":{"size":{"type":"integer","minimum":1}},"required":["size"]}},"required":["page"]}`)}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_call", `{"name":"a_x","arguments":{"page":{"size":0}}}`)
@@ -315,7 +444,7 @@ const requiresQ = `{"type":"object","properties":{"q":{"type":"string"}},"requir
 func TestPipelineADeferredToolCalledByItsOwnNameIsNotOfferedAndCallsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(requiresQ)}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x", InputSchema: json.RawMessage(requiresQ)}, nil)
 
 	res := call(t, discover(t, mem, limits), "a_x", `{"q":"w"}`)
 
@@ -331,7 +460,7 @@ func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "core"}, nil)
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, nil)
 	p := discover(t, mem, limits)
 
 	if res, want := call(t, p, "tool_call", `{"name":"core","arguments":{}}`),
@@ -350,7 +479,7 @@ func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 func TestPipelineACallOfAToolWithAnUnreadableSchemaIsRefused(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a",
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"$ref":"#/$defs/missing"}}}`)}, nil)
 
 	res, err := discover(t, mem, limits).Call(t.Context(), "tool_call", json.RawMessage(`{"name":"a_x","arguments":{"q":1}}`))
@@ -367,7 +496,7 @@ func TestPipelineASearchOverAToolWithAnUnreadableSchemaFailsWithItsName(t *testi
 	t.Parallel()
 	for _, schema := range []string{`{"type":"object","properties":[]}`, `true`} {
 		mem := toolstest.New()
-		mem.Add(tools.Tool{Name: "a_bad", Deferred: true, Group: "a", InputSchema: json.RawMessage(schema)}, nil)
+		mem.AddGroupTool("a", tools.Tool{Name: "a_bad", InputSchema: json.RawMessage(schema)}, nil)
 
 		res, err := discover(t, mem, limits).Call(t.Context(), "tool_search", json.RawMessage(`{"query":"bad"}`))
 
@@ -380,7 +509,7 @@ func TestPipelineASearchOverAToolWithAnUnreadableSchemaFailsWithItsName(t *testi
 func TestArgumentsThatAreNotJSONAreNamedAndCallNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+	mem.AddGroupTool("a", tools.Tool{Name: "a_x"}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_call", `{"name":"a_x","arguments":`)
 
@@ -392,11 +521,32 @@ func TestArgumentsThatAreNotJSONAreNamedAndCallNothing(t *testing.T) {
 	}
 }
 
-func TestListReturnsInnerError(t *testing.T) {
+type failingSource struct {
+	listErr, groupsErr error
+}
+
+func (f failingSource) List(context.Context) ([]tools.Tool, error) { return nil, f.listErr }
+
+func (f failingSource) Groups(context.Context) ([]tools.Group, error) { return nil, f.groupsErr }
+
+func TestListReturnsInnerAndGroupsErrors(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
-	p := discover(t, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return nil, boom }), limits)
-	if _, err := p.List(t.Context()); !errors.Is(err, boom) {
-		t.Errorf("List() err = %v; want %v", err, boom)
+	if _, err := discover(t, failingSource{listErr: boom}, limits).List(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("List() listErr = %v; want %v", err, boom)
+	}
+	if _, err := discover(t, failingSource{groupsErr: boom}, limits).List(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("List() groupsErr = %v; want %v", err, boom)
+	}
+	mem := toolstest.New()
+	mem.AddGroup(tools.Group{Name: "a", Read: func(context.Context) ([]tools.Tool, string, error) {
+		return nil, "", boom
+	}})
+	p := discover(t, mem, limits)
+	if _, err := p.Call(t.Context(), "tool_search", json.RawMessage(`{"query":"x"}`)); !errors.Is(err, boom) {
+		t.Errorf("tool_search err = %v; want %v", err, boom)
+	}
+	if _, err := p.Call(t.Context(), "tool_call", json.RawMessage(`{"name":"a_x"}`)); !errors.Is(err, boom) {
+		t.Errorf("tool_call err = %v; want %v", err, boom)
 	}
 }

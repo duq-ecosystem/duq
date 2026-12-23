@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // nameLength is the longest name of a connector.
@@ -47,5 +49,5 @@ func connectorName(s string) string {
 // toolName returns the name given to the model of the tool of the connector: <connector>_<tool>, every character of
 // the tool's name outside a-z, A-Z, 0-9, _ and - turned into _.
 func toolName(connector, tool string) string {
-	return connector + "_" + outsideToolName.ReplaceAllString(tool, "_")
+	return connector + tools.GroupSeparator + outsideToolName.ReplaceAllString(tool, "_")
 }

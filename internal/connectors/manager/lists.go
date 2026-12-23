@@ -18,11 +18,13 @@ type lists struct {
 	held map[string]*reading
 }
 
-// reading is the session of a server, and the list read in it: what Duq chose of its tools, and the channel the
-// server's word that the list changed closes; changed is nil until a list is read or when changes cannot be heard.
+// reading is the session of a server, and the list read in it: what Duq chose of its tools, whether a list was read
+// in it, and the channel the server's word that the list changed closes (nil until a list is read or when changes
+// cannot be heard).
 type reading struct {
 	session connectors.Session
 	changed <-chan struct{}
+	read    bool
 	choice
 }
 
@@ -148,9 +150,32 @@ func (m *Manager) listing(ctx context.Context, c connectors.Connector) (choice, 
 	}
 	chosen := choose(c, definitions)
 	m.lists.mu.Lock()
-	held.changed, held.choice = changed, chosen
+	held.changed, held.read, held.choice = changed, true, chosen
 	m.lists.mu.Unlock()
 	return chosen, connectors.Failure{}, nil
+}
+
+// heldChoice returns the last choice read in a live session of the connector id, unless none was read yet or a heard
+// server said since that its list changed. For a server whose changes cannot be heard (changed == nil), the last read
+// choice is still returned so name lookups avoid re-reading.
+func (l *lists) heldChoice(id string) (choice, bool) {
+	held, ok := l.live(id)
+	if !ok {
+		return choice{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !held.read {
+		return choice{}, false
+	}
+	if held.changed != nil {
+		select {
+		case <-held.changed:
+			return choice{}, false
+		default:
+		}
+	}
+	return held.choice, true
 }
 
 // chosen returns the choice of the list read in the held session, unless none was read or the server said since that

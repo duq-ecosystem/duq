@@ -61,14 +61,40 @@ type fixture struct {
 	stop context.CancelFunc
 }
 
-// provider returns the provider of the tools of the connectors m manages.
-func provider(t *testing.T, m *manager.Manager) tools.Provider {
+// source returns the tools.Source of the connectors m manages.
+func source(t *testing.T, m *manager.Manager) tools.Source {
 	t.Helper()
-	p, err := manager.NewProvider(m)
+	s, err := manager.NewProvider(m)
 	if err != nil {
 		t.Fatalf("NewProvider() = _, %v; want nil", err)
 	}
-	return p
+	return s
+}
+
+// provider returns a tools.Provider view over m's tools.Source for tests that list or call tools directly.
+func provider(t *testing.T, m *manager.Manager) tools.Provider {
+	t.Helper()
+	s := source(t, m)
+	return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
+		listed, err := s.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		groups, err := s.Groups(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range groups {
+			groupTools, refused, err := g.Read(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if refused == "" {
+				listed = append(listed, groupTools...)
+			}
+		}
+		return listed, nil
+	})
 }
 
 // newFixture returns the fixture of Duq of the hub at hubURL whose registry holds the entries.
