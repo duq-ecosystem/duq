@@ -29,6 +29,8 @@ type Platform interface {
 	Buttons(message int) []string
 	// TwoMessages returns a text the platform shows as two messages.
 	TwoMessages() string
+	// Offered returns the commands the platform offers people, in order; none for a platform that offers none.
+	Offered() []channel.Command
 }
 
 // The person who writes in the cases of the contract, and where an answer to them goes.
@@ -79,6 +81,9 @@ func scenarios(c channel.Channel) []scenario {
 	}
 	if _, ok := c.(channel.Choices); ok {
 		cases = append(cases, scenario{name: "Choices_a_text_has_one_button_per_choice_and_a_press_arrives_as_its_choice", run: choices})
+	}
+	if _, ok := c.(channel.Menu); ok {
+		cases = append(cases, scenario{name: "Menu_the_commands_set_are_all_the_platform_offers_and_none_leaves_it_none", run: menu})
 	}
 	return cases
 }
@@ -264,4 +269,19 @@ func choices(tb testing.TB, c channel.Channel, p Platform) {
 	handed, _, end := listen(tb, c, nil)
 	defer end()
 	handsOver(tb, p, handed, channel.Inbound{Sender: sender, Address: address, Press: channel.ChoicePress{ID: "colour:blue"}})
+}
+
+func menu(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	shown := port[channel.Menu](tb, c)
+	for _, commands := range [][]channel.Command{
+		{{Name: "colour", Description: "Show the colour"}, {Name: "size", Description: "Show the size"}},
+		{{Name: "shape", Description: "Show the shape"}},
+		nil,
+	} {
+		if err := shown.SetMenu(tb.Context(), commands); err != nil || !slices.Equal(p.Offered(), commands) || p.Posted() != 0 {
+			tb.Errorf("SetMenu(%+v) = %v, and the platform offers %+v and took %d messages; want nil, those commands alone and no message",
+				commands, err, p.Offered(), p.Posted())
+		}
+	}
 }

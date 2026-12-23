@@ -149,7 +149,8 @@ func byName[P interface{ Name() string }](kind string, parts []P) (map[string]P,
 
 // Start finds the owner and the address of the owner's account in the default channel, gives that place to the parts,
 // and reads the journal. Without an owner it fails with errNoOwner, and without an account of the owner in the
-// default channel with an error that names it, and with an open turn the core cannot run with the error of runnable.
+// default channel with an error that names it, with an open turn the core cannot run with the error of runnable, and
+// with a channel whose menu does not take the commands of the agent with the error of showMenu.
 // A turn that was running when the core stopped stays open, and Run runs
 // it again in a new engine session; a finished turn whose answer was not delivered stays open, and Run delivers it
 // before it runs the next turn.
@@ -168,6 +169,9 @@ func (a *Agent) Start(ctx context.Context) error {
 	if err := a.ledger.load(ctx, a.runnable); err != nil {
 		return err
 	}
+	if err := a.showMenu(ctx); err != nil {
+		return err
+	}
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
 	ap := &approvals{
 		log: a.parts.Log, cards: a.cards, channels: a.channels, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger,
@@ -181,6 +185,23 @@ func (a *Agent) Start(ctx context.Context) error {
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap,
 			tools: func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
 		},
+	}
+	return nil
+}
+
+// showMenu makes the commands of the agent, in their order, the commands every channel with a menu offers; a menu its
+// platform does not take is an error that names the channel.
+func (a *Agent) showMenu(ctx context.Context) error {
+	commands := make([]channel.Command, 0, len(a.parts.Commands))
+	for _, c := range a.parts.Commands {
+		commands = append(commands, channel.Command{Name: c.Name(), Description: c.Description()})
+	}
+	for _, ch := range a.parts.Channels {
+		if menu, ok := ch.(channel.Menu); ok {
+			if err := menu.SetMenu(ctx, commands); err != nil {
+				return fmt.Errorf("the menu of the channel %s: %w", ch.Name(), err)
+			}
+		}
 	}
 	return nil
 }

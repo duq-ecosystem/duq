@@ -108,6 +108,16 @@ type Choices interface {
 	SendChoices(ctx context.Context, address, text string, choices []Choice) error
 }
 
+// Command is one command people can send Duq: its name, without the slash, and what it does, in a line.
+type Command struct{ Name, Description string }
+
+// Menu shows people the commands they can send Duq.
+type Menu interface {
+	// SetMenu makes commands, in their order, all the commands the platform offers people: whatever it offered
+	// before is replaced, and no command leaves it offering none.
+	SetMenu(ctx context.Context, commands []Command) error
+}
+
 // Peer is the person who sent a message.
 type Peer struct {
 	// ExternalID is the platform's identifier of the person.

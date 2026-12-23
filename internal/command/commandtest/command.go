@@ -32,6 +32,9 @@ func New(name string, reply command.Reply, err error) *Command {
 // Name returns the name of the command.
 func (c *Command) Name() string { return c.name }
 
+// Description returns "the command <name>".
+func (c *Command) Description() string { return "the command " + c.name }
+
 // Run records the call and answers it.
 func (c *Command) Run(ctx context.Context, call command.Call) error {
 	c.mu.Lock()

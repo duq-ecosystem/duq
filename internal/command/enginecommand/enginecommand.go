@@ -30,6 +30,9 @@ var _ command.Command = (*Command)(nil)
 // Name returns the name of the command, engine.
 func (*Command) Name() string { return name }
 
+// Description returns what the command does.
+func (*Command) Description() string { return "Show the engine I run on, or switch it" }
+
 // Run switches to the engine of the one word of the call when it is another than the core runs on, and otherwise
 // shows the menu. What engine the core runs on, the core knows itself: the node is asked for a switch only. So the
 // core that starts after a switch, which runs the call of the switch again, answers it with the menu.
