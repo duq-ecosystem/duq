@@ -52,48 +52,42 @@ func New(limits Limits) (Discovery, error) {
 		errors.Join(errSearch, errDescribe, errCall)
 }
 
-// Of returns the provider of the tools of inner that are not deferred and of the three tools that find, describe and
-// call the deferred ones.
+// Of returns the provider of the tools of inner that are not deferred, in their order, then, when inner has a deferred
+// tool, of the three tools that find, describe and call the deferred ones it lists at that call.
 func (d Discovery) Of(inner tools.Provider) tools.Provider {
-	return &Provider{inner: inner, Discovery: d}
-}
-
-// Provider is the discovery of the deferred tools of inner.
-type Provider struct {
-	Discovery
-	inner tools.Provider
-}
-
-var _ tools.Provider = (*Provider)(nil)
-
-// List returns the tools of inner that are not deferred, in their order, then the three tools of the discovery when
-// inner has a deferred tool.
-func (p *Provider) List(ctx context.Context) ([]tools.Tool, error) {
-	all, err := p.inner.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	listed := slices.DeleteFunc(slices.Clone(all), func(t tools.Tool) bool { return t.Deferred })
-	if len(listed) == len(all) {
-		return listed, nil
-	}
-	return append(listed,
-		tools.Tool{
-			Name:        toolSearch,
-			Description: searchText + "\nServers:\n" + p.listing(all),
-			InputSchema: p.searchSchema,
-		},
-		tools.Tool{
-			Name:        toolDescribe,
-			Description: "Return the whole description and input schema of a tool tool_search found.",
-			InputSchema: p.describeSchema,
-		},
-		tools.Tool{
-			Name:        toolCall,
-			Description: "Call a tool tool_search found by its name, with arguments that fit its input schema.",
-			InputSchema: p.callSchema,
-		},
-	), nil
+	return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
+		all, err := inner.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		listed := slices.DeleteFunc(slices.Clone(all), func(t tools.Tool) bool { return t.Deferred })
+		if len(listed) == len(all) {
+			return listed, nil
+		}
+		deferred := slices.DeleteFunc(slices.Clone(all), func(t tools.Tool) bool { return !t.Deferred })
+		return append(listed,
+			tools.Tool{
+				Name:        toolSearch,
+				Description: searchText + "\nServers:\n" + d.listing(deferred),
+				InputSchema: d.searchSchema,
+				Call: func(_ context.Context, arguments json.RawMessage) (tools.Result, error) {
+					return d.search(deferred, arguments)
+				},
+			},
+			tools.Tool{
+				Name:        toolDescribe,
+				Description: "Return the whole description and input schema of a tool tool_search found.",
+				InputSchema: d.describeSchema,
+				Call:        named(toolDescribe, deferred, describe),
+			},
+			tools.Tool{
+				Name:        toolCall,
+				Description: "Call a tool tool_search found by its name, with arguments that fit its input schema.",
+				InputSchema: d.callSchema,
+				Call:        named(toolCall, deferred, call),
+			},
+		), nil
+	})
 }
 
 // open leaves the schema of a tool of the discovery open to properties it does not name, as it always was.
@@ -115,15 +109,12 @@ type callArguments struct {
 	Arguments json.RawMessage `json:"arguments,omitempty" jsonschema:"The tool's arguments"`
 }
 
-// listing returns one line for each group of the deferred tools of all, in the order of its first tool:
+// listing returns one line for each group of the deferred tools, in the order of its first tool:
 // "<group>: <name>, <name>", or "<group>: <n> tools" ("1 tool" for one) when those lines are longer than the listing limit.
-func (p *Provider) listing(all []tools.Tool) string {
+func (d Discovery) listing(deferred []tools.Tool) string {
 	var groups []string
 	names := map[string][]string{}
-	for _, t := range all {
-		if !t.Deferred {
-			continue
-		}
+	for _, t := range deferred {
 		if _, ok := names[t.Group]; !ok {
 			groups = append(groups, t.Group)
 		}
@@ -133,7 +124,7 @@ func (p *Provider) listing(all []tools.Tool) string {
 	for _, g := range groups {
 		lines = append(lines, g+": "+strings.Join(names[g], ", "))
 	}
-	if text := strings.Join(lines, "\n"); len(text) <= p.limits.Listing {
+	if text := strings.Join(lines, "\n"); len(text) <= d.limits.Listing {
 		return text
 	}
 	for i, g := range groups {
@@ -145,46 +136,38 @@ func (p *Provider) listing(all []tools.Tool) string {
 	return strings.Join(lines, "\n")
 }
 
-// Call runs a tool of the discovery, or the tool name of inner. tool_describe and tool_call answer a name that is not
-// a deferred tool of inner with an error result; tool_call, and a call of a deferred tool by its own name, check the
-// arguments against the tool's input schema before they call the tool of inner.
-func (p *Provider) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	all, err := p.inner.List(ctx)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	switch name {
-	case toolSearch:
-		return p.search(all, arguments)
-	case toolDescribe, toolCall:
-	default:
-		if i := slices.IndexFunc(all, func(t tools.Tool) bool { return t.Deferred && t.Name == name }); i >= 0 {
-			return p.call(ctx, all[i], arguments)
+// named returns the call of the tool name of the discovery, describe or call: it gives act the deferred tool the
+// arguments name, with the arguments they hold for it, and answers a name that is no deferred tool with an error
+// result.
+func named(
+	name string, deferred []tools.Tool, act func(context.Context, tools.Tool, json.RawMessage) (tools.Result, error),
+) func(context.Context, json.RawMessage) (tools.Result, error) {
+	return func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+		var args callArguments
+		if err := json.Unmarshal(arguments, &args); err != nil {
+			return tools.Result{Content: "The arguments of " + name + " are not JSON: " + err.Error(), IsError: true}, nil //nolint:nilerr // arguments the model wrote wrong are an error result for the model, not a failure of the core.
 		}
-		return p.inner.Call(ctx, name, arguments)
+		i := slices.IndexFunc(deferred, func(t tools.Tool) bool { return t.Name == args.Name })
+		if i < 0 {
+			return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
+		}
+		return act(ctx, deferred[i], tools.Arguments(string(args.Arguments)))
 	}
-	var args callArguments
-	if err := json.Unmarshal(arguments, &args); err != nil {
-		return tools.Result{Content: "The arguments of " + name + " are not JSON: " + err.Error(), IsError: true}, nil //nolint:nilerr // arguments the model wrote wrong are an error result for the model, not a failure of the core.
-	}
-	i := slices.IndexFunc(all, func(t tools.Tool) bool { return t.Deferred && t.Name == args.Name })
-	if i < 0 {
-		return tools.Result{Content: "No tool " + args.Name + ". Find tools with tool_search.", IsError: true}, nil
-	}
-	if name == toolCall {
-		return p.call(ctx, all[i], tools.Arguments(string(args.Arguments)))
-	}
+}
+
+// describe returns the whole description and input schema of t.
+func describe(_ context.Context, t tools.Tool, _ json.RawMessage) (tools.Result, error) {
 	text, err := json.Marshal(struct {
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
 		InputSchema json.RawMessage `json:"input_schema"`
-	}{Name: all[i].Name, Description: all[i].Description, InputSchema: all[i].Schema()})
+	}{Name: t.Name, Description: t.Description, InputSchema: t.Schema()})
 	return tools.Result{Content: string(text)}, err
 }
 
-// call calls t of inner with the arguments after it checked them against the input schema of t: arguments that do
-// not fit it are an error result, and a schema that cannot be read, which no provider keeps, is the error.
-func (p *Provider) call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+// call calls t with the arguments after it checked them against the input schema of t: arguments that do not fit it
+// are an error result, and a schema that cannot be read, which no provider keeps, is the error.
+func call(ctx context.Context, t tools.Tool, arguments json.RawMessage) (tools.Result, error) {
 	wrong, err := toolschema.Check(t.Schema(), arguments)
 	switch {
 	case err != nil:
@@ -192,7 +175,7 @@ func (p *Provider) call(ctx context.Context, t tools.Tool, arguments json.RawMes
 	case wrong != "":
 		return tools.Result{Content: t.Name + ": " + wrong, IsError: true}, nil
 	}
-	return p.inner.Call(ctx, t.Name, arguments)
+	return t.Call(ctx, arguments)
 }
 
 // cut is the most characters of a tool's description a search returns.
@@ -206,10 +189,10 @@ type found struct {
 	score       int
 }
 
-// search returns the Search best of the deferred tools of all that the words of the query of the arguments find, by
+// search returns the Search best of the deferred tools that the words of the query of the arguments find, by
 // their score and then by their order, and the number of the others found: a word counts 3 when the name holds it, otherwise 1 when the description or the name of a
 // top-level property of the input schema does.
-func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+func (d Discovery) search(deferred []tools.Tool, arguments json.RawMessage) (tools.Result, error) {
 	var args searchArguments
 	var words []string
 	if json.Unmarshal(arguments, &args) == nil {
@@ -221,10 +204,7 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		return tools.Result{Content: "tool_search takes query: words of what the tool does.", IsError: true}, nil
 	}
 	matches := []found{}
-	for _, t := range all {
-		if !t.Deferred {
-			continue
-		}
+	for _, t := range deferred {
 		properties, required, err := fields(t)
 		if err != nil {
 			return tools.Result{}, err
@@ -248,7 +228,7 @@ func (p *Provider) search(all []tools.Tool, arguments json.RawMessage) (tools.Re
 		}
 	}
 	slices.SortStableFunc(matches, func(a, b found) int { return b.score - a.score })
-	shown := min(len(matches), p.limits.Search)
+	shown := min(len(matches), d.limits.Search)
 	text, err := json.Marshal(struct {
 		Tools []found `json:"tools"`
 		More  int     `json:"more"`

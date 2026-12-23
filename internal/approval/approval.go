@@ -30,10 +30,19 @@ func NewGate(inner tools.Provider) *Gate {
 	return &Gate{inner: inner}
 }
 
-// ForTurn returns a per-step tools.Provider view backed by this gate, which gives record every call with
-// consequences, in order.
+// ForTurn returns the tools of one step: the tools of the wrapped provider, each with the call that passes the gate,
+// which gives record every call with consequences, in order.
 func (g *Gate) ForTurn(record func(Pending)) tools.Provider {
-	return &turnView{gate: g, record: record}
+	return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
+		inner, err := g.inner.List(ctx)
+		list := slices.Clone(inner)
+		for i, tool := range inner {
+			list[i].Call = func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+				return call(ctx, tool, arguments, record)
+			}
+		}
+		return list, err
+	})
 }
 
 // ExecuteApproved runs a previously gated call with its exact frozen arguments. It is the only entry point through
@@ -42,37 +51,22 @@ func (g *Gate) ExecuteApproved(ctx context.Context, p Pending) (tools.Result, er
 	return g.inner.Call(ctx, p.Tool, p.Arguments)
 }
 
-type turnView struct {
-	gate   *Gate
-	record func(Pending)
-}
-
-func (v *turnView) List(ctx context.Context) ([]tools.Tool, error) {
-	return v.gate.inner.List(ctx)
-}
-
-func (v *turnView) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	list, err := v.List(ctx)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	i := slices.IndexFunc(list, func(t tools.Tool) bool { return t.Name == name })
-	if i < 0 {
-		return tools.UnknownTool(name), nil
-	}
+// call is the call of tool that passes the gate: with consequences it is recorded and does not run, and otherwise
+// the tool runs with the arguments compacted.
+func call(ctx context.Context, tool tools.Tool, arguments json.RawMessage, record func(Pending)) (tools.Result, error) {
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, tools.Arguments(string(arguments))); err != nil {
-		return tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: %v", name, err), IsError: true}, nil
+		return tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: %v", tool.Name, err), IsError: true}, nil
 	}
-	if list[i].Consequences {
-		return v.requestApproval(ctx, list[i], compact.Bytes())
+	if tool.Consequences {
+		return requestApproval(ctx, tool, compact.Bytes(), record)
 	}
-	return v.gate.inner.Call(ctx, name, compact.Bytes())
+	return tool.Call(ctx, compact.Bytes())
 }
 
 // requestApproval records the call of tool with the arguments as pending, described by the tool's card when it has
 // one, or answers the model with the card's refusal.
-func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMessage) (tools.Result, error) {
+func requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMessage, record func(Pending)) (tools.Result, error) {
 	description := tool.Description
 	if tool.Card != nil {
 		card, frozen, refused, err := tool.Card(ctx, arguments)
@@ -84,6 +78,6 @@ func (v *turnView) requestApproval(ctx context.Context, tool tools.Tool, argumen
 		}
 		description, arguments = card, frozen
 	}
-	v.record(Pending{Tool: tool.Name, Description: description, Arguments: arguments})
+	record(Pending{Tool: tool.Name, Description: description, Arguments: arguments})
 	return tools.Result{Content: confirmationRequested}, nil
 }

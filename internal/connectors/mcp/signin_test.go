@@ -232,7 +232,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 		return connectors.Authorization{}, refused
 	})
 
-	if !errors.Is(err, refused) || failed.Kind != 0 || fetches != 1 {
+	if !errors.Is(err, refused) || failed.Occurred() || fetches != 1 {
 		t.Errorf("SignIn() = %+v, %v after %d fetches; want no failure and %v after one", failed, err, fetches, refused)
 	}
 	if len(kept.Kept) != 0 {
@@ -266,7 +266,8 @@ func TestPipelineATokenEndpointThatNamesAnErrorEndsTheSignInAsARefusal(t *testin
 	}
 }
 
-// downTransport fails every request to the host down.test and serves the others with its handler.
+// downTransport fails every request to the host down.test, that of connectorstest.Down, and serves the others with
+// its handler.
 type downTransport struct {
 	handlerTransport
 }
@@ -308,7 +309,7 @@ func TestPipelineAKeptSignInWithoutATokenIsDuqsError(t *testing.T) {
 
 			_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
 
-			if err == nil || !strings.Contains(err.Error(), text) || failed.Kind != 0 || a.tokens != 0 {
+			if err == nil || !strings.Contains(err.Error(), text) || failed.Occurred() || a.tokens != 0 {
 				t.Errorf("Tools() with the kept sign-in {} = %+v, %v after %d renewals; want no failure, an error that holds %q, and no renewal",
 					failed, err, a.tokens, text)
 			}
@@ -347,8 +348,8 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://refusing.test/token")})
 
-	if err != nil || failed.Kind != connectors.Refused {
-		t.Errorf("Tools() with a refused renewal = %+v, %v; want a failure of the kind refused, nil", failed, err)
+	if err != nil || !failed.Refused {
+		t.Errorf("Tools() with a refused renewal = %+v, %v; want a refusal, nil", failed, err)
 	}
 }
 
@@ -359,8 +360,8 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})
 
-	if err != nil || failed.Kind != connectors.Unreachable || !strings.Contains(failed.Cause.Error(), "unreachable") {
-		t.Errorf("Tools() with an unreachable token endpoint = %+v, %v; want a failure of the kind unreachable whose cause holds %q, nil", failed, err, "unreachable")
+	if err != nil || failed.Refused || failed.Cause == nil || !strings.Contains(failed.Cause.Error(), "unreachable") {
+		t.Errorf("Tools() with an unreachable token endpoint = %+v, %v; want a failure that is no refusal whose cause holds %q, nil", failed, err, "unreachable")
 	}
 }
 
@@ -374,7 +375,7 @@ func TestPipelineARenewalTheStoreFailsIsTheCallsError(t *testing.T) {
 
 	_, failed, err := c.Call(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}, "c", json.RawMessage(`{}`))
 
-	if !errors.Is(err, broken) || failed.Kind != 0 {
+	if !errors.Is(err, broken) || failed.Cause != nil {
 		t.Errorf("Call() with a renewal the store fails = %+v, %v; want no failure and an error that holds %v", failed, err, broken)
 	}
 }

@@ -263,9 +263,9 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 	switch {
 	case err != nil:
 		return "", err
-	case failed.Kind == connectors.Refused:
+	case failed.Refused:
 		return m.begin(ctx, c)
-	case failed.Kind != 0:
+	case failed.Occurred():
 		return c.Title + " did not connect: " + failed.Cause.Error(), nil
 	}
 	text, err := m.connected(ctx, c, definitions)
@@ -421,7 +421,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 		switch {
 		case err != nil:
 			return "", err
-		case failed.Kind != 0:
+		case failed.Occurred():
 			return c.Title + " did not answer: " + failed.Cause.Error(), nil
 		}
 		k, err := m.keepTools(ctx, c, definitions)

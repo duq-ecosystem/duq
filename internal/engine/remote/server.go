@@ -71,7 +71,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		},
 	}
 	if listed := fromTools(start.Start.GetTools()); len(listed) > 0 {
-		req.Tools = &remoteTools{list: listed, stream: rs}
+		req.Tools = remoteTools(listed, rs)
 	}
 	go rs.receive()
 	reply, err := s.step(stream.Context(), req)
@@ -192,19 +192,22 @@ func (r *runStream) receive() {
 	}
 }
 
-type remoteTools struct {
-	list   []tools.Tool
-	stream *runStream
+// remoteTools returns the provider of the tools a served request lists: each is called on the caller's side, over the
+// stream, under its name.
+func remoteTools(list []tools.Tool, stream *runStream) tools.Provider {
+	for i, t := range list {
+		list[i].Call = func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+			return stream.call(ctx, t.Name, arguments)
+		}
+	}
+	return tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return list, nil })
 }
 
-func (t *remoteTools) List(context.Context) ([]tools.Tool, error) {
-	return t.list, nil
-}
-
-func (t *remoteTools) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
-	id, ch := t.stream.register()
-	defer t.stream.forget()
-	if err := t.stream.send(&enginev2.RunResponse{
+// call sends the call of the tool name to the caller's side and returns the result it sends back.
+func (r *runStream) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	id, ch := r.register()
+	defer r.forget()
+	if err := r.send(&enginev2.RunResponse{
 		Event: &enginev2.RunResponse_ToolCall{ToolCall: &enginev2.ToolCall{
 			Id:        id,
 			Name:      name,
@@ -216,8 +219,8 @@ func (t *remoteTools) Call(ctx context.Context, name string, arguments json.RawM
 	select {
 	case res := <-ch:
 		return tools.Result{Content: res.GetContent(), IsError: res.GetIsError()}, nil
-	case <-t.stream.ended:
-		return tools.Result{}, t.stream.endErr()
+	case <-r.ended:
+		return tools.Result{}, r.endErr()
 	case <-ctx.Done():
 		return tools.Result{}, ctx.Err()
 	}

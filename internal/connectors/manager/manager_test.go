@@ -36,11 +36,11 @@ var (
 )
 
 // refused is the failure of a server that answers 401.
-var refused = connectors.Failure{Kind: connectors.Refused, Cause: errors.New("the server asks for a sign-in")}
+var refused = connectors.Failure{Refused: true, Cause: errors.New("the server asks for a sign-in")}
 
 // failing returns the failure of a server that answers with an error of its own, text.
 func failing(text string) connectors.Failure {
-	return connectors.Failure{Kind: connectors.Answered, Cause: errors.New(text)}
+	return connectors.Failure{Cause: errors.New(text)}
 }
 
 // fixture is a Manager over the stores, the servers and the registry in memory, and the notices its sign-ins gave
@@ -62,7 +62,7 @@ type fixture struct {
 }
 
 // provider returns the provider of the tools of the connectors m manages.
-func provider(t *testing.T, m *manager.Manager) *manager.Provider {
+func provider(t *testing.T, m *manager.Manager) tools.Provider {
 	t.Helper()
 	p, err := manager.NewProvider(m)
 	if err != nil {

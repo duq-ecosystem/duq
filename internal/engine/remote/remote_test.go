@@ -332,6 +332,9 @@ func TestForwardsToolListingsAndCalls(t *testing.T) {
 		t.Errorf("Step(req) = %+v; want %+v", got, want)
 	}
 	wantList := []tools.Tool{pingTool, failTool}
+	for i := range gotList {
+		gotList[i].Call = nil
+	}
 	if !reflect.DeepEqual(gotList, wantList) {
 		t.Errorf("List() in the served engine = %+v; want %+v", gotList, wantList)
 	}
