@@ -73,7 +73,7 @@ type Dependencies struct {
 // New returns the manager of the connectors built from d and configured by config.
 func New(d Dependencies, config Config) *Manager {
 	return &Manager{
-		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]connectors.Listing{}},
+		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]reading{}},
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
 		vault:     &vault{secrets: d.Keys, connectors: d.Store, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify,
@@ -291,7 +291,8 @@ func (m *Manager) again(ctx context.Context, c connectors.Connector) (string, er
 
 // connected keeps the connector c, unless it is kept, and marks it connected, which ends its sign-in, and returns the
 // text of the connection, which names the tools Duq offers of the definitions of its server without their
-// descriptions, or that its name is connected at another address. Nothing of the tools is kept.
+// descriptions, then those it does not offer, each with why, or that its name is connected at another address.
+// Nothing of the tools is kept.
 func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said.Text, error) {
 	c, told, err := m.keep(ctx, c)
 	if told != nil || err != nil {
@@ -300,11 +301,23 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	if err := m.decisions.SetConnected(ctx, c); err != nil {
 		return nil, err
 	}
-	tools := names(offered(c, definitions))
-	return said.Text{
+	chosen := choose(c, definitions)
+	tools := names(chosen.offered)
+	text := said.Text{
 		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(tools)) + ": "),
-		said.Theirs(strings.Join(tools, ", ")), said.Ours("."), said.Ours("\nEvery tool asks the owner before it runs."),
-	}, nil
+		said.Theirs(strings.Join(tools, ", ")), said.Ours("."),
+	}
+	for i, l := range chosen.left {
+		before := ", "
+		if i == 0 {
+			before = "\nNot offered: "
+		}
+		text = append(text, said.Ours(before), said.Theirs(l.name), said.Ours(" ("+l.why+")"))
+	}
+	if len(chosen.left) > 0 {
+		text = append(text, said.Ours("."))
+	}
+	return append(text, said.Ours("\nEvery tool asks the owner before it runs.")), nil
 }
 
 // names returns the names of the definitions.
@@ -334,14 +347,14 @@ func fill(declared, key string) string {
 // chosen returns the names of the tools the server of the connector c lists, and the names chosen of them: tools, or
 // all of them when tools is empty; or what is told of a server that failed its listing.
 func (m *Manager) chosen(ctx context.Context, c connectors.Connector, tools []string) (listed, chose []string, told string, err error) {
-	definitions, failed, err := m.listing(ctx, c)
+	chosen, failed, err := m.listing(ctx, c)
 	switch {
 	case err != nil:
 		return nil, nil, "", err
 	case failed.Occurred():
 		return nil, nil, didNotAnswer(c, failed), nil
 	}
-	listed = names(definitions)
+	listed = names(chosen.offered)
 	if len(tools) == 0 {
 		return listed, listed, "", nil
 	}
@@ -386,9 +399,9 @@ func (m *Manager) Remove(ctx context.Context, connector string) (string, error) 
 	})
 }
 
-// List returns every connector, from one read of the store, with the tools its server lists and their states, what a
-// connector that is not connected waits for by what is kept of it: a key, the sign-in whose link is kept, or nothing;
-// and that the server of a connected one did not answer its listing.
+// List returns every connector, from one read of the store, with the tools its server lists, their states for those
+// Duq offers and why for those it does not, what a connector that is not connected waits for by what is kept of it: a
+// key, the sign-in whose link is kept, or nothing; and that the server of a connected one did not answer its listing.
 func (m *Manager) List(ctx context.Context) (string, error) {
 	list, err := m.store.List(ctx)
 	if err != nil {
@@ -413,8 +426,11 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 			line += ", did not answer: " + failed.Cause.Error()
 		}
 		lines = append(lines, line)
-		for _, t := range listed {
+		for _, t := range listed.offered {
 			lines = append(lines, "  "+t.Name+": "+string(decided(l.States, t.Name)))
+		}
+		for _, t := range listed.left {
+			lines = append(lines, "  "+t.name+": not offered, "+t.why)
 		}
 	}
 	if len(lines) == 0 {

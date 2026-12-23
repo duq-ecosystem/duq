@@ -173,7 +173,10 @@ func TestPipelineTheToolsDuqOffersOfAListAreChosenOnce(t *testing.T) {
 	p := provider(t, f.manager)
 
 	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
-	if want := "srv.test is connected as srv-test with 1 tool: a.b.\nEvery tool asks the owner before it runs."; err != nil || text != want {
+	if want := "srv.test is connected as srv-test with 1 tool: a.b.\n" +
+		"Not offered: a_b (its name for the model is the one of an earlier tool), " +
+		"nul\x00 (its name holds a NUL character), broken (its input schema is not one Duq reads).\n" +
+		"Every tool asks the owner before it runs."; err != nil || text != want {
 		t.Fatalf("Connect() = %q, %v; want %q, nil", text, err, want)
 	}
 	offered := served(t, p)
@@ -183,7 +186,10 @@ func TestPipelineTheToolsDuqOffersOfAListAreChosenOnce(t *testing.T) {
 	if !reflect.DeepEqual(offered, []string{"srv-test_a_b?"}) {
 		t.Errorf("the provider lists %v; want srv-test_a_b alone, with consequences", offered)
 	}
-	if want := "srv-test — srv.test, https://srv.test/mcp\n  a.b: asks"; errList != nil || list != want {
+	if want := "srv-test — srv.test, https://srv.test/mcp\n  a.b: asks\n" +
+		"  a_b: not offered, its name for the model is the one of an earlier tool\n" +
+		"  nul\x00: not offered, its name holds a NUL character\n" +
+		"  broken: not offered, its input schema is not one Duq reads"; errList != nil || list != want {
 		t.Errorf("List() = %q, %v; want %q, nil", list, errList, want)
 	}
 	if want := "srv.test: 1 tool set to free."; errSet != nil || set != want {
@@ -197,11 +203,15 @@ func TestPipelineTheToolsDuqOffersOfAListAreChosenOnce(t *testing.T) {
 func TestPipelineConnectingKeepsTheServerAndNothingOfItsTools(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a.b", "a_b", strings.Repeat("n", 60))})
+	long := strings.Repeat("n", 60)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a.b", "a_b", long)})
 
 	text, err := f.manager.Connect(t.Context(), "https://srv.test/mcp")
 
-	if want := "srv.test is connected as srv-test with 1 tool: a.b.\nEvery tool asks the owner before it runs."; err != nil || text != want {
+	if want := "srv.test is connected as srv-test with 1 tool: a.b.\n" +
+		"Not offered: a_b (its name for the model is the one of an earlier tool), " +
+		long + " (its name for the model is longer than 64 characters).\n" +
+		"Every tool asks the owner before it runs."; err != nil || text != want {
 		t.Errorf("Connect() = %q, %v; want %q, nil", text, err, want)
 	}
 	if kept, decisions := f.kept(t, "srv-test"), f.states(t, "srv-test"); !kept.Connected || len(decisions) != 0 {

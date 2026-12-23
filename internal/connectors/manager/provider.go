@@ -204,7 +204,7 @@ func shortened(line string) string {
 	return string(runes[:cardLine]) + "…"
 }
 
-// unreadable reports whether schema is no JSON Schema Duq resolves: a tool with such a schema is not offered.
+// unreadable reports whether schema is no JSON Schema Duq resolves.
 func unreadable(schema json.RawMessage) bool {
 	_, err := toolschema.Check(schema, nil)
 	return err != nil
@@ -225,7 +225,7 @@ func (m *Manager) served(ctx context.Context) ([]tools.Tool, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, t := range listed {
+		for _, t := range listed.offered {
 			runs := decided(l.States, t.Name)
 			if runs == connectors.Off {
 				continue
