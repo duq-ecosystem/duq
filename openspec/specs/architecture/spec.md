@@ -1382,3 +1382,21 @@ function apart from the acts that follow them. No text, timing, question or exit
 
 - **WHEN** the store of secrets keeps a credential of the default channel the platform accepts
 - **THEN** the installer asks no credential and hands none to the core, as before the change
+
+### Requirement: The table of models declares the model of every level
+
+`internal/models/models.json` SHALL remain the single source of model names and context windows for `default`, `cheap`, and `strong` across every engine adapter (`A-22`). The core SHALL use `default` for primary agent turns and MAY invoke `cheap` or `strong` concurrently for internal capabilities without exposing separate model settings to the owner.
+
+#### Scenario: Pipeline: Every registered engine adapter has models for all three levels
+- **GIVEN** `models.Load()` and `registry.Names()`
+- **WHEN** `Table.Check` runs
+- **THEN** it verifies non-empty model names for `default`, `cheap`, and `strong` for every registered adapter
+
+### Requirement: Processes and network boundaries of Duq
+
+The stack SHALL include process `P-7` (`voice`, running `duq-voice`) on an internal Docker network `voice` shared with `P-1` alone (`A-1`, `A-24`). `P-7` SHALL have no connection to `P-2` (Postgres), no public port, and no Duq secrets.
+
+#### Scenario: Pipeline: Architecture rules document P-7 and internal ACP boundary
+- **GIVEN** `docs/architecture.md`
+- **WHEN** `P-7` and `A-17` are checked
+- **THEN** `P-7` is documented as `voice` on network `voice` with `P-1` alone, and `A-17` permits internal ACP exclusively on the private `voice` network between `P-1` and `P-7`

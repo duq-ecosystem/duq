@@ -1,4 +1,10 @@
-## ADDED Requirements
+# voice Specification
+
+## Purpose
+
+Integrates live full-duplex voice over `duq-node` (TLS 1.3 + SPKI pinning), Telegram voice messages with modality choice, built-in speech tools, and the internal ACP brain server backed by the isolated `duq-voice` service.
+
+## Requirements
 
 ### Requirement: Voice service isolation and speech port
 
