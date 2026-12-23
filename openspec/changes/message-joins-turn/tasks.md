@@ -17,6 +17,7 @@
 - [x] 3.2 The feeder, its barriers and its end (D-8, D-9)
 - [x] 3.3 The system text: a message may come during the work, and one answer answers everything open
 - [x] 3.4 `docs/capabilities.md`: the row `message-joins-turn`; the row `stop-and-steer` goes
+- [x] 3.5 The outcome `joined` of the tool `journal`
 
 ## 4. Production, on each of the three engines
 

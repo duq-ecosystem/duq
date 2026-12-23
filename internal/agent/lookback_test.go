@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -82,6 +83,33 @@ func TestNewLookbackValidationAndMetadata(t *testing.T) {
 	if tool.Description != wantDesc {
 		t.Errorf("Description = %q; want %q", tool.Description, wantDesc)
 	}
+}
+
+// Pipeline: The tool journal tells a joined message from an open one.
+func TestTheJournalToolTellsAJoinedMessageFromAnOpenOne(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		j := journaltest.New()
+		p.Journal = j
+		during(t, ch, p, works(), nil, message("2", "two"))
+		tool, err := NewLookback(j, LookbackLimits{Turns: 1, Text: 2000, Result: 32768})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		res, err := tool.Call(t.Context(), json.RawMessage(`{}`))
+
+		var page struct {
+			Turns []turnSummary `json:"turns"`
+		}
+		if err := errors.Join(err, json.Unmarshal([]byte(res.Content), &page)); err != nil || len(page.Turns) != 1 {
+			t.Fatalf("Call({}) = %+v, %v; want one turn", res, err)
+		}
+		if got := page.Turns[0]; got.Input != "two" || got.Outcome != "joined" || got.Into != got.Turn-2 {
+			t.Errorf("the turn of two is %+v; want the outcome joined into the turn %d", got, got.Turn-2)
+		}
+	})
 }
 
 func TestPipelineLookbackListsNewestFirstAndPaginates(t *testing.T) {
