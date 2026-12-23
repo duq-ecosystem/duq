@@ -178,11 +178,11 @@ is not run again.
   with the origin `example:7`
 
 ### Requirement: Commands and turns run in the order they were sent
-A command SHALL be a turn of the journal: the runner SHALL run it when its turn is the first open one, one at a time,
-in place of a model call, and end it with the events of a turn: `turn.started` and `turn.finished`, appended together
-when the command returned, and `answer.withheld`. A command sent during a turn SHALL run after that turn's answer; a
-message sent while a command runs SHALL be answered after it. The application SHALL start no goroutine and have no
-type of event for a command.
+
+A command SHALL be a turn of the journal: the runner SHALL append `turn.started` before running the command, run it
+when its turn is the first open one, one at a time, in place of a model call, and end it with `turn.finished` (and any
+`fault.noted`) and `answer.withheld`. A command sent during a turn SHALL run after that turn's answer; a message sent
+while a command runs SHALL be answered after it.
 
 #### Scenario: A command sent during a turn answers after the turn
 - **GIVEN** the production installation
@@ -206,7 +206,8 @@ type of event for a command.
 ### Requirement: A command is no input of the model
 
 The turn of a command SHALL close no approval, start no draft, call no engine and add nothing to the context of
-the model. An approval pending when a command comes SHALL stay pending, and its press SHALL be taken as before.
+the model, except when the command or its reply fails (`fault.noted`). An approval pending when a command comes SHALL
+stay pending, and its press SHALL be taken as before.
 
 #### Scenario: Pipeline: A command leaves a pending approval pending
 - **GIVEN** the agent running with the recording command `probe`, and a turn that requested an approval whose card
@@ -216,18 +217,22 @@ the model. An approval pending when a command comes SHALL stay pending, and its 
   for the command, and the next model call holds nothing of `/probe`
 
 ### Requirement: A failure of a command is told and ends nothing
-When `Run` of a command returns an error while the core runs, the runner SHALL log the error `command failed` with
-`request_id`, the call's origin, `command` and `error`, reply `/<name> failed: <the error's text>` to the call's
-address, end the turn as without an error, and go on. No error of a command, `context.Canceled` included, SHALL be the
-runner's or the reception's, or a failure the model is told of. A reply the channel did not take while the core runs
-SHALL be logged and not sent again.
+When `Run` of a command fails while the core runs, the runner SHALL log `command failed`, note `fault.noted` (`the
+command /<name>`, without `Words`), reply `/<name> failed: <error>`, and finish the turn. No command error ends the
+runner or reception. A failed command reply while the core runs SHALL be logged and noted as `fault.noted` (`the reply
+of the command /<name> to your owner`). Both `fault.noted` events SHALL wake the model in a failure turn.
 
 #### Scenario: Pipeline: A command that fails is told, and the next one runs
 - **GIVEN** the agent running with the command `probe`, whose `Run` returns the error `E` once
 - **WHEN** the channel hands over the owner's `/probe` with the identifier `7`, then `/probe` again
 - **THEN** both are handed over with nil, the channel is sent `/probe failed: E` and then the reply of the second
-  call, the journal holds two `turn.finished` without an error, and the log holds one `command failed` with the
-  request `example:7` and the command `probe`
+  call, the journal holds `fault.noted` with action `the command /probe` and `error` `E`, the log holds one
+  `command failed` with `example:7` and `probe`, and the model is called with `[failed: the command /probe: "E"]`
+
+#### Scenario: Pipeline: A failing secret command never exposes its secret to the model
+- **GIVEN** the agent running with a `Keeper` command `key` whose `Run` returns an error
+- **WHEN** the owner sends `/key srv SECRET`
+- **THEN** no event in the journal and no call of the engine holds `SECRET`
 
 #### Scenario: Pipeline: A command that returns a cancelled context of its own leaves the core running
 - **GIVEN** the agent running with the command `probe`, whose `Run` returns an error that is `context.Canceled`
@@ -239,15 +244,16 @@ SHALL be logged and not sent again.
 #### Scenario: Pipeline: A reply the channel does not take ends the command
 - **GIVEN** the agent running with the recording command `probe`, on a channel whose next send fails
 - **WHEN** the channel hands over the owner's `/probe`, then the owner's `hello`
-- **THEN** the channel was asked to send the reply of `probe` once, the journal holds the `answer.withheld` of the
-  command, and `hello` is answered
+- **THEN** the channel was asked to send the reply of `probe` once, the journal holds `fault.noted` with action
+  `the reply of the command /probe to your owner` and `answer.withheld`, and `hello` is answered with the failure in
+  its context
 
 ### Requirement: The core's stop ends a running command
 
-A command SHALL run in the context of the runner. When the core stops, the command that runs SHALL have its
-context ended, nothing SHALL be appended for it or for a command behind it, and `Run` of the agent SHALL return
-nil. An error the command then returns SHALL be neither logged as an error nor told to the owner: the core that
-starts runs the command again.
+A command SHALL run in the context of the runner. When the core stops, the command that runs SHALL have its context
+ended, nothing more SHALL be appended for it or for a command behind it, and `Run` of the agent SHALL return nil. An
+error the command then returns SHALL be neither logged as an error nor told to the owner: the core that starts runs the
+command again.
 
 #### Scenario: Pipeline: A stop ends the running command and leaves it without an end
 - **GIVEN** the agent running with the command `probe`, which waits for the end of its context and returns its
@@ -255,7 +261,7 @@ starts runs the command again.
 - **WHEN** the channel hands over the owner's `/probe` twice, with the identifiers `7` and `8`, and the context of
   the run ends
 - **THEN** `Run` returns nil, `probe` was called once, and the journal holds of the two commands two
-  `input.received` and no other event
+  `input.received` and one `turn.started` of the first, and no `turn.finished`
 
 #### Scenario: Pipeline: A command the stop made fail is neither logged nor told
 - **GIVEN** the agent running with the command `probe`, which waits for the end of its context and returns its
@@ -296,9 +302,10 @@ the log.
 
 ### Requirement: A command the core's end cut short is run again
 
-A core that starts SHALL run every command whose turn the journal holds open, in the journal's order, with the
-words the journal keeps, as it runs a command it received itself. An open turn of a command that is not among the
-commands of the core SHALL be the error of the start, which names the turn and the command: the core runs no turn.
+A core that starts SHALL run every command whose turn the journal holds open, in the journal's order, with the words
+the journal keeps. A call whose turn already holds `turn.started` SHALL be given `Again` true, and one queued behind
+it `Again` false; neither SHALL clear the engine session. An open turn of a command the core does not have SHALL stop
+the start.
 
 #### Scenario: A command cut short by a restart is answered after it
 - **GIVEN** the production installation
@@ -311,8 +318,13 @@ commands of the core SHALL be the error of the start, which names the turn and t
 - **GIVEN** a journal in memory, and an agent on it whose command `probe` waits for the end of its context
 - **WHEN** the channel hands over the owner's `/probe one` and `/probe two`, the context of the run ends, and a
   second agent starts and runs on the same journal with a recording command `probe`
-- **THEN** the second `probe` is called twice, with `one` and then with `two`, its two replies are sent, and a
-  third agent on the same journal calls no command and sends nothing
+- **THEN** the second `probe` is called twice, with `one` (`Again` true) and then with `two` (`Again` false), its two
+  replies are sent, and a third agent on the same journal calls no command and sends nothing
+
+#### Scenario: Pipeline: A command cut short does not clear the engine session
+- **GIVEN** a journal with a model reply holding an engine session and an open command turn with `turn.started`
+- **WHEN** an agent starts, finishes the command, and then runs a message turn
+- **THEN** the engine call of the message turn carries the prior engine session
 
 #### Scenario: Pipeline: A cut command the core no longer has stops the start
 - **GIVEN** a journal that holds an `input.received` of the kind `command` of the command `gone` with the origin

@@ -379,10 +379,10 @@ it, so that no reply of the terminal is left for its next reader, however long t
 
 ### Requirement: One command switches the engine
 
-`duq switch <engine>`, run from the install directory, SHALL write the engine into `.env` with the Compose profile,
-the provider's address and the runtime's path of its adapter, keep every other value, and start the stack on it. It
-SHALL ask nothing, SHALL NOT sign an engine in and SHALL NOT touch the node, `compose.yaml` or the image. What the
-engines keep of their sign-ins SHALL stay as it was.
+`duq switch <engine>` SHALL write the new configuration to `.env.next` (mode `0600`), start the stack with
+`--env-file <dir>/.env.next`, and only once the stack is healthy rename `.env.next` over `.env` and print
+`Engine: <name>`. It SHALL ask nothing, SHALL NOT sign an engine in, and SHALL NOT touch the node, `compose.yaml` or
+the image. What the engines keep of their sign-ins SHALL stay as it was.
 
 #### Scenario: A switch to another engine and back needs no sign-in
 - **GIVEN** the production installation on `antigravity`, with `claude` and `native` signed in before
@@ -410,12 +410,17 @@ engines keep of their sign-ins SHALL stay as it was.
 - **WHEN** the configuration of a switch to `claude` is computed
 - **THEN** it reports no change
 
+#### Scenario: Pipeline: Starting from .env.next and renaming over .env keeps container IDs unchanged
+- **GIVEN** a stack started on the real Docker Compose with `--env-file <dir>/.env.next`
+- **WHEN** `.env.next` is renamed over `.env` and `up -d` runs with `--env-file <dir>/.env`
+- **THEN** the container IDs are unchanged
+
 ### Requirement: A switch that cannot be made changes nothing
 
-`duq switch` SHALL end with a non-zero exit status and leave `.env` as it was when the engine is not one of the
-engine adapters, when the install directory holds no `.env`, or when the runtime of the engine is not an executable
-file at the path its installer puts it at. It SHALL name the cause, and for a missing runtime the install command
-that installs it. It SHALL NOT install a runtime.
+`duq switch` SHALL end with a non-zero exit status and leave `.env` as it was when the engine is unknown, `.env` is
+missing, the runtime is not installed, or the new stack fails to start. When the new stack fails to start, it SHALL
+remove `.env.next`, restart the stack from `.env` on the old engine, join any rollback error to the first error, and
+print nothing. It SHALL NOT install a runtime.
 
 #### Scenario: Pipeline: An unknown engine is refused with the names of the engines
 - **WHEN** the configuration of a switch to `gpt` is computed
@@ -435,6 +440,17 @@ that installs it. It SHALL NOT install a runtime.
 #### Scenario: Pipeline: A switch without its one argument prints the usage
 - **WHEN** `duq switch` runs with no argument, and with two
 - **THEN** each exits with the status 2 and prints `usage: duq switch <engine>`
+
+#### Scenario: Pipeline: A switch whose stack fails to start leaves .env unchanged and restarts the old engine
+- **GIVEN** an installation on `vendor` whose stack fails to start on `.env.next` with `boom`
+- **WHEN** it is switched to `provider`
+- **THEN** it fails with `boom`, `.env` still holds `vendor`, `.env.next` does not exist, the stack was restarted from
+  `.env` on `vendor`, and `Engine: provider` is not printed
+
+#### Scenario: Pipeline: A rollback start error is joined to the first error
+- **GIVEN** an installation on `vendor` whose stack fails on `.env.next` with `boom` and on `.env` with `rollback`
+- **WHEN** it is switched to `provider`
+- **THEN** the returned error matches both `boom` and `rollback`, `.env` is unchanged, and `.env.next` does not exist
 
 ### Requirement: One install command sets Duq up, verified on the stack
 
@@ -826,8 +842,8 @@ thus show the QR code.
 
 ### Requirement: A switch run again starts the stack
 
-`duq switch` to the engine `.env` already names SHALL leave `.env` as it is and start the stack, so that a switch whose
-stack did not start goes on when it is run again. It SHALL print `Engine: <name>` only once the stack has started.
+`duq switch` to the engine `.env` already names SHALL leave `.env` as it is and start the stack from `.env`. It SHALL
+print `Engine: <name>` only once the stack has started.
 
 #### Scenario: A switch to the engine that runs starts nothing anew
 - **GIVEN** the production installation on an engine
@@ -837,12 +853,13 @@ stack did not start goes on when it is run again. It SHALL print `Engine: <name>
 #### Scenario: Pipeline: A switch to the engine of the installation starts the stack alone
 - **GIVEN** an install directory whose `.env` holds the engine `claude`
 - **WHEN** the installation is switched to `claude`
-- **THEN** the stack is started, and `.env` is as it was
+- **THEN** the stack is started from `.env`, and `.env` is as it was
 
 #### Scenario: Pipeline: A switch whose stack did not start goes on when it is run again
-- **GIVEN** an installation on `claude` whose stack fails to start with `boom`
-- **WHEN** it is switched to `native` twice
-- **THEN** each switch started the stack and fails with `boom`, and `Engine: native` is not printed
+- **GIVEN** an installation on `vendor` whose stack fails to start on `.env.next` with `boom`
+- **WHEN** it is switched to `provider` twice
+- **THEN** each switch starts from `.env.next`, fails with `boom`, removes `.env.next`, restarts from `.env` on `vendor`,
+  and prints nothing
 
 ### Requirement: The installer's programs are given the machine's variables only
 

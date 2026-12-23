@@ -8,12 +8,10 @@ the three tools of the discovery: the search, the description and the call, and 
 ## Requirements
 
 ### Requirement: The model finds a server's tools by a search
-
-While a server is connected with a tool that is not `off`, the model SHALL be given `tool_search`. It SHALL score
-each such tool by the words of the query, a word in the name counting 3, and otherwise 1 when the description or
-the name of an argument holds it, and return, by score and then by the order of the list, at most
-`DUQ_TOOLS_SEARCH_LIMIT` records — the name, the first 500 characters of the description, the required arguments —
-and `more`, the number found and not returned.
+While a server is connected, the model SHALL be given `tool_search` without asking any server at list time. It SHALL
+accept an optional `server` argument; without it, every group is read side-by-side. It SHALL score tools (3 in name,
+1 in description or argument name), return at most `DUQ_TOOLS_SEARCH_LIMIT` records, `more`, and `failed` (omitted
+when empty). If no group can be read, it SHALL return an error result.
 
 #### Scenario: Duq finds a tool of a connected server and uses it
 - **GIVEN** the production installation with a server of many tools connected
@@ -28,29 +26,29 @@ and `more`, the number found and not returned.
 - **THEN** the usage of the turn's first model call in the journal has less than half as many input tokens
 
 #### Scenario: Pipeline: The model is listed the tools of the core and the three tools of the discovery
-- **GIVEN** a provider with the tool `core` and the deferred tools `a_x` and `b_y` of the groups `a` and `b`
+- **GIVEN** a source with the tool `core` and the groups `a` and `b`
 - **WHEN** the tools are listed
-- **THEN** the list is `core`, `tool_search`, `tool_describe`, `tool_call`
+- **THEN** the list is `core`, `tool_search`, `tool_describe`, `tool_call`, and neither group was read
 
 #### Scenario: Pipeline: Without a deferred tool nothing is added
-- **GIVEN** a provider with the tool `core` only
+- **GIVEN** a source with the tool `core` and no groups
 - **WHEN** the tools are listed
 - **THEN** the list is `core`
 
 #### Scenario: Pipeline: A word in the name counts more than one in the description
-- **GIVEN** the deferred tools `a_note` ("Writes a page"), `a_page` ("Reads it") and `b_time` ("Tells the time"),
+- **GIVEN** the group tools `a_note` ("Writes a page"), `a_page` ("Reads it") and `b_time` ("Tells the time"),
   and the limit 5
 - **WHEN** `tool_search` is called with the query `Page`
 - **THEN** the result holds `a_page`, then `a_note`, each with its description and its required arguments, and
   `"more":0`
 
 #### Scenario: Pipeline: A word matches the name of an argument
-- **GIVEN** the deferred tool `a_x` ("Does it") whose schema has the property `title`, and the tool `a_y`
+- **GIVEN** the group tool `a_x` ("Does it") whose schema has the property `title`, and the tool `a_y`
 - **WHEN** `tool_search` is called with the query `title`
 - **THEN** the result holds `a_x` only
 
 #### Scenario: Pipeline: A search returns no more than the limit
-- **GIVEN** three deferred tools whose names hold `page`, and the limit 2
+- **GIVEN** three group tools whose names hold `page`, and the limit 2
 - **WHEN** `tool_search` is called with the query `page`
 - **THEN** the result holds the first two in the order of the list and `"more":1`
 
@@ -60,23 +58,37 @@ and `more`, the number found and not returned.
   `tool_search takes query: words of what the tool does.`
 
 #### Scenario: Pipeline: A search cuts a long description
-- **GIVEN** the deferred tool `a_x` whose description is 600 characters
+- **GIVEN** the group tool `a_x` whose description is 600 characters
 - **WHEN** `tool_search` finds it
 - **THEN** its record holds the first 500 characters of the description
 
-### Requirement: The model is told what there is to search
+#### Scenario: Pipeline: A search targeting one server reads only that server
+- **GIVEN** groups `a` and `b`, neither held yet
+- **WHEN** `tool_search` is called with `server` set to `a`
+- **THEN** only `a` is read, and `b` is not asked
 
-The description of `tool_search` SHALL list every connected server with the names of its tools that are not `off`.
-When that list is longer than `DUQ_TOOLS_LISTING_LIMIT` bytes it SHALL give the number of tools of each server
-instead, as `<n> tools`, and `1 tool` for one.
+#### Scenario: Pipeline: A search reports servers that failed to answer
+- **GIVEN** group `a` returning a refusal and group `b` returning `b_x`
+- **WHEN** `tool_search` searches all groups
+- **THEN** the result includes `"failed":[{"server":"a","error":"..."}]` alongside `b_x`
+
+### Requirement: The model is told what there is to search
+The description of `tool_search` SHALL list every connected server: `<group>: <names>` when its tools are held, and
+`<group>: not read yet, a search reads it` when not. When those lines exceed `DUQ_TOOLS_LISTING_LIMIT` bytes, held
+groups SHALL show `<n> tools` (`1 tool` for one) instead.
 
 #### Scenario: Pipeline: The description lists the servers with their tools
-- **GIVEN** the deferred tools `a_x`, `a_y` and `b_z` of the groups `a` and `b`, and a listing limit of 4096
+- **GIVEN** held groups `a` (`a_x`, `a_y`) and `b` (`b_z`), and a listing limit of 4096
 - **WHEN** the tools are listed
 - **THEN** the description of `tool_search` ends with the lines `a: a_x, a_y` and `b: b_z`
 
+#### Scenario: Pipeline: An unread server is named without asking it
+- **GIVEN** an unread group `a` and a held group `b` (`b_z`)
+- **WHEN** the tools are listed
+- **THEN** the description of `tool_search` has `a: not read yet, a search reads it` and `b: b_z`, and `a` is not read
+
 #### Scenario: Pipeline: A long list becomes the numbers of tools
-- **GIVEN** the same tools and a listing limit of 10
+- **GIVEN** the same held groups and a listing limit of 10
 - **WHEN** the tools are listed
 - **THEN** the description of `tool_search` ends with the lines `a: 2 tools` and `b: 1 tool`
 
@@ -176,18 +188,17 @@ connectors' manager.
   `internal/toolschema`, and the strict list of no package but `cmd/duq` allows `internal/discovery`
 
 ### Requirement: The port tools.Provider as the discovery wraps it
-
-`internal/discovery` SHALL declare no port: `New` takes its `Limits`, and `Of` wraps a `tools.Provider` and returns
-one, whose `List` returns the error of the wrapped `List`. A tool that is not deferred SHALL be offered with its own
-`Call`, and `tool_call` SHALL run the `Call` of the tool it found in that list. A deferred tool SHALL be offered
-under no name of its own: a call that names it itself is a call of a tool the provider does not offer.
+`internal/discovery` SHALL declare no port: `New` takes its `Limits`, and `Of` wraps a `tools.Source` and returns a
+`tools.Provider`, whose `List` returns the error of the wrapped `List` or `Groups` without calling any group's `Read`.
+`tool_describe` and `tool_call` SHALL resolve a tool by its group name using `Held` first and `Read` of that group
+alone otherwise.
 
 #### Scenario: Pipeline: The discovery keeps the contract of a tools provider
-- **WHEN** the contract suite of `toolstest` runs against the discovery over the provider in memory
+- **WHEN** the contract suite of `toolstest` runs against the discovery over the source in memory
 - **THEN** every case passes
 
 #### Scenario: Pipeline: A deferred tool called by its own name is not offered
-- **GIVEN** the deferred tool `a_x` whose schema requires the string `q`
+- **GIVEN** the group tool `a_x` whose schema requires the string `q`
 - **WHEN** `a_x` is called with `{"q":"w"}`
 - **THEN** the result is `tools.UnknownTool` of `a_x`, and `a_x` has not run
 

@@ -73,11 +73,11 @@ SHALL keep a copy of the names and SHALL call the switch with the call's identif
 - **THEN** the node was asked once, for the engine `claude` with the request identifier `telegram:7`
 
 ### Requirement: What engine-command stores
-The capability SHALL store, of each call, the `input.received` of the kind `command` the application appends for
-every command, whose `words` hold the engine asked for, if any, with the events of its turn, and nothing else: no
-table, no row of its own, no secret. The engine an installation runs on SHALL be kept in one place, `DUQ_ENGINE`
-of `.env` on the server, which `duq switch` rewrites; the core SHALL hold it only as the value it was started with,
-and SHALL NOT read it from the journal.
+
+The capability SHALL store, of each call, the `input.received` of the kind `command` the application appends for every
+command, whose `words` hold the engine asked for, if any, with the events of its turn (`turn.started` appended before
+`Run` so a restart knows it was begun), and nothing else: no table, no row of its own, no secret. The engine SHALL be
+kept in `.env` alone.
 
 #### Scenario: The switched engine is kept in the configuration alone
 - **GIVEN** the production installation on `antigravity`
@@ -106,16 +106,22 @@ stack are `duq switch`'s: the command SHALL repeat none of them.
 - **THEN** the linter fails the pipeline
 
 ### Requirement: The port command.Command answers through a reply that cannot fail
-`command.Command` SHALL offer its `Name` and `Run`, which answers one `Call`: its identifier
-(`<channel>:<message id>`), its words and its `Reply`, which returns nothing. A command MAY offer
-`command.Keeper`, whose `Keep` is given the words of a call before the journal and returns the words the journal
-keeps. An error of `Run` SHALL be the command's failure, told to the owner; an error of `Keep` SHALL fail the
-handing over. The port names no error.
+
+`command.Command` SHALL offer `Name`, `Description` and `Run`, which answers one `Call`: its `ID`, `Words`, `Again`
+(whether the call was already begun before a restart) and `Reply`, which returns nothing. A command MAY offer
+`command.Keeper`. An error of `Run` SHALL be the command's failure, told to the owner and noted to the model; an error
+of `Keep` SHALL fail the handing over.
 
 #### Scenario: Pipeline: The node's error of a switch is told to the owner
 - **GIVEN** the engine command of a core on `three`, whose switch fails with `boom`
 - **WHEN** the command runs with the word `two`
-- **THEN** it replies `Switching the engine to two.` and then `Engine not switched: boom`, and `Run` returns nil
+- **THEN** it replies `Switching the engine to two.` and `Run` returns `the engine was not switched: boom`
+
+#### Scenario: Pipeline: A repeated switch on the old engine does not ask the node again
+- **GIVEN** the engine command of a core on `three`, whose switch fails with `boom`
+- **WHEN** the command runs with the word `two` and `Again` true
+- **THEN** the switch is not asked, nothing is replied, and `Run` returns
+  `the engine was not switched: Duq was started again and runs on three`
 
 ### Requirement: A text with choices is one message
 Telegram SHALL send a text with choices as one message, by one `sendRichMessage` of the text, Markdown with its line
@@ -187,35 +193,34 @@ SHALL send nothing more and return nil.
 
 ### Requirement: A switch that fails is told in words of the owner
 
-When the node answers with an error, the core SHALL send `Engine not switched: <the error's text>` and keep running
-on its engine. When no node is connected it SHALL send
-`Engine not switched: the program on the server that switches the engine is not connected`. When the node answers
-that it switched and the core still runs, the core SHALL send
-`Engine not switched: the stack was not started again.`
+When the node answers with an error, `enginecommand.Run` SHALL return `the engine was not switched: <the error's text>`.
+When the node answers that it switched and the core still runs, it SHALL return
+`the engine was not switched: the stack was not started again`. When `Again` is true and the target differs from the
+running engine, it SHALL return `the engine was not switched: Duq was started again and runs on <current>`.
 
 #### Scenario: An unknown engine is refused in the chat
 - **GIVEN** the production installation on `antigravity`
 - **WHEN** the owner sends `/engine gpt`
 - **THEN** the owner receives `Switching the engine to gpt.` and then a message that begins with
-  `Engine not switched:` and names `unknown engine "gpt"`
+  `/engine failed: the engine was not switched:` and names `unknown engine "gpt"`
 - **AND** the owner's next message is answered by `antigravity`
 
 #### Scenario: A switch without the program that switches is refused in plain words
 - **GIVEN** the production installation on `antigravity`, with `duq-node` stopped
 - **WHEN** the owner sends `/engine claude`, and then `/engine antigravity`
 - **THEN** the owner receives `Switching the engine to claude.`, then
-  `Engine not switched: the program on the server that switches the engine is not connected`, and then
-  `Engine: antigravity` with its buttons
+  `/engine failed: the engine was not switched: the program on the server that switches the engine is not connected`,
+  and then `Engine: antigravity` with its buttons
 
 #### Scenario: Pipeline: The node's error is told
 - **GIVEN** a core on `native` whose node fails with `boom`
 - **WHEN** the owner sends `/engine claude`
-- **THEN** the owner is sent `Engine not switched: boom`
+- **THEN** the owner is sent `/engine failed: the engine was not switched: boom`
 
 #### Scenario: Pipeline: A switch that did not restart the core is told
 - **GIVEN** a core on `native` whose node answers that it switched
 - **WHEN** the owner sends `/engine claude`
-- **THEN** the owner is sent `Engine not switched: the stack was not started again.`
+- **THEN** the owner is sent `/engine failed: the engine was not switched: the stack was not started again`
 
 ### Requirement: The core that starts after a switch answers its call
 
