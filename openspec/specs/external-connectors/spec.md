@@ -212,17 +212,24 @@ be asked for in turn, one `/key` each. `/key` for a connector that waits for no 
 
 ### Requirement: The key is kept past the model
 
-`/key <name> <key>` SHALL offer `command.Keeper`: at the handing over it SHALL keep, in the secret
-`connector/<name>`, the value of the first header that waits for a key, and give the journal the server's name and
-its connector's identity; with nothing waiting, the name alone; else no word. Its run SHALL finish the
-connection of that connector. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
-after the key SHALL drop connector and secret.
+`/key <name> <key>` SHALL offer `command.Keeper`; its key is every word after the name, one space between. Its
+`Keep` SHALL keep, in the secret `connector/<name>`, the value of the first waiting header, and give the journal
+the name and the connector's identity; with nothing waiting, the name alone; else no word. Its run SHALL finish
+that connection. The key SHALL NOT reach the journal, the model or the table `connectors`. Only a server's refusal
+after it SHALL drop connector and secret.
 
 #### Scenario: A server with a key is connected
 - **WHEN** the owner asks Duq to connect a server of the registry that declares a required header with a placeholder, approves
   the card, and sends the `/key <name> <key>` Duq asked for
 - **THEN** the core answers that the server is connected and names its tools
 - **AND** the journal holds no event with the key
+
+#### Scenario: A key with a space is given
+- **GIVEN** a server kept on the production installation that waits for a key
+- **WHEN** the owner sends `/key <name> <word> <word>`
+- **THEN** Duq answers with the text of the connection, or with the server's own refusal of the key, and not with
+  the usage of `/key`
+- **AND** the journal holds no event with either word
 
 #### Scenario: Pipeline: The key fills the declared value
 - **GIVEN** a waiting connector `srv` whose required header `Authorization` declares the value
@@ -231,6 +238,12 @@ after the key SHALL drop connector and secret.
 - **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc`, the tools are read with it, and
   the owner is sent the text of the connection
 - **AND** the words the journal is given are `srv` and the identity of the connector, and not `abc`
+
+#### Scenario: Pipeline: A key of several words is kept whole
+- **GIVEN** a waiting connector `srv` whose required header `Authorization` has no value
+- **WHEN** the owner sends `/key srv Bearer abc def`
+- **THEN** the secret `connector/srv` holds `Authorization` equal to `Bearer abc def`, the owner is sent the text of
+  the connection, and the words the journal is given are `srv` and the identity of the connector
 
 #### Scenario: Pipeline: The key is kept when the message is handed over
 - **GIVEN** a waiting connector `srv` whose required header `Authorization` has no value
@@ -762,7 +775,7 @@ sets states. An unknown form SHALL be answered with its usage, a stranger with t
   text of each
 
 #### Scenario: Pipeline: An unknown form gets the usage
-- **WHEN** the owner sends `/connectors a b c d`, `/key a` and `/key a b c`
+- **WHEN** the owner sends `/connectors a b c d`, `/key` and `/key a`
 - **THEN** the owner is sent the usage of `/connectors`, one line per form, none of which reads a server again,
   and twice the usage of `/key`, and the journal is given no word of the two calls of `/key`
 
