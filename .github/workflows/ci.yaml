@@ -17,26 +17,27 @@ env:
 
 jobs:
   # A commit is checked once: as a pull request, and as the merge group that becomes the head of master. The merge
-  # group of this repository publishes the image of its commit, the same commit the queue then pushes to master, so the
-  # push checks nothing again and only deploys.
+  # group keeps the image of its commit, the same commit the queue then pushes to master, as an artifact of its run,
+  # so the push checks nothing again: it publishes that image and deploys it. The job runs the code of a branch, so
+  # its token writes nothing: it reads the repository and the packages.
   check:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
+      packages: read
     env:
       BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-      PUBLISH: ${{ github.event_name == 'merge_group' && github.repository == 'duq-ecosystem/duq' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      # The CI environment image is built by the workflow `environment` at every push to a branch; a run whose image
-      # the registry lacks builds its own and loads it.
+      # The CI environment image is built by the workflow `environment` at every push: a pull request runs in the
+      # image of the branches, a merge group in the image of master; a run whose image the registry lacks builds its
+      # own and loads it.
       - name: Environment
         uses: ./.github/actions/environment
         with:
@@ -100,11 +101,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # The runner is fresh: the repository of the product image has exactly the tag of the commit, built above, and
-      # receives only that tag, from a merge group whose every check passed; latest is moved by the job release.
-      - name: Publish
-        if: env.PUBLISH == 'true'
-        run: docker push --quiet "$PRODUCT:$GITHUB_SHA"
+      # The image built above, which the tests ran on, of a merge group whose every check passed: the job release of
+      # the push of its commit publishes it.
+      - name: Save the image
+        if: github.event_name == 'merge_group'
+        run: docker save --output "$RUNNER_TEMP/image.tar" "$PRODUCT:$GITHUB_SHA"
+
+      - name: Image
+        if: github.event_name == 'merge_group'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
 
   # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
   # the repository: of a pull request of a branch of this repository, which it fails when the quality gate fails, and
@@ -153,13 +162,13 @@ jobs:
         with:
           args: -Dsonar.qualitygate.wait=true
 
-  # A push to master of this repository deploys its commit, whose image the merge group that checked it published, and
-  # then releases the version of its commit, read from internal/version/VERSION, when that version has no tag yet: the
-  # image gets the tags of the version and latest, and the GitHub release of the version, whose notes are
-  # internal/version/notes/<version>.md, creates its tag on the commit. It is the whole pipeline of a push but its
-  # analysis, and is stopped the moment it has run for two minutes. The job takes the environment production, whose
-  # secrets the deployment uses and which admits master only; it alone holds a token that writes the repository, and
-  # one of it runs at a time.
+  # A push to master of this repository publishes the image of its commit, the one the merge group that checked it
+  # built and kept, deploys it, and then releases the version of its commit, read from internal/version/VERSION, when
+  # that version has no tag yet: the image gets the tags of the version and latest, and the GitHub release of the
+  # version, whose notes are internal/version/notes/<version>.md, creates its tag on the commit. It is the whole
+  # pipeline of a push but its analysis, and is stopped the moment it has run for two minutes. The job takes the
+  # environment production, whose secrets the deployment uses and which admits master only; it alone holds a token
+  # that writes the repository and the product image, and one of it runs at a time.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
@@ -171,9 +180,24 @@ jobs:
     permissions:
       contents: write
       packages: write
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The runner is fresh: the repository of the product image has exactly the tag of the commit, loaded from the
+      # artifact of the run of the merge group that checked the commit, and receives only that tag.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          checked=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --event merge_group --commit "$GITHUB_SHA" \
+            --limit 1 --json databaseId --jq '.[].databaseId')
+          gh run download "${checked:?no run of a merge group checked this commit}" --repo "$GITHUB_REPOSITORY" \
+            --name image --dir "$RUNNER_TEMP"
+          docker load --quiet --input "$RUNNER_TEMP/image.tar"
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
       - name: Deploy
         env:
@@ -206,7 +230,6 @@ jobs:
           elif [ "$status" -ne 2 ]; then
             exit "$status"
           fi
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           docker buildx imagetools create --tag "$PRODUCT:$version" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
           gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest
 
