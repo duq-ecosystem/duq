@@ -123,6 +123,54 @@ func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultCh
 	})
 }
 
+func TestPipelineTheCardOfAGatedCallIsShownBeforeTheAnswer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Gate, p.Engine = approval.NewGate(deleteNote(tools.Result{}, nil)), callingDeleteNote("Waiting.")
+
+		serve(t, p, ch, message("7", "delete old.md"))
+
+		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`, "send 4242: Waiting."}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(approvalShown), string(answerDelivered)}
+		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
+			t.Errorf("the journal holds %v; want %v", got, want)
+		}
+	})
+}
+
+// stalledCard is a channel whose send of a card waits for the end of its context and returns its error.
+type stalledCard struct{ cards }
+
+func (stalledCard) SendApproval(ctx context.Context, _ string, _ channel.ApprovalCard) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestPipelineACardCutShortByTheStopIsLeftToTheNextStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, stalledCard{ch})
+		logged := logs(&p)
+		p.Gate, p.Engine = approval.NewGate(deleteNote(tools.Result{}, nil)), callingDeleteNote("Waiting.")
+		stop := running(t, p)
+		say(t, ch, message("7", "delete old.md"))
+
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+		if shown, decided := data(t, p.Journal, approvalShown), data(t, p.Journal, approvalDecided); len(shown) != 0 || len(decided) != 0 {
+			t.Errorf("the card cut short left %s and %s in the journal; want neither", shown, decided)
+		}
+		if got := logged(); strings.Contains(got, "approval card not shown") {
+			t.Errorf("the agent logged %s; want no approval card not shown at the stop", got)
+		}
+	})
+}
+
 func TestPipelineTheApprovalsOfAStepAreNamedByTheTurnAndTheirOrder(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -177,7 +225,7 @@ func TestAGatedToolTurnWithASilentAnswerSendsTheCard(t *testing.T) {
 		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(answerWithheld), string(approvalShown)}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(approvalShown), string(answerWithheld)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
@@ -203,7 +251,7 @@ func TestPipelineAReplyOfToolCallsWithoutTextSendsOnlyTheCard(t *testing.T) {
 		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(answerWithheld), string(approvalShown)}
+		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(approvalShown), string(answerWithheld)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}

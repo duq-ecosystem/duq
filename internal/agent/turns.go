@@ -160,15 +160,14 @@ func (tr *turns) compact(call context.Context, t *turn) (record, error) {
 	return contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}), nil
 }
 
-// deliver sends the outcome of the finished turn t through the channel of its input, unless it was sent or its send
-// failed, and shows the cards of its approvals.
+// deliver shows the cards of the approvals of the finished turn t, then sends its outcome through the channel of its
+// input, unless it was sent or its send failed: the owner reads the card of a call before what the model wrote after
+// it made the call.
 func (tr *turns) deliver(ctx context.Context, t *turn) error {
-	if !t.answered {
-		if err := tr.deliverAnswer(ctx, t); err != nil {
-			return err
-		}
+	if err := tr.approvals.show(ctx, t); err != nil || t.answered {
+		return err
 	}
-	return tr.approvals.show(ctx, t)
+	return tr.deliverAnswer(ctx, t)
 }
 
 // deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
