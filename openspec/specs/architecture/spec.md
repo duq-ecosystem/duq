@@ -1148,8 +1148,8 @@ sequence: nothing kept, a removal of nothing, a saved secret loaded, a removed s
 #### Scenario: Pipeline: The agent file of the Antigravity CLI is written whole as before
 
 - **WHEN** a step runs on the Antigravity adapter with tools offered, and another without
-- **THEN** the agent file is, to the character, the file written before the change: `inheritMcp: true` with tools and
-  `inheritMcp: false` without, the name `"duq"`, no tool, no MCP server, and the system text after `# Instructions`
+- **THEN** the agent file holds, to the character, `inheritMcp: true` with tools and `inheritMcp: false` without, the
+  name `"duq"`, `excludeDefaultComponents: true`, no tool, no MCP server, and the system text after `# Instructions`
 
 #### Scenario: Pipeline: A runtime's standard error is logged by lines as before
 
