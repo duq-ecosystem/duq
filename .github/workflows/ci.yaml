@@ -236,7 +236,11 @@ jobs:
   # with the tests and takes what each part covered once that part passed: without all three it fails at the limit. The
   # part compose, whose coverage would only raise what the gate asks to be high, is not waited for by the analysis
   # itself. Then the job keeps the coverage and the name of the checked files.
+  # The analysis of a push is ended by that of the next one: SonarQube Cloud refuses a report older than its last.
   analysis:
+    concurrency:
+      group: analysis-${{ github.event_name == 'push' && 'master' || github.run_id }}
+      cancel-in-progress: true
     needs: checked
     if: "!cancelled() && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
@@ -519,6 +523,9 @@ jobs:
             echo "the release pull request is open"
             exit 0
           fi
+          # A merged release is on master by now, though it may not be in the commit of this push.
+          git fetch --quiet origin master
+          git checkout --quiet -B release origin/master
           id=$(gh api "/users/$APP[bot]" --jq .id)
           git config user.name "$APP[bot]"
           git config user.email "$id+$APP[bot]@users.noreply.github.com"
@@ -547,7 +554,6 @@ jobs:
             exit 1
           fi
 
-          git checkout --quiet -B release
           echo "$version" > internal/version/VERSION
           printf '%s\n' "$note" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "internal/version/notes/$version.md"
           git add internal/version/VERSION "internal/version/notes/$version.md"
