@@ -168,8 +168,8 @@ place where a change says whether the person who talks to Duq observes it.
 
 | Type | The commit | Released as |
 |---|---|---|
-| `feat` | completes a capability: something new the person who talks to Duq can do, whatever the number of rows of `docs/capabilities.md` it took | `minor` raised by one |
-| `improve` | makes something the person could already do behave in a new way | `patch` raised by one |
+| `feat` | gives the person who talks to Duq a capability Duq had none of, which the project owner has called a new one; the number of rows of `docs/capabilities.md` it took says nothing of it | `minor` raised by one |
+| `improve` | widens, finishes or changes a capability Duq already has, in an OpenSpec change and a row of its own too: one more kind of server to connect is `improve` | `patch` raised by one |
 | `fix` | makes Duq do what its requirements in force already said | `fix` raised by one |
 | `refactor`, `test`, `docs`, `spec`, `ci`, `build`, `chore` | changes nothing the person observes: the code's form, a test, a document, an OpenSpec artifact or its archive, the pipeline, the build, the rest | nothing |
 
