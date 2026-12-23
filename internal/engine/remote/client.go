@@ -31,8 +31,10 @@ func NewClient(conn *grpc.ClientConn) *Client {
 	return &Client{conn: conn, service: enginev2.NewEngineServiceClient(conn)}
 }
 
-// Step gives the served engine the context and returns its next message. A call that gRPC finds Unavailable fails
-// with engine.ErrUnreachable, and a step that fails once ctx has ended with the error of ctx (engine.Stopped).
+// Step gives the served engine the context and returns its next message. It waits until the connection is ready, by
+// gRPC's wait-for-ready: an engine's service that does not serve yet fails no step. A call that gRPC finds Unavailable
+// once it began, which the stop of the service cut, fails with engine.ErrUnreachable, and a step that fails once ctx
+// has ended with the error of ctx (engine.Stopped).
 func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	reply, err := c.run(ctx, req)
 	if err != nil {
@@ -53,7 +55,7 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := c.service.Run(runCtx)
+	stream, err := c.service.Run(runCtx, grpc.WaitForReady(true))
 	if err != nil {
 		return engine.Reply{}, reached(err)
 	}

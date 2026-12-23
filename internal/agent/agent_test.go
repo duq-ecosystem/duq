@@ -1136,3 +1136,34 @@ func (j *appendsJournal) Appends() [][]string {
 	defer j.mu.Unlock()
 	return slices.Clone(j.appends)
 }
+
+// Pipeline: A step cut by the stop of the engine's service is taken again.
+func TestPipelineAStepCutByTheStopOfTheEnginesServiceIsTakenAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		cut := true
+		eng := replying(func(text string) (string, dialog.Usage, error) {
+			if text == "second" && cut {
+				cut = false
+				return "", dialog.Usage{}, fmt.Errorf("the stream ended: %w", engine.ErrUnreachable)
+			}
+			return "after " + text, dialog.Usage{}, nil
+		})
+		p.Engine = eng
+
+		talk(t, ch, p, "first", "second")
+
+		got := eng.Requests()
+		if want := []dialog.Message{user("first"), assistant("after first"), user("second")}; len(got) != 3 || got[1].Session != "kept" ||
+			got[2].Session != "" || !reflect.DeepEqual(got[2].Messages, want) {
+			t.Errorf("the engine was asked %+v; want three requests, the last of %+v in a new session", got, want)
+		}
+		if got, want := ch.Calls(), []string{"send 4242: after first", "send 4242: after second"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+		if started, finished := data(t, p.Journal, turnStarted), data(t, p.Journal, turnFinished); len(started) != 2 || slices.ContainsFunc(finished, func(d string) bool { return d != "{}" }) {
+			t.Errorf("the journal holds the turn.started %q and the turn.finished %q; want one turn.started for each message and no error", started, finished)
+		}
+	})
+}
