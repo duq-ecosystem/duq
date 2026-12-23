@@ -71,9 +71,27 @@ func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Sess
 	if failed, err := said.ended(err); failed.Occurred() || err != nil {
 		return nil, failed, err
 	}
+	if !hears(s, o.session.InitializeResult()) {
+		out.mu.Lock()
+		out.changed = nil
+		out.mu.Unlock()
+	}
 	out.opened = o
 	go out.wait()
 	return out, connectors.Failure{}, nil
+}
+
+// listChangedRevision is the first MCP revision that delivers list-changed notifications over subscriptions/listen.
+const listChangedRevision = "2026-07-28"
+
+// hears reports whether tool list changes can be heard in a session with s negotiated as init: the server declared
+// tools.listChanged, and either speaks a revision with subscriptions/listen or uses a transport whose stream stays
+// open (stdio or SSE). Over streamable HTTP of an older revision the SDK's GET stream stays off.
+func hears(s connectors.Server, init *sdk.InitializeResult) bool {
+	if init == nil || init.Capabilities == nil || init.Capabilities.Tools == nil || !init.Capabilities.Tools.ListChanged {
+		return false
+	}
+	return init.ProtocolVersion >= listChangedRevision || s.Package != nil || s.Transport == connectors.SSE
 }
 
 // session is an open session of the SDK with a server. Its mu guards changed.
@@ -146,6 +164,9 @@ func (s *session) Changed() <-chan struct{} {
 func (s *session) say() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.changed == nil {
+		return
+	}
 	close(s.changed)
 	s.changed = make(chan struct{})
 }

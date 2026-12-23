@@ -3,6 +3,7 @@ package discovery_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -364,13 +365,15 @@ func TestPipelineACallOfAToolWithAnUnreadableSchemaIsRefused(t *testing.T) {
 
 func TestPipelineASearchOverAToolWithAnUnreadableSchemaFailsWithItsName(t *testing.T) {
 	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_bad", Deferred: true, Group: "a", InputSchema: json.RawMessage(`{"type":"object","properties":[]}`)}, nil)
+	for _, schema := range []string{`{"type":"object","properties":[]}`, `true`} {
+		mem := toolstest.New()
+		mem.Add(tools.Tool{Name: "a_bad", Deferred: true, Group: "a", InputSchema: json.RawMessage(schema)}, nil)
 
-	res, err := discover(t, mem, limits).Call(t.Context(), "tool_search", json.RawMessage(`{"query":"bad"}`))
+		res, err := discover(t, mem, limits).Call(t.Context(), "tool_search", json.RawMessage(`{"query":"bad"}`))
 
-	if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_bad cannot be read: ") || res != (tools.Result{}) {
-		t.Errorf("Call(tool_search, bad) = %+v, %v; want no result and an error that names the tool and the cause", res, err)
+		if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_bad cannot be read: ") || res != (tools.Result{}) {
+			t.Errorf("Call(tool_search, bad, %s) = %+v, %v; want no result and an error that names the tool and the cause", schema, res, err)
+		}
 	}
 }
 
@@ -386,5 +389,14 @@ func TestArgumentsThatAreNotJSONAreNamedAndCallNothing(t *testing.T) {
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
 		t.Errorf("Call(tool_call, unfinished JSON) called the provider %+v; want no call", calls)
+	}
+}
+
+func TestListReturnsInnerError(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	p := discover(t, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return nil, boom }), limits)
+	if _, err := p.List(t.Context()); !errors.Is(err, boom) {
+		t.Errorf("List() err = %v; want %v", err, boom)
 	}
 }

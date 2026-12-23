@@ -1,9 +1,14 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -73,6 +78,34 @@ func TestPipelineTheClientHearsAServerSayThatItsListChanged(t *testing.T) {
 	})
 }
 
+// pre2026 wraps a StreamableHTTPHandler so that it rejects server/discover (2026-07-28), causing the SDK client to
+// negotiate an older protocol revision over streamable HTTP.
+func pre2026(t *testing.T, inner http.Handler) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Body == nil {
+			inner.ServeHTTP(w, req)
+			return
+		}
+		body, err := io.ReadAll(req.Body)
+		if err == nil && strings.Contains(string(body), `"server/discover"`) {
+			var msg struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if err := json.Unmarshal(body, &msg); err != nil {
+				t.Errorf("unmarshal server/discover: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if _, err := w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(msg.ID) + `,"error":{"code":-32601,"message":"method not found"}}`)); err != nil {
+				t.Errorf("write error response: %v", err)
+			}
+			return
+		}
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		inner.ServeHTTP(w, req)
+	})
+}
+
 func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T) {
 	t.Parallel()
 	tool := &sdk.Tool{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}
@@ -80,7 +113,7 @@ func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T)
 		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
 	})
 	silent.AddTool(tool, answer)
-	legacy := newServer(tool)
+	older := newServer(tool)
 	for _, c := range []struct {
 		name    string
 		server  *sdk.Server
@@ -93,9 +126,9 @@ func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T)
 			at:      connectors.Server{URL: "http://server.test/mcp", Transport: connectors.StreamableHTTP},
 		},
 		{
-			name: "speaks_over_sse", server: legacy,
-			handler: sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return legacy }, nil),
-			at:      connectors.Server{URL: "http://server.test/sse", Transport: connectors.SSE},
+			name: "streamable_http_older_revision", server: older,
+			handler: pre2026(t, sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return older }, nil)),
+			at:      connectors.Server{URL: "http://server.test/mcp", Transport: connectors.StreamableHTTP},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -108,7 +141,9 @@ func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T)
 				if failed.Occurred() || err != nil {
 					t.Fatalf("Open() = %+v, %v; want a session", failed, err)
 				}
-				changed := session.Changed()
+				if got := session.Changed(); got != nil {
+					t.Errorf("Changed() = %v; want nil for a server whose changes cannot be heard", got)
+				}
 				if listed, err := either(session.Tools(t.Context())); err != nil || len(listed) != 1 {
 					t.Fatalf("Tools() = %+v, %v; want the one tool, nil", listed, err)
 				}
@@ -117,8 +152,6 @@ func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T)
 
 				synctest.Wait()
 				select {
-				case <-changed:
-					t.Error("the list of a server Duq does not hear is changed")
 				case <-session.Ended():
 					t.Error("the session of a server Duq does not hear is ended; want it open until its close")
 				default:
@@ -131,4 +164,59 @@ func TestPipelineAServerThatCannotSayItsListChangedIsNotListenedTo(t *testing.T)
 			})
 		})
 	}
+}
+
+func TestPipelineSSEAndStdioWithListChangedAreHeard(t *testing.T) {
+	t.Parallel()
+	tool := &sdk.Tool{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	t.Run("sse_with_listChanged", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			srv := newServer(tool)
+			held := &streams{}
+			handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return srv }, nil)
+			client := newClient(t, handlerTransport{t: t, handler: held.wrap(handler)}, resultLimit, bodyLimit, discard)
+			session, failed, err := client.Open(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: connectors.SSE})
+			if failed.Occurred() || err != nil {
+				t.Fatalf("Open() = %+v, %v; want a session", failed, err)
+			}
+			changed := session.Changed()
+			if changed == nil {
+				t.Fatal("Changed() = nil; want a channel for SSE with tools.listChanged")
+			}
+			srv.AddTool(&sdk.Tool{Name: "b", InputSchema: json.RawMessage(`{"type":"object"}`)}, answer)
+			<-changed
+			session.Close()
+			synctest.Wait()
+			if open := held.open.Load(); open != 0 {
+				t.Errorf("after Close the server serves %d requests; want none", open)
+			}
+		})
+	})
+	t.Run("stdio_with_and_without_listChanged", func(t *testing.T) {
+		t.Parallel()
+		for _, declared := range []bool{true, false} {
+			srv := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, &sdk.ServerOptions{
+				Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{ListChanged: declared}},
+			})
+			srv.AddTool(tool, answer)
+			ended := make(chan struct{})
+			client := packaged(t, bodyLimit, func(connectors.Package, map[string]string) (io.ReadWriteCloser, error) {
+				near, far := net.Pipe()
+				go func() {
+					_ = srv.Run(context.WithoutCancel(t.Context()), &sdk.IOTransport{Reader: far, Writer: far}) //nolint:errcheck // ends with pipe
+				}()
+				return ran{near, sync.OnceFunc(func() { close(ended) })}, nil
+			})
+			session, failed, err := client.Open(t.Context(), notes)
+			if failed.Occurred() || err != nil {
+				t.Fatalf("Open(declared=%t) = %+v, %v; want a session", declared, failed, err)
+			}
+			if got := session.Changed(); (got != nil) != declared {
+				t.Errorf("stdio(listChanged=%t) Changed() != nil is %t; want %t", declared, got != nil, declared)
+			}
+			session.Close()
+			<-ended
+		}
+	})
 }

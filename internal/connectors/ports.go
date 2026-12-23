@@ -32,7 +32,7 @@ type Session interface {
 	// Call calls the tool of the server with the arguments.
 	Call(ctx context.Context, tool string, arguments json.RawMessage) (tools.Result, Failure, error)
 	// Changed returns a channel closed once the server next says that its list of tools changed: a list read after
-	// the channel was taken is the server's list until then. It is never closed for a server that is not heard.
+	// the channel was taken is the server's list until then. It returns nil for a server whose changes cannot be heard.
 	Changed() <-chan struct{}
 	// Ended returns a channel closed once the session ended otherwise than by its Close: the server ended it or
 	// refused Duq in it. No request is answered in an ended session; its holder closes it and opens another.

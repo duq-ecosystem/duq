@@ -216,9 +216,9 @@ func shortened(line string) string {
 	return string(runes[:cardLine]) + "…"
 }
 
-// unreadable reports whether schema is no JSON Schema Duq resolves.
+// unreadable reports whether schema is not a JSON Schema object Duq reads.
 func unreadable(schema json.RawMessage) bool {
-	_, err := toolschema.Check(schema, nil)
+	_, _, err := toolschema.Read(schema)
 	return err != nil
 }
 
