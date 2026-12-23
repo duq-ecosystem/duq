@@ -63,6 +63,7 @@ type config struct {
 	HealthcheckConfig
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	NodeName         nodes.Name              `env:"DUQ_NODE_NAME,required,notEmpty"`
+	EngineDownAfter  environment.Seconds     `env:"DUQ_ENGINE_DOWN_AFTER,required,notEmpty"`
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
 	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
@@ -193,7 +194,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return setup{}, err
 	}
-	named, eng, err := p.readCoreEngine(log)
+	named, eng, err := p.readCoreEngine(log, cfg.EngineDownAfter.Duration())
 	if err != nil {
 		return setup{}, err
 	}
@@ -289,8 +290,9 @@ func (s *server) build(cfg setup, db database, channels []channel.Channel, eng e
 	engineCommand := enginecommand.New(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
+	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, EngineName: cfg.engineName, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
+		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(provider), Tools: cfg.discover.Of,
 		Journal: db.journal, Identity: db.identity, Fits: cfg.fits, KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,

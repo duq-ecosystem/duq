@@ -79,6 +79,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_ENGINE_COMMAND":            "/nonexistent/runtime",
 		"DUQ_ENGINE_DIR":                t.TempDir(),
 		"DUQ_ENGINE_TIMEOUT":            "600",
+		"DUQ_ENGINE_DOWN_AFTER":         "30",
 		"DUQ_ENGINE_ADDR":               "engine.invalid:9091",
 		"DUQ_CONTEXT_KEEP_TURNS":        "10",
 		"DUQ_TOOLS_SEARCH_LIMIT":        "5",

@@ -13,6 +13,8 @@ import (
 	"testing/synctest"
 
 	"google.golang.org/grpc"
+	grpchealth "google.golang.org/grpc/health"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -191,6 +193,7 @@ func TestPipelineTheCoreRunsAChannelItWasGivenByTheRegistryAlone(t *testing.T) {
 		s := staged(t, []string{"one", "two"}, []string{"one", "two"}, []string{"one", "two"})
 		lis := bufconn.Listen(1 << 20)
 		srv := grpc.NewServer()
+		grpc_health_v1.RegisterHealthServer(srv, grpchealth.NewServer())
 		enginev2.RegisterEngineServiceServer(srv, remote.NewServer(answering("ok")))
 		go func() { _ = srv.Serve(lis) }() //nolint:errcheck // the test ends the server it started.
 		t.Cleanup(srv.Stop)

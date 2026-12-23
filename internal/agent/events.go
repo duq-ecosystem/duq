@@ -45,6 +45,8 @@ const (
 	toolExecuted event[toolExecutedData] = "tool.executed"
 	// faultNoted records a failure of an action of the core that has no other event of its own.
 	faultNoted event[faultNotedData] = "fault.noted"
+	// engineAwaited records that the owner was told (or attempted to be told) that the engine's service is down.
+	engineAwaited event[awaitedData] = "engine.awaited"
 	// commandReceived and commandEnded recorded a command of the core beside the turns, which earlier versions
 	// did; journals written by them hold both, and they change nothing.
 	commandReceived = "command.received"
@@ -177,6 +179,11 @@ type faultNotedData struct {
 	Error  string `json:"error"`
 }
 
+// awaitedData is the data of an engine.awaited event; Error is empty when the notice was sent.
+type awaitedData struct {
+	Error string `json:"error,omitempty"`
+}
+
 // event is a type of event whose data is a T: an event is written and folded with the data of its type only.
 type event[T any] string
 
@@ -231,6 +238,8 @@ type turn struct {
 	// called is whether its approved call was started.
 	called   bool
 	executed *toolExecutedData
+	// awaited is whether the owner has already been notified in this turn that the engine is down.
+	awaited bool
 }
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.
@@ -369,6 +378,7 @@ var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: 
 	on(toolStarted, (*state).called),
 	on(toolExecuted, (*state).executed),
 	on(faultNoted, (*state).noted),
+	on(engineAwaited, (*state).awaited),
 }
 
 // received opens the turn of the input.received e; the version of an input of a version is greeted.
@@ -573,5 +583,11 @@ func (*state) called(t *turn, _ toolStartedData) error {
 // executed records the tool.executed of the turn t.
 func (s *state) executed(t *turn, d toolExecutedData) error {
 	t.executed = &d
+	return nil
+}
+
+// awaited records the engine.awaited of the turn t.
+func (*state) awaited(t *turn, _ awaitedData) error {
+	t.awaited = true
 	return nil
 }
