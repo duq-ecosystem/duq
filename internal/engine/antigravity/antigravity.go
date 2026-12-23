@@ -31,13 +31,15 @@ const agentName = "duq"
 // settings make the runtime ask permission for every tool that remains.
 const settings = `{"toolPermission":"strict"}`
 
-// agentFile is the format of the agent file, of its name, whether tools are offered and the system text: no built-in
-// tools and no MCP server of its own; with tools, the agent inherits the MCP server the session request names.
+// agentFile is the format of the agent file, of its name, whether tools are offered and the system text: none of
+// the runtime's own instructions, no built-in tools and no MCP server of its own; with tools, the agent inherits the
+// MCP server the session request names.
 const agentFile = `---
 name: %q
 description: "Duq"
 mainAgent: true
 subagent: false
+excludeDefaultComponents: true
 inheritMcp: %t
 tools: []
 mcpServers: []

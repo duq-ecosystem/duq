@@ -335,7 +335,7 @@ func TestTheRuntimeIsGivenDuqsServerAndItsToolsWholeOnlyWhenToolsAreOffered(t *t
 		files = append(files, file)
 	}
 	for i, inherits := range []string{"true", "false"} {
-		file := "---\nname: \"duq\"\ndescription: \"Duq\"\nmainAgent: true\nsubagent: false\ninheritMcp: " + inherits +
+		file := "---\nname: \"duq\"\ndescription: \"Duq\"\nmainAgent: true\nsubagent: false\nexcludeDefaultComponents: true\ninheritMcp: " + inherits +
 			"\ntools: []\nmcpServers: []\n---\n# Instructions\n" + conversation.System
 		if files[i] != file {
 			t.Errorf("Step wrote the agent file\n%s\nwant\n%s", files[i], file)
