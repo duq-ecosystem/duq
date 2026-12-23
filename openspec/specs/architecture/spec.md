@@ -273,22 +273,6 @@ is an error of the tool SHALL still go to the model.
 - **WHEN** the runtime calls that tool through the MCP bridge during a step
 - **THEN** the step returns that error
 
-### Requirement: An unexpected frame ends a node's link
-
-The core SHALL end the stream of a node that sends a result of an unknown kind or for a request the core did not
-make, and the node SHALL end its stream when the core sends a frame of an unknown kind. Each SHALL report the frame
-as an error.
-
-#### Scenario: Pipeline: The core ends the stream on a result nobody asked for
-
-- **WHEN** a node sends a result whose request identifier the core did not send
-- **THEN** the stream ends with an error that names the identifier
-
-#### Scenario: Pipeline: The node ends the stream on an unknown frame
-
-- **WHEN** the core sends the node a frame of a kind the node does not know
-- **THEN** the node's stream ends with an error
-
 ### Requirement: A command of the core is a value given to the application
 
 The application SHALL know no command of the core by name. It SHALL take its commands as values of one interface
