@@ -11,5 +11,5 @@
 
 ## 3. Production
 
-- [ ] 3.1 On the production installation: after a restart of the core's container on the same version, the next
-  row of the table `events` has the `seq` that follows the last one before the restart
+- [x] 3.1 On the production installation: after a restart of the core's container on the same version, the next row of
+  the table `events` has the `seq` that follows the last one before the restart

@@ -29,6 +29,6 @@ the reason expected, then only the code that passes it and every earlier test is
 
 - [x] 3.1 Deploy, and verify on the production installation: `An answer that arrives at once leaves no
   send.failed`, `A long answer leaves one answer.part before its answer.delivered`
-- [ ] 3.1.1 Left of 3.1: `Second message waits for the first`, `Core restart runs the interrupted turn again`, both
-  unchanged by this change
+- [x] 3.1.1 `Second message waits for the first`, `Core restart runs the interrupted turn again`, both unchanged by
+  this change
 - [ ] 3.2 Archive the change: `openspec-archive-change`

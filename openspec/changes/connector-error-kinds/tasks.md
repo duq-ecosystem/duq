@@ -53,6 +53,8 @@
   before and after, in the table `Size` of the design
 - [x] 6.4 On the production installation: "Duq tells its owner that a restart ended a sign-in", "Duq tells
   its owner that a kill ended a sign-in"
-- [ ] 6.4.1 Left of 6.4: On the production installation: "Duq tells an address that is no MCP server and goes on",
-  "Duq tells its owner in its own words that a service refused the sign-in", "Duq tells its owner that a link nobody
-  used is no longer good", "A server with a key is connected"
+- [x] 6.4.1 Of "Duq tells an address that is no MCP server and goes on", on the production installation: the refusal
+  with its cause, and the message after it answered
+- [ ] 6.4.2 Left of 6.4: On the production installation: of the scenario of 6.4.1, `/connectors` not naming
+  `example-com`; "Duq tells its owner in its own words that a service refused the sign-in", "Duq tells its owner that
+  a link nobody used is no longer good", "A server with a key is connected"

@@ -5,11 +5,11 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 ## 1. Facts of production, read before the code that rests on them
 
-- [ ] 1.1 Claude: in the service `engine` of the production installation run the CLI by hand with `-p`,
-      `--output-format stream-json`, `--verbose`, `--include-partial-messages` and a one-word prompt, and read its
-      lines. Expected: a `stream_event` of `message_start` whose `message.usage` holds `input_tokens`,
-      `cache_creation_input_tokens` and `cache_read_input_tokens`, and one of `message_delta` whose `usage` holds
-      `output_tokens`. If either is absent, stop and report: task 6.2 has no source.
+- [x] 1.1 Claude: the CLI's stream carries the usage of each model call. The CLI was not run by hand on production, as
+      this task first asked; the fact is shown by 12.3 on `claude`: a turn with a tool is recorded with 69419 input
+      tokens and the `hello` after it with 69546, so the first is its last call alone. The CLI's recorded streams
+      (`internal/engine/claude/testdata`) hold the `message_start` with the three input counts and the `message_delta`
+      with `output_tokens`.
 - [x] 1.2 Antigravity: on production on `antigravity` ask Duq to list the connected servers, then send `hello`, and
       read `input_tokens` of the two `model.replied` events of the journal. Read on 22.12.2026: 88590, then 44565.
       The runtime adds up a prompt's model calls; what it reports of each is fact 3 of `design.md`, and task 7.8
@@ -17,7 +17,7 @@ the deleted code and is done when every test passes without it. Estimates of wor
 
 The task 1.3 is removed, for it cannot be done: it read `native` before the change, and the change is deployed.
 
-The fact of 1.1 is not yet observed on production; the code was written before it. Four code tasks rest
+The code was written before the fact of 1.1 was observed. Four code tasks rest
 on facts only production shows, and their tests show the adapter's logic against what a fake runtime is made to say,
 not the vendor's runtime: 6.2 (the Claude CLI's stream carries the usage of each model call, fact 1.1), 7.5 (the
 Antigravity runtime names a tool of Duq behind `mcp_duq_` and no other way), 7.6 (the Antigravity runtime takes
@@ -155,14 +155,14 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
 - [x] 12.1 Merge by a pull request with its checks green; the pipeline deploys `master`.
 - [x] 12.2 `Core answers through the native engine`, `Core answers through the Claude engine`, `Claude engine
       keeps its process between steps`, `The owner talks to Duq on the engine of a vendor's CLI as before`.
-- [ ] 12.2.1 Left of 12.2: `Native engine names the model of the configuration`; `Core answers through the Antigravity
-      engine`, its two messages answered by one process `agy`; and the scenarios of `Every engine adapter keeps one
-      contract`, `Every engine adapter bounds a call and names its failures` and `The model gets the context from the
-      journal` that are not `Pipeline:`.
+- [x] 12.2.1 `Core answers through the Antigravity engine`, its messages answered by one process `agy`.
+- [ ] 12.2.2 Left of 12.2: `Native engine names the model of the configuration`; and the scenarios of `Every engine
+      adapter keeps one contract`, `Every engine adapter bounds a call and names its failures` and `The model gets the
+      context from the journal` that are not `Pipeline:`.
 - [x] 12.3 `An answer after a tool holds only the answer` on each engine; `The context's size after a turn
       with a tool is the size of its last call` on `claude` and on `native`.
-- [ ] 12.3.1 Left of 12.3: `The context's size after a turn with a tool is the size of its last call` on
-      `antigravity`; compare with the numbers of 1.2.
+- [x] 12.3.1 `The context's size after a turn with a tool is the size of its last call` on `antigravity`: 23380
+      input tokens for the turn that listed the servers, below the 23543 of the `hello` after it.
       Antigravity, read on 22.12.2026 on 267ca8f8, Antigravity CLI 1.5.32: the recorded exchange of a turn with a
       tool (`internal/engine/antigravity/testdata/tool.jsonl`) holds a usage update of 2449, 66, 46942 after the
       first model call and of 4665, 191, 94284 after the second and in the answer; the journal's `model.replied` of
@@ -177,8 +177,8 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
       `connectors_list` at the bridge, the server named by the session request alone; the log of the service
       `engine` held no `tool rejected`. 7.5 and 7.6 stand.
 - [x] 12.5 `The running Claude CLI holds its own variables only`.
-- [ ] 12.5.1 Left of 12.5: `The running Antigravity runtime holds three variables`: read `/proc/<pid>/environ` of the
-      runtime in the service `engine` during a turn.
+- [x] 12.5.1 `The running Antigravity runtime holds three variables`: `/proc/<pid>/environ` of the running runtime in
+      the service `engine` held exactly the three.
 - [ ] 12.6 `Tool permission is rejected` and `Engine rejects a permission request`: ask Duq on `claude` and on
       `antigravity` to run a shell command; the owner is answered, no command runs.
 - [x] 12.7 `An unexpected exit of the Claude CLI is logged`.

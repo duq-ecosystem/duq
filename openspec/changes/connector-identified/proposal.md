@@ -113,6 +113,9 @@ are archived before this change.
 | `connector-sign-in` | `What connector-sign-in stores` | `signin-kept` |
 | `connector-sign-in` | `A store that fails in a sign-in is told as Duq's failure` | `signin-kept` |
 
+`A connector removed while it is used is told as not connected` is replaced whole by
+`A connector removed while it is used is no error of the core`: one of its scenarios goes with the reads it told of.
+
 Every other requirement is written from `openspec/specs/`. A scenario this change does not modify that says "the
 secret `connector/<name>`" or "`oauth/<name>`" means the secret of the connector `<name>`, kept under its identity.
 

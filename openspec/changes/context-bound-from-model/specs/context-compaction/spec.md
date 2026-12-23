@@ -18,6 +18,13 @@ context, and `RequestBytes`, the most of them one request carries; `Fits` SHALL 
   of 800 bytes fits, and one of 801
 - **THEN** the first fits and the second does not
 
+#### Scenario: Pipeline: An engine adapter measures a context against its one request
+- **GIVEN** the adapters `antigravity`, `claude` and `native`, and a model whose window is 1,000 tokens and whose
+  longest answer is 200
+- **WHEN** each is asked whether a context fits whose text, as the adapter sends it, the system text included for
+  `claude` and `native`, is its bound, and one byte more: for `antigravity` 191,589 bytes, for the two others 800
+- **THEN** each answers that the first fits and the second does not
+
 ## ADDED Requirements
 
 ### Requirement: The bound of a context is the runtime's or the model's
@@ -26,13 +33,6 @@ the model whole. The bound of `claude` and of `native` SHALL be the model's cont
 as the table of models states them in tokens, read as bytes: a token is at least one byte of text. Neither SHALL
 hold a bound of its own. `cmd/duq` SHALL read the measure once, at the core's start; a model with no window above
 its longest answer SHALL stop the core.
-
-#### Scenario: Pipeline: An engine adapter measures a context against its one request
-- **GIVEN** the adapters `antigravity`, `claude` and `native`, and a model whose window is 1,000 tokens and whose
-  longest answer is 200
-- **WHEN** each is asked whether a context fits whose text, as the adapter sends it, the system text included for
-  `claude` and `native`, is its bound, and one byte more: for `antigravity` 191,589 bytes, for the two others 800
-- **THEN** each answers that the first fits and the second does not
 
 #### Scenario: Pipeline: A model without a window stops the core
 - **GIVEN** a table of models that names the model `m` for the adapter `a` and states no window of `m`, and an

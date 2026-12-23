@@ -25,14 +25,15 @@
 - [x] 3.1 `AGENTS.md`: the rows of `internal/connectors` and `internal/connectors/manager`
 - [x] 3.2 `go build ./... && go vet ./...`, the linter, `go test -short -race -count=1 ./...` and
   `openspec validate --all --strict` pass
-- [ ] 3.3 The jobs `check`, `image` and `analysis` of the pull request are green
+- [x] 3.3 The jobs `check`, `image` and `analysis` of the pull request 330 are green
 
 ## 4. Production
 
 - [ ] 4.1 `A server keeps what a call told it for the next call`: verified on the production installation
 - [x] 4.2 Of `A server's tools are read again after a restart`: the core started again calls a `free` tool of
   `context7` and answers, on the production installation
-- [ ] 4.2.1 Left of 4.2: the same scenario: `/connectors` after the restart lists the tools with the one that is `free`
+- [x] 4.2.1 The rest of 4.2, the same scenario: `/connectors` after the restart lists the tools as `free`; seen on
+  `deepwiki`
 
 ## 5. The archive
 
