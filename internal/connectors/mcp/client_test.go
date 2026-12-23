@@ -200,13 +200,11 @@ func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 		}
 		at := connectors.Server{URL: "https://server.test/mcp", Transport: connectors.StreamableHTTP}
 		var handler http.Handler
-		switch s.Failure.Kind {
-		case connectors.Refused:
+		switch {
+		case s.Failure.Refused:
 			handler = protected(t, &authorization{}, true, listed...)
-		case connectors.Answered:
+		case s.Failure.Cause != nil:
 			handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) })
-		case connectors.Unreachable:
-			at.URL = "https://down.test/mcp"
 		default:
 			server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
 			for _, tool := range listed {
@@ -354,8 +352,8 @@ func TestPipelineAnEmbeddedResourceWithoutAResourceIsTheServersFailure(t *testin
 	got, failed, err := c.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}, "tool", json.RawMessage(`{}`))
 
 	want := "a tool's result holds a resource without its contents"
-	if err != nil || failed.Kind != connectors.Answered || failed.Cause == nil || failed.Cause.Error() != want {
-		t.Errorf("Call(%q) = %+v, %+v, %v; want a failure of the kind answered with the cause %q, nil", "tool", got, failed, err, want)
+	if err != nil || failed.Refused || failed.Cause == nil || failed.Cause.Error() != want {
+		t.Errorf("Call(%q) = %+v, %+v, %v; want a failure that is no refusal with the cause %q, nil", "tool", got, failed, err, want)
 	}
 }
 
@@ -368,8 +366,8 @@ func TestAResponsePastTheBoundIsTooLargeWithTheBound(t *testing.T) {
 	_, failed, err := c.Call(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}, "tool", json.RawMessage(`{}`))
 
 	want := "the answer is longer than the 1000 bytes Duq reads"
-	if err != nil || failed.Kind != connectors.Answered || !errors.Is(failed.Cause, connectors.TooLargeError{Limit: 1000}) || failed.Cause.Error() != want {
-		t.Errorf("Call() = %+v, %v; want a failure of the kind answered whose cause is %q, nil", failed, err, want)
+	if err != nil || failed.Refused || !errors.Is(failed.Cause, connectors.TooLargeError{Limit: 1000}) || failed.Cause.Error() != want {
+		t.Errorf("Call() = %+v, %v; want a failure that is no refusal whose cause is %q, nil", failed, err, want)
 	}
 }
 
@@ -385,8 +383,8 @@ func TestPipelineAnAnswerThatIsNotOneOfMCPIsTheServersFailure(t *testing.T) {
 
 	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/", Transport: "streamable-http"})
 
-	if err != nil || failed.Kind != connectors.Answered || failed.Cause == nil {
-		t.Errorf("Tools() of a page of HTML = %+v, %v; want a failure of the kind answered with its cause, nil", failed, err)
+	if err != nil || failed.Refused || failed.Cause == nil {
+		t.Errorf("Tools() of a page of HTML = %+v, %v; want a failure that is no refusal with its cause, nil", failed, err)
 	}
 }
 

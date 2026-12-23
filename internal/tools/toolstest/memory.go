@@ -14,7 +14,7 @@ import (
 // Handler runs one tool call on a Memory provider.
 type Handler func(ctx context.Context, arguments json.RawMessage) (tools.Result, error)
 
-// Call records one invocation of Provider.Call.
+// Call records one call of a tool a Memory offers.
 type Call struct {
 	Name      string
 	Arguments json.RawMessage
@@ -25,7 +25,7 @@ type entry struct {
 	run  Handler
 }
 
-// Memory is an in-memory tools.Provider that records every Call invocation.
+// Memory is an in-memory tools.Provider that records every call of a tool it offers.
 type Memory struct {
 	mu      sync.Mutex
 	entries []entry
@@ -54,7 +54,8 @@ func (m *Memory) Add(tool tools.Tool, run Handler) {
 	m.entries = append(m.entries, e)
 }
 
-// List returns copies of the registered tools in insertion order.
+// List returns copies of the registered tools in insertion order; the Call of each records the call and runs the
+// tool's handler.
 func (m *Memory) List(ctx context.Context) ([]tools.Tool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -65,30 +66,30 @@ func (m *Memory) List(ctx context.Context) ([]tools.Tool, error) {
 	for i, e := range m.entries {
 		out[i] = e.tool
 		out[i].InputSchema = bytes.Clone(e.tool.InputSchema)
+		out[i].Call = func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+			return m.call(ctx, e, arguments)
+		}
 	}
 	return out, nil
 }
 
-// Call records the invocation and runs the registered handler, or returns an IsError result if name is unknown.
+// Call runs the tool name as every provider of a function that lists does.
 func (m *Memory) Call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
+	return tools.ProviderFunc(m.List).Call(ctx, name, arguments)
+}
+
+// call records the call of the tool of e and runs its handler.
+func (m *Memory) call(ctx context.Context, e entry, arguments json.RawMessage) (tools.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err
 	}
 	m.mu.Lock()
-	m.calls = append(m.calls, Call{Name: name, Arguments: bytes.Clone(arguments)})
-	i := slices.IndexFunc(m.entries, func(cur entry) bool { return cur.tool.Name == name })
-	var run Handler
-	if i >= 0 {
-		run = m.entries[i].run
-	}
+	m.calls = append(m.calls, Call{Name: e.tool.Name, Arguments: bytes.Clone(arguments)})
 	m.mu.Unlock()
-	if i < 0 {
-		return tools.UnknownTool(name), nil
-	}
-	if run == nil {
+	if e.run == nil {
 		return tools.Result{}, nil
 	}
-	return run(ctx, bytes.Clone(arguments))
+	return e.run(ctx, bytes.Clone(arguments))
 }
 
 // Calls returns a copy of all recorded Call invocations in order.

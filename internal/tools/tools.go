@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -27,6 +28,8 @@ type Tool struct {
 	Deferred bool
 	// Group is the name of what the tool belongs to, such as its connector.
 	Group string
+	// Call runs the tool with the arguments. An error is a failure of the core, not of the tool.
+	Call func(ctx context.Context, arguments json.RawMessage) (Result, error)
 }
 
 // Schema returns the input schema of the tool, EmptySchema when it names none.
@@ -53,10 +56,32 @@ type Result struct {
 
 // Provider offers tools.
 type Provider interface {
-	// List returns the tools of the provider.
+	// List returns the tools of the provider, each with its Call.
 	List(ctx context.Context) ([]Tool, error)
-	// Call runs the tool with the arguments.
+	// Call runs the tool name with the arguments; a name the provider does not offer is UnknownTool.
 	Call(ctx context.Context, name string, arguments json.RawMessage) (Result, error)
+}
+
+// ProviderFunc is the provider of the function that lists its tools.
+type ProviderFunc func(ctx context.Context) ([]Tool, error)
+
+// List returns the tools the function lists.
+func (p ProviderFunc) List(ctx context.Context) ([]Tool, error) {
+	return p(ctx)
+}
+
+// Call runs the tool name among the tools the function lists at the call, by the tool's own Call: the one place a
+// name becomes a tool.
+func (p ProviderFunc) Call(ctx context.Context, name string, arguments json.RawMessage) (Result, error) {
+	list, err := p(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	i := slices.IndexFunc(list, func(t Tool) bool { return t.Name == name })
+	if i < 0 {
+		return UnknownTool(name), nil
+	}
+	return list[i].Call(ctx, arguments)
 }
 
 // UnknownTool is the result of a call of a tool the provider does not offer.

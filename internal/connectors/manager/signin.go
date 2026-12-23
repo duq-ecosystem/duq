@@ -197,7 +197,7 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first ch
 	switch {
 	case begun != nil:
 		return nil, on, false, nil, begun
-	case signedOut.Kind != 0 || err != nil && signing.Err() != nil:
+	case signedOut.Occurred() || err != nil && signing.Err() != nil:
 		return nil, on, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
 	}
 	return definitions, on, linked, nil, err

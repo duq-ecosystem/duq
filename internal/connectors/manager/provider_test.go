@@ -1,15 +1,16 @@
 package manager_test
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
-	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -94,7 +95,7 @@ func TestTheListHoldsWhatIsKeptWithoutTheToolsThatAreOff(t *testing.T) {
 		{Name: "b_x", Description: "Does x", InputSchema: json.RawMessage(`{"type":"object"}`), Deferred: true, Group: "b"},
 	}
 	for i := range list {
-		list[i].Card = nil
+		list[i].Card, list[i].Call = nil, nil
 	}
 	if !reflect.DeepEqual(list[6:], want) {
 		t.Errorf("List() after the managing tools = %+v; want %+v", list[6:], want)
@@ -151,12 +152,39 @@ func TestPipelineANameThatIsNoToolIsAnErrorResult(t *testing.T) {
 	}
 }
 
+// listsCounted is a store in memory that counts the lists it is asked for.
+type listsCounted struct {
+	*connectorstest.Store
+	lists *atomic.Int32
+}
+
+func (s listsCounted) List(ctx context.Context) ([]connectors.Listed, error) {
+	s.lists.Add(1)
+	return s.Store.List(ctx)
+}
+
+// Pipeline: A tool found once is called without being found again.
+func TestACallOfAToolOfAServerReadsTheConnectorsOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "z")
+	f.servers.Serve("https://a.test/mcp", connectorstest.Server{Tools: definitions("z")})
+	lists := &atomic.Int32{}
+
+	got, err := provider(t, f.built(t, listsCounted{f.store, lists}, f.secrets, 200, 16384)).Call(t.Context(), "a_z", json.RawMessage(`{}`))
+
+	if err != nil || got.IsError || lists.Load() != 1 {
+		t.Errorf("Call(%q, {}) = %+v, %v, after %d lists of the connectors; want the server's result, nil, after one list",
+			"a_z", got, err, lists.Load())
+	}
+}
+
 func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.keep(t, "a", connectors.Free, "z")
 	f.keep(t, "b", connectors.Free, "z")
-	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Kind: connectors.Answered, Cause: connectors.TooLargeError{Limit: 1000}}})
+	f.servers.Serve("https://b.test/mcp", connectorstest.Server{Failure: connectors.Failure{Cause: connectors.TooLargeError{Limit: 1000}}})
 	p := provider(t, f.manager)
 
 	failed, err := p.Call(t.Context(), "a_z", json.RawMessage(`{}`))
@@ -241,7 +269,7 @@ func TestAManagingToolRefusesAnArgumentItDoesNotTake(t *testing.T) {
 }
 
 // card returns the card, the frozen arguments and the refusal of a call of the tool name of p with the arguments.
-func card(t *testing.T, p *manager.Provider, name, arguments string) (string, json.RawMessage, string) {
+func card(t *testing.T, p tools.Provider, name, arguments string) (string, json.RawMessage, string) {
 	t.Helper()
 	list, err := p.List(t.Context())
 	if err != nil {

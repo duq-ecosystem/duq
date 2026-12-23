@@ -5,6 +5,7 @@ package connectorstest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -327,9 +328,12 @@ func setState(t *testing.T, s Stores, name string, st connectors.State, tools ..
 	}
 }
 
+// Down is the address of a server that cannot be reached: the servers of a contract reach none there.
+const Down = "https://down.test/mcp"
+
 // ServersContract runs the contract of the port connectors.Servers against what open returns, new for each case: the
 // servers, and where the server that serves s is reached. Of s, the contract sets the tools, the result of a call,
-// and the kind of the failure of a server that answers 401, answers with an error of its own or cannot be reached.
+// and the failure of a server that answers 401 or answers with an error of its own; no server is reached at Down.
 func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors.Servers, connectors.Server)) {
 	t.Helper()
 	listed := []connectors.Definition{
@@ -337,7 +341,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 		{Name: "b", Description: "Does b", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
 	asked := errors.New("the server did not do what it was asked")
-	signing := Server{Tools: listed, Failure: connectors.Failure{Kind: connectors.Refused, Cause: asked}}
+	signing := Server{Tools: listed, Failure: connectors.Failure{Refused: true, Cause: asked}}
 	scenarios := []struct {
 		name string
 		run  func(t *testing.T)
@@ -347,7 +351,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 
 			got, failed, err := servers.Tools(t.Context(), at)
 
-			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, listed) {
+			if err != nil || failed.Occurred() || !reflect.DeepEqual(got, listed) {
 				t.Errorf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
 			}
 		}},
@@ -356,20 +360,30 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 
 			got, failed, err := servers.Call(t.Context(), at, "b", json.RawMessage(`{"q":"w"}`))
 
-			if err != nil || failed.Kind != 0 || got != (tools.Result{Content: "found"}) {
+			if err != nil || failed.Occurred() || got != (tools.Result{Content: "found"}) {
 				t.Errorf("Call(b) = %+v, %+v, %v; want the result found, no failure, nil", got, failed, err)
 			}
 		}},
-		{name: "what_a_server_did_instead_is_a_failure_of_its_kind_with_a_cause_and_no_error", run: func(t *testing.T) {
-			for _, kind := range []connectors.Kind{connectors.Refused, connectors.Answered, connectors.Unreachable} {
-				servers, at := open(t, Server{Tools: listed, Failure: connectors.Failure{Kind: kind, Cause: asked}})
+		{name: "what_a_server_did_instead_is_a_failure_with_a_cause_and_no_error_refused_for_a_401_alone", run: func(t *testing.T) {
+			for _, c := range []struct {
+				name    string
+				failure connectors.Failure
+				address string
+			}{
+				{name: "answers 401", failure: connectors.Failure{Refused: true, Cause: asked}},
+				{name: "answers with an error of its own", failure: connectors.Failure{Cause: asked}},
+				{name: "cannot be reached", address: Down},
+			} {
+				servers, at := open(t, Server{Tools: listed, Failure: c.failure})
+				at.URL = cmp.Or(c.address, at.URL)
 
 				_, listing, err := servers.Tools(t.Context(), at)
 				_, calling, callErr := servers.Call(t.Context(), at, "b", json.RawMessage(`{}`))
 
-				if err != nil || callErr != nil || listing.Kind != kind || calling.Kind != kind || listing.Cause == nil || calling.Cause == nil {
-					t.Errorf("Tools(), Call(b) of a server of the kind %d = %+v, %v and %+v, %v; want failures of that kind with a cause, nil",
-						kind, listing, err, calling, callErr)
+				refused := c.failure.Refused
+				if err != nil || callErr != nil || listing.Refused != refused || calling.Refused != refused || listing.Cause == nil || calling.Cause == nil {
+					t.Errorf("Tools(), Call(b) of a server that %s = %+v, %v and %+v, %v; want failures with a cause, refused: %t, nil",
+						c.name, listing, err, calling, callErr, refused)
 				}
 			}
 		}},
@@ -397,7 +411,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 				return connectors.Authorization{Code: "code", State: state}, nil
 			})
 
-			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, listed) {
+			if err != nil || failed.Occurred() || !reflect.DeepEqual(got, listed) {
 				t.Errorf("SignIn() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
 			}
 			if u, err := url.Parse(link); err != nil || given == "" || u.Query().Get("state") != given {

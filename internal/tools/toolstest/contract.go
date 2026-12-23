@@ -25,6 +25,13 @@ func Contract(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 				t.Errorf("List() = %+v; want tools with unique non-empty names", list)
 			}
 		}},
+		{name: "every_listed_tool_carries_its_call", run: func(t *testing.T, _ tools.Provider, list []tools.Tool) {
+			for _, tool := range list {
+				if tool.Call == nil {
+					t.Errorf("List() offers %q without its Call; want every tool with one", tool.Name)
+				}
+			}
+		}},
 		{name: "calling_a_tool_not_offered_is_the_unknown_tools_result", run: func(t *testing.T, p tools.Provider, list []tools.Tool) {
 			const missing = "duq_unknown_tool"
 			if slices.ContainsFunc(list, func(tool tools.Tool) bool { return tool.Name == missing }) {

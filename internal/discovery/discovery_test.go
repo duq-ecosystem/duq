@@ -273,6 +273,26 @@ func TestACallOfAToolWithConsequencesBecomesItsPendingApproval(t *testing.T) {
 	}
 }
 
+// Pipeline: A tool found once is called without being found again.
+func TestACallThroughTheDiscoveryAndTheGateListsTheProviderOnce(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a"}, nil)
+	lists := 0
+	counted := tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
+		lists++
+		return mem.List(ctx)
+	})
+	p := discover(t, approval.NewGate(counted).ForTurn(func(approval.Pending) {}), limits)
+
+	res := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`)
+
+	if calls := mem.Calls(); res.IsError || len(calls) != 1 || lists != 1 {
+		t.Errorf("Call(tool_call, a_x) = %+v, called %+v after %d lists of the provider; want the tool called once after one list",
+			res, calls, lists)
+	}
+}
+
 func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
@@ -291,36 +311,18 @@ func TestPipelineArgumentsAreCheckedThroughTheWholeSchema(t *testing.T) {
 // requiresQ is the schema of a tool that requires the string q.
 const requiresQ = `{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`
 
-func TestPipelineAFoundToolCalledByItsOwnNameWithArgumentsThatDoNotFitCallsNothing(t *testing.T) {
+func TestPipelineADeferredToolCalledByItsOwnNameIsNotOfferedAndCallsNothing(t *testing.T) {
 	t.Parallel()
 	mem := toolstest.New()
 	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(requiresQ)}, nil)
 
-	res := call(t, discover(t, mem, limits), "a_x", `{"q":1}`)
-
-	if !res.IsError || !strings.HasPrefix(res.Content, "a_x: ") {
-		t.Errorf("Call(a_x, {q: 1}) = %+v; want an error that begins with a_x: ", res)
-	}
-	if calls := mem.Calls(); len(calls) != 0 {
-		t.Errorf("Call(a_x, {q: 1}) called the provider %+v; want no call", calls)
-	}
-}
-
-func TestPipelineAFoundToolCalledByItsOwnNameWithArgumentsThatFitRuns(t *testing.T) {
-	t.Parallel()
-	mem := toolstest.New()
-	mem.Add(tools.Tool{Name: "a_x", Deferred: true, Group: "a", InputSchema: json.RawMessage(requiresQ)},
-		func(context.Context, json.RawMessage) (tools.Result, error) {
-			return tools.Result{Content: "found"}, nil
-		})
-
 	res := call(t, discover(t, mem, limits), "a_x", `{"q":"w"}`)
 
-	if res != (tools.Result{Content: "found"}) {
-		t.Errorf("Call(a_x, {q: w}) = %+v; want the tool's own result", res)
+	if res != tools.UnknownTool("a_x") {
+		t.Errorf("Call(a_x, {q: w}) = %+v; want %+v", res, tools.UnknownTool("a_x"))
 	}
-	if calls, want := mem.Calls(), []toolstest.Call{{Name: "a_x", Arguments: json.RawMessage(`{"q":"w"}`)}}; !reflect.DeepEqual(calls, want) {
-		t.Errorf("Call(a_x, {q: w}) called the provider %+v; want %+v", calls, want)
+	if calls := mem.Calls(); len(calls) != 0 {
+		t.Errorf("Call(a_x, {q: w}) called the provider %+v; want no call", calls)
 	}
 }
 

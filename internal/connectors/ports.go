@@ -26,23 +26,17 @@ type Servers interface {
 	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, Failure, error)
 }
 
-// Kind is what a server did instead of what it was asked.
-type Kind int
-
-const (
-	// Refused is the kind of a server that refused Duq's key or sign-in: it answered with the status 401. It is the
-	// one kind a connector is signed in to again or removed for.
-	Refused Kind = iota + 1
-	// Answered is the kind of a server whose answer Duq cannot go on with.
-	Answered
-	// Unreachable is the kind of a server no answer of which reached Duq.
-	Unreachable
-)
-
-// Failure is what a server did instead of what it was asked, and its cause in words; the zero Failure is none.
+// Failure is what a server did instead of what it was asked, by its cause in words; the zero Failure is none.
 type Failure struct {
-	Kind  Kind
-	Cause error
+	// Refused reports that the server refused Duq's key or sign-in: it answered with the status 401. It is the one
+	// failure a connector is signed in to again or removed for; any other is an answer Duq cannot go on with, or none.
+	Refused bool
+	Cause   error
+}
+
+// Occurred reports whether f is a failure, which has a cause, and not none.
+func (f Failure) Occurred() bool {
+	return f.Cause != nil
 }
 
 // Registry is where a server is found by its name.

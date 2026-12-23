@@ -86,7 +86,7 @@ func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors
 	case err != nil:
 		return connectors.Failure{}, err
 	case s.Transport == connectors.SSE && s.OAuth != nil:
-		return connectors.Failure{Kind: connectors.Refused, Cause: connectors.ErrNoSignIn}, nil
+		return connectors.Failure{Refused: true, Cause: connectors.ErrNoSignIn}, nil
 	}
 	outside := &seen{base: c.transport}
 	var handler auth.OAuthHandler
@@ -135,32 +135,28 @@ type seen struct {
 	said atomic.Pointer[connectors.Failure]
 }
 
-// note notes that the outside did what the kind says for the cause; without a cause, the cause is the error the
-// session ends with, and the note replaces none that has one.
-func (s *seen) note(kind connectors.Kind, cause error) {
+// note notes that the outside ended the session for the cause, as a refusal or not; without a cause, the cause is the
+// error the session ends with, and the note replaces none that has one.
+func (s *seen) note(refused bool, cause error) {
 	if said := s.said.Load(); cause != nil || said == nil || said.Cause == nil {
-		s.said.Store(&connectors.Failure{Kind: kind, Cause: cause})
+		s.said.Store(&connectors.Failure{Refused: refused, Cause: cause})
 	}
 }
 
 func (s *seen) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := s.base.RoundTrip(req)
-	if err != nil {
-		s.note(connectors.Unreachable, nil)
-		return nil, err
-	}
-	s.note(connectors.Answered, nil)
-	return resp, nil
+	s.note(false, nil)
+	return resp, err
 }
 
 // ended returns what a session that ended with err ended as. A step of Duq's own that failed, and a session that
-// failed before any exchange with the outside, are Duq's error; any other is the failure noted. No kind is a default.
+// failed before any exchange with the outside, are Duq's error; any other is the failure noted.
 func (s *seen) ended(err error) (connectors.Failure, error) {
 	said := s.said.Load()
 	if _, ours := errors.AsType[own](err); err == nil || ours || said == nil {
 		return connectors.Failure{}, err
 	}
-	return connectors.Failure{Kind: said.Kind, Cause: cmp.Or(said.Cause, err)}, nil
+	return connectors.Failure{Refused: said.Refused, Cause: cmp.Or(said.Cause, err)}, nil
 }
 
 // headers is the http.RoundTripper of the server's HTTP client: it sets the server's headers on every request to the
@@ -178,7 +174,7 @@ type headers struct {
 func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != h.origin.Scheme || req.URL.Host != h.origin.Host {
 		err := fmt.Errorf("the server sent Duq to another address: %s", req.URL.Host)
-		h.seen.note(connectors.Answered, err)
+		h.seen.note(false, err)
 		return nil, err
 	}
 	req = req.Clone(req.Context())
@@ -190,7 +186,7 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized && !h.signs {
-		h.seen.note(connectors.Refused, errSignIn)
+		h.seen.note(true, errSignIn)
 	}
 	resp.Body = bounded{ReadCloser: connectors.Bounded(resp.Body, h.body), seen: h.seen}
 	return resp, nil
@@ -205,7 +201,7 @@ type bounded struct {
 func (b bounded) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if _, past := errors.AsType[connectors.TooLargeError](err); past {
-		b.seen.note(connectors.Answered, err)
+		b.seen.note(false, err)
 	}
 	return n, err
 }

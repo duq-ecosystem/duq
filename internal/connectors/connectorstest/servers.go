@@ -75,7 +75,7 @@ func (s *Servers) request(r Request) (Server, connectors.Failure) {
 	s.requests = append(s.requests, r)
 	server, ok := s.servers[r.Server.URL]
 	if !ok {
-		return Server{}, connectors.Failure{Kind: connectors.Unreachable, Cause: fmt.Errorf("no server at %s", r.Server.URL)}
+		return Server{}, connectors.Failure{Cause: fmt.Errorf("no server at %s", r.Server.URL)}
 	}
 	return server, connectors.Failure{}
 }
@@ -83,10 +83,10 @@ func (s *Servers) request(r Request) (Server, connectors.Failure) {
 // answer keeps the request r and returns the server at its address, or its failure, or the error of its renewal.
 func (s *Servers) answer(ctx context.Context, r Request) (Server, connectors.Failure, error) {
 	server, failed := s.request(r)
-	if failed.Kind == 0 {
+	if !failed.Occurred() {
 		failed = server.Failure
 	}
-	if failed.Kind != 0 {
+	if failed.Occurred() {
 		return Server{}, failed, nil
 	}
 	if server.Renews {
@@ -113,18 +113,18 @@ func (s *Servers) Call(ctx context.Context, srv connectors.Server, tool string, 
 // fetch returned, and keeps no grant.
 func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
 	if srv.Transport != connectors.StreamableHTTP {
-		return nil, connectors.Failure{Kind: connectors.Refused, Cause: connectors.ErrNoSignIn}, nil
+		return nil, connectors.Failure{Refused: true, Cause: connectors.ErrNoSignIn}, nil
 	}
 	server, failed := s.request(Request{Server: srv})
-	if failed.Kind == 0 {
+	if !failed.Occurred() {
 		failed = server.SignInFailure
 	}
 	switch {
-	case failed.Kind != 0:
+	case failed.Occurred():
 		return nil, failed, nil
 	case server.Stalls:
 		<-ctx.Done()
-		return nil, connectors.Failure{Kind: connectors.Unreachable, Cause: ctx.Err()}, nil
+		return nil, connectors.Failure{Cause: ctx.Err()}, nil
 	}
 	s.mu.Lock()
 	s.signIns++
@@ -132,9 +132,9 @@ func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch conne
 	s.mu.Unlock()
 	a, err := fetch(ctx, strings.TrimSuffix(srv.URL, "/")+"/authorize?state="+state, state)
 	if _, refused := errors.AsType[connectors.RefusalError](err); refused {
-		return nil, connectors.Failure{Kind: connectors.Answered, Cause: err}, nil
+		return nil, connectors.Failure{Cause: err}, nil
 	}
-	if err != nil || server.SignInEnd.Kind != 0 {
+	if err != nil || server.SignInEnd.Occurred() {
 		return nil, server.SignInEnd, err
 	}
 	grant, err := json.Marshal(map[string]string{"code": a.Code})

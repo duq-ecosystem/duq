@@ -319,7 +319,7 @@ func TestPipelineARefusalOfTheTokenEndpointIsGivenWithItsCodeAndDescription(t *t
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInEnd: connectors.Failure{Kind: connectors.Refused, Cause: connectors.RefusalError{
+		f.servers.Serve(signing, connectorstest.Server{Failure: refused, SignInEnd: connectors.Failure{Refused: true, Cause: connectors.RefusalError{
 			Code: "invalid_grant", Description: "Invalid code: this code has already been used",
 		}}})
 		if got, err := f.manager.Connect(t.Context(), signing); err != nil || got != asking {
@@ -1208,7 +1208,7 @@ type late struct {
 func (s late) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
 	<-ctx.Done()
 	_, err := fetch(ctx, srv.URL+"/authorize?state=1", "1")
-	return nil, connectors.Failure{Kind: connectors.Unreachable, Cause: err}, nil
+	return nil, connectors.Failure{Cause: err}, nil
 }
 
 // countedLinks is the store of connectors in memory that counts the links it was asked to keep.
