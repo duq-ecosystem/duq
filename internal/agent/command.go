@@ -9,36 +9,27 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command"
 )
 
-// commands runs the commands of the core, each when the runner reaches its turn in the journal's order.
-type commands struct {
-	log *slog.Logger
-	// commands are the commands of the core by name.
-	commands map[string]command.Command
-	channels map[string]channel.Channel
-	ledger   *ledger
-}
-
-// run is the step of the turn t of a command of the core: it runs the command with the words of the input, replying
-// to the address it was called from, then starts and finishes the turn in one append. An error of the command,
-// whatever it is, is logged and told to the owner and is no failure of the turn; the error run returns is the
-// journal's, or names a channel the core does not run or a command it does not have. A command the core's stop cut
-// short has ended ctx, in which the journal appends nothing: the next start runs the command again.
-func (cs *commands) run(ctx context.Context, t *turn) error {
+// command is the step of the turn t of a command of the core: it runs the command with the words of the input,
+// replying to the address it was called from, then starts and finishes the turn in one append. An error of the
+// command, whatever it is, is logged and told to the owner and is no failure of the turn; the error command returns is
+// the journal's, or names a channel the core does not run or a command it does not have. A command the core's stop
+// cut short has ended ctx, in which the journal appends nothing: the next start runs the command again.
+func (tr *turns) command(ctx context.Context, t *turn) error {
 	name := t.input.Command
-	ch, ok := cs.channels[t.input.Channel]
+	ch, ok := tr.channels[t.input.Channel]
 	if !ok {
 		return fmt.Errorf("turn %s names the channel %q, which the core does not run", t.origin, t.input.Channel)
 	}
-	c, ok := cs.commands[name]
+	c, ok := tr.commands[name]
 	if !ok {
 		return fmt.Errorf("turn %s names the command %q, which the core does not have", t.origin, name)
 	}
-	replyTo := func(ctx context.Context, r command.Reply) { reply(ctx, cs.log, ch, t.origin, t.input.Address, name, r) }
+	replyTo := func(ctx context.Context, r command.Reply) { reply(ctx, tr.log, ch, t.origin, t.input.Address, name, r) }
 	if err := c.Run(ctx, command.Call{ID: t.origin, Words: t.input.Words, Reply: replyTo}); err != nil {
-		cs.log.Error("command failed", "request_id", t.origin, "command", name, "error", err)
+		tr.log.Error("command failed", "request_id", t.origin, "command", name, "error", err)
 		replyTo(ctx, command.Reply{Text: "/" + name + " failed: " + err.Error()})
 	}
-	return cs.ledger.start(ctx, t, turnFinished.of(finishedData{}))
+	return tr.ledger.start(ctx, t, turnFinished.of(finishedData{}))
 }
 
 // reply sends r, a reply of the core, to the address in ch of the message or press origin: in a channel with choices,

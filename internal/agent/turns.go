@@ -9,6 +9,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -26,9 +27,10 @@ type turns struct {
 	// keepTurns is the number of latest turns a compaction leaves word for word.
 	keepTurns int
 	channels  map[string]channel.Channel
+	// commands are the commands of the core by name.
+	commands  map[string]command.Command
 	ledger    *ledger
 	approvals *approvals
-	commands  *commands
 }
 
 // advance runs the open turns in the order of the journal, one at a time: it runs and delivers a turn, until none is
@@ -55,7 +57,7 @@ func (tr *turns) advance(ctx context.Context) error {
 // on the engine.
 func (tr *turns) run(ctx context.Context, t *turn) error {
 	if t.input.Kind == kindCommand {
-		return tr.commands.run(ctx, t)
+		return tr.command(ctx, t)
 	}
 	return tr.step(ctx, t)
 }
@@ -98,7 +100,7 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	}
 	stopDrafts()
 	if failure != nil {
-		return tr.ledger.fail(ctx, t.seq, failure)
+		return tr.ledger.append(ctx, t.seq, turnFinished.of(finishedData{Error: failure.Error()}))
 	}
 	return tr.ledger.append(ctx, t.seq, records...)
 }
