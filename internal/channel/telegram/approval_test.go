@@ -14,6 +14,8 @@ import (
 // buttons are the Approve and Reject buttons of the card 7-1.
 const buttons = `{"inline_keyboard":[[{"text":"Approve","callback_data":"ap:7-1:1"},{"text":"Reject","callback_data":"ap:7-1:0"}]]}`
 
+// Pipeline: Telegram channel sends an approval card, receives the button callback and clears the buttons.
+// Pipeline: A card whose arguments fit shows them whole.
 func TestSendApprovalPostsOneCardWithInlineButtons(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -57,7 +59,9 @@ func TestPipelineACardWhoseArgumentsDoNotFitIsOneMessageThatSaysHowMuchIsNotShow
 		shown, left int
 	}{
 		{name: "cut_at_the_limit", description: "Writes a note", arguments: strings.Repeat(line+"\n", 40), shown: 32683, left: 7357},
+		// Pipeline: A cut of a card's arguments never falls inside a surrogate pair.
 		{name: "never_inside_a_surrogate_pair", description: "Writes a note", arguments: strings.Repeat("🗑", 20000), shown: 16341, left: 3659},
+		// Pipeline: A card whose description leaves no room shows no arguments.
 		{name: "no_room_beside_the_description", description: strings.Repeat("a", richLimit), arguments: `{"path":"old.md"}`, left: 17},
 	} {
 		t.Run(c.name, func(t *testing.T) {

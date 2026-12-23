@@ -95,6 +95,8 @@ jobs:
 
       # Pipeline: generated code is current
       # Pipeline: contract passes lint and compatibility
+      # Pipeline: The retired package of the engine service passes the message contract
+      # Pipeline: A change that breaks a message of the node's service fails the pipeline
       - name: Message contract
         run: |
           go tool -modfile=tools/deps/go.mod buf lint proto

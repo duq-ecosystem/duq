@@ -34,6 +34,7 @@ func body(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
 	return out
 }
 
+// Pipeline: Lookup of a connected node.
 func TestLookupOfAConnectedNode(t *testing.T) {
 	t.Parallel()
 	known := nodestest.New()
@@ -62,8 +63,11 @@ func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 		status int
 		error  string
 	}{
+		// Pipeline: Lookup with an invalid name.
 		{name: "invalid_name", node: "Alpha.1", ctx: t.Context(), status: http.StatusBadRequest, error: "invalid node name"},
+		// Pipeline: Lookup of an absent node.
 		{name: "absent", node: "beta", ctx: t.Context(), status: http.StatusNotFound, error: "node not found"},
+		// Pipeline: Lookup of a node that replies with an error.
 		{name: "remote_error", node: "gamma", ctx: t.Context(), status: http.StatusBadGateway, error: "node error: boom"},
 		{name: "request_ended", node: "alpha", ctx: ended, status: http.StatusInternalServerError, error: "node lookup failed"},
 	} {

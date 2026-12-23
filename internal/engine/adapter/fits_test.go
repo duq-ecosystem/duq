@@ -8,6 +8,7 @@ import (
 )
 
 // Pipeline: One rule compares an adapter's text with its bound.
+// Pipeline: An engine adapter measures a context against its one request.
 func TestAContextFitsUpToTheBytesTheWindowLeavesBesideTheLongestAnswer(t *testing.T) {
 	t.Parallel()
 	bounded := Adapter{Text: func(req engine.Request) int { return len(req.System) }, RequestBytes: Window.RequestBytes}

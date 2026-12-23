@@ -386,6 +386,7 @@ func TestALineWithTheDuckIsAProgramWithoutInput(t *testing.T) {
 	}
 }
 
+// Pipeline: The pairing on a terminal shows the link, the duck and the owner.
 func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -408,6 +409,7 @@ func TestWaitShowsTheLinkAndTheDuckThenTheReturnedLine(t *testing.T) {
 	}
 }
 
+// Pipeline: The line after Ctrl-C in the styled wait is a line of its own.
 func TestWaitInterruptedByCtrlCLeavesTheCursorOnALineOfItsOwn(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)

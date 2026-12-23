@@ -144,6 +144,7 @@ func TestPlainStepReturnsTheErrorOfItsCommand(t *testing.T) {
 	}
 }
 
+// Pipeline: The plain pairing prints the link as one line.
 func TestPlainLinkAndWaitPrintOneLineEach(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder

@@ -128,6 +128,7 @@ linters:
               desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
             - pkg: syscall$
               desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+        # Pipeline: The engine port names no driver
         engine:
           list-mode: strict
           files:
@@ -159,6 +160,9 @@ linters:
             - github.com/caarlos0/env/v11
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/environment$
+        # Pipeline: The engine command imports its port alone
+        # Pipeline: The command's packages use no library
+        # Pipeline: The import rules of the commands hold
         command-engine:
           list-mode: strict
           files:
@@ -262,6 +266,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/channel/channeltest$
             - github.com/duq-ecosystem/duq/internal/identity/identitytest$
           deny: *machine
+        # Pipeline: The import rules of the discovery hold
         discovery:
           list-mode: strict
           files:
@@ -283,6 +288,8 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine$
+        # Pipeline: The linter holds the imports of the channel packages
+        # Pipeline: A third-party import in a channel package without a platform fails the linter
         channel-adapter:
           list-mode: strict
           files:
@@ -300,6 +307,11 @@ linters:
           deny: *machine
         # Pipeline: The tests of the application import no adapter
         # Pipeline: pgx is refused outside the packages that keep state
+        # Pipeline: The linter refuses a client of a broker
+        # Pipeline: Only the application appends to the journal
+        # Pipeline: The application knows no sign-in
+        # Pipeline: The import rules of the application hold
+        # Pipeline: The application imports no library but errgroup
         agent:
           list-mode: strict
           files:
@@ -325,6 +337,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
+        # Pipeline: The ACP library is used by the Antigravity adapter only
+        # Pipeline: The Antigravity adapter uses no terminal library
+        # Pipeline: No engine adapter imports a pseudo-terminal library
         engine-antigravity:
           list-mode: strict
           files:
@@ -346,6 +361,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
             - github.com/modelcontextprotocol/go-sdk/mcp$
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+        # Pipeline: The linter holds the import rules of engine-claude
+        # Pipeline: The Claude adapter imports no pseudo-terminal library
         engine-claude:
           list-mode: strict
           files:
@@ -381,6 +398,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        # Pipeline: The linter holds the import rules of engine-native
+        # Pipeline: The native adapter imports no library of a provider
         engine-native:
           list-mode: strict
           files:
@@ -406,6 +425,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/antigravity$
             - github.com/duq-ecosystem/duq/internal/engine/claude$
             - github.com/duq-ecosystem/duq/internal/engine/native$
+        # Pipeline: The linter holds the import rules of engine-isolation
+        # Pipeline: The remote engine imports no adapter
         engine-remote:
           list-mode: strict
           files:
@@ -420,6 +441,7 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        # Pipeline: The linter holds the imports of the packages of node-link
         nodes-link:
           list-mode: strict
           files:
@@ -478,6 +500,8 @@ linters:
             - $gostd
             - github.com/jackc/pgx/v5
             - github.com/pressly/goose/v3
+        # Pipeline: The linter holds the imports of the Telegram adapter
+        # Pipeline: A channel adapter cannot import the identity
         channel-telegram:
           list-mode: strict
           files:
@@ -499,6 +523,7 @@ linters:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/channel/telegram$
+        # Pipeline: The import rules of the connectors hold
         connectors-manager:
           list-mode: strict
           files:
@@ -518,6 +543,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
+        # Pipeline: The import rules of the sign-in hold
         connectors-mcp:
           list-mode: strict
           files:
@@ -562,6 +588,7 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
         # Pipeline: The linter holds the imports of the packages of install
+        # Pipeline: The sign-in of an engine imports no retry library
         install:
           list-mode: strict
           files:
@@ -618,6 +645,10 @@ linters:
           allow:
             - $gostd
         # Pipeline: The Charm stack stays in the screen
+        # Pipeline: The linter holds the imports of the screen that draws a link
+        # Pipeline: The screen of a sign-in imports no engine adapter
+        # Pipeline: The Charm stack is used by the screen only
+        # Pipeline: The field's library is used by the screen only
         install-screen:
           list-mode: strict
           files:
@@ -636,6 +667,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - github.com/duq-ecosystem/duq/internal/install/screen/screentest$
         # Pipeline: The node's application reaches nothing of the machine
+        # Pipeline: The node's composition root imports nothing of the core
+        # Pipeline: The node's composition root starts no program
         duq-node:
           list-mode: strict
           files:
@@ -715,6 +748,8 @@ linters:
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
         # Pipeline: The core imports nothing of the installer
+        # Pipeline: The core's composition root names no channel adapter
+        # Pipeline: Only the composition root builds the application
         duq:
           list-mode: strict
           files:
@@ -987,21 +1022,25 @@ linters:
         only-connectors-mcp:
           files: ["!**/internal/connectors/mcp/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$, desc: *only}]
+        # Pipeline: The packages are imported by the composition root alone
         only-connectors-packages:
           files: ["!**/internal/connectors/packages/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/packages$, desc: *only}]
         only-child:
           files: ["!**/internal/child/*", "!**/internal/engine/process/*", "!**/internal/connectors/packages/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/child$, desc: *only}]
+        # Pipeline: No package but the composition root imports an adapter of the connectors
         only-connectors-postgres:
           files: ["!**/internal/connectors/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres$, desc: *only}]
+        # Pipeline: The import rule of the client of the hub holds
         only-connectors-hub:
           files: ["!**/internal/connectors/hub/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/hub$, desc: *only}]
         only-connectors-registry:
           files: ["!**/internal/connectors/registry/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/registry$, desc: *only}]
+        # Pipeline: The file of a sign-in is imported by the composition root only
         only-credentials-file:
           files: ["!**/internal/credentials/file/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/credentials/file$, desc: *only}]
@@ -1015,10 +1054,12 @@ linters:
         only-journal-postgres:
           files: ["!**/internal/journal/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/journal/postgres$, desc: *only}]
+        # Pipeline: The application cannot import the store of Postgres
         only-secrets-postgres:
           files: ["!**/internal/secrets/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres$, desc: *only}]
         # Pipeline: The tests named in a row still import what the row names
+        # Pipeline: The import rules of the gate hold
         only-approval:
           files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
@@ -1026,12 +1067,14 @@ linters:
         only-provision:
           files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/provision$, desc: *only}]
+        # Pipeline: The link is imported by the core's composition root alone
         only-nodes-link:
           files: ["!**/internal/nodes/link/*", "!**/cmd/duq/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/link$, desc: *only}]
         only-node:
           files: ["!**/internal/node/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/node$, desc: *only}]
+        # Pipeline: The node's application cannot import its side of the machine
         only-node-host:
           files: ["!**/internal/node/host/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/node/host$, desc: *only}]
@@ -1039,6 +1082,7 @@ linters:
           files: ["!**/internal/programs/*", "!**/internal/api/*", "!**/internal/install/*", "!**/internal/install/compose/*", "!**/internal/node/host/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/programs$, desc: *only}]
         # Pipeline: A package of doubles is not imported by a program
+        # Pipeline: Working code that imports the channel in memory fails the linter
         only-channel-channeltest:
           files: ["!$test", "!**/test/**", "!**/internal/channel/channeltest/*"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/channeltest$, desc: *only}]
@@ -1048,6 +1092,7 @@ linters:
         only-connectors-connectorstest:
           files: ["!$test", "!**/test/**", "!**/internal/connectors/connectorstest/*"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/connectorstest$, desc: *only}]
+        # Pipeline: The engine's doubles are imported by tests only
         only-engine-enginetest:
           files: ["!$test", "!**/test/**", "!**/internal/engine/enginetest/*"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/enginetest$, desc: *only}]
@@ -1076,15 +1121,18 @@ linters:
         only-toolschema:
           files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
+        # Pipeline: Only the registry imports the Telegram adapter
         only-channel-telegram:
           files: ["!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/telegram$, desc: *only}]
         only-channel-adapter:
           files: ["!**/internal/channel/adapter/*", "!**/internal/channel/telegram/*", "!**/internal/channel/registry/*", "!**/internal/install/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/adapter$, desc: *only}]
+        # Pipeline: An engine adapter is imported by the registry only
         only-engine-native:
           files: ["!**/internal/engine/native/*", "!**/internal/engine/registry/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/native$, desc: *only}]
+        # Pipeline: The Claude adapter is imported by the registry only
         only-engine-claude:
           files: ["!**/internal/engine/claude/*", "!**/internal/engine/registry/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/claude$, desc: *only}]
@@ -1098,6 +1146,7 @@ linters:
         only-engine-process:
           files: ["!**/internal/engine/process/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/processtest/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/process$, desc: *only}]
+        # Pipeline: What every adapter shares of a step is imported by the adapters only
         only-engine-step:
           files: ["!**/internal/engine/step/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/step$, desc: *only}]
@@ -1105,6 +1154,7 @@ linters:
           files: ["!**/internal/engine/mcpbridge/*", "!**/internal/engine/process/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge$, desc: *only}]
         # Pipeline: The application cannot import what an adapter declares
+        # Pipeline: The application does not import the adapters' declaration
         only-engine-adapter:
           files: ["!**/internal/engine/adapter/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/internal/engine/registry/*", "!**/internal/engine/enginetest/*", "!**/internal/credentials/file/*", "!**/internal/credentials/store/*", "!**/internal/install/*", "!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/adapter$, desc: *only}]

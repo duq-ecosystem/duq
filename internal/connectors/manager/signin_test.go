@@ -251,6 +251,7 @@ func TestPipelineAFailureOfTheServerIsQuotedInTheNotice(t *testing.T) {
 	})
 }
 
+// Pipeline: The text of a connection names the tools on one line.
 func TestPipelineTheNamesOfASignedInServerAreQuotedInTheNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

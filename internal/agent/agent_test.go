@@ -388,6 +388,7 @@ func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 // Pipeline: A repeated origin is kept once by the ledger.
 // Pipeline: A command the core does not own enters the journal.
 // Pipeline: The data of a message's input holds its keys.
+// Pipeline: The input of the owner names the owner.
 func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -991,6 +992,8 @@ func TestAMessageThatIsNotKeptGetsItsFixedReply(t *testing.T) {
 			want: "send 41: " + stranger,
 		},
 		{
+			// Pipeline: A stranger's engine command gets the stranger's reply.
+			// Pipeline: A stranger connects nothing.
 			name: "a_strangers_command_of_the_core",
 			m:    channel.Inbound{ID: "7", Sender: "41", Address: "41", Text: "/probe one", Command: "probe", Words: []string{"one"}},
 			want: "send 41: " + stranger,

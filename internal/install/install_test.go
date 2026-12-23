@@ -16,6 +16,10 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install"
 )
 
+// Pipeline: The channel menu offers the adapters that implement the pairing.
+// Pipeline: The channel is the first question.
+// Pipeline: The answer is the default channel.
+// Pipeline: The installer is given the adapters as values.
 func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -80,6 +84,7 @@ func TestTheCredentialIsHandedOnTheStandardInputAndWrittenNowhere(t *testing.T) 
 	}
 }
 
+// Pipeline: The credential of the chosen channel is asked with its own question.
 func TestTheCredentialIsAskedUntilTheChannelAcceptsIt(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -192,14 +197,19 @@ func TestAnInstallationWithoutAnOwnerPairsOneAndClosesWithTheChannelsLine(t *tes
 	}
 }
 
+// Pipeline: A run that pairs no one closes without the channel's line.
 func TestAPairedInstallationPairsNoOne(t *testing.T) {
 	t.Parallel()
-	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
+	var out strings.Builder
+	o, s := installer(t, installation(provider), nil, "", &out)
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
 	if slices.Contains(s.calls, call{kind: "dialogue", args: "duq pair"}) {
 		t.Errorf("Run of a paired installation ran %v; want no dialogue duq pair", s.calls)
+	}
+	if !strings.HasSuffix(out.String(), "Duq is installed.\n") {
+		t.Errorf("Run of a paired installation printed %q; want nothing after Duq is installed.", out.String())
 	}
 }
 

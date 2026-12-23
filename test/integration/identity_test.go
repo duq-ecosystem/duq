@@ -17,6 +17,7 @@ func TestTheIdentityInPostgresKeepsTheContract(t *testing.T) {
 	})
 }
 
+// Pipeline: The database refuses a second owner.
 func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)

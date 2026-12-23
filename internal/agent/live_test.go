@@ -60,6 +60,7 @@ func TestPipelineTheFirstDraftIsTheThinking(t *testing.T) {
 	})
 }
 
+// Pipeline: The draft of a turn is named by the turn.
 func TestTheDraftShowsTheThinkingBesideWhatMayBeShown(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -88,6 +89,7 @@ func TestTheDraftShowsTheThinkingBesideWhatMayBeShown(t *testing.T) {
 	})
 }
 
+// Pipeline: A report during a slow draft does not block the engine.
 func TestPipelineOnlyTheLatestStateFollowsASlowDraft(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -193,6 +195,7 @@ func TestPipelineADraftOnItsWayEndsWhenTheModelCallReturns(t *testing.T) {
 	})
 }
 
+// Pipeline: The beginning of the marker is held back.
 func TestPipelineTheDraftNeverShowsTheMarker(t *testing.T) {
 	t.Parallel()
 	for answer, want := range map[string]string{
@@ -226,4 +229,24 @@ func TestPipelineTheDraftNeverShowsTheMarker(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestPipelineAChannelWithoutDraftsGetsTheAnswerAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Approvals())
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if req.Watch != nil {
+				req.Watch(written("Plan", "Hello"))
+			}
+			return enginetest.Answer("Hello")(ctx, req)
+		})
+
+		serve(t, p, ch, message("7", "hello"))
+
+		if got, want := ch.Calls(), []string{"send 4242: Hello"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+	})
 }
