@@ -878,6 +878,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/install/compose$
             - github.com/duq-ecosystem/duq/internal/install/screen$
+            - github.com/duq-ecosystem/duq/internal/isolated$
+            - github.com/duq-ecosystem/duq/internal/isolated/httpapi$
+            - github.com/duq-ecosystem/duq/internal/isolated/postgres$
             - github.com/duq-ecosystem/duq/internal/provision$
             - github.com/duq-ecosystem/duq/internal/journal$
             - github.com/duq-ecosystem/duq/internal/journal/postgres$
@@ -1091,6 +1094,9 @@ linters:
             - "!**/internal/channel/adapter/*.go"
             - "!**/internal/version/*.go"
             - "!**/internal/client/*.go"
+            - "!**/internal/isolated/*.go"
+            - "!**/internal/isolated/postgres/*.go"
+            - "!**/internal/isolated/httpapi/*.go"
             - "!**/internal/webapp/*.go"
             - "!**/cmd/duq/*.go"
             - "!**/cmd/duq-node/*.go"
@@ -1123,9 +1129,52 @@ linters:
             - $gostd
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/webapp$
+        isolated:
+          list-mode: strict
+          files:
+            - "**/internal/isolated/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/isolated$
+          deny: *machine
+        isolated-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/isolated/postgres/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/isolated$
+            - github.com/jackc/pgx/v5
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/isolated/postgres$
+        isolated-httpapi:
+          list-mode: strict
+          files:
+            - "**/internal/isolated/httpapi/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/isolated$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/isolated/httpapi$
         only-api:
           files: ["!**/internal/api/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/api$, desc: &only "a package is imported only by the packages its row of AGENTS.md names, in tests too (A-3)"}]
+        only-isolated:
+          files: ["!**/internal/isolated/*", "!**/internal/isolated/postgres/*", "!**/internal/isolated/httpapi/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/isolated$, desc: *only}]
+        only-isolated-postgres:
+          files: ["!**/internal/isolated/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/isolated/postgres$, desc: *only}]
+        only-isolated-httpapi:
+          files: ["!**/internal/isolated/httpapi/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/isolated/httpapi$, desc: *only}]
         only-pairing:
           files: ["!**/internal/pairing/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/pairing$, desc: *only}]
