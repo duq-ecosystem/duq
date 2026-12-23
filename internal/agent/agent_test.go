@@ -389,6 +389,7 @@ func TestPipelineAnInputOfAnUnknownKindIsRefused(t *testing.T) {
 // Pipeline: A command the core does not own enters the journal.
 // Pipeline: The data of a message's input holds its keys.
 // Pipeline: The input of the owner names the owner.
+// Pipeline: An ordinary message leaves no fault.noted and no failure origin.
 func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -679,7 +680,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 	})
 }
 
-func TestPipelineNoModelCallAndNoSendFollowAFailedSend(t *testing.T) {
+func TestPipelineTheCoreItselfSendsNothingAgainAfterAFailedSend(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
@@ -728,6 +729,7 @@ func TestPipelineATurnFailedTextThatCannotBeSentClosesItsTurn(t *testing.T) {
 	})
 }
 
+// Pipeline: An untold send.failed in an existing journal wakes the model on start.
 func TestPipelineAJournalThatHoldsAnswerUndeliveredAndSendFailedIsReadAtTheStart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

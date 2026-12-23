@@ -88,6 +88,7 @@ func scenarios(c channel.Channel) []scenario {
 		cases = append(cases, scenario{name: "Menu_the_commands_set_are_all_the_platform_offers_and_none_leaves_it_none", run: menu})
 	}
 	if _, ok := c.(channel.Recovery); ok {
+		// Pipeline: The channel Recovery contract signals once after a failed poll.
 		cases = append(cases, scenario{name: "Recovery_a_poll_after_a_failed_poll_signals_once_and_not_after_two_successes", run: recovery})
 	}
 	return cases

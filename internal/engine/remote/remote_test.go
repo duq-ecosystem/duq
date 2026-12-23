@@ -864,6 +864,7 @@ func TestPipelineDelayedServiceWaitBounds(t *testing.T) {
 	}
 }
 
+// Pipeline: Context cancellation while waiting returns the context error without calling Waiting.
 func TestPipelineContextCancellationWhileWaitingReturnsContextErrorWithoutCallingWaiting(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -898,6 +899,7 @@ func TestPipelineContextCancellationWhileWaitingReturnsContextErrorWithoutCallin
 }
 
 // Pipeline: Default and cheap levels execute concurrently over EngineService.
+// Pipeline: Remote engine client routes calls by level.
 func TestPipelineDefaultAndCheapExecuteConcurrently(t *testing.T) {
 	t.Parallel()
 	defStarted := make(chan struct{})

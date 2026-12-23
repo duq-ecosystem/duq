@@ -53,57 +53,40 @@ func normalize(s string) string {
 }
 
 func checkSpecs(fsys fs.FS) ([]scenario, []duplicate, error) {
+	changes, err := completedChanges(fsys)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var changeDeltaFiles [][]string
+	removed := make(map[string]struct{})
+	for _, change := range changes {
+		deltaFiles, err := fs.Glob(fsys, "openspec/changes/"+change+"/specs/*/spec.md")
+		if err != nil {
+			return nil, nil, fmt.Errorf("glob change %s specs: %w", change, err)
+		}
+		slices.Sort(deltaFiles)
+		changeDeltaFiles = append(changeDeltaFiles, deltaFiles)
+		if err := collectRemoved(fsys, deltaFiles, removed); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	specFiles, err := fs.Glob(fsys, "openspec/specs/*/spec.md")
 	if err != nil {
 		return nil, nil, fmt.Errorf("glob specs: %w", err)
 	}
 	slices.Sort(specFiles)
 
-	seen := make(map[string]scenario)
 	var pipeline []scenario
 	var duplicates []duplicate
 
-	for _, file := range specFiles {
-		data, err := fs.ReadFile(fsys, file)
-		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", file, err)
-		}
-		sc := bufio.NewScanner(bytes.NewReader(data))
-		lineNo := 0
-		for sc.Scan() {
-			lineNo++
-			m := scenarioRe.FindStringSubmatch(strings.TrimSpace(sc.Text()))
-			if m == nil {
-				continue
-			}
-			raw := strings.TrimSpace(m[1])
-			title := raw
-			isPipeline := false
-			if pm := pipelinePrefRe.FindStringSubmatch(raw); pm != nil {
-				title = strings.TrimSpace(pm[1])
-				isPipeline = true
-			}
-			cur := scenario{
-				title: title,
-				norm:  normalize(title),
-				file:  file,
-				line:  lineNo,
-			}
-			if prev, ok := seen[cur.norm]; ok {
-				duplicates = append(duplicates, duplicate{
-					title:  cur.title,
-					first:  prev,
-					second: cur,
-				})
-			} else {
-				seen[cur.norm] = cur
-			}
-			if isPipeline {
-				pipeline = append(pipeline, cur)
-			}
-		}
-		if err := sc.Err(); err != nil {
-			return nil, nil, fmt.Errorf("scan %s: %w", file, err)
+	if err := scanSpecGroup(fsys, specFiles, removed, &pipeline, &duplicates); err != nil {
+		return nil, nil, err
+	}
+	for _, deltaFiles := range changeDeltaFiles {
+		if err := scanSpecGroup(fsys, deltaFiles, nil, &pipeline, &duplicates); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -121,6 +104,136 @@ func checkSpecs(fsys fs.FS) ([]scenario, []duplicate, error) {
 	return unheld, duplicates, nil
 }
 
+func collectRemoved(fsys fs.FS, files []string, removed map[string]struct{}) error {
+	for _, file := range files {
+		data, err := fs.ReadFile(fsys, file)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", file, err)
+		}
+		capName := filepath.Base(filepath.Dir(file))
+		inRemoved := false
+		sc := bufio.NewScanner(bytes.NewReader(data))
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if strings.HasPrefix(line, "## ") {
+				inRemoved = line == "## REMOVED Requirements"
+				continue
+			}
+			if inRemoved && strings.HasPrefix(line, "### Requirement: ") {
+				req := strings.TrimSpace(strings.TrimPrefix(line, "### Requirement: "))
+				removed[capName+"\x00"+req] = struct{}{}
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return fmt.Errorf("scan %s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+func scanSpecGroup(fsys fs.FS, files []string, removed map[string]struct{}, pipeline *[]scenario, duplicates *[]duplicate) error {
+	seen := make(map[string]scenario)
+	for _, file := range files {
+		data, err := fs.ReadFile(fsys, file)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", file, err)
+		}
+		capName := filepath.Base(filepath.Dir(file))
+		curReq := ""
+		sc := bufio.NewScanner(bytes.NewReader(data))
+		lineNo := 0
+		for sc.Scan() {
+			lineNo++
+			trimmed := strings.TrimSpace(sc.Text())
+			if strings.HasPrefix(trimmed, "### Requirement: ") {
+				curReq = strings.TrimSpace(strings.TrimPrefix(trimmed, "### Requirement: "))
+				continue
+			}
+			m := scenarioRe.FindStringSubmatch(trimmed)
+			if m == nil {
+				continue
+			}
+			raw := strings.TrimSpace(m[1])
+			title := raw
+			isPipeline := false
+			if pm := pipelinePrefRe.FindStringSubmatch(raw); pm != nil {
+				title = strings.TrimSpace(pm[1])
+				isPipeline = true
+			}
+			cur := scenario{
+				title: title,
+				norm:  normalize(title),
+				file:  file,
+				line:  lineNo,
+			}
+			if prev, ok := seen[cur.norm]; ok {
+				*duplicates = append(*duplicates, duplicate{
+					title:  cur.title,
+					first:  prev,
+					second: cur,
+				})
+			} else {
+				seen[cur.norm] = cur
+			}
+			if isPipeline {
+				if _, skip := removed[capName+"\x00"+curReq]; !skip {
+					*pipeline = append(*pipeline, cur)
+				}
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return fmt.Errorf("scan %s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+func completedChanges(fsys fs.FS) ([]string, error) {
+	taskFiles, err := fs.Glob(fsys, "openspec/changes/*/tasks.md")
+	if err != nil {
+		return nil, fmt.Errorf("glob change tasks: %w", err)
+	}
+	slices.Sort(taskFiles)
+
+	var changes []string
+	for _, path := range taskFiles {
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+		if codeTasksDone(data) {
+			parts := strings.Split(path, "/")
+			if len(parts) >= 3 && parts[2] != "archive" {
+				changes = append(changes, parts[2])
+			}
+		}
+	}
+	return changes, nil
+}
+
+func codeTasksDone(data []byte) bool {
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	inProd := false
+	done := 0
+	openCode := 0
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "## ") {
+			inProd = strings.HasPrefix(line, "## Production")
+			continue
+		}
+		if inProd {
+			continue
+		}
+		if strings.HasPrefix(line, "- [x]") || strings.HasPrefix(line, "- [X]") {
+			done++
+		} else if strings.HasPrefix(line, "- [ ]") {
+			openCode++
+		}
+	}
+	return done > 0 && openCode == 0
+}
+
 func collectHeld(fsys fs.FS) (map[string]struct{}, error) {
 	held := make(map[string]struct{})
 
@@ -129,8 +242,8 @@ func collectHeld(fsys fs.FS) (map[string]struct{}, error) {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules", "vendor":
+			if (d.Name() != "." && strings.HasPrefix(d.Name(), ".")) ||
+				d.Name() == "node_modules" || d.Name() == "vendor" {
 				return fs.SkipDir
 			}
 			return nil
@@ -314,5 +427,46 @@ func TestCheckSpecs_DuplicateNamedWithBothFilesAndLines(t *testing.T) {
 	if got.first.file != "openspec/specs/alpha/spec.md" || got.first.line != 2 ||
 		got.second.file != "openspec/specs/beta/spec.md" || got.second.line != 4 {
 		t.Errorf("checkSpecs duplicates[0] = %+v, want alpha:2 and beta:4", got)
+	}
+}
+
+func TestCheckSpecs_CompletedChanges(t *testing.T) {
+	t.Parallel()
+
+	fsys := fstest.MapFS{
+		"openspec/specs/sample/spec.md": &fstest.MapFile{
+			Data: []byte("### Requirement: Old rule\n#### Scenario: Pipeline: Removed old scenario\n"),
+		},
+		"openspec/changes/done-change/tasks.md": &fstest.MapFile{
+			Data: []byte("- [x] code task\n"),
+		},
+		"openspec/changes/done-change/specs/sample/spec.md": &fstest.MapFile{
+			Data: []byte("## ADDED Requirements\n#### Scenario: Pipeline: Done change unheld\n\n## REMOVED Requirements\n### Requirement: Old rule\n"),
+		},
+		"openspec/changes/open-change/tasks.md": &fstest.MapFile{
+			Data: []byte("- [x] first\n- [ ] second\n"),
+		},
+		"openspec/changes/open-change/specs/sample/spec.md": &fstest.MapFile{
+			Data: []byte("#### Scenario: Pipeline: Open change ignored\n"),
+		},
+		"openspec/changes/prod-pending/tasks.md": &fstest.MapFile{
+			Data: []byte("- [x] code task\n\n## Production verification\n\n- [ ] prod check\n"),
+		},
+		"openspec/changes/prod-pending/specs/sample/spec.md": &fstest.MapFile{
+			Data: []byte("#### Scenario: Pipeline: Prod pending still checked\n"),
+		},
+	}
+
+	unheld, duplicates, err := checkSpecs(fsys)
+	if err != nil {
+		t.Fatalf("checkSpecs: %v", err)
+	}
+	if len(duplicates) != 0 {
+		t.Errorf("checkSpecs duplicates = %v, want empty", duplicates)
+	}
+	if len(unheld) != 2 ||
+		unheld[0].title != "Done change unheld" ||
+		unheld[1].title != "Prod pending still checked" {
+		t.Errorf("checkSpecs unheld = %+v, want Done change unheld and Prod pending still checked", unheld)
 	}
 }

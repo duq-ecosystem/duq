@@ -115,6 +115,7 @@ func TestASwitchFromAnUnknownEngineInEnvIsRefused(t *testing.T) {
 }
 
 // Pipeline: A switch whose stack did not start goes on when it is run again.
+// Pipeline: A switch whose stack fails to start leaves .env unchanged and restarts the old engine.
 func TestASwitchWhoseStackFailsToStartLeavesEnvUnchangedAndRestartsTheOldEngine(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
@@ -175,6 +176,7 @@ func TestASwitchFromNoRuntimeToRuntimeRollsBackByRemovingEngineService(t *testin
 	}
 }
 
+// Pipeline: A rollback start error is joined to the first error.
 func TestARollbackStartErrorIsJoinedToTheFirstError(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")

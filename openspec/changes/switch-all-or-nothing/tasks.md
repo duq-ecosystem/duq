@@ -12,3 +12,13 @@
   switches; update `internal/command/enginecommand/enginecommand_test.go`.
 - [x] 6. Run `go test -short -race -count=1 ./...`, `test/compose` switch test, `golangci-lint run`, and
   `openspec validate --all --strict`.
+
+## Production verification
+
+- [ ] The switched engine is kept in the configuration alone
+- [ ] An unknown engine is refused in the chat
+- [ ] A switch without the program that switches is refused in plain words
+- [ ] A switch to another engine and back needs no sign-in
+- [ ] A switch to the engine that runs starts nothing anew
+- [ ] A command sent during a turn answers after the turn
+- [ ] A command cut short by a restart is answered after it

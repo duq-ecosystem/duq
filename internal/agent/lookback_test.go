@@ -112,6 +112,7 @@ func TestTheJournalToolTellsAJoinedMessageFromAnOpenOne(t *testing.T) {
 	})
 }
 
+// Pipeline: Recent turns are listed newest first with pagination.
 func TestPipelineLookbackListsNewestFirstAndPaginates(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -181,6 +182,7 @@ func TestPipelineLookbackListsNewestFirstAndPaginates(t *testing.T) {
 	}
 }
 
+// Pipeline: Turns are filtered by timestamp.
 func TestPipelineLookbackFiltersByUntil(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -212,6 +214,7 @@ func TestPipelineLookbackFiltersByUntil(t *testing.T) {
 	}
 }
 
+// Pipeline: Failed turns are filtered across pages.
 func TestPipelineLookbackFiltersFailedAcrossPages(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -273,6 +276,7 @@ func TestPipelineLookbackFiltersFailedAcrossPages(t *testing.T) {
 	}
 }
 
+// Pipeline: Every failure kind is recognised by failureOf.
 func TestPipelineFailureOfCoversEveryFailureRow(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -388,6 +392,8 @@ func TestPipelineFailureOfCoversEveryFailureRow(t *testing.T) {
 	}
 }
 
+// Pipeline: Summary fields are cut at 200 runes.
+// Pipeline: Turn outcomes match turn state.
 func TestPipelineLookbackSummaryTruncationAndOutcomes(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -490,6 +496,8 @@ func TestPipelineLookbackSummaryTruncationAndOutcomes(t *testing.T) {
 	}
 }
 
+// Pipeline: Single turn inspection returns all events stripped of private fields.
+// Pipeline: Long strings in single-turn events are cut at the text limit.
 func TestPipelineLookbackSingleTurnStripsPrivateFieldsAndCutsText(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -532,6 +540,7 @@ func TestPipelineLookbackSingleTurnStripsPrivateFieldsAndCutsText(t *testing.T) 
 	}
 }
 
+// Pipeline: Oversized results are cut at a whole rune within the result limit.
 func TestPipelineLookbackResultLimitCutsAtWholeRune(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -559,6 +568,8 @@ func TestPipelineLookbackResultLimitCutsAtWholeRune(t *testing.T) {
 	}
 }
 
+// Pipeline: Unknown turn or non-turn seq returns an error result.
+// Pipeline: Invalid or conflicting arguments return an error result.
 func TestPipelineLookbackUnknownTurnAndBadArguments(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -599,6 +610,7 @@ func TestPipelineLookbackUnknownTurnAndBadArguments(t *testing.T) {
 	}
 }
 
+// Pipeline: Events containing null-byte escapes round-trip through Turns.
 func TestPipelineLookbackNullByteEscapeRoundTrip(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
