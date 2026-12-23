@@ -36,7 +36,7 @@ directory, readable by its owner only, and not in the database. `duq login` for 
 #### Scenario: Pipeline: The sign-in of a runtime needs no database
 - **GIVEN** `DUQ_ENGINE=claude` with its runtime's variables, and neither `DUQ_POSTGRES_DSN` nor `DUQ_STORE_KEY`
 - **WHEN** `duq login --status` runs with an empty engine directory
-- **THEN** it exits with 1 and prints nothing to standard error
+- **THEN** it exits with 3 and prints nothing to standard error
 
 ### Requirement: A vendor's runtime runs in its own container, verified on the stack
 For an engine whose adapter starts a vendor's program, the stack SHALL run `duq engine` as the service `engine`,

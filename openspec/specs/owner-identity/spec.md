@@ -24,28 +24,6 @@ owner; the database SHALL refuse a second.
 - **WHEN** the account `telegram`, `41` is resolved
 - **THEN** no user is found
 
-### Requirement: The owner is paired by a code
-`duq pair` SHALL make a code of 8 cryptographically random characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, kept
-only in its process; SHALL print `Open this link in Telegram: <link>` with the channel's link for the code; SHALL make
-the sender of the first private message that carries the code the owner; and SHALL print `Owner: <name>`. Other
-messages of the wait SHALL be confirmed and ignored.
-
-#### Scenario: Owner is paired by the link
-- **GIVEN** a database without an owner, and a bot `duq_bot`
-- **WHEN** `duq pair` runs and the user `Ann` opens the link it printed in Telegram
-- **THEN** it has printed `Open this link in Telegram: https://t.me/duq_bot?start=<code>`, where `<code>` is 8
-  characters of the alphabet, then `Owner: Ann`, and exits with 0
-- **AND** `duq pair --status` exits with 0
-
-#### Scenario: Message without the code does not pair
-- **GIVEN** `duq pair` waiting for its code
-- **WHEN** the user `Bob` sends `hello` to the bot in a private chat, and then `Ann` sends the code
-- **THEN** it prints `Owner: Ann`, and the core, once started, answers neither message
-
-#### Scenario: Pipeline: Pairing codes are random characters of the alphabet
-- **WHEN** two pairing codes are made
-- **THEN** each has 8 characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, and they differ
-
 ### Requirement: Telegram pairs by the start link of the bot
 In Telegram the link of a code SHALL be `https://t.me/<bot username>?start=<code>`, and a private message SHALL carry
 the code when its text is `/start <code>`, which Telegram sends when Start is pressed on that link, or exactly
@@ -79,28 +57,25 @@ channel: the paired one. The first pairing SHALL create the owner.
 - **WHEN** the owner is paired with the account `telegram`, `42`, address `420`
 - **THEN** the owner is the same user with one account in `telegram`, whose address is `420`
 
-### Requirement: The owner is paired by a known identifier
-`duq pair --external-id <id>` SHALL pair the owner in the configured channel with the account whose platform
-identifier and address are `<id>`, SHALL ask nobody and call no platform, and SHALL print `Owner: <id>`.
-
-#### Scenario: Pipeline: Pairing by an identifier
-- **GIVEN** a database without an owner
-- **WHEN** `duq pair --external-id 42` runs
-- **THEN** it prints `Owner: 42` and exits with 0, and `duq pair --status` then exits with 0
-
 ### Requirement: Pairing status tells whether an owner exists
-`duq pair --status` SHALL exit with 0 when an owner exists, with 1 and no output when none exists, and with 2 and one
-line `duq: <error>` on standard error when it cannot tell.
+`duq pair --status` SHALL exit with 0 when an owner exists, with 3 and no output when none exists, and with 2 and one
+line `duq: <error>` on standard error when it cannot tell. A status that fails after `SIGINT` or `SIGTERM` arrived
+SHALL end as an interruption: the exit status 130 and the line `duq: interrupted`.
 
 #### Scenario: Pipeline: Pairing status without an owner
 - **GIVEN** a database without an owner
 - **WHEN** `duq pair --status` runs
-- **THEN** it exits with 1 and prints nothing
+- **THEN** it exits with 3 and prints nothing
 
 #### Scenario: Pipeline: Pairing status reports an error
 - **GIVEN** `DUQ_POSTGRES_DSN` pointing to a closed port
 - **WHEN** `duq pair --status` runs
 - **THEN** it exits with 2 and standard error is one line that starts with `duq: ` and contains `DUQ_POSTGRES_DSN`
+
+#### Scenario: Pipeline: An interrupted pairing status ends as an interruption
+- **GIVEN** the built program `duq` and a database address whose listener accepts the connection and answers nothing
+- **WHEN** `duq pair --status` runs and receives `SIGINT` once it has connected
+- **THEN** it exits with 130 and standard error is `duq: interrupted`
 
 ### Requirement: An interrupt ends the pairing
 `duq pair` SHALL end with the exit status 130 and the single line `duq: interrupted` on standard error, on a line of
@@ -252,16 +227,6 @@ index `users_one_owner`, not by the code.
 - **WHEN** the owner is paired in another channel
 - **THEN** the identity holds one user, the owner, with an account in each channel
 
-### Requirement: The pairing of the owner is three functions
-`internal/pairing` SHALL offer `Code`, a new code; `Owner`, which waits for the person who sends the code in a
-channel and makes that person the owner through the identity's `PairOwner` (`Owners`); and `OwnerByIdentifier`,
-which makes the person of an identifier in a channel the owner, the identifier also being the account's address. `cmd/duq` SHALL hold the flags and the screen only.
-
-#### Scenario: Pipeline: The person of an identifier becomes the owner with the identifier as the address
-- **GIVEN** an identity without an owner
-- **WHEN** `OwnerByIdentifier` is called with the channel `c` and the identifier `42`
-- **THEN** the owner's one account is in `c`, with the identifier `42` and the address `42`
-
 ### Requirement: What owner-identity stores
 The capability SHALL store the people in the table `users`, whose `id` is Duq's own identifier of a person and
 whose partial unique index admits one owner, and how a person is known in a channel in the table
@@ -325,3 +290,38 @@ identity in memory beside such a person.
 - **WHEN** the contract of the identity port runs on it
 - **THEN** every case passes, and the account `7` resolves to the same user, who has an identifier and is not the
   owner
+
+### Requirement: The sender of the pairing code becomes the owner
+`duq pair` SHALL make a code of 8 cryptographically random characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, kept
+only in its process; SHALL print `Open this link in Telegram: <link>` with the channel's link for the code; SHALL make
+the sender of the first private message that carries the code the owner; and SHALL print `Owner: <name>`. Other
+messages of the wait SHALL be confirmed and ignored.
+
+#### Scenario: Owner is paired by the link
+- **GIVEN** a database without an owner, and a bot `duq_bot`
+- **WHEN** `duq pair` runs and the user `Ann` opens the link it printed in Telegram
+- **THEN** it has printed `Open this link in Telegram: https://t.me/duq_bot?start=<code>`, where `<code>` is 8
+  characters of the alphabet, then `Owner: Ann`, and exits with 0
+- **AND** `duq pair --status` exits with 0, and `duq pair --external-id 42` ends with
+  `duq: flag provided but not defined: -external-id`
+
+#### Scenario: Pipeline: Message without the code does not pair
+- **GIVEN** a Telegram channel whose updates are the private message `hello` of the user `7` and then the private
+  message of the user `4242` whose text is the code
+- **WHEN** the channel is asked for the person who sent the code
+- **THEN** it returns the user `4242`, and it has confirmed both updates to Telegram, so that the core, once started,
+  receives neither message
+
+#### Scenario: Pipeline: Pairing codes are random characters of the alphabet
+- **WHEN** two pairing codes are made
+- **THEN** each has 8 characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, and they differ
+
+### Requirement: The pairing of the owner is two functions
+`internal/pairing` SHALL offer `Code`, a new code, and `Owner`, which waits for the person who sends the code in a
+channel and makes that person the owner through the identity's `PairOwner` (`Owners`). `cmd/duq` SHALL hold the
+flags and the screen only.
+
+#### Scenario: Pipeline: The person who sends the code becomes the owner
+- **GIVEN** an identity in memory without an owner, and a channel in memory in which `Ann` sends the code
+- **WHEN** `Owner` is called with that code
+- **THEN** it returns `Ann`, and the identity holds one owner, whose one account is `Ann`'s in that channel
