@@ -45,7 +45,8 @@ name of a shipped server.
 - **GIVEN** a registry entry `io.example/notes` titled `Notes` at `https://notes.example/mcp`, which asks for the
   header `Authorization`
 - **WHEN** the model calls `connectors_connect` with `io.example/notes`
-- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)` and `Asks for: Authorization`
+- **THEN** the card is `Connect Notes — https://notes.example/mcp (streamable-http)`, `Asks for: Authorization` and
+  `not checked by Duq`
 - **AND** when the registry answers another address after the card, the approved call connects
   `https://notes.example/mcp`
 
