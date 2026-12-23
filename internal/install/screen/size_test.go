@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 )
 
+// Pipeline: The QR code of the pairing follows the size of the terminal.
 func TestTheQRCodeOfThePairingFollowsTheSizeOfTheTerminal(t *testing.T) {
 	t.Parallel()
 	code, err := newStyled(Display{Terminal: true, Profile: colorprofile.ANSI256}, nil, io.Discard, nil).linkCode("https://chat.example/start?ABCDEFGH")

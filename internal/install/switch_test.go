@@ -30,6 +30,7 @@ func switched(t *testing.T, existing map[string]string, name string, runtime boo
 	}, name)
 }
 
+// Pipeline: A switch to an engine with a runtime writes its variables.
 func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(provider), "DUQ_ENGINE_URL", providerURL)
@@ -51,6 +52,7 @@ func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 	}
 }
 
+// Pipeline: A switch to an engine without a runtime writes its variables.
 func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
@@ -72,6 +74,8 @@ func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	}
 }
 
+// Pipeline: A switch to the engine of the installation changes nothing.
+// Pipeline: A switch to the engine of the installation starts the stack alone.
 func TestASwitchToTheEngineOfTheInstallationStartsTheStackAlone(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
@@ -110,6 +114,7 @@ func TestASwitchFromAnUnknownEngineInEnvIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: A switch whose stack did not start goes on when it is run again.
 func TestASwitchWhoseStackFailsToStartLeavesEnvUnchangedAndRestartsTheOldEngine(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
@@ -197,6 +202,7 @@ func TestARollbackStartErrorIsJoinedToTheFirstError(t *testing.T) {
 	}
 }
 
+// Pipeline: An unknown engine is refused with the names of the engines.
 func TestAnUnknownEngineIsRefusedWithTheNamesOfTheEngines(t *testing.T) {
 	t.Parallel()
 	_, _, err := switched(t, installation(provider), "gpt", false)
@@ -205,6 +211,7 @@ func TestAnUnknownEngineIsRefusedWithTheNamesOfTheEngines(t *testing.T) {
 	}
 }
 
+// Pipeline: A missing runtime is refused with the install command.
 func TestAMissingRuntimeIsRefusedWithTheInstallCommand(t *testing.T) {
 	t.Parallel()
 	o, s, err := switched(t, installation(provider), withRuntime, false)
@@ -217,6 +224,7 @@ func TestAMissingRuntimeIsRefusedWithTheInstallCommand(t *testing.T) {
 	}
 }
 
+// Pipeline: A directory without an installation is refused.
 func TestADirectoryWithoutAnInstallationIsRefused(t *testing.T) {
 	t.Parallel()
 	_, _, err := switched(t, nil, provider, false)

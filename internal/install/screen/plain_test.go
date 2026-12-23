@@ -87,6 +87,7 @@ func TestInterruptEndsAQuestionNobodyAnswers(t *testing.T) {
 	}
 }
 
+// Pipeline: Plain questions are lines.
 func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -104,6 +105,7 @@ func TestPlainChoiceListsTheOptionsByNumberAndAsksUntilANumberNamesOne(t *testin
 	}
 }
 
+// Pipeline: Plain steps print nothing of their own.
 func TestPlainStepPrintsTheOutputOfItsCommandAndNothingOfItsOwn(t *testing.T) {
 	t.Parallel()
 	var out, errOut strings.Builder

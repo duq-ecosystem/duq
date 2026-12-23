@@ -522,9 +522,9 @@ func TestAnErrorOfTheStatusCheckExitsWithTwo(t *testing.T) {
 }
 
 // Pipeline: The installer runs through the stack its outside gives.
-// Pipeline: The install directory is the directory of the program. The directory's compose.yaml is a directory that
-// holds a file, so the installation ends when it replaces compose.yaml with the checked configuration; its stack is
-// the outside's, which starts no program.
+// Pipeline: The install directory is the directory of the program.
+// The directory's compose.yaml is a directory that holds a file, so the installation ends when it replaces
+// compose.yaml with the checked configuration; its stack is the outside's, which starts no program.
 func TestTheInstallDirectoryIsTheDirectoryOfTheProgram(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -595,6 +595,7 @@ func TestWithoutTheChannelsCredentialTheCoreAndThePairingAreRefused(t *testing.T
 	}
 }
 
+// Pipeline: A switch without its one argument prints the usage.
 func TestASwitchWithoutItsOneArgumentPrintsTheUsage(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{

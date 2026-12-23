@@ -33,6 +33,7 @@ func projectFiles(t *testing.T, name string) string {
 	return ""
 }
 
+// Pipeline: The real Compose keeps the containers of the project that was not entered.
 func TestTheRealComposeKeepsTheContainersOfTheProjectThatWasNotEntered(t *testing.T) {
 	t.Parallel()
 	image := builtImage(t)

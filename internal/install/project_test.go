@@ -12,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install"
 )
 
+// Pipeline: A new installation under a taken project name is refused before a question.
 func TestANewInstallationUnderATakenProjectNameIsRefusedBeforeAQuestion(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -34,6 +35,8 @@ func TestANewInstallationUnderATakenProjectNameIsRefusedBeforeAQuestion(t *testi
 	}
 }
 
+// Pipeline: A new installation under a free project name is installed.
+// Pipeline: A name that only begins like a project's is free.
 func TestANewInstallationUnderAFreeProjectNameIsInstalled(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -57,6 +60,7 @@ func TestANewInstallationUnderAFreeProjectNameIsInstalled(t *testing.T) {
 	}
 }
 
+// Pipeline: An installation that holds its configuration does not read the projects.
 func TestAnInstallationThatHoldsItsConfigurationDoesNotReadTheProjects(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), map[string]string{}, "", &strings.Builder{})

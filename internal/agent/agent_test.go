@@ -326,6 +326,7 @@ func TestNewRefusesWhatTheAgentCannotRunOn(t *testing.T) {
 	}
 }
 
+// Pipeline: Core without an owner does not start.
 func TestAStartWithoutTheOwnerFailsAndKeepsNothing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
