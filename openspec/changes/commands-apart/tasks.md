@@ -84,8 +84,8 @@ for the reason expected, then only the code that passes it and every earlier tes
 - [x] 6.3 `A command sent during a turn answers after the turn`
 - [ ] 6.4 `A command cut short by a restart is told`
 - [ ] 6.5 `A key given by a command is in no event`
-- [ ] 6.6 `A press switches the engine`
-- [ ] 6.7 `A name switches the engine`
+- [x] 6.6 `A press switches the engine`
+- [x] 6.7 `A name switches the engine`
 - [ ] 6.8 `A message sent during a switch is answered by the new core`
 - [ ] 6.9 `The switched engine is kept in the configuration alone`
 - [ ] 6.10 `The owner switches the engine as before`, `The owner lists the connectors as before` and

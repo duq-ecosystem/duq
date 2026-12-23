@@ -11,7 +11,7 @@ A refactoring: every test that passed before passes after.
 - [x] 2.1 `AGENTS.md`: the row of `deploy`
 - [x] 2.2 `go build ./... && go vet ./...`, the linter, `go test -short -race -count=1 ./...` and
   `openspec validate --all --strict` pass
-- [ ] 2.3 The job `check` of the pull request, which runs `test/compose` and `test/integration`, is green
+- [x] 2.3 The job `check` of the pull request, which runs `test/compose` and `test/integration`, is green
 
 ## 3. The archive
 

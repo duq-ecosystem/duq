@@ -24,6 +24,6 @@ the reason expected, then only the code that passes it and every earlier test is
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `The owner is answered on a subscription runtime as
+- [x] 3.1 Deploy, and verify on the production installation: `The owner is answered on a subscription runtime as
   before`, on Claude and on Antigravity
 - [ ] 3.2 Archive the change: `openspec-archive-change`
