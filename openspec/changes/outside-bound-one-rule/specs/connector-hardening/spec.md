@@ -2,15 +2,22 @@
 
 ### Requirement: What a server sends is bounded
 
-Duq SHALL keep at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and leave out a tool whose description or
-schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out; SHALL cut a call's result, the
-whole text the model reads of it, at the last whole character within `DUQ_CONNECTORS_RESULT_LIMIT` bytes and say
-so; and SHALL fail a call whose response is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes.
+Duq SHALL read at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and say how many more it lists; SHALL leave
+out, and name, a tool read whose description or schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes; SHALL cut
+a call's result, the whole text the model reads of it, at the last whole character within
+`DUQ_CONNECTORS_RESULT_LIMIT` bytes and say so; and SHALL fail a call whose response is longer than
+`DUQ_CONNECTORS_BODY_LIMIT` bytes.
 
 #### Scenario: Pipeline: Tools past the bounds are left out
 - **GIVEN** the limits 2 and 100, and a server that lists `a`, `b` with a description of 200 bytes, `c` and `d`
 - **WHEN** it is connected
-- **THEN** `a` and `c` are kept, and the text ends with `Left out: b, d`
+- **THEN** `a` is kept, and the text ends with `Left out: b, 2 more`
+
+#### Scenario: Pipeline: The tools past the limit are counted and not named
+- **GIVEN** the limit 2, and a server that lists `a`, `b` and `c`
+- **WHEN** it is connected, and then refreshed
+- **THEN** `a` and `b` are kept, the text of the connection holds the line `Left out: 1 more`, and the text of the
+  refresh ends with it
 
 #### Scenario: Pipeline: A long result is cut
 - **GIVEN** the limit 10 and a tool whose result is 25 bytes of ASCII

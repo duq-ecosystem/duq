@@ -96,10 +96,16 @@ func (s *Servers) answer(ctx context.Context, r Request) (Server, connectors.Fai
 	return server, failed, nil
 }
 
-// Tools returns the tools of the server, or its failure or error.
-func (s *Servers) Tools(ctx context.Context, srv connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
+// Tools returns the first limit tools of the server and how many more it has, or its failure or error.
+func (s *Servers) Tools(ctx context.Context, srv connectors.Server, limit int) (connectors.Listing, connectors.Failure, error) {
 	server, failed, err := s.answer(ctx, Request{Server: srv})
-	return server.Tools, failed, err
+	return listed(server.Tools, limit), failed, err
+}
+
+// listed returns the first limit of the tools and the number of the others.
+func listed(tools []connectors.Definition, limit int) connectors.Listing {
+	first := min(len(tools), limit)
+	return connectors.Listing{Definitions: tools[:first:first], More: len(tools) - first}
 }
 
 // Call returns the result of the server, or its failure or error.
@@ -109,11 +115,11 @@ func (s *Servers) Call(ctx context.Context, srv connectors.Server, tool string, 
 }
 
 // SignIn gives fetch the link <address>/authorize?state=<n> of a new state n, keeps the grant {"code":<code>} of the
-// code it returns by the server's OAuth, and returns the tools of the server; a server with SignInEnd returns it once
-// fetch returned, and keeps no grant.
-func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+// code it returns by the server's OAuth, and returns the first limit tools of the server and how many more it has; a
+// server with SignInEnd returns it once fetch returned, and keeps no grant.
+func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch, limit int) (connectors.Listing, connectors.Failure, error) {
 	if srv.Transport != connectors.StreamableHTTP {
-		return nil, connectors.Failure{Kind: connectors.Refused, Cause: connectors.ErrNoSignIn}, nil
+		return connectors.Listing{}, connectors.Failure{Kind: connectors.Refused, Cause: connectors.ErrNoSignIn}, nil
 	}
 	server, failed := s.request(Request{Server: srv})
 	if failed.Kind == 0 {
@@ -121,10 +127,10 @@ func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch conne
 	}
 	switch {
 	case failed.Kind != 0:
-		return nil, failed, nil
+		return connectors.Listing{}, failed, nil
 	case server.Stalls:
 		<-ctx.Done()
-		return nil, connectors.Failure{Kind: connectors.Unreachable, Cause: ctx.Err()}, nil
+		return connectors.Listing{}, connectors.Failure{Kind: connectors.Unreachable, Cause: ctx.Err()}, nil
 	}
 	s.mu.Lock()
 	s.signIns++
@@ -132,19 +138,19 @@ func (s *Servers) SignIn(ctx context.Context, srv connectors.Server, fetch conne
 	s.mu.Unlock()
 	a, err := fetch(ctx, strings.TrimSuffix(srv.URL, "/")+"/authorize?state="+state, state)
 	if _, refused := errors.AsType[connectors.RefusalError](err); refused {
-		return nil, connectors.Failure{Kind: connectors.Answered, Cause: err}, nil
+		return connectors.Listing{}, connectors.Failure{Kind: connectors.Answered, Cause: err}, nil
 	}
 	if err != nil || server.SignInEnd.Kind != 0 {
-		return nil, server.SignInEnd, err
+		return connectors.Listing{}, server.SignInEnd, err
 	}
 	grant, err := json.Marshal(map[string]string{"code": a.Code})
 	if err != nil {
-		return nil, connectors.Failure{}, err
+		return connectors.Listing{}, connectors.Failure{}, err
 	}
 	if err := srv.OAuth.Grants.Keep(ctx, grant); err != nil {
-		return nil, connectors.Failure{}, err
+		return connectors.Listing{}, connectors.Failure{}, err
 	}
-	return server.Tools, connectors.Failure{}, nil
+	return listed(server.Tools, limit), connectors.Failure{}, nil
 }
 
 // Registry is the registry in memory, for one goroutine: its active entries, the error of every request when it is

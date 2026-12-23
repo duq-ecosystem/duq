@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -275,7 +276,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 // connected keeps the connector c, unless it is kept, and the tools of the definitions of its server, each asking the
 // owner, which ends its sign-in, and returns the text of the connection, which names the tools without their
 // descriptions, or that its name is connected at another address.
-func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (said.Text, error) {
+func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions connectors.Listing) (said.Text, error) {
 	c, told, err := m.keep(ctx, c)
 	if told != nil || err != nil {
 		return told, err
@@ -291,22 +292,24 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	return slices.Concat(said.Text{
 		said.Theirs(c.Title), said.Ours(" is connected as "), said.Theirs(c.Name), said.Ours(" with " + toolCount(len(k.tools)) + ": "),
 		said.Theirs(strings.Join(names, ", ")), said.Ours("."),
-	}, leftOut(k.left), said.Text{said.Ours("\nEvery tool asks the owner before it runs.")}), nil
+	}, leftOut(k), said.Text{said.Ours("\nEvery tool asks the owner before it runs.")}), nil
 }
 
 // keptTools is what keeping the tools of a server did: the tools chosen of its definitions, the names of those the
-// connector had not, of those that changed and of those it has no more, and the names left out.
+// connector had not, of those that changed and of those it has no more, the names left out, and the number of the
+// tools the server lists past the manager's tools, of which nothing was read.
 type keptTools struct {
 	tools                      []connectors.Tool
 	added, changed, gone, left []string
+	more                       int
 }
 
 // keepTools keeps, as the tools of the kept connector c, those chosen of the definitions of its server, an unchanged
 // one with its state and any other asking the owner. A connection and a refresh both end here, so neither can lose
 // what was left out.
-func (m *Manager) keepTools(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (keptTools, error) {
-	var k keptTools
-	k.tools, k.left = m.choose(c, definitions)
+func (m *Manager) keepTools(ctx context.Context, c connectors.Connector, definitions connectors.Listing) (keptTools, error) {
+	k := keptTools{more: definitions.More}
+	k.tools, k.left = m.choose(c, definitions.Definitions)
 	err := m.toolStore.ReplaceTools(ctx, c, func(present []connectors.Tool) []connectors.Tool {
 		var tools []connectors.Tool
 		tools, k.added, k.changed, k.gone = merged(present, k.tools)
@@ -315,28 +318,38 @@ func (m *Manager) keepTools(ctx context.Context, c connectors.Connector, definit
 	return k, err
 }
 
-// leftOut returns the line of the names of the tools left out, or nothing when there is none.
-func leftOut(left []string) said.Text {
-	if len(left) == 0 {
-		return nil
+// leftOut returns the line of what k left out: the names of the tools left out of those read, then how many more the
+// server lists; or nothing when there is neither.
+func leftOut(k keptTools) said.Text {
+	text := said.Text{said.Ours("\nLeft out: ")}
+	if len(k.left) > 0 {
+		text = append(text, said.Theirs(strings.Join(k.left, ", ")))
 	}
-	return said.Text{said.Ours("\nLeft out: "), said.Theirs(strings.Join(left, ", "))}
+	switch {
+	case k.more == 0 && len(k.left) == 0:
+		return nil
+	case k.more == 0:
+		return text
+	case len(k.left) > 0:
+		text = append(text, said.Ours(", "))
+	}
+	return append(text, said.Ours(strconv.Itoa(k.more)+" more"))
 }
 
-// definitions reads the definitions of the tools of the server of c: failed is the server's failure, err the core's.
-func (m *Manager) definitions(ctx context.Context, c connectors.Connector) ([]connectors.Definition, connectors.Failure, error) {
+// definitions reads the definitions of the tools of the server of c, at most the manager's tools: failed is the server's failure, err the core's.
+func (m *Manager) definitions(ctx context.Context, c connectors.Connector) (connectors.Listing, connectors.Failure, error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
-		return nil, connectors.Failure{}, err
+		return connectors.Listing{}, connectors.Failure{}, err
 	}
-	return m.client.Tools(ctx, s)
+	return m.client.Tools(ctx, s, m.config.Tools)
 }
 
 // choose returns the tools of the definitions of the server of c, in the server's order, each asking the owner. It
 // leaves out, and names, a tool whose name given to the model is longer than toolNameLength or equals an earlier
 // one's, a tool whose name, description or schema the store cannot keep: with a NUL character or not UTF-8, a tool
-// whose description or schema is longer than the manager's text, a tool whose input schema cannot be read, and the
-// tools past the manager's tools.
+// whose description or schema is longer than the manager's text, and a tool whose input schema cannot be read. The
+// definitions are at most the manager's tools: the server was asked for no more.
 func (m *Manager) choose(c connectors.Connector, definitions []connectors.Definition) ([]connectors.Tool, []string) {
 	var kept []connectors.Tool
 	var left []string
@@ -345,7 +358,7 @@ func (m *Manager) choose(c connectors.Connector, definitions []connectors.Defini
 		model := toolName(c.Name, d.Name)
 		text := d.Name + d.Description + string(d.InputSchema)
 		if len(model) > toolNameLength || seen[model] || strings.ContainsRune(text, 0) || !utf8.ValidString(text) ||
-			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || unreadable(d.InputSchema) || len(kept) == m.config.Tools {
+			len(d.Description) > m.config.Text || len(d.InputSchema) > m.config.Text || unreadable(d.InputSchema) {
 			left = append(left, d.Name)
 			continue
 		}
@@ -447,7 +460,7 @@ func (m *Manager) Refresh(ctx context.Context, connector string) (string, error)
 			return c.Title + " did not answer: " + failed.Cause.Error(), nil
 		}
 		k, err := m.keepTools(ctx, c, definitions)
-		return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(k.added), names(k.changed), names(k.gone)) + leftOut(k.left).Plain(), err
+		return fmt.Sprintf("%s: new %s; changed %s; gone %s.", c.Title, names(k.added), names(k.changed), names(k.gone)) + leftOut(k).Plain(), err
 	})
 }
 

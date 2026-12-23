@@ -48,14 +48,14 @@ type once struct {
 	then func()
 }
 
-func (o once) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
+func (o once) Tools(ctx context.Context, s connectors.Server, limit int) (connectors.Listing, connectors.Failure, error) {
 	o.once.Do(o.then)
-	return o.Servers.Tools(ctx, s)
+	return o.Servers.Tools(ctx, s, limit)
 }
 
-func (o once) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+func (o once) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch, limit int) (connectors.Listing, connectors.Failure, error) {
 	o.once.Do(o.then)
-	return o.Servers.SignIn(ctx, s, fetch)
+	return o.Servers.SignIn(ctx, s, fetch, limit)
 }
 
 // srvAt returns the connector srv, titled Srv, at address, which declares the headers.
@@ -280,9 +280,9 @@ type signInAfter struct {
 	then func()
 }
 
-func (s signInAfter) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+func (s signInAfter) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch, limit int) (connectors.Listing, connectors.Failure, error) {
 	s.then()
-	return s.Servers.SignIn(ctx, srv, fetch)
+	return s.Servers.SignIn(ctx, srv, fetch, limit)
 }
 
 func TestPipelineASignInWhoseConnectorWasRemovedBeforeItsLinkAnswersItsRequest(t *testing.T) {

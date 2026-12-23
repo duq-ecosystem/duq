@@ -15,15 +15,22 @@ import (
 // and holds in its chain the error the server's Grants returned. Which of the three it is the client of the servers
 // decides where it sees it.
 type Servers interface {
-	// Tools returns the tools the server lists, every page.
-	Tools(ctx context.Context, s Server) ([]Definition, Failure, error)
+	// Tools returns the first limit tools the server lists, and how many more it lists, over every page.
+	Tools(ctx context.Context, s Server, limit int) (Listing, Failure, error)
 	// Call calls the tool of the server with the arguments.
 	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, Failure, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
-	// returns the tools the server lists. The session is bounded by ctx alone. A RefusalError, of fetch or of the token
+	// returns the first limit tools the server lists and how many more it lists. The session is bounded by ctx alone. A RefusalError, of fetch or of the token
 	// endpoint, is the cause of its failure, and so is ErrNoSignIn over a transport Duq does not sign in over, before
 	// any request; another error of fetch is the error.
-	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, Failure, error)
+	SignIn(ctx context.Context, s Server, fetch Fetch, limit int) (Listing, Failure, error)
+}
+
+// Listing is what Duq reads of the tools a server lists: the definitions of the first ones, up to the limit it was
+// asked with, and the number of the tools the server lists past them, of which nothing is kept.
+type Listing struct {
+	Definitions []Definition
+	More        int
 }
 
 // Kind is what a server did instead of what it was asked.

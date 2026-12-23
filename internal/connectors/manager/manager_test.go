@@ -257,8 +257,26 @@ func TestToolsPastTheBoundsAreLeftOut(t *testing.T) {
 
 	got, err := f.built(t, f.store, f.secrets, 2, 100).Connect(t.Context(), "https://srv.test/mcp")
 
-	if want := "srv.test is connected as srv-test with 2 tools: a, c.\nLeft out: b, d\nEvery tool asks the owner before it runs."; err != nil || got != want {
+	if want := "srv.test is connected as srv-test with 1 tool: a.\nLeft out: b, 2 more\nEvery tool asks the owner before it runs."; err != nil || got != want {
 		t.Errorf("Connect(%q) of a manager of 2 tools of 100 bytes = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
+	}
+}
+
+// Pipeline: The tools past the limit are counted and not named.
+func TestTheToolsPastTheLimitAreCountedAndNotNamed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("a", "b", "c")})
+	m := f.built(t, f.store, f.secrets, 2, 100)
+
+	got, err := m.Connect(t.Context(), "https://srv.test/mcp")
+	refreshed, refreshErr := m.Refresh(t.Context(), "srv-test")
+
+	if want := "srv.test is connected as srv-test with 2 tools: a, b.\nLeft out: 1 more\nEvery tool asks the owner before it runs."; err != nil || got != want {
+		t.Errorf("Connect(%q) of a manager of 2 tools = %q, %v; want %q, nil", "https://srv.test/mcp", got, err, want)
+	}
+	if want := "srv.test: new none; changed none; gone none.\nLeft out: 1 more"; refreshErr != nil || refreshed != want {
+		t.Errorf("Refresh(%q) of a manager of 2 tools = %q, %v; want %q, nil", "srv-test", refreshed, refreshErr, want)
 	}
 }
 

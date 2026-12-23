@@ -171,7 +171,7 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 // passed is not kept. It keeps the link on c, kept then when it was not, and only then gives it to the request that
 // waits on first; a store that fails then ends the exchange with its error, and a store that holds the link of
 // another sign-in, or the name of c at another address, ends it with errAnother, after the request was answered.
-func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first chan<- began) (definitions []connectors.Definition, on connectors.Connector, linked bool, failed said.Text, err error) {
+func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first chan<- began) (definitions connectors.Listing, on connectors.Connector, linked bool, failed said.Text, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
 	start, started := context.WithTimeout(signing, m.config.SignInStart)
@@ -179,7 +179,7 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first ch
 	given := context.AfterFunc(start, cancel)
 	s, err := m.vault.server(signing, c)
 	if err != nil {
-		return nil, c, false, nil, err
+		return connectors.Listing{}, c, false, nil, err
 	}
 	on = c
 	s.OAuth = m.vault.oauth(&on, nil)
@@ -193,12 +193,12 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first ch
 				cancel()
 			}
 		})
-	})
+	}, m.config.Tools)
 	switch {
 	case begun != nil:
-		return nil, on, false, nil, begun
+		return connectors.Listing{}, on, false, nil, begun
 	case signedOut.Kind != 0 || err != nil && signing.Err() != nil:
-		return nil, on, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
+		return connectors.Listing{}, on, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
 	}
 	return definitions, on, linked, nil, err
 }

@@ -43,25 +43,30 @@ func New(transport http.RoundTripper, timeout time.Duration, result int, body in
 	return &Client{transport: transport, timeout: timeout, result: result, body: body, log: log}, nil
 }
 
-// Tools returns the tools the server lists, every page.
-func (c *Client) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
-	var out []connectors.Definition
-	failed, err := c.session(ctx, s, list(&out))
+// Tools returns the first limit tools the server lists, and how many more it lists, over every page.
+func (c *Client) Tools(ctx context.Context, s connectors.Server, limit int) (connectors.Listing, connectors.Failure, error) {
+	var out connectors.Listing
+	failed, err := c.session(ctx, s, list(&out, limit))
 	return out, failed, err
 }
 
-// list returns the work that appends to out the tools the server of a session lists, every page.
-func list(out *[]connectors.Definition) func(context.Context, *sdk.ClientSession) error {
+// list returns the work that gives out the first limit tools the server of a session lists, and counts the tools of
+// every page past them, of which it keeps nothing.
+func list(out *connectors.Listing, limit int) func(context.Context, *sdk.ClientSession) error {
 	return func(ctx context.Context, session *sdk.ClientSession) error {
 		for tool, err := range session.Tools(ctx, nil) {
 			if err != nil {
 				return err
 			}
+			if len(out.Definitions) == limit {
+				out.More++
+				continue
+			}
 			schema, err := json.Marshal(tool.InputSchema)
 			if err != nil {
 				return err
 			}
-			*out = append(*out, connectors.Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+			out.Definitions = append(out.Definitions, connectors.Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
 		}
 		return nil
 	}

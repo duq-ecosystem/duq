@@ -345,10 +345,19 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 		{name: "the_tools_a_server_lists_are_returned", run: func(t *testing.T) {
 			servers, at := open(t, Server{Tools: listed})
 
-			got, failed, err := servers.Tools(t.Context(), at)
+			got, failed, err := servers.Tools(t.Context(), at, len(listed))
 
-			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, listed) {
-				t.Errorf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
+			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, connectors.Listing{Definitions: listed}) {
+				t.Errorf("Tools() = %+v, %+v, %v; want %+v and no more, no failure, nil", got, failed, err, listed)
+			}
+		}},
+		{name: "the_tools_past_the_limit_are_counted_and_not_returned", run: func(t *testing.T) {
+			servers, at := open(t, Server{Tools: listed})
+
+			got, failed, err := servers.Tools(t.Context(), at, 1)
+
+			if want := (connectors.Listing{Definitions: listed[:1], More: 1}); err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, want) {
+				t.Errorf("Tools() with the limit 1 = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, want)
 			}
 		}},
 		{name: "a_call_returns_the_servers_result", run: func(t *testing.T) {
@@ -364,7 +373,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			for _, kind := range []connectors.Kind{connectors.Refused, connectors.Answered, connectors.Unreachable} {
 				servers, at := open(t, Server{Tools: listed, Failure: connectors.Failure{Kind: kind, Cause: asked}})
 
-				_, listing, err := servers.Tools(t.Context(), at)
+				_, listing, err := servers.Tools(t.Context(), at, len(listed))
 				_, calling, callErr := servers.Call(t.Context(), at, "b", json.RawMessage(`{}`))
 
 				if err != nil || callErr != nil || listing.Kind != kind || calling.Kind != kind || listing.Cause == nil || calling.Cause == nil {
@@ -380,7 +389,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			_, failed, err := servers.SignIn(t.Context(), at, func(context.Context, string, string) (connectors.Authorization, error) {
 				t.Error("SignIn() over SSE asked the fetch; want no sign-in")
 				return connectors.Authorization{}, nil
-			})
+			}, len(listed))
 
 			if err != nil || !errors.Is(failed.Cause, connectors.ErrNoSignIn) {
 				t.Errorf("SignIn() over SSE = %+v, %v; want a failure whose cause is %v, nil", failed, err, connectors.ErrNoSignIn)
@@ -395,10 +404,10 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			got, failed, err := servers.SignIn(t.Context(), at, func(_ context.Context, l, state string) (connectors.Authorization, error) {
 				link, given = l, state
 				return connectors.Authorization{Code: "code", State: state}, nil
-			})
+			}, 1)
 
-			if err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, listed) {
-				t.Errorf("SignIn() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
+			if want := (connectors.Listing{Definitions: listed[:1], More: 1}); err != nil || failed.Kind != 0 || !reflect.DeepEqual(got, want) {
+				t.Errorf("SignIn() with the limit 1 = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, want)
 			}
 			if u, err := url.Parse(link); err != nil || given == "" || u.Query().Get("state") != given {
 				t.Errorf("SignIn() gave the fetch the link %q and the state %q; want a link with its state", link, given)
@@ -423,7 +432,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 
 				_, failed, err := servers.SignIn(t.Context(), at, func(_ context.Context, _, state string) (connectors.Authorization, error) {
 					return connectors.Authorization{Code: "code", State: state}, with.fetched
-				})
+				}, len(listed))
 
 				if !errors.Is(err, with.err) || !errors.Is(failed.Cause, with.cause) || len(with.grants.Kept) != 0 {
 					t.Errorf("SignIn() with %s = %+v, %v, keeping %s; want the cause %v, the error %v, and no grant",

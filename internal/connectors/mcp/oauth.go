@@ -25,11 +25,11 @@ type grant struct {
 }
 
 // SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and returns
-// the tools the server lists. The session is bounded by ctx alone. An answer of the token endpoint that names an error
+// the first limit tools the server lists and how many more it lists. The session is bounded by ctx alone. An answer of the token endpoint that names an error
 // is the cause of the failure as connectors.RefusalError of its code and description, as a refusal of fetch is.
-func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
-	var out []connectors.Definition
-	failed, err := c.open(ctx, s, fetch, list(&out))
+func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch, limit int) (connectors.Listing, connectors.Failure, error) {
+	var out connectors.Listing
+	failed, err := c.open(ctx, s, fetch, list(&out, limit))
 	if refused, ok := errors.AsType[*oauth2.RetrieveError](failed.Cause); ok && refused.ErrorCode != "" {
 		failed.Cause = connectors.RefusalError{Code: refused.ErrorCode, Description: refused.ErrorDescription}
 	}

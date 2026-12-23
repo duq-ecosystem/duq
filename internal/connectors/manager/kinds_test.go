@@ -44,8 +44,8 @@ type unclassified struct {
 	err error
 }
 
-func (u unclassified) Tools(context.Context, connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
-	return nil, connectors.Failure{}, u.err
+func (u unclassified) Tools(context.Context, connectors.Server, int) (connectors.Listing, connectors.Failure, error) {
+	return connectors.Listing{}, connectors.Failure{}, u.err
 }
 
 func TestPipelineAnErrorNobodySawAServerMakeIsTheCoresAndRemovesNothing(t *testing.T) {

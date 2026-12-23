@@ -103,7 +103,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 		return connectors.Authorization{Code: "code", State: state}, nil
 	}
 
-	got, err := either(c.SignIn(t.Context(), connectors.Server{
+	got, err := either(signIn(t.Context(), c, connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, fetch))
@@ -137,7 +137,7 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 		return connectors.Authorization{Code: "code", State: state}, nil
 	}
 
-	_, err := either(c.SignIn(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: unsigned()}, fetch))
+	_, err := either(signIn(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: unsigned()}, fetch))
 
 	if len(a.registrations) != 1 || a.registrations[0].ClientName != "Duq" ||
 		!reflect.DeepEqual(a.registrations[0].RedirectURIs, client.RedirectURIs) {
@@ -160,7 +160,7 @@ func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.
 	errs := make([]error, 2)
 	for i := range errs {
 		wg.Go(func() {
-			_, errs[i] = either(c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}))
+			_, errs[i] = either(listTools(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}))
 		})
 	}
 	wg.Wait()
@@ -180,7 +180,7 @@ func TestPipelineAKeptSignInKeepsItsForm(t *testing.T) {
 			return connectors.Authorization{Code: "code", State: state}, nil
 		}
 
-		_, err := either(c.SignIn(t.Context(), connectors.Server{
+		_, err := either(signIn(t.Context(), c, connectors.Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
 			OAuth: &connectors.OAuth{Client: client, Grants: kept},
 		}, fetch))
@@ -206,7 +206,7 @@ func TestSignInIsNotBoundedByTheCallTimeout(t *testing.T) {
 			return connectors.Authorization{Code: "code", State: state}, nil
 		}
 
-		got, err := either(c.SignIn(t.Context(), connectors.Server{
+		got, err := either(signIn(t.Context(), c, connectors.Server{
 			URL: "https://server.test/mcp", Transport: "streamable-http",
 			OAuth: unsigned(),
 		}, fetch))
@@ -224,7 +224,7 @@ func TestAFetchThatFailsEndsTheSignInWithItsErrorAndIsAskedOnce(t *testing.T) {
 	fetches := 0
 	kept := &connectorstest.Grants{}
 
-	_, failed, err := c.SignIn(t.Context(), connectors.Server{
+	_, failed, err := signIn(t.Context(), c, connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, func(context.Context, string, string) (connectors.Authorization, error) {
@@ -254,7 +254,7 @@ func TestPipelineATokenEndpointThatNamesAnErrorEndsTheSignInAsARefusal(t *testin
 	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 	kept := &connectorstest.Grants{}
 
-	_, failed, err := c.SignIn(t.Context(), connectors.Server{
+	_, failed, err := signIn(t.Context(), c, connectors.Server{
 		URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grants: kept},
 	}, func(_ context.Context, _, state string) (connectors.Authorization, error) {
@@ -306,7 +306,7 @@ func TestPipelineAKeptSignInWithoutATokenIsDuqsError(t *testing.T) {
 			a := &authorization{}
 			c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
 
-			_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
+			_, failed, err := listTools(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
 
 			if err == nil || !strings.Contains(err.Error(), text) || failed.Kind != 0 || a.tokens != 0 {
 				t.Errorf("Tools() with the kept sign-in {} = %+v, %v after %d renewals; want no failure, an error that holds %q, and no renewal",
@@ -323,7 +323,7 @@ func TestPipelineAKeptSignInWithoutARefreshTokenGivesItsToken(t *testing.T) {
 	c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
 	g := json.RawMessage(`{"client_id":"` + client.ClientID + `","token_url":"https://auth.test/token","token":{"access_token":"t1"}}`)
 
-	_, err := either(c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, err := either(listTools(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grant: g, Grants: &connectorstest.Grants{}}}))
 
 	if err != nil || a.tokens != 0 {
@@ -344,7 +344,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	})
 	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
-	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, failed, err := listTools(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://refusing.test/token")})
 
 	if err != nil || failed.Kind != connectors.Refused {
@@ -356,7 +356,7 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, resultLimit, bodyLimit, discard)
 
-	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, failed, err := listTools(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})
 
 	if err != nil || failed.Kind != connectors.Unreachable || !strings.Contains(failed.Cause.Error(), "unreachable") {
@@ -384,7 +384,7 @@ func TestASignInNamesAResponsePastTheBound(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, handlerTransport{t: t, handler: serving("", &sdk.StreamableHTTPOptions{JSONResponse: true})}, resultLimit, 10, discard)
 
-	_, failed, err := c.SignIn(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
+	_, failed, err := signIn(t.Context(), c, connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"},
 		func(context.Context, string, string) (connectors.Authorization, error) {
 			t.Error("the sign-in fetched a code; want none of a server that asks for none")
 			return connectors.Authorization{}, nil

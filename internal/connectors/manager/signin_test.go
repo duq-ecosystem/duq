@@ -250,15 +250,17 @@ func TestPipelineTheNamesOfASignedInServerAreQuotedInTheNotice(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.servers.Serve(signing, connectorstest.Server{Tools: definitions("find", "search"), Failure: refused})
-		m := f.built(t, f.store, f.secrets, 1, 16384)
+		listed := definitions("find", "search", "third")
+		listed[1].Description = strings.Repeat("s", 400)
+		f.servers.Serve(signing, connectorstest.Server{Tools: listed, Failure: refused})
+		m := f.built(t, f.store, f.secrets, 2, 300)
 		if got, err := m.Connect(t.Context(), signing); err != nil || got != asking {
 			t.Fatalf("Connect(%q) = %q, %v; want %q, nil", signing, got, err, asking)
 		}
 
 		f.code()
 
-		want := `"srv.test" is connected as "srv-test" with 1 tool: "find".` + "\n" + `Left out: "search"` + "\n" +
+		want := `"srv.test" is connected as "srv-test" with 1 tool: "find".` + "\n" + `Left out: "search", 1 more` + "\n" +
 			"Every tool asks the owner before it runs."
 		if told := <-f.notices; told != want {
 			t.Errorf("the notice was %q; want %q", told, want)
@@ -388,8 +390,8 @@ type lingering struct {
 	release chan struct{}
 }
 
-func (s lingering) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
-	definitions, failed, err := s.Servers.SignIn(ctx, srv, fetch)
+func (s lingering) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch, limit int) (connectors.Listing, connectors.Failure, error) {
+	definitions, failed, err := s.Servers.SignIn(ctx, srv, fetch, limit)
 	<-s.release
 	return definitions, failed, err
 }
@@ -899,8 +901,8 @@ type linkless struct {
 	tools []connectors.Definition
 }
 
-func (s linkless) SignIn(context.Context, connectors.Server, connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
-	return s.tools, connectors.Failure{}, nil
+func (s linkless) SignIn(context.Context, connectors.Server, connectors.Fetch, int) (connectors.Listing, connectors.Failure, error) {
+	return connectors.Listing{Definitions: s.tools}, connectors.Failure{}, nil
 }
 
 // slowReplace is the store of connectors in memory that keeps the tools only after the sign-ins' start has passed.
@@ -1205,10 +1207,10 @@ type late struct {
 	*connectorstest.Servers
 }
 
-func (s late) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
+func (s late) SignIn(ctx context.Context, srv connectors.Server, fetch connectors.Fetch, _ int) (connectors.Listing, connectors.Failure, error) {
 	<-ctx.Done()
 	_, err := fetch(ctx, srv.URL+"/authorize?state=1", "1")
-	return nil, connectors.Failure{Kind: connectors.Unreachable, Cause: err}, nil
+	return connectors.Listing{}, connectors.Failure{Kind: connectors.Unreachable, Cause: err}, nil
 }
 
 // countedLinks is the store of connectors in memory that counts the links it was asked to keep.
