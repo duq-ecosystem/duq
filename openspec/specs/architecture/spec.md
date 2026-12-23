@@ -739,8 +739,9 @@ value that its adapter must complete or that the application must take apart.
 ### Requirement: What the adapters of a vendor's runtime share is written once
 
 The step bounded by its timeout, the kept process started again when it is gone, the offer of a step's tools
-through the bridge and the taking of its parts and its first error SHALL be written once, outside the adapters; an
-adapter SHALL hold only what is its vendor's.
+through the bridge, the taking of its parts, the end of a step at an error of its tools and the stop of the runtime
+of a step that failed SHALL be written once, outside the adapters; an adapter SHALL hold only what is its vendor's,
+and SHALL stop its runtime for no failure of its own.
 
 #### Scenario: Pipeline: A step past its timeout stops what it left running
 
@@ -753,6 +754,12 @@ adapter SHALL hold only what is its vendor's.
 - **GIVEN** a step that does not end
 - **WHEN** the caller's context ends before the timeout
 - **THEN** the step ends with the context's error, and what it left running is stopped
+
+#### Scenario: Pipeline: A step that fails within its time stops what it left running
+
+- **GIVEN** a step that returns the error `E` before its timeout, and a stop that returns the error `S`
+- **WHEN** the step is run within the timeout
+- **THEN** it ends with `E` joined with `S` and not with the timeout's error, and the stop was called
 
 #### Scenario: The owner is answered on a subscription runtime as before
 
