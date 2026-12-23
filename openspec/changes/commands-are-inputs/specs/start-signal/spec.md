@@ -1,12 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: A command stands in the journal's order and the reception returns
-
-For a command of the core, and for a press on a choice of one, the reception SHALL append one `input.received` of
-the kind `command` to the journal, with the command's name and the words of the call, and return: it SHALL run
-nothing, and SHALL keep no word of the call in the memory of the core. A message of the owner and a press on an
-approval card handed over while a command runs SHALL be appended to the journal at once. An origin the journal
-holds SHALL be a repeat: nothing is appended and the command is not run again.
+For a command of the core, and for a press on a choice of one, the reception SHALL append one `input.received` of the
+kind `command`, with the command's name and the words of the call, and return: it SHALL run nothing and keep no word
+of the call in memory. A message of the owner and a press on an approval card handed over while a command runs SHALL
+be appended to the journal at once. An origin the journal holds SHALL be a repeat: nothing is appended and the command
+is not run again.
 
 #### Scenario: A message sent while a command runs is taken at once
 - **GIVEN** the production installation
@@ -28,12 +27,11 @@ holds SHALL be a repeat: nothing is appended and the command is not run again.
   with the origin `example:7`
 
 ### Requirement: Commands and turns run in the order they were sent
-
-A command SHALL be a turn of the journal: the runner SHALL run it when its turn is the first open turn, one at a
-time, in place of the model call of a turn, and SHALL end it with the events of a turn: `turn.started` and
-`turn.finished`, appended together when the command returned, and `answer.withheld`. A command sent during a turn SHALL run
-after that turn's answer; a message sent while a command runs SHALL be answered after the command. The application
-SHALL start no goroutine for a command and SHALL append no event of a type of its own for one.
+A command SHALL be a turn of the journal: the runner SHALL run it when its turn is the first open one, one at a time,
+in place of a model call, and end it with the events of a turn: `turn.started` and `turn.finished`, appended together
+when the command returned, and `answer.withheld`. A command sent during a turn SHALL run after that turn's answer; a
+message sent while a command runs SHALL be answered after it. The application SHALL start no goroutine and have no
+type of event for a command.
 
 #### Scenario: A command sent during a turn answers after the turn
 - **GIVEN** the production installation

@@ -29,7 +29,8 @@
 
 ## 4. Production
 
-- [ ] 4.1 `A server keeps what a call told it for the next call`: verified on the production installation
+- [x] 4.1 `A server keeps what a call told it for the next call`: seen on production on 23.12, with a server of the
+  registry that keeps a basket for its session
 - [x] 4.2 Of `A server's tools are read again after a restart`: the core started again calls a `free` tool of
   `context7` and answers, on the production installation
 - [x] 4.2.1 The rest of 4.2, the same scenario: `/connectors` after the restart lists the tools as `free`; seen on

@@ -109,13 +109,11 @@ valid UTF-8.
 - **THEN** the kept text ends before that character
 
 ### Requirement: A new connector is kept once there is something to keep
-
-A connection of a server that is not kept SHALL write its connector only when there is something to keep: when it
-waits for a key, when the link of its sign-in is given, or when the server answered with its tools. A connection of
-such a server that fails SHALL write nothing and delete nothing. A connector that was kept when its connection began
-SHALL be removed with its secrets only when its server refused it — answered 401 — and its sign-in ended before a
-link; one whose server could not be reached, or answered what Duq cannot go on with, SHALL stay kept with its
-secrets and its sign-in under way.
+A connection of a server not kept SHALL write its connector only when it waits for a key, the link of its sign-in is
+given, or the server answered with its tools; one that fails SHALL write and delete nothing. A connector kept before
+its connection began SHALL be removed with its secrets only when its server answered 401 and its sign-in ended before
+a link; when the server was not reached, or answered what Duq cannot go on with, it SHALL stay kept with its secrets
+and its sign-in under way.
 
 #### Scenario: Pipeline: A new server that fails was never kept
 - **GIVEN** a server that is not kept and whose tools cannot be read, a second one that answers 401 and cannot be

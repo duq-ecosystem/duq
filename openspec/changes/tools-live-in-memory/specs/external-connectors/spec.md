@@ -170,39 +170,6 @@ the registry through its catalogue alone.
 - **WHEN** the provider lists its tools
 - **THEN** `a` is without consequences and `b` with, and the store holds the one decision, of `a`
 
-### Requirement: The same actions are commands of the core, kept as inputs
-
-`/connect`, `/connectors` and `/key` of the owner SHALL be answered by the core itself with the text of the action,
-without a card, and SHALL be appended to the journal as inputs of the kind `command`. `/connect` with one word that
-holds a slash or names a shipped server connects it, and searches any other words; `/connectors` lists, removes or
-sets states. An unknown form SHALL be answered with its usage, a stranger with the stranger's reply.
-
-#### Scenario: The commands show and change the connections
-- **GIVEN** the production installation with `context7` connected
-- **WHEN** the owner sends `/connectors`, then `/connectors context7 off`, then `/connectors`
-- **THEN** the first answer lists the tools of `context7` with their states, and the last lists them all as `off`
-
-#### Scenario: Pipeline: The commands map to the actions
-- **WHEN** the owner sends `/connect`, `/connect some words`, `/connect https://example.org/mcp`,
-  `/connectors remove a`, `/connectors a free` and `/connectors a x free`
-- **THEN** the search with an empty query, the search of `some words`, the connection of the address, the removal,
-  the setting of every tool of `a` to `free` and the setting of `x` to `free` are called, and the owner is sent the
-  text of each
-
-#### Scenario: Pipeline: An unknown form gets the usage
-- **WHEN** the owner sends `/connectors a b c d`, `/key a` and `/key a b c`
-- **THEN** the owner is sent the usage of `/connectors`, one line per form, none of which reads a server again,
-  and twice the usage of `/key`, and the journal is given no word of the two calls of `/key`
-
-#### Scenario: Pipeline: A stranger connects nothing
-- **WHEN** a stranger sends `/connect https://example.org/mcp`
-- **THEN** the stranger is sent the stranger's reply, and no action is called
-
-#### Scenario: Pipeline: The connector commands are inputs of their kind
-- **WHEN** the owner sends `/connect`, `/connectors` and `/key a b`
-- **THEN** the journal holds three `input.received` of the kind `command` and none of the kind `message` of them,
-  and no event holds `b`
-
 ### Requirement: The list of a server's tools is held in memory
 
 Duq SHALL read the list of a server's tools from the server whole, every page, and hold it in memory. A list SHALL
@@ -319,6 +286,39 @@ replaced. Both are of the identity given, and `ErrNotFound` for one that is not 
 - **THEN** `List` gives `b` the decisions `x` `free`, `y` `off` and `z` `off`, and `a` none
 
 ## MODIFIED Requirements
+
+### Requirement: The same actions are commands of the core, kept as inputs
+
+`/connect`, `/connectors` and `/key` of the owner SHALL be answered by the core itself with the text of the action,
+without a card, and SHALL be appended to the journal as inputs of the kind `command`. `/connect` with one word that
+holds a slash or names a shipped server connects it, and searches any other words; `/connectors` lists, removes or
+sets states. An unknown form SHALL be answered with its usage, a stranger with the stranger's reply.
+
+#### Scenario: The commands show and change the connections
+- **GIVEN** the production installation with `context7` connected
+- **WHEN** the owner sends `/connectors`, then `/connectors context7 off`, then `/connectors`
+- **THEN** the first answer lists the tools of `context7` with their states, and the last lists them all as `off`
+
+#### Scenario: Pipeline: The commands map to the actions
+- **WHEN** the owner sends `/connect`, `/connect some words`, `/connect https://example.org/mcp`,
+  `/connectors remove a`, `/connectors a free` and `/connectors a x free`
+- **THEN** the search with an empty query, the search of `some words`, the connection of the address, the removal,
+  the setting of every tool of `a` to `free` and the setting of `x` to `free` are called, and the owner is sent the
+  text of each
+
+#### Scenario: Pipeline: An unknown form gets the usage
+- **WHEN** the owner sends `/connectors a b c d`, `/key a` and `/key a b c`
+- **THEN** the owner is sent the usage of `/connectors`, one line per form, none of which reads a server again,
+  and twice the usage of `/key`, and the journal is given no word of the two calls of `/key`
+
+#### Scenario: Pipeline: A stranger connects nothing
+- **WHEN** a stranger sends `/connect https://example.org/mcp`
+- **THEN** the stranger is sent the stranger's reply, and no action is called
+
+#### Scenario: Pipeline: The connector commands are inputs of their kind
+- **WHEN** the owner sends `/connect`, `/connectors` and `/key a b`
+- **THEN** the journal holds three `input.received` of the kind `command` and none of the kind `message` of them,
+  and no event holds `b`
 
 ### Requirement: The owner tells Duq how each tool runs
 
@@ -587,8 +587,3 @@ finished; `List` of `connectors.Store` returns the decisions.
 
 **Reason**: Its scenario of a refresh has no refresh to speak of, and the store is one.
 **Migration**: `external-connectors is built of its packages`.
-
-### Requirement: The same actions are commands of the core for debugging
-
-**Reason**: `/connectors` has no refresh; and `commands-are-inputs` replaced the requirement by one of another name.
-**Migration**: `The same actions are commands of the core, kept as inputs`.

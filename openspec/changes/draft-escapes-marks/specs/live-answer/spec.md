@@ -1,13 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: A draft shows finished blocks as formatting and the block being written as its characters
-The answer in a draft SHALL be the blocks the model has finished, those before the last empty line that is outside a
-fenced code block and has a line after it, as the Markdown the final message will hold, then the block being written
-as its characters: every character that writes a mark of Telegram's rich Markdown, one of
-`` \ ` ~ * _ = | $ [ ] < & # > + - . ) ``, escaped by a backslash, every other character as it is, and no line
-indented. The owner SHALL read no backslash the model did not write. No construct of Markdown has a rule of its own
-in a draft, and nothing the model has not finished SHALL reach Telegram's parser. The final message SHALL be
-unchanged.
+The answer in a draft SHALL be the finished blocks, those before the last empty line outside a fenced block that has a
+line after it, as the Markdown of the final message, then the block being written as its characters: each of
+``\`~*_=|$[]<&#>+-.)`` escaped by a backslash, every other as it is, no line indented. The owner SHALL read no
+backslash the model did not write. No construct has a rule of its own; nothing unfinished SHALL reach Telegram's
+parser. The final message SHALL be unchanged.
 
 #### Scenario: Formatting appears when its block is finished
 - **GIVEN** a running core

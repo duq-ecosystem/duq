@@ -19,5 +19,7 @@ reason expected, then only the code that passes it and every earlier test is wri
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `Polling continues after a server error`
+- [x] 3.1 Deploy, and verify on the production installation: `Polling continues after a server error`: seen on
+  production on 23.12: the connection to Telegram cut for 25 s, seven polls failed, `hello` sent meanwhile was
+  answered 5 s after its return
 - [ ] 3.2 Archive the change: `openspec-archive-change`

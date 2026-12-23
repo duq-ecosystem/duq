@@ -26,10 +26,10 @@ and carries no JSON names: the journal's form is declared in `internal/agent/eve
 
 ### Requirement: The application holds the gate itself
 `agent.Parts.Gate` SHALL be the gate, `*approval.Gate`, and `internal/agent` SHALL declare no interface for it. The
-application asks it two things: `ForTurn`, the tools of one step, whose calls with consequences are given to the
+application asks it for two things: `ForTurn`, the tools of one step, whose calls with consequences are given to the
 function it is given; and `ExecuteApproved`, given a `Pending`, the one way a tool with consequences reaches its
-provider. The application SHALL name the approvals of a step `<seq>-<n>`, by the turn and their order, when the
-step ends. A provider's error is returned as it is.
+provider, whose error is returned as it is. It SHALL name the approvals of a step `<seq>-<n>`, by the turn and their
+order, when the step ends.
 
 #### Scenario: Pipeline: The approvals of a step are named by the turn and their order
 - **GIVEN** an agent whose model calls two tools with consequences in the step of the turn whose `input.received`

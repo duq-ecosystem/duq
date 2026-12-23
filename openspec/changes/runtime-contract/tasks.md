@@ -156,9 +156,12 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
 - [x] 12.2 `Core answers through the native engine`, `Core answers through the Claude engine`, `Claude engine
       keeps its process between steps`, `The owner talks to Duq on the engine of a vendor's CLI as before`.
 - [x] 12.2.1 `Core answers through the Antigravity engine`, its messages answered by one process `agy`.
-- [ ] 12.2.2 Left of 12.2: `Native engine names the model of the configuration`; and the scenarios of `Every engine
-      adapter keeps one contract`, `Every engine adapter bounds a call and names its failures` and `The model gets the
-      context from the journal` that are not `Pipeline:`.
+- [x] 12.2.2 Of 12.2: `Native engine names the model of the configuration`: `deepseek-flash` alone in the requests the
+  core held in its memory on production on 23.12; the scenarios of `Every engine adapter keeps one contract` and `The
+  model gets the context from the journal` that are not `Pipeline:`, by the turns of 23.12 on the three engines, a
+  refused call of a built-in tool as 12.6 says; `Engine takes user messages in a row`, a message after a failed turn
+- [x] 12.2.3 The five failures of an answer nobody can cause on production (the time limit, an answer cut off,
+  refused, without text, without usage) are `Pipeline:` scenarios: the tests of the adapters show each
 - [x] 12.3 `An answer after a tool holds only the answer` on each engine; `The context's size after a turn
       with a tool is the size of its last call` on `claude` and on `native`.
 - [x] 12.3.1 `The context's size after a turn with a tool is the size of its last call` on `antigravity`: 23380
@@ -183,7 +186,9 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
       `antigravity` to run a shell command; the owner is answered, no command runs: answered on production on 23.12,
       on both; neither runtime has a shell to ask permission for.
 - [x] 12.7 `An unexpected exit of the Claude CLI is logged`.
-- [ ] 12.7.1 Left of 12.7: `A signed-out Antigravity runtime is told to the owner`, `The sign-in shows no log record`.
+- [x] 12.7.1 Of 12.7: `A signed-out Antigravity runtime is told to the owner`: seen on production on 23.12; `The
+  sign-in shows no log record`: nothing between the CLI's dialogue and `Duq is installed.` when the owner signed in to
+  `claude` on 23.12
 - [x] 12.8 `The second turn on the Claude engine reports its cache reads` and `A turn on the Antigravity engine
       records the runtime's cache reads`.
 - [x] 12.9 After a turn on `claude` and on `antigravity` and a switch of the engine, the service `engine` holds no

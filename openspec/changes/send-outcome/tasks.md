@@ -60,7 +60,8 @@ for the reason expected, then only the code that passes it and every earlier tes
   answer.delivered`
 - [x] 5.1.1 Of `A list and a code block are written without a failed turn`: the two messages, three times each on
   `native`: no turn failed, and each of the six final messages is the list with its names bold or the code block
-- [ ] 5.1.2 Left of 5.1: the same scenario: the draft of each grows, seen for the first list only; the core's log
-  holds no `telegram draft not shown`, not read to its end for the core that a deployment replaced between the fifth
-  message and the sixth
+- [x] 5.1.2 Of 5.1: the same scenario: seen on production on 23.12 on `native`, the six messages again: the drafts of
+  the three lists grew (22, 18 and 14 states); a code block of 19 tokens was written within a second, before a second
+  draft, so the growth of one was seen on a longer block (15 states); the core's log held no `telegram draft not
+  shown`
 - [ ] 5.2 Archive the change: `openspec-archive-change`

@@ -1,14 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: The package internal/node/host is the node's side of the machine
-
-`internal/node/host` SHALL hold what the node does outside its process: `Installation`, the directory of an
-installation, whose `Switch` runs `duq switch <engine>` with the program `duq` of that directory; `Readiness`, the
-socket of `NOTIFY_SOCKET`, whose `Ready` sends `READY=1`, nothing for an empty socket; and `InstallUnit`, the
-installer of the unit of the executable it is given. No function of the package SHALL ask the machine for the path
-of the running program: `cmd/duq-node` gives the node the directory of its own program, its links resolved, and the
-unit the path unresolved. It SHALL import the standard library, `internal/atomicfile` and `internal/programs`, and
-only `cmd/duq-node` SHALL import it.
+`internal/node/host` SHALL hold what the node does outside its process: `Installation`, a directory, whose `Switch`
+runs its `duq switch <engine>`; `Readiness`, whose `Ready` sends `READY=1` to `NOTIFY_SOCKET`, nothing when empty;
+`InstallUnit`, the installer of the unit of the executable it is given. `cmd/duq-node`, its one importer, SHALL give
+it the directory, links resolved, and the unit's path unresolved. Of this module it SHALL import `internal/atomicfile`
+and `internal/programs`.
 
 #### Scenario: Pipeline: The node's application cannot import its side of the machine
 - **WHEN** a file of `internal/node`, or a file outside `cmd/duq-node`, imports `internal/node/host`

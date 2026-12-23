@@ -1,13 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: A connector is dropped cleanly
-
-Dropping a connector — its removal, or the end before a link of the sign-in its server's refusal began — SHALL first
-end its sign-in under way, then delete it with its secrets as one change (`external-connectors`). A connection of a
-kept connector that fails otherwise SHALL drop nothing. Only the authorization server's `invalid_grant` SHALL be told
-as a sign-in that ended. Renewals SHALL be made one at a time. A removal SHALL wait for no renewal: a renewal that
-ends after its connector was removed SHALL keep nothing and end with `connectors.ErrSignedOut`. An error the callback
-was sent SHALL be shown to nobody as the core's text.
+Dropping a connector, by its removal or by the end before a link of the sign-in its server's refusal began, SHALL end
+its sign-in under way, then delete it with its secrets as one change. Another failed connection SHALL drop nothing.
+Only `invalid_grant` SHALL be told as a sign-in that ended. Renewals SHALL run one at a time; a removal waits for
+none, and one that ends after it SHALL keep nothing and end with `connectors.ErrSignedOut`. A callback's error SHALL
+not be shown as the core's text.
 
 #### Scenario: Pipeline: A removed connector keeps no token
 - **GIVEN** a sign-in under way for `srv`
