@@ -264,6 +264,7 @@ jobs:
   # part compose, whose coverage would only raise what the gate asks to be high, is not waited for by the analysis
   # itself. Then the job keeps the coverage and the name of the checked files.
   # The analysis of a push is ended by that of the next one: SonarQube Cloud refuses a report older than its last.
+  # Pipeline: The analysis of an older push is ended by the next
   analysis:
     concurrency:
       group: analysis-${{ github.event_name == 'push' && 'master' || github.run_id }}
@@ -572,6 +573,7 @@ jobs:
             echo "the release pull request is open"
             exit 0
           fi
+          # Pipeline: A release merged beside another push is not released twice
           # A merged release is on master by now, though it may not be in the commit of this push.
           git fetch --quiet origin master
           git checkout --quiet -B release origin/master

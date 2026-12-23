@@ -58,7 +58,8 @@ something outside a turn, or `command` for a command of the core and a press on 
 ### Requirement: The journal is the queue of inputs
 The core SHALL append an accepted input to the journal itself and SHALL confirm a channel's message only after the
 journal has stored it. An input the journal holds SHALL be answered, also when the core stopped before it ran the
-turn. Turns SHALL run one at a time, in the order of the journal. When the journal cannot store an input, the
+turn. Turns SHALL run one at a time, in the order of the journal; a message MAY be answered in the turn that runs when it
+arrives (`message-joins-turn`). When the journal cannot store an input, the
 handing over SHALL fail and the channel's message SHALL NOT be confirmed.
 
 #### Scenario: A message accepted before a restart is answered

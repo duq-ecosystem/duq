@@ -412,9 +412,10 @@ CREATE TABLE events (
 
 ### Requirement: The events of a turn have these stored forms
 An answered turn SHALL leave, in this order, `input.received`, `turn.started`, `model.replied`, `turn.finished`,
-`answer.delivered`. Their `data` SHALL be the JSON of structs declared in `internal/agent/events.go`, which hold no
-type of another package but `dialog.Message` and `dialog.Usage`. An event of a type the fold does not know, or of a
-turn that is not open, SHALL stop the start with an error that names its `seq`.
+`answer.delivered`; a message that joined another turn, `input.received` and `turn.joined`. Their `data` SHALL be the
+JSON of structs declared in `internal/agent/events.go`, which hold no type of another package but `dialog.Message` and
+`dialog.Usage`. An event of a type the fold does not know, or of a turn that is not open, SHALL stop the start with an
+error that names its `seq`.
 
 #### Scenario: A turn is stored as five events
 - **GIVEN** a running core and the journal's latest row
@@ -430,6 +431,7 @@ turn that is not open, SHALL stop the start with an error that names its `seq`.
 ```
 
 - **AND** the `data` of the `turn.finished` of a failed turn is `{"error":"<cause>"}`
+- **AND** the `data` of a `turn.joined` is `{"into":<seq>}`, the `seq` of the `input.received` of the turn that took it
 
 ### Requirement: The configuration of telegram-text-turn
 `internal/agent` SHALL read no variable: `cmd/duq` reads `DUQ_DEFAULT_CHANNEL`, a string, and gives it as
@@ -455,14 +457,15 @@ error. Written by hand, on purpose: the fold of the journal, which is the applic
 
 ### Requirement: Turns run one at a time, and no send stops the core
 At most one turn SHALL be running at any moment. Inputs SHALL be given to the engine in the order the journal holds
-them, and their answers SHALL be sent in the same order. A finished turn whose answer was not sent when the core
+them, a message that arrives during a turn into that turn when it can take it (`message-joins-turn`), and the answers
+SHALL be sent in the order of their turns. A finished turn whose answer was not sent when the core
 stopped SHALL be sent after the start that follows, from the journal, before the next turn starts. No failure of a
 send SHALL stop the core.
 
 #### Scenario: Second message waits for the first
 - **GIVEN** a running core
-- **WHEN** the owner sends a message whose answer takes the model a while, and then `second` before that answer
-  arrives
+- **WHEN** the owner sends a message whose answer takes the model a while, and then `second`, which comes after the
+  model has read all it reads in that turn and before the answer arrives
 - **THEN** the `turn.started` of `second` follows the `turn.finished` of the first message in the journal
 - **AND** the owner receives the answer to the first message and then the answer to `second`, in that order
 

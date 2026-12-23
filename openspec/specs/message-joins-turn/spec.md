@@ -1,4 +1,11 @@
-## ADDED Requirements
+# message-joins-turn Specification
+
+## Purpose
+
+A message the owner sends while Duq answers an earlier one is taken into that work: the model reads it at its next call, and
+one answer covers everything sent. A message the model did not read is answered on its own, and none is lost or answered twice.
+
+## Requirements
 
 ### Requirement: A message sent while a turn runs joins it
 While the model answers a turn, the core SHALL offer the engine the owner's messages that wait behind it and those that

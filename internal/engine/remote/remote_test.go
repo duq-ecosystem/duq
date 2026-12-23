@@ -693,8 +693,9 @@ func TestAStepThroughTheServiceKeepsTheEnginesContract(t *testing.T) {
 	})
 }
 
-// Pipeline: A message and a tool's result cross the service together. The provider's call returns once every message was
-// forwarded, while the served engine takes none.
+// The provider's call returns once every message was forwarded, while the served engine takes none.
+//
+// Pipeline: A message and a tool's result cross the service together
 func TestAMessageAndAToolsResultCrossTheServiceTogether(t *testing.T) {
 	t.Parallel()
 	texts := []string{"not that file", "the other one", "please"}
