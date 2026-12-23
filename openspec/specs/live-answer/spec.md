@@ -114,13 +114,13 @@ answer SHALL be in the chat once.
 
 #### Scenario: Pipeline: The final message is the rich message of the draft's answer
 - **WHEN** the answer is `Here is **bold** text` and the last draft has the reasoning `Plan`
-- **THEN** the final message is one `sendRichMessage` to the chat whose Markdown is the draft's Markdown after its
-  thinking element, and it carries no draft identifier
+- **THEN** the final message is one `sendRichMessage` to the chat whose Markdown is `Here is **bold** text`, without
+  a thinking element, and it carries no draft identifier
 
 ### Requirement: A long answer shows its first message while it is written
-When the answer written so far is longer than one Telegram message, the draft SHALL show the first message of the final
-answer as it would be cut if the answer ended at that point. At the end every message of the answer SHALL be sent as
-a rich message, and none before the turn has finished.
+When the answer written so far is longer than one Telegram message, the draft SHALL show as much of it as one
+message holds, cut as the messages of a final answer are cut. At the end every message of the answer SHALL be sent
+as a rich message, and none before the turn has finished.
 
 #### Scenario: Pipeline: The draft of a long answer is its first message
 - **WHEN** the answer written so far would be cut into two messages
@@ -169,22 +169,13 @@ an error of the turn; the next report of the engine tries again.
 
 ### Requirement: A 429 holds the drafts of a chat
 When Telegram answers a draft with `429`, the Telegram channel SHALL skip that draft, and every draft to that chat until
-the `retry_after` seconds of that answer have passed, without a call and without an error of the turn.
+the `retry_after` seconds of that answer have passed, without a call and without an error of the turn, and SHALL log
+the warning `telegram draft held` once, for the answer.
 
 #### Scenario: Pipeline: A 429 holds the drafts of the chat
 - **WHEN** Telegram answers a draft with `429` and `retry_after` 3
-- **THEN** the draft is skipped, every draft to that chat within 3 seconds is skipped without a call, and one after them
-  is allowed
-
-### Requirement: A failed draft fails the turn
-A draft call that Telegram refuses other than with `429`, or that cannot reach Telegram, SHALL end the engine's call and
-fail the turn with the cause `the live answer could not be shown: <error>`, recorded in its `turn.finished` and sent as
-`Turn failed: <cause>`. The core SHALL go on with the next turn.
-
-#### Scenario: Pipeline: A refused draft fails the turn
-- **GIVEN** a turn whose draft call fails with the error E
-- **WHEN** the turn ends
-- **THEN** its failure is `the live answer could not be shown: E`, whatever the engine's call returned
+- **THEN** the draft is skipped, every draft to that chat within 3 seconds is skipped without a call, one after them
+  is allowed, and the log holds one warning `telegram draft held` and no error
 
 ### Requirement: A failed turn leaves only its failure
 When a turn fails after its draft has shown part of the answer, the core SHALL send `Turn failed: <cause>` as today, and
@@ -253,27 +244,6 @@ succeeds SHALL hold the text of its reply; a call without a watcher SHALL report
 - **WHEN** the Antigravity runtime sends a thought chunk `Plan`, then message chunks `Hel` and `lo` during a prompt
 - **THEN** the adapter reports the reasoning `Plan`, then the reasoning with the texts `Hel` and `Hello`
 
-### Requirement: A draft shows the answer as the final message will
-The answer in a draft SHALL be the Markdown of the first message of the final answer as it would be cut if the answer
-ended at that point. A formatting mark the model has opened but not yet closed SHALL NOT make a draft fail. A single
-`$`, like a single `*` or `_`, is no mark: it is also the sign of a price, and a draft SHALL add none.
-
-#### Scenario: Formatting is shown while it is written
-- **GIVEN** a running core
-- **WHEN** the owner sends
-  `Give me a numbered list of 15 fruits, each name in bold followed by two sentences about it.`
-- **THEN** a draft shows the names of the finished items bold before the final message arrives, and the final
-  message shows them the same way
-
-#### Scenario: A draft with an open mark is shown
-- **GIVEN** a running core
-- **WHEN** the owner sends `Write three long paragraphs, each one bold as a whole.`
-- **THEN** the drafts grow while a paragraph's bold mark is still open, and the turn does not fail
-
-#### Scenario: Pipeline: A draft that names a price gains no dollar sign
-- **WHEN** the answer written so far is `It costs $5`
-- **THEN** the draft's Markdown is `It costs $5`
-
 ### Requirement: A draft leaves nothing in the journal
 The core SHALL keep nothing of a draft: the journal of a turn shown in drafts SHALL hold the same events as the
 journal of a turn in a channel without drafts, and no table holds a draft. A draft lives in the memory of the turn's
@@ -307,16 +277,6 @@ after that. Its draft is `channel.Draft{Thinking, Text}`, the reasoning so far a
 - **WHEN** the engine's watcher is called three times
 - **THEN** each call returns at once, without waiting for the draft
 
-### Requirement: A failed draft ends the model call by its cause
-A draft that fails with anything but `channel.ErrDraftLater` SHALL cancel the context of the turn's model call with
-the cause `draftError`, whose text is `the live answer could not be shown: <error>`. The turn's failure SHALL be that cause, whatever the engine returned. `channel.ErrDraftLater` is
-no failure: the next report tries again.
-
-#### Scenario: Pipeline: A draft the platform holds back does not fail the turn
-- **GIVEN** a channel whose first draft returns `channel.ErrDraftLater`
-- **WHEN** the engine reports a message and then returns the answer `Hi`
-- **THEN** a second draft call is made, the turn does not fail, and the owner is sent `Hi`
-
 ### Requirement: What live-answer stores
 The capability SHALL store nothing: no table, no row of the journal, no secret. The identifier of a turn's draft is
 the `seq` of the turn's `input.received`, which the journal already holds, so that one turn has one draft and no
@@ -337,47 +297,75 @@ empty, not a number or not above zero. None has a default in code.
 - **WHEN** the core is started with `DUQ_TELEGRAM_DRAFTS_SHORT` set to `0`
 - **THEN** it exits with code 1 and standard error contains `DUQ_TELEGRAM_DRAFTS_SHORT`
 
-### Requirement: The libraries of live-answer
-The drafter SHALL use the standard library only: `context.WithCancelCause` carries a failed draft to the model
-call, `sync/atomic` keeps the latest report. It is written by hand, about eighty lines, since no maintained library
-shows "the latest value, one call at a time, driven by events alone"; a rate limiter would add the timer this
-capability forbids.
+### Requirement: A draft shows finished blocks as formatting and the block being written as its characters
+The answer in a draft SHALL be the blocks the model has finished, those before the last empty line that is outside a
+fenced code block and has a line after it, as the Markdown the final message will hold, then the block being written
+as its characters: every character of ASCII punctuation escaped by a backslash, no line indented. No construct of
+Markdown has a rule of its own in a draft, and nothing the model has not finished SHALL reach Telegram's parser.
+The final message SHALL be unchanged.
 
-#### Scenario: Pipeline: A failed draft ends the engine's call
-- **GIVEN** an engine whose call returns only when its context ends, and a channel whose draft fails with `E`
-- **WHEN** the turn of the owner's message runs
-- **THEN** the engine's context ends, and the turn finishes with `the live answer could not be shown: E`
+#### Scenario: Formatting appears when its block is finished
+- **GIVEN** a running core
+- **WHEN** the owner sends `Write four paragraphs about ducks, each beginning with two words in bold.`
+- **THEN** before the final message arrives a draft shows the first words of a finished paragraph bold, and the final
+  message shows the first words of every paragraph bold, with no `*`
 
-### Requirement: A draft shows no block that has only its marker
-While the last line of the answer written so far, outside a fenced code block, holds only block openers of
-Telegram's rich Markdown and white space, the Telegram channel SHALL leave that line out of the draft, again while
-the new last line is such a line, as it leaves out a formatting mark that ends the answer. The draft SHALL show the
-rest: with nothing left, the thinking alone, or the "Thinking…" placeholder. The final message SHALL be unchanged.
-
-#### Scenario: A long list is shown while it is written
+#### Scenario: A list and a code block are written without a failed turn
 - **GIVEN** a running core with the engine `native`
 - **WHEN** the owner sends
-  `Give me a numbered list of 15 fruits, each name in bold followed by two sentences about it.`
-  three times
-- **THEN** no turn fails, a draft shows items of the list with their names bold before each final message arrives,
-  and each final message is the numbered list of 15 fruits with their names bold
+  `Give me a numbered list of 15 fruits, each name in bold followed by two sentences about it.` three times, and
+  then `Reply with only a Python code block that prints the numbers from 1 to 20, one per line.` three times
+- **THEN** no turn fails, the draft of each grows while it is written, each final message is the numbered list with
+  its names bold or the code block, and the core's log holds no `telegram draft not shown`
 
-#### Scenario: An answer that begins with a code block is shown while it is written
-- **GIVEN** a running core with the engine `native`
-- **WHEN** the owner sends `Reply with only a Python code block that prints the numbers from 1 to 20, one per line.`
-  three times
-- **THEN** no turn fails, and each final message is the code block
+#### Scenario: Pipeline: The block being written is shown as its characters
+- **WHEN** the answer written so far is `Here is **bold`
+- **THEN** the draft's Markdown is `Here is \*\*bold`
 
-#### Scenario: Pipeline: A list item that has only its marker is left out of the draft
-- **WHEN** the answer written so far is `1. **Apple**\n2. **`
-- **THEN** the draft's answer is `1. **Apple**`
+#### Scenario: Pipeline: A finished block is shown as its Markdown
+- **WHEN** the answer written so far is `It is **bold**.`, an empty line, and `` And `co ``
+- **THEN** the draft's Markdown is `It is **bold**.`, an empty line, and ``And \`co``
 
-#### Scenario: Pipeline: A draft of a marker alone is the thinking
-- **WHEN** the draft has the reasoning `Plan` and the answer `- `, then no reasoning and the answer `1.`
-- **THEN** the first draft's Markdown is `<tg-thinking>Plan</tg-thinking>`, and the second is the "Thinking…"
-  placeholder
+#### Scenario: Pipeline: A draft that names a price shows the price
+- **WHEN** the answer written so far is `It costs $5`
+- **THEN** the draft's Markdown is `It costs \$5`
 
-#### Scenario: Pipeline: No prefix of an answer drafts a block of only its openers
-- **WHEN** every prefix of a numbered list in bold, a bulleted list, a task list, headings, a quotation, a fenced
-  code block and nested lists and quotations is drafted
-- **THEN** no draft ends with a line, outside a fenced code block, made only of block openers
+#### Scenario: Pipeline: No prefix of an answer drafts an unfinished construct
+- **WHEN** every prefix of answers that hold numbered, bulleted and task lists, emphasis of every kind, formulas, a
+  spoiler, a code span, a link, headings, a rule, a quotation, a fenced code block with an empty line inside, a
+  table, a tag of HTML and a footnote is drafted
+- **THEN** each draft is whole blocks of the final message, no code block among them left open, followed by text in
+  which every character of ASCII punctuation has a backslash before it
+
+#### Scenario: Pipeline: A draft with a block being written fits in one message
+- **WHEN** the answer written so far is 32768 characters `*`
+- **THEN** the draft's Markdown has at most 32768 units
+
+### Requirement: A draft that is not shown changes nothing of the turn
+A draft the platform does not show SHALL NOT fail the turn, end the engine's call or change its answer, whatever the
+reason. The Telegram channel SHALL log a draft that Telegram refuses other than with `429`, that cannot reach
+Telegram or whose address is no chat as the error `telegram draft not shown` with the cause and without the token,
+and SHALL log nothing of a draft cut short because its caller ended it.
+
+#### Scenario: Pipeline: A draft Telegram refuses is logged, and the answer is sent
+- **GIVEN** a Telegram channel whose `sendRichMessageDraft` is refused with `400` and the description
+  `Bad Request: RICH_MESSAGE_EMPTY`
+- **WHEN** `Draft` is called and then `Send`
+- **THEN** the log holds one error `telegram draft not shown` with that description, and `Send` posts
+  `sendRichMessage` and returns no error
+
+#### Scenario: Pipeline: A draft cut short by the end of its call is not logged
+- **GIVEN** a Telegram channel whose transport answers no request until its context ends
+- **WHEN** `Draft` is called in a context that was cancelled
+- **THEN** the log holds nothing
+
+### Requirement: The drafter and the text of a draft use the standard library
+The drafter SHALL use the standard library only: `context.WithCancel` gives it a context of its own, which the turn
+ends once the model call has returned, and `sync/atomic` keeps the latest report; it is written by hand, since no
+maintained library shows the latest value, one call at a time, by events alone. The Telegram adapter SHALL escape
+the block being written with `regexp`: a draft needs no parser of Markdown.
+
+#### Scenario: Pipeline: A draft on its way ends when the model call returns
+- **GIVEN** a channel whose draft call returns only when its context ends
+- **WHEN** the turn of the owner's message runs and the engine returns the answer `ok`
+- **THEN** the draft call has returned, and the owner is sent `ok`
