@@ -1089,25 +1089,6 @@ be pushed from a pull request or from a merge group. Only a release SHALL move t
 - **AND** that image is of `linux/amd64` and holds `/usr/local/bin/duq` and `/usr/local/bin/duq-node`, whose
   revision is `H`
 
-### Requirement: Master builds the CI environment image of its merge groups
-Every push to `master` SHALL build the CI environment image from the files of `master` and push it under the tag of
-its inputs, in place of an earlier image of that tag, reusing the layers of the cache
-`ghcr.io/duq-ecosystem/duq-ci-cache` and then writing the layers of every stage to it. It SHALL be a workflow of its
-own, which the job `release` does not wait for, and SHALL copy no upstream image.
-
-#### Scenario: Pipeline: a push to master builds the image of master
-- **WHEN** the merge queue pushes a commit to `master`
-- **THEN** the workflow `environment` of that push pushes `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>` and
-  exports the cache `ghcr.io/duq-ecosystem/duq-ci-cache`, its step `Copy the upstream images` is skipped, and the
-  job `release` of that push ends without waiting for it
-
-#### Scenario: Pipeline: a merge group that changes the environment builds its own
-- **WHEN** a pull request that changes an input of the CI environment image is added to the merge queue
-- **THEN** the step `Environment` of the run of its merge group builds
-  `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>` with the cache `ghcr.io/duq-ecosystem/duq-ci-cache` imported
-  and no cache exported, loads it, and runs every check in it
-- **AND** the push of that commit to `master` then pushes the image of that tag
-
 ### Requirement: A job that runs the code of a branch writes no package
 The job `check` SHALL hold a token that reads the repository and the packages and writes nothing, for a pull request
 and for a merge group. Only these SHALL write a package: the job `release` of a push to `master`, the product image;
