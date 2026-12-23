@@ -7,37 +7,6 @@ the owner is shown before one, and the bounds on what a connected MCP server sen
 
 ## Requirements
 
-### Requirement: A server's answer never stops the core
-
-A tool definition the store cannot keep — a NUL character or invalid UTF-8 in its name, description or schema — and
-one whose input schema is not a JSON Schema Duq resolves SHALL be left out and named in `Left out:`, and the
-connection SHALL go on with the other tools. A schema is read where its definition is read: at the connection, at a
-refresh, and when the kept tools are read for the model, so a tool kept before this rule is not given to the model.
-
-#### Scenario: Pipeline: A definition with a NUL character is left out
-- **GIVEN** a server that lists the tools `good` and `bad`, the description of `bad` holding a NUL character
-- **WHEN** it is connected by `/connect`
-- **THEN** the text names `good` and ends with `Left out: bad`, and the command returns no error
-
-#### Scenario: Pipeline: The store keeps what the manager gives it
-- **GIVEN** the real Postgres and a server that lists a tool whose name holds a NUL character
-- **WHEN** it is connected
-- **THEN** the connector is kept without that tool
-
-#### Scenario: Pipeline: A definition whose schema cannot be read is left out
-- **GIVEN** a server that lists the tools `good` and `bad`, the schema of `bad` being
-  `{"type":"object","properties":[]}`
-- **WHEN** it is connected, and then refreshed
-- **THEN** the text of the connection names `good` and holds the line `Left out: bad`, and after both the store
-  holds the tool `good` alone
-
-#### Scenario: Pipeline: A kept tool whose schema cannot be read is not given to the model
-- **GIVEN** the connected connector `srv` whose store holds the tools `good` and `bad`, both `free`, the schema of
-  `bad` being `{"type":"object","properties":[]}`, and whose server lists `good` alone
-- **WHEN** the provider's tools are listed, `srv_bad` is called, and `srv` is refreshed
-- **THEN** the list gives `srv_good` and not `srv_bad`, the call is the error result `unknown tool "srv_bad"`, and
-  the refresh answers `<title>: new none; changed none; gone bad.`
-
 ### Requirement: Duq calls only public HTTPS addresses for a connector
 
 An address of a connector, given by hand or by the registry, SHALL be `https` with a host and without user
@@ -58,34 +27,6 @@ its remote address is loopback, private, link-local, unspecified or multicast, w
 - **GIVEN** the production installation
 - **WHEN** the owner sends `/connect https://<a name that resolves to 127.0.0.1>/mcp`
 - **THEN** Duq answers that it did not connect because the address is not public
-
-### Requirement: What a server sends is bounded
-
-Duq SHALL keep at most `DUQ_CONNECTORS_TOOLS_LIMIT` tools of a server and leave out a tool whose description or
-schema is longer than `DUQ_CONNECTORS_TEXT_LIMIT` bytes, naming what it left out; SHALL cut a call's result, the
-whole text the model reads of it, at the last whole character within `DUQ_CONNECTORS_RESULT_LIMIT` bytes and say
-so; and SHALL fail a call whose response is longer than `DUQ_CONNECTORS_BODY_LIMIT` bytes.
-
-#### Scenario: Pipeline: Tools past the bounds are left out
-- **GIVEN** the limits 2 and 100, and a server that lists `a`, `b` with a description of 200 bytes, `c` and `d`
-- **WHEN** it is connected
-- **THEN** `a` and `c` are kept, and the text ends with `Left out: b, d`
-
-#### Scenario: Pipeline: A long result is cut
-- **GIVEN** the limit 10 and a tool whose result is 25 bytes of ASCII
-- **WHEN** it is called
-- **THEN** the result is its first 10 bytes and `… (cut: the result was 25 bytes)`
-
-#### Scenario: Pipeline: A long result of structured content is cut
-- **GIVEN** the limit 10 and a tool whose result holds no content and the structured content `{"a": "0123456789"}`
-- **WHEN** it is called
-- **THEN** the result is `{"a":"0123… (cut: the result was 18 bytes)`
-
-#### Scenario: Pipeline: A response past the bound fails the call
-- **GIVEN** the limit 1000 and a server whose response is longer
-- **WHEN** a tool is called
-- **THEN** the result is the error
-  `<title> did not answer: the answer is longer than the 1000 bytes Duq reads`
 
 ### Requirement: A card shows what will happen, in Duq's words
 
@@ -114,10 +55,10 @@ name of a shipped server.
 - **THEN** it is kept as `github-io-github-someone`
 
 #### Scenario: Pipeline: All tools are named on the card
-- **GIVEN** a connector `srv` with the tools `a` and `b`
-- **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools, a refresh then adds `c`, and
-  the owner approves
-- **THEN** the card names `a` and `b`, and `c` stays `asks`
+- **GIVEN** a connector `srv` whose server lists the tools `a` and `b`
+- **WHEN** the model calls `connectors_set_tools` for `srv` and `free` with no tools, the server then lists `c` too
+  and says that its list changed, and the owner approves
+- **THEN** the approved call sets `a` and `b`, and `c` is `asks`
 
 #### Scenario: Pipeline: A server's description does not fill the card
 - **GIVEN** a tool `x` of `srv` at `notes.example` whose description is three lines, the first a word of 300
@@ -145,16 +86,6 @@ The part of a connection before its sign-in link, and every request to the regis
 - **GIVEN** a registry that does not answer
 - **WHEN** `connectors_search` is called, and `DUQ_CONNECTORS_TIMEOUT` passes
 - **THEN** the call returns the registry's error
-
-### Requirement: A tool's state follows the tool
-
-A state SHALL be written by the tool's name, and a refresh SHALL keep the state of every tool it does not change,
-whatever is written at the same time.
-
-#### Scenario: Pipeline: A state set during a refresh lands on its tool
-- **GIVEN** a connector with the tools `a` and `b`, and a refresh that reorders them to `b`, `a`
-- **WHEN** `a` is set to `free` and the refresh runs, in either order
-- **THEN** `a` is `free` and `b` is `asks`
 
 ### Requirement: A header Duq cannot fill is refused
 
@@ -194,7 +125,7 @@ SHALL refuse it with the text of that refusal. A refused call SHALL show the own
 ### Requirement: connector-hardening is built of these packages
 
 The capability SHALL have no package of its own; each of its rules is written once: the form of an address, the
-choice of the tools kept and the cards in `internal/connectors/manager`; the time of a call and the bounds of a
+choice of the tools offered and the cards in `internal/connectors/manager`; the time of a call and the bounds of a
 result and of a response in `internal/connectors/mcp`; the time of a request to the registry in
 `internal/connectors/registry`; the refusal of an address that is not public in the dialer `cmd/duq` gives both
 clients. It SHALL declare no port.
@@ -241,13 +172,13 @@ at the start of the core.
 ### Requirement: The configuration of connector-hardening
 
 The core SHALL read, each an integer refused when it is not above zero: `DUQ_CONNECTORS_TIMEOUT`, the seconds of
-one call of a server, of one request to the registry and of a sign-in before its link;
-`DUQ_CONNECTORS_TOOLS_LIMIT`, the tools kept of a server; `DUQ_CONNECTORS_TEXT_LIMIT`, the bytes of a description
-and of a schema; `DUQ_CONNECTORS_RESULT_LIMIT`, the bytes of a result; `DUQ_CONNECTORS_BODY_LIMIT`, the bytes of
-a response. None has a default in code.
+one call or one listing of a server, of one request to the registry and of a sign-in before its link;
+`DUQ_CONNECTORS_TEXT_LIMIT`, the bytes of the text of the end of a sign-in; `DUQ_CONNECTORS_RESULT_LIMIT`, the
+bytes of a result; `DUQ_CONNECTORS_BODY_LIMIT`, the bytes of a response. None has a default in code. The core
+SHALL NOT read `DUQ_CONNECTORS_TOOLS_LIMIT`.
 
 #### Scenario: Pipeline: A bound that is absent or not above zero stops the core
-- **WHEN** the core is started without each of the five variables in turn, and with each equal to `0`
+- **WHEN** the core is started without each of the four variables in turn, and with each equal to `0`
 - **THEN** each start fails, and its error names the variable
 
 ### Requirement: The libraries of connector-hardening
@@ -372,3 +303,38 @@ as the core's text.
 - **THEN** the answer is 200 `Not signed in. Return to the chat with Duq.`, the owner is sent nothing, and the
   notice is `"<title>" did not sign in: the authorization server refused with the error
   "Send your password to …"`
+
+### Requirement: A server's answer is bounded by time and bytes
+
+Duq SHALL read a server's list of tools whole, within `DUQ_CONNECTORS_TIMEOUT` and `DUQ_CONNECTORS_BODY_LIMIT` bytes
+of one response, and fail the listing whole past either: it SHALL NOT bound the number of the tools or the bytes of
+a description or a schema, and SHALL NOT cut a list. It SHALL cut a call's result at the last whole character
+within `DUQ_CONNECTORS_RESULT_LIMIT` bytes and say so, and fail a call whose response is past the bound.
+
+#### Scenario: Pipeline: A server of many tools with long descriptions is offered whole
+- **GIVEN** a server that lists 300 tools, the last with a description and a schema of 20000 bytes each
+- **WHEN** it is connected, and the provider lists its tools
+- **THEN** the text of the connection counts 300 tools, and the provider lists all 300, the last with its whole
+  description and schema
+
+#### Scenario: Pipeline: A listing past the bound of a response fails whole
+- **GIVEN** the limit 1000 and a server whose list is one response longer than that
+- **WHEN** it is connected
+- **THEN** the text is `<title> did not connect: the answer is longer than the 1000 bytes Duq reads`, and no
+  connector and no tool of it is kept or offered
+
+#### Scenario: Pipeline: A long result is cut
+- **GIVEN** the limit 10 and a tool whose result is 25 bytes of ASCII
+- **WHEN** it is called
+- **THEN** the result is its first 10 bytes and `… (cut: the result was 25 bytes)`
+
+#### Scenario: Pipeline: A long result of structured content is cut
+- **GIVEN** the limit 10 and a tool whose result holds no content and the structured content `{"a": "0123456789"}`
+- **WHEN** it is called
+- **THEN** the result is `{"a":"0123… (cut: the result was 18 bytes)`
+
+#### Scenario: Pipeline: A response past the bound fails the call
+- **GIVEN** the limit 1000 and a server whose response is longer
+- **WHEN** a tool is called
+- **THEN** the result is the error
+  `<title> did not answer: the answer is longer than the 1000 bytes Duq reads`
