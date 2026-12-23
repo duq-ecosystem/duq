@@ -326,72 +326,6 @@ SHALL use that image and build none.
 - **THEN** its log shows the step `Build the image of the commit` building `ghcr.io/duq-ecosystem/duq:H` before the
   step `Tests`
 
-### Requirement: The pipeline runs in a prepared environment
-The pipeline SHALL run its checks and tests in the image `ghcr.io/duq-ecosystem/duq-ci`, built by
-`build/ci/Dockerfile` from the builder image of `Dockerfile`. It SHALL hold that Go toolchain and use no other; the
-tools of `tools/*/go.mod` as binaries; the OpenSpec CLI; the Docker CLI with Compose; and the module and build caches
-of this module, filled by the commands the steps run, the coverage of the step `Tests` included.
-
-#### Scenario: Pipeline: an ordinary push installs nothing
-- **WHEN** a commit that changes none of the inputs of the CI environment image is pushed to the branch of a pull
-  request
-- **THEN** the log of the run of the pull request shows the CI environment image pulled by digest and no download or
-  compilation of a Go toolchain, a development tool or the OpenSpec CLI
-
-### Requirement: The CI environment image is named by its inputs
-The tag of the CI environment image SHALL hold the hash of its inputs: `Dockerfile`, `build/ci/Dockerfile`,
-`build/ci/Dockerfile.dockerignore`, `go.mod`, `go.sum`, `tools/*/go.mod` and `tools/*/go.sum`; the image of the
-branches has `branch-` before it. A merge group SHALL use the image of `master`, a pull request that of the
-branches, by the digest its tag resolves to. A run whose image the registry lacks SHALL build it from the caches it
-reads, and push nothing.
-
-#### Scenario: Pipeline: a pull request that changes the environment builds its own
-- **WHEN** a pull request changes an input of the CI environment image, and its run starts before the image of its
-  push is in the registry
-- **THEN** its run builds `ghcr.io/duq-ecosystem/duq-ci:branch-<hash of the inputs>`, loads it, and runs every
-  check in it
-
-#### Scenario: Pipeline: a pull request reads the environment cache
-- **WHEN** a run of a pull request builds the CI environment image
-- **THEN** the log of its step `Environment` shows the caches `ghcr.io/duq-ecosystem/duq-ci-cache` and
-  `ghcr.io/duq-ecosystem/duq-ci-cache:branch` imported and no cache exported
-
-#### Scenario: Pipeline: a pull request and its merge group run in different images
-- **WHEN** a pull request that changes no input of the CI environment image is checked and then added to the merge
-  queue
-- **THEN** the step `Environment` of the run of the pull request pulls
-  `ghcr.io/duq-ecosystem/duq-ci:branch-<hash of the inputs>`, and that of the run of its merge group pulls
-  `ghcr.io/duq-ecosystem/duq-ci:<hash of the inputs>`
-
-### Requirement: A branch builds the CI environment image
-Every push to a branch other than `master` SHALL build the CI environment image from the files of that branch and
-push it as `branch-<hash of the inputs>`, in place of an earlier image of that tag. The build SHALL reuse every
-unchanged layer of the cache of `master`, `ghcr.io/duq-ecosystem/duq-ci-cache`, and of its tag `branch`, and SHALL
-write the layers of every stage to the tag `branch`. It SHALL write neither the image of `master` nor its cache.
-
-#### Scenario: Pipeline: a branch that changes a dependency builds the image
-- **WHEN** a commit that changes `go.sum` is pushed to a branch other than `master`
-- **THEN** the workflow `environment` pushes the image tagged `branch-` and the hash of the inputs
-- **AND** a later run of the pull request of that branch finds the image and builds none
-
-#### Scenario: Pipeline: a dependency change rebuilds only the last stage
-- **WHEN** a commit that changes only `go.mod` and `go.sum` is pushed to a branch other than `master`, after an
-  earlier build wrote a cache
-- **THEN** the log of the step `Build and push` shows the cache imported, every step of the stages `dist`, `go`,
-  `tools`, `openspec` and `base` as `CACHED`, and the cache `ghcr.io/duq-ecosystem/duq-ci-cache:branch` exported to
-  the registry
-
-#### Scenario: Pipeline: a branch that changes a copied file builds the image anew
-- **WHEN** a commit that changes a file the stage `warm` copies and no input of the image is pushed to a branch other
-  than `master`
-- **THEN** the log of the step `Build and push` shows the steps of the stage `warm` run, not `CACHED`, and the image
-  pushed under the tag of the branches
-
-#### Scenario: Pipeline: a branch that changes no copied file builds nothing anew
-- **WHEN** a commit that changes only files under `openspec/` is pushed to a branch other than `master`, after an
-  earlier build of the same code wrote the cache of the branches
-- **THEN** the log of the step `Build and push` shows every step of the stage `warm` as `CACHED`
-
 ### Requirement: Upstream images come from the project's registry
 Every image of Docker Hub that a build, the stack or the pipeline uses SHALL be named as its copy
 `ghcr.io/duq-ecosystem/mirror/<name on Docker Hub>:<tag>@sha256:<digest of the original>`. A push to a branch that
@@ -1173,3 +1107,30 @@ to a branch, the image and the cache of the branches and the copies of upstream 
 - **WHEN** the job `check` runs for a pull request, and for its merge group
 - **THEN** the log of its step `Set up job` shows the permissions of its token as `Contents: read`, `Metadata: read`
   and `Packages: read`
+
+### Requirement: CI/CD is one file and ends within two minutes
+All of CI/CD SHALL be `.github/workflows/ci.yaml`, with no script or action of this repository beside it. Every job
+SHALL be stopped at two minutes. A run that has taken more than 120 seconds from the event that created it, the wait
+for a runner included, SHALL fail, and the deployment of a push to `master` SHALL be stopped at 120 seconds from the
+push.
+
+#### Scenario: Pipeline: a job that takes longer is stopped
+- **WHEN** a job of a run has run for two minutes
+- **THEN** it is stopped and the run fails
+
+#### Scenario: Pipeline: a push reaches production within two minutes
+- **WHEN** a commit is pushed to `master`
+- **THEN** the job `release` ends within 120 seconds of the push, and production runs that commit
+
+### Requirement: Nothing is checked twice
+Each check SHALL run once for the same files upon the same commit of `master`: a merge group whose files a run of this
+repository has checked upon the same commit SHALL not be checked again, and any other SHALL be checked in full. A push
+to `master` SHALL check nothing. The job `analysis` SHALL pass only when every other check passed.
+
+#### Scenario: Pipeline: a merge group of checked files is not checked again
+- **WHEN** a pull request whose checks passed is merged and `master` has not moved since
+- **THEN** its merge group runs the job `checked` alone
+
+#### Scenario: Pipeline: a merge group of new files is checked
+- **WHEN** a pull request whose checks passed is merged after `master` has moved
+- **THEN** its merge group runs every check
