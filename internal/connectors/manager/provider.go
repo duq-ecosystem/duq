@@ -313,11 +313,11 @@ func (m *Manager) removeCard(ctx context.Context, args connectorArguments, argum
 // again, is an error result, and so are connectors.ErrSignedOut, which the port returns in the chain of its error, and
 // a sign-in that found the connector gone; any other error is the core's.
 func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool string, arguments json.RawMessage) (tools.Result, error) {
-	server, err := m.vault.server(ctx, connector)
-	if err != nil {
-		return tools.Result{}, err
+	var res tools.Result
+	held, failed, err := m.session(ctx, connector)
+	if !failed.Occurred() && err == nil {
+		res, failed, err = held.session.Call(ctx, tool, arguments)
 	}
-	res, failed, err := m.client.Call(ctx, server, tool, arguments)
 	switch {
 	case errors.Is(err, connectors.ErrSignedOut):
 		return tools.Result{Content: connector.Title + " did not answer: " + connectors.ErrSignedOut.Error(), IsError: true}, nil

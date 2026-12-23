@@ -9,17 +9,20 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// lists holds, by the identity of its connector, the listing of every server whose tools were read and that did not
-// say since that its list changed, with what Duq chose of it. It is the server's list, held in this process alone: a
-// core that starts holds none, and reads each at its first use.
+// lists holds, by the identity of its connector, the session of every connected server that was asked and whose
+// session did not end since, with the list read in it. Every request to the server of a kept connector is made in its
+// session, so that the server keeps for Duq what it keeps between two requests. It is held in this process alone: a
+// core that starts holds none, and opens each at its first use.
 type lists struct {
 	mu   sync.Mutex
-	held map[string]reading
+	held map[string]*reading
 }
 
-// reading is the listing of a server, and what Duq chose of its tools when it was read.
+// reading is the session of a server, and the list read in it: what Duq chose of its tools, and the channel the
+// server's word that the list changed closes; changed is nil until a list is read.
 type reading struct {
-	connectors.Listing
+	session connectors.Session
+	changed <-chan struct{}
 	choice
 }
 
@@ -35,86 +38,135 @@ type left struct {
 	name, why string
 }
 
-// current returns the choice of the listing held for the connector of the identity, unless none is held or its server
-// said that its list changed: that one is held no more, and closed.
-func (l *lists) current(id string) (choice, bool) {
-	l.mu.Lock()
-	listing, ok := l.held[id]
-	if !ok {
-		l.mu.Unlock()
-		return choice{}, false
-	}
-	select {
-	case <-listing.Changed:
-		delete(l.held, id)
-		l.mu.Unlock()
-		listing.Close()
-		return choice{}, false
-	default:
-		l.mu.Unlock()
-		return listing.choice, true
-	}
-}
-
-// hold holds the listing for the connector of the identity, and closes the one it held.
-func (l *lists) hold(id string, listing reading) {
-	l.mu.Lock()
-	former, ok := l.held[id]
-	l.held[id] = listing
-	l.mu.Unlock()
-	if ok {
-		former.Close()
-	}
-}
-
-// drop closes the listing held for the connector of the identity, which is held no more.
+// drop closes the session held for the connector of the identity, which is held no more.
 func (l *lists) drop(id string) {
 	l.mu.Lock()
-	listing, ok := l.held[id]
+	held, ok := l.held[id]
 	delete(l.held, id)
 	l.mu.Unlock()
 	if ok {
-		listing.Close()
+		held.session.Close()
 	}
 }
 
-// Close closes every held listing. The core calls it when it ends.
+// Close closes every held session. The core calls it when it ends.
 func (m *Manager) Close() {
 	m.lists.mu.Lock()
 	held := m.lists.held
-	m.lists.held = map[string]reading{}
+	m.lists.held = map[string]*reading{}
 	m.lists.mu.Unlock()
-	for _, listing := range held {
-		listing.Close()
+	for _, reading := range held {
+		reading.session.Close()
 	}
 }
 
-// read reads the listing of the server of c: failed is the server's failure, err the core's. The caller closes it.
-func (m *Manager) read(ctx context.Context, c connectors.Connector) (connectors.Listing, connectors.Failure, error) {
+// open opens a session with the server of c: failed is the server's failure, err the core's. The caller closes it.
+func (m *Manager) open(ctx context.Context, c connectors.Connector) (connectors.Session, connectors.Failure, error) {
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
-		return connectors.Listing{}, connectors.Failure{}, err
+		return nil, connectors.Failure{}, err
 	}
-	return m.client.Tools(ctx, s)
+	return m.client.Open(ctx, s)
+}
+
+// read reads the tools of the server of c in a session of its own, closed when it returns: the reading of a server
+// that is not connected yet. failed is the server's failure, err the core's.
+func (m *Manager) read(ctx context.Context, c connectors.Connector) ([]connectors.Definition, connectors.Failure, error) {
+	session, failed, err := m.open(ctx, c)
+	if failed.Occurred() || err != nil {
+		return nil, failed, err
+	}
+	defer session.Close()
+	return session.Tools(ctx)
+}
+
+// session returns the session of the server of the kept connector c: the held one, or, when none is held or the held
+// one ended, the one it opens then and holds, closing the ended one. Of two that open one at once the first to hold
+// its session keeps it, and the other closes its own and takes that one. failed is the server's failure, err the
+// core's.
+func (m *Manager) session(ctx context.Context, c connectors.Connector) (*reading, connectors.Failure, error) {
+	if held, ok := m.lists.live(c.ID); ok {
+		return held, connectors.Failure{}, nil
+	}
+	session, failed, err := m.open(ctx, c)
+	if failed.Occurred() || err != nil {
+		return nil, failed, err
+	}
+	m.lists.mu.Lock()
+	held, ok := m.lists.held[c.ID]
+	if !ok {
+		held = &reading{session: session}
+		m.lists.held[c.ID] = held
+	}
+	m.lists.mu.Unlock()
+	if ok {
+		session.Close()
+	}
+	return held, connectors.Failure{}, nil
+}
+
+// live returns the session held for the connector of the identity, unless none is held or the held one ended: that
+// one is held no more, and closed.
+func (l *lists) live(id string) (*reading, bool) {
+	l.mu.Lock()
+	held, ok := l.held[id]
+	if !ok {
+		l.mu.Unlock()
+		return nil, false
+	}
+	select {
+	case <-held.session.Ended():
+		delete(l.held, id)
+		l.mu.Unlock()
+		held.session.Close()
+		return nil, false
+	default:
+		l.mu.Unlock()
+		return held, true
+	}
 }
 
 // listing returns what Duq chose of the tools of the server of the kept connector c, and nothing for one that is not
-// connected: the held choice, or, when none is held, that of the list it reads then and holds. Every reader of the
-// tools of a kept connector reads here: failed is the server's failure, err the core's.
+// connected: the choice of the list read in its session, or, when none was read in it or the server said since that
+// its list changed, that of the list it reads then. Every reader of the tools of a kept connector reads here: failed
+// is the server's failure, err the core's.
 func (m *Manager) listing(ctx context.Context, c connectors.Connector) (choice, connectors.Failure, error) {
 	if !c.Connected {
 		return choice{}, connectors.Failure{}, nil
 	}
-	if chosen, ok := m.lists.current(c.ID); ok {
-		return chosen, connectors.Failure{}, nil
-	}
-	read, failed, err := m.read(ctx, c)
+	held, failed, err := m.session(ctx, c)
 	if failed.Occurred() || err != nil {
 		return choice{}, failed, err
 	}
-	chosen := choose(c, read.Tools)
-	m.lists.hold(c.ID, reading{Listing: read, choice: chosen})
+	if chosen, ok := m.lists.chosen(held); ok {
+		return chosen, connectors.Failure{}, nil
+	}
+	changed := held.session.Changed()
+	definitions, failed, err := held.session.Tools(ctx)
+	if failed.Occurred() || err != nil {
+		return choice{}, failed, err
+	}
+	chosen := choose(c, definitions)
+	m.lists.mu.Lock()
+	held.changed, held.choice = changed, chosen
+	m.lists.mu.Unlock()
 	return chosen, connectors.Failure{}, nil
+}
+
+// chosen returns the choice of the list read in the held session, unless none was read or the server said since that
+// its list changed.
+func (l *lists) chosen(held *reading) (choice, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if held.changed == nil {
+		return choice{}, false
+	}
+	select {
+	case <-held.changed:
+		return choice{}, false
+	default:
+		return held.choice, true
+	}
 }
 
 // choose returns what Duq makes of the definitions the server of c lists, in the server's order: it offers all but

@@ -160,7 +160,7 @@ func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.
 	errs := make([]error, 2)
 	for i := range errs {
 		wg.Go(func() {
-			_, errs[i] = either(c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}))
+			_, errs[i] = either(listOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}))
 		})
 	}
 	wg.Wait()
@@ -307,7 +307,7 @@ func TestPipelineAKeptSignInWithoutATokenIsDuqsError(t *testing.T) {
 			a := &authorization{}
 			c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
 
-			_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
+			_, failed, err := listOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth})
 
 			if err == nil || !strings.Contains(err.Error(), text) || failed.Occurred() || a.tokens != 0 {
 				t.Errorf("Tools() with the kept sign-in {} = %+v, %v after %d renewals; want no failure, an error that holds %q, and no renewal",
@@ -324,7 +324,7 @@ func TestPipelineAKeptSignInWithoutARefreshTokenGivesItsToken(t *testing.T) {
 	c := newClient(t, handlerTransport{t: t, handler: protected(t, a, true)}, resultLimit, bodyLimit, discard)
 	g := json.RawMessage(`{"client_id":"` + client.ClientID + `","token_url":"https://auth.test/token","token":{"access_token":"t1"}}`)
 
-	_, err := either(c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, err := either(listOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: &connectors.OAuth{Client: client, Grant: g, Grants: &connectorstest.Grants{}}}))
 
 	if err != nil || a.tokens != 0 {
@@ -345,7 +345,7 @@ func TestARefusedRenewalIsUnauthorized(t *testing.T) {
 	})
 	c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
-	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, failed, err := listOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://refusing.test/token")})
 
 	if err != nil || !failed.Refused {
@@ -357,7 +357,7 @@ func TestAnUnreachableTokenEndpointIsNotUnauthorized(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, downTransport{handlerTransport{t: t, handler: protected(t, &authorization{}, true)}}, resultLimit, bodyLimit, discard)
 
-	_, failed, err := c.Tools(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
+	_, failed, err := listOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http",
 		OAuth: expired("https://down.test/token")})
 
 	if err != nil || failed.Refused || failed.Cause == nil || !strings.Contains(failed.Cause.Error(), "unreachable") {
@@ -373,7 +373,7 @@ func TestPipelineARenewalTheStoreFailsIsTheCallsError(t *testing.T) {
 	oauth := expired("https://auth.test/token")
 	oauth.Grants = &connectorstest.Grants{Failed: broken}
 
-	_, failed, err := c.Call(t.Context(), connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}, "c", json.RawMessage(`{}`))
+	_, failed, err := callOnce(t.Context(), c, connectors.Server{URL: "https://server.test/mcp", Transport: "streamable-http", OAuth: oauth}, "c", json.RawMessage(`{}`))
 
 	if !errors.Is(err, broken) || failed.Cause != nil {
 		t.Errorf("Call() with a renewal the store fails = %+v, %v; want no failure and an error that holds %v", failed, err, broken)

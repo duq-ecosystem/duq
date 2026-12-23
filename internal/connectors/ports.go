@@ -13,13 +13,10 @@ import (
 // Servers is what Duq asks of the MCP servers the owner connected. Each method returns one of three: its result; a
 // Failure, what the server did instead of what it was asked; or an error, which is Duq's own failure and nothing else,
 // and holds in its chain the error the server's Grants returned. Which of the three it is the client of the servers
-// decides where it sees it.
+// decides where it sees it. So does each method of a Session.
 type Servers interface {
-	// Tools returns the listing of the server: the tools it lists, every page, and the hearing of the server, which the
-	// caller ends by the listing's Close.
-	Tools(ctx context.Context, s Server) (Listing, Failure, error)
-	// Call calls the tool of the server with the arguments.
-	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, Failure, error)
+	// Open opens a session with the server, which the caller keeps and ends by the session's Close.
+	Open(ctx context.Context, s Server) (Session, Failure, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
 	// returns the tools the server lists. The session is bounded by ctx alone. A RefusalError, of fetch or of the token
 	// endpoint, is the cause of its failure, and so is ErrNoSignIn over a transport Duq does not sign in over, before
@@ -27,13 +24,21 @@ type Servers interface {
 	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, Failure, error)
 }
 
-// Listing is the tools a server lists and the hearing of what the server says of the list afterwards.
-type Listing struct {
-	Tools []Definition
-	// Changed is closed once the server said that its list changed; never closed for a server that is not heard.
-	Changed <-chan struct{}
-	// Close ends the hearing; never nil in a listing a Servers returned without a failure and without an error.
-	Close func()
+// Session is an open session with a server: every request to the server after its opening is made in it, and what
+// the server keeps between two requests it keeps for it. Its methods are called from any goroutine.
+type Session interface {
+	// Tools returns the tools the server lists, every page.
+	Tools(ctx context.Context) ([]Definition, Failure, error)
+	// Call calls the tool of the server with the arguments.
+	Call(ctx context.Context, tool string, arguments json.RawMessage) (tools.Result, Failure, error)
+	// Changed returns a channel closed once the server next says that its list of tools changed: a list read after
+	// the channel was taken is the server's list until then. It is never closed for a server that is not heard.
+	Changed() <-chan struct{}
+	// Ended returns a channel closed once the session ended otherwise than by its Close: the server ended it or
+	// refused Duq in it. No request is answered in an ended session; its holder closes it and opens another.
+	Ended() <-chan struct{}
+	// Close ends the session.
+	Close()
 }
 
 // Failure is what a server did instead of what it was asked, by its cause in words; the zero Failure is none.

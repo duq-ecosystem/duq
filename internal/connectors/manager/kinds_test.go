@@ -38,14 +38,15 @@ func (f *fixture) stillWaits(t *testing.T, key string) {
 	}
 }
 
-// unclassified are servers whose listing fails with an error nobody saw a server make, and with no failure.
+// unclassified are servers whose opening of a session fails with an error nobody saw a server make, and with no
+// failure.
 type unclassified struct {
 	connectors.Servers
 	err error
 }
 
-func (u unclassified) Tools(context.Context, connectors.Server) (connectors.Listing, connectors.Failure, error) {
-	return connectors.Listing{}, connectors.Failure{}, u.err
+func (u unclassified) Open(context.Context, connectors.Server) (connectors.Session, connectors.Failure, error) {
+	return nil, connectors.Failure{}, u.err
 }
 
 func TestPipelineAnErrorNobodySawAServerMakeIsTheCoresAndRemovesNothing(t *testing.T) {

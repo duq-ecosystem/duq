@@ -76,8 +76,50 @@ func TestPipelineAServerThatSaysItsListChangedIsReadAgain(t *testing.T) {
 	if want := []string{"a_x?", "a_y?"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the list after the server said it changed is %v; want %v", got, want)
 	}
-	if n, heard := f.listings("https://a.test/mcp"), f.servers.Heard("https://a.test/mcp"); n != 2 || heard != 1 {
-		t.Errorf("the server was asked for its list %d times and is heard by %d listings; want twice and one", n, heard)
+	if n, opened := f.listings("https://a.test/mcp"), f.servers.Opened("https://a.test/mcp"); n != 2 || opened != 1 {
+		t.Errorf("the server was asked for its list %d times in %d sessions; want twice, in the one session", n, opened)
+	}
+}
+
+func TestPipelineEveryRequestToAServerIsOfItsOneSession(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	p := provider(t, f.manager)
+
+	served(t, p)
+	for range 2 {
+		if got, err := p.Call(t.Context(), "a_x", json.RawMessage(`{}`)); err != nil || got.IsError {
+			t.Errorf("Call(a_x) = %+v, %v; want the server's result, nil", got, err)
+		}
+	}
+	if _, err := f.manager.List(t.Context()); err != nil {
+		t.Errorf("List() = %v; want nil", err)
+	}
+
+	if opened, open := f.servers.Opened("https://a.test/mcp"), f.servers.Sessions("https://a.test/mcp"); opened != 1 || open != 1 {
+		t.Errorf("the list, the two calls and the list of the owner opened %d sessions, %d of them open; want the one session, open", opened, open)
+	}
+}
+
+func TestPipelineASessionTheServerEndedIsOpenedAnewAtTheNextUse(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "a", connectors.Free, "x")
+	p := provider(t, f.manager)
+	served(t, p)
+
+	f.servers.End("https://a.test/mcp")
+	first, firstErr := p.Call(t.Context(), "a_x", json.RawMessage(`{}`))
+	second, secondErr := p.Call(t.Context(), "a_x", json.RawMessage(`{}`))
+	got := served(t, p)
+
+	if firstErr != nil || secondErr != nil || first.IsError || second.IsError || !reflect.DeepEqual(got, []string{"a_x"}) {
+		t.Errorf("the calls after the server ended the session = %+v, %v and %+v, %v, and the list is %v; want the server's result twice and a_x",
+			first, firstErr, second, secondErr, got)
+	}
+	if opened, open, n := f.servers.Opened("https://a.test/mcp"), f.servers.Sessions("https://a.test/mcp"), f.listings("https://a.test/mcp"); opened != 2 || open != 1 || n != 2 {
+		t.Errorf("%d sessions were opened, %d of them open, and the list was read %d times; want two, the second open, and the list read in each", opened, open, n)
 	}
 }
 
@@ -131,11 +173,11 @@ func TestPipelineClosingTheManagerClosesEveryHeldList(t *testing.T) {
 	f.keep(t, "a", connectors.Free, "x")
 	f.keep(t, "b", connectors.Free, "y")
 	served(t, provider(t, f.manager))
-	before := f.servers.Heard("https://a.test/mcp") + f.servers.Heard("https://b.test/mcp")
+	before := f.servers.Sessions("https://a.test/mcp") + f.servers.Sessions("https://b.test/mcp")
 
 	f.manager.Close()
 
-	if after := f.servers.Heard("https://a.test/mcp") + f.servers.Heard("https://b.test/mcp"); before != 2 || after != 0 {
+	if after := f.servers.Sessions("https://a.test/mcp") + f.servers.Sessions("https://b.test/mcp"); before != 2 || after != 0 {
 		t.Errorf("the servers are heard by %d listings before the close and %d after; want 2 and none", before, after)
 	}
 }
@@ -158,7 +200,7 @@ func TestPipelineRemovingDeletesTheServerItsDecisionsAndItsSecret(t *testing.T) 
 	}
 	_, kept := f.store.Get(t.Context(), "a")
 	_, secret := f.secrets.Get(t.Context(), key)
-	if heard := f.servers.Heard("https://a.test/mcp"); !errors.Is(kept, connectors.ErrNotFound) || secret == nil || heard != 0 {
+	if heard := f.servers.Sessions("https://a.test/mcp"); !errors.Is(kept, connectors.ErrNotFound) || secret == nil || heard != 0 {
 		t.Errorf("after the removal Get(a) = %v, the secret's error is %v and the server is heard by %d listings; want %v, an error and none",
 			kept, secret, heard, connectors.ErrNotFound)
 	}
@@ -220,7 +262,7 @@ func TestPipelineConnectingKeepsTheServerAndNothingOfItsTools(t *testing.T) {
 	if got := served(t, provider(t, f.manager)); !reflect.DeepEqual(got, []string{"srv-test_a_b?"}) {
 		t.Errorf("the provider lists %v; want srv-test_a_b alone, with consequences", got)
 	}
-	if heard := f.servers.Heard("https://srv.test/mcp"); heard != 1 {
+	if heard := f.servers.Sessions("https://srv.test/mcp"); heard != 1 {
 		t.Errorf("the server is heard by %d listings; want the one of the first use", heard)
 	}
 }
