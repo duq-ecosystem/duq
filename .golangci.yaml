@@ -191,6 +191,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/tools$
+            # The wait for a runtime's exit that leaves the exit to be collected:
+            - golang.org/x/sys/unix$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/process/processtest$

@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
@@ -31,8 +33,9 @@ type Process struct {
 	err    error
 }
 
-// New returns the process of the streams, ended by kill and waited for by wait, which one goroutine calls. An exit
-// that neither Kill nor Stop asked for is logged to log with the error of the wait.
+// New returns the process of the streams, ended by kill, which is called also once the process has exited, and
+// waited for by wait, which one goroutine calls. An exit that neither Kill nor Stop asked for is logged to log with
+// the error of the wait.
 func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, log *slog.Logger) *Process {
 	p := &Process{Stdin: stdin, Stdout: stdout, kill: kill, exited: make(chan struct{})}
 	go func() {
@@ -46,9 +49,9 @@ func New(stdin io.WriteCloser, stdout io.ReadCloser, kill, wait func() error, lo
 }
 
 // Start starts the runtime's cmd as the leader of a process group of its own, with pipes as its standard streams,
-// writes every line it writes to its standard error, of any length, to log, and returns its process. When the
-// runtime exits, what is left of its group is killed, so that every pipe reaches its end; the wait of the process
-// ends once standard error has.
+// writes every line it writes to its standard error, of any length, to log, and returns its process. A kill kills
+// the runtime, and when the runtime exits, killed or by itself, what is left of its group is killed before its exit is
+// collected, so that every pipe reaches its end; the wait of the process ends once standard error has.
 func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
@@ -88,11 +91,30 @@ func Start(cmd *exec.Cmd, log *slog.Logger) (*Process, error) {
 			}
 		}
 	}()
-	kill := func() error { return killGroup(cmd.Process.Pid) }
-	return New(stdin, stdoutR, kill, func() error {
-		err := cmd.Wait()
-		return errors.Join(err, kill(), <-logged)
+	return New(stdin, stdoutR, func() error { return killLeader(cmd.Process) }, func() error {
+		pid := cmd.Process.Pid
+		// Until cmd.Wait collects the exited leader, its identifier is no other process's and names its group.
+		err := errors.Join(exited(pid), syscall.Kill(-pid, syscall.SIGKILL))
+		return errors.Join(err, cmd.Wait(), <-logged)
 	}, log), nil
+}
+
+// killLeader kills the runtime, the leader of its group; a leader whose exit was collected is not signalled, and that
+// is no error.
+func killLeader(leader *os.Process) error {
+	if err := leader.Kill(); !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	return nil
+}
+
+// exited waits until the process pid has exited and leaves its exit to be collected.
+func exited(pid int) error {
+	for {
+		if err := unix.Waitid(unix.P_PID, pid, nil, unix.WEXITED|unix.WNOWAIT, nil); !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
 }
 
 // SignIn runs cmd, the command of the sign-in of the runtime named name, on the owner's terminal t, where the runtime
@@ -101,14 +123,6 @@ func SignIn(cmd *exec.Cmd, t adapter.Terminal, name string) error {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = t.In, t.Out, t.Err
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("the %s sign-in failed: %w", name, err)
-	}
-	return nil
-}
-
-// killGroup kills every process of the group the runtime of pid leads; a group that is gone already is no error.
-func killGroup(pid int) error {
-	if err := syscall.Kill(-pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
-		return err
 	}
 	return nil
 }
@@ -129,15 +143,10 @@ func (p *Process) Err() error {
 	return p.err
 }
 
-// Kill kills the process; once the wait has returned it signals nothing, as the process's identifier may be another's.
+// Kill kills the process.
 func (p *Process) Kill() error {
 	p.asked.Store(true)
-	select {
-	case <-p.exited:
-		return nil
-	default:
-		return p.kill()
-	}
+	return p.kill()
 }
 
 // Stop kills the process, waits until it has exited, also when the kill failed, and closes its output.

@@ -3,12 +3,14 @@ package integration
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/engine/process"
@@ -76,6 +78,26 @@ func TestARuntimeThatExitsByItselfLeavesNoChild(t *testing.T) {
 	}
 	if err := p.Stop(); err != nil {
 		t.Errorf("Stop() = %v; want nil", err)
+	}
+}
+
+// A kill at the runtime's exit finds the runtime or nothing: no signal goes to a process that is gone.
+func TestAKillAtTheRuntimesExitFindsTheRuntimeOrNothing(t *testing.T) {
+	t.Parallel()
+	for i := range 500 {
+		p, err := process.Start(exec.CommandContext(t.Context(), "true"), slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("run %d: process.Start = _, %v; want nil", i, err)
+		}
+		if err := p.Kill(); err != nil {
+			t.Fatalf("run %d: Kill() of a runtime that exits = %v; want nil", i, err)
+		}
+		if err := p.Stop(); err != nil {
+			t.Fatalf("run %d: Stop() = %v; want nil", i, err)
+		}
+		if err := p.Err(); errors.Is(err, syscall.ESRCH) {
+			t.Fatalf("run %d: Err() = %v; want no signal sent to a process that is gone", i, err)
+		}
 	}
 }
 
