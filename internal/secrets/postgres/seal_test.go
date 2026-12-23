@@ -19,6 +19,7 @@ func newSealer(t *testing.T, key string) *postgres.Sealer {
 	return sealer
 }
 
+// Pipeline: Two sealings of one value differ.
 func TestTwoSealingsOfOneValueDifferAndOpenWithTheirKeyAndName(t *testing.T) {
 	t.Parallel()
 	sealer := newSealer(t, testKey)
@@ -33,6 +34,9 @@ func TestTwoSealingsOfOneValueDifferAndOpenWithTheirKeyAndName(t *testing.T) {
 	}
 }
 
+// Pipeline: A sealed value does not open under another name.
+// Pipeline: Another key does not open the store.
+// Pipeline: A sealed value shorter than its nonce does not open.
 func TestASealedValueDoesNotOpenOtherwiseAndTheErrorNamesTheStoreKey(t *testing.T) {
 	t.Parallel()
 	sealed := newSealer(t, testKey).Seal("channel/example", "abc-secret")
@@ -42,11 +46,11 @@ func TestASealedValueDoesNotOpenOtherwiseAndTheErrorNamesTheStoreKey(t *testing.
 	}{
 		"another name":           {key: testKey, name: "engine/example", sealed: sealed},
 		"another key":            {key: strings.Repeat("f", 64), name: "channel/example", sealed: sealed},
-		"shorter than its nonce": {key: testKey, name: "channel/example", sealed: []byte("short")},
+		"shorter than its nonce": {key: testKey, name: "channel/example", sealed: []byte("0123456789")},
 	} {
 		value, err := newSealer(t, c.key).Open(c.name, c.sealed)
-		if err == nil || !strings.Contains(err.Error(), "EXAMPLE_KEY") {
-			t.Errorf("%s: Open(%q, sealed) = %q, %v; want an error that names EXAMPLE_KEY", name, c.name, value, err)
+		if err == nil || !strings.Contains(err.Error(), "EXAMPLE_KEY") || !strings.Contains(err.Error(), c.name) {
+			t.Errorf("%s: Open(%q, sealed) = %q, %v; want an error that names %q and EXAMPLE_KEY", name, c.name, value, err, c.name)
 		}
 	}
 }

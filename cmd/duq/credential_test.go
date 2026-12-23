@@ -14,18 +14,29 @@ import (
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
+// Pipeline: Credential status and keeping.
+// Pipeline: The credential of the default channel is kept under the name of its kind.
 func TestTheCredentialOfTheStandardInputIsKept(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
-	r := runCoreOn(t, inMemory(identitytest.New(), store), "abc\n", "rev", coreEnvironment(t), "credential")
+	open := inMemory(identitytest.New(), store)
+	env := coreEnvironment(t)
+	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{code: programs.StatusNo}) {
+		t.Errorf("duq credential --status before keeping left %+v; want %d and nothing printed", r, programs.StatusNo)
+	}
+	r := runCoreOn(t, open, "abc\n", "rev", env, "credential")
 	if r != (ran{}) {
 		t.Errorf("duq credential with abc on the standard input left %+v; want 0 and nothing printed", r)
+	}
+	if r := runCoreWith(t, open, "rev", env, "credential", "--status"); r != (ran{}) {
+		t.Errorf("duq credential --status after keeping left %+v; want 0 and nothing printed", r)
 	}
 	if value, err := store.Get(t.Context(), secrets.Channel(channelName)); err != nil || value != "abc" {
 		t.Errorf("Get(channel/%s) after duq credential = %q, %v; want %q, nil", channelName, value, err, "abc")
 	}
 }
 
+// Pipeline: Empty credential is refused.
 func TestAnEmptyCredentialIsRefused(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
@@ -80,8 +91,8 @@ func TestTheStatusOfAKeptCredentialAsksNoPlatform(t *testing.T) {
 	}
 }
 
-// Pipeline: A kept credential the platform refuses is asked again. Pipeline: The platform accepts only a kept
-// credential.
+// Pipeline: A kept credential the platform refuses is asked again.
+// Pipeline: The platform accepts only a kept credential.
 func TestTheKeptCredentialIsAcceptedWhenThePlatformAcceptsIt(t *testing.T) {
 	t.Parallel()
 	for kept, want := range map[string]ran{"": {code: programs.StatusNo}, "xyz": {code: programs.StatusNo}, "abc": {}} {
@@ -97,6 +108,7 @@ func TestTheKeptCredentialIsAcceptedWhenThePlatformAcceptsIt(t *testing.T) {
 	}
 }
 
+// Pipeline: Core without a credential does not start.
 func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
@@ -138,6 +150,7 @@ func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T)
 	}
 }
 
+// Pipeline: Credential status of a store that fails.
 func TestTheCredentialStatusOfAStoreThatFailsIsTwo(t *testing.T) {
 	t.Parallel()
 	open := inMemory(identitytest.New(), secretstest.New())

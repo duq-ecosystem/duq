@@ -34,7 +34,7 @@ var alphaKey = strings.Repeat("a1", 32)
 
 // core is the core's server in the test's process: opened receives the time of every stream a node opens on it.
 type core struct {
-	listener *bufconn.Listener
+	listener atomic.Pointer[bufconn.Listener]
 	opened   chan time.Time
 	// end ends the server and every stream on it at once, as the end of the core's process does.
 	end func()
@@ -42,12 +42,15 @@ type core struct {
 
 // newIdleCore returns a core whose listener nothing serves yet: a dial to it waits.
 func newIdleCore() *core {
-	return &core{listener: bufconn.Listen(1 << 20), opened: make(chan time.Time, 32)}
+	c := &core{opened: make(chan time.Time, 32)}
+	c.listener.Store(bufconn.Listen(1 << 20))
+	return c
 }
 
 // serve serves the tunnel service impl of desc on the core's listener behind interceptor until the test ends.
 func (c *core) serve(t *testing.T, interceptor grpc.StreamServerInterceptor, desc *grpc.ServiceDesc, impl any) {
 	t.Helper()
+	listener := c.listener.Load()
 	server := grpc.NewServer(grpc.ChainStreamInterceptor(
 		func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error {
 			c.opened <- time.Now()
@@ -55,8 +58,11 @@ func (c *core) serve(t *testing.T, interceptor grpc.StreamServerInterceptor, des
 		}, interceptor))
 	server.RegisterService(desc, impl)
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(c.listener) }()
-	c.end = server.Stop
+	go func() { served <- server.Serve(listener) }()
+	c.end = func() {
+		c.listener.Store(bufconn.Listen(1 << 20))
+		server.Stop()
+	}
 	t.Cleanup(func() {
 		server.Stop()
 		if err := <-served; err != nil {
@@ -137,7 +143,7 @@ func start(t *testing.T, c *core, key string, switched func(ctx context.Context,
 		t.Fatal(err)
 	}
 	conn, err := grpc.NewClient("passthrough:///core",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return c.listener.DialContext(ctx) }),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return c.listener.Load().DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
@@ -186,6 +192,7 @@ func (r *running) accepted(t *testing.T) {
 	}
 }
 
+// Pipeline: An information request is answered by the node of the name.
 func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
@@ -197,6 +204,18 @@ func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	}
 	if line := n.line(t); line["msg"] != "info request" || line["request_id"] != "0123" {
 		t.Errorf("the node logged %v; want msg info request and request_id 0123", line)
+	}
+}
+
+// Pipeline: An accepted tunnel is told to the node.
+func TestPipelineAnAcceptedTunnelIsToldToTheNode(t *testing.T) {
+	t.Parallel()
+	c := newIdleCore()
+	c.link(t)
+	n := start(t, c, alphaKey, nil, &readiness{})
+	n.accepted(t)
+	if sent := n.ready.sent.Load(); sent != 1 {
+		t.Errorf("the node sent its readiness %d times; want once", sent)
 	}
 }
 
@@ -225,6 +244,7 @@ func TestAnAcceptedNodeSendsItsReadinessOnce(t *testing.T) {
 	})
 }
 
+// Pipeline: The node connects when the core appears.
 // TestTheNodeConnectsWhenTheCoreAppears runs on the fake clock of the bubble: the node pauses before it opens its
 // tunnel again.
 func TestTheNodeConnectsWhenTheCoreAppears(t *testing.T) {
@@ -234,9 +254,16 @@ func TestTheNodeConnectsWhenTheCoreAppears(t *testing.T) {
 		n := start(t, c, alphaKey, nil, &readiness{})
 		c.link(t)
 		n.accepted(t)
+		c.end()
+		if line := n.line(t); line["msg"] != "disconnected" {
+			t.Fatalf("the node logged %v; want msg disconnected", line)
+		}
+		c.link(t)
+		n.accepted(t)
 	})
 }
 
+// Pipeline: A switch request is answered by the connected node.
 func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
@@ -258,6 +285,9 @@ func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
 	}
 }
 
+// Pipeline: A failure of the node's handler is a remote error with its text.
+// Pipeline: A switch that fails on the node returns its text.
+// Pipeline: A switch that fails is logged by the node.
 func TestASwitchThatFailsOnTheNodeIsARemoteErrorWithItsText(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
@@ -347,6 +377,7 @@ func TestTheNodeStopsWhenTheCoreRefusesItsKey(t *testing.T) {
 	n.ended <- nil
 }
 
+// Pipeline: A node whose readiness fails ends with its error.
 func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
@@ -364,6 +395,8 @@ func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 	}
 }
 
+// Pipeline: The node pauses before it connects again.
+// Pipeline: The pause of the node stops growing at the ceiling of the backoff.
 // TestTheNodePausesBeforeItOpensItsTunnelAgain runs on the fake clock of the bubble against a core that ends every
 // stream at once with an error that is not a refused key, which the link gives only on a failure of its store: the
 // pause grows from gRPC's first one and stops growing at the ceiling of its backoff.

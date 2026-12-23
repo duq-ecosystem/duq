@@ -15,6 +15,7 @@ import (
 // nodeKey is a key of a node: 64 hexadecimal digits.
 var nodeKey = strings.Repeat("0123456789abcdef", 4)
 
+// Pipeline: The core keeps the hash of a node's key.
 func TestTheCoreKeepsTheHashOfANodesKey(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
@@ -30,6 +31,7 @@ func TestTheCoreKeepsTheHashOfANodesKey(t *testing.T) {
 	}
 }
 
+// Pipeline: A key of a wrong form is refused.
 func TestANodeKeyOfAWrongFormIsRefused(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
@@ -44,6 +46,7 @@ func TestANodeKeyOfAWrongFormIsRefused(t *testing.T) {
 	}
 }
 
+// Pipeline: A node name of a wrong form is refused.
 func TestANodeNameOfAWrongFormIsRefused(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()

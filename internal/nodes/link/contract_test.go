@@ -14,6 +14,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
+// Pipeline: The link and the nodes in memory keep one contract.
+// Pipeline: A name whose node went away is not connected.
+// Pipeline: A request waiting when its tunnel ends fails as disconnected.
+// Pipeline: A switch asked of a name without a node is not connected.
+// Pipeline: A switch that waits when the stream ends fails as disconnected.
 // TestLinkKeepsTheContract connects a node of the contract by opening its tunnel to the link, and takes it away by
 // closing the tunnel from the node's side; leave returns once the link's handler has dropped the tunnel.
 func TestLinkKeepsTheContract(t *testing.T) {
