@@ -35,7 +35,7 @@ func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
 	credentials := &enginetest.Credentials{}
 	d := &enginetest.Dialogue{Answers: []string{token}}
 
-	commands, err := signIn(t, credentials, d, []string{result})
+	commands, err := signIn(t, credentials, d, recorded(t, "answer"))
 
 	kept, ok, loadErr := credentials.Load(t.Context())
 	if err != nil || kept != token || !ok || loadErr != nil {
@@ -55,7 +55,7 @@ func TestARefusedTokenIsShownAndAskedAgainWithoutTheCLIsSignIn(t *testing.T) {
 	credentials := &keptTokens{}
 	d := &enginetest.Dialogue{Answers: []string{token[:100], token}}
 
-	commands, err := signIn(t, credentials, d, refusedToken, []string{result})
+	commands, err := signIn(t, credentials, d, refusedToken, recorded(t, "answer"))
 
 	if want := []string{"the Claude CLI refused the token"}; err != nil || !slices.Equal(d.Refused, want) {
 		t.Errorf("login(ctx, cfg, d) = %v after the refusals %q; want nil after %q", err, d.Refused, want)
@@ -101,7 +101,7 @@ func TestTheAnswersWhiteSpaceIsRemovedAndItsFormChecked(t *testing.T) {
 			credentials := &enginetest.Credentials{}
 			d := &enginetest.Dialogue{Answers: []string{c.answer}}
 
-			commands, err := signIn(t, credentials, d, []string{result})
+			commands, err := signIn(t, credentials, d, recorded(t, "answer"))
 
 			kept, ok, loadErr := credentials.Load(t.Context())
 			if c.refusal == nil && (err != nil || kept != token || !ok || loadErr != nil) {
@@ -150,12 +150,12 @@ func TestATokenPastedAsTwoRowsWithoutBracketedPasteIsNeverKeptCut(t *testing.T) 
 		tokens   []string
 	}{
 		{
-			name: "first_row_shorter_than_the_rule", cols: 60, scripts: [][]string{{result}},
+			name: "first_row_shorter_than_the_rule", cols: 60, scripts: [][]string{recorded(t, "answer")},
 			refusals: []string{errTokenLength.Error(), errTokenPrefix.Error()},
 			tokens:   []string{token},
 		},
 		{
-			name: "first_row_as_long_as_the_rule", cols: 80, scripts: [][]string{refusedToken, {result}},
+			name: "first_row_as_long_as_the_rule", cols: 80, scripts: [][]string{refusedToken, recorded(t, "answer")},
 			refusals: []string{errTokenRefused.Error(), errTokenPrefix.Error()},
 			tokens:   []string{token[:80], token},
 		},
