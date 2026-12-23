@@ -347,7 +347,7 @@ func TestPipelineTheReplyOfACommandIsShownAsItIsWritten(t *testing.T) {
 		reply command.Reply
 		want  string
 	}{
-		"a text":              {command.Reply{Text: "Send /key srv <key>"}, `send 4242: Send /key srv \<key\>`},
+		"a text":              {command.Reply{Text: "Send /key srv <key>"}, `send 4242: Send /key srv &lt;key\>`},
 		"a text with choices": {command.Reply{Text: "a_b", Choices: []command.Choice{{Argument: "one", Label: "one"}}}, `choices 4242: a\_b [{probe:one one}]`},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -286,7 +286,7 @@ func TestADraftShowsItsFinishedBlocksAsMarkdownAndTheBlockBeingWrittenAsItsChara
 		{name: "a_code_block_being_written", answer: "Run:\n\n```go\n\tx := 1\n\nfmt", want: "Run:\n\n\\`\\`\\`go  \nx :\\= 1\n\nfmt"},
 		{name: "a_finished_code_block", answer: "```go\nx := 1\n\ny\n```\n\nDone", want: "```go\nx := 1\n\ny\n```\n\nDone"},
 		{name: "an_indented_line_being_written", answer: "Text\n\n    code", want: "Text\n\ncode"},
-		{name: "a_tag_being_written", answer: "<details><summary>S", want: `\<details\>\<summary\>S`},
+		{name: "a_tag_being_written", answer: "<details><summary>S", want: `&lt;details\>&lt;summary\>S`},
 		{name: "a_marker_alone", answer: "- ", want: `\- `},
 		{name: "a_code_block_of_tildes_being_written", answer: "~~~\nx\n\ny", want: "\\~\\~\\~  \nx\n\ny"},
 		{name: "a_finished_code_block_of_four_backticks", answer: "````\n```\nx\n\ny\n````\n\nDone", want: "````\n```\nx\n\ny\n````\n\nDone"},
@@ -300,8 +300,8 @@ func TestADraftShowsItsFinishedBlocksAsMarkdownAndTheBlockBeingWrittenAsItsChara
 	}
 }
 
-// escapes matches a backslash and the character it makes plain.
-var escapes = regexp.MustCompile(`\\.`)
+// escapes matches a backslash with the character it makes plain, and the entity of a character that opens HTML.
+var escapes = regexp.MustCompile(`\\.|&(amp|lt);`)
 
 // Pipeline: No prefix of an answer drafts an unfinished construct.
 func TestPipelineNoPrefixOfAnAnswerDraftsAnUnfinishedConstruct(t *testing.T) {
