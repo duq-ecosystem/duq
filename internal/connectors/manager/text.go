@@ -24,11 +24,6 @@ func title(e connectors.Entry) string {
 	return e.Title
 }
 
-// notConnected returns the answer about the connector name that is not kept.
-func notConnected(name string) string {
-	return "No MCP server is connected as " + name + "."
-}
-
 // toolCount returns the number of tools with its noun: "1 tool", or "<n> tools" for every other number.
 func toolCount(n int) string {
 	if n == 1 {

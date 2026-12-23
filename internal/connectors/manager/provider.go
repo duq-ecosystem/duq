@@ -281,10 +281,7 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 // server of the connector lists when they name none; or refuses the call of a server that failed its listing.
 func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ json.RawMessage) (string, json.RawMessage, string, error) {
 	var card string
-	told, err := m.on(ctx, args.Connector, func(c connectors.Connector, found bool) (string, error) {
-		if !found {
-			return notConnected(args.Connector), nil
-		}
+	told, err := m.on(ctx, args.Connector, func(c connectors.Connector) (string, error) {
 		_, chose, told, err := m.chosen(ctx, c, args.Tools)
 		args.Tools = chose
 		card = "Set " + toolCount(len(chose)) + " of " + c.Title + " to " + args.State
@@ -297,13 +294,15 @@ func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ js
 	return card, frozen, "", err
 }
 
-// removeCard returns the line of the server the call removes as the card, with the arguments as they are.
+// removeCard returns the line of the server the call removes as the card, with the arguments as they are, or refuses
+// the call of a server that is not connected.
 func (m *Manager) removeCard(ctx context.Context, args connectorArguments, arguments json.RawMessage) (string, json.RawMessage, string, error) {
-	c, err := m.store.Get(ctx, args.Connector)
-	if errors.Is(err, connectors.ErrNotFound) {
-		return "", nil, notConnected(args.Connector), nil
-	}
-	return "Remove " + c.Title + " — " + c.URL, arguments, "", err
+	var card string
+	told, err := m.on(ctx, args.Connector, func(c connectors.Connector) (string, error) {
+		card = "Remove " + c.Title + " — " + c.URL
+		return "", nil
+	})
+	return card, arguments, told, err
 }
 
 // call calls the tool of the server of the connector with the arguments; a server that fails, or asks for a sign-in
@@ -322,9 +321,7 @@ func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool
 		return tools.Result{}, err
 	case failed.Refused:
 		text, err := m.begin(ctx, connector)
-		if errors.Is(err, connectors.ErrNotFound) {
-			return tools.Result{Content: notConnected(connector.Name), IsError: true}, nil
-		}
+		text, err = unlessGone(connector.Name, text, err)
 		return tools.Result{Content: text, IsError: true}, err
 	case failed.Occurred():
 		return tools.Result{Content: connector.Title + " did not answer: " + failed.Cause.Error(), IsError: true}, nil
