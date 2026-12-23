@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
@@ -65,7 +64,7 @@ func resolve(existing map[string]string, env func(string) (string, bool)) config
 		delete(existing, keyURL)
 		delete(existing, keyRuntime)
 	}
-	c := configuration{example: parseEnv(deploy.EnvExample), values: map[string]string{}}
+	c := configuration{example: deploy.Variables(deploy.EnvExample), values: map[string]string{}}
 	for key := range c.example {
 		if value, ok := current(key); ok {
 			c.values[key] = value
@@ -99,18 +98,6 @@ func (c configuration) variables(adapter engineadapter.Adapter) map[string]strin
 	return vars
 }
 
-// envText returns the text of .env: the lines of .env.example, each variable with its value of vars.
-func envText(vars map[string]string) string {
-	var out strings.Builder
-	for line := range strings.Lines(deploy.EnvExample) {
-		if key, _, ok := variable(line); ok {
-			line = key + "=" + vars[key] + "\n"
-		}
-		out.WriteString(line)
-	}
-	return out.String()
-}
-
 // random returns n random bytes in hexadecimal: the database password, the key of the store and the node's key.
 func random(n int) string {
 	b := make([]byte, n)
@@ -121,22 +108,5 @@ func random(n int) string {
 // installed returns the variables of the .env of the install directory dir.
 func installed(dir string) (map[string]string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, ".env")) //nolint:gosec // G304: the .env of the install directory the owner named.
-	return parseEnv(string(data)), err
-}
-
-// parseEnv returns the variables of the lines of text.
-func parseEnv(text string) map[string]string {
-	vars := map[string]string{}
-	for line := range strings.Lines(text) {
-		if key, value, ok := variable(line); ok {
-			vars[key] = value
-		}
-	}
-	return vars
-}
-
-// variable returns the key and the value of a KEY=value line of .env; other lines are comments or empty.
-func variable(line string) (key, value string, ok bool) {
-	key, value, ok = strings.Cut(strings.TrimSuffix(line, "\n"), "=")
-	return key, value, ok && !strings.HasPrefix(line, "#")
+	return deploy.Variables(string(data)), err
 }

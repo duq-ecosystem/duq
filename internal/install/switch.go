@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
+
+	"github.com/duq-ecosystem/duq/deploy"
 )
 
 // SwitchOptions is what a switch runs with.
@@ -49,7 +51,7 @@ func Switch(ctx context.Context, o SwitchOptions, name string) error {
 			value, ok := env[key]
 			return value, ok
 		})
-		if err := replace(filepath.Join(o.Dir, ".env"), envText(c.variables(adapter))); err != nil {
+		if err := replace(filepath.Join(o.Dir, ".env"), deploy.Env(c.variables(adapter))); err != nil {
 			return err
 		}
 	}

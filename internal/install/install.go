@@ -155,7 +155,7 @@ func configure(ctx context.Context, o Options) (configured, error) {
 		return configured{}, err
 	}
 	values := c.variables(adapter)
-	return configured{values: values, engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), envText(values))
+	return configured{values: values, engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), deploy.Env(values))
 }
 
 // statuses is what the installer need not do: kept, a credential of the default channel need not be handed; owned, an

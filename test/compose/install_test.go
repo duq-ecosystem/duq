@@ -151,20 +151,15 @@ func interruptInstaller(t *testing.T, image, dir string, attr *syscall.SysProcAt
 // defaultCredential returns the credential of the default channel of .env.example.
 func defaultCredential(t *testing.T) channeladapter.Credential {
 	t.Helper()
-	for _, line := range exampleEnv() {
-		if name, ok := strings.CutPrefix(line, "DUQ_DEFAULT_CHANNEL="); ok {
-			adapter, err := registry.Get(name, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if adapter.Install == nil {
-				t.Fatalf("the default channel %s does not implement the pairing", name)
-			}
-			return adapter.Install.Credential
-		}
+	name := deploy.Variables(deploy.EnvExample)["DUQ_DEFAULT_CHANNEL"]
+	adapter, err := registry.Get(name, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal(".env.example has no DUQ_DEFAULT_CHANNEL")
-	return channeladapter.Credential{}
+	if adapter.Install == nil {
+		t.Fatalf("the default channel %s does not implement the pairing", name)
+	}
+	return adapter.Install.Credential
 }
 
 // installation returns an install directory whose .env names an engine without a runtime, a key of the store and a key
@@ -173,10 +168,10 @@ func installation(t *testing.T, image string) string {
 	t.Helper()
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
-	lines := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
+	env := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
 		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_ENGINE": withoutRuntime(t),
 		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key})
-	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -307,27 +302,11 @@ func deployDir(t *testing.T) string {
 	return dir
 }
 
-// exampleEnv returns the KEY=value lines of .env.example, in order.
-func exampleEnv() []string {
-	var lines []string
-	for line := range strings.Lines(deploy.EnvExample) {
-		if line = strings.TrimSuffix(line, "\n"); line != "" && !strings.HasPrefix(line, "#") {
-			lines = append(lines, line)
-		}
-	}
-	return lines
-}
-
-// exampleEnvWith returns the lines of exampleEnv with the value of every variable of values in place of its own.
-func exampleEnvWith(values map[string]string) []string {
-	env := exampleEnv()
-	for i, line := range env {
-		key, _, _ := strings.Cut(line, "=")
-		if value, ok := values[key]; ok {
-			env[i] = key + "=" + value
-		}
-	}
-	return env
+// exampleEnvWith returns the text of a .env with the variables of .env.example, those of values with their value there.
+func exampleEnvWith(values map[string]string) string {
+	vars := deploy.Variables(deploy.EnvExample)
+	maps.Copy(vars, values)
+	return deploy.Env(vars)
 }
 
 func uniqueProject(t *testing.T) string {
@@ -370,17 +349,11 @@ func freePort(t *testing.T) string {
 // docker build --build-arg REVISION=<hash> -t ghcr.io/duq-ecosystem/duq:<hash> .
 func builtImage(t *testing.T) string {
 	t.Helper()
-	var example string
-	for _, line := range exampleEnv() {
-		if value, ok := strings.CutPrefix(line, "DUQ_IMAGE="); ok {
-			example = value
-		}
-	}
 	out, err := run(t, "git", "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatalf("git rev-parse HEAD: %v\n%s", err, out)
 	}
-	image, err := install.CommitImage(example, strings.TrimSpace(out))
+	image, err := install.CommitImage(deploy.Variables(deploy.EnvExample)["DUQ_IMAGE"], strings.TrimSpace(out))
 	if err != nil {
 		t.Fatal(err)
 	}

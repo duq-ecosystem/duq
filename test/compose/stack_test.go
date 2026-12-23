@@ -33,10 +33,10 @@ func TestTheServicesBesideTheCoreBecomeHealthy(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := uniqueProject(t)
-	lines := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": project, "DUQ_IMAGE": image,
+	env := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": project, "DUQ_IMAGE": image,
 		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t),
 		"DUQ_ENGINE": withRuntime(t), "DUQ_ENGINE_RUNTIME": runtime, "COMPOSE_PROFILES": "runtime"})
-	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(deploy.Compose), 0o600); err != nil {
