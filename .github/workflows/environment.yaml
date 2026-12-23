@@ -1,13 +1,15 @@
 name: environment
 
-# Prepares on a branch what the run of its merge group uses, so that the group neither builds an image nor asks
-# Docker Hub for one: at every push to a branch it copies every Docker Hub image the repository names into the project's
-# registry, by its digest, and builds the CI environment image from the branch's files, pushed under the tag of its
-# inputs in place of the earlier image of that tag. An image of gcr.io (the Dockerfile's base) is not copied: the
-# foundation spec lets a run pull from gcr.io, and asks a copy of Docker Hub's images only.
+# Prepares what the checks run in, so that a run neither builds an image nor asks Docker Hub for one. At every push
+# it builds the CI environment image from the pushed files and pushes it in place of the earlier image of its tag:
+# a push to master under the tag of its inputs, the image a merge group runs in and builds the product from; a push
+# to another branch under the tag of the branches, the image a pull request runs in. So nothing a branch pushes is
+# what master builds from. A push to a branch also copies every Docker Hub image the repository names into the
+# project's registry, by its digest. An image of gcr.io (the Dockerfile's base) is not copied: the foundation spec
+# lets a run pull from gcr.io, and asks a copy of Docker Hub's images only.
 on:
   push:
-    branches-ignore: [master, 'gh-readonly-queue/**']
+    branches-ignore: ['gh-readonly-queue/**']
 
 defaults:
   run:
@@ -25,8 +27,10 @@ jobs:
 
       # A Docker Hub image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
       # with the digest of the original. A copy that the registry lacks is made from Docker Hub; the digest in its name
-      # proves it is the same.
+      # proves it is the same, and every use names that digest, so a copy stands for nothing else. Master copies
+      # nothing: its run asks Docker Hub for no image.
       - name: Copy the upstream images
+        if: github.ref != 'refs/heads/master'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -43,7 +47,7 @@ jobs:
             docker buildx imagetools inspect "$copy" > /dev/null
           done
 
-      # The image is built from the branch's files at every push and replaces the earlier image of the same tag.
+      # The image is built from the pushed files at every push and replaces the earlier image of the same tag.
       - name: Build and push
         uses: ./.github/actions/environment
         with:

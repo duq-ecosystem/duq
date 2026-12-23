@@ -1,7 +1,8 @@
 name: environment
 description: >-
   The CI environment image of the checked-out files, built from build/ci/Dockerfile and tagged in
-  ghcr.io/duq-ecosystem/duq-ci with the hash of its inputs; the step sets CI_IMAGE, the image the checks run in.
+  ghcr.io/duq-ecosystem/duq-ci with the hash of its inputs: as it is for master and its merge groups, behind
+  "branch-" for every other run. The step sets CI_IMAGE, the image the checks run in.
 inputs:
   token:
     description: The token that logs in to ghcr.io.
@@ -18,20 +19,31 @@ runs:
     - name: Environment
       shell: bash
       env:
-        IMAGE: ghcr.io/duq-ecosystem/duq-ci:${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
+        INPUTS: ${{ hashFiles('Dockerfile', 'build/ci/Dockerfile', 'build/ci/Dockerfile.dockerignore', 'go.mod', 'go.sum', 'tools/*/go.mod', 'tools/*/go.sum') }}
         TOKEN: ${{ inputs.token }}
         MODE: ${{ inputs.mode }}
       run: |
         docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+        # The image and the cache of master are named by a run of master and of its merge groups alone, and only a
+        # push to master writes them. Every other run names those of the branches, and reads the cache of master too.
+        image=ghcr.io/duq-ecosystem/duq-ci:$INPUTS
         cache=ghcr.io/duq-ecosystem/duq-ci-cache
+        layers=(--cache-from "type=registry,ref=$cache")
+        case "$GITHUB_REF" in
+          refs/heads/master | refs/heads/gh-readonly-queue/master/*) ;;
+          *)
+            image=ghcr.io/duq-ecosystem/duq-ci:branch-$INPUTS
+            cache=$cache:branch
+            layers+=(--cache-from "type=registry,ref=$cache") ;;
+        esac
         case "$MODE" in
           push)
             output=(--output "type=registry,compression=zstd,compression-level=22,force-compression=true,oci-mediatypes=true"
               --cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true") ;;
           load)
-            if found=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then
-              docker pull --quiet "$IMAGE"
-              echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_ENV"
+            if found=$(docker buildx imagetools inspect "$image" 2>&1); then
+              docker pull --quiet "$image"
+              echo "CI_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
               exit 0
             elif ! grep -q ': not found$' <<< "$found"; then
               echo "$found"
@@ -44,6 +56,6 @@ runs:
         esac
         docker buildx create --use --driver docker-container \
           --driver-opt image=ghcr.io/duq-ecosystem/mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-        docker buildx build "${output[@]}" --cache-from "type=registry,ref=$cache" -f build/ci/Dockerfile -t "$IMAGE" \
+        docker buildx build "${output[@]}" "${layers[@]}" -f build/ci/Dockerfile -t "$image" \
           --build-arg GO_IMAGE="$(sed -n 's/^ARG BUILDER=//p' Dockerfile)" --build-arg WORKSPACE="$GITHUB_WORKSPACE" .
-        echo "CI_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+        echo "CI_IMAGE=$image" >> "$GITHUB_ENV"
