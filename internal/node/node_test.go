@@ -77,7 +77,7 @@ func (c *core) link(t *testing.T) *link.Link {
 	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
 		t.Fatal(err)
 	}
-	l := link.New(store)
+	l := link.New(store, slog.New(slog.DiscardHandler))
 	desc, impl := l.Service()
 	c.serve(t, l.Authenticate, desc, impl)
 	return l
