@@ -604,8 +604,8 @@ environment it is built with and nothing of its own process, and asks the instal
 
 ### Requirement: The package deploy and the install script
 
-The package `deploy` SHALL hold `compose.yaml` and `.env.example` embedded as `Compose` and `EnvExample`, import
-the standard library only, and be imported only by `internal/install` and the tests of `test/compose`.
+The package `deploy` SHALL hold `compose.yaml` and `.env.example` embedded as `Compose` and `EnvExample` and the
+rule of a line of `.env`, import the standard library only, and be imported only by `internal/install` and tests.
 `scripts/install.sh` SHALL be one POSIX `sh` brace group closed by `}` on its last line, which checks root and
 Docker, takes `duq` out of the image into a file beside its place, renames it to `<DUQ_DIR>/duq`, and runs
 `<DUQ_DIR>/duq install` on the terminal.
