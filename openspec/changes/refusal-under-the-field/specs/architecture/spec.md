@@ -1,13 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: The installer is an application with its ports
-
-`internal/install` SHALL import no adapter, no adapter registry, `os/exec` and `net/http`; it SHALL reach the
-terminal and Docker Compose through the ports `Screen` and `Stack` it declares. `cmd/duq` SHALL hold no use case of
-the installation: a channel's credential, a node's key and the engine's sign-in are the package
-`internal/provision`. A question SHALL be asked until its answer is accepted by one mechanism, `Ask` of the port
-`Screen`, for the installer and for the engine's sign-in alike; no package SHALL hold a loop of its own over a
-question.
+`internal/install` SHALL import no adapter, no adapter registry, `os/exec` and `net/http`; it SHALL reach the terminal
+and Docker Compose through the ports `Screen` and `Stack` it declares. `cmd/duq` SHALL hold no use case of the
+installation: a channel's credential, a node's key and the engine's sign-in are `internal/provision`. One mechanism,
+`Ask` of `Screen`, SHALL ask a question until its answer is accepted, for the installer and the engine's sign-in; no
+package SHALL loop over a question.
 
 #### Scenario: Pipeline: The installer may start no program
 

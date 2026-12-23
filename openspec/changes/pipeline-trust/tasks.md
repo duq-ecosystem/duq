@@ -65,11 +65,13 @@ The rest of 5.1 (the numbers written to the owner, question 1 of the proposal) i
 
 - [x] 5.2 On the production installation: `Stack refuses a missing variable`, `Install with a relative path`, `Install with a missing environment file`, `Install without the flag`, `Install with an unknown flag`, `Install with an extra argument`, `Install into a missing unit directory`, `Install when the unit cannot replace its target`
 - [x] 5.2.1 `Stack starts from the example configuration`: the list of its published ports
-- [ ] 5.2.2 Left of 5.2: `Install when systemctl fails`
+- [x] 5.2.2 Of 5.2: `Install when systemctl fails`: seen on production on 23.12, run by a user `systemctl` refuses
 - [x] 5.3 On the production installation: `Login status of a signed-in runtime`, `An installation is the files of its directory`, `The install command run again replaces the program whole`, `A partly downloaded install script does nothing`, `A switch of the engine in the chat keeps the image of the installation`
 - [x] 5.3.1 `Signed-in engine is not signed in again`
-- [ ] 5.3.2 Left of 5.3: `Refused token signs the engine out`, `Engine with a revoked key is signed out`
-- [ ] 5.5 A defect found in 5.1 to 5.4 is fixed, by a test first, before the change is called done
+- [x] 5.3.2 Of 5.3: `Refused token signs the engine out`: seen on production on 23.12 with a made-up token in the
+  place of the kept one. `Engine with a revoked key is signed out` is verified once, by the task 5.3 of
+  `status-of-the-store`, which states it anew
+- [x] 5.5 A defect found in 5.1 to 5.4 is fixed, by a test first, before the change is called done
 - [ ] 5.6 Archive `pipeline-trust` after `structure-install`, `structure-core`, `structure-engines` and `claude-token-question`
 
 The task 5.4 (the scenarios of a clean installation) is removed, not done by the owner's decision: no installation on a separate machine.

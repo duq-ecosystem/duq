@@ -58,5 +58,6 @@
 - [x] 6.4.2 Of 6.4: of the scenario of 6.4.1, `/connectors` not naming `example-com`; "A server with a key is
   connected": seen on production on 23.12, version 0.3.5.4, with the server `ai.bowmark/bowmark`,
   which asks for a key and takes any word
-- [ ] 6.4.3 Left of 6.4: "Duq tells its owner in its own words that a service refused the sign-in", "Duq tells its
-  owner that a link nobody used is no longer good"
+- [x] 6.4.3 Of 6.4: "Duq tells its owner in its own words that a service refused the sign-in": `mcp.sentry.dev`,
+  refused on its page of consent; "Duq tells its owner that a link nobody used is no longer good": `com.notion/mcp`,
+  told 600 s after the link; both seen on production on 23.12

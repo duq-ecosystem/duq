@@ -11,8 +11,9 @@
 
 ## 3. Production
 
-- [ ] 3.1 `Core answers through the Antigravity engine` on the production installation, with the input tokens of
-  `model.replied` lower than before the change for the same first message
+- [x] 3.1 `Core answers through the Antigravity engine` on the production installation, with the input tokens of
+  `model.replied` lower than before the change for the same first message: `hello` took 13188 on production on 23.12
+  after the change; 14402, 23543, 25828 and 45905 before it, each on the context of its moment
 
 ## 4. The archive
 

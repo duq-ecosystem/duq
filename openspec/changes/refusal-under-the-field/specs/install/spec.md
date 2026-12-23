@@ -67,14 +67,11 @@ again, and an accepted one nothing; an answer that names no option is refused wi
 - **THEN** the output is `noise` followed by `Duq is installed.`
 
 ### Requirement: The port Screen of the installer asks and steps
-
-`internal/install` SHALL declare `Screen`, one interface: `Header`, `Choose`, `Ask`, `Step` and `Done`. A question
-interrupted by Ctrl-C SHALL return `ErrInterrupted`; one of a plain screen whose input ended, `ErrNoAnswer`. `Ask`
-SHALL be the one mechanism that asks until an answer is accepted: a problem a check returns SHALL be shown under
-the question, which stays for the next answer, and an error of a check ends the question with it. A `Question`
-SHALL carry its title, its description, the prompt of a plain screen and the line a terminal shows once the answer
-is accepted. `Step` SHALL return its work's error, and after a cancelled context the context's error once the work
-has returned.
+`internal/install` SHALL declare `Screen`: `Header`, `Choose`, `Ask`, `Step` and `Done`. Ctrl-C SHALL return
+`ErrInterrupted`; the end of a plain screen's input, `ErrNoAnswer`. `Ask` alone SHALL ask until an answer is accepted:
+a check's problem is shown under the question, which stays; its error ends it. A `Question` SHALL carry its title,
+description, plain prompt and accepted line. `Step` SHALL return its work's error, and after a cancelled context the
+context's once the work has returned.
 
 #### Scenario: Pipeline: A question whose check fails ends with its check's error
 - **GIVEN** the plain screen and the styled screen
@@ -121,13 +118,11 @@ import it.
   `internal/publicaddress`, which does not exist
 
 ### Requirement: The use cases of internal/provision
-
-`provision.Credential` SHALL be the one read of a channel's kept credential, for the status of a credential,
-`CredentialAccepted`, `KeepCredential` and the core. `CredentialAccepted` SHALL be the one question to the platform
-about a kept credential, asked by `duq credential --accepted` alone. `NodeKey` SHALL keep `Key.Hash` of a `nodes.Key`
-under `secrets.Node` of a `nodes.Name` and check nothing. `SignIn` SHALL show the steps an adapter declares of its
-runtime's own sign-in, run that sign-in once on the owner's terminal, and then call the adapter's `Login` with the
-screen once; it SHALL hold no loop: a refused answer is asked again by the screen's question.
+`provision.Credential` SHALL be the one read of a channel's kept credential. `CredentialAccepted` SHALL be the one
+question to the platform about it, asked by `duq credential --accepted` alone. `NodeKey` SHALL keep `Key.Hash` of a
+`nodes.Key` under `secrets.Node` of a `nodes.Name` and check nothing. `SignIn` SHALL show the steps an adapter
+declares of its runtime's own sign-in, run that once on the owner's terminal, then call the adapter's `Login` once;
+the screen's question alone asks again.
 
 #### Scenario: Pipeline: The core and the status read the channel's credential by one function
 - **GIVEN** a store in memory without a credential of the default channel, and then with one

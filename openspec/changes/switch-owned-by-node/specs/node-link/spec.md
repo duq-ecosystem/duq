@@ -35,13 +35,11 @@ of the switch, and SHALL log that outcome when the switch returns: `engine switc
 ## MODIFIED Requirements
 
 ### Requirement: The node's application is given two functions of the machine
-
-`node.Run` SHALL take `node.Node`, what a node is built from: the node's `nodes.Name`, the revision, the log and
-two functions, the switch of the installation's engine and the readiness, which `cmd/duq-node` gives of
-`internal/node/host`; `internal/node` SHALL declare no interface for them. `Run` SHALL build the node's service
-itself, with the context it runs in and the stop of that context, and `internal/node` SHALL export neither the
-service nor a constructor of it. A failed readiness SHALL end the node with `readiness notification: <error>`.
-`node.Run` takes the node's `nodes.Key` and returns `ErrRefused` for a refused key.
+`node.Run` SHALL take `node.Node`, the node's `nodes.Name`, the revision, the log and two functions `cmd/duq-node`
+gives of `internal/node/host`, the switch of the engine and the readiness, for which `internal/node` SHALL declare no
+interface; and the `nodes.Key`, returning `ErrRefused` for a refused one. `Run` SHALL build the service itself, with
+its context and the stop of it; the service SHALL not be exported. A failed readiness SHALL end the node with
+`readiness notification: <error>`.
 
 #### Scenario: Pipeline: A node whose readiness fails ends with its error
 - **GIVEN** the node's application with a readiness that fails with `no socket`

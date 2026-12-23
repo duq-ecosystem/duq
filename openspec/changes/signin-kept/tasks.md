@@ -49,5 +49,6 @@
 - [x] 7.4 `A connection survives a restart`
 - [x] 7.5 Of `The owner connects, uses and removes a server after the faults are closed`: the connection with
   its sign-in, the tool's answer after the card, the removal
-- [ ] 7.5.1 Left of 7.5: the same scenario: `/connectors` names the server before the removal
+- [x] 7.5.1 Of 7.5: the same scenario: `/connectors` named `com.notion/mcp`, waiting for its sign-in, before the
+  removal, and no longer after it: seen on production on 23.12
 - [ ] 7.6 Archive the change: `openspec-archive-change`, after `sign-in-return` and `audit-faults`

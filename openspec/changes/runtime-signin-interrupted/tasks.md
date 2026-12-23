@@ -12,7 +12,8 @@
 
 - [x] 3.1 `An abandoned Claude sign-in keeps nothing` (`engine-claude`), at the CLI's field of the code, on the
   production installation
-- [ ] 3.1.1 Left of 3.1: `Ctrl-C ends the Antigravity sign-in` (`signin-native-screens`) on the production installation
+- [x] 3.1.1 Of 3.1: `Ctrl-C ends the Antigravity sign-in` (`signin-native-screens`) on the production installation:
+  seen on production on 23.12
 
 ## 4. The archive
 

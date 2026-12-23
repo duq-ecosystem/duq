@@ -69,12 +69,11 @@ core stops, every session SHALL be closed.
 ## MODIFIED Requirements
 
 ### Requirement: The list of a server's tools is held in memory
-
-Duq SHALL read the list of a server's tools from the server whole, every page, in the server's session, and hold it
-in memory. A list SHALL be held until the server says that it changed (`notifications/tools/list_changed`), its
-session ends, its connector is removed or the core stops; a list that is not held SHALL be read when the tools of
-its connector are next asked for. The tools of a server that fails its listing SHALL be absent until it answers,
-and the tools of the other servers SHALL be given.
+Duq SHALL read the list of a server's tools from the server whole, every page, in the server's session, and hold it in
+memory until the server says that it changed (`notifications/tools/list_changed`), its session ends, its connector is
+removed or the core stops; a list that is not held SHALL be read when the tools of its connector are next asked for.
+The tools of a server that fails its listing SHALL be absent until it answers, and the tools of the other servers
+SHALL be given.
 
 #### Scenario: A server's tools are read again after a restart
 - **GIVEN** `context7` connected on production, one of its tools set to `free`

@@ -1,12 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: A deployment asks the installation before it replaces anything
-
-After it pulled the commit's image and before it replaces anything of the install directory, `duq deploy` SHALL read
-what Duq keeps: a credential of the channel, a paired owner and, for an engine whose adapter keeps one, the sign-in.
-It SHALL ask no system outside Duq. When one is not kept it SHALL fail with `the installation needs its owner
-(credential kept: <true|false>, owner paired: <true|false>, sign-in kept: <true|false>): run the install command on a
-terminal`, without the last part for an engine that keeps no sign-in, changing nothing.
+After it pulled the commit's image and before it replaces anything `duq deploy` SHALL read if Duq keeps the channel's
+credential, an owner and, for an engine whose adapter keeps one, the sign-in; it SHALL ask no system outside Duq. When
+one is not kept it SHALL fail with `the installation needs its owner (credential kept: <true|false>, owner paired:
+<true|false>, sign-in kept: <true|false>): run the install command on a terminal`, without the last part for other
+engines, and change nothing.
 
 #### Scenario: A deployment over a signed-out engine replaces nothing
 - **GIVEN** the production installation on the commit `H`, switched in the chat to the engine `claude`, whose token

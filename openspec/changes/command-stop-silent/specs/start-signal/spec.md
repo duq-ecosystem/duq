@@ -1,13 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: A failure of a command is told and ends nothing
-
 When `Run` of a command returns an error while the core runs, the runner SHALL log the error `command failed` with
-`request_id`, the call's origin, `command` and `error`, SHALL reply `/<name> failed: <the error's text>` to the
-address of the call, SHALL end the turn of the command as it ends one that returned without an error, and SHALL go
-on. An error of a command, whatever it is, `context.Canceled` included, SHALL be the error of neither the runner nor
-the reception, and SHALL NOT be the failure of a turn the model is told of. A reply the channel did not take while
-the core runs SHALL be logged and not sent again.
+`request_id`, the call's origin, `command` and `error`, reply `/<name> failed: <the error's text>` to the call's
+address, end the turn as without an error, and go on. No error of a command, `context.Canceled` included, SHALL be the
+runner's or the reception's, or a failure the model is told of. A reply the channel did not take while the core runs
+SHALL be logged and not sent again.
 
 #### Scenario: Pipeline: A command that fails is told, and the next one runs
 - **GIVEN** the agent running with the command `probe`, whose `Run` returns the error `E` once
