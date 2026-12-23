@@ -471,28 +471,31 @@ another one of them but `internal/connectors`.
 
 ### Requirement: The port connectors.Store
 
-`connectors.Store` SHALL keep the connectors by four methods. `Add` keeps a connector, not connected, and returns
-`ErrExists` when its name is taken. `Get` returns the connector of a name, or `ErrNotFound`. `List` returns every
-connector, by name. `Remove` deletes a connector with its tools, or returns `ErrNotFound`. A connector's transport
-is `streamable-http` or `sse`; whether it is connected SHALL be set by the store alone, never from JSON.
+`connectors.Store` SHALL keep the connectors by five methods. `Add` keeps a connector, not connected and without a
+sign-in, and changes nothing when its name is kept. `Get` returns a connector, `List` every connector by name,
+`Remove` deletes one with its tools, and `SetSignIn` keeps the link of its sign-in, or, empty, that there is none;
+the three return `ErrNotFound` for an absent name. `Connected` and `SignIn` SHALL be set by the store alone, never
+from JSON.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract in memory
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
-- **THEN** every case passes: a connector added is read back not connected, a taken name is `ErrExists`, the list
-  is by name, a removed connector and its tools are `ErrNotFound`
+- **THEN** every case passes: a connector added is read back not connected, a taken name keeps the first connector
+  as it was, the list is by name, a removed connector and its tools are `ErrNotFound`, a connector added with a link is kept
+  without it, a link set is listed until it is set to none, and a link set for an absent connector is `ErrNotFound`
 
 ### Requirement: The port connectors.ToolStore
 
 `connectors.ToolStore` SHALL keep the tools of a connector by three methods. `ReplaceTools` gives `replace` the
-present tools, keeps what it returns and marks the connector connected, as one change no `SetState` falls into.
-`Tools` returns the tools by position. `SetState` sets the state of the kept tools among those it is named; a name
-that is not kept changes nothing. Each returns `ErrNotFound` for a connector that is not kept.
+present tools, keeps what it returns, marks the connector connected and empties the link of its sign-in, as one
+change no `SetState` falls into. `Tools` returns the tools by position. `SetState` sets the state of the kept tools among those it is
+named; a name that is not kept changes nothing. Each returns `ErrNotFound` for a connector that is not kept.
 
 #### Scenario: Pipeline: The store of tools keeps its contract in memory
 - **WHEN** the contract suite of `connectorstest` runs against the store in memory
 - **THEN** every case passes: the tools set are read back by position, `replace` is given the present tools, a
   state is set for the named tools that are kept, a state set before a replacement that reorders the tools and one
-  set after it both land on the tool of that name, and each method of an absent connector is `ErrNotFound`
+  set after it both land on the tool of that name, a replacement of the tools of a connector with the link of a
+  sign-in leaves it connected with none, and each method of an absent connector is `ErrNotFound`
 
 ### Requirement: The port connectors.Servers
 
@@ -555,8 +558,8 @@ a JSON object of the values the owner gave, by the header's name. Nothing else i
 that nothing reads.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract on Postgres
-- **GIVEN** the tables as the migrations leave them, `0002_connectors.sql` and the one of this change that drops
-  `connectors.created_at`
+- **GIVEN** the tables as the migrations leave them: `0002_connectors.sql`, the one that drops
+  `connectors.created_at`, and `0005_connectors_sign_in.sql`
   ```sql
   CREATE TABLE connectors (
       name         text        PRIMARY KEY,
@@ -564,7 +567,8 @@ that nothing reads.
       url          text        NOT NULL,
       transport    text        NOT NULL,
       headers      json        NOT NULL,
-      connected_at timestamptz
+      connected_at timestamptz,
+      sign_in      text        NOT NULL DEFAULT ''
   );
 
   CREATE TABLE connector_tools (
@@ -615,8 +619,8 @@ and SSE transports), only in `internal/connectors/mcp`; the tables by `github.co
 ### Requirement: A failure of Duq's own store is the core's failure
 
 A failure of the store of connectors or of the store of secrets — at an action, inside a call of a server, or while
-a failed connection is undone — SHALL be returned as an error of the core. It SHALL NOT be told as
-`did not connect`, `did not answer` or `did not sign in`, and SHALL NOT delete a connector, its tools or its
+a kept connector whose connection failed is removed — SHALL be returned as an error of the core. It SHALL NOT be told
+as `did not connect`, `did not answer` or `did not sign in`, and SHALL NOT delete a connector, its tools or its
 secrets.
 
 #### Scenario: Pipeline: A store that fails while a call renews its token is the call's error
@@ -634,8 +638,9 @@ secrets.
   are still kept
 
 #### Scenario: Pipeline: A store that fails while a failed connection is undone is the request's error
-- **GIVEN** a server that answers 401 and cannot be signed in to, and a store of secrets whose deletions fail
-- **WHEN** it is connected
+- **GIVEN** a connector kept and not connected whose server answers 401 and cannot be signed in to, and a store of
+  secrets whose deletions fail
+- **WHEN** it is connected again
 - **THEN** the connection returns the store's error, and no text that begins with `<title> did not sign in: `
 
 #### Scenario: The owner connects, uses and removes a server after the faults are closed
@@ -760,3 +765,23 @@ SHALL be an error of the core.
   sign-in was removed
 - **WHEN** its tool is called
 - **THEN** the call returns an error result that begins with `<title> did not answer: `, and no error
+
+### Requirement: A new connector is kept once there is something to keep
+
+A connection of a server that is not kept SHALL write its connector only when there is something to keep: when it
+waits for a key, when the link of its sign-in is given, or when the server answered with its tools. A connection of
+such a server that fails SHALL write nothing and delete nothing. A connector that was kept when its connection began
+and fails before a sign-in link SHALL be removed with its secrets.
+
+#### Scenario: Pipeline: A new server that fails was never kept
+- **GIVEN** a server that is not kept and whose tools cannot be read, a second one that answers 401 and cannot be
+  signed in to, and stores that count their writes
+- **WHEN** each is connected
+- **THEN** the texts begin with `<title> did not connect: ` and `<title> did not sign in: `, and the store of
+  connectors was asked to add and to remove nothing, and the store of secrets to delete nothing
+
+#### Scenario: Pipeline: A new server is kept after it answered
+- **GIVEN** a server that is not kept and lists the tool `find`
+- **WHEN** it is connected
+- **THEN** no connector is kept at the moment the server is asked for its tools, and afterwards the store holds the
+  connector connected with `find`
