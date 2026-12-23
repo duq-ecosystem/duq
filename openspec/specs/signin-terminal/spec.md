@@ -8,17 +8,18 @@ by one function.
 ## Requirements
 
 ### Requirement: The engine is signed in on the installer's terminal
+
 `duq login` SHALL run the sign-in of the configured engine on its terminal: the runtime's own sign-in on its own
-screen for `antigravity` and `claude` (`signin-native-screens`), then Duq's question of the token for `claude` and of
-the key for `native`. A refused key or token SHALL be asked again (`signin-retry`); any other failure SHALL end it
-with the status 1 and `duq: <error>`; Ctrl-C at Duq's question, with 130 and `duq: interrupted`. The core SHALL NOT
-sign its engine in.
+screen for `antigravity` and `claude`, then Duq's question of the token for `claude` and of the key for `native`. A
+refused key or token SHALL be shown under the field, which stays (`signin-retry`); any other failure SHALL end it
+with the status 1 and `duq: <error>`; Ctrl-C, with 130 and `duq: interrupted`. The core SHALL NOT sign its engine
+in.
 
 #### Scenario: A refused key ends the install command
 - **GIVEN** the install command on a terminal with the engine `native` signed out
 - **WHEN** the owner types a key the provider refuses into the field `API key of the model provider`
-- **THEN** the terminal shows `✗ the provider refused this key` and the field again, and the install command goes on
-  once a key the provider accepts is typed
+- **THEN** the terminal shows `the provider refused this key` under the field, which stays with the key, and the
+  install command goes on once the key is replaced by one the provider accepts
 
 ### Requirement: Every link is drawn by one function of the screen
 The pairing SHALL show its link through the one `Link` of the screen: `<prompt>:`, the whole link on the next row as one
@@ -35,14 +36,17 @@ SHALL be turned on. The sign-in screen SHALL show no link.
   sequence turns on a mouse tracking mode or the alternate screen
 
 ### Requirement: The sign-in asks in Duq's field
-Each value a sign-in asks for SHALL be asked in a field titled with the question that stays, with `The answer is
-empty.` under it, while the answer is empty, and SHALL be returned without the spaces around it. Without a terminal
-the question SHALL be asked as the line `<question>: ` until a line is not empty.
+
+Each value a sign-in asks for SHALL be asked in a field titled with the question that stays, with
+`The answer is empty.` under it, while the answer is empty, and SHALL be given to the sign-in's check without the
+spaces around it. Without a terminal the question SHALL be asked as the line `<question>: `, and an empty line SHALL
+print `The answer is empty.` as a line and the question again.
 
 #### Scenario: Pipeline: An empty answer is asked again
 - **GIVEN** the styled sign-in screen and the plain one
 - **WHEN** each is answered with an empty line, then with a code
-- **THEN** the styled screen shows `The answer is empty.` under the field and each returns the code
+- **THEN** the styled screen shows `The answer is empty.` under the field, the plain one prints it as a line, and
+  the check of each is asked of the code alone
 
 ### Requirement: The core greets in the configured default channel
 The core SHALL read `DUQ_DEFAULT_CHANNEL`, which `deploy/.env.example` sets to `telegram`, and SHALL refuse to
@@ -64,16 +68,6 @@ sign-in screens of `internal/install/screen`, chosen by whether the input and th
 - **WHEN** a file of `internal/agent` or of `internal/channel` imports `internal/engine/adapter`,
   `internal/provision` or `internal/install/screen`
 - **THEN** the linter fails the pipeline
-
-### Requirement: The port adapter.Dialogue
-`adapter.Dialogue` SHALL offer `Ask`, which returns the owner's answer to a question without the spaces around it
-and never an empty one, and `Check` (`signin-outcome`). Ctrl-C at `Ask` SHALL return `install.ErrInterrupted`, which
-`duq login` ends on with the status 130 and `duq: interrupted`.
-
-#### Scenario: Pipeline: The plain dialogue returns the answer without its spaces
-- **GIVEN** the plain sign-in screen whose input holds an empty line and then ` key `
-- **WHEN** `Ask` is called with the question `API key of the model provider`
-- **THEN** it prints `API key of the model provider: ` twice and returns `key`
 
 ### Requirement: The command duq login
 `duq login` SHALL run the sign-in of the adapter named by `DUQ_ENGINE` and exit with 0, with 130 on an interruption
@@ -146,3 +140,15 @@ that declares `Credentials`: `duq login --status` of any other SHALL exit with 2
   provider no request reaches
 - **WHEN** `duq login --accepted` is called through the program's function
 - **THEN** it returns 2 with the error of the request to the provider
+
+### Requirement: The port adapter.Dialogue asks until an answer is accepted
+
+`adapter.Dialogue` SHALL offer `Ask`, which asks the owner a question until its check accepts the answer, given to
+the check without the spaces around it and never empty, and returns the check's error or the question's; and
+`Check` (`signin-outcome`). Ctrl-C at `Ask` SHALL return `install.ErrInterrupted`, which `duq login` ends on with
+the status 130 and `duq: interrupted`.
+
+#### Scenario: Pipeline: The plain dialogue gives its check the answer without its spaces
+- **GIVEN** the plain sign-in screen whose input holds an empty line and then ` key `
+- **WHEN** `Ask` is called with a question and a check
+- **THEN** the check is asked of `key`, and never of an empty answer
