@@ -157,8 +157,10 @@ connects to Duq by MCP or by A2A.
 - **A-20** Long-term memory is behind the `memory` port; Hindsight is the main provider; another provider is another
   adapter. Memory is not part of the context assembly of A-1 until its capability says how.
 - **A-21** The task board is a third-party tracker reached by MCP. Duq keeps no board of its own.
-- **A-22** `models.json` is the one place that names a model: for each of the levels `default`, `cheap` and `strong`,
-  the model of every engine adapter. The core calls the model of the level `default`; no model is configured.
+- **A-22** `models.json` is the one place that names a model and states a fact of one: for each of the levels
+  `default`, `cheap` and `strong`, the model of every engine adapter, and, for a model whose engine is bounded by it,
+  its context window and its longest answer as the provider publishes them. The core calls the model of the level
+  `default`; no model is configured.
 - **A-23** A platform's identifier is never the key of a person: a person is a user of the `identity` port, and a
   platform's identifier is the key of that person's account in a channel. A channel adapter does not know who the owner
   is; the application resolves the sender of every inbound message through the `identity` port before the message is appended to

@@ -106,8 +106,37 @@ func TestEveryEngineIsConfiguredWithTheModelTheTableNamesForTheLevelDefault(t *t
 			t.Fatal(err)
 		}
 		cfg, err := p.engineConfig(namedEngine{name: name, adapter: adapter}, slog.New(slog.DiscardHandler))
-		if want := table[models.Default][name]; err != nil || cfg.Model != want {
+		if want := table.Levels[models.Default][name]; err != nil || cfg.Model != want {
 			t.Errorf("the configuration of the engine %s names the model %q, %v; want %q, nil", name, cfg.Model, err, want)
+		}
+	}
+}
+
+// Pipeline: A model without a window stops the core.
+func TestAModelWithoutAWindowStopsTheCore(t *testing.T) {
+	t.Parallel()
+	table := models.Table{Levels: map[models.Level]map[string]string{models.Default: {"a": "m"}}}
+	bounded := engineadapter.Adapter{RequestBytes: engineadapter.Window.RequestBytes}
+	_, err := fits(table, namedEngine{name: "a", adapter: bounded})
+	if want := `models.json: the model "m" of the engine adapter "a": no context window above the longest answer`; err == nil || err.Error() != want {
+		t.Errorf("the measure of an engine whose model has no window: %v; want %s", err, want)
+	}
+}
+
+// Pipeline: The shipped table gives every engine its measure.
+func TestTheShippedTableGivesEveryEngineItsMeasure(t *testing.T) {
+	t.Parallel()
+	table, err := models.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range registry.Names() {
+		adapter, err := registry.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if measure, err := fits(table, namedEngine{name: name, adapter: adapter}); err != nil || measure == nil {
+			t.Errorf("the measure of the engine %s: %v; want one", name, err)
 		}
 	}
 }

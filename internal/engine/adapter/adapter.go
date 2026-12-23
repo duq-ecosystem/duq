@@ -4,6 +4,7 @@ package adapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -150,10 +151,12 @@ type Setup struct {
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
 	New func(Config) engine.Engine
-	// Fits reports whether the context of the request is within what one request of the adapter carries, a request
-	// that builds a new session included: the adapter's own bound, counted in what it sends. The context is compacted
-	// by it and by nothing else.
-	Fits func(engine.Request) bool
+	// Text returns the bytes of the text the adapter sends for the context of the request, a request that builds a new
+	// session included.
+	Text func(engine.Request) int
+	// RequestBytes returns the most bytes of that text one request carries on the model of the window: the bound of the
+	// adapter's runtime, or, for an adapter whose runtime has none, what the window carries, Window.RequestBytes.
+	RequestBytes func(Window) (int, error)
 	// RuntimeSignIn runs the runtime's own sign-in once on the owner's terminal t, before the attempts of Login; nil
 	// for an adapter whose runtime has none.
 	RuntimeSignIn func(ctx context.Context, cfg Config, t Terminal) error
@@ -173,6 +176,35 @@ type Adapter struct {
 	Runtime bool
 	// Setup is what the installer needs.
 	Setup Setup
+}
+
+// Window is what the table of models states of a model, in tokens; the zero Window is of a model the table states
+// nothing of.
+type Window struct {
+	// Context is the context window: the most tokens of a request and its answer together.
+	Context int
+	// Output is the most tokens of an answer.
+	Output int
+}
+
+// RequestBytes returns the most bytes of text of a request that leave the window its longest answer. A token is at
+// least one byte of text, so a text of that many bytes is at most that many tokens. A window that leaves no request is
+// an error.
+func (w Window) RequestBytes() (int, error) {
+	if w.Context <= w.Output {
+		return 0, errors.New("no context window above the longest answer")
+	}
+	return w.Context - w.Output, nil
+}
+
+// Fits returns the adapter's measure on the model of the window w: whether the context of a request is within what
+// one request of the adapter carries. The context is compacted by it and by nothing else.
+func (a Adapter) Fits(w Window) (func(engine.Request) bool, error) {
+	most, err := a.RequestBytes(w)
+	if err != nil {
+		return nil, err
+	}
+	return func(req engine.Request) bool { return a.Text(req) <= most }, nil
 }
 
 // Named returns the adapter of adapters named name; an unknown name is an error that names the engines there are.

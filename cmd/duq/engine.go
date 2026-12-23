@@ -96,9 +96,8 @@ type remoteConfig struct {
 	EngineAddr string `env:"DUQ_ENGINE_ADDR,required,notEmpty"`
 }
 
-// readCoreEngine reads from the environment the engine the core calls, and returns it, with the adapter's measure of a
-// context against its one request, which runs in this process for either kind, and what builds it with the store of
-// secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
+// readCoreEngine reads from the environment the engine the core calls, and returns it and what builds it with the
+// store of secrets: for an adapter with a runtime, the client of the engine port served at DUQ_ENGINE_ADDR, whose
 // Close closes its connection, made on the first call, with nothing read of the runtime's configuration; otherwise
 // the adapter, which runs in this process.
 func (p program) readCoreEngine(log *slog.Logger) (namedEngine, func(secrets.Store) (engine.Engine, error), error) {
