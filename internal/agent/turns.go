@@ -31,16 +31,20 @@ type turns struct {
 	commands  map[string]command.Command
 	ledger    *ledger
 	approvals *approvals
+	place     place
 }
 
 // advance runs the open turns in the order of the journal, one at a time: it runs and delivers a turn, until none is
-// left.
+// left. When no turn is open and an untold failure awaits, it wakes the model with a failure notice.
 func (tr *turns) advance(ctx context.Context) error {
 	for {
 		t := tr.ledger.next()
 		switch {
 		case t == nil:
-			return nil
+			woke, err := tr.ledger.wakeForFailure(ctx, tr.place)
+			if err != nil || !woke {
+				return err
+			}
 		case !t.finished:
 			if err := tr.run(ctx, t); err != nil {
 				return err
@@ -212,6 +216,7 @@ func (tr *turns) sendFailed(ctx context.Context, t *turn, cause error) error {
 	if err := tr.ledger.append(ctx, t.seq, sendFailed.of(sendFailedData{Error: cause.Error(), Refused: errors.Is(cause, channel.ErrRefused)})); err != nil {
 		return err
 	}
+	tr.ledger.answers.Store(false)
 	tr.log.Error("answer not delivered", "request_id", t.origin, "error", cause)
 	return nil
 }

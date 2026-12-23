@@ -622,7 +622,7 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 		})
 		p.Gate, p.Engine = approval.NewGate(mem), eng
 
-		serve(t, p, ch, message("one", "one"), message("two", "two"))
+		serve(t, p, ch, message("one", "one"))
 
 		if len(mem.Calls()) != 0 || len(data(t, p.Journal, approvalShown)) != 0 {
 			t.Errorf("delete_note was called %+v and the journal holds the cards shown %s; want neither", mem.Calls(), data(t, p.Journal, approvalShown))
@@ -633,7 +633,7 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 		notice := `[unshown approval for delete_note ({"path":"old.md"}): the confirmation prompt could not be shown to the owner: "E"; the action did not run]`
 		if requests := eng.Requests(); len(requests) != 2 || requests[1].Session != "s1" ||
 			!slices.ContainsFunc(requests[1].Messages, func(m dialog.Message) bool { return m.Text() == notice }) {
-			t.Errorf("the engine was asked %+v; want the call for two to hold %q in the session s1", requests, notice)
+			t.Errorf("the engine was asked %+v; want the failure call to hold %q in the session s1", requests, notice)
 		}
 	})
 }

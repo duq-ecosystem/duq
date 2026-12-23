@@ -9,6 +9,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/identity"
+	"github.com/duq-ecosystem/duq/internal/said"
 )
 
 // stranger is the reply to a message of anybody but the owner.
@@ -24,6 +25,7 @@ type intake struct {
 	identity identity.Identity
 	// commands are the commands of the core by name.
 	commands map[string]command.Command
+	place    place
 	ledger   *ledger
 }
 
@@ -39,29 +41,18 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		return err
 	}
 	byOwner := known && user.Owner
-	switch p := m.Press.(type) {
-	case channel.ApprovalPress:
-		if !byOwner {
-			return nil
-		}
-		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-			Kind: kindApproval, Channel: ch.Name(), Address: m.Address, User: user.ID,
-			ApprovalID: p.ID, Approved: p.Approved,
-		})
-	case channel.ChoicePress:
-		name, argument, found := strings.Cut(p.ID, ":")
-		if c, ok := in.commands[name]; byOwner && found && ok {
-			return in.command(ctx, ch, m, user, c, []string{argument})
-		}
-		return nil
+	if m.Press != nil {
+		return in.acceptPress(ctx, ch, m, user, byOwner)
 	}
 	switch {
 	case !byOwner:
-		in.tell(ctx, ch, m, stranger)
+		// A stranger must not be able to start a model call.
+		if err := send(ctx, ch, m.Address, stranger); err != nil {
+			notSent(in.log, origin(ch, m.ID), err)
+		}
 		return nil
 	case m.Text == "":
-		in.tell(ctx, ch, m, onlyText)
-		return nil
+		return in.tellOnlyText(ctx, ch, m)
 	}
 	if c, ok := in.commands[m.Command]; ok {
 		return in.command(ctx, ch, m, user, c, m.Words)
@@ -72,12 +63,41 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	})
 }
 
-// tell sends text, the whole answer to the message m, to its address in ch. A text that cannot be sent is logged,
-// whatever the cause: no core sends it again.
-func (in *intake) tell(ctx context.Context, ch channel.Channel, m channel.Inbound, text string) {
-	if err := send(ctx, ch, m.Address, text); err != nil {
-		notSent(in.log, origin(ch, m.ID), err)
+func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, byOwner bool) error {
+	if !byOwner {
+		return nil
 	}
+	switch p := m.Press.(type) {
+	case channel.ApprovalPress:
+		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+			Kind: kindApproval, Channel: ch.Name(), Address: m.Address, User: user.ID,
+			ApprovalID: p.ID, Approved: p.Approved,
+		})
+	case channel.ChoicePress:
+		name, argument, found := strings.Cut(p.ID, ":")
+		if c, ok := in.commands[name]; found && ok {
+			return in.command(ctx, ch, m, user, c, []string{argument})
+		}
+	}
+	return nil
+}
+
+// tellOnlyText sends the fixed onlyText reply to the owner and, if that fails, notes it in the journal so the model
+// decides what to do next.
+func (in *intake) tellOnlyText(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	err := send(ctx, ch, m.Address, onlyText)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return err
+	}
+	notSent(in.log, origin(ch, m.ID), err)
+	text := said.Text{
+		said.Ours(`The reply "` + onlyText + `" to a message of your owner without text was not sent: `),
+		said.Theirs(err.Error()),
+	}.Framed()
+	return in.ledger.put(ctx, failureOrigin+origin(ch, m.ID), in.place.input(kindNotice, text))
 }
 
 // command appends to the journal the call of the command c of the core with the words, made by the message or press

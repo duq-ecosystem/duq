@@ -16,16 +16,26 @@ import (
 func (tr *turns) command(ctx context.Context, t *turn) error {
 	name := t.input.Command
 	ch := tr.channels[t.input.Channel]
+	var records []record
 	replyTo := func(replyCtx context.Context, r command.Reply) {
 		if err := reply(replyCtx, ch, t.input.Address, name, r); err != nil && ctx.Err() == nil {
 			notSent(tr.log, t.origin, err)
+			records = append(records, faultNoted.of(faultNotedData{
+				Action: "the reply of the command /" + name + " to your owner",
+				Error:  err.Error(),
+			}))
 		}
 	}
 	if err := tr.commands[name].Run(ctx, command.Call{ID: t.origin, Words: t.input.Words, Reply: replyTo}); err != nil && ctx.Err() == nil {
 		tr.log.Error("command failed", "request_id", t.origin, "command", name, "error", err)
+		records = append(records, faultNoted.of(faultNotedData{
+			Action: "the command /" + name,
+			Error:  err.Error(),
+		}))
 		replyTo(ctx, command.Reply{Text: "/" + name + " failed: " + err.Error()})
 	}
-	return tr.ledger.start(ctx, t, turnFinished.of(finishedData{}))
+	records = append(records, turnFinished.of(finishedData{}))
+	return tr.ledger.start(ctx, t, records...)
 }
 
 // reply sends r, a reply of the command name, to the address in ch: in a channel with choices, its text with its

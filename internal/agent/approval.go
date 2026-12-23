@@ -60,23 +60,31 @@ func (r *approvals) prepare(ctx context.Context, t *turn) error {
 	if err := r.ledger.append(ctx, t.seq, toolStarted.of(toolStartedData{ID: d.ID})); err != nil {
 		return err
 	}
-	res, err := r.execute(ctx, approval.Pending{Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
+	res, err := runCall(ctx, r.log, d.Tool, func() (tools.Result, error) {
+		return r.execute(ctx, approval.Pending{Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
+	})
 	if err != nil {
-		res = tools.Result{Content: err.Error(), IsError: true}
+		return err
 	}
 	executed := toolExecutedData{ID: d.ID, Content: res.Content, IsError: res.IsError}
 	return r.ledger.append(ctx, t.seq, toolExecuted.of(executed))
 }
 
 // decide clears the buttons of the card of the approval ap and appends its approval.decided as status to the turn
-// seq. Buttons that cannot be removed are logged: the decision is a fact of the journal, and a press on a decided
-// approval runs nothing. A removal the core's stop cut short is not: it has ended ctx, in which the journal appends no
-// decision, and the next start decides again.
+// seq. Buttons that cannot be removed are logged and noted as fault.noted in the same append: the decision is a fact
+// of the journal, and a press on a decided approval runs nothing. A removal the core's stop cut short is not: it has
+// ended ctx, in which the journal appends no decision, and the next start decides again.
 func (r *approvals) decide(ctx context.Context, seq int64, ap *openApproval, status decision) error {
+	var records []record
 	if err := r.closeCard(ctx, ap); err != nil && ctx.Err() == nil {
 		r.log.Error("approval card not closed", "approval_id", ap.ID, "error", err)
+		records = append(records, faultNoted.of(faultNotedData{
+			Action: "the removal of the buttons of the card of " + ap.Tool,
+			Error:  err.Error(),
+		}))
 	}
-	return r.ledger.append(ctx, seq, approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: status}))
+	records = append(records, approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: status}))
+	return r.ledger.append(ctx, seq, records...)
 }
 
 // closeCard clears the buttons of the card of the approval ap through the channel the card was shown in, which a
@@ -121,6 +129,7 @@ func (r *approvals) show(ctx context.Context, t *turn) error {
 			return err
 		}
 		if cause != nil {
+			r.ledger.answers.Store(false)
 			r.log.Error("approval card not shown", "request_id", t.origin, "approval_id", ap.ID, "error", cause)
 		} else {
 			r.log.Info("approval shown", "request_id", t.origin, "approval_id", ap.ID)

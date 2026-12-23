@@ -41,12 +41,27 @@ type platform struct {
 	sent     int
 	refusal  string
 	lost     bool
+	failPoll bool
+}
+
+// FailPoll makes the next getUpdates call fail once.
+func (p *platform) FailPoll() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.failPoll = true
 }
 
 // RoundTrip keeps a getUpdates waiting until an update is delivered or the call ends, fails a call that does not
 // arrive, and records and answers every other.
 func (p *platform) RoundTrip(req *http.Request) (*http.Response, error) {
 	if path.Base(req.URL.Path) == "getUpdates" {
+		p.mu.Lock()
+		failPoll := p.failPoll
+		p.failPoll = false
+		p.mu.Unlock()
+		if failPoll {
+			return nil, errors.New("poll failed")
+		}
 		select {
 		case update := <-p.updates:
 			p.mu.Lock()
