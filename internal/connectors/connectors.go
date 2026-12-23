@@ -4,7 +4,6 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 )
 
@@ -30,7 +29,7 @@ type Connector struct {
 	// Transport is StreamableHTTP or SSE.
 	Transport string   `json:"transport"`
 	Headers   []Header `json:"headers"`
-	// Connected reports whether the server's tools were read, and SignIn is the link of the sign-in to the server whose
+	// Connected reports whether the connection was finished, and SignIn is the link of the sign-in to the server whose
 	// outcome is not kept yet, or empty: facts of the store alone, never read from JSON.
 	Connected bool   `json:"-"`
 	SignIn    string `json:"-"`
@@ -40,7 +39,8 @@ type Connector struct {
 type State string
 
 const (
-	// Asks is the state of a tool whose call waits for the owner's confirmation.
+	// Asks is the state of a tool whose call waits for the owner's confirmation, and of one the owner decided nothing
+	// about.
 	Asks State = "asks"
 	// Free is the state of a tool that runs at once.
 	Free State = "free"
@@ -53,33 +53,25 @@ func States() []State {
 	return []State{Asks, Free, Off}
 }
 
-// Tool is the kept definition of a tool of a server and its state.
-type Tool struct {
-	// Position is the tool's place in the server's order.
-	Position    int
-	Name        string
-	Description string
-	InputSchema json.RawMessage
-	State       State
-}
-
-// Listed is a connector with its tools, by position, as the store holds them at one moment.
+// Listed is a connector with the owner's decisions about its tools, the state by the tool's name, as the store holds
+// them at one moment. A tool the owner decided nothing about is in none.
 type Listed struct {
 	Connector Connector
-	Tools     []Tool
+	States    map[string]State
 }
 
-// Store keeps the connectors. A method that takes a connector acts on the one of that identity: a connector kept
-// under its name since is another, which the method leaves as it is.
+// Store keeps the connectors and the owner's decisions about their tools, and nothing a server says of a tool. A
+// method that takes a connector acts on the one of that identity: a connector kept under its name since is another,
+// which the method leaves as it is.
 type Store interface {
 	// Add keeps the connector, not connected and with no sign-in under way, and gives it its identity, unless one of
 	// its name is kept, which stays as it is. It returns the connector that is then kept under the name.
 	Add(ctx context.Context, c Connector) (Connector, error)
 	// Get returns the connector name, or ErrNotFound.
 	Get(ctx context.Context, name string) (Connector, error)
-	// List returns every connector, by name, each with its tools, as one read.
+	// List returns every connector, by name, each with its decisions, as one read.
 	List(ctx context.Context) ([]Listed, error)
-	// Remove deletes the connector c with its tools; it is no error when c is not kept.
+	// Remove deletes the connector c with its decisions; it is no error when c is not kept.
 	Remove(ctx context.Context, c Connector) error
 	// SetSignIn keeps link as the link of the sign-in under way to the connector c, unless the connector holds
 	// one, which stays; or, link empty, that there is none. It returns the link the connector then holds; ErrNotFound
@@ -87,16 +79,12 @@ type Store interface {
 	SetSignIn(ctx context.Context, c Connector, link string) (held string, err error)
 }
 
-// ToolStore keeps the tools of the connectors. Each method acts on the connector of the identity of c, and returns
-// ErrNotFound when it is not kept, whatever is kept under its name.
-type ToolStore interface {
-	// ReplaceTools gives replace the kept tools of the connector c, keeps the tools it returns in their place as
-	// they are, marks the connector connected and ends its sign-in, at once: no other change of the connector's tools
-	// lands between the read and the write.
-	ReplaceTools(ctx context.Context, c Connector, replace func(present []Tool) []Tool) error
-	// Tools returns the tools of the connector c, by position.
-	Tools(ctx context.Context, c Connector) ([]Tool, error)
-	// SetState sets the state of the kept tools of the connector c that tools names; a name that is not kept
-	// changes nothing.
+// Decisions keeps what was decided of a kept connector: that its connection is finished, and how its tools run. Its
+// methods act on the connector of the identity given, as the methods of Store do.
+type Decisions interface {
+	// SetConnected marks the connector c connected and ends its sign-in; ErrNotFound when c is not kept.
+	SetConnected(ctx context.Context, c Connector) error
+	// SetState keeps s as the owner's decision about every tool of the connector c that tools names, whatever was
+	// kept for it; ErrNotFound when c is not kept.
 	SetState(ctx context.Context, c Connector, tools []string, s State) error
 }

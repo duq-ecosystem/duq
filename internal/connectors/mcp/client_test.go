@@ -82,6 +82,15 @@ func either[T any](got T, failed connectors.Failure, err error) (T, error) {
 	return got, errors.Join(err, failed.Cause)
 }
 
+// listed returns the tools of a listing the client returned, closed, with its error and the cause of its failure as
+// one error.
+func listed(got connectors.Listing, failed connectors.Failure, err error) ([]connectors.Definition, error) {
+	if got.Close != nil {
+		got.Close()
+	}
+	return got.Tools, errors.Join(err, failed.Cause)
+}
+
 func TestNewRefusesAClientWithoutATransport(t *testing.T) {
 	t.Parallel()
 	if _, err := New(nil, timeout, resultLimit, bodyLimit, discard); err == nil {
@@ -105,7 +114,7 @@ func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 		&sdk.Tool{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	))
 
-	got, err := either(client.Tools(t.Context(), connectors.Server{
+	got, err := listed(client.Tools(t.Context(), connectors.Server{
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	}))
 
@@ -129,7 +138,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 	handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	client := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
 
-	got, err := either(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: "sse"}))
+	got, err := listed(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/sse", Transport: "sse"}))
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -174,7 +183,7 @@ func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *tes
 	mux.Handle("srv.test/messages", messages.wrap(handler))
 	client := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
 
-	got, err := either(client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}}))
+	got, err := listed(client.Tools(t.Context(), connectors.Server{URL: "https://srv.test/sse", Transport: "sse", Headers: map[string]string{"X-Key": "k"}}))
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -500,7 +509,7 @@ func TestTheWorkOfASessionWhoseCloseFailsIsItsResult(t *testing.T) {
 	client := newClient(t, failedClose{handlerTransport{t: t, handler: handler}}, resultLimit, bodyLimit,
 		slog.New(slog.NewJSONHandler(&logged, nil)))
 
-	got, err := either(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}))
+	got, err := listed(client.Tools(t.Context(), connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}))
 
 	if want := []connectors.Definition{{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Tools() = %s, %v; want %s, nil", got, err, want)

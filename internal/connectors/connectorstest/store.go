@@ -1,7 +1,6 @@
 package connectorstest
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"slices"
@@ -11,10 +10,10 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// entry is a kept connector with its tools.
+// entry is a kept connector with the decisions about its tools.
 type entry struct {
 	connector connectors.Connector
-	tools     []connectors.Tool
+	states    map[string]connectors.State
 }
 
 // Store is the store of connectors in memory.
@@ -25,10 +24,7 @@ type Store struct {
 	given int
 }
 
-var (
-	_ connectors.Store     = (*Store)(nil)
-	_ connectors.ToolStore = (*Store)(nil)
-)
+var _ Stores = (*Store)(nil)
 
 // New returns an empty store in memory.
 func New() *Store {
@@ -60,7 +56,7 @@ func (s *Store) Add(_ context.Context, c connectors.Connector) (connectors.Conne
 	}
 	s.given++
 	c.ID, c.Headers, c.Connected, c.SignIn = "connector-"+strconv.Itoa(s.given), slices.Clone(c.Headers), false, ""
-	s.entries[c.Name] = &entry{connector: c}
+	s.entries[c.Name] = &entry{connector: c, states: map[string]connectors.State{}}
 	return read(s.entries[c.Name]), nil
 }
 
@@ -75,19 +71,19 @@ func (s *Store) Get(_ context.Context, name string) (connectors.Connector, error
 	return read(e), nil
 }
 
-// List returns every connector, by name, each with its tools.
+// List returns every connector, by name, each with its decisions.
 func (s *Store) List(context.Context) ([]connectors.Listed, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]connectors.Listed, 0, len(s.entries))
 	for _, name := range slices.Sorted(maps.Keys(s.entries)) {
 		e := s.entries[name]
-		out = append(out, connectors.Listed{Connector: read(e), Tools: cloneTools(e.tools)})
+		out = append(out, connectors.Listed{Connector: read(e), States: maps.Clone(e.states)})
 	}
 	return out, nil
 }
 
-// Remove deletes the connector c with its tools.
+// Remove deletes the connector c with its decisions.
 func (s *Store) Remove(_ context.Context, c connectors.Connector) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -97,43 +93,19 @@ func (s *Store) Remove(_ context.Context, c connectors.Connector) error {
 	return nil
 }
 
-// ReplaceTools gives replace the tools of the connector c and keeps those it returns, marks it connected and ends
-// its sign-in, all under the lock of the store.
-func (s *Store) ReplaceTools(_ context.Context, c connectors.Connector, replace func(present []connectors.Tool) []connectors.Tool) error {
+// SetConnected marks the connector c connected and ends its sign-in.
+func (s *Store) SetConnected(_ context.Context, c connectors.Connector) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, err := s.kept(c)
 	if err != nil {
 		return err
 	}
-	e.tools = cloneTools(replace(cloneTools(e.tools)))
-	slices.SortFunc(e.tools, func(a, b connectors.Tool) int { return a.Position - b.Position })
 	e.connector.Connected, e.connector.SignIn = true, ""
 	return nil
 }
 
-// Tools returns the tools of the connector c, by position.
-func (s *Store) Tools(_ context.Context, c connectors.Connector) ([]connectors.Tool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, err := s.kept(c)
-	if err != nil {
-		return nil, err
-	}
-	return cloneTools(e.tools), nil
-}
-
-// cloneTools returns a copy of tools that shares nothing with them.
-func cloneTools(tools []connectors.Tool) []connectors.Tool {
-	out := make([]connectors.Tool, len(tools))
-	for i, tool := range tools {
-		out[i] = tool
-		out[i].InputSchema = bytes.Clone(tool.InputSchema)
-	}
-	return out
-}
-
-// SetState sets the state of the kept tools of the connector c that tools names.
+// SetState keeps st as the decision about every tool of the connector c that tools names.
 func (s *Store) SetState(_ context.Context, c connectors.Connector, tools []string, st connectors.State) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -141,10 +113,8 @@ func (s *Store) SetState(_ context.Context, c connectors.Connector, tools []stri
 	if err != nil {
 		return err
 	}
-	for i := range e.tools {
-		if slices.Contains(tools, e.tools[i].Name) {
-			e.tools[i].State = st
-		}
+	for _, name := range tools {
+		e.states[name] = st
 	}
 	return nil
 }

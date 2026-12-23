@@ -18,13 +18,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// Stores is a store of the connectors and of their tools.
+// Stores is a store of the connectors and of what was decided of them.
 type Stores interface {
 	connectors.Store
-	connectors.ToolStore
+	connectors.Decisions
 }
 
-// Contract runs the contract of the store of connectors and of their tools against the stores open returns, a new
+// Contract runs the contract of the store of connectors and of their decisions against the stores open returns, a new
 // empty one for each test.
 func Contract(t *testing.T, open func(t *testing.T) Stores) {
 	t.Helper()
@@ -73,101 +73,58 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("Get(%q) = %+v, %v; want the first connector %+v, nil", "a", got, err, first)
 			}
 		}},
-		{name: "the_connectors_are_listed_by_name", run: func(t *testing.T, s Stores) {
+		{name: "the_connectors_are_listed_by_name_each_with_its_decisions", run: func(t *testing.T, s Stores) {
 			if got, err := s.List(t.Context()); err != nil || len(got) != 0 {
 				t.Errorf("List() of an empty store = %+v, %v; want none, nil", got, err)
 			}
 			for _, name := range []string{"b", "c", "a"} {
 				add(t, s, sample(name))
 			}
-			setTools(t, s, "b", tool(1, "y", connectors.Free), tool(0, "x", connectors.Asks))
+			setState(t, s, "b", connectors.Free, "y", "x")
+			setState(t, s, "c", connectors.Off, "x")
 
 			got, err := s.List(t.Context())
 
-			listed := []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Free)}
-			want := []connectors.Listed{{Connector: sample("a")}, {Connector: sample("b"), Tools: listed}, {Connector: sample("c")}}
-			want[1].Connector.Connected = true
+			want := []connectors.Listed{
+				{Connector: sample("a")},
+				{Connector: sample("b"), States: map[string]connectors.State{"x": connectors.Free, "y": connectors.Free}},
+				{Connector: sample("c"), States: map[string]connectors.State{"x": connectors.Off}},
+			}
 			if err != nil || !reflect.DeepEqual(plain(got), want) {
 				t.Errorf("List() = %+v, %v; want %+v, nil", got, err, want)
 			}
 		}},
-		{name: "set_tools_are_read_back_by_position_and_mark_the_connector_connected", run: func(t *testing.T, s Stores) {
+		{name: "a_state_set_again_replaces_the_first_for_that_name_only", run: func(t *testing.T, s Stores) {
 			add(t, s, sample("a"))
-			add(t, s, sample("b"))
-			setTools(t, s, "a", tool(0, "old", connectors.Free))
+			setState(t, s, "a", connectors.Free, "x", "y")
 
-			setTools(t, s, "a", tool(1, "y", connectors.Free), tool(0, "x", connectors.Asks))
+			setState(t, s, "a", connectors.Off, "y", "z")
 
-			want := []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Free)}
-			if got := readTools(t, s, "a"); !reflect.DeepEqual(got, want) {
-				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
-			}
-			if got := readTools(t, s, "b"); len(got) != 0 {
-				t.Errorf("Tools(%q) of a connector without tools = %+v; want none", "b", got)
-			}
-			if got := kept(t, s, "a"); !got.Connected {
-				t.Errorf("Get(%q) = %+v; want it connected", "a", got)
+			want := map[string]connectors.State{"x": connectors.Free, "y": connectors.Off, "z": connectors.Off}
+			if got := states(t, s, "a"); !reflect.DeepEqual(got, want) {
+				t.Errorf("the decisions of %q = %+v; want %+v", "a", got, want)
 			}
 		}},
-		{name: "a_store_keeps_the_states_it_is_given", run: func(t *testing.T, s Stores) {
-			add(t, s, sample("a"))
-			setTools(t, s, "a", tool(0, "x", connectors.Free), tool(1, "y", connectors.Off))
-			var given []connectors.Tool
-
-			err := s.ReplaceTools(t.Context(), kept(t, s, "a"), func(present []connectors.Tool) []connectors.Tool {
-				given = present
-				return []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks)}
-			})
-
-			if want := []connectors.Tool{tool(0, "x", connectors.Free), tool(1, "y", connectors.Off)}; err != nil || !reflect.DeepEqual(given, want) {
-				t.Errorf("ReplaceTools(%q) = %v and gave %+v; want nil and %+v", "a", err, given, want)
+		{name: "a_connector_marked_connected_is_listed_connected_with_its_decisions_and_no_link", run: func(t *testing.T, s Stores) {
+			added := add(t, s, sample("a"))
+			setState(t, s, "a", connectors.Free, "x")
+			if _, err := s.SetSignIn(t.Context(), added, "https://as.test/authorize?state=1"); err != nil {
+				t.Fatalf("SetSignIn(%q) = %v; want nil", "a", err)
 			}
-			if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks)}; !reflect.DeepEqual(got, want) {
-				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
-			}
-		}},
-		{name: "a_state_set_is_read_back_for_that_tool_only", run: func(t *testing.T, s Stores) {
-			add(t, s, sample("a"))
-			add(t, s, sample("b"))
-			setTools(t, s, "a", tool(0, "x", connectors.Asks), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Asks))
-			setTools(t, s, "b", tool(0, "x", connectors.Asks))
 
-			setState(t, s, "a", connectors.Off, "x", "z")
-
-			want := []connectors.Tool{tool(0, "x", connectors.Off), tool(1, "y", connectors.Asks), tool(2, "z", connectors.Off)}
-			if got := readTools(t, s, "a"); !reflect.DeepEqual(got, want) {
-				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
+			if err := s.SetConnected(t.Context(), added); err != nil {
+				t.Fatalf("SetConnected(%q) = %v; want nil", "a", err)
 			}
-			if got := readTools(t, s, "b"); !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
-				t.Errorf("Tools(%q) of another connector = %+v; want it unchanged, %+v", "b", got, []connectors.Tool{tool(0, "x", connectors.Asks)})
+
+			got := kept(t, s, "a")
+			if !got.Connected || got.SignIn != "" || !reflect.DeepEqual(states(t, s, "a"), map[string]connectors.State{"x": connectors.Free}) {
+				t.Errorf("Get(%q) = %+v with the decisions %+v; want it connected, without a link, with x free", "a", got, states(t, s, "a"))
 			}
 		}},
-		{name: "a_state_set_before_a_replacement_that_reorders_the_tools_lands_on_the_tool_of_its_name", run: func(t *testing.T, s Stores) {
-			add(t, s, sample("a"))
-			setTools(t, s, "a", tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
-			setState(t, s, "a", connectors.Free, "a")
-
-			reorder(t, s, "a")
-
-			if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}; !reflect.DeepEqual(got, want) {
-				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
-			}
-		}},
-		{name: "a_state_set_after_a_replacement_that_reorders_the_tools_lands_on_the_tool_of_its_name", run: func(t *testing.T, s Stores) {
-			add(t, s, sample("a"))
-			setTools(t, s, "a", tool(0, "a", connectors.Asks), tool(1, "b", connectors.Asks))
-			reorder(t, s, "a")
-
-			setState(t, s, "a", connectors.Free, "a")
-
-			if got, want := readTools(t, s, "a"), []connectors.Tool{tool(0, "b", connectors.Asks), tool(1, "a", connectors.Free)}; !reflect.DeepEqual(got, want) {
-				t.Errorf("Tools(%q) = %+v; want %+v", "a", got, want)
-			}
-		}},
-		{name: "a_removed_connector_is_gone_with_its_tools_and_a_new_one_of_its_name_has_none", run: func(t *testing.T, s Stores) {
+		{name: "a_removed_connector_is_gone_with_its_decisions_and_a_new_one_of_its_name_has_none", run: func(t *testing.T, s Stores) {
 			first := add(t, s, sample("a"))
 			add(t, s, sample("b"))
-			setTools(t, s, "a", tool(0, "x", connectors.Free))
+			setState(t, s, "a", connectors.Free, "x")
 
 			if err := s.Remove(t.Context(), first); err != nil {
 				t.Fatalf("Remove(%q) = %v; want nil", "a", err)
@@ -180,8 +137,8 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("List() = %+v, %v; want %q alone, nil", got, err, "b")
 			}
 			second := add(t, s, sample("a"))
-			if got := readTools(t, s, "a"); len(got) != 0 || second.ID == first.ID {
-				t.Errorf("a connector added again has the tools %+v and the identity %q; want none, and another than %q", got, second.ID, first.ID)
+			if got := states(t, s, "a"); len(got) != 0 || second.ID == first.ID {
+				t.Errorf("a connector added again has the decisions %+v and the identity %q; want none, and another than %q", got, second.ID, first.ID)
 			}
 		}},
 		{name: "what_is_asked_for_a_removed_connector_leaves_the_one_kept_under_its_name", run: func(t *testing.T, s Stores) {
@@ -190,13 +147,11 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Fatalf("Remove(%q) = %v; want nil", "a", err)
 			}
 			add(t, s, sample("a"))
-			setTools(t, s, "a", tool(0, "x", connectors.Asks))
-			none := func([]connectors.Tool) []connectors.Tool { return nil }
+			setState(t, s, "a", connectors.Off, "x")
 
-			_, read := s.Tools(t.Context(), first)
 			_, link := s.SetSignIn(t.Context(), first, "https://as.test/authorize?state=1")
 			for name, err := range map[string]error{
-				"ReplaceTools": s.ReplaceTools(t.Context(), first, none), "Tools": read, "SetSignIn": link,
+				"SetConnected": s.SetConnected(t.Context(), first), "SetSignIn": link,
 				"SetState": s.SetState(t.Context(), first, []string{"x"}, connectors.Free),
 			} {
 				if !errors.Is(err, connectors.ErrNotFound) {
@@ -207,11 +162,11 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 				t.Errorf("Remove(%q) again = %v; want nil", "a", err)
 			}
 			second := kept(t, s, "a")
-			if got := readTools(t, s, "a"); !second.Connected || second.SignIn != "" || !reflect.DeepEqual(got, []connectors.Tool{tool(0, "x", connectors.Asks)}) {
-				t.Errorf("the connector kept under the name is %+v with the tools %+v; want it connected, without a link, with x asking", second, got)
+			if got := states(t, s, "a"); second.Connected || second.SignIn != "" || !reflect.DeepEqual(got, map[string]connectors.State{"x": connectors.Off}) {
+				t.Errorf("the connector kept under the name is %+v with the decisions %+v; want it not connected, without a link, with x off", second, got)
 			}
 		}},
-		{name: "the_first_link_of_a_sign_in_is_kept_until_it_is_set_to_none_or_the_tools_are_replaced", run: func(t *testing.T, s Stores) {
+		{name: "the_first_link_of_a_sign_in_is_kept_until_it_is_set_to_none_or_the_connector_is_connected", run: func(t *testing.T, s Stores) {
 			given, second := sample("a"), sample("b")
 			given.SignIn, second.SignIn = "https://as.test/authorize?state=1", "https://as.test/authorize?state=2"
 			add(t, s, given)
@@ -229,7 +184,9 @@ func Contract(t *testing.T, open func(t *testing.T) Stores) {
 			}
 			set("b", "", "")
 			set("a", given.SignIn, given.SignIn)
-			setTools(t, s, "a", tool(0, "x", connectors.Asks))
+			if err := s.SetConnected(t.Context(), kept(t, s, "a")); err != nil {
+				t.Fatalf("SetConnected(%q) = %v; want nil", "a", err)
+			}
 			if got, err := s.List(t.Context()); err != nil || len(got) != 2 || !got[0].Connector.Connected || got[0].Connector.SignIn+got[1].Connector.SignIn != "" {
 				t.Errorf("List() = %+v, %v; want a connected and neither with a link, nil", got, err)
 			}
@@ -271,53 +228,33 @@ func kept(t *testing.T, s Stores, name string) connectors.Connector {
 	return c
 }
 
-// plain returns list with every connector without its identity, and with no tools where a connector has none.
+// plain returns list with every connector without its identity, and with no decisions where a connector has none.
 func plain(list []connectors.Listed) []connectors.Listed {
 	out := make([]connectors.Listed, len(list))
 	for i, l := range list {
 		l.Connector.ID = ""
-		if len(l.Tools) == 0 {
-			l.Tools = nil
+		if len(l.States) == 0 {
+			l.States = nil
 		}
 		out[i] = l
 	}
 	return out
 }
 
-// tool returns a tool at position named name in the state st.
-func tool(position int, name string, st connectors.State) connectors.Tool {
-	return connectors.Tool{
-		Position: position, Name: name, Description: "Does " + name,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}}}`), State: st,
-	}
-}
-
-// setTools replaces the tools of the connector name in s by tools.
-func setTools(t *testing.T, s Stores, name string, tools ...connectors.Tool) {
+// states returns the decisions s lists for the connector name.
+func states(t *testing.T, s Stores, name string) map[string]connectors.State {
 	t.Helper()
-	if err := s.ReplaceTools(t.Context(), kept(t, s, name), func([]connectors.Tool) []connectors.Tool { return tools }); err != nil {
-		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
-	}
-}
-
-// reorder replaces the two tools of the connector name in s by the same two, the second first, each with its state.
-func reorder(t *testing.T, s Stores, name string) {
-	t.Helper()
-	if err := s.ReplaceTools(t.Context(), kept(t, s, name), func(present []connectors.Tool) []connectors.Tool {
-		return []connectors.Tool{tool(0, present[1].Name, present[1].State), tool(1, present[0].Name, present[0].State)}
-	}); err != nil {
-		t.Fatalf("ReplaceTools(%q) = %v; want nil", name, err)
-	}
-}
-
-// readTools returns the tools of the connector name in s.
-func readTools(t *testing.T, s Stores, name string) []connectors.Tool {
-	t.Helper()
-	got, err := s.Tools(t.Context(), kept(t, s, name))
+	list, err := s.List(t.Context())
 	if err != nil {
-		t.Fatalf("Tools(%q) = %v; want nil", name, err)
+		t.Fatalf("List() = %v; want nil", err)
 	}
-	return got
+	for _, l := range plain(list) {
+		if l.Connector.Name == name {
+			return l.States
+		}
+	}
+	t.Fatalf("List() holds no connector %q", name)
+	return nil
 }
 
 // setState sets the state of the tools of the connector name in s.
@@ -351,9 +288,15 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 
 			got, failed, err := servers.Tools(t.Context(), at)
 
-			if err != nil || failed.Occurred() || !reflect.DeepEqual(got, listed) {
-				t.Errorf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got, failed, err, listed)
+			if err != nil || failed.Occurred() || !reflect.DeepEqual(got.Tools, listed) {
+				t.Fatalf("Tools() = %+v, %+v, %v; want %+v, no failure, nil", got.Tools, failed, err, listed)
 			}
+			select {
+			case <-got.Changed:
+				t.Errorf("Tools() returned a listing that is changed; want one of a server that said nothing")
+			default:
+			}
+			got.Close()
 		}},
 		{name: "a_call_returns_the_servers_result", run: func(t *testing.T) {
 			servers, at := open(t, Server{Tools: listed, Result: tools.Result{Content: "found"}})

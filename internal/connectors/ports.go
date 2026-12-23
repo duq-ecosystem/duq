@@ -15,8 +15,9 @@ import (
 // and holds in its chain the error the server's Grants returned. Which of the three it is the client of the servers
 // decides where it sees it.
 type Servers interface {
-	// Tools returns the tools the server lists, every page.
-	Tools(ctx context.Context, s Server) ([]Definition, Failure, error)
+	// Tools returns the listing of the server: the tools it lists, every page, and the hearing of the server, which the
+	// caller ends by the listing's Close.
+	Tools(ctx context.Context, s Server) (Listing, Failure, error)
 	// Call calls the tool of the server with the arguments.
 	Call(ctx context.Context, s Server, tool string, arguments json.RawMessage) (tools.Result, Failure, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
@@ -24,6 +25,15 @@ type Servers interface {
 	// endpoint, is the cause of its failure, and so is ErrNoSignIn over a transport Duq does not sign in over, before
 	// any request; another error of fetch is the error.
 	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, Failure, error)
+}
+
+// Listing is the tools a server lists and the hearing of what the server says of the list afterwards.
+type Listing struct {
+	Tools []Definition
+	// Changed is closed once the server said that its list changed; never closed for a server that is not heard.
+	Changed <-chan struct{}
+	// Close ends the hearing; never nil in a listing a Servers returned without a failure and without an error.
+	Close func()
 }
 
 // Failure is what a server did instead of what it was asked, by its cause in words; the zero Failure is none.
