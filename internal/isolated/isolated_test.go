@@ -280,3 +280,77 @@ func TestBatchAndSessionDelete(t *testing.T) {
 		t.Fatalf("Health() = %+v, err=%v", h, err)
 	}
 }
+
+func TestEdgeCasesAndValidation(t *testing.T) {
+	t.Parallel()
+	if _, err := New(Dependencies{}); err == nil {
+		t.Fatal("expected error for empty Dependencies")
+	}
+	if _, err := New(Dependencies{Configs: map[string]AgentConfig{"a": {}}}); err == nil {
+		t.Fatal("expected error for missing stores")
+	}
+
+	eng := fakeEngine{fn: func(_ context.Context, _ engine.Request) (engine.Reply, error) {
+		return engine.Reply{}, errors.New("boom")
+	}}
+	svc, stores := newTestService(t, map[string]map[string]engine.Engine{
+		"demo": {"": eng},
+	})
+	if hz := svc.Healthz(); hz.Status != "ok" || hz.Agents != 1 {
+		t.Fatalf("Healthz() = %+v", hz)
+	}
+	if _, err := svc.Health("unknown"); err == nil {
+		t.Fatal("expected error for unknown agent")
+	}
+	if err := svc.DeleteSession(context.Background(), "unknown", "", "s1"); err == nil {
+		t.Fatal("expected error for unknown agent")
+	}
+	if err := svc.DeleteSession(context.Background(), "demo", "", ""); err == nil {
+		t.Fatal("expected error for empty session_id")
+	}
+	if _, err := svc.Usage(context.Background(), "demo", 0); err == nil {
+		t.Fatal("expected error for 0 hours")
+	}
+	if _, err := svc.Batch(context.Background(), "demo", BatchRequest{}); err == nil {
+		t.Fatal("expected error for empty batch request_id")
+	}
+	if _, err := svc.Batch(context.Background(), "demo", BatchRequest{RequestID: "b"}); err == nil {
+		t.Fatal("expected error for empty turns")
+	}
+
+	// Engine failure maps to 503 and releases idempotency.
+	_, err := svc.Turn(context.Background(), "demo", TurnRequest{
+		RequestID: "fail-1", DeadlineMS: 1000, Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	var pe *Error
+	if !errors.As(err, &pe) || pe.Status != 503 || pe.Error() == "" {
+		t.Fatalf("got err=%v, want 503", err)
+	}
+
+	// In-flight conflict maps to 409.
+	stores.mu.Lock()
+	stores.idem[memIdemKey{"demo", "inflight-1"}] = ClaimResult{State: IdempotencyInFlight}
+	stores.mu.Unlock()
+	_, err = svc.Turn(context.Background(), "demo", TurnRequest{
+		RequestID: "inflight-1", DeadlineMS: 1000, Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	if !errors.As(err, &pe) || pe.Status != 409 {
+		t.Fatalf("got err=%v, want 409", err)
+	}
+
+	// Tool validation and session trimming.
+	for _, spec := range []ToolSpec{{Name: ""}, {Name: "do", Parameters: json.RawMessage("{bad")}} {
+		_, err = svc.Turn(context.Background(), "demo", TurnRequest{
+			RequestID: "tool-bad-" + spec.Name, DeadlineMS: 1000,
+			Messages: []Message{{Role: "user", Content: "hi"}},
+			Tools:    []ToolSpec{spec},
+		})
+		if !errors.As(err, &pe) || pe.Status != 400 {
+			t.Fatalf("tool spec %+v got err=%v, want 400", spec, err)
+		}
+	}
+	many := make([]dialog.Message, maxSessionMsgs+5)
+	if len(trimSession(many)) != maxSessionMsgs {
+		t.Fatalf("trimSession did not cap at %d", maxSessionMsgs)
+	}
+}
