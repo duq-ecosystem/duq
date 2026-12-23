@@ -235,6 +235,24 @@ func lastSeen(t *testing.T, eng *enginetest.Engine) string {
 	return messages[len(messages)-1].Text()
 }
 
+// seenLast returns the texts of the last n messages the engine was given in its last call.
+func seenLast(t *testing.T, eng *enginetest.Engine, n int) []string {
+	t.Helper()
+	requests := eng.Requests()
+	if len(requests) == 0 || len(requests[len(requests)-1].Messages) < n {
+		t.Fatalf("Requests() of the engine = %+v; want a last call with %d messages", requests, n)
+	}
+	messages := requests[len(requests)-1].Messages
+	texts := make([]string, 0, n)
+	for _, m := range messages[len(messages)-n:] {
+		if m.Role != dialog.User {
+			t.Fatalf("the engine was given %+v among its last %d messages; want user messages", m, n)
+		}
+		texts = append(texts, m.Text())
+	}
+	return texts
+}
+
 func TestNewRefusesAnAbsentPart(t *testing.T) {
 	t.Parallel()
 	for name, absent := range map[string]func(*Parts){
