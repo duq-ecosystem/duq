@@ -18,14 +18,16 @@ import (
 // offers approvals, choices, drafts and the menu of commands through the views a test asks for, and the pairing and
 // the check of its credential through Pairing.
 type Channel struct {
-	name   string
-	handed chan handed
-	mu     sync.Mutex
-	calls  []string
-	cards  int
+	name      string
+	handed    chan handed
+	recovered chan struct{}
+	mu        sync.Mutex
+	calls     []string
+	cards     int
 	// arrivals are how many arrivals Deliver named.
 	arrivals int
 	err      error
+	failPoll bool
 	hold     chan struct{}
 	peers    map[string]channel.Peer
 	// messages are how many messages Send shows a text as, by the text; one for a text not named.
@@ -50,7 +52,31 @@ type handed struct {
 
 // New returns the channel of the name, without a call.
 func New(name string) *Channel {
-	return &Channel{name: name, handed: make(chan handed), peers: map[string]channel.Peer{}, messages: map[string]int{}}
+	return &Channel{
+		name:      name,
+		handed:    make(chan handed),
+		recovered: make(chan struct{}, 1),
+		peers:     map[string]channel.Peer{},
+		messages:  map[string]int{},
+	}
+}
+
+// Recovered returns the channel that receives when the platform answers after a failed poll.
+func (c *Channel) Recovered() <-chan struct{} { return c.recovered }
+
+// Recover sends one recovery signal without blocking.
+func (c *Channel) Recover() {
+	select {
+	case c.recovered <- struct{}{}:
+	default:
+	}
+}
+
+// FailPoll makes the next poll fail before the following one succeeds and signals recovery.
+func (c *Channel) FailPoll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failPoll = true
 }
 
 // Plain returns the channel without approvals, choices, drafts and a menu.
@@ -285,6 +311,13 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 		case <-ctx.Done():
 			return ctx.Err()
 		case h := <-c.handed:
+			c.mu.Lock()
+			recovered := c.failPoll
+			c.failPoll = false
+			c.mu.Unlock()
+			if recovered {
+				c.Recover()
+			}
 			err := accept(ctx, h.message)
 			h.accepted <- err
 			if err != nil {

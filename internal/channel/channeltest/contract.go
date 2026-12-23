@@ -18,6 +18,8 @@ type Platform interface {
 	// Deliver delivers arrival to the running Receive under an identifier it chooses, and returns the arrival as the
 	// channel is to hand it over.
 	Deliver(arrival channel.Inbound) channel.Inbound
+	// FailPoll makes the next poll fail once so the following successful poll signals recovery.
+	FailPoll()
 	// Refuse makes the platform refuse every later send for good with text.
 	Refuse(text string)
 	// Lose makes every later send not arrive.
@@ -84,6 +86,9 @@ func scenarios(c channel.Channel) []scenario {
 	}
 	if _, ok := c.(channel.Menu); ok {
 		cases = append(cases, scenario{name: "Menu_the_commands_set_are_all_the_platform_offers_and_none_leaves_it_none", run: menu})
+	}
+	if _, ok := c.(channel.Recovery); ok {
+		cases = append(cases, scenario{name: "Recovery_a_poll_after_a_failed_poll_signals_once_and_not_after_two_successes", run: recovery})
 	}
 	return cases
 }
@@ -283,5 +288,27 @@ func menu(tb testing.TB, c channel.Channel, p Platform) {
 			tb.Errorf("SetMenu(%+v) = %v, and the platform offers %+v and took %d messages; want nil, those commands alone and no message",
 				commands, err, p.Offered(), p.Posted())
 		}
+	}
+}
+
+func recovery(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	rec := port[channel.Recovery](tb, c)
+	handed, _, end := listen(tb, c, nil)
+	defer end()
+
+	p.FailPoll()
+	handsOver(tb, p, handed, channel.Inbound{Sender: sender, Address: address, Text: "after failure"})
+	select {
+	case <-rec.Recovered():
+	default:
+		tb.Fatalf("Recovered() had no signal after a failed poll followed by a success")
+	}
+
+	handsOver(tb, p, handed, channel.Inbound{Sender: sender, Address: address, Text: "second success"})
+	select {
+	case <-rec.Recovered():
+		tb.Errorf("Recovered() received a signal after two consecutive successes; want none")
+	default:
 	}
 }

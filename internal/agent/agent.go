@@ -172,18 +172,21 @@ func (a *Agent) Start(ctx context.Context) error {
 	if err := a.showMenu(ctx); err != nil {
 		return err
 	}
+	a.ledger.answers.Store(true)
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
 	ap := &approvals{
 		log: a.parts.Log, cards: a.cards, channels: a.channels, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger,
 	}
 	a.started = &startedParts{
 		place:   at,
-		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, ledger: a.ledger},
+		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, commands: a.commands, place: at, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
-			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap,
-			tools: func(record func(approval.Pending)) tools.Provider { return a.parts.Tools(a.parts.Gate.ForTurn(record)) },
+			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at,
+			tools: func(record func(approval.Pending)) tools.Provider {
+				return wrapCalls(a.parts.Log, a.parts.Tools(a.parts.Gate.ForTurn(record)))
+			},
 		},
 	}
 	return nil
@@ -237,6 +240,19 @@ func (a *Agent) Run(ctx context.Context) error {
 		})
 	}
 	part(func() error { return a.run(work) })
+	if rec, ok := a.channels[a.parts.DefaultChannel].(channel.Recovery); ok {
+		part(func() error {
+			for {
+				select {
+				case <-work.Done():
+					return work.Err()
+				case <-rec.Recovered():
+					a.ledger.answers.Store(true)
+					a.ledger.signalWake()
+				}
+			}
+		})
+	}
 	for _, ch := range a.channels {
 		part(func() error {
 			return ch.Receive(work, func(ctx context.Context, m channel.Inbound) error { return a.started.intake.accept(ctx, ch, m) })

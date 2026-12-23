@@ -3,10 +3,14 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
+
+const failureWakeText = "Something failed after your last answer, and nobody was waiting for its outcome. The lines in square brackets above say what failed and why. Nothing is repeated by itself: decide what to do now, such as sending your owner again what did not arrive, doing it another way, or staying silent."
 
 // ledger is the journal and its fold: it alone appends to the journal and reads it into its state, which the parts
 // see through its methods.
@@ -16,6 +20,8 @@ type ledger struct {
 	// wake tells the runner that the journal has new inputs. It holds at most one signal: the runner reads everything
 	// new on each.
 	wake chan struct{}
+	// answers reports whether the default channel has answered since the last failed send or unshown card.
+	answers atomic.Bool
 	state
 }
 
@@ -48,11 +54,30 @@ func (l *ledger) put(ctx context.Context, origin string, data inputData) error {
 		return err
 	}
 	l.log.Info("input received", "request_id", origin)
+	l.signalWake()
+	return nil
+}
+
+// signalWake sends one signal to wake the runner without blocking.
+func (l *ledger) signalWake() {
 	select {
 	case l.wake <- struct{}{}:
 	default:
 	}
-	return nil
+}
+
+// wakeForFailure appends the input that has the model see a failure no call followed, and reports whether it did.
+func (l *ledger) wakeForFailure(ctx context.Context, p place) (bool, error) {
+	if l.untold == 0 || (l.again && !l.answers.Load()) {
+		return false, nil
+	}
+	if err := l.put(ctx, fmt.Sprintf("%s%d", failureOrigin, l.untold), p.input(kindNotice, failureWakeText)); err != nil {
+		return false, err
+	}
+	if err := l.refresh(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one

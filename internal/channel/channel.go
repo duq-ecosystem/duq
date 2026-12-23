@@ -55,6 +55,13 @@ type Channel interface {
 // ErrRefused is the error of a message its platform refused for good.
 var ErrRefused = errors.New("the platform refused the message")
 
+// Recovery tells when a platform that did not answer answers again.
+type Recovery interface {
+	// Recovered returns a channel that receives once each time the platform answered after a call of Receive to it had
+	// failed. It holds at most one signal.
+	Recovered() <-chan struct{}
+}
+
 // Draft is an answer while it is written: the model's thinking so far and its text so far.
 type Draft struct {
 	// Text is Markdown as Send takes it; empty while the model has written no words of the answer.

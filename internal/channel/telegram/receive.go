@@ -22,7 +22,8 @@ func (c *Channel) poll(ctx context.Context, offset int, allowed ...string) ([]te
 // repeated as it was after a growing pause; a call whose token Telegram rejects ends it with an error that names the
 // channel's credential, and the end of ctx with the error of ctx.
 func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) ([]telego.Update, error) {
-	return backoff.Retry(ctx, func() ([]telego.Update, error) {
+	var failed bool
+	updates, err := backoff.Retry(ctx, func() ([]telego.Update, error) {
 		callCtx, cancel := context.WithTimeout(ctx, c.vars.PollTimeout.Duration()+c.vars.PollGrace.Duration())
 		defer cancel()
 		updates, err := c.bot.GetUpdates(callCtx, params)
@@ -33,8 +34,18 @@ func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) 
 	},
 		backoff.WithBackOff(backoff.NewExponentialBackOff()),
 		backoff.WithMaxElapsedTime(0),
-		backoff.WithNotify(func(err error, _ time.Duration) { c.log.Warn("telegram poll failed", "error", err) }),
+		backoff.WithNotify(func(err error, _ time.Duration) {
+			failed = true
+			c.log.Warn("telegram poll failed", "error", err)
+		}),
 	)
+	if err == nil && failed {
+		select {
+		case c.recovered <- struct{}{}:
+		default:
+		}
+	}
+	return updates, err
 }
 
 // private reports whether m is a message of a user in a private chat.

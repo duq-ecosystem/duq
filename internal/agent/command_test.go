@@ -371,18 +371,21 @@ func TestPipelineACommandThatFailsIsToldAndTheNextOneRuns(t *testing.T) {
 			call.Reply(ctx, command.Reply{Text: "probed"})
 			return nil
 		})}
+		eng := enginetest.New(enginetest.Answer("noted"))
+		p.Engine = eng
 		logged := logs(&p)
 
 		serve(t, p, ch, probeCall("7"), probeCall("8"))
 
-		if got, want := ch.Calls(), []string{"send 4242: /probe failed: E", "send 4242: probed"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: /probe failed: E", "send 4242: noted", "send 4242: probed"}; !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q; want %q", got, want)
 		}
-		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(commandEvents, commandEvents); !slices.Equal(got, want) {
-			t.Errorf("the journal holds %v; want %v", got, want)
+		if got, want := data(t, p.Journal, faultNoted), []string{`{"action":"the command /probe","error":"E"}`}; !slices.Equal(got, want) {
+			t.Errorf("the journal noted the faults %s; want %s", got, want)
 		}
-		if got, want := data(t, p.Journal, turnFinished)[1:], []string{"{}", "{}"}; !slices.Equal(got, want) {
-			t.Errorf("the journal finished the turns with %s; want %s, no failure of a turn", got, want)
+		wantNotice := `[failed: the command /probe: "E"]`
+		if reqs := eng.Requests(); len(reqs) != 1 || !slices.ContainsFunc(reqs[0].Messages, func(m dialog.Message) bool { return m.Text() == wantNotice }) {
+			t.Errorf("the engine was asked %+v; want one call holding %q", reqs, wantNotice)
 		}
 		line := `"level":"ERROR","msg":"command failed","request_id":"example:7","command":"probe","error":"E"`
 		if got := logged(); strings.Count(got, `"msg":"command failed"`) != 1 || !strings.Contains(got, line) {
@@ -412,7 +415,7 @@ func TestPipelineACommandThatReturnsACancelledContextOfItsOwnLeavesTheCoreRunnin
 			t.Fatalf("Run() returned %v while the core's context lives; want it running", err)
 		default:
 		}
-		want := []string{"send 4242: /probe failed: its own limit: context canceled", "send 4242: ok"}
+		want := []string{"send 4242: /probe failed: its own limit: context canceled", "send 4242: ok", "send 4242: ok"}
 		if got := ch.Calls(); !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q; want %q", got, want)
 		}
@@ -437,11 +440,11 @@ func TestPipelineAReplyTheChannelDoesNotTakeEndsTheCommand(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: probed", "send 4242: ok"}; !slices.Equal(got, want) {
-			t.Errorf("the channel was called %q; want %q, the reply asked once", got, want)
+		if got, want := ch.Calls(), []string{"send 4242: probed", "send 4242: ok", "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel was called %q; want %q", got, want)
 		}
-		if got := typesAfter(t, p.Journal, greeting)[:len(commandEvents)]; !slices.Equal(got, commandEvents) {
-			t.Errorf("the journal holds of the command %v; want %v", got, commandEvents)
+		if got, want := data(t, p.Journal, faultNoted), []string{`{"action":"the reply of the command /probe to your owner","error":"no route to the platform"}`}; !slices.Equal(got, want) {
+			t.Errorf("the journal noted the faults %s; want %s", got, want)
 		}
 	})
 }
@@ -525,8 +528,8 @@ func TestPipelineACommandsReplyThatFailsInAnEndedContextOfItsOwnIsLoggedWhileThe
 		if got := logged(); strings.Count(got, line) != 1 {
 			t.Errorf("the agent logged %s; want one %s", got, line)
 		}
-		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, commandEvents) {
-			t.Errorf("the journal holds of the command %v; want %v", got, commandEvents)
+		if got := data(t, p.Journal, faultNoted); !slices.Equal(got, []string{`{"action":"the reply of the command /probe to your owner","error":"context canceled"}`}) {
+			t.Errorf("the journal noted the faults %s; want one reply fault", got)
 		}
 	})
 }

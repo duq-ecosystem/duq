@@ -42,17 +42,20 @@ const (
 	// toolStarted precedes the run of an approved call: without its tool.executed after it, the call was cut off.
 	toolStarted  event[toolStartedData]  = "tool.started"
 	toolExecuted event[toolExecutedData] = "tool.executed"
+	// faultNoted records a failure of an action of the core that has no other event of its own.
+	faultNoted event[faultNotedData] = "fault.noted"
 	// commandReceived and commandEnded recorded a command of the core beside the turns, which earlier versions
 	// did; journals written by them hold both, and they change nothing.
 	commandReceived = "command.received"
 	commandEnded    = "command.ended"
 )
 
-// The beginnings of the origins of the core's own inputs: of a version, followed by the version, and of a notice,
-// followed by a random text.
+// The beginnings of the origins of the core's own inputs: of a version, followed by the version, of a notice,
+// followed by a random text, and of a failure wake-up, followed by the seq of the turn or the message's origin.
 const (
 	versionOrigin = "version:"
 	noticeOrigin  = "notice:"
+	failureOrigin = "failure:"
 )
 
 // kind is what an input is.
@@ -167,6 +170,12 @@ type toolExecutedData struct {
 	IsError bool   `json:"is_error"`
 }
 
+// faultNotedData is the data of a fault.noted event: the action of the core that failed and its error.
+type faultNotedData struct {
+	Action string `json:"action"`
+	Error  string `json:"error"`
+}
+
 // event is a type of event whose data is a T: an event is written and folded with the data of its type only.
 type event[T any] string
 
@@ -262,6 +271,10 @@ type state struct {
 	versions []string
 	// approvals holds the still-undecided approval requests in journal order.
 	approvals []*openApproval
+	// untold is the seq of the latest turn with a failure after which no model call was started; zero for none.
+	untold int64
+	// again is whether that turn was itself started by a failure.
+	again bool
 }
 
 // next returns the first open turn; nil for none.
@@ -354,6 +367,7 @@ var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: 
 	on(approvalDecided, (*state).decided),
 	on(toolStarted, (*state).called),
 	on(toolExecuted, (*state).executed),
+	on(faultNoted, (*state).noted),
 }
 
 // received opens the turn of the input.received e; the version of an input of a version is greeted.
@@ -381,9 +395,11 @@ func (s *state) start(t *turn, _ noData) error {
 	switch t.input.Kind {
 	case kindMessage, kindVersion, kindNotice:
 		s.context = append(s.context, entry{turn: t.seq, message: t.messageSeen()})
+		s.untold, s.again = 0, false
 	case kindApproval:
 		if t.decided != nil {
 			s.context = append(s.context, entry{turn: t.seq, message: t.approvalNotice()})
+			s.untold, s.again = 0, false
 		}
 	case kindCommand:
 	}
@@ -404,7 +420,7 @@ func (s *state) failed(t *turn, d sendFailedData) error {
 	if d.Refused {
 		how = "the platform refused the next for good: "
 	}
-	s.tell(t, said.Text{
+	s.fault(t, said.Text{
 		said.Ours(fmt.Sprintf("[send failed: %d of the messages of the answer above, or of the text sent instead of one, reached the owner; %s", t.parts, how)),
 		said.Theirs(d.Error), said.Ours("]"),
 	})
@@ -422,6 +438,22 @@ func (s *state) refused(t *turn, d sendFailedData) error {
 // gives it to the engine session as it gives every message after the last assistant one.
 func (s *state) tell(t *turn, notice said.Text) {
 	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice.Framed())})
+}
+
+// fault gives the model the failure of an action of the turn t: the one place a failure enters the context.
+func (s *state) fault(t *turn, notice said.Text) {
+	s.tell(t, notice)
+	s.untold, s.again = t.seq, strings.HasPrefix(t.origin, failureOrigin)
+}
+
+// noted records the fault.noted of the turn t and tells the model what failed.
+func (s *state) noted(t *turn, d faultNotedData) error {
+	s.fault(t, said.Text{
+		said.Ours("[failed: " + d.Action + ": "),
+		said.Theirs(d.Error),
+		said.Ours("]"),
+	})
+	return nil
 }
 
 // answered records the answer.delivered or answer.withheld of the turn t.
@@ -517,7 +549,7 @@ func (s *state) decided(t *turn, d approvalDecidedData) error {
 	case unanswered:
 		s.tell(t, said.Text{said.Ours(fmt.Sprintf("[%s %s (%s): the owner sent a new message without answering the confirmation prompt; the action did not run]", unansweredMark, ap.Tool, string(ap.Arguments)))})
 	case unshown:
-		s.tell(t, said.Text{
+		s.fault(t, said.Text{
 			said.Ours(fmt.Sprintf("[unshown approval for %s (%s): the confirmation prompt could not be shown to the owner: ", ap.Tool, string(ap.Arguments))),
 			said.Theirs(d.Error), said.Ours("; the action did not run]"),
 		})

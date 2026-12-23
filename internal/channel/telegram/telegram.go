@@ -26,10 +26,11 @@ func refused(err error) error {
 
 // Channel talks to the Telegram Bot API as one bot.
 type Channel struct {
-	vars variables
-	bot  *telego.Bot
-	log  *slog.Logger
-	pace *pace
+	vars      variables
+	bot       *telego.Bot
+	log       *slog.Logger
+	pace      *pace
+	recovered chan struct{}
 }
 
 // newChannel returns the channel of the bot of token configured by vars, its calls going through transport.
@@ -42,8 +43,11 @@ func newChannel(vars variables, token string, transport http.RoundTripper, log *
 		{calls: int(vars.DraftsShort), within: vars.DraftsShortSeconds.Duration()},
 		{calls: int(vars.DraftsLong), within: vars.DraftsLongSeconds.Duration()},
 	}
-	return &Channel{vars: vars, bot: bot, log: log, pace: newPace(limits)}, nil
+	return &Channel{vars: vars, bot: bot, log: log, pace: newPace(limits), recovered: make(chan struct{}, 1)}, nil
 }
+
+// Recovered returns a channel that receives once each time a poll succeeds after a prior poll failed.
+func (c *Channel) Recovered() <-chan struct{} { return c.recovered }
 
 // newBot returns the client of the bot of token at the Bot API server of api, whose calls go through transport. It
 // uses the standard HTTP client, so that a cancelled context ends a call at once, and no error of a call holds the
