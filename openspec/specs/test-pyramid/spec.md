@@ -24,6 +24,12 @@ pass in any order and in parallel with the others.
   `time.Sleep`, or imports `testcontainers`
 - **THEN** it fails
 
+#### Scenario: Pipeline: A unit test that listens, dials or opens a database fails the linter
+- **WHEN** the linter checks a test file outside `test/integration` and `test/compose` that calls `net.Listen`,
+  `(&net.ListenConfig{}).Listen`, `(&net.Dialer{}).DialContext` or `httptest.NewServer`, or imports
+  `github.com/jackc/pgx/v5` or `database/sql`
+- **THEN** it fails for each, and the same calls in `cmd/duq/outside.go` and in `test/integration` pass
+
 ### Requirement: The pipeline holds the Go guidelines
 
 The pipeline SHALL fail on an issue of any linter that `.golangci.yaml` enables, with no exclusion for the whole
