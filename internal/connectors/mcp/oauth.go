@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
 
@@ -29,7 +30,9 @@ type grant struct {
 // is the cause of the failure as connectors.RefusalError of its code and description, as a refusal of fetch is.
 func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connectors.Fetch) ([]connectors.Definition, connectors.Failure, error) {
 	var out []connectors.Definition
-	failed, err := c.open(ctx, s, fetch, list(&out))
+	failed, err := c.open(ctx, s, fetch, func(ctx context.Context, session *sdk.ClientSession) error {
+		return list(ctx, session, &out)
+	})
 	if refused, ok := errors.AsType[*oauth2.RetrieveError](failed.Cause); ok && refused.ErrorCode != "" {
 		failed.Cause = connectors.RefusalError{Code: refused.ErrorCode, Description: refused.ErrorDescription}
 	}

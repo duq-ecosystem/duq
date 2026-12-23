@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -24,7 +25,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/version"
 )
 
-// Client calls MCP servers, one session per call.
+// Client calls MCP servers, one session per call, and hears in the session of a listing what the server says of its
+// list.
 type Client struct {
 	log       *slog.Logger
 	transport http.RoundTripper
@@ -43,28 +45,57 @@ func New(transport http.RoundTripper, timeout time.Duration, result int, body in
 	return &Client{transport: transport, timeout: timeout, result: result, body: body, log: log}, nil
 }
 
-// Tools returns the tools the server lists, every page.
-func (c *Client) Tools(ctx context.Context, s connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
-	var out []connectors.Definition
-	failed, err := c.session(ctx, s, list(&out))
-	return out, failed, err
+// Tools returns the listing of the server: the tools it lists, every page, read within the client's timeout. A server
+// the SDK listens to, one that speaks the revision 2026-07-28 and declares that it says when its list changed, is
+// heard in the session that read the list, which stays open until the listing's Close; the session of any other
+// server is closed here.
+func (c *Client) Tools(ctx context.Context, s connectors.Server) (connectors.Listing, connectors.Failure, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	changed := make(chan struct{})
+	said := sync.OnceFunc(func() { close(changed) })
+	o, failed, err := c.connect(ctx, s, nil, &sdk.ClientOptions{
+		ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) { said() },
+	})
+	if failed.Occurred() || err != nil {
+		return connectors.Listing{}, failed, err
+	}
+	out := connectors.Listing{Changed: changed, Close: sync.OnceFunc(o.close)}
+	failed, err = o.outside.ended(list(ctx, o.session, &out.Tools))
+	if failed.Occurred() || err != nil {
+		out.Close()
+		return connectors.Listing{}, failed, err
+	}
+	if !listens(o.session) {
+		out.Close()
+	}
+	return out, connectors.Failure{}, nil
 }
 
-// list returns the work that appends to out the tools the server of a session lists, every page.
-func list(out *[]connectors.Definition) func(context.Context, *sdk.ClientSession) error {
-	return func(ctx context.Context, session *sdk.ClientSession) error {
-		for tool, err := range session.Tools(ctx, nil) {
-			if err != nil {
-				return err
-			}
-			schema, err := json.Marshal(tool.InputSchema)
-			if err != nil {
-				return err
-			}
-			*out = append(*out, connectors.Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+// revisionListens is the first revision of MCP in which the SDK listens for what a server says of its lists.
+const revisionListens = "2026-07-28"
+
+// listens reports whether the SDK listens, in the session, for the server saying that its list of tools changed: the
+// condition of the SDK's Client.Connect for a client that handles it.
+func listens(session *sdk.ClientSession) bool {
+	answered := session.InitializeResult()
+	return answered != nil && answered.ProtocolVersion >= revisionListens && answered.Capabilities != nil &&
+		answered.Capabilities.Tools != nil && answered.Capabilities.Tools.ListChanged
+}
+
+// list appends to out the tools the server of the session lists, every page.
+func list(ctx context.Context, session *sdk.ClientSession, out *[]connectors.Definition) error {
+	for tool, err := range session.Tools(ctx, nil) {
+		if err != nil {
+			return err
 		}
-		return nil
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			return err
+		}
+		*out = append(*out, connectors.Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
 	}
+	return nil
 }
 
 // session opens a session with the server that does not sign in, within the client's timeout, runs work in it, and
@@ -77,37 +108,57 @@ func (c *Client) session(ctx context.Context, s connectors.Server, work func(con
 	return c.open(ctx, s, nil, work)
 }
 
-// open opens a session with the server, which signs in by fetch when the server has OAuth and fetch is not nil, runs
-// work in it, and closes it; a sign-in over SSE is the failure connectors.ErrNoSignIn before any request. It returns what the session ended as, read before its close: the failure of the server,
-// or Duq's own error; a failed close is logged with the host of the server.
+// open opens a session with the server as connect does, runs work in it, and closes it. It returns what the session
+// ended as, read before its close: the failure of the server, or Duq's own error.
 func (c *Client) open(ctx context.Context, s connectors.Server, fetch connectors.Fetch, work func(context.Context, *sdk.ClientSession) error) (connectors.Failure, error) {
+	o, failed, err := c.connect(ctx, s, fetch, nil)
+	if failed.Occurred() || err != nil {
+		return failed, err
+	}
+	defer o.close()
+	return o.outside.ended(work(ctx, o.session))
+}
+
+// opened is an open session with a server: what the outside did in it, and its close, which logs a failed close with
+// the host of the server.
+type opened struct {
+	session *sdk.ClientSession
+	outside *seen
+	close   func()
+}
+
+// connect opens a session of a client of the options with the server, which signs in by fetch when the server has
+// OAuth and fetch is not nil; a sign-in over SSE is the failure connectors.ErrNoSignIn before any request. It returns
+// the session, or what its opening ended as.
+func (c *Client) connect(ctx context.Context, s connectors.Server, fetch connectors.Fetch, options *sdk.ClientOptions) (opened, connectors.Failure, error) {
 	u, err := url.Parse(s.URL)
 	switch {
 	case err != nil:
-		return connectors.Failure{}, err
+		return opened{}, connectors.Failure{}, err
 	case s.Transport == connectors.SSE && s.OAuth != nil:
-		return connectors.Failure{Refused: true, Cause: connectors.ErrNoSignIn}, nil
+		return opened{}, connectors.Failure{Refused: true, Cause: connectors.ErrNoSignIn}, nil
 	}
 	outside := &seen{base: c.transport}
 	var handler auth.OAuthHandler
 	if s.OAuth != nil {
 		h, err := c.handler(ctx, outside, s.OAuth, fetch)
 		if err != nil {
-			return connectors.Failure{}, err
+			return opened{}, connectors.Failure{}, err
 		}
 		handler = h
 	}
 	server := &http.Client{Transport: &headers{seen: outside, values: s.Headers, body: c.body, origin: u, signs: fetch != nil}}
-	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, nil)
+	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, options)
 	session, err := client.Connect(ctx, connection(s, server, handler), nil)
 	if err != nil {
-		return outside.ended(err)
+		failed, err := outside.ended(err)
+		return opened{}, failed, err
 	}
-	failed, err := outside.ended(work(ctx, session))
-	if closed := session.Close(); closed != nil {
-		c.log.Error("mcp session close", "host", u.Host, "error", closed)
-	}
-	return failed, err
+	return opened{session: session, outside: outside, close: func() {
+		if closed := session.Close(); closed != nil {
+			c.log.Error("mcp session close", "host", u.Host, "error", closed)
+		}
+	}}, connectors.Failure{}, nil
 }
 
 // connection returns the SDK's transport of the server over httpClient: SSE for a server of that transport, and

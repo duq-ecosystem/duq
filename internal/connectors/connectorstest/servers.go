@@ -39,19 +39,21 @@ type Request struct {
 	Arguments json.RawMessage
 }
 
-// Servers are the MCP servers in memory by their address, and the requests they were sent.
+// Servers are the MCP servers in memory by their address, the requests they were sent, and the listings of each that
+// are heard: returned and not closed.
 type Servers struct {
 	mu       sync.Mutex
 	servers  map[string]Server
 	requests []Request
 	signIns  int
+	heard    map[string][]chan struct{}
 }
 
 var _ connectors.Servers = (*Servers)(nil)
 
 // NewServers returns servers in memory with none at any address.
 func NewServers() *Servers {
-	return &Servers{servers: map[string]Server{}}
+	return &Servers{servers: map[string]Server{}, heard: map[string][]chan struct{}{}}
 }
 
 // Serve has the address answer as the server.
@@ -96,10 +98,38 @@ func (s *Servers) answer(ctx context.Context, r Request) (Server, connectors.Fai
 	return server, failed, nil
 }
 
-// Tools returns the tools of the server, or its failure or error.
-func (s *Servers) Tools(ctx context.Context, srv connectors.Server) ([]connectors.Definition, connectors.Failure, error) {
+// Tools returns the listing of the server, heard until its Close, or the server's failure or error.
+func (s *Servers) Tools(ctx context.Context, srv connectors.Server) (connectors.Listing, connectors.Failure, error) {
 	server, failed, err := s.answer(ctx, Request{Server: srv})
-	return server.Tools, failed, err
+	if failed.Occurred() || err != nil {
+		return connectors.Listing{}, failed, err
+	}
+	changed := make(chan struct{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heard[srv.URL] = append(s.heard[srv.URL], changed)
+	return connectors.Listing{Tools: server.Tools, Changed: changed, Close: func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.heard[srv.URL] = slices.DeleteFunc(s.heard[srv.URL], func(c chan struct{}) bool { return c == changed })
+	}}, failed, nil
+}
+
+// Change has the server at the address say, to every listing of it that is heard, that its list changed.
+func (s *Servers) Change(address string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, changed := range s.heard[address] {
+		close(changed)
+	}
+	s.heard[address] = nil
+}
+
+// Heard returns the number of the listings of the address that are heard.
+func (s *Servers) Heard(address string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.heard[address])
 }
 
 // Call returns the result of the server, or its failure or error.
