@@ -294,10 +294,10 @@ func menu(tb testing.TB, c channel.Channel, p Platform) {
 func recovery(tb testing.TB, c channel.Channel, p Platform) {
 	tb.Helper()
 	rec := port[channel.Recovery](tb, c)
+	p.FailPoll()
 	handed, _, end := listen(tb, c, nil)
 	defer end()
 
-	p.FailPoll()
 	handsOver(tb, p, handed, channel.Inbound{Sender: sender, Address: address, Text: "after failure"})
 	select {
 	case <-rec.Recovered():
