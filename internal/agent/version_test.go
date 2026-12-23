@@ -86,7 +86,6 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 				t.Helper()
 				greet(t, j, current.Name)
 			},
-			asked: []string{current.Name},
 		},
 		{
 			name: "the_notes_are_asked_since_the_last_version_greeted",
@@ -154,6 +153,23 @@ func TestPipelineNotesThatCannotBeReadStopTheCore(t *testing.T) {
 
 		if !errors.Is(err, failure) || len(read(t, j)) != 0 {
 			t.Errorf("Run() = %v and the journal holds %d events; want %v and nothing", err, len(read(t, j)), failure)
+		}
+	})
+}
+
+func TestPipelineAStartOnAGreetedVersionAsksTheJournalForNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		_, p := example(t)
+		greet(t, p.Journal, "9.9.9.9")
+		j := &appendsJournal{Journal: p.Journal}
+		p.Journal = j
+		asked, _, err := greetOn(t, p, current)
+		if err != nil {
+			t.Fatalf("Run() = %v; want nil", err)
+		}
+		if got := j.Appends(); len(got) != 0 || len(asked) != 0 {
+			t.Errorf("a start on the greeted version %s appended %v and asked the notes since %q; want no append and no notes", current.Name, got, asked)
 		}
 	})
 }
