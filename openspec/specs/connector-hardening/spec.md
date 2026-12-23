@@ -85,7 +85,7 @@ so; and SHALL fail a call whose response is longer than `DUQ_CONNECTORS_BODY_LIM
 - **GIVEN** the limit 1000 and a server whose response is longer
 - **WHEN** a tool is called
 - **THEN** the result is the error
-  `<title> answered with more than 1000 bytes: the answer is longer than Duq reads`
+  `<title> did not answer: the answer is longer than the 1000 bytes Duq reads`
 
 ### Requirement: A card shows what will happen, in Duq's words
 
@@ -206,18 +206,27 @@ clients. It SHALL declare no port.
 
 ### Requirement: The errors of a bounded answer
 
-`internal/connectors` SHALL name `ErrTooLarge`, whose text is `the answer is longer than Duq reads`. A server that
-asks for a sign-in is no error: it is the failure of the kind `Refused` (`external-connectors`). The client of the
-servers SHALL give a response past its bound as a failure whose cause is
-`answered with more than <n> bytes: <ErrTooLarge>`, and the manager SHALL tell it after the connector's title,
-adding nothing.
+`internal/connectors` SHALL name `TooLargeError`, whose text is `the answer is longer than the <n> bytes Duq reads`,
+and the one reader of a bounded body, `Bounded`: a read past the bound is that error. The clients of the servers,
+of the registry and of the hub SHALL read a body through it. The client of the servers SHALL give a response past
+its bound as a failure with that cause, which the manager SHALL tell as every failure of a server.
 
 #### Scenario: Pipeline: A response past the bound is too large with the bound
 - **GIVEN** a client of the servers with the bound of 1000 bytes, and a server whose response is longer
-- **WHEN** its tools are read
-- **THEN** the text of the failure's cause is
-  `answered with more than 1000 bytes: the answer is longer than Duq reads`, and `errors.Is` finds `ErrTooLarge` in
-  it
+- **WHEN** a tool of it is called
+- **THEN** the call returns a failure of the kind `Answered` whose cause is the `TooLargeError` of 1000, with the
+  text `the answer is longer than the 1000 bytes Duq reads`
+
+#### Scenario: Pipeline: An outcome of the hub past the bound names the bound
+- **GIVEN** a client of the hub with the bound of 64 bytes, and a wait whose body is an object of 100 bytes
+- **WHEN** `Await` reads it
+- **THEN** it returns an error that carries `connectors.ErrReturn`, whose text is
+  `the return of the sign-in failed: the answer is longer than the 64 bytes Duq reads`, and `ready` was called once
+
+#### Scenario: Pipeline: A body of exactly the bound is read whole
+- **GIVEN** a client of the hub whose bound is the length of the outcome the hub answers
+- **WHEN** `Await` reads it
+- **THEN** it returns the authorization of that outcome and no error
 
 ### Requirement: What connector-hardening stores
 
@@ -277,16 +286,12 @@ description of `connectors_set_tools`, which is written for the model.
 ### Requirement: The registry's answer is bounded
 
 The client of the registry SHALL read at most `DUQ_CONNECTORS_BODY_LIMIT` bytes of an answer of the registry, and
-SHALL fail a request whose answer is longer with the error
-`the registry answered with more than <n> bytes: the answer is longer than Duq reads`, in which `errors.Is` finds
-`ErrTooLarge`.
+SHALL fail a request whose answer is longer with the `TooLargeError` of that bound.
 
 #### Scenario: Pipeline: An answer of the registry past the bound fails the request
 - **GIVEN** a client of the registry with the bound of 100 bytes, and a registry whose answers are longer
 - **WHEN** the registry is searched, and a server is asked of it by name
-- **THEN** each returns no entry and the error
-  `the registry answered with more than 100 bytes: the answer is longer than Duq reads`, and `errors.Is` finds
-  `ErrTooLarge` in it
+- **THEN** each returns no entry and an error in which `errors.Is` finds the `TooLargeError` of 100
 
 ### Requirement: The card of connectors_remove says what is removed
 

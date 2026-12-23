@@ -526,14 +526,14 @@ named; a name that is not kept changes nothing. Each returns `ErrNotFound` for a
 `Tools`, `Call` and `SignIn` (`connector-sign-in`) of `connectors.Servers` SHALL each return one of three: the
 result; a `connectors.Failure` with its cause, of the kind `Refused` for a 401, `Answered` for an answer Duq cannot
 go on with, `Unreachable` for none; or an error, Duq's own failure, a session without any exchange included. The
-cause of a response past the bound SHALL wrap `ErrTooLarge`. An error another requirement names for what a server
+cause of a response past the bound SHALL be a `TooLargeError`. An error another requirement names for what a server
 did is that cause.
 
 #### Scenario: Pipeline: The client of the servers names what a server answered
 - **WHEN** the client of `internal/connectors/mcp` reads the tools of a server of two pages, of one that answers
   401, and of one whose response is past the bound
 - **THEN** it returns the tools of both pages, sent the server's headers; a failure of the kind `Refused`; and a
-  failure of the kind `Answered` for whose cause `errors.Is(cause, ErrTooLarge)` holds
+  failure of the kind `Answered` whose cause is the `TooLargeError` of the bound
 
 #### Scenario: Pipeline: The servers in memory and the client of the servers keep one contract
 - **WHEN** the suite of the port `Servers` of `connectorstest` runs against the servers in memory and against the
@@ -554,8 +554,7 @@ did is that cause.
 #### Scenario: Pipeline: A sign-in names a response past the bound as every method does
 - **GIVEN** the client of `internal/connectors/mcp` with a bound of 10 bytes, and a server that asks for no sign-in
 - **WHEN** `SignIn` is called for it
-- **THEN** no code is fetched, and the cause of the failure is
-  `answered with more than 10 bytes: the answer is longer than Duq reads`, in which `errors.Is` finds `ErrTooLarge`
+- **THEN** no code is fetched, and the cause of the failure is the `TooLargeError` of 10
 
 #### Scenario: Pipeline: An answer that is not one of MCP is the server's failure
 - **GIVEN** a server that answers every request with the status 200 and a page of HTML
