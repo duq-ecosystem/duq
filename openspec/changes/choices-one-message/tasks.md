@@ -18,5 +18,5 @@ reason expected, then only the code that passes it and every earlier test is wri
 
 ## 3. Production and the archive
 
-- [ ] 3.1 Deploy, and verify on the production installation: `The owner reads the engines offered in one message`
+- [x] 3.1 Deploy, and verify on the production installation: `The owner reads the engines offered in one message`
 - [ ] 3.2 Archive the change: `openspec-archive-change`

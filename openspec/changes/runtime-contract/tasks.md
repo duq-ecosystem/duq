@@ -179,7 +179,7 @@ a usage update after each model call, fact 3 of `design.md`). Section 12 verifie
       `antigravity` to run a shell command; the owner is answered, no command runs.
 - [ ] 12.7 `A signed-out Antigravity runtime is told to the owner`, `An unexpected exit of the Claude CLI is logged`,
       `The sign-in shows no log record`.
-- [ ] 12.8 `The second turn on the Claude engine reports its cache reads` and `A turn on the Antigravity engine
+- [x] 12.8 `The second turn on the Claude engine reports its cache reads` and `A turn on the Antigravity engine
       records the runtime's cache reads`.
 - [ ] 12.9 After a turn on `claude` and on `antigravity` and a switch of the engine, the service `engine` holds no
       process of the runtime that was stopped (`ps` in the service).

@@ -29,7 +29,7 @@
 - [x] 4.1 `AGENTS.md` and `.golangci.yaml`
 - [x] 4.2 `go build ./... && go vet ./...`, the linter, `go test -short -race -count=1 ./...`,
   `go test -race -count=1 ./test/integration/...`, `openspec validate --all --strict`
-- [ ] 4.3 The jobs `check`, `image` and `analysis` of the pull request are green, and the merge queue merges it
+- [x] 4.3 The jobs `check`, `image` and `analysis` of the pull request are green, and the merge queue merges it
 
 ## 5. Production
 
