@@ -426,6 +426,9 @@ jobs:
       # Pipeline: A deployment run again leaves production on its commit
       # Pipeline: A deployment that asked the installation first deploys its commit
       # Pipeline: A green push is deployed with no test of the deployment
+      # Pipeline: The deployment installs Duq by the commands of compose
+      # Pipeline: A deployment whose programs read no input deploys its commit
+      # Pipeline: A deployment reads the versions through the machine
       - name: Deploy
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}

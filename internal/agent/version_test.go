@@ -47,6 +47,7 @@ func greetOn(t *testing.T, p Parts, version Version) (asked []string, inputs []i
 
 // Pipeline: The start puts the input of its version.
 // Pipeline: The input names the default channel among the owner's accounts.
+// Pipeline: The first start greets with the version.
 func TestPipelineTheGreetingIsAnInputLikeAnyOther(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

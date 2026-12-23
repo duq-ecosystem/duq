@@ -1,7 +1,9 @@
 package install_test
 
 import (
+	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -30,6 +32,8 @@ func TestTheChannelMenuOffersTheAdaptersThatImplementThePairing(t *testing.T) {
 }
 
 // Pipeline: The installer generates the store's key of the size it is given.
+// Pipeline: The store key is generated once.
+// Pipeline: The node's key is generated once.
 func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 	t.Parallel()
 	o, _ := installer(t, nil, map[string]string{"DUQ_ENGINE": provider, "DUQ_DEFAULT_CHANNEL": chat}, "\n", &strings.Builder{})
@@ -52,6 +56,7 @@ func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 	}
 }
 
+// Pipeline: The credential reaches the core on standard input only.
 func TestTheCredentialIsHandedOnTheStandardInputAndWrittenNowhere(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), map[string]string{credential: "xyz-secret"}, "", &strings.Builder{})
@@ -92,6 +97,7 @@ func TestTheCredentialIsAskedUntilTheChannelAcceptsIt(t *testing.T) {
 }
 
 // Pipeline: A kept credential is not asked.
+// Pipeline: A credential the store keeps and the platform accepts is not asked for.
 func TestAKeptCredentialIsNotAsked(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -104,8 +110,8 @@ func TestAKeptCredentialIsNotAsked(t *testing.T) {
 	}
 }
 
-// Pipeline: On a terminal the installer asks the platform and the engine. Pipeline: Without a terminal the installer
-// reads what Duq keeps.
+// Pipeline: On a terminal the installer asks the platform and the engine.
+// Pipeline: Without a terminal the installer reads what Duq keeps.
 func TestOnlyOnATerminalTheInstallerAsksWhatIsAccepted(t *testing.T) {
 	t.Parallel()
 	for terminal, flag := range map[bool]string{true: "accepted", false: "status"} {
@@ -197,6 +203,7 @@ func TestAPairedInstallationPairsNoOne(t *testing.T) {
 	}
 }
 
+// Pipeline: An interrupted dialogue in the container ends the installer as an interruption.
 func TestADialogueTheOwnerInterruptedEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
@@ -207,6 +214,8 @@ func TestADialogueTheOwnerInterruptedEndsTheInstaller(t *testing.T) {
 	}
 }
 
+// Pipeline: A pairing status that is an error stops the installer.
+// Pipeline: A status that is neither yes nor no stops the installer.
 func TestAStatusThatIsNeitherYesNorNoEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{"login", "pair"} {
@@ -223,6 +232,7 @@ func TestAStatusThatIsNeitherYesNorNoEndsTheInstaller(t *testing.T) {
 	}
 }
 
+// Pipeline: The image of the environment replaces the image of the installation.
 func TestTheImageOfTheEnvironmentReplacesTheImageOfTheInstallation(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(provider), "DUQ_IMAGE", "registry.example/duq:1")
@@ -263,6 +273,7 @@ func TestTheStartOfAnEngineWithoutARuntimeRemovesTheRuntimesServiceFirst(t *test
 	}
 }
 
+// Pipeline: The installer of a runtime runs with the home directory it is given.
 func TestTheRuntimeOfAnEngineIsInstalledWhereItIsMissing(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, installation(withRuntime), nil, "", &strings.Builder{})
@@ -380,6 +391,8 @@ func TestAConfigurationThatFailsACheckReplacesNeitherFile(t *testing.T) {
 	}
 }
 
+// Pipeline: The installer chooses the service and the profile by the engine.
+// Pipeline: The runtime's service is removed before the stack starts.
 func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []struct {
@@ -411,6 +424,7 @@ func TestTheStatusTheProfileAndTheStartFollowTheEngine(t *testing.T) {
 	}
 }
 
+// Pipeline: The installer asks the questions of the first versions.
 func TestTheInstallerAsksTheQuestionsOfTheFirstVersions(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -431,6 +445,7 @@ func TestTheInstallerAsksTheQuestionsOfTheFirstVersions(t *testing.T) {
 	}
 }
 
+// Pipeline: The variables of the public address leave .env.
 func TestTheVariablesOfThePublicAddressLeaveTheEnvFile(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -462,5 +477,63 @@ func TestTheVariablesOfThePublicAddressLeaveTheEnvFile(t *testing.T) {
 	}
 	if out.String() != "Duq is installed.\n" || !slices.Contains(s.calls, call{kind: "compose", envFile: ".env", args: "up -d --wait --remove-orphans"}) {
 		t.Errorf("Run printed %q and ran %v; want no question and up -d --wait --remove-orphans", out.String(), s.calls)
+	}
+}
+
+// Pipeline: A default channel that is no adapter stops the installer.
+func TestPipelineADefaultChannelThatIsNoAdapterStopsTheInstaller(t *testing.T) {
+	t.Parallel()
+	o, s := installer(t, with(installation(provider), "DUQ_DEFAULT_CHANNEL", "pigeon"), nil, "", &strings.Builder{})
+	if err := install.Run(t.Context(), o); err == nil ||
+		!strings.Contains(err.Error(), "DUQ_DEFAULT_CHANNEL") || !strings.Contains(err.Error(), "pigeon") {
+		t.Errorf("Run with DUQ_DEFAULT_CHANNEL=pigeon = %v; want an error that names DUQ_DEFAULT_CHANNEL and pigeon", err)
+	}
+	if len(s.calls) != 0 {
+		t.Errorf("Run ran %v; want nothing of the stack", s.calls)
+	}
+}
+
+// recordedScreen is an install.Screen in memory that records every call made through it.
+type recordedScreen struct {
+	events []string
+}
+
+func (r *recordedScreen) Header() error {
+	r.events = append(r.events, "header")
+	return nil
+}
+
+func (r *recordedScreen) Choose(_ context.Context, question string, options []install.Option) (string, error) {
+	r.events = append(r.events, "choose:"+question)
+	return options[0].Name, nil
+}
+
+func (r *recordedScreen) Ask(_ context.Context, question install.Question, _ install.Check) (string, error) {
+	r.events = append(r.events, "ask:"+question.Title)
+	return "abc", nil
+}
+
+func (r *recordedScreen) Step(ctx context.Context, title string, run func(ctx context.Context, stdout, stderr io.Writer) error) error {
+	r.events = append(r.events, "step:"+title)
+	return run(ctx, io.Discard, io.Discard)
+}
+
+func (r *recordedScreen) Done(title, _ string) error {
+	r.events = append(r.events, "done:"+title)
+	return nil
+}
+
+// Pipeline: The installer writes nothing past its screen.
+func TestPipelineTheInstallerWritesNothingPastItsScreen(t *testing.T) {
+	t.Parallel()
+	o, _ := installer(t, installation(provider), nil, "", nil)
+	scr := &recordedScreen{}
+	o.Screen = scr
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	want := []string{"header", "step:Database", "step:Starting Duq", "step:Node", "done:Duq is installed."}
+	if !slices.Equal(scr.events, want) {
+		t.Errorf("Run called the screen with %q; want %q", scr.events, want)
 	}
 }

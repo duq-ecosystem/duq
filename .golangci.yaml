@@ -561,6 +561,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/connectors$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+        # Pipeline: The linter holds the imports of the packages of install
         install:
           list-mode: strict
           files:
@@ -578,6 +579,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/install/screen$
         # Pipeline: The installer may start no program
+        # Pipeline: The installer may start no program and open no connection
         install-outside:
           files:
             - "**/internal/install/*.go"
@@ -615,6 +617,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+        # Pipeline: The Charm stack stays in the screen
         install-screen:
           list-mode: strict
           files:
@@ -711,6 +714,7 @@ linters:
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
+        # Pipeline: The core imports nothing of the installer
         duq:
           list-mode: strict
           files:

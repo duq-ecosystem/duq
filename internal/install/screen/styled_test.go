@@ -88,6 +88,8 @@ const (
 	backspace = "\x7f"
 )
 
+// Pipeline: Arrow-down and Enter choose the second engine.
+// Pipeline: An answered menu leaves a check mark with the option.
 func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -109,6 +111,7 @@ func TestArrowDownAndEnterChooseTheSecondEngine(t *testing.T) {
 	}
 }
 
+// Pipeline: A refused token is shown under the field.
 func TestRefusedAnswerIsShownUnderTheField(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -188,6 +191,7 @@ func TestCtrlCWhileAnAnswerIsCheckedStopsTheCheck(t *testing.T) {
 	}
 }
 
+// Pipeline: A question whose check fails ends with its check's error.
 func TestAStyledQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -204,6 +208,7 @@ func TestAStyledQuestionEndsWithTheErrorOfTheCheck(t *testing.T) {
 	}
 }
 
+// Pipeline: A failing step shows its output.
 func TestFailingStepShowsItsOutput(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -220,6 +225,7 @@ func TestFailingStepShowsItsOutput(t *testing.T) {
 	d.WaitFor(t, "✗ Starting Duq\nboom")
 }
 
+// Pipeline: A step shows the duck while it runs and a check mark after.
 func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -255,6 +261,7 @@ func TestStepShowsTheDuckWhileItRunsAndACheckMarkAfter(t *testing.T) {
 	}
 }
 
+// Pipeline: A step without colours shows a braille spinner.
 func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	t.Parallel()
 	d := newDisplayOf(t, 30, 100, colorprofile.Ascii)
@@ -276,6 +283,7 @@ func TestStepWithoutColoursShowsABrailleSpinner(t *testing.T) {
 	}
 }
 
+// Pipeline: The engine menu interrupted by Ctrl-C has left the terminal.
 func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -291,6 +299,7 @@ func TestCtrlCInAQuestionInterrupts(t *testing.T) {
 	}
 }
 
+// Pipeline: An interrupted step returns only after its command stopped.
 func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -319,6 +328,8 @@ func TestInterruptOfAStepStopsItsCommandAndReturnsTheInterrupt(t *testing.T) {
 // enhancements and Primary Device Attributes.
 var queries = []string{"\x1b[?2026$p", "\x1b[?2027$p", "\x1b[?u", "\x1b[c"}
 
+// Pipeline: A line with the duck sends the terminal no query.
+// Pipeline: The line with the duck is a program without input.
 func TestALineWithTheDuckIsAProgramWithoutInput(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

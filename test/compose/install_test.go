@@ -65,6 +65,7 @@ func installer(t *testing.T, image, dir string) string {
 	return path
 }
 
+// Pipeline: Ctrl-C at the step Database on a controlling terminal ends the installer.
 func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 	t.Parallel()
 	// The terminal is the installer's controlling terminal, as a login's is: Ctrl-C there is the SIGINT of its line
@@ -74,6 +75,7 @@ func TestCtrlCAtTheDatabaseStepOfTheInstallerEndsIt(t *testing.T) {
 }
 
 // Pipeline: The installer on a fresh machine never meets a database that refuses.
+// Pipeline: Ctrl-C at the token field ends the installer.
 func TestCtrlCAtTheTokenFieldEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	image := builtImage(t)
@@ -183,6 +185,7 @@ func installation(t *testing.T, image string) string {
 	return dir
 }
 
+// Pipeline: SIGINT at the first question ends the installer.
 func TestInterruptAtAQuestionEndsTheInstaller(t *testing.T) {
 	t.Parallel()
 	image := builtImage(t)

@@ -109,6 +109,7 @@ func TestTheKeptCredentialIsAcceptedWhenThePlatformAcceptsIt(t *testing.T) {
 }
 
 // Pipeline: Core without a credential does not start.
+// Pipeline: The core and the status read the channel's credential by one function.
 func TestTheCoreAndTheStatusReadTheChannelsCredentialByOneFunction(t *testing.T) {
 	t.Parallel()
 	store := secretstest.New()
