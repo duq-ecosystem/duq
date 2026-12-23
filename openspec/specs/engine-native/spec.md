@@ -23,8 +23,8 @@ address.
 ### Requirement: The key is the sign-in of the native engine
 `duq login` with the engine `native` SHALL ask `API key of the model provider` in Duq's field, SHALL check the key with
 `GET <URL>/models`, and SHALL keep an accepted key in the database. A refused key SHALL end the attempt with the refusal
-`the provider refused this key`, keeping nothing, and the key SHALL be asked again. The engine SHALL be signed in when
-the provider accepts the kept key.
+`the provider refused this key`, keeping nothing, and the key SHALL be asked again. The kept key SHALL be the engine's
+kept sign-in; whether the provider accepts it SHALL be asked by `duq login --accepted` alone.
 
 #### Scenario: Login keeps an accepted key
 - **GIVEN** the engine `native` without a key, and a key K the provider accepts
@@ -39,8 +39,14 @@ the provider accepts the kept key.
 
 #### Scenario: Engine with a revoked key is signed out
 - **GIVEN** the engine `native` with a kept key that the provider no longer accepts
-- **WHEN** `duq login --status` runs
-- **THEN** it exits with 3
+- **WHEN** `duq login --accepted` runs, then `duq login --status`
+- **THEN** the first exits with 3 and the second with 0
+- **AND** the install command on a terminal asks `API key of the model provider`
+
+#### Scenario: Pipeline: A kept key the provider refuses is kept and not accepted
+- **GIVEN** a kept key and a provider that answers 401
+- **WHEN** `duq login --accepted` and `duq login --status` run
+- **THEN** the first exits with 3 and the second with 0
 
 ### Requirement: The native engine names the provider's refusals
 A response of the provider with a status other than 200 SHALL fail the step. The status 401 SHALL be the signed-out

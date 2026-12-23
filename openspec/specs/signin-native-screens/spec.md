@@ -108,7 +108,7 @@ started SHALL be told as `duq: DUQ_ENGINE_COMMAND: <error>`. The size of the pse
 terminal's, no variable.
 
 #### Scenario: Pipeline: The sign-in of a runtime names the variable of a missing executable
-- **WHEN** `duq login --status` runs with `DUQ_ENGINE=antigravity` and a `DUQ_ENGINE_COMMAND` that does not exist
+- **WHEN** `duq login --accepted` runs with `DUQ_ENGINE=antigravity` and a `DUQ_ENGINE_COMMAND` that does not exist
 - **THEN** it exits with 2 and one error line that begins with `duq: DUQ_ENGINE_COMMAND:`
 
 ### Requirement: The libraries of signin-native-screens
