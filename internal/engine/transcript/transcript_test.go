@@ -102,3 +102,33 @@ func TestAKeptSessionIsGivenOnlyTheMessagesAfterTheLastAnswer(t *testing.T) {
 		t.Errorf("Prompt(req, false) = %q; want %q", got, "next")
 	}
 }
+
+// Pipeline: A fresh session is given the history and a kept one only the new messages.
+func TestPipelineAFreshSessionIsGivenTheHistoryAndAKeptOneOnlyTheNewMessages(t *testing.T) {
+	t.Parallel()
+	req := engine.Request{
+		Summary: "earlier",
+		Messages: []dialog.Message{
+			dialog.TextMessage(dialog.User, "check"),
+			{
+				Role:  dialog.Assistant,
+				Parts: append(dialog.ToolCalled("c1", "read_note", json.RawMessage(`{"path":"a.md"}`), "body", false), dialog.Part{Type: dialog.Text, Content: "Done."}),
+			},
+			dialog.TextMessage(dialog.User, "next"),
+		},
+	}
+	wantFresh := "earlier\n\n" +
+		"<conversation_history>\n" +
+		"<message role=\"user\">check</message>\n" +
+		"<message role=\"assistant\">" +
+		"<tool_call id=\"c1\" name=\"read_note\">{&#34;path&#34;:&#34;a.md&#34;}</tool_call>\n" +
+		"<tool_call_response id=\"c1\" name=\"read_note\">body</tool_call_response>\n" +
+		"Done.</message>\n" +
+		"</conversation_history>\n\nnext"
+	if got := transcript.Prompt(req, true); got != wantFresh {
+		t.Errorf("Prompt(req, true) =\n%q\nwant\n%q", got, wantFresh)
+	}
+	if got := transcript.Prompt(req, false); got != "next" {
+		t.Errorf("Prompt(req, false) = %q; want %q", got, "next")
+	}
+}

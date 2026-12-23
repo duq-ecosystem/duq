@@ -234,6 +234,7 @@ func TestASignedOutRuntimeIsStoppedAndTheStepSignedOut(t *testing.T) {
 	}
 }
 
+// Pipeline: Another description of a tool starts another runtime.
 func TestTheAntigravityAdapterStartsTheRuntimeAgainForOtherTools(t *testing.T) {
 	t.Parallel()
 	e, starts := served(t, &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}})
@@ -296,6 +297,7 @@ func TestAToolOfDuqNamedBehindTheServersPrefixIsAllowedWhenOffered(t *testing.T)
 	}
 }
 
+// Pipeline: A rejected tool is logged by its name.
 func TestARejectedToolIsLoggedByItsNameOnly(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer

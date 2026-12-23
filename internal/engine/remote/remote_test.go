@@ -630,6 +630,7 @@ func TestAProviderThatListsNoToolOffersNoneToTheServedEngine(t *testing.T) {
 	}
 }
 
+// Pipeline: A tool result nobody waits for ends the step.
 func TestAToolResultNoCallWaitsForEndsTheToolCalls(t *testing.T) {
 	t.Parallel()
 	called := make(chan error, 1)

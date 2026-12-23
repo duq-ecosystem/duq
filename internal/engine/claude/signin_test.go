@@ -30,6 +30,7 @@ func signIn(t *testing.T, credentials adapter.Credentials, d adapter.Dialogue, s
 	return all, err
 }
 
+// Pipeline: The token question keeps a token the CLI accepts.
 func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
 	t.Parallel()
 	credentials := &enginetest.Credentials{}
@@ -49,8 +50,8 @@ func TestTheTokenQuestionKeepsATokenTheCLIAccepts(t *testing.T) {
 	}
 }
 
-// Pipeline: A refused token is shown and asked again without the CLI's sign-in. Whatever the answer is, a part of the
-// token or the code of the page, the CLI's refusal is the one the owner is shown.
+// Pipeline: A refused token is shown and asked again without the CLI's sign-in.
+// Whatever the answer is, a part of the token or the code of the page, the CLI's refusal is the one the owner is shown.
 func TestARefusedTokenIsShownAndAskedAgainWithoutTheCLIsSignIn(t *testing.T) {
 	t.Parallel()
 	for name, wrong := range map[string]string{"cut_token": token[:40], "code_of_the_page": "code#state"} {
@@ -88,7 +89,8 @@ func (k *keptTokens) Save(ctx context.Context, secret string) error {
 // token is a token of the form "<CLI> setup-token" prints, 109 characters long.
 const token = "sk-ant-oat01-" + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_BB-CC"
 
-// Pipeline: The answer's white space is removed. Pipeline: A token pasted as two rows in bracketed paste is kept whole.
+// Pipeline: The answer's white space is removed.
+// Pipeline: A token pasted as two rows in bracketed paste is kept whole.
 // The field's part, one answer of the two rows, is tested beside the field in internal/install/screen; the adapter's
 // part is the answer the field gives.
 func TestTheAnswersWhiteSpaceIsRemoved(t *testing.T) {
@@ -123,6 +125,7 @@ func given(commands []started) []string {
 	return tokens
 }
 
+// Pipeline: The Claude sign-in without a terminal fails at once.
 func TestTheSignInWithoutATerminalFailsAtOnce(t *testing.T) {
 	t.Parallel()
 	in, err := os.Create(filepath.Join(t.TempDir(), "in"))

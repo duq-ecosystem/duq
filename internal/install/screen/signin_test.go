@@ -91,6 +91,7 @@ func TestARefusedSignInIsShownUnderTheFieldWhichStays(t *testing.T) {
 	}
 }
 
+// Pipeline: Ctrl-C at the key question ends its line.
 func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)
@@ -113,6 +114,7 @@ func TestCtrlCInTheFieldInterruptsAndEndsItsLine(t *testing.T) {
 }
 
 // Pipeline: The plain sign-in prints a refusal as a line and asks again
+// Pipeline: The plain dialogue gives its check the answer without its spaces.
 func TestThePlainSignInPrintsARefusalAsALineAndAsksAgain(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -142,6 +144,7 @@ func TestThePlainCheckReturnsTheErrorOfWhatItRan(t *testing.T) {
 	}
 }
 
+// Pipeline: The plain screen prints the outcome.
 func TestThePlainCheckPrintsSignedIn(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -153,6 +156,7 @@ func TestThePlainCheckPrintsSignedIn(t *testing.T) {
 	}
 }
 
+// Pipeline: The styled screen shows the check and its outcome.
 func TestTheCheckOfTheAnswerTurnsThenShowsSignedIn(t *testing.T) {
 	t.Parallel()
 	d := newDisplay(t)

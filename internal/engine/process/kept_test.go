@@ -43,6 +43,7 @@ func kept(cfg adapter.Config) *process.Kept[*runtime] {
 	return process.NewKept[*runtime](cfg, (&processtest.Bridge{}).Listen)
 }
 
+// Pipeline: A kept runtime is started again when it does not serve the step.
 func TestTheRuntimeIsKeptForItsKeyAndStartedAgainForAnother(t *testing.T) {
 	t.Parallel()
 	k := kept(adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)})

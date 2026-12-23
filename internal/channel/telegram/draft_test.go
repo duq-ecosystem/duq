@@ -39,6 +39,14 @@ func TestPipelineTheThinkingTextIsTheLatestParagraphInFull(t *testing.T) {
 	}
 }
 
+// Pipeline: The thinking block comes first, then the answer.
+func TestPipelineTheThinkingBlockComesFirstThenTheAnswer(t *testing.T) {
+	t.Parallel()
+	if got, want := draftOf(t, channel.Draft{Thinking: "Plan", Text: "Hi"}), "<tg-thinking>Plan</tg-thinking>\n\nHi"; got != want {
+		t.Errorf("Draft(Plan, Hi) = %q; want %q", got, want)
+	}
+}
+
 func TestPipelineTheThinkingIsCutOnlyAtTelegramsLimit(t *testing.T) {
 	t.Parallel()
 	answer := strings.Repeat("a", 4096)
@@ -130,6 +138,7 @@ func drafted(t *testing.T, c *Channel, r *recorder, address string) bool {
 	return len(r.Calls()) > before
 }
 
+// Pipeline: The short limit skips a draft.
 func TestTheShortLimitSkipsADraft(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -154,6 +163,7 @@ func TestTheShortLimitSkipsADraft(t *testing.T) {
 	})
 }
 
+// Pipeline: The long limit skips a draft.
 func TestTheLongLimitSkipsADraft(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -181,6 +191,7 @@ func logged(c *Channel) *strings.Builder {
 // notShown is the line of the log of a draft that was not shown.
 const notShown = `"level":"ERROR","msg":"telegram draft not shown"`
 
+// Pipeline: A 429 holds the drafts of the chat.
 func TestA429HoldsTheDraftsOfTheChatWithoutACall(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, func(string) (int, string) {

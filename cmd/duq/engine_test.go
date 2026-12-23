@@ -6,13 +6,19 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
-	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
-
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
+	"github.com/duq-ecosystem/duq/internal/engine/remote"
+	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/models"
 )
 
@@ -72,6 +78,7 @@ func TestEngineRefusesAnUnknownEngineName(t *testing.T) {
 	}
 }
 
+// Pipeline: The runtime's command refuses an engine without a runtime.
 func TestEngineRefusesAnEngineWithoutARuntime(t *testing.T) {
 	t.Parallel()
 	for _, name := range registry.Names() {
@@ -212,6 +219,7 @@ func TestCoreReadsNeitherTheRuntimesCommandNorItsDirectory(t *testing.T) {
 	}
 }
 
+// Pipeline: The native adapter is given no place of a runtime.
 func TestACoreOnAnEngineWithoutARuntimeStartsWithoutTheRuntimesVariables(t *testing.T) {
 	t.Parallel()
 	env := with(with(coreEnvironment(t), "DUQ_ENGINE", providerEngine(t)), "DUQ_ENGINE_URL", "http://provider.invalid")
@@ -257,5 +265,71 @@ func TestPipelineAServiceWhoseListenerFailsEndsWithItsError(t *testing.T) {
 
 	if want := (ran{code: 1, stderr: "duq: broken\n"}); r != want {
 		t.Errorf("duq engine whose listener failed left %+v; want %+v", r, want)
+	}
+}
+
+type blockingEngine struct {
+	entered      chan struct{}
+	release      chan struct{}
+	stepReturned *atomic.Bool
+}
+
+func (b blockingEngine) Step(context.Context, engine.Request) (engine.Reply, error) {
+	close(b.entered)
+	<-b.release
+	b.stepReturned.Store(true)
+	return engine.Reply{}, nil
+}
+
+func (blockingEngine) Close() error { return nil }
+
+// Pipeline: A stop waits for the step.
+func TestPipelineAStopWaitsForTheStep(t *testing.T) {
+	t.Parallel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	var stepReturned atomic.Bool
+	var closedAfterStep atomic.Bool
+	eng := blockingEngine{entered: entered, release: release, stepReturned: &stepReturned}
+	lis := bufconn.Listen(1 << 20)
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() {
+		defer func() {
+			closedAfterStep.Store(stepReturned.Load())
+			if err := eng.Close(); err != nil {
+				t.Errorf("eng.Close() = %v; want nil", err)
+			}
+		}()
+		served <- serveUntil(ctx, lis, func(s *grpc.Server) {
+			enginev2.RegisterEngineServiceServer(s, remote.NewServer(eng))
+		})
+	}()
+	conn, err := grpc.NewClient("passthrough:///engine",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("conn.Close() = %v; want nil", err)
+		}
+	})
+	stepDone := make(chan error, 1)
+	go func() {
+		_, err := remote.NewClient(conn, 30*time.Second).Step(t.Context(), engine.Request{})
+		stepDone <- err
+	}()
+	<-entered
+	stop()
+	close(release)
+	if err := <-served; err != nil {
+		t.Errorf("serveUntil = %v; want nil", err)
+	}
+	if err := <-stepDone; err != nil && !errors.Is(err, engine.ErrUnreachable) {
+		t.Errorf("Step = %v; want nil or %v", err, engine.ErrUnreachable)
+	}
+	if !closedAfterStep.Load() {
+		t.Error("the engine was closed before the running step returned; want close after the step")
 	}
 }

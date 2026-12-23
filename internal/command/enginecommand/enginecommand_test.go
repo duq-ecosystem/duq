@@ -49,6 +49,7 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 		asked   []string
 	}{
 		{
+			// Pipeline: The choices are the registered adapters without the running one.
 			name: "the_menu_offers_every_other_engine",
 			want: menu,
 		},
@@ -66,6 +67,8 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 			want:  menu,
 		},
 		{
+			// Pipeline: The node's error is told.
+			// Pipeline: The switch is asked with the identifier of its message.
 			name:    "Pipeline_The_nodes_error_of_a_switch_is_told_to_the_owner",
 			words:   []string{"two"},
 			err:     errors.New("boom"),
@@ -74,6 +77,7 @@ func TestTheEngineCommandAnswersEveryCall(t *testing.T) {
 			asked:   []string{"example:7 two"},
 		},
 		{
+			// Pipeline: A switch that did not restart the core is told.
 			name:    "a_switch_that_did_not_restart_the_core_is_told",
 			words:   []string{"two"},
 			want:    texts("Switching the engine to two."),

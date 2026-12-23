@@ -46,6 +46,7 @@ func (a *answering) Ask(ctx context.Context, question string, check func(context
 
 func (*answering) Check(ctx context.Context, run func(context.Context) error) error { return run(ctx) }
 
+// Pipeline: The question of a secret keeps only a secret its check accepts.
 func TestTheCheckOfASecretsQuestionKeepsOnlyASecretItAccepts(t *testing.T) {
 	t.Parallel()
 	errDown := errors.New("the provider is not reachable")

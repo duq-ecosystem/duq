@@ -13,6 +13,7 @@ import (
 
 // Pipeline: The model's message is built by one function.
 // Pipeline: A reply has its parts in the port's order.
+// Pipeline: The one builder of the model's message orders its parts.
 func TestMessageHoldsTheReasoningThenTheToolPartsThenTheText(t *testing.T) {
 	t.Parallel()
 	reasoning := dialog.Part{Type: dialog.Reasoning, Content: "thinking"}

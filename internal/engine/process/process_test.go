@@ -36,6 +36,7 @@ func TestAnExitTheAdapterAskedForIsNotLogged(t *testing.T) {
 	}
 }
 
+// Pipeline: An exit nobody asked for is logged and an asked one is not.
 func TestAnExitNobodyAskedForIsLoggedAndItsErrorKept(t *testing.T) {
 	t.Parallel()
 	log, written := logTo()

@@ -9,6 +9,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
+// Pipeline: Telegram sends the choices as one row of inline buttons.
 func TestSendChoicesSendsOneMessageWithOneRowOfButtons(t *testing.T) {
 	t.Parallel()
 	c, r := recording(t, sentMessages())
@@ -35,6 +36,7 @@ func TestPipelineATextWithChoicesThatDoesNotFitIsOneMessageThatSaysHowMuchIsNotS
 		left int
 	}{
 		{name: "cut_at_the_limit", text: strings.Repeat(line+"\n", 40), shown: strings.Repeat(line+"  \n", 32) + strings.Repeat("a", 614), left: 7408},
+		// Pipeline: A cut of a text with choices never falls inside a surrogate pair.
 		{name: "never_inside_a_surrogate_pair", text: "a" + strings.Repeat("🗑", 20000), shown: "a" + strings.Repeat("🗑", 16354), left: 3646},
 	} {
 		t.Run(c.name, func(t *testing.T) {
