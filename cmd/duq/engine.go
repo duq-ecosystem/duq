@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 
 	"google.golang.org/grpc"
 	grpchealth "google.golang.org/grpc/health"
@@ -53,15 +54,24 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	addrName := environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr })
 	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
 	if err != nil {
-		return fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err)
+		return fmt.Errorf("%s: %w", addrName, err)
 	}
 	engineCfg.Credentials = credentials(e.adapter, e.name, engineCfg.Place.Dir, nil)
 	eng := e.adapter.New(engineCfg)
 	defer func() { err = errors.Join(err, eng.Close()) }()
+	return serveUntil(ctx, lis, func(server *grpc.Server) {
+		enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
+	})
+}
+
+// serveUntil serves on lis the service register registers and gRPC's health service until ctx or the server ends; then
+// it stops at once and returns when every handler has. It returns what first ended the serving, and nil for a signal.
+func serveUntil(ctx context.Context, lis net.Listener, register func(*grpc.Server)) error {
 	server := grpc.NewServer(grpc.WaitForHandlers(true))
-	enginev2.RegisterEngineServiceServer(server, remote.NewServer(eng))
+	register(server)
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
 	work, end := context.WithCancelCause(ctx)
 	go func() { end(server.Serve(lis)) }()
@@ -76,9 +86,15 @@ func (p program) engineHealthcheck(ctx context.Context) error {
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
 	}
-	conn, err := p.dialEngine(cfg.GRPCAddr)
+	return p.serving(ctx, environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), cfg.GRPCAddr)
+}
+
+// serving asks gRPC's health service at the address addr of the variable name whether it serves; an error unless it
+// does.
+func (p program) serving(ctx context.Context, name, addr string) error {
+	conn, err := p.dialService(addr)
 	if err != nil {
-		return fmt.Errorf("%s: %w", environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr }), err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	resp, err := grpc_health_v1.NewHealthClient(conn).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
 	err = errors.Join(err, conn.Close())
@@ -86,7 +102,7 @@ func (p program) engineHealthcheck(ctx context.Context) error {
 		return err
 	}
 	if resp.GetStatus() != grpc_health_v1.HealthCheckResponse_SERVING {
-		return fmt.Errorf("the engine does not serve: %s", resp.GetStatus())
+		return fmt.Errorf("the service at %s does not serve: %s", addr, resp.GetStatus())
 	}
 	return nil
 }
@@ -111,7 +127,7 @@ func (p program) readCoreEngine(log *slog.Logger) (namedEngine, func(secrets.Sto
 			return namedEngine{}, nil, err
 		}
 		return e, func(secrets.Store) (engine.Engine, error) {
-			conn, err := p.dialEngine(cfg.EngineAddr)
+			conn, err := p.dialService(cfg.EngineAddr)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", environment.Name(func(c *remoteConfig) *string { return &c.EngineAddr }), err)
 			}

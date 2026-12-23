@@ -1,5 +1,5 @@
 // Command duq is the Duq core and its composition root: it reads the configuration, builds the adapters and hands
-// them to the agent; it also serves the HTTP endpoints, checks the core's health, signs the engine in, keeps the
+// them to the agent; it also serves the HTTP endpoints, runs the MCP servers published as packages, checks the core's health, signs the engine in, keeps the
 // channel's credential and the hash of a node's key, pairs the owner, installs Duq, switches its engine and deploys a
 // commit.
 package main
@@ -157,6 +157,7 @@ func (p program) commands() map[string]func(ctx context.Context, args []string) 
 		"deploy":            forOwner(p.deploy),
 		programs.Switch:     forOwner(p.switchEngine),
 		"engine":            p.engine,
+		"packages":          p.packages,
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/connectors/packages"
 	connectorsregistry "github.com/duq-ecosystem/duq/internal/connectors/registry"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -66,6 +67,13 @@ type config struct {
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
 	ToolsListing     environment.Positive    `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
 	ConnectorsConfig
+	PackagesConfig
+}
+
+// PackagesConfig is where the service that runs the packages is, and the seconds the start of one may take.
+type PackagesConfig struct {
+	PackagesAddr  string              `env:"DUQ_PACKAGES_ADDR,required,notEmpty"`
+	PackagesStart environment.Seconds `env:"DUQ_PACKAGES_START_TIMEOUT,required,notEmpty"`
 }
 
 // ConnectorsConfig is where the MCP Registry is, how many servers a search of it asks for, the seconds one call or one
@@ -173,6 +181,7 @@ type setup struct {
 	channel   string
 	channels  map[string]channeladapter.Adapter
 	servers   *mcp.Client
+	packages  *packages.Client
 	catalogue *connectorsregistry.Client
 	hub       *hub.Client
 	discover  discovery.Discovery
@@ -201,12 +210,19 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		return setup{}, err
 	}
 	timeout, body := cfg.Timeout.Duration(), int64(cfg.BodyLimit)
-	servers, serversErr := mcp.New(p.open.connectors, timeout, int(cfg.ResultLimit), body, log)
+	conn, err := p.dialService(cfg.PackagesAddr)
+	if err != nil {
+		return setup{}, fmt.Errorf("%s: %w", environment.Name(func(c *PackagesConfig) *string { return &c.PackagesAddr }), err)
+	}
+	run := packages.NewClient(conn)
+	servers, serversErr := mcp.New(p.open.connectors, run, mcp.Limits{
+		Start: cfg.PackagesStart.Duration(), Timeout: timeout, Result: int(cfg.ResultLimit), Body: body,
+	}, log)
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	return setup{
-		config: cfg, engineName: named.name, engine: eng, fits: measure, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
-		hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
+		config: cfg, engineName: named.name, engine: eng, fits: measure, channel: name, channels: adapters,
+		servers: servers, packages: run, catalogue: catalogue, hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }
 
@@ -214,7 +230,8 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 // and has its platform accept it; then it opens the engine, the context of the run and, in it, the sign-ins, the
 // HTTP server and the link of the nodes, and from there every return passes the one closing: the end of the
 // context, of the link, of the HTTP server and its requests, of the sign-ins under way, of the held lists of the
-// servers' tools, and of the engine. It returns what first ended the context, with the errors of the closing.
+// servers' tools, of the connection to the packages, and of the engine. It returns what first ended the context, with
+// the errors of the closing.
 func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Logger) (err error) {
 	channels, err := addedChannels(ctx, cfg.channel, cfg.channels, p.env, db, log)
 	if err != nil {
@@ -238,7 +255,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		shut := s.http.Shutdown(context.WithoutCancel(work))
 		s.signIns.Close()
 		s.connectors.Close()
-		err = errors.Join(ended(work), shut, eng.Close())
+		err = errors.Join(ended(work), shut, cfg.packages.Close(), eng.Close())
 	}()
 	if err := s.build(cfg, db, channels, eng); err != nil {
 		return err

@@ -1,20 +1,17 @@
 ## Context
 
-`internal/connectors/mcp` opens one session per call to a server by its address, on
-`github.com/modelcontextprotocol/go-sdk`. The same SDK has `mcp.CommandTransport{Command *exec.Cmd}`, which starts a
-process and speaks MCP over its standard streams. The registry's client returns the remotes of an entry only, and the
-manager connects only a server with a remote. The image's final stage is `distroless/base-debian12:nonroot`, which
-has no shell and no Node.js.
+A connected server is reached by `internal/connectors/mcp` in a session of the MCP Go SDK, which the manager holds, one
+a server, and opens again when it ended (`Manager.session`). The service `engine` is the precedent of running somebody
+else's program: the image of the core, a network with the core alone, gRPC, no key of Duq.
 
-Read for this design, in their sources: Hermes (`tools/mcp/connection.py`, Node and uv in its `Dockerfile`),
-LibreChat (`packages/api/src/mcp/connection.ts`, uv copied into its Node image "for extended MCP support"),
-OpenClaw, Codex, OpenCode. All start a child process with the SDK's stdio transport; the protection they share is
-that the child is given a short list of variables instead of the assistant's environment.
+Measured for this design: `@modelcontextprotocol/server-everything` by `npx` and `mcp-server-time` by `uvx` answer
+`initialize` in an image of `node:26.15.1-bookworm-slim` with uv 0.14.0, as the user 65532 with no capability; uv
+fetches a Python by itself. The image is 293 MB unpacked.
 
 ## Goals / Non-Goals
 
-**Goals:** a package server is connected by the same words, card and tools as a server with an address, with the
-SDK's own transport and no program between.
+**Goals:** a package server is connected by the same words, card and tools as a server with an address; its program
+reaches nothing of Duq.
 
 **Non-Goals:** see the proposal.
 
@@ -22,109 +19,73 @@ SDK's own transport and no program between.
 
 ### D-1. The image
 
-The final stage of `Dockerfile` becomes `node:<version>-bookworm-slim`, named as the project's mirror copy
-`ghcr.io/duq-ecosystem/mirror/node:<version>-bookworm-slim@sha256:…`, with `uv` and `uvx` copied from
-`ghcr.io/duq-ecosystem/mirror/astral/uv:<version>@sha256:…`, the copy of Docker Hub's `astral/uv`.
-`.github/workflows/environment.yaml` copies both into the mirror as it copies every Docker Hub image the repository
-names; it is not changed. The stage keeps the user 65532 of the present image, so the volumes of an installation
-stay its own. Debian's C library serves the engine runtime as before.
+The final stage of `Dockerfile` becomes `node:26.15.1-bookworm-slim`, with `uv` and `uvx` of `astral/uv:0.14.0`, both
+named as copies in the project's mirror and pinned by digest; the job `mirror` of `ci.yaml` copies them. One image
+serves every service, as before: a second one would be a second name to publish, deploy and keep in step. The stage
+makes the user 65532 of the present image, so that the volumes of an installation stay its own, and takes the
+certificates of the authorities from the stage `build`, as the slim image has none.
 
-### D-2. The package of a registry entry
+### D-2. The service
 
-`registry` returns every package of an entry with its type, identifier, version, transport, arguments and
-variables, as it returns every remote. The manager chooses, for an entry without a remote, the first of its
-packages in the order `pypi`, `npm` whose transport is `stdio` and whose every required argument has a constant
-value; an entry without a remote or such a package gets no search line and is refused at a connection. The command
-is `npx --yes <identifier>@<version> <arguments>` for npm and `uvx --from <identifier>==<version> <identifier>
-<arguments>` for PyPI, the arguments being the package's with values, in their order. The publisher's
-`runtimeArguments` are not read.
+`duq packages` serves `duq.packages.v1.PackageService` and gRPC's health service at `DUQ_PACKAGES_GRPC_ADDR`;
+`duq packages healthcheck` asks the latter. In `deploy/compose.yaml` the service `packages` is on the network
+`packages` with the core alone and has the volume `packages`. `init: true` collects the processes a killed package
+leaves behind. The core waits for its health at the start of the stack, as it does for `engine`.
 
-### D-3. What is kept
+The one method `Run` is a stream both ways. The first request is the package with its variables; every later one is a
+piece of the program's input. Every response is a piece of its output, and the last one is its end, with the last 2000
+characters of its error output: `npx` and `uvx` say why they failed over several lines. The end of the stream kills the
+program.
 
-`connectors.Connector` gains `Package{Type, Identifier, Version string; Arguments []string}` and `Env []string`; a
-connector with a package has the transport `stdio` (a new constant beside `StreamableHTTP` and `SSE`) and no
-address. `connectors.Server` gains the same package and the variables' values, which the manager fills from the
-secret. Migration `<next free number>_connector_packages.sql`: `package json`, `env json NOT NULL DEFAULT '[]'`.
+### D-3. The program
 
-### D-4. The process
+`internal/child` holds the start of a program in a process group of its own, which is killed whole when the program is
+killed or exits. It is moved out of `internal/engine/process`, which keeps the runtime of an engine on top of it. The
+service makes the command from the type of the package: the core cannot ask it for another program. `HOME` is
+`DUQ_PACKAGES_DIR`, so npm, uv and the package keep their files in the volume.
 
-`mcp.Client` keeps one session per connector with a package, opened at the first call over `CommandTransport` and
-used by the calls that follow; a call that finds the session ended opens a new one. Opening is bounded by
-`DUQ_CONNECTORS_START_TIMEOUT` (`300` in `deploy/.env.example`: the first start downloads the package; no default in
-code). The sessions are closed when the core stops, which ends the processes. `CommandTransport.MaxLineLength` is
-`DUQ_CONNECTORS_BODY_LIMIT`, so the bound of `What a server sends is bounded` holds for a package server.
+### D-4. The session
 
-The process's environment is exactly: `PATH` and `HOME` of the core, `npm_config_cache` and `UV_CACHE_DIR` under
-`DUQ_CONNECTORS_DIR` (`/var/lib/duq/connectors` in `deploy/.env.example`, the volume `connectors`; no default in
-code), the package's variables with declared values, and the owner's values of the secret `connector/<name>`. Its
-working directory is `DUQ_CONNECTORS_DIR`. Nothing else of the core's environment reaches it.
+`connectors.Packages` is a port of one method, `Run`, which returns the input and output of a running package. The
+client of the servers opens a session over it by the SDK's `IOTransport`. A line, one message, of more than
+`DUQ_CONNECTORS_BODY_LIMIT` bytes ends the reading with the error of a response that is too large: the SDK's own
+`MaxLineLength` ends it with an error nothing can tell apart. Opening is bounded by `DUQ_PACKAGES_START_TIMEOUT` (120 in `deploy/.env.example`: the
+first start downloads the package), each request by `DUQ_CONNECTORS_TIMEOUT`. A request that fails is the server's
+failure; when the program ended, its cause is `the package ended: <error output>`. The manager's one held session is
+the one process of the server.
 
-A server whose process does not start, or ends before it answers, is told as
-`<title> did not start: <the last line of its error output>`.
+### D-5. The package of a registry entry
 
-### D-5. Connecting and the variables
+The client of the registry returns every package of an entry. The manager chooses, for an entry without a remote Duq
+connects, the first in the order `pypi`, `npm` that speaks `stdio` and whose every required argument has a value: the
+declared `value`, else the declared `default`, without a placeholder. An argument without one that is not required is
+left out; a named one is its name, then its value.
 
-`finish` of `internal/connectors/manager` for a connector with a package: every required variable without a
-declared value is asked from the owner as a server's key is (`Manager.Key`, the command `/key` today; the client
-once `client-interface` moves the key there), one after another, and kept in the secret. Then the tools are read
-through the session and kept, as for any server.
+The variables are kept as `connectors.Header`: the declared value, else the default; one with a value is required, so it
+is given; one that is neither is not given. From there the question for a key, its keeping and its sending are the code
+of the headers.
 
-### D-6. Removing
+### D-6. The same server
 
-`Manager.Remove` closes the connector's session, then removes the connector and its secret.
+A server is the same as a kept one when it has the same address, or a package of the same type and identifier, whatever
+its version. What the owner reads as the address is `runs beside Duq: <type> <identifier> <version>`; the card of a
+tool names the identifier where it names the host.
 
-### D-7. What the owner reads
+### D-7. Tests
 
-A search line of a package server ends with `(runs beside Duq: <type> <identifier> <version>)`; `connectors_list`
-and `/connectors` show the same in place of the address.
-
-The card of `connectors_connect` for a package server, made by `connectCard` of the manager's provider, is `Connect <title> — runs beside Duq: <type> <identifier> <version>`, then `Asks for: <variables>`
-when the package declares required variables, then `Not checked by Duq.`; the approval runs exactly the package the
-card named. The search line carries the mark `(not checked by Duq)` after its other marks. The mark is the owner's
-decision of 20.12 for every server not shipped with Duq; `connector-hardening` as archived does not carry it, so
-this change gives it to package servers only, which are never shipped. The card of a package server's tool
-(`serverCard`) names the package's identifier where the card of a server with an address names its host.
-
-### D-8. Tests
-
-Unit: the choice of a package, the command of each type, the environment, the variables and their questions, one
-session for many calls and a new one after its end — with a transport of the test in place of `CommandTransport`
-(`mcp.NewInMemoryTransports` of the SDK), so no process is started. `test/compose`: the image has `node`, `npx`,
-`uv` and `uvx`; the core of the stack connects a small npm server and a small PyPI server and lists their tools.
-Production: the scenarios without `Pipeline:`.
-
-## Structure
-
-| Package | What changes | Decisions |
-|---|---|---|
-| `internal/connectors` | `Connector` and `Server` gain the package and the variables; `Entry` gains its packages; the constant `Stdio` | D-2, D-3 |
-| `internal/connectors/manager` | The choice of a package, the variables and their questions, the search line, the card, the list, removing | D-2, D-5 … D-7 |
-| `internal/connectors/mcp` | The kept session of a package server over `CommandTransport`, its environment, its start and its end | D-4 |
-| `internal/connectors/registry` | Every package of an entry | D-2 |
-| `internal/connectors/postgres` | The two columns | D-3 |
-| `internal/connectors/connectorstest` | The contract of the store keeps a package and its variables; the registry in memory holds packages | D-3 |
-| `internal/migrations` | One migration, the next free number | D-3 |
-| `cmd/duq` | Reads the two variables (`environment.AbsolutePath`, `environment.Seconds`) and gives them to the client | D-4 |
-
-Dependencies stay as `external-connectors` states them: `manager`, `mcp`, `registry`, `postgres` and
-`connectorstest` import `internal/connectors` and not each other; `mcp` adds `os/exec` of the standard library,
-which no rule of `.golangci.yaml` forbids to an adapter. No port gains a method.
-
-Libraries: `github.com/modelcontextprotocol/go-sdk` v1.9.1, already in `go.mod`; `mcp/cmd.go`,
-`CommandTransport{Command, TerminateDuration, MaxLineLength}`, `Connect` starts the command and speaks over its
-standard streams, `Close` closes its input and ends it; `mcp/transport.go`, `NewInMemoryTransports` for the unit
-tests. Read in the module cache.
+Unit: the choice, the texts and the variables in the manager over the doubles; the session in `mcp` over an SDK server
+in memory; the client and the server of the service over `bufconn` with a start that starts nothing. `test/integration`:
+the program killed with what it started. `test/compose`: the image and the service. Production: the scenarios without
+`Pipeline:`.
 
 ## Risks / Trade-offs
 
-- A package's code runs in the core's container, as the core's user → it is given none of the core's variables,
-  and the owner approves every connection by its card; this is the protection every assistant read here has.
-- A package's process opens its own connections, past the dialer of the core that `connector-hardening` refuses a
-  private address with → it reaches what the core's container reaches on its networks (Postgres among them, without
-  its password, which the process is not given).
-- The image grows by Node.js and uv → the price of running what the registry publishes.
-- An `oci` package cannot be run → named in the proposal; they are one in twenty of the registry's packages.
+- The packages of several servers run as one user in one container, so one can read what another was given → each is
+  approved by the owner by its card, and nothing of Duq is there. A container per server needs Docker's socket.
+- A package reaches the internet and the core's two ports → the node's port asks a key, the health has none to give.
+- The first turn after a restart waits until the kept packages have started, a second or two each from the volume.
+- The image grows from 60 to 300 MB → its lower layers are downloaded once.
 
 ## Migration Plan
 
-The migration adds the two columns. The deployment replaces the image; the new volume is created empty.
+`0009_connectors_package.sql` adds the column. The deployment starts the new service with an empty volume.

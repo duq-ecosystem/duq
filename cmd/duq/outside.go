@@ -42,11 +42,11 @@ type outside struct {
 	channels func(transport http.RoundTripper) map[string]channeladapter.Adapter
 	// executable returns the path of the running program.
 	executable func() (string, error)
-	// listen listens on TCP at an address: the core's two, the one duq engine serves the engine port at, and the
+	// listen listens on TCP at an address: the core's two, the ones duq engine and duq packages serve at, and the
 	// loopback one a runtime reaches Duq's tools at.
 	listen func(ctx context.Context, addr string) (net.Listener, error)
-	// engineDial connects to the address of a served engine port.
-	engineDial func(ctx context.Context, addr string) (net.Conn, error)
+	// serviceDial connects to the address of a service of the stack: the engine's or the packages'.
+	serviceDial func(ctx context.Context, addr string) (net.Conn, error)
 	// stack returns the stack of an installation that Docker Compose runs as described, and machine its machine on
 	// the host: what the installer, the switch and the deployment start their programs through.
 	stack   func(compose.Stack) install.Stack
@@ -85,17 +85,17 @@ func realOutside() outside {
 		listen: func(ctx context.Context, addr string) (net.Listener, error) {
 			return (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 		},
-		engineDial: func(ctx context.Context, addr string) (net.Conn, error) {
+		serviceDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
 	}
 }
 
-// dialEngine returns the connection to the engine port served at addr, without TLS: the Compose network is the
+// dialService returns the connection to the service of the stack served at addr, without TLS: the Compose network is the
 // boundary. It connects on the first call.
-func (p program) dialEngine(addr string) (*grpc.ClientConn, error) {
+func (p program) dialService(addr string) (*grpc.ClientConn, error) {
 	return grpc.NewClient("passthrough:///"+addr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(p.open.engineDial))
+		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(p.open.serviceDial))
 }
 
 // public returns the control of a dialer that refuses, on any port, an address of the IANA special-purpose

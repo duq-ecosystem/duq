@@ -69,7 +69,7 @@ func newServer(tools ...*sdk.Tool) *sdk.Server {
 // newClient returns the client of New, failing the test when New refuses.
 func newClient(t *testing.T, transport http.RoundTripper, result int, body int64, log *slog.Logger) *Client {
 	t.Helper()
-	c, err := New(transport, timeout, result, body, log)
+	c, err := New(transport, nil, Limits{Start: timeout, Timeout: timeout, Result: result, Body: body}, log)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -104,7 +104,7 @@ func callOnce(ctx context.Context, c *Client, s connectors.Server, tool string, 
 
 func TestNewRefusesAClientWithoutATransport(t *testing.T) {
 	t.Parallel()
-	if _, err := New(nil, timeout, resultLimit, bodyLimit, discard); err == nil {
+	if _, err := New(nil, nil, Limits{}, discard); err == nil {
 		t.Error("New(nil, ...) = nil error; want the refusal of a client without a transport")
 	}
 }

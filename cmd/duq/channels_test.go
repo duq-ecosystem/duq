@@ -194,7 +194,7 @@ func TestPipelineTheCoreRunsAChannelItWasGivenByTheRegistryAlone(t *testing.T) {
 		enginev2.RegisterEngineServiceServer(srv, remote.NewServer(answering("ok")))
 		go func() { _ = srv.Serve(lis) }() //nolint:errcheck // the test ends the server it started.
 		t.Cleanup(srv.Stop)
-		s.program.open.engineDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
+		s.program.open.serviceDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
 		stop := s.start(t)
 		one, two := s.channels["one"], s.channels["two"]
 		before, sent := len(one.Calls()), len(two.Calls())

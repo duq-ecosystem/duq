@@ -3,6 +3,7 @@
 package manager
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -165,12 +166,16 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 	case unknown != nil:
 		return resolution{connector: c, refused: server + " did not connect: " + unknown.Error()}, nil //nolint:nilerr // a server Duq cannot resolve is told with its cause (external-connectors).
 	}
-	if reason, ok := address(resolved.URL); !ok {
+	if reason, ok := address(resolved.URL); resolved.Package == nil && !ok {
 		return resolution{connector: c, refused: server + " is not an address Duq connects to: " + reason}, nil
 	}
 	for _, h := range resolved.Headers {
 		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
-			return resolution{connector: c, refused: resolved.Title + " declares the header " + h.Name +
+			kind := "header "
+			if resolved.Package != nil {
+				kind = "variable "
+			}
+			return resolution{connector: c, refused: resolved.Title + " declares the " + kind + h.Name +
 				" with more than one value to fill; Duq does not connect it."}, nil
 		}
 	}
@@ -186,7 +191,7 @@ func (m *Manager) connect(ctx context.Context, c connectors.Connector) (string, 
 		kept = c
 	case err != nil:
 		return "", err
-	case kept.URL != c.URL:
+	case !same(kept, c):
 		return elsewhere(kept).Plain(), nil
 	}
 	text, err := m.finish(ctx, kept)
@@ -217,7 +222,7 @@ func unlessGone(name, text string, err error) (string, error) {
 
 // elsewhere returns the answer to a connection whose name the connector kept holds at another address.
 func elsewhere(kept connectors.Connector) said.Text {
-	return said.Text{said.Theirs(kept.Name), said.Ours(" is connected at another address: "), said.Theirs(kept.URL), said.Ours(".")}
+	return said.Text{said.Theirs(kept.Name), said.Ours(" is connected at another address: "), said.Theirs(place(kept)), said.Ours(".")}
 }
 
 // keep returns the connector c as it is kept: c when the store gave it its identity, and otherwise the connector the
@@ -228,7 +233,7 @@ func (m *Manager) keep(ctx context.Context, c connectors.Connector) (connectors.
 		return c, nil, nil
 	}
 	kept, err := m.store.Add(ctx, c)
-	if err != nil || kept.URL == c.URL {
+	if err != nil || same(kept, c) {
 		return kept, nil, err
 	}
 	return kept, elsewhere(kept), nil
@@ -268,7 +273,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (string, e
 			return told.Plain(), err
 		}
 		return fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>",
-			c.Title, strings.TrimSuffix(h.Description, "."), c.Name), nil
+			c.Title, strings.TrimSuffix(cmp.Or(h.Description, h.Name), "."), c.Name), nil
 	}
 	read, failed, err := m.read(ctx, c)
 	switch {
@@ -417,7 +422,7 @@ func (m *Manager) List(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		line := c.Name + " — " + c.Title + ", " + c.URL
+		line := c.Name + " — " + c.Title + ", " + place(c)
 		if state := pending(c, keys); state != "" {
 			line += ", " + state
 		}

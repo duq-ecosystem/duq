@@ -149,13 +149,13 @@ func TestEngineRefusesARelativeEngineDirectory(t *testing.T) {
 	}
 }
 
-// servedOn returns what the core opens outside its process when duq engine listens on lis and its health check dials
+// servedOn returns what the program opens outside its process when a service listens on lis and its health check dials
 // it.
 func servedOn(t *testing.T, lis *bufconn.Listener) outside {
 	t.Helper()
 	open := closedOutside(t)
 	open.listen = func(context.Context, string) (net.Listener, error) { return lis, nil }
-	open.engineDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
+	open.serviceDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
 	return open
 }
 

@@ -100,7 +100,8 @@ func TestPipelineTheMigrationKeepsTheSecretsOfTheKeptConnectorsAndNoOther(t *tes
 	if err != nil {
 		t.Fatalf("Add(%q) = %v; want nil", "srv", err)
 	}
-	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id = 8;
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id >= 8;
+		ALTER TABLE connectors DROP COLUMN package;
 		ALTER TABLE secrets DROP COLUMN connector`); err != nil {
 		t.Fatalf("the database as it was before the migration 8 = %v; want nil", err)
 	}

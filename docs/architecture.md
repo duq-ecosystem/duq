@@ -10,6 +10,7 @@ Rules are numbered; cite the ID.
 | P-2 | Postgres | server, compose | The only store of state |
 | P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child, apart from every other process |
+| P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, apart from every other process |
 
 P-3, the message bus, is gone with the bus; the numbers of the others are kept, as the rules and the specs cite them.
 
@@ -17,8 +18,10 @@ P-3, the message bus, is gone with the bus; the numbers of the others are kept, 
 
 P-1 to P-2 (SQL), to the Telegram Bot API (HTTPS, long polling), to the model provider (HTTPS) and
 to P-5 (gRPC, the call of a vendor's runtime). P-5 to its runtime (child process, the runtime's protocol), and the
-runtime to its vendor (HTTPS). P-4 to P-1 (gRPC, one stream that P-4 opens, with its key). P-4 and P-5 have no
-connection to P-2: P-5 is on a network of its own with P-1. P-1 to the MCP servers the owner connected, to their
+runtime to its vendor (HTTPS). P-4 to P-1 (gRPC, one stream that P-4 opens, with its key). P-1 to P-6 (gRPC, the input
+and output of a package), and P-6 to its packages (child processes, MCP over their standard streams), which reach the
+internet as they choose, npm and PyPI at their start. P-4, P-5 and P-6 have no connection to P-2: P-5 and P-6 are each
+on a network of its own with P-1. P-1 to the MCP servers the owner connected, to their
 authorization servers, to the MCP Registry and to the project's hub at `DUQ_HUB_URL` (HTTPS), only at public
 addresses: the dialer of these connections refuses a loopback, private, link-local, unspecified or multicast address.
 The hub is the project's site, a system outside this repository, as the Telegram Bot API is: the owner's browser
@@ -83,7 +86,8 @@ connects to Duq by MCP or by A2A.
     `internal/toolschema` reach nothing of the machine: none imports `net`, `net/http`, `os`,
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
   - `internal/gen` and gRPC are imported only by the adapters of a gRPC service (`internal/engine/remote`,
-    `internal/nodes/link`), by the node's application (`internal/node`) and by the composition roots.
+    `internal/nodes/link`, `internal/connectors/packages`), by the node's
+    application (`internal/node`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Outside tests, no file but a program's `outside.go` and the node's notification of readiness to systemd's socket
@@ -99,18 +103,21 @@ connects to Duq by MCP or by A2A.
     the test.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
-- **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, and the stream a
-  node opens to P-1. There is no message broker. Parts of one process call each other through ports.
+- **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, the input and
+  output of a package between P-1 and P-6, and the stream a node opens to P-1. There is no
+  message broker. Parts of one process call each other through ports.
 - **A-6** All state is in Postgres. The journal, the table `events`, is the single source of truth of the
   conversation: rows are appended, never changed, never deleted. Every other view of the conversation is derived
   from it. After a restart a process reads its state from Postgres; there is no reconciliation step. The one
-  exception is a vendor's runtime: its own files and its sign-in are its own and lie in its volume.
+  exception is a vendor's runtime: its own files and its sign-in are its own and lie in its volume,
+  as do the files of the packages P-6 runs.
 - **A-7** Everything that starts a turn (a message of a channel, a notification of a delegated task, a webhook, a
   reminder) is appended by P-1 to the journal as one `input.received` that names its kind; the journal is the queue
   of inputs, and an origin it holds is a repeat. Turns run one at a time, in journal order.
 - **A-8** The model is called by P-1: in its own process for an engine without a vendor's runtime, through P-5 for
   an engine with one. A vendor's runtime is somebody else's program: it runs as the child of P-5, in a container
-  that holds no key, address or password of Duq and has no route to P-2. A node runs no model.
+  that holds no key, address or password of Duq and has no route to P-2. An MCP server published as a
+  package is somebody else's program too, and runs in the same way as the child of P-6. A node runs no model.
 - **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
   `duq install` in the directory of the program; production is deployed by `duq deploy <commit>`, a command of the program the installation already
   holds; the deployment key can run nothing else.
@@ -148,7 +155,8 @@ connects to Duq by MCP or by A2A.
   message fails the pipeline.
 - **A-17** Outward there are two protocols and no other, the two protocols of a connector: MCP for a tool that acts
   at once, A2A for a task handed to a system with its own agents, whose outcome returns as an input of the journal. A
-  third-party MCP server is connected by its address, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
+  third-party MCP server is connected by its address, or by the package it is
+  published as, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
 - **A-18** Nothing polls. A thing that happens later arrives as an event. The one exception is the long polling of an
   outside API that offers nothing else, named in the design of its change, as the Telegram Bot API's `getUpdates`.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for

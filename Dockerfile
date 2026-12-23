@@ -8,12 +8,20 @@ COPY . .
 RUN : "${REVISION:?build argument REVISION is required}" \
  && CGO_ENABLED=0 go build -trimpath \
       -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
-      -o /out/ ./cmd/duq ./cmd/duq-node \
- && mkdir /out/engine
+      -o /out/bin/ ./cmd/duq ./cmd/duq-node \
+ && mkdir -p /out/duq/engine /out/duq/packages
 
-# The engine runtime mounted into this image needs the C library, so the base image has one.
-FROM gcr.io/distroless/base-debian12:nonroot@sha256:7f0c72cd138b442ae0deeb69c08b1acf5525439ba251a49ad93c320a061567e5
-COPY --from=build /out/duq /out/duq-node /usr/local/bin/
-# The volume mounted here is created from this directory, so it is writable by the user nonroot.
-COPY --from=build --chown=nonroot:nonroot /out/engine /var/lib/duq/engine
+FROM ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
+
+# The MCP servers published as packages are run by npx, which this image has, and uvx; the engine runtime mounted into
+# it needs the C library, which it has too.
+FROM ghcr.io/duq-ecosystem/mirror/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+RUN useradd --uid 65532 --user-group --create-home nonroot
+COPY --from=uv /uv /uvx /usr/local/bin/
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+# The volumes mounted in these directories are created from them, so they are writable by the user nonroot.
+COPY --from=build --chown=65532:65532 /out/duq /var/lib/duq
+COPY --from=build /out/bin/ /usr/local/bin/
+USER 65532:65532
+WORKDIR /home/nonroot
 ENTRYPOINT ["/usr/local/bin/duq"]

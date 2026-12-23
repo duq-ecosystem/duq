@@ -22,6 +22,7 @@ func coreEnv(t *testing.T) []string {
 		"DUQ_ENGINE_DIR":       t.TempDir(),
 		"DUQ_ENGINE_ADDR":      "127.0.0.1:" + closedPort(t),
 		"DUQ_ENGINE_URL":       "http://127.0.0.1:" + closedPort(t),
+		"DUQ_PACKAGES_ADDR":    "127.0.0.1:" + closedPort(t),
 		"DUQ_STORE_KEY":        storeKey,
 		"DUQ_MCP_REGISTRY_URL": "http://127.0.0.1:" + closedPort(t),
 	}

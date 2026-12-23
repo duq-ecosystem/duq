@@ -50,7 +50,7 @@ func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.
 	if err != nil {
 		return connectors.Server{}, err
 	}
-	s := connectors.Server{URL: c.URL, Transport: c.Transport, Headers: headers}
+	s := connectors.Server{URL: c.URL, Transport: c.Transport, Headers: headers, Package: c.Package}
 	g, err := readSecret[json.RawMessage](ctx, v.secrets, secrets.OAuth(c.ID))
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):

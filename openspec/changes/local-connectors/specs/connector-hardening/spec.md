@@ -2,11 +2,11 @@
 
 ### Requirement: A card shows what will happen, in Duq's words
 
-The card of `connectors_connect` SHALL show the resolved title with the address, transport and headers asked
-for, or the package and variables asked for; its approval SHALL connect exactly that. The card of
-`connectors_set_tools` SHALL name the tools. A server tool's card SHALL show the connector, its host or package and
-the tool, and the first line of the server's description, past 200 characters cut between words and followed by
-`…`. A registry server SHALL NOT take a shipped server's name.
+The card of `connectors_connect` SHALL show the resolved title, the address and transport or the package, and the
+headers or variables asked for; its approval SHALL connect exactly that. The card of `connectors_set_tools` SHALL
+name the tools. The card of a server's tool SHALL show the connector, its host or package, the tool, and the first
+line of its description, past 200 characters cut between words and followed by `…`. A registry server SHALL NOT take
+a shipped server's name.
 
 #### Scenario: The owner sees where a connection goes
 - **GIVEN** the production installation
@@ -44,3 +44,23 @@ the tool, and the first line of the server's description, past 200 characters cu
 - **GIVEN** a tool whose description's first line is `identify ` forty times
 - **WHEN** the model calls it
 - **THEN** the card shows `identify` twenty-two times, separated by spaces, followed by `…`
+
+### Requirement: The card of connectors_remove says what is removed
+
+The card of `connectors_remove` SHALL be the one line `Remove <title> — <address>` of the kept connector the call
+names, the address of a package server being `runs beside Duq: <type> <identifier> <version>`, and SHALL hold nothing
+of the description of `connectors_remove`, which is written for the model. The card for a name that is not kept SHALL
+refuse the call with `No MCP server is connected as <name>.`.
+
+#### Scenario: The owner sees what is removed, and no text written for the model
+- **GIVEN** `deepwiki` connected on production
+- **WHEN** the owner tells Duq to remove the DeepWiki server
+- **THEN** the card in Telegram shows `connectors_remove`, the line `Remove DeepWiki — https://mcp.deepwiki.com/mcp`
+  and the arguments, and holds neither `Remove a connected server with its tools and its key` nor
+  `A key is never taken from the conversation`
+
+#### Scenario: Pipeline: The card of a removal names the server and its address
+- **GIVEN** a connector `srv` titled `Title of srv` at `https://srv.test/mcp`
+- **WHEN** the model calls `connectors_remove` for `srv`, and for `absent`
+- **THEN** the first card is `Remove Title of srv — https://srv.test/mcp` with the arguments as sent, and the second
+  call is refused with `No MCP server is connected as absent.`

@@ -5,7 +5,7 @@
 The model SHALL be given `connectors_search`. Its text SHALL hold a line `<name> — <title>: <description>` for every
 shipped server that is not kept, then, for a query that is not empty, one for every active server of the MCP
 Registry at `DUQ_MCP_REGISTRY_URL` with a `streamable-http` or `sse` remote or a package Duq runs, ending with
-` (needs a key)` when a header or a variable is asked of the owner. A registry that fails SHALL be the line
+` (needs a key)` when a value is asked of the owner. A registry that fails SHALL be the line
 `The registry did not answer: <cause>`.
 
 #### Scenario: Duq finds a server in the registry
@@ -40,9 +40,9 @@ Registry at `DUQ_MCP_REGISTRY_URL` with a `streamable-http` or `sse` remote or a
 ### Requirement: A connection that fails is told with its cause
 
 A connection that fails SHALL keep no new connector and answer `<server> did not connect: <cause>` for a name the
-registry does not hold, a server Duq can neither reach nor run, or one with no name, `<title> did not connect:
-<cause>` for a server whose tools cannot be read, and `<title> asks for a sign-in over a transport Duq
-cannot sign in over.` for a 401 over `sse`. A name kept at another address after the card SHALL be refused with
+registry does not hold, a server Duq neither reaches nor runs or one with no name, `<title> did not connect:
+<cause>` for a server whose tools cannot be read, and `<title> asks for a sign-in over a transport Duq cannot sign in
+over.` for a 401 over `sse`. A name kept at another address after the card SHALL be refused with
 `<name> is connected at another address: <address>.`.
 
 #### Scenario: Pipeline: A server that fails is told with its cause
@@ -57,11 +57,11 @@ cannot sign in over.` for a 401 over `sse`. A name kept at another address after
   kept
 
 #### Scenario: Pipeline: A server the registry does not know or Duq cannot reach is told
-- **GIVEN** a registry that does not hold `io.example/none` and holds `io.example/local` whose only package is of
-  the type `oci`
+- **GIVEN** a registry that does not hold `io.example/none` and holds `io.example/local` whose only
+  package is of the type `oci`
 - **WHEN** each is connected
 - **THEN** the texts begin with `io.example/none did not connect: ` and are
-  `io.example/local did not connect: io.example/local has neither a remote address Duq connects to nor a package Duq runs`,
+  `io.example/local did not connect: io.example/local has neither an address Duq connects to nor a package Duq runs`,
   and nothing is kept
 
 #### Scenario: Pipeline: A name kept elsewhere after the card is told with its address
@@ -73,11 +73,11 @@ cannot sign in over.` for a 401 over `sse`. A name kept at another address after
 
 ### Requirement: The list tells what every connector waits for
 
-`connectors_list` SHALL answer `No MCP server is connected.` when none is kept, else, by name, a line `<name> —
-<title>, <where>`, then ` <tool>: <state>` for every tool Duq offers of it, `asks` without a decision. `<where>` is
-the address, or `runs beside Duq: <type> <identifier> <version>`. One not connected SHALL end its line with `, waits
-for a key`, else `, waits for a sign-in` when a link is kept, else `, not connected`; one whose server fails, with `,
-did not answer: <cause>`.
+`connectors_list` SHALL answer `No MCP server is connected.` when none is kept, else, by name, a line
+`<name> — <title>, <address>`, then `  <tool>: <state>` for every tool Duq offers of it, `asks` without a decision.
+The address of a package server is `runs beside Duq: <type> <identifier> <version>`. One not connected SHALL end its
+line with `, waits for a key`, else `, waits for a sign-in` when a link is kept, else `, not connected`; one whose
+server fails, with `, did not answer: <cause>`.
 
 #### Scenario: Pipeline: The list names every connector with its tools and states
 - **GIVEN** the connector `a` whose server lists `x`, `y` and `z`, `x` set to `free` and `y` to `off`, and the
@@ -99,39 +99,10 @@ did not answer: <cause>`.
 - **THEN** its text is one line that begins with `a — A, https://a.test/mcp, did not answer: `
 
 #### Scenario: Pipeline: The list names the package of a package server
-- **GIVEN** the connected connector `notes` titled `Notes`, of the npm package `@example/notes` `1.2.0`, with no tool
+- **GIVEN** the connected connector `notes` titled `Notes`, of the npm package `@example/notes` `1.2.0`, whose server
+  lists no tool
 - **WHEN** `connectors_list` is called
 - **THEN** its text is `notes — Notes, runs beside Duq: npm @example/notes 1.2.0`
-
-### Requirement: The port connectors.Store
-
-`connectors.Store` SHALL keep the connectors, their transport `streamable-http`, `sse`, or `stdio` for a package
-server, and nothing a server says of a tool. `Add`, `Get` and `SetSignIn` are as `connector-identified` left them.
-`Remove` deletes the connector given with the decisions about its tools and with the secrets kept for its identity,
-as one change; one that is gone is no error. `List` returns all by name, each with the owner's decisions about its
-tools by the tool's name, as one read.
-
-#### Scenario: Pipeline: The store of connectors keeps its contract in memory
-- **WHEN** the contract suite of `connectorstest` runs against the store in memory and the store of secrets it
-  offers
-- **THEN** every case passes: a connector added is returned with an identity and read back with it, not connected,
-  a taken name returns the first connector as it was, the list is by name with the decisions of each connector, a
-  removed connector is `ErrNotFound` by its name and its removal again is no error, a connector added under the
-  name of a removed one has another identity and no decision and is not removed by the removal of the first, a
-  connector added with a link is kept without it, a link set is returned and listed until it is set to none, a
-  second link set while one is held returns the first and leaves it held, a link set for a removed connector is
-  `ErrNotFound` and leaves the connector kept under its name without one, a connector marked connected is listed
-  connected with no link, a state set for names is listed for each, a state set again replaces the first, a
-  mark and a state set for a removed connector are `ErrNotFound` and leave the connector kept under its name as it
-  was, the two secrets of a kept connector each read their own value and deleting one leaves the other, a removed
-  connector leaves neither of its secrets and leaves a secret of another connector and one of no connector as they
-  were, and a secret put for a removed connector is `secrets.ErrNoConnector` and is not kept
-
-#### Scenario: Pipeline: The stores of connectors and of secrets keep their contracts on Postgres
-- **GIVEN** the tables as the migrations leave them
-- **WHEN** the contract suite of `connectorstest` runs against the adapters of Postgres of the two ports on one
-  database, and the contract suite of `secretstest` against the adapter of the store of secrets
-- **THEN** every case of both passes
 
 ### Requirement: The port connectors.Registry
 
@@ -145,27 +116,28 @@ package Duq connects SHALL be decided by the manager.
   remotes and a deleted one, and gets the deleted one
 - **THEN** the search returns the active entry with both remotes and their headers, and the get returns an error
 
-#### Scenario: Pipeline: The client of the registry keeps the packages of an entry
-- **WHEN** the client of `internal/connectors/registry` searches a registry that answers an active entry with no
-  remote and the packages npm `@example/notes` and `oci`
-- **THEN** the search returns the entry with both packages, each with its type, identifier, version, transport,
-  arguments and variables
-
 #### Scenario: Pipeline: The registry in memory and the client of the registry keep one contract
 - **WHEN** the suite of the port `Registry` of `connectorstest` runs against the registry in memory and against the
   client of `internal/connectors/registry` over a registry of the test
 - **THEN** every case passes for both: a search returns the entries whose name has the words, with their titles,
-  descriptions and remotes; a get returns the entry of a name; a get of a name the registry does not hold is an
+  descriptions, remotes and packages; a get returns the entry of a name; a get of a name the registry does not hold is an
   error; and a registry that fails is the error of both methods
 
+#### Scenario: Pipeline: The client of the registry keeps the packages of an entry
+- **WHEN** the client of `internal/connectors/registry` searches a registry that answers an active entry with no
+  remote, an npm package with an argument and a variable, and an `oci` package
+- **THEN** the search returns the entry with both packages, each with its type, identifier, version, transport,
+  arguments and variables
+
 ### Requirement: What external-connectors stores
+
 The capability SHALL store the connectors in `connectors` and the owner's decisions in `connector_tools`, which exist
 because both survive a restart; `connectors.id` is the identity a decision and a secret are of. It SHALL keep one
-secret per connector, `connector/<identity>`: the values the owner gave, by the header's or the variable's name.
-Nothing a server says of its tools SHALL be stored: the list is held in memory and read again after a restart.
+secret per connector, `connector/<identity>`. Nothing a server says of its tools SHALL be stored: the list is held in
+memory and read from the server again after a restart.
 
 #### Scenario: Pipeline: The store of connectors keeps its contract on Postgres
-- **GIVEN** the tables as the migrations leave them, the last being the one of `local-connectors`
+- **GIVEN** the tables as the migrations leave them, the last of these tables being `0009_connectors_package.sql`
   ```sql
   CREATE TABLE connectors (
       name         text        PRIMARY KEY,
@@ -176,8 +148,7 @@ Nothing a server says of its tools SHALL be stored: the list is held in memory a
       headers      json        NOT NULL,
       connected_at timestamptz,
       sign_in      text        NOT NULL DEFAULT '',
-      package      json,
-      env          json        NOT NULL DEFAULT '[]'
+      package      json
   );
 
   CREATE TABLE connector_tools (
@@ -195,15 +166,16 @@ Nothing a server says of its tools SHALL be stored: the list is held in memory a
 - **WHEN** the stack is started again
 - **THEN** `/connectors` lists `context7` with its tools `free`
 
-#### Scenario: Pipeline: A package and its variables are kept
-- **GIVEN** a connector with the package npm `@example/notes` `1.2.0`, the argument `serve` and the variable `A`
-- **WHEN** it is added to the store and read again
-- **THEN** it has the same package, argument and variable, the transport `stdio` and no address
+#### Scenario: Pipeline: A package is kept with its connector
+- **GIVEN** a connector of the transport `stdio` with the package npm `@example/notes` `1.2.0`, the argument `serve`
+  and the variable `NOTES_KEY`, and one with an address
+- **WHEN** both are added to the store, read again by name and listed
+- **THEN** the first has the same package and variable and no address, and the second has no package
 
 ### Requirement: The libraries of external-connectors
 
 The servers SHALL be spoken to by `github.com/modelcontextprotocol/go-sdk` (its sessions and its streamable HTTP,
-SSE and command transports), only in `internal/connectors/mcp`; the tables by `github.com/jackc/pgx/v5`, only in
+SSE and IO transports), only in `internal/connectors/mcp`; the tables by `github.com/jackc/pgx/v5`, only in
 `internal/connectors/postgres`; the arguments of a managing tool SHALL be checked by
 `github.com/google/jsonschema-go` through `internal/toolschema`. The client of the registry is written by hand on
 `net/http`: two `GET` requests of JSON.

@@ -191,12 +191,19 @@ linters:
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/tools$
-            # The wait for a runtime's exit that leaves the exit to be collected:
-            - golang.org/x/sys/unix$
+            - github.com/duq-ecosystem/duq/internal/child$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/process$
             - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        child:
+          list-mode: strict
+          files:
+            - "**/internal/child/*.go"
+          allow:
+            - $gostd
+            # The wait for a program's exit that leaves the exit to be collected:
+            - golang.org/x/sys/unix$
         credentials-store:
           list-mode: strict
           files:
@@ -515,6 +522,18 @@ linters:
             - golang.org/x/oauth2
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+        connectors-packages:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/packages/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/child$
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/packages/v1$
+            - google.golang.org/grpc
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/connectors/packages$
         connectors-hub:
           list-mode: strict
           files:
@@ -698,6 +717,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/connectors/hub$
             - github.com/duq-ecosystem/duq/internal/connectors/manager$
             - github.com/duq-ecosystem/duq/internal/connectors/mcp$
+            - github.com/duq-ecosystem/duq/internal/connectors/packages$
             - github.com/duq-ecosystem/duq/internal/connectors/postgres$
             - github.com/duq-ecosystem/duq/internal/connectors/registry$
             - github.com/duq-ecosystem/duq/internal/credentials/file$
@@ -709,6 +729,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/remote$
             - github.com/duq-ecosystem/duq/internal/environment$
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/packages/v1$
             - github.com/duq-ecosystem/duq/internal/identity$
             - github.com/duq-ecosystem/duq/internal/identity/postgres$
             - github.com/duq-ecosystem/duq/internal/install$
@@ -855,12 +876,14 @@ linters:
             - "!**/internal/channel/*.go"
             - "!**/internal/channel/registry/*.go"
             - "!**/internal/channel/telegram/*.go"
+            - "!**/internal/child/*.go"
             - "!**/internal/command/*.go"
             - "!**/internal/command/enginecommand/*.go"
             - "!**/internal/connectors/*.go"
             - "!**/internal/connectors/hub/*.go"
             - "!**/internal/connectors/manager/*.go"
             - "!**/internal/connectors/mcp/*.go"
+            - "!**/internal/connectors/packages/*.go"
             - "!**/internal/connectors/postgres/*.go"
             - "!**/internal/connectors/registry/*.go"
             - "!**/internal/credentials/file/*.go"
@@ -941,6 +964,12 @@ linters:
         only-connectors-mcp:
           files: ["!**/internal/connectors/mcp/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$, desc: *only}]
+        only-connectors-packages:
+          files: ["!**/internal/connectors/packages/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/packages$, desc: *only}]
+        only-child:
+          files: ["!**/internal/child/*", "!**/internal/engine/process/*", "!**/internal/connectors/packages/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/child$, desc: *only}]
         only-connectors-postgres:
           files: ["!**/internal/connectors/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/postgres$, desc: *only}]

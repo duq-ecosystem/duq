@@ -67,7 +67,7 @@ func serving(t *testing.T) *served {
 	listeners <- s.http
 	listeners <- s.nodes
 	s.open.listen = func(context.Context, string) (net.Listener, error) { return <-listeners, nil }
-	s.open.engineDial = func(context.Context, string) (net.Conn, error) { return nil, errors.New("no engine") }
+	s.open.serviceDial = func(context.Context, string) (net.Conn, error) { return nil, errors.New("no engine") }
 	inMemory := s.open.database
 	s.open.database = func(ctx context.Context, dsn, key string) (database, error) {
 		db, err := inMemory(ctx, dsn, key)
