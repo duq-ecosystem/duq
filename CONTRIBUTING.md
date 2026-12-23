@@ -37,21 +37,17 @@ pull request.
 
 ## Releases
 
-Duq is released in versions of four parts, `major.minor.patch.fix`; a higher part resets the lower parts to `0`:
+Duq is released in versions of four parts, `major.minor.patch.fix`. Nobody writes a version, its notes or a tag by
+hand: a commit says by the type in its subject whether it is released, and the pipeline does the rest. The template
+of a commit message, the types, the part of the version each raises and the note a released commit carries in its
+body are in the section "Commit messages" of `AGENTS.md`, the one place of that rule; the pipeline refuses a pull
+request with a commit that does not follow it.
 
-- `major` grows only on the project owner's word;
-- `minor` grows when a capability of `docs/capabilities.md` is delivered;
-- `patch` grows when an existing capability is improved and no capability is added;
-- `fix` grows for a release of bug fixes only, including an urgent fix of a broken installation.
-
-The file `internal/version/VERSION` is the one place of the version. A pull request that wants its work released
-writes the next version into it; when the pull request is merged and the pipeline of `master` is green, the pipeline
-releases that version. Nobody pushes a tag by hand.
-
-The same pull request writes the notes of the version, `internal/version/notes/<version>.md`: a few lines, in English,
-each one thing the person who talks to Duq can do now or notices, in that person's words, not what changed in the
-code. Duq tells its owner about them when it comes up on the version, and the GitHub release of the version shows
-them. A version without its notes fails the pipeline.
+After a released commit reaches `master`, the pipeline opens the pull request of its release, with the version
+raised in `internal/version/VERSION` and the commit's body as `internal/version/notes/<version>.md`, and merges it
+through the queue; its merge is tagged and published as the GitHub release. Duq tells its owner the notes when it
+comes up on the version. `major` rises only on the project owner's word, by a pull request that writes the version
+and its notes itself.
 
 ## Rules contributors most often trip on
 

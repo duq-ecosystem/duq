@@ -47,6 +47,13 @@ jobs:
         run: |
           echo "$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_PATH"
 
+      # Every commit of the pull request, or of the merge group, follows the template of commitlint.config.mjs.
+      - name: Commits
+        shell: in-environment {0}
+        env:
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: commitlint --from "$BASE" --to "$TIP"
+
       - name: Message contract
         shell: in-environment {0}
         run: |
@@ -202,3 +209,56 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           docker buildx imagetools create --tag "$PRODUCT:$version" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
           gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest
+
+  # A push to master of this repository opens the pull request of the next release, when a commit waits for one and
+  # no release pull request is open, and puts it into the merge queue: .github/ci/raise makes its commit, the version
+  # raised by the type of the first commit that waits and its notes from that commit's body. The push of its merge
+  # is released by the job release, and opens the release of the next commit that waits. The pull request is the
+  # project's GitHub App's, so that its merge group runs this pipeline.
+  raise:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: production
+    concurrency:
+      group: raise
+      cancel-in-progress: false
+    permissions: {}
+    steps:
+      - name: Token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Raise
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP: ${{ steps.app.outputs.app-slug }}
+        run: |
+          open=$(gh pr list --head release --state open --json number --jq length)
+          if [ "$open" -ne 0 ]; then
+            echo "the release pull request is open"
+            exit 0
+          fi
+          id=$(gh api "/users/$APP[bot]" --jq .id)
+          git config user.name "$APP[bot]"
+          git config user.email "$id+$APP[bot]@users.noreply.github.com"
+          version=$(.github/ci/raise)
+          if [ -z "$version" ]; then
+            echo "no commit waits for a release"
+            exit 0
+          fi
+          git push --force origin release
+          gh pr create --base master --head release --title "chore(release): $version" \
+            --body "The release $version, opened by the pipeline: the version raised and its notes, by .github/ci/raise."
+          gh pr merge release --auto --rebase
