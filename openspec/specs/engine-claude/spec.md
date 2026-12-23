@@ -283,6 +283,7 @@ starting the CLI. An exit of the CLI that is not 0 SHALL end `duq login` with th
 - **THEN** the command ends with `Duq is installed.`, and the owner's next message is answered
 
 ### Requirement: The Claude token is asked in Duq's field
+
 After the CLI's sign-in has exited with 0, `duq login` with the engine `claude` SHALL ask
 `Paste the token the Claude CLI printed above` in Duq's sign-in field, SHALL check the answer by one step of the CLI
 with it inside the field's check, and SHALL keep a token the check accepted in the file `credential` of the engine's
@@ -299,9 +300,9 @@ directory and nowhere else. The engine SHALL be signed in while a token is kept.
 
 #### Scenario: Pipeline: The token question keeps a token the CLI accepts
 - **GIVEN** the engine `claude` without a token and a CLI that answers a step with the token
-- **WHEN** the adapter's attempt is answered with the token
+- **WHEN** the adapter's question is answered with the token
 - **THEN** it asked `Paste the token the Claude CLI printed above`, made one step of the CLI with
-  `CLAUDE_CODE_OAUTH_TOKEN` set to the token inside the dialogue's check, and keeps the token
+  `CLAUDE_CODE_OAUTH_TOKEN` set to the token inside the question's check, and keeps the token
 
 #### Scenario: An abandoned Claude sign-in keeps nothing
 - **GIVEN** the install command on a terminal with the engine `claude` signed out
@@ -310,22 +311,26 @@ directory and nowhere else. The engine SHALL be signed in while a token is kept.
   `credential`
 
 ### Requirement: A refused Claude token is asked again
-A token the CLI refuses in the check (`authentication_failed`) SHALL end the attempt with the refusal
-`the Claude CLI refused the token`, keeping nothing, and SHALL be asked again (`signin-retry`) without running the
-CLI's sign-in again. Any other failure of the check SHALL end `duq login` with the status 1 and the error.
+
+A token the CLI refuses in the check (`authentication_failed`) SHALL be refused with
+`the Claude CLI refused the token` under Duq's field, which stays for the next answer (`signin-retry`), keeping
+nothing and without running the CLI's sign-in again. Each token SHALL be checked by a step of the CLI started for
+it. Any other failure of the check SHALL end `duq login` with the status 1 and the error.
 
 #### Scenario: A refused token is asked again
 - **GIVEN** the install command on a terminal with the engine `claude` signed out, after the CLI's sign-in
 - **WHEN** the owner pastes a token the CLI refuses into Duq's field
-- **THEN** the terminal shows `✗ the Claude CLI refused the token` and the field again, no screen of the CLI, and
-  the install command goes on once the token the CLI printed is pasted
+- **THEN** the terminal shows `the Claude CLI refused the token` under the field, which stays with the token, no
+  screen of the CLI, and the install command goes on once the token in the field is replaced by the one the CLI
+  printed
 
 #### Scenario: Pipeline: A refused token is shown and asked again without the CLI's sign-in
 - **GIVEN** the engine `claude` without a token and a CLI that refuses the first token with `authentication_failed`
   and accepts the second
-- **WHEN** `duq login`'s attempts run the adapter's attempt
-- **THEN** the first attempt ends with a refusal `the Claude CLI refused the token` and keeps nothing, and the second
-  keeps the second token
+- **WHEN** the adapter's question is answered with the first token, a part of a token or the code of the page, then
+  with the second
+- **THEN** the dialogue was shown the refusal `the Claude CLI refused the token`, nothing of the first token is
+  kept, the second is kept, and the CLI was started for one step with each token and for no sign-in
 
 ### Requirement: A token the CLI refuses in a step signs the Claude engine out
 A step the CLI refuses for its token SHALL fail with the signed-out error and SHALL remove the token.
@@ -337,8 +342,10 @@ A step the CLI refuses for its token SHALL fail with the signed-out error and SH
 - **AND** `duq login --status` exits with 3, and the volume `engine-data` holds no file `credential`
 
 ### Requirement: The Claude token is read whole
+
 The Claude adapter SHALL remove every white-space character from the answer to
-`Paste the token the Claude CLI printed above`, inner line breaks included, before it does anything else with it.
+`Paste the token the Claude CLI printed above`, inner line breaks included, before it does anything else with it, and
+SHALL judge nothing else of it: whether it is a token is the CLI's answer.
 
 #### Scenario: A token copied as two rows is accepted
 - **GIVEN** the install command in a terminal of 80 columns with the engine `claude` signed out, after the CLI's
@@ -354,45 +361,10 @@ The Claude adapter SHALL remove every white-space character from the answer to
 - **WHEN** the two rows of the token are pasted in bracketed paste with a line break between them, then Enter
 - **THEN** the one step of the CLI is given the whole token and the token is kept whole
 
-### Requirement: The Claude token's form is checked before the CLI is asked
-The Claude adapter SHALL refuse an answer that does not start with `sk-ant-oat01-` with
-`the token does not start with sk-ant-oat01-`, and one shorter than 80 characters with
-`the token is too short; paste the whole token`, before the CLI is asked. A refused answer SHALL keep nothing and
-SHALL be asked again (`signin-retry`).
-
-#### Scenario: A cut token is refused before the CLI is asked
-- **GIVEN** the install command with the engine `claude` signed out, after the CLI's sign-in
-- **WHEN** the owner pastes the first 60 characters of the token into Duq's field
-- **THEN** the terminal shows `✗ the token is too short; paste the whole token` at once, without
-  `Checking the answer`, and the field again; the volume `engine-data` holds no file `credential`
-
-#### Scenario: A token row as wide as the terminal is refused by the CLI and asked again
-- **GIVEN** the install command in a terminal of 80 columns with the engine `claude` signed out, after the CLI's
-  sign-in has printed the token over two rows
-- **WHEN** the owner pastes only the first row, 80 characters, into Duq's field
-- **THEN** the terminal shows `✗ the Claude CLI refused the token` and the field again, the volume `engine-data`
-  holds no file `credential`, and the command goes on once the whole token is pasted
-
-#### Scenario: An answer that is not a subscription token is refused before the CLI is asked
-- **GIVEN** the install command with the engine `claude` signed out, after the CLI's sign-in
-- **WHEN** the owner pastes the code of the sign-in page instead of the token into Duq's field
-- **THEN** the terminal shows `✗ the token does not start with sk-ant-oat01-` at once, without
-  `Checking the answer`, and the field again; the volume `engine-data` holds no file `credential`
-
-#### Scenario: Pipeline: A token pasted as two rows without bracketed paste is never kept cut
-- **GIVEN** the styled sign-in field and a CLI that refuses a token that is not whole and accepts the whole one
-- **WHEN** the rows of the token are typed with Enter after each, on a terminal narrower than 80 columns and on one
-  of 80 columns, then the whole token is pasted
-- **THEN** a first row shorter than 80 characters and every second row are refused by the rule without a step of the
-  CLI, a first row of 80 characters is refused by the CLI's step, and only the whole token is kept
-
-#### Scenario: Pipeline: The answer's white space is removed and its form checked
-- **GIVEN** the Claude adapter's attempt and a CLI that accepts the token
-- **WHEN** it is answered with the token broken by a space and a line break, with a token shorter than 80 characters,
-  and with an answer that does not start with `sk-ant-oat01-`
-- **THEN** the first is kept without its white space after one step of the CLI, and the other two end with the
-  refusals `the token is too short; paste the whole token` and `the token does not start with sk-ant-oat01-`
-  without a step of the CLI
+#### Scenario: Pipeline: The answer's white space is removed
+- **GIVEN** the Claude adapter's question and a CLI that accepts the token
+- **WHEN** it is answered with the token broken by spaces and a line break
+- **THEN** the one step of the CLI is given the token without white space, and that token is kept
 
 ### Requirement: The tests of the Claude adapter replay recordings of the CLI
 The files `internal/engine/claude/testdata/<case>.jsonl` SHALL hold what the Claude Code CLI wrote to its output when

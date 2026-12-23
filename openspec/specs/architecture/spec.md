@@ -1278,9 +1278,9 @@ the row and in the rule. The rule `application-tests` SHALL NOT exist.
 
 #### Scenario: Pipeline: The tests named in a row still import what the row names
 - **WHEN** the linter runs over the repository
-- **THEN** it is green with the tests of `internal/node` importing `internal/nodes/link`, the tests of
-  `internal/discovery` importing `internal/approval`, the tests of `internal/engine/native` importing
-  `internal/provision`, and the tests of `internal/install/screen` importing `internal/engine/adapter`
+- **THEN** it is green with the tests of `internal/node` importing `internal/nodes/link` and the tests of
+  `internal/discovery` importing `internal/approval`; the tests of `internal/engine/native` import no
+  `internal/provision`, and the tests of `internal/install/screen` no `internal/engine/adapter`
 
 ### Requirement: The session of a runtime is an opaque value of the engine port
 
@@ -1313,10 +1313,11 @@ only, which `internal/connectors/hub` implements over HTTP.
   each approval
 
 ### Requirement: The installer is an application with its ports
-
-`internal/install` SHALL import no adapter, no adapter registry, `os/exec` and `net/http`; it SHALL reach the
-terminal and Docker Compose through the ports `Screen` and `Stack` it declares. `cmd/duq` SHALL hold no use case of
-the installation: a channel's credential, a node's key and the sign-in loop are the package `internal/provision`.
+`internal/install` SHALL import no adapter, no adapter registry, `os/exec` and `net/http`; it SHALL reach the terminal
+and Docker Compose through the ports `Screen` and `Stack` it declares. `cmd/duq` SHALL hold no use case of the
+installation: a channel's credential, a node's key and the engine's sign-in are `internal/provision`. One mechanism,
+`Ask` of `Screen`, SHALL ask a question until its answer is accepted, for the installer and the engine's sign-in; no
+package SHALL loop over a question.
 
 #### Scenario: Pipeline: The installer may start no program
 
