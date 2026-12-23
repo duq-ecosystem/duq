@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
@@ -20,9 +19,7 @@ type ledger struct {
 	state
 }
 
-// load reads the journal at the start of the core and has check take every open turn, whose error is its own. A turn
-// that was running when the core stopped is run again in a new engine session: the runtime's session may hold its
-// message unanswered.
+// load reads the journal at the start of the core and has check take every open turn, whose error is its own.
 func (l *ledger) load(ctx context.Context, check func(*turn) error) error {
 	if err := l.refresh(ctx); err != nil {
 		return err
@@ -31,9 +28,6 @@ func (l *ledger) load(ctx context.Context, check func(*turn) error) error {
 		if err := check(t); err != nil {
 			return err
 		}
-	}
-	if slices.ContainsFunc(l.open, func(t *turn) bool { return t.started && !t.finished }) {
-		l.session = ""
 	}
 	return nil
 }
@@ -62,9 +56,12 @@ func (l *ledger) put(ctx context.Context, origin string, data inputData) error {
 }
 
 // start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one
-// append.
+// append. A turn that is started was running when its step was cut, by the stop of the core or of the engine's
+// service: it is taken again in a new engine session, as the runtime's session may hold its message unanswered.
 func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
-	if !t.started {
+	if t.started {
+		l.session = ""
+	} else {
 		records = append([]record{turnStarted.of(noData{})}, records...)
 	}
 	return l.append(ctx, t.seq, records...)

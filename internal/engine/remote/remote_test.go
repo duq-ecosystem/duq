@@ -257,20 +257,65 @@ func TestAStepWaitsForTheEndOfACancelledOne(t *testing.T) {
 	})
 }
 
-func TestUnavailableIsTheUnreachableEngine(t *testing.T) {
+// Pipeline: A step waits until the engine's service serves.
+func TestAStepWaitsUntilTheEnginesServiceServes(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		lis := serve(t, NewServer(enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+			return engine.Reply{Session: "served"}, nil
+		})))
+		refused := false
+		conn, err := grpc.NewClient("passthrough:///engine",
+			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+				if !refused {
+					refused = true
+					return nil, errors.New("connection refused")
+				}
+				return lis.DialContext(ctx)
+			}),
+			grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatalf("grpc.NewClient: %v", err)
+		}
+		c := NewClient(conn)
+
+		got, err := c.Step(t.Context(), engine.Request{})
+		if err != nil || got.Session != "served" || !refused {
+			t.Errorf("Step(req) = %+v, %v after a refused connection (%t); want the reply of the session served, nil", got, err, refused)
+		}
+		if err := c.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+}
+
+// Pipeline: The stop of the engine's service during a step cuts the step.
+func TestTheStopOfTheEnginesServiceDuringAStepCutsTheStep(t *testing.T) {
+	t.Parallel()
+	entered := make(chan struct{})
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	enginev2.RegisterEngineServiceServer(srv, NewServer(enginetest.New(nil)))
-	srv.Stop()
-	if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
-		t.Fatalf("Serve(lis) of a stopped server = %v; want %v", err, grpc.ErrServerStopped)
-	}
+	enginev2.RegisterEngineServiceServer(srv, NewServer(enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+		close(entered)
+		<-ctx.Done()
+		return engine.Reply{}, ctx.Err()
+	})))
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(lis) }()
 	c := NewClient(connect(t, lis))
+	result := make(chan error, 1)
+	go func() {
+		_, err := c.Step(t.Context(), engine.Request{})
+		result <- err
+	}()
 
-	_, err := c.Step(t.Context(), engine.Request{})
-	if !errors.Is(err, engine.ErrUnreachable) {
-		t.Errorf("Step(req) = %v; want %v", err, engine.ErrUnreachable)
+	<-entered
+	srv.Stop()
+	if err := <-result; !errors.Is(err, engine.ErrUnreachable) {
+		t.Errorf("Step(req) of a service stopped during it = %v; want %v", err, engine.ErrUnreachable)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("Serve: %v", err)
 	}
 }
 

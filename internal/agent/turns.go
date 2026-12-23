@@ -66,8 +66,9 @@ func (tr *turns) run(ctx context.Context, t *turn) error {
 // the turn, starts the turn, compacts its context until one request of the engine carries it, has the model answer it
 // in one call, and appends the events of its answer; a call that fails fails the turn, and a summary the journal
 // refuses is returned. While the calls run, a channel with drafts shows the turn's draft, whose id is the
-// turn's seq. A call cut short by the end of ctx leaves nothing in the journal: the next start of the core runs the
-// turn again.
+// turn's seq. A call cut short leaves nothing in the journal, and its turn is taken again from the journal: one the
+// end of ctx cut, by the next start of the core, and one the stop of the engine's service cut
+// (engine.ErrUnreachable), by the runner at once, whose next call waits until the service serves.
 func (tr *turns) step(ctx context.Context, t *turn) error {
 	var err error
 	switch t.input.Kind {
@@ -99,6 +100,10 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		records, failure = tr.answer(ctx, t, watch)
 	}
 	stopDrafts()
+	if errors.Is(failure, engine.ErrUnreachable) {
+		tr.log.Info("step cut by the stop of the engine's service", "request_id", t.origin)
+		return nil
+	}
 	if failure != nil {
 		return tr.ledger.append(ctx, t.seq, turnFinished.of(finishedData{Error: failure.Error()}))
 	}

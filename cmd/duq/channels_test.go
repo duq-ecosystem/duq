@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,9 +12,15 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/test/bufconn"
+
 	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/remote"
+	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -169,10 +176,25 @@ func TestPipelineAnAddedChannelItsPlatformRefusesStopsTheCore(t *testing.T) {
 	}
 }
 
+// answering is the engine that answers every step with one text.
+type answering string
+
+func (a answering) Step(context.Context, engine.Request) (engine.Reply, error) {
+	return engine.Reply{Message: engine.Message(false, "", string(a))}, nil
+}
+
+func (answering) Close() error { return nil }
+
 func TestPipelineTheCoreRunsAChannelItWasGivenByTheRegistryAlone(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := staged(t, []string{"one", "two"}, []string{"one", "two"}, []string{"one", "two"})
+		lis := bufconn.Listen(1 << 20)
+		srv := grpc.NewServer()
+		enginev2.RegisterEngineServiceServer(srv, remote.NewServer(answering("ok")))
+		go func() { _ = srv.Serve(lis) }() //nolint:errcheck // the test ends the server it started.
+		t.Cleanup(srv.Stop)
+		s.program.open.engineDial = func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }
 		stop := s.start(t)
 		one, two := s.channels["one"], s.channels["two"]
 		before, sent := len(one.Calls()), len(two.Calls())

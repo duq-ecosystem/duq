@@ -26,7 +26,8 @@ var (
 	ErrTimeout = errors.New("the model did not answer in time.")
 	// ErrNoUsage is the error of a step whose answer does not report its token counts.
 	ErrNoUsage = errors.New("the engine reported no usage.")
-	// ErrUnreachable is the error of a step on an engine the core cannot reach.
+	// ErrUnreachable is the error of a step cut because the engine went out of the core's reach while it ran, as when
+	// its service is stopped: no failure of the runtime, and the step is to be taken again.
 	ErrUnreachable = errors.New("the engine is not reachable.")
 )
 
