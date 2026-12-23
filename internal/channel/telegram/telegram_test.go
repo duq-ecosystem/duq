@@ -207,32 +207,49 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 	}
 }
 
-func TestACommandEntityThatDoesNotLieInsideTheTextEndsReceiveWithAnError(t *testing.T) {
+func TestPipelineAnEntityOutsideTheTextIsHandedOverAsPlainTextAndReceptionContinues(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		length int
 	}{
-		{name: "entity_longer_than_the_text", length: 7},
-		{name: "entity_of_no_length", length: 0},
+		{name: "length_9_for_text_of_2", length: 9},
+		{name: "length_0", length: 0},
+		{name: "length_-1", length: -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			message := privateMessage(7, sender, "/start", commandEntity(0, c.length))
-			want := "telegram message 4242/1: the bot_command entity of " + strconv.Itoa(c.length) +
-				" UTF-16 code units does not lie inside the text of 6"
-			r := receive(t, nil, nil, message)
-			if r.err == nil || r.err.Error() != want || len(r.accepted) != 0 {
-				t.Errorf("Receive returned %v and accept got %+v; want the error %q and no message", r.err, r.accepted, want)
+			odd := privateMessage(7, sender, "/a", commandEntity(0, c.length))
+			next := privateMessage(8, sender, "hello", nil)
+			r := receive(t, nil, nil, odd, next)
+			want := []channel.Inbound{
+				{ID: "4242/1", Sender: "4242", Address: "4242", Text: "/a"},
+				{ID: "4242/1", Sender: "4242", Address: "4242", Text: "hello"},
 			}
-			if len(r.calls) != 1 {
-				t.Errorf("Receive made the calls %+v; want one getUpdates: the update is not confirmed", r.calls)
+			if !errors.Is(r.err, context.Canceled) || !reflect.DeepEqual(r.accepted, want) {
+				t.Errorf("Receive returned %v and accept got %+v; want context.Canceled and %+v", r.err, r.accepted, want)
 			}
-			ch, rec := recording(t, updatesOf(t, message))
-			if _, err := ch.Paired(t.Context(), "K7PQ2MXA"); err == nil || err.Error() != want || len(rec.Calls()) != 1 {
-				t.Errorf("Paired returned %v after the calls %+v; want the error %q after one getUpdates", err, rec.Calls(), want)
+			wantLog := `"level":"ERROR","msg":"telegram entity outside its text","chat":4242,"message":1`
+			if !strings.Contains(r.logged, wantLog) {
+				t.Errorf("Receive logged %s; want %s", r.logged, wantLog)
+			}
+			if last := r.calls[len(r.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(9) {
+				t.Errorf("last getUpdates = %v; want offset 9", last)
 			}
 		})
+	}
+}
+
+func TestPipelineAnErrorOfAcceptStopsReceiveWithoutConfirmingTheUpdate(t *testing.T) {
+	t.Parallel()
+	acceptErr := errors.New("journal down")
+	msg := privateMessage(7, sender, "hello", nil)
+	r := receive(t, acceptErr, nil, msg)
+	if !errors.Is(r.err, acceptErr) {
+		t.Errorf("Receive returned %v; want %v", r.err, acceptErr)
+	}
+	if len(r.calls) != 1 {
+		t.Errorf("Receive made %d calls; want 1 getUpdates without advancing offset", len(r.calls))
 	}
 }
 

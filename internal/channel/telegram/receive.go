@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -76,6 +75,7 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 // take acts on one update: a private approval or choice callback query or a message in a private chat, with its text or
 // with an empty one, goes to accept with its sender, and every other update is ignored. A message is named by its chat
 // and its number, a press by its callback query, never by the update, whose identifier Telegram may give again.
+// accept is the one source of errors of take.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
 	if cq := u.CallbackQuery; cq != nil {
 		return c.takeCallback(ctx, u.UpdateID, cq, accept)
@@ -85,10 +85,7 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		c.log.Info("update ignored", "update_id", u.UpdateID)
 		return nil
 	}
-	name, words, err := command(m)
-	if err != nil {
-		return err
-	}
+	name, words := c.command(m)
 	return accept(ctx, channel.Inbound{
 		ID:      strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
 		Sender:  strconv.FormatInt(m.From.ID, 10),
@@ -136,20 +133,19 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 // command by a bot_command entity, and m begins with one when that entity is at offset 0
 // (https://core.telegram.org/bots/api#messageentity). The name is the entity's text, measured in UTF-16 code units,
 // after the slash and without the bot's username after an "@". A message without that entity begins with no command,
-// and its name and words are empty. An entity that does not lie inside the text is an error that names the message:
-// Telegram sends none.
-func command(m *telego.Message) (name string, words []string, err error) {
+// and its name and words are empty. An entity that does not lie inside the text marks no command and is logged.
+func (c *Channel) command(m *telego.Message) (name string, words []string) {
 	u := units(m.Text)
 	for _, e := range m.Entities {
 		if e.Type != telego.EntityTypeBotCommand || e.Offset != 0 {
 			continue
 		}
 		if e.Length < 1 || e.Length > len(u) {
-			return "", nil, fmt.Errorf("telegram message %d/%d: the bot_command entity of %d UTF-16 code units does not lie inside the text of %d",
-				m.Chat.ID, m.MessageID, e.Length, len(u))
+			c.log.Error("telegram entity outside its text", "chat", m.Chat.ID, "message", m.MessageID)
+			return "", nil
 		}
 		name, _, _ = strings.Cut(decode(u[1:e.Length]), "@")
-		return name, strings.Fields(decode(u[e.Length:])), nil
+		return name, strings.Fields(decode(u[e.Length:]))
 	}
-	return "", nil, nil
+	return "", nil
 }
