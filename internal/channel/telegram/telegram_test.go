@@ -193,8 +193,6 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 		{name: "slash_without_an_entity", text: "/notacommand"},
 		{name: "command_not_at_offset_0", text: "hi /start", entities: commandEntity(3, 6)},
 		{name: "plain_text", text: "hello"},
-		{name: "entity_longer_than_the_text", text: "/start", entities: commandEntity(0, 9)},
-		{name: "entity_of_no_length", text: "/start", entities: commandEntity(0, 0)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -204,6 +202,35 @@ func TestAMessageCarriesTheNameAndTheWordsOfItsCommand(t *testing.T) {
 			}
 			if got := r.accepted[0]; got.Text != c.text || got.Command != c.want || !slices.Equal(got.Words, c.words) {
 				t.Errorf("Receive gave accept the text %q with the command %q and the words %q; want %q with %q and %q", got.Text, got.Command, got.Words, c.text, c.want, c.words)
+			}
+		})
+	}
+}
+
+func TestACommandEntityThatDoesNotLieInsideTheTextEndsReceiveWithAnError(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		length int
+	}{
+		{name: "entity_longer_than_the_text", length: 7},
+		{name: "entity_of_no_length", length: 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			message := privateMessage(7, sender, "/start", commandEntity(0, c.length))
+			want := "telegram message 4242/1: the bot_command entity of " + strconv.Itoa(c.length) +
+				" UTF-16 code units does not lie inside the text of 6"
+			r := receive(t, nil, nil, message)
+			if r.err == nil || r.err.Error() != want || len(r.accepted) != 0 {
+				t.Errorf("Receive returned %v and accept got %+v; want the error %q and no message", r.err, r.accepted, want)
+			}
+			if len(r.calls) != 1 {
+				t.Errorf("Receive made the calls %+v; want one getUpdates: the update is not confirmed", r.calls)
+			}
+			ch, rec := recording(t, updatesOf(t, message))
+			if _, err := ch.Paired(t.Context(), "K7PQ2MXA"); err == nil || err.Error() != want || len(rec.Calls()) != 1 {
+				t.Errorf("Paired returned %v after the calls %+v; want the error %q after one getUpdates", err, rec.Calls(), want)
 			}
 		})
 	}
