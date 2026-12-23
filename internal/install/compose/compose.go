@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
@@ -50,9 +51,13 @@ var (
 	_ install.Machine = Machine{}
 )
 
-// Compose runs docker compose for the install directory with args.
-func (s Stack) Compose(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	return s.run(ctx, nil, stdout, stderr, nil, "docker", append([]string{"compose", "--project-directory", s.Dir}, args...)...)
+// Compose runs docker compose for the install directory with envFile (when non-empty) and args.
+func (s Stack) Compose(ctx context.Context, envFile string, args []string, stdout, stderr io.Writer) error {
+	cmd := []string{"compose", "--project-directory", s.Dir}
+	if envFile != "" {
+		cmd = append(cmd, "--env-file", filepath.Join(s.Dir, envFile))
+	}
+	return s.run(ctx, nil, stdout, stderr, nil, "docker", append(cmd, args...)...)
 }
 
 // InCore runs duq with args in a new container of the core's service.

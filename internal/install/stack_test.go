@@ -19,10 +19,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/install/screen"
 )
 
-// call is one command the installer ran on the stack: its kind, its arguments, its standard input when it was given
-// one, and whether it was a dialogue given a terminal.
+// call is one command the installer ran on the stack: its kind, its env file when it is a compose call, its arguments,
+// its standard input when it was given one, and whether it was a dialogue given a terminal.
 type call struct {
 	kind     string
+	envFile  string
 	args     string
 	stdin    string
 	terminal bool
@@ -45,9 +46,12 @@ type stack struct {
 	copyStderr string
 }
 
-func (s *stack) Compose(_ context.Context, args []string, stdout, _ io.Writer) error {
-	s.calls = append(s.calls, call{kind: "compose", args: strings.Join(args, " ")})
+func (s *stack) Compose(_ context.Context, envFile string, args []string, stdout, _ io.Writer) error {
+	s.calls = append(s.calls, call{kind: "compose", envFile: envFile, args: strings.Join(args, " ")})
 	if args[0] != "ls" {
+		if err := s.failed["compose "+envFile+" "+args[0]]; err != nil {
+			return err
+		}
 		return s.failed["compose "+args[0]]
 	}
 	for _, name := range s.projects {

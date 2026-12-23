@@ -8,12 +8,17 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command"
 )
 
-// command is the step of the turn t of a command of the core: it runs the command with the words of the input,
-// replying to the address it was called from, then starts and finishes the turn in one append. An error of the
-// command, whatever it is, is logged and told to the owner and is no failure of the turn; the error command returns is
-// the journal's. A command the core's stop cut short has ended ctx, in which the journal appends nothing: the next
-// start runs the command again, so its failure, or that of its reply, is then no outcome and is not logged.
+// command is the step of the turn t of a command of the core: it appends turn.started before running the command so a
+// restart knows it was begun, runs the command with the words of the input, replying to the address it was called
+// from, then appends any fault.noted and turn.finished. An error of the command, whatever it is, is logged and told to
+// the owner and is no failure of the turn; the error command returns is the journal's. A command the core's stop cut
+// short has ended ctx, in which the journal appends nothing: the next start runs the command again with Again true, so
+// its failure, or that of its reply, is then no outcome and is not logged.
 func (tr *turns) command(ctx context.Context, t *turn) error {
+	again := t.started
+	if err := tr.ledger.start(ctx, t); err != nil {
+		return err
+	}
 	name := t.input.Command
 	ch := tr.channels[t.input.Channel]
 	var records []record
@@ -26,7 +31,7 @@ func (tr *turns) command(ctx context.Context, t *turn) error {
 			}))
 		}
 	}
-	if err := tr.commands[name].Run(ctx, command.Call{ID: t.origin, Words: t.input.Words, Reply: replyTo}); err != nil && ctx.Err() == nil {
+	if err := tr.commands[name].Run(ctx, command.Call{ID: t.origin, Words: t.input.Words, Again: again, Reply: replyTo}); err != nil && ctx.Err() == nil {
 		tr.log.Error("command failed", "request_id", t.origin, "command", name, "error", err)
 		records = append(records, faultNoted.of(faultNotedData{
 			Action: "the command /" + name,
@@ -35,7 +40,7 @@ func (tr *turns) command(ctx context.Context, t *turn) error {
 		replyTo(ctx, command.Reply{Text: "/" + name + " failed: " + err.Error()})
 	}
 	records = append(records, turnFinished.of(finishedData{}))
-	return tr.ledger.start(ctx, t, records...)
+	return tr.ledger.append(ctx, t.seq, records...)
 }
 
 // reply sends r, a reply of the command name, to the address in ch: in a channel with choices, its text with its

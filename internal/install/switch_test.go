@@ -3,7 +3,10 @@ package install_test
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -39,15 +42,19 @@ func TestASwitchToAnEngineWithARuntimeWritesItsVariables(t *testing.T) {
 	if got := env(t, o.Dir); !maps.Equal(got, want) {
 		t.Errorf(".env after Switch is %v; want %v", got, want)
 	}
-	if len(s.calls) != 1 || s.calls[0].args != "up -d --wait --remove-orphans" {
-		t.Errorf("Switch ran %v; want the start of the stack alone", s.calls)
+	wantCalls := []call{{kind: "compose", envFile: ".env.next", args: "up -d --wait --remove-orphans"}}
+	if !slices.Equal(s.calls, wantCalls) {
+		t.Errorf("Switch ran %v; want %v", s.calls, wantCalls)
+	}
+	if _, err := os.Stat(filepath.Join(o.Dir, ".env.next")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat(.env.next) = %v; want not exist", err)
 	}
 }
 
 func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
-	o, _, err := switched(t, existing, provider, false)
+	o, s, err := switched(t, existing, provider, false)
 	if err != nil {
 		t.Fatalf("Switch(%q) = %v; want nil", provider, err)
 	}
@@ -56,36 +63,137 @@ func TestASwitchToAnEngineWithoutARuntimeWritesItsVariables(t *testing.T) {
 	if got := env(t, o.Dir); !maps.Equal(got, want) {
 		t.Errorf(".env after Switch is %v; want %v", got, want)
 	}
+	wantCalls := []call{
+		{kind: "compose", envFile: ".env.next", args: "--profile runtime rm --stop --force engine"},
+		{kind: "compose", envFile: ".env.next", args: "up -d --wait --remove-orphans"},
+	}
+	if !slices.Equal(s.calls, wantCalls) {
+		t.Errorf("Switch ran %v; want %v", s.calls, wantCalls)
+	}
 }
 
 func TestASwitchToTheEngineOfTheInstallationStartsTheStackAlone(t *testing.T) {
 	t.Parallel()
 	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
 	o, s, err := switched(t, existing, withRuntime, false)
-	if err != nil || len(s.calls) != 1 || s.calls[0].args != "up -d --wait --remove-orphans" {
-		t.Errorf("Switch to the engine of the installation = %v after %v; want nil after the start of the stack alone", err, s.calls)
+	wantCalls := []call{{kind: "compose", envFile: ".env", args: "up -d --wait --remove-orphans"}}
+	if err != nil || !slices.Equal(s.calls, wantCalls) {
+		t.Errorf("Switch to the engine of the installation = %v after %v; want nil after %v", err, s.calls, wantCalls)
 	}
 	if got := env(t, o.Dir); !maps.Equal(got, existing) {
 		t.Errorf(".env after Switch is %v; want it unchanged", got)
 	}
 }
 
-func TestASwitchWhoseStackDidNotStartGoesOnWhenItIsRunAgain(t *testing.T) {
+func TestASwitchToTheEngineOfTheInstallationReturnsItsStartError(t *testing.T) {
 	t.Parallel()
-	o, s := installer(t, installation(withRuntime), nil, "", io.Discard)
+	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
+	o, s := installer(t, existing, nil, "", io.Discard)
 	boom := errors.New("boom")
-	s.failed = map[string]error{"compose up": boom}
+	s.failed = map[string]error{"compose .env up": boom}
+	var out strings.Builder
+
+	err := install.Switch(t.Context(), install.SwitchOptions{
+		Dir: o.Dir, Out: &out, Err: io.Discard, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+	}, withRuntime)
+
+	if !errors.Is(err, boom) || out.String() != "" {
+		t.Errorf("Switch(%q) = %v and printed %q; want %v and nothing printed", withRuntime, err, out.String(), boom)
+	}
+}
+
+func TestASwitchFromAnUnknownEngineInEnvIsRefused(t *testing.T) {
+	t.Parallel()
+	_, _, err := switched(t, installation("gone"), provider, false)
+	if want := `unknown engine "gone": one of provider, vendor`; err == nil || err.Error() != want {
+		t.Errorf("Switch from unknown engine = %v; want %q", err, want)
+	}
+}
+
+func TestASwitchWhoseStackFailsToStartLeavesEnvUnchangedAndRestartsTheOldEngine(t *testing.T) {
+	t.Parallel()
+	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
+	o, s := installer(t, existing, nil, "", io.Discard)
+	boom := errors.New("boom")
+	s.failed = map[string]error{"compose .env.next up": boom}
 	for range 2 {
 		s.calls = nil
 		var out strings.Builder
 		err := install.Switch(t.Context(), install.SwitchOptions{
 			Dir: o.Dir, Out: &out, Err: io.Discard, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
 		}, provider)
-		started := slices.ContainsFunc(s.calls, func(c call) bool { return c.args == "up -d --wait --remove-orphans" })
-		if !errors.Is(err, boom) || !started || out.String() != "" {
-			t.Errorf("Switch(%q) = %v after %v and printed %q; want %v after the start of the stack, and nothing printed",
-				provider, err, s.calls, out.String(), boom)
+		wantCalls := []call{
+			{kind: "compose", envFile: ".env.next", args: "--profile runtime rm --stop --force engine"},
+			{kind: "compose", envFile: ".env.next", args: "up -d --wait --remove-orphans"},
+			{kind: "compose", envFile: ".env", args: "up -d --wait --remove-orphans"},
 		}
+		if !errors.Is(err, boom) || !slices.Equal(s.calls, wantCalls) || out.String() != "" {
+			t.Errorf("Switch(%q) = %v after %v and printed %q; want %v after %v and nothing printed",
+				provider, err, s.calls, out.String(), boom, wantCalls)
+		}
+		if got := env(t, o.Dir); !maps.Equal(got, existing) {
+			t.Errorf(".env after failed Switch is %v; want %v", got, existing)
+		}
+		if _, err := os.Stat(filepath.Join(o.Dir, ".env.next")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Stat(.env.next) after failed Switch = %v; want not exist", err)
+		}
+	}
+}
+
+func TestASwitchFromNoRuntimeToRuntimeRollsBackByRemovingEngineService(t *testing.T) {
+	t.Parallel()
+	existing := with(installation(provider), "DUQ_ENGINE_URL", providerURL)
+	o, s := installer(t, existing, nil, "", io.Discard)
+	if err := s.Run(t.Context(), nil, nil, nil, "sh", "-c", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.calls = nil
+	boom := errors.New("boom")
+	s.failed = map[string]error{"compose .env.next up": boom}
+	var out strings.Builder
+
+	err := install.Switch(t.Context(), install.SwitchOptions{
+		Dir: o.Dir, Out: &out, Err: io.Discard, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+	}, withRuntime)
+
+	wantCalls := []call{
+		{kind: "compose", envFile: ".env.next", args: "up -d --wait --remove-orphans"},
+		{kind: "compose", envFile: ".env", args: "--profile runtime rm --stop --force engine"},
+		{kind: "compose", envFile: ".env", args: "up -d --wait --remove-orphans"},
+	}
+	if !errors.Is(err, boom) || !slices.Equal(s.calls, wantCalls) || out.String() != "" {
+		t.Errorf("Switch(%q) = %v after %v and printed %q; want %v after %v and nothing printed",
+			withRuntime, err, s.calls, out.String(), boom, wantCalls)
+	}
+	if got := env(t, o.Dir); !maps.Equal(got, existing) {
+		t.Errorf(".env after failed Switch is %v; want %v", got, existing)
+	}
+}
+
+func TestARollbackStartErrorIsJoinedToTheFirstError(t *testing.T) {
+	t.Parallel()
+	existing := with(installation(withRuntime), "DUQ_ENGINE_RUNTIME", "/opt/vendor", "COMPOSE_PROFILES", "runtime")
+	o, s := installer(t, existing, nil, "", io.Discard)
+	boom, rollback := errors.New("boom"), errors.New("rollback")
+	s.failed = map[string]error{
+		"compose .env.next up": boom,
+		"compose .env up":      rollback,
+	}
+	var out strings.Builder
+
+	err := install.Switch(t.Context(), install.SwitchOptions{
+		Dir: o.Dir, Out: &out, Err: io.Discard, Home: o.Home, Stack: o.Stack, Engines: o.Engines,
+	}, provider)
+
+	if !errors.Is(err, boom) || !errors.Is(err, rollback) || out.String() != "" {
+		t.Errorf("Switch(%q) = %v and printed %q; want joined %v and %v and nothing printed",
+			provider, err, out.String(), boom, rollback)
+	}
+	if got := env(t, o.Dir); !maps.Equal(got, existing) {
+		t.Errorf(".env after failed rollback is %v; want %v", got, existing)
+	}
+	if _, err := os.Stat(filepath.Join(o.Dir, ".env.next")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat(.env.next) after failed rollback = %v; want not exist", err)
 	}
 }
 

@@ -91,7 +91,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	err = o.Screen.Step(ctx, "Starting Duq", func(ctx context.Context, stdout, stderr io.Writer) error {
-		return start(ctx, o.Stack, cfg.engine, stdout, stderr)
+		return start(ctx, o.Stack, envFile, cfg.engine, stdout, stderr)
 	})
 	if err != nil {
 		return err

@@ -81,13 +81,19 @@ func (l *ledger) wakeForFailure(ctx context.Context, p place) (bool, error) {
 }
 
 // start appends the turn.started of the turn t when it is not started, followed by the events of the turn, in one
-// append. A turn that is started was running when its step was cut, by the stop of the core or of the engine's
-// service: it is taken again in a new engine session, as the runtime's session may hold its message unanswered.
+// append. A turn that calls the engine and is already started was running when its step was cut, by the stop of the
+// core or of the engine's service: it is taken again in a new engine session, as the runtime's session may hold its
+// message unanswered. A command calls no engine and keeps the session.
 func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	if t.started {
-		l.session = ""
+		if t.input.Kind != kindCommand {
+			l.session = ""
+		}
 	} else {
 		records = append([]record{turnStarted.of(noData{})}, records...)
+	}
+	if len(records) == 0 {
+		return nil
 	}
 	return l.append(ctx, t.seq, records...)
 }

@@ -171,7 +171,7 @@ func closedOutside(t *testing.T) outside {
 // list of the projects, and any other call of it ends the test.
 type projectless struct{ install.Stack }
 
-func (projectless) Compose(context.Context, []string, io.Writer, io.Writer) error { return nil }
+func (projectless) Compose(context.Context, string, []string, io.Writer, io.Writer) error { return nil }
 
 // unreachableTransport is an HTTP transport through which no request reaches a server.
 type unreachableTransport struct{}

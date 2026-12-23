@@ -14,10 +14,12 @@ import (
 // CoreService is the service of the stack that runs the core.
 const CoreService = "duq"
 
-// The service of the stack that runs a vendor's runtime, and the profile of the stack that holds it.
+// The service of the stack that runs a vendor's runtime, the profile of the stack that holds it, and the env files.
 const (
 	runtimeService = "engine"
 	runtimeProfile = "runtime"
+	envFile        = ".env"
+	nextEnvFile    = ".env.next"
 )
 
 // engineService returns the service of the stack that runs the engine of adapter: the runtime's for an adapter with a
@@ -29,16 +31,16 @@ func engineService(adapter engineadapter.Adapter) string {
 	return CoreService
 }
 
-// start starts the stack of the installation on the engine of adapter. For an engine without a runtime it first
-// removes the runtime's service, which Docker Compose leaves running once its profile is not active.
-func start(ctx context.Context, stack Stack, adapter engineadapter.Adapter, stdout, stderr io.Writer) error {
+// start starts the stack of the installation on the engine of adapter from envFile. For an engine without a runtime it
+// first removes the runtime's service, which Docker Compose leaves running once its profile is not active.
+func start(ctx context.Context, stack Stack, envFile string, adapter engineadapter.Adapter, stdout, stderr io.Writer) error {
 	if !adapter.Runtime {
-		err := stack.Compose(ctx, []string{"--profile", runtimeProfile, "rm", "--stop", "--force", runtimeService}, stdout, stderr)
+		err := stack.Compose(ctx, envFile, []string{"--profile", runtimeProfile, "rm", "--stop", "--force", runtimeService}, stdout, stderr)
 		if err != nil {
 			return err
 		}
 	}
-	return stack.Compose(ctx, []string{"up", "-d", "--wait", "--remove-orphans"}, stdout, stderr)
+	return stack.Compose(ctx, envFile, []string{"up", "-d", "--wait", "--remove-orphans"}, stdout, stderr)
 }
 
 // channelInstall returns the installation of the channel adapter of channels named name; an unknown name and a channel

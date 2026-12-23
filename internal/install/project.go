@@ -17,7 +17,7 @@ const keyProjectName = "COMPOSE_PROJECT_NAME"
 func refuseTakenProject(ctx context.Context, o Options, name string) error {
 	return o.Screen.Step(ctx, "Compose project", func(ctx context.Context, _, stderr io.Writer) error {
 		var projects bytes.Buffer
-		if err := o.Stack.Compose(ctx, []string{"ls", "--all", "--quiet"}, &projects, stderr); err != nil {
+		if err := o.Stack.Compose(ctx, "", []string{"ls", "--all", "--quiet"}, &projects, stderr); err != nil {
 			return err
 		}
 		if slices.Contains(strings.Fields(projects.String()), name) {
