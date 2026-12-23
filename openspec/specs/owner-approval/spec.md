@@ -202,15 +202,19 @@ wraps the tools' provider in the gate once.
 
 ### Requirement: The package internal/approval
 `internal/approval` SHALL import the standard library and `internal/tools` only, and SHALL be imported only by
-`cmd/duq`, which builds the gate, by `internal/agent`, which holds it, and by the tests of `internal/discovery`,
-which run the discovery over it. It offers `NewGate`, which wraps a provider, `ForTurn` and `ExecuteApproved`, and
-holds no state between steps. It SHALL call `panic` nowhere: `ForTurn` does not check its argument, its one caller
-gives it.
+`cmd/duq`, `internal/agent`, and the tests of `internal/discovery`. `NewGate` SHALL wrap a `tools.Source`; `ForTurn`
+SHALL return a `tools.Source` whose `List`, `Held`, and `Read` tools all pass through the gate; `ExecuteApproved`
+SHALL resolve the tool through the single lookup on the source's groups.
 
 #### Scenario: Pipeline: The import rules of the gate hold
 - **WHEN** `golangci-lint run` runs in the pipeline
 - **THEN** it passes, and a non-test file of `internal/approval` that imports another package of this module than
   `internal/tools`, or that calls `panic`, fails it
+
+#### Scenario: Pipeline: An approved call of an unread group reads only that group
+- **GIVEN** a gate wrapping a source with unread groups `a` and `b`
+- **WHEN** `ExecuteApproved` runs `a_x`
+- **THEN** only group `a` is read, `a_x` runs, and group `b` is not read
 
 ### Requirement: What owner-approval stores
 The capability SHALL store five events in the table `events`, which `telegram-text-turn` states, and no
@@ -284,19 +288,18 @@ outcome was not recorded: the action may have run or not. It was not run again.`
 - **THEN** the engine's call holds the `interrupted` notice of that turn before the owner's message
 
 ### Requirement: A card whose buttons cannot be removed is still closed
-When the removal of a card's buttons fails, for a press or for the owner's next message, the core SHALL log the
-error `approval card not closed` and append `approval.decided` as if the buttons were removed: the decision is a
-fact of the journal, and a press on a decided approval runs nothing. A card the owner deleted is such a card.
-
-A removal that fails once the core stops SHALL NOT be logged: nothing is appended, and the core that starts closes
-the card.
+When removing a card's buttons fails while the core runs, the core SHALL log `approval card not closed`, append
+`fault.noted` (`the removal of the buttons of the card of <tool>`) and `approval.decided` in one `Append`, and keep
+running. A removal cut short by the core's stop SHALL NOT be logged or noted.
 
 #### Scenario: Pipeline: A card that cannot be edited is closed by the owner's next message
-- **GIVEN** an agent with an open shown approval `1-1`, and a channel whose `ResolveApproval` fails with the error
-  `E`
-- **WHEN** the owner sends a text
+- **GIVEN** an agent with an open shown approval `1-1` for `delete_note`, and a channel whose `ResolveApproval` fails
+  with the error `E`
+- **WHEN** the owner sends a text `hello`
 - **THEN** `Run` has not returned, the log holds one error `approval card not closed` with `E`, the journal holds
-  `approval.decided` with the status `unanswered`, and the owner is sent the model's answer
+  `fault.noted` (`the removal of the buttons of the card of delete_note`) and `approval.decided` (`unanswered`), the
+  engine call for `hello` holds `[failed: the removal of the buttons of the card of delete_note: "E"]`, and no extra
+  failure turn starts
 
 #### Scenario: A card the owner deleted is closed by the next message
 - **GIVEN** the production installation with a card shown to the owner and not answered
@@ -314,20 +317,18 @@ the card.
   the owner is sent the model's answer
 
 ### Requirement: A card that cannot be shown closes its approval
-When the send of a card fails while the core runs, the core SHALL log the error `approval card not shown` and
-append `approval.decided` with the status `unshown` and the error's text; the tool does not run. The next model
-call SHALL carry, in the engine session of the latest `model.replied`, the user message `[unshown approval for
-<tool> (<arguments>): the confirmation prompt could not be shown to the owner: "<error>"; the action did not run]`,
-the error's text in Go's quoted form.
+When sending a card fails while the core runs, the core SHALL log `approval card not shown` and append
+`approval.decided` (`status: unshown`, `error`). The next model call SHALL carry `[unshown approval for <tool>
+(<arguments>): the confirmation prompt could not be shown to the owner: "<error>"; the action did not run]` in the
+latest `model.replied` session. If no turn is open after it, a failure turn SHALL start.
 
 #### Scenario: Pipeline: A card that cannot be sent is closed as unshown and told to the model
 - **GIVEN** an agent whose model calls `delete_note` (`Consequences` true) with `{"path":"old.md"}` in a reply that
-  names the session `s1`, and a channel whose `SendApproval` fails with the error `E`
-- **WHEN** the owner sends `one` and then `two`
+  names the session `s1`, and a channel whose `SendApproval` fails once with the error `E`
+- **WHEN** the owner sends `one`
 - **THEN** `Run` has not returned, `delete_note` is called zero times, the journal holds `approval.decided` with
-  `{"id":"1-1","status":"unshown","error":"E"}` and no `approval.shown`, and the engine's call for `two` names the
-  session `s1` and holds
-  `[unshown approval for delete_note ({"path":"old.md"}): the confirmation prompt could not be shown to the owner: "E"; the action did not run]`
+  `{"id":"1-1","status":"unshown","error":"E"}` and no `approval.shown`, and the engine is called again with the
+  session `s1` and `[unshown approval for delete_note ({"path":"old.md"}): the confirmation prompt could not be shown to the owner: "E"; the action did not run]`
 
 ### Requirement: An approved call passes the gate by the path of every call
 `ExecuteApproved` SHALL run an approved call by the code a model's call passes: the gate's view of the provider's
