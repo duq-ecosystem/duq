@@ -69,3 +69,53 @@ func TestACodeBlockWhoseOpeningLineFillsAMessageIsCutIntoPartsWithinTheLimit(t *
 		}
 	}
 }
+
+func TestAFencedCodeBlockIsReadByTheRuleOfCommonMark(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, text, want string }{
+		{name: "a_fence_of_tildes", text: "~~~go\nx\ny\n~~~\nafter\nmore", want: "~~~go\nx\ny\n~~~\nafter  \nmore"},
+		{name: "a_fence_of_four_backticks_that_holds_one_of_three", text: "````\n```\nx\ny\n```\n````\nafter\nmore", want: "````\n```\nx\ny\n```\n````\nafter  \nmore"},
+		{name: "a_fence_indented_by_three_spaces", text: "1. Run:\n   ```sh\n   a\n   b\n   ```\nafter\nmore", want: "1. Run:  \n   ```sh\n   a\n   b\n   ```\nafter  \nmore"},
+		{name: "a_fence_with_words_after_it_does_not_close", text: "```\n```go\nx\ny\n```\nafter\nmore", want: "```\n```go\nx\ny\n```\nafter  \nmore"},
+		{name: "a_fence_of_the_other_character_does_not_close", text: "~~~\n```\nx\ny\n~~~\nafter\nmore", want: "~~~\n```\nx\ny\n~~~\nafter  \nmore"},
+		{name: "a_shorter_fence_does_not_close", text: "~~~~\n~~~\nx\ny\n~~~~\nafter\nmore", want: "~~~~\n~~~\nx\ny\n~~~~\nafter  \nmore"},
+		{name: "a_closing_fence_followed_by_spaces", text: "```\nx\ny\n```  \nafter\nmore", want: "```\nx\ny\n```  \nafter  \nmore"},
+		{name: "four_spaces_before_backticks_are_no_fence", text: "    ```\nx\ny", want: "    ```  \nx  \ny"},
+		{name: "backticks_with_a_backtick_after_them_are_no_fence", text: "``` a`b\nx\ny", want: "``` a`b  \nx  \ny"},
+		{name: "two_tildes_are_no_fence", text: "~~gone~~\nx\ny", want: "~~gone~~  \nx  \ny"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := sent(t, c.text); len(got) != 1 || got[0] != c.want {
+				t.Errorf("Send(%q) sent the messages %q; want one, %q", c.text, got, c.want)
+			}
+		})
+	}
+}
+
+func TestACodeBlockCutByASplitIsClosedAndOpenedAgainByItsOwnFence(t *testing.T) {
+	t.Parallel()
+	code := strings.TrimSuffix(strings.Repeat(line+"\n", 40), "\n")
+	for _, fence := range []string{"~~~", "````", "~~~~~"} {
+		want := []string{
+			fence + "go\n" + strings.Repeat(line+"\n", 32) + fence,
+			fence + "go\n" + strings.Repeat(line+"\n", 7) + line + "\n" + fence,
+		}
+		if got := sent(t, fence+"go\n"+code+"\n"+fence); !reflect.DeepEqual(got, want) {
+			t.Errorf("Send of a code block of forty lines fenced by %s posted %d messages; want two code blocks of 32 and 8 lines, each fenced by %s",
+				fence, len(got), fence)
+		}
+	}
+}
+
+func TestACodeBlockOfAnyFenceIsCutIntoPartsWithinTheLimit(t *testing.T) {
+	t.Parallel()
+	for _, run := range []int{3, 100, richLimit / 4, richLimit/4 + 1, richLimit / 2, richLimit} {
+		fence := strings.Repeat("`", run)
+		for i, part := range sent(t, "```\n"+strings.Repeat(line+"\n", 31)+"```\n"+fence+"\n"+strings.Repeat(line+"\n", 40)+fence) {
+			if n := len(units(part)); n > richLimit {
+				t.Errorf("Send of a code block fenced by %d backticks posted the message %d of %d units; want at most %d", run, i, n, richLimit)
+			}
+		}
+	}
+}
