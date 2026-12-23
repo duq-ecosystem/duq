@@ -32,8 +32,17 @@ func NewClient(conn *grpc.ClientConn) *Client {
 }
 
 // Step gives the served engine the context and returns its next message. A call that gRPC finds Unavailable fails
-// with engine.ErrUnreachable.
+// with engine.ErrUnreachable, and a step that fails once ctx has ended with the error of ctx (engine.Stopped).
 func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	reply, err := c.run(ctx, req)
+	if err != nil {
+		return engine.Reply{}, engine.Stopped(ctx, err)
+	}
+	return reply, nil
+}
+
+// run runs the step on the served engine.
+func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	var protoTools []*enginev2.Tool
 	if req.Tools != nil {
 		list, err := req.Tools.List(ctx)
@@ -48,7 +57,7 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	if err != nil {
 		return engine.Reply{}, reached(err)
 	}
-	if err := sendRequest(ctx, stream, &enginev2.RunRequest{
+	if err := sendRequest(stream, &enginev2.RunRequest{
 		Event: &enginev2.RunRequest_Start{Start: &enginev2.RunStart{
 			System:   req.System,
 			Summary:  req.Summary,
@@ -62,17 +71,11 @@ func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	return receiveRun(ctx, stream, req)
 }
 
-func sendRequest(
-	ctx context.Context,
-	stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse],
-	r *enginev2.RunRequest,
-) error {
+// sendRequest sends r; the end of the stream is no error of the send, as the next receive returns what ended it.
+func sendRequest(stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse], r *enginev2.RunRequest) error {
 	err := stream.Send(r)
 	if err == nil || errors.Is(err, io.EOF) {
 		return nil
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
 	}
 	return reached(err)
 }
@@ -85,9 +88,6 @@ func receiveRun(
 	for {
 		resp, err := stream.Recv()
 		if err != nil {
-			if ctx.Err() != nil {
-				return engine.Reply{}, ctx.Err()
-			}
 			return engine.Reply{}, reached(err)
 		}
 		switch event := resp.GetEvent().(type) {
@@ -127,7 +127,7 @@ func runToolCall(
 	if err != nil {
 		return err
 	}
-	return sendRequest(ctx, stream, &enginev2.RunRequest{Event: &enginev2.RunRequest_ToolResult{
+	return sendRequest(stream, &enginev2.RunRequest{Event: &enginev2.RunRequest_ToolResult{
 		ToolResult: &enginev2.ToolResult{Id: tc.GetId(), Content: res.Content, IsError: res.IsError},
 	}})
 }

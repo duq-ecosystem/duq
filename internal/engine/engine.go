@@ -76,10 +76,20 @@ func Message(thought bool, reasoning, text string, toolParts ...dialog.Part) dia
 	return m
 }
 
+// Stopped returns the error of a step that failed with failed: the error of ctx when ctx has ended, and failed
+// otherwise. It is the one place that tells a step its caller stopped from a step that failed.
+func Stopped(ctx context.Context, failed error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return failed
+}
+
 // Engine gives the model a context and returns its next message. The caller never runs two calls at once, and none
 // after Close.
 type Engine interface {
-	// Step gives the model the context and returns its next message.
+	// Step gives the model the context and returns its next message. A step that fails once ctx has ended returns
+	// the error of ctx, as Stopped tells it: by that error its caller knows the step it stopped from one that failed.
 	Step(ctx context.Context, req Request) (Reply, error)
 	// Close stops what the engine holds: its runtime, or its connection.
 	Close() error
