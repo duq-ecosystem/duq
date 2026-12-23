@@ -9,7 +9,7 @@ import (
 )
 
 // An empty answer still fails the turn.
-// Engine reports an answer without text.
+// Pipeline: Engine reports an answer without text.
 // Tool permission is rejected.
 func TestAnAnswerWithoutTextFailsItsTurnAndTheNextMessageIsAnswered(t *testing.T) {
 	t.Parallel()

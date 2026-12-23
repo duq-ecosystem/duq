@@ -45,6 +45,9 @@ func tables(t *testing.T, pool *pgxpool.Pool) []string {
 	return column[string](t, pool, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
 }
 
+// Pipeline: The migrations create the table events.
+// Pipeline: A migrated database names the migrations it has.
+// Pipeline: The migrations apply once.
 func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)

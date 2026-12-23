@@ -18,6 +18,7 @@ func notesOf(versions ...string) fstest.MapFS {
 // note is the note of the version v that notesOf holds.
 func note(v string) Note { return Note{Version: v, Text: "note " + v} }
 
+// Pipeline: The notes since a version are the newer ones, oldest first.
 func TestTheNotesAfterTheLastGreetedVersionUpToTheCurrentAreGivenInOrder(t *testing.T) {
 	t.Parallel()
 	all := notesOf("1.2.0.0", "1.0.0.0", "1.10.0.0", "1.1.0.0", "1.3.0.0")
@@ -46,6 +47,7 @@ func TestTheNotesAfterTheLastGreetedVersionUpToTheCurrentAreGivenInOrder(t *test
 	}
 }
 
+// Pipeline: A version of three parts fails the tests.
 func TestAVersionOfAWrongFormOrWithoutNotesIsAnError(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

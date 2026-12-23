@@ -258,6 +258,8 @@ func seenLast(t *testing.T, eng *enginetest.Engine, n int) []string {
 
 // Pipeline: The agent is not built without a required part.
 // Pipeline: An agent without the name of its engine is refused.
+// Pipeline: The agent is not built without its gate.
+// Pipeline: The application is not built without the wrapping of a turn's tools.
 func TestNewRefusesAnAbsentPart(t *testing.T) {
 	t.Parallel()
 	for name, absent := range map[string]func(*Parts){

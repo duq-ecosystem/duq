@@ -4,6 +4,9 @@ import (
 	"testing"
 )
 
+// Pipeline: A table that misses an adapter stops the core.
+// Pipeline: A table that lacks a model of an adapter is refused.
+// Pipeline: A table that names an adapter nobody registered is refused.
 func TestATableThatMissesAnAdapterStopsTheCore(t *testing.T) {
 	t.Parallel()
 	full := map[string]string{"first": "model-a", "second": "model-b"}

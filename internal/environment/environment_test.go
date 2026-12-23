@@ -37,6 +37,7 @@ func TestParseReadsTheVariablesOfTheStructAndOfTheStructsItEmbeds(t *testing.T) 
 	}
 }
 
+// Pipeline: A configuration error names its variable as before.
 func TestParseNamesAVariableThatDoesNotParse(t *testing.T) {
 	t.Parallel()
 	var cfg exported
@@ -59,6 +60,7 @@ func TestParseNamesAMissingVariable(t *testing.T) {
 	}
 }
 
+// Pipeline: Every failed variable is named in one error.
 func TestParseNamesEveryVariableThatDoesNotParse(t *testing.T) {
 	t.Parallel()
 	var cfg struct {

@@ -101,6 +101,7 @@ func TestAKillAtTheRuntimesExitFindsTheRuntimeOrNothing(t *testing.T) {
 	}
 }
 
+// Pipeline: A closed process logs nothing later.
 // Pipeline: Stop returns though a child holds standard error: the child is gone, and every line the runtime wrote is
 // logged and nothing after it.
 func TestStopReturnsThoughAChildHoldsStandardError(t *testing.T) {
@@ -163,6 +164,7 @@ func TestTheLastLineOfARuntimeThatExitedIsLogged(t *testing.T) {
 	}
 }
 
+// Pipeline: A runtime's standard error is logged by lines as before.
 // Pipeline: A long line of standard error is read whole.
 func TestALongLineOfStandardErrorIsReadWhole(t *testing.T) {
 	t.Parallel()

@@ -31,6 +31,7 @@ func newSecrets(t *testing.T, pool *pgxpool.Pool) *secretspg.Store {
 	return secretspg.New(pool, sealer(t))
 }
 
+// Pipeline: The secrets' contract holds for the double and for Postgres.
 func TestTheSecretsInPostgresKeepTheContract(t *testing.T) {
 	t.Parallel()
 	secretstest.Contract(t, func(t *testing.T) secrets.Store {

@@ -33,7 +33,7 @@ linters:
     - nilerr
     - nilnil
     - unparam
-    - thelper
+    - thelper # Pipeline: No assertion helper is left
     - tparallel
     - paralleltest
     - copyloopvar
@@ -58,21 +58,26 @@ linters:
     forbidigo:
       analyze-types: true
       forbid:
+        # Pipeline: A unit test waits by the fake clock
         - pattern: ^time\.(Sleep|Tick|NewTicker|After|NewTimer|AfterFunc)$
         - pattern: ^fmt\.Print(f|ln)?$
         - pattern: ^print(ln)?$
         - pattern: ^log\.
         - pattern: ^os\.Exit$
+        # Pipeline: The linter refuses a panic outside main
         - pattern: ^panic$
           msg: code outside main returns an error
         - pattern: ^testing\.Short$
         - pattern: ^testing\.(T|B|F|TB)\.Skip(f|Now)?$
+        # Pipeline: The installer reads no environment of its own
         - pattern: ^os\.(Environ|Getenv|LookupEnv)$
           msg: a program reads the environment in its main.go and gives it as a value
         - pattern: ^http\.(DefaultTransport|DefaultClient)$
           msg: a program builds the real HTTP transport in its outside.go and gives it as a value
+        # Pipeline: A connection opened outside outside.go fails the linter
         - pattern: ^(net\.(Dial|DialIP|DialTCP|DialTimeout|DialUDP|DialUnix|Dialer|Listen|ListenConfig|ListenIP|ListenMulticastUDP|ListenPacket|ListenTCP|ListenUDP|ListenUnix|ListenUnixgram|FileConn|FileListener|FilePacketConn|Resolver|DefaultResolver|LookupAddr|LookupCNAME|LookupHost|LookupIP|LookupMX|LookupNS|LookupNetIP|LookupPort|LookupSRV|LookupTXT)|tls\.(Dial|DialWithDialer|Dialer|Listen)|http\.(Transport|Get|Head|Post|PostForm|ListenAndServe|ListenAndServeTLS|Server\.ListenAndServe|Server\.ListenAndServeTLS)|httptest\.(NewServer|NewTLSServer|NewUnstartedServer)|grpc\.(NewClient|Dial|DialContext)|pgxpool\.(New|NewWithConfig)|pgx\.(Connect|ConnectConfig)|smtp\.(Dial|SendMail)|rpc\.(Dial|DialHTTP|DialHTTPPath)|jsonrpc\.Dial|syscall\.(Socket|Connect))$
           msg: a program opens a connection or a listener in its outside.go alone and gives it as a value
+        # Pipeline: A unit test that listens, dials or opens a database fails the linter
         - pattern: ^net\.(Listen|ListenPacket|ListenTCP|ListenUDP|ListenMulticastUDP|ListenUnix|ListenUnixgram|ListenIP|Dial|DialTimeout|DialTCP|DialUDP|DialUnix|DialIP|FileListener|FileConn|FilePacketConn|ListenConfig\.(Listen|ListenPacket)|Dialer\.(Dial|DialContext))$
           msg: a unit test opens no listener and no connection (A-14)
         - pattern: ^http\.(ListenAndServe|ListenAndServeTLS|Server\.(ListenAndServe|ListenAndServeTLS))$
@@ -81,6 +86,8 @@ linters:
           msg: a unit test opens no listener and no connection (A-14)
     depguard:
       rules:
+        # Pipeline: The linter holds the imports of the packages of architecture
+        # Pipeline: The linter holds the imports of the packages of foundation
         standard-library:
           list-mode: strict
           files:
@@ -92,6 +99,9 @@ linters:
             - "**/internal/version/*.go"
           allow:
             - $gostd
+        # Pipeline: A port may not import the generated code
+        # Pipeline: A port that reaches the network fails the linter
+        # Pipeline: The linter refuses the machine in an inner package
         port:
           list-mode: strict
           files:
@@ -288,6 +298,8 @@ linters:
             - $gostd
             - github.com/google/jsonschema-go/jsonschema$
           deny: *machine
+        # Pipeline: The tests of the application import no adapter
+        # Pipeline: pgx is refused outside the packages that keep state
         agent:
           list-mode: strict
           files:
@@ -564,6 +576,7 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/install/screen$
+        # Pipeline: The installer may start no program
         install-outside:
           files:
             - "**/internal/install/*.go"
@@ -618,6 +631,7 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - github.com/duq-ecosystem/duq/internal/install/screen/screentest$
+        # Pipeline: The node's application reaches nothing of the machine
         duq-node:
           list-mode: strict
           files:
@@ -753,6 +767,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/identity/identitytest$
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+        # Pipeline: The linter holds the imports of the packages of doubles
         channel-double:
           list-mode: strict
           files:
@@ -849,6 +864,10 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tools$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        # Pipeline: A package without a rule fails the linter's own check
+        # Pipeline: A package without a rule fails the linter
+        # Pipeline: A new directory of doubles without a rule fails the linter
+        # Pipeline: A package that imports a program fails the linter
         unnamed:
           files:
             - "**/internal/**"
@@ -933,6 +952,7 @@ linters:
         only-pairing:
           files: ["!**/internal/pairing/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/pairing$, desc: *only}]
+        # Pipeline: The application does not import the discovery of tools
         only-discovery:
           files: ["!**/internal/discovery/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/discovery$, desc: *only}]
@@ -954,9 +974,11 @@ linters:
         only-engine-remote:
           files: ["!**/internal/engine/remote/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/remote$, desc: *only}]
+        # Pipeline: The ports of the connectors import no application
         only-connectors-manager:
           files: ["!**/internal/connectors/manager/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$, desc: *only}]
+        # Pipeline: The connectors do not import their clients
         only-connectors-mcp:
           files: ["!**/internal/connectors/mcp/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$, desc: *only}]
@@ -984,15 +1006,18 @@ linters:
         only-identity-postgres:
           files: ["!**/internal/identity/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/identity/postgres$, desc: *only}]
+        # Pipeline: The application cannot import the journal of Postgres
         only-journal-postgres:
           files: ["!**/internal/journal/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/journal/postgres$, desc: *only}]
         only-secrets-postgres:
           files: ["!**/internal/secrets/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/secrets/postgres$, desc: *only}]
+        # Pipeline: The tests named in a row still import what the row names
         only-approval:
           files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
+        # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
           files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/provision$, desc: *only}]
@@ -1008,6 +1033,7 @@ linters:
         only-programs:
           files: ["!**/internal/programs/*", "!**/internal/api/*", "!**/internal/install/*", "!**/internal/install/compose/*", "!**/internal/node/host/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/programs$, desc: *only}]
+        # Pipeline: A package of doubles is not imported by a program
         only-channel-channeltest:
           files: ["!$test", "!**/test/**", "!**/internal/channel/channeltest/*"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/channel/channeltest$, desc: *only}]
@@ -1038,6 +1064,7 @@ linters:
         only-tools-toolstest:
           files: ["!$test", "!**/test/**", "!**/internal/tools/toolstest/*", "!**/internal/engine/enginetest/*"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest$, desc: *only}]
+        # Pipeline: Only the two sides of the tunnel import its metadata
         only-tunnel:
           files: ["!**/internal/tunnel/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]
@@ -1062,6 +1089,7 @@ linters:
         only-engine-transcript:
           files: ["!**/internal/engine/transcript/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/transcript$, desc: *only}]
+        # Pipeline: The shared code of the adapters is imported by the adapters only
         only-engine-process:
           files: ["!**/internal/engine/process/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/processtest/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/process$, desc: *only}]
@@ -1071,12 +1099,14 @@ linters:
         only-engine-mcpbridge:
           files: ["!**/internal/engine/mcpbridge/*", "!**/internal/engine/process/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/mcpbridge$, desc: *only}]
+        # Pipeline: The application cannot import what an adapter declares
         only-engine-adapter:
           files: ["!**/internal/engine/adapter/*", "!**/internal/engine/native/*", "!**/internal/engine/claude/*", "!**/internal/engine/antigravity/*", "!**/internal/engine/process/*", "!**/internal/engine/registry/*", "!**/internal/engine/enginetest/*", "!**/internal/credentials/file/*", "!**/internal/credentials/store/*", "!**/internal/install/*", "!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/engine/adapter$, desc: *only}]
         only-install-screen-screentest:
           files: ["!**/internal/install/screen/screentest/*", "!**/internal/install/screen/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/install/screen/screentest$, desc: *only}]
+        # Pipeline: A unit test that starts a program, a container or sleeps fails the linter
         unit-tests:
           files:
             - $test
@@ -1091,6 +1121,7 @@ linters:
               desc: a database is opened only in test/integration (A-14)
             - pkg: database/sql$
               desc: a database is opened only in test/integration (A-14)
+    # Pipeline: repository passes the size bounds
     interfacebloat:
       max: 5
     cyclop:
@@ -1107,6 +1138,7 @@ linters:
     gocritic:
       enabled-checks:
         - commentedOutCode
+    # Pipeline: The linter reports a suppression that suppresses nothing
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -1142,6 +1174,7 @@ linters:
         linters:
           - forbidigo
         text: in its outside\.go alone
+      # Pipeline: A client that wraps a given transport passes the linter
       # The field Transport of an http.Client literal, which forbidigo matches as http.Transport.
       - linters:
           - forbidigo

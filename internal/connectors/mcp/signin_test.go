@@ -152,6 +152,7 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 
 // Pipeline: Two calls renew once.
 // Pipeline: A renewed token is kept.
+// Pipeline: Of two sessions only the first renews a token.
 func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}

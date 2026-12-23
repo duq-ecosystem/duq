@@ -725,6 +725,7 @@ func TestPipelineASignInStoppedBeforeItsLinkAnswersTheRequestThatBeganIt(t *test
 }
 
 // Pipeline: A server that stalls its sign-in is told in time.
+// Pipeline: A server that stalls its sign-in is told in time after the split.
 func TestAServerThatStallsItsSignInIsToldInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

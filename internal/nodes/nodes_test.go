@@ -11,6 +11,7 @@ import (
 	"testing"
 )
 
+// Pipeline: The check takes a name of the pattern and refuses any other.
 func TestTheCheckTakesANameOfThePatternAndRefusesAnyOther(t *testing.T) {
 	t.Parallel()
 	for text, valid := range map[string]bool{

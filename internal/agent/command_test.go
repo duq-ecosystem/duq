@@ -373,6 +373,8 @@ func TestPipelineTheReplyOfACommandIsShownAsItIsWritten(t *testing.T) {
 	}
 }
 
+// Pipeline: A press on a choice runs its command.
+// Pipeline: A stranger's press runs nothing.
 func TestPipelineAPressOnAChoiceRunsItsCommandForTheOwnerAlone(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

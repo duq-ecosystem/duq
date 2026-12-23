@@ -2,6 +2,7 @@ package dialog
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -17,13 +18,26 @@ var answer = Message{
 	},
 }
 
+// Pipeline: Message parts carry tool calls and tool responses.
 func TestTextIsTheTextPartsConcatenated(t *testing.T) {
 	t.Parallel()
-	if text := answer.Text(); text != "Done. All clear." {
+	raw, err := json.Marshal(answer)
+	if err != nil {
+		t.Fatalf("json.Marshal(answer) = %v; want nil", err)
+	}
+	var got Message
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("json.Unmarshal(raw) = %v; want nil", err)
+	}
+	if !reflect.DeepEqual(got, answer) {
+		t.Errorf("JSON round-trip = %+v; want %+v", got, answer)
+	}
+	if text := got.Text(); text != "Done. All clear." {
 		t.Errorf("Text() = %q; want %q", text, "Done. All clear.")
 	}
 }
 
+// Pipeline: A message with a tool part says so.
 func TestHasToolPartsIsWhetherAToolCallOrResponseIsThere(t *testing.T) {
 	t.Parallel()
 	if !answer.HasToolParts() {

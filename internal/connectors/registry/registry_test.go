@@ -48,6 +48,7 @@ func entry(name, status, remotes string) string {
 }
 
 // Pipeline: The client of the registry keeps the active servers with their remotes.
+// Pipeline: The registry is searched and read as before.
 func TestSearchKeepsTheActiveServersWithTheirRemotes(t *testing.T) {
 	t.Parallel()
 	var requests []*http.Request
@@ -220,6 +221,7 @@ func newClient(t *testing.T, transport http.RoundTripper, body int64) *Client {
 	return c
 }
 
+// Pipeline: A client built without a transport is refused.
 func TestNewRefusesAClientWithoutATransport(t *testing.T) {
 	t.Parallel()
 	if _, err := New(nil, "https://registry.test", 7, bodyLimit, time.Minute); err == nil {

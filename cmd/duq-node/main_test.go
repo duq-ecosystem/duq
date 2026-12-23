@@ -75,6 +75,7 @@ func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 }
 
 // Pipeline: A name and a key are read from a variable.
+// Pipeline: Node key of a wrong form.
 func TestANameAndAKeyAreReadFromAVariable(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ variable, value, stderr string }{

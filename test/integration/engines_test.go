@@ -74,6 +74,7 @@ func readUntil(t *testing.T, shown *bufio.Reader, text string) string {
 // command, so that the CLI under test is the one an installation gets at the time of the run. It runs the adapter's
 // sign-in with a pseudo-terminal as the owner's terminal, reads that terminal until the CLI's link appears on it, then
 // stops the sign-in: it types no code, completes no sign-in and needs no account.
+// Pipeline: The vendors' installed CLIs are still checked on every push.
 func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	t.Parallel()
 	command := installed(t, claude.Adapter().Setup)

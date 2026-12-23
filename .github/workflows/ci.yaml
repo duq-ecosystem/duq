@@ -22,6 +22,8 @@ env:
   BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
 
 jobs:
+  # Pipeline: a merge group of checked files is not checked again
+  # Pipeline: A pull request reaches master through the queue
   # Of a merge group: the run that checked these files upon this commit of master, by the artifact it kept.
   checked:
     if: github.event_name == 'merge_group'
@@ -45,6 +47,10 @@ jobs:
             '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
+  # Pipeline: passing push is green
+  # Pipeline: A merge group is checked, and neither published nor deployed
+  # Pipeline: a merge group of new files is checked
+  # Pipeline: The checks of a pull request and of a merge group hold a token that reads
   check:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
@@ -78,11 +84,17 @@ jobs:
       - name: Tools
         run: npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
 
+      # Pipeline: A commit outside the template is refused with the template
+      # Pipeline: A commit of a merge group is checked as a commit of a pull request is
+      # Pipeline: A fix without a note is refused
+      # Pipeline: The refusal of a commit names where the template is
       - name: Commits
         env:
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: commitlint --from "$BASE" --to "$TIP"
 
+      # Pipeline: generated code is current
+      # Pipeline: contract passes lint and compatibility
       - name: Message contract
         run: |
           go tool -modfile=tools/deps/go.mod buf lint proto
@@ -96,9 +108,12 @@ jobs:
           fi
           go tool -modfile=tools/deps/go.mod buf breaking proto --against ".git#ref=$BASE,subdir=proto"
 
+      # Pipeline: repository passes the linter
+      # Pipeline: The linter reports nothing
       - name: Linter
         run: go tool -modfile=tools/deps/go.mod golangci-lint run
 
+      # Pipeline: no reachable vulnerability
       - name: Vulnerability scan
         run: go tool -modfile=tools/deps/go.mod govulncheck ./...
 
@@ -108,6 +123,7 @@ jobs:
       - name: Secrets
         run: go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 
+  # Pipeline: tests pass without credentials
   # The tests, each package in one part; the part compose runs on the image of the commit.
   tests:
     needs: checked
@@ -126,6 +142,7 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Pipeline: The tests pull no image the repository does not pin
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
       - name: Images
         if: matrix.part != 'unit'
@@ -163,6 +180,8 @@ jobs:
           key: go-image-${{ github.sha }}
           restore-keys: go-image-
 
+      # Pipeline: image is built before the tests
+      # Pipeline: The image of a commit is built, published and released under one repository
       - name: Build the image of the commit
         if: matrix.part == 'compose'
         run: |
@@ -183,6 +202,11 @@ jobs:
           EOF
           wait $!
 
+      # Pipeline: The unit tests need only the Go toolchain
+      # Pipeline: The package deploy has no test
+      # Pipeline: The suites pass without the tests that showed nothing
+      # Pipeline: The tests pass in any order and in parallel as before
+      # Pipeline: Every scenario of logic has a unit test
       - name: Tests
         run: |
           case "${{ matrix.part }}" in
@@ -200,6 +224,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Pipeline: a branch copies an image the registry lacks
   # A Docker Hub image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
   # with the digest of the original. A copy the registry lacks is made from Docker Hub.
   mirror:
@@ -265,6 +290,7 @@ jobs:
           key: sonar-${{ github.sha }}
           restore-keys: sonar-
 
+      # Pipeline: Master is analysed with the coverage of its merge group
       - name: Coverage
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
@@ -284,6 +310,8 @@ jobs:
           fi
           echo "CHECKED=checked-$BASE-$tree" >> "$GITHUB_ENV"
 
+      # Pipeline: A pull request is analysed by the pipeline
+      # Pipeline: A pull request of a fork is not analysed
       - name: Analysis
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
@@ -320,6 +348,7 @@ jobs:
           name: ${{ env.CHECKED }}
           path: go.mod
 
+      # Pipeline: a job that takes longer is stopped
       - name: Two minutes
         run: |
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
@@ -327,6 +356,9 @@ jobs:
           echo "the run has taken $taken seconds"
           [ "$taken" -le 117 ] # GitHub ends the job and the run in the three seconds left
 
+  # Pipeline: a pull request releases nothing
+  # Pipeline: a push to master is deployed within the limit
+  # Pipeline: a push reaches production within two minutes
   # A push to master publishes the image of its commit, deploys it, and releases the version of its commit, read from
   # internal/version/VERSION, when that version has no tag yet: the image gets the tags of the version and latest, and
   # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the
@@ -349,6 +381,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Pipeline: master asks Docker Hub for nothing
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
       - name: Images
         run: |
@@ -367,6 +400,7 @@ jobs:
           key: go-image-${{ github.sha }}
           restore-keys: go-image-
 
+      # Pipeline: the push of a commit publishes the image its merge group built
       - name: Publish
         run: |
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
@@ -388,6 +422,10 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
+      # Pipeline: green push is deployed
+      # Pipeline: A deployment run again leaves production on its commit
+      # Pipeline: A deployment that asked the installation first deploys its commit
+      # Pipeline: A green push is deployed with no test of the deployment
       - name: Deploy
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -406,6 +444,8 @@ jobs:
           timeout $((STARTED + 120 - $(date +%s))) ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
             "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
+      # Pipeline: the merge of version 0.0.0.0 publishes the first release with its notes
+      # Pipeline: a push with a released version leaves the release
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -513,6 +553,10 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app.outputs.token }}
 
+      # Pipeline: A capability raises the second part and resets the lower ones
+      # Pipeline: Two capabilities merged one after the other are two releases
+      # Pipeline: A commit the owner does not observe releases nothing
+      # Pipeline: A merged fix is released without anybody's action
       - name: Raise
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
