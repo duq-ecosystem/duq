@@ -103,18 +103,35 @@ func (p program) readEngine() (namedEngine, error) {
 	return namedEngine{name: cfg.Engine, adapter: adapter}, nil
 }
 
+// modelsTable reads the table of models and checks it against the registered engine adapters.
+func modelsTable() (models.Table, error) {
+	table, err := models.Load()
+	if err != nil {
+		return models.Table{}, err
+	}
+	return table, table.Check(registry.Names())
+}
+
+// fits returns the measure of a context against one request of the engine e on the model the table names for it at
+// the level default; an engine bounded by the window of a model the table states none of is an error that names both.
+func fits(table models.Table, e namedEngine) (func(engine.Request) bool, error) {
+	model := table.Levels[models.Default][e.name]
+	measure, err := e.adapter.Fits(engineadapter.Window(table.Windows[model]))
+	if err != nil {
+		return nil, fmt.Errorf("models.json: the model %q of the engine adapter %q: %w", model, e.name, err)
+	}
+	return measure, nil
+}
+
 // engineConfig reads the configuration the engine e gets in the program that runs its adapter, logging to log: the
 // model of the level default, the seconds of a step and, for an adapter with a runtime, where the runtime is, for one
 // without, where its model provider is. Where its sign-in is kept is not set here: it is the caller's.
 func (p program) engineConfig(e namedEngine, log *slog.Logger) (engineadapter.Config, error) {
-	table, err := models.Load()
+	table, err := modelsTable()
 	if err != nil {
 		return engineadapter.Config{}, err
 	}
-	if err := table.Check(registry.Names()); err != nil {
-		return engineadapter.Config{}, err
-	}
-	engineCfg := engineadapter.Config{Model: table[models.Default][e.name], Log: log}
+	engineCfg := engineadapter.Config{Model: table.Levels[models.Default][e.name], Log: log}
 	if !e.adapter.Runtime {
 		var provider ProviderPlace
 		if err := environment.Parse(p.env, &provider); err != nil {
@@ -152,7 +169,7 @@ type setup struct {
 	config
 	engineName string
 	engine     func(secrets.Store) (engine.Engine, error)
-	// fits is the engine adapter's measure of a context against its one request.
+	// fits is the engine adapter's measure of a context against its one request on the model of the level default.
 	fits      func(engine.Request) bool
 	channel   string
 	channels  map[string]channeladapter.Adapter
@@ -172,6 +189,14 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	if err != nil {
 		return setup{}, err
 	}
+	table, err := modelsTable()
+	if err != nil {
+		return setup{}, err
+	}
+	measure, err := fits(table, named)
+	if err != nil {
+		return setup{}, err
+	}
 	name, adapters, err := p.channelAdapters()
 	if err != nil {
 		return setup{}, err
@@ -181,7 +206,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	return setup{
-		config: cfg, engineName: named.name, engine: eng, fits: named.adapter.Fits, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
+		config: cfg, engineName: named.name, engine: eng, fits: measure, channel: name, channels: adapters, servers: servers, catalogue: catalogue,
 		hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 	}, errors.Join(serversErr, catalogueErr, discoverErr)
 }

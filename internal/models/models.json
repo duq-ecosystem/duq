@@ -1,5 +1,13 @@
 {
-  "default": {"antigravity": "gemini-4-neon-high", "claude": "claude-opus-5-5", "native": "deepseek-flash"},
-  "cheap": {"antigravity": "gemini-4-hydrogen-low", "claude": "claude-haiku-5-5", "native": "deepseek-flash"},
-  "strong": {"antigravity": "gemini-4-carbon-high", "claude": "claude-opus-5-5", "native": "deepseek-v4-pro"}
+  "levels": {
+    "default": {"antigravity": "gemini-4-neon-high", "claude": "claude-opus-5-5", "native": "deepseek-flash"},
+    "cheap": {"antigravity": "gemini-4-hydrogen-low", "claude": "claude-haiku-5-5", "native": "deepseek-flash"},
+    "strong": {"antigravity": "gemini-4-carbon-high", "claude": "claude-opus-5-5", "native": "deepseek-v4-pro"}
+  },
+  "windows": {
+    "claude-opus-5-5": {"context": 1000000, "output": 128000},
+    "claude-haiku-5-5": {"context": 1000000, "output": 128000},
+    "deepseek-flash": {"context": 1000000, "output": 393216},
+    "deepseek-v4-pro": {"context": 1000000, "output": 393216}
+  }
 }

@@ -1,5 +1,6 @@
-// Package models holds the table of models, models.json: for each level, the model of every engine adapter. It is
-// the only place that names a model.
+// Package models holds the table of models, models.json: for each level, the model of every engine adapter, and the
+// context window of a model whose engine is bounded by it. It is the only place that names a model and states a fact
+// of one.
 package models
 
 import (
@@ -23,14 +24,27 @@ const (
 	Strong  Level = "strong"
 )
 
-// Table names the model of every engine adapter by level.
-type Table map[Level]map[string]string
+// Window is the context window of a model, in tokens, as its provider's documentation publishes it.
+type Window struct {
+	// Context is the most tokens of a request and its answer together.
+	Context int `json:"context"`
+	// Output is the most tokens of an answer.
+	Output int `json:"output"`
+}
+
+// Table is the table of models.
+type Table struct {
+	// Levels names the model of every engine adapter by level.
+	Levels map[Level]map[string]string `json:"levels"`
+	// Windows states the window of a model by its name, for a model whose engine is bounded by it.
+	Windows map[string]Window `json:"windows"`
+}
 
 // Load reads the table from models.json.
 func Load() (Table, error) {
 	var table Table
 	if err := json.Unmarshal(file, &table); err != nil {
-		return nil, fmt.Errorf("models.json: %w", err)
+		return Table{}, fmt.Errorf("models.json: %w", err)
 	}
 	return table, nil
 }
@@ -39,11 +53,11 @@ func Load() (Table, error) {
 func (t Table) Check(adapters []string) error {
 	for _, level := range []Level{Default, Cheap, Strong} {
 		for _, adapter := range adapters {
-			if t[level][adapter] == "" {
+			if t.Levels[level][adapter] == "" {
 				return fmt.Errorf("models.json: the level %q names no model for the engine adapter %q", level, adapter)
 			}
 		}
-		for _, named := range slices.Sorted(maps.Keys(t[level])) {
+		for _, named := range slices.Sorted(maps.Keys(t.Levels[level])) {
 			if !slices.Contains(adapters, named) {
 				return fmt.Errorf("models.json: the level %q names the engine adapter %q, which is not registered", level, named)
 			}

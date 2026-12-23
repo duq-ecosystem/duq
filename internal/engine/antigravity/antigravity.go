@@ -56,16 +56,17 @@ const authenticationRequired = -32000
 // is of the request, not of a block or of a session.
 const requestBytes = 191_589
 
-// Fits reports whether the prompt that builds a new session from the context of the request is within requestBytes.
-func Fits(req engine.Request) bool {
-	return len(transcript.Prompt(req, true)) <= requestBytes
+// text returns the bytes of the prompt that builds a new session from the context of the request.
+func text(req engine.Request) int {
+	return len(transcript.Prompt(req, true))
 }
 
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
 		New:                New,
-		Fits:               Fits,
+		Text:               text,
+		RequestBytes:       func(adapter.Window) (int, error) { return requestBytes, nil },
 		RuntimeSignIn:      RuntimeSignIn,
 		RuntimeSignInSteps: runtimeSignInSteps(),
 		Login:              Login,

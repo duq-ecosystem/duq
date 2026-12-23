@@ -6,9 +6,11 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 )
 
-// Pipeline: The Antigravity adapter measures the request of a new session.
+// Pipeline: An engine adapter measures a context against its one request: the Antigravity adapter measures the request
+// of a new session against the bound of its runtime, whatever the window of the model.
 func TestTheContextFitsUpToTheBytesOneRequestCarries(t *testing.T) {
 	t.Parallel()
 	of := func(bytes int) engine.Request {
@@ -19,7 +21,10 @@ func TestTheContextFitsUpToTheBytesOneRequestCarries(t *testing.T) {
 			dialog.TextMessage(dialog.User, strings.Repeat("a", bytes-len(summary)-len(history)-len("\n\n\n\n"))),
 		}}
 	}
-	fits := Adapter().Fits
+	fits, err := Adapter().Fits(adapter.Window{Context: 1000, Output: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !fits(of(requestBytes)) {
 		t.Errorf("a context whose request is %d bytes does not fit; want it to", requestBytes)
 	}

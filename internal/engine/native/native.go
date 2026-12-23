@@ -20,13 +20,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// requestBytes is the most bytes of text of the messages of one request: the system text, the summary, the texts of the
-// messages and the arguments of their tool calls. A text of that many bytes is at most that many tokens, the count the
-// context was bounded by before.
-const requestBytes = 150_000
-
-// Fits reports whether the messages of a call of the request are within requestBytes.
-func Fits(req engine.Request) bool {
+// text returns the bytes of the text of the messages of a call of the request: the system text, the summary, the texts
+// of the messages and the arguments of their tool calls.
+func text(req engine.Request) int {
 	size := 0
 	for _, m := range messages(req) {
 		size += len(m.Content)
@@ -34,17 +30,18 @@ func Fits(req engine.Request) bool {
 			size += len(call.Function.Arguments)
 		}
 	}
-	return size <= requestBytes
+	return size
 }
 
 // Adapter returns the adapter of the native engine, set up for DeepSeek.
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
-		New:         New,
-		Fits:        Fits,
-		Login:       Login,
-		SignedIn:    SignedIn,
-		Credentials: true,
+		New:          New,
+		Text:         text,
+		RequestBytes: adapter.Window.RequestBytes,
+		Login:        Login,
+		SignedIn:     SignedIn,
+		Credentials:  true,
 		Setup: adapter.Setup{
 			Description: "any OpenAI-compatible provider, an API key",
 			URL:         "https://api.deepseek.com",

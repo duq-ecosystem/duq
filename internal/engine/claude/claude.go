@@ -29,15 +29,10 @@ var (
 	errSessionLost = errors.New("the Claude CLI has no such session")
 )
 
-// requestBytes is the most bytes of text of the one user message that builds a new session from a context. A text of
-// that many bytes is at most that many tokens, the count the context was bounded by before; no bound of the CLI's own
-// has been measured.
-const requestBytes = 150_000
-
-// Fits reports whether the user message that builds a new session from the context of the request is within
-// requestBytes.
-func Fits(req engine.Request) bool {
-	return len(transcript.Prompt(req, true)) <= requestBytes
+// text returns the bytes of the text the CLI gives the model for the context of the request: the system text and the
+// user message that builds a new session.
+func text(req engine.Request) int {
+	return len(req.System) + len(transcript.Prompt(req, true))
 }
 
 // Adapter returns the adapter of the Claude Code CLI. The vendor's installer puts the executable at
@@ -45,7 +40,8 @@ func Fits(req engine.Request) bool {
 func Adapter() adapter.Adapter {
 	return adapter.Adapter{
 		New:                New,
-		Fits:               Fits,
+		Text:               text,
+		RequestBytes:       adapter.Window.RequestBytes,
 		RuntimeSignIn:      RuntimeSignIn,
 		RuntimeSignInSteps: runtimeSignInSteps(),
 		Login:              Login,
