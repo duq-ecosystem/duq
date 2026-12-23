@@ -196,4 +196,42 @@ func TestHandlerRoutesAndAuth(t *testing.T) {
 			t.Fatalf("%s %s status = %d", tc.method, tc.path, rec.Code)
 		}
 	}
+
+	// Authenticated health, batch, invalid JSON, bad usage hours, and malformed auth.
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/isolated/v1/health", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status = %d", rec.Code)
+	}
+
+	batchBody := `{"request_id":"b1","turns":[{"request_id":"bt1","deadline_ms":1000,"system":"s","messages":[{"role":"user","content":"hi"}]}]}`
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/isolated/v1/turns/batch", strings.NewReader(batchBody))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("batch status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	for _, tc := range []struct {
+		method, path, body, auth string
+		want                     int
+	}{
+		{http.MethodPost, "/api/isolated/v1/turns", "{not-json", "Bearer " + token, http.StatusBadRequest},
+		{http.MethodPost, "/api/isolated/v1/turns/batch", `{"request_id":"b2","turns":[]}`, "Bearer " + token, http.StatusBadRequest},
+		{http.MethodGet, "/api/isolated/v1/usage?hours=abc", "", "Bearer " + token, http.StatusBadRequest},
+		{http.MethodGet, "/api/isolated/v1/usage?hours=999", "", "Bearer " + token, http.StatusBadRequest},
+		{http.MethodDelete, "/api/isolated/v1/sessions/s1", "", "Bearer iso_unknown_xyz", http.StatusUnauthorized},
+		{http.MethodGet, "/api/isolated/v1/health", "", "Basic xyz", http.StatusUnauthorized},
+	} {
+		req = httptest.NewRequestWithContext(context.Background(), tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", tc.auth)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("%s %s got %d, want %d", tc.method, tc.path, rec.Code, tc.want)
+		}
+	}
 }

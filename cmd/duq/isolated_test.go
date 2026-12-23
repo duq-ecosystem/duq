@@ -120,4 +120,19 @@ func TestIsolatedCLIAndHandlerBuild(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("health status = %d, body=%s", rec.Code, rec.Body.String())
 	}
+
+	// Error paths for CLI and handler builder.
+	for _, args := range [][]string{nil, {"unknown"}, {"key", "--agent", "bad_name"}, {"provider", "--name", ""}} {
+		if err := p.isolatedCommand(context.Background(), args); err == nil {
+			t.Fatalf("expected error for args %v", args)
+		}
+	}
+	for _, rawCfg := range []string{"{bad", `{"demo":{}}`, `{"demo":{"model":"m1","branches":{"b":{}}}}`} {
+		if _, _, err := p.buildIsolatedHandler(setup{config: config{IsolatedAgents: rawCfg}}, database{secrets: mem}, slog.New(slog.DiscardHandler)); err == nil {
+			t.Fatalf("expected error for IsolatedAgents=%s", rawCfg)
+		}
+	}
+	if hEmpty, _, err := p.buildIsolatedHandler(setup{}, database{secrets: mem}, slog.New(slog.DiscardHandler)); err != nil || hEmpty != nil {
+		t.Fatalf("empty IsolatedAgents got h=%v err=%v", hEmpty, err)
+	}
 }
