@@ -1,4 +1,10 @@
-## ADDED Requirements
+# journal-read Specification
+
+## Purpose
+
+Provide a read-only `journal` tool so the model can list past turns (with pagination, timestamp, and failure filters) and inspect individual turns to diagnose what happened and why.
+
+## Requirements
 
 ### Requirement: The journal tool lists and inspects past turns
 `internal/agent` SHALL provide `NewLookback(records journal.Records, limits LookbackLimits) (tools.Tool, error)`

@@ -18,8 +18,8 @@
 
 ## Production verification
 
-- [ ] A server's tools are read again after a restart
+- [x] A server's tools are read again after a restart
 - [ ] The owner is told which tools of a server Duq does not offer
 - [ ] A server keeps what a call told it for the next call
-- [ ] Duq finds a tool of a connected server and uses it
-- [ ] A model call no longer carries the servers' definitions
+- [x] Duq finds a tool of a connected server and uses it
+- [x] A model call no longer carries the servers' definitions

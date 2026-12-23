@@ -17,10 +17,10 @@ states.
 - **THEN** the installer prints the owner, and Duq greets the owner in Telegram
 
 ### Requirement: Every command of the owner reaches the model marked as a command
-A message of the owner that begins with a command of the messenger, as its platform marks it (for Telegram, a
-`bot_command` entity at offset 0), SHALL reach the model as any other input, a bare `/start` included. Its
-`input.received` SHALL hold the text as sent and the field `command`: the command's name without the slash and without
-`@<bot username>`. The core SHALL answer by itself only its own commands: `engine`, `connect`, `connectors`, `key`.
+A message of the owner with a `bot_command` entity at offset 0 inside its text SHALL reach the model with `command`
+(without `/` or `@<bot username>`). If that entity lies outside the text, the adapter SHALL log
+`telegram entity outside its text` with `chat` and `message`, and hand the message over as plain text without a
+command. The core SHALL answer only `engine`, `connect`, `connectors`, `key` by itself.
 
 #### Scenario: A bare start of the owner reaches the model
 - **GIVEN** a running core
@@ -40,6 +40,18 @@ A message of the owner that begins with a command of the messenger, as its platf
 #### Scenario: A slash without the platform's mark is no command
 - **WHEN** the owner sends a text that begins with `/` and Telegram marks no `bot_command` at offset 0
 - **THEN** the journal's `input.received` has no `command`, and the model sees the text as written
+
+#### Scenario: Pipeline: An entity outside the text is handed over as plain text and reception continues
+- **GIVEN** a Telegram channel
+- **WHEN** `Receive` takes a private message `/a` with a `bot_command` entity at offset 0 of length `9`, `0`, or `-1`,
+  followed by another private message `hello`
+- **THEN** `/a` is handed to `accept` with its text and no command, `telegram entity outside its text` is logged with
+  `chat` and `message`, and `hello` is taken in the next update
+
+#### Scenario: Pipeline: An error of accept stops Receive without confirming the update
+- **GIVEN** a Telegram channel whose `accept` returns an error
+- **WHEN** `Receive` takes a private message
+- **THEN** `Receive` returns that error and does not advance the offset past the update
 
 ### Requirement: The model sees the command's mark
 The model SHALL see the message of an input with a command preceded by the line `[command /<name>]`, and a message

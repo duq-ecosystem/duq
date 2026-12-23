@@ -9,5 +9,5 @@
 
 ## Production verification
 
-- [ ] A card the owner deleted is closed by the next message
+- [x] A card the owner deleted is closed by the next message
 - [ ] A restart in the middle of a command logs no error
