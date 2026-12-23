@@ -15,8 +15,8 @@ import (
 
 // Channel is a channel in memory: its Receive hands the callback what the test hands it, and every call to the
 // platform is recorded as one line, in order. It is the platform's side of itself, the Platform of the contract. It
-// offers approvals, choices and drafts through the views a test asks for, and the pairing and the check of its
-// credential through Pairing.
+// offers approvals, choices, drafts and the menu of commands through the views a test asks for, and the pairing and
+// the check of its credential through Pairing.
 type Channel struct {
 	name   string
 	handed chan handed
@@ -32,6 +32,8 @@ type Channel struct {
 	messages map[string]int
 	// posted are the messages the platform took, in order.
 	posted []message
+	// offered are the commands the platform offers people.
+	offered []channel.Command
 }
 
 // message is a message the platform took: its identifier, of a card alone, and the labels of the buttons under it.
@@ -51,7 +53,7 @@ func New(name string) *Channel {
 	return &Channel{name: name, handed: make(chan handed), peers: map[string]channel.Peer{}, messages: map[string]int{}}
 }
 
-// Plain returns the channel without approvals, choices and drafts.
+// Plain returns the channel without approvals, choices, drafts and a menu.
 func (c *Channel) Plain() channel.Channel {
 	return struct{ channel.Channel }{c}
 }
@@ -132,6 +134,33 @@ func (c *Channel) Drafts() channel.Channel {
 		channel.Approvals
 		channel.Drafts
 	}{c, c, c}
+}
+
+// Menu returns the channel with approval cards and the menu of commands.
+func (c *Channel) Menu() channel.Channel {
+	return struct {
+		channel.Channel
+		channel.Approvals
+		channel.Menu
+	}{c, c, c}
+}
+
+// SetMenu records "menu <commands>" and makes the commands all the platform offers.
+func (c *Channel) SetMenu(_ context.Context, commands []channel.Command) error {
+	if err := c.call("menu %v", commands); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offered = slices.Clone(commands)
+	return nil
+}
+
+// Offered returns the commands the platform offers people, in order.
+func (c *Channel) Offered() []channel.Command {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.offered)
 }
 
 // Hand hands the message m to the running Receive and returns what its callback returned.

@@ -8,6 +8,8 @@ import "context"
 type Command interface {
 	// Name is the name the owner calls the command by, without its slash.
 	Name() string
+	// Description says what the command does, in one line: what a channel with a menu of commands shows beside the name.
+	Description() string
 	// Run answers one call of the command. Its error is the failure of the command, which the application tells the
 	// owner and logs. A call the end of the core cut short is run again by the core that starts.
 	Run(ctx context.Context, call Call) error

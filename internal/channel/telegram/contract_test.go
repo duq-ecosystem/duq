@@ -167,6 +167,30 @@ func (p *platform) TwoMessages() string {
 	return strings.Repeat(line+"\n", 40)
 }
 
+// Offered returns the commands of the bot as the last recorded call that set or deleted them leaves them.
+func (p *platform) Offered() []channel.Command {
+	p.t.Helper()
+	var offered []channel.Command
+	for _, c := range p.recorder.Calls() {
+		switch c.method {
+		case "setMyCommands":
+			var body struct {
+				Commands []telego.BotCommand `json:"commands"`
+			}
+			if err := json.Unmarshal([]byte(p.encoded(c.body)), &body); err != nil {
+				p.t.Fatalf("json.Unmarshal(%v) = %v; want nil", c.body, err)
+			}
+			offered = make([]channel.Command, 0, len(body.Commands))
+			for _, command := range body.Commands {
+				offered = append(offered, channel.Command{Name: command.Command, Description: command.Description})
+			}
+		case "deleteMyCommands":
+			offered = nil
+		}
+	}
+	return offered
+}
+
 // Buttons returns the labels of the inline buttons under the message numbered n of the messages Telegram took, as the
 // recorded calls leave them: those of the send, or those of the last edit of the message's reply markup. The sends
 // Telegram took are the first recorded, as it refuses every send after the first it refuses.

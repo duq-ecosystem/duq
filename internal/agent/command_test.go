@@ -42,6 +42,8 @@ type probe func(ctx context.Context, call command.Call) error
 
 func (probe) Name() string { return "probe" }
 
+func (probe) Description() string { return "the command probe" }
+
 func (p probe) Run(ctx context.Context, call command.Call) error { return p(ctx, call) }
 
 // waiting returns the command probe whose every call replies its words once the test has let it go, and what lets one
@@ -205,6 +207,8 @@ type keeping struct {
 }
 
 func (*keeping) Name() string { return "probe" }
+
+func (*keeping) Description() string { return "the command probe" }
 
 func (k *keeping) Keep(_ context.Context, words []string) ([]string, error) {
 	k.kept = append(k.kept, words)

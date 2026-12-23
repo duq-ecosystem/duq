@@ -14,19 +14,22 @@ import (
 // its call before the journal is given the call.
 func (m *Manager) Commands() []command.Command {
 	return []command.Command{
-		textCommand{name: "connect", run: m.connectCommand},
-		textCommand{name: managingPrefix, run: m.connectorsCommand},
-		keyCommand{textCommand: textCommand{name: "key", run: m.keyCommand}, keep: m.keepKey},
+		textCommand{name: "connect", description: "Find an MCP server and connect it", run: m.connectCommand},
+		textCommand{name: managingPrefix, description: "List the connected servers, remove one, set its tools", run: m.connectorsCommand},
+		keyCommand{textCommand: textCommand{name: "key", description: "Give a server the key it waits for", run: m.keyCommand}, keep: m.keepKey},
 	}
 }
 
 // textCommand is a command of the core that replies the text run returns for the words of its call.
 type textCommand struct {
-	name string
-	run  func(ctx context.Context, words []string) (string, error)
+	name        string
+	description string
+	run         func(ctx context.Context, words []string) (string, error)
 }
 
 func (c textCommand) Name() string { return c.name }
+
+func (c textCommand) Description() string { return c.description }
 
 func (c textCommand) Run(ctx context.Context, call command.Call) error {
 	text, err := c.run(ctx, call.Words)

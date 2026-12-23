@@ -16,6 +16,7 @@ func TestPipelineTheChannelInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	for name, view := range map[string]func(*Channel) channel.Channel{
 		"plain": (*Channel).Plain, "approvals": (*Channel).Approvals, "choices": (*Channel).Choices, "drafts": (*Channel).Drafts,
+		"menu": (*Channel).Menu,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -53,7 +54,7 @@ func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.
 	optional := func(c channel.Channel) []string {
 		var ports []string
 		for _, s := range scenarios(c) {
-			if name, _, _ := strings.Cut(s.name, "_"); slices.Contains([]string{"Drafts", "Approvals", "Choices"}, name) {
+			if name, _, _ := strings.Cut(s.name, "_"); slices.Contains([]string{"Drafts", "Approvals", "Choices", "Menu"}, name) {
 				ports = append(ports, name)
 			}
 		}
@@ -64,6 +65,9 @@ func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.
 	}
 	if got, want := optional(New("memory").Choices()), []string{"Approvals", "Choices"}; !slices.Equal(got, want) {
 		t.Errorf("the channel in memory with choices has cases of the ports %q; want %q", got, want)
+	}
+	if got, want := optional(New("memory").Menu()), []string{"Approvals", "Menu"}; !slices.Equal(got, want) {
+		t.Errorf("the channel in memory with a menu has cases of the ports %q; want %q", got, want)
 	}
 }
 
