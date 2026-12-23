@@ -25,6 +25,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
+// The lines below are written by hand, in the form of the recording answer, for the streams no recording holds: they
+// keep of a recorded line only what the adapter reads.
+
 // begun is the start of a model call of 5 input tokens.
 const begun = `{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}}`
 
@@ -37,9 +40,6 @@ const ended = `{"type":"result","result":"done","stop_reason":"end_turn","sessio
 // done is the line of the model's text done.
 const done = `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}}`
 
-// result is the lines of a model call of 5 input and 2 output tokens that wrote done, and of the result.
-const result = begun + "\n" + done + "\n" + counted + "\n" + ended
-
 // hello is a request of one user message.
 var hello = engine.Request{System: "system", Messages: []dialog.Message{dialog.TextMessage(dialog.User, "hi")}}
 
@@ -50,6 +50,13 @@ type started struct{ args, env []string }
 // the n-th script to its output, and the commands it started.
 func scripted(t *testing.T, credentials adapter.Credentials, scripts ...[]string) (*Engine, *[]started) {
 	t.Helper()
+	return writing(t, credentials, func(n int, out *io.PipeWriter) { writeLines(out, scripts[n]) })
+}
+
+// writing returns an engine with the credentials whose n-th start of the CLI runs a process whose output write
+// writes, and the commands it started.
+func writing(t *testing.T, credentials adapter.Credentials, write func(n int, out *io.PipeWriter)) (*Engine, *[]started) {
+	t.Helper()
 	e := newEngine(adapter.Config{
 		Model: "model", Timeout: time.Minute, Log: slog.New(slog.DiscardHandler), Credentials: credentials,
 		Place: adapter.Place{Command: "/runtime/claude", Dir: t.TempDir()},
@@ -57,7 +64,7 @@ func scripted(t *testing.T, credentials adapter.Credentials, scripts ...[]string
 	var commands []started
 	e.Start = processtest.Spawn(func(args, env []string) *process.Process {
 		proc, out := processtest.Awaiting(e.Config.Log, io.Discard)
-		go writeLines(out, scripts[len(commands)])
+		go write(len(commands), out)
 		commands = append(commands, started{args, env})
 		return proc
 	})
@@ -120,7 +127,7 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 			name: "a_call_the_cli_repeats",
 			script: []string{
 				`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":429,"error":"rate_limit","session_id":"s1"}`,
-				result,
+				begun, done, counted, ended,
 			},
 			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
 		},
@@ -159,15 +166,15 @@ func recorded(t *testing.T, name string) []string {
 // Pipeline: A recorded session the Claude CLI does not have is replaced by a new one.
 func TestASessionTheCLIDoesNotHaveIsReplacedByANewOne(t *testing.T) {
 	t.Parallel()
-	e, commands := scripted(t, enginetest.Kept("token"), recorded(t, "lost"), []string{result})
+	e, commands := scripted(t, enginetest.Kept("token"), recorded(t, "lost"), recorded(t, "answer"))
 	req := hello
 	req.Session = "lost"
 
 	reply, err := e.Step(t.Context(), req)
 
-	if err != nil || reply.Session != "s1" || len(*commands) != 2 ||
+	if err != nil || reply.Session != answeredSession || len(*commands) != 2 ||
 		!slices.Contains((*commands)[0].args, "--resume") || !slices.Contains((*commands)[1].args, "--session-id") {
-		t.Errorf("Step(req) of a lost session = %+v, %v after the starts %q; want the answer s1 of a resumed then a new session", reply, err, *commands)
+		t.Errorf("Step(req) of a lost session = %+v, %v after the starts %q; want the answer of the session %s, of a resumed then a new session", reply, err, *commands, answeredSession)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,71 +45,105 @@ func playing(t *testing.T, script enginetest.Script) (*Engine, *[][]string) {
 }
 
 // play returns the lines of the CLI's stream of the script, calling, as the CLI does, every tool of the script that
-// Duq's server of the MCP configuration of args lists: each model call starts with its input and cache counts and
-// ends with its output count, unless the script has no usage, and the result line holds the sum of the calls.
+// Duq's server of the MCP configuration of args lists. Each line is a line of the recording resumed, a model call that
+// thinks and writes, with what the script says in place of what the model said: a model call starts with its input
+// and cache counts and ends with its output count, unless the script has no usage, and the result line holds the sum
+// of the calls. The two lines of a tool use are written by hand, as the Messages API names a block of a tool use
+// (https://platform.claude.com/docs/en/build-with-claude/streaming): no recording holds a tool call, which needs
+// Duq's bridge.
 func play(t *testing.T, bridge *processtest.Bridge, args []string, script enginetest.Script) []string {
 	t.Helper()
 	session, listed := connect(t, bridge, args)
-	var lines []any
+	rec := recorded(t, "resumed")
+	lines := []string{line(t, rec, `"subtype":"init"`, nil), line(t, rec, `"subtype":"status"`, nil)}
 	var sum struct{ in, out int64 }
 	for _, call := range script.Calls {
 		u := call.Usage
 		sum.in, sum.out = sum.in+u.InputTokens, sum.out+u.OutputTokens
-		started := map[string]any{"type": "message_start", "message": map[string]any{}}
-		if !script.NoUsage {
-			started["message"] = map[string]any{"usage": map[string]any{
-				"input_tokens": u.InputTokens - u.CacheReadInputTokens, "cache_read_input_tokens": u.CacheReadInputTokens, "output_tokens": 1,
-			}}
-		}
-		lines = append(lines, event(started))
+		lines = append(lines, line(t, rec, `"type":"message_start"`, func(l map[string]any) {
+			counts(t, script, inner(t, l, "event", "message"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, 1)
+		}))
 		if call.Reasoning != "" {
-			lines = append(lines, event(map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "thinking"}}),
-				event(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "thinking_delta", "thinking": call.Reasoning}}))
+			lines = append(lines, line(t, rec, `"content_block":{"type":"thinking"`, nil),
+				line(t, rec, `"type":"thinking_delta"`, func(l map[string]any) { inner(t, l, "event", "delta")["thinking"] = call.Reasoning }))
 		}
 		if call.Text != "" {
-			lines = append(lines, event(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": call.Text}}))
+			lines = append(lines, line(t, rec, `"content_block":{"type":"text"`, nil),
+				line(t, rec, `"type":"text_delta"`, func(l map[string]any) { inner(t, l, "event", "delta")["text"] = call.Text }))
 		}
 		for _, tc := range call.Tools {
 			name := toolPrefix + tc.Name
-			lines = append(lines, event(map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "tool_use", "name": name}}),
-				map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": name}}}})
+			lines = append(lines,
+				marshalled(t, map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "tool_use", "name": name}}}),
+				marshalled(t, map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": name}}}}))
 			if slices.Contains(listed, tc.Name) {
 				if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.Name, Arguments: tc.Arguments}); err != nil {
 					// The bridge has failed the step, which kills the CLI: it writes nothing more.
-					return marshalled(t, lines)
+					return lines
 				}
 			}
 		}
-		ended := map[string]any{"type": "message_delta"}
-		if !script.NoUsage {
-			ended["usage"] = map[string]any{"output_tokens": u.OutputTokens}
-		}
-		lines = append(lines, event(ended))
+		lines = append(lines, line(t, rec, `"type":"message_delta"`, func(l map[string]any) {
+			counts(t, script, inner(t, l, "event"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, u.OutputTokens)
+		}))
 	}
-	result := map[string]any{"type": "result", "result": script.Last().Text, "stop_reason": "end_turn", "session_id": "s1"}
-	if !script.NoUsage {
-		result["usage"] = map[string]any{"input_tokens": sum.in, "output_tokens": sum.out}
-	}
-	return marshalled(t, append(lines, result))
+	return append(lines, line(t, rec, `"type":"result"`, func(l map[string]any) {
+		l["result"] = script.Last().Text
+		counts(t, script, l, sum.in, 0, sum.out)
+	}))
 }
 
-// event returns the stream_event line of the model's event e.
-func event(e map[string]any) map[string]any {
-	return map[string]any{"type": "stream_event", "event": e}
-}
-
-// marshalled returns the lines as JSON.
-func marshalled(t *testing.T, lines []any) []string {
+// counts gives holder, the value of a recorded line that holds a usage, the counts in place of the recorded ones, or
+// no usage when the script has none.
+func counts(t *testing.T, script enginetest.Script, holder map[string]any, input, cacheRead, output int64) {
 	t.Helper()
-	out := make([]string, len(lines))
-	for i, line := range lines {
-		data, err := json.Marshal(line)
-		if err != nil {
-			t.Fatalf("json.Marshal(%v) = %v; want nil", line, err)
-		}
-		out[i] = string(data)
+	if script.NoUsage {
+		delete(holder, "usage")
+		return
 	}
-	return out
+	usage := inner(t, holder, "usage")
+	usage["input_tokens"], usage["cache_read_input_tokens"], usage["output_tokens"] = input, cacheRead, output
+}
+
+// inner returns the object at the path of keys in the value of a recorded line.
+func inner(t *testing.T, value map[string]any, path ...string) map[string]any {
+	t.Helper()
+	for _, key := range path {
+		object, ok := value[key].(map[string]any)
+		if !ok {
+			t.Fatalf("the recorded line holds %v at %s of %q; want an object", value[key], key, path)
+		}
+		value = object
+	}
+	return value
+}
+
+// line returns the first line of the recording rec that holds mark, changed by change when it is given.
+func line(t *testing.T, rec []string, mark string, change func(map[string]any)) string {
+	t.Helper()
+	i := slices.IndexFunc(rec, func(l string) bool { return strings.Contains(l, mark) })
+	if i < 0 {
+		t.Fatalf("the recording holds no line with %s", mark)
+	}
+	if change == nil {
+		return rec[i]
+	}
+	var value map[string]any
+	if err := json.Unmarshal([]byte(rec[i]), &value); err != nil {
+		t.Fatalf("json.Unmarshal(%s) = %v; want nil", rec[i], err)
+	}
+	change(value)
+	return marshalled(t, value)
+}
+
+// marshalled returns the value of a line as JSON.
+func marshalled(t *testing.T, value map[string]any) string {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("json.Marshal(%v) = %v; want nil", value, err)
+	}
+	return string(data)
 }
 
 // connect returns the session of the CLI with Duq's server of the MCP configuration args name, and the names of the
