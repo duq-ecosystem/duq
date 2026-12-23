@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -33,8 +34,14 @@ type core struct {
 	stub tunnelpb.TunnelServiceClient
 }
 
-// newCore serves the link newLink builds with closed.
+// newCore serves the link newLink builds with closed, which logs nowhere.
 func newCore(t *testing.T, closed func(grpctunnel.TunnelChannel)) core {
+	t.Helper()
+	return newCoreLoggingTo(t, closed, slog.New(slog.DiscardHandler))
+}
+
+// newCoreLoggingTo serves the link newLink builds with closed, which logs to log.
+func newCoreLoggingTo(t *testing.T, closed func(grpctunnel.TunnelChannel), log *slog.Logger) core {
 	t.Helper()
 	key, err := nodes.ParseKey(alphaKey)
 	if err != nil {
@@ -44,7 +51,7 @@ func newCore(t *testing.T, closed func(grpctunnel.TunnelChannel)) core {
 	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
 		t.Fatal(err)
 	}
-	l := newLink(store, closed)
+	l := newLink(store, log, closed)
 	server := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
 	server.RegisterService(l.Service())
 	listener := bufconn.Listen(1 << 20)
@@ -133,6 +140,54 @@ func TestATunnelWithAWrongKeyAnUnknownNameOrAnInvalidNameIsRefusedBeforeItOpens(
 	}
 	if len(n.accepted) != 0 {
 		t.Errorf("the node was told Accepted %d times; want none for a refused tunnel", len(n.accepted))
+	}
+}
+
+// unready is the service of a node that fails the acceptance with failed.
+type unready struct {
+	nodev1.UnimplementedNodeServiceServer
+	failed error
+}
+
+func (n unready) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
+	return nil, n.failed
+}
+
+// records is a log handler that sends every record to its channel.
+type records chan slog.Record
+
+func (records) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h records) Handle(_ context.Context, r slog.Record) error {
+	h <- r
+	return nil
+}
+
+func (h records) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h records) WithGroup(string) slog.Handler { return h }
+
+// Pipeline: A node that fails the acceptance is logged and its tunnel is closed.
+func TestANodeThatFailsTheAcceptanceIsLoggedAndItsTunnelIsClosed(t *testing.T) {
+	t.Parallel()
+	logged := make(records, 1)
+	c := newCoreLoggingTo(t, nil, slog.New(logged))
+	opened := c.open(t, "alpha", alphaKey, unready{failed: errors.New("readiness notification: no socket")})
+	record := <-logged
+	attrs := map[string]string{}
+	record.Attrs(func(a slog.Attr) bool {
+		attrs[a.Key] = a.Value.String()
+		return true
+	})
+	if record.Level != slog.LevelError || record.Message != "node not accepted" || attrs["node"] != "alpha" ||
+		!strings.Contains(attrs["error"], "readiness notification: no socket") || len(attrs) != 2 {
+		t.Errorf("the link logged %v %q %v; want an error %q of the node alpha with the node's failure", record.Level, record.Message, attrs, "node not accepted")
+	}
+	if err := <-opened.ended; err != nil {
+		t.Errorf("the tunnel ends with %v; want nil, its close", err)
+	}
+	if version, err := c.link.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); !errors.Is(err, nodes.ErrNotConnected) {
+		t.Errorf("Version(%q, %q) = %q, %v; want %v", "alpha", "0123", version, err, nodes.ErrNotConnected)
 	}
 }
 

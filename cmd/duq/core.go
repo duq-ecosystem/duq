@@ -225,7 +225,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		return err
 	}
 	work, end := context.WithCancelCause(ctx)
-	s := &server{log: log, nodes: link.New(db.secrets), signIns: manager.NewSignIns(work), end: end}
+	s := &server{log: log, nodes: link.New(db.secrets, log), signIns: manager.NewSignIns(work), end: end}
 	s.link = grpc.NewServer(grpc.StreamInterceptor(s.nodes.Authenticate))
 	s.link.RegisterService(s.nodes.Service())
 	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.

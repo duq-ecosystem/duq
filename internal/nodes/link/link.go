@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/jhump/grpctunnel"
@@ -27,18 +28,20 @@ var errRefused = status.Error(codes.Unauthenticated, "the node's name or key is 
 // Link accepts the tunnels of the nodes and asks the nodes through them.
 type Link struct {
 	keys    secrets.Store
+	log     *slog.Logger
 	tunnels *grpctunnel.TunnelServiceHandler
 }
 
 var _ nodes.Nodes = (*Link)(nil)
 
-// New returns the link that checks a node's key against the hash keys keeps under secrets.Node of its name.
-func New(keys secrets.Store) *Link { return newLink(keys, nil) }
+// New returns the link that checks a node's key against the hash keys keeps under secrets.Node of its name, and logs
+// to log the failure of a node to take its acceptance.
+func New(keys secrets.Store, log *slog.Logger) *Link { return newLink(keys, log, nil) }
 
 // newLink returns the link of New whose handler calls closed, the option OnReverseTunnelClose of grpctunnel, once a
 // tunnel has ended and the handler no longer holds it; the tests of the package wait on it.
-func newLink(keys secrets.Store, closed func(grpctunnel.TunnelChannel)) *Link {
-	l := &Link{keys: keys}
+func newLink(keys secrets.Store, log *slog.Logger, closed func(grpctunnel.TunnelChannel)) *Link {
+	l := &Link{keys: keys, log: log}
 	l.tunnels = grpctunnel.NewTunnelServiceHandler(grpctunnel.TunnelServiceHandlerOptions{
 		AffinityKey:          func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
 		OnReverseTunnelOpen:  l.accept,
@@ -53,8 +56,9 @@ func (l *Link) Service() (*grpc.ServiceDesc, any) {
 	return &tunnelpb.TunnelService_ServiceDesc, l.tunnels.Service()
 }
 
-// accept closes every other tunnel of the name of ch the handler holds, and tells the node it is accepted; a tunnel
-// whose node fails that call is closed.
+// accept closes every other tunnel of the name of ch the handler holds, and tells the node it is accepted; the
+// failure of a node at that call is logged, as the library gives the hook nobody to return it to, and its tunnel is
+// closed.
 func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 	n := value(ch.Context(), tunnel.NameHeader)
 	for _, older := range l.tunnels.AllReverseTunnels() {
@@ -63,6 +67,7 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 		}
 	}
 	if _, err := nodev1.NewNodeServiceClient(ch).Accepted(ch.Context(), &nodev1.AcceptedRequest{}); err != nil {
+		l.log.Error("node not accepted", "node", n, "error", err)
 		ch.Close()
 	}
 }
