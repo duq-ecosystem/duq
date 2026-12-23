@@ -21,9 +21,12 @@ type greeter struct {
 }
 
 // greet appends to the journal the input of the owner of the version, addressed to the owner's account in the default
-// channel, whose text gives the model the notes of every version after the last one greeted. The journal keeps one
-// input of an origin, so the owner is greeted once on a version.
+// channel, whose text gives the model the notes of every version after the last one greeted. A version the journal
+// holds an input of was greeted: nothing is appended for it, so the owner is greeted once on a version.
 func (g *greeter) greet(ctx context.Context) error {
+	if g.ledger.greeted(g.version.Name) {
+		return nil
+	}
 	notes, err := g.version.Notes(g.ledger.lastGreeted())
 	if err != nil {
 		return err

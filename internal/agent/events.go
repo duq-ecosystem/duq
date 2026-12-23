@@ -255,8 +255,8 @@ type state struct {
 	// session is the engine session of the latest model.replied after the latest context.compacted and the latest
 	// failed turn.
 	session string
-	// lastVersion is the version of the latest input.received of the kind version: the last one greeted.
-	lastVersion string
+	// versions are the versions of the input.received of the kind version, in order: the ones greeted.
+	versions []string
 	// approvals holds the still-undecided approval requests in journal order.
 	approvals []*openApproval
 }
@@ -270,7 +270,15 @@ func (s *state) next() *turn {
 }
 
 // lastGreeted returns the last version greeted; empty for none.
-func (s *state) lastGreeted() string { return s.lastVersion }
+func (s *state) lastGreeted() string {
+	if len(s.versions) == 0 {
+		return ""
+	}
+	return s.versions[len(s.versions)-1]
+}
+
+// greeted reports whether the version was greeted.
+func (s *state) greeted(version string) bool { return slices.Contains(s.versions, version) }
 
 // pending returns the still-undecided approvals in journal order.
 func (s *state) pending() []*openApproval { return slices.Clone(s.approvals) }
@@ -345,7 +353,7 @@ var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: 
 	on(toolExecuted, (*state).executed),
 }
 
-// received opens the turn of the input.received e; an input of a version is the last one greeted.
+// received opens the turn of the input.received e; the version of an input of a version is greeted.
 func (s *state) received(e journal.Event) error {
 	t := &turn{seq: e.Seq, origin: e.Origin}
 	if err := json.Unmarshal(e.Data, &t.input); err != nil {
@@ -353,7 +361,7 @@ func (s *state) received(e journal.Event) error {
 	}
 	switch t.input.Kind {
 	case kindVersion:
-		s.lastVersion = strings.TrimPrefix(e.Origin, versionOrigin)
+		s.versions = append(s.versions, strings.TrimPrefix(e.Origin, versionOrigin))
 	case kindMessage, kindApproval, kindNotice, kindCommand:
 	default:
 		return fmt.Errorf("unknown input kind %q", t.input.Kind)
