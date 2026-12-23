@@ -31,6 +31,13 @@ type voiceCapableChannel struct {
 	*channeltest.Channel
 	mu        sync.Mutex
 	sentVoice [][]byte
+	drafts    int
+}
+
+func (v *voiceCapableChannel) Draft(_ context.Context, _ string, _ int64, _ channel.Draft) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.drafts++
 }
 
 func (v *voiceCapableChannel) SendVoice(_ context.Context, _ string, oggBytes []byte) error {
@@ -112,6 +119,9 @@ func TestAgentTelegramVoiceNoteAndReply(t *testing.T) {
 	defer ch.mu.Unlock()
 	if len(ch.sentVoice) != 1 || string(ch.sentVoice[0]) != "OggS-answer" {
 		t.Fatalf("sentVoice = %q, want [OggS-answer]", ch.sentVoice)
+	}
+	if ch.drafts != 0 {
+		t.Fatalf("Draft calls on voice-modality turn = %d, want 0", ch.drafts)
 	}
 
 	events, err := j.Read(t.Context(), 0)

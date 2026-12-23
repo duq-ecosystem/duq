@@ -3,6 +3,7 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
 	"net/http"
 	"strings"
@@ -118,5 +119,30 @@ func TestTelegramVoiceErrorsAndDefaults(t *testing.T) {
 	}))
 	if err := chHTTP.Receive(t.Context(), func(context.Context, channel.Inbound) error { return nil }); err == nil {
 		t.Fatal("Receive(HTTP 500 download) expected error")
+	}
+}
+
+func TestOggDurationSeconds(t *testing.T) {
+	t.Parallel()
+	// Build a minimal 2-page Ogg/Opus stream: Page 0 OpusHead (pre_skip=312) + Page 1 audio (granule=48000*5+312).
+	page := func(granule uint64, body []byte) []byte {
+		hdr := make([]byte, 28+len(body))
+		copy(hdr[0:4], "OggS")
+		binary.LittleEndian.PutUint64(hdr[6:14], granule)
+		hdr[26] = 1
+		hdr[27] = byte(min(len(body), 255))
+		copy(hdr[28:], body)
+		return hdr
+	}
+	head := make([]byte, 19)
+	copy(head, "OpusHead")
+	head[10] = 0x38
+	head[11] = 0x01 // 312 LE
+	ogg := append(page(0, head), page(48000*5+312, []byte{1, 2, 3})...)
+	if got := oggDurationSeconds(ogg); got != 5 {
+		t.Fatalf("oggDurationSeconds() = %d, want 5", got)
+	}
+	if got := oggDurationSeconds([]byte("not-ogg")); got != 0 {
+		t.Fatalf("oggDurationSeconds(invalid) = %d, want 0", got)
 	}
 }

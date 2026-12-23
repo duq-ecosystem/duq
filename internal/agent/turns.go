@@ -94,12 +94,7 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	if err := tr.ledger.start(ctx, t); err != nil {
 		return err
 	}
-	var watch func(dialog.Message)
-	stopDrafts := func() {}
-	if drafts, ok := tr.channels[t.input.Channel].(channel.Drafts); ok {
-		live := startDrafter(ctx, drafts, t.input.Address, t.seq)
-		watch, stopDrafts = live.watch, live.close
-	}
+	watch, stopDrafts := tr.beginDraft(ctx, t)
 	failure, err := tr.fit(ctx, t)
 	if err != nil {
 		stopDrafts()
@@ -107,7 +102,7 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	}
 	var records []record
 	if failure == nil {
-		records, failure = tr.answer(ctx, t, watch)
+		records, failure = tr.answer(ctx, t, watch, stopDrafts)
 	}
 	stopDrafts()
 	if errors.Is(failure, engine.ErrUnreachable) {
@@ -119,6 +114,18 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		return tr.ledger.append(ctx, t.seq, turnFinished.of(finishedData{Error: failure.Error()}))
 	}
 	return tr.ledger.append(ctx, t.seq, records...)
+}
+
+func (tr *turns) beginDraft(ctx context.Context, t *turn) (func(dialog.Message), func()) {
+	if t.input.Modality == "voice" {
+		return nil, func() {}
+	}
+	drafts, ok := tr.channels[t.input.Channel].(channel.Drafts)
+	if !ok {
+		return nil, func() {}
+	}
+	live := startDrafter(ctx, drafts, t.input.Address, t.seq)
+	return live.watch, live.close
 }
 
 // fit compacts the context of the turn t, in the call, until one request of the engine carries it, and appends each
@@ -138,7 +145,7 @@ func (tr *turns) fit(call context.Context, t *turn) (failure, err error) {
 
 // answer has the model answer the turn t in the call, and returns the events of the answer: the messages that joined the
 // turn, the model's reply, the approvals it requested, and the turn's end.
-func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message)) ([]record, error) {
+func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message), stopDrafts func()) ([]record, error) {
 	var pending []approval.Pending
 	asked := make(chan struct{})
 	ask := sync.OnceFunc(func() { close(asked) })
@@ -156,6 +163,9 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 			tr.replyModes = make(map[int64]string)
 		}
 		tr.replyModes[t.seq] = modality
+		if modality == "voice" && stopDrafts != nil {
+			stopDrafts()
+		}
 	})
 	reply, err := tr.call(call, t, req)
 	joining.stop()
