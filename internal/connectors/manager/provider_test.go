@@ -305,7 +305,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	f.registry.Entries = []connectors.Entry{notes}
 	got, err := p.Call(t.Context(), "connectors_connect", frozen)
 
-	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization"; text != want {
+	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization\nnot checked by Duq"; text != want {
 		t.Errorf("the card of connectors_connect with io.example/notes = %q; want %q", text, want)
 	}
 	if want := `{"connector":{"name":"notes","title":"Notes","url":"https://notes.example/mcp","transport":"streamable-http",` +
@@ -317,6 +317,33 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	}
 	if c, err := f.store.Get(t.Context(), "notes"); err != nil || c.URL != "https://notes.example/mcp" {
 		t.Errorf("Get(%q) = %+v, %v; want the connector at %q, nil", "notes", c, err, "https://notes.example/mcp")
+	}
+}
+
+func TestPipelineTheCardOfAShippedServerCarriesNoMark(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	p := provider(t, f.manager)
+
+	for _, server := range []string{"deepwiki", "https://deepwiki.test/mcp"} {
+		text, _, _ := card(t, p, "connectors_connect", `{"server":"`+server+`"}`)
+
+		if want := "Connect DeepWiki — https://deepwiki.test/mcp (streamable-http)"; text != want {
+			t.Errorf("the card of connectors_connect with %s = %q; want %q", server, text, want)
+		}
+	}
+}
+
+func TestPipelineTheCardOfAKeptServerThatIsNotShippedCarriesTheMark(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.keep(t, "srv", connectors.Asks, "find")
+	p := provider(t, f.manager)
+
+	text, _, _ := card(t, p, "connectors_connect", `{"server":"srv"}`)
+
+	if want := "Connect Title of srv — https://srv.test/mcp (streamable-http)\nnot checked by Duq"; text != want {
+		t.Errorf("the card of connectors_connect with srv = %q; want %q", text, want)
 	}
 }
 
@@ -335,7 +362,7 @@ func TestAnAddressIsConnectedOverTheTransportItsPathNames(t *testing.T) {
 			t.Errorf("Call(%q, %s) = %+v, %v; want no error", "connectors_connect", frozen, got, err)
 		}
 
-		if want := "Connect srv.test — " + address + " (" + transport + ")"; text != want {
+		if want := "Connect srv.test — " + address + " (" + transport + ")\nnot checked by Duq"; text != want {
 			t.Errorf("the card of connectors_connect with %s = %q; want %q", address, text, want)
 		}
 		if asked := f.servers.Requests(address); len(asked) != 1 || asked[0].Server.Transport != transport {

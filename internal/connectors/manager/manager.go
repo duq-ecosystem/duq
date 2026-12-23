@@ -108,7 +108,7 @@ func (m *Manager) Search(ctx context.Context, query string) (string, error) {
 		_, err := m.store.Get(ctx, f.Name)
 		switch {
 		case errors.Is(err, connectors.ErrNotFound):
-			lines = append(lines, serverLine(f.Name, f.Title, f.Description, false))
+			lines = append(lines, serverLine(f.Name, f.Title, f.Description))
 		case err != nil:
 			return "", err
 		}

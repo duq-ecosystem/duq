@@ -177,7 +177,7 @@ func TestTheSearchTellsTheShippedServersFirstAndTheRegistrysAfter(t *testing.T) 
 
 	got, err := f.manager.Search(t.Context(), "io.example")
 
-	if want := "context7 — Context7: Documentation\nio.example/docs — Title of io.example/docs: About io.example/docs (needs a key)"; err != nil || got != want {
+	if want := "context7 — Context7: Documentation\nio.example/docs — Title of io.example/docs: About io.example/docs (needs a key) (not checked by Duq)"; err != nil || got != want {
 		t.Errorf("Search(%q) = %q, %v; want %q, nil", "io.example", got, err, want)
 	}
 }
@@ -211,8 +211,10 @@ func TestARegistryEntryWithoutATitleIsToldByItsName(t *testing.T) {
 	untitled.Title = ""
 	f := newFixture(t, untitled)
 
-	if got, err := f.manager.Search(t.Context(), "docs"); err != nil || got != shippedLines+"\nio.example/docs — io.example/docs: About io.example/docs" {
-		t.Errorf("Search(%q) = %q, %v; want %q, nil", "docs", got, err, shippedLines+"\nio.example/docs — io.example/docs: About io.example/docs")
+	got, err := f.manager.Search(t.Context(), "docs")
+
+	if want := shippedLines + "\nio.example/docs — io.example/docs: About io.example/docs (not checked by Duq)"; err != nil || got != want {
+		t.Errorf("Search(%q) = %q, %v; want %q, nil", "docs", got, err, want)
 	}
 }
 

@@ -30,8 +30,13 @@ func (c *catalogue) shipped(name string) bool {
 	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
 }
 
-// search returns the lines of the servers of the registry whose name has the query, after the line of a registry that
-// did not answer.
+// checked reports whether the project checked the server at the address: the shipped list has it.
+func (c *catalogue) checked(address string) bool {
+	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.URL == address })
+}
+
+// search returns the lines of the servers of the registry whose name has the query, each with its marks, that it
+// needs a key and that it is not checked, after the line of a registry that did not answer.
 func (c *catalogue) search(ctx context.Context, query string) []string {
 	var lines []string
 	entries, err := c.registry.Search(ctx, query)
@@ -39,9 +44,18 @@ func (c *catalogue) search(ctx context.Context, query string) []string {
 		lines = append(lines, "The registry did not answer: "+err.Error())
 	}
 	for _, e := range entries {
-		if r, ok := remote(e); ok {
-			lines = append(lines, serverLine(e.Name, title(e), e.Description, len(asked(r.Headers)) > 0))
+		r, ok := remote(e)
+		if !ok {
+			continue
 		}
+		var marks []string
+		if len(asked(r.Headers)) > 0 {
+			marks = append(marks, "needs a key")
+		}
+		if !c.checked(r.URL) {
+			marks = append(marks, unchecked)
+		}
+		lines = append(lines, serverLine(e.Name, title(e), e.Description, marks...))
 	}
 	return lines
 }
