@@ -25,10 +25,13 @@ func TestTheNotesAfterTheLastGreetedVersionUpToTheCurrentAreGivenInOrder(t *test
 		name, current, last string
 		want                []Note
 	}{
+		// Pipeline: A journal without a greeted version gets the current notes.
 		{name: "no_version_greeted", current: "1.2.0.0", last: "", want: []Note{note("1.2.0.0")}},
 		{name: "the_previous_version_greeted", current: "1.2.0.0", last: "1.1.0.0", want: []Note{note("1.2.0.0")}},
+		// Pipeline: Versions jumped over are told oldest first.
 		{name: "two_versions_jumped_over", current: "1.2.0.0", last: "1.0.0.0", want: []Note{note("1.1.0.0"), note("1.2.0.0")}},
 		{name: "the_current_version_greeted", current: "1.2.0.0", last: "1.2.0.0", want: []Note{note("1.2.0.0")}},
+		// Pipeline: An older version gets its own notes.
 		{name: "an_older_version", current: "1.1.0.0", last: "1.2.0.0", want: []Note{note("1.1.0.0")}},
 		{name: "parts_compared_as_numbers", current: "1.10.0.0", last: "1.2.0.0", want: []Note{note("1.3.0.0"), note("1.10.0.0")}},
 		{name: "a_version_without_notes_is_absent", current: "1.3.0.0", last: "0.9.0.0", want: []Note{note("1.0.0.0"), note("1.1.0.0"), note("1.2.0.0"), note("1.3.0.0")}},
@@ -46,15 +49,17 @@ func TestTheNotesAfterTheLastGreetedVersionUpToTheCurrentAreGivenInOrder(t *test
 func TestAVersionOfAWrongFormOrWithoutNotesIsAnError(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		notes         fstest.MapFS
-		current, last string
+		notes               fstest.MapFS
+		current, last, want string
 	}{
-		"a current version without notes": {notes: notesOf("1.0.0.0"), current: "1.1.0.0", last: ""},
-		"a note of three parts":           {notes: notesOf("1.0.0.0", "1.1.0"), current: "1.0.0.0", last: ""},
-		"a last version of three parts":   {notes: notesOf("1.0.0.0"), current: "1.0.0.0", last: "0.9.0"},
+		// Pipeline: A version without its notes fails the tests.
+		"a current version without notes": {notes: notesOf("1.0.0.0"), current: "1.1.0.0", last: "", want: "version 1.1.0.0 has no notes"},
+		// Pipeline: A file of notes not named by a version fails the tests.
+		"a note of three parts":         {notes: notesOf("1.0.0.0", "1.1.0"), current: "1.0.0.0", last: "", want: `version "1.1.0" is not major.minor.patch.fix`},
+		"a last version of three parts": {notes: notesOf("1.0.0.0"), current: "1.0.0.0", last: "0.9.0", want: `version "0.9.0" is not major.minor.patch.fix`},
 	} {
-		if got, err := Since(c.notes, c.current, c.last); err == nil {
-			t.Errorf("%s: Since(%s, %s) = %+v, nil; want an error", name, c.current, c.last, got)
+		if got, err := Since(c.notes, c.current, c.last); err == nil || err.Error() != c.want {
+			t.Errorf("%s: Since(%s, %s) = %+v, %v; want %q", name, c.current, c.last, got, err, c.want)
 		}
 	}
 }

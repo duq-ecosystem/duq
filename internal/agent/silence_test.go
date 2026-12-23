@@ -9,6 +9,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 )
 
+// Pipeline: The rule of the marker by rows.
 func TestTheOwnerIsSentWhatIsVisibleOfAnAnswer(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

@@ -45,6 +45,7 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 		recorded              []Pending
 	}{
 		{
+			// Pipeline: A tool without consequences runs freely through the gate.
 			name: "a_free_tool_runs", tool: "read_note", arguments: `{"path":"daily.md"}`,
 			want:   tools.Result{Content: `read {"path":"daily.md"}`},
 			called: []toolstest.Call{{Name: "read_note", Arguments: json.RawMessage(`{"path":"daily.md"}`)}},
@@ -66,6 +67,7 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 			name: "the_cards_refusal_is_told", tool: "connect", arguments: `{"server":"unknown"}`,
 			want: tools.Result{Content: "unknown is not known", IsError: true},
 		},
+		// Pipeline: An unknown tool is refused without calling the provider.
 		{name: "an_unknown_tool_is_refused", tool: "drop_db", arguments: `{}`, want: tools.UnknownTool("drop_db")},
 		{
 			name: "Pipeline_Arguments_that_are_not_JSON_are_refused_by_the_gate", tool: "delete_note", arguments: `{bad`,
@@ -104,6 +106,7 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 	}
 }
 
+// Pipeline: An approved call passes the gate as every call does.
 func TestAnApprovedCallPassesTheGateAsEveryCallDoes(t *testing.T) {
 	t.Parallel()
 	gate, mem := gated()

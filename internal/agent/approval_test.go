@@ -371,6 +371,7 @@ func TestALaterCallSeesTheOutcomeOfAnAnsweredApprovalAsTheJournalHoldsIt(t *test
 			seen: interrupted,
 		},
 		{
+			// Pipeline: A journal written before tool.started is read as it is.
 			name: "Pipeline_A_journal_written_before_tool.started_is_read_as_it_is",
 			call: []journal.Event{stored(0, toolExecuted, executed)},
 			seen: "[approved tool delete_note ({\"path\":\"old.md\"}): executed]\n\"removed old.md\"",
@@ -447,6 +448,7 @@ func TestPipelineAStrangersButtonPressIsRefusedBeforeTheJournal(t *testing.T) {
 	})
 }
 
+// Pipeline: A silent turn of a press is closed as a silent answer is.
 func TestPipelineATurnThatEndsWithoutAStepIsWrittenInOneAppend(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -638,6 +640,7 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 	})
 }
 
+// Pipeline: An approval press is recorded with its kind.
 func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 	t.Parallel()
 	pressed := func(approved bool) string {
@@ -654,6 +657,7 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 		stored   []string
 	}{
 		{
+			// Pipeline: Approve runs the frozen call once.
 			name:     "Pipeline_Pressing_Approve_executes_the_frozen_arguments_and_answers",
 			approved: true,
 			result:   tools.Result{Content: "removed old.md"},
@@ -726,6 +730,15 @@ func TestAPressIsAnsweredFromItsDecision(t *testing.T) {
 				if got := slices.Concat(inputs[len(inputs)-1:], data(t, p.Journal, approvalDecided), data(t, p.Journal, toolStarted),
 					data(t, p.Journal, toolExecuted), finished[len(finished)-1:]); !slices.Equal(got, c.stored) {
 					t.Errorf("the journal stores the press, its decision, the start and the outcome of its call and its end as %s; want %s", got, c.stored)
+				}
+				var lastOrigin string
+				for _, e := range read(t, p.Journal) {
+					if e.Type == string(inputReceived) {
+						lastOrigin = e.Origin
+					}
+				}
+				if lastOrigin != "example:10" {
+					t.Errorf("the press input origin = %q; want example:10", lastOrigin)
 				}
 			})
 		})

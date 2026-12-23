@@ -45,6 +45,8 @@ func greetOn(t *testing.T, p Parts, version Version) (asked []string, inputs []i
 	return asked, inputs, err
 }
 
+// Pipeline: The start puts the input of its version.
+// Pipeline: The input names the default channel among the owner's accounts.
 func TestPipelineTheGreetingIsAnInputLikeAnyOther(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -81,6 +83,7 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 		asked  []string
 	}{
 		{
+			// Pipeline: A second start on the same version appends nothing.
 			name: "a_second_start_on_the_same_version_appends_nothing",
 			before: func(t *testing.T, j journal.Journal) {
 				t.Helper()
@@ -97,6 +100,7 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 			asked: []string{"1.0.0.0"},
 		},
 		{
+			// Pipeline: The greeted version is read by the kind.
 			name: "the_greeted_version_is_read_by_the_kind",
 			before: func(t *testing.T, j journal.Journal) {
 				t.Helper()
@@ -105,6 +109,7 @@ func TestPipelineTheLastGreetedVersionIsReadFromTheJournalAfterARestart(t *testi
 			asked: []string{""},
 		},
 		{
+			// Pipeline: A journal with owner.greeted starts.
 			name: "a_journal_with_owner.greeted_starts",
 			before: func(t *testing.T, j journal.Journal) {
 				t.Helper()
@@ -170,6 +175,32 @@ func TestPipelineAStartOnAGreetedVersionAsksTheJournalForNothing(t *testing.T) {
 		}
 		if got := j.Appends(); len(got) != 0 || len(asked) != 0 {
 			t.Errorf("a start on the greeted version %s appended %v and asked the notes since %q; want no append and no notes", current.Name, got, asked)
+		}
+	})
+}
+
+func TestPipelineAMessageAndAVersionAreRecordedWithTheirKinds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Approvals())
+		p.Journal = journaltest.New()
+
+		serve(t, p, ch, message("7", "hello"))
+
+		var got []string
+		for _, e := range read(t, p.Journal) {
+			if e.Type != string(inputReceived) {
+				continue
+			}
+			var d inputData
+			if err := json.Unmarshal(e.Data, &d); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, string(d.Kind)+" "+e.Origin)
+		}
+		if want := []string{string(kindVersion) + " version:1.2.3.4", string(kindMessage) + " example:7"}; !slices.Equal(got, want) {
+			t.Errorf("input.received kinds and origins = %q; want %q", got, want)
 		}
 	})
 }

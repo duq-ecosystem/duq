@@ -266,14 +266,20 @@ func TestPipelineAKeeperThatFailsLeavesNothingInTheJournal(t *testing.T) {
 	})
 }
 
+// Pipeline: The words after a command reach it.
 func TestPipelineACommandAndAPressOnAChoiceAreRecordedWithTheirKind(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Approvals())
-		p.Commands = []command.Command{commandtest.New("probe", command.Reply{}, nil)}
+		recorded := commandtest.New("probe", command.Reply{}, nil)
+		p.Commands = []command.Command{recorded}
 
 		serve(t, p, ch, probeCall("7", "one", "two"), choice("8", owner, "probe:x"))
+
+		if want := []commandtest.Called{{ID: "example:7", Words: []string{"one", "two"}}, {ID: "example:8", Words: []string{"x"}}}; !reflect.DeepEqual(recorded.Calls(), want) {
+			t.Errorf("probe ran %+v; want %+v", recorded.Calls(), want)
+		}
 
 		var got []journal.Event
 		for _, e := range read(t, p.Journal) {
@@ -688,6 +694,7 @@ func TestAReplyWithChoicesIsShownAsTheChannelCan(t *testing.T) {
 		want  string
 	}{
 		{
+			// Pipeline: A reply with choices is plain text in a channel without buttons.
 			name:  "a_channel_without_choices_gets_the_plain_line",
 			view:  (*channeltest.Channel).Approvals,
 			reply: reply,
