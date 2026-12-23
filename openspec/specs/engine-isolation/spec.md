@@ -212,8 +212,8 @@ core alone, with no route to Postgres.
 The adapter `antigravity` SHALL keep one process `<runtime> acp --cli_dir_name=duq --agent duq
 --include-default-customizations=false` between steps, spoken to in the Agent Client Protocol, and SHALL start
 another when the system text, the bridge's address or the offered tools differ. Before a start it SHALL write the
-agent file `duq`, with the system text, no built-in tool and no MCP server, and the settings
-`{"toolPermission":"strict"}`.
+agent file `duq`, with the system text, `excludeDefaultComponents: true`, no built-in tool and no MCP server, and
+the settings `{"toolPermission":"strict"}`.
 
 #### Scenario: Core answers through the Antigravity engine
 - **GIVEN** a running core with the engine `antigravity` and a signed-in runtime
