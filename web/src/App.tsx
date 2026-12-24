@@ -24,6 +24,17 @@ function showError(err: unknown) {
   webApp()?.showAlert(msg);
 }
 
+function statusTone(state: string, error?: string): string {
+  if (error || state.includes('error') || state.includes('failed')) return 'status-pill status-err';
+  if (state.startsWith('waits')) return 'status-pill status-wait';
+  return 'status-pill';
+}
+
+function toolSummary(c: Connector): string {
+  if (c.tools.length === 0) return c.place;
+  return c.tools.length === 1 ? '1 tool' : `${c.tools.length} tools`;
+}
+
 export function App({ transport }: { transport: Transport }) {
   const client = useMemo(() => makeClient(transport), [transport]);
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -37,6 +48,8 @@ export function App({ transport }: { transport: Transport }) {
     const tg = webApp();
     tg?.ready();
     tg?.expand();
+    tg?.setHeaderColor?.('#09090B');
+    tg?.setBackgroundColor?.('#09090B');
     const onHash = () => setRoute(parseRoute(window.location.hash));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -74,40 +87,102 @@ type Client = ReturnType<typeof makeClient>;
 
 function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
   const [connectors, setConnectors] = useState<Connector[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [engine, setEngine] = useState('');
 
   useEffect(() => {
-    client.listConnectors({}).then((res) => setConnectors(res.connectors)).catch(showError);
+    let active = true;
+    client
+      .listConnectors({})
+      .then((res) => {
+        if (active) setConnectors(res.connectors);
+      })
+      .catch(showError)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    client
+      .getEngine({})
+      .then((res) => {
+        if (active) setEngine(res.current);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [client]);
 
   return (
     <div>
+      <div class="brand-bar">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <rect x="2" y="2" width="5" height="5" rx="1.5" fill="currentColor" />
+            <rect x="9" y="2" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
+            <rect x="2" y="9" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
+            <rect x="9" y="9" width="5" height="5" rx="1.5" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-name">Duq</span>
+        <span class="brand-tag mono">CORE</span>
+      </div>
+
       <div class="section-title">Connectors</div>
       <div class="section">
-        {connectors.length === 0 ? (
+        {loading ? (
+          <>
+            <div class="skeleton-row">
+              <div class="skeleton-line" />
+              <div class="skeleton-line short" />
+            </div>
+            <div class="skeleton-row">
+              <div class="skeleton-line" />
+              <div class="skeleton-line short" />
+            </div>
+          </>
+        ) : connectors.length === 0 ? (
           <div class="empty">No connectors connected.</div>
         ) : (
-          connectors.map((c) => (
-            <button
-              type="button"
-              key={c.name}
-              class="row row-button"
-              onClick={() => onNavigate(`#/connectors/${encodeURIComponent(c.name)}`)}
-            >
-              <div class="row-main">
-                <div class="title">{c.title || c.name}</div>
-                <div class="subtitle">{c.place}</div>
-              </div>
-              <span class="badge">{c.state || 'connected'}</span>
-            </button>
-          ))
+          connectors.map((c) => {
+            const state = c.state || 'connected';
+            return (
+              <button
+                type="button"
+                key={c.name}
+                class="row row-button"
+                onClick={() => onNavigate(`#/connectors/${encodeURIComponent(c.name)}`)}
+              >
+                <div class="row-main">
+                  <div class="title">{c.title || c.name}</div>
+                  <div class="subtitle mono">{toolSummary(c)}</div>
+                </div>
+                <div class="row-end">
+                  <span class={statusTone(state, c.error)}>
+                    <span class="status-dot" aria-hidden="true" />
+                    {state}
+                  </span>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </div>
+              </button>
+            );
+          })
         )}
       </div>
+
       <div class="section">
         <button type="button" class="row row-button" onClick={() => onNavigate('#/add')}>
-          <span class="title">Add connector</span>
+          <div class="row-lead">
+            <span class="icon-plus" aria-hidden="true">+</span>
+            <span class="title">Add connector</span>
+          </div>
+          <span class="chevron" aria-hidden="true">›</span>
         </button>
         <button type="button" class="row row-button" onClick={() => onNavigate('#/engine')}>
           <span class="title">Engine</span>
+          <div class="row-end">
+            {engine && <span class="meta-value mono">{engine}</span>}
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
         </button>
       </div>
     </div>
@@ -144,6 +219,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
           .catch(showError);
       };
       tg.MainButton.setText('Save');
+      tg.MainButton.setParams?.({ color: '#FACC15', text_color: '#09090B' });
       tg.MainButton.show();
       tg.MainButton.onClick(onSave);
       return () => {
@@ -167,6 +243,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
         }
       };
       tg.MainButton.setText('Sign in');
+      tg.MainButton.setParams?.({ color: '#FACC15', text_color: '#09090B' });
       tg.MainButton.show();
       tg.MainButton.onClick(onSignIn);
       return () => {
@@ -189,7 +266,10 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
   if (!connector) {
     return (
       <div class="section">
-        <div class="empty">Loading…</div>
+        <div class="skeleton-row">
+          <div class="skeleton-line" />
+          <div class="skeleton-line short" />
+        </div>
       </div>
     );
   }
@@ -234,15 +314,20 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
     });
   };
 
+  const state = connector.state || 'connected';
+
   return (
     <div>
       <div class="section">
         <div class="row">
           <div class="row-main">
             <div class="title">{connector.title || connector.name}</div>
-            <div class="subtitle">{connector.place}</div>
+            <div class="subtitle mono">{connector.place}</div>
           </div>
-          <span class="badge">{connector.state || 'connected'}</span>
+          <span class={statusTone(state, connector.error)}>
+            <span class="status-dot" aria-hidden="true" />
+            {state}
+          </span>
         </div>
         {connector.error && <div class="notice danger">{connector.error}</div>}
       </div>
@@ -269,7 +354,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
           <div class="section">
             {connector.tools.map((t) => (
               <div class="row" key={t.name}>
-                <span class="title">{t.name}</span>
+                <span class="title mono">{t.name}</span>
                 <div class="segmented" role="group" aria-label={t.name}>
                   {(['asks', 'free', 'off'] as const).map((st) => (
                     <button
@@ -291,6 +376,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
       <div class="section">
         <button type="button" class="row row-button" onClick={onRefresh}>
           <span class="title">Refresh</span>
+          <span class="chevron" aria-hidden="true">›</span>
         </button>
         <button type="button" class="row row-button" onClick={onRemove}>
           <span class="title danger">Remove</span>
@@ -353,7 +439,10 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
                 <div class="subtitle">{o.description}</div>
                 {!o.checked && <div class="subtitle">Not checked by Duq</div>}
               </div>
-              {o.needsKey && <span class="badge">Key</span>}
+              <div class="row-end">
+                {o.needsKey && <span class="badge">Key</span>}
+                <span class="chevron" aria-hidden="true">›</span>
+              </div>
             </button>
           ))
         )}
@@ -401,7 +490,7 @@ function EngineScreen({ client }: { client: Client }) {
       <div class="section">
         {names.map((n) => (
           <button type="button" key={n} class="row row-button" onClick={() => choose(n)}>
-            <span class="title">{n}</span>
+            <span class="title mono">{n}</span>
             {n === current && <span class="badge">Current</span>}
           </button>
         ))}

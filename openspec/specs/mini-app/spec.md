@@ -14,7 +14,7 @@ its start. The Mini App SHALL call the core only through `ClientService`, with t
 #### Scenario: The owner opens Duq from the chat
 - **GIVEN** the production installation
 - **WHEN** the owner presses the menu button `Duq` in the bot's chat
-- **THEN** Telegram opens a page in the colours of the owner's theme that lists the connectors
+- **THEN** Telegram opens a page in Duq's dark and yellow brand palette that lists the connectors
 
 #### Scenario: Pipeline: Every call carries the launch data
 - **GIVEN** the page with the launch data `d`

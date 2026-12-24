@@ -1,5 +1,6 @@
 export interface TelegramButton {
   setText(text: string): void;
+  setParams?(params: { text?: string; color?: string; text_color?: string }): void;
   show(): void;
   hide(): void;
   onClick(cb: () => void): void;
@@ -17,6 +18,8 @@ export interface TelegramWebApp {
   initData: string;
   ready(): void;
   expand(): void;
+  setHeaderColor?(color: string): void;
+  setBackgroundColor?(color: string): void;
   MainButton: TelegramButton;
   BackButton: TelegramBackButton;
   showConfirm(message: string, cb: (ok: boolean) => void): void;
