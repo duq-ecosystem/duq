@@ -14,7 +14,7 @@ its start. The Mini App SHALL call the core only through `ClientService`, with t
 #### Scenario: The owner opens Duq from the chat
 - **GIVEN** the production installation
 - **WHEN** the owner presses the menu button `Duq` in the bot's chat
-- **THEN** Telegram opens a page in the colours of the owner's theme that lists the connected servers
+- **THEN** Telegram opens a page in the colours of the owner's theme that lists the connectors
 
 #### Scenario: Pipeline: Every call carries the launch data
 - **GIVEN** the page with the launch data `d`
@@ -53,13 +53,13 @@ sign-in in the browser and show the server connected when the owner returns.
 
 #### Scenario: The owner connects a server with a sign-in in the client
 - **GIVEN** the production installation
-- **WHEN** the owner opens `Add a server`, presses a server that asks for a sign-in, presses `Sign in`, allows the
+- **WHEN** the owner opens `Add connector`, presses a server that asks for a sign-in, presses `Sign in`, allows the
   access in the browser and returns to Telegram
 - **THEN** the screen shows the server connected with its tools, and the owner typed nothing
 
 #### Scenario: Pipeline: A server of the catalogue is labelled
 - **GIVEN** a search that returns `context7` with `checked` and `io.example/docs` without it
-- **WHEN** the screen `Add a server` shows them
+- **WHEN** the screen `Add connector` shows them
 - **THEN** the row of `io.example/docs` holds `Not checked by Duq`, and the row of `context7` does not
 
 #### Scenario: The owner gives a key in the client

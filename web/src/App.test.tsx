@@ -166,6 +166,24 @@ describe('Mini App', () => {
     expect(window.location.hash).toBe('#/');
   });
 
+  it('renders Connectors terminology on home and add screens', async () => {
+    setupTelegram();
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        searchConnectors: () => ({ offers: [] }),
+      });
+    });
+
+    const { getByText, getByPlaceholderText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('No connectors connected.')).toBeTruthy());
+    expect(getByText('Connectors')).toBeTruthy();
+    expect(getByText('Add connector')).toBeTruthy();
+
+    fireEvent.click(getByText('Add connector'));
+    await waitFor(() => expect(getByPlaceholderText('Search connectors')).toBeTruthy());
+  });
+
   it('labels unshipped catalogue servers', async () => {
     setupTelegram();
     window.location.hash = '#/add';

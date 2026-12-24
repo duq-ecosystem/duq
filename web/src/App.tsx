@@ -62,7 +62,7 @@ export function App({ transport }: { transport: Transport }) {
     return <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/')} />;
   }
   if (route.kind === 'add') {
-    return <AddServerScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />;
+    return <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />;
   }
   if (route.kind === 'engine') {
     return <EngineScreen client={client} />;
@@ -81,10 +81,10 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
 
   return (
     <div>
-      <div class="section-title">Connected servers</div>
+      <div class="section-title">Connectors</div>
       <div class="section">
         {connectors.length === 0 ? (
-          <div class="empty">No MCP server is connected.</div>
+          <div class="empty">No connectors connected.</div>
         ) : (
           connectors.map((c) => (
             <button
@@ -104,7 +104,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
       </div>
       <div class="section">
         <button type="button" class="row row-button" onClick={() => onNavigate('#/add')}>
-          <span class="title">Add a server</span>
+          <span class="title">Add connector</span>
         </button>
         <button type="button" class="row row-button" onClick={() => onNavigate('#/engine')}>
           <span class="title">Engine</span>
@@ -300,7 +300,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
   );
 }
 
-function AddServerScreen({ client, onConnected }: { client: Client; onConnected: (name: string) => void }) {
+function AddConnectorScreen({ client, onConnected }: { client: Client; onConnected: (name: string) => void }) {
   const [query, setQuery] = useState('');
   const [offers, setOffers] = useState<Offer[]>([]);
   const [warning, setWarning] = useState('');
@@ -335,7 +335,7 @@ function AddServerScreen({ client, onConnected }: { client: Client; onConnected:
             type="search"
             class="input"
             aria-label="Search"
-            placeholder="Search servers"
+            placeholder="Search connectors"
             value={query}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
           />
