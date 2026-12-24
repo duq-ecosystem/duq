@@ -6,3 +6,6 @@ docs
 .claude
 test
 tools
+voice/.venv
+voice/tests
+**/__pycache__

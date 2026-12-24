@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from duq_voice.__main__ import _health_target, _healthcheck
+from duq_voice.config import ConfigError, Settings
+from duq_voice.models import ModelVerificationError, all_models_present, verify_models
+
+
+def test_settings_from_env_valid(tmp_path: Path) -> None:
+    env = {
+        "DUQ_VOICE_GRPC_ADDR": ":9094",
+        "DUQ_VOICE_MODELS_DIR": str(tmp_path),
+        "DUQ_VOICE_ARBITRATION_MS": "150",
+        "DUQ_VOICE_RTT_MARGIN_MS": "400",
+    }
+    settings = Settings.from_env(env)
+    assert settings.grpc_addr == ":9094"
+    assert settings.models_dir == tmp_path
+    assert settings.arbitration_ms == 150
+    assert settings.rtt_margin_ms == 400
+
+    defaults = Settings.from_env({})
+    assert defaults.grpc_addr == ":9094"
+    assert defaults.models_dir == Path("/var/lib/duq/voice")
+    assert defaults.arbitration_ms == 150
+    assert defaults.rtt_margin_ms == 400
+
+
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"DUQ_VOICE_GRPC_ADDR": "   "}, "DUQ_VOICE_GRPC_ADDR"),
+        ({"DUQ_VOICE_MODELS_DIR": ""}, "DUQ_VOICE_MODELS_DIR"),
+        ({"DUQ_VOICE_ARBITRATION_MS": "0"}, "DUQ_VOICE_ARBITRATION_MS"),
+        ({"DUQ_VOICE_ARBITRATION_MS": "abc"}, "DUQ_VOICE_ARBITRATION_MS"),
+        ({"DUQ_VOICE_RTT_MARGIN_MS": "-1"}, "DUQ_VOICE_RTT_MARGIN_MS"),
+    ],
+)
+def test_settings_from_env_fail_fast(tmp_path: Path, override: dict[str, str], match: str) -> None:
+    env = {
+        "DUQ_VOICE_MODELS_DIR": str(tmp_path),
+        **override,
+    }
+    with pytest.raises(ConfigError, match=match):
+        Settings.from_env(env)
+
+
+def test_verify_models_passes_with_matching_sha256(tmp_path: Path) -> None:
+    payload = b"dummy-onnx-weights"
+    digest = hashlib.sha256(payload).hexdigest()
+    (tmp_path / "silero_vad.onnx").write_bytes(payload)
+    manifest = tmp_path / "models.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "models": {
+                    "silero_vad": {
+                        "filename": "silero_vad.onnx",
+                        "url": "https://example.com/silero_vad.onnx",
+                        "sha256": digest,
+                    }
+                },
+            }
+        )
+    )
+    paths = verify_models(tmp_path, manifest)
+    assert paths.get("silero_vad") == tmp_path / "silero_vad.onnx"
+
+
+def test_verify_models_fails_on_missing_or_corrupt_file(tmp_path: Path) -> None:
+    manifest = tmp_path / "models.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "models": {
+                    "silero_vad": {
+                        "filename": "silero_vad.onnx",
+                        "url": "https://example.com/silero_vad.onnx",
+                        "sha256": "a" * 64,
+                    }
+                },
+            }
+        )
+    )
+    with pytest.raises(ModelVerificationError, match="missing"):
+        verify_models(tmp_path, manifest)
+
+    (tmp_path / "silero_vad.onnx").write_bytes(b"corrupt")
+    with pytest.raises(ModelVerificationError, match="sha256 mismatch"):
+        verify_models(tmp_path, manifest)
+
+
+def test_all_models_present_and_healthcheck(tmp_path: Path) -> None:
+    manifest = tmp_path / "models.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "models": {
+                    "silero_vad": {
+                        "filename": "silero_vad.onnx",
+                        "url": "https://example.com/silero_vad.onnx",
+                        "sha256": "a" * 64,
+                    }
+                },
+            }
+        )
+    )
+    assert all_models_present(tmp_path, manifest) is False
+    (tmp_path / "silero_vad.onnx").write_bytes(b"ok")
+    assert all_models_present(tmp_path, manifest) is True
+    assert _health_target(":9094") == "127.0.0.1:9094"
+    assert _health_target("0.0.0.0:9094") == "127.0.0.1:9094"
+    assert _healthcheck("127.0.0.1:1", timeout=0.2) == 1

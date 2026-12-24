@@ -573,6 +573,152 @@ func (x *AudioDown) GetControl() Control {
 	return Control_CONTROL_UNSPECIFIED
 }
 
+// BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
+type BrainEvent struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	TurnId           string                 `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Node             string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	UserText         string                 `protobuf:"bytes,3,opt,name=user_text,json=userText,proto3" json:"user_text,omitempty"`
+	PlaybackFinished bool                   `protobuf:"varint,4,opt,name=playback_finished,json=playbackFinished,proto3" json:"playback_finished,omitempty"`
+	Interrupted      bool                   `protobuf:"varint,5,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
+	PlayedText       string                 `protobuf:"bytes,6,opt,name=played_text,json=playedText,proto3" json:"played_text,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *BrainEvent) Reset() {
+	*x = BrainEvent{}
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrainEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrainEvent) ProtoMessage() {}
+
+func (x *BrainEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrainEvent.ProtoReflect.Descriptor instead.
+func (*BrainEvent) Descriptor() ([]byte, []int) {
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *BrainEvent) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *BrainEvent) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *BrainEvent) GetUserText() string {
+	if x != nil {
+		return x.UserText
+	}
+	return ""
+}
+
+func (x *BrainEvent) GetPlaybackFinished() bool {
+	if x != nil {
+		return x.PlaybackFinished
+	}
+	return false
+}
+
+func (x *BrainEvent) GetInterrupted() bool {
+	if x != nil {
+		return x.Interrupted
+	}
+	return false
+}
+
+func (x *BrainEvent) GetPlayedText() string {
+	if x != nil {
+		return x.PlayedText
+	}
+	return ""
+}
+
+// BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
+type BrainCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TurnId        string                 `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Node          string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrainCommand) Reset() {
+	*x = BrainCommand{}
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrainCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrainCommand) ProtoMessage() {}
+
+func (x *BrainCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrainCommand.ProtoReflect.Descriptor instead.
+func (*BrainCommand) Descriptor() ([]byte, []int) {
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *BrainCommand) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *BrainCommand) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *BrainCommand) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 var File_duq_voice_v1_voice_proto protoreflect.FileDescriptor
 
 const file_duq_voice_v1_voice_proto_rawDesc = "" +
@@ -616,20 +762,34 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\x03seq\x18\x03 \x01(\x04R\x03seq\x12\x1d\n" +
 	"\n" +
 	"opus_frame\x18\x04 \x01(\fR\topusFrame\x12/\n" +
-	"\acontrol\x18\x05 \x01(\x0e2\x15.duq.voice.v1.ControlR\acontrol*r\n" +
+	"\acontrol\x18\x05 \x01(\x0e2\x15.duq.voice.v1.ControlR\acontrol\"\xc6\x01\n" +
+	"\n" +
+	"BrainEvent\x12\x17\n" +
+	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\x12\x1b\n" +
+	"\tuser_text\x18\x03 \x01(\tR\buserText\x12+\n" +
+	"\x11playback_finished\x18\x04 \x01(\bR\x10playbackFinished\x12 \n" +
+	"\vinterrupted\x18\x05 \x01(\bR\vinterrupted\x12\x1f\n" +
+	"\vplayed_text\x18\x06 \x01(\tR\n" +
+	"playedText\"O\n" +
+	"\fBrainCommand\x12\x17\n" +
+	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text*r\n" +
 	"\aControl\x12\x17\n" +
 	"\x13CONTROL_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CONTROL_START_MIC\x10\x01\x12\x10\n" +
 	"\fCONTROL_HOLD\x10\x02\x12\x12\n" +
 	"\x0eCONTROL_RESUME\x10\x03\x12\x11\n" +
-	"\rCONTROL_CLEAR\x10\x042\xb8\x02\n" +
+	"\rCONTROL_CLEAR\x10\x042\xfb\x02\n" +
 	"\fVoiceService\x12O\n" +
 	"\n" +
 	"Transcribe\x12\x1f.duq.voice.v1.TranscribeRequest\x1a .duq.voice.v1.TranscribeResponse\x12N\n" +
 	"\n" +
 	"Synthesize\x12\x1f.duq.voice.v1.SynthesizeRequest\x1a\x1d.duq.voice.v1.SynthesizeChunk0\x01\x12I\n" +
 	"\bConverse\x12\x1d.duq.voice.v1.ConverseRequest\x1a\x1e.duq.voice.v1.ConverseResponse\x12<\n" +
-	"\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x010\x01B@Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1b\x06proto3"
+	"\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x010\x01\x12A\n" +
+	"\x05Brain\x12\x1a.duq.voice.v1.BrainCommand\x1a\x18.duq.voice.v1.BrainEvent(\x010\x01B@Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1b\x06proto3"
 
 var (
 	file_duq_voice_v1_voice_proto_rawDescOnce sync.Once
@@ -644,7 +804,7 @@ func file_duq_voice_v1_voice_proto_rawDescGZIP() []byte {
 }
 
 var file_duq_voice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_duq_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_duq_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_duq_voice_v1_voice_proto_goTypes = []any{
 	(Control)(0),               // 0: duq.voice.v1.Control
 	(*TranscribeRequest)(nil),  // 1: duq.voice.v1.TranscribeRequest
@@ -655,22 +815,26 @@ var file_duq_voice_v1_voice_proto_goTypes = []any{
 	(*ConverseResponse)(nil),   // 6: duq.voice.v1.ConverseResponse
 	(*AudioUp)(nil),            // 7: duq.voice.v1.AudioUp
 	(*AudioDown)(nil),          // 8: duq.voice.v1.AudioDown
+	(*BrainEvent)(nil),         // 9: duq.voice.v1.BrainEvent
+	(*BrainCommand)(nil),       // 10: duq.voice.v1.BrainCommand
 }
 var file_duq_voice_v1_voice_proto_depIdxs = []int32{
-	0, // 0: duq.voice.v1.AudioDown.control:type_name -> duq.voice.v1.Control
-	1, // 1: duq.voice.v1.VoiceService.Transcribe:input_type -> duq.voice.v1.TranscribeRequest
-	3, // 2: duq.voice.v1.VoiceService.Synthesize:input_type -> duq.voice.v1.SynthesizeRequest
-	5, // 3: duq.voice.v1.VoiceService.Converse:input_type -> duq.voice.v1.ConverseRequest
-	7, // 4: duq.voice.v1.VoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	2, // 5: duq.voice.v1.VoiceService.Transcribe:output_type -> duq.voice.v1.TranscribeResponse
-	4, // 6: duq.voice.v1.VoiceService.Synthesize:output_type -> duq.voice.v1.SynthesizeChunk
-	6, // 7: duq.voice.v1.VoiceService.Converse:output_type -> duq.voice.v1.ConverseResponse
-	8, // 8: duq.voice.v1.VoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	5, // [5:9] is the sub-list for method output_type
-	1, // [1:5] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0,  // 0: duq.voice.v1.AudioDown.control:type_name -> duq.voice.v1.Control
+	1,  // 1: duq.voice.v1.VoiceService.Transcribe:input_type -> duq.voice.v1.TranscribeRequest
+	3,  // 2: duq.voice.v1.VoiceService.Synthesize:input_type -> duq.voice.v1.SynthesizeRequest
+	5,  // 3: duq.voice.v1.VoiceService.Converse:input_type -> duq.voice.v1.ConverseRequest
+	7,  // 4: duq.voice.v1.VoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	10, // 5: duq.voice.v1.VoiceService.Brain:input_type -> duq.voice.v1.BrainCommand
+	2,  // 6: duq.voice.v1.VoiceService.Transcribe:output_type -> duq.voice.v1.TranscribeResponse
+	4,  // 7: duq.voice.v1.VoiceService.Synthesize:output_type -> duq.voice.v1.SynthesizeChunk
+	6,  // 8: duq.voice.v1.VoiceService.Converse:output_type -> duq.voice.v1.ConverseResponse
+	8,  // 9: duq.voice.v1.VoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	9,  // 10: duq.voice.v1.VoiceService.Brain:output_type -> duq.voice.v1.BrainEvent
+	6,  // [6:11] is the sub-list for method output_type
+	1,  // [1:6] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_duq_voice_v1_voice_proto_init() }
@@ -684,7 +848,7 @@ func file_duq_voice_v1_voice_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_voice_v1_voice_proto_rawDesc), len(file_duq_voice_v1_voice_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+
+import grpc
+from grpc_health.v1 import health, health_pb2, health_pb2_grpc
+
+from duq_voice.gen.duq.voice.v1 import voice_pb2, voice_pb2_grpc
+from duq_voice.session import BareVoiceSession, WakeArbiter
+from duq_voice.speech import (
+    SAMPLE_RATE,
+    OggOpusWriter,
+    Recognizer,
+    Synthesizer,
+    TurnDetector,
+    VadDetector,
+    decode_ogg_opus,
+    decode_wav_pcm,
+    split_sentences,
+)
+
+
+@dataclass
+class _ConnectedNode:
+    session: BareVoiceSession
+    down_queue: asyncio.Queue[voice_pb2.AudioDown | None]
+    arbitration_lost: bool = False
+
+
+class StreamHub:
+    """Tracks active Stream connections by node and bridges Converse and Brain RPCs."""
+
+    def __init__(
+        self,
+        *,
+        recognizer: Recognizer,
+        synthesizer: Synthesizer,
+        vad_factory: Callable[[], VadDetector],
+        turn_factory: Callable[[], TurnDetector],
+        arbitration_ms: int = 150,
+        rtt_margin_ms: int = 400,
+    ) -> None:
+        self._recognizer = recognizer
+        self._synthesizer = synthesizer
+        self._vad_factory = vad_factory
+        self._turn_factory = turn_factory
+        self._rtt_margin_ms = rtt_margin_ms
+        self._arbiter = WakeArbiter(arbitration_ms=arbitration_ms)
+        self._nodes: dict[str, _ConnectedNode] = {}
+        self._node_events: dict[str, asyncio.Event] = {}
+        self._brain_queue: asyncio.Queue[voice_pb2.BrainEvent | None] | None = None
+        self._turn_seq: int = 0
+        self._play_tasks: dict[str, asyncio.Task[None]] = {}
+        self.last_active_node: str | None = None
+
+    def attach_brain(self) -> asyncio.Queue[voice_pb2.BrainEvent | None]:
+        """Attach a new Brain stream queue, closing any stale previous stream."""
+        old = self._brain_queue
+        queue: asyncio.Queue[voice_pb2.BrainEvent | None] = asyncio.Queue()
+        self._brain_queue = queue
+        if old is not None:
+            old.put_nowait(None)
+        return queue
+
+    def detach_brain(self, queue: asyncio.Queue[voice_pb2.BrainEvent | None]) -> None:
+        """Detach the Brain stream queue if it is still the active one."""
+        if self._brain_queue is queue:
+            self._brain_queue = None
+
+    def _emit_brain_event(self, event: voice_pb2.BrainEvent) -> None:
+        if self._brain_queue is not None:
+            self._brain_queue.put_nowait(event)
+
+    def play_brain_command(self, cmd: voice_pb2.BrainCommand) -> None:
+        """Execute a BrainCommand on the target node and emit playback_finished BrainEvent."""
+        conn = self._nodes.get(cmd.node)
+        if conn is None or not cmd.text.strip():
+            self._emit_brain_event(
+                voice_pb2.BrainEvent(
+                    turn_id=cmd.turn_id,
+                    node=cmd.node,
+                    playback_finished=True,
+                    interrupted=conn is None,
+                    played_text="",
+                )
+            )
+            return
+
+        prev = self._play_tasks.get(cmd.node)
+        if prev is not None and not prev.done():
+            prev.cancel()
+
+        async def _run() -> None:
+            played = await conn.session.play_text(cmd.text, conn.down_queue.put_nowait)
+            self._emit_brain_event(
+                voice_pb2.BrainEvent(
+                    turn_id=cmd.turn_id,
+                    node=cmd.node,
+                    playback_finished=True,
+                    interrupted=conn.session.last_interrupted,
+                    played_text=played,
+                )
+            )
+
+        self._play_tasks[cmd.node] = asyncio.create_task(_run())
+
+    def register(self, node: str) -> _ConnectedNode:
+        down_queue: asyncio.Queue[voice_pb2.AudioDown | None] = asyncio.Queue()
+
+        async def on_utterance(text: str) -> str:
+            self._turn_seq += 1
+            turn_id = f"{node}-{self._turn_seq}"
+            self._emit_brain_event(
+                voice_pb2.BrainEvent(
+                    turn_id=turn_id,
+                    node=node,
+                    user_text=text,
+                )
+            )
+            return ""
+
+        session = BareVoiceSession(
+            node=node,
+            recognizer=self._recognizer,
+            synthesizer=self._synthesizer,
+            vad=self._vad_factory(),
+            turn_detector=self._turn_factory(),
+            on_user_utterance=on_utterance,
+            emit_fn=down_queue.put_nowait,
+            rtt_margin_ms=self._rtt_margin_ms,
+        )
+        conn = _ConnectedNode(session=session, down_queue=down_queue)
+        self._nodes[node] = conn
+        self.last_active_node = node
+        ev = self._node_events.setdefault(node, asyncio.Event())
+        ev.set()
+        return conn
+
+    def unregister(self, node: str) -> None:
+        self._nodes.pop(node, None)
+        task = self._play_tasks.pop(node, None)
+        if task is not None and not task.done():
+            task.cancel()
+        if self.last_active_node == node:
+            self.last_active_node = next(iter(self._nodes), None)
+        ev = self._node_events.get(node)
+        if ev is not None:
+            ev.clear()
+
+    async def wait_for_node(self, node: str, timeout: float = 5.0) -> bool:
+        if node in self._nodes:
+            return True
+        ev = self._node_events.setdefault(node, asyncio.Event())
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=timeout)
+            return True
+        except TimeoutError:
+            return False
+
+    async def start_converse(self, node: str, prompt: str) -> bool:
+        conn = self._nodes.get(node)
+        if conn is None:
+            return False
+        conn.arbitration_lost = False
+
+        def emit(msg: voice_pb2.AudioDown) -> None:
+            conn.down_queue.put_nowait(msg)
+
+        await conn.session.play_text(prompt, emit)
+        conn.down_queue.put_nowait(
+            voice_pb2.AudioDown(
+                node=node,
+                epoch=conn.session.epoch,
+                control=voice_pb2.CONTROL_START_MIC,
+            )
+        )
+        return True
+
+    async def handle_audio_up(
+        self, node: str, conn: _ConnectedNode, msg: voice_pb2.AudioUp
+    ) -> None:
+        self.last_active_node = node
+        if msg.wake_score > 0:
+            conn.arbitration_lost = False
+            if len(self._nodes) > 1:
+                winner = await self._arbiter.submit(node, msg.wake_score, self.clear_node)
+                if winner != node:
+                    conn.arbitration_lost = True
+                    return
+        if conn.arbitration_lost:
+            return
+        await conn.session.on_audio_up(msg)
+
+    async def clear_node(self, node: str) -> None:
+        conn = self._nodes.get(node)
+        if conn is not None:
+            conn.down_queue.put_nowait(
+                voice_pb2.AudioDown(
+                    node=node,
+                    epoch=conn.session.epoch,
+                    control=voice_pb2.CONTROL_CLEAR,
+                )
+            )
+
+
+class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
+    """gRPC implementation of duq.voice.v1.VoiceService."""
+
+    def __init__(
+        self,
+        *,
+        recognizer: Recognizer,
+        synthesizer: Synthesizer,
+        hub: StreamHub,
+        ensure_ready: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self._recognizer = recognizer
+        self._synthesizer = synthesizer
+        self._hub = hub
+        self._ensure_ready = ensure_ready
+
+    async def Transcribe(
+        self,
+        request: voice_pb2.TranscribeRequest,
+        context: grpc.aio.ServicerContext[
+            voice_pb2.TranscribeRequest, voice_pb2.TranscribeResponse
+        ],
+    ) -> voice_pb2.TranscribeResponse:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        mime = request.mime_type or "audio/ogg"
+        if mime.startswith("audio/wav"):
+            pcm, duration_ms = decode_wav_pcm(request.audio)
+        elif mime.startswith("audio/pcm"):
+            pcm = request.audio
+            duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
+        else:
+            pcm, duration_ms = decode_ogg_opus(request.audio)
+
+        text = self._recognizer.transcribe_pcm(pcm)
+        return voice_pb2.TranscribeResponse(text=text, duration_ms=duration_ms)
+
+    async def Synthesize(
+        self,
+        request: voice_pb2.SynthesizeRequest,
+        context: grpc.aio.ServicerContext[voice_pb2.SynthesizeRequest, voice_pb2.SynthesizeChunk],
+    ) -> AsyncIterator[voice_pb2.SynthesizeChunk]:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        sentences = split_sentences(request.text)
+        fmt = request.format or "ogg_opus"
+        if not sentences:
+            empty_audio = b"" if fmt == "pcm_s16le" else OggOpusWriter().finish()
+            yield voice_pb2.SynthesizeChunk(seq=1, audio=empty_audio, duration_ms=0, eof=True)
+            return
+
+        writer = None if fmt == "pcm_s16le" else OggOpusWriter()
+        for idx, sentence in enumerate(sentences, start=1):
+            pcm = self._synthesizer.synthesize_pcm(sentence)
+            duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
+            is_last = idx == len(sentences)
+            if writer is None:
+                audio = pcm
+            else:
+                audio = writer.write_pcm(pcm) + (writer.finish() if is_last else b"")
+            yield voice_pb2.SynthesizeChunk(
+                seq=idx,
+                audio=audio,
+                duration_ms=duration_ms,
+                eof=is_last,
+            )
+
+    async def Converse(
+        self,
+        request: voice_pb2.ConverseRequest,
+        context: grpc.aio.ServicerContext[voice_pb2.ConverseRequest, voice_pb2.ConverseResponse],
+    ) -> voice_pb2.ConverseResponse:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        started = await self._hub.start_converse(request.node, request.prompt)
+        return voice_pb2.ConverseResponse(started=started, node=request.node)
+
+    async def Stream(
+        self,
+        request_iterator: AsyncIterator[voice_pb2.AudioUp],
+        context: grpc.aio.ServicerContext[voice_pb2.AudioUp, voice_pb2.AudioDown],
+    ) -> AsyncIterator[voice_pb2.AudioDown]:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        registered_node: str | None = None
+        conn: _ConnectedNode | None = None
+
+        async def consume_up() -> None:
+            nonlocal registered_node, conn
+            async for msg in request_iterator:
+                if registered_node is None and msg.node:
+                    registered_node = msg.node
+                    conn = self._hub.register(msg.node)
+                if conn is not None:
+                    assert registered_node is not None
+                    await self._hub.handle_audio_up(registered_node, conn, msg)
+            if conn is not None:
+                await conn.down_queue.put(None)
+
+        up_task = asyncio.create_task(consume_up())
+        try:
+            while conn is None:
+                if up_task.done():
+                    return
+                await asyncio.sleep(0.005)
+            while True:
+                item = await conn.down_queue.get()
+                if item is None:
+                    break
+                yield item
+        finally:
+            up_task.cancel()
+            if registered_node is not None:
+                self._hub.unregister(registered_node)
+
+    async def Brain(
+        self,
+        request_iterator: AsyncIterator[voice_pb2.BrainCommand],
+        context: grpc.aio.ServicerContext[voice_pb2.BrainCommand, voice_pb2.BrainEvent],
+    ) -> AsyncIterator[voice_pb2.BrainEvent]:
+        brain_queue = self._hub.attach_brain()
+
+        async def consume_commands() -> None:
+            async for cmd in request_iterator:
+                self._hub.play_brain_command(cmd)
+            await brain_queue.put(None)
+
+        cmd_task = asyncio.create_task(consume_commands())
+        try:
+            while True:
+                item = await brain_queue.get()
+                if item is None:
+                    break
+                yield item
+        finally:
+            cmd_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await cmd_task
+            self._hub.detach_brain(brain_queue)
+
+
+async def create_grpc_server(
+    *,
+    addr: str,
+    recognizer: Recognizer,
+    synthesizer: Synthesizer,
+    hub: StreamHub,
+    ensure_ready: Callable[[], Awaitable[None]] | None = None,
+) -> tuple[grpc.aio.Server, int]:
+    """Create and bind an async gRPC server with VoiceService and Health."""
+    server = grpc.aio.server()
+    servicer = VoiceServiceServicer(
+        recognizer=recognizer,
+        synthesizer=synthesizer,
+        hub=hub,
+        ensure_ready=ensure_ready,
+    )
+    voice_pb2_grpc.add_VoiceServiceServicer_to_server(servicer, server)  # type: ignore[no-untyped-call]
+    health_servicer = health.aio.HealthServicer()
+    health_pb2_grpc.add_HealthServicer_to_server(health_servicer, server)
+    await health_servicer.set("", health_pb2.HealthCheckResponse.SERVING)
+    await health_servicer.set("duq.voice.v1.VoiceService", health_pb2.HealthCheckResponse.SERVING)
+
+    listen_addr = f"0.0.0.0{addr}" if addr.startswith(":") else addr
+    port = server.add_insecure_port(listen_addr)
+    return server, port

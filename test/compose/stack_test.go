@@ -51,7 +51,7 @@ func TestTheServicesBesideTheCoreBecomeHealthy(t *testing.T) {
 		}
 	})
 
-	if out, err := run(t, "docker", append(stack, "up", "-d", "--wait", "postgres", "engine", "packages")...); err != nil {
+	if out, err := run(t, "docker", append(stack, "up", "-d", "--wait", "postgres", "engine", "packages", "voice")...); err != nil {
 		t.Fatalf("docker compose up: %v\n%s", err, out)
 	}
 
@@ -72,7 +72,7 @@ func TestTheServicesBesideTheCoreBecomeHealthy(t *testing.T) {
 			}
 		}
 	}
-	if want := map[string]bool{"postgres": true, "engine": true, "packages": true}; !maps.Equal(healthy, want) {
+	if want := map[string]bool{"postgres": true, "engine": true, "packages": true, "voice": true}; !maps.Equal(healthy, want) {
 		t.Errorf("docker compose ps shows the services healthy %v; want %v", healthy, want)
 	}
 

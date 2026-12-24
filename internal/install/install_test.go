@@ -553,16 +553,12 @@ func TestVoiceImageProfileAndTLSPinProvisioning(t *testing.T) {
 	o, s := installer(t, nil, map[string]string{
 		"DUQ_ENGINE":          provider,
 		"DUQ_DEFAULT_CHANNEL": chat,
-		"DUQ_VOICE_IMAGE":     "ghcr.io/duq-ecosystem/duq-voice:latest",
 	}, "\n", &strings.Builder{})
 	s.nodePin = "sha256:testpin"
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
 	got := env(t, o.Dir)
-	if got["COMPOSE_PROFILES"] != "voice" {
-		t.Errorf("COMPOSE_PROFILES = %q; want %q", got["COMPOSE_PROFILES"], "voice")
-	}
 	if got["DUQ_NODE_TLS_PIN"] != "sha256:testpin" {
 		t.Errorf("DUQ_NODE_TLS_PIN = %q; want %q", got["DUQ_NODE_TLS_PIN"], "sha256:testpin")
 	}

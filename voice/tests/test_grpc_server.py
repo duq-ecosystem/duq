@@ -1,0 +1,363 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import grpc
+from grpc_health.v1 import health_pb2, health_pb2_grpc
+
+from duq_voice.gen.duq.voice.v1 import voice_pb2, voice_pb2_grpc
+from duq_voice.grpc_server import StreamHub, create_grpc_server
+from duq_voice.speech import encode_ogg_opus, encode_opus_frame
+from tests.conftest import FakeRecognizer, FakeSynthesizer, FakeTurnDetector, FakeVad
+
+
+async def test_grpc_transcribe_synthesize_converse_and_health(tmp_path: Path) -> None:
+    rec = FakeRecognizer(default_text="привет дук")
+    syn = FakeSynthesizer(frames_per_call=3)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+            health_stub = health_pb2_grpc.HealthStub(channel)
+
+            # Health check
+            h_resp = await health_stub.Check(health_pb2.HealthCheckRequest(service=""))
+            assert h_resp.status == health_pb2.HealthCheckResponse.SERVING
+
+            # Transcribe without touching disk
+            ogg = encode_ogg_opus(b"\x00\x00" * 320 * 5)
+            before_files = list(tmp_path.iterdir())
+            t_resp = await stub.Transcribe(
+                voice_pb2.TranscribeRequest(audio=ogg, mime_type="audio/ogg")
+            )
+            assert t_resp.text == "привет дук"
+            assert t_resp.duration_ms > 0
+            assert list(tmp_path.iterdir()) == before_files
+
+            # Synthesize streams clause chunks in order with seq starting at 1 and eof=True
+            chunks: list[voice_pb2.SynthesizeChunk] = []
+            async for chunk in stub.Synthesize(
+                voice_pb2.SynthesizeRequest(text="Первая фраза. Вторая фраза.", format="ogg_opus")
+            ):
+                chunks.append(chunk)
+            assert len(chunks) >= 2
+            assert [c.seq for c in chunks] == list(range(1, len(chunks) + 1))
+            assert chunks[-1].eof is True
+            assembled = b"".join(c.audio for c in chunks)
+            assert assembled.startswith(b"OggS")
+            assert assembled.count(b"OpusHead") == 1
+
+            # Converse on connected Stream for node "phone"
+            up_queue: asyncio.Queue[voice_pb2.AudioUp | None] = asyncio.Queue()
+            await up_queue.put(voice_pb2.AudioUp(node="phone", epoch=1, seq=0))
+
+            async def up_iter():
+                while True:
+                    item = await up_queue.get()
+                    if item is None:
+                        break
+                    yield item
+
+            call = stub.Stream(up_iter())
+            received_down: list[voice_pb2.AudioDown] = []
+            connected_event = asyncio.Event()
+
+            async def read_down() -> None:
+                async for msg in call:
+                    received_down.append(msg)
+                    if msg.control == voice_pb2.CONTROL_START_MIC:
+                        connected_event.set()
+                        break
+
+            reader = asyncio.create_task(read_down())
+            await hub.wait_for_node("phone", timeout=2.0)
+
+            c_resp = await stub.Converse(
+                voice_pb2.ConverseRequest(node="phone", prompt="Пора выходить.")
+            )
+            assert c_resp.started is True
+            assert c_resp.node == "phone"
+
+            await asyncio.wait_for(connected_event.wait(), timeout=2.0)
+            await up_queue.put(None)
+            await reader
+
+            assert any(m.opus_frame for m in received_down)
+            assert received_down[-1].control == voice_pb2.CONTROL_START_MIC
+    finally:
+        await server.stop(grace=0)
+
+
+async def test_stream_hub_arbitrates_multi_node_wake() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=1),
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+        arbitration_ms=30,
+    )
+    kitchen = hub.register("kitchen")
+    desk = hub.register("desk")
+
+    await asyncio.gather(
+        hub.handle_audio_up("kitchen", kitchen, voice_pb2.AudioUp(node="kitchen", wake_score=0.72)),
+        hub.handle_audio_up("desk", desk, voice_pb2.AudioUp(node="desk", wake_score=0.91)),
+    )
+
+    assert kitchen.arbitration_lost is True
+    assert desk.arbitration_lost is False
+    k_msg = kitchen.down_queue.get_nowait()
+    assert k_msg is not None
+    assert k_msg.control == voice_pb2.CONTROL_CLEAR
+
+
+async def test_brain_stream_full_roundtrip() -> None:
+    rec = FakeRecognizer(default_text="привет")
+    syn = FakeSynthesizer(frames_per_call=3)
+    vad = FakeVad(speech_flags=[True, True] + [False] * 12)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: vad,
+        turn_factory=lambda: FakeTurnDetector(complete=True),
+    )
+
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+
+            up_q: asyncio.Queue[voice_pb2.AudioUp | None] = asyncio.Queue()
+            cmd_q: asyncio.Queue[voice_pb2.BrainCommand | None] = asyncio.Queue()
+
+            async def q_iter(q):
+                while True:
+                    item = await q.get()
+                    if item is None:
+                        break
+                    yield item
+
+            stream_call = stub.Stream(q_iter(up_q))
+            brain_call = stub.Brain(q_iter(cmd_q))
+
+            await up_q.put(voice_pb2.AudioUp(node="desk", epoch=1, seq=0))
+            await hub.wait_for_node("desk", timeout=2.0)
+
+            down_frames: list[voice_pb2.AudioDown] = []
+
+            async def read_stream() -> None:
+                async for msg in stream_call:
+                    down_frames.append(msg)
+                    if msg.opus_frame:
+                        await up_q.put(
+                            voice_pb2.AudioUp(node="desk", epoch=msg.epoch, ack_down_seq=msg.seq)
+                        )
+
+            stream_reader = asyncio.create_task(read_stream())
+
+            # Send 2 speech frames + 10 silence frames (200 ms) -> commits "привет"
+            frame = encode_opus_frame(b"\x01\x00" * 320)
+            for seq in range(1, 13):
+                await up_q.put(voice_pb2.AudioUp(node="desk", epoch=1, seq=seq, opus_frame=frame))
+
+            ev1 = await asyncio.wait_for(brain_call.read(), timeout=2.0)
+            assert ev1.turn_id == "desk-1"
+            assert ev1.node == "desk"
+            assert ev1.user_text == "привет"
+
+            await cmd_q.put(
+                voice_pb2.BrainCommand(turn_id=ev1.turn_id, node="desk", text="Привет! Чем помочь?")
+            )
+            ev2 = await asyncio.wait_for(brain_call.read(), timeout=2.0)
+            assert ev2.turn_id == "desk-1"
+            assert ev2.node == "desk"
+            assert ev2.playback_finished is True
+            assert ev2.interrupted is False
+            assert ev2.played_text == "Привет! Чем помочь?"
+            assert any(m.opus_frame for m in down_frames)
+
+            await cmd_q.put(None)
+            await up_q.put(None)
+            await stream_reader
+    finally:
+        await server.stop(grace=0)
+
+
+async def test_brain_stream_barge_in() -> None:
+    rec = FakeRecognizer(default_text="стой")
+    syn = FakeSynthesizer(frames_per_call=20)
+    vad = FakeVad(default_speech=False)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: vad,
+        turn_factory=lambda: FakeTurnDetector(complete=True),
+        rtt_margin_ms=400,
+    )
+
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+
+            up_q: asyncio.Queue[voice_pb2.AudioUp | None] = asyncio.Queue()
+            cmd_q: asyncio.Queue[voice_pb2.BrainCommand | None] = asyncio.Queue()
+
+            async def q_iter(q):
+                while True:
+                    item = await q.get()
+                    if item is None:
+                        break
+                    yield item
+
+            stream_call = stub.Stream(q_iter(up_q))
+            brain_call = stub.Brain(q_iter(cmd_q))
+
+            await up_q.put(voice_pb2.AudioUp(node="desk", epoch=1, seq=0))
+            await hub.wait_for_node("desk", timeout=2.0)
+
+            down_frames: list[voice_pb2.AudioDown] = []
+            got_10 = asyncio.Event()
+
+            async def read_stream() -> None:
+                async for msg in stream_call:
+                    down_frames.append(msg)
+                    if msg.opus_frame and msg.seq == 10:
+                        got_10.set()
+
+            stream_reader = asyncio.create_task(read_stream())
+
+            await cmd_q.put(
+                voice_pb2.BrainCommand(
+                    turn_id="b1", node="desk", text="Первая фраза. Вторая фраза."
+                )
+            )
+            await asyncio.wait_for(got_10.wait(), timeout=2.0)
+
+            # Switch VAD to speech and send 8+ speech frames with ack_down_seq=10
+            vad.default_speech = True
+            speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+            for i in range(1, 10):
+                await up_q.put(
+                    voice_pb2.AudioUp(
+                        node="desk",
+                        epoch=1,
+                        seq=i,
+                        opus_frame=speech_frame,
+                        ack_down_seq=10,
+                    )
+                )
+
+            ev = await asyncio.wait_for(brain_call.read(), timeout=2.0)
+            assert ev.turn_id == "b1"
+            assert ev.node == "desk"
+            assert ev.playback_finished is True
+            assert ev.interrupted is True
+            assert ev.played_text == "Первая фраза."
+
+            controls = [
+                m.control for m in down_frames if m.control != voice_pb2.CONTROL_UNSPECIFIED
+            ]
+            assert voice_pb2.CONTROL_HOLD in controls
+            assert voice_pb2.CONTROL_CLEAR in controls
+            assert hub._nodes["desk"].session.epoch == 2
+
+            await cmd_q.put(None)
+            await up_q.put(None)
+            await stream_reader
+    finally:
+        await server.stop(grace=0)
+
+
+async def test_brain_stream_reconnect_and_disconnected_node() -> None:
+    rec = FakeRecognizer()
+    syn = FakeSynthesizer(frames_per_call=2)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+
+            cmd_q1: asyncio.Queue[voice_pb2.BrainCommand | None] = asyncio.Queue()
+            cmd_q2: asyncio.Queue[voice_pb2.BrainCommand | None] = asyncio.Queue()
+
+            async def q_iter(q):
+                while True:
+                    item = await q.get()
+                    if item is None:
+                        break
+                    yield item
+
+            brain1 = stub.Brain(q_iter(cmd_q1))
+            await asyncio.sleep(0.05)
+
+            # Second Brain client replaces the first cleanly
+            brain2 = stub.Brain(q_iter(cmd_q2))
+            eof1 = await asyncio.wait_for(brain1.read(), timeout=2.0)
+            assert eof1 == grpc.aio.EOF
+
+            # Disconnected node BrainCommand fails fast with interrupted=True
+            await cmd_q2.put(
+                voice_pb2.BrainCommand(turn_id="t-ghost", node="missing", text="Привет.")
+            )
+            ev = await asyncio.wait_for(brain2.read(), timeout=2.0)
+            assert ev.turn_id == "t-ghost"
+            assert ev.node == "missing"
+            assert ev.playback_finished is True
+            assert ev.interrupted is True
+            assert ev.played_text == ""
+
+            await cmd_q1.put(None)
+            await cmd_q2.put(None)
+    finally:
+        await server.stop(grace=0)

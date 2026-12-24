@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class ConfigError(ValueError):
+    """Raised when environment configuration is missing or invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Validated service settings parsed from environment variables."""
+
+    grpc_addr: str
+    models_dir: Path
+    arbitration_ms: int
+    rtt_margin_ms: int
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+        source = os.environ if env is None else env
+
+        grpc_addr = source.get("DUQ_VOICE_GRPC_ADDR", ":9094").strip()
+        if not grpc_addr:
+            raise ConfigError("DUQ_VOICE_GRPC_ADDR must not be empty")
+
+        models_dir_raw = source.get("DUQ_VOICE_MODELS_DIR", "/var/lib/duq/voice").strip()
+        if not models_dir_raw:
+            raise ConfigError("DUQ_VOICE_MODELS_DIR must not be empty")
+        models_dir = Path(models_dir_raw)
+
+        arbitration_ms = _parse_int(
+            source.get("DUQ_VOICE_ARBITRATION_MS", "150"),
+            "DUQ_VOICE_ARBITRATION_MS",
+            min_value=1,
+        )
+        rtt_margin_ms = _parse_int(
+            source.get("DUQ_VOICE_RTT_MARGIN_MS", "400"),
+            "DUQ_VOICE_RTT_MARGIN_MS",
+            min_value=0,
+        )
+
+        return cls(
+            grpc_addr=grpc_addr,
+            models_dir=models_dir,
+            arbitration_ms=arbitration_ms,
+            rtt_margin_ms=rtt_margin_ms,
+        )
+
+
+def _parse_int(raw: str, name: str, *, min_value: int) -> int:
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be an integer, got {raw!r}") from exc
+    if value < min_value:
+        raise ConfigError(f"{name} must be >= {min_value}, got {value}")
+    return value

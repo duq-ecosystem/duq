@@ -11,7 +11,7 @@ Rules are numbered; cite the ID.
 | P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child, apart from every other process |
 | P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, apart from every other process |
-| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (VAD, Smart Turn, ASR, Piper TTS), 20 ms Opus pacing, and dual-session ACP client on the internal `voice` network |
+| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (VAD, Smart Turn, ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |
 
 P-3, the message bus, is gone with the bus; the numbers of the others are kept, as the rules and the specs cite them.
 
@@ -151,7 +151,7 @@ connects to Duq by MCP or by A2A.
   real model or a real platform. Its tests are unit tests (one process; no database, broker, container, other
   program, network or sleep), except the integration tests of `test/integration` and `test/compose`, which start
   the Postgres and Docker Compose they need, once.
-- **A-15** All code in this repository is Go.
+- **A-15** Go is the language of the core and node, alongside the Mini App (`web/`) and the built-in speech service (`voice/`), all built and tested in this repository.
 - **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package, but
   the frames of the tunnel of the nodes, which are the library's (`grpctunnel.v1`). A change that breaks a published
   message fails the pipeline.
@@ -159,7 +159,6 @@ connects to Duq by MCP or by A2A.
   at once, A2A for a task handed to a system with its own agents, whose outcome returns as an input of the journal. A
   third-party MCP server is connected by its address, or by the package it is
   published as, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
-  Internal ACP is permitted exclusively on the private `voice` network between P-1 and P-7.
 - **A-18** Nothing polls. A thing that happens later arrives as an event. The one exception is the long polling of an
   outside API that offers nothing else, named in the design of its change, as the Telegram Bot API's `getUpdates`.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
@@ -178,10 +177,10 @@ connects to Duq by MCP or by A2A.
   is; the application resolves the sender of every inbound message through the `identity` port before the message is appended to
   the journal.
 - **A-24** Duq is one whole: the brain, its keys and its doors are one process. Everything that talks to people is
-  an adapter of the port `channel`, everything that acts on a machine is a node behind the port `nodes`, every key is
+  an adapter of the port `channel` (including `internal/channel/node` for paired voice nodes), everything that acts on a machine is a node behind the port `nodes`, every key is
   behind the port `secrets`; adding a channel, a node or a key adds an adapter or a row, never a process.
 - **A-25** Real-time audio pacing, VAD, Smart Turn, and speech ONNX models stay in P-7 (`duq-voice`); P-1 keeps the
-  single-turn Postgres ledger (`events`), paired node registry (`nodes`), and owner approval gate (`A-12`).
+  single-turn Postgres ledger (`events`), `VoiceService.Brain` client (`internal/voice/brain`), paired node registry (`nodes`), and owner approval gate (`A-12`).
 - **A-26** Every client reaches the core only through `ClientService` (`proto/duq/client/v1`), served directly over
   HTTPS by the core via `certmagic` (Let's Encrypt TLS-ALPN-01 on `DUQ_CLIENT_PORT`, `shortlived` profile for IP
   origins). A chat command, a model's tool, and a handler of `ClientService` call the same action and hold no logic of

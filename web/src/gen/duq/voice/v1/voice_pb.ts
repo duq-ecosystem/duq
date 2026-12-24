@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/voice/v1/voice.proto.
  */
 export const file_duq_voice_v1_voice: GenFile = /*@__PURE__*/
-  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJInEKB0F1ZGlvVXASDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBIUCgxhY2tfZG93bl9zZXEYBSABKAQSEgoKd2FrZV9zY29yZRgGIAEoAiJxCglBdWRpb0Rvd24SDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBImCgdjb250cm9sGAUgASgOMhUuZHVxLnZvaWNlLnYxLkNvbnRyb2wqcgoHQ29udHJvbBIXChNDT05UUk9MX1VOU1BFQ0lGSUVEEAASFQoRQ09OVFJPTF9TVEFSVF9NSUMQARIQCgxDT05UUk9MX0hPTEQQAhISCg5DT05UUk9MX1JFU1VNRRADEhEKDUNPTlRST0xfQ0xFQVIQBDK4AgoMVm9pY2VTZXJ2aWNlEk8KClRyYW5zY3JpYmUSHy5kdXEudm9pY2UudjEuVHJhbnNjcmliZVJlcXVlc3QaIC5kdXEudm9pY2UudjEuVHJhbnNjcmliZVJlc3BvbnNlEk4KClN5bnRoZXNpemUSHy5kdXEudm9pY2UudjEuU3ludGhlc2l6ZVJlcXVlc3QaHS5kdXEudm9pY2UudjEuU3ludGhlc2l6ZUNodW5rMAESSQoIQ29udmVyc2USHS5kdXEudm9pY2UudjEuQ29udmVyc2VSZXF1ZXN0Gh4uZHVxLnZvaWNlLnYxLkNvbnZlcnNlUmVzcG9uc2USPAoGU3RyZWFtEhUuZHVxLnZvaWNlLnYxLkF1ZGlvVXAaFy5kdXEudm9pY2UudjEuQXVkaW9Eb3duKAEwAUJAWj5naXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvdm9pY2UvdjE7dm9pY2V2MWIGcHJvdG8z");
+  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJInEKB0F1ZGlvVXASDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBIUCgxhY2tfZG93bl9zZXEYBSABKAQSEgoKd2FrZV9zY29yZRgGIAEoAiJxCglBdWRpb0Rvd24SDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBImCgdjb250cm9sGAUgASgOMhUuZHVxLnZvaWNlLnYxLkNvbnRyb2wigwEKCkJyYWluRXZlbnQSDwoHdHVybl9pZBgBIAEoCRIMCgRub2RlGAIgASgJEhEKCXVzZXJfdGV4dBgDIAEoCRIZChFwbGF5YmFja19maW5pc2hlZBgEIAEoCBITCgtpbnRlcnJ1cHRlZBgFIAEoCBITCgtwbGF5ZWRfdGV4dBgGIAEoCSI7CgxCcmFpbkNvbW1hbmQSDwoHdHVybl9pZBgBIAEoCRIMCgRub2RlGAIgASgJEgwKBHRleHQYAyABKAkqcgoHQ29udHJvbBIXChNDT05UUk9MX1VOU1BFQ0lGSUVEEAASFQoRQ09OVFJPTF9TVEFSVF9NSUMQARIQCgxDT05UUk9MX0hPTEQQAhISCg5DT05UUk9MX1JFU1VNRRADEhEKDUNPTlRST0xfQ0xFQVIQBDL7AgoMVm9pY2VTZXJ2aWNlEk8KClRyYW5zY3JpYmUSHy5kdXEudm9pY2UudjEuVHJhbnNjcmliZVJlcXVlc3QaIC5kdXEudm9pY2UudjEuVHJhbnNjcmliZVJlc3BvbnNlEk4KClN5bnRoZXNpemUSHy5kdXEudm9pY2UudjEuU3ludGhlc2l6ZVJlcXVlc3QaHS5kdXEudm9pY2UudjEuU3ludGhlc2l6ZUNodW5rMAESSQoIQ29udmVyc2USHS5kdXEudm9pY2UudjEuQ29udmVyc2VSZXF1ZXN0Gh4uZHVxLnZvaWNlLnYxLkNvbnZlcnNlUmVzcG9uc2USPAoGU3RyZWFtEhUuZHVxLnZvaWNlLnYxLkF1ZGlvVXAaFy5kdXEudm9pY2UudjEuQXVkaW9Eb3duKAEwARJBCgVCcmFpbhIaLmR1cS52b2ljZS52MS5CcmFpbkNvbW1hbmQaGC5kdXEudm9pY2UudjEuQnJhaW5FdmVudCgBMAFCQFo+Z2l0aHViLmNvbS9kdXEtZWNvc3lzdGVtL2R1cS9pbnRlcm5hbC9nZW4vZHVxL3ZvaWNlL3YxO3ZvaWNldjFiBnByb3RvMw");
 
 /**
  * TranscribeRequest carries raw audio bytes and their MIME type.
@@ -260,6 +260,79 @@ export const AudioDownSchema: GenMessage<AudioDown> = /*@__PURE__*/
   messageDesc(file_duq_voice_v1_voice, 7);
 
 /**
+ * BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
+ *
+ * @generated from message duq.voice.v1.BrainEvent
+ */
+export type BrainEvent = Message<"duq.voice.v1.BrainEvent"> & {
+  /**
+   * @generated from field: string turn_id = 1;
+   */
+  turnId: string;
+
+  /**
+   * @generated from field: string node = 2;
+   */
+  node: string;
+
+  /**
+   * @generated from field: string user_text = 3;
+   */
+  userText: string;
+
+  /**
+   * @generated from field: bool playback_finished = 4;
+   */
+  playbackFinished: boolean;
+
+  /**
+   * @generated from field: bool interrupted = 5;
+   */
+  interrupted: boolean;
+
+  /**
+   * @generated from field: string played_text = 6;
+   */
+  playedText: string;
+};
+
+/**
+ * Describes the message duq.voice.v1.BrainEvent.
+ * Use `create(BrainEventSchema)` to create a new message.
+ */
+export const BrainEventSchema: GenMessage<BrainEvent> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 8);
+
+/**
+ * BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
+ *
+ * @generated from message duq.voice.v1.BrainCommand
+ */
+export type BrainCommand = Message<"duq.voice.v1.BrainCommand"> & {
+  /**
+   * @generated from field: string turn_id = 1;
+   */
+  turnId: string;
+
+  /**
+   * @generated from field: string node = 2;
+   */
+  node: string;
+
+  /**
+   * @generated from field: string text = 3;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message duq.voice.v1.BrainCommand.
+ * Use `create(BrainCommandSchema)` to create a new message.
+ */
+export const BrainCommandSchema: GenMessage<BrainCommand> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 9);
+
+/**
  * Control instructs the node audio pipeline during playback or arbitration.
  *
  * @generated from enum duq.voice.v1.Control
@@ -342,6 +415,16 @@ export const VoiceService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof AudioUpSchema;
     output: typeof AudioDownSchema;
+  },
+  /**
+   * Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
+   *
+   * @generated from rpc duq.voice.v1.VoiceService.Brain
+   */
+  brain: {
+    methodKind: "bidi_streaming";
+    input: typeof BrainCommandSchema;
+    output: typeof BrainEventSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_voice_v1_voice, 0);

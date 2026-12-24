@@ -7,6 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -34,51 +37,131 @@ func failResult(msg string) (tools.Result, error) {
 func synthesizeTool(s speech.Speech) tools.Tool {
 	return tools.Tool{
 		Name:        "voice_synthesize",
-		Description: "Synthesize text into speech audio via duq-voice.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"},"format":{"type":"string","enum":["ogg_opus","pcm_s16le"]}},"required":["text"],"additionalProperties":false}`),
+		Description: "Synthesize text (or input_path) into speech audio via duq-voice, optionally saving to output_path or sending to the active channel.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"},"input_path":{"type":"string"},"output_path":{"type":"string"},"format":{"type":"string","enum":["ogg_opus","pcm_s16le"]},"send_to_channel":{"type":"boolean"}},"additionalProperties":false}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-			var args struct {
-				Text   string `json:"text"`
-				Format string `json:"format"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return failResult(err.Error())
-			}
-			if args.Format == "" {
-				args.Format = "ogg_opus"
-			}
-			audio, err := s.Synthesize(ctx, args.Text, args.Format)
-			if err != nil {
-				return failResult(err.Error())
-			}
-			return tools.Result{Content: fmt.Sprintf("synthesized %d bytes (%s)", len(audio), args.Format)}, nil
+			return runSynthesize(ctx, s, raw)
 		},
 	}
+}
+
+func runSynthesize(ctx context.Context, s speech.Speech, raw json.RawMessage) (tools.Result, error) {
+	var args struct {
+		Text          string `json:"text"`
+		InputPath     string `json:"input_path"`
+		OutputPath    string `json:"output_path"`
+		Format        string `json:"format"`
+		SendToChannel bool   `json:"send_to_channel"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return failResult(err.Error())
+	}
+	text := args.Text
+	if text == "" && args.InputPath != "" {
+		data, err := os.ReadFile(args.InputPath)
+		if err != nil {
+			return failResult(err.Error())
+		}
+		text = string(data)
+	}
+	if text == "" {
+		return failResult("text or input_path is required")
+	}
+	if args.Format == "" {
+		args.Format = "ogg_opus"
+	}
+	audio, err := s.Synthesize(ctx, text, args.Format)
+	if err != nil {
+		return failResult(err.Error())
+	}
+	if args.OutputPath != "" {
+		if err := os.WriteFile(args.OutputPath, audio, 0o600); err != nil { //nolint:gosec // user-requested output path.
+			return failResult(err.Error())
+		}
+	}
+	if args.SendToChannel {
+		if err := speech.SendAudio(ctx, audio); err != nil {
+			return failResult(err.Error())
+		}
+	}
+	return tools.Result{Content: fmt.Sprintf("synthesized %d bytes (%s)", len(audio), args.Format)}, nil
 }
 
 func transcribeTool(s speech.Speech) tools.Tool {
 	return tools.Tool{
 		Name:        "voice_transcribe",
-		Description: "Transcribe base64-encoded audio into text via duq-voice.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"audio_base64":{"type":"string"},"mime_type":{"type":"string"}},"required":["audio_base64","mime_type"],"additionalProperties":false}`),
+		Description: "Transcribe audio from file_path or audio_base64 into text via duq-voice, optionally saving to output_path.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"file_path":{"type":"string"},"audio_base64":{"type":"string"},"mime_type":{"type":"string"},"output_path":{"type":"string"}},"additionalProperties":false}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {
+				FilePath    string `json:"file_path"`
 				AudioBase64 string `json:"audio_base64"`
 				MimeType    string `json:"mime_type"`
+				OutputPath  string `json:"output_path"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return failResult(err.Error())
 			}
-			audio, err := base64.StdEncoding.DecodeString(args.AudioBase64)
-			if err != nil {
-				return failResult(fmt.Sprintf("invalid base64 audio: %v", err))
+			audio, mimeType, errMsg := loadTranscribeAudio(args.FilePath, args.AudioBase64, args.MimeType)
+			if errMsg != "" {
+				return failResult(errMsg)
 			}
-			text, err := s.Transcribe(ctx, audio, args.MimeType)
+			text, err := s.Transcribe(ctx, audio, mimeType)
 			if err != nil {
 				return failResult(err.Error())
 			}
+			if args.OutputPath != "" {
+				if err := os.WriteFile(args.OutputPath, []byte(text), 0o600); err != nil {
+					return failResult(err.Error())
+				}
+			}
 			return tools.Result{Content: text}, nil
 		},
+	}
+}
+
+func loadTranscribeAudio(filePath, audioBase64, mimeType string) ([]byte, string, string) {
+	if filePath != "" {
+		audio, err := os.ReadFile(filePath) //nolint:gosec // user-requested input audio path.
+		if err != nil {
+			return nil, "", err.Error()
+		}
+		if mimeType == "" {
+			mimeType = mimeFromExt(filePath)
+		}
+		return audio, mimeType, ""
+	}
+	if audioBase64 == "" {
+		return nil, "", "file_path or audio_base64 is required"
+	}
+	audio, err := base64.StdEncoding.DecodeString(audioBase64)
+	if err != nil {
+		return nil, "", fmt.Sprintf("invalid base64 audio: %v", err)
+	}
+	if mimeType == "" {
+		return nil, "", "mime_type is required with audio_base64"
+	}
+	return audio, mimeType, ""
+}
+
+func mimeFromExt(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".ogg", ".oga", ".opus":
+		return "audio/ogg"
+	case ".wav":
+		return "audio/wav"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a", ".mp4":
+		return "audio/mp4"
+	case ".webm":
+		return "audio/webm"
+	case ".flac":
+		return "audio/flac"
+	case ".pcm", ".raw":
+		return "audio/pcm;rate=16000"
+	default:
+		return "audio/ogg"
 	}
 }
 

@@ -159,7 +159,7 @@ func TestPipeWireRecorderAndPlayerProcessLifecycle(t *testing.T) {
 	}
 
 	// PipeWirePlayer restarts transparently if process exits between WritePCM calls.
-	shortPlayer := &PipeWirePlayer{Binary: "/bin/true", Args: []string{}}
+	shortPlayer := &PipeWirePlayer{Binary: "/usr/bin/head", Args: []string{"-c", "1"}}
 	if err := shortPlayer.WritePCM(t.Context(), []byte("a")); err != nil {
 		t.Fatalf("first WritePCM() error = %v", err)
 	}

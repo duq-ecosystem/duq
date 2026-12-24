@@ -402,7 +402,7 @@ func TestALaterCallSeesTheOutcomeOfAnAnsweredApprovalAsTheJournalHoldsIt(t *test
 					t.Fatalf("the engine was asked %d times; want 1", len(requests))
 				}
 				messages := requests[0].Messages
-				if i := slices.IndexFunc(messages, func(m dialog.Message) bool { return m.Text() == c.seen }); i < 0 || messages[len(messages)-1].Text() != "what now?" {
+				if i := slices.IndexFunc(messages, func(m dialog.Message) bool { return m.Text() == c.seen }); i < 0 || !strings.HasSuffix(messages[len(messages)-1].Text(), "what now?") {
 					t.Errorf("the engine was given %v; want %q before the owner's message", messages, c.seen)
 				}
 			})
@@ -520,7 +520,7 @@ func TestPipelineSendingANewMessageClearsTheOldCardAndTellsTheModelTheOwnerDidNo
 		}
 		want := []string{
 			"[unanswered approval for delete_note ({\"path\":\"old.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]",
-			"actually wait, what is inside old.md?",
+			"[channel: example, modality: text]\nactually wait, what is inside old.md?",
 		}
 		if got := seenLast(t, eng, 2); !slices.Equal(got, want) {
 			t.Errorf("the model was given %q; want %q", got, want)
@@ -617,7 +617,7 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 		mem := deleteNote(tools.Result{}, nil)
 		p := parts(t, unsendable{cards: ch, err: errors.New("E")})
 		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			if req.Messages[len(req.Messages)-1].Text() == "one" {
+			if strings.HasSuffix(req.Messages[len(req.Messages)-1].Text(), "one") {
 				reply, err := callingDeleteNote("Waiting.").Step(ctx, req)
 				reply.Session = "s1"
 				return reply, err
@@ -765,7 +765,7 @@ func TestOpenApprovalsAreClosedInOrderBeforeACommandOfTheMessenger(t *testing.T)
 		seen := []string{
 			"[unanswered approval for delete_note ({\"path\":\"a.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]",
 			"[unanswered approval for delete_note ({\"path\":\"b.md\"}): the owner sent a new message without answering the confirmation prompt; the action did not run]",
-			"[command /status]\n/status",
+			"[channel: example, modality: text]\n[command /status]\n/status",
 		}
 		if got := seenLast(t, eng, 3); !slices.Equal(got, seen) {
 			t.Errorf("the model was given %q; want %q", got, seen)
