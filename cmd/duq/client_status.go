@@ -5,11 +5,24 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/voice"
 	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
 )
+
+func messengerChannels(channels []channel.Channel) []string {
+	out := make([]string, 0, len(channels))
+	for _, ch := range channels {
+		if ch.Name() == voice.Name {
+			continue
+		}
+		out = append(out, ch.Name())
+	}
+	return out
+}
 
 type clientStatus struct {
 	version      string
