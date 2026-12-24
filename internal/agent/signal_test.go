@@ -11,6 +11,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 )
 
+// Pipeline: Signal is recorded once and framed as untrusted external data
 func TestSignalDeduplicationAndTheirsFraming(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

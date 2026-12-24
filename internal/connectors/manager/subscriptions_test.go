@@ -74,6 +74,7 @@ func (s stubServers) SignIn(context.Context, connectors.Server, connectors.Fetch
 	return nil, connectors.Failure{}, nil
 }
 
+// Pipeline: Subscription delivers resource update on connect and notification
 func TestManagerResourceSubscriptionEmitsSignals(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -127,6 +128,7 @@ func TestManagerResourceSubscriptionEmitsSignals(t *testing.T) {
 	}
 }
 
+// Pipeline: Reconnect reads missed resource state once
 func TestManagerResourceSubscriptionReconnectsOnEnded(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
