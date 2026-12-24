@@ -191,3 +191,19 @@ func TestAnOutcomeWithoutACodeOrOfAnotherStateIsAFailureOfTheReturn(t *testing.T
 		})
 	}
 }
+
+func TestCatalogReturnsCuratedConnectors(t *testing.T) {
+	t.Parallel()
+	c := hub.NewClient(roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != hub.CatalogPath {
+			t.Fatalf("path = %q, want %q", r.URL.Path, hub.CatalogPath)
+		}
+		body := `{"connectors":[{"name":"context7","title":"Context7","description":"Docs","url":"https://mcp.context7.com/mcp","transport":"streamable-http"}]}`
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+	}), "https://duq.example", 1<<20)
+
+	got, err := c.Catalog(t.Context())
+	if err != nil || len(got) != 1 || got[0].Name != "context7" || got[0].Description != "Docs" {
+		t.Fatalf("Catalog = (%+v, %v)", got, err)
+	}
+}

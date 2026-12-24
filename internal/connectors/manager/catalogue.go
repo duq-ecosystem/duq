@@ -7,9 +7,13 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
+
+const catalogTTL = 5 * time.Minute
 
 // Featured is a server shipped with Duq, told first.
 type Featured struct {
@@ -17,22 +21,55 @@ type Featured struct {
 	Description string
 }
 
-// catalogue is where a server is found: the list shipped with Duq and the registry.
+// catalogue is where a server is found: the curated list (shipped or from duq-hub) and the registry.
 type catalogue struct {
 	registry connectors.Registry
 	featured []Featured
+	fetch    func(ctx context.Context) ([]connectors.Connector, error)
 	// kept is the store of the connectors, read for a name a kept connector has.
 	kept connectors.Store
+
+	mu        sync.Mutex
+	cached    []Featured
+	fetchedAt time.Time
 }
 
-// shipped reports whether the shipped list has a server of the name.
-func (c *catalogue) shipped(name string) bool {
-	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.Name == name })
+func (c *catalogue) curated(ctx context.Context) []Featured {
+	if len(c.featured) > 0 {
+		return c.featured
+	}
+	if c.fetch == nil {
+		return nil
+	}
+	c.mu.Lock()
+	cached, fresh := c.cached, time.Since(c.fetchedAt) < catalogTTL
+	c.mu.Unlock()
+	if fresh {
+		return cached
+	}
+	list, err := c.fetch(ctx)
+	if err != nil {
+		return cached
+	}
+	out := make([]Featured, 0, len(list))
+	for _, conn := range list {
+		out = append(out, Featured{Connector: conn, Description: conn.Description})
+	}
+	c.mu.Lock()
+	c.cached = out
+	c.fetchedAt = time.Now()
+	c.mu.Unlock()
+	return out
 }
 
-// checked reports whether the project checked the server at the address: the shipped list has it.
-func (c *catalogue) checked(address string) bool {
-	return slices.ContainsFunc(c.featured, func(f Featured) bool { return f.URL == address })
+// shipped reports whether the curated list has a server of the name.
+func (c *catalogue) shipped(ctx context.Context, name string) bool {
+	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool { return f.Name == name })
+}
+
+// checked reports whether the project checked the server at the address: the curated list has it.
+func (c *catalogue) checked(ctx context.Context, address string) bool {
+	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool { return f.URL == address })
 }
 
 // search returns the servers of the registry whose name has the query, and any registry error warning.
@@ -58,7 +95,7 @@ func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Offe
 			Description: e.Description,
 			Package:     pkg,
 			NeedsKey:    len(asked(s.Headers)) > 0,
-			Checked:     c.checked(s.URL),
+			Checked:     c.checked(ctx, s.URL),
 		})
 	}
 	return offers, warning
@@ -68,10 +105,10 @@ func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Offe
 // remote it connects, or else by the package it runs; and whether it reaches it.
 func served(e connectors.Entry) (connectors.Connector, bool) {
 	if r, ok := remote(e); ok {
-		return connectors.Connector{Title: title(e), URL: r.URL, Transport: r.Transport, Headers: r.Headers}, true
+		return connectors.Connector{Title: title(e), Description: e.Description, URL: r.URL, Transport: r.Transport, Headers: r.Headers}, true
 	}
 	if p, ok := runnable(e); ok {
-		return connectors.Connector{Title: title(e), Transport: connectors.Stdio, Headers: p.Variables, Package: &connectors.Package{
+		return connectors.Connector{Title: title(e), Description: e.Description, Transport: connectors.Stdio, Headers: p.Variables, Package: &connectors.Package{
 			Type: p.Type, Identifier: p.Identifier, Version: p.Version, Arguments: arguments(p),
 		}}, true
 	}
@@ -96,8 +133,13 @@ func remote(e connectors.Entry) (connectors.Remote, bool) {
 // failed is the failure of the server's address, of the registry, or of a server
 // that has no name Duq can give it; err the core's.
 func (c *catalogue) resolve(ctx context.Context, server string) (resolved connectors.Connector, failed, err error) {
-	if i := slices.IndexFunc(c.featured, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
-		return c.featured[i].Connector, nil, nil
+	curated := c.curated(ctx)
+	if i := slices.IndexFunc(curated, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
+		conn := curated[i].Connector
+		if conn.Description == "" {
+			conn.Description = curated[i].Description
+		}
+		return conn, nil, nil
 	}
 	var first, second string
 	if strings.HasPrefix(server, "https://") {
@@ -133,7 +175,7 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 // as it looks, for another server than that of the connector of. It promises nothing of the name: the store answers for it when the
 // connector is kept.
 func (c *catalogue) free(ctx context.Context, first, second string, of connectors.Connector) (string, error) {
-	if first == "" || c.shipped(first) {
+	if first == "" || c.shipped(ctx, first) {
 		return second, nil
 	}
 	kept, err := c.kept.Get(ctx, first)

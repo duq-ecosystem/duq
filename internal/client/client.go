@@ -236,9 +236,10 @@ func placeOf(c connectors.Connector) string {
 
 func toProtoBaseConnector(c connectors.Connector) *clientv1.Connector {
 	return &clientv1.Connector{
-		Name:  c.Name,
-		Title: c.Title,
-		Place: placeOf(c),
+		Name:        c.Name,
+		Title:       c.Title,
+		Place:       placeOf(c),
+		Description: c.Description,
 	}
 }
 
@@ -252,14 +253,15 @@ func toProtoConnector(s connectors.ConnectorStatus) *clientv1.Connector {
 		leftOut = append(leftOut, &clientv1.LeftTool{Name: l.Name, Why: l.Why})
 	}
 	return &clientv1.Connector{
-		Name:  s.Connector.Name,
-		Title: s.Connector.Title,
-		Place: placeOf(s.Connector),
-		State: s.State,
-		Asks:  s.Asks,
-		Error: s.Error,
-		Tools: toolsOut,
-		Left:  leftOut,
+		Name:        s.Connector.Name,
+		Title:       s.Connector.Title,
+		Description: s.Connector.Description,
+		Place:       placeOf(s.Connector),
+		State:       s.State,
+		Asks:        s.Asks,
+		Error:       s.Error,
+		Tools:       toolsOut,
+		Left:        leftOut,
 	}
 }
 

@@ -320,7 +320,7 @@ func TestTheCardOfAConnectionIsTheResolvedServer(t *testing.T) {
 	if want := "Connect Notes — https://notes.example/mcp (streamable-http)\nAsks for: Authorization\nnot checked by Duq"; text != want {
 		t.Errorf("the card of connectors_connect with io.example/notes = %q; want %q", text, want)
 	}
-	if want := `{"connector":{"name":"notes","title":"Notes","url":"https://notes.example/mcp","transport":"streamable-http",` +
+	if want := `{"connector":{"name":"notes","title":"Notes","description":"About io.example/notes","url":"https://notes.example/mcp","transport":"streamable-http",` +
 		`"headers":[{"name":"Authorization","description":"The token","value":"","required":true}]}}`; string(frozen) != want {
 		t.Errorf("the frozen arguments of the card = %s; want %s", frozen, want)
 	}
