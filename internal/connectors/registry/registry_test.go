@@ -228,3 +228,15 @@ func TestNewRefusesAClientWithoutATransport(t *testing.T) {
 		t.Error("New(nil, ...) = nil error; want the refusal of a client without a transport")
 	}
 }
+
+func TestSearchEmptyOmitsSearchParam(t *testing.T) {
+	t.Parallel()
+	var reqs []*http.Request
+	c := newClient(t, answer{status: http.StatusOK, body: `{"servers":[]}`, requests: &reqs}, bodyLimit)
+	if _, err := c.Search(t.Context(), ""); err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(reqs) != 1 || strings.Contains(reqs[0].URL.RawQuery, "search=") {
+		t.Errorf("empty Search requests = %v, want 1 request without search parameter", reqs)
+	}
+}

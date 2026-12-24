@@ -794,8 +794,8 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
     };
   }, [client, query]);
 
-  const featured = useMemo(() => offers.filter((o) => o.checked), [offers]);
-  const registry = useMemo(() => offers.filter((o) => !o.checked), [offers]);
+  const trimmed = query.trim();
+  const isURL = trimmed.startsWith('https://');
 
   const connect = (server: string) => {
     void client
@@ -804,39 +804,16 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
       .catch(showError);
   };
 
-  const confirmConnect = (o: Offer) => {
+  const confirmConnect = (label: string, target: string) => {
     const tg = webApp();
     if (!tg) {
-      connect(o.name);
+      connect(target);
       return;
     }
-    tg.showConfirm(`Connect ${o.title || o.name}?`, (ok) => {
-      if (ok) connect(o.name);
+    tg.showConfirm(`Connect ${label}?`, (ok) => {
+      if (ok) connect(target);
     });
   };
-
-  const renderSection = (title: string, list: Offer[]) => (
-    <>
-      <div class="section-title">{title}</div>
-      <div class="section">
-        {list.map((o) => (
-          <div key={o.name} class="row">
-            <div class="row-main">
-              <div class="title">{o.title || o.name}</div>
-              {o.description && <div class="subtitle">{o.description}</div>}
-              {!o.checked && <div class="subtitle">Not checked by Duq</div>}
-            </div>
-            <div class="row-end">
-              {o.needsKey && <span class="badge">Key</span>}
-              <button type="button" class="btn-connect" onClick={() => confirmConnect(o)}>
-                Connect
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </>
-  );
 
   return (
     <div>
@@ -849,30 +826,62 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
             type="search"
             class="input"
             aria-label="Search"
-            placeholder="Search connectors"
+            placeholder="Search MCP Registry or paste https:// URL"
             value={query}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
           />
         </div>
         {warning && <div class="notice danger">{warning}</div>}
       </div>
-      {loading && offers.length === 0 ? (
-        <div class="section">
+
+      {isURL && (
+        <>
+          <div class="section-title">Custom URL</div>
+          <div class="section">
+            <div class="row">
+              <div class="row-main">
+                <div class="title mono">{trimmed}</div>
+                <div class="subtitle">Connect directly via MCP</div>
+              </div>
+              <button type="button" class="btn-connect" onClick={() => confirmConnect(trimmed, trimmed)}>
+                Connect
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div class="section-title">Catalog</div>
+      <div class="section">
+        {loading && offers.length === 0 ? (
           <div class="skeleton-row">
             <div class="skeleton-line" />
             <div class="skeleton-line short" />
           </div>
-        </div>
-      ) : offers.length === 0 ? (
-        <div class="section">
+        ) : offers.length === 0 ? (
           <div class="empty">Nothing found.</div>
-        </div>
-      ) : (
-        <>
-          {featured.length > 0 && renderSection('Featured', featured)}
-          {registry.length > 0 && renderSection('MCP Registry', registry)}
-        </>
-      )}
+        ) : (
+          offers.map((o) => (
+            <div key={o.name} class="row">
+              <div class="row-main">
+                <div class="title">{o.title || o.name}</div>
+                {o.description && <div class="subtitle">{o.description}</div>}
+                {!o.checked && <div class="subtitle">Not checked by Duq</div>}
+              </div>
+              <div class="row-end">
+                {o.needsKey && <span class="badge">Key</span>}
+                <button
+                  type="button"
+                  class="btn-connect"
+                  onClick={() => confirmConnect(o.title || o.name, o.name)}
+                >
+                  Connect
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
     </div>
   );
 }
