@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,6 +72,22 @@ func TestNodeRefusesAnAbsentVariable(t *testing.T) {
 	delete(env, "DUQ_NODE_CORE_ADDR")
 	if code, stderr := runNode(t, "rev", env); code != 1 || strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "DUQ_NODE_CORE_ADDR") {
 		t.Errorf("duq-node without DUQ_NODE_CORE_ADDR = %d, stderr %q; want 1 and one line naming DUQ_NODE_CORE_ADDR", code, stderr)
+	}
+}
+
+func TestNodeFailsFastWhenWakeDirSetWithoutPipeWire(t *testing.T) {
+	t.Parallel()
+	exe := filepath.Join(t.TempDir(), "duq-node")
+	if err := os.WriteFile(exe, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	open := closedOutside(t)
+	open.executable = func() (string, error) { return exe, nil }
+	env := nodeEnvironment()
+	env["DUQ_NODE_WAKE_DIR"] = t.TempDir()
+	env["DUQ_NODE_WAKE_THRESHOLD"] = "0.6"
+	if code, stderr := runNodeWith(t, open, "rev", env); code != 1 || stderr == "" {
+		t.Errorf("duq-node with DUQ_NODE_WAKE_DIR = %d, stderr %q; want 1 and non-empty error", code, stderr)
 	}
 }
 

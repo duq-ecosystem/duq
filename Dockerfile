@@ -16,7 +16,10 @@ COPY --from=web-build /src/internal/webapp/dist ./internal/webapp/dist
 RUN : "${REVISION:?build argument REVISION is required}" \
  && CGO_ENABLED=0 go build -trimpath \
       -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
-      -o /out/bin/ ./cmd/duq ./cmd/duq-node \
+      -o /out/bin/ ./cmd/duq \
+ && CGO_ENABLED=1 go build -trimpath \
+      -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
+      -o /out/bin/ ./cmd/duq-node \
  && mkdir -p /out/duq/engine /out/duq/packages /out/duq/certs
 
 FROM ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv

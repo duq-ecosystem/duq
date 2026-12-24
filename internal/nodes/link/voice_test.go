@@ -199,3 +199,92 @@ func TestNodeVoiceServiceWithoutVoiceClient(t *testing.T) {
 		t.Fatalf("Stream without voiceClient = %v (code %v), want Unavailable", err, status.Code(err))
 	}
 }
+
+type closeAfterFirstVoiceServer struct {
+	voicev1.UnimplementedVoiceServiceServer
+	received chan struct{}
+}
+
+func (s *closeAfterFirstVoiceServer) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.AudioDown]) error {
+	if _, err := stream.Recv(); err != nil {
+		return err
+	}
+	close(s.received)
+	return status.Error(codes.Unavailable, "p7 restarting")
+}
+
+// Pipeline: NodeVoiceService closes node stream when P-7 closes upstream
+func TestNodeVoiceServiceClosesNodeStreamWhenP7ClosesUpstream(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	voiceSrv := &closeAfterFirstVoiceServer{received: make(chan struct{})}
+	p7 := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7, voiceSrv)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7.Stop)
+
+	p7Conn, err := grpc.NewClient("passthrough:///p7-close",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := New(store, slog.New(slog.DiscardHandler), WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///p1-close",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	ctx := metadata.AppendToOutgoingContext(t.Context(),
+		tunnel.NameHeader, "alpha",
+		tunnel.KeyHeader, tunnel.KeyScheme+alphaKey,
+	)
+	stream, err := nodev1.NewNodeVoiceServiceClient(p1Conn).Stream(ctx)
+	if err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if err := stream.Send(&voicev1.AudioUp{Node: "alpha", Epoch: 1, Seq: 0}); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	<-voiceSrv.received
+	// Idle node does not send any more AudioUp frames; Recv must return promptly when P-7 closes.
+	if _, err := stream.Recv(); err == nil {
+		t.Fatal("Recv() returned nil error, want upstream close error")
+	}
+}
