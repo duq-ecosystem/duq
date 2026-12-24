@@ -15,9 +15,10 @@ import (
 
 // Snapshot is an immutable, lock-free view of the conversation context for the fast talker (cheap tier).
 type Snapshot struct {
-	System   string
-	Summary  string
-	Messages []dialog.Message
+	System      string
+	Summary     string
+	Messages    []dialog.Message
+	ActiveTasks []string
 }
 
 const failureWakeText = "Something failed after your last answer, and nobody was waiting for its outcome. The lines in square brackets above say what failed and why. Nothing is repeated by itself: decide what to do now, such as sending your owner again what did not arrive, doing it another way, or staying silent."
@@ -155,9 +156,18 @@ func (l *ledger) publishSnapshot() {
 	for i, e := range l.context {
 		msgs[i] = e.message
 	}
+	var active []string
+	for _, t := range l.open {
+		if t.started && !t.finished && t.input.Kind != kindCommand && t.input.Kind != kindTalk {
+			if txt := t.input.Message.Text(); txt != "" {
+				active = append(active, fmt.Sprintf("[%s] %s", t.input.Channel, txt))
+			}
+		}
+	}
 	l.snapshot.Store(&Snapshot{
-		System:   system(),
-		Summary:  summary(l.summary),
-		Messages: slices.Clip(msgs),
+		System:      system(),
+		Summary:     summary(l.summary),
+		Messages:    slices.Clip(msgs),
+		ActiveTasks: active,
 	})
 }

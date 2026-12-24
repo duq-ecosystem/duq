@@ -144,6 +144,47 @@ jobs:
           npm --prefix web test
           npm --prefix web run build
 
+  voice:
+    needs: checked
+    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Image compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-image-${{ github.sha }}
+          restore-keys: go-image-
+
+      - name: Speech service
+        env:
+          UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
+        run: |
+          mkdir -p "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR" ~/image/uv ~/image/python
+          cp -a ~/image/uv/. "$UV_CACHE_DIR/" 2>/dev/null || true
+          cp -a ~/image/python/. "$UV_PYTHON_INSTALL_DIR/" 2>/dev/null || true
+          cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
+          docker cp "$cid:/uv" /tmp/uv
+          docker rm "$cid" > /dev/null
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
+          /tmp/uv --directory voice python install 3.12
+          /tmp/uv --directory voice sync --frozen --python 3.12
+          /tmp/uv --directory voice run ruff check
+          /tmp/uv --directory voice run ruff format --check
+          /tmp/uv --directory voice run mypy src
+          /tmp/uv --directory voice run pytest -q
+
   # Pipeline: tests pass without credentials
   # The tests, each package in one part; the part compose runs on the image of the commit.
   tests:
@@ -206,17 +247,21 @@ jobs:
       - name: Build the image of the commit
         if: matrix.part == 'compose'
         run: |
-          mkdir -p ~/image/build ~/image/mod
+          mkdir -p ~/image/build ~/image/mod ~/image/uv ~/image/python
           go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null &
           docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
           target "builder" {
             context = "$HOME/image"
             dockerfile-inline = "FROM $(sed -n 's/^ARG BUILDER=//p' Dockerfile)\nCOPY build /root/.cache/go-build\nCOPY mod /go/pkg/mod"
           }
+          target "voice-cache" {
+            context = "$HOME/image"
+            dockerfile-inline = "FROM scratch\nCOPY uv /root/uv\nCOPY python /root/python"
+          }
           target "image" {
             context = "."
-            contexts = { builder = "target:builder" }
-            args = { BUILDER = "builder", REVISION = "$GITHUB_SHA" }
+            contexts = { builder = "target:builder", voice-cache = "target:voice-cache" }
+            args = { BUILDER = "builder", VOICE_CACHE = "voice-cache", REVISION = "$GITHUB_SHA" }
             tags = ["$PRODUCT:$GITHUB_SHA"]
             output = ["type=docker"]
           }
@@ -429,16 +474,20 @@ jobs:
         run: |
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
           echo "STARTED=$(date --date "$started" +%s)" >> "$GITHUB_ENV"
-          mkdir -p ~/image/build ~/image/mod
+          mkdir -p ~/image/build ~/image/mod ~/image/uv ~/image/python
           docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
           target "builder" {
             context = "$HOME/image"
             dockerfile-inline = "FROM $(sed -n 's/^ARG BUILDER=//p' Dockerfile)\nCOPY build /root/.cache/go-build\nCOPY mod /go/pkg/mod"
           }
+          target "voice-cache" {
+            context = "$HOME/image"
+            dockerfile-inline = "FROM scratch\nCOPY uv /root/uv\nCOPY python /root/python"
+          }
           target "image" {
             context = "."
-            contexts = { builder = "target:builder" }
-            args = { BUILDER = "builder", REVISION = "$GITHUB_SHA" }
+            contexts = { builder = "target:builder", voice-cache = "target:voice-cache" }
+            args = { BUILDER = "builder", VOICE_CACHE = "voice-cache", REVISION = "$GITHUB_SHA" }
             tags = ["$PRODUCT:$GITHUB_SHA"]
             output = ["type=docker"]
           }
@@ -532,7 +581,15 @@ jobs:
               go tool protoc-gen-go --version
               go tool -modfile=tools/deps/go.mod golangci-lint run ;;
             unit) go test -race -exec /bin/true -coverpkg=./... $(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
-            image) GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq && GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node ;;
+            image)
+              mkdir -p ~/image/uv ~/image/python
+              GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq
+              GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node
+              cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
+              docker cp "$cid:/uv" /tmp/uv
+              docker rm "$cid" > /dev/null
+              UV_CACHE_DIR=~/image/uv UV_PYTHON_INSTALL_DIR=~/image/python /tmp/uv --directory voice python install 3.12
+              UV_CACHE_DIR=~/image/uv UV_PYTHON_INSTALL_DIR=~/image/python /tmp/uv --directory voice sync --frozen --no-dev --no-install-project --python 3.12 ;;
             integration)
               go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
               go build -race -buildvcs=false -o "$RUNNER_TEMP/" ./cmd/duq ./cmd/duq-node ;;

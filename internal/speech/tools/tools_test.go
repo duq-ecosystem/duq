@@ -1,13 +1,18 @@
 package tools_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/speech/speechtest"
 	speechtools "github.com/duq-ecosystem/duq/internal/speech/tools"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -82,6 +87,85 @@ func TestSpeechToolsThroughApprovalGate(t *testing.T) {
 	}
 }
 
+// Pipeline: voice_synthesize sends audio to current channel when send_to_channel is true
+func TestSpeechToolsFilesAndSendToChannel(t *testing.T) {
+	t.Parallel()
+	mem := speechtest.New()
+	mem.SynthesizeAudio = []byte("ogg-bytes-data")
+	mem.TranscribeText = "transcribed from file"
+	gate := approval.NewGate(sourceStub{list: speechtools.List(mem)})
+	turnTools := gate.ForTurn(func(approval.Pending) {})
+
+	dir := t.TempDir()
+	inTxt := filepath.Join(dir, "in.txt")
+	outOgg := filepath.Join(dir, "out.ogg")
+	outTxt := filepath.Join(dir, "out.txt")
+	if err := os.WriteFile(inTxt, []byte("Read from file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var sent []byte
+	ctx := speech.WithAudioSender(t.Context(), func(b []byte) error {
+		sent = slices.Clone(b)
+		return nil
+	})
+	rawSyn, err := json.Marshal(map[string]any{
+		"input_path":      inTxt,
+		"output_path":     outOgg,
+		"send_to_channel": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := callTool(ctx, t, turnTools, "voice_synthesize", rawSyn)
+	if err != nil || res.IsError {
+		t.Fatalf("voice_synthesize(file+send) = (%+v, %v)", res, err)
+	}
+	if !bytes.Equal(sent, mem.SynthesizeAudio) {
+		t.Fatalf("sent = %q, want %q", sent, mem.SynthesizeAudio)
+	}
+	gotFile, err := os.ReadFile(outOgg) //nolint:gosec // test temp dir path.
+	if err != nil || !bytes.Equal(gotFile, mem.SynthesizeAudio) {
+		t.Fatalf("out.ogg = (%q, %v), want %q", gotFile, err, mem.SynthesizeAudio)
+	}
+
+	// voice_transcribe with file_path (auto-detected mime_type) and output_path.
+	inWav := filepath.Join(dir, "clip.wav")
+	if err := os.WriteFile(inWav, []byte("wav-data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rawTr, err := json.Marshal(map[string]any{
+		"file_path":   inWav,
+		"output_path": outTxt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = callTool(t.Context(), t, turnTools, "voice_transcribe", rawTr)
+	if err != nil || res.IsError || res.Content != "transcribed from file" {
+		t.Fatalf("voice_transcribe(file) = (%+v, %v)", res, err)
+	}
+	if mem.Transcribed[len(mem.Transcribed)-1].MimeType != "audio/wav" {
+		t.Fatalf("auto-detected mime = %q, want audio/wav", mem.Transcribed[len(mem.Transcribed)-1].MimeType)
+	}
+	gotTxt, err := os.ReadFile(outTxt) //nolint:gosec // test temp dir path.
+	if err != nil || string(gotTxt) != "transcribed from file" {
+		t.Fatalf("out.txt = (%q, %v)", gotTxt, err)
+	}
+
+	// send_to_channel without audio sender in context returns IsError=true.
+	res, err = callTool(t.Context(), t, turnTools, "voice_synthesize", json.RawMessage(`{"text":"hi","send_to_channel":true}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("send_to_channel without sender = (%+v, %v), want IsError=true", res, err)
+	}
+	// send_to_channel when sender returns error returns IsError=true.
+	errCtx := speech.WithAudioSender(t.Context(), func([]byte) error { return errors.New("send boom") })
+	res, err = callTool(errCtx, t, turnTools, "voice_synthesize", json.RawMessage(`{"text":"hi","send_to_channel":true}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("send_to_channel with failing sender = (%+v, %v), want IsError=true", res, err)
+	}
+}
+
 func TestSpeechToolsErrors(t *testing.T) {
 	t.Parallel()
 	mem := speechtest.New()
@@ -96,8 +180,13 @@ func TestSpeechToolsErrors(t *testing.T) {
 		raw  string
 	}{
 		{"voice_synthesize", `{bad`},
+		{"voice_synthesize", `{}`},
+		{"voice_synthesize", `{"input_path":"/nonexistent/path/file.txt"}`},
 		{"voice_synthesize", `{"text":"hi"}`},
 		{"voice_transcribe", `{bad`},
+		{"voice_transcribe", `{}`},
+		{"voice_transcribe", `{"file_path":"/nonexistent/path/clip.ogg"}`},
+		{"voice_transcribe", `{"audio_base64":"YQ=="}`},
 		{"voice_transcribe", `{"audio_base64":"!!!","mime_type":"audio/ogg"}`},
 		{"voice_transcribe", `{"audio_base64":"YQ==","mime_type":"audio/ogg"}`},
 		{"voice_converse", `{bad`},

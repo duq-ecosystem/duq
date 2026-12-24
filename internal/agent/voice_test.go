@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +27,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
+
+func runtimeGosched() { runtime.Gosched() }
 
 type voiceCapableChannel struct {
 	*channeltest.Channel
@@ -145,6 +148,8 @@ func TestAgentTelegramVoiceNoteAndReply(t *testing.T) {
 	}
 }
 
+// Pipeline: Talker turn preserves pending Telegram approval card
+// Pipeline: Committed talker reply appends atomic kind=talk batch with played_text
 func TestCommitTalkPreservesPendingApprovalsAndUpdatesSnapshot(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
@@ -315,5 +320,262 @@ func TestAgentVoiceEdgeCasesAndReplyMode(t *testing.T) {
 	}
 	if err := a.started.turns.advance(t.Context()); err != nil {
 		t.Fatalf("advance(Synthesize error) = %v", err)
+	}
+}
+
+// Pipeline: Node channel runs without channel_accounts or secrets
+// Pipeline: Talk turn invalidates stale Default engine session
+// Pipeline: Concurrent talk turn preserves completion-time chronology and safe compaction
+func TestUnifiedSessionChronologyCompactionAndNodeChannel(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	tg := &voiceCapableChannel{Channel: channeltest.New("telegram")}
+	nodeCh := channeltest.New("node")
+	sp := speechtest.New()
+	sp.TranscribeText = "voice note"
+	sp.SynthesizeAudio = []byte("ogg-voice")
+
+	inFlightStarted := make(chan struct{})
+	releaseInFlight := make(chan struct{})
+	mem := toolstest.New()
+	mem.Add(tools.Tool{
+		Name:         "deploy_app",
+		Description:  "Deploy",
+		Consequences: true,
+		InputSchema:  json.RawMessage(`{"type":"object"}`),
+	}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: "ok"}, nil
+	})
+
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		last := req.Messages[len(req.Messages)-1].Text()
+		switch {
+		case strings.HasSuffix(last, "tg-1"):
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ans-tg-1"), Session: "s1"}, nil
+		case strings.HasSuffix(last, "voice note"):
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ans-tg-voice"), Session: "s2"}, nil
+		case strings.HasSuffix(last, "tg-long"):
+			close(inFlightStarted)
+			<-releaseInFlight
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ans-tg-long"), Session: "s-stale"}, nil
+		case strings.HasSuffix(last, "after-talk"):
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ans-after-talk"), Session: "s3"}, nil
+		case strings.HasSuffix(last, "run deploy"):
+			if _, err := req.Tools.Call(ctx, "deploy_app", json.RawMessage(`{}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "need approval on telegram")}, nil
+		case last == compaction:
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "compacted")}, nil
+		default:
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok")}, nil
+		}
+	})
+
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     eng,
+		EngineName: "native",
+		Gate:       approval.NewGate(mem),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      1,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{tg, nodeCh},
+		Speech:         sp,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- a.Run(ctx) }()
+
+	// 1. Telegram text -> 2. Telegram voice.
+	if err := tg.Hand(channel.Inbound{ID: "m1", Sender: "42", Address: "42", Text: "tg-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tg.Hand(channel.Inbound{ID: "m2", Sender: "42", Address: "42", Voice: &channel.VoiceAttachment{Audio: []byte("ogg"), MimeType: "audio/ogg"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Start tg-long (Default) and commit talk while tg-long is in flight.
+	longDone := make(chan error, 1)
+	go func() {
+		longDone <- tg.Hand(channel.Inbound{ID: "m3", Sender: "42", Address: "42", Text: "tg-long"})
+	}()
+	<-inFlightStarted
+	if err := a.CommitTalk(ctx, "voice:talk-99", "laptop", "laptop-talk", "laptop-reply", false, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseInFlight)
+	if err := <-longDone; err != nil {
+		t.Fatal(err)
+	}
+	for !slices.ContainsFunc(tg.Calls(), func(c string) bool { return strings.Contains(c, "ans-tg-long") }) {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timeout waiting for ans-tg-long")
+		default:
+			runtimeGosched()
+		}
+	}
+
+	// 4. Next Default turn must have Session == "" (invalidated by CommitTalk) and see laptop-reply before tg-long.
+	if err := tg.Hand(channel.Inbound{ID: "m4", Sender: "42", Address: "42", Text: "after-talk"}); err != nil {
+		t.Fatal(err)
+	}
+	for !slices.ContainsFunc(tg.Calls(), func(c string) bool { return strings.Contains(c, "ans-after-talk") }) {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timeout waiting for ans-after-talk")
+		default:
+			runtimeGosched()
+		}
+	}
+	// 5. Node channel message (no channel_accounts row) triggers approval card on telegram and answer on node.
+	if err := nodeCh.Hand(channel.Inbound{ID: "n1", Sender: "owner", Address: "laptop", Text: "run deploy"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wait until nodeCh receives its answer.
+	for !slices.ContainsFunc(nodeCh.Calls(), func(c string) bool { return strings.Contains(c, "need approval on telegram") }) {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timeout waiting for nodeCh answer")
+		default:
+			runtimeGosched()
+		}
+	}
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+
+	reqs := eng.Requests()
+	var afterTalkReq *engine.Request
+	var nodeReq *engine.Request
+	for i := range reqs {
+		last := reqs[i].Messages[len(reqs[i].Messages)-1].Text()
+		if strings.HasSuffix(last, "after-talk") {
+			afterTalkReq = &reqs[i]
+		}
+		if strings.HasSuffix(last, "run deploy") {
+			nodeReq = &reqs[i]
+		}
+	}
+	if afterTalkReq == nil || afterTalkReq.Session != "" {
+		t.Fatalf("after-talk request = %+v, want Session == \"\" (invalidated)", afterTalkReq)
+	}
+	// Chronological order: laptop-talk -> laptop-reply -> tg-long -> ans-tg-long -> after-talk.
+	texts := make([]string, 0, len(afterTalkReq.Messages))
+	for _, m := range afterTalkReq.Messages {
+		texts = append(texts, m.Text())
+	}
+	idxTalk := slices.Index(texts, "[channel: node/laptop, modality: voice]\nlaptop-talk")
+	idxLong := slices.Index(texts, "[channel: telegram, modality: text]\ntg-long")
+	if idxTalk < 0 || idxLong < 0 || idxTalk >= idxLong {
+		t.Fatalf("expected talk before tg-long in completion order, got %q", texts)
+	}
+	if nodeReq == nil || nodeReq.Messages[len(nodeReq.Messages)-1].Text() != "[channel: node/laptop, modality: voice]\nrun deploy" {
+		t.Fatalf("nodeReq = %+v", nodeReq)
+	}
+	// Approval card went to telegram, answer went to node.
+	if !slices.ContainsFunc(tg.Calls(), func(c string) bool { return strings.Contains(c, "deploy_app") }) {
+		t.Fatalf("telegram calls = %q, want approval card for deploy_app", tg.Calls())
+	}
+	if !slices.Contains(nodeCh.Calls(), "send laptop: need approval on telegram") {
+		t.Fatalf("nodeCh calls = %q, want send laptop: need approval on telegram", nodeCh.Calls())
+	}
+
+	// Verify compact through talkTurn removes talkTurn and earlier, keeping tg-long!
+	var talkSeq int64
+	events, err := j.Read(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Origin == "voice:talk-99" {
+			talkSeq = ev.Seq
+			break
+		}
+	}
+	if talkSeq == 0 {
+		t.Fatal("missing voice:talk-99 event")
+	}
+	if err := a.ledger.compact(nil, compactedData{Summary: "sum", Through: talkSeq}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(a.ledger.context, func(e entry) bool { return strings.Contains(e.message.Text(), "tg-long") }) {
+		t.Fatalf("tg-long was dropped by compact(through=%d): %+v", talkSeq, a.ledger.context)
+	}
+	if slices.ContainsFunc(a.ledger.context, func(e entry) bool { return strings.Contains(e.message.Text(), "laptop-talk") }) {
+		t.Fatalf("laptop-talk was not compacted: %+v", a.ledger.context)
+	}
+}
+
+func TestAgentSpeechSendAudioInTurn(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	ch := &voiceCapableChannel{Channel: channeltest.New("telegram")}
+	eng := enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+		if err := speech.SendAudio(ctx, []byte("direct-ogg")); err != nil {
+			return engine.Reply{}, err
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Sent audio.")}, nil
+	})
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     eng,
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{ch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.intake.accept(t.Context(), ch, channel.Inbound{ID: "t1", Sender: "42", Address: "42", Text: "say hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.turns.advance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	if len(ch.sentVoice) != 1 || string(ch.sentVoice[0]) != "direct-ogg" {
+		t.Fatalf("sentVoice = %q, want [direct-ogg]", ch.sentVoice)
 	}
 }

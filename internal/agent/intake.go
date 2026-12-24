@@ -38,6 +38,13 @@ type intake struct {
 // addressed to where the card was pressed; a press of the owner on a choice, whose identifier is
 // <command>:<argument>, is the command of the core with the argument as its one word; any other press is ignored.
 func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	if ch.Name() == "node" {
+		user := identity.User{ID: in.place.owner, Owner: true}
+		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+			Kind: kindMessage, Channel: "node", Address: m.Address, Node: m.Address, User: user.ID, Modality: "voice",
+			Message: dialog.TextMessage(dialog.User, m.Text),
+		})
+	}
 	user, known, err := in.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
 		return err
@@ -61,12 +68,8 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	if c, ok := in.commands[m.Command]; ok {
 		return in.command(ctx, ch, m, user, c, m.Words)
 	}
-	var modality string
-	if ch.Name() == "voice" {
-		modality = "voice"
-	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: modality, Command: m.Command,
+		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "text", Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
 }

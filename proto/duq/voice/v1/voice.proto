@@ -14,6 +14,8 @@ service VoiceService {
   rpc Converse(ConverseRequest) returns (ConverseResponse);
   // Stream carries full-duplex 20 ms Opus audio and control frames.
   rpc Stream(stream AudioUp) returns (stream AudioDown);
+  // Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
+  rpc Brain(stream BrainCommand) returns (stream BrainEvent);
 }
 
 // TranscribeRequest carries raw audio bytes and their MIME type.
@@ -80,4 +82,21 @@ message AudioDown {
   uint64 seq = 3;
   bytes opus_frame = 4;
   Control control = 5;
+}
+
+// BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
+message BrainEvent {
+  string turn_id = 1;
+  string node = 2;
+  string user_text = 3;
+  bool playback_finished = 4;
+  bool interrupted = 5;
+  string played_text = 6;
+}
+
+// BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
+message BrainCommand {
+  string turn_id = 1;
+  string node = 2;
+  string text = 3;
 }

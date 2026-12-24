@@ -38,7 +38,7 @@ func at(begin func(context.Context, engine.Request) error, read func(took []stri
 	w := &working{finish: make(chan error)}
 	w.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		text := req.Messages[len(req.Messages)-1].Text()
-		if text != "one" && text != "["+noticeMark+"]\none" {
+		if !strings.HasSuffix(text, "one") {
 			return enginetest.Answer("after "+text)(ctx, req)
 		}
 		if err := begin(ctx, req); err != nil {
@@ -124,7 +124,7 @@ func TestAMessageSentDuringAStepJoinsItsTurn(t *testing.T) {
 
 		during(t, ch, p, w, nil, message("2", "two"))
 
-		sent(t, ch, "send 4242: after one and two")
+		sent(t, ch, "send 4242: after one and [channel: example, modality: text]\ntwo")
 		if got := len(w.Requests()); got != 1 {
 			t.Errorf("the engine was called %d times; want once", got)
 		}
@@ -149,7 +149,7 @@ func TestAMessageSentDuringAStepJoinsItsTurn(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		context := []dialog.Message{user("one"), user("two"), assistant("after one and two"), user("three")}
+		context := []dialog.Message{user("[channel: example, modality: text]\none"), user("[channel: example, modality: text]\ntwo"), assistant("after one and [channel: example, modality: text]\ntwo"), user("[channel: example, modality: text]\nthree")}
 		if got := next.Requests(); len(got) != 1 || !reflect.DeepEqual(got[0].Messages, context) || got[0].Session != "kept" {
 			t.Errorf("the engine was given %+v; want %+v in the session kept", got, context)
 		}
@@ -165,10 +165,10 @@ func TestAMessageTheModelDidNotReadIsTheNextTurn(t *testing.T) {
 
 		during(t, ch, p, w, nil, message("2", "two"))
 
-		if got := w.taken(); !slices.Equal(got, []string{"two"}) {
+		if got := w.taken(); !slices.Equal(got, []string{"[channel: example, modality: text]\ntwo"}) {
 			t.Fatalf("the step took %q; want two", got)
 		}
-		sent(t, ch, "send 4242: after one", "send 4242: after two")
+		sent(t, ch, "send 4242: after one", "send 4242: after [channel: example, modality: text]\ntwo")
 	})
 }
 
@@ -193,7 +193,7 @@ func TestACommandHoldsBackEverythingBehindIt(t *testing.T) {
 
 		during(t, ch, p, works(), nil, message("2", "two"), probeCall("3"), message("4", "three"))
 
-		sent(t, ch, "send 4242: after one and two", "send 4242: probed", "send 4242: after three")
+		sent(t, ch, "send 4242: after one and [channel: example, modality: text]\ntwo", "send 4242: probed", "send 4242: after [channel: example, modality: text]\nthree")
 	})
 }
 
@@ -217,7 +217,7 @@ func TestAMessageAfterTheRequestOfAnApprovalClosesTheCard(t *testing.T) {
 		if got, want := data(t, p.Journal, approvalDecided), []string{fmt.Sprintf(`{"id":"%d-1","status":"unanswered"}`, greeting+1)}; !slices.Equal(got, want) {
 			t.Errorf("the journal stores the decisions %s; want %s", got, want)
 		}
-		if got := ch.Calls(); got[len(got)-1] != "send 4242: after two" {
+		if got := ch.Calls(); got[len(got)-1] != "send 4242: after [channel: example, modality: text]\ntwo" {
 			t.Errorf("the channel was called %q; want the answer to two last", got)
 		}
 	})
@@ -261,7 +261,7 @@ func TestAMessageThatDoesNotFitIsATurnOfItsOwn(t *testing.T) {
 		if got := w.taken(); got != nil {
 			t.Errorf("the step took %q, with which its context is over one request; want nothing", got)
 		}
-		sent(t, ch, "send 4242: after one", "send 4242: after two")
+		sent(t, ch, "send 4242: after one", "send 4242: after [channel: example, modality: text]\ntwo")
 		if got := data(t, p.Journal, contextCompacted); len(got) != 1 {
 			t.Errorf("the journal holds the compactions %s; want one, before the turn of two", got)
 		}
@@ -283,7 +283,7 @@ func TestASummaryTakesATurnAndItsJoinedMessagesTogether(t *testing.T) {
 		if len(requests) != 2 {
 			t.Fatalf("the engine was called %d times; want the summarising call and the turn of three", len(requests))
 		}
-		if want := []dialog.Message{user("three")}; !reflect.DeepEqual(requests[1].Messages, want) || requests[1].Summary == "" {
+		if want := []dialog.Message{user("[channel: example, modality: text]\nthree")}; !reflect.DeepEqual(requests[1].Messages, want) || requests[1].Summary == "" {
 			t.Errorf("after the summary the engine was given %+v; want %+v", requests[1].Messages, want)
 		}
 	})
@@ -303,7 +303,7 @@ func TestAMessageOfAnotherPlaceDoesNotJoin(t *testing.T) {
 		if got := w.taken(); got != nil {
 			t.Errorf("the step took %q; want nothing", got)
 		}
-		sent(t, ch, "send 4242: after one", "send 777: after two", "send 4242: after three")
+		sent(t, ch, "send 4242: after one", "send 777: after [channel: example, modality: text]\ntwo", "send 4242: after [channel: example, modality: text]\nthree")
 	})
 }
 
@@ -316,10 +316,10 @@ func TestAFailedStepLeavesTheMessageItTookAsTheNextTurn(t *testing.T) {
 
 		during(t, ch, p, w, errors.New("the model is gone"), message("2", "two"))
 
-		if got := w.taken(); !slices.Equal(got, []string{"two"}) {
+		if got := w.taken(); !slices.Equal(got, []string{"[channel: example, modality: text]\ntwo"}) {
 			t.Fatalf("the step took %q; want two", got)
 		}
-		sent(t, ch, "send 4242: Turn failed: the model is gone", "send 4242: after two")
+		sent(t, ch, "send 4242: Turn failed: the model is gone", "send 4242: after [channel: example, modality: text]\ntwo")
 	})
 }
 
@@ -353,10 +353,10 @@ func TestACutStepOffersItsMessagesAgain(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if got, want := w.taken(), []string{"two", "two"}; !slices.Equal(got, want) {
+				if got, want := w.taken(), []string{"[channel: example, modality: text]\ntwo", "[channel: example, modality: text]\ntwo"}; !slices.Equal(got, want) {
 					t.Errorf("the steps took %q; want %q", got, want)
 				}
-				sent(t, ch, "send 4242: after one and two")
+				sent(t, ch, "send 4242: after one and [channel: example, modality: text]\ntwo")
 			})
 		})
 	}

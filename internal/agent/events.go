@@ -242,10 +242,12 @@ func on[T any](e event[T], handle func(*state, *turn, T) error) handler {
 // turn is what the journal says about one open turn: one whose answer is not delivered or withheld yet, or one of
 // whose requested approvals is not shown yet.
 type turn struct {
-	seq     int64
-	origin  string
-	input   inputData
-	started bool
+	seq            int64
+	origin         string
+	input          inputData
+	started        bool
+	talkGenAtStart uint64
+	messages       []dialog.Message
 	// answer is the text of the model's message once it replied.
 	answer string
 	// failure is the cause of a failed turn.
@@ -301,6 +303,8 @@ type state struct {
 	// failed turn, when the engine the core runs is the one that replied: a session is a name in the runtime of the
 	// engine that issued it, and no other engine is asked for it.
 	session string
+	// talkGen increments whenever a cheap/talk turn commits, invalidating in-flight Default engine sessions.
+	talkGen uint64
 	// versions are the versions of the input.received of the kind version, in order: the ones greeted.
 	versions []string
 	// approvals holds the still-undecided approval requests in journal order.
@@ -433,18 +437,19 @@ func (s *state) received(e journal.Event) error {
 	return nil
 }
 
-// start records the turn.started of the turn t and puts its message as the model sees it into the context; a press on
+// start records the turn.started of the turn t and buffers its message on t until reply or failure; a press on
 // an approval no longer open puts nothing, and neither does a command of the core, of which the model is given
 // nothing.
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
+	t.talkGenAtStart = s.talkGen
 	switch t.input.Kind {
 	case kindMessage, kindVersion, kindNotice, kindSignal, kindTalk:
-		s.context = append(s.context, entry{turn: t.seq, message: t.messageSeen()})
+		t.messages = []dialog.Message{t.messageSeen()}
 		s.untold, s.again = 0, false
 	case kindApproval:
 		if t.decided != nil {
-			s.context = append(s.context, entry{turn: t.seq, message: t.approvalNotice()})
+			t.messages = []dialog.Message{t.approvalNotice()}
 			s.untold, s.again = 0, false
 		}
 	case kindCommand:
@@ -452,13 +457,14 @@ func (s *state) start(t *turn, _ noData) error {
 	return nil
 }
 
-// joined records the turn.joined of the turn t: its message, as the model sees it, is a part of the context of the turn
+// joined records the turn.joined of the turn t: its message, as the model sees it, is buffered onto the turn
 // that took it, whose answer answers it, and nothing is owed of t.
 func (s *state) joined(t *turn, d joinedData) error {
-	if s.turn(d.Into) == nil {
+	target := s.turn(d.Into)
+	if target == nil {
 		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
 	}
-	s.context = append(s.context, entry{turn: d.Into, message: t.messageSeen()})
+	target.messages = append(target.messages, t.messageSeen())
 	return s.answered(t, noData{})
 }
 
@@ -540,6 +546,10 @@ func (s *state) finish(t *turn, d finishedData) error {
 	}
 	s.session = ""
 	if t.started {
+		for _, m := range t.messages {
+			s.context = append(s.context, entry{turn: t.seq, message: m})
+		}
+		t.messages = nil
 		told, _ := t.text()
 		s.tell(t, said.Text{
 			said.Ours("[the turn of the message above failed before it produced an answer: "), said.Theirs(t.failure),
@@ -552,17 +562,34 @@ func (s *state) finish(t *turn, d finishedData) error {
 // compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session.
 func (s *state) compact(_ *turn, d compactedData) error {
 	s.summary, s.session = d.Summary, ""
-	s.context = slices.DeleteFunc(s.context, func(c entry) bool { return c.turn <= d.Through })
+	lastIdx := -1
+	for i, c := range s.context {
+		if c.turn == d.Through {
+			lastIdx = i
+		}
+	}
+	if lastIdx >= 0 {
+		s.context = slices.Clone(s.context[lastIdx+1:])
+	}
 	return nil
 }
 
-// reply records the model.replied of the turn t: its answer, its message in the context and, when the engine the
-// core runs made it, its session; the reply of another engine leaves no session.
+// reply records the model.replied of the turn t: atomically flushes t.messages and d.Message into s.context in
+// completion order, and updates s.session (invalidated whenever a cheap/talk turn commits).
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
+	for _, m := range t.messages {
+		s.context = append(s.context, entry{turn: t.seq, message: m})
+	}
+	t.messages = nil
 	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
+	if d.Level == "cheap" || t.input.Kind == kindTalk {
+		s.talkGen++
+		s.session = ""
+		return nil
+	}
 	s.session = ""
-	if d.Engine == s.engine {
+	if d.Engine == s.engine && t.talkGenAtStart == s.talkGen {
 		s.session = d.Session
 	}
 	return nil

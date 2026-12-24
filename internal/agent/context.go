@@ -47,7 +47,7 @@ type entry struct {
 	message dialog.Message
 }
 
-// messageSeen returns the message of a turn of a message, a version, a notice, or a signal as the model sees it.
+// messageSeen returns the message of a turn of a message, a talk, a version, a notice, or a signal as the model sees it.
 func (t *turn) messageSeen() dialog.Message {
 	if t.input.Kind == kindSignal {
 		return dialog.TextMessage(t.input.Message.Role, said.Text{
@@ -55,22 +55,29 @@ func (t *turn) messageSeen() dialog.Message {
 			said.Theirs(t.input.Message.Text()),
 		}.Framed())
 	}
-	if t.input.Command == "" && t.input.Kind != kindNotice && t.input.Modality == "" {
-		return t.input.Message
-	}
 	var b strings.Builder
-	if t.input.Modality != "" {
-		modes := "text,voice"
-		if t.input.Channel == "voice" {
-			modes = "voice"
+	if t.input.Kind == kindMessage || t.input.Kind == kindTalk {
+		switch {
+		case t.input.Node != "" || t.input.Channel == "node":
+			nodeName := t.input.Node
+			if nodeName == "" {
+				nodeName = t.input.Address
+			}
+			fmt.Fprintf(&b, "[channel: node/%s, modality: voice]\n", nodeName)
+		case t.input.Modality == "voice":
+			fmt.Fprintf(&b, "[channel: %s, modality: voice, reply_modes: text,voice]\n", t.input.Channel)
+		case t.input.Channel != "":
+			fmt.Fprintf(&b, "[channel: %s, modality: text]\n", t.input.Channel)
 		}
-		fmt.Fprintf(&b, "[channel: %s, modality: %s, reply_modes: %s]\n", t.input.Channel, t.input.Modality, modes)
 	}
 	if t.input.Command != "" {
 		fmt.Fprintf(&b, "[%s%s]\n", commandMark, t.input.Command)
 	}
 	if t.input.Kind == kindNotice {
 		fmt.Fprintf(&b, "[%s]\n", noticeMark)
+	}
+	if b.Len() == 0 {
+		return t.input.Message
 	}
 	b.WriteString(t.input.Message.Text())
 	return dialog.TextMessage(t.input.Message.Role, b.String())
@@ -94,24 +101,38 @@ func (t *turn) approvalNotice() dialog.Message {
 	return dialog.TextMessage(dialog.User, said.Text{said.Ours(fmt.Sprintf("[approved tool %s (%s): %s]\n", d.Tool, string(d.Arguments), outcome)), content}.Framed())
 }
 
-// messages returns the messages of the context of the turns up to the one whose input.received has the seq through.
-func (s *state) messages(through int64) []dialog.Message {
-	var out []dialog.Message
-	for _, e := range s.context {
-		if e.turn <= through {
-			out = append(out, e.message)
+// messagesThrough returns the messages of the context up to and including the last entry of turn through.
+func (s *state) messagesThrough(through int64) []dialog.Message {
+	lastIdx := -1
+	for i, e := range s.context {
+		if e.turn == through {
+			lastIdx = i
 		}
+	}
+	if lastIdx < 0 {
+		return nil
+	}
+	out := make([]dialog.Message, lastIdx+1)
+	for i := 0; i <= lastIdx; i++ {
+		out[i] = s.context[i].message
 	}
 	return out
 }
 
-// request returns the model call of the turn seq: the system text, the summary, the context up to the turn and the
-// engine session.
+// request returns the model call of the turn seq: the system text, the summary, the completed context plus the turn's
+// buffered messages, and the engine session.
 func (s *state) request(seq int64) engine.Request {
-	return engine.Request{System: system(), Summary: summary(s.summary), Messages: s.messages(seq), Session: s.session}
+	msgs := make([]dialog.Message, len(s.context))
+	for i, e := range s.context {
+		msgs[i] = e.message
+	}
+	if t := s.turn(seq); t != nil && len(t.messages) > 0 {
+		msgs = append(msgs, t.messages...)
+	}
+	return engine.Request{System: system(), Summary: summary(s.summary), Messages: msgs, Session: s.session}
 }
 
-// summarising returns the call that has the model summarise the turns of the context that started before the turn
+// summarising returns the call that has the model summarise the turns of the context that completed before the turn
 // current but the latest keep of them, or all of them when that leaves none, and the seq of the latest turn it
 // summarises: of those turns, the oldest that one request of the engine carries with the instruction, as fits tells.
 // A context without a turn before current has nothing to summarise, and one whose oldest turn no request carries
@@ -119,7 +140,7 @@ func (s *state) request(seq int64) engine.Request {
 func (s *state) summarising(current int64, keep int, fits func(engine.Request) bool) (engine.Request, int64, error) {
 	var turns []int64
 	for _, e := range s.context {
-		if e.turn < current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
+		if e.turn != current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
 			turns = append(turns, e.turn)
 		}
 	}
@@ -130,7 +151,7 @@ func (s *state) summarising(current int64, keep int, fits func(engine.Request) b
 		turns = turns[:len(turns)-keep]
 	}
 	for _, through := range slices.Backward(turns) {
-		messages := append(s.messages(through), dialog.TextMessage(dialog.User, compaction))
+		messages := append(s.messagesThrough(through), dialog.TextMessage(dialog.User, compaction))
 		if req := (engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}); fits(req) {
 			return req, through, nil
 		}

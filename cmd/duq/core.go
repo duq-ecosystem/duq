@@ -19,7 +19,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
-	"github.com/duq-ecosystem/duq/internal/channel/voice"
+	nodechannel "github.com/duq-ecosystem/duq/internal/channel/node"
 	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
@@ -46,7 +46,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 	"github.com/duq-ecosystem/duq/internal/version"
-	"github.com/duq-ecosystem/duq/internal/voice/acpserver"
+	voicebrain "github.com/duq-ecosystem/duq/internal/voice/brain"
 	"github.com/duq-ecosystem/duq/internal/webapp"
 )
 
@@ -96,10 +96,9 @@ type config struct {
 	ClientLaunchAge environment.Seconds      `env:"DUQ_CLIENT_LAUNCH_AGE,required,notEmpty"`
 }
 
-// VoiceConfig holds the addresses and bounds for the internal voice service (P-7).
+// VoiceConfig holds the address and bounds for the internal voice service (P-7).
 type VoiceConfig struct {
 	VoiceAddr     string               `env:"DUQ_VOICE_ADDR"`
-	VoiceACPAddr  string               `env:"DUQ_VOICE_ACP_ADDR"`
 	VoiceMaxBytes environment.Positive `env:"DUQ_VOICE_MAX_BYTES" envDefault:"10485760"`
 }
 
@@ -317,9 +316,10 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
-	channels, err = ensureVoiceChannel(ctx, cfg.VoiceACPAddr, db.identity, channels, log)
-	if err != nil {
-		return err
+	var nodeCh *nodechannel.Channel
+	if cfg.voiceClient != nil {
+		nodeCh = nodechannel.New(cfg.speech, log)
+		channels = append(channels, nodeCh)
 	}
 	engines, err := openEngines(cfg.engines, db.secrets)
 	if err != nil {
@@ -348,7 +348,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	if err := s.build(ctx, cfg, db, channels, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
+	if err := s.build(ctx, cfg, db, channels, nodeCh, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
 	}
 	s.clientHTTP = &http.Server{
@@ -434,7 +434,7 @@ func clientButtonSender(ch channel.Channel, channelName string, id interface {
 
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
 // and commands and the engine command. It opens nothing.
-func (s *server) build(ctx context.Context, cfg setup, db database, channels []channel.Channel, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
+func (s *server) build(ctx context.Context, cfg setup, db database, channels []channel.Channel, nodeCh *nodechannel.Channel, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
 	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
@@ -474,34 +474,26 @@ func (s *server) build(ctx context.Context, cfg setup, db database, channels []c
 		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 		Speech: cfg.speech,
 		OnApprovalDone: func(ctx context.Context, tool string, approved bool, outcome string) {
-			if s.acp != nil {
-				s.acp.NotifyApprovalDone(ctx, tool, approved, outcome)
+			if s.brain != nil {
+				s.brain.NotifyApprovalDone(ctx, tool, approved, outcome)
 			}
 		},
 	})
 	if err != nil {
 		return err
 	}
-	s.acp = s.newACPServer(cfg.engineName, cheapEng, channels)
-	return nil
-}
-
-func (s *server) newACPServer(engineName string, cheapEng engine.Engine, channels []channel.Channel) *acpserver.Server {
-	var vch *voice.Channel
-	for _, ch := range channels {
-		if vc, ok := ch.(*voice.Channel); ok {
-			vch = vc
-			break
-		}
+	if cfg.voiceClient != nil && nodeCh != nil {
+		s.brain = voicebrain.New(voicebrain.Config{
+			Voice:       cfg.voiceClient,
+			Speech:      cfg.speech,
+			CheapEngine: cheapEng,
+			Snapshot:    s.agent.Snapshot,
+			CommitTalk:  s.agent.CommitTalk,
+			EnqueueTask: nodeCh.Enqueue,
+			Log:         s.log,
+		})
 	}
-	return acpserver.New(acpserver.Config{
-		EngineName:   engineName,
-		CheapEngine:  cheapEng,
-		Snapshot:     s.agent.Snapshot,
-		CommitTalk:   s.agent.CommitTalk,
-		VoiceChannel: vch,
-		Log:          s.log,
-	})
+	return nil
 }
 
 // extraTools adds core tools to a tools.Source without changing its deferred groups.
@@ -518,23 +510,12 @@ func (e extraTools) List(ctx context.Context) ([]tools.Tool, error) {
 	return append(slices.Clone(e.extra), list...), nil
 }
 
-func ensureVoiceChannel(ctx context.Context, acpAddr string, id identity.Identity, channels []channel.Channel, log *slog.Logger) ([]channel.Channel, error) {
-	if acpAddr == "" {
-		return channels, nil
+func channelNames(channels []channel.Channel) []string {
+	out := make([]string, 0, len(channels))
+	for _, ch := range channels {
+		out = append(out, ch.Name())
 	}
-	_, accounts, hasOwner, err := id.Owner(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if hasOwner && !slices.ContainsFunc(accounts, func(a identity.Account) bool { return a.Channel == voice.Name }) {
-		if err := id.PairOwner(ctx, identity.Account{Channel: voice.Name, ExternalID: "owner", Address: voice.Name}); err != nil {
-			return nil, err
-		}
-	}
-	if !slices.ContainsFunc(channels, func(ch channel.Channel) bool { return ch.Name() == voice.Name }) {
-		channels = append(channels, voice.New(log))
-	}
-	return channels, nil
+	return out
 }
 
 func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines, channels []channel.Channel) error {
@@ -554,8 +535,8 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 		version:      version.Version(),
 		engines:      engines,
 		table:        table,
-		channels:     messengerChannels(channels),
-		voiceEnabled: cfg.VoiceACPAddr != "" || cfg.VoiceAddr != "",
+		channels:     channelNames(channels),
+		voiceEnabled: cfg.VoiceAddr != "",
 		records:      db.records,
 	}
 	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, checkLaunch)
@@ -613,7 +594,7 @@ type server struct {
 	connectors *manager.Manager
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
-	acp   *acpserver.Server
+	brain *voicebrain.Brain
 	// end ends the context of the run with what ended it.
 	end context.CancelCauseFunc
 }
@@ -632,12 +613,8 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 	if err != nil {
 		return err
 	}
-	if cfg.VoiceACPAddr != "" {
-		acpListener, err := open.listen(work, cfg.VoiceACPAddr)
-		if err != nil {
-			return errors.Join(err, listener.Close(), nodesListener.Close())
-		}
-		go func() { s.end(s.acp.Serve(work, acpListener)) }()
+	if s.brain != nil {
+		go func() { s.end(s.brain.Run(work)) }()
 	}
 	u, err := url.Parse(string(cfg.ClientOrigin))
 	if err != nil || u.Hostname() == "" {

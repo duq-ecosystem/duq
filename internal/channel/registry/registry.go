@@ -6,14 +6,12 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/telegram"
-	"github.com/duq-ecosystem/duq/internal/channel/voice"
 )
 
 // Adapters returns the channel adapters by name, their calls to the platforms through transport.
 func Adapters(transport http.RoundTripper) map[string]adapter.Adapter {
 	return map[string]adapter.Adapter{
 		telegram.Name: telegram.Adapter(transport),
-		voice.Name:    voice.Adapter(),
 	}
 }
 

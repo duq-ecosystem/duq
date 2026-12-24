@@ -26,7 +26,6 @@ const (
 	keyNodesPort    = "DUQ_NODES_PORT"
 	keyNodeCoreAddr = "DUQ_NODE_CORE_ADDR"
 	keyNodeTLSPin   = "DUQ_NODE_TLS_PIN"
-	keyVoiceImage   = "DUQ_VOICE_IMAGE"
 	keyEngine       = "DUQ_ENGINE"
 	keyURL          = "DUQ_ENGINE_URL"
 	keyRuntime      = "DUQ_ENGINE_RUNTIME"
@@ -97,9 +96,6 @@ func (c configuration) variables(adapter engineadapter.Adapter) map[string]strin
 		profiles = append(profiles, runtimeProfile)
 	} else {
 		vars[keyRuntime] = c.example[keyRuntime]
-	}
-	if vars[keyVoiceImage] != "" {
-		profiles = append(profiles, voiceProfile)
 	}
 	vars[keyProfiles] = strings.Join(profiles, ",")
 	if _, ok := c.values[keyURL]; !ok {

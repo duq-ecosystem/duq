@@ -23,6 +23,7 @@ const (
 	VoiceService_Synthesize_FullMethodName = "/duq.voice.v1.VoiceService/Synthesize"
 	VoiceService_Converse_FullMethodName   = "/duq.voice.v1.VoiceService/Converse"
 	VoiceService_Stream_FullMethodName     = "/duq.voice.v1.VoiceService/Stream"
+	VoiceService_Brain_FullMethodName      = "/duq.voice.v1.VoiceService/Brain"
 )
 
 // VoiceServiceClient is the client API for VoiceService service.
@@ -39,6 +40,8 @@ type VoiceServiceClient interface {
 	Converse(ctx context.Context, in *ConverseRequest, opts ...grpc.CallOption) (*ConverseResponse, error)
 	// Stream carries full-duplex 20 ms Opus audio and control frames.
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AudioUp, AudioDown], error)
+	// Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
+	Brain(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[BrainCommand, BrainEvent], error)
 }
 
 type voiceServiceClient struct {
@@ -101,6 +104,19 @@ func (c *voiceServiceClient) Stream(ctx context.Context, opts ...grpc.CallOption
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type VoiceService_StreamClient = grpc.BidiStreamingClient[AudioUp, AudioDown]
 
+func (c *voiceServiceClient) Brain(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[BrainCommand, BrainEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &VoiceService_ServiceDesc.Streams[2], VoiceService_Brain_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[BrainCommand, BrainEvent]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type VoiceService_BrainClient = grpc.BidiStreamingClient[BrainCommand, BrainEvent]
+
 // VoiceServiceServer is the server API for VoiceService service.
 // All implementations must embed UnimplementedVoiceServiceServer
 // for forward compatibility.
@@ -115,6 +131,8 @@ type VoiceServiceServer interface {
 	Converse(context.Context, *ConverseRequest) (*ConverseResponse, error)
 	// Stream carries full-duplex 20 ms Opus audio and control frames.
 	Stream(grpc.BidiStreamingServer[AudioUp, AudioDown]) error
+	// Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
+	Brain(grpc.BidiStreamingServer[BrainCommand, BrainEvent]) error
 	mustEmbedUnimplementedVoiceServiceServer()
 }
 
@@ -136,6 +154,9 @@ func (UnimplementedVoiceServiceServer) Converse(context.Context, *ConverseReques
 }
 func (UnimplementedVoiceServiceServer) Stream(grpc.BidiStreamingServer[AudioUp, AudioDown]) error {
 	return status.Error(codes.Unimplemented, "method Stream not implemented")
+}
+func (UnimplementedVoiceServiceServer) Brain(grpc.BidiStreamingServer[BrainCommand, BrainEvent]) error {
+	return status.Error(codes.Unimplemented, "method Brain not implemented")
 }
 func (UnimplementedVoiceServiceServer) mustEmbedUnimplementedVoiceServiceServer() {}
 func (UnimplementedVoiceServiceServer) testEmbeddedByValue()                      {}
@@ -212,6 +233,13 @@ func _VoiceService_Stream_Handler(srv interface{}, stream grpc.ServerStream) err
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type VoiceService_StreamServer = grpc.BidiStreamingServer[AudioUp, AudioDown]
 
+func _VoiceService_Brain_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(VoiceServiceServer).Brain(&grpc.GenericServerStream[BrainCommand, BrainEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type VoiceService_BrainServer = grpc.BidiStreamingServer[BrainCommand, BrainEvent]
+
 // VoiceService_ServiceDesc is the grpc.ServiceDesc for VoiceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -237,6 +265,12 @@ var VoiceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "Stream",
 			Handler:       _VoiceService_Stream_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "Brain",
+			Handler:       _VoiceService_Brain_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},

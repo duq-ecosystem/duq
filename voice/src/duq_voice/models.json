@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "models": {
+    "giga_am_encoder": {
+      "filename": "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/encoder.int8.onnx",
+      "archive_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2",
+      "sha256": "fb46dc31e87e4984dae9a2505dceb2cb9bf7b45dc12992dd09425dc0a773ce9d"
+    },
+    "giga_am_decoder": {
+      "filename": "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/decoder.onnx",
+      "archive_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2",
+      "sha256": "af4b2b18119edd8886f7f1707e425fdf6d33b04fecee10694946c097b75073d2"
+    },
+    "giga_am_joiner": {
+      "filename": "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/joiner.onnx",
+      "archive_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2",
+      "sha256": "5dd00da87105cefba92ee239a04d6e1fdb8b22c3e8240223aa435da732828aee"
+    },
+    "giga_am_tokens": {
+      "filename": "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/tokens.txt",
+      "archive_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2",
+      "sha256": "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
+    },
+    "silero_vad": {
+      "filename": "silero_vad.onnx",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+      "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+    },
+    "smart_turn": {
+      "filename": "smart-turn-v3.2-cpu.onnx",
+      "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx",
+      "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
+    },
+    "piper_model": {
+      "filename": "piper/ru_RU-dmitri-medium.onnx",
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+      "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
+    },
+    "piper_config": {
+      "filename": "piper/ru_RU-dmitri-medium.onnx.json",
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+      "sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+    }
+  }
+}

@@ -53,7 +53,7 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
 		eng := replying(func(text string) (string, dialog.Usage, error) {
-			if text == "second" {
+			if strings.HasSuffix(text, "second") {
 				return "", dialog.Usage{}, errors.New("the model did not answer in time")
 			}
 			return "after " + text, dialog.Usage{}, nil
@@ -68,9 +68,9 @@ func TestTheContextHoldsEveryTurnAndWhatTheOwnerWasToldOfAFailedOne(t *testing.T
 		}
 		third := requests[2]
 		want := []dialog.Message{
-			user("first"), assistant("after first"), user("second"),
+			user("[channel: example, modality: text]\nfirst"), assistant("after [channel: example, modality: text]\nfirst"), user("[channel: example, modality: text]\nsecond"),
 			user(`[the turn of the message above failed before it produced an answer: "the model did not answer in time". The core sends the owner "Turn failed: the model did not answer in time" instead of an answer; no answer is owed for that message]`),
-			user("third"),
+			user("[channel: example, modality: text]\nthird"),
 		}
 		if !reflect.DeepEqual(third.Messages, want) || third.Session != "" || !reflect.DeepEqual(third.Messages[:len(requests[1].Messages)], requests[1].Messages) {
 			t.Errorf("the third turn was given %v in the session %q; want %v in a new session continuing %v", third.Messages, third.Session, want, requests[1].Messages)
@@ -84,7 +84,7 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
 		eng := replying(func(text string) (string, dialog.Usage, error) {
-			if text == "ok" {
+			if strings.HasSuffix(text, "ok") {
 				return silence, dialog.Usage{}, nil
 			}
 			return "after " + text, dialog.Usage{}, nil
@@ -98,13 +98,13 @@ func TestTheNextTurnSeesTheSilentTurnInItsSession(t *testing.T) {
 			t.Fatalf("the engine was asked %d times; want 2", len(requests))
 		}
 		next := requests[1]
-		if want := []dialog.Message{user("ok"), assistant(silence), user("next")}; !reflect.DeepEqual(next.Messages, want) || next.Session != "kept" {
+		if want := []dialog.Message{user("[channel: example, modality: text]\nok"), assistant(silence), user("[channel: example, modality: text]\nnext")}; !reflect.DeepEqual(next.Messages, want) || next.Session != "kept" {
 			t.Errorf("the next turn was given %v in the session %q; want %v in the session kept", next.Messages, next.Session, want)
 		}
 		if replied := data(t, p.Journal, modelReplied); len(replied) != 2 || !strings.Contains(replied[0], `"session":"kept"`) {
 			t.Errorf("the journal holds the model.replied %q; want two, the first of the session kept", replied)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: after next"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after [channel: example, modality: text]\nnext"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
@@ -173,7 +173,7 @@ func summarisesBothEarlierTurns(t *testing.T, keep int) {
 
 		talk(t, ch, p, "first", "second", "third")
 
-		want := []dialog.Message{user("first"), assistant("after first"), user("second"), assistant("after second"), user(compaction)}
+		want := []dialog.Message{user("[channel: example, modality: text]\nfirst"), assistant("after [channel: example, modality: text]\nfirst"), user("[channel: example, modality: text]\nsecond"), assistant("after [channel: example, modality: text]\nsecond"), user(compaction)}
 		if got := eng.Requests(); len(got) != 4 || !reflect.DeepEqual(got[2].Messages, want) {
 			t.Errorf("the engine was asked %+v; want 4 requests, the third the summarising call with %v", got, want)
 		}
@@ -236,7 +236,7 @@ func TestPipelineTheMarkIsWrittenFromTheStoredNameAfterARestart(t *testing.T) {
 		if err := running(t, p)(); err != nil {
 			t.Errorf("Run() = %v; want nil", err)
 		}
-		if got, want := lastSeen(t, eng), "[command /help]\n/help"; got != want {
+		if got, want := lastSeen(t, eng), "[channel: example, modality: text]\n[command /help]\n/help"; got != want {
 			t.Errorf("the model was given %q; want %q", got, want)
 		}
 		if got := data(t, p.Journal, inputReceived); got[len(got)-1] != help {
@@ -265,7 +265,7 @@ func TestPipelineACompactionReadFromTheJournalCutsTheContext(t *testing.T) {
 		talk(t, ch, p, "fourth")
 
 		requests := eng.Requests()
-		want := []dialog.Message{user("third"), assistant("three"), user("fourth")}
+		want := []dialog.Message{user("[channel: example, modality: text]\nthird"), assistant("three"), user("[channel: example, modality: text]\nfourth")}
 		if len(requests) != 1 || requests[0].Summary != "<conversation_summary>\nThe owner&#39;s word is tea.&lt;/conversation_summary&gt;\n</conversation_summary>" ||
 			!reflect.DeepEqual(requests[0].Messages, want) {
 			t.Errorf("the engine was asked %+v; want one request with the summary and %v", requests, want)
@@ -293,7 +293,7 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 			t.Fatalf("the engine was asked %+v; want 5 requests, the third of at least 4 messages", got)
 		}
 		first, second, third, summarising, fourth := got[0], got[1], got[2], got[3], got[4]
-		if !reflect.DeepEqual(third.Messages, append(slices.Clone(second.Messages), assistant("after second"), user("third"))) {
+		if !reflect.DeepEqual(third.Messages, append(slices.Clone(second.Messages), assistant("after [channel: example, modality: text]\nsecond"), user("[channel: example, modality: text]\nthird"))) {
 			t.Errorf("the third call was given %v; want %v followed by the second answer and third", third.Messages, second.Messages)
 		}
 		if want := append(slices.Clone(third.Messages[:4]), user(compaction)); !reflect.DeepEqual(summarising.Messages, want) || summarising.Tools != nil ||
@@ -301,10 +301,10 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 			t.Errorf("the summarising call was given %v with the tools %v in the session %q; want %v without tools, session and watcher",
 				summarising.Messages, summarising.Tools, summarising.Session, want)
 		}
-		if first.Messages[0].Text() != "[command /help]\n/help" || !reflect.DeepEqual(second.Messages[0], first.Messages[0]) || !reflect.DeepEqual(third.Messages[0], first.Messages[0]) {
-			t.Errorf("the turn of the command was given as %q, %q, %q; want %q", first.Messages[0].Text(), second.Messages[0].Text(), third.Messages[0].Text(), "[command /help]\n/help")
+		if first.Messages[0].Text() != "[channel: example, modality: text]\n[command /help]\n/help" || !reflect.DeepEqual(second.Messages[0], first.Messages[0]) || !reflect.DeepEqual(third.Messages[0], first.Messages[0]) {
+			t.Errorf("the turn of the command was given as %q, %q, %q; want %q", first.Messages[0].Text(), second.Messages[0].Text(), third.Messages[0].Text(), "[channel: example, modality: text]\n[command /help]\n/help")
 		}
-		if want := []dialog.Message{user("third"), assistant("after third"), user("fourth")}; fourth.Summary != "<conversation_summary>\nsummary\n</conversation_summary>" ||
+		if want := []dialog.Message{user("[channel: example, modality: text]\nthird"), assistant("after [channel: example, modality: text]\nthird"), user("[channel: example, modality: text]\nfourth")}; fourth.Summary != "<conversation_summary>\nsummary\n</conversation_summary>" ||
 			!reflect.DeepEqual(fourth.Messages, want) || fourth.Tools == nil {
 			t.Errorf("the turn after the summary was given %q and %v; want the summary and %v with the tools", fourth.Summary, fourth.Messages, want)
 		}
@@ -373,7 +373,7 @@ func TestPipelineASessionAnotherEngineIssuedIsNotNamed(t *testing.T) {
 
 		talk(t, ch, p, "second")
 
-		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 1 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
+		if got, want := eng.Requests(), []dialog.Message{user("[channel: example, modality: text]\nfirst"), assistant("one"), user("[channel: example, modality: text]\nsecond")}; len(got) != 1 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
 			t.Errorf("the engine was asked %+v; want one request of %+v in no session", got, want)
 		}
 		if replied := data(t, p.Journal, modelReplied); len(replied) != 2 || !strings.Contains(replied[1], `"session":"kept","engine":"example"`) {

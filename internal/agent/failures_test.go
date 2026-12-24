@@ -124,7 +124,7 @@ func TestPipelineMultipleFailuresInOneTurnStartOneFailureTurn(t *testing.T) {
 		failing := &failingPart{cards: ch, text: "Waiting.", part: 0, err: errors.New("send E")}
 		p := parts(t, unsendable{cards: failing, err: errors.New("card E")})
 		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			if req.Messages[len(req.Messages)-1].Text() == "one" {
+			if strings.HasSuffix(req.Messages[len(req.Messages)-1].Text(), "one") {
 				return callingDeleteNote("Waiting.").Step(ctx, req)
 			}
 			return enginetest.Answer("handled both")(ctx, req)
@@ -159,7 +159,7 @@ func TestPipelineAFailureTurnWhoseEngineCallFailsSendsTurnFailedAndStops(t *test
 		failing := &failingPart{cards: ch, text: "after one", part: 0, err: errUnreachable}
 		p := parts(t, failing)
 		eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
-			if req.Messages[len(req.Messages)-1].Text() == "one" {
+			if strings.HasSuffix(req.Messages[len(req.Messages)-1].Text(), "one") {
 				return engine.Reply{Message: assistant("after one")}, nil
 			}
 			return engine.Reply{}, errors.New("X")
@@ -261,7 +261,7 @@ func TestPipelineACardWhoseButtonsStayIsNotedInTheSameTurn(t *testing.T) {
 		mem := deleteNote(tools.Result{}, nil)
 		p := parts(t, unresolvableCards{cards: ch, err: errors.New("E")})
 		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			if req.Messages[len(req.Messages)-1].Text() == "one" {
+			if strings.HasSuffix(req.Messages[len(req.Messages)-1].Text(), "one") {
 				return callingDeleteNote("Waiting.").Step(ctx, req)
 			}
 			return enginetest.Answer("ok")(ctx, req)

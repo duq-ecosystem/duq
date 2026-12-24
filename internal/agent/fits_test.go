@@ -73,7 +73,7 @@ func TestAContextOverOneRequestOfTheEngineIsCompactedSoThatTheLatestMessageReach
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		p.Fits = carries(2*len(long) + 10)
+		p.Fits = carries(2*len(long) + 50)
 		eng := summarising()
 		p.Engine = eng
 		first := answered(t, p.Journal, "example:1", "first", long, "kept")
@@ -83,8 +83,8 @@ func TestAContextOverOneRequestOfTheEngineIsCompactedSoThatTheLatestMessageReach
 
 		requests := eng.Requests()
 		fitting(t, p, requests)
-		older := []dialog.Message{user("first"), assistant(long), user(compaction)}
-		latest := []dialog.Message{user("second"), assistant(long), user("third")}
+		older := []dialog.Message{user("[channel: example, modality: text]\nfirst"), assistant(long), user(compaction)}
+		latest := []dialog.Message{user("[channel: example, modality: text]\nsecond"), assistant(long), user("[channel: example, modality: text]\nthird")}
 		if len(requests) != 2 || !reflect.DeepEqual(requests[0].Messages, older) || !reflect.DeepEqual(requests[1].Messages, latest) ||
 			requests[1].Summary != "<conversation_summary>\nsummary\n</conversation_summary>" || requests[1].Session != "" {
 			t.Errorf("the engine was asked %d times; want the summarising call of the first turn, then the summary, the second turn and third in a new session", len(requests))
@@ -92,7 +92,7 @@ func TestAContextOverOneRequestOfTheEngineIsCompactedSoThatTheLatestMessageReach
 		if got, want := summarised(t, p), []string{fmt.Sprintf(`"through":%d`, first)}; !slices.Equal(got, want) {
 			t.Errorf("the journal holds the compactions %q; want %q", got, want)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: after third"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after [channel: example, modality: text]\nthird"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
@@ -103,7 +103,7 @@ func TestAContextFarOverOneRequestOfTheEngineIsCompactedUntilItFits(t *testing.T
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
-		p.Fits = carries(2*len(long) + 64)
+		p.Fits = carries(2*len(long) + 120)
 		eng := summarising()
 		p.Engine = eng
 		first := answered(t, p.Journal, "example:1", "first", long, "kept")
@@ -114,7 +114,7 @@ func TestAContextFarOverOneRequestOfTheEngineIsCompactedUntilItFits(t *testing.T
 
 		requests := eng.Requests()
 		fitting(t, p, requests)
-		latest := []dialog.Message{user("third"), assistant(long), user("fourth")}
+		latest := []dialog.Message{user("[channel: example, modality: text]\nthird"), assistant(long), user("[channel: example, modality: text]\nfourth")}
 		if len(requests) != 3 || !reflect.DeepEqual(requests[2].Messages, latest) {
 			t.Errorf("the engine was asked %d times; want two summarising calls, then the summary, the third turn and fourth", len(requests))
 		}

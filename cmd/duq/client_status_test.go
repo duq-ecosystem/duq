@@ -6,9 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
-	"github.com/duq-ecosystem/duq/internal/channel/voice"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
@@ -79,10 +76,5 @@ func TestClientStatusAndActivity(t *testing.T) {
 	empty, err := nilRecords.Activity(t.Context(), 10)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("nil records Activity = (%+v, %v)", empty, err)
-	}
-
-	gotCh := messengerChannels([]channel.Channel{channeltest.New("telegram"), voice.New(nil)})
-	if len(gotCh) != 1 || gotCh[0] != "telegram" {
-		t.Fatalf("messengerChannels = %v, want [telegram]", gotCh)
 	}
 }

@@ -292,8 +292,8 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 	records := []record{
 		inputReceived.of(inputData{
 			Kind:     kindTalk,
-			Channel:  "voice",
-			Address:  "voice",
+			Channel:  "node",
+			Address:  node,
 			User:     user,
 			Modality: "voice",
 			Node:     node,

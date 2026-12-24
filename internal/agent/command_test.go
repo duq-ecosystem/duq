@@ -124,7 +124,7 @@ func TestPipelineACommandWaitsForTheTurnBeforeItAndTheTurnAfterItForTheCommand(t
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"send 4242: to one", "send 4242: probed", "send 4242: probed", "send 4242: to two"}
+		want := []string{"send 4242: to [channel: example, modality: text]\none", "send 4242: probed", "send 4242: probed", "send 4242: to [channel: example, modality: text]\ntwo"}
 		if got := ch.Calls(); !slices.Equal(got, want) {
 			t.Errorf("the channel was called %q; want %q", got, want)
 		}
@@ -342,7 +342,7 @@ func TestPipelineACommandLeavesAnInputOfItsKindAndNothingForTheModel(t *testing.
 			messages += strings.Count(raw, `"kind":"message"`)
 		}
 		requests := eng.Requests()
-		if commands != 2 || messages != 1 || len(requests) != 1 || !reflect.DeepEqual(requests[0].Messages, []dialog.Message{user("hello")}) {
+		if commands != 2 || messages != 1 || len(requests) != 1 || !reflect.DeepEqual(requests[0].Messages, []dialog.Message{user("[channel: example, modality: text]\nhello")}) {
 			t.Errorf("the journal holds %d inputs of commands and %d of messages, and the model was called with %+v; want 2, 1 and one call with hello alone",
 				commands, messages, requests)
 		}

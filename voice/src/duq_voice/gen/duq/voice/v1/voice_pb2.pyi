@@ -1,0 +1,127 @@
+from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
+from google.protobuf import descriptor as _descriptor
+from google.protobuf import message as _message
+from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
+
+DESCRIPTOR: _descriptor.FileDescriptor
+
+class Control(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    CONTROL_UNSPECIFIED: _ClassVar[Control]
+    CONTROL_START_MIC: _ClassVar[Control]
+    CONTROL_HOLD: _ClassVar[Control]
+    CONTROL_RESUME: _ClassVar[Control]
+    CONTROL_CLEAR: _ClassVar[Control]
+CONTROL_UNSPECIFIED: Control
+CONTROL_START_MIC: Control
+CONTROL_HOLD: Control
+CONTROL_RESUME: Control
+CONTROL_CLEAR: Control
+
+class TranscribeRequest(_message.Message):
+    __slots__ = ("audio", "mime_type")
+    AUDIO_FIELD_NUMBER: _ClassVar[int]
+    MIME_TYPE_FIELD_NUMBER: _ClassVar[int]
+    audio: bytes
+    mime_type: str
+    def __init__(self, audio: _Optional[bytes] = ..., mime_type: _Optional[str] = ...) -> None: ...
+
+class TranscribeResponse(_message.Message):
+    __slots__ = ("text", "duration_ms")
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    text: str
+    duration_ms: int
+    def __init__(self, text: _Optional[str] = ..., duration_ms: _Optional[int] = ...) -> None: ...
+
+class SynthesizeRequest(_message.Message):
+    __slots__ = ("text", "format")
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    FORMAT_FIELD_NUMBER: _ClassVar[int]
+    text: str
+    format: str
+    def __init__(self, text: _Optional[str] = ..., format: _Optional[str] = ...) -> None: ...
+
+class SynthesizeChunk(_message.Message):
+    __slots__ = ("seq", "audio", "duration_ms", "eof")
+    SEQ_FIELD_NUMBER: _ClassVar[int]
+    AUDIO_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    EOF_FIELD_NUMBER: _ClassVar[int]
+    seq: int
+    audio: bytes
+    duration_ms: int
+    eof: bool
+    def __init__(self, seq: _Optional[int] = ..., audio: _Optional[bytes] = ..., duration_ms: _Optional[int] = ..., eof: _Optional[bool] = ...) -> None: ...
+
+class ConverseRequest(_message.Message):
+    __slots__ = ("node", "prompt")
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    PROMPT_FIELD_NUMBER: _ClassVar[int]
+    node: str
+    prompt: str
+    def __init__(self, node: _Optional[str] = ..., prompt: _Optional[str] = ...) -> None: ...
+
+class ConverseResponse(_message.Message):
+    __slots__ = ("started", "node")
+    STARTED_FIELD_NUMBER: _ClassVar[int]
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    started: bool
+    node: str
+    def __init__(self, started: _Optional[bool] = ..., node: _Optional[str] = ...) -> None: ...
+
+class AudioUp(_message.Message):
+    __slots__ = ("node", "epoch", "seq", "opus_frame", "ack_down_seq", "wake_score")
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    EPOCH_FIELD_NUMBER: _ClassVar[int]
+    SEQ_FIELD_NUMBER: _ClassVar[int]
+    OPUS_FRAME_FIELD_NUMBER: _ClassVar[int]
+    ACK_DOWN_SEQ_FIELD_NUMBER: _ClassVar[int]
+    WAKE_SCORE_FIELD_NUMBER: _ClassVar[int]
+    node: str
+    epoch: int
+    seq: int
+    opus_frame: bytes
+    ack_down_seq: int
+    wake_score: float
+    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., ack_down_seq: _Optional[int] = ..., wake_score: _Optional[float] = ...) -> None: ...
+
+class AudioDown(_message.Message):
+    __slots__ = ("node", "epoch", "seq", "opus_frame", "control")
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    EPOCH_FIELD_NUMBER: _ClassVar[int]
+    SEQ_FIELD_NUMBER: _ClassVar[int]
+    OPUS_FRAME_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_FIELD_NUMBER: _ClassVar[int]
+    node: str
+    epoch: int
+    seq: int
+    opus_frame: bytes
+    control: Control
+    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., control: _Optional[_Union[Control, str]] = ...) -> None: ...
+
+class BrainEvent(_message.Message):
+    __slots__ = ("turn_id", "node", "user_text", "playback_finished", "interrupted", "played_text")
+    TURN_ID_FIELD_NUMBER: _ClassVar[int]
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    USER_TEXT_FIELD_NUMBER: _ClassVar[int]
+    PLAYBACK_FINISHED_FIELD_NUMBER: _ClassVar[int]
+    INTERRUPTED_FIELD_NUMBER: _ClassVar[int]
+    PLAYED_TEXT_FIELD_NUMBER: _ClassVar[int]
+    turn_id: str
+    node: str
+    user_text: str
+    playback_finished: bool
+    interrupted: bool
+    played_text: str
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ...) -> None: ...
+
+class BrainCommand(_message.Message):
+    __slots__ = ("turn_id", "node", "text")
+    TURN_ID_FIELD_NUMBER: _ClassVar[int]
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    turn_id: str
+    node: str
+    text: str
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ...) -> None: ...

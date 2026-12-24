@@ -411,13 +411,13 @@ func TestPipelineAMessageHandedToTheChannelIsAnsweredByTheRunningAgent(t *testin
 		if got, want := typesAfter(t, p.Journal, greeting), slices.Concat(turn, turn); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
 		}
-		reply := `{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":"","engine":"example"}`
+		reply := `{"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]},"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0},"session":"","engine":"example","level":"default","modality":"text"}`
 		if got := data(t, p.Journal, modelReplied); !slices.Equal(got, []string{reply, reply}) {
 			t.Errorf("the journal stores the replies as %s; want %s twice", got, reply)
 		}
 		want := []string{
-			`{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"hello"}]}}`,
-			`{"kind":"message","channel":"example","address":"4242","user":"owner","command":"start","message":{"role":"user","parts":[{"type":"text","content":"/start"}]}}`,
+			`{"kind":"message","channel":"example","address":"4242","user":"owner","modality":"text","message":{"role":"user","parts":[{"type":"text","content":"hello"}]}}`,
+			`{"kind":"message","channel":"example","address":"4242","user":"owner","modality":"text","command":"start","message":{"role":"user","parts":[{"type":"text","content":"/start"}]}}`,
 		}
 		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, want) {
 			t.Errorf("the journal keeps the inputs %s; want each once with the owner and its command %s", got, want)
@@ -510,14 +510,14 @@ func TestPipelineAnAnswerThatDidNotArriveClosesItsTurnAndIsToldAtTheNextCall(t *
 		if len(got) != 3 || got[1].Session != "s1" || got[2].Session != "s1" {
 			t.Fatalf("the engine was asked %+v; want 3 requests in session s1", got)
 		}
-		wantSecond := []dialog.Message{user("one"), assistant("after one"), user(sendFailedNotice(0, "E")), user("[notice]\n" + failureWakeText)}
+		wantSecond := []dialog.Message{user("[channel: example, modality: text]\none"), assistant("after [channel: example, modality: text]\none"), user(sendFailedNotice(0, "E")), user("[notice]\n" + failureWakeText)}
 		if !reflect.DeepEqual(got[1].Messages, wantSecond) {
 			t.Errorf("second request messages = %v; want %v", got[1].Messages, wantSecond)
 		}
-		if last := got[2].Messages; len(last) < 2 || last[len(last)-2].Text() != sendFailedNotice(0, "E") || last[len(last)-1].Text() != "two" {
+		if last := got[2].Messages; len(last) < 2 || last[len(last)-2].Text() != sendFailedNotice(0, "E") || last[len(last)-1].Text() != "[channel: example, modality: text]\ntwo" {
 			t.Errorf("third request tail = %v; want sendFailedNotice then two", last)
 		}
-		if gotCalls, wantCalls := ch.Calls(), []string{"send 4242: after one", "send 4242: after [notice]\n" + failureWakeText, "send 4242: after two"}; !slices.Equal(gotCalls, wantCalls) {
+		if gotCalls, wantCalls := ch.Calls(), []string{"send 4242: after [channel: example, modality: text]\none", "send 4242: after [notice]\n" + failureWakeText, "send 4242: after [channel: example, modality: text]\ntwo"}; !slices.Equal(gotCalls, wantCalls) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), gotCalls, wantCalls)
 		}
 	})
@@ -565,7 +565,7 @@ func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *test
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
-		gate := &gatedSend{cards: ch, text: "after one", sending: make(chan struct{}), release: make(chan struct{}), err: errNoChat}
+		gate := &gatedSend{cards: ch, text: "after [channel: example, modality: text]\none", sending: make(chan struct{}), release: make(chan struct{}), err: errNoChat}
 		p := parts(t, gate)
 		logged := logs(&p)
 		eng := inSession()
@@ -598,7 +598,7 @@ func TestPipelineAnAnswerThatCannotBeSentClosesItsTurnAndTheNextTurnRuns(t *test
 		if origins := data(t, p.Journal, inputReceived); slices.ContainsFunc(origins, func(s string) bool { return strings.Contains(s, failureOrigin) }) {
 			t.Errorf("journal has unexpected failure: origin in %v", origins)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: after two"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after [channel: example, modality: text]\ntwo"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 		if err := stop(); err != nil {
@@ -622,7 +622,7 @@ func TestPipelineTheModelIsToldOfTheAnswerThatWasNotDelivered(t *testing.T) {
 		serve(t, p, ch)
 
 		want := []dialog.Message{
-			user("one"), assistant("after one"),
+			user("[channel: example, modality: text]\none"), assistant("after one"),
 			user(sendRefusedNotice(0, "E")), user("[notice]\n" + failureWakeText),
 		}
 		if got := eng.Requests(); len(got) != 1 || got[0].Session != "s1" || !reflect.DeepEqual(got[0].Messages, want) {
@@ -659,8 +659,8 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
-		ch.Messages("after one", 3)
-		failing := &failingPart{cards: ch, text: "after one", part: 1, err: errors.New("E")}
+		ch.Messages("after [channel: example, modality: text]\none", 3)
+		failing := &failingPart{cards: ch, text: "after [channel: example, modality: text]\none", part: 1, err: errors.New("E")}
 		p := parts(t, failing)
 		eng := inSession()
 		p.Engine = eng
@@ -670,7 +670,7 @@ func TestPipelineAFailedMessageOfALongAnswerTellsTheModelHowManyArrived(t *testi
 		if got, want := answerEnds(t, p.Journal), []string{string(answerPart) + " {}", string(sendFailed) + ` {"error":"E"}`}; !slices.Equal(got, want) || len(data(t, p.Journal, answerDelivered)) != 1 {
 			t.Errorf("the turn ends with %q and delivered %d; want %q and 1", got, len(data(t, p.Journal, answerDelivered)), want)
 		}
-		if got, want := ch.Calls(), []string{"send 4242 0: after one", "send 4242: after [notice]\n" + failureWakeText}; !slices.Equal(got, want) || failing.failed != 1 {
+		if got, want := ch.Calls(), []string{"send 4242 0: after [channel: example, modality: text]\none", "send 4242: after [notice]\n" + failureWakeText}; !slices.Equal(got, want) || failing.failed != 1 {
 			t.Errorf("the channel %s was called %q and the message 1 was sent %d times; want %q and once", ch.Name(), got, failing.failed, want)
 		}
 		notice := sendFailedNotice(1, "E")
@@ -684,7 +684,7 @@ func TestPipelineTheCoreItselfSendsNothingAgainAfterAFailedSend(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
-		failing := &failingPart{cards: ch, text: "after one", part: 0, err: errUnreachable}
+		failing := &failingPart{cards: ch, text: "after [channel: example, modality: text]\none", part: 0, err: errUnreachable}
 		p := parts(t, failing)
 		eng := inSession()
 		p.Engine = eng
@@ -710,7 +710,7 @@ func TestPipelineATurnFailedTextThatCannotBeSentClosesItsTurn(t *testing.T) {
 		failing := &failingPart{cards: ch, text: "Turn failed: X", part: 0, err: errors.New("E")}
 		p := parts(t, failing)
 		eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
-			if req.Messages[len(req.Messages)-1].Text() == "one" {
+			if strings.HasSuffix(req.Messages[len(req.Messages)-1].Text(), "one") {
 				return engine.Reply{}, errors.New("X")
 			}
 			return engine.Reply{Message: assistant("recovered")}, nil
@@ -822,7 +822,7 @@ func TestPipelineAnAnswerTheJournalHoldsUnsentIsSentAtTheStart(t *testing.T) {
 
 		serve(t, p, ch, message("two", "two"))
 
-		if got, want := ch.Calls(), []string{"send 4242: after one", "send 4242: after two"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after one", "send 4242: after [channel: example, modality: text]\ntwo"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 		if got := data(t, p.Journal, answerDelivered); len(got) != 2 {
@@ -921,7 +921,7 @@ func TestPipelineMessageOfAStrangerGetsTheStrangersReply(t *testing.T) {
 		if got, want := ch.Calls(), []string{"send 41: " + stranger, "send 4242: ok"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
-		want := `{"kind":"message","channel":"example","address":"4242","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"second"}]}}`
+		want := `{"kind":"message","channel":"example","address":"4242","user":"owner","modality":"text","message":{"role":"user","parts":[{"type":"text","content":"second"}]}}`
 		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, []string{want}) {
 			t.Errorf("the journal keeps the inputs %s; want the one of the owner %s", got, want)
 		}
@@ -1164,10 +1164,10 @@ func TestPipelineAnInterruptedTurnIsGivenToTheEngineAgainWithoutASession(t *test
 		if err := running(t, p)(); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
 		}
-		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 2 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
+		if got, want := eng.Requests(), []dialog.Message{user("[channel: example, modality: text]\nfirst"), assistant("one"), user("[channel: example, modality: text]\nsecond")}; len(got) != 2 || got[0].Session != "" || !reflect.DeepEqual(got[0].Messages, want) {
 			t.Errorf("the engine was asked %+v; want two requests, the first of %+v in a new session", got, want)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: after second", "send 4242: after third"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after [channel: example, modality: text]\nsecond", "send 4242: after [channel: example, modality: text]\nthird"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 		if got := data(t, p.Journal, turnStarted); len(got) != 3 {
@@ -1190,10 +1190,10 @@ func TestAStartOnAFinishedTurnWhoseAnswerWasNotSentKeepsTheSession(t *testing.T)
 
 		serve(t, p, ch, message("2", "second"))
 
-		if got, want := eng.Requests(), []dialog.Message{user("first"), assistant("one"), user("second")}; len(got) != 1 || got[0].Session != "kept" || !reflect.DeepEqual(got[0].Messages, want) {
+		if got, want := eng.Requests(), []dialog.Message{user("[channel: example, modality: text]\nfirst"), assistant("one"), user("[channel: example, modality: text]\nsecond")}; len(got) != 1 || got[0].Session != "kept" || !reflect.DeepEqual(got[0].Messages, want) {
 			t.Errorf("the engine was asked %+v; want one request of %+v in the session kept", got, want)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: one", "send 4242: after second"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: one", "send 4242: after [channel: example, modality: text]\nsecond"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
@@ -1231,7 +1231,7 @@ func TestPipelineAStepCutByTheStopOfTheEnginesServiceIsTakenAgain(t *testing.T) 
 		ch, p := example(t)
 		cut := true
 		eng := replying(func(text string) (string, dialog.Usage, error) {
-			if text == "second" && cut {
+			if strings.HasSuffix(text, "second") && cut {
 				cut = false
 				return "", dialog.Usage{}, fmt.Errorf("the stream ended: %w", engine.ErrUnreachable)
 			}
@@ -1242,11 +1242,11 @@ func TestPipelineAStepCutByTheStopOfTheEnginesServiceIsTakenAgain(t *testing.T) 
 		talk(t, ch, p, "first", "second")
 
 		got := eng.Requests()
-		if want := []dialog.Message{user("first"), assistant("after first"), user("second")}; len(got) != 3 || got[1].Session != "kept" ||
+		if want := []dialog.Message{user("[channel: example, modality: text]\nfirst"), assistant("after [channel: example, modality: text]\nfirst"), user("[channel: example, modality: text]\nsecond")}; len(got) != 3 || got[1].Session != "kept" ||
 			got[2].Session != "" || !reflect.DeepEqual(got[2].Messages, want) {
 			t.Errorf("the engine was asked %+v; want three requests, the last of %+v in a new session", got, want)
 		}
-		if got, want := ch.Calls(), []string{"send 4242: after first", "send 4242: after second"}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{"send 4242: after [channel: example, modality: text]\nfirst", "send 4242: after [channel: example, modality: text]\nsecond"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 		if started, finished := data(t, p.Journal, turnStarted), data(t, p.Journal, turnFinished); len(started) != 2 || slices.ContainsFunc(finished, func(d string) bool { return d != "{}" }) {

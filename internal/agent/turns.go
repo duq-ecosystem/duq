@@ -167,6 +167,11 @@ func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message
 			stopDrafts()
 		}
 	})
+	if vs, ok := tr.channels[t.input.Channel].(channel.VoiceSender); ok {
+		call = speech.WithAudioSender(call, func(ogg []byte) error {
+			return vs.SendVoice(call, t.input.Address, ogg)
+		})
+	}
 	reply, err := tr.call(call, t, req)
 	joining.stop()
 	if err != nil {

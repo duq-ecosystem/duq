@@ -33,6 +33,7 @@ require (
 	github.com/telegram-mini-apps/init-data-golang v1.5.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/vito/midterm v0.2.5
+	github.com/yalue/onnxruntime_go v1.38.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/oauth2 v0.37.0
 	golang.org/x/sync v0.25.0
@@ -128,7 +129,6 @@ require (
 	github.com/valyala/fasthttp v1.79.0 // indirect
 	github.com/valyala/fastjson v1.6.10 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
-	github.com/yalue/onnxruntime_go v1.38.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	github.com/zeebo/blake3 v0.2.4 // indirect

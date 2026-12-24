@@ -57,8 +57,8 @@ func TestPipelineTwoChannelsAreOneQueue(t *testing.T) {
 			t.Errorf("after second, one was called %q and two %q; want %q and nothing more in two", got, two.Calls(), want)
 		}
 		want := []string{
-			`{"kind":"message","channel":"two","address":"at-two","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"first"}]}}`,
-			`{"kind":"message","channel":"one","address":"at-one","user":"owner","message":{"role":"user","parts":[{"type":"text","content":"second"}]}}`,
+			`{"kind":"message","channel":"two","address":"at-two","user":"owner","modality":"text","message":{"role":"user","parts":[{"type":"text","content":"first"}]}}`,
+			`{"kind":"message","channel":"one","address":"at-one","user":"owner","modality":"text","message":{"role":"user","parts":[{"type":"text","content":"second"}]}}`,
 		}
 		if got := data(t, p.Journal, inputReceived)[1:]; !slices.Equal(got, want) {
 			t.Errorf("the journal keeps the inputs %s; want %s", got, want)

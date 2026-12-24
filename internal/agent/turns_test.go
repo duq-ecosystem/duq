@@ -2,6 +2,7 @@ package agent
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -23,7 +24,7 @@ func TestAnAnswerWithoutTextFailsItsTurnAndTheNextMessageIsAnswered(t *testing.T
 			synctest.Test(t, func(t *testing.T) {
 				ch, p := example(t)
 				p.Engine = replying(func(text string) (string, dialog.Usage, error) {
-					if text == "first" {
+					if strings.HasSuffix(text, "first") {
 						return c.answer, dialog.Usage{}, nil
 					}
 					return "after " + text, dialog.Usage{}, nil
@@ -31,7 +32,7 @@ func TestAnAnswerWithoutTextFailsItsTurnAndTheNextMessageIsAnswered(t *testing.T
 
 				talk(t, ch, p, "first", "second")
 
-				want := []string{`send 4242: Turn failed: the engine returned no text\.`, "send 4242: after second"}
+				want := []string{`send 4242: Turn failed: the engine returned no text\.`, "send 4242: after [channel: example, modality: text]\nsecond"}
 				if got := ch.Calls(); !slices.Equal(got, want) {
 					t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 				}
@@ -56,7 +57,7 @@ func TestASummaryWithoutTextFailsTheTurnAndCompactsNothing(t *testing.T) {
 
 		talk(t, ch, p, "first", "hello")
 
-		want := []string{"send 4242: after first", `send 4242: Turn failed: context compaction failed: the engine returned no text\.`}
+		want := []string{"send 4242: after [channel: example, modality: text]\nfirst", `send 4242: Turn failed: context compaction failed: the engine returned no text\.`}
 		if got := ch.Calls(); !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}

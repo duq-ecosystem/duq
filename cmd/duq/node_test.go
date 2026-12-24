@@ -1,16 +1,12 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/channel"
-	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
@@ -83,52 +79,3 @@ func TestTheCorePrintsTLSPinWhenRequested(t *testing.T) {
 		t.Fatalf("ClientCredentials(%q) error = %v", pin, err)
 	}
 }
-
-func TestEnsureVoiceChannelPairsOwnerAndAddsChannel(t *testing.T) {
-	t.Parallel()
-	id := identitytest.New()
-	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "1", Address: "1"}); err != nil {
-		t.Fatal(err)
-	}
-	channels, err := ensureVoiceChannel(t.Context(), ":9093", id, []channel.Channel{}, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("ensureVoiceChannel() error = %v", err)
-	}
-	if len(channels) != 1 || channels[0].Name() != "voice" {
-		t.Fatalf("channels = %v, want single voice channel", channels)
-	}
-	_, accounts, ok, err := id.Owner(t.Context())
-	if err != nil || !ok || len(accounts) != 2 {
-		t.Fatalf("Owner() = (%+v, %v, %v), want 2 accounts", accounts, ok, err)
-	}
-	// Empty acpAddr leaves channels unchanged; calling again does not duplicate voice channel.
-	unchanged, err := ensureVoiceChannel(t.Context(), "", id, channels, slog.New(slog.DiscardHandler))
-	if err != nil || len(unchanged) != 1 {
-		t.Fatalf("ensureVoiceChannel(\"\") = (%d, %v), want (1, nil)", len(unchanged), err)
-	}
-	dedup, err := ensureVoiceChannel(t.Context(), ":9093", id, channels, slog.New(slog.DiscardHandler))
-	if err != nil || len(dedup) != 1 {
-		t.Fatalf("ensureVoiceChannel(existing) = (%d, %v), want (1, nil)", len(dedup), err)
-	}
-	// Identity Owner error propagates.
-	if _, err := ensureVoiceChannel(t.Context(), ":9093", failingIdentity{ownerErr: errors.New("db down")}, nil, slog.New(slog.DiscardHandler)); err == nil {
-		t.Fatal("ensureVoiceChannel(ownerErr) expected error")
-	}
-	// Identity PairOwner error propagates.
-	if _, err := ensureVoiceChannel(t.Context(), ":9093", failingIdentity{pairErr: errors.New("pair fail")}, nil, slog.New(slog.DiscardHandler)); err == nil {
-		t.Fatal("ensureVoiceChannel(pairErr) expected error")
-	}
-}
-
-type failingIdentity struct {
-	ownerErr error
-	pairErr  error
-}
-
-func (f failingIdentity) Resolve(context.Context, string, string) (identity.User, bool, error) {
-	return identity.User{}, false, nil
-}
-func (f failingIdentity) Owner(context.Context) (identity.User, []identity.Account, bool, error) {
-	return identity.User{ID: "1", Owner: true}, nil, true, f.ownerErr
-}
-func (f failingIdentity) PairOwner(context.Context, identity.Account) error { return f.pairErr }

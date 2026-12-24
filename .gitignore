@@ -7,3 +7,5 @@ openspec/changes/archive/
 /compose.yaml
 web/node_modules/
 internal/webapp/dist/assets/
+voice/.venv/
+**/__pycache__/
