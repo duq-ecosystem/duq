@@ -28,6 +28,8 @@ const (
 	ClientService_RemoveConnector_FullMethodName  = "/duq.client.v1.ClientService/RemoveConnector"
 	ClientService_GetEngine_FullMethodName        = "/duq.client.v1.ClientService/GetEngine"
 	ClientService_SwitchEngine_FullMethodName     = "/duq.client.v1.ClientService/SwitchEngine"
+	ClientService_GetStatus_FullMethodName        = "/duq.client.v1.ClientService/GetStatus"
+	ClientService_ListActivity_FullMethodName     = "/duq.client.v1.ClientService/ListActivity"
 )
 
 // ClientServiceClient is the client API for ClientService service.
@@ -45,6 +47,8 @@ type ClientServiceClient interface {
 	RemoveConnector(ctx context.Context, in *RemoveConnectorRequest, opts ...grpc.CallOption) (*RemoveConnectorResponse, error)
 	GetEngine(ctx context.Context, in *GetEngineRequest, opts ...grpc.CallOption) (*GetEngineResponse, error)
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
+	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
+	ListActivity(ctx context.Context, in *ListActivityRequest, opts ...grpc.CallOption) (*ListActivityResponse, error)
 }
 
 type clientServiceClient struct {
@@ -145,6 +149,26 @@ func (c *clientServiceClient) SwitchEngine(ctx context.Context, in *SwitchEngine
 	return out, nil
 }
 
+func (c *clientServiceClient) GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetStatusResponse)
+	err := c.cc.Invoke(ctx, ClientService_GetStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clientServiceClient) ListActivity(ctx context.Context, in *ListActivityRequest, opts ...grpc.CallOption) (*ListActivityResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListActivityResponse)
+	err := c.cc.Invoke(ctx, ClientService_ListActivity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ClientServiceServer is the server API for ClientService service.
 // All implementations must embed UnimplementedClientServiceServer
 // for forward compatibility.
@@ -160,6 +184,8 @@ type ClientServiceServer interface {
 	RemoveConnector(context.Context, *RemoveConnectorRequest) (*RemoveConnectorResponse, error)
 	GetEngine(context.Context, *GetEngineRequest) (*GetEngineResponse, error)
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
+	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
+	ListActivity(context.Context, *ListActivityRequest) (*ListActivityResponse, error)
 	mustEmbedUnimplementedClientServiceServer()
 }
 
@@ -196,6 +222,12 @@ func (UnimplementedClientServiceServer) GetEngine(context.Context, *GetEngineReq
 }
 func (UnimplementedClientServiceServer) SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SwitchEngine not implemented")
+}
+func (UnimplementedClientServiceServer) GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetStatus not implemented")
+}
+func (UnimplementedClientServiceServer) ListActivity(context.Context, *ListActivityRequest) (*ListActivityResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListActivity not implemented")
 }
 func (UnimplementedClientServiceServer) mustEmbedUnimplementedClientServiceServer() {}
 func (UnimplementedClientServiceServer) testEmbeddedByValue()                       {}
@@ -380,6 +412,42 @@ func _ClientService_SwitchEngine_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClientService_GetStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).GetStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_GetStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).GetStatus(ctx, req.(*GetStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClientService_ListActivity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListActivityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).ListActivity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_ListActivity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).ListActivity(ctx, req.(*ListActivityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ClientService_ServiceDesc is the grpc.ServiceDesc for ClientService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -422,6 +490,14 @@ var ClientService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SwitchEngine",
 			Handler:    _ClientService_SwitchEngine_Handler,
+		},
+		{
+			MethodName: "GetStatus",
+			Handler:    _ClientService_GetStatus_Handler,
+		},
+		{
+			MethodName: "ListActivity",
+			Handler:    _ClientService_ListActivity_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -34,8 +34,41 @@ type EngineActions interface {
 	Switch(ctx context.Context, requestID, engine string) error
 }
 
+// ModelTier names one model level and its configured model identifier.
+type ModelTier struct {
+	Level string
+	Model string
+}
+
+// SystemStatus holds a read-only snapshot of Duq's active configuration and channels.
+type SystemStatus struct {
+	Version      string
+	Engine       string
+	Engines      []string
+	Models       []ModelTier
+	Channels     []string
+	VoiceEnabled bool
+}
+
+// ActivityItem is a concise summary of one recorded turn in Duq's journal.
+type ActivityItem struct {
+	Turn    int64
+	At      string
+	Kind    string
+	Input   string
+	Answer  string
+	Outcome string
+	Error   string
+}
+
+// StatusReader reads Duq's system status and recent journal activity for clients.
+type StatusReader interface {
+	Status(ctx context.Context) (SystemStatus, error)
+	Activity(ctx context.Context, limit int) ([]ActivityItem, error)
+}
+
 // Handler returns the ConnectRPC path prefix and HTTP handler for ClientService, authenticating every call with check.
-func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
+func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status StatusReader, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
 	interceptor := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			if err := check(ctx, req.Header().Get("Authorization")); err != nil {
@@ -44,13 +77,14 @@ func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, check fun
 			return next(ctx, req)
 		}
 	})
-	return clientv1connect.NewClientServiceHandler(&service{queries: q, commands: c, engines: e}, connect.WithInterceptors(interceptor))
+	return clientv1connect.NewClientServiceHandler(&service{queries: q, commands: c, engines: e, status: status}, connect.WithInterceptors(interceptor))
 }
 
 type service struct {
 	queries  ConnectorQueries
 	commands ConnectorCommands
 	engines  EngineActions
+	status   StatusReader
 }
 
 func (s *service) ListConnectors(ctx context.Context, _ *connect.Request[clientv1.ListConnectorsRequest]) (*connect.Response[clientv1.ListConnectorsResponse], error) {
@@ -134,6 +168,55 @@ func (s *service) SwitchEngine(ctx context.Context, req *connect.Request[clientv
 		return nil, toError(err)
 	}
 	return connect.NewResponse(&clientv1.SwitchEngineResponse{}), nil
+}
+
+func (s *service) GetStatus(ctx context.Context, _ *connect.Request[clientv1.GetStatusRequest]) (*connect.Response[clientv1.GetStatusResponse], error) {
+	if s.status == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("status reader not configured"))
+	}
+	st, err := s.status.Status(ctx)
+	if err != nil {
+		return nil, toError(err)
+	}
+	modelsOut := make([]*clientv1.ModelTier, 0, len(st.Models))
+	for _, m := range st.Models {
+		modelsOut = append(modelsOut, &clientv1.ModelTier{Level: m.Level, Model: m.Model})
+	}
+	return connect.NewResponse(&clientv1.GetStatusResponse{
+		Version:      st.Version,
+		Engine:       st.Engine,
+		Engines:      st.Engines,
+		Models:       modelsOut,
+		Channels:     st.Channels,
+		VoiceEnabled: st.VoiceEnabled,
+	}), nil
+}
+
+func (s *service) ListActivity(ctx context.Context, req *connect.Request[clientv1.ListActivityRequest]) (*connect.Response[clientv1.ListActivityResponse], error) {
+	if s.status == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("status reader not configured"))
+	}
+	limit := int(req.Msg.GetLimit())
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	items, err := s.status.Activity(ctx, limit)
+	if err != nil {
+		return nil, toError(err)
+	}
+	out := make([]*clientv1.ActivityItem, 0, len(items))
+	for _, item := range items {
+		out = append(out, &clientv1.ActivityItem{
+			Turn:    item.Turn,
+			At:      item.At,
+			Kind:    item.Kind,
+			Input:   item.Input,
+			Answer:  item.Answer,
+			Outcome: item.Outcome,
+			Error:   item.Error,
+		})
+	}
+	return connect.NewResponse(&clientv1.ListActivityResponse{Items: out}), nil
 }
 
 func toError(err error) error {

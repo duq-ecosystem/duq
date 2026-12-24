@@ -462,7 +462,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, channels []c
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	engineCommand := enginecommand.New(engines)
-	if err := s.buildClient(ctx, cfg, db, engines); err != nil {
+	if err := s.buildClient(ctx, cfg, db, engines, channels); err != nil {
 		return err
 	}
 
@@ -537,7 +537,7 @@ func ensureVoiceChannel(ctx context.Context, acpAddr string, id identity.Identit
 	return channels, nil
 }
 
-func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines) error {
+func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines, channels []channel.Channel) error {
 	webHandler, err := webapp.Handler()
 	if err != nil {
 		return err
@@ -546,7 +546,23 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 	if err != nil {
 		return err
 	}
-	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, checkLaunch)
+	table, err := modelsTable()
+	if err != nil {
+		return err
+	}
+	chNames := make([]string, 0, len(channels))
+	for _, ch := range channels {
+		chNames = append(chNames, ch.Name())
+	}
+	status := clientStatus{
+		version:      version.Version(),
+		engines:      engines,
+		table:        table,
+		channels:     chNames,
+		voiceEnabled: cfg.VoiceACPAddr != "" || cfg.VoiceAddr != "",
+		records:      db.records,
+	}
+	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, checkLaunch)
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
 	clientMux.Handle("/", webHandler)

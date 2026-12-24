@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { makeClient } from './api';
-import type { Connector, Offer } from './gen/duq/client/v1/client_pb';
+import type { ActivityItem, Connector, GetStatusResponse, Offer } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 
 type Route =
-  | { kind: 'home' }
+  | { kind: 'connectors' }
+  | { kind: 'activity' }
+  | { kind: 'system' }
   | { kind: 'connector'; name: string }
-  | { kind: 'add' }
-  | { kind: 'engine' };
+  | { kind: 'add' };
 
 function parseRoute(hash: string): Route {
+  if (hash === '#/activity') return { kind: 'activity' };
+  if (hash === '#/system' || hash === '#/engine') return { kind: 'system' };
   if (hash === '#/add') return { kind: 'add' };
-  if (hash === '#/engine') return { kind: 'engine' };
   if (hash.startsWith('#/connectors/')) {
     return { kind: 'connector', name: decodeURIComponent(hash.slice('#/connectors/'.length)) };
   }
-  return { kind: 'home' };
+  return { kind: 'connectors' };
 }
 
 function showError(err: unknown) {
@@ -26,13 +28,21 @@ function showError(err: unknown) {
 
 function statusTone(state: string, error?: string): string {
   if (error || state.includes('error') || state.includes('failed')) return 'status-pill status-err';
-  if (state.startsWith('waits')) return 'status-pill status-wait';
+  if (state.startsWith('waits') || state === 'withheld' || state === 'joined' || state === 'running') {
+    return 'status-pill status-wait';
+  }
   return 'status-pill';
 }
 
 function toolSummary(c: Connector): string {
   if (c.tools.length === 0) return c.place;
   return c.tools.length === 1 ? '1 tool' : `${c.tools.length} tools`;
+}
+
+function shortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 export function App({ transport }: { transport: Transport }) {
@@ -55,11 +65,13 @@ export function App({ transport }: { transport: Transport }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  const isTopTab = route.kind === 'connectors' || route.kind === 'activity' || route.kind === 'system';
+
   useEffect(() => {
     const tg = webApp();
     if (!tg) return;
     const onBack = () => navigate('#/');
-    if (route.kind === 'home') {
+    if (isTopTab) {
       tg.BackButton.hide();
       return;
     }
@@ -69,26 +81,70 @@ export function App({ transport }: { transport: Transport }) {
       tg.BackButton.offClick(onBack);
       tg.BackButton.hide();
     };
-  }, [route.kind]);
+  }, [isTopTab]);
 
-  if (route.kind === 'connector') {
-    return <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/')} />;
-  }
-  if (route.kind === 'add') {
-    return <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />;
-  }
-  if (route.kind === 'engine') {
-    return <EngineScreen client={client} />;
-  }
-  return <HomeScreen client={client} onNavigate={navigate} />;
+  return (
+    <div>
+      {route.kind === 'connector' && (
+        <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/')} />
+      )}
+      {route.kind === 'add' && (
+        <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />
+      )}
+      {route.kind === 'activity' && <ActivityScreen client={client} />}
+      {route.kind === 'system' && <SystemScreen client={client} />}
+      {route.kind === 'connectors' && <ConnectorsScreen client={client} onNavigate={navigate} />}
+      {isTopTab && <TabBar active={route.kind} onNavigate={navigate} />}
+    </div>
+  );
+}
+
+function TabBar({ active, onNavigate }: { active: 'connectors' | 'activity' | 'system'; onNavigate: (hash: string) => void }) {
+  return (
+    <nav class="tabbar" aria-label="Primary">
+      <button
+        type="button"
+        class={active === 'connectors' ? 'tab-btn active' : 'tab-btn'}
+        onClick={() => onNavigate('#/')}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="2" />
+          <rect x="14" y="3" width="7" height="7" rx="2" />
+          <rect x="3" y="14" width="7" height="7" rx="2" />
+          <rect x="14" y="14" width="7" height="7" rx="2" />
+        </svg>
+        <span>Connectors</span>
+      </button>
+      <button
+        type="button"
+        class={active === 'activity' ? 'tab-btn active' : 'tab-btn'}
+        onClick={() => onNavigate('#/activity')}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+        <span>Activity</span>
+      </button>
+      <button
+        type="button"
+        class={active === 'system' ? 'tab-btn active' : 'tab-btn'}
+        onClick={() => onNavigate('#/system')}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span>System</span>
+      </button>
+    </nav>
+  );
 }
 
 type Client = ReturnType<typeof makeClient>;
 
-function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
+function ConnectorsScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [loading, setLoading] = useState(true);
-  const [engine, setEngine] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -101,12 +157,6 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
       .finally(() => {
         if (active) setLoading(false);
       });
-    client
-      .getEngine({})
-      .then((res) => {
-        if (active) setEngine(res.current);
-      })
-      .catch(() => {});
     return () => {
       active = false;
     };
@@ -114,7 +164,13 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
 
   return (
     <div>
-      <div class="section-title">Connectors</div>
+      <div class="page-head">
+        <h1 class="page-title">Connectors</h1>
+        <button type="button" class="btn-accent" onClick={() => onNavigate('#/add')}>
+          + Add
+        </button>
+      </div>
+
       <div class="section">
         {loading ? (
           <>
@@ -154,25 +210,181 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
             );
           })
         )}
-        <button type="button" class="row row-button add-row" onClick={() => onNavigate('#/add')}>
-          <div class="row-lead">
-            <span class="icon-plus" aria-hidden="true">+</span>
-            <span class="title">Add connector</span>
-          </div>
-          <span class="chevron" aria-hidden="true">›</span>
+      </div>
+    </div>
+  );
+}
+
+function ActivityScreen({ client }: { client: Client }) {
+  const [items, setItems] = useState<ActivityItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  const load = () => {
+    setLoading(true);
+    client
+      .listActivity({ limit: 20 })
+      .then((res) => setItems(res.items))
+      .catch(showError)
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
+  }, [client]);
+
+  const toggle = (turn: bigint) => {
+    const k = String(turn);
+    setExpanded((prev) => ({ ...prev, [k]: !prev[k] }));
+  };
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">Activity</h1>
+        <button type="button" class="btn-ghost" onClick={load}>
+          Refresh
         </button>
       </div>
 
-      <div class="section-title">Engine</div>
       <div class="section">
-        <button type="button" class="row row-button" onClick={() => onNavigate('#/engine')}>
-          <span class="title">Active engine</span>
-          <div class="row-end">
-            {engine && <span class="badge mono">{engine}</span>}
-            <span class="chevron" aria-hidden="true">›</span>
-          </div>
-        </button>
+        {loading ? (
+          <>
+            <div class="skeleton-row">
+              <div class="skeleton-line" />
+              <div class="skeleton-line short" />
+            </div>
+            <div class="skeleton-row">
+              <div class="skeleton-line" />
+              <div class="skeleton-line short" />
+            </div>
+          </>
+        ) : items.length === 0 ? (
+          <div class="empty">No recent activity.</div>
+        ) : (
+          items.map((item) => {
+            const key = String(item.turn);
+            const isOpen = !!expanded[key];
+            return (
+              <button type="button" key={key} class="activity-card" onClick={() => toggle(item.turn)}>
+                <div class="activity-meta">
+                  <div class="activity-tags">
+                    <span class={statusTone(item.outcome || 'delivered', item.error)}>
+                      <span class="status-dot" aria-hidden="true" />
+                      {item.outcome || 'done'}
+                    </span>
+                    <span class="badge mono">{item.kind || 'turn'}</span>
+                  </div>
+                  <span class="activity-time mono">{shortTime(item.at)}</span>
+                </div>
+                {item.input && <div class={isOpen ? 'title' : 'title clamp-2'}>{item.input}</div>}
+                {item.answer && <div class={isOpen ? 'subtitle' : 'subtitle clamp-2'}>{item.answer}</div>}
+                {item.error && <div class="subtitle danger">{item.error}</div>}
+              </button>
+            );
+          })
+        )}
       </div>
+    </div>
+  );
+}
+
+function SystemScreen({ client }: { client: Client }) {
+  const [status, setStatus] = useState<GetStatusResponse | null>(null);
+  const [current, setCurrent] = useState('');
+  const [names, setNames] = useState<string[]>([]);
+  const [restarting, setRestarting] = useState(false);
+
+  useEffect(() => {
+    client
+      .getEngine({})
+      .then((res) => {
+        setCurrent(res.current);
+        setNames(res.names);
+      })
+      .catch(showError);
+    client
+      .getStatus({})
+      .then((res) => {
+        setStatus(res);
+        if (res.engine) setCurrent(res.engine);
+        if (res.engines.length > 0) setNames(res.engines);
+      })
+      .catch(() => {});
+  }, [client]);
+
+  const choose = (name: string) => {
+    if (name === current) return;
+    const run = () => {
+      client
+        .switchEngine({ name })
+        .then(() => setRestarting(true))
+        .catch(showError);
+    };
+    const tg = webApp();
+    if (!tg) {
+      run();
+      return;
+    }
+    tg.showConfirm(`Switch engine to ${name}?`, (ok) => {
+      if (ok) run();
+    });
+  };
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">System</h1>
+        {status?.version && <span class="badge mono">v{status.version}</span>}
+      </div>
+
+      {status && (
+        <div class="bento-grid">
+          <div class="bento-card">
+            <span class="bento-label">Channels</span>
+            <span class="bento-value mono">{status.channels.join(', ') || '—'}</span>
+          </div>
+          <div class="bento-card">
+            <span class="bento-label">Voice</span>
+            <span class="bento-value">
+              <span class={status.voiceEnabled ? 'status-pill' : 'status-pill status-wait'}>
+                <span class="status-dot" aria-hidden="true" />
+                {status.voiceEnabled ? 'Enabled' : 'Off'}
+              </span>
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div class="section-title">Engines</div>
+      <div class="section">
+        {names.map((n) => (
+          <button type="button" key={n} class="row row-button" onClick={() => choose(n)}>
+            <span class="title mono">{n}</span>
+            {n === current && <span class="badge">Current</span>}
+          </button>
+        ))}
+      </div>
+
+      {status && status.models.length > 0 && (
+        <>
+          <div class="section-title">Models</div>
+          <div class="section">
+            {status.models.map((m) => (
+              <div class="row" key={m.level}>
+                <span class="subtitle mono">{m.level}</span>
+                <span class="meta-value mono">{m.model}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {restarting && (
+        <div class="section">
+          <div class="notice">Duq restarts on the new engine.</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -262,15 +474,16 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
     );
   }
 
-  const setToolState = (toolName: string, state: string) => {
+  const setToolsState = (toolNames: string[], state: string) => {
+    const target = new Set(toolNames);
     client
-      .setTools({ connector: connector.name, tools: [toolName], state })
+      .setTools({ connector: connector.name, tools: toolNames, state })
       .then(() => {
         setConnector((prev) =>
           prev
             ? {
                 ...prev,
-                tools: prev.tools.map((t) => (t.name === toolName ? { ...t, state } : t)),
+                tools: prev.tools.map((t) => (target.has(t.name) ? { ...t, state } : t)),
               }
             : prev,
         );
@@ -338,7 +551,23 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
 
       {connector.tools.length > 0 && (
         <div>
-          <div class="section-title">Tools</div>
+          <div class="section-head">
+            <div class="section-title">Tools</div>
+            {connector.tools.length > 1 && (
+              <div class="bulk-actions">
+                {(['asks', 'free', 'off'] as const).map((st) => (
+                  <button
+                    type="button"
+                    key={st}
+                    class="pill-btn"
+                    onClick={() => setToolsState(connector.tools.map((t) => t.name), st)}
+                  >
+                    All {st}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div class="section">
             {connector.tools.map((t) => (
               <div class="row" key={t.name}>
@@ -349,7 +578,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
                       type="button"
                       key={st}
                       class={t.state === st ? 'active' : ''}
-                      onClick={() => setToolState(t.name, st)}
+                      onClick={() => setToolsState([t.name], st)}
                     >
                       {st}
                     </button>
@@ -435,59 +664,6 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
           ))
         )}
       </div>
-    </div>
-  );
-}
-
-function EngineScreen({ client }: { client: Client }) {
-  const [current, setCurrent] = useState('');
-  const [names, setNames] = useState<string[]>([]);
-  const [restarting, setRestarting] = useState(false);
-
-  useEffect(() => {
-    client
-      .getEngine({})
-      .then((res) => {
-        setCurrent(res.current);
-        setNames(res.names);
-      })
-      .catch(showError);
-  }, [client]);
-
-  const choose = (name: string) => {
-    if (name === current) return;
-    const run = () => {
-      client
-        .switchEngine({ name })
-        .then(() => setRestarting(true))
-        .catch(showError);
-    };
-    const tg = webApp();
-    if (!tg) {
-      run();
-      return;
-    }
-    tg.showConfirm(`Switch engine to ${name}?`, (ok) => {
-      if (ok) run();
-    });
-  };
-
-  return (
-    <div>
-      <div class="section-title">Engines</div>
-      <div class="section">
-        {names.map((n) => (
-          <button type="button" key={n} class="row row-button" onClick={() => choose(n)}>
-            <span class="title mono">{n}</span>
-            {n === current && <span class="badge">Current</span>}
-          </button>
-        ))}
-      </div>
-      {restarting && (
-        <div class="section">
-          <div class="notice">Duq restarts on the new engine.</div>
-        </div>
-      )}
     </div>
   );
 }

@@ -56,6 +56,11 @@ const (
 	// ClientServiceSwitchEngineProcedure is the fully-qualified name of the ClientService's
 	// SwitchEngine RPC.
 	ClientServiceSwitchEngineProcedure = "/duq.client.v1.ClientService/SwitchEngine"
+	// ClientServiceGetStatusProcedure is the fully-qualified name of the ClientService's GetStatus RPC.
+	ClientServiceGetStatusProcedure = "/duq.client.v1.ClientService/GetStatus"
+	// ClientServiceListActivityProcedure is the fully-qualified name of the ClientService's
+	// ListActivity RPC.
+	ClientServiceListActivityProcedure = "/duq.client.v1.ClientService/ListActivity"
 )
 
 // ClientServiceClient is a client for the duq.client.v1.ClientService service.
@@ -69,6 +74,8 @@ type ClientServiceClient interface {
 	RemoveConnector(context.Context, *connect.Request[v1.RemoveConnectorRequest]) (*connect.Response[v1.RemoveConnectorResponse], error)
 	GetEngine(context.Context, *connect.Request[v1.GetEngineRequest]) (*connect.Response[v1.GetEngineResponse], error)
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
+	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
+	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
 }
 
 // NewClientServiceClient constructs a client for the duq.client.v1.ClientService service. By
@@ -136,6 +143,18 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("SwitchEngine")),
 			connect.WithClientOptions(opts...),
 		),
+		getStatus: connect.NewClient[v1.GetStatusRequest, v1.GetStatusResponse](
+			httpClient,
+			baseURL+ClientServiceGetStatusProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("GetStatus")),
+			connect.WithClientOptions(opts...),
+		),
+		listActivity: connect.NewClient[v1.ListActivityRequest, v1.ListActivityResponse](
+			httpClient,
+			baseURL+ClientServiceListActivityProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("ListActivity")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -150,6 +169,8 @@ type clientServiceClient struct {
 	removeConnector  *connect.Client[v1.RemoveConnectorRequest, v1.RemoveConnectorResponse]
 	getEngine        *connect.Client[v1.GetEngineRequest, v1.GetEngineResponse]
 	switchEngine     *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	listActivity     *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
 }
 
 // ListConnectors calls duq.client.v1.ClientService.ListConnectors.
@@ -197,6 +218,16 @@ func (c *clientServiceClient) SwitchEngine(ctx context.Context, req *connect.Req
 	return c.switchEngine.CallUnary(ctx, req)
 }
 
+// GetStatus calls duq.client.v1.ClientService.GetStatus.
+func (c *clientServiceClient) GetStatus(ctx context.Context, req *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error) {
+	return c.getStatus.CallUnary(ctx, req)
+}
+
+// ListActivity calls duq.client.v1.ClientService.ListActivity.
+func (c *clientServiceClient) ListActivity(ctx context.Context, req *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error) {
+	return c.listActivity.CallUnary(ctx, req)
+}
+
 // ClientServiceHandler is an implementation of the duq.client.v1.ClientService service.
 type ClientServiceHandler interface {
 	ListConnectors(context.Context, *connect.Request[v1.ListConnectorsRequest]) (*connect.Response[v1.ListConnectorsResponse], error)
@@ -208,6 +239,8 @@ type ClientServiceHandler interface {
 	RemoveConnector(context.Context, *connect.Request[v1.RemoveConnectorRequest]) (*connect.Response[v1.RemoveConnectorResponse], error)
 	GetEngine(context.Context, *connect.Request[v1.GetEngineRequest]) (*connect.Response[v1.GetEngineResponse], error)
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
+	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
+	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
 }
 
 // NewClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -271,6 +304,18 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("SwitchEngine")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceGetStatusHandler := connect.NewUnaryHandler(
+		ClientServiceGetStatusProcedure,
+		svc.GetStatus,
+		connect.WithSchema(clientServiceMethods.ByName("GetStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceListActivityHandler := connect.NewUnaryHandler(
+		ClientServiceListActivityProcedure,
+		svc.ListActivity,
+		connect.WithSchema(clientServiceMethods.ByName("ListActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.client.v1.ClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ClientServiceListConnectorsProcedure:
@@ -291,6 +336,10 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceGetEngineHandler.ServeHTTP(w, r)
 		case ClientServiceSwitchEngineProcedure:
 			clientServiceSwitchEngineHandler.ServeHTTP(w, r)
+		case ClientServiceGetStatusProcedure:
+			clientServiceGetStatusHandler.ServeHTTP(w, r)
+		case ClientServiceListActivityProcedure:
+			clientServiceListActivityHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -334,4 +383,12 @@ func (UnimplementedClientServiceHandler) GetEngine(context.Context, *connect.Req
 
 func (UnimplementedClientServiceHandler) SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.SwitchEngine is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetStatus is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.ListActivity is not implemented"))
 }

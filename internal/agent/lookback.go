@@ -118,6 +118,34 @@ type turnSummary struct {
 	Failures []string `json:"failures,omitempty"`
 }
 
+// TurnSummary is a concise public summary of one recorded journal turn.
+type TurnSummary struct {
+	Turn     int64
+	At       string
+	Kind     string
+	Input    string
+	Answer   string
+	Outcome  string
+	Failures []string
+}
+
+// SummarizeTurn returns a concise summary of a recorded journal turn.
+func SummarizeTurn(t journal.Turn) TurnSummary {
+	if len(t.Events) == 0 {
+		return TurnSummary{}
+	}
+	s := summarizeTurn(t)
+	return TurnSummary{
+		Turn:     s.Turn,
+		At:       s.At,
+		Kind:     string(s.Kind),
+		Input:    s.Input,
+		Answer:   s.Answer,
+		Outcome:  s.Outcome,
+		Failures: s.Failures,
+	}
+}
+
 func (l lookback) list(ctx context.Context, before int64, until time.Time, onlyFailed bool) (tools.Result, error) {
 	var (
 		summaries []turnSummary
