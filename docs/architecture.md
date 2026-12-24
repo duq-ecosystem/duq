@@ -167,7 +167,7 @@ connects to Duq by MCP or by A2A.
   of its own.
 - **A-20** Long-term memory is behind the `memory` port; Hindsight is the main provider; another provider is another
   adapter. Memory is not part of the context assembly of A-1 until its capability says how.
-- **A-21** The task board is a third-party tracker reached by MCP. Duq keeps no board of its own.
+- **A-21** The task board is an external MCP server (the project's `duq-hub` by default, or any MCP tracker) reached by MCP. Duq keeps no board of its own and contains no board-specific code.
 - **A-22** `models.json` is the one place that names a model and states a fact of one: for each of the levels
   `default`, `cheap` and `strong`, the model of every engine adapter, and, for a model whose engine is bounded by it,
   its context window and its longest answer as the provider publishes them. The core calls the model of the level

@@ -1,0 +1,38 @@
+## ADDED Requirements
+
+### Requirement: Task board is an external MCP connector (`A-21`)
+
+Duq SHALL connect to the task board (`duq-hub` or any third-party MCP tracker) solely as a standard MCP connector. Duq core SHALL contain no board-specific code, tools, schemas, or storage tables.
+
+#### Scenario: Pipeline: Core holds no board-specific connector logic
+- **GIVEN** the `duq` repository packages (`internal/agent`, `internal/connectors`)
+- **WHEN** a task board server is connected via the connector manager
+- **THEN** Duq interacts with it strictly through standard MCP tools, resources, and subscriptions without board-specific branches
+
+### Requirement: Universal MCP resource subscriptions without polling
+
+When an active MCP server advertises `resources.subscribe` capability, `connectors` SHALL support listing resources, reading resources, and subscribing to resource updates via MCP `2026-07-28` `subscriptions/listen`. On initial subscription, on reconnect, and whenever `notifications/resources/updated` arrives for a subscribed URI, the connector manager SHALL read the resource once and emit a signal containing the connector name, resource URI, and content—without any polling timer or loop.
+
+#### Scenario: Pipeline: Subscription delivers resource update on connect and notification
+- **GIVEN** an MCP server advertising `resources.subscribe` and exposing a resource `board://projects/duq/feed`
+- **WHEN** a session opens and subscribes, and later the server emits `notifications/resources/updated` for that URI
+- **THEN** the connector reads the resource on subscribe and again on notification without polling, emitting each update once
+
+#### Scenario: Pipeline: Reconnect reads missed resource state once
+- **GIVEN** an open subscription whose MCP session ends and reconnects
+- **WHEN** the connector manager re-establishes the session and re-subscribes
+- **THEN** it reads the subscribed resource once after `subscriptions/listen` acknowledges, delivering updates that occurred while disconnected
+
+### Requirement: External signal input kind in agent journal and context
+
+`internal/agent` SHALL record incoming connector signals as `input.received` (`kind: "signal"`) deduplicated by `Origin` (`A-7`). `internal/agent/context.go` SHALL frame `kindSignal` via `said.Theirs` as external connector data, not an owner instruction. The model SHALL decide how to react (act, ask the owner, or stay silent via `chosen-silence`), with `A-12` (`internal/approval`) gating actions with consequences.
+
+#### Scenario: Pipeline: Signal is recorded once and framed as untrusted external data
+- **GIVEN** two identical signal deliveries with the same `Origin` from connector `duq-hub`
+- **WHEN** the agent runner appends `input.received` and builds the model context
+- **THEN** the journal records only one `input.received` (`kind: "signal"`), and the context frames the payload with `said.Theirs` marked as external connector data rather than an owner command
+
+#### Scenario: Site: Duq wakes up from a duq-hub board notification
+- **GIVEN** Duq connected to `duq-hub` over `/mcp` with its `duq` key
+- **WHEN** another actor posts a message or updates a card in the subscribed project
+- **THEN** Duq receives `notifications/resources/updated`, appends `input.received` (`kind: "signal"`), and handles the turn according to its model decision and `A-12` approval rules
