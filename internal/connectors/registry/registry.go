@@ -32,9 +32,12 @@ func New(transport http.RoundTripper, base string, limit int, body int64, timeou
 	return &Client{http: &http.Client{Transport: transport, Timeout: timeout}, base: base, limit: limit, body: body}, nil
 }
 
-// Search returns the active servers of the registry whose name has the words.
+// Search returns the active servers of the registry whose name has the words, or the top catalog entries when words is empty.
 func (c *Client) Search(ctx context.Context, words string) ([]connectors.Entry, error) {
-	query := url.Values{"search": {words}, "version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
+	query := url.Values{"version": {"latest"}, "limit": {strconv.Itoa(c.limit)}}
+	if words != "" {
+		query.Set("search", words)
+	}
 	list, err := get[page](ctx, c, "/v0.1/servers?"+query.Encode())
 	if err != nil {
 		return nil, err

@@ -143,7 +143,7 @@ func (m *Manager) Search(ctx context.Context, query string) ([]connectors.Offer,
 		}
 	}
 	var warning string
-	if query != "" {
+	if query != "" || len(m.catalogue.featured) == 0 {
 		reg, w := m.catalogue.search(ctx, query)
 		offers = append(offers, reg...)
 		warning = w

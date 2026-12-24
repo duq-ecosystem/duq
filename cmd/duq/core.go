@@ -438,7 +438,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, channels []c
 	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
-		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Signal: s.signal, Return: cfg.hub, SendClient: sendClient,
+		Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Signal: s.signal, Return: cfg.hub, SendClient: sendClient,
 	}, manager.Config{
 		HubURL: string(cfg.HubURL), SignInStart: cfg.Timeout.Duration(), SignInTimeout: cfg.SignInTimeout.Duration(),
 		Text: int(cfg.TextLimit),

@@ -185,10 +185,10 @@ describe('Mini App', () => {
     expect(getByText('+ Add')).toBeTruthy();
 
     fireEvent.click(getByText('+ Add'));
-    await waitFor(() => expect(getByPlaceholderText('Search connectors')).toBeTruthy());
+    await waitFor(() => expect(getByPlaceholderText('Search MCP Registry or paste https:// URL')).toBeTruthy());
   });
 
-  it('labels unshipped catalogue servers, separates sections, and confirms before connecting', async () => {
+  it('lists catalog servers in one list and confirms before connecting', async () => {
     const mock = setupTelegram();
     window.location.hash = '#/add';
     const connected: string[] = [];
@@ -209,10 +209,9 @@ describe('Mini App', () => {
 
     const { getByText, getAllByText, queryAllByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Example Docs')).toBeTruthy());
-    expect(getByText('Featured')).toBeTruthy();
-    expect(getByText('MCP Registry')).toBeTruthy();
+    expect(getByText('Catalog')).toBeTruthy();
     expect(queryAllByText('Not checked by Duq')).toHaveLength(1);
-    expect(getByText('Context7').closest('.section')).not.toBe(getByText('Example Docs').closest('.section'));
+    expect(getByText('Context7').closest('.section')).toBe(getByText('Example Docs').closest('.section'));
 
     mock.pushConfirm(false, true);
     const connectBtns = getAllByText('Connect');
