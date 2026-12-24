@@ -16,8 +16,11 @@ function setupTelegram(initData = 'd') {
     initData,
     ready: vi.fn(),
     expand: vi.fn(),
+    setHeaderColor: vi.fn(),
+    setBackgroundColor: vi.fn(),
     MainButton: {
       setText: vi.fn(),
+      setParams: vi.fn(),
       show: vi.fn(),
       hide: vi.fn(),
       onClick: vi.fn((cb) => {
@@ -278,5 +281,34 @@ describe('Mini App', () => {
     mock.pushConfirm(true);
     fireEvent.click(getByText('claude'));
     await waitFor(() => expect(switched).toEqual(['claude']));
+  });
+
+  it('syncs Telegram header and shows active engine and tool counts on HomeScreen', async () => {
+    const mock = setupTelegram();
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [
+            {
+              name: 'ctx',
+              title: 'Context7',
+              place: 'https://mcp.context7.com/mcp',
+              state: 'connected',
+              tools: [
+                { name: 'resolve', state: 'free' },
+                { name: 'query', state: 'asks' },
+              ],
+            },
+          ],
+        }),
+        getEngine: () => ({ current: 'claude', names: ['claude', 'native'] }),
+      });
+    });
+
+    const { getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('2 tools')).toBeTruthy());
+    await waitFor(() => expect(getByText('claude')).toBeTruthy());
+    expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
+    expect(mock.tg.setBackgroundColor).toHaveBeenCalledWith('#09090B');
   });
 });
