@@ -54,12 +54,11 @@ command. The core SHALL answer only `engine`, `connect`, `connectors`, `key` by 
 - **THEN** `Receive` returns that error and does not advance the offset past the update
 
 ### Requirement: The model sees the command's mark
-The model SHALL see the message of an input with a command preceded by the line `[command /<name>]`, and a message
-without one as written; a text that begins with `/` without the platform's mark carries no command.
+The model SHALL see the message of a `kindMessage` input preceded by its channel source line (`[channel: <channel>, modality: text]`) and, when `command` is non-empty, `[command /<name>]` before the message text.
 
 #### Scenario: The model sees the mark
-- **WHEN** the core makes the model call of the turn of the owner's `/help`
-- **THEN** the message of that input in the call is `[command /help]`, a line break, and `/help`
+- **WHEN** the core makes the model call of the turn of the owner's `/help` on `telegram`
+- **THEN** the message of that input in the call is `[channel: telegram, modality: text]\n[command /help]\n/help`
 
 ### Requirement: start-signal is built of these packages
 The capability SHALL be built of `internal/command`, the port of the core's own commands; `internal/agent`, whose

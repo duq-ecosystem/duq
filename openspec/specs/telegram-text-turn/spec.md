@@ -456,11 +456,7 @@ error. Written by hand, on purpose: the fold of the journal, which is the applic
   `golang.org/x/sync` fails it
 
 ### Requirement: Turns run one at a time, and no send stops the core
-At most one turn SHALL be running at any moment. Inputs SHALL be given to the engine in the order the journal holds
-them, a message that arrives during a turn into that turn when it can take it (`message-joins-turn`), and the answers
-SHALL be sent in the order of their turns. A finished turn whose answer was not sent when the core
-stopped SHALL be sent after the start that follows, from the journal, before the next turn starts. No failure of a
-send SHALL stop the core.
+At most one `Default` turn SHALL be running at any moment. `start` SHALL buffer `t.messages`, `joined` SHALL append to the target turn's `t.messages`, and `reply` (or `finish` on failure) SHALL flush `t.messages` atomically into `s.context` so concurrent `kind="talk"` completions preserve completion-time chronology. `summarising` and `compact` SHALL slice `s.context` in slice order (`lastIdxOf(d.Through)+1`).
 
 #### Scenario: Second message waits for the first
 - **GIVEN** a running core
@@ -474,6 +470,11 @@ send SHALL stop the core.
 - **WHEN** the agent starts and runs, and the owner then sends `two`
 - **THEN** the channel is sent the answer to `one` and then the answer to `two`, and the journal holds one
   `answer.delivered` of each
+
+#### Scenario: Pipeline: Concurrent talk turn preserves completion-time chronology and safe compaction
+- **GIVEN** a `Default` turn in flight while a `kind="talk"` turn commits via `CommitTalk`
+- **WHEN** the `Default` turn finishes and `compact` runs through the `talk` turn
+- **THEN** `s.context` holds the `talk` exchange before the `Default` exchange in completion order, and `compact` removes only entries up to the compacted index without dropping later turns
 
 ### Requirement: Only the owner's private messages are served
 The core SHALL ignore updates other than private messages and private `callback_query` presses. Through `identity`,
