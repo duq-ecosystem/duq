@@ -34,38 +34,6 @@ body {
   font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
 }
 
-.brand-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 14px;
-}
-
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background-color: var(--duq-yellow);
-  color: var(--duq-on-yellow);
-}
-
-.brand-name {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--duq-text);
-}
-
-.brand-tag {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--duq-muted);
-  letter-spacing: 0.04em;
-}
-
 .section {
   background-color: var(--duq-surface);
   border: 1px solid var(--duq-border);
@@ -272,6 +240,7 @@ body {
   padding: 18px 16px;
   color: var(--duq-muted);
   font-size: 14px;
+  border-bottom: 1px solid var(--duq-border);
 }
 
 .notice {

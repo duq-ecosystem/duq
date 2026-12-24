@@ -114,19 +114,6 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
 
   return (
     <div>
-      <div class="brand-bar">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-            <rect x="2" y="2" width="5" height="5" rx="1.5" fill="currentColor" />
-            <rect x="9" y="2" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
-            <rect x="2" y="9" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
-            <rect x="9" y="9" width="5" height="5" rx="1.5" fill="currentColor" />
-          </svg>
-        </span>
-        <span class="brand-name">Duq</span>
-        <span class="brand-tag mono">CORE</span>
-      </div>
-
       <div class="section-title">Connectors</div>
       <div class="section">
         {loading ? (
@@ -167,20 +154,21 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
             );
           })
         )}
-      </div>
-
-      <div class="section">
-        <button type="button" class="row row-button" onClick={() => onNavigate('#/add')}>
+        <button type="button" class="row row-button add-row" onClick={() => onNavigate('#/add')}>
           <div class="row-lead">
             <span class="icon-plus" aria-hidden="true">+</span>
             <span class="title">Add connector</span>
           </div>
           <span class="chevron" aria-hidden="true">›</span>
         </button>
+      </div>
+
+      <div class="section-title">Engine</div>
+      <div class="section">
         <button type="button" class="row row-button" onClick={() => onNavigate('#/engine')}>
-          <span class="title">Engine</span>
+          <span class="title">Active engine</span>
           <div class="row-end">
-            {engine && <span class="meta-value mono">{engine}</span>}
+            {engine && <span class="badge mono">{engine}</span>}
             <span class="chevron" aria-hidden="true">›</span>
           </div>
         </button>
