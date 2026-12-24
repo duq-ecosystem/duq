@@ -11,6 +11,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
+// Pipeline: Core holds no board-specific connector logic
 func TestSessionResourcesAndSubscription(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
