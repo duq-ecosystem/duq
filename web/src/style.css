@@ -88,6 +88,28 @@ body {
   background-color: var(--duq-elevated);
 }
 
+.btn-connect {
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 999px;
+  padding: 5px 12px;
+  background-color: var(--duq-yellow-soft);
+  color: var(--duq-yellow);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.btn-connect:hover {
+  background-color: var(--duq-yellow);
+  color: var(--duq-on-yellow);
+}
+
+.btn-connect:active {
+  transform: scale(0.96);
+}
+
 .section {
   background-color: var(--duq-surface);
   border: 1px solid var(--duq-border);
