@@ -53,6 +53,9 @@ func (l *lists) drop(id string) {
 
 // Close closes every held session. The core calls it when it ends.
 func (m *Manager) Close() {
+	if m.watchers != nil {
+		m.watchers.stopAll()
+	}
 	m.lists.mu.Lock()
 	held := m.lists.held
 	m.lists.held = map[string]*reading{}

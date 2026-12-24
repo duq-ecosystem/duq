@@ -59,6 +59,7 @@ const (
 const (
 	versionOrigin = "version:"
 	noticeOrigin  = "notice:"
+	signalOrigin  = "connector:"
 	failureOrigin = "failure:"
 )
 
@@ -66,25 +67,28 @@ const (
 type kind string
 
 // The kinds of input: a person's message through a channel, the core's own notice that it came up on a version, the
-// owner's press on an approval card, the core's notice of what happened outside a turn, and the owner's command of
-// the core, sent as a message or as a press on a choice.
+// owner's press on an approval card, the core's notice of what happened outside a turn, an external MCP connector signal,
+// and the owner's command of the core, sent as a message or as a press on a choice.
 const (
 	kindMessage  kind = "message"
 	kindVersion  kind = "version"
 	kindApproval kind = "approval"
 	kindNotice   kind = "notice"
+	kindSignal   kind = "signal"
 	kindCommand  kind = "command"
 	kindTalk     kind = "talk"
 )
 
 // inputData is the data of an input.received.
 type inputData struct {
-	Kind     kind   `json:"kind"`
-	Channel  string `json:"channel"`
-	Address  string `json:"address"`
-	User     string `json:"user"`
-	Modality string `json:"modality,omitempty"`
-	Node     string `json:"node,omitempty"`
+	Kind      kind   `json:"kind"`
+	Channel   string `json:"channel"`
+	Address   string `json:"address"`
+	User      string `json:"user"`
+	Modality  string `json:"modality,omitempty"`
+	Node      string `json:"node,omitempty"`
+	Connector string `json:"connector,omitempty"`
+	URI       string `json:"uri,omitempty"`
 	// Command is the name of the command of the messenger the message begins with, or of the command of the core an
 	// input of the kind command calls; empty for none, and for an input of a journal written before inputs kept it.
 	Command string `json:"command,omitempty"`
@@ -409,7 +413,7 @@ func opened(e journal.Event) (*turn, error) {
 		return nil, err
 	}
 	switch t.input.Kind {
-	case kindMessage, kindVersion, kindApproval, kindNotice, kindCommand, kindTalk:
+	case kindMessage, kindVersion, kindApproval, kindNotice, kindSignal, kindCommand, kindTalk:
 		return t, nil
 	default:
 		return nil, fmt.Errorf("unknown input kind %q", t.input.Kind)
@@ -435,7 +439,7 @@ func (s *state) received(e journal.Event) error {
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	switch t.input.Kind {
-	case kindMessage, kindVersion, kindNotice, kindTalk:
+	case kindMessage, kindVersion, kindNotice, kindSignal, kindTalk:
 		s.context = append(s.context, entry{turn: t.seq, message: t.messageSeen()})
 		s.untold, s.again = 0, false
 	case kindApproval:

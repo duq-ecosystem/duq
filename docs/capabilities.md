@@ -63,7 +63,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | 41 | `message-joins-turn` | A message sent while Duq works is taken into that work: a correction is followed, and one answer covers everything sent | done |
 | 42 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
 | 43 | `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |
-| 44 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | planned |
+| 44 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | in-progress |
 
 ## Unordered
 

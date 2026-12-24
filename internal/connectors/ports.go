@@ -41,6 +41,35 @@ type Session interface {
 	Close()
 }
 
+// Resources is an optional capability of a Session whose server exposes MCP resources and subscriptions.
+type Resources interface {
+	// Resources returns the resources the server lists, every page.
+	Resources(ctx context.Context) ([]Resource, Failure, error)
+	// ReadResource reads the text content of a resource by URI.
+	ReadResource(ctx context.Context, uri string) (ResourceContent, Failure, error)
+	// Subscribe subscribes to updates of uri; returns whether the server supports resource subscriptions.
+	Subscribe(ctx context.Context, uri string) (Failure, error)
+	// Unsubscribe cancels a subscription to uri.
+	Unsubscribe(ctx context.Context, uri string) (Failure, error)
+	// Updated returns a channel receiving resource URIs on notifications/resources/updated, or nil if unsupported.
+	Updated() <-chan string
+}
+
+// Resource is a resource as an MCP server lists it.
+type Resource struct {
+	URI         string
+	Name        string
+	Description string
+	MIMEType    string
+}
+
+// ResourceContent is the text content read from a resource.
+type ResourceContent struct {
+	URI      string
+	MIMEType string
+	Text     string
+}
+
 // Packages runs the servers published as packages, apart from Duq.
 type Packages interface {
 	// Run starts the program of the package with the variables and returns its standard input and output. ctx bounds

@@ -37,8 +37,11 @@ type Manager struct {
 	config    Config
 	// notify gives the core a notice the model answers to the owner.
 	notify func(ctx context.Context, text string)
+	// signal gives the core an external MCP resource update.
+	signal func(ctx context.Context, connector, uri, content string)
 	// sendClient sends the owner a message with a button that opens the client at a path.
 	sendClient func(ctx context.Context, text, label, path string)
+	watchers   *watchers
 }
 
 // Config is how the manager connects the servers.
@@ -70,6 +73,8 @@ type Dependencies struct {
 	Return  connectors.Return
 	// Notify gives the core the end of a sign-in whose link the owner was given, as a notice.
 	Notify func(ctx context.Context, text string)
+	// Signal delivers an MCP resource update from a subscribed connector.
+	Signal func(ctx context.Context, connector, uri, content string)
 	// SendClient sends the owner a message with a button that opens the client at a path.
 	SendClient func(ctx context.Context, text, label, path string)
 }
@@ -80,7 +85,8 @@ func New(d Dependencies, config Config) *Manager {
 		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]*reading{}},
 		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, kept: d.Store},
 		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
-		notify: d.Notify, sendClient: d.SendClient,
+		notify: d.Notify, signal: d.Signal, sendClient: d.SendClient,
+		watchers: newWatchers(),
 	}
 }
 
@@ -100,6 +106,14 @@ func (m *Manager) Start(ctx context.Context) error {
 			return err
 		}
 		m.notify(ctx, said.Text{said.Theirs(c.Title), said.Ours(" was not signed in to: Duq stopped before the sign-in was finished, and its link is no longer good.")}.FramedWithin(m.config.Text))
+	}
+	if m.signal != nil && m.watchers != nil {
+		m.watchers.start(ctx, m.runWatcher)
+		for _, l := range list {
+			if l.Connector.Connected {
+				m.watchers.add(l.Connector)
+			}
+		}
 	}
 	return nil
 }
@@ -380,6 +394,9 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	if err := m.decisions.SetConnected(ctx, c); err != nil {
 		return connectors.Outcome{}, nil, err
 	}
+	if m.signal != nil && m.watchers != nil {
+		m.watchers.add(c)
+	}
 	chosen := choose(c, definitions)
 	tools := names(chosen.offered)
 	text := said.Text{
@@ -483,6 +500,9 @@ func (m *Manager) Remove(ctx context.Context, connector string) (connectors.Conn
 	return m.on(ctx, connector, func(c connectors.Connector) (connectors.Connector, error) {
 		m.signIns.end(connector)
 		err := m.store.Remove(ctx, c)
+		if m.watchers != nil {
+			m.watchers.stop(c.ID)
+		}
 		m.lists.drop(c.ID)
 		return c, err
 	})

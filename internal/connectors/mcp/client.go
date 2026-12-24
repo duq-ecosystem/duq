@@ -67,6 +67,9 @@ func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Sess
 	ctx, said := noting(ctx)
 	o, err := c.connect(ctx, life, s, nil, &sdk.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) { out.say() },
+		ResourceUpdatedHandler: func(_ context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
+			out.notifyResource(req.Params.URI)
+		},
 	})
 	if failed, err := said.ended(err); failed.Occurred() || err != nil {
 		return nil, failed, err
@@ -75,6 +78,9 @@ func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Sess
 		out.mu.Lock()
 		out.changed = nil
 		out.mu.Unlock()
+	}
+	if hearsResources(o.session.InitializeResult()) {
+		out.updated = make(chan string, 32)
 	}
 	out.opened = o
 	go out.wait()
@@ -94,17 +100,25 @@ func hears(s connectors.Server, init *sdk.InitializeResult) bool {
 	return init.ProtocolVersion >= listChangedRevision || s.Package != nil || s.Transport == connectors.SSE
 }
 
+func hearsResources(init *sdk.InitializeResult) bool {
+	return init != nil && init.Capabilities != nil && init.Capabilities.Resources != nil && init.Capabilities.Resources.Subscribe
+}
+
 // session is an open session of the SDK with a server. Its mu guards changed.
 type session struct {
 	opened
 	client  *Client
 	mu      sync.Mutex
 	changed chan struct{}
+	updated chan string
 	ended   chan struct{}
 	endOnce sync.Once
 }
 
-var _ connectors.Session = (*session)(nil)
+var (
+	_ connectors.Session   = (*session)(nil)
+	_ connectors.Resources = (*session)(nil)
+)
 
 // Tools returns the tools the server lists, every page, read within the client's timeout.
 func (s *session) Tools(ctx context.Context) ([]connectors.Definition, connectors.Failure, error) {
@@ -187,6 +201,76 @@ func (s *session) end() { s.endOnce.Do(func() { close(s.ended) }) }
 
 // Close ends the session.
 func (s *session) Close() { s.close() }
+
+// Resources returns the resources the server lists, every page.
+func (s *session) Resources(ctx context.Context) ([]connectors.Resource, connectors.Failure, error) {
+	var out []connectors.Resource
+	failed, err := s.request(ctx, func(ctx context.Context) error {
+		for r, err := range s.session.Resources(ctx, nil) {
+			if err != nil {
+				return err
+			}
+			out = append(out, connectors.Resource{
+				URI: r.URI, Name: r.Name, Description: r.Description, MIMEType: r.MIMEType,
+			})
+		}
+		return nil
+	})
+	return out, failed, err
+}
+
+// ReadResource reads the text content of the resource uri.
+func (s *session) ReadResource(ctx context.Context, uri string) (connectors.ResourceContent, connectors.Failure, error) {
+	var out connectors.ResourceContent
+	failed, err := s.request(ctx, func(ctx context.Context) error {
+		res, err := s.session.ReadResource(ctx, &sdk.ReadResourceParams{URI: uri})
+		if err != nil {
+			return err
+		}
+		var texts []string
+		var mime string
+		for _, c := range res.Contents {
+			if mime == "" {
+				mime = c.MIMEType
+			}
+			if c.Text != "" {
+				texts = append(texts, c.Text)
+			}
+		}
+		out = connectors.ResourceContent{URI: uri, MIMEType: mime, Text: strings.Join(texts, "\n")}
+		return nil
+	})
+	return out, failed, err
+}
+
+// Subscribe subscribes to updates of uri on the server.
+func (s *session) Subscribe(ctx context.Context, uri string) (connectors.Failure, error) {
+	return s.request(ctx, func(ctx context.Context) error {
+		return s.session.Subscribe(ctx, &sdk.SubscribeParams{URI: uri})
+	})
+}
+
+// Unsubscribe cancels a subscription to uri on the server.
+func (s *session) Unsubscribe(ctx context.Context, uri string) (connectors.Failure, error) {
+	return s.request(ctx, func(ctx context.Context) error {
+		return s.session.Unsubscribe(ctx, &sdk.UnsubscribeParams{URI: uri})
+	})
+}
+
+// Updated returns a channel receiving resource URIs on notifications/resources/updated, or nil if unsupported.
+func (s *session) Updated() <-chan string {
+	return s.updated
+}
+
+func (s *session) notifyResource(uri string) {
+	if s.updated == nil || uri == "" {
+		return
+	}
+	select {
+	case s.updated <- uri:
+	default:
+	}
+}
 
 // list appends to out the tools the server of the session lists, every page.
 func list(ctx context.Context, session *sdk.ClientSession, out *[]connectors.Definition) error {

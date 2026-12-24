@@ -438,7 +438,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, channels []c
 	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
-		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Return: cfg.hub, SendClient: sendClient,
+		Featured: featured(), Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Signal: s.signal, Return: cfg.hub, SendClient: sendClient,
 	}, manager.Config{
 		HubURL: string(cfg.HubURL), SignInStart: cfg.Timeout.Duration(), SignInTimeout: cfg.SignInTimeout.Duration(),
 		Text: int(cfg.TextLimit),
@@ -647,6 +647,12 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 func (s *server) notify(ctx context.Context, text string) {
 	if err := s.agent.Notify(ctx, text); err != nil {
 		s.end(fmt.Errorf("notify Duq: %w", err))
+	}
+}
+
+func (s *server) signal(ctx context.Context, connector, uri, content string) {
+	if err := s.agent.Signal(ctx, connector, uri, content); err != nil {
+		s.log.Warn("connector signal ignored", "connector", connector, "uri", uri, "error", err)
 	}
 }
 
