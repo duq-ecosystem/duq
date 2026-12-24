@@ -1,4 +1,10 @@
-## ADDED Requirements
+# task-tracker Specification
+
+## Purpose
+
+External MCP task-board integration (`A-21`) using universal `connectors.Resources` subscriptions (`subscriptions/listen`) and `kindSignal` (`input.received`) turns without board-specific core code.
+
+## Requirements
 
 ### Requirement: Task board is an external MCP connector (`A-21`)
 
