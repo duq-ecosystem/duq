@@ -308,6 +308,12 @@ describe('Mini App', () => {
     const { getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('2 tools')).toBeTruthy());
     await waitFor(() => expect(getByText('claude')).toBeTruthy());
+    const connectorsSection = getByText('Context7').closest('.section');
+    const addSection = getByText('Add connector').closest('.section');
+    const engineSection = getByText('Active engine').closest('.section');
+    expect(connectorsSection).toBeTruthy();
+    expect(addSection).toBe(connectorsSection);
+    expect(engineSection).not.toBe(connectorsSection);
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
     expect(mock.tg.setBackgroundColor).toHaveBeenCalledWith('#09090B');
   });
