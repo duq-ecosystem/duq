@@ -33,8 +33,3 @@ func TestTheEngineCredentialsAreTheirRowOfTheStoreAndNoOther(t *testing.T) {
 		t.Errorf("after Save, Get(engine/example) = %q, %v and Get(channel/example) = %q, %v; want %q, nil and %q, nil", kept, keptErr, other, otherErr, "K", "abc-secret")
 	}
 }
-
-func TestNewNamedCredentials(t *testing.T) {
-	t.Parallel()
-	enginetest.CredentialsContract(t, store.NewNamed(secretstest.New(), secrets.IsolatedProvider("deepinfra")))
-}

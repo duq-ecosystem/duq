@@ -158,7 +158,6 @@ func (p program) commands() map[string]func(ctx context.Context, args []string) 
 		programs.Switch:     forOwner(p.switchEngine),
 		"engine":            p.engine,
 		"packages":          p.packages,
-		"isolated":          forOwner(p.isolatedCommand),
 	}
 }
 
