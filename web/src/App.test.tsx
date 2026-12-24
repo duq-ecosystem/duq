@@ -178,12 +178,12 @@ describe('Mini App', () => {
       });
     });
 
-    const { getByText, getByPlaceholderText } = render(<App transport={transport} />);
+    const { getAllByText, getByText, getByPlaceholderText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('No connectors connected.')).toBeTruthy());
-    expect(getByText('Connectors')).toBeTruthy();
-    expect(getByText('Add connector')).toBeTruthy();
+    expect(getAllByText('Connectors').length).toBeGreaterThanOrEqual(1);
+    expect(getByText('+ Add')).toBeTruthy();
 
-    fireEvent.click(getByText('Add connector'));
+    fireEvent.click(getByText('+ Add'));
     await waitFor(() => expect(getByPlaceholderText('Search connectors')).toBeTruthy());
   });
 
@@ -283,8 +283,9 @@ describe('Mini App', () => {
     await waitFor(() => expect(switched).toEqual(['claude']));
   });
 
-  it('syncs Telegram header and shows active engine and tool counts on HomeScreen', async () => {
+  it('navigates across Connectors, Activity, and System tabs and supports bulk tool toggles', async () => {
     const mock = setupTelegram();
+    const setCalls: Array<{ connector: string; tools: string[]; state: string }> = [];
     const transport = createRouterTransport(({ service }) => {
       service(ClientService, {
         listConnectors: () => ({
@@ -295,26 +296,61 @@ describe('Mini App', () => {
               place: 'https://mcp.context7.com/mcp',
               state: 'connected',
               tools: [
-                { name: 'resolve', state: 'free' },
+                { name: 'resolve', state: 'asks' },
                 { name: 'query', state: 'asks' },
               ],
             },
           ],
         }),
+        setTools: (req) => {
+          setCalls.push({ connector: req.connector, tools: req.tools, state: req.state });
+          return { connector: { name: 'ctx' } };
+        },
+        listActivity: () => ({
+          items: [
+            {
+              turn: 10n,
+              at: '2026-12-24T15:00:00Z',
+              kind: 'message',
+              input: 'Check status',
+              answer: 'All systems operational.',
+              outcome: 'delivered',
+            },
+          ],
+        }),
         getEngine: () => ({ current: 'claude', names: ['claude', 'native'] }),
+        getStatus: () => ({
+          version: '0.3.7.0',
+          engine: 'claude',
+          engines: ['claude', 'native'],
+          models: [{ level: 'default', model: 'claude-opus-4-6' }],
+          channels: ['telegram', 'voice'],
+          voiceEnabled: true,
+        }),
       });
     });
 
     const { getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('2 tools')).toBeTruthy());
-    await waitFor(() => expect(getByText('claude')).toBeTruthy());
-    const connectorsSection = getByText('Context7').closest('.section');
-    const addSection = getByText('Add connector').closest('.section');
-    const engineSection = getByText('Active engine').closest('.section');
-    expect(connectorsSection).toBeTruthy();
-    expect(addSection).toBe(connectorsSection);
-    expect(engineSection).not.toBe(connectorsSection);
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
-    expect(mock.tg.setBackgroundColor).toHaveBeenCalledWith('#09090B');
+
+    fireEvent.click(getByText('Activity'));
+    await waitFor(() => expect(getByText('Check status')).toBeTruthy());
+    expect(getByText('All systems operational.')).toBeTruthy();
+
+    fireEvent.click(getByText('System'));
+    await waitFor(() => expect(getByText('v0.3.7.0')).toBeTruthy());
+    expect(getByText('telegram, voice')).toBeTruthy();
+    expect(getByText('Enabled')).toBeTruthy();
+    expect(getByText('claude-opus-4-6')).toBeTruthy();
+
+    fireEvent.click(getByText('Connectors'));
+    await waitFor(() => expect(getByText('Context7')).toBeTruthy());
+    fireEvent.click(getByText('Context7'));
+    await waitFor(() => expect(getByText('All free')).toBeTruthy());
+    fireEvent.click(getByText('All free'));
+    await waitFor(() =>
+      expect(setCalls).toEqual([{ connector: 'ctx', tools: ['resolve', 'query'], state: 'free' }]),
+    );
   });
 });

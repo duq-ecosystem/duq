@@ -15,6 +15,8 @@ service ClientService {
   rpc RemoveConnector(RemoveConnectorRequest) returns (RemoveConnectorResponse);
   rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
 }
 
 message ListConnectorsRequest {}
@@ -124,3 +126,37 @@ message SwitchEngineRequest {
 }
 
 message SwitchEngineResponse {}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  string version = 1;
+  string engine = 2;
+  repeated string engines = 3;
+  repeated ModelTier models = 4;
+  repeated string channels = 5;
+  bool voice_enabled = 6;
+}
+
+message ModelTier {
+  string level = 1;
+  string model = 2;
+}
+
+message ListActivityRequest {
+  int32 limit = 1;
+}
+
+message ListActivityResponse {
+  repeated ActivityItem items = 1;
+}
+
+message ActivityItem {
+  int64 turn = 1;
+  string at = 2;
+  string kind = 3;
+  string input = 4;
+  string answer = 5;
+  string outcome = 6;
+  string error = 7;
+}

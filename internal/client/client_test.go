@@ -41,6 +41,8 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"RemoveConnector":  "Manager.Remove",
 		"GetEngine":        "Engines.Current",
 		"SwitchEngine":     "Engines.Switch",
+		"GetStatus":        "StatusReader.Status",
+		"ListActivity":     "StatusReader.Activity",
 	}
 
 	svc := clientv1.File_duq_client_v1_client_proto.Services().ByName("ClientService")
@@ -70,6 +72,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	engType := reflect.TypeFor[*enginecommand.Engines]()
 	for m := range engType.Methods() {
 		mgrActions = append(mgrActions, "Engines."+m.Name)
+	}
+	statusType := reflect.TypeFor[client.StatusReader]()
+	for m := range statusType.Methods() {
+		mgrActions = append(mgrActions, "StatusReader."+m.Name)
 	}
 
 	pairedActions := make(map[string]bool, len(want))
@@ -132,7 +138,7 @@ func newFixture(t *testing.T, auth func(context.Context, string) error) *fixture
 	if auth == nil {
 		auth = func(context.Context, string) error { return nil }
 	}
-	path, handler := client.Handler(mgr, mgr, f.engines, auth)
+	path, handler := client.Handler(mgr, mgr, f.engines, stubStatus{}, auth)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	f.client = clientv1connect.NewClientServiceClient(
@@ -392,7 +398,7 @@ func TestClientServiceAllMethods(t *testing.T) {
 		State: "connected",
 		Tools: []connectors.ToolStatus{{Name: "t1", State: "free"}},
 		Left:  []connectors.LeftTool{{Name: "t2", Why: "bad schema"}},
-	}}}, f.mgr, f.engines, func(context.Context, string) error { return nil })
+	}}}, f.mgr, f.engines, nil, func(context.Context, string) error { return nil })
 	mux := http.NewServeMux()
 	mux.Handle(p, h)
 	sc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
@@ -409,7 +415,7 @@ func TestClientServiceAllMethods(t *testing.T) {
 func TestClientServiceErrorMapping(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
-	p, h := client.Handler(failingQueries{err: boom}, failingCommands{err: boom}, failingEngines{err: boom}, func(context.Context, string) error { return nil })
+	p, h := client.Handler(failingQueries{err: boom}, failingCommands{err: boom}, failingEngines{err: boom}, failingStatus{err: boom}, func(context.Context, string) error { return nil })
 	mux := http.NewServeMux()
 	mux.Handle(p, h)
 	c := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
@@ -447,10 +453,76 @@ func TestClientServiceErrorMapping(t *testing.T) {
 			_, err := c.SwitchEngine(t.Context(), connect.NewRequest(&clientv1.SwitchEngineRequest{}))
 			return err
 		},
+		func() error {
+			_, err := c.GetStatus(t.Context(), connect.NewRequest(&clientv1.GetStatusRequest{}))
+			return err
+		},
+		func() error {
+			_, err := c.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{}))
+			return err
+		},
 	}
 	for i, call := range calls {
 		if err := call(); connect.CodeOf(err) != connect.CodeInternal {
 			t.Errorf("call %d: code = %v, want internal", i, connect.CodeOf(err))
 		}
+	}
+}
+
+type stubStatus struct{}
+
+func (stubStatus) Status(context.Context) (client.SystemStatus, error) {
+	return client.SystemStatus{
+		Version:      "0.3.7.0",
+		Engine:       "native",
+		Engines:      []string{"native", "claude"},
+		Models:       []client.ModelTier{{Level: "default", Model: "deepseek-chat"}},
+		Channels:     []string{"telegram"},
+		VoiceEnabled: true,
+	}, nil
+}
+
+func (stubStatus) Activity(_ context.Context, _ int) ([]client.ActivityItem, error) {
+	return []client.ActivityItem{{
+		Turn:    12,
+		At:      "2026-12-24T15:00:00Z",
+		Kind:    "message",
+		Input:   "hello",
+		Answer:  "hi",
+		Outcome: "delivered",
+	}}, nil
+}
+
+type failingStatus struct{ err error }
+
+func (f failingStatus) Status(context.Context) (client.SystemStatus, error) {
+	return client.SystemStatus{}, f.err
+}
+
+func (f failingStatus) Activity(context.Context, int) ([]client.ActivityItem, error) {
+	return nil, f.err
+}
+
+func TestClientServiceStatusAndActivity(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	st, err := f.client.GetStatus(t.Context(), connect.NewRequest(&clientv1.GetStatusRequest{}))
+	if err != nil || st.Msg.GetVersion() != "0.3.7.0" || !st.Msg.GetVoiceEnabled() || len(st.Msg.GetModels()) != 1 {
+		t.Fatalf("GetStatus = (%+v, %v)", st, err)
+	}
+	act, err := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: 0}))
+	if err != nil || len(act.Msg.GetItems()) != 1 || act.Msg.GetItems()[0].GetOutcome() != "delivered" {
+		t.Fatalf("ListActivity = (%+v, %v)", act, err)
+	}
+
+	p, h := client.Handler(f.mgr, f.mgr, f.engines, nil, func(context.Context, string) error { return nil })
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	nc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+	if _, err := nc.GetStatus(t.Context(), connect.NewRequest(&clientv1.GetStatusRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("nil status GetStatus code = %v, want unimplemented", connect.CodeOf(err))
+	}
+	if _, err := nc.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("nil status ListActivity code = %v, want unimplemented", connect.CodeOf(err))
 	}
 }
