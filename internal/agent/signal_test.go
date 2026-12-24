@@ -58,3 +58,32 @@ func TestSignalDeduplicationAndTheirsFraming(t *testing.T) {
 	}
 	_ = journal.Event{}
 }
+
+func TestAgentSignalBeforeStartAndStarted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := &Agent{}
+	if err := a.Signal(ctx, "board", "board://projects/duq/feed", "hello"); err == nil {
+		t.Fatal("Signal before Start succeeded, want errNotStarted")
+	}
+
+	j := journaltest.New()
+	l := &ledger{log: slog.New(slog.DiscardHandler), journal: j, wake: make(chan struct{}, 1)}
+	a = &Agent{
+		ledger:  l,
+		started: &startedParts{place: place{channel: "telegram", address: "1"}},
+	}
+	if err := a.Signal(ctx, "board", "board://projects/duq/feed", "card DUQ-1 updated"); err != nil {
+		t.Fatalf("Signal(1): %v", err)
+	}
+	if err := a.Signal(ctx, "board", "board://projects/duq/feed", "card DUQ-1 updated"); err != nil {
+		t.Fatalf("Signal(2): %v", err)
+	}
+	events, err := j.Read(ctx, 0)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want 1", len(events))
+	}
+}

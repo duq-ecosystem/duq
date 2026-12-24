@@ -126,3 +126,69 @@ func TestManagerResourceSubscriptionEmitsSignals(t *testing.T) {
 		t.Fatalf("update signal = %q", got)
 	}
 }
+
+func TestManagerResourceSubscriptionReconnectsOnEnded(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	st := connectorstest.New()
+	c, err := st.Add(ctx, connectors.Connector{Name: "board", Title: "Board", URL: "https://hub.example/mcp"})
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if err := st.SetConnected(ctx, c); err != nil {
+		t.Fatalf("SetConnected: %v", err)
+	}
+
+	rs1 := &resourceSession{
+		resources: []connectors.Resource{{URI: "board://projects/duq/feed"}},
+		content:   map[string]string{"board://projects/duq/feed": `{"items":[{"id":1}]}`},
+		subCh:     make(chan string, 4),
+		updated:   make(chan string, 4),
+		ended:     make(chan struct{}),
+	}
+	rs2 := &resourceSession{
+		resources: []connectors.Resource{{URI: "board://projects/duq/feed"}},
+		content:   map[string]string{"board://projects/duq/feed": `{"items":[{"id":2}]}`},
+		subCh:     make(chan string, 4),
+		updated:   make(chan string, 4),
+		ended:     make(chan struct{}),
+	}
+	var mu sync.Mutex
+	opens := 0
+	signals := make(chan string, 4)
+	m := New(Dependencies{
+		Store: st, Decisions: st, Keys: st.Secrets(),
+		Servers: stubServers{openFn: func() connectors.Session {
+			mu.Lock()
+			defer mu.Unlock()
+			opens++
+			if opens == 1 {
+				return rs1
+			}
+			return rs2
+		}},
+		Notify: func(context.Context, string) {},
+		Signal: func(_ context.Context, conn, _, content string) {
+			signals <- conn + "|" + content
+		},
+	}, Config{HubURL: "https://hub.example", Text: 4000})
+	defer m.Close()
+
+	if err := m.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := <-signals; got != `board|{"items":[{"id":1}]}` {
+		t.Fatalf("first signal = %q", got)
+	}
+
+	// Simulate disconnect -> manager must reopen and read rs2.
+	rs1.Close()
+	if got := <-rs2.subCh; got != "board://projects/duq/feed" {
+		t.Fatalf("re-subscribed %q", got)
+	}
+	if got := <-signals; got != `board|{"items":[{"id":2}]}` {
+		t.Fatalf("reconnect signal = %q", got)
+	}
+}
