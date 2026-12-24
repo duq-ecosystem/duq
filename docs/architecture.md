@@ -42,9 +42,7 @@ connects to Duq by MCP or by A2A.
 
 - **A-1** Duq is one agent with one conversation and one owner. Everything that makes it Duq lives in P-1: the
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
-  is left to a model runtime or its vendor. Optional isolated agents (`internal/isolated`) may also run inside P-1 on
-  native engines with their own Postgres tables and Bearer-authenticated HTTP routes under `/api/isolated/`, with no
-  access to the main agent's journal, owner identity, connectors, or nodes.
+  is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
   `secrets`, `nodes`, `tools`, `connectors`), holding interfaces, their value types and the
   constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
@@ -186,8 +184,8 @@ connects to Duq by MCP or by A2A.
   single-turn Postgres ledger (`events`), paired node registry (`nodes`), and owner approval gate (`A-12`).
 - **A-26** Every client reaches the core only through `ClientService` (`proto/duq/client/v1`), served directly over
   HTTPS by the core via `certmagic` (Let's Encrypt TLS-ALPN-01 on `DUQ_CLIENT_PORT`, `shortlived` profile for IP
-  origins), except optional isolated-agent API clients on `/api/isolated/` authenticated by agent Bearer tokens. A chat
-  command, a model's tool, and a handler of `ClientService` call the same action and hold no logic of their own.
+  origins). A chat command, a model's tool, and a handler of `ClientService` call the same action and hold no logic of
+  their own.
 
 ## Stack
 
