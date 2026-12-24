@@ -5,6 +5,7 @@ import type { ActivityItem, Connector, GetStatusResponse, Offer } from './gen/du
 import { webApp } from './telegram';
 
 type Route =
+  | { kind: 'home' }
   | { kind: 'connectors' }
   | { kind: 'activity' }
   | { kind: 'system' }
@@ -12,13 +13,14 @@ type Route =
   | { kind: 'add' };
 
 function parseRoute(hash: string): Route {
+  if (hash === '#/connectors') return { kind: 'connectors' };
   if (hash === '#/activity') return { kind: 'activity' };
   if (hash === '#/system' || hash === '#/engine') return { kind: 'system' };
   if (hash === '#/add') return { kind: 'add' };
   if (hash.startsWith('#/connectors/')) {
     return { kind: 'connector', name: decodeURIComponent(hash.slice('#/connectors/'.length)) };
   }
-  return { kind: 'connectors' };
+  return { kind: 'home' };
 }
 
 function showError(err: unknown) {
@@ -65,12 +67,16 @@ export function App({ transport }: { transport: Transport }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const isTopTab = route.kind === 'connectors' || route.kind === 'activity' || route.kind === 'system';
+  const isTopTab =
+    route.kind === 'home' ||
+    route.kind === 'connectors' ||
+    route.kind === 'activity' ||
+    route.kind === 'system';
 
   useEffect(() => {
     const tg = webApp();
     if (!tg) return;
-    const onBack = () => navigate('#/');
+    const onBack = () => navigate('#/connectors');
     if (isTopTab) {
       tg.BackButton.hide();
       return;
@@ -86,26 +92,40 @@ export function App({ transport }: { transport: Transport }) {
   return (
     <div>
       {route.kind === 'connector' && (
-        <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/')} />
+        <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/connectors')} />
       )}
       {route.kind === 'add' && (
         <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />
       )}
+      {route.kind === 'connectors' && <ConnectorsScreen client={client} onNavigate={navigate} />}
       {route.kind === 'activity' && <ActivityScreen client={client} />}
       {route.kind === 'system' && <SystemScreen client={client} />}
-      {route.kind === 'connectors' && <ConnectorsScreen client={client} onNavigate={navigate} />}
+      {route.kind === 'home' && <HomeScreen client={client} onNavigate={navigate} />}
       {isTopTab && <TabBar active={route.kind} onNavigate={navigate} />}
     </div>
   );
 }
 
-function TabBar({ active, onNavigate }: { active: 'connectors' | 'activity' | 'system'; onNavigate: (hash: string) => void }) {
+function TabBar({
+  active,
+  onNavigate,
+}: {
+  active: 'home' | 'connectors' | 'activity' | 'system';
+  onNavigate: (hash: string) => void;
+}) {
   return (
     <nav class="tabbar" aria-label="Primary">
+      <button type="button" class={active === 'home' ? 'tab-btn active' : 'tab-btn'} onClick={() => onNavigate('#/')}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5 9.5V21h14V9.5" />
+        </svg>
+        <span>Home</span>
+      </button>
       <button
         type="button"
         class={active === 'connectors' ? 'tab-btn active' : 'tab-btn'}
-        onClick={() => onNavigate('#/')}
+        onClick={() => onNavigate('#/connectors')}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="2" />
@@ -141,6 +161,152 @@ function TabBar({ active, onNavigate }: { active: 'connectors' | 'activity' | 's
 }
 
 type Client = ReturnType<typeof makeClient>;
+
+function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
+  const [status, setStatus] = useState<GetStatusResponse | null>(null);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
+  const [recent, setRecent] = useState<ActivityItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([
+      client.listConnectors({}),
+      client.getStatus({}),
+      client.listActivity({ limit: 3 }),
+    ])
+      .then(([connRes, statRes, actRes]) => {
+        if (!active) return;
+        if (connRes.status === 'fulfilled') setConnectors(connRes.value.connectors);
+        if (statRes.status === 'fulfilled') setStatus(statRes.value);
+        if (actRes.status === 'fulfilled') setRecent(actRes.value.items);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  const totalTools = connectors.reduce((sum, c) => sum + c.tools.length, 0);
+  const attention = connectors.filter((c) => c.state.startsWith('waits') || Boolean(c.error));
+  const defaultModel = status?.models.find((m) => m.level === 'default')?.model ?? '';
+
+  return (
+    <div>
+      <div class="hero-card">
+        <div class="hero-top">
+          <div class="hero-id">
+            <span class="hero-mark" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <rect x="2" y="2" width="5" height="5" rx="1.5" fill="currentColor" />
+                <rect x="9" y="2" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
+                <rect x="2" y="9" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
+                <rect x="9" y="9" width="5" height="5" rx="1.5" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="hero-title">Duq</span>
+            <span class="status-pill">
+              <span class="status-dot" aria-hidden="true" />
+              Online
+            </span>
+          </div>
+          {status?.version && <span class="badge mono">v{status.version}</span>}
+        </div>
+
+        <button type="button" class="hero-brain" onClick={() => onNavigate('#/system')}>
+          <div class="row-main">
+            <span class="bento-label">Active brain</span>
+            <div class="brain-values">
+              <span class="badge mono">{status?.engine || '—'}</span>
+              {defaultModel && <span class="meta-value mono">{defaultModel}</span>}
+            </div>
+          </div>
+          <span class="chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+
+      {attention.length > 0 && (
+        <>
+          <div class="section-title">Needs attention</div>
+          <div class="section attention-card">
+            {attention.map((c) => (
+              <button
+                type="button"
+                key={c.name}
+                class="row row-button"
+                onClick={() => onNavigate(`#/connectors/${encodeURIComponent(c.name)}`)}
+              >
+                <div class="row-main">
+                  <div class="title">{c.title || c.name}</div>
+                  <div class="subtitle">{c.error || c.state}</div>
+                </div>
+                <div class="row-end">
+                  <span class={statusTone(c.state, c.error)}>
+                    <span class="status-dot" aria-hidden="true" />
+                    {c.error ? 'error' : 'action'}
+                  </span>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div class="bento-grid">
+        <button type="button" class="bento-card bento-btn" onClick={() => onNavigate('#/connectors')}>
+          <span class="bento-label">Connectors</span>
+          <span class="bento-value">{connectors.length > 0 ? `${connectors.length} active` : 'None'}</span>
+          <span class="subtitle mono">{totalTools > 0 ? `${totalTools} tools` : 'Add MCP server'}</span>
+        </button>
+        <button type="button" class="bento-card bento-btn" onClick={() => onNavigate('#/system')}>
+          <span class="bento-label">Voice</span>
+          <span class="bento-value">
+            <span class={status?.voiceEnabled ? 'status-pill' : 'status-pill status-wait'}>
+              <span class="status-dot" aria-hidden="true" />
+              {status?.voiceEnabled ? 'Enabled' : 'Off'}
+            </span>
+          </span>
+          <span class="subtitle mono">{status?.channels.join(', ') || 'telegram'}</span>
+        </button>
+      </div>
+
+      <div class="section-head">
+        <div class="section-title">Recent</div>
+        <button type="button" class="link-btn" onClick={() => onNavigate('#/activity')}>
+          See all ›
+        </button>
+      </div>
+      <div class="section">
+        {loading ? (
+          <div class="skeleton-row">
+            <div class="skeleton-line" />
+            <div class="skeleton-line short" />
+          </div>
+        ) : recent.length === 0 ? (
+          <div class="empty">No recent activity.</div>
+        ) : (
+          recent.map((item) => (
+            <button type="button" key={String(item.turn)} class="row row-button" onClick={() => onNavigate('#/activity')}>
+              <div class="row-lead">
+                <span class={statusTone(item.outcome || 'delivered', item.error)}>
+                  <span class="status-dot" aria-hidden="true" />
+                </span>
+                <div class="row-main">
+                  <div class="title clamp-1">{item.input || item.kind || 'Turn'}</div>
+                  {item.answer && <div class="subtitle clamp-1">{item.answer}</div>}
+                </div>
+              </div>
+              <span class="activity-time mono">{shortTime(item.at)}</span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
 
 function ConnectorsScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
   const [connectors, setConnectors] = useState<Connector[]>([]);

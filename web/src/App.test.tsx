@@ -166,11 +166,12 @@ describe('Mini App', () => {
 
     fireEvent.click(getByText('Remove'));
     await waitFor(() => expect(removed).toBe(1));
-    expect(window.location.hash).toBe('#/');
+    expect(window.location.hash).toBe('#/connectors');
   });
 
-  it('renders Connectors terminology on home and add screens', async () => {
+  it('renders Connectors terminology on connectors and add screens', async () => {
     setupTelegram();
+    window.location.hash = '#/connectors';
     const transport = createRouterTransport(({ service }) => {
       service(ClientService, {
         listConnectors: () => ({ connectors: [] }),
@@ -283,7 +284,7 @@ describe('Mini App', () => {
     await waitFor(() => expect(switched).toEqual(['claude']));
   });
 
-  it('navigates across Connectors, Activity, and System tabs and supports bulk tool toggles', async () => {
+  it('opens on Home dashboard, shows attention alerts, and navigates across all 4 tabs', async () => {
     const mock = setupTelegram();
     const setCalls: Array<{ connector: string; tools: string[]; state: string }> = [];
     const transport = createRouterTransport(({ service }) => {
@@ -299,6 +300,12 @@ describe('Mini App', () => {
                 { name: 'resolve', state: 'asks' },
                 { name: 'query', state: 'asks' },
               ],
+            },
+            {
+              name: 'gh',
+              title: 'GitHub',
+              place: 'https://api.github.com/mcp',
+              state: 'waits for a key',
             },
           ],
         }),
@@ -320,29 +327,34 @@ describe('Mini App', () => {
         }),
         getEngine: () => ({ current: 'claude', names: ['claude', 'native'] }),
         getStatus: () => ({
-          version: '0.3.7.0',
+          version: '0.5.0.2',
           engine: 'claude',
           engines: ['claude', 'native'],
           models: [{ level: 'default', model: 'claude-opus-4-6' }],
-          channels: ['telegram', 'voice'],
+          channels: ['telegram'],
           voiceEnabled: true,
         }),
       });
     });
 
     const { getByText } = render(<App transport={transport} />);
-    await waitFor(() => expect(getByText('2 tools')).toBeTruthy());
+    await waitFor(() => expect(getByText('Online')).toBeTruthy());
+    await waitFor(() => expect(getByText('2 active')).toBeTruthy());
+    expect(getByText('v0.5.0.2')).toBeTruthy();
+    expect(getByText('claude')).toBeTruthy();
+    expect(getByText('claude-opus-4-6')).toBeTruthy();
+    expect(getByText('2 tools')).toBeTruthy();
+    expect(getByText('Needs attention')).toBeTruthy();
+    expect(getByText('GitHub')).toBeTruthy();
+    expect(getByText('Check status')).toBeTruthy();
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
 
-    fireEvent.click(getByText('Activity'));
-    await waitFor(() => expect(getByText('Check status')).toBeTruthy());
-    expect(getByText('All systems operational.')).toBeTruthy();
+    fireEvent.click(getByText('See all ›'));
+    await waitFor(() => expect(getByText('All systems operational.')).toBeTruthy());
 
     fireEvent.click(getByText('System'));
-    await waitFor(() => expect(getByText('v0.3.7.0')).toBeTruthy());
-    expect(getByText('telegram, voice')).toBeTruthy();
+    await waitFor(() => expect(getByText('telegram')).toBeTruthy());
     expect(getByText('Enabled')).toBeTruthy();
-    expect(getByText('claude-opus-4-6')).toBeTruthy();
 
     fireEvent.click(getByText('Connectors'));
     await waitFor(() => expect(getByText('Context7')).toBeTruthy());
