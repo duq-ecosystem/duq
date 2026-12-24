@@ -689,6 +689,7 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
         <div class="row">
           <div class="row-main">
             <div class="title">{connector.title || connector.name}</div>
+            {connector.description && <div class="subtitle">{connector.description}</div>}
             <div class="subtitle mono">{connector.place}</div>
           </div>
           <span class={statusTone(state, connector.error)}>
@@ -796,6 +797,20 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
 
   const trimmed = query.trim();
   const isURL = trimmed.startsWith('https://');
+  const needle = trimmed.toLowerCase();
+  const verified = useMemo(
+    () =>
+      offers.filter(
+        (o) =>
+          o.checked &&
+          (!needle ||
+            o.name.toLowerCase().includes(needle) ||
+            o.title.toLowerCase().includes(needle) ||
+            o.description.toLowerCase().includes(needle)),
+      ),
+    [offers, needle],
+  );
+  const registry = useMemo(() => offers.filter((o) => !o.checked), [offers]);
 
   const connect = (server: string) => {
     void client
@@ -814,6 +829,34 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
       if (ok) connect(target);
     });
   };
+
+  const renderSection = (title: string, list: Offer[], isVerified: boolean) => (
+    <>
+      <div class="section-title">{title}</div>
+      <div class="section">
+        {list.map((o) => (
+          <div key={o.name} class="row">
+            <div class="row-main">
+              <div class="title">{o.title || o.name}</div>
+              {o.description && <div class="subtitle">{o.description}</div>}
+              {!o.checked && <div class="subtitle">Not checked by Duq</div>}
+            </div>
+            <div class="row-end">
+              {isVerified && <span class="badge">Verified</span>}
+              {o.needsKey && <span class="badge">Key</span>}
+              <button
+                type="button"
+                class="btn-connect"
+                onClick={() => confirmConnect(o.title || o.name, o.name)}
+              >
+                Connect
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
 
   return (
     <div>
@@ -851,37 +894,23 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
         </>
       )}
 
-      <div class="section-title">Catalog</div>
-      <div class="section">
-        {loading && offers.length === 0 ? (
+      {loading && offers.length === 0 ? (
+        <div class="section">
           <div class="skeleton-row">
             <div class="skeleton-line" />
             <div class="skeleton-line short" />
           </div>
-        ) : offers.length === 0 ? (
+        </div>
+      ) : offers.length === 0 ? (
+        <div class="section">
           <div class="empty">Nothing found.</div>
-        ) : (
-          offers.map((o) => (
-            <div key={o.name} class="row">
-              <div class="row-main">
-                <div class="title">{o.title || o.name}</div>
-                {o.description && <div class="subtitle">{o.description}</div>}
-                {!o.checked && <div class="subtitle">Not checked by Duq</div>}
-              </div>
-              <div class="row-end">
-                {o.needsKey && <span class="badge">Key</span>}
-                <button
-                  type="button"
-                  class="btn-connect"
-                  onClick={() => confirmConnect(o.title || o.name, o.name)}
-                >
-                  Connect
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+        </div>
+      ) : (
+        <>
+          {verified.length > 0 && renderSection('Verified', verified, true)}
+          {registry.length > 0 && renderSection('MCP Registry', registry, false)}
+        </>
+      )}
     </div>
   );
 }

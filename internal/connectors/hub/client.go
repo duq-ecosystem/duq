@@ -17,6 +17,7 @@ import (
 // that names its state.
 const (
 	OutcomePath = "/oauth/outcome"
+	CatalogPath = "/catalog/connectors"
 	stateField  = "state"
 )
 
@@ -77,6 +78,29 @@ func (c *Client) Await(ctx context.Context, state string, ready func()) (connect
 		return connectors.Authorization{}, fmt.Errorf("%w: the hub answered an outcome with neither a code nor an error", connectors.ErrReturn)
 	}
 	return connectors.Authorization{Code: o.Code, State: o.State, Iss: o.Iss}, nil
+}
+
+// Catalog fetches the curated list of verified MCP connectors from the hub.
+func (c *Client) Catalog(ctx context.Context) ([]connectors.Connector, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+CatalogPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close() //nolint:errcheck // best-effort close after reading catalog
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the hub catalog answered %s", resp.Status)
+	}
+	var payload struct {
+		Connectors []connectors.Connector `json:"connectors"`
+	}
+	if err := json.NewDecoder(connectors.Bounded(resp.Body, c.limit)).Decode(&payload); err != nil {
+		return nil, err
+	}
+	return payload.Connectors, nil
 }
 
 // failed returns the error of a wait that failed with err: ctx's error when ctx ended, and otherwise a failure of the

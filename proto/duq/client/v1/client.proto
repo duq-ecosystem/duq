@@ -34,6 +34,7 @@ message Connector {
   string error = 6;
   repeated Tool tools = 7;
   repeated LeftTool left = 8;
+  string description = 9;
 }
 
 message Tool {

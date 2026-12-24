@@ -111,6 +111,7 @@ type Connector struct {
 	Error         string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
 	Tools         []*Tool                `protobuf:"bytes,7,rep,name=tools,proto3" json:"tools,omitempty"`
 	Left          []*LeftTool            `protobuf:"bytes,8,rep,name=left,proto3" json:"left,omitempty"`
+	Description   string                 `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,6 +200,13 @@ func (x *Connector) GetLeft() []*LeftTool {
 		return x.Left
 	}
 	return nil
+}
+
+func (x *Connector) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 type Tool struct {
@@ -1546,7 +1554,7 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x16ListConnectorsResponse\x128\n" +
 	"\n" +
 	"connectors\x18\x01 \x03(\v2\x18.duq.client.v1.ConnectorR\n" +
-	"connectors\"\xe3\x01\n" +
+	"connectors\"\x85\x02\n" +
 	"\tConnector\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -1555,7 +1563,8 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x04asks\x18\x05 \x01(\tR\x04asks\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12)\n" +
 	"\x05tools\x18\a \x03(\v2\x13.duq.client.v1.ToolR\x05tools\x12+\n" +
-	"\x04left\x18\b \x03(\v2\x17.duq.client.v1.LeftToolR\x04left\"0\n" +
+	"\x04left\x18\b \x03(\v2\x17.duq.client.v1.LeftToolR\x04left\x12 \n" +
+	"\vdescription\x18\t \x01(\tR\vdescription\"0\n" +
 	"\x04Tool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\"0\n" +

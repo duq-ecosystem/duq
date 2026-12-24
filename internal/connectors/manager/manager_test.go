@@ -358,7 +358,7 @@ func TestAServerOfTheRegistryThatNeedsAKeyWaitsForIt(t *testing.T) {
 	}
 	c, err := f.store.Get(t.Context(), "docs")
 	want := connectors.Connector{
-		ID: c.ID, Name: "docs", Title: "Title of io.example/docs", URL: "https://docs.example/mcp", Transport: connectors.StreamableHTTP,
+		ID: c.ID, Name: "docs", Title: "Title of io.example/docs", Description: "About io.example/docs", URL: "https://docs.example/mcp", Transport: connectors.StreamableHTTP,
 		Headers: []connectors.Header{token},
 	}
 	if err != nil || !reflect.DeepEqual(c, want) {

@@ -209,9 +209,10 @@ describe('Mini App', () => {
 
     const { getByText, getAllByText, queryAllByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Example Docs')).toBeTruthy());
-    expect(getByText('Catalog')).toBeTruthy();
+    expect(getAllByText('Verified').length).toBeGreaterThanOrEqual(2);
+    expect(getByText('MCP Registry')).toBeTruthy();
     expect(queryAllByText('Not checked by Duq')).toHaveLength(1);
-    expect(getByText('Context7').closest('.section')).toBe(getByText('Example Docs').closest('.section'));
+    expect(getByText('Context7').closest('.section')).not.toBe(getByText('Example Docs').closest('.section'));
 
     mock.pushConfirm(false, true);
     const connectBtns = getAllByText('Connect');

@@ -41,9 +41,10 @@ type Package struct {
 type Connector struct {
 	// ID is the identity the store gave the connector when it kept it, and gives to no other, one kept later under
 	// the same name included; empty for a connector that is not kept. A fact of the store alone, never read from JSON.
-	ID    string `json:"-"`
-	Name  string `json:"name"`
-	Title string `json:"title"`
+	ID          string `json:"-"`
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
 	// URL is the server's address, or empty for a server published as a package.
 	URL string `json:"url"`
 	// Transport is StreamableHTTP or SSE, or Stdio for a server published as a package.
