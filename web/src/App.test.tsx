@@ -188,9 +188,10 @@ describe('Mini App', () => {
     await waitFor(() => expect(getByPlaceholderText('Search connectors')).toBeTruthy());
   });
 
-  it('labels unshipped catalogue servers', async () => {
-    setupTelegram();
+  it('labels unshipped catalogue servers, separates sections, and confirms before connecting', async () => {
+    const mock = setupTelegram();
     window.location.hash = '#/add';
+    const connected: string[] = [];
     const transport = createRouterTransport(({ service }) => {
       service(ClientService, {
         searchConnectors: () => ({
@@ -199,12 +200,27 @@ describe('Mini App', () => {
             { name: 'io.example/docs', title: 'Example Docs', description: 'External', checked: false },
           ],
         }),
+        connect: (req) => {
+          connected.push(req.server);
+          return { outcome: { connector: { name: req.server }, state: 'connected' } };
+        },
       });
     });
 
-    const { getByText, queryAllByText } = render(<App transport={transport} />);
+    const { getByText, getAllByText, queryAllByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Example Docs')).toBeTruthy());
+    expect(getByText('Featured')).toBeTruthy();
+    expect(getByText('MCP Registry')).toBeTruthy();
     expect(queryAllByText('Not checked by Duq')).toHaveLength(1);
+    expect(getByText('Context7').closest('.section')).not.toBe(getByText('Example Docs').closest('.section'));
+
+    mock.pushConfirm(false, true);
+    const connectBtns = getAllByText('Connect');
+    fireEvent.click(connectBtns[0]);
+    expect(connected).toEqual([]);
+
+    fireEvent.click(connectBtns[0]);
+    await waitFor(() => expect(connected).toEqual(['context7']));
   });
 
   it('sends key via GiveKey and empties the field', async () => {
