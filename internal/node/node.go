@@ -41,6 +41,8 @@ type Node struct {
 	SwitchEngine func(ctx context.Context, engine string) error
 	// TellReady tells the service manager the node runs under that the node is ready.
 	TellReady func(ctx context.Context) error
+	// Voice configures native device audio and wake-word streaming when non-nil.
+	Voice *Voice
 }
 
 // service is what the node answers and does at the core's request, for as long as the node runs.
@@ -72,10 +74,16 @@ func (s *service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nod
 	return &nodev1.AcceptedResponse{}, nil
 }
 
-// Info answers with the node's name and build revision.
+// Info answers with the node's name, build revision, and audio capabilities.
 func (s *service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	s.node.Log.Info("info request", "request_id", r.GetRequestId())
-	return &nodev1.InfoResponse{Name: s.node.Name.String(), Version: s.node.Revision}, nil
+	resp := &nodev1.InfoResponse{Name: s.node.Name.String(), Version: s.node.Revision}
+	if s.node.Voice != nil {
+		resp.AudioIn = true
+		resp.AudioOut = true
+		resp.WakeWord = s.node.Voice.Wake != nil
+	}
+	return resp, nil
 }
 
 // SwitchEngine switches the engine of the node's installation for as long as the node runs, whatever becomes of the
@@ -102,12 +110,24 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 	served := &service{node: n, switchEngine: func(engine string) error { return n.SwitchEngine(ctx, engine) }, stop: stop}
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
 	nodev1.RegisterNodeServiceServer(server, served)
+	if n.Voice != nil {
+		vs := newVoiceSession(n.Name.String(), n.Voice)
+		go func() {
+			if err := vs.run(ctx, conn); err != nil {
+				stop(err)
+			}
+		}()
+	}
 	cfg := grpcbackoff.DefaultConfig
 	pauses := &backoff.ExponentialBackOff{
 		InitialInterval: cfg.BaseDelay, RandomizationFactor: cfg.Jitter, Multiplier: cfg.Multiplier, MaxInterval: cfg.MaxDelay,
 	}
 	_, err := backoff.Retry(ctx, func() (bool, error) {
 		started, err := server.Serve(ctx, grpc.WaitForReady(true))
+		if status.Code(err) == codes.Unimplemented && n.Voice != nil {
+			<-ctx.Done()
+			return started, ctx.Err()
+		}
 		if status.Code(err) == codes.Unauthenticated {
 			return started, backoff.Permanent(ErrRefused)
 		}

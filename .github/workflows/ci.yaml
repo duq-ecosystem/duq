@@ -532,7 +532,7 @@ jobs:
               go tool protoc-gen-go --version
               go tool -modfile=tools/deps/go.mod golangci-lint run ;;
             unit) go test -race -exec /bin/true -coverpkg=./... $(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
-            image) GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/... ;;
+            image) GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq && GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node ;;
             integration)
               go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
               go build -race -buildvcs=false -o "$RUNNER_TEMP/" ./cmd/duq ./cmd/duq-node ;;

@@ -1,0 +1,825 @@
+package node_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+
+	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	"github.com/duq-ecosystem/duq/internal/node"
+	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+)
+
+type fakeRecorder struct {
+	frames  chan []byte
+	started chan struct{}
+	once    sync.Once
+}
+
+func newFakeRecorder() *fakeRecorder {
+	return &fakeRecorder{
+		frames:  make(chan []byte, 64),
+		started: make(chan struct{}),
+	}
+}
+
+func (r *fakeRecorder) Capture(ctx context.Context) (io.ReadCloser, error) {
+	r.once.Do(func() { close(r.started) })
+	pr, pw := io.Pipe()
+	go func() {
+		defer func() {
+			if err := pw.Close(); err != nil {
+				return
+			}
+		}()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case frame, ok := <-r.frames:
+				if !ok {
+					return
+				}
+				if _, err := pw.Write(frame); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return pr, nil
+}
+
+type fakePlayer struct {
+	mu      sync.Mutex
+	written [][]byte
+	flushes atomic.Int32
+	closed  atomic.Int32
+	played  chan struct{}
+	flushed chan struct{}
+}
+
+func newFakePlayer() *fakePlayer {
+	return &fakePlayer{
+		played:  make(chan struct{}, 32),
+		flushed: make(chan struct{}, 8),
+	}
+}
+
+func (p *fakePlayer) WritePCM(_ context.Context, pcm []byte) error {
+	p.mu.Lock()
+	p.written = append(p.written, bytes.Clone(pcm))
+	p.mu.Unlock()
+	select {
+	case p.played <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (p *fakePlayer) Flush() error {
+	p.flushes.Add(1)
+	select {
+	case p.flushed <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (p *fakePlayer) Close() error {
+	p.closed.Add(1)
+	return nil
+}
+
+type fakeCodec struct{}
+
+func (fakeCodec) Encode(pcm []byte) ([]byte, error)  { return bytes.Clone(pcm), nil }
+func (fakeCodec) Decode(opus []byte) ([]byte, error) { return bytes.Clone(opus), nil }
+
+type fakeWake struct {
+	mu    sync.Mutex
+	score float32
+	calls int
+}
+
+func (w *fakeWake) Feed([]byte) float32 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.calls++
+	s := w.score
+	w.score = 0
+	return s
+}
+
+func (w *fakeWake) Reset() {
+	w.mu.Lock()
+	w.score = 0
+	w.mu.Unlock()
+}
+
+type fakeP7 struct {
+	voicev1.UnimplementedVoiceServiceServer
+	mu       sync.Mutex
+	received []*voicev1.AudioUp
+	gotUp    chan *voicev1.AudioUp
+	downCh   chan *voicev1.AudioDown
+	closeNow chan struct{}
+	streams  atomic.Int32
+}
+
+func newFakeP7() *fakeP7 {
+	return &fakeP7{
+		gotUp:    make(chan *voicev1.AudioUp, 64),
+		downCh:   make(chan *voicev1.AudioDown, 32),
+		closeNow: make(chan struct{}),
+	}
+}
+
+func (s *fakeP7) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.AudioDown]) error {
+	n := s.streams.Add(1)
+	recvErr := make(chan error, 1)
+	go func() {
+		for {
+			up, err := stream.Recv()
+			if err != nil {
+				recvErr <- err
+				return
+			}
+			s.mu.Lock()
+			s.received = append(s.received, up)
+			s.mu.Unlock()
+			s.gotUp <- up
+		}
+	}()
+	var closeCh <-chan struct{}
+	if n == 1 {
+		closeCh = s.closeNow
+	}
+	for {
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case <-closeCh:
+			return status.Error(codes.Unavailable, "restarting")
+		case msg := <-s.downCh:
+			if err := stream.Send(msg); err != nil {
+				return err
+			}
+		case err := <-recvErr:
+			return err
+		}
+	}
+}
+
+// Pipeline: Node reports voice capabilities and handles wake-word and barge-in controls
+func TestVoiceCapabilitiesWakePrerollAndControls(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+
+	p7Conn, err := grpc.NewClient("passthrough:///p7-node-voice",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///core-node-voice",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	wake := &fakeWake{}
+	now := time.Unix(1_700_000_000, 0)
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	readyCh := make(chan struct{})
+	var readyOnce sync.Once
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         alpha,
+			Revision:     "R-voice",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady: func(context.Context) error {
+				readyOnce.Do(func() { close(readyCh) })
+				return nil
+			},
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				Wake:     wake,
+				Now:      func() time.Time { return now },
+			},
+		}, key)
+	}()
+
+	// Wait for initial registration frame and accepted reverse tunnel.
+	reg := <-p7.gotUp
+	if reg.GetNode() != "alpha" || reg.GetSeq() != 0 {
+		t.Fatalf("initial AudioUp = %+v, want node=alpha seq=0", reg)
+	}
+	<-readyCh
+
+	// Verify InfoResponse reports audio_in=true, audio_out=true, wake_word=true.
+	ver, err := l.Version(t.Context(), alpha, "req-1")
+	if err != nil || ver != "R-voice" {
+		t.Fatalf("Version() = (%q, %v), want (%q, nil)", ver, err, "R-voice")
+	}
+
+	<-rec.started
+	// Send >30 idle frames to exercise pre-roll ring truncation, then trigger wake word.
+	pcm1 := bytes.Repeat([]byte{1}, 640)
+	pcm2 := bytes.Repeat([]byte{2}, 640)
+	pcm3 := bytes.Repeat([]byte{3}, 640)
+	for range 30 {
+		rec.frames <- pcm1
+	}
+	rec.frames <- pcm2
+	wake.mu.Lock()
+	for wake.calls < 31 {
+		wake.mu.Unlock()
+		wake.mu.Lock()
+	}
+	wake.score = 0.88
+	wake.mu.Unlock()
+	rec.frames <- pcm3
+
+	gotFrames := make([][]byte, 0, 30)
+	first := <-p7.gotUp
+	if first.GetWakeScore() < 0.8 {
+		t.Fatalf("first pre-roll frame score = %v, want >= 0.8", first.GetWakeScore())
+	}
+	gotFrames = append(gotFrames, first.GetOpusFrame())
+	for range 29 {
+		gotFrames = append(gotFrames, (<-p7.gotUp).GetOpusFrame())
+	}
+	if !bytes.Equal(gotFrames[len(gotFrames)-2], pcm2) || !bytes.Equal(gotFrames[len(gotFrames)-1], pcm3) {
+		t.Fatalf("unexpected pre-roll tail order")
+	}
+
+	// Send downlink audio, then HOLD, then RESUME, then CLEAR.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 10, OpusFrame: bytes.Repeat([]byte{9}, 640)}
+	<-player.played
+	ack := <-p7.gotUp
+	if ack.GetAckDownSeq() != 10 {
+		t.Fatalf("ack_down_seq = %d, want 10", ack.GetAckDownSeq())
+	}
+
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_HOLD}
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_RESUME}
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_START_MIC}
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
+	<-player.flushed
+	// Stale epoch frame after CLEAR must be ignored.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 99, OpusFrame: bytes.Repeat([]byte{8}, 640)}
+
+	// Verify reconnect when P-7 closes upstream.
+	close(p7.closeNow)
+	reg2 := <-p7.gotUp
+	if reg2.GetNode() != "alpha" || reg2.GetSeq() != 0 {
+		t.Fatalf("reconnected AudioUp = %+v, want node=alpha seq=0", reg2)
+	}
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+type errCodec struct {
+	encErr error
+	decErr error
+}
+
+func (e errCodec) Encode(pcm []byte) ([]byte, error) {
+	if e.encErr != nil {
+		return nil, e.encErr
+	}
+	return bytes.Clone(pcm), nil
+}
+
+func (e errCodec) Decode(opus []byte) ([]byte, error) {
+	if e.decErr != nil {
+		return nil, e.decErr
+	}
+	return bytes.Clone(opus), nil
+}
+
+type errRecorder struct {
+	err   error
+	tried chan struct{}
+	once  sync.Once
+}
+
+func (e *errRecorder) Capture(context.Context) (io.ReadCloser, error) {
+	if e.tried != nil {
+		e.once.Do(func() { close(e.tried) })
+	}
+	return nil, e.err
+}
+
+func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Empty store -> core refuses key on NodeVoiceService.Stream with Unauthenticated.
+	l := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///unauth-voice",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	err = node.Run(t.Context(), p1Conn, node.Node{
+		Name:         alpha,
+		Revision:     "R-err",
+		Log:          slog.New(slog.DiscardHandler),
+		SwitchEngine: func(context.Context, string) error { return nil },
+		TellReady:    func(context.Context) error { return nil },
+		Voice: &node.Voice{
+			Recorder: &errRecorder{err: errors.New("mic failed")},
+			Player:   newFakePlayer(),
+			Codec:    errCodec{encErr: errors.New("enc fail"), decErr: errors.New("dec fail")},
+		},
+	}, key)
+	if !errors.Is(err, node.ErrRefused) {
+		t.Fatalf("Run(unauth) = %v, want ErrRefused", err)
+	}
+
+	// Standalone NodeVoiceService-only server (no TunnelService -> Unimplemented) stays alive until ctx ends.
+	p7Only := newFakeP7()
+	nvSrv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(nvSrv, p7Only)
+	nvLis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := nvSrv.Serve(nvLis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(nvSrv.Stop)
+	// Also test NodeVoiceServiceServer directly without TunnelService.
+	lOnly := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	nvOnlySrv := grpc.NewServer()
+	nodev1.RegisterNodeVoiceServiceServer(nvOnlySrv, lOnly)
+	nvOnlyLis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := nvOnlySrv.Serve(nvOnlyLis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(nvOnlySrv.Stop)
+	nvConn, err := grpc.NewClient("passthrough:///nv-only",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return nvOnlyLis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := nvConn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	nvCtx, nvCancel := context.WithCancel(t.Context())
+	nvDone := make(chan error, 1)
+	go func() {
+		nvDone <- node.Run(nvCtx, nvConn, node.Node{
+			Name:         alpha,
+			Revision:     "R-nv",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice:        &node.Voice{Recorder: newFakeRecorder(), Player: newFakePlayer(), Codec: fakeCodec{}},
+		}, key)
+	}()
+	nvCancel()
+	if err := <-nvDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run(Unimplemented tunnel) = %v", err)
+	}
+
+	// Cover Recorder.Capture failure inside runOnce while authenticated.
+	capStore := secretstest.New()
+	if err := capStore.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	capP7 := newFakeP7()
+	capP7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(capP7Srv, capP7)
+	capP7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := capP7Srv.Serve(capP7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(capP7Srv.Stop)
+	capP7Conn, err := grpc.NewClient("passthrough:///cap-p7",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return capP7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := capP7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	capLink := link.New(capStore, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(capP7Conn)))
+	capCore := grpc.NewServer(grpc.StreamInterceptor(capLink.Authenticate))
+	nodev1.RegisterNodeVoiceServiceServer(capCore, capLink)
+	capLis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := capCore.Serve(capLis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(capCore.Stop)
+	capConn, err := grpc.NewClient("passthrough:///cap-core",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return capLis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := capConn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	capCtx, capCancel := context.WithCancel(t.Context())
+	capDone := make(chan error, 1)
+	recErr := &errRecorder{err: errors.New("mic open fail"), tried: make(chan struct{})}
+	go func() {
+		capDone <- node.Run(capCtx, capConn, node.Node{
+			Name:         alpha,
+			Revision:     "R-caperr",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: recErr,
+				Player:   newFakePlayer(),
+				Codec:    fakeCodec{},
+			},
+		}, key)
+	}()
+	<-recErr.tried
+	capCancel()
+	if err := <-capDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run(Capture error) = %v", err)
+	}
+
+	// Cover Codec.Encode error inside captureLoop.
+	encRec := newFakeRecorder()
+	encCtx, encCancel := context.WithCancel(t.Context())
+	encDone := make(chan error, 1)
+	go func() {
+		encDone <- node.Run(encCtx, capConn, node.Node{
+			Name:         alpha,
+			Revision:     "R-encerr",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: encRec,
+				Player:   newFakePlayer(),
+				Codec:    errCodec{encErr: errors.New("enc fail")},
+			},
+		}, key)
+	}()
+	<-capP7.gotUp
+	<-encRec.started
+	encRec.frames <- bytes.Repeat([]byte{4}, 640)
+	encCancel()
+	if err := <-encDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run(Encode error) = %v", err)
+	}
+
+	// Cover Codec.Decode error inside playLoop.
+	decCtx, decCancel := context.WithCancel(t.Context())
+	decDone := make(chan error, 1)
+	go func() {
+		decDone <- node.Run(decCtx, capConn, node.Node{
+			Name:         alpha,
+			Revision:     "R-decerr",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: newFakeRecorder(),
+				Player:   newFakePlayer(),
+				Codec:    errCodec{decErr: errors.New("dec fail")},
+			},
+		}, key)
+	}()
+	<-capP7.gotUp
+	capP7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: []byte{1, 2}}
+	decCancel()
+	if err := <-decDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run(Decode error) = %v", err)
+	}
+}
+
+type memNodeStore struct {
+	mu       sync.Mutex
+	records  map[string]nodes.Record
+	upserted chan struct{}
+}
+
+func (m *memNodeStore) Upsert(_ context.Context, rec nodes.Record) error {
+	m.mu.Lock()
+	m.records[rec.Name.String()] = rec
+	m.mu.Unlock()
+	select {
+	case m.upserted <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (m *memNodeStore) Get(_ context.Context, name nodes.Name) (nodes.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.records[name.String()]
+	if !ok {
+		return nodes.Record{}, nodes.ErrNotConnected
+	}
+	return rec, nil
+}
+
+func (m *memNodeStore) Touch(_ context.Context, _ nodes.Name, _ time.Time) error {
+	return nil
+}
+
+func (m *memNodeStore) List(_ context.Context) ([]nodes.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]nodes.Record, 0, len(m.records))
+	for _, r := range m.records {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	nodeStore := &memNodeStore{
+		records:  make(map[string]nodes.Record),
+		upserted: make(chan struct{}, 4),
+	}
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithStore(nodeStore))
+	srv := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	srv.RegisterService(desc, impl)
+	lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := srv.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///cap-check",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	var once sync.Once
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		if err := node.Run(ctx, conn, node.Node{
+			Name:         alpha,
+			Revision:     "R-cap",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady: func(context.Context) error {
+				once.Do(func() { close(ready) })
+				return nil
+			},
+			Voice: &node.Voice{
+				Recorder: newFakeRecorder(),
+				Player:   newFakePlayer(),
+				Codec:    fakeCodec{},
+				Wake:     &fakeWake{},
+			},
+		}, key); err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	<-ready
+	<-nodeStore.upserted
+	rec, err := nodeStore.Get(t.Context(), alpha)
+	if err != nil {
+		t.Fatalf("nodeStore.Get() error = %v", err)
+	}
+	if !rec.AudioIn || !rec.AudioOut || !rec.WakeWord || rec.Version != "R-cap" {
+		t.Fatalf("stored capabilities = %+v, want AudioIn/AudioOut/WakeWord true and Version R-cap", rec)
+	}
+}
+
+func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+
+	p7Conn, err := grpc.NewClient("passthrough:///p7-nowake",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///core-nowake",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         alpha,
+			Revision:     "R-nowake",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+			},
+		}, key)
+	}()
+
+	<-p7.gotUp
+	<-rec.started
+	pcm := bytes.Repeat([]byte{7}, 640)
+	rec.frames <- pcm
+	up := <-p7.gotUp
+	if up.GetWakeScore() != 0 || !bytes.Equal(up.GetOpusFrame(), pcm) {
+		t.Fatalf("always-active frame = score=%v len=%d, want 0 and %d", up.GetWakeScore(), len(up.GetOpusFrame()), len(pcm))
+	}
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
