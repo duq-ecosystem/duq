@@ -6,11 +6,7 @@ Duq answers in every channel its owner has added, each through the one intake, t
 ## Requirements
 
 ### Requirement: The core runs every added channel
-
-A registered channel SHALL be added when the store of secrets keeps its credential under `channel/<name>` and the
-owner has an account in it. The core SHALL build every added channel through its adapter, have its platform accept
-its credential, and run all of them. The default channel SHALL be one of them, built and refused as before this
-change.
+A registered messenger channel SHALL be added when the store of secrets keeps its credential under `channel/<name>` and the owner has an account in it. The core SHALL build every added messenger channel through its adapter, have its platform accept its credential, and run all of them. When `DUQ_VOICE_ADDR` is configured, `cmd/duq` SHALL also wire the built-in `node` channel (`internal/channel/node`) directly without requiring a secret in `secrets` or a row in `channel_accounts`.
 
 #### Scenario: The owner talks to Duq as before
 - **GIVEN** the production installation, where `telegram` alone is added
@@ -28,6 +24,11 @@ change.
 - **GIVEN** the same adapters, the credentials of `one` and `two` kept, and an owner with an account in `one` alone
 - **WHEN** the core starts
 - **THEN** it receives from `one` alone
+
+#### Scenario: Pipeline: Node channel runs without channel_accounts or secrets
+- **GIVEN** `internal/channel/node` wired into `agent.Parts.Channels`
+- **WHEN** `Enqueue` submits a task for node `laptop`
+- **THEN** `intake` resolves the sender directly to the owner without querying `channel_accounts` and appends `input.received` with `channel: "node"` and `node: "laptop"`
 
 ### Requirement: An added channel that does not start stops the core
 

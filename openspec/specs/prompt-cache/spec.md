@@ -8,9 +8,7 @@ price, and the journal records how many input tokens each call read from that ca
 ## Requirements
 
 ### Requirement: A call begins with the whole request of the call before it
-Between two compactions, the request of every model call of the conversation SHALL begin with the system text, the
-summary and the messages of the call before it, unchanged and in the same order, and SHALL add after them only what
-the conversation gained since: the model's answer or the turn's failure, then the next input.
+Between compactions without concurrent `kind="talk"` interleaving, every model call SHALL begin with the same system text, summary, and prior messages in order, adding only new outcomes and inputs. Whenever a `Cheap` or `kind="talk"` turn commits, `s.talkGen` SHALL increment and `s.session` SHALL clear; a `Default` reply updates `s.session` only when `t.talkGenAtStart == s.talkGen`.
 
 #### Scenario: Pipeline: the next turn's context continues the previous one
 - **GIVEN** a journal with two answered turns and the input of a third
@@ -30,6 +28,11 @@ the conversation gained since: the model's answer or the turn's failure, then th
 - **THEN** every message of the first request but its last is the same, by role and by content, as the message at the
   same place of the second, and the last message of the first is the beginning of the message at its place of the
   second
+
+#### Scenario: Pipeline: Talk turn invalidates stale Default engine session
+- **GIVEN** a `Default` turn started at `talkGen == 0` while a `kind="talk"` turn commits (`talkGen == 1`)
+- **WHEN** the `Default` turn finishes with session `s-stale`
+- **THEN** `s.session` remains empty so the next `Default` call rebuilds from the updated chronological context
 
 ### Requirement: A summarising call begins with the context it summarises
 The request of a summarising call SHALL begin with the system text, the summary and the messages of the turns it

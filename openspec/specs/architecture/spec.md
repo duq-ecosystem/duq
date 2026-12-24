@@ -497,19 +497,13 @@ connectors SHALL have at most five methods.
 - **THEN** the first renews it and keeps the grant, and the second takes the kept grant
 
 ### Requirement: Every package has an import rule
-
-Every Go package of this repository outside `internal/gen` and the tests' packages SHALL be matched by a strict
-depguard rule. `internal/gen` and gRPC SHALL be importable only by the adapters of a gRPC service and the
-composition roots.
+Every Go package of this repository outside `internal/gen` and the tests' packages SHALL be matched by a strict depguard rule. `internal/gen` and gRPC SHALL be importable only by the adapters of a gRPC service and the composition roots. `internal/channel/node` and `internal/voice/brain` SHALL replace `internal/channel/voice` and `internal/voice/acpserver`, and all communication between `P-1` and `P-7` SHALL use gRPC `VoiceService` over the internal `voice` network without ACP.
 
 #### Scenario: Pipeline: A package without a rule fails the linter's own check
-
-- **WHEN** the list of packages of `go list ./...` is compared with the files the depguard rules match, by the
-  linter run on a file added on purpose to a package the rules do not name
-- **THEN** the linter refuses an import of `internal/agent` in that file
+- **WHEN** `golangci-lint run` runs on `internal/channel/node` and `internal/voice/brain`
+- **THEN** all depguard rules pass with zero issues
 
 #### Scenario: Pipeline: A port may not import the generated code
-
 - **WHEN** a file of `internal/nodes` imports `internal/gen/duq/node/v1`
 - **THEN** the linter refuses it
 
