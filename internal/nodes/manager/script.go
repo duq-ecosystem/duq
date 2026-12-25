@@ -47,6 +47,7 @@ const installScriptTemplate = `#!/bin/sh
 	if [ "$IS_ROOT" = "0" ] && command -v pw-cli >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libopus\.so\.0'; then
 		mkdir -p "$DATA_DIR" "${HOME}/.config/pipewire/pipewire.conf.d"
 		curl --noproxy '*' -fsSL "${ORIGIN}/node-install/${TOKEN}/voice-assets.tar.gz" | tar -xzf - -C "$DATA_DIR"
+		rm -f "${HOME}/.config/pipewire/pipewire.conf.d/duq-echo-cancel.conf"
 		cat > "${HOME}/.config/pipewire/pipewire.conf.d/duq-echo-cancel.conf" <<'PWEOF'
 context.modules = [
     {   name = libpipewire-module-echo-cancel
