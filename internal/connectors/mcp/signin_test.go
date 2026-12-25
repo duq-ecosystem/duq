@@ -189,6 +189,39 @@ func TestPipelineAServerThatRegistersNoClientOffersNoSignIn(t *testing.T) {
 	}
 }
 
+func TestPipelineAServerWhoseMetadataOffersNoRegistrationOffersNoSignIn(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.Handle("server.test/mcp", auth.RequireBearerToken(
+		func(context.Context, string, *http.Request) (*auth.TokenInfo, error) {
+			return nil, auth.ErrInvalidToken
+		},
+		&auth.RequireBearerTokenOptions{ResourceMetadataURL: "https://server.test/.well-known/oauth-protected-resource/mcp"},
+	)(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return newServer() }, nil)))
+	mux.Handle("server.test/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(
+		&oauthex.ProtectedResourceMetadata{Resource: "https://server.test/mcp", AuthorizationServers: []string{"https://auth.test"}}))
+	mux.HandleFunc("auth.test/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, oauthex.AuthServerMeta{ //nolint:gosec // G101: the addresses of a test's authorization server, not a credential.
+			Issuer: "https://auth.test", AuthorizationEndpoint: "https://auth.test/authorize",
+			TokenEndpoint: "https://auth.test/token", ResponseTypesSupported: []string{"code"},
+			CodeChallengeMethodsSupported: []string{"S256"},
+		})
+	})
+	reached := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
+
+	_, failed, err := reached.SignIn(t.Context(), connectors.Server{
+		URL: "https://server.test/mcp", Transport: connectors.StreamableHTTP,
+		OAuth: &connectors.OAuth{Client: client, Grants: &connectorstest.Grants{}},
+	}, func(context.Context, string, string) (connectors.Authorization, error) {
+		t.Error("SignIn() asked the fetch; want no link")
+		return connectors.Authorization{}, nil
+	})
+
+	if err != nil || !failed.Occurred() || !errors.Is(failed.Cause, connectors.ErrNoSignIn) {
+		t.Errorf("SignIn() = %+v, %v; want a failure whose cause is %v, nil", failed, err, connectors.ErrNoSignIn)
+	}
+}
+
 func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}
