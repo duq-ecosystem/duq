@@ -120,10 +120,14 @@ func (m *Manager) Start(ctx context.Context) error {
 }
 
 // Search returns the shipped servers not connected yet, then, for a non-empty query, the servers of the registry
-// whose name has it, and any warning if the registry did not answer.
+// whose name has it, and the warnings of a list and of a registry that did not answer.
 func (m *Manager) Search(ctx context.Context, query string) ([]connectors.Offer, string, error) {
 	var offers []connectors.Offer
-	curated := m.catalogue.curated(ctx)
+	var warnings []string
+	curated, err := m.catalogue.curated(ctx)
+	if err != nil {
+		warnings = append(warnings, "The catalogue did not answer: "+err.Error())
+	}
 	for _, f := range curated {
 		_, err := m.store.Get(ctx, f.Name)
 		switch {
@@ -144,13 +148,14 @@ func (m *Manager) Search(ctx context.Context, query string) ([]connectors.Offer,
 			return nil, "", err
 		}
 	}
-	var warning string
 	if query != "" || len(curated) == 0 {
-		reg, w := m.catalogue.search(ctx, query)
+		reg, warning := m.catalogue.search(ctx, query)
 		offers = append(offers, reg...)
-		warning = w
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
 	}
-	return offers, warning, nil
+	return offers, strings.Join(warnings, "\n"), nil
 }
 
 // asked returns the headers the owner must fill: the required ones whose declared value is empty or has a

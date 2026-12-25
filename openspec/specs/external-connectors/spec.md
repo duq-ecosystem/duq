@@ -992,6 +992,20 @@ replaced. Both are of the identity given, and `ErrNotFound` for one that is not 
 - **WHEN** the tools `y` and `z` of `b` are set to `off`
 - **THEN** `List` gives `b` the decisions `x` `free`, `y` `off` and `z` `off`, and `a` none
 
+### Requirement: The catalogue is the hub's at that moment
+
+The catalogue SHALL be read from the project's hub at every search and connection, and nothing of it SHALL be kept. A
+hub that fails SHALL be the line `The catalogue did not answer: <cause>` of a search, and a server named by its name
+SHALL then not be connected: `<name> did not connect: the catalogue did not answer: <cause>`. A server given by its
+address SHALL be connected without the hub.
+
+#### Scenario: Pipeline: The catalogue is of the hub at that moment
+- **GIVEN** a server the hub's catalogue has
+- **WHEN** it is searched for, is removed from the hub and is searched for again
+- **THEN** the first search has it and the second does not
+- **AND** when the hub then fails, a search has the line `The catalogue did not answer: <cause>`, the connection by the
+  name is refused with that cause, and a connection link still connects its server
+
 ### Requirement: A server the project did not check is marked
 
 A server SHALL be checked when it is one of the shipped list, by its name there, and a package in the version of the

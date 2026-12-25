@@ -7,13 +7,9 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
-
-const catalogTTL = 5 * time.Minute
 
 // Featured is a server shipped with Duq, told first.
 type Featured struct {
@@ -28,49 +24,35 @@ type catalogue struct {
 	fetch    func(ctx context.Context) ([]connectors.Connector, error)
 	// kept is the store of the connectors, read for a name a kept connector has.
 	kept connectors.Store
-
-	mu        sync.Mutex
-	cached    []Featured
-	fetchedAt time.Time
 }
 
-func (c *catalogue) curated(ctx context.Context) []Featured {
-	if len(c.featured) > 0 {
-		return c.featured
-	}
-	if c.fetch == nil {
-		return nil
-	}
-	c.mu.Lock()
-	cached, fresh := c.cached, time.Since(c.fetchedAt) < catalogTTL
-	c.mu.Unlock()
-	if fresh {
-		return cached
+// curated returns the curated list as it is at that moment, or why it was not read.
+func (c *catalogue) curated(ctx context.Context) ([]Featured, error) {
+	if len(c.featured) > 0 || c.fetch == nil {
+		return c.featured, nil
 	}
 	list, err := c.fetch(ctx)
 	if err != nil {
-		return cached
+		return nil, err
 	}
 	out := make([]Featured, 0, len(list))
 	for _, conn := range list {
 		out = append(out, Featured{Connector: conn, Description: conn.Description})
 	}
-	c.mu.Lock()
-	c.cached = out
-	c.fetchedAt = time.Now()
-	c.mu.Unlock()
-	return out
+	return out, nil
 }
 
-// shipped reports whether the curated list has a server of the name.
-func (c *catalogue) shipped(ctx context.Context, name string) bool {
-	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool { return f.Name == name })
+// has reports whether the curated list has a server of the name.
+func has(curated []Featured, name string) bool {
+	return slices.ContainsFunc(curated, func(f Featured) bool { return f.Name == name })
 }
 
 // checked reports whether the connector is one of the curated list: it has the name of one, which no other server is
-// given, and of a package its very version, since another version is a program nobody checked.
+// given, and of a package its very version, since another version is a program nobody checked. Of a list that was not
+// read it is none.
 func (c *catalogue) checked(ctx context.Context, conn connectors.Connector) bool {
-	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool {
+	curated, err := c.curated(ctx)
+	return err == nil && slices.ContainsFunc(curated, func(f Featured) bool {
 		return f.Name == conn.Name && (conn.Package == nil || f.Package != nil && f.Package.Version == conn.Package.Version)
 	})
 }
@@ -132,10 +114,10 @@ func remote(e connectors.Entry) (connectors.Remote, bool) {
 // resolve returns the connector of the server: a name or an address of the shipped list, another https address, of
 // the transport SSE when its path ends in /sse and StreamableHTTP otherwise, or a name of the registry. Its name is chosen by what is kept at that moment: not a shipped name, and not the name of
 // a connector kept then at another address; whether the name is taken is answered when the connector is kept.
-// failed is the failure of the server's address, of the registry, or of a server
+// failed is the failure of the curated list, which a server named by its address does not need, of the server's address, of the registry, or of a server
 // that has no name Duq can give it; err the core's.
 func (c *catalogue) resolve(ctx context.Context, server string) (resolved connectors.Connector, failed, err error) {
-	curated := c.curated(ctx)
+	curated, unread := c.curated(ctx)
 	if i := slices.IndexFunc(curated, func(f Featured) bool { return f.Name == server || f.URL == server }); i >= 0 {
 		conn := curated[i].Connector
 		if conn.Description == "" {
@@ -152,6 +134,9 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: transport(u.Path)}
 		first, second = connectorName(u.Host), connectorName(u.Host+"-"+u.Path)
 	} else {
+		if unread != nil {
+			return connectors.Connector{}, fmt.Errorf("the catalogue did not answer: %w", unread), nil
+		}
 		e, unknown := c.registry.Get(ctx, server)
 		if unknown != nil {
 			return connectors.Connector{}, unknown, nil
@@ -163,7 +148,7 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 		resolved = s
 		first, second = entryNames(e.Name)
 	}
-	resolved.Name, err = c.free(ctx, first, second, resolved)
+	resolved.Name, err = c.free(ctx, curated, first, second, resolved)
 	if err == nil && resolved.Name == "" {
 		return connectors.Connector{}, fmt.Errorf("%s has no name Duq can give it", server), nil
 	}
@@ -182,8 +167,8 @@ func transport(path string) string {
 // free returns first, or second when first is empty, the name of a shipped server, or the name of a connector kept,
 // as it looks, for another server than that of the connector of. It promises nothing of the name: the store answers for it when the
 // connector is kept.
-func (c *catalogue) free(ctx context.Context, first, second string, of connectors.Connector) (string, error) {
-	if first == "" || c.shipped(ctx, first) {
+func (c *catalogue) free(ctx context.Context, curated []Featured, first, second string, of connectors.Connector) (string, error) {
+	if first == "" || has(curated, first) {
 		return second, nil
 	}
 	kept, err := c.kept.Get(ctx, first)
