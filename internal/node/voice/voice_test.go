@@ -124,6 +124,7 @@ func TestWakeWordErrorAndOpusValidation(t *testing.T) {
 	}
 }
 
+// Pipeline: PipeWirePlayer Flush returns nil when killing active playback
 func TestPipeWireRecorderAndPlayerProcessLifecycle(t *testing.T) {
 	t.Parallel()
 	rec := &PipeWireRecorder{Binary: "/usr/bin/printf", Args: []string{"123456"}}
