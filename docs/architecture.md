@@ -6,30 +6,129 @@ Rules are numbered; cite the ID.
 
 | ID | Process | Runs where | Responsibility |
 |---|---|---|---|
-| P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, the nodes' connections, and Duq's own keys, sealed in P-2 |
+| P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, and Duq's own keys, sealed in P-2 |
 | P-2 | Postgres | server, compose | The only store of state |
-| P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on |
-| P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child, apart from every other process |
-| P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, apart from every other process |
-| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (VAD, Smart Turn, ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |
+| P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on and drives native Linux device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`) |
+| P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child on the `runtime` network, apart from every other process |
+| P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, on the `packages` network, apart from every other process |
+| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (Silero VAD, Smart Turn v3.2, GigaAM v4 ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |
 
 P-3, the message bus, is gone with the bus; the numbers of the others are kept, as the rules and the specs cite them.
 
 ## Connections
 
-P-1 to P-2 (SQL), to the Telegram Bot API (HTTPS, long polling), to the model provider (HTTPS) and
-to P-5 (gRPC, the call of a vendor's runtime). P-5 to its runtime (child process, the runtime's protocol), and the
-runtime to its vendor (HTTPS). P-4 to P-1 (gRPC, one stream that P-4 opens, with its key). P-1 to P-6 (gRPC, the input
-and output of a package), and P-6 to its packages (child processes, MCP over their standard streams), which reach the
-internet as they choose, npm and PyPI at their start. P-4, P-5 and P-6 have no connection to P-2: P-5 and P-6 are each
-on a network of its own with P-1. P-1 to the MCP servers the owner connected, to their
-authorization servers, to the MCP Registry and to the project's hub at `DUQ_HUB_URL` (HTTPS), only at public
-addresses: the dialer of these connections refuses a loopback, private, link-local, unspecified or multicast address.
-The hub is the project's site, a system outside this repository, as the Telegram Bot API is: the owner's browser
-returns to it after a sign-in to an MCP server, the authorization servers fetch Duq's client document from it, and
-P-1 takes the outcome of its own sign-in from it by one request it holds open. Nothing connects to P-1 from outside
-the machine: its ports are on the loopback only. The stack has no message broker. Software outside this repository
-connects to Duq by MCP or by A2A.
+```mermaid
+flowchart TB
+    subgraph outside ["Outside &amp; Owner Devices"]
+        tg["Telegram Bot API"]
+        tma["Owner's Telegram Mini App"]
+        p4["P-4: duq-node (host service)<br/>NodeService + NodeVoiceService.Stream<br/>PipeWire AEC · Opus · openWakeWord"]
+        prov["Model provider API<br/>(native engine)"]
+        vendor["Vendor cloud<br/>(Anthropic / Google)"]
+        mcp["Remote MCP servers<br/>&amp; OAuth authorization servers"]
+        reg["Official MCP Registry"]
+        hub["duq-hub (DUQ_HUB_URL)<br/>/oauth/* · /catalog/connectors · /peers/* · /mcp"]
+    end
+
+    subgraph host ["Server (Docker Compose)"]
+        p1["P-1: duq (core)<br/>one Go process"]
+
+        subgraph net_default ["default network"]
+            p2[("P-2: Postgres 18<br/>events, users, channel_accounts,<br/>connectors, connector_tools, nodes, secrets")]
+        end
+
+        subgraph net_runtime ["runtime network (P-1 &amp; P-5 only)"]
+            p5["P-5: duq engine<br/>child CLI runtime (claude / antigravity)"]
+        end
+
+        subgraph net_packages ["packages network (P-1 &amp; P-6 only)"]
+            p6["P-6: duq packages<br/>child npx / uvx MCP processes"]
+        end
+
+        subgraph net_voice ["voice network (P-1 &amp; P-7 only)"]
+            p7["P-7: voice (duq-voice)<br/>VoiceService: Transcribe, Synthesize,<br/>Converse, Stream, Brain"]
+        end
+    end
+
+    p1 <-->|"HTTPS long polling"| tg
+    tma <-->|"HTTPS :8443 (DUQ_CLIENT_PORT)<br/>Let's Encrypt TLS-ALPN-01 · ConnectRPC"| p1
+    p4 <-->|"gRPC over TLS 1.3 :9090 (DUQ_NODES_PORT)<br/>SHA-256 SPKI pin + node bearer key"| p1
+
+    p1 <-->|"SQL"| p2
+    p1 <-->|"gRPC :9091"| p5
+    p5 -->|" HTTPS "| vendor
+    p1 <-->|"gRPC :9092"| p6
+    p1 <-->|"gRPC :9094"| p7
+
+    p1 -->|"HTTPS"| prov
+    p1 <-->|"HTTPS (SSRF-guarded public dialer)"| mcp
+    p1 -->|"HTTPS (public dialer)"| reg
+    p1 <-->|"HTTPS (public dialer)"| hub
+```
+
+P-1 to P-2 (SQL), to the Telegram Bot API (HTTPS, long polling), to the model provider (HTTPS), to P-5 (gRPC on the
+`runtime` network, the call of a vendor's runtime), to P-6 (gRPC on the `packages` network, the input and output of a
+package), and to P-7 (gRPC on the `voice` network, `Speech` and `VoiceService.Brain`). P-5 to its runtime (child
+process, the runtime's protocol), and the runtime to its vendor (HTTPS). P-6 to its packages (child processes, MCP over
+their standard streams), which reach the internet as they choose, npm and PyPI at their start. P-4, P-5, P-6 and P-7
+have no connection to P-2: P-5, P-6 and P-7 are each on an internal network of its own shared with P-1 alone, with no
+published host port and none of Duq's secrets.
+
+P-4 connects to P-1 on `DUQ_NODES_PORT` over TLS 1.3 with SHA-256 SPKI pinning (`DUQ_NODE_TLS_PIN`) and its node key,
+multiplexing the `grpctunnel.v1` reverse tunnel (`NodeService`) and full-duplex `NodeVoiceService.Stream` (which P-1
+bridges to P-7). P-1 serves the embedded Telegram Mini App (`internal/webapp`) and `ClientService`
+(`proto/duq/client/v1`, ConnectRPC) directly over HTTPS on `DUQ_CLIENT_PORT` using `certmagic` Let's Encrypt
+TLS-ALPN-01 (`shortlived` ACME profile for IP origins, default profile for domain names), answering only requests
+carrying valid owner Telegram launch data (`Authorization: tma <initData>`). P-1's operational HTTP port
+(`DUQ_HTTP_PORT`: `GET /health` and `GET /nodes/{name}`) binds to `127.0.0.1` only.
+
+P-1 connects outward to the MCP servers the owner connected (including `subscriptions/listen` resource streams), to
+their authorization servers, to the official MCP Registry and to the project's hub at `DUQ_HUB_URL` (HTTPS), only at
+public addresses: the dialer of these connections refuses a loopback, private, link-local, unspecified or multicast
+address. The hub is the project's site, a system outside this repository: the owner's browser returns to it after a
+sign-in to an MCP server, authorization servers fetch Duq's client document from it, and P-1 takes the outcome of its
+sign-in (`POST /oauth/outcome`), reads the curated verified connector catalog (`GET /catalog/connectors`), and reports
+opt-in replica telemetry (`POST /peers/register`, `POST /peers/heartbeat`). The stack has no message broker. Software
+outside this repository connects to Duq by MCP or by A2A.
+
+### Core Layers (`P-1`)
+
+```mermaid
+flowchart TB
+    root["Composition Root: cmd/duq<br/>(main.go, core.go, outside.go, install/provision)"]
+
+    subgraph inbound ["Inbound Adapters"]
+        in_ch["internal/channel/telegram &amp; internal/channel/node"]
+        in_cl["internal/client (ClientService) &amp; internal/webapp (Mini App)"]
+        in_vb["internal/voice/brain (VoiceService.Brain)"]
+        in_api["internal/api (/health, /nodes/{name})"]
+    end
+
+    subgraph app ["Application Layer (machine-free)"]
+        ag["internal/agent<br/>ledger, intake, turns, context, joining, approval, lookback"]
+        cm["internal/connectors/manager<br/>connect, OAuth waits, tool decisions, MCP subscriptions"]
+        disc["internal/discovery &amp; internal/approval (Gate)"]
+        pair["internal/pairing &amp; internal/command/enginecommand"]
+    end
+
+    subgraph ports ["Ports (stdlib + value packages: dialog, said, tools)"]
+        pt["engine · channel · command · identity · journal<br/>secrets · nodes · tools · connectors · speech"]
+    end
+
+    subgraph outbound ["Outbound Adapters"]
+        out_pg["Postgres stores<br/>identity, journal, secrets, connectors, nodes"]
+        out_eng["Engine adapters<br/>native, claude, antigravity, remote, mcpbridge"]
+        out_mcp["Connector adapters<br/>mcp, packages, registry, hub"]
+        out_sp["Speech &amp; Nodes adapters<br/>speech/remote, speech/tools, nodes/link, tunnel/tls"]
+    end
+
+    root --> inbound
+    root --> app
+    root --> outbound
+    inbound --> app
+    app --> ports
+    outbound -.->|"implements"| ports
+```
 
 ## Entities
 
@@ -44,15 +143,16 @@ connects to Duq by MCP or by A2A.
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
-  `secrets`, `nodes`, `tools`, `connectors`), holding interfaces, their value types and the
+  `secrets`, `nodes`, `tools`, `connectors`, `speech`), holding interfaces, their value types and the
   constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
   an adapter declares to the composition root and the installer, how it is built, configured, set up and signed in,
   lies in a package below the port that the application does not import (`internal/engine/adapter`,
   `internal/channel/adapter`). Application: `internal/agent`, the use cases;
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
   `internal/discovery`, the discovery of tools over the port `tools`; `internal/node`, the node's application, which
-  `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host`, which
-  `cmd/duq-node` alone imports. A package that takes a port takes the port's interface and declares no copy of it. What the applications share lies in a package of its own that they alone import
+  `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host` and
+  `internal/node/voice`, which `cmd/duq-node` alone imports. A package that takes a port takes the port's interface and
+  declares no copy of it. What the applications share lies in a package of its own that they alone import
   (`internal/toolschema`, the check of a tool's arguments). What the core's side of the nodes' tunnel and the node
   share of its protocol lies in a package of its own that they alone import (`internal/tunnel`, the metadata a node
   opens its tunnel with). What the programs and the installer that starts them agree on lies in one package that
@@ -61,16 +161,17 @@ connects to Duq by MCP or by A2A.
   Adapters: one package per implementation, below its port (`internal/engine/antigravity`); what several adapters of
   one port share lies in a package below the port that only those adapters import (`internal/engine/step`,
   `internal/engine/process`); an adapter of a store that a port declares lies below the name of what it stores
-  (`internal/secrets/postgres`
-  implements `secrets.Store`, `internal/credentials/file` and `internal/credentials/store` implement the keeper of an
-  engine's sign-in that `internal/engine/adapter` declares); `internal/api` is the inbound HTTP adapter of the core,
-  and a command of the core is a value of the port `command` the application is given
-  (`internal/command/enginecommand`). The programs `cmd/duq` and `cmd/duq-node` are composition roots: they read
-  configuration, build adapters and hand them to the application, and hold no use case; where an engine's sign-in is
-  kept is decided in one function of `cmd/duq`. `internal/install` and `internal/provision` are composition helpers of
-  `cmd/duq`: the installer reaches the environment and the network only through its options, and `internal/provision`
-  holds the use cases of `duq credential`, `duq node` and `duq login`. `internal/connectors/hub` is the client of
-  the project's hub, an adapter of the port `connectors.Return`.
+  (`internal/secrets/postgres` implements `secrets.Store`, `internal/credentials/file` and
+  `internal/credentials/store` implement the keeper of an engine's sign-in that `internal/engine/adapter` declares);
+  `internal/api` is the loopback HTTP adapter of the core, `internal/client` and `internal/webapp` serve `ClientService`
+  and the embedded Mini App, `internal/voice/brain` drives live node speech over `VoiceService.Brain`, and a command of
+  the core is a value of the port `command` the application is given (`internal/command/enginecommand`). The programs
+  `cmd/duq` and `cmd/duq-node` are composition roots: they read configuration, build adapters and hand them to the
+  application, and hold no use case; where an engine's sign-in is kept is decided in one function of `cmd/duq`.
+  `internal/install` and `internal/provision` are composition helpers of `cmd/duq`: the installer reaches the
+  environment and the network only through its options, and `internal/provision` holds the use cases of
+  `duq credential`, `duq node` and `duq login`. `internal/connectors/hub` is the client of the project's hub, an
+  adapter of the port `connectors.Return` as well as the hub catalog and peer metrics endpoints.
 - **A-3** Imports, as the depguard rules of `.golangci.yaml` hold them; those rules are the one list of what each
   package imports, and no document repeats it. Every package under `internal/` and `cmd/` but `internal/gen`, the
   test doubles (`<port>test`, `processtest`, `screentest`) included, has a strict rule that allows exactly what it
@@ -86,9 +187,10 @@ connects to Duq by MCP or by A2A.
     `internal/discovery`, `internal/node`, `internal/pairing`, `internal/command/enginecommand` and
     `internal/toolschema` reach nothing of the machine: none imports `net`, `net/http`, `os`,
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
-  - `internal/gen` and gRPC are imported only by the adapters of a gRPC service (`internal/engine/remote`,
-    `internal/nodes/link`, `internal/connectors/packages`), by the node's
-    application (`internal/node`) and by the composition roots.
+  - `internal/gen` and gRPC/ConnectRPC are imported only by the adapters of a gRPC or ConnectRPC service
+    (`internal/engine/remote`, `internal/nodes/link`, `internal/connectors/packages`, `internal/speech/remote`,
+    `internal/voice/brain`, `internal/client`), by the node's packages (`internal/node`, `internal/node/voice`) and by
+    the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Outside tests, no file but a program's `outside.go` and the node's notification of readiness to systemd's socket
@@ -105,20 +207,23 @@ connects to Duq by MCP or by A2A.
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, the input and
-  output of a package between P-1 and P-6, and the stream a node opens to P-1. There is no
-  message broker. Parts of one process call each other through ports.
+  output of a package between P-1 and P-6, speech calls and `VoiceService.Brain` between P-1 and P-7, and the TLS-pinned
+  tunnel and audio stream a node opens from P-4 to P-1. ConnectRPC over HTTPS carries `ClientService` between a client
+  and P-1. There is no message broker. Parts of one process call each other through ports.
 - **A-6** All state is in Postgres. The journal, the table `events`, is the single source of truth of the
   conversation: rows are appended, never changed, never deleted. Every other view of the conversation is derived
   from it. After a restart a process reads its state from Postgres; there is no reconciliation step. The one
   exception is a vendor's runtime: its own files and its sign-in are its own and lie in its volume,
-  as do the files of the packages P-6 runs.
-- **A-7** Everything that starts a turn (a message of a channel, a notification of a delegated task, a webhook, a
-  reminder) is appended by P-1 to the journal as one `input.received` that names its kind; the journal is the queue
-  of inputs, and an origin it holds is a repeat. Turns run one at a time, in journal order.
+  as do the files of the packages P-6 runs, the cached TLS certificates of `certmagic`, and the speech model weights
+  of P-7.
+- **A-7** Everything that starts a turn (a message of a channel, a live voice exchange, a connector resource signal, a
+  notification of a delegated task, a webhook, a reminder) is appended by P-1 to the journal as one `input.received`
+  that names its kind; the journal is the queue of inputs, and an origin it holds is a repeat. Turns run one at a time,
+  in journal order.
 - **A-8** The model is called by P-1: in its own process for an engine without a vendor's runtime, through P-5 for
   an engine with one. A vendor's runtime is somebody else's program: it runs as the child of P-5, in a container
   that holds no key, address or password of Duq and has no route to P-2. An MCP server published as a
-  package is somebody else's program too, and runs in the same way as the child of P-6. A node runs no model.
+  package is somebody else's program too, and runs in the same way as the child of P-6. A node runs no LLM.
 - **A-9** Deployment is one static `deploy/compose.yaml`. A machine is set up and upgraded by `scripts/install.sh`, which runs
   `duq install` in the directory of the program; production is deployed by `duq deploy <commit>`, a command of the program the installation already
   holds; the deployment key can run nothing else.
@@ -156,9 +261,10 @@ connects to Duq by MCP or by A2A.
   the frames of the tunnel of the nodes, which are the library's (`grpctunnel.v1`). A change that breaks a published
   message fails the pipeline.
 - **A-17** Outward there are two protocols and no other, the two protocols of a connector: MCP for a tool that acts
-  at once, A2A for a task handed to a system with its own agents, whose outcome returns as an input of the journal. A
-  third-party MCP server is connected by its address, or by the package it is
-  published as, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
+  at once (and resource updates via `subscriptions/listen`), A2A for a task handed to a system with its own agents,
+  whose outcome returns as an input of the journal. Internal speech communication between `P-1` and `P-7` runs
+  exclusively on the private `voice` network. A third-party MCP server is connected by its address, or by the package
+  it is published as, without code. Skills follow the Agent Skills format. There is no plugin format of Duq's own.
 - **A-18** Nothing polls. A thing that happens later arrives as an event. The one exception is the long polling of an
   outside API that offers nothing else, named in the design of its change, as the Telegram Bot API's `getUpdates`.
 - **A-19** Where an industry standard or a maintained library exists, it is used: OpenTelemetry for telemetry and for
@@ -190,12 +296,12 @@ connects to Duq by MCP or by A2A.
 
 | Concern | Choice |
 |---|---|
-| Language | Go (core, node), TypeScript + Preact (Mini App in `web/`) |
+| Language | Go (core, node), TypeScript + Preact (Mini App in `web/`), Python + ONNX Runtime (speech service in `voice/`) |
 | Database | Postgres 18 |
-| Messages | Protobuf, checked by Buf |
+| Messages | Protobuf, checked by Buf (gRPC and ConnectRPC) |
 | Specs | OpenSpec, schema `spec-driven` |
-| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race`, `openspec validate --strict`, `gitleaks` |
-| CI | GitHub Actions |
+| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race`, `vitest` (`web/`), `pytest` (`voice/`), `openspec validate --strict`, `gitleaks`, SonarQube Cloud |
+| CI | GitHub Actions (strict two-minute immediate cutoff) |
 
 ## Open questions
 
