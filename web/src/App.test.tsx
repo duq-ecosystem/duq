@@ -369,7 +369,7 @@ describe('Mini App', () => {
     expect(container.querySelectorAll('.tab-btn').length).toBe(3);
     await waitFor(() => expect(getByText('2/2 online')).toBeTruthy());
     expect(getByText('v0.5.0.2')).toBeTruthy();
-    expect(getByText('Voice healthy · Settings')).toBeTruthy();
+    expect(getByText('Healthy')).toBeTruthy();
     expect(getByText('claude')).toBeTruthy();
     expect(getByText('claude-opus-4-6')).toBeTruthy();
     expect(getByText('ПК в гостиной · voice, server')).toBeTruthy();
@@ -380,9 +380,9 @@ describe('Mini App', () => {
     expect(getByText('Check status')).toBeTruthy();
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
 
-    // Home -> Settings
-    fireEvent.click(getByText('Voice healthy · Settings'));
-    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Settings'));
+    // Home -> Voice
+    fireEvent.click(getByText('Voice'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Voice'));
     expect(getByText('Voice engine')).toBeTruthy();
     await waitFor(() => expect(getByText('Healthy')).toBeTruthy());
     fireEvent.click(container.querySelector('.back-btn')!);
@@ -520,14 +520,14 @@ describe('Mini App', () => {
       });
     });
 
-    const { container, getByText } = render(<App transport={transport} />);
-    await waitFor(() => expect(getByText('Voice down · Settings')).toBeTruthy());
-    expect(getByText('Voice down · Settings').className).toContain('danger');
-    expect(getByText('0/1 online')).toBeTruthy();
-
-    fireEvent.click(getByText('Voice down · Settings'));
+    const { container, getAllByText, getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Down')).toBeTruthy());
     expect(getByText('Down').closest('.status-pill')?.className).toContain('status-err');
+    expect(getByText('0/1 online')).toBeTruthy();
+
+    fireEvent.click(getByText('Voice'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Voice'));
+    await waitFor(() => expect(getAllByText('Down').length).toBeGreaterThan(0));
     fireEvent.click(container.querySelector('.back-btn')!);
     await waitFor(() => expect(window.location.hash).toBe('#/'));
 

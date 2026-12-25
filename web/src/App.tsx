@@ -11,7 +11,7 @@ type Route =
   | { kind: 'engine' }
   | { kind: 'nodes' }
   | { kind: 'channels' }
-  | { kind: 'settings' }
+  | { kind: 'voice' }
   | { kind: 'connector'; name: string; title?: string }
   | { kind: 'add' };
 
@@ -35,8 +35,8 @@ function routeHash(r: Route): string {
       return '#/nodes';
     case 'channels':
       return '#/channels';
-    case 'settings':
-      return '#/settings';
+    case 'voice':
+      return '#/voice';
     case 'add':
       return '#/add';
     case 'connector':
@@ -58,8 +58,8 @@ function routeLabel(r: Route): string {
       return 'Nodes';
     case 'channels':
       return 'Channels';
-    case 'settings':
-      return 'Settings';
+    case 'voice':
+      return 'Voice';
     case 'add':
       return 'Add connector';
     case 'connector':
@@ -75,7 +75,7 @@ function sameRoute(a: Route, b: Route): boolean {
 
 function defaultStackFor(r: Route): Route[] {
   if (isTopTabRoute(r)) return [r];
-  if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'settings') {
+  if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'voice') {
     return [{ kind: 'home' }, r];
   }
   return [{ kind: 'connectors' }, r];
@@ -87,7 +87,7 @@ function parseRoute(hash: string): Route {
   if (hash === '#/engine') return { kind: 'engine' };
   if (hash === '#/nodes') return { kind: 'nodes' };
   if (hash === '#/channels') return { kind: 'channels' };
-  if (hash === '#/settings' || hash === '#/system') return { kind: 'settings' };
+  if (hash === '#/voice' || hash === '#/settings' || hash === '#/system') return { kind: 'voice' };
   if (hash === '#/add') return { kind: 'add' };
   if (hash.startsWith('#/connectors/')) {
     return { kind: 'connector', name: decodeURIComponent(hash.slice('#/connectors/'.length)) };
@@ -102,11 +102,12 @@ function voiceBadge(status: GetStatusResponse | null): { cls: string; label: str
   return { cls: 'status-pill status-err', label: 'Down' };
 }
 
-function voiceSettingsHint(status: GetStatusResponse | null): { text: string; down: boolean } {
-  if (!status) return { text: 'Settings', down: false };
-  if (!status.voiceEnabled) return { text: 'Voice off · Settings', down: false };
-  if (status.voiceHealthy) return { text: 'Voice healthy · Settings', down: false };
-  return { text: 'Voice down · Settings', down: true };
+function dotTone(state: string, error?: string): string {
+  if (error || state.includes('error') || state.includes('failed')) return 'dot-only dot-err';
+  if (state.startsWith('waits') || state === 'withheld' || state === 'joined' || state === 'running') {
+    return 'dot-only dot-wait';
+  }
+  return 'dot-only';
 }
 
 function nodesSummary(nodes: NodeStatus[]): string {
@@ -400,7 +401,7 @@ export function App({ transport }: { transport: Transport }) {
           {route.kind === 'engine' && <EngineScreen client={client} />}
           {route.kind === 'nodes' && <NodesScreen client={client} />}
           {route.kind === 'channels' && <ChannelsScreen client={client} />}
-          {route.kind === 'settings' && <SettingsScreen client={client} />}
+          {route.kind === 'voice' && <VoiceScreen client={client} />}
         </div>
       )}
       {isTopTab && (
@@ -539,49 +540,27 @@ function HomeScreen({
 
   const attention = connectors.filter((c) => c.state.startsWith('waits') || Boolean(c.error));
   const defaultModel = status?.models.find((m) => m.level === 'default')?.model ?? '';
-  const voiceHint = voiceSettingsHint(status);
   const onlineNodes = status?.nodes.filter((n) => n.connected).length ?? 0;
 
   return (
     <div>
-      <div class="hero-card">
-        <button type="button" class="hero-top hero-top-btn" onClick={() => onOpenRoute({ kind: 'settings' })}>
-          <div class="hero-id">
-            <span class="hero-mark" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <rect x="2" y="2" width="5" height="5" rx="1.5" fill="currentColor" />
-                <rect x="9" y="2" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
-                <rect x="2" y="9" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
-                <rect x="9" y="9" width="5" height="5" rx="1.5" fill="currentColor" />
-              </svg>
-            </span>
-            <div class="hero-meta">
-              <div class="hero-title-row">
-                <span class="hero-title">Duq</span>
-                <span class="status-pill">
-                  <span class="status-dot" aria-hidden="true" />
-                  Online
-                </span>
-              </div>
-              <span class={voiceHint.down ? 'subtitle danger' : 'subtitle'}>{voiceHint.text}</span>
-            </div>
-          </div>
-          <div class="hero-end">
-            {status?.version && <span class="badge mono">v{status.version}</span>}
-            <span class="chevron" aria-hidden="true">›</span>
-          </div>
-        </button>
-
-        <button type="button" class="hero-brain" onClick={() => onOpenRoute({ kind: 'engine' })}>
-          <div class="row-main">
-            <span class="bento-label">Engine</span>
-            <div class="brain-values">
-              <span class="badge mono">{status?.engine || '—'}</span>
-              {defaultModel && <span class="meta-value mono">{defaultModel}</span>}
-            </div>
-          </div>
-          <span class="chevron" aria-hidden="true">›</span>
-        </button>
+      <div class="home-header">
+        <div class="hero-id">
+          <span class="hero-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="2" y="2" width="5" height="5" rx="1.5" fill="currentColor" />
+              <rect x="9" y="2" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
+              <rect x="2" y="9" width="5" height="5" rx="1.5" fill="currentColor" opacity="0.45" />
+              <rect x="9" y="9" width="5" height="5" rx="1.5" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="hero-title">Duq</span>
+          <span class="status-inline">
+            <span class="status-dot" aria-hidden="true" />
+            Online
+          </span>
+        </div>
+        {status?.version && <span class="meta-value mono">v{status.version}</span>}
       </div>
 
       {attention.length > 0 && (
@@ -612,20 +591,52 @@ function HomeScreen({
         </>
       )}
 
-      <div class="bento-grid">
-        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'nodes' })}>
-          <span class="bento-label">Nodes</span>
-          <span class="bento-value">
-            {status ? (status.nodes.length === 0 ? 'None' : `${onlineNodes}/${status.nodes.length} online`) : '…'}
-          </span>
-          <span class="subtitle mono clamp-1">{status ? nodesSummary(status.nodes) : '…'}</span>
+      <div class="section">
+        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'engine' })}>
+          <div class="row-main">
+            <div class="title">Engine</div>
+            {defaultModel && <div class="subtitle mono clamp-1">{defaultModel}</div>}
+          </div>
+          <div class="row-end">
+            <span class="meta-value mono">{status?.engine || '—'}</span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
         </button>
-        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'channels' })}>
-          <span class="bento-label">Channels</span>
-          <span class="bento-value">
-            {status ? (status.channels.length > 0 ? `${status.channels.length} active` : 'None') : '…'}
-          </span>
-          <span class="subtitle mono clamp-1">{status ? (status.channels.join(', ') || 'No channels') : '…'}</span>
+        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'nodes' })}>
+          <div class="row-main">
+            <div class="title">Nodes</div>
+            <div class="subtitle mono clamp-1">{status ? nodesSummary(status.nodes) : '…'}</div>
+          </div>
+          <div class="row-end">
+            <span class="meta-value mono">
+              {status ? (status.nodes.length === 0 ? 'None' : `${onlineNodes}/${status.nodes.length} online`) : '…'}
+            </span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
+        </button>
+        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'channels' })}>
+          <div class="row-main">
+            <div class="title">Channels</div>
+            <div class="subtitle mono clamp-1">{status ? (status.channels.join(', ') || 'No channels') : '…'}</div>
+          </div>
+          <div class="row-end">
+            <span class="meta-value mono">
+              {status ? (status.channels.length > 0 ? `${status.channels.length} active` : 'None') : '…'}
+            </span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
+        </button>
+        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'voice' })}>
+          <div class="row-main">
+            <div class="title">Voice</div>
+          </div>
+          <div class="row-end">
+            <span class={voiceBadge(status).cls}>
+              <span class="status-dot" aria-hidden="true" />
+              {voiceBadge(status).label}
+            </span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
         </button>
       </div>
 
@@ -647,9 +658,7 @@ function HomeScreen({
           recent.map((item) => (
             <button type="button" key={String(item.turn)} class="row row-button" onClick={() => onSwitchTab('activity')}>
               <div class="row-lead">
-                <span class={statusTone(item.outcome || 'delivered', item.error)}>
-                  <span class="status-dot" aria-hidden="true" />
-                </span>
+                <span class={dotTone(item.outcome || 'delivered', item.error)} aria-hidden="true" />
                 <div class="row-main">
                   <div class="title clamp-1">{formatActivityInput(item.kind, item.input) || item.kind || 'Turn'}</div>
                   {item.answer && <div class="subtitle clamp-1">{item.answer}</div>}
@@ -1016,18 +1025,16 @@ function ChannelsScreen({ client }: { client: Client }) {
   );
 }
 
-function SettingsScreen({ client }: { client: Client }) {
+function VoiceScreen({ client }: { client: Client }) {
   const { status } = useStatus(client);
   const voice = voiceBadge(status);
 
   return (
     <div>
       <div class="page-head">
-        <h1 class="page-title">Settings</h1>
-        {status?.version && <span class="badge mono">v{status.version}</span>}
+        <h1 class="page-title">Voice</h1>
       </div>
 
-      <div class="section-title">Voice</div>
       <div class="section">
         <div class="row">
           <span class="title">Voice engine</span>
