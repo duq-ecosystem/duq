@@ -68,7 +68,6 @@ const TOP_TABS = [
   { kind: 'home', hash: '#/' },
   { kind: 'connectors', hash: '#/connectors' },
   { kind: 'activity', hash: '#/activity' },
-  { kind: 'system', hash: '#/system' },
 ] as const;
 
 export function App({ transport }: { transport: Transport }) {
@@ -94,13 +93,12 @@ export function App({ transport }: { transport: Transport }) {
   const isTopTab =
     route.kind === 'home' ||
     route.kind === 'connectors' ||
-    route.kind === 'activity' ||
-    route.kind === 'system';
+    route.kind === 'activity';
 
   useEffect(() => {
     const tg = webApp();
     if (!tg) return;
-    const onBack = () => navigate('#/connectors');
+    const onBack = () => navigate(route.kind === 'system' ? '#/' : '#/connectors');
     if (isTopTab) {
       tg.BackButton.hide();
       return;
@@ -111,7 +109,7 @@ export function App({ transport }: { transport: Transport }) {
       tg.BackButton.offClick(onBack);
       tg.BackButton.hide();
     };
-  }, [isTopTab]);
+  }, [isTopTab, route.kind]);
 
   const activeIdx = TOP_TABS.findIndex((tab) => tab.kind === route.kind);
   const [dragX, setDragX] = useState(0);
@@ -184,8 +182,6 @@ export function App({ transport }: { transport: Transport }) {
         return <ConnectorsScreen client={client} onNavigate={navigate} />;
       case 'activity':
         return <ActivityScreen client={client} />;
-      case 'system':
-        return <SystemScreen client={client} />;
       case 'home':
         return <HomeScreen client={client} onNavigate={navigate} />;
     }
@@ -205,6 +201,7 @@ export function App({ transport }: { transport: Transport }) {
       {route.kind === 'add' && (
         <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />
       )}
+      {route.kind === 'system' && <SystemScreen client={client} />}
       {isTopTab && (
         <div class="tab-viewport">
           <div
@@ -234,7 +231,7 @@ function TabBar({
   active,
   onNavigate,
 }: {
-  active: 'home' | 'connectors' | 'activity' | 'system';
+  active: 'home' | 'connectors' | 'activity';
   onNavigate: (hash: string) => void;
 }) {
   return (
@@ -268,17 +265,6 @@ function TabBar({
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
         </svg>
         <span>Activity</span>
-      </button>
-      <button
-        type="button"
-        class={active === 'system' ? 'tab-btn active' : 'tab-btn'}
-        onClick={() => onNavigate('#/system')}
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-        </svg>
-        <span>System</span>
       </button>
     </nav>
   );
