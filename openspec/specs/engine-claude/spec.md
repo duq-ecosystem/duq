@@ -157,11 +157,11 @@ and attribute the history takes from a message. It SHALL import the standard lib
   `>` and `"` as `&lt;`, `&gt;` and `&#34;`
 
 ### Requirement: The interface process.Runtime and the frame Kept
-`process.Runtime` SHALL be a comparable runtime that gives its `Process`. `Kept`, built by `NewKept` with the
-adapter's configuration and its bridge's listener, SHALL hold that configuration, the function that starts a
-command (`process.Start`) and the bridge, and SHALL offer `Run`, one step with the bridge's offer of the
-step's tools; `Running`, the kept runtime when it serves the step, else a new one started in its place; `Stop`; and
-`Close`. No step runs after `Close`, and `Kept` guards none.
+`process.Runtime` SHALL be a comparable runtime that gives its `Process`. `Kept`, built by `NewKept`, SHALL hold the
+adapter's configuration, the function that starts a command (`process.Start`) and the bridge, made of its listener
+and the bound of a result. It SHALL offer `Run`, one step with the bridge's offer of the step's tools; `Running`,
+the kept runtime when it serves the step, else a new one started in its place; `Stop`; and `Close`, after which no
+step runs.
 
 #### Scenario: Pipeline: A kept runtime is started again when it does not serve the step
 - **GIVEN** a kept runtime of the doubles of `processtest`
@@ -215,12 +215,45 @@ wrote is logged, the last one without a newline too, and nothing is logged after
 ### Requirement: The bridge of a step
 `mcpbridge.New` SHALL make a bridge served by the listener it is given, with a fresh random bearer value, the text
 of `crypto/rand.Text`. `Offer` SHALL make a provider's tools the step's and return the bridge's URL, the
-`Authorization` value and the tools, nothing when there are none. `Close` SHALL stop the server.
+`Authorization` value and the tools with the bridge's own, nothing when there are none. `Close` SHALL stop the server.
 
 #### Scenario: Pipeline: The bridge refuses a request without its bearer value
 - **GIVEN** a bridge that offers a step's tools
 - **WHEN** a request comes with no `Authorization`, another scheme or another bearer value
 - **THEN** it is answered with the status 401
+
+### Requirement: An adapter states the longest result its runtime gives whole
+Of a longer result a runtime gives the model the ends and the name of a file, which the model has no tool to open.
+Each adapter SHALL state the bound as one constant: `antigravity` 10,240 bytes, the most the Antigravity CLI was
+measured to give whole, and `claude` 25,000 bytes, which hold no more than the 25,000 tokens and the 50,000
+characters the Claude Code CLI gives whole.
+
+#### Scenario: Owner asks for something a long result holds at its end
+- **GIVEN** the production installation on `antigravity`, with a connector whose tool returns more than 10,240 bytes
+- **WHEN** the owner asks Duq in Telegram for what stands at the end of that result
+- **THEN** Duq reads the parts and answers with it
+
+### Requirement: The bridge gives a long result in parts
+The bridge SHALL give a result past the bound as its first part, cut at the end of a line where it can be and never
+inside a character, whose last line names the call that gives the next: of the bridge's own tool `result_part`,
+offered with the tools of every step. The parts SHALL be kept until the step ends. `Taken` SHALL return the parts as
+the runtime was given them, so that a turn holds of a result what the model read.
+
+#### Scenario: Pipeline: A result longer than the runtime gives whole is read in parts to its end
+- **GIVEN** a bridge with a bound, and a tool whose result is longer
+- **WHEN** the runtime calls the tool, and then `result_part` with the arguments each part names, until a part names none
+- **THEN** every part is within the bound and valid UTF-8, the parts without their last lines are the result, the
+  tool is called once, and `Taken` returns the calls with the parts as they were given
+
+#### Scenario: Pipeline: A result the runtime gives whole is given as it is
+- **GIVEN** a bridge with a bound, and a tool whose result is exactly as long
+- **WHEN** the runtime calls the tool
+- **THEN** it is given the result unchanged
+
+#### Scenario: Pipeline: A part that is not kept is an error the model can act on
+- **GIVEN** a step in which one long result was given
+- **WHEN** the runtime calls `result_part` with a result or a part there is none of, or in the next step
+- **THEN** it is given an error of the tool that says to call the tool again
 
 ### Requirement: Taken ends the step of the bridge
 `Taken` SHALL end the step and return its parts. An error the step's provider returns for a call SHALL be given at

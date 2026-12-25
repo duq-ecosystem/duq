@@ -6,10 +6,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,12 +31,14 @@ var errNoActiveStep = errors.New("no active step")
 type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
 // step is one step: its provider, what stops it, the turn the one call that runs holds, the tool parts its calls
-// recorded, and the errors the provider returned for its calls.
+// recorded, the parts of its results that are longer than the runtime gives the model whole, and the errors the provider
+// returned for its calls.
 type step struct {
 	provider tools.Provider
 	stop     func()
 	turn     chan struct{}
 	parts    []dialog.Part
+	long     [][]string
 	failed   error
 }
 
@@ -48,6 +52,8 @@ type Bridge struct {
 	// handler is the bearer-checked MCP HTTP handler.
 	handler http.Handler
 	listen  Listen
+	// resultBytes is the most bytes of a tool's result the runtime gives the model whole.
+	resultBytes int
 
 	mu         sync.Mutex
 	registered []string
@@ -57,12 +63,14 @@ type Bridge struct {
 }
 
 // New creates a bridge served by listen, protected by a fresh random bearer token of rand.Text, that logs to log the
-// error of a tool whose step ended before it.
-func New(log *slog.Logger, listen Listen) *Bridge {
+// error of a tool whose step ended before it. A result of more than resultBytes, the most the runtime gives the model
+// whole, is given in parts, which the model reads with the bridge's own tool.
+func New(log *slog.Logger, listen Listen, resultBytes int) *Bridge {
 	b := &Bridge{
 		authorization: "Bearer " + rand.Text(),
 		log:           log,
 		listen:        listen,
+		resultBytes:   resultBytes,
 		server: mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: version.Version()}, &mcp.ServerOptions{
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}},
 		}),
@@ -108,7 +116,7 @@ type Offer struct {
 	Tools         []tools.Tool
 }
 
-// Offer begins a step whose tools are the provider's and returns where the runtime reaches them; the zero Offer when
+// Offer begins a step whose tools are the provider's and the bridge's own and returns where the runtime reaches them; the zero Offer when
 // provider is nil or lists none. An error the provider returns for a call, a failure of the core, is the failure of
 // the step, which Taken returns, and stop is called at once, which ends the step. The listener starts with the first
 // offer of tools and serves every later one, so that a kept runtime is not started again between steps.
@@ -119,6 +127,9 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()
 		if listed, err = provider.List(ctx); err != nil {
 			return Offer{}, err
 		}
+	}
+	if len(listed) > 0 {
+		listed = append(slices.Clone(listed), parting())
 	}
 	names := make([]string, len(listed))
 	for i, t := range listed {
@@ -186,8 +197,9 @@ func (b *Bridge) Close() error {
 
 // call returns the handler of the tool name: it runs the tool through the provider of the step, after every call of
 // the step made before it has returned, and records the call and its response. A call waits for its turn and runs
-// holding nothing else, so that the next offer and the end of the step never wait for a tool. An error of the provider fails the step and is the error of the call; when the step has ended
-// before it, nothing is left to fail, and the error is logged.
+// holding nothing else, so that the next offer and the end of the step never wait for a tool. What is recorded is what
+// the runtime is given: a part of a result that is given in parts. An error of the provider fails the step and is the
+// error of the call; when the step has ended before it, nothing is left to fail, and the error is logged.
 func (b *Bridge) call(name string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		b.mu.Lock()
@@ -199,7 +211,7 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		st.turn <- struct{}{}
 		defer func() { <-st.turn }()
 		args := tools.Arguments(string(req.Params.Arguments))
-		res, err := st.provider.Call(ctx, name, args)
+		res, err := st.call(ctx, name, args, b.resultBytes)
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		switch {
@@ -215,4 +227,16 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		st.parts = append(st.parts, dialog.ToolCalled(rand.Text(), name, args, res.Content, res.IsError)...)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res.Content}}, IsError: res.IsError}, nil
 	}
+}
+
+// call runs the tool name, the bridge's own or the provider's, and returns its result as the runtime is given it.
+func (st *step) call(ctx context.Context, name string, args json.RawMessage, limit int) (tools.Result, error) {
+	if name == partTool {
+		return st.again(args), nil
+	}
+	res, err := st.provider.Call(ctx, name, args)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	return st.given(res, limit), nil
 }

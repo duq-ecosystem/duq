@@ -102,9 +102,14 @@ func New(cfg adapter.Config) engine.Engine {
 	return newEngine(cfg, mcpbridge.Loopback(cfg.Listen))
 }
 
+// resultBytes is the most bytes of a tool's result the CLI is sure to give the model whole: it keeps one of more than
+// 25,000 tokens, or of more than 50,000 characters, in a file, which the model has no tool to open, and a token is at
+// least one byte.
+const resultBytes = 25_000
+
 // newEngine returns the engine of the configuration whose bridge listen serves.
 func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
-	return &Engine{Kept: process.NewKept[*cli](cfg, listen)}
+	return &Engine{Kept: process.NewKept[*cli](cfg, listen, resultBytes)}
 }
 
 // Step gives the context to the CLI, with the kept token, in the session of the request, or in a session built from
