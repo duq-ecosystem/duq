@@ -528,8 +528,6 @@ jobs:
                               rec["timed_out"] += 1
                           elif st == "NoCoverage":
                               rec["not_covered"] += 1
-                          elif st in ("RuntimeError", "CompileError"):
-                              rec["errored"] += 1
               results.append(rec)
 
           # 3. Speech service diff mutation (mutmut 3.10.0)
@@ -1387,7 +1385,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [go-1, go-2, go-3, go-4, go-5, go-6, go-7, go-8, go-9, web-1, web-2, web-3, web-4, voice-1, voice-2, voice-3]
+        part: [go-1, go-2, go-3, go-4, go-5, go-6, go-7, go-8, go-9, go-10, web-1, web-2, web-3, web-4, voice-1, voice-2, voice-3]
     steps:
       - name: Deadline
         run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
@@ -1462,18 +1460,11 @@ jobs:
               os.chmod(grem, 0o755)
 
               root = os.getcwd()
-              all_dirs = [
-                  os.path.relpath(d.strip(), root)
-                  for d in subprocess.check_output(
-                      ["go", "list", "-f", "{{.Dir}}", "./cmd/...", "./internal/..."], text=True
-                  ).splitlines()
-                  if d.strip()
-              ]
               tested_out = subprocess.check_output(
                   ["go", "list", "-f", "{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}", "./cmd/...", "./internal/..."],
                   text=True,
               )
-              pkgs = []
+              units = set()
               for line in tested_out.splitlines():
                   d = line.strip()
                   if not d:
@@ -1481,35 +1472,41 @@ jobs:
                   rel = os.path.relpath(d, root)
                   if rel.startswith("internal/gen/") or re.search(r"(^|/)[^/]+test$", rel):
                       continue
-                  sz = sum(
-                      os.path.getsize(p)
-                      for p in glob.glob(os.path.join(d, "*.go"))
-                      if not p.endswith("_test.go") and os.path.basename(p) not in ("main.go", "outside.go")
-                  )
+                  parts = rel.split("/")
+                  if parts[0] == "internal" and parts[1] in ("connectors", "engine", "channel"):
+                      if len(parts) < 3:
+                          continue
+                      units.add("/".join(parts[:3]))
+                  elif len(parts) >= 2:
+                      units.add("/".join(parts[:2]))
+              pkgs = []
+              for u in sorted(units):
+                  sz = 0
+                  for r_dir, subdirs, files in os.walk(u):
+                      subdirs[:] = [sd for sd in subdirs if not sd.endswith("test") and not (r_dir == "internal" and sd == "gen")]
+                      for fn in files:
+                          if fn.endswith(".go") and not fn.endswith("_test.go") and fn not in ("main.go", "outside.go"):
+                              sz += os.path.getsize(os.path.join(r_dir, fn))
                   if sz > 0:
-                      pkgs.append((sz, rel))
+                      pkgs.append((sz, u))
               pkgs.sort(key=lambda x: (-x[0], x[1]))
-              bins = [[] for _ in range(9)]
-              loads = [0] * 9
+              bins = [[] for _ in range(10)]
+              loads = [0] * 10
               for sz, rel in pkgs:
-                  b = min(range(9), key=lambda i: loads[i])
+                  b = min(range(10), key=lambda i: loads[i])
                   bins[b].append(rel)
                   loads[b] += sz
 
               dirs = bins[shard_idx]
               if dirs:
-                  chosen = set(dirs)
                   ex = ["^internal/gen/", r"(^|/)[^/]+test/", r"^cmd/[^/]+/(main|outside)\.go$"]
-                  for d in all_dirs:
-                      if d not in chosen and any(d.startswith(p + "/") for p in chosen):
-                          ex.append(f"^{re.escape(d)}/")
                   cdir = os.path.join(cache_root, "gremlins")
                   mdir = os.path.join(cache_root, "testmap")
                   os.makedirs(cdir, exist_ok=True)
                   os.makedirs(mdir, exist_ok=True)
                   go_json = os.path.join(temp, f"raw-{part}.json")
                   cmd = [
-                      grem, "unleash", "--schemata", "--timeout-max", "3s", "--workers", "4",
+                      grem, "unleash", "--schemata", "--timeout-max", "2s", "--workers", "4",
                       "--cache-dir", cdir, "--test-map-dir", mdir, "-o", go_json,
                   ]
                   for pat in ex:
@@ -1623,8 +1620,6 @@ jobs:
                                   rec["timed_out"] += 1
                               elif st == "NoCoverage":
                                   rec["not_covered"] += 1
-                              elif st in ("RuntimeError", "CompileError"):
-                                  rec["errored"] += 1
 
           elif kind == "voice":
               vfiles = []
@@ -1754,7 +1749,7 @@ jobs:
       - name: Aggregate
         run: |
           mkdir -p "$RUNNER_TEMP/shards"
-          remaining="go-1 go-2 go-3 go-4 go-5 go-6 go-7 go-8 go-9 web-1 web-2 web-3 web-4 voice-1 voice-2 voice-3"
+          remaining="go-1 go-2 go-3 go-4 go-5 go-6 go-7 go-8 go-9 go-10 web-1 web-2 web-3 web-4 voice-1 voice-2 voice-3"
           while [ -n "${remaining// /}" ]; do
             jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
             failed=$(jq -r '.jobs[] | select(.name != "mutation-report" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
