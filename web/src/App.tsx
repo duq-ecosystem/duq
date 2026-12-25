@@ -924,24 +924,34 @@ function EngineScreen({ client }: { client: Client }) {
 function useStatus(client: Client) {
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    let active = true;
+    mountedRef.current = true;
     client
       .getStatus({})
       .then((res) => {
-        if (active) setStatus(res);
+        if (mountedRef.current) setStatus(res);
       })
       .catch(showError)
       .finally(() => {
-        if (active) setLoading(false);
+        if (mountedRef.current) setLoading(false);
       });
     return () => {
-      active = false;
+      mountedRef.current = false;
     };
   }, [client]);
 
-  return { status, loading };
+  const refresh = () =>
+    client
+      .getStatus({})
+      .then((res) => {
+        if (mountedRef.current) setStatus(res);
+        return res;
+      })
+      .catch(() => null);
+
+  return { status, loading, refresh };
 }
 
 function NodesScreen({ client, onOpenRoute }: { client: Client; onOpenRoute: (route: Route) => void }) {
@@ -1083,30 +1093,94 @@ function AddNodeScreen({ client }: { client: Client }) {
   );
 }
 
+type UpgradeState =
+  | null
+  | { phase: 'starting' }
+  | { phase: 'updating'; target: string; prevVersion: string; sawOffline: boolean; startedAt: number }
+  | { phase: 'done'; version: string }
+  | { phase: 'timeout'; target: string }
+  | { phase: 'error'; message: string };
+
 function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: string; onRemoved: () => void }) {
-  const { status } = useStatus(client);
+  const { status, refresh } = useStatus(client);
   const node = status?.nodes.find((n) => n.name === name) ?? null;
   const [title, setTitle] = useState('');
   const [inviteCmd, setInviteCmd] = useState('');
   const [notice, setNotice] = useState('');
+  const [upgradeState, setUpgradeState] = useState<UpgradeState>(null);
 
   useEffect(() => {
     if (node) setTitle(node.title || node.name);
   }, [node?.name, node?.title]);
 
+  const checkUpdated = (res: GetStatusResponse | null, target: string, prevVersion: string) => {
+    const latest = res?.nodes.find((n) => n.name === name);
+    if (!latest || !latest.connected) return 'offline' as const;
+    const shortTarget = formatNodeVersion(target);
+    const shortLatest = formatNodeVersion(latest.version);
+    if ((shortTarget && shortLatest === shortTarget) || (prevVersion && latest.version && latest.version !== prevVersion)) {
+      return { done: latest.version || target };
+    }
+    return 'pending' as const;
+  };
+
+  useEffect(() => {
+    if (upgradeState?.phase !== 'updating') return;
+    const { target, prevVersion, startedAt } = upgradeState;
+    const id = window.setInterval(() => {
+      void refresh().then((res) => {
+        if (!res) return;
+        const result = checkUpdated(res, target, prevVersion);
+        if (result === 'offline') {
+          setUpgradeState((prev) => (prev?.phase === 'updating' ? { ...prev, sawOffline: true } : prev));
+          return;
+        }
+        if (typeof result === 'object') {
+          setUpgradeState({ phase: 'done', version: result.done });
+          return;
+        }
+        if (Date.now() - startedAt > 90_000) {
+          setUpgradeState({ phase: 'timeout', target });
+        }
+      });
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [upgradeState?.phase, name]);
+
   const rename = () => {
     client
       .renameNode({ name, title: title.trim() })
-      .then((res) => setNotice(`Renamed to ${res.node?.title || name}`))
+      .then((res) => {
+        setNotice(`Renamed to ${res.node?.title || name}`);
+        void refresh();
+      })
       .catch(showError);
   };
 
   const upgrade = () => {
     const run = () => {
+      setNotice('');
+      setUpgradeState({ phase: 'starting' });
       client
         .upgradeNode({ name })
-        .then((res) => setNotice(`Upgrading to ${formatNodeVersion(res.version)}`))
-        .catch(showError);
+        .then((res) => {
+          const prevVersion = node?.version || '';
+          if (prevVersion && res.version && formatNodeVersion(prevVersion) === formatNodeVersion(res.version)) {
+            setUpgradeState({ phase: 'done', version: res.version });
+            return;
+          }
+          setUpgradeState({
+            phase: 'updating',
+            target: res.version,
+            prevVersion,
+            sawOffline: false,
+            startedAt: Date.now(),
+          });
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          setUpgradeState({ phase: 'error', message: msg });
+        });
     };
     const tg = webApp();
     if (!tg) {
@@ -1115,6 +1189,17 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
     }
     tg.showConfirm(`Update node ${node?.title || name}?`, (ok) => {
       if (ok) run();
+    });
+  };
+
+  const recheckTimeout = () => {
+    if (upgradeState?.phase !== 'timeout') return;
+    const { target } = upgradeState;
+    void refresh().then((res) => {
+      const result = checkUpdated(res, target, node?.version || '');
+      if (typeof result === 'object') {
+        setUpgradeState({ phase: 'done', version: result.done });
+      }
     });
   };
 
@@ -1141,6 +1226,9 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
       if (ok) run();
     });
   };
+
+  const showActions = node && !node.local;
+  const showUpgradeSection = showActions && (node.connected || upgradeState !== null);
 
   return (
     <div>
@@ -1179,13 +1267,88 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
         )}
       </div>
 
-      {node && !node.local && (
+      {showActions && (
         <div class="section">
-          {node.connected && (
+          {showUpgradeSection && upgradeState === null && (
             <button type="button" class="row row-button" onClick={upgrade}>
               <span class="title">Update node</span>
               <span class="chevron" aria-hidden="true">›</span>
             </button>
+          )}
+          {upgradeState?.phase === 'starting' && (
+            <div class="upgrade-box">
+              <div class="upgrade-head">
+                <span class="title">Starting update…</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar indeterminate" />
+              </div>
+            </div>
+          )}
+          {upgradeState?.phase === 'updating' && (
+            <div class="upgrade-box">
+              <div class="upgrade-head">
+                <span class="title">
+                  {upgradeState.sawOffline ? 'Restarting node…' : 'Downloading & installing…'}
+                </span>
+                {upgradeState.target && (
+                  <span class="meta-value mono">→ {formatNodeVersion(upgradeState.target)}</span>
+                )}
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar indeterminate" />
+              </div>
+            </div>
+          )}
+          {upgradeState?.phase === 'done' && (
+            <div class="upgrade-box">
+              <div class="upgrade-head">
+                <span class="status-pill">
+                  <span class="status-dot" aria-hidden="true" />
+                  Updated{upgradeState.version ? ` to ${formatNodeVersion(upgradeState.version)}` : ''}
+                </span>
+                <button type="button" class="pill-btn" onClick={() => setUpgradeState(null)}>
+                  Done
+                </button>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar done" />
+              </div>
+            </div>
+          )}
+          {upgradeState?.phase === 'timeout' && (
+            <div class="upgrade-box">
+              <div class="upgrade-head">
+                <div class="row-main">
+                  <span class="title">Update is still in progress</span>
+                  {upgradeState.target && (
+                    <span class="subtitle mono">Target {formatNodeVersion(upgradeState.target)}</span>
+                  )}
+                </div>
+                <button type="button" class="pill-btn" onClick={recheckTimeout}>
+                  Check again
+                </button>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar err" />
+              </div>
+            </div>
+          )}
+          {upgradeState?.phase === 'error' && (
+            <div class="upgrade-box">
+              <div class="upgrade-head">
+                <div class="row-main">
+                  <span class="title danger">Update failed</span>
+                  <span class="subtitle danger">{upgradeState.message}</span>
+                </div>
+                <button type="button" class="pill-btn" onClick={upgrade}>
+                  Retry
+                </button>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar err" />
+              </div>
+            </div>
           )}
           <button type="button" class="row row-button" onClick={reinstall}>
             <span class="title">Reinstall command</span>

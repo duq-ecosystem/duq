@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, waitFor, cleanup } from '@testing-library/preact';
-import { createRouterTransport } from '@connectrpc/connect';
+import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
 import { ClientService } from './gen/duq/client/v1/client_pb';
 import { App } from './App';
 import { authInterceptor } from './api';
@@ -634,6 +634,72 @@ describe('Mini App', () => {
 
     fireEvent.click(getByText('Remove node'));
     await waitFor(() => expect(removed).toEqual(['laptop']));
+  });
+
+  it('shows live progress bar, restarts, and completion during node update, plus inline errors', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = setupTelegram();
+      window.location.hash = '#/nodes/laptop';
+      let pollStep = 0;
+      let shouldFail = true;
+      const transport = createRouterTransport(({ service }) => {
+        service(ClientService, {
+          getStatus: () => {
+            if (pollStep === 1) {
+              return {
+                nodes: [{ name: 'laptop', title: 'Ноутбук', connected: false, voice: true, version: 'ecbbbd4b12345678' }],
+              };
+            }
+            if (pollStep >= 2) {
+              return {
+                nodes: [{ name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'f4f56efa12345678' }],
+              };
+            }
+            return {
+              nodes: [{ name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'ecbbbd4b12345678' }],
+            };
+          },
+          upgradeNode: () => {
+            if (shouldFail) {
+              throw new ConnectError('node offline', Code.Unavailable);
+            }
+            return { version: 'f4f56efa12345678' };
+          },
+        });
+      });
+
+      const { container, getByText } = render(<App transport={transport} />);
+      await waitFor(() => expect(getByText('Update node')).toBeTruthy());
+
+      // First attempt fails inline with error bar.
+      mock.pushConfirm(true);
+      fireEvent.click(getByText('Update node'));
+      await waitFor(() => expect(getByText('Update failed')).toBeTruthy());
+      expect(container.querySelector('.upgrade-box .subtitle.danger')?.textContent).toContain('node offline');
+      expect(container.querySelector('.progress-bar.err')).toBeTruthy();
+
+      // Retry succeeds -> downloading -> restarting -> done.
+      shouldFail = false;
+      mock.pushConfirm(true);
+      fireEvent.click(getByText('Retry'));
+      await waitFor(() => expect(getByText('Downloading & installing…')).toBeTruthy());
+      expect(getByText('→ f4f56efa')).toBeTruthy();
+      expect(container.querySelector('.progress-bar.indeterminate')).toBeTruthy();
+
+      pollStep = 1;
+      await vi.advanceTimersByTimeAsync(2100);
+      await waitFor(() => expect(getByText('Restarting node…')).toBeTruthy());
+      expect(getByText('offline')).toBeTruthy();
+
+      pollStep = 2;
+      await vi.advanceTimersByTimeAsync(2100);
+      await waitFor(() => expect(getByText('Updated to f4f56efa')).toBeTruthy());
+      expect(container.querySelector('.progress-bar.done')).toBeTruthy();
+      expect(getByText('f4f56efa')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tracks navigation stack depth from Home vs Connectors and pops via breadcrumb or edge swipe', async () => {
