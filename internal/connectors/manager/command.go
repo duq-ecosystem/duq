@@ -171,7 +171,8 @@ func (m *Manager) nothingAsks(ctx context.Context, name string) (string, error) 
 func (m *Manager) connectCommand(ctx context.Context, words []string) (string, error) {
 	if len(words) == 1 {
 		server := words[0]
-		if strings.Contains(server, "/") || m.catalogue.shipped(ctx, server) {
+		curated, err := m.catalogue.curated(ctx)
+		if strings.Contains(server, "/") || err == nil && has(curated, server) {
 			outcome, err := m.Connect(ctx, server)
 			return m.formatOutcome(ctx, outcome, err)
 		}
