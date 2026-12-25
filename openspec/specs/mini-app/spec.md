@@ -75,7 +75,8 @@ sign-in in the browser and show the server connected when the owner returns.
 #### Scenario: Pipeline: A key being tried is seen
 - **GIVEN** the screen of `srv`, which waits for a key, and a `GiveKey` that has not answered yet
 - **WHEN** the main button was pressed
-- **THEN** the button shows its progress and the field takes no input until the answer comes
+- **THEN** the button shows its progress, a moving bar runs under the field, the state reads `connecting`, and the field
+  takes no input until the answer comes
 
 #### Scenario: Pipeline: The return from a sign-in reads the server again
 - **GIVEN** the screen of `srv`, which waits for a sign-in, after `Sign in` opened its link
