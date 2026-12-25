@@ -279,13 +279,17 @@ jobs:
           cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
           docker cp "$cid:/uv" /tmp/uv
           docker rm "$cid" > /dev/null
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
+          if ls ~/image/debs/*.deb > /dev/null 2>&1; then
+            sudo dpkg -i ~/image/debs/*.deb
+          else
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
+          fi
           /tmp/uv --directory voice python install 3.12
           /tmp/uv --directory voice sync --frozen --python 3.12
-          /tmp/uv --directory voice run ruff check
-          /tmp/uv --directory voice run ruff format --check
-          /tmp/uv --directory voice run mypy src
-          /tmp/uv --directory voice run --with pytest-cov==6.0.0 pytest -q --cov=src/duq_voice --cov-report=xml:../coverage-voice.xml
+          (/tmp/uv --directory voice run ruff check && /tmp/uv --directory voice run ruff format --check && /tmp/uv --directory voice run mypy src) &
+          lint_pid=$!
+          /tmp/uv --directory voice run --no-build --with pytest-cov==6.0.0 pytest -q --cov=src/duq_voice --cov-report=xml:../coverage-voice.xml
+          wait "$lint_pid"
           sed -i -E 's|<source>.*</source>|<source>.</source>|; s|filename="([^"]+)"|filename="voice/src/duq_voice/\1"|g' coverage-voice.xml
 
       - name: Coverage
