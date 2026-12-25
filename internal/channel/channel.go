@@ -76,12 +76,15 @@ type Recovery interface {
 	Recovered() <-chan struct{}
 }
 
-// Draft is an answer while it is written: the model's thinking so far and its text so far.
+// Draft is an answer while it is written: whether earlier turns are compacted, the model's thinking so far, and its
+// text so far.
 type Draft struct {
 	// Text is Markdown as Send takes it; empty while the model has written no words of the answer.
 	Text string
-	// Thinking is the model's reasoning so far; shown above Text.
+	// Thinking is the model's reasoning so far, or its summarising progress while Compacting is true; shown above Text.
 	Thinking string
+	// Compacting reports that Duq is compacting earlier conversation history before answering the turn.
+	Compacting bool
 }
 
 // Drafts shows answers at an address while they are written.

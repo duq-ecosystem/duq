@@ -297,9 +297,9 @@ func TestTheSummarisingCallSummarisesTheEarlierTurnsAsTheyWereSentWithoutTools(t
 			t.Errorf("the third call was given %v; want %v followed by the second answer and third", third.Messages, second.Messages)
 		}
 		if want := append(slices.Clone(third.Messages[:4]), user(compaction)); !reflect.DeepEqual(summarising.Messages, want) || summarising.Tools != nil ||
-			summarising.Session != "" || summarising.Watch != nil || fourth.Watch == nil {
-			t.Errorf("the summarising call was given %v with the tools %v in the session %q; want %v without tools, session and watcher",
-				summarising.Messages, summarising.Tools, summarising.Session, want)
+			summarising.Session != "" || summarising.Watch == nil || fourth.Watch == nil {
+			t.Errorf("the summarising call was given %v with the tools %v in the session %q (watch=%v); want %v without tools and session, and with a watcher on a channel with drafts",
+				summarising.Messages, summarising.Tools, summarising.Session, summarising.Watch != nil, want)
 		}
 		if first.Messages[0].Text() != "[channel: example, modality: text]\n[command /help]\n/help" || !reflect.DeepEqual(second.Messages[0], first.Messages[0]) || !reflect.DeepEqual(third.Messages[0], first.Messages[0]) {
 			t.Errorf("the turn of the command was given as %q, %q, %q; want %q", first.Messages[0].Text(), second.Messages[0].Text(), third.Messages[0].Text(), "[channel: example, modality: text]\n[command /help]\n/help")

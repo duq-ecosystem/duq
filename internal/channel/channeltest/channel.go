@@ -390,8 +390,12 @@ func (c *Channel) SendChoices(_ context.Context, address, text string, choices [
 	return c.post(message{buttons: labels}, "choices %s: %s %v", address, text, choices)
 }
 
-// Draft records "draft <address> <id>: <text> | <thinking>"; a draft has no outcome, so the failure of every call is
-// not returned.
+// Draft records "draft <address> <id>: <text> | <thinking>", or "draft <address> <id> compacting: <thinking>" while
+// d.Compacting is true; a draft has no outcome, so the failure of every call is not returned.
 func (c *Channel) Draft(_ context.Context, address string, id int64, d channel.Draft) {
+	if d.Compacting {
+		c.record("draft %s %d compacting: %s", address, id, d.Thinking)
+		return
+	}
 	c.record("draft %s %d: %s | %s", address, id, d.Text, d.Thinking)
 }

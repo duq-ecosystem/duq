@@ -5,9 +5,11 @@ import (
 	"errors"
 	"html"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mymmrac/telego"
 
@@ -42,17 +44,26 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	}
 }
 
-// The tags of Telegram's thinking element.
+// The tags of Telegram's thinking element and the layout of a compacting draft.
 const (
-	thinkingOpen  = "<tg-thinking>"
-	thinkingClose = "</tg-thinking>"
+	thinkingOpen        = "<tg-thinking>"
+	thinkingClose       = "</tg-thinking>"
+	compactionHeader    = " <b>Перебираю пёрышки памяти…</b>"
+	compactionStepRunes = 12
+	compactionLineRunes = 140
 )
 
-// richDraft returns the Markdown of the rich draft that shows d: Telegram's thinking element with the latest paragraph
-// of the thinking, its &, <, >, ' and " written as entities, then the first message of the answer as far as it is
-// written; nothing when there is nothing to show. The paragraph is cut so that the whole draft, the tags and the empty
-// line counted, fits in one rich message.
+// compactionPrefix matches the Markdown block markers at the start of a summary line.
+var compactionPrefix = regexp.MustCompile(`^(?:#+\s*|>+\s*|[-*+]\s+|\d+[.)]\s+|\[[ xX]\]\s+)+`)
+
+// richDraft returns the Markdown of the rich draft that shows d: while d.Compacting is true, a two-line thinking block
+// with the preening header and the latest cleaned summary line; otherwise Telegram's thinking element with the latest
+// paragraph of the thinking, its &, <, >, ' and " written as entities, then the first message of the answer as far as
+// it is written; nothing when there is nothing to show.
 func richDraft(d channel.Draft) string {
+	if d.Compacting {
+		return compactionRichDraft(d.Thinking)
+	}
 	answer := cutMarkdown(hardBreaks(asWritten(d.Text)))[0]
 	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
 	thinking := escapedWithin(thinkingParagraph(d.Thinking), room)
@@ -67,6 +78,48 @@ func richDraft(d channel.Draft) string {
 		return element
 	}
 	return element + "\n\n" + answer
+}
+
+func compactionRichDraft(progress string) string {
+	frames := [...]string{"🦆🪶", "🪶🦆", "🦆✨", "✨🦆"}
+	frame := frames[(utf8.RuneCountInString(progress)/compactionStepRunes)%len(frames)]
+	line := compactionLine(progress)
+	if line == "" {
+		return thinkingOpen + frame + compactionHeader + thinkingClose
+	}
+	return thinkingOpen + frame + compactionHeader + "<br><i>" + line + "</i>" + thinkingClose
+}
+
+func compactionLine(progress string) string {
+	lines := strings.Split(progress, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if cleaned := cleanCompactionLine(lines[i]); cleaned != "" {
+			return html.EscapeString(truncateRunes(cleaned, compactionLineRunes))
+		}
+	}
+	return ""
+}
+
+func cleanCompactionLine(line string) string {
+	s := strings.TrimSpace(line)
+	if fence, _ := fenceOf(s); fence != "" || isRule(s) {
+		return ""
+	}
+	s = compactionPrefix.ReplaceAllString(s, "")
+	s = strings.NewReplacer("*", "", "`", "", "__", "", "~~", "").Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func isRule(s string) bool {
+	return len(s) >= 3 && (strings.Trim(s, "- ") == "" || strings.Trim(s, "* ") == "" || strings.Trim(s, "_ ") == "")
+}
+
+func truncateRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return strings.TrimRight(string(runes[:limit-1]), " ") + "…"
 }
 
 // asWritten returns answer, the Markdown of an answer that is still written, as Telegram is certain to draw it: the
