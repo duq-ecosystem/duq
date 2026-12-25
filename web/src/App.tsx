@@ -1054,6 +1054,7 @@ function ConnectorScreen({
 }) {
   const [connector, setConnector] = useState<Connector | null>(null);
   const [keyInput, setKeyInput] = useState('');
+  const [saving, setSaving] = useState(false);
   const [signInOpened, setSignInOpened] = useState(false);
 
   const load = () => {
@@ -1079,10 +1080,12 @@ function ConnectorScreen({
       const onSave = () => {
         const val = keyInput;
         setKeyInput('');
+        setSaving(true);
         client
           .giveKey({ connector: connector.name, key: val })
           .then(() => load())
-          .catch(showError);
+          .catch(showError)
+          .finally(() => setSaving(false));
       };
       tg.MainButton.setText('Save');
       tg.MainButton.setParams?.({ color: '#FACC15', text_color: '#09090B' });
@@ -1120,6 +1123,15 @@ function ConnectorScreen({
 
     tg.MainButton.hide();
   }, [connector, keyInput, client]);
+
+  // The first start of a package installs it, which takes a while: the button shows that it goes on,
+  // and cannot be pressed meanwhile.
+  useEffect(() => {
+    const button = webApp()?.MainButton;
+    if (!button || !saving) return;
+    button.showProgress?.(false);
+    return () => button.hideProgress?.();
+  }, [saving]);
 
   useEffect(() => {
     const tg = webApp();
@@ -1208,7 +1220,8 @@ function ConnectorScreen({
               type="password"
               class="input"
               aria-label="Key"
-              placeholder="Enter key"
+              placeholder={saving ? 'Connecting…' : 'Enter key'}
+              disabled={saving}
               value={keyInput}
               onInput={(e) => setKeyInput((e.target as HTMLInputElement).value)}
             />

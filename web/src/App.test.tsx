@@ -23,6 +23,8 @@ function setupTelegram(initData = 'd') {
       setParams: vi.fn(),
       show: vi.fn(),
       hide: vi.fn(),
+      showProgress: vi.fn(),
+      hideProgress: vi.fn(),
       onClick: vi.fn((cb) => {
         mainClick = cb;
       }),
@@ -247,6 +249,39 @@ describe('Mini App', () => {
     mock.pressMain();
     await waitFor(() => expect(keys).toEqual([{ connector: 'srv', key: 'abc' }]));
     expect(input.value).toBe('');
+  });
+
+  it('shows that a key is being tried until the answer comes', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/connectors/srv';
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [{ name: 'srv', title: 'Srv', place: 'https://srv.test/mcp', state: 'waits for a key', asks: 'API key' }],
+        }),
+        giveKey: async () => {
+          await answered;
+          return { outcome: { connector: { name: 'srv' }, state: 'waits for a key' } };
+        },
+      });
+    });
+
+    const { getByLabelText } = render(<App transport={transport} />);
+    const input = await waitFor(() => getByLabelText('Key') as HTMLInputElement);
+    fireEvent.input(input, { target: { value: 'abc' } });
+    mock.pressMain();
+    await waitFor(() => expect(mock.tg.MainButton.showProgress).toHaveBeenCalledWith(false));
+    expect(input.disabled).toBe(true);
+    expect(input.placeholder).toBe('Connecting…');
+    expect(mock.tg.MainButton.hideProgress).not.toHaveBeenCalled();
+
+    answer();
+    await waitFor(() => expect(mock.tg.MainButton.hideProgress).toHaveBeenCalled());
+    expect(input.disabled).toBe(false);
   });
 
   it('re-reads connector on activated event after Sign in', async () => {

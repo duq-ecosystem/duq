@@ -48,7 +48,7 @@ owner set a tool's state, refresh the server, and remove it after a confirmation
 
 The Mini App SHALL show the shipped servers and the catalogue's by a search and connect the one pressed; a
 server that is not shipped with Duq SHALL carry the label `Not checked by Duq`. For a
-server that waits for a key it SHALL take the key in a field; for one that waits for a sign-in it SHALL open the
+server that waits for a key it SHALL take the key in a field and show that it is being tried until the answer comes; for one that waits for a sign-in it SHALL open the
 sign-in in the browser and show the server connected when the owner returns.
 
 #### Scenario: The owner connects a server with a sign-in in the client
@@ -71,6 +71,11 @@ sign-in in the browser and show the server connected when the owner returns.
 - **GIVEN** the screen of `srv`, which waits for a key
 - **WHEN** `abc` is typed and the main button is pressed
 - **THEN** `GiveKey` is called with `srv` and `abc`, and the field is emptied
+
+#### Scenario: Pipeline: A key being tried is seen
+- **GIVEN** the screen of `srv`, which waits for a key, and a `GiveKey` that has not answered yet
+- **WHEN** the main button was pressed
+- **THEN** the button shows its progress and the field takes no input until the answer comes
 
 #### Scenario: Pipeline: The return from a sign-in reads the server again
 - **GIVEN** the screen of `srv`, which waits for a sign-in, after `Sign in` opened its link
