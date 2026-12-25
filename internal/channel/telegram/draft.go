@@ -7,7 +7,6 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,25 +18,25 @@ import (
 
 var _ channel.Drafts = (*Channel)(nil)
 
-// compactionSticker is the 512x512 60-FPS Lottie .tgs Zen Duq custom emoji shown at 96x96 while history compacts.
+// compactionSticker is the 512x224 30-FPS VP9-alpha Zen Duq video sticker shown while earlier history compacts.
 //
-//go:embed compaction.tgs
+//go:embed compaction.webm
 var compactionSticker []byte
 
 // Draft shows d in the private chat whose decimal identifier is address as the draft id: while d.Compacting is true,
-// the compact 96x96 Zen Duq custom emoji above Telegram's thinking block with rotating duck-humor phrases and the
-// latest completed summary section; otherwise one rich draft of the latest paragraph of the thinking in Telegram's
-// thinking element, followed by the answer as far as it is written, or Telegram's "Thinking…" placeholder.
+// the compact Zen Duq video sticker above a single-line thinking block with a steady duck phrase and the latest
+// completed summary heading; otherwise one rich draft of the latest paragraph of the thinking in Telegram's thinking
+// element, followed by the answer as far as it is written, or Telegram's "Thinking…" placeholder.
 func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) {
 	chatID, err := chat(address)
 	if err == nil {
 		if d.Compacting {
-			c.showCompactionEmoji(ctx, chatID, id)
+			c.showCompactionSticker(ctx, chatID, id)
 		} else {
 			c.clearCompaction(ctx, chatID)
 		}
 	}
-	text := richDraft(d)
+	text := richDraftFor(id, d)
 	if err == nil && d.Compacting && c.compacting.same(chatID, id, text) {
 		return
 	}
@@ -75,10 +74,9 @@ type sentCompaction struct {
 }
 
 type compactionDrafts struct {
-	mu            sync.Mutex
-	chats         map[int64]sentCompaction
-	emojiID       string
-	emojiDisabled bool
+	mu        sync.Mutex
+	chats     map[int64]sentCompaction
+	stickerID string
 }
 
 func newCompactionDrafts() *compactionDrafts {
@@ -103,13 +101,26 @@ func (d *compactionDrafts) note(chatID, draftID int64, text string) {
 	d.chats[chatID] = cur
 }
 
-func (d *compactionDrafts) disableEmoji() {
+func (d *compactionDrafts) cachedSticker() telego.InputFile {
 	d.mu.Lock()
-	d.emojiDisabled = true
+	id := d.stickerID
+	d.mu.Unlock()
+	if id != "" {
+		return telego.InputFile{FileID: id}
+	}
+	return telego.InputFile{File: voiceReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.webm"}}
+}
+
+func (d *compactionDrafts) rememberSticker(msg *telego.Message) {
+	if msg == nil || msg.Sticker == nil || msg.Sticker.FileID == "" {
+		return
+	}
+	d.mu.Lock()
+	d.stickerID = msg.Sticker.FileID
 	d.mu.Unlock()
 }
 
-func (c *Channel) showCompactionEmoji(ctx context.Context, chatID, draftID int64) {
+func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int64) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -129,7 +140,7 @@ func (c *Channel) showCompactionEmoji(ctx context.Context, chatID, draftID int64
 			c.deleteCompactionMessage(context.WithoutCancel(ctx), chatID, prev.messageID)
 		}
 	}
-	msgID := c.postCompactionEmoji(ctx, chatID)
+	msgID := c.postCompactionSticker(ctx, chatID)
 	c.compacting.mu.Lock()
 	var stop func() bool
 	if msgID != 0 {
@@ -140,25 +151,17 @@ func (c *Channel) showCompactionEmoji(ctx context.Context, chatID, draftID int64
 	c.compacting.mu.Unlock()
 }
 
-func (c *Channel) postCompactionEmoji(ctx context.Context, chatID int64) int {
-	emojiID := c.resolveCompactionEmoji(ctx, chatID)
-	if emojiID == "" {
-		return 0
-	}
-	sent, err := c.bot.SendMessage(ctx, &telego.SendMessageParams{
+func (c *Channel) postCompactionSticker(ctx context.Context, chatID int64) int {
+	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
 		ChatID:              telego.ChatID{ID: chatID},
-		Text:                "🦆",
-		Entities:            []telego.MessageEntity{{Type: telego.EntityTypeCustomEmoji, Offset: 0, Length: 2, CustomEmojiID: emojiID}},
+		Sticker:             c.compacting.cachedSticker(),
 		DisableNotification: true,
 	})
 	if err != nil {
-		if isPermanent4xx(err) {
-			c.compacting.disableEmoji()
-		} else {
-			c.noteDraftError(chatID, err)
-		}
+		c.noteDraftError(chatID, err)
 		return 0
 	}
+	c.compacting.rememberSticker(sent)
 	return sent.MessageID
 }
 
@@ -189,87 +192,16 @@ func (c *Channel) deleteCompactionMessage(ctx context.Context, chatID int64, mes
 	}
 }
 
-func (c *Channel) resolveCompactionEmoji(ctx context.Context, chatID int64) string {
-	c.compacting.mu.Lock()
-	id, disabled := c.compacting.emojiID, c.compacting.emojiDisabled
-	c.compacting.mu.Unlock()
-	if id != "" || disabled {
-		return id
-	}
-	id, permanent := c.provisionCompactionEmoji(ctx, chatID)
-	c.compacting.mu.Lock()
-	if id != "" {
-		c.compacting.emojiID = id
-	} else if permanent {
-		c.compacting.emojiDisabled = true
-	}
-	c.compacting.mu.Unlock()
-	return id
-}
-
-func (c *Channel) provisionCompactionEmoji(ctx context.Context, chatID int64) (string, bool) {
-	me, err := c.bot.GetMe(ctx)
-	if err != nil || me.Username == "" {
-		return "", isPermanent4xx(err)
-	}
-	setName := "duq_zen_1_by_" + strings.ToLower(me.Username)
-	if id := c.lookupCustomEmoji(ctx, setName); id != "" {
-		return id, false
-	}
-	uploaded, err := c.bot.UploadStickerFile(ctx, &telego.UploadStickerFileParams{
-		UserID:        chatID,
-		Sticker:       telego.InputFile{File: voiceReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.tgs"}},
-		StickerFormat: telego.StickerFormatAnimated,
-	})
-	if err != nil {
-		return "", isPermanent4xx(err)
-	}
-	err = c.bot.CreateNewStickerSet(ctx, &telego.CreateNewStickerSetParams{
-		UserID:      chatID,
-		Name:        setName,
-		Title:       "Duq",
-		StickerType: telego.StickerTypeCustomEmoji,
-		Stickers: []telego.InputSticker{{
-			Sticker:   telego.InputFile{FileID: uploaded.FileID},
-			Format:    telego.StickerFormatAnimated,
-			EmojiList: []string{"🦆"},
-		}},
-	})
-	if err != nil && !badRequest(err, "occupied") {
-		return "", isPermanent4xx(err)
-	}
-	id := c.lookupCustomEmoji(ctx, setName)
-	return id, id == ""
-}
-
-func (c *Channel) lookupCustomEmoji(ctx context.Context, setName string) string {
-	set, err := c.bot.GetStickerSet(ctx, &telego.GetStickerSetParams{Name: setName})
-	if err != nil || len(set.Stickers) == 0 {
-		return ""
-	}
-	return set.Stickers[0].CustomEmojiID
-}
-
-func isPermanent4xx(err error) bool {
-	code := apiError(err).ErrorCode
-	return code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests
-}
-
-// The tags of Telegram's thinking element and the bounds of a compacting line.
+// The tags of Telegram's thinking element and the bound of a single-line compacting heading.
 const (
-	thinkingOpen            = "<tg-thinking>"
-	thinkingClose           = "</tg-thinking>"
-	compactionSectionRunes  = 64
-	compactionFlatStepLines = 10
+	thinkingOpen           = "<tg-thinking>"
+	thinkingClose          = "</tg-thinking>"
+	compactionHeadingRunes = 30
 )
 
-// compactionPrefix matches the Markdown block markers at the start of a summary line.
-var compactionPrefix = regexp.MustCompile(`^(?:#+\s*|>+\s*|[-*+]\s+|\d+[.)]\s+|\[[ xX]\]\s+)+`)
-
-// richDraft returns the Markdown of the rich draft that shows d.
-func richDraft(d channel.Draft) string {
+func richDraftFor(draftID int64, d channel.Draft) string {
 	if d.Compacting {
-		return compactionRichDraft(d.Thinking)
+		return compactionRichDraft(draftID, d.Thinking)
 	}
 	answer := cutMarkdown(hardBreaks(asWritten(d.Text)))[0]
 	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
@@ -287,64 +219,41 @@ func richDraft(d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-func compactionRichDraft(summary string) string {
-	count, section := latestCompactionSection(summary)
-	if count == 0 || section == "" {
-		return thinkingOpen + "✦ Ухожу в утиный дзен — перебираю память по пёрышкам…" + thinkingClose
+func compactionRichDraft(draftID int64, summary string) string {
+	quip := compactionQuip(draftID)
+	heading := latestCompactionHeading(summary)
+	if heading == "" {
+		return thinkingOpen + quip + "…" + thinkingClose
 	}
-	return thinkingOpen + "✦ " + compactionQuip(count-1) + " · " + section + thinkingClose
+	return thinkingOpen + quip + " · " + heading + thinkingClose
 }
 
-func compactionQuip(step int) string {
+func compactionQuip(draftID int64) string {
 	quips := [...]string{
-		"Чищу пёрышки памяти",
-		"Сортирую хлебные крошки",
-		"Ныряю на дно контекста",
-		"Отряхиваю лишнюю воду с крыльев",
+		"Перебираю пёрышки памяти",
+		"Навожу порядок под кепкой",
 		"Укладываю главное в гнездо",
-		"Приглаживаю хохолок под кепкой",
-		"Прессую старые кряки в кристалл",
-		"Расправляю крылья перед ответом",
+		"Сортирую хлебные крошки",
 	}
-	return quips[step%len(quips)]
+	idx := int(draftID % int64(len(quips)))
+	if idx < 0 {
+		idx += len(quips)
+	}
+	return quips[idx]
 }
 
-func latestCompactionSection(summary string) (int, string) {
+func latestCompactionHeading(summary string) string {
 	lines := strings.Split(summary, "\n")
-	count := 0
 	latest := ""
-	afterBlank := true
-	sinceLast := 0
 	for _, raw := range lines[:len(lines)-1] {
-		if strings.TrimSpace(raw) == "" {
-			afterBlank = true
+		if !isHeadingLine(raw) {
 			continue
 		}
-		cleaned := cleanCompactionLine(raw)
-		if cleaned == "" {
-			continue
+		if cleaned := cleanCompactionHeading(raw); cleaned != "" {
+			latest = html.EscapeString(truncateWords(cleaned, compactionHeadingRunes))
 		}
-		if shouldEmitMilestone(count == 0, raw, afterBlank, sinceLast) {
-			count++
-			latest = html.EscapeString(truncateRunes(cleaned, compactionSectionRunes))
-			sinceLast = 0
-		} else if isUnindented(raw) {
-			sinceLast++
-		}
-		afterBlank = false
 	}
-	return count, latest
-}
-
-func isUnindented(raw string) bool {
-	return raw != "" && raw[0] != ' ' && raw[0] != '\t'
-}
-
-func shouldEmitMilestone(first bool, raw string, afterBlank bool, sinceLast int) bool {
-	if first {
-		return true
-	}
-	return isUnindented(raw) && (afterBlank || isHeadingLine(raw) || sinceLast >= compactionFlatStepLines)
+	return latest
 }
 
 func isHeadingLine(raw string) bool {
@@ -356,26 +265,30 @@ func isHeadingLine(raw string) bool {
 	return len(s) > 4 && strings.HasPrefix(s, "**") && strings.HasSuffix(s, "**") && !strings.Contains(s[2:len(s)-2], "**")
 }
 
-func cleanCompactionLine(line string) string {
+func cleanCompactionHeading(line string) string {
 	s := strings.TrimSpace(line)
-	if fence, _ := fenceOf(s); fence != "" || isRule(s) {
-		return ""
-	}
-	s = compactionPrefix.ReplaceAllString(s, "")
+	s = strings.TrimLeft(s, "# \t")
 	s = strings.NewReplacer("*", "", "`", "", "__", "", "~~", "").Replace(s)
-	return strings.Join(strings.Fields(s), " ")
+	s = strings.TrimRight(strings.Join(strings.Fields(s), " "), ":")
+	for _, sep := range []string{" (", " — ", " – ", ": "} {
+		if idx := strings.Index(s, sep); idx > 0 && len([]rune(s[:idx])) >= 6 {
+			s = strings.TrimSpace(s[:idx])
+		}
+	}
+	return s
 }
 
-func isRule(s string) bool {
-	return len(s) >= 3 && (strings.Trim(s, "- ") == "" || strings.Trim(s, "* ") == "" || strings.Trim(s, "_ ") == "")
-}
-
-func truncateRunes(s string, limit int) string {
+func truncateWords(s string, limit int) string {
 	runes := []rune(s)
 	if len(runes) <= limit {
 		return s
 	}
-	return strings.TrimRight(string(runes[:limit-1]), " ") + "…"
+	for i := limit; i > 0; i-- {
+		if runes[i] == ' ' {
+			return strings.TrimRight(string(runes[:i]), " ,;.-") + "…"
+		}
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 // asWritten returns answer, the Markdown of an answer that is still written, as Telegram is certain to draw it: the
