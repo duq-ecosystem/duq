@@ -150,10 +150,7 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 		if parsed != nil {
 			return connectors.Connector{}, parsed, nil
 		}
-		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: connectors.StreamableHTTP}
-		if strings.HasSuffix(u.Path, "/"+connectors.SSE) {
-			resolved.Transport = connectors.SSE
-		}
+		resolved = connectors.Connector{Title: u.Host, URL: server, Transport: transport(u.Path)}
 		first, second = connectorName(u.Host), connectorName(u.Host+"-"+u.Path)
 	} else {
 		e, unknown := c.registry.Get(ctx, server)
@@ -172,6 +169,15 @@ func (c *catalogue) resolve(ctx context.Context, server string) (resolved connec
 		return connectors.Connector{}, fmt.Errorf("%s has no name Duq can give it", server), nil
 	}
 	return resolved, nil, err
+}
+
+// transport returns the transport of a server by its address, or the path of it: SSE when it ends in /sse, and
+// StreamableHTTP otherwise.
+func transport(path string) string {
+	if strings.HasSuffix(path, "/"+connectors.SSE) {
+		return connectors.SSE
+	}
+	return connectors.StreamableHTTP
 }
 
 // free returns first, or second when first is empty, the name of a shipped server, or the name of a connector kept,

@@ -65,29 +65,30 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	case m.Text == "":
 		return in.tellOnlyText(ctx, ch, m)
 	}
-	if c, words := in.called(m); c != nil {
-		return in.command(ctx, ch, m, user, c, words)
+	if c, ok := in.commands[m.Command]; ok {
+		return in.command(ctx, ch, m, user, c, m.Words)
+	}
+	text, err := in.redacted(ctx, m.Text)
+	if err != nil {
+		return err
 	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "text", Command: m.Command,
-		Message: dialog.TextMessage(dialog.User, m.Text),
+		Message: dialog.TextMessage(dialog.User, text),
 	})
 }
 
-// called returns the command the message m calls, by its name or by a text the command recognizes, with the words of
-// the call, or nil when m calls none.
-func (in *intake) called(m channel.Inbound) (command.Command, []string) {
-	if c, ok := in.commands[m.Command]; ok {
-		return c, m.Words
-	}
+// redacted returns the text of a message that calls no command without the secrets of the commands, which keep them.
+func (in *intake) redacted(ctx context.Context, text string) (string, error) {
 	for _, c := range in.commands {
-		if r, ok := c.(command.Recognizer); ok {
-			if words, ok := r.Recognize(m.Text); ok {
-				return c, words
+		if r, ok := c.(command.Redactor); ok {
+			var err error
+			if text, err = r.Redact(ctx, text); err != nil {
+				return "", err
 			}
 		}
 	}
-	return nil, nil
+	return text, nil
 }
 
 func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {

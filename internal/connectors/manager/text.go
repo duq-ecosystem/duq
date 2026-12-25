@@ -91,8 +91,12 @@ func (m *Manager) formatOutcome(ctx context.Context, o connectors.Outcome, err e
 	switch o.State {
 	case "waits for a key":
 		if m.sendClient != nil {
-			m.sendClient(ctx, o.Connector.Title+" needs a key: "+o.Asks, "Open Duq", "/#/connectors/"+o.Connector.Name)
-			return o.Connector.Title + " needs a key. Duq showed the owner where to give it.", nil
+			needs, also := " needs a key", ""
+			if unplaced(o.Connector) {
+				needs, also = " needs its connection link", " The owner may send the link in the chat too."
+			}
+			m.sendClient(ctx, o.Connector.Title+needs+": "+o.Asks, "Open Duq", "/#/connectors/"+o.Connector.Name)
+			return o.Connector.Title + needs + ". Duq showed the owner where to give it." + also, nil
 		}
 	case "waits for a sign-in":
 		if m.sendClient != nil {

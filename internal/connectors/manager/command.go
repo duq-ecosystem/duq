@@ -8,7 +8,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/said"
-	"github.com/duq-ecosystem/duq/internal/secrets"
 )
 
 // Commands returns the commands of the core over the connectors, connect, connectors and key, each of which replies
@@ -16,7 +15,7 @@ import (
 // and connect keep the key of their call before the journal is given the call.
 func (m *Manager) Commands() []command.Command {
 	return []command.Command{
-		connectCommand{keyCommand{
+		connectCommand{redact: m.redact, keyCommand: keyCommand{
 			textCommand: textCommand{name: "connect", description: "Find an MCP server and connect it", run: m.connectCommand}, keep: m.keepLink,
 		}},
 		textCommand{name: managingPrefix, description: "List the connected servers, remove one, set its tools", run: m.connectorsCommand},
@@ -56,19 +55,16 @@ func (c keyCommand) Keep(ctx context.Context, words []string) ([]string, error) 
 	return c.keep(ctx, words)
 }
 
-// connectCommand is the command connect, which a message with a connection link calls too: the token of the link must
-// not reach the model with the rest of the message.
-type connectCommand struct{ keyCommand }
+// connectCommand is the command connect, whose secret, the token of a connection link, any message may carry.
+type connectCommand struct {
+	keyCommand
+	redact func(ctx context.Context, text string) (string, error)
+}
 
-var _ command.Recognizer = connectCommand{}
+var _ command.Redactor = connectCommand{}
 
-func (connectCommand) Recognize(text string) ([]string, bool) {
-	for _, word := range strings.Fields(text) {
-		if _, _, ok := parseLink(word); ok {
-			return []string{word}, true
-		}
-	}
-	return nil, false
+func (c connectCommand) Redact(ctx context.Context, text string) (string, error) {
+	return c.redact(ctx, text)
 }
 
 // keyUsage is the usage of the command key.
@@ -113,8 +109,7 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 			}
 			journaled = append(journaled, c.ID)
 		}
-		keys[h.Name] = fill(h.Value, bare(c, strings.Join(key, " ")))
-		return c, put(ctx, m.vault, secrets.Connector(c.ID), keys)
+		return m.give(ctx, c, h, strings.Join(key, " "))
 	})
 	if errors.As(err, new(connectors.ActionRefusalError)) {
 		err = nil

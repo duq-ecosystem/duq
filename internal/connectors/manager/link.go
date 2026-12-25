@@ -2,7 +2,9 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -46,6 +48,7 @@ func bare(c connectors.Connector, key string) string {
 // entrust returns the address of the connection link server, whose token it keeps as the key of the connector at that
 // address, kept then when it was not; it returns any other server as it is. It asks the server nothing. A link Duq
 // connects nothing by, and one of a server kept without a token, keeps none, and the connection of its address answers.
+// A link of an address no connector is kept at is given to the one that waits for its link.
 func (m *Manager) entrust(ctx context.Context, server string) (string, error) {
 	address, token, ok := parseLink(server)
 	if !ok {
@@ -56,6 +59,11 @@ func (m *Manager) entrust(ctx context.Context, server string) (string, error) {
 		return address, err
 	}
 	c := r.connector
+	if c.ID == "" {
+		if taken, err := m.giveAsked(ctx, server); taken || err != nil {
+			return address, err
+		}
+	}
 	i := slices.IndexFunc(c.Headers, func(h connectors.Header) bool { return h.Name == authorization })
 	switch {
 	case i < 0 && c.ID != "":
@@ -69,13 +77,70 @@ func (m *Manager) entrust(ctx context.Context, server string) (string, error) {
 	if elsewhere != nil || err != nil {
 		return address, err
 	}
+	_, err = m.give(ctx, c, header, token)
+	m.lists.drop(c.ID)
+	return address, err
+}
+
+// giveAsked gives the connection link to the kept connector that waits for one, and returns whether exactly one does:
+// a link is given to no other than the one it was asked for.
+func (m *Manager) giveAsked(ctx context.Context, link string) (bool, error) {
+	list, err := m.store.List(ctx)
+	list = slices.DeleteFunc(list, func(l connectors.Listed) bool { return !unplaced(l.Connector) })
+	if err != nil || len(list) != 1 {
+		return false, err
+	}
+	c := list[0].Connector
+	h, ok := waiting(c, nil)
+	if !ok {
+		return false, nil
+	}
+	_, err = m.give(ctx, c, h, link)
+	return true, err
+}
+
+// give keeps key as the value of the header h of the kept connector c, and returns c. The key of a connector without
+// an address is its connection link, whose address c is given; anything else is refused, and nothing is kept.
+func (m *Manager) give(ctx context.Context, c connectors.Connector, h connectors.Header, key string) (connectors.Connector, error) {
+	if unplaced(c) {
+		at, token, ok := parseLink(key)
+		if !ok {
+			return c, connectors.ActionRefusalError{Text: c.Title + " is connected by a connection link, https://<address>#token=<token>."}
+		}
+		if reason, ok := address(at); !ok {
+			return c, connectors.ActionRefusalError{Text: c.Title + " does not connect by this link: " + reason + "."}
+		}
+		c.URL, c.Transport, key = at, transport(at), token
+		if err := m.decisions.SetAddress(ctx, c, c.URL, c.Transport); err != nil {
+			return c, err
+		}
+	}
 	keys, err := m.vault.keys(ctx, c)
 	if err != nil {
-		return address, err
+		return c, err
 	}
-	keys[header.Name] = fill(header.Value, token)
-	m.lists.drop(c.ID)
-	return address, put(ctx, m.vault, secrets.Connector(c.ID), keys)
+	keys[h.Name] = fill(h.Value, bare(c, key))
+	return c, put(ctx, m.vault, secrets.Connector(c.ID), keys)
+}
+
+// link is a connection link in a text, with whatever follows its token up to a space.
+var link = regexp.MustCompile(`https://[^\s#]+#token=\S+`)
+
+// closing are the signs that end a link in a sentence, and are of no token.
+const closing = ".,;:!?)]}>\"'`*»”"
+
+// redact keeps the token of every connection link in the text of a message and returns the text with the address of
+// each in its place, marked for the model.
+func (m *Manager) redact(ctx context.Context, text string) (string, error) {
+	var failed error
+	out := link.ReplaceAllStringFunc(text, func(found string) string {
+		raw := strings.TrimRight(found, closing)
+		_, err := m.entrust(ctx, raw)
+		failed = errors.Join(failed, err)
+		address, _, _ := strings.Cut(raw, "#")
+		return address + " (connection link, its token is hidden)" + found[len(raw):]
+	})
+	return out, failed
 }
 
 // keepLink keeps the token of a call of the command connect with a connection link, and returns the words the journal

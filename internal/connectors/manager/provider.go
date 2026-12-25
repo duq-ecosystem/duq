@@ -75,7 +75,8 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 			Name: toolConnect,
 			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
 				"confirms it first. A sign-in link is never repeated from the conversation: connecting the server " +
-				"again gives the link that is good now." + asksFirst,
+				"again gives the link that is good now. A connection link the owner sends reaches you as its address, marked " +
+				"so, with its token hidden and kept: connect that address." + asksFirst,
 			InputSchema: connect,
 			Call:        manager.connectFrozen,
 		}, manager.connectCard),
@@ -329,7 +330,7 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 	}
 	c := r.connector
 	card := "Connect " + c.Title + " — " + place(c)
-	if c.Package == nil {
+	if c.URL != "" {
 		card += " (" + c.Transport + ")"
 	}
 	var asks []string
