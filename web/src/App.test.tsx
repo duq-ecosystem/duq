@@ -415,4 +415,34 @@ describe('Mini App', () => {
     expect(getByText('duq · antigravity: Deploy done')).toBeTruthy();
     expect(mock.tg.ready).toHaveBeenCalled();
   });
+
+  it('switches top tabs on horizontal swipe and ignores vertical scroll', async () => {
+    setupTelegram();
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        listActivity: () => ({ items: [] }),
+        getStatus: () => ({ version: '0.5.0.2', engine: 'claude', engines: ['claude'] }),
+      });
+    });
+
+    const { container, getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Online')).toBeTruthy());
+
+    const shell = container.querySelector('.app-shell')!;
+    // Vertical scroll should stay on Home.
+    fireEvent.touchStart(shell, { touches: [{ clientX: 200, clientY: 300 }] });
+    fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 190, clientY: 120 }] });
+    expect(window.location.hash).toBe('#/');
+
+    // Swipe left: Home -> Connectors.
+    fireEvent.touchStart(shell, { touches: [{ clientX: 260, clientY: 200 }] });
+    fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 120, clientY: 210 }] });
+    await waitFor(() => expect(window.location.hash).toBe('#/connectors'));
+
+    // Swipe right: Connectors -> Home.
+    fireEvent.touchStart(shell, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 240, clientY: 205 }] });
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+  });
 });
