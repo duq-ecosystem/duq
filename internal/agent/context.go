@@ -2,10 +2,12 @@ package agent
 
 import (
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -37,9 +39,9 @@ func system() string {
 //go:embed compaction.md
 var compaction string
 
-// errTurnTooLarge is the failure of a compaction whose oldest turn no request of the engine carries with the summary
-// and the instruction.
-var errTurnTooLarge = errors.New("the oldest turn of the context is larger than one request of the engine carries")
+// errTooLarge is the failure of a model call no request of the engine carries, however short the parts of its messages
+// are cut: its system text and the summary alone are too large.
+var errTooLarge = errors.New("the context is larger than one request of the engine carries")
 
 // entry is a message of the context with the seq of the input.received of its turn.
 type entry struct {
@@ -132,31 +134,92 @@ func (s *state) request(seq int64) engine.Request {
 	return engine.Request{System: system(), Summary: summary(s.summary), Messages: msgs, Session: s.session}
 }
 
-// summarising returns the call that has the model summarise the turns of the context that completed before the turn
-// current but the latest keep of them, or all of them when that leaves none, and the seq of the latest turn it
-// summarises: of those turns, the oldest that one request of the engine carries with the instruction, as fits tells.
-// A context without a turn before current has nothing to summarise, and one whose oldest turn no request carries
-// cannot be summarised: summarising fails.
-func (s *state) summarising(current int64, keep int, fits func(engine.Request) bool) (engine.Request, int64, error) {
+// before returns the seqs of the turns of the context that started before the turn current, the oldest first.
+func (s *state) before(current int64) []int64 {
 	var turns []int64
 	for _, e := range s.context {
 		if e.turn != current && (len(turns) == 0 || turns[len(turns)-1] != e.turn) {
 			turns = append(turns, e.turn)
 		}
 	}
-	if len(turns) == 0 {
-		return engine.Request{}, 0, fmt.Errorf("the context holds no turn before turn %d to summarise", current)
-	}
+	return turns
+}
+
+// summarising returns the call that has the model summarise the turns, which completed before the present one, but the
+// latest keep of them, or all of them when that leaves none, and the seq of the latest turn it summarises: of those
+// turns, the oldest that one request of the engine carries with the instruction, as fits tells. An oldest turn that no
+// request carries whole is given as within gives it, so every call summarises at least one turn.
+func (s *state) summarising(turns []int64, keep int, fits func(engine.Request) bool) (engine.Request, int64, error) {
 	if len(turns) > keep {
 		turns = turns[:len(turns)-keep]
 	}
-	for _, through := range slices.Backward(turns) {
+	call := func(through int64) engine.Request {
 		messages := append(s.messagesThrough(through), dialog.TextMessage(dialog.User, compaction))
-		if req := (engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}); fits(req) {
+		return engine.Request{System: system(), Summary: summary(s.summary), Messages: messages}
+	}
+	for _, through := range slices.Backward(turns) {
+		if req := call(through); fits(req) {
 			return req, through, nil
 		}
 	}
-	return engine.Request{}, 0, errTurnTooLarge
+	req, err := within(call(turns[0]), fits)
+	return req, turns[0], err
+}
+
+// within returns the request as one request of the engine carries it: as it is, or with the longest parts of its
+// messages cut to one length, the greatest at which fits takes it. It is what keeps a turn of any size, such as one
+// of many long tool results, from stopping the conversation; the journal keeps the turn whole.
+func within(req engine.Request, fits func(engine.Request) bool) (engine.Request, error) {
+	if fits(req) {
+		return req, nil
+	}
+	longest := 0
+	for _, m := range req.Messages {
+		for _, p := range m.Parts {
+			longest = max(longest, len(p.Content), len(p.Arguments))
+		}
+	}
+	cut := func(limit int) engine.Request {
+		shorter := req
+		shorter.Messages = cutParts(req.Messages, limit)
+		return shorter
+	}
+	limit := sort.Search(max(0, longest-1), func(i int) bool { return !fits(cut(i + 1)) })
+	if limit == 0 {
+		return engine.Request{}, errTooLarge
+	}
+	return cut(limit), nil
+}
+
+// cutParts returns the messages with every content and every arguments longer than limit bytes cut to them, marked
+// as cut; the messages given stay as they are. Arguments cut are a JSON string, since a piece of JSON is not JSON.
+func cutParts(messages []dialog.Message, limit int) []dialog.Message {
+	cut := func(text string) string {
+		return fmt.Sprintf("%s… (cut: it was %d bytes)", strings.ToValidUTF8(text[:limit], ""), len(text))
+	}
+	out := slices.Clone(messages)
+	for i := range out {
+		out[i].Parts = slices.Clone(out[i].Parts)
+		for j := range out[i].Parts {
+			p := &out[i].Parts[j]
+			if len(p.Content) > limit {
+				p.Content = cut(p.Content)
+			}
+			if len(p.Arguments) > limit {
+				p.Arguments = jsonString(cut(string(p.Arguments)))
+			}
+		}
+	}
+	return out
+}
+
+// jsonString returns the text as a JSON string; encoding/json marshals every string.
+func jsonString(text string) json.RawMessage {
+	raw, err := json.Marshal(text)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 // summary returns the block of the conversation's summary given to the model before the messages, the summary escaped
