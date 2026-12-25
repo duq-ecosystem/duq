@@ -270,6 +270,9 @@ func (s *turnSummary) joined(t journal.Turn) {
 
 func inputSummary(in inputData) string {
 	if text := in.Message.Text(); text != "" {
+		if in.Kind == kindSignal {
+			return signalSummary(text)
+		}
 		return text
 	}
 	if in.Command != "" {
@@ -282,6 +285,44 @@ func inputSummary(in inputData) string {
 		return "approval " + in.ApprovalID
 	}
 	return ""
+}
+
+func signalSummary(text string) string {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "{") {
+		return text
+	}
+	var feed struct {
+		Items *[]struct {
+			Project string `json:"project"`
+			Author  string `json:"author"`
+			Body    string `json:"body"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &feed); err != nil || feed.Items == nil {
+		return text
+	}
+	if len(*feed.Items) == 0 {
+		return "No new updates"
+	}
+	first := (*feed.Items)[0]
+	var parts []string
+	if p := strings.TrimSpace(first.Project); p != "" {
+		parts = append(parts, p)
+	}
+	if a := strings.TrimSpace(first.Author); a != "" {
+		parts = append(parts, a)
+	}
+	head := strings.Join(parts, " · ")
+	body := strings.TrimSpace(first.Body)
+	switch {
+	case head != "" && body != "":
+		return head + ": " + body
+	case body != "":
+		return body
+	default:
+		return fmt.Sprintf("%d feed updates", len(*feed.Items))
+	}
 }
 
 func turnOutcome(k kind, hasReplied, hasDelivered, hasWithheld, hasSendFailed bool, finishedErr string) string {
