@@ -251,7 +251,7 @@ func (m *Manager) Key(ctx context.Context, connector, key string) (connectors.Ou
 	if !ok {
 		return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}
 	}
-	keys[h.Name] = fill(h.Value, key)
+	keys[h.Name] = fill(h.Value, bare(c, key))
 	if err := put(ctx, m.vault, secrets.Connector(c.ID), keys); err != nil {
 		if errors.Is(err, secrets.ErrNoConnector) {
 			return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}

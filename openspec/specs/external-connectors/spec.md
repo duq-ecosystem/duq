@@ -226,7 +226,8 @@ the required header `Authorization` of the value `Bearer {token}` and the descri
 
 `https://<address>#token=<token>` SHALL connect the server at the address with `Authorization: Bearer <token>`: given
 to `/connect`, sent in any message of the owner, or pasted in the client. The token SHALL be kept as the key of the
-connector, in place of an earlier one, and SHALL NOT reach the journal, the model or the registry.
+connector, in place of an earlier one, and SHALL NOT reach the journal, the model or the registry. Given as
+the key its server waits for, the link SHALL give its token.
 
 #### Scenario: The owner connects a server by one link
 - **WHEN** the owner sends Duq a message that is the connection link of a server
@@ -245,6 +246,11 @@ connector, in place of an earlier one, and SHALL NOT reach the journal, the mode
 #### Scenario: Pipeline: A connection link of a server that refuses its token keeps nothing
 - **WHEN** a server is connected by a link whose token it refuses, and it cannot be signed in to
 - **THEN** the text begins with `<title> did not sign in: `, and neither the connector nor the token is kept
+
+#### Scenario: Pipeline: A connection link given as the key gives its token
+- **GIVEN** a connector at `https://srv.test/mcp` that waits for a key
+- **WHEN** it is given `https://srv.test/mcp#token=t1` in the client or by `/key`
+- **THEN** the server was sent `Authorization: Bearer t1`, and a link of another address is kept as any other key
 
 #### Scenario: Pipeline: A message with a connection link is a call of connect
 - **WHEN** a message holds a link, alone or among other words
