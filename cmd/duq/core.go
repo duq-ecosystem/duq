@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -356,7 +357,42 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return work },
 	}
+	go reportToHub(work, log, cfg.hub, db.secrets, hub.PeerMetrics{
+		Version:  version.Version(),
+		OS:       runtime.GOOS,
+		Arch:     runtime.GOARCH,
+		Engine:   cfg.engineName,
+		Channels: channelNames(channels),
+	})
 	return s.run(work, p.open, cfg)
+}
+
+func reportToHub(ctx context.Context, log *slog.Logger, client *hub.Client, store secrets.Store, m hub.PeerMetrics) {
+	if client == nil || store == nil {
+		return
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	key, err := store.Get(reqCtx, secrets.Hub())
+	if errors.Is(err, secrets.ErrNotFound) {
+		_, issued, regErr := client.RegisterPeer(reqCtx, m)
+		if regErr != nil {
+			log.Warn("hub peer registration failed", "err", regErr)
+			return
+		}
+		if putErr := store.Put(reqCtx, secrets.Hub(), issued); putErr != nil {
+			log.Warn("hub peer key save failed", "err", putErr)
+		}
+		return
+	}
+	if err != nil {
+		log.Warn("hub peer key read failed", "err", err)
+		return
+	}
+	if err := client.Heartbeat(reqCtx, key, m); err != nil {
+		log.Warn("hub peer heartbeat failed", "err", err)
+	}
 }
 
 func openEngines(builders map[models.Level]func(secrets.Store) (engine.Engine, error), store secrets.Store) (map[models.Level]engine.Engine, error) {

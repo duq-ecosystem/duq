@@ -207,3 +207,69 @@ func TestCatalogReturnsCuratedConnectors(t *testing.T) {
 		t.Fatalf("Catalog = (%+v, %v)", got, err)
 	}
 }
+
+func TestRegisterPeerAndHeartbeat(t *testing.T) {
+	t.Parallel()
+	var gotAuth string
+	c := hub.NewClient(roundTrip(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case hub.PeersRegisterPath:
+			return &http.Response{
+				StatusCode: http.StatusCreated, Status: "201 Created",
+				Body: io.NopCloser(strings.NewReader(`{"peer_id":"peer_123","key":"duq_secret"}`)),
+			}, nil
+		case hub.PeersHeartbeatPath:
+			gotAuth = r.Header.Get("Authorization")
+			return &http.Response{
+				StatusCode: http.StatusOK, Status: "200 OK",
+				Body: io.NopCloser(strings.NewReader(`{"ok":true}`)),
+			}, nil
+		default:
+			t.Fatalf("unexpected path %q", r.URL.Path)
+			return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+		}
+	}), "https://duq.example", 1<<20)
+
+	peerID, key, err := c.RegisterPeer(t.Context(), hub.PeerMetrics{Version: "0.5.0", OS: "linux", Arch: "amd64"})
+	if err != nil || peerID != "peer_123" || key != "duq_secret" {
+		t.Fatalf("RegisterPeer = (%q, %q, %v)", peerID, key, err)
+	}
+	if err := c.Heartbeat(t.Context(), key, hub.PeerMetrics{Version: "0.5.0", ConnectorsCount: 2}); err != nil {
+		t.Fatalf("Heartbeat: %v", err)
+	}
+	if gotAuth != "Bearer duq_secret" {
+		t.Fatalf("Authorization = %q, want Bearer duq_secret", gotAuth)
+	}
+
+	// Error cases for RegisterPeer and Heartbeat.
+	badStatus := hub.NewClient(roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusBadGateway, Status: "502 Bad Gateway", Body: http.NoBody}, nil
+	}), "https://duq.example", 1<<20)
+	if _, _, err := badStatus.RegisterPeer(t.Context(), hub.PeerMetrics{}); err == nil {
+		t.Fatal("RegisterPeer(502) = nil, want error")
+	}
+	if err := badStatus.Heartbeat(t.Context(), "k", hub.PeerMetrics{}); err == nil {
+		t.Fatal("Heartbeat(502) = nil, want error")
+	}
+	emptyKey := hub.NewClient(roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusCreated, Status: "201 Created", Body: io.NopCloser(strings.NewReader(`{"peer_id":"p1","key":""}`))}, nil
+	}), "https://duq.example", 1<<20)
+	if _, _, err := emptyKey.RegisterPeer(t.Context(), hub.PeerMetrics{}); err == nil {
+		t.Fatal("RegisterPeer(empty key) = nil, want error")
+	}
+	badJSON := hub.NewClient(roundTrip(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusCreated, Status: "201 Created", Body: io.NopCloser(strings.NewReader(`{`))}, nil
+	}), "https://duq.example", 1<<20)
+	if _, _, err := badJSON.RegisterPeer(t.Context(), hub.PeerMetrics{}); err == nil {
+		t.Fatal("RegisterPeer(bad json) = nil, want error")
+	}
+	boom := hub.NewClient(roundTrip(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("boom")
+	}), "https://duq.example", 1<<20)
+	if _, _, err := boom.RegisterPeer(t.Context(), hub.PeerMetrics{}); err == nil {
+		t.Fatal("RegisterPeer(boom) = nil, want error")
+	}
+	if err := boom.Heartbeat(t.Context(), "k", hub.PeerMetrics{}); err == nil {
+		t.Fatal("Heartbeat(boom) = nil, want error")
+	}
+}
