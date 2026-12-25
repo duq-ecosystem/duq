@@ -47,7 +47,7 @@ func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte
 	if err != nil {
 		return forGood(err)
 	}
-	c.clearCompactionSticker(ctx, chatID)
+	c.compacting.clear(chatID)
 	_, err = c.bot.SendVoice(ctx, &telego.SendVoiceParams{
 		ChatID:   telego.ChatID{ID: chatID},
 		Voice:    telego.InputFile{File: voiceReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
@@ -118,7 +118,7 @@ func chat(address string) (int64, error) {
 // send sends message to the chat with markup under it, and returns it as sent. A rich message is what completes a
 // rich draft (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn gives way to it.
 func (c *Channel) send(ctx context.Context, chatID int64, message telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
-	c.clearCompactionSticker(ctx, chatID)
+	c.compacting.clear(chatID)
 	return c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: message, ReplyMarkup: markup})
 }
 
