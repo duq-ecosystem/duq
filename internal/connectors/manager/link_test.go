@@ -323,3 +323,48 @@ func TestPipelineAServerConnectedByItsAddressHasTheNameItGivesItself(t *testing.
 		})
 	}
 }
+
+func TestPipelineAServerThatEndsBeforeItSaysItsNameIsConnectedByItsHost(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find"), Name: "own"})
+	opened := 0
+	f.reach = meanwhile{f.servers, func() {
+		if opened++; opened == 2 {
+			f.servers.Serve(linked, connectorstest.Server{Failure: failing("boom")})
+		}
+	}}
+
+	got, err := manager.ConnectText(t.Context(), f.built(t, f.store, f.secrets, 16384), link)
+
+	if want := "srv.test is connected as srv-test with"; err != nil || !strings.HasPrefix(got, want) {
+		t.Errorf("Connect() = %q, %v; want the prefix %q, nil", got, err, want)
+	}
+}
+
+// brokenName is the store of connectors in memory that fails to keep the name a server gives itself.
+type brokenName struct {
+	*connectorstest.Store
+}
+
+func (brokenName) SetName(context.Context, connectors.Connector, string, string) error {
+	return errBroken
+}
+
+func TestPipelineAStoreThatFailsToKeepTheNameLeavesAConnectionToGoOnWith(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find"), Name: "own"})
+
+	if _, err := manager.ConnectText(t.Context(), f.built(t, brokenName{f.store}, f.secrets, 16384), link); !errors.Is(err, errBroken) {
+		t.Errorf("Connect() with a store that fails = %v; want %v", err, errBroken)
+	}
+	if c := f.kept(t, "srv-test"); c.Connected {
+		t.Errorf("the connector is %+v; want it not connected", c)
+	}
+
+	got, err := manager.ConnectText(t.Context(), f.manager, linked)
+	if want := "own is connected as own with"; err != nil || !strings.HasPrefix(got, want) {
+		t.Errorf("Connect() again = %q, %v; want the prefix %q, nil", got, err, want)
+	}
+}
