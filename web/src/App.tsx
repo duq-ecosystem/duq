@@ -96,43 +96,119 @@ export function App({ transport }: { transport: Transport }) {
     };
   }, [isTopTab]);
 
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const activeIdx = TOP_TABS.findIndex((tab) => tab.kind === route.kind);
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [prevTab, setPrevTab] = useState<number | null>(null);
+  const touchRef = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null);
+
+  useEffect(() => {
+    if (prevTab === null) return;
+    const id = window.setTimeout(() => setPrevTab(null), 260);
+    return () => window.clearTimeout(id);
+  }, [prevTab]);
+
+  const switchTopTab = (hash: string) => {
+    if (activeIdx >= 0 && TOP_TABS[activeIdx].hash !== hash) {
+      setPrevTab(activeIdx);
+    }
+    navigate(hash);
+  };
 
   const onTouchStart = (e: TouchEvent) => {
     if (!isTopTab || e.touches.length !== 1) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), axis: null };
+  };
+
+  const onTouchMove = (e: TouchEvent) => {
+    const start = touchRef.current;
+    if (!start || !isTopTab || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+    if (start.axis === null) {
+      if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) return;
+      start.axis = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
+    }
+    if (start.axis !== 'x') return;
+    const atEdge = (activeIdx === 0 && dx > 0) || (activeIdx === TOP_TABS.length - 1 && dx < 0);
+    setDragging(true);
+    setDragX(atEdge ? dx * 0.25 : dx);
   };
 
   const onTouchEnd = (e: TouchEvent) => {
-    const start = touchStart.current;
-    touchStart.current = null;
-    if (!start || !isTopTab || e.changedTouches.length !== 1) return;
+    const start = touchRef.current;
+    touchRef.current = null;
+    setDragging(false);
+    setDragX(0);
+    if (!start || start.axis !== 'x' || !isTopTab || e.changedTouches.length !== 1) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
-    const idx = TOP_TABS.findIndex((tab) => tab.kind === route.kind);
-    const next = dx < 0 ? idx + 1 : idx - 1;
+    const dt = Math.max(1, Date.now() - start.t);
+    const velocity = Math.abs(dx) / dt;
+    if (Math.abs(dx) < 56 && !(Math.abs(dx) >= 24 && velocity > 0.35)) return;
+    const next = dx < 0 ? activeIdx + 1 : activeIdx - 1;
     if (next >= 0 && next < TOP_TABS.length) {
+      setPrevTab(activeIdx);
       navigate(TOP_TABS[next].hash);
     }
   };
 
+  const onTouchCancel = () => {
+    touchRef.current = null;
+    setDragging(false);
+    setDragX(0);
+  };
+
+  const renderTopTab = (kind: (typeof TOP_TABS)[number]['kind']) => {
+    switch (kind) {
+      case 'connectors':
+        return <ConnectorsScreen client={client} onNavigate={navigate} />;
+      case 'activity':
+        return <ActivityScreen client={client} />;
+      case 'system':
+        return <SystemScreen client={client} />;
+      case 'home':
+        return <HomeScreen client={client} onNavigate={navigate} />;
+    }
+  };
+
   return (
-    <div class="app-shell" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div
+      class="app-shell"
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchCancel}
+    >
       {route.kind === 'connector' && (
         <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/connectors')} />
       )}
       {route.kind === 'add' && (
         <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />
       )}
-      {route.kind === 'connectors' && <ConnectorsScreen client={client} onNavigate={navigate} />}
-      {route.kind === 'activity' && <ActivityScreen client={client} />}
-      {route.kind === 'system' && <SystemScreen client={client} />}
-      {route.kind === 'home' && <HomeScreen client={client} onNavigate={navigate} />}
-      {isTopTab && <TabBar active={route.kind} onNavigate={navigate} />}
+      {isTopTab && (
+        <div class="tab-viewport">
+          <div
+            class={dragging ? 'tab-track dragging' : 'tab-track'}
+            style={{ transform: `translate3d(calc(${-activeIdx * 100}% + ${dragX}px), 0, 0)` }}
+          >
+            {TOP_TABS.map((tab, idx) => {
+              const shouldMount =
+                idx === activeIdx ||
+                idx === prevTab ||
+                (dragging && ((dragX < 0 && idx === activeIdx + 1) || (dragX > 0 && idx === activeIdx - 1)));
+              return (
+                <div key={tab.kind} class="tab-pane" aria-hidden={idx !== activeIdx}>
+                  {shouldMount && renderTopTab(tab.kind)}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {isTopTab && <TabBar active={route.kind} onNavigate={switchTopTab} />}
     </div>
   );
 }

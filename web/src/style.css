@@ -41,6 +41,29 @@ body {
   min-height: calc(100vh - 96px);
 }
 
+.tab-viewport {
+  margin: 0 -14px;
+  overflow: hidden;
+}
+
+.tab-track {
+  display: flex;
+  align-items: flex-start;
+  will-change: transform;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tab-track.dragging {
+  transition: none;
+}
+
+.tab-pane {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  padding: 0 14px;
+}
+
 .mono {
   font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
 }

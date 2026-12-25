@@ -409,10 +409,10 @@ describe('Mini App', () => {
       });
     });
 
-    const { getByText } = render(<App transport={transport} />);
+    const { getAllByText, getByText } = render(<App transport={transport} />);
     fireEvent.click(getByText('Activity'));
-    await waitFor(() => expect(getByText('No new updates')).toBeTruthy());
-    expect(getByText('duq · antigravity: Deploy done')).toBeTruthy();
+    await waitFor(() => expect(getAllByText('No new updates').length).toBeGreaterThan(0));
+    expect(getAllByText('duq · antigravity: Deploy done').length).toBeGreaterThan(0);
     expect(mock.tg.ready).toHaveBeenCalled();
   });
 
@@ -430,18 +430,28 @@ describe('Mini App', () => {
     await waitFor(() => expect(getByText('Online')).toBeTruthy());
 
     const shell = container.querySelector('.app-shell')!;
-    // Vertical scroll should stay on Home.
+    const track = container.querySelector('.tab-track') as HTMLElement;
+    expect(track).toBeTruthy();
+
+    // Vertical scroll should stay on Home and not enter dragging state.
     fireEvent.touchStart(shell, { touches: [{ clientX: 200, clientY: 300 }] });
+    fireEvent.touchMove(shell, { touches: [{ clientX: 196, clientY: 160 }] });
+    expect(track.className).not.toContain('dragging');
     fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 190, clientY: 120 }] });
     expect(window.location.hash).toBe('#/');
 
-    // Swipe left: Home -> Connectors.
+    // Swipe left: follows finger during touchMove and switches Home -> Connectors on touchEnd.
     fireEvent.touchStart(shell, { touches: [{ clientX: 260, clientY: 200 }] });
+    fireEvent.touchMove(shell, { touches: [{ clientX: 180, clientY: 204 }] });
+    expect(track.className).toContain('dragging');
+    expect(track.style.transform).toContain('- 80px');
     fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 120, clientY: 210 }] });
     await waitFor(() => expect(window.location.hash).toBe('#/connectors'));
 
     // Swipe right: Connectors -> Home.
     fireEvent.touchStart(shell, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchMove(shell, { touches: [{ clientX: 180, clientY: 202 }] });
+    expect(track.className).toContain('dragging');
     fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 240, clientY: 205 }] });
     await waitFor(() => expect(window.location.hash).toBe('#/'));
   });
