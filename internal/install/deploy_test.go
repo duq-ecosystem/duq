@@ -1,13 +1,17 @@
 package install_test
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/release"
 )
 
 // unattended returns the options of a run without a terminal over the installation on the engine named engine, and
@@ -131,5 +135,58 @@ func TestAnImageOrACommitThatIsNoReferenceIsRefusedByName(t *testing.T) {
 	}
 	if got, err := install.CommitImage("duq:1", "no tag"); err == nil || !strings.HasPrefix(err.Error(), `the commit "no tag": `) {
 		t.Errorf("CommitImage of a commit that is no tag = %q, %v; want an error that names the commit", got, err)
+	}
+}
+
+// Pipeline: A deployment replaces its program only by one the project signed.
+func TestADeploymentReplacesItsProgramOnlyByOneTheProjectSigned(t *testing.T) {
+	t.Parallel()
+	key, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := func(name, revision, content string) []byte {
+		return ed25519.Sign(signer, release.Statement(name, revision, []byte(content)))
+	}
+	failure := errors.New("exit status 1")
+	for name, c := range map[string]struct {
+		core, node []byte
+		failed     map[string]error
+		want       string
+	}{
+		"both_signed":            {core: signed(release.Core, "abc", "core"), node: signed(release.Node, "abc", "node")},
+		"the_core_of_another":    {core: signed(release.Core, "abd", "core"), node: signed(release.Node, "abc", "node"), want: `duq of "abc" is not signed`},
+		"the_node_of_another":    {core: signed(release.Core, "abc", "core"), node: signed(release.Node, "abc", "nod"), want: `duq-node of "abc" is not signed`},
+		"an_image_without_a_sig": {core: signed(release.Core, "abc", "core"), failed: map[string]error{"copy duq-node.sig": failure}, want: failure.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o, s := unattended(t, provider)
+			o.ReleaseKey, s.failed = key, c.failed
+			s.image = map[string][]byte{"duq": []byte("core"), "duq.sig": c.core, "duq-node": []byte("node")}
+			if c.node != nil {
+				s.image["duq-node.sig"] = c.node
+			}
+			path := filepath.Join(o.Dir, "duq")
+			if err := os.WriteFile(path, []byte("before"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			err := install.ReplaceCore(t.Context(), o, "duq:abc", "abc", path)
+
+			after, readErr := os.ReadFile(path) //nolint:gosec // G304: a path of the test.
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if c.want == "" {
+				if err != nil || string(after) != "core" {
+					t.Errorf("ReplaceCore = %v, the program is %q; want nil and the image's", err, after)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) || string(after) != "before" {
+				t.Errorf("ReplaceCore = %v, the program is %q; want an error with %q and the program of before", err, after, c.want)
+			}
+		})
 	}
 }

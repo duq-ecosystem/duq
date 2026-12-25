@@ -20,9 +20,9 @@ service NodeService {
   rpc Upgrade(UpgradeRequest) returns (UpgradeResponse);
 }
 
-// NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+// NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
 service NodeUpdateService {
-  // DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+  // DownloadBinary streams the core's duq-node binary with its revision, SHA-256 digest and signature.
   rpc DownloadBinary(DownloadBinaryRequest) returns (stream BinaryChunk);
 }
 
@@ -32,6 +32,8 @@ message BinaryChunk {
   bytes data = 1;
   string version = 2;
   string sha256 = 3;
+  // signature is the one the pipeline made of the program with the key of the releases (internal/release).
+  bytes signature = 4;
 }
 
 message UpgradeRequest {

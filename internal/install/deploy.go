@@ -2,14 +2,19 @@ package install
 
 import (
 	"context"
+	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 
 	"github.com/distribution/reference"
 
+	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/programs"
+	"github.com/duq-ecosystem/duq/internal/release"
 )
 
 // DeployOptions is what a deployment runs with.
@@ -22,14 +27,17 @@ type DeployOptions struct {
 	Machine  Machine
 	// Engines are the engine adapters by name.
 	Engines map[string]engineadapter.Adapter
+	// ReleaseKey is the public key the programs of an image must be signed with.
+	ReleaseKey ed25519.PublicKey
 }
 
 // Deploy deploys the commit hash to the install directory: it pulls the commit's image, of the repository that
-// DUQ_IMAGE of .env names, replaces the directory's duq with the image's, runs that program's installation without a
-// terminal, and verifies that the core and the node report the commit as their version. A DUQ_IMAGE that does not end
-// in :<tag> is refused, and so is an installation that needs its owner: both before anything of the directory is
-// replaced. The first step that fails ends it. Only a commit of master has a published image, so a commit of no other
-// branch gets past the pull.
+// DUQ_IMAGE of .env names, verifies that the project signed the programs of that image for the commit, replaces the
+// directory's duq with the image's, runs that program's installation without a terminal, and verifies that the core and
+// the node report the commit as their version. A DUQ_IMAGE that does not end in :<tag> is refused, and so are an
+// installation that needs its owner and a program that is not signed: all before anything of the directory is replaced.
+// The first step that fails ends it. Only a commit of master has a published image, so a commit of no other branch gets
+// past the pull.
 func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	env, err := installed(o.Dir)
 	if err != nil {
@@ -45,8 +53,8 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	if err := unattended(ctx, o, env[keyEngine]); err != nil {
 		return err
 	}
-	program := filepath.Join(o.Dir, "duq")
-	if err := o.Machine.CopyProgram(ctx, o.Err, image, "duq", program); err != nil {
+	program := filepath.Join(o.Dir, release.Core)
+	if err := replaceCore(ctx, o, image, hash, program); err != nil {
 		return err
 	}
 	if err := o.Machine.Run(ctx, []string{keyImage + "=" + image}, o.Out, o.Err, program, programs.Install); err != nil {
@@ -65,6 +73,43 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 		}
 	}
 	return nil
+}
+
+// replaceCore replaces the program at path with the duq of image. The installation takes the node of the same pulled
+// image, so the signature of that is verified before anything is replaced too.
+func replaceCore(ctx context.Context, o DeployOptions, image, hash, path string) error {
+	core, err := released(ctx, o, image, release.Core, hash)
+	if err != nil {
+		return err
+	}
+	if _, err := released(ctx, o, image, release.Node, hash); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, core, 0o755)
+}
+
+// released returns the program name of image, which the project must have signed for the commit hash.
+func released(ctx context.Context, o DeployOptions, image, name, hash string) (data []byte, err error) {
+	dir, err := os.MkdirTemp("", "duq-deploy-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	program := filepath.Join(dir, name)
+	for path, file := range map[string]string{program: name, program + release.SignatureSuffix: name + release.SignatureSuffix} {
+		if err := o.Machine.CopyProgram(ctx, o.Err, image, file, path); err != nil {
+			return nil, err
+		}
+	}
+	data, err = os.ReadFile(program) //nolint:gosec // G304: the path is in a directory of its own.
+	if err != nil {
+		return nil, err
+	}
+	signature, err := os.ReadFile(program + release.SignatureSuffix) //nolint:gosec // G304: as above.
+	if err != nil {
+		return nil, err
+	}
+	return data, release.Verify(o.ReleaseKey, name, hash, data, signature)
 }
 
 // CommitImage returns the image of the commit hash in the repository that image, a value of DUQ_IMAGE, names: the one

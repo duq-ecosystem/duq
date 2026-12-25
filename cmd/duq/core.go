@@ -341,7 +341,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		nodes: link.New(db.secrets, log,
 			link.WithStore(db.nodes),
 			link.WithVoiceClient(cfg.voiceClient),
-			link.WithNodeBinary(p.open.nodeBinary, p.revision)),
+			link.WithNodeBinary(p.open.nodeBinary, p.open.nodeSignature, p.revision)),
 		signIns: manager.NewSignIns(work),
 		end:     end,
 	}

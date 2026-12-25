@@ -686,6 +686,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
+            - github.com/duq-ecosystem/duq/internal/release$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/install/screen$
@@ -721,6 +722,14 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/provision$
+        release:
+          list-mode: strict
+          files:
+            - "**/internal/release/*.go"
+          allow:
+            - $gostd
+            # Its test also imports:
+            - github.com/duq-ecosystem/duq/internal/release$
         programs:
           list-mode: strict
           files:
@@ -765,6 +774,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/node/voice$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
+            - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/tunnel/tls$
             - github.com/duq-ecosystem/duq/internal/version$
             - google.golang.org/grpc
@@ -800,6 +810,7 @@ linters:
             # the machine; cmd/duq-node does (A-3).
             - bytes$
             - context$
+            - crypto/ed25519$
             - crypto/sha256$
             - encoding/hex$
             - errors$
@@ -812,6 +823,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
@@ -826,6 +838,7 @@ linters:
             # reads with.
             - bytes$
             - context$
+            - crypto/ed25519$
             - crypto/sha256$
             - encoding/hex$
             - encoding/json$
@@ -844,6 +857,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/node$
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/nodes/link$
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
             - github.com/duq-ecosystem/duq/internal/secrets$
@@ -905,6 +919,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nodes/postgres$
             - github.com/duq-ecosystem/duq/internal/pairing$
             - github.com/duq-ecosystem/duq/internal/programs$
+            - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/postgres$
             - github.com/duq-ecosystem/duq/internal/speech$
@@ -1088,6 +1103,7 @@ linters:
             - "!**/internal/nodes/manager/*.go"
             - "!**/internal/nodes/postgres/*.go"
             - "!**/internal/pairing/*.go"
+            - "!**/internal/release/*.go"
             - "!**/internal/said/*.go"
             - "!**/internal/secrets/*.go"
             - "!**/internal/secrets/postgres/*.go"

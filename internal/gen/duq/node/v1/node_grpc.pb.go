@@ -259,9 +259,9 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+// NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
 type NodeUpdateServiceClient interface {
-	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	// DownloadBinary streams the core's duq-node binary with its revision, SHA-256 digest and signature.
 	DownloadBinary(ctx context.Context, in *DownloadBinaryRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[BinaryChunk], error)
 }
 
@@ -296,9 +296,9 @@ type NodeUpdateService_DownloadBinaryClient = grpc.ServerStreamingClient[BinaryC
 // All implementations must embed UnimplementedNodeUpdateServiceServer
 // for forward compatibility.
 //
-// NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+// NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
 type NodeUpdateServiceServer interface {
-	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	// DownloadBinary streams the core's duq-node binary with its revision, SHA-256 digest and signature.
 	DownloadBinary(*DownloadBinaryRequest, grpc.ServerStreamingServer[BinaryChunk]) error
 	mustEmbedUnimplementedNodeUpdateServiceServer()
 }

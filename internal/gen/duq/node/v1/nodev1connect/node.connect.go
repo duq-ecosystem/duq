@@ -212,7 +212,7 @@ func (UnimplementedNodeServiceHandler) Upgrade(context.Context, *connect.Request
 
 // NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.
 type NodeUpdateServiceClient interface {
-	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	// DownloadBinary streams the core's duq-node binary with its revision, SHA-256 digest and signature.
 	DownloadBinary(context.Context, *connect.Request[v1.DownloadBinaryRequest]) (*connect.ServerStreamForClient[v1.BinaryChunk], error)
 }
 
@@ -248,7 +248,7 @@ func (c *nodeUpdateServiceClient) DownloadBinary(ctx context.Context, req *conne
 
 // NodeUpdateServiceHandler is an implementation of the duq.node.v1.NodeUpdateService service.
 type NodeUpdateServiceHandler interface {
-	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	// DownloadBinary streams the core's duq-node binary with its revision, SHA-256 digest and signature.
 	DownloadBinary(context.Context, *connect.Request[v1.DownloadBinaryRequest], *connect.ServerStream[v1.BinaryChunk]) error
 }
 

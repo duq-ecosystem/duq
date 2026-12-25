@@ -44,7 +44,9 @@ type stack struct {
 	runtimePath string
 	// copyStderr is what a copy of a program writes to its standard error.
 	copyStderr string
-	nodePin    string
+	// image are the files of the program directory of the image, by name.
+	image   map[string][]byte
+	nodePin string
 }
 
 func (s *stack) Compose(_ context.Context, envFile string, args []string, stdout, _ io.Writer) error {
@@ -104,11 +106,18 @@ func (s *stack) Run(_ context.Context, env []string, _, _ io.Writer, program str
 
 func (s *stack) Pull(context.Context, string) error { return nil }
 
-// CopyProgram records the copy and writes copyStderr to stderr, as Docker writes what it reports there.
+// CopyProgram records the copy, writes copyStderr to stderr, as Docker writes what it reports there, and writes the
+// program of image to path.
 func (s *stack) CopyProgram(_ context.Context, stderr io.Writer, image, name, path string) error {
 	s.calls = append(s.calls, call{kind: "copy", args: image + " " + name + " " + path})
-	_, err := io.WriteString(stderr, s.copyStderr)
-	return err
+	if _, err := io.WriteString(stderr, s.copyStderr); err != nil {
+		return err
+	}
+	content, ok := s.image[name]
+	if !ok {
+		return s.failed["copy "+name]
+	}
+	return os.WriteFile(path, content, 0o600)
 }
 
 // Version fails the test: an installation asks no version.

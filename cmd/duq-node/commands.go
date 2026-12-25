@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/programs"
+	"github.com/duq-ecosystem/duq/internal/release"
 )
 
 func (p program) runInstall(ctx context.Context, executable string, args []string) error {
@@ -94,7 +95,7 @@ func (p program) runUpgrade(ctx context.Context, executable string, args []strin
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	dlCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	data, ver, err := node.DownloadAndVerify(dlCtx, conn, cfg.Name, cfg.Key)
+	data, ver, err := node.DownloadAndVerify(dlCtx, conn, cfg.Name, cfg.Key, release.Key())
 	if err != nil {
 		return err
 	}

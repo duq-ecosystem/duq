@@ -476,9 +476,18 @@ Duq SHALL provide 15-minute single-use node invites (`/node-install/{token}` ass
 #### Scenario: Pipeline: Remote node upgrades binary over tunnel with SHA-256 verification
 - **GIVEN** a connected node joined to `link.Link` serving a binary via `NodeUpdateService.DownloadBinary`
 - **WHEN** `link.Upgrade` requests `Upgrade`
-- **THEN** the node downloads and verifies SHA-256, calls `ReplaceExecutable` with the binary bytes, and exits cleanly so the service manager restarts it
+- **THEN** the node downloads and verifies SHA-256 and the signature, calls `ReplaceExecutable` with the binary bytes, and exits cleanly so the service manager restarts it
 
 #### Scenario: Pipeline: Removing a paired node revokes its secret and disconnects its tunnel
 - **GIVEN** a connected non-local node with a stored key hash and `nodes` row
 - **WHEN** `nodes_remove` or `RemoveNode` removes it
 - **THEN** `secrets.Node(name)` is deleted, the `nodes` row is deleted, and `Disconnect` closes its active tunnel
+
+### Requirement: A node takes only a program the project signed
+
+An upgrade of `duq-node`, remote or by `duq-node upgrade`, SHALL replace the program only with one that is signed by the project's release key for the version it comes with.
+
+#### Scenario: Pipeline: A node refuses a program the project did not sign
+- **GIVEN** a core that serves a binary with a matching SHA-256 and with no signature, or with the signature of another version
+- **WHEN** `node.DownloadAndVerify` downloads it, for `Upgrade` or for `duq-node upgrade`
+- **THEN** it fails with `duq-node of "<version>" is not signed by the project's release key`, and the program of the node is unchanged

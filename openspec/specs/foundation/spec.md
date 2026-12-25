@@ -357,6 +357,33 @@ image, and verify that `GET /health` and `GET /nodes/<DUQ_NODE_NAME>` report `ve
 - **THEN** `compose.yaml` of the install directory equals `deploy/compose.yaml` of `H`, `.env` holds
   `DUQ_IMAGE=ghcr.io/duq-ecosystem/duq:H`, and `duq` of the install directory equals `/usr/local/bin/duq` of that image
 
+### Requirement: Only a program the project signed is deployed
+Before it replaces anything `duq deploy <hash>` SHALL verify that `duq` and `duq-node` of the image are signed by the
+project's release key for `<hash>`, and SHALL otherwise fail with `<program> of "<hash>" is not signed by the project's
+release key` and change nothing.
+
+#### Scenario: Pipeline: Only the program that was signed is taken
+- **GIVEN** the signature of the program `duq-node` of the commit `abc`
+- **WHEN** `release.Verify` is asked for it, for another key, another program, another commit, other content and no
+  signature
+- **THEN** it returns no error for the first and names the program and the commit for each of the others
+
+#### Scenario: Pipeline: A deployment replaces its program only by one the project signed
+- **GIVEN** an installation, and an image in memory whose `duq` or `duq-node` has the signature of another commit, of
+  other content, or none
+- **WHEN** the step of a deployment that replaces `duq` runs, and again with both signatures valid
+- **THEN** it fails and `duq` is the program of before; with both valid `duq` is that of the image
+
+### Requirement: The pipeline signs the programs it publishes
+The pipeline SHALL sign `duq` and `duq-node` of every image it publishes, over the program's name, the commit and the
+SHA-256 of the content, with an Ed25519 key that only the environment `production` holds, and SHALL put each signature
+beside its program as `<program>.sig`. The programs SHALL hold the public half.
+
+#### Scenario: Pipeline: A published image holds the signature of its programs
+- **GIVEN** the production installation whose `duq` verifies signatures
+- **WHEN** a commit `H` is pushed to `master`
+- **THEN** the steps `Sign`, `Publish` and `Deploy` of the job `release` are green, and `GET /health` reports `H`
+
 ### Requirement: An installation by the install command is deployable
 An installation made by the install command of `README.md`, with no checkout of the repository and no other file in
 the install directory, SHALL be deployable by the pipeline. The deployment SHALL need no git, no access to GitHub and

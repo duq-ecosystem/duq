@@ -8,6 +8,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/install"
 	"github.com/duq-ecosystem/duq/internal/install/compose"
+	"github.com/duq-ecosystem/duq/internal/release"
 )
 
 // commitHash is the form of the one argument of duq deploy: a full commit hash in lowercase hexadecimal.
@@ -32,5 +33,5 @@ func (p program) deploy(ctx context.Context, args []string) error {
 // the stack holds no input, for a deployment runs no dialogue.
 func (p program) deployment(dir string) install.DeployOptions {
 	return install.DeployOptions{Dir: dir, Out: p.out, Err: p.err, Stack: p.open.stack(compose.Stack{Host: p.host(dir)}),
-		Machine: p.open.machine(compose.Machine{Host: p.host(dir), Transport: p.open.transport}), Engines: registry.Adapters()}
+		Machine: p.open.machine(compose.Machine{Host: p.host(dir), Transport: p.open.transport}), Engines: registry.Adapters(), ReleaseKey: release.Key()}
 }
