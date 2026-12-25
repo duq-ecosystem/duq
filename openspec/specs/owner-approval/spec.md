@@ -35,11 +35,10 @@ frozen pending request and return a result stating that confirmation was request
   a tool result with `IsError` true naming `drop_db`
 
 ### Requirement: A gated call is shown as a card in the default channel
-For each gated call of a step the core SHALL append `approval.requested`, addressed to the owner's account in the
-default channel, together with the step's `model.replied`; before the turn's answer it SHALL send the card there
-through `channel.Approvals` and append `approval.shown`. A card not yet shown SHALL be sent after a restart; only
-the card on its way when the core stopped may arrive twice. Nothing but the owner's press or next message SHALL
-close an approval: there is no timer.
+For each gated call of a step the core SHALL append `approval.requested` with the step's `model.replied`, send its card
+to the owner in the default channel and append `approval.shown`. The last card SHALL carry the turn's answer, when it is
+written to that chat. A card not yet shown SHALL be sent after a restart; only the card on its way when the core stopped
+may arrive twice. Nothing but the owner's press or next message SHALL close an approval.
 
 #### Scenario: Pipeline: An agent is not built on a default channel without approvals
 - **GIVEN** parts whose default channel `plain` does not implement `channel.Approvals`
@@ -55,12 +54,22 @@ close an approval: there is no timer.
   owner's address in the default channel `primary` through `channel.Approvals`, and `approval.requested` and
   `approval.shown` record `primary`
 
-#### Scenario: Pipeline: The card of a gated call is shown before the answer
+#### Scenario: Pipeline: The answer of a gated call is on its card
 - **GIVEN** an agent with a tool `delete_note` (`Consequences` true)
 - **WHEN** the owner sends a message, and the model calls `delete_note` with `{"path":"old.md"}` and replies
   `Waiting.`
-- **THEN** the channel is sent the card and then `Waiting.`, and the turn's journal ends with `turn.finished`,
-  `approval.shown`, `answer.delivered`
+- **THEN** the channel is sent one message, the card with the text `Waiting.`, and the turn's journal ends with
+  `turn.finished`, `approval.shown`, `answer.delivered`
+
+#### Scenario: Pipeline: The answer of two gated calls is on the last card
+- **GIVEN** an agent with a tool `delete_note` (`Consequences` true)
+- **WHEN** the model calls `delete_note` twice in one turn and replies `Waiting.`
+- **THEN** the channel is sent two cards, and only the second has the text `Waiting.`
+
+#### Scenario: Pipeline: The answer whose card cannot be sent is sent by itself
+- **GIVEN** an agent whose channel fails the send of a card
+- **WHEN** the model calls `delete_note` and replies `Waiting.`
+- **THEN** the channel is sent `Waiting.`
 
 #### Scenario: Pipeline: An unsent confirmation card is sent after a restart
 - **GIVEN** a journal with a finished turn holding `approval.requested` and `answer.delivered` but no `approval.shown`
@@ -79,10 +88,10 @@ close an approval: there is no timer.
 - **WHEN** the core's container is restarted and the owner then presses `Approve`
 - **THEN** the tool runs once with the arguments of the card, and the owner receives Duq's answer
 
-#### Scenario: The owner reads the card before Duq's words about it
+#### Scenario: The owner reads Duq's words on the card
 - **GIVEN** the production installation
 - **WHEN** the owner asks Duq for an action whose tool has consequences
-- **THEN** the owner receives the card with `Approve` and `Reject`, and after it Duq's message of that turn
+- **THEN** the owner receives one message: the card with Duq's words of that turn, `Approve` and `Reject`
 
 ### Requirement: The card is the question
 The system text of Duq SHALL tell the model that the card of a gated call is itself the question to the owner: for an

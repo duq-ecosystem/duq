@@ -99,6 +99,8 @@ type ApprovalCard struct {
 	Tool        string
 	Description string
 	Arguments   string
+	// Text is what Duq says with the card, Markdown as Send takes it; empty when the card comes without words.
+	Text string
 }
 
 // ApprovalPress is the owner's button press on an approval card.
@@ -110,8 +112,8 @@ type ApprovalPress struct {
 // Approvals shows confirmation cards with decision buttons and clears them once decided.
 type Approvals interface {
 	// SendApproval delivers card to address as one message and returns the platform's identifier of it. A card has no
-	// parts: of arguments longer than one message of its platform the adapter shows what the message holds and says
-	// how much it left out.
+	// parts: of arguments or a text longer than one message of its platform the adapter shows what the message
+	// holds and says how much it left out.
 	SendApproval(ctx context.Context, address string, card ApprovalCard) (messageID string, err error)
 	// ResolveApproval removes the decision buttons from messageID at address.
 	ResolveApproval(ctx context.Context, address, messageID string) error

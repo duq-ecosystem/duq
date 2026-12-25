@@ -19,8 +19,9 @@ const (
 	approvalReject  = "0"
 )
 
-// argumentsCut is the last paragraph of a card whose arguments do not fit it: how many of their characters it leaves out.
-const argumentsCut = "Arguments" + cutMark
+// argumentsCut is the paragraph after the arguments of a card that do not fit it: how many of their characters it
+// leaves out.
+const argumentsCut = "\n\nArguments" + cutMark
 
 // SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, one rich message
 // with Approve and Reject inline buttons under it, and returns that message's identifier.
@@ -41,35 +42,39 @@ func (c *Channel) SendApproval(ctx context.Context, address string, card channel
 	return strconv.Itoa(sent.MessageID), nil
 }
 
-// approvalCard returns the one rich message of card, built as blocks so that Telegram parses nothing of it: a
-// paragraph of the tool's name bold and its description on the next line, then its arguments, a pre-formatted block of
-// JSON. Arguments that the paragraph leaves no room for within richLimit are shown as fit cuts them to that room, and
-// a last paragraph is the mark of the cut.
+// approvalCard returns the one rich message of card: the tool's name with its description, then its arguments, each a
+// fenced code block, of which Telegram parses nothing, and after them the text of the card, Markdown, which comes last
+// so that nothing in it changes how the call is shown. The text has up to half of richLimit and the arguments the room
+// that is left; what does not fit is cut as fit cuts it, followed by the mark of the cut.
 func approvalCard(card channel.ApprovalCard) telego.InputRichMessage {
-	var text telego.RichText = &telego.RichTextBold{Type: telego.TextTypeBold, Text: plain(card.Tool)}
 	heading := card.Tool
 	if card.Description != "" {
-		text = &telego.RichTextList{text, plain("\n" + card.Description)}
 		heading += "\n" + card.Description
 	}
-	shown, cut := fit(card.Arguments, richLimit-len(units(heading)), argumentsCut)
-	arguments := &telego.InputRichBlockPreformatted{Type: telego.BlockTypePreformatted, Text: plain(shown), Language: "json"}
-	blocks := []telego.InputRichBlock{paragraph(text), arguments}
+	call := fenced("", heading)
+	text, cut := fit(hardBreaks(card.Text), richLimit/2, textCut)
 	if cut != "" {
-		blocks = append(blocks, paragraph(plain(cut)))
+		if block := openBlock(units(text), len(units(text))); block.fence != "" {
+			text += "\n" + block.fence
+		}
+		text += cut
 	}
-	return telego.InputRichMessage{Blocks: blocks}
+	if text != "" {
+		text = "\n\n" + text
+	}
+	room := richLimit - len(units(call+"\n"+fenced("json", card.Arguments)+text)) + len(units(card.Arguments))
+	arguments, cut := fit(card.Arguments, room, argumentsCut)
+	return telego.InputRichMessage{Markdown: call + "\n" + fenced("json", arguments) + cut + text}
 }
 
-// paragraph returns the block of one paragraph of text.
-func paragraph(text telego.RichText) *telego.InputRichBlockParagraph {
-	return &telego.InputRichBlockParagraph{Type: telego.BlockTypeParagraph, Text: text}
-}
-
-// plain returns s as plain rich text.
-func plain(s string) *telego.RichTextPlain {
-	text := telego.RichTextPlain(s)
-	return &text
+// fenced returns text as a fenced code block of the language, whose fence is longer than any run of backticks in text,
+// so that no line of text closes it.
+func fenced(language, text string) string {
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + language + "\n" + text + "\n" + fence
 }
 
 // ResolveApproval removes the inline keyboard from messageID at address. It treats Telegram's "message is not modified"

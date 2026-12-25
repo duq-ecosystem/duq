@@ -352,14 +352,18 @@ func (c *Channel) Send(_ context.Context, address, text string, part int) (bool,
 	return part+1 < n, c.post(message{}, "send %s %d: %s", address, part, text)
 }
 
-// SendApproval records "card <address>: <id> <tool> <arguments>" and returns the message m<n> of the n-th card, which
-// has the buttons Approve and Reject.
+// SendApproval records "card <address>: <id> <tool> <arguments>", with " | <text>" after it for a card with a text, and
+// returns the message m<n> of the n-th card, which has the buttons Approve and Reject.
 func (c *Channel) SendApproval(_ context.Context, address string, card channel.ApprovalCard) (string, error) {
 	c.mu.Lock()
 	c.cards++
 	id := fmt.Sprintf("m%d", c.cards)
 	c.mu.Unlock()
-	return id, c.post(message{id: id, buttons: []string{"Approve", "Reject"}}, "card %s: %s %s %s", address, card.ID, card.Tool, card.Arguments)
+	said := ""
+	if card.Text != "" {
+		said = " | " + card.Text
+	}
+	return id, c.post(message{id: id, buttons: []string{"Approve", "Reject"}}, "card %s: %s %s %s%s", address, card.ID, card.Tool, card.Arguments, said)
 }
 
 // ResolveApproval records "resolve <address> <message>" and takes the buttons from under the message.

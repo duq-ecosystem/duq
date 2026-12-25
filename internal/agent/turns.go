@@ -261,14 +261,18 @@ func (tr *turns) compact(call context.Context, t *turn, earlier []int64) (record
 	return contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}), nil
 }
 
-// deliver shows the cards of the approvals of the finished turn t, then sends its outcome through the channel of its
-// input, unless it was sent or its send failed: the owner reads the card of a call before what the model wrote after
-// it made the call.
+// deliver shows the cards of the approvals of the finished turn t with its outcome on the last of them, one message,
+// and sends the outcome through the channel of its input when no card carried it, unless it was sent before or its send
+// failed.
 func (tr *turns) deliver(ctx context.Context, t *turn) error {
-	if err := tr.approvals.show(ctx, t); err != nil || t.answered {
+	before := t.answered
+	if err := tr.approvals.show(ctx, t, tr.onCard(t)); err != nil || before {
 		return err
 	}
-	if err := tr.deliverAnswer(ctx, t); err != nil {
+	if t.answered {
+		delete(tr.replyModes, t.seq)
+		tr.log.Info("answer delivered", "request_id", t.origin)
+	} else if err := tr.deliverAnswer(ctx, t); err != nil {
 		return err
 	}
 	if t.input.Kind == kindApproval && t.decided != nil && tr.onApprovalDone != nil {
@@ -281,6 +285,23 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 	return nil
 }
 
+// onCard returns the outcome of the finished turn t that the card of its approval carries: words to the chat the cards
+// are shown in, not sent yet. An outcome that is spoken or belongs to another chat is sent there by itself.
+func (tr *turns) onCard(t *turn) string {
+	text, sent := t.text()
+	here := t.input.Channel == tr.place.channel && t.input.Address == tr.place.address
+	if !sent || t.answered || !here || tr.spoken(t) {
+		return ""
+	}
+	return text
+}
+
+// spoken reports whether the outcome of the turn t is sent as a voice message.
+func (tr *turns) spoken(t *turn) bool {
+	_, speaks := tr.channels[t.input.Channel].(channel.VoiceSender)
+	return speaks && tr.speech != nil && tr.replyModality(t) == "voice"
+}
+
 // deliverAnswer sends the outcome of the finished turn t message by message, from the one after the last its
 // answer.part records, appends an answer.part after each message that has a later one and its answer.delivered after
 // the last; an answer that is the silence marker is not sent, and the turn gets answer.withheld instead. It is the
@@ -291,10 +312,8 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	ch := tr.channels[t.input.Channel]
 	outcome, logged := answerWithheld, "answer withheld"
 	if text, sent := t.text(); sent {
-		if tr.replyModality(t) == "voice" && tr.speech != nil {
-			if vs, ok := ch.(channel.VoiceSender); ok {
-				return tr.deliverVoice(ctx, t, vs, text)
-			}
+		if vs, ok := ch.(channel.VoiceSender); ok && tr.spoken(t) {
+			return tr.deliverVoice(ctx, t, vs, text)
 		}
 		for part := t.parts; ; part++ {
 			more, err := ch.Send(ctx, t.input.Address, text, part)
