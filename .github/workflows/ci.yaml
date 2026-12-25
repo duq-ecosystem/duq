@@ -1385,7 +1385,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [go-1, go-2, go-3, go-4, go-5, go-6, go-7, go-8, go-9, go-10, web-1, web-2, web-3, web-4, voice-1, voice-2, voice-3]
+        part: [go-1, go-2, go-3, go-4, go-5, go-6, go-7, go-8, go-9, go-10, go-11, web-1, web-2, web-3, web-4, voice-1, voice-2, voice-3]
     steps:
       - name: Deadline
         run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
@@ -1479,23 +1479,26 @@ jobs:
                       units.add("/".join(parts[:3]))
                   elif len(parts) >= 2:
                       units.add("/".join(parts[:2]))
+              tok_re = re.compile(r"\b(?:if|for|case)\b|&&|\|\||[=!<>]=|[<>]|\+\+|--")
               pkgs = []
               for u in sorted(units):
-                  sz = 0
+                  w = 0
                   for r_dir, subdirs, files in os.walk(u):
                       subdirs[:] = [sd for sd in subdirs if not sd.endswith("test") and not (r_dir == "internal" and sd == "gen")]
                       for fn in files:
                           if fn.endswith(".go") and not fn.endswith("_test.go") and fn not in ("main.go", "outside.go"):
-                              sz += os.path.getsize(os.path.join(r_dir, fn))
-                  if sz > 0:
-                      pkgs.append((sz, u))
+                              src = open(os.path.join(r_dir, fn), encoding="utf-8").read()
+                              src = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
+                              w += max(1, len(tok_re.findall(src)))
+                  if w > 0:
+                      pkgs.append((w, u))
               pkgs.sort(key=lambda x: (-x[0], x[1]))
-              bins = [[] for _ in range(10)]
-              loads = [0] * 10
-              for sz, rel in pkgs:
-                  b = min(range(10), key=lambda i: loads[i])
+              bins = [[] for _ in range(11)]
+              loads = [0] * 11
+              for w, rel in pkgs:
+                  b = min(range(11), key=lambda i: loads[i])
                   bins[b].append(rel)
-                  loads[b] += sz
+                  loads[b] += w
 
               dirs = bins[shard_idx]
               if dirs:
@@ -1506,7 +1509,7 @@ jobs:
                   os.makedirs(mdir, exist_ok=True)
                   go_json = os.path.join(temp, f"raw-{part}.json")
                   cmd = [
-                      grem, "unleash", "--schemata", "--timeout-max", "2s", "--workers", "4",
+                      grem, "unleash", "--schemata", "--timeout-max", "1s", "--workers", "4",
                       "--cache-dir", cdir, "--test-map-dir", mdir, "-o", go_json,
                   ]
                   for pat in ex:
@@ -1749,7 +1752,7 @@ jobs:
       - name: Aggregate
         run: |
           mkdir -p "$RUNNER_TEMP/shards"
-          remaining="go-1 go-2 go-3 go-4 go-5 go-6 go-7 go-8 go-9 go-10 web-1 web-2 web-3 web-4 voice-1 voice-2 voice-3"
+          remaining="go-1 go-2 go-3 go-4 go-5 go-6 go-7 go-8 go-9 go-10 go-11 web-1 web-2 web-3 web-4 voice-1 voice-2 voice-3"
           while [ -n "${remaining// /}" ]; do
             jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
             failed=$(jq -r '.jobs[] | select(.name != "mutation-report" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
