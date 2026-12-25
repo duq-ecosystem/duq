@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { makeClient } from './api';
-import type { ActivityItem, Connector, GetStatusResponse, NodeStatus, Offer } from './gen/duq/client/v1/client_pb';
+import type { ActivityItem, Connector, GetStatusResponse, Offer } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 
 type Route =
@@ -108,21 +108,6 @@ function dotTone(state: string, error?: string): string {
     return 'dot-only dot-wait';
   }
   return 'dot-only';
-}
-
-function nodesSummary(nodes: NodeStatus[]): string {
-  if (nodes.length === 0) return 'No nodes paired';
-  const online = nodes.filter((n) => n.connected);
-  if (online.length === 0) return `0/${nodes.length} nodes online`;
-  if (online.length <= 2) {
-    return online
-      .map((n) => {
-        const label = n.title || n.name;
-        return n.voice ? `${label} · voice` : label;
-      })
-      .join(', ');
-  }
-  return `${online.length}/${nodes.length} online · ${online.filter((n) => n.voice).length} voice`;
 }
 
 function formatNodeVersion(version: string): string {
@@ -591,52 +576,43 @@ function HomeScreen({
         </>
       )}
 
-      <div class="section">
-        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'engine' })}>
-          <div class="row-main">
-            <div class="title">Engine</div>
-            {defaultModel && <div class="subtitle mono clamp-1">{defaultModel}</div>}
+      <button type="button" class="hero-engine" onClick={() => onOpenRoute({ kind: 'engine' })}>
+        <div class="row-main">
+          <span class="bento-label">Engine</span>
+          <div class="brain-values">
+            <span class="badge mono">{status?.engine || '—'}</span>
+            {defaultModel && <span class="meta-value mono clamp-1">{defaultModel}</span>}
           </div>
-          <div class="row-end">
-            <span class="meta-value mono">{status?.engine || '—'}</span>
-            <span class="chevron" aria-hidden="true">›</span>
-          </div>
+        </div>
+        <span class="chevron" aria-hidden="true">›</span>
+      </button>
+
+      <div class="bento-grid-3">
+        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'nodes' })}>
+          <span class="bento-label">Nodes</span>
+          <span class="bento-metric mono">
+            {status ? (status.nodes.length === 0 ? '0' : `${onlineNodes}/${status.nodes.length}`) : '…'}
+          </span>
+          <span class="bento-sub">{status ? (status.nodes.length === 0 ? 'none' : 'online') : '…'}</span>
         </button>
-        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'nodes' })}>
-          <div class="row-main">
-            <div class="title">Nodes</div>
-            <div class="subtitle mono clamp-1">{status ? nodesSummary(status.nodes) : '…'}</div>
-          </div>
-          <div class="row-end">
-            <span class="meta-value mono">
-              {status ? (status.nodes.length === 0 ? 'None' : `${onlineNodes}/${status.nodes.length} online`) : '…'}
-            </span>
-            <span class="chevron" aria-hidden="true">›</span>
-          </div>
+        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'channels' })}>
+          <span class="bento-label">Channels</span>
+          <span class="bento-metric mono">{status ? String(status.channels.length) : '…'}</span>
+          <span class="bento-sub">{status ? (status.channels.length > 0 ? 'active' : 'none') : '…'}</span>
         </button>
-        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'channels' })}>
-          <div class="row-main">
-            <div class="title">Channels</div>
-            <div class="subtitle mono clamp-1">{status ? (status.channels.join(', ') || 'No channels') : '…'}</div>
-          </div>
-          <div class="row-end">
-            <span class="meta-value mono">
-              {status ? (status.channels.length > 0 ? `${status.channels.length} active` : 'None') : '…'}
-            </span>
-            <span class="chevron" aria-hidden="true">›</span>
-          </div>
-        </button>
-        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'voice' })}>
-          <div class="row-main">
-            <div class="title">Voice</div>
-          </div>
-          <div class="row-end">
+        <button
+          type="button"
+          class={status && status.voiceEnabled && !status.voiceHealthy ? 'bento-card bento-btn bento-err' : 'bento-card bento-btn'}
+          onClick={() => onOpenRoute({ kind: 'voice' })}
+        >
+          <span class="bento-label">Voice</span>
+          <span class="bento-value">
             <span class={voiceBadge(status).cls}>
               <span class="status-dot" aria-hidden="true" />
               {voiceBadge(status).label}
             </span>
-            <span class="chevron" aria-hidden="true">›</span>
-          </div>
+          </span>
+          <span class="bento-sub">{status ? (!status.voiceEnabled ? 'off' : status.voiceHealthy ? 'ready' : 'error') : '…'}</span>
         </button>
       </div>
 

@@ -519,6 +519,13 @@ body {
   margin-bottom: 16px;
 }
 
+.bento-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
 .bento-card {
   background-color: var(--duq-surface);
   border: 1px solid var(--duq-border);
@@ -528,6 +535,79 @@ body {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+
+.bento-btn {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 11px 12px;
+  gap: 4px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.bento-btn:hover {
+  background-color: var(--duq-elevated);
+  border-color: var(--duq-border-strong);
+}
+
+.bento-btn:active {
+  transform: scale(0.98);
+}
+
+.bento-err {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: linear-gradient(180deg, rgba(248, 113, 113, 0.08) 0%, var(--duq-surface) 100%);
+}
+
+.bento-metric {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--duq-text);
+  line-height: 1.25;
+}
+
+.bento-sub {
+  font-size: 11.5px;
+  color: var(--duq-muted);
+}
+
+.hero-engine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(250, 204, 21, 0.22);
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.08) 0%, var(--duq-surface) 70%);
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.hero-engine:hover {
+  border-color: rgba(250, 204, 21, 0.38);
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.12) 0%, var(--duq-elevated) 75%);
+}
+
+.hero-engine:active {
+  transform: scale(0.99);
+}
+
+.brain-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
 }
 
 .bento-label {
