@@ -15,6 +15,7 @@ import (
 // Pipeline: Removing asks first
 // Pipeline: A server of the catalogue is labelled
 // Pipeline: The key goes by its method
+// Pipeline: A key being tried is seen
 // Pipeline: The return from a sign-in reads the server again
 // Pipeline: A press switches after the confirmation
 func TestPipelineThePageIsInTheProgram(t *testing.T) {

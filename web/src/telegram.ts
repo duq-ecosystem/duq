@@ -3,6 +3,8 @@ export interface TelegramButton {
   setParams?(params: { text?: string; color?: string; text_color?: string }): void;
   show(): void;
   hide(): void;
+  showProgress?(leaveActive?: boolean): void;
+  hideProgress?(): void;
   onClick(cb: () => void): void;
   offClick(cb: () => void): void;
 }
