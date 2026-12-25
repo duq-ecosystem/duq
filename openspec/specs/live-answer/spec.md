@@ -381,30 +381,30 @@ the block being written with `regexp`: a draft needs no parser of Markdown.
 - **WHEN** the turn of the owner's message runs and the engine returns the answer `ok`
 - **THEN** the draft call has returned, and the owner is sent `ok`
 
-### Requirement: A compaction is shown in the turn's draft while it runs
-While a turn compacts earlier history in a channel with drafts, the Telegram channel SHALL send `sendRichMessageDraft`
-on the turn's draft identifier with one `<tg-thinking>` block and no text outside it: line 1 SHALL cycle `🦆🪶`, `🪶🦆`,
-`🦆✨`, `✨🦆` every 12 runes of `Thinking` before ` <b>Перебираю пёрышки памяти…</b>`, and when `Thinking` has a cleaned
-non-empty line, `<br><i>` SHALL show only the latest such line, HTML-escaped and at most 140 runes ending with `…`.
+### Requirement: A compaction shows the zen sticker and an append-only caption
+While a turn compacts earlier history in a channel with drafts, the Telegram channel SHALL post the embedded 60-FPS
+`.tgs` sticker silently once for that draft and delete it when compaction ends or before sending to the chat, and SHALL
+stream `sendRichMessageDraft` with `**Сжимаю контекст…**` plus up to 6 completed section lines (`  \n· _…_`, `<= 72`
+runes each, escaped with `channel.Plain`), skipping calls whose compacting draft text has not changed.
 
-#### Scenario: Owner sees the compaction in the draft before the answer
+#### Scenario: Owner sees the zen sticker and calm append-only caption during compaction
 - **GIVEN** a running core whose context reaches the engine's request limit with the owner's next message
 - **WHEN** the owner sends a message in Telegram and the turn compacts and answers
-- **THEN** while the compaction runs the chat shows a thinking draft with `Перебираю пёрышки памяти…` and the rolling
-  current line of the summary, and after the turn ends only the final answer remains in the chat with no
-  `telegram draft not shown` in the core's log
+- **THEN** while the compaction runs the chat shows the animated Zen Duq `.tgs` sticker above a visible draft caption
+  starting with `Сжимаю контекст…` that appends completed summary sections without erasing earlier text or flickering,
+  and when compaction ends the sticker is deleted and only the final answer remains with no `telegram draft not shown`
 
-#### Scenario: Pipeline: A compacting turn shows the compaction before and during the summarising call
+#### Scenario: Pipeline: A compacting turn clears compaction as soon as the summarising call ends
 - **GIVEN** an agent on a channel with drafts whose context reaches the limit with the owner's next message
 - **WHEN** the owner sends a message, the summarising call reports reasoning and then summary lines, and the answer
   call reports and returns the answer
 - **THEN** every draft call of the turn carries the turn's draft identifier: first a compacting draft before the
-  summarising call reports, then compacting drafts with the reasoning and the summary text and no answer text, then
-  the answer draft, and finally `Send` delivers the answer alone
+  summarising call reports, then compacting drafts holding the summary text only (no internal reasoning and no answer
+  text), then an empty non-compacting draft as soon as compaction ends, then the answer draft, and finally `Send`
 
-#### Scenario: Pipeline: The compaction draft shows the preening header and only the latest cleaned line
-- **WHEN** a compacting draft has empty `Thinking`, then multiline Markdown `Thinking` with headings, bullets,
-  emphasis, HTML special characters, and a line longer than 140 runes
-- **THEN** the empty compacting draft is `<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b></tg-thinking>`, and each
-  non-empty compacting draft cycles the preening frame by 12-rune steps and holds `<br><i>` with only the latest
-  non-empty cleaned line, escaped and at most 140 runes ending with `…`, and `</i>` inside `<tg-thinking>`
+#### Scenario: Pipeline: The compaction draft shows the zen sticker and appends summary sections without rewriting
+- **WHEN** a compacting draft starts empty, streams every prefix of a multi-section Markdown summary, and then
+  transitions to a non-compacting draft or `Send`
+- **THEN** the Telegram channel sends `sendSticker` (`compaction.tgs`, `disable_notification` true) once, skips
+  unchanged compacting drafts without calling Telegram, makes each `sendRichMessageDraft` text a strict byte-for-byte
+  prefix extension of the previous one (`**Сжимаю контекст…**` followed by `  \n· _…_` lines), and calls `deleteMessage`
