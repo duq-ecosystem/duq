@@ -361,30 +361,52 @@ describe('Mini App', () => {
     const { container, getAllByText, getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Online')).toBeTruthy());
     expect(container.querySelectorAll('.tab-btn').length).toBe(3);
-    await waitFor(() => expect(getByText('2 active')).toBeTruthy());
+    await waitFor(() => expect(getByText('2/2 online')).toBeTruthy());
     expect(getByText('v0.5.0.2')).toBeTruthy();
+    expect(getByText('Voice healthy · Settings')).toBeTruthy();
     expect(getByText('claude')).toBeTruthy();
     expect(getByText('claude-opus-4-6')).toBeTruthy();
-    expect(getByText('2 tools')).toBeTruthy();
-    expect(getByText('Voice & Nodes')).toBeTruthy();
-    expect(getAllByText('Healthy').length).toBeGreaterThan(0);
     expect(getByText('laptop · voice, server')).toBeTruthy();
+    expect(getByText('2 active')).toBeTruthy();
+    expect(getByText('telegram, node/laptop')).toBeTruthy();
     expect(getByText('Needs attention')).toBeTruthy();
     expect(getByText('GitHub')).toBeTruthy();
     expect(getByText('Check status')).toBeTruthy();
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
 
-    fireEvent.click(getByText('Active brain'));
-    await waitFor(() => expect(getByText('telegram, node/laptop')).toBeTruthy());
-    expect(getByText('Nodes')).toBeTruthy();
-    expect(getByText('laptop')).toBeTruthy();
+    // Home -> Settings
+    fireEvent.click(getByText('Voice healthy · Settings'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Settings'));
+    expect(getByText('Voice engine')).toBeTruthy();
+    await waitFor(() => expect(getByText('Healthy')).toBeTruthy());
+    fireEvent.click(container.querySelector('.back-btn')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+
+    // Home -> Engine
+    fireEvent.click(getByText('Engine'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Engine'));
+    await waitFor(() => expect(getByText('Models')).toBeTruthy());
+    expect(getByText('Engines')).toBeTruthy();
+    fireEvent.click(container.querySelector('.back-btn')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+
+    // Home -> Nodes
+    fireEvent.click(getByText('Nodes'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Nodes'));
+    await waitFor(() => expect(getByText('laptop')).toBeTruthy());
     expect(getByText('server')).toBeTruthy();
     expect(getByText('voice · 76214bb3')).toBeTruthy();
     expect(getAllByText('online').length).toBe(2);
+    fireEvent.click(container.querySelector('.back-btn')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
 
-    fireEvent.click(getByText('telegram, node/laptop'));
-    window.location.hash = '#/';
-    fireEvent(window, new HashChangeEvent('hashchange'));
+    // Home -> Channels
+    fireEvent.click(getByText('Channels'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Channels'));
+    await waitFor(() => expect(getByText('telegram')).toBeTruthy());
+    expect(getByText('node/laptop')).toBeTruthy();
+    expect(getAllByText('active').length).toBe(2);
+    fireEvent.click(container.querySelector('.back-btn')!);
     await waitFor(() => expect(getByText('See all ›')).toBeTruthy());
 
     fireEvent.click(getByText('See all ›'));
@@ -492,12 +514,18 @@ describe('Mini App', () => {
       });
     });
 
-    const { getAllByText, getByText } = render(<App transport={transport} />);
-    await waitFor(() => expect(getAllByText('Down').length).toBeGreaterThan(0));
-    expect(getByText('0/1 nodes online')).toBeTruthy();
-    expect(getAllByText('Down')[0].closest('.status-pill')?.className).toContain('status-err');
+    const { container, getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Voice down · Settings')).toBeTruthy());
+    expect(getByText('Voice down · Settings').className).toContain('danger');
+    expect(getByText('0/1 online')).toBeTruthy();
 
-    fireEvent.click(getByText('Voice & Nodes'));
+    fireEvent.click(getByText('Voice down · Settings'));
+    await waitFor(() => expect(getByText('Down')).toBeTruthy());
+    expect(getByText('Down').closest('.status-pill')?.className).toContain('status-err');
+    fireEvent.click(container.querySelector('.back-btn')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+
+    fireEvent.click(getByText('Nodes'));
     await waitFor(() => expect(getByText('kitchen')).toBeTruthy());
     expect(getByText('offline')).toBeTruthy();
   });

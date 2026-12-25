@@ -8,7 +8,10 @@ type Route =
   | { kind: 'home' }
   | { kind: 'connectors' }
   | { kind: 'activity' }
-  | { kind: 'system' }
+  | { kind: 'engine' }
+  | { kind: 'nodes' }
+  | { kind: 'channels' }
+  | { kind: 'settings' }
   | { kind: 'connector'; name: string; title?: string }
   | { kind: 'add' };
 
@@ -26,8 +29,14 @@ function routeHash(r: Route): string {
       return '#/connectors';
     case 'activity':
       return '#/activity';
-    case 'system':
-      return '#/system';
+    case 'engine':
+      return '#/engine';
+    case 'nodes':
+      return '#/nodes';
+    case 'channels':
+      return '#/channels';
+    case 'settings':
+      return '#/settings';
     case 'add':
       return '#/add';
     case 'connector':
@@ -43,8 +52,14 @@ function routeLabel(r: Route): string {
       return 'Connectors';
     case 'activity':
       return 'Activity';
-    case 'system':
-      return 'System';
+    case 'engine':
+      return 'Engine';
+    case 'nodes':
+      return 'Nodes';
+    case 'channels':
+      return 'Channels';
+    case 'settings':
+      return 'Settings';
     case 'add':
       return 'Add connector';
     case 'connector':
@@ -60,14 +75,19 @@ function sameRoute(a: Route, b: Route): boolean {
 
 function defaultStackFor(r: Route): Route[] {
   if (isTopTabRoute(r)) return [r];
-  if (r.kind === 'system') return [{ kind: 'home' }, r];
+  if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'settings') {
+    return [{ kind: 'home' }, r];
+  }
   return [{ kind: 'connectors' }, r];
 }
 
 function parseRoute(hash: string): Route {
   if (hash === '#/connectors') return { kind: 'connectors' };
   if (hash === '#/activity') return { kind: 'activity' };
-  if (hash === '#/system' || hash === '#/engine') return { kind: 'system' };
+  if (hash === '#/engine') return { kind: 'engine' };
+  if (hash === '#/nodes') return { kind: 'nodes' };
+  if (hash === '#/channels') return { kind: 'channels' };
+  if (hash === '#/settings' || hash === '#/system') return { kind: 'settings' };
   if (hash === '#/add') return { kind: 'add' };
   if (hash.startsWith('#/connectors/')) {
     return { kind: 'connector', name: decodeURIComponent(hash.slice('#/connectors/'.length)) };
@@ -80,6 +100,13 @@ function voiceBadge(status: GetStatusResponse | null): { cls: string; label: str
   if (!status.voiceEnabled) return { cls: 'status-pill status-wait', label: 'Off' };
   if (status.voiceHealthy) return { cls: 'status-pill', label: 'Healthy' };
   return { cls: 'status-pill status-err', label: 'Down' };
+}
+
+function voiceSettingsHint(status: GetStatusResponse | null): { text: string; down: boolean } {
+  if (!status) return { text: 'Settings', down: false };
+  if (!status.voiceEnabled) return { text: 'Voice off · Settings', down: false };
+  if (status.voiceHealthy) return { text: 'Voice healthy · Settings', down: false };
+  return { text: 'Voice down · Settings', down: true };
 }
 
 function nodesSummary(nodes: NodeStatus[]): string {
@@ -365,7 +392,10 @@ export function App({ transport }: { transport: Transport }) {
               onConnected={(name) => replaceTop({ kind: 'connector', name })}
             />
           )}
-          {route.kind === 'system' && <SystemScreen client={client} />}
+          {route.kind === 'engine' && <EngineScreen client={client} />}
+          {route.kind === 'nodes' && <NodesScreen client={client} />}
+          {route.kind === 'channels' && <ChannelsScreen client={client} />}
+          {route.kind === 'settings' && <SettingsScreen client={client} />}
         </div>
       )}
       {isTopTab && (
@@ -502,14 +532,15 @@ function HomeScreen({
     };
   }, [client]);
 
-  const totalTools = connectors.reduce((sum, c) => sum + c.tools.length, 0);
   const attention = connectors.filter((c) => c.state.startsWith('waits') || Boolean(c.error));
   const defaultModel = status?.models.find((m) => m.level === 'default')?.model ?? '';
+  const voiceHint = voiceSettingsHint(status);
+  const onlineNodes = status?.nodes.filter((n) => n.connected).length ?? 0;
 
   return (
     <div>
       <div class="hero-card">
-        <div class="hero-top">
+        <button type="button" class="hero-top hero-top-btn" onClick={() => onOpenRoute({ kind: 'settings' })}>
           <div class="hero-id">
             <span class="hero-mark" aria-hidden="true">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -519,18 +550,26 @@ function HomeScreen({
                 <rect x="9" y="9" width="5" height="5" rx="1.5" fill="currentColor" />
               </svg>
             </span>
-            <span class="hero-title">Duq</span>
-            <span class="status-pill">
-              <span class="status-dot" aria-hidden="true" />
-              Online
-            </span>
+            <div class="hero-meta">
+              <div class="hero-title-row">
+                <span class="hero-title">Duq</span>
+                <span class="status-pill">
+                  <span class="status-dot" aria-hidden="true" />
+                  Online
+                </span>
+              </div>
+              <span class={voiceHint.down ? 'subtitle danger' : 'subtitle'}>{voiceHint.text}</span>
+            </div>
           </div>
-          {status?.version && <span class="badge mono">v{status.version}</span>}
-        </div>
+          <div class="hero-end">
+            {status?.version && <span class="badge mono">v{status.version}</span>}
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
+        </button>
 
-        <button type="button" class="hero-brain" onClick={() => onOpenRoute({ kind: 'system' })}>
+        <button type="button" class="hero-brain" onClick={() => onOpenRoute({ kind: 'engine' })}>
           <div class="row-main">
-            <span class="bento-label">Active brain</span>
+            <span class="bento-label">Engine</span>
             <div class="brain-values">
               <span class="badge mono">{status?.engine || '—'}</span>
               {defaultModel && <span class="meta-value mono">{defaultModel}</span>}
@@ -569,20 +608,19 @@ function HomeScreen({
       )}
 
       <div class="bento-grid">
-        <button type="button" class="bento-card bento-btn" onClick={() => onSwitchTab('connectors')}>
-          <span class="bento-label">Connectors</span>
-          <span class="bento-value">{connectors.length > 0 ? `${connectors.length} active` : 'None'}</span>
-          <span class="subtitle mono">{totalTools > 0 ? `${totalTools} tools` : 'Add MCP server'}</span>
-        </button>
-        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'system' })}>
-          <span class="bento-label">Voice & Nodes</span>
+        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'nodes' })}>
+          <span class="bento-label">Nodes</span>
           <span class="bento-value">
-            <span class={voiceBadge(status).cls}>
-              <span class="status-dot" aria-hidden="true" />
-              {voiceBadge(status).label}
-            </span>
+            {status ? (status.nodes.length === 0 ? 'None' : `${onlineNodes}/${status.nodes.length} online`) : '…'}
           </span>
           <span class="subtitle mono clamp-1">{status ? nodesSummary(status.nodes) : '…'}</span>
+        </button>
+        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'channels' })}>
+          <span class="bento-label">Channels</span>
+          <span class="bento-value">
+            {status ? (status.channels.length > 0 ? `${status.channels.length} active` : 'None') : '…'}
+          </span>
+          <span class="subtitle mono clamp-1">{status ? (status.channels.join(', ') || 'No channels') : '…'}</span>
         </button>
       </div>
 
@@ -792,7 +830,7 @@ function formatActivityInput(kind: string, input: string): string {
   }
 }
 
-function SystemScreen({ client }: { client: Client }) {
+function EngineScreen({ client }: { client: Client }) {
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
   const [current, setCurrent] = useState('');
   const [names, setNames] = useState<string[]>([]);
@@ -837,50 +875,8 @@ function SystemScreen({ client }: { client: Client }) {
   return (
     <div>
       <div class="page-head">
-        <h1 class="page-title">System</h1>
-        {status?.version && <span class="badge mono">v{status.version}</span>}
+        <h1 class="page-title">Engine</h1>
       </div>
-
-      {status && (
-        <div class="bento-grid">
-          <div class="bento-card">
-            <span class="bento-label">Channels</span>
-            <span class="bento-value mono">{status.channels.join(', ') || '—'}</span>
-          </div>
-          <div class="bento-card">
-            <span class="bento-label">Voice</span>
-            <span class="bento-value">
-              <span class={voiceBadge(status).cls}>
-                <span class="status-dot" aria-hidden="true" />
-                {voiceBadge(status).label}
-              </span>
-            </span>
-          </div>
-        </div>
-      )}
-
-      {status && status.nodes.length > 0 && (
-        <>
-          <div class="section-title">Nodes</div>
-          <div class="section">
-            {status.nodes.map((n) => {
-              const meta = [n.voice ? 'voice' : '', formatNodeVersion(n.version)].filter(Boolean).join(' · ');
-              return (
-                <div class="row" key={n.name}>
-                  <div class="row-main">
-                    <span class="title mono">{n.name}</span>
-                    {meta && <span class="subtitle mono">{meta}</span>}
-                  </div>
-                  <span class={n.connected ? 'status-pill' : 'status-pill status-wait'}>
-                    <span class="status-dot" aria-hidden="true" />
-                    {n.connected ? 'online' : 'offline'}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
 
       <div class="section-title">Engines</div>
       <div class="section">
@@ -911,6 +907,155 @@ function SystemScreen({ client }: { client: Client }) {
           <div class="notice">Duq restarts on the new engine.</div>
         </div>
       )}
+    </div>
+  );
+}
+
+function NodesScreen({ client }: { client: Client }) {
+  const [status, setStatus] = useState<GetStatusResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    client
+      .getStatus({})
+      .then((res) => {
+        if (active) setStatus(res);
+      })
+      .catch(showError)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  const nodes = status?.nodes ?? [];
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">Nodes</h1>
+      </div>
+
+      <div class="section">
+        {loading ? (
+          <div class="skeleton-row">
+            <div class="skeleton-line" />
+            <div class="skeleton-line short" />
+          </div>
+        ) : nodes.length === 0 ? (
+          <div class="empty">No nodes paired.</div>
+        ) : (
+          nodes.map((n) => {
+            const meta = [n.voice ? 'voice' : '', formatNodeVersion(n.version)].filter(Boolean).join(' · ');
+            return (
+              <div class="row" key={n.name}>
+                <div class="row-main">
+                  <span class="title mono">{n.name}</span>
+                  {meta && <span class="subtitle mono">{meta}</span>}
+                </div>
+                <span class={n.connected ? 'status-pill' : 'status-pill status-wait'}>
+                  <span class="status-dot" aria-hidden="true" />
+                  {n.connected ? 'online' : 'offline'}
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ChannelsScreen({ client }: { client: Client }) {
+  const [status, setStatus] = useState<GetStatusResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    client
+      .getStatus({})
+      .then((res) => {
+        if (active) setStatus(res);
+      })
+      .catch(showError)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  const channels = status?.channels ?? [];
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">Channels</h1>
+      </div>
+
+      <div class="section">
+        {loading ? (
+          <div class="skeleton-row">
+            <div class="skeleton-line" />
+            <div class="skeleton-line short" />
+          </div>
+        ) : channels.length === 0 ? (
+          <div class="empty">No channels configured.</div>
+        ) : (
+          channels.map((ch) => (
+            <div class="row" key={ch}>
+              <span class="title mono">{ch}</span>
+              <span class="status-pill">
+                <span class="status-dot" aria-hidden="true" />
+                active
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SettingsScreen({ client }: { client: Client }) {
+  const [status, setStatus] = useState<GetStatusResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    client
+      .getStatus({})
+      .then((res) => {
+        if (active) setStatus(res);
+      })
+      .catch(showError);
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  const voice = voiceBadge(status);
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">Settings</h1>
+        {status?.version && <span class="badge mono">v{status.version}</span>}
+      </div>
+
+      <div class="section-title">Voice</div>
+      <div class="section">
+        <div class="row">
+          <span class="title">Voice engine</span>
+          <span class={voice.cls}>
+            <span class="status-dot" aria-hidden="true" />
+            {voice.label}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
