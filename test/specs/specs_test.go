@@ -32,7 +32,8 @@ var (
 	scenarioRe     = regexp.MustCompile(`^####\s+Scenario:\s*(.+)$`)
 	pipelinePrefRe = regexp.MustCompile(`^Pipeline:\s*(.+)$`)
 	testFuncRe     = regexp.MustCompile(`\bfunc\s+TestPipeline([A-Za-z0-9_]+)\s*\(`)
-	subtestRe      = regexp.MustCompile("[\"`]Pipeline_([^\"`\n]+)[\"`]")
+	pyTestFuncRe   = regexp.MustCompile(`\bdef\s+test_pipeline_([A-Za-z0-9_]+)\s*\(`)
+	subtestRe      = regexp.MustCompile("[\"'`]Pipeline_([^\"'`\n]+)[\"'`]")
 	goCommentRe    = regexp.MustCompile(`//\s*Pipeline:\s*(.+)$`)
 	yamlCommentRe  = regexp.MustCompile(`#\s*Pipeline:\s*(.+)$`)
 )
@@ -53,22 +54,33 @@ func normalize(s string) string {
 }
 
 func checkSpecs(fsys fs.FS) ([]scenario, []duplicate, error) {
-	changes, err := completedChanges(fsys)
+	completed, err := completedChanges(fsys)
+	if err != nil {
+		return nil, nil, err
+	}
+	doneSet := make(map[string]struct{}, len(completed))
+	for _, c := range completed {
+		doneSet[c] = struct{}{}
+	}
+
+	changes, err := activeChanges(fsys)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	var changeDeltaFiles [][]string
 	removed := make(map[string]struct{})
+	changeDeltas := make(map[string][]string, len(changes))
 	for _, change := range changes {
 		deltaFiles, err := fs.Glob(fsys, "openspec/changes/"+change+"/specs/*/spec.md")
 		if err != nil {
 			return nil, nil, fmt.Errorf("glob change %s specs: %w", change, err)
 		}
 		slices.Sort(deltaFiles)
-		changeDeltaFiles = append(changeDeltaFiles, deltaFiles)
-		if err := collectRemoved(fsys, deltaFiles, removed); err != nil {
-			return nil, nil, err
+		changeDeltas[change] = deltaFiles
+		if _, ok := doneSet[change]; ok {
+			if err := collectRemoved(fsys, deltaFiles, removed); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 
@@ -81,11 +93,13 @@ func checkSpecs(fsys fs.FS) ([]scenario, []duplicate, error) {
 	var pipeline []scenario
 	var duplicates []duplicate
 
-	if err := scanSpecGroup(fsys, specFiles, removed, &pipeline, &duplicates); err != nil {
+	mainSeen, err := scanSpecGroup(fsys, specFiles, removed, nil, true, &pipeline, &duplicates)
+	if err != nil {
 		return nil, nil, err
 	}
-	for _, deltaFiles := range changeDeltaFiles {
-		if err := scanSpecGroup(fsys, deltaFiles, nil, &pipeline, &duplicates); err != nil {
+	for _, change := range changes {
+		_, isDone := doneSet[change]
+		if _, err := scanSpecGroup(fsys, changeDeltas[change], nil, mainSeen, isDone, &pipeline, &duplicates); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -131,20 +145,33 @@ func collectRemoved(fsys fs.FS, files []string, removed map[string]struct{}) err
 	return nil
 }
 
-func scanSpecGroup(fsys fs.FS, files []string, removed map[string]struct{}, pipeline *[]scenario, duplicates *[]duplicate) error {
+func scanSpecGroup(
+	fsys fs.FS,
+	files []string,
+	removed map[string]struct{},
+	mainSeen map[string]scenario,
+	collectPipeline bool,
+	pipeline *[]scenario,
+	duplicates *[]duplicate,
+) (map[string]scenario, error) {
 	seen := make(map[string]scenario)
 	for _, file := range files {
 		data, err := fs.ReadFile(fsys, file)
 		if err != nil {
-			return fmt.Errorf("read %s: %w", file, err)
+			return nil, fmt.Errorf("read %s: %w", file, err)
 		}
 		capName := filepath.Base(filepath.Dir(file))
 		curReq := ""
+		section := ""
 		sc := bufio.NewScanner(bytes.NewReader(data))
 		lineNo := 0
 		for sc.Scan() {
 			lineNo++
 			trimmed := strings.TrimSpace(sc.Text())
+			if strings.HasPrefix(trimmed, "## ") {
+				section = trimmed
+				continue
+			}
 			if strings.HasPrefix(trimmed, "### Requirement: ") {
 				curReq = strings.TrimSpace(strings.TrimPrefix(trimmed, "### Requirement: "))
 				continue
@@ -174,18 +201,47 @@ func scanSpecGroup(fsys fs.FS, files []string, removed map[string]struct{}, pipe
 				})
 			} else {
 				seen[cur.norm] = cur
+				if section == "## ADDED Requirements" && mainSeen != nil {
+					if prev, ok := mainSeen[cur.norm]; ok {
+						*duplicates = append(*duplicates, duplicate{
+							title:  cur.title,
+							first:  prev,
+							second: cur,
+						})
+					}
+				}
 			}
-			if isPipeline {
+			if collectPipeline && isPipeline {
 				if _, skip := removed[capName+"\x00"+curReq]; !skip {
 					*pipeline = append(*pipeline, cur)
 				}
 			}
 		}
 		if err := sc.Err(); err != nil {
-			return fmt.Errorf("scan %s: %w", file, err)
+			return nil, fmt.Errorf("scan %s: %w", file, err)
 		}
 	}
-	return nil
+	return seen, nil
+}
+
+func activeChanges(fsys fs.FS) ([]string, error) {
+	specFiles, err := fs.Glob(fsys, "openspec/changes/*/specs/*/spec.md")
+	if err != nil {
+		return nil, fmt.Errorf("glob active change specs: %w", err)
+	}
+	seen := make(map[string]struct{})
+	var changes []string
+	for _, path := range specFiles {
+		parts := strings.Split(path, "/")
+		if len(parts) >= 3 && parts[2] != "archive" {
+			if _, ok := seen[parts[2]]; !ok {
+				seen[parts[2]] = struct{}{}
+				changes = append(changes, parts[2])
+			}
+		}
+	}
+	slices.Sort(changes)
+	return changes, nil
 }
 
 func completedChanges(fsys fs.FS) ([]string, error) {
@@ -248,10 +304,15 @@ func collectHeld(fsys fs.FS) (map[string]struct{}, error) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, "_test.go") {
+		switch {
+		case strings.HasSuffix(path, "_test.go"),
+			strings.HasPrefix(path, "web/") && (strings.HasSuffix(path, ".test.ts") || strings.HasSuffix(path, ".test.tsx")):
+			return scanGoTest(fsys, path, held)
+		case strings.HasPrefix(path, "voice/tests/test_") && strings.HasSuffix(path, ".py"):
+			return scanPythonTest(fsys, path, held)
+		default:
 			return nil
 		}
-		return scanGoTest(fsys, path, held)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("walk tests: %w", err)
@@ -284,6 +345,33 @@ func scanGoTest(fsys fs.FS, path string, held map[string]struct{}) error {
 			held[normalize(m[1])] = struct{}{}
 		}
 		if m := goCommentRe.FindStringSubmatch(line); m != nil {
+			held[normalize(m[1])] = struct{}{}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("scan %s: %w", path, err)
+	}
+	return nil
+}
+
+func scanPythonTest(fsys fs.FS, path string, held map[string]struct{}) error {
+	data, err := fs.ReadFile(fsys, path)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for sc.Scan() {
+		line := sc.Text()
+		for _, m := range pyTestFuncRe.FindAllStringSubmatch(line, -1) {
+			held[normalize(m[1])] = struct{}{}
+		}
+		if !strings.Contains(line, "Pipeline") {
+			continue
+		}
+		for _, m := range subtestRe.FindAllStringSubmatch(line, -1) {
+			held[normalize(m[1])] = struct{}{}
+		}
+		if m := yamlCommentRe.FindStringSubmatch(line); m != nil {
 			held[normalize(m[1])] = struct{}{}
 		}
 	}
@@ -346,6 +434,10 @@ func TestCheckSpecs_HeldForms(t *testing.T) {
 				"#### Scenario: Pipeline: Function name holds this",
 				"#### Scenario: Pipeline: Subtest name holds this",
 				"#### Scenario: Pipeline: Go comment holds this",
+				"#### Scenario: Pipeline: TypeScript comment holds this",
+				"#### Scenario: Pipeline: TypeScript subtest holds this",
+				"#### Scenario: Pipeline: Python function holds this",
+				"#### Scenario: Pipeline: Python comment holds this",
 				"#### Scenario: Pipeline: Linter comment holds this",
 				"#### Scenario: Pipeline: Workflow comment holds this",
 			}, "\n") + "\n"),
@@ -356,6 +448,18 @@ func TestCheckSpecs_HeldForms(t *testing.T) {
 				"func TestPipelineFunctionNameHoldsThis(t *testing.T) {}",
 				`var _ = "Pipeline_Subtest_name_holds_this"`,
 				"// Pipeline: Go comment holds this.",
+			}, "\n") + "\n"),
+		},
+		"web/src/App.test.tsx": &fstest.MapFile{
+			Data: []byte(strings.Join([]string{
+				"// Pipeline: TypeScript comment holds this",
+				`it('Pipeline_TypeScript_subtest_holds_this', () => {})`,
+			}, "\n") + "\n"),
+		},
+		"voice/tests/test_server.py": &fstest.MapFile{
+			Data: []byte(strings.Join([]string{
+				"# Pipeline: Python comment holds this",
+				"def test_pipeline_python_function_holds_this(): pass",
 			}, "\n") + "\n"),
 		},
 		".golangci.yaml": &fstest.MapFile{
@@ -468,5 +572,47 @@ func TestCheckSpecs_CompletedChanges(t *testing.T) {
 		unheld[0].title != "Done change unheld" ||
 		unheld[1].title != "Prod pending still checked" {
 		t.Errorf("checkSpecs unheld = %+v, want Done change unheld and Prod pending still checked", unheld)
+	}
+}
+
+func TestCheckSpecs_OpenChangeDuplicates(t *testing.T) {
+	t.Parallel()
+
+	fsys := fstest.MapFS{
+		"openspec/specs/alpha/spec.md": &fstest.MapFile{
+			Data: []byte(strings.Join([]string{
+				"# alpha",
+				"### Requirement: Existing",
+				"#### Scenario: Already taken",
+				"### Requirement: Updating",
+				"#### Scenario: Modified title",
+			}, "\n") + "\n"),
+		},
+		"openspec/changes/open-change/tasks.md": &fstest.MapFile{
+			Data: []byte("- [ ] pending code task\n"),
+		},
+		"openspec/changes/open-change/specs/alpha/spec.md": &fstest.MapFile{
+			Data: []byte(strings.Join([]string{
+				"## MODIFIED Requirements",
+				"### Requirement: Updating",
+				"#### Scenario: Modified title",
+				"## ADDED Requirements",
+				"### Requirement: New one",
+				"#### Scenario: Already taken",
+				"#### Scenario: Twice in delta",
+				"#### Scenario: Twice in delta",
+			}, "\n") + "\n"),
+		},
+	}
+
+	unheld, duplicates, err := checkSpecs(fsys)
+	if err != nil {
+		t.Fatalf("checkSpecs: %v", err)
+	}
+	if len(unheld) != 0 {
+		t.Errorf("checkSpecs unheld = %v, want empty", unheld)
+	}
+	if len(duplicates) != 2 {
+		t.Fatalf("checkSpecs len(duplicates) = %d, want 2 (%v)", len(duplicates), duplicates)
 	}
 }
