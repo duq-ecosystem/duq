@@ -454,3 +454,12 @@ When `DUQ_NODE_WAKE_DIR` is non-empty, `duq-node` SHALL require PipeWire AEC dev
 - **GIVEN** a `node.Node` configured with a `Voice` device joined to `link.Link`
 - **WHEN** the core calls `NodeService.Info`, the wake detector triggers, and the server sends `CONTROL_HOLD`, `CONTROL_RESUME`, `CONTROL_CLEAR`, and `CONTROL_START_MIC`
 - **THEN** `InfoResponse` reports `audio_in=true`, `audio_out=true`, and `wake_word=true`, the node flushes its pre-roll buffer with `wake_score > 0`, and `CONTROL_CLEAR` flushes the player immediately
+
+### Requirement: A paired node carries an optional user display title
+
+`duq node --name <name> --title <title>` SHALL trim whitespace and, when non-empty, persist `title` on the `nodes` row for `<name>`. `duq-node` SHALL read optional `DUQ_NODE_TITLE` and report trimmed `title` in `NodeService.InfoResponse.title`. On tunnel acceptance, `link.Link` SHALL pass `InfoResponse.title` to `nodes.Store.Upsert`, which SHALL update `nodes.title` when non-empty and preserve any existing `nodes.title` when `InfoResponse.title` is empty.
+
+#### Scenario: Pipeline: Paired node user title is stored and preserved across reconnects
+- **GIVEN** a `nodes.Store` row for `alpha` with `title` set via `SetTitle` (or `Upsert`)
+- **WHEN** `Upsert` runs with `Title == ""` on reconnect, and later with a non-empty `Title`
+- **THEN** the empty-title `Upsert` preserves the existing `title`, and the non-empty `Upsert` updates it
