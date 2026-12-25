@@ -188,10 +188,26 @@ type resolution struct {
 	refused   string
 }
 
+// keptAt returns the connector kept at the address, or ErrNotFound.
+func (m *Manager) keptAt(ctx context.Context, address string) (connectors.Connector, error) {
+	list, err := m.store.List(ctx)
+	if err != nil {
+		return connectors.Connector{}, err
+	}
+	i := slices.IndexFunc(list, func(l connectors.Listed) bool { return l.Connector.URL == address })
+	if i < 0 || address == "" {
+		return connectors.Connector{}, connectors.ErrNotFound
+	}
+	return list[i].Connector, nil
+}
+
 // connector returns the resolution of the server: its kept connector, or the one it resolves to, or why Duq does not
 // connect it.
 func (m *Manager) connector(ctx context.Context, server string) (resolution, error) {
 	c, err := m.store.Get(ctx, server)
+	if errors.Is(err, connectors.ErrNotFound) {
+		c, err = m.keptAt(ctx, server)
+	}
 	if !errors.Is(err, connectors.ErrNotFound) {
 		return resolution{connector: c}, err
 	}
@@ -202,8 +218,15 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 	case unknown != nil:
 		return resolution{connector: c, refused: server + " did not connect: " + unknown.Error()}, nil //nolint:nilerr // a server Duq cannot resolve is told with its cause (external-connectors).
 	}
-	if reason, ok := address(resolved.URL); resolved.Package == nil && !ok {
-		return resolution{connector: c, refused: server + " is not an address Duq connects to: " + reason}, nil
+	return resolution{connector: resolved, refused: unfit(server, resolved)}, nil
+}
+
+// unfit returns why Duq does not connect the resolved connector of the server, or "": its address is none Duq connects
+// to, unless it is the owner who gives it, or a value of it has more to fill than one key.
+func unfit(server string, resolved connectors.Connector) string {
+	_, asks := waiting(resolved, nil)
+	if reason, ok := address(resolved.URL); resolved.URL != "" && !ok || unplaced(resolved) && !asks {
+		return server + " is not an address Duq connects to: " + reason
 	}
 	for _, h := range resolved.Headers {
 		if h.Required && len(placeholder.FindAllString(h.Value, 2)) > 1 {
@@ -211,11 +234,10 @@ func (m *Manager) connector(ctx context.Context, server string) (resolution, err
 			if resolved.Package != nil {
 				kind = "variable "
 			}
-			return resolution{connector: c, refused: resolved.Title + " declares the " + kind + h.Name +
-				" with more than one value to fill; Duq does not connect it."}, nil
+			return resolved.Title + " declares the " + kind + h.Name + " with more than one value to fill; Duq does not connect it."
 		}
 	}
-	return resolution{connector: resolved}, nil
+	return ""
 }
 
 // connect connects the resolved connector c, which is not kept yet. When one of its name is kept, it goes on with that
@@ -251,11 +273,7 @@ func (m *Manager) Key(ctx context.Context, connector, key string) (connectors.Ou
 	if !ok {
 		return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}
 	}
-	keys[h.Name] = fill(h.Value, bare(c, key))
-	if err := put(ctx, m.vault, secrets.Connector(c.ID), keys); err != nil {
-		if errors.Is(err, secrets.ErrNoConnector) {
-			return connectors.Outcome{}, connectors.ActionRefusalError{Text: nothingAsks}
-		}
+	if c, err = m.give(ctx, c, h, key); err != nil {
 		return connectors.Outcome{}, err
 	}
 	outcome, err := m.finish(ctx, c)
@@ -353,12 +371,11 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (connector
 			return connectors.Outcome{Connector: kept, Text: told.Plain()}, nil
 		}
 		desc := strings.TrimSuffix(cmp.Or(h.Description, h.Name), ".")
-		return connectors.Outcome{
-			Connector: kept,
-			State:     "waits for a key",
-			Asks:      desc,
-			Text:      fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>", c.Title, desc, c.Name),
-		}, nil
+		text := fmt.Sprintf("%s needs a key: %s. The owner sends: /key %s <key>", c.Title, desc, c.Name)
+		if unplaced(c) {
+			text = fmt.Sprintf("%s needs its connection link: %s. The owner sends it to Duq.", c.Title, desc)
+		}
+		return connectors.Outcome{Connector: kept, State: "waits for a key", Asks: desc, Text: text}, nil
 	}
 	read, failed, err := m.read(ctx, c)
 	switch {

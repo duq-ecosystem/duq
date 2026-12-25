@@ -23,10 +23,12 @@ type Keeper interface {
 	Keep(ctx context.Context, words []string) ([]string, error)
 }
 
-// Recognizer is a command that is called by a message without its name too, one that can mean nothing else.
-type Recognizer interface {
-	// Recognize returns the words of the call the text of a message is, and whether it is one.
-	Recognize(text string) (words []string, ok bool)
+// Redactor is a command a secret of which a message that calls no command may carry.
+type Redactor interface {
+	// Redact is given the text of the message before the journal is. It keeps the secrets in it and returns the text
+	// the journal and the model are given. Its error fails the handing over of the message: nothing of it is kept by
+	// the journal.
+	Redact(ctx context.Context, text string) (string, error)
 }
 
 // Call is one call of a command.

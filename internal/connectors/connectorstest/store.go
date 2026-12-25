@@ -146,6 +146,18 @@ func (s *Store) Remove(_ context.Context, c connectors.Connector) error {
 	return nil
 }
 
+// SetAddress keeps the address of the connector c and its transport.
+func (s *Store) SetAddress(_ context.Context, c connectors.Connector, address, transport string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.kept(c)
+	if err != nil {
+		return err
+	}
+	e.connector.URL, e.connector.Transport = address, transport
+	return nil
+}
+
 // SetConnected marks the connector c connected and ends its sign-in.
 func (s *Store) SetConnected(_ context.Context, c connectors.Connector) error {
 	s.mu.Lock()

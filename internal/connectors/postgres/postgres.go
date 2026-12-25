@@ -98,6 +98,15 @@ func (s *Store) Remove(ctx context.Context, c connectors.Connector) error {
 	return err
 }
 
+// SetAddress keeps the address of the connector c and its transport, in one statement.
+func (s *Store) SetAddress(ctx context.Context, c connectors.Connector, address, transport string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE connectors SET url = $2, transport = $3 WHERE id = $1`, c.ID, address, transport)
+	if err == nil && tag.RowsAffected() == 0 {
+		return connectors.ErrNotFound
+	}
+	return err
+}
+
 // setSignIn keeps the link $2 of the connector $1 unless the connector holds one, or, $2 empty, that there is none,
 // and returns the link the connector then holds.
 const setSignIn = `UPDATE connectors SET sign_in = CASE WHEN $2 = '' OR sign_in = '' THEN $2 ELSE sign_in END

@@ -222,44 +222,6 @@ the required header `Authorization` of the value `Bearer {token}` and the descri
   <key>`, `srv.test did not let Duq in: it wants a key Duq does not have.`, the first again, and the text of the
   connection, and the server was sent `Authorization: Bearer t1`
 
-### Requirement: One link connects a server that lets in by a token
-
-`https://<address>#token=<token>` SHALL connect the server at the address with `Authorization: Bearer <token>`: given
-to `/connect`, sent in any message of the owner, or pasted in the client. The token SHALL be kept as the key of the
-connector, in place of an earlier one, and SHALL NOT reach the journal, the model or the registry. Given as
-the key its server waits for, the link SHALL give its token.
-
-#### Scenario: The owner connects a server by one link
-- **WHEN** the owner sends Duq a message that is the connection link of a server
-- **THEN** Duq answers `<title> is connected as <name> with <n> tools: …`, and the journal holds no event with the token
-
-#### Scenario: Pipeline: A connection link connects its server at once
-- **WHEN** `connect` is called with `https://srv.test/mcp#token=t1`
-- **THEN** the journal is given `https://srv.test/mcp`, the reply is the text of the connection, and the server was sent
-  `Authorization: Bearer t1`
-
-#### Scenario: Pipeline: A connection link renews the token of a connected server
-- **GIVEN** a server connected by a link
-- **WHEN** it is connected by a link with the token `t2`
-- **THEN** the text is `<title> is already connected.`, and the server was asked for its tools with `t2`
-
-#### Scenario: Pipeline: A connection link of a server that refuses its token keeps nothing
-- **WHEN** a server is connected by a link whose token it refuses, and it cannot be signed in to
-- **THEN** the text begins with `<title> did not sign in: `, and neither the connector nor the token is kept
-
-#### Scenario: Pipeline: A connection link given as the key gives its token
-- **GIVEN** a connector at `https://srv.test/mcp` that waits for a key
-- **WHEN** it is given `https://srv.test/mcp#token=t1` in the client or by `/key`
-- **THEN** the server was sent `Authorization: Bearer t1`, and a link of another address is kept as any other key
-
-#### Scenario: Pipeline: A message with a connection link is a call of connect
-- **WHEN** a message holds a link, alone or among other words
-- **THEN** it is a call of `connect` with the link alone, and an address without a token or of `http` is none
-
-#### Scenario: Pipeline: A message a command recognizes is its call
-- **WHEN** a message without a command is one that a command recognizes
-- **THEN** the command is run with the words its `Keep` returned, and the journal holds nothing else of the message
-
 ### Requirement: The key is kept past the model
 `GiveKey` of `ClientService` and `/key <name> <key>`, which SHALL offer `command.Keeper` and whose key is every word
 after the name, SHALL keep the value of the first waiting header in the secret of the connector and finish the
@@ -1270,3 +1232,87 @@ A server takes every value it declares that is not asked of the owner. The text 
   and lists the tool `find`
 - **WHEN** `connectors_list` is called
 - **THEN** its lines are that of the connector, `  takes by /key: A, B (given)` and `  find: asks`
+
+### Requirement: A server of the catalogue without an address is connected by the owner's link
+
+A server of the catalogue with neither an address nor a package SHALL be kept and wait for the connection link of the
+owner's own server, which the owner is asked for by `<title> needs its connection link: <the header's description>`.
+The link SHALL give the connector its address and the token of its header; anything else SHALL be refused.
+
+#### Scenario: The owner connects a server of the catalogue by a link
+- **GIVEN** a server without an address in the catalogue of the project's hub
+- **WHEN** the owner asks Duq to connect it, approves the card and gives the link Duq asks for
+- **THEN** the server is connected under the catalogue's name and title
+
+#### Scenario: Pipeline: A server without an address waits for its link and is connected by it
+- **GIVEN** the server `own` of the catalogue without an address, whose required header `Authorization` is of the value
+  `Bearer {token}`
+- **WHEN** it is connected, and `https://srv.test/mcp#token=t1` is given in the client or by `/key`
+- **THEN** the first answer is `Own needs its connection link: <description>. The owner sends it to Duq.`, and
+  after the second `own` is connected at `https://srv.test/mcp`, which was sent `Authorization: Bearer t1`
+
+#### Scenario: Pipeline: What is not a connection link leaves the server waiting
+- **GIVEN** `own`, which waits for its link
+- **WHEN** it is given `abc`, or a link of an address Duq does not connect to
+- **THEN** the client is refused with why, and `own` still waits for its link
+
+### Requirement: A link is given to the server that waits for one
+
+A link of an address no connector is kept at, in a message or a call of `/connect`, SHALL be given to the connector
+that waits for its link when exactly one does.
+
+#### Scenario: Pipeline: A link in a message is given to the server that waits for one
+- **GIVEN** `own`, which waits for its link
+- **WHEN** a message with `https://srv.test/mcp#token=t1` is received
+- **THEN** the card of `connectors_connect` for `https://srv.test/mcp` begins with `Connect Own — https://srv.test/mcp`
+
+### Requirement: A connection link connects a server that lets in by a token
+
+`https://<address>#token=<token>`, given to `/connect` or pasted in the client, SHALL connect the server at the address
+with `Authorization: Bearer <token>`. The token SHALL be kept as the key of the connector kept at that address, in
+place of an earlier one, and SHALL NOT reach the journal, the model or the registry. Given as the key its server waits
+for, the link SHALL give its token.
+
+#### Scenario: Pipeline: A connection link connects its server at once
+- **WHEN** `connect` is called with `https://srv.test/mcp#token=t1`
+- **THEN** the journal is given `https://srv.test/mcp`, the reply is the text of the connection, and the server was sent
+  `Authorization: Bearer t1`
+
+#### Scenario: Pipeline: A connection link renews the token of a connected server
+- **GIVEN** a server connected by a link
+- **WHEN** it is connected by a link with the token `t2`
+- **THEN** the text is `<title> is already connected.`, and the server was asked for its tools with `t2`
+
+#### Scenario: Pipeline: A connection link of a server that refuses its token keeps nothing
+- **WHEN** a server is connected by a link whose token it refuses, and it cannot be signed in to
+- **THEN** the text begins with `<title> did not sign in: `, and neither the connector nor the token is kept
+
+#### Scenario: Pipeline: A connection link given as the key gives its token
+- **GIVEN** a connector at `https://srv.test/mcp` that waits for a key
+- **WHEN** it is given `https://srv.test/mcp#token=t1` in the client or by `/key`
+- **THEN** the server was sent `Authorization: Bearer t1`, and a link of another address is kept as any other key
+
+### Requirement: A message with a connection link stays a message
+
+The token of every connection link in a message of the owner SHALL be kept, and the journal and the model SHALL be
+given the text with `<address> (connection link, its token is hidden)` in the place of each link.
+
+#### Scenario: The owner connects a server by one link
+- **WHEN** the owner sends Duq a message with the connection link of a server and approves the card
+- **THEN** the model answers the message in its own words, the server is connected, and the journal holds no event
+  with the token
+
+#### Scenario: Pipeline: A connection link in a message is hidden and the message stays
+- **GIVEN** a server at `https://srv.test/mcp` that lets in by the token `t1`
+- **WHEN** the message `connect (https://srv.test/mcp#token=t1), please` is received, and `connectors_connect` is then
+  approved for `https://srv.test/mcp`
+- **THEN** the message reads `connect (https://srv.test/mcp (connection link, its token is hidden)), please`, nothing
+  was asked of the server before the approval, and it was then sent `Authorization: Bearer t1`
+
+#### Scenario: Pipeline: A message without a connection link is left as it is
+- **WHEN** a message holds an address without a token, or a link of `http`
+- **THEN** its text is not changed and no connector is kept
+
+#### Scenario: Pipeline: The journal is given the text a command redacted
+- **WHEN** a message that calls no command carries a secret of a command
+- **THEN** the journal holds one message, of the text the command returned, and no event with the secret

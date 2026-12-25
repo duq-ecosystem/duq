@@ -83,6 +83,27 @@ func Contract(t *testing.T, open func(t *testing.T) (Stores, secrets.Store)) {
 				t.Errorf("List() = %+v, %v; want %+v and a connector without a package", listed, listErr, want)
 			}
 		}},
+		{name: "a_connector_is_given_its_address", run: func(t *testing.T, s Stores) {
+			want := sample("a")
+			want.URL, want.Transport = "", ""
+			want = add(t, s, want)
+			other := add(t, s, sample("b"))
+			want.URL, want.Transport = "https://own.example/sse", connectors.SSE
+
+			if err := s.SetAddress(t.Context(), want, want.URL, want.Transport); err != nil {
+				t.Fatalf("SetAddress(%q) = %v; want nil", "a", err)
+			}
+
+			if got, gotOther := kept(t, s, "a"), kept(t, s, "b"); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotOther, other) {
+				t.Errorf("the connectors are %+v and %+v; want %+v and %+v", got, gotOther, want, other)
+			}
+			if err := s.Remove(t.Context(), want); err != nil {
+				t.Fatalf("Remove(%q) = %v; want nil", "a", err)
+			}
+			if err := s.SetAddress(t.Context(), want, want.URL, want.Transport); !errors.Is(err, connectors.ErrNotFound) {
+				t.Errorf("SetAddress(%q) of a removed connector = %v; want %v", "a", err, connectors.ErrNotFound)
+			}
+		}},
 		{name: "a_taken_name_keeps_the_first_connector", run: func(t *testing.T, s Stores) {
 			first := add(t, s, sample("a"))
 			second := sample("a")

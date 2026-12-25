@@ -66,8 +66,17 @@ func same(a, b connectors.Connector) bool {
 
 // place returns where the server of the connector is, as the owner reads it: its address, or the package Duq runs.
 func place(c connectors.Connector) string {
-	if c.Package == nil {
+	switch {
+	case unplaced(c):
+		return "by your connection link"
+	case c.Package == nil:
 		return c.URL
 	}
 	return "runs beside Duq: " + c.Package.Type + " " + c.Package.Identifier + " " + c.Package.Version
+}
+
+// unplaced reports whether c has neither an address nor a package: it waits for the connection link of the owner's own
+// server.
+func unplaced(c connectors.Connector) bool {
+	return c.URL == "" && c.Package == nil
 }

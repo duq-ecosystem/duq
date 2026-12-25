@@ -45,9 +45,10 @@ type Connector struct {
 	Name        string `json:"name"`
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
-	// URL is the server's address, or empty for a server published as a package.
+	// URL is the server's address, or empty for a server published as a package and for one of the catalogue whose
+	// address the owner has not given yet.
 	URL string `json:"url"`
-	// Transport is StreamableHTTP or SSE, or Stdio for a server published as a package.
+	// Transport is StreamableHTTP or SSE, Stdio for a server published as a package, or empty without an address.
 	Transport string `json:"transport"`
 	// Headers are what the server is sent: its headers, or the variables of its package.
 	Headers []Header `json:"headers"`
@@ -104,9 +105,13 @@ type Store interface {
 	SetSignIn(ctx context.Context, c Connector, link string) (held string, err error)
 }
 
-// Decisions keeps what was decided of a kept connector: that its connection is finished, and how its tools run. Its
+// Decisions keeps what was decided of a kept connector: its address, when the owner gives it, that its connection is
+// finished, and how its tools run. Its
 // methods act on the connector of the identity given, as the methods of Store do.
 type Decisions interface {
+	// SetAddress keeps address, reached over transport, as the address of the connector c, which has none until the
+	// owner gives its connection link; ErrNotFound when c is not kept.
+	SetAddress(ctx context.Context, c Connector, address, transport string) error
 	// SetConnected marks the connector c connected and ends its sign-in; ErrNotFound when c is not kept.
 	SetConnected(ctx context.Context, c Connector) error
 	// SetState keeps s as the owner's decision about every tool of the connector c that tools names, whatever was

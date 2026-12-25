@@ -244,33 +244,49 @@ func TestPipelineTheJournalIsGivenTheWordsAKeeperReturned(t *testing.T) {
 	})
 }
 
-// recognizing is a keeper that a message beginning with secret: calls too.
-type recognizing struct{ keeping }
+// redacting is the command probe that offers command.Redactor: it hides s3cret, or fails with its error.
+type redacting struct{ keeping }
 
-func (*recognizing) Recognize(text string) ([]string, bool) {
-	return []string{"name", text}, strings.HasPrefix(text, "secret:")
+func (r *redacting) Redact(_ context.Context, text string) (string, error) {
+	return strings.ReplaceAll(text, "s3cret", "hidden"), r.err
 }
 
-func TestPipelineAMessageACommandRecognizesIsItsCall(t *testing.T) {
+func TestPipelineTheJournalIsGivenTheTextACommandRedacted(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ch, p := example(t)
-		c := &recognizing{}
-		p.Commands = []command.Command{c}
-		m := probeCall("7")
-		m.Command, m.Words, m.Text = "", nil, "secret:s3cret"
+	for name, failed := range map[string]error{"kept": nil, "failed": errors.New("E")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ch, p := example(t)
+				c := &redacting{keeping{err: failed}}
+				p.Commands = []command.Command{c}
+				stop := running(t, p)
+				m := probeCall("7")
+				m.Command, m.Words, m.Text = "", nil, "take s3cret please"
 
-		serve(t, p, ch, m)
+				if err := ch.Hand(m); !errors.Is(err, failed) {
+					t.Errorf("Hand() = %v; want %v", err, failed)
+				}
+				synctest.Wait()
+				if err := stop(); !errors.Is(err, failed) {
+					t.Errorf("Run() = %v; want %v", err, failed)
+				}
 
-		if want := [][]string{{"name"}}; !reflect.DeepEqual(c.ran, want) {
-			t.Errorf("probe ran with %q; want %q", c.ran, want)
-		}
-		for _, e := range read(t, p.Journal) {
-			if strings.Contains(string(e.Data), "s3cret") {
-				t.Errorf("the event %s holds %s; want no secret of the message", e.Type, e.Data)
-			}
-		}
-	})
+				var messages int
+				for _, e := range read(t, p.Journal) {
+					if strings.Contains(string(e.Data), "s3cret") {
+						t.Errorf("the event %s holds %s; want no secret of the message", e.Type, e.Data)
+					}
+					if e.Type == string(inputReceived) && strings.Contains(string(e.Data), "take hidden please") {
+						messages++
+					}
+				}
+				if want := map[bool]int{true: 1, false: 0}[failed == nil]; messages != want || len(c.ran) != 0 {
+					t.Errorf("the journal holds %d messages and probe ran with %q; want %d and no run", messages, c.ran, want)
+				}
+			})
+		})
+	}
 }
 
 func TestPipelineAKeeperThatFailsLeavesNothingInTheJournal(t *testing.T) {

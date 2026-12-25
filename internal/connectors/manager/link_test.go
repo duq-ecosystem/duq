@@ -1,6 +1,9 @@
 package manager_test
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +12,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 const (
@@ -55,20 +59,166 @@ func TestPipelineAConnectionLinkRenewsTheTokenOfAConnectedServer(t *testing.T) {
 	}
 }
 
-func TestPipelineAMessageWithAConnectionLinkIsACallOfConnect(t *testing.T) {
-	t.Parallel()
-	recognizer, ok := named(t, newFixture(t).manager, "connect").(command.Recognizer)
+// redact gives the text of a message to the command connect of m and returns the text the journal is given.
+func redact(t *testing.T, m *manager.Manager, text string) string {
+	t.Helper()
+	redactor, ok := named(t, m, "connect").(command.Redactor)
 	if !ok {
-		t.Fatal("the command connect recognizes no message; want a connection link")
+		t.Fatal("the command connect is no command.Redactor; want one")
 	}
-	for text, want := range map[string]bool{
-		link: true, " " + link + "\n": true, linked: false, linked + "#top": false, linked + "#token=": false,
-		"http://srv.test/mcp#token=t1": false, "connect " + link + " please": true, "": false,
-	} {
-		words, got := recognizer.Recognize(text)
-		if got != want || got && !slices.Equal(words, []string{link}) {
-			t.Errorf("Recognize(%q) = %q, %t; want %t", text, words, got, want)
+	out, err := redactor.Redact(t.Context(), text)
+	if err != nil {
+		t.Fatalf("Redact(%q) = %v; want nil", text, err)
+	}
+	return out
+}
+
+// connectByTool returns the card of connectors_connect for the server and the text of its approved call.
+func connectByTool(t *testing.T, m *manager.Manager, server string) (card, text string) {
+	t.Helper()
+	list, err := provider(t, m).List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(tool tools.Tool) bool { return tool.Name == "connectors_connect" })
+	card, frozen, refusal, err := list[i].Card(t.Context(), json.RawMessage(`{"server":"`+server+`"}`))
+	if err != nil || refusal != "" {
+		t.Fatalf("the card of %s = %q, %v; want no refusal, nil", server, refusal, err)
+	}
+	res, err := list[i].Call(t.Context(), frozen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return card, res.Content
+}
+
+func TestPipelineAConnectionLinkInAMessageIsHiddenAndTheMessageStays(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find")})
+
+	got := redact(t, f.manager, "connect ("+link+"), please")
+
+	if want := "connect (" + linked + " (connection link, its token is hidden)), please"; got != want {
+		t.Errorf("the message reads %q; want %q", got, want)
+	}
+	if asked := f.servers.Requests(linked); len(asked) != 0 {
+		t.Errorf("the server was asked %+v before the approval; want nothing", asked)
+	}
+	if _, text := connectByTool(t, f.manager, linked); !strings.HasPrefix(text, "srv.test is connected as srv-test with 1 tool: find.") {
+		t.Errorf("the approved call answers %q; want the text of the connection", text)
+	}
+	sent := f.servers.Requests(linked)
+	if len(sent) == 0 || sent[len(sent)-1].Server.Headers["Authorization"] != "Bearer t1" {
+		t.Errorf("the server was sent %+v; want the Authorization %q", sent, "Bearer t1")
+	}
+}
+
+func TestPipelineAMessageWithoutAConnectionLinkIsLeftAsItIs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, text := range []string{"", linked, "see " + linked + "#top", linked + "#token=", "http://srv.test/mcp#token=t1"} {
+		if got := redact(t, f.manager, text); got != text {
+			t.Errorf("the message %q reads %q; want it as it is", text, got)
 		}
+	}
+	if list, err := f.manager.List(t.Context()); err != nil || len(list) != 0 {
+		t.Errorf("List() = %+v, %v; want none, nil", list, err)
+	}
+}
+
+// ownServer returns the manager of f whose catalogue has the server own, without an address, connected once: it waits
+// for its link.
+func ownServer(t *testing.T, f *fixture) *manager.Manager {
+	t.Helper()
+	m := manager.New(manager.Dependencies{
+		Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
+		Notify: func(context.Context, string) {},
+		Featured: []manager.Featured{{Description: "Your notes", Connector: connectors.Connector{
+			Name: "own", Title: "Own",
+			Headers: []connectors.Header{{Name: "Authorization", Description: "Copy it in the app.", Value: "Bearer {token}", Required: true}},
+		}}},
+	}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
+	if got, want := run(t, m, "connect", "own"), ownAsks; got != want {
+		t.Fatalf("/connect own replied %q; want %q", got, want)
+	}
+	return m
+}
+
+// ownAsks is what is answered while the server own waits for its link.
+const ownAsks = "Own needs its connection link: Copy it in the app. The owner sends it to Duq."
+
+func TestPipelineAServerWithoutAnAddressWaitsForItsLinkAndIsConnectedByIt(t *testing.T) {
+	t.Parallel()
+	for name, give := range map[string]func(*testing.T, *manager.Manager){
+		"in_the_client": func(t *testing.T, m *manager.Manager) {
+			t.Helper()
+			if out, err := m.Key(t.Context(), "own", link); err != nil || out.State != "connected" {
+				t.Fatalf("Key() = %+v, %v; want it connected, nil", out, err)
+			}
+		},
+		"by_the_command_key": func(t *testing.T, m *manager.Manager) {
+			t.Helper()
+			run(t, m, "key", "own "+link)
+		},
+		"by_the_command_connect": func(t *testing.T, m *manager.Manager) {
+			t.Helper()
+			run(t, m, "connect", link)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find")})
+			m := ownServer(t, f)
+
+			give(t, m)
+
+			c := f.kept(t, "own")
+			if !c.Connected || c.URL != linked || c.Transport != connectors.StreamableHTTP {
+				t.Errorf("own is %+v; want it connected at %s", c, linked)
+			}
+			for _, r := range f.servers.Requests(linked) {
+				if got := r.Server.Headers["Authorization"]; got != "Bearer t1" {
+					t.Errorf("the server was sent the Authorization %q; want %q", got, "Bearer t1")
+				}
+			}
+		})
+	}
+}
+
+func TestPipelineALinkInAMessageIsGivenToTheServerThatWaitsForOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find")})
+	m := ownServer(t, f)
+
+	redact(t, m, link)
+	card, text := connectByTool(t, m, linked)
+
+	if !strings.HasPrefix(card, "Connect Own — "+linked) || !strings.HasPrefix(text, "Own is connected as own with 1 tool: find.") {
+		t.Errorf("the card is %q and the call answers %q; want both of Own at %s", card, text, linked)
+	}
+}
+
+func TestPipelineWhatIsNotAConnectionLinkLeavesTheServerWaiting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	m := ownServer(t, f)
+	for key, want := range map[string]string{
+		"abc":                                  "Own is connected by a connection link, https://<address>#token=<token>.",
+		strings.Replace(link, "#", "?a=1#", 1): "Own does not connect by this link: it carries a query or a fragment.",
+	} {
+		var refusal connectors.ActionRefusalError
+		if _, err := m.Key(t.Context(), "own", key); !errors.As(err, &refusal) || refusal.Text != want {
+			t.Errorf("Key(%q) = %v; want the refusal %q", key, err, want)
+		}
+		if got := run(t, m, "key", "own "+key); got != ownAsks {
+			t.Errorf("/key own %s replied %q; want %q", key, got, ownAsks)
+		}
+	}
+	if c := f.kept(t, "own"); c.URL != "" || c.Connected {
+		t.Errorf("own is %+v; want it without an address, not connected", c)
 	}
 }
 
