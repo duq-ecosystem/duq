@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { makeClient } from './api';
 import type { ActivityItem, Connector, GetStatusResponse, Offer } from './gen/duq/client/v1/client_pb';
@@ -47,6 +47,13 @@ function shortTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+const TOP_TABS = [
+  { kind: 'home', hash: '#/' },
+  { kind: 'connectors', hash: '#/connectors' },
+  { kind: 'activity', hash: '#/activity' },
+  { kind: 'system', hash: '#/system' },
+] as const;
+
 export function App({ transport }: { transport: Transport }) {
   const client = useMemo(() => makeClient(transport), [transport]);
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -89,8 +96,32 @@ export function App({ transport }: { transport: Transport }) {
     };
   }, [isTopTab]);
 
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+
+  const onTouchStart = (e: TouchEvent) => {
+    if (!isTopTab || e.touches.length !== 1) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const onTouchEnd = (e: TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start || !isTopTab || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    const idx = TOP_TABS.findIndex((tab) => tab.kind === route.kind);
+    const next = dx < 0 ? idx + 1 : idx - 1;
+    if (next >= 0 && next < TOP_TABS.length) {
+      navigate(TOP_TABS[next].hash);
+    }
+  };
+
   return (
-    <div>
+    <div class="app-shell" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       {route.kind === 'connector' && (
         <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/connectors')} />
       )}

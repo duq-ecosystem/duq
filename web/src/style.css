@@ -36,6 +36,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.app-shell {
+  touch-action: pan-y;
+  min-height: calc(100vh - 96px);
+}
+
 .mono {
   font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
 }
