@@ -76,18 +76,27 @@ func TestPipelineAStepThatFailsWithinItsTimeStopsWhatItLeftRunning(t *testing.T)
 // have run by its error, a part of the error of the end that came first.
 func TestAStepEndsWithTheErrorOfTheEndThatCameFirstAndStopsWhatItLeftRunning(t *testing.T) {
 	t.Parallel()
+	lateAnswer := func(ctx context.Context) (struct{}, error) {
+		<-ctx.Done()
+		return struct{}{}, nil
+	}
 	for _, tc := range []struct {
 		name      string
 		caller    time.Duration
+		fn        func(context.Context) (struct{}, error)
 		want, not error
 	}{
 		{
 			name:   "Pipeline_A_step_whose_caller_is_gone_ends_with_the_callers_error",
-			caller: time.Second, want: context.DeadlineExceeded, not: engine.ErrTimeout,
+			caller: time.Second, fn: endless, want: context.DeadlineExceeded, not: engine.ErrTimeout,
 		},
 		{
 			name:   "Pipeline_A_step_that_outlasts_its_time_limit_is_the_timeout",
-			caller: time.Hour, want: engine.ErrTimeout, not: context.DeadlineExceeded,
+			caller: time.Hour, fn: endless, want: engine.ErrTimeout, not: context.DeadlineExceeded,
+		},
+		{
+			name:   "Pipeline_A_step_that_answers_after_its_context_ended_still_stops_and_fails",
+			caller: time.Second, fn: lateAnswer, want: context.DeadlineExceeded, not: engine.ErrTimeout,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,9 +105,9 @@ func TestAStepEndsWithTheErrorOfTheEndThatCameFirstAndStopsWhatItLeftRunning(t *
 				caller, cancel := context.WithTimeout(t.Context(), tc.caller)
 				defer cancel()
 				failed := errors.New("kill failed")
-				_, err := step.Timed(caller, time.Minute, endless, func() error { return failed })
+				_, err := step.Timed(caller, time.Minute, tc.fn, func() error { return failed })
 				if !errors.Is(err, tc.want) || errors.Is(err, tc.not) || !errors.Is(err, failed) {
-					t.Errorf("Timed(endless) with a failing stop = %v; want %v and %v, not %v", err, tc.want, failed, tc.not)
+					t.Errorf("Timed with a failing stop = %v; want %v and %v, not %v", err, tc.want, failed, tc.not)
 				}
 			})
 		})

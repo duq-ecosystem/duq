@@ -17,7 +17,7 @@ func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := step(limited)
-	if err == nil {
+	if err == nil && limited.Err() == nil {
 		return out, nil
 	}
 	if limited.Err() != nil {
