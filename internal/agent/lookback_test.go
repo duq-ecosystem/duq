@@ -734,3 +734,45 @@ func TestLookbackErrorsAndFailureEdgeCases(t *testing.T) {
 		t.Errorf("Call({turn:0}) = (%+v, %v); want IsError", res, err)
 	}
 }
+
+func TestSummarizeTurnFormatsSignalPayloads(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	longBody := "Deployed new version and verified everything on production without errors"
+	rawJSON := `{"items":[{"id":96,"project":"duq-hub","kind":"message","author":"antigravity","body":"` + longBody + `"}],"latest_id":96}`
+	turn := journal.Turn{
+		Events: []journal.Recorded{{
+			At: now,
+			Event: journal.Event{
+				Seq:  10,
+				Type: string(inputReceived),
+				Data: mustMarshal(t, inputData{
+					Kind:    kindSignal,
+					Message: dialog.TextMessage("user", rawJSON),
+				}),
+			},
+		}},
+	}
+	got := SummarizeTurn(turn)
+	want := "duq-hub · antigravity: " + longBody
+	if got.Input != want {
+		t.Fatalf("SummarizeTurn(signal).Input = %q, want %q", got.Input, want)
+	}
+
+	emptyTurn := journal.Turn{
+		Events: []journal.Recorded{{
+			At: now,
+			Event: journal.Event{
+				Seq:  11,
+				Type: string(inputReceived),
+				Data: mustMarshal(t, inputData{
+					Kind:    kindSignal,
+					Message: dialog.TextMessage("user", `{"items":[],"latest_id":96}`),
+				}),
+			},
+		}},
+	}
+	if gotEmpty := SummarizeTurn(emptyTurn); gotEmpty.Input != "No new updates" {
+		t.Fatalf("SummarizeTurn(empty signal).Input = %q, want No new updates", gotEmpty.Input)
+	}
+}

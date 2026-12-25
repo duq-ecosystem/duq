@@ -207,12 +207,26 @@ body {
   background: transparent;
   color: inherit;
   width: 100%;
+  overflow: hidden;
   border-left: 0;
   border-right: 0;
   border-top: 0;
   text-align: left;
   font: inherit;
   transition: background-color 0.14s ease, transform 0.1s ease;
+}
+
+.row-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.row-lead .status-pill {
+  flex-shrink: 0;
+  padding: 6px;
 }
 
 .row:last-child {
