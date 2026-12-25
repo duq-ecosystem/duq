@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -19,6 +20,11 @@ type Snapshot struct {
 	Summary     string
 	Messages    []dialog.Message
 	ActiveTasks []string
+}
+
+type pendingTalk struct {
+	origin   string
+	messages [2]dialog.Message
 }
 
 const failureWakeText = "Something failed after your last answer, and nobody was waiting for its outcome. The lines in square brackets above say what failed and why. Nothing is repeated by itself: decide what to do now, such as sending your owner again what did not arrive, doing it another way, or staying silent."
@@ -34,6 +40,14 @@ type ledger struct {
 	// answers reports whether the default channel has answered since the last failed send or unshown card.
 	answers  atomic.Bool
 	snapshot atomic.Pointer[Snapshot]
+
+	snapMu        sync.Mutex
+	foldedSystem  string
+	foldedSummary string
+	foldedMsgs    []dialog.Message
+	foldedActive  []string
+	pendingTalks  []pendingTalk
+
 	state
 }
 
@@ -147,11 +161,30 @@ func (l *ledger) refresh(ctx context.Context) error {
 	if err := l.fold(events); err != nil {
 		return err
 	}
-	l.publishSnapshot()
+	var foldedOrigins []string
+	for _, e := range events {
+		if e.Type == string(inputReceived) && e.Origin != "" {
+			foldedOrigins = append(foldedOrigins, e.Origin)
+		}
+	}
+	l.publishSnapshot(foldedOrigins)
 	return nil
 }
 
-func (l *ledger) publishSnapshot() {
+// recordTalk adds a committed talk turn to the lock-protected pendingTalks overlay and updates Snapshot immediately.
+func (l *ledger) recordTalk(origin string, userMsg, replyMsg dialog.Message) {
+	l.snapMu.Lock()
+	defer l.snapMu.Unlock()
+	if !slices.ContainsFunc(l.pendingTalks, func(pt pendingTalk) bool { return pt.origin == origin }) {
+		l.pendingTalks = append(l.pendingTalks, pendingTalk{
+			origin:   origin,
+			messages: [2]dialog.Message{userMsg, replyMsg},
+		})
+	}
+	l.storeSnapshotLocked()
+}
+
+func (l *ledger) publishSnapshot(foldedOrigins []string) {
 	msgs := make([]dialog.Message, len(l.context))
 	for i, e := range l.context {
 		msgs[i] = e.message
@@ -164,10 +197,34 @@ func (l *ledger) publishSnapshot() {
 			}
 		}
 	}
+	l.snapMu.Lock()
+	defer l.snapMu.Unlock()
+	l.foldedSystem = system()
+	l.foldedSummary = summary(l.summary)
+	l.foldedMsgs = slices.Clip(msgs)
+	l.foldedActive = slices.Clip(active)
+	if len(foldedOrigins) > 0 && len(l.pendingTalks) > 0 {
+		l.pendingTalks = slices.DeleteFunc(l.pendingTalks, func(pt pendingTalk) bool {
+			return slices.Contains(foldedOrigins, pt.origin)
+		})
+	}
+	l.storeSnapshotLocked()
+}
+
+func (l *ledger) storeSnapshotLocked() {
+	sys := l.foldedSystem
+	if sys == "" {
+		sys = system()
+	}
+	msgs := make([]dialog.Message, 0, len(l.foldedMsgs)+len(l.pendingTalks)*2)
+	msgs = append(msgs, l.foldedMsgs...)
+	for _, pt := range l.pendingTalks {
+		msgs = append(msgs, pt.messages[0], pt.messages[1])
+	}
 	l.snapshot.Store(&Snapshot{
-		System:      system(),
-		Summary:     summary(l.summary),
+		System:      sys,
+		Summary:     l.foldedSummary,
 		Messages:    slices.Clip(msgs),
-		ActiveTasks: active,
+		ActiveTasks: slices.Clip(l.foldedActive),
 	})
 }

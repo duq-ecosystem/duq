@@ -43,7 +43,9 @@ func (tr *turns) join(ctx context.Context, t *turn, req engine.Request, asked <-
 		ledger: tr.ledger, turn: t, request: req, fits: tr.fits, messages: make(chan dialog.Message),
 		last: tr.ledger.last, asked: asked, cancel: cancel, done: make(chan struct{}),
 	}
-	behind := slices.DeleteFunc(slices.Clone(tr.ledger.open), func(o *turn) bool { return o.seq <= t.seq })
+	behind := slices.DeleteFunc(slices.Clone(tr.ledger.open), func(o *turn) bool {
+		return o.seq <= t.seq || o.input.Kind == kindTalk
+	})
 	go func() {
 		defer close(j.done)
 		j.offer(ctx, behind)
@@ -91,6 +93,9 @@ func (j *joining) arrived(ctx context.Context) ([]*turn, error) {
 		in, err := opened(e)
 		if err != nil {
 			return nil, err
+		}
+		if in.input.Kind == kindTalk {
+			continue
 		}
 		inputs = append(inputs, in)
 	}

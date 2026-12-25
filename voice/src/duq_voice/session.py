@@ -139,6 +139,27 @@ class BareVoiceSession:
                 played.append(span.text)
         return " ".join(played)
 
+    def cancel_playback(self) -> None:
+        """Signal any active play_text call to stop immediately."""
+        self._cancel_event.set()
+        self._resume_event.set()
+        self._ack_event.set()
+
+    async def _synth_clause_frames(
+        self,
+        idx: int,
+        clause: str,
+        speculation_gate: SpeculationGate | None,
+    ) -> list[bytes]:
+        if (
+            idx == 0
+            and speculation_gate is not None
+            and speculation_gate.has_presynthesized(clause)
+        ):
+            return speculation_gate.consume_for_commit(clause)
+        pcm = await asyncio.to_thread(self._synthesizer.synthesize_pcm, clause)
+        return pcm_to_opus_frames(pcm)
+
     async def play_text(
         self,
         text: str,
@@ -159,68 +180,84 @@ class BareVoiceSession:
         self._clause_spans = []
         play_epoch = self.epoch
 
-        # Build frame list and clause -> seq spans
-        all_frames: list[bytes] = []
+        next_task: asyncio.Task[list[bytes]] | None = None
         seq_cursor = self.sent_seq
-        for idx, clause in enumerate(clauses):
-            if (
-                idx == 0
-                and speculation_gate is not None
-                and speculation_gate.has_presynthesized(clause)
-            ):
-                c_frames = speculation_gate.consume_for_commit(clause)
-            else:
-                c_frames = pcm_to_opus_frames(self._synthesizer.synthesize_pcm(clause))
-            if not c_frames:
-                continue
-            start_seq = seq_cursor + 1
-            end_seq = seq_cursor + len(c_frames)
-            self._clause_spans.append(
-                _ClauseSpan(text=clause, start_seq=start_seq, end_seq=end_seq)
-            )
-            all_frames.extend(c_frames)
-            seq_cursor = end_seq
 
         try:
-            for frame in all_frames:
+            for idx, clause in enumerate(clauses):
                 if self._cancel_event.is_set() or self.epoch != play_epoch:
                     self.last_interrupted = True
                     break
 
-                # Wait if held (96 ms cough hold)
-                while self._held and not self._cancel_event.is_set():
-                    await self._resume_event.wait()
+                if next_task is not None:
+                    c_frames = await next_task
+                    next_task = None
+                else:
+                    c_frames = await self._synth_clause_frames(idx, clause, speculation_gate)
 
-                if self._cancel_event.is_set() or self.epoch != play_epoch:
-                    self.last_interrupted = True
-                    break
-
-                # TCP pacing: (sent_seq - ack_down_seq) * 20 <= rtt_ms + rtt_margin_ms
-                while (
-                    (self.sent_seq - self.ack_down_seq) * 20 > (self.rtt_ms + self.rtt_margin_ms)
-                    and not self._cancel_event.is_set()
-                    and self.epoch == play_epoch
-                ):
-                    self._ack_event.clear()
-                    await self._ack_event.wait()
-
-                if self._cancel_event.is_set() or self.epoch != play_epoch:
-                    self.last_interrupted = True
-                    break
-
-                self.sent_seq += 1
-                emit(
-                    voice_pb2.AudioDown(
-                        node=self.node,
-                        epoch=play_epoch,
-                        seq=self.sent_seq,
-                        opus_frame=frame,
+                if idx + 1 < len(clauses) and not self._cancel_event.is_set():
+                    next_task = asyncio.create_task(
+                        self._synth_clause_frames(idx + 1, clauses[idx + 1], speculation_gate)
                     )
+
+                if not c_frames:
+                    continue
+
+                start_seq = seq_cursor + 1
+                end_seq = seq_cursor + len(c_frames)
+                self._clause_spans.append(
+                    _ClauseSpan(text=clause, start_seq=start_seq, end_seq=end_seq)
                 )
-                await self._sleep(0.02)
+                seq_cursor = end_seq
+
+                for frame in c_frames:
+                    if self._cancel_event.is_set() or self.epoch != play_epoch:
+                        self.last_interrupted = True
+                        break
+
+                    # Wait if held (96 ms cough hold)
+                    while self._held and not self._cancel_event.is_set():
+                        await self._resume_event.wait()
+
+                    if self._cancel_event.is_set() or self.epoch != play_epoch:
+                        self.last_interrupted = True
+                        break
+
+                    # TCP pacing: (sent_seq - ack_down_seq) * 20 <= rtt_ms + rtt_margin_ms
+                    while (
+                        (self.sent_seq - self.ack_down_seq) * 20
+                        > (self.rtt_ms + self.rtt_margin_ms)
+                        and not self._cancel_event.is_set()
+                        and self.epoch == play_epoch
+                    ):
+                        self._ack_event.clear()
+                        await self._ack_event.wait()
+
+                    if self._cancel_event.is_set() or self.epoch != play_epoch:
+                        self.last_interrupted = True
+                        break
+
+                    self.sent_seq += 1
+                    emit(
+                        voice_pb2.AudioDown(
+                            node=self.node,
+                            epoch=play_epoch,
+                            seq=self.sent_seq,
+                            opus_frame=frame,
+                        )
+                    )
+                    await self._sleep(0.02)
+
+                if self.last_interrupted:
+                    break
         finally:
-            self._playing = False
-            self._held = False
+            if next_task is not None and not next_task.done():
+                next_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await next_task
+            if self.epoch == play_epoch:
+                self._playing = False
+                self._held = False
 
         return self.played_text_for_ack()
 
@@ -249,13 +286,17 @@ class BareVoiceSession:
                 self._utt_silence_ms += 20.0
                 if (
                     self._utt_silence_ms >= 200.0
-                    and self._turn_detector.is_complete(bytes(self._utt_pcm))
+                    and await asyncio.to_thread(
+                        self._turn_detector.is_complete, bytes(self._utt_pcm)
+                    )
                 ) or self._utt_silence_ms >= 1000.0:
                     utt = bytes(self._utt_pcm)
                     self._utt_active = False
                     self._utt_pcm.clear()
                     self._utt_silence_ms = 0.0
-                    user_text = self._recognizer.transcribe_pcm(utt).strip()
+                    user_text = (
+                        await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)
+                    ).strip()
                     if user_text and self._on_user_utterance is not None:
                         if self._reply_task is not None and not self._reply_task.done():
                             self._reply_task.cancel()
@@ -291,7 +332,11 @@ class BareVoiceSession:
                 elapsed_ms = (
                     now - self._speech_started_ms if self._speech_started_ms is not None else 0.0
                 )
-                words = self._recognizer.transcribe_pcm(bytes(self._speech_pcm)).strip()
+                words = (
+                    await asyncio.to_thread(
+                        self._recognizer.transcribe_pcm, bytes(self._speech_pcm)
+                    )
+                ).strip()
                 if elapsed_ms < 240.0 and not words:
                     self._held = False
                     self._speech_windows = 0
@@ -324,6 +369,7 @@ class BareVoiceSession:
     async def _commit_barge_in(self) -> None:
         played = self.played_text_for_ack()
         self.epoch += 1
+        self._playing = False
         self._cancel_event.set()
         self._held = False
         self._resume_event.set()

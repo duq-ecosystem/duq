@@ -823,3 +823,121 @@ func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 }
+
+// Pipeline: Node stream reconnect after barge-in resets epoch to 1
+func TestVoiceReconnectAfterBargeInResetsEpoch(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+
+	p7Conn, err := grpc.NewClient("passthrough:///p7-reconn-epoch",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///core-reconn-epoch",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         alpha,
+			Revision:     "R-reconn",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+			},
+		}, key)
+	}()
+
+	// Stream 1: trigger barge-in CONTROL_CLEAR so node advances to epoch=2.
+	<-p7.gotUp
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
+	<-player.flushed
+
+	// Drop stream 1 and wait for reconnect (stream 2).
+	close(p7.closeNow)
+	<-p7.gotUp
+
+	// Stream 2 sends fresh epoch=1 audio; node must accept and play it.
+	wantPCM := bytes.Repeat([]byte{9}, 640)
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: wantPCM}
+	select {
+	case <-player.played:
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for epoch=1 audio after reconnect")
+	}
+
+	player.mu.Lock()
+	gotLen := len(player.written)
+	var gotPCM []byte
+	if gotLen > 0 {
+		gotPCM = player.written[gotLen-1]
+	}
+	player.mu.Unlock()
+	if gotLen == 0 || !bytes.Equal(gotPCM, wantPCM) {
+		t.Fatalf("player wrote %x, want %x", gotPCM, wantPCM)
+	}
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}

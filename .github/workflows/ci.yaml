@@ -209,7 +209,7 @@ jobs:
       - name: Images
         if: "!startsWith(matrix.part, 'unit')"
         run: |
-          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" deploy/compose.yaml ${{ matrix.part == 'compose' && 'Dockerfile' || '' }}); do
+          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" deploy/compose.yaml ${{ matrix.part == 'compose' && 'Dockerfile' || '' }} | grep -v '/golang:'); do
             nohup docker pull --quiet "$image" > /dev/null 2>&1 &
           done
 
@@ -220,6 +220,7 @@ jobs:
           cache: false
 
       - name: Compiled before
+        if: matrix.part != 'compose'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -247,26 +248,33 @@ jobs:
       - name: Build the image of the commit
         if: matrix.part == 'compose'
         run: |
-          mkdir -p ~/image/build ~/image/mod ~/image/uv ~/image/python
-          go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null &
-          docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
-          target "builder" {
-            context = "$HOME/image"
-            dockerfile-inline = "FROM $(sed -n 's/^ARG BUILDER=//p' Dockerfile)\nCOPY build /root/.cache/go-build\nCOPY mod /go/pkg/mod"
-          }
-          target "voice-cache" {
-            context = "$HOME/image"
-            dockerfile-inline = "FROM scratch\nCOPY uv /root/uv\nCOPY python /root/python"
-          }
+          if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
+            export GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw
+          fi
+          (npm --prefix web ci --ignore-scripts && npm --prefix web run build) &
+          web_pid=$!
+          mkdir -p ~/prebuild/out/bin ~/prebuild/out/duq/engine ~/prebuild/out/duq/packages ~/prebuild/out/duq/certs ~/prebuild/out/duq/voice ~/prebuild/etc/ssl/certs ~/icache
+          cp /etc/ssl/certs/ca-certificates.crt ~/prebuild/etc/ssl/certs/ca-certificates.crt
+          CGO_ENABLED=1 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq-node &
+          node_pid=$!
+          for d in python voice-venv uv debs; do
+            if [ -d ~/image/$d ]; then cp -al ~/image/$d ~/icache/$d; else mkdir -p ~/icache/$d; fi
+          done
+          wait $web_pid
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq
+          wait $node_pid
+          go test -race -c -coverpkg=./... -o ~/compose.test ./test/compose &
+          test_compile_pid=$!
+          docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF
           target "image" {
             context = "."
-            contexts = { builder = "target:builder", voice-cache = "target:voice-cache" }
-            args = { BUILDER = "builder", VOICE_CACHE = "voice-cache", REVISION = "$GITHUB_SHA" }
+            contexts = { build = "$HOME/prebuild", image-cache = "$HOME/icache" }
+            args = { REVISION = "$GITHUB_SHA" }
             tags = ["$PRODUCT:$GITHUB_SHA"]
-            output = ["type=docker"]
+            output = ["type=docker,compression=uncompressed"]
           }
           EOF
-          wait $!
+          wait $test_compile_pid
 
       # Pipeline: The unit tests need only the Go toolchain
       # Pipeline: The package deploy has no test
@@ -279,6 +287,10 @@ jobs:
             unit-1) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==1') ;;
             unit-2) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==2') ;;
             unit-3) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==0') ;;
+            compose)
+              (cd test/compose && ~/compose.test -test.v -test.parallel 8 -test.coverprofile="$OLDPWD/profile")
+              awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > coverage-${{ matrix.part }}.out
+              exit 0 ;;
             *) packages=./test/${{ matrix.part }}/... ;;
           esac
           go test -race -count=1 -v -coverpkg=./... -coverprofile=profile $packages
@@ -454,9 +466,15 @@ jobs:
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
       - name: Images
         run: |
-          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" Dockerfile); do
+          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" Dockerfile | grep -v '/golang:'); do
             nohup docker pull --quiet "$image" > /dev/null 2>&1 &
           done
+
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
 
       - name: Image compiled before
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -474,20 +492,26 @@ jobs:
         run: |
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
           echo "STARTED=$(date --date "$started" +%s)" >> "$GITHUB_ENV"
-          mkdir -p ~/image/build ~/image/mod ~/image/uv ~/image/python
-          docker buildx bake --allow "fs.read=$HOME/image" -f - image <<EOF
-          target "builder" {
-            context = "$HOME/image"
-            dockerfile-inline = "FROM $(sed -n 's/^ARG BUILDER=//p' Dockerfile)\nCOPY build /root/.cache/go-build\nCOPY mod /go/pkg/mod"
-          }
-          target "voice-cache" {
-            context = "$HOME/image"
-            dockerfile-inline = "FROM scratch\nCOPY uv /root/uv\nCOPY python /root/python"
-          }
+          if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
+            export GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw
+          fi
+          (npm --prefix web ci --ignore-scripts && npm --prefix web run build) &
+          web_pid=$!
+          mkdir -p ~/prebuild/out/bin ~/prebuild/out/duq/engine ~/prebuild/out/duq/packages ~/prebuild/out/duq/certs ~/prebuild/out/duq/voice ~/prebuild/etc/ssl/certs ~/icache
+          cp /etc/ssl/certs/ca-certificates.crt ~/prebuild/etc/ssl/certs/ca-certificates.crt
+          CGO_ENABLED=1 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq-node &
+          node_pid=$!
+          for d in python voice-venv uv debs; do
+            if [ -d ~/image/$d ]; then cp -al ~/image/$d ~/icache/$d; else mkdir -p ~/icache/$d; fi
+          done
+          wait $web_pid
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq
+          wait $node_pid
+          docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF
           target "image" {
             context = "."
-            contexts = { builder = "target:builder", voice-cache = "target:voice-cache" }
-            args = { BUILDER = "builder", VOICE_CACHE = "voice-cache", REVISION = "$GITHUB_SHA" }
+            contexts = { build = "$HOME/prebuild", image-cache = "$HOME/icache" }
+            args = { REVISION = "$GITHUB_SHA" }
             tags = ["$PRODUCT:$GITHUB_SHA"]
             output = ["type=docker"]
           }
@@ -582,14 +606,28 @@ jobs:
               go tool -modfile=tools/deps/go.mod golangci-lint run ;;
             unit) go test -race -exec /bin/true -coverpkg=./... $(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
             image)
-              mkdir -p ~/image/uv ~/image/python
-              GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq
-              GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node
-              cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
-              docker cp "$cid:/uv" /tmp/uv
-              docker rm "$cid" > /dev/null
-              UV_CACHE_DIR=~/image/uv UV_PYTHON_INSTALL_DIR=~/image/python /tmp/uv --directory voice python install 3.12
-              UV_CACHE_DIR=~/image/uv UV_PYTHON_INSTALL_DIR=~/image/python /tmp/uv --directory voice sync --frozen --no-dev --no-install-project --python 3.12 ;;
+              rm -rf ~/image/build ~/image/mod
+              mkdir -p ~/image/python ~/image/voice-venv ~/image/debs
+              CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq
+              CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node
+              go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null
+              lockhash=$(cd voice && sha256sum pyproject.toml uv.lock | sha256sum | cut -d' ' -f1)
+              if [ ! -f ~/image/voice-venv/.lockhash ] || [ "$(cat ~/image/voice-venv/.lockhash)" != "$lockhash" ] || [ -z "$(ls -A ~/image/debs 2>/dev/null)" ]; then
+                rm -rf ~/image/python/* ~/image/voice-venv/.venv ~/image/debs/*.deb
+                cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
+                docker cp "$cid:/uv" /tmp/uv
+                docker rm "$cid" > /dev/null
+                docker run --rm -v /tmp/uv:/usr/local/bin/uv:ro -v "$PWD/voice:/opt/duq-voice:ro" -v "$HOME/image/python:/opt/python" -v "$HOME/image/voice-venv:/out" -v "$HOME/image/debs:/debs" -e UV_PYTHON_INSTALL_DIR=/opt/python -e UV_LINK_MODE=copy -e UV_COMPILE_BYTECODE=0 ghcr.io/duq-ecosystem/mirror/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 bash -c '
+                  mkdir -p /tmp/work && cp /opt/duq-voice/pyproject.toml /opt/duq-voice/uv.lock /tmp/work/ && cd /tmp/work &&
+                  uv python install 3.12 &&
+                  uv sync --frozen --no-dev --no-install-project --no-build --python 3.12 &&
+                  rm -rf /opt/python/*/lib/python3.12/test /opt/python/*/lib/python3.12/tkinter /opt/python/*/lib/python3.12/idlelib /opt/python/*/lib/python3.12/ensurepip &&
+                  cp -a .venv /out/.venv &&
+                  apt-get update && apt-get install -y --download-only --no-install-recommends libopus0 && cp /var/cache/apt/archives/*.deb /debs/ &&
+                  chown -R '"$(id -u):$(id -g)"' /opt/python /out /debs
+                '
+                printf '%s\n' "$lockhash" > ~/image/voice-venv/.lockhash
+              fi ;;
             integration)
               go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
               go build -race -buildvcs=false -o "$RUNNER_TEMP/" ./cmd/duq ./cmd/duq-node ;;

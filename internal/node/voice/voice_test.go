@@ -150,12 +150,14 @@ func TestPipeWireRecorderAndPlayerProcessLifecycle(t *testing.T) {
 	if err := player.WritePCM(t.Context(), []byte("pcmdata")); err != nil {
 		t.Fatalf("WritePCM() error = %v", err)
 	}
-	if err := player.Flush(); err == nil {
-		// SIGKILL causes wait error on cat, which is expected on forced flush.
-		_ = err
+	if err := player.Flush(); err != nil {
+		t.Fatalf("Flush(active cat) error = %v, want nil", err)
+	}
+	if err := player.WritePCM(t.Context(), []byte("pcmdata2")); err != nil {
+		t.Fatalf("WritePCM(after Flush) error = %v", err)
 	}
 	if err := player.Close(); err != nil {
-		t.Fatalf("Close(after Flush) error = %v", err)
+		t.Fatalf("Close(after WritePCM) error = %v", err)
 	}
 
 	// PipeWirePlayer restarts transparently if process exits between WritePCM calls.

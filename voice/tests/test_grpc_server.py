@@ -304,6 +304,43 @@ async def test_brain_stream_barge_in() -> None:
         await server.stop(grace=0)
 
 
+async def test_stream_hub_serializes_converse_and_brain_playback() -> None:
+    syn = FakeSynthesizer(frames_per_call=5)
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=syn,
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    conn = hub.register("desk")
+
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(turn_id="t1", node="desk", text="Первая длинная фраза.")
+    )
+    converse_task = asyncio.create_task(hub.start_converse("desk", "Вторая длинная фраза."))
+
+    # Drain down_queue while feeding ack_down_seq so TCP pacing doesn't stall.
+    down: list[voice_pb2.AudioDown] = []
+    start_mic_seen = False
+    while not start_mic_seen:
+        msg = await asyncio.wait_for(conn.down_queue.get(), timeout=2.0)
+        assert msg is not None
+        down.append(msg)
+        if msg.opus_frame:
+            await hub.handle_audio_up(
+                "desk",
+                conn,
+                voice_pb2.AudioUp(node="desk", epoch=msg.epoch, ack_down_seq=msg.seq),
+            )
+        if msg.control == voice_pb2.CONTROL_START_MIC:
+            start_mic_seen = True
+
+    assert await converse_task is True
+    seqs = [m.seq for m in down if m.opus_frame]
+    assert seqs == list(range(1, 11))
+    assert down[-1].control == voice_pb2.CONTROL_START_MIC
+
+
 async def test_brain_stream_reconnect_and_disconnected_node() -> None:
     rec = FakeRecognizer()
     syn = FakeSynthesizer(frames_per_call=2)
