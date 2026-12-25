@@ -42,11 +42,29 @@ type ModelTier struct {
 
 // NodeStatus describes one paired or connected node and its voice capability.
 type NodeStatus struct {
-	Name      string
-	Title     string
-	Connected bool
-	Voice     bool
-	Version   string
+	Name       string
+	Title      string
+	Connected  bool
+	Voice      bool
+	Version    string
+	Local      bool
+	Upgradable bool
+}
+
+// NodeInvite describes a generated single-use install command for a node.
+type NodeInvite struct {
+	Name           string
+	Title          string
+	InstallCommand string
+	ExpiresAt      string
+}
+
+// NodeActions are the lifecycle actions over paired nodes.
+type NodeActions interface {
+	Invite(ctx context.Context, name, title string) (NodeInvite, error)
+	Rename(ctx context.Context, name, title string) (NodeStatus, error)
+	Upgrade(ctx context.Context, name, requestID string) (string, error)
+	Remove(ctx context.Context, name string) error
 }
 
 // SystemStatus holds a read-only snapshot of Duq's active configuration and channels.
@@ -79,7 +97,7 @@ type StatusReader interface {
 }
 
 // Handler returns the ConnectRPC path prefix and HTTP handler for ClientService, authenticating every call with check.
-func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status StatusReader, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
+func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status StatusReader, n NodeActions, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
 	interceptor := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			if err := check(ctx, req.Header().Get("Authorization")); err != nil {
@@ -88,7 +106,7 @@ func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status St
 			return next(ctx, req)
 		}
 	})
-	return clientv1connect.NewClientServiceHandler(&service{queries: q, commands: c, engines: e, status: status}, connect.WithInterceptors(interceptor))
+	return clientv1connect.NewClientServiceHandler(&service{queries: q, commands: c, engines: e, status: status, nodes: n}, connect.WithInterceptors(interceptor))
 }
 
 type service struct {
@@ -96,6 +114,7 @@ type service struct {
 	commands ConnectorCommands
 	engines  EngineActions
 	status   StatusReader
+	nodes    NodeActions
 }
 
 func (s *service) ListConnectors(ctx context.Context, _ *connect.Request[clientv1.ListConnectorsRequest]) (*connect.Response[clientv1.ListConnectorsResponse], error) {
@@ -195,13 +214,7 @@ func (s *service) GetStatus(ctx context.Context, _ *connect.Request[clientv1.Get
 	}
 	nodesOut := make([]*clientv1.NodeStatus, 0, len(st.Nodes))
 	for _, n := range st.Nodes {
-		nodesOut = append(nodesOut, &clientv1.NodeStatus{
-			Name:      n.Name,
-			Title:     n.Title,
-			Connected: n.Connected,
-			Voice:     n.Voice,
-			Version:   n.Version,
-		})
+		nodesOut = append(nodesOut, toProtoNode(n))
 	}
 	return connect.NewResponse(&clientv1.GetStatusResponse{
 		Version:      st.Version,
@@ -240,6 +253,66 @@ func (s *service) ListActivity(ctx context.Context, req *connect.Request[clientv
 		})
 	}
 	return connect.NewResponse(&clientv1.ListActivityResponse{Items: out}), nil
+}
+
+func (s *service) CreateNodeInvite(ctx context.Context, req *connect.Request[clientv1.CreateNodeInviteRequest]) (*connect.Response[clientv1.CreateNodeInviteResponse], error) {
+	if s.nodes == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node actions not configured"))
+	}
+	inv, err := s.nodes.Invite(ctx, req.Msg.GetName(), req.Msg.GetTitle())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.CreateNodeInviteResponse{
+		Name:           inv.Name,
+		Title:          inv.Title,
+		InstallCommand: inv.InstallCommand,
+		ExpiresAt:      inv.ExpiresAt,
+	}), nil
+}
+
+func (s *service) RenameNode(ctx context.Context, req *connect.Request[clientv1.RenameNodeRequest]) (*connect.Response[clientv1.RenameNodeResponse], error) {
+	if s.nodes == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node actions not configured"))
+	}
+	st, err := s.nodes.Rename(ctx, req.Msg.GetName(), req.Msg.GetTitle())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.RenameNodeResponse{Node: toProtoNode(st)}), nil
+}
+
+func (s *service) UpgradeNode(ctx context.Context, req *connect.Request[clientv1.UpgradeNodeRequest]) (*connect.Response[clientv1.UpgradeNodeResponse], error) {
+	if s.nodes == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node actions not configured"))
+	}
+	ver, err := s.nodes.Upgrade(ctx, req.Msg.GetName(), "client:"+req.Msg.GetName())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.UpgradeNodeResponse{Version: ver}), nil
+}
+
+func (s *service) RemoveNode(ctx context.Context, req *connect.Request[clientv1.RemoveNodeRequest]) (*connect.Response[clientv1.RemoveNodeResponse], error) {
+	if s.nodes == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node actions not configured"))
+	}
+	if err := s.nodes.Remove(ctx, req.Msg.GetName()); err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.RemoveNodeResponse{}), nil
+}
+
+func toProtoNode(n NodeStatus) *clientv1.NodeStatus {
+	return &clientv1.NodeStatus{
+		Name:       n.Name,
+		Title:      n.Title,
+		Connected:  n.Connected,
+		Voice:      n.Voice,
+		Version:    n.Version,
+		Local:      n.Local,
+		Upgradable: n.Upgradable,
+	}
 }
 
 func toError(err error) error {

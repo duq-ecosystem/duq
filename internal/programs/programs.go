@@ -23,6 +23,8 @@ const (
 	Node       = "node"
 	Install    = "install"
 	Switch     = "switch"
+	Upgrade    = "upgrade"
+	Uninstall  = "uninstall"
 )
 
 // The flags of those commands: --status of a command that answers a fact Duq itself keeps and asks no system outside
@@ -35,6 +37,9 @@ const (
 	TitleFlag    = "title"
 	TLSPinFlag   = "tls-pin"
 	EnvFileFlag  = "env-file"
+	UserFlag     = "user"
+	InviteFlag   = "invite"
+	RemoveFlag   = "remove"
 )
 
 // The exit statuses of a command: StatusNo of a --status that answers no, and StatusInterrupted of a command that

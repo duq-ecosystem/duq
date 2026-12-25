@@ -10,6 +10,8 @@ type Route =
   | { kind: 'activity' }
   | { kind: 'engine' }
   | { kind: 'nodes' }
+  | { kind: 'add-node' }
+  | { kind: 'node'; name: string; title?: string }
   | { kind: 'channels' }
   | { kind: 'voice' }
   | { kind: 'connector'; name: string; title?: string }
@@ -33,6 +35,10 @@ function routeHash(r: Route): string {
       return '#/engine';
     case 'nodes':
       return '#/nodes';
+    case 'add-node':
+      return '#/nodes/add';
+    case 'node':
+      return `#/nodes/${encodeURIComponent(r.name)}`;
     case 'channels':
       return '#/channels';
     case 'voice':
@@ -56,6 +62,10 @@ function routeLabel(r: Route): string {
       return 'Engine';
     case 'nodes':
       return 'Nodes';
+    case 'add-node':
+      return 'Add node';
+    case 'node':
+      return r.title || r.name;
     case 'channels':
       return 'Channels';
     case 'voice':
@@ -70,11 +80,15 @@ function routeLabel(r: Route): string {
 function sameRoute(a: Route, b: Route): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'connector' && b.kind === 'connector') return a.name === b.name;
+  if (a.kind === 'node' && b.kind === 'node') return a.name === b.name;
   return true;
 }
 
 function defaultStackFor(r: Route): Route[] {
   if (isTopTabRoute(r)) return [r];
+  if (r.kind === 'add-node' || r.kind === 'node') {
+    return [{ kind: 'home' }, { kind: 'nodes' }, r];
+  }
   if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'voice') {
     return [{ kind: 'home' }, r];
   }
@@ -86,6 +100,10 @@ function parseRoute(hash: string): Route {
   if (hash === '#/activity') return { kind: 'activity' };
   if (hash === '#/engine') return { kind: 'engine' };
   if (hash === '#/nodes') return { kind: 'nodes' };
+  if (hash === '#/nodes/add') return { kind: 'add-node' };
+  if (hash.startsWith('#/nodes/')) {
+    return { kind: 'node', name: decodeURIComponent(hash.slice('#/nodes/'.length)) };
+  }
   if (hash === '#/channels') return { kind: 'channels' };
   if (hash === '#/voice' || hash === '#/settings' || hash === '#/system') return { kind: 'voice' };
   if (hash === '#/add') return { kind: 'add' };
@@ -384,7 +402,9 @@ export function App({ transport }: { transport: Transport }) {
             />
           )}
           {route.kind === 'engine' && <EngineScreen client={client} />}
-          {route.kind === 'nodes' && <NodesScreen client={client} />}
+          {route.kind === 'nodes' && <NodesScreen client={client} onOpenRoute={push} />}
+          {route.kind === 'add-node' && <AddNodeScreen client={client} />}
+          {route.kind === 'node' && <NodeDetailScreen client={client} name={route.name} onRemoved={() => pop()} />}
           {route.kind === 'channels' && <ChannelsScreen client={client} />}
           {route.kind === 'voice' && <VoiceScreen client={client} />}
         </div>
@@ -924,7 +944,7 @@ function useStatus(client: Client) {
   return { status, loading };
 }
 
-function NodesScreen({ client }: { client: Client }) {
+function NodesScreen({ client, onOpenRoute }: { client: Client; onOpenRoute: (route: Route) => void }) {
   const { status, loading } = useStatus(client);
   const nodes = status?.nodes ?? [];
 
@@ -932,6 +952,9 @@ function NodesScreen({ client }: { client: Client }) {
     <div>
       <div class="page-head">
         <h1 class="page-title">Nodes</h1>
+        <button type="button" class="btn-accent" onClick={() => onOpenRoute({ kind: 'add-node' })}>
+          + Add
+        </button>
       </div>
 
       <div class="section">
@@ -945,24 +968,251 @@ function NodesScreen({ client }: { client: Client }) {
         ) : (
           nodes.map((n) => {
             const label = n.title || n.name;
-            const meta = [n.title && n.title !== n.name ? n.name : '', n.voice ? 'voice' : '', formatNodeVersion(n.version)]
+            const meta = [
+              n.title && n.title !== n.name ? n.name : '',
+              n.voice ? 'voice' : '',
+              formatNodeVersion(n.version),
+              n.upgradable ? 'update available' : '',
+            ]
               .filter(Boolean)
               .join(' · ');
             return (
-              <div class="row" key={n.name}>
+              <button
+                type="button"
+                class="row row-button"
+                key={n.name}
+                onClick={() => onOpenRoute({ kind: 'node', name: n.name, title: label })}
+              >
                 <div class="row-main">
                   <span class={n.title ? 'title' : 'title mono'}>{label}</span>
                   {meta && <span class="subtitle mono">{meta}</span>}
                 </div>
-                <span class={n.connected ? 'status-pill' : 'status-pill status-wait'}>
-                  <span class="status-dot" aria-hidden="true" />
-                  {n.connected ? 'online' : 'offline'}
-                </span>
-              </div>
+                <div class="row-end">
+                  <span class={n.connected ? 'status-pill' : 'status-pill status-wait'}>
+                    <span class="status-dot" aria-hidden="true" />
+                    {n.connected ? 'online' : 'offline'}
+                  </span>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </div>
+              </button>
             );
           })
         )}
       </div>
+    </div>
+  );
+}
+
+function AddNodeScreen({ client }: { client: Client }) {
+  const [title, setTitle] = useState('');
+  const [name, setName] = useState('');
+  const [command, setCommand] = useState('');
+  const [nodeName, setNodeName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const create = () => {
+    setBusy(true);
+    client
+      .createNodeInvite({ name: name.trim(), title: title.trim() })
+      .then((res) => {
+        setCommand(res.installCommand);
+        setNodeName(res.name);
+      })
+      .catch(showError)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">Add node</h1>
+      </div>
+
+      <div class="section">
+        <div class="row">
+          <div class="row-main">
+            <div class="subtitle">Display name</div>
+            <input
+              id="node-title-input"
+              aria-label="Display name"
+              class="input"
+              type="text"
+              placeholder="ПК в гостиной"
+              value={title}
+              onInput={(e) => setTitle((e.target as HTMLInputElement).value)}
+            />
+            <div class="subtitle">Node ID (optional)</div>
+            <input
+              id="node-slug-input"
+              aria-label="Node ID (optional)"
+              class="input mono"
+              type="text"
+              placeholder="living-pc"
+              value={name}
+              onInput={(e) => setName((e.target as HTMLInputElement).value)}
+            />
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn-accent" disabled={busy} onClick={create}>
+            {busy ? 'Creating…' : 'Create invite'}
+          </button>
+        </div>
+      </div>
+
+      {command && (
+        <div class="section">
+          <div class="row">
+            <div class="row-main">
+              <div class="title">Run on device ({nodeName})</div>
+              <div class="subtitle mono">{command}</div>
+            </div>
+            <button
+              type="button"
+              class="btn-ghost"
+              onClick={() => {
+                void navigator.clipboard?.writeText(command);
+              }}
+            >
+              Copy
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: string; onRemoved: () => void }) {
+  const { status } = useStatus(client);
+  const node = status?.nodes.find((n) => n.name === name) ?? null;
+  const [title, setTitle] = useState('');
+  const [inviteCmd, setInviteCmd] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (node) setTitle(node.title || node.name);
+  }, [node?.name, node?.title]);
+
+  const rename = () => {
+    client
+      .renameNode({ name, title: title.trim() })
+      .then((res) => setNotice(`Renamed to ${res.node?.title || name}`))
+      .catch(showError);
+  };
+
+  const upgrade = () => {
+    const run = () => {
+      client
+        .upgradeNode({ name })
+        .then((res) => setNotice(`Upgrading to ${formatNodeVersion(res.version)}`))
+        .catch(showError);
+    };
+    const tg = webApp();
+    if (!tg) {
+      run();
+      return;
+    }
+    tg.showConfirm(`Update node ${node?.title || name}?`, (ok) => {
+      if (ok) run();
+    });
+  };
+
+  const reinstall = () => {
+    client
+      .createNodeInvite({ name, title: title.trim() })
+      .then((res) => setInviteCmd(res.installCommand))
+      .catch(showError);
+  };
+
+  const remove = () => {
+    const run = () => {
+      client
+        .removeNode({ name })
+        .then(() => onRemoved())
+        .catch(showError);
+    };
+    const tg = webApp();
+    if (!tg) {
+      run();
+      return;
+    }
+    tg.showConfirm(`Remove node ${node?.title || name}?`, (ok) => {
+      if (ok) run();
+    });
+  };
+
+  return (
+    <div>
+      <div class="page-head">
+        <h1 class="page-title">{node?.title || name}</h1>
+        {node && (
+          <span class={node.connected ? 'status-pill' : 'status-pill status-wait'}>
+            <span class="status-dot" aria-hidden="true" />
+            {node.connected ? 'online' : 'offline'}
+          </span>
+        )}
+      </div>
+
+      <div class="section">
+        <div class="row">
+          <div class="row-main">
+            <div class="subtitle">Display name</div>
+            <input
+              id="rename-node-input"
+              aria-label="Display name"
+              class="input"
+              type="text"
+              value={title}
+              onInput={(e) => setTitle((e.target as HTMLInputElement).value)}
+            />
+          </div>
+          <button type="button" class="btn-accent" onClick={rename}>
+            Save
+          </button>
+        </div>
+        {node?.version && (
+          <div class="row">
+            <span class="subtitle mono">ID · {node.name}</span>
+            <span class="meta-value mono">{formatNodeVersion(node.version)}</span>
+          </div>
+        )}
+      </div>
+
+      {node && !node.local && (
+        <div class="section">
+          {node.connected && (
+            <button type="button" class="row row-button" onClick={upgrade}>
+              <span class="title">Update node</span>
+              <span class="chevron" aria-hidden="true">›</span>
+            </button>
+          )}
+          <button type="button" class="row row-button" onClick={reinstall}>
+            <span class="title">Reinstall command</span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="row row-button danger" onClick={remove}>
+            <span class="title danger">Remove node</span>
+          </button>
+        </div>
+      )}
+
+      {inviteCmd && (
+        <div class="section">
+          <div class="row">
+            <div class="row-main">
+              <div class="title">Reinstall command</div>
+              <div class="subtitle mono">{inviteCmd}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <div class="section">
+          <div class="notice">{notice}</div>
+        </div>
+      )}
     </div>
   );
 }

@@ -104,3 +104,33 @@ func TestTheCoreStoresNodeUserTitleWhenGiven(t *testing.T) {
 		t.Fatalf("stored title = %q, want %q", titles["living-pc"], "ПК в гостиной")
 	}
 }
+
+func TestTheCoreCreatesNodeInviteAndRemovesNode(t *testing.T) {
+	t.Parallel()
+	store := secretstest.New()
+	dbNodes := newStubInstallNodes()
+	out := inMemory(identitytest.New(), store)
+	origDB := out.database
+	out.database = func(ctx context.Context, dsn, key string) (database, error) {
+		db, err := origDB(ctx, dsn, key)
+		if err != nil {
+			return db, err
+		}
+		db.nodes = dbNodes
+		db.invites = dbNodes
+		return db, nil
+	}
+	env := coreEnvironment(t)
+	env["DUQ_CLIENT_ORIGIN"] = "https://duq.example"
+	env["DUQ_NODE_NAME"] = "server"
+
+	r := runCoreOn(t, out, "", "rev", env, "node", "--invite", "--title", "Кухня")
+	if r.code != 0 || !strings.Contains(r.stdout, "https://duq.example/node-install/") {
+		t.Fatalf("duq node --invite = %+v", r)
+	}
+
+	r = runCoreOn(t, out, "", "rev", env, "node", "--remove", "--name", "kukhnya")
+	if r.code != 0 {
+		t.Fatalf("duq node --remove = %+v", r)
+	}
+}

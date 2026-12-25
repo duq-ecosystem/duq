@@ -17,6 +17,10 @@ service ClientService {
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
+  rpc CreateNodeInvite(CreateNodeInviteRequest) returns (CreateNodeInviteResponse);
+  rpc RenameNode(RenameNodeRequest) returns (RenameNodeResponse);
+  rpc UpgradeNode(UpgradeNodeRequest) returns (UpgradeNodeResponse);
+  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
 }
 
 message ListConnectorsRequest {}
@@ -147,7 +151,44 @@ message NodeStatus {
   bool voice = 3;
   string version = 4;
   string title = 5;
+  bool local = 6;
+  bool upgradable = 7;
 }
+
+message CreateNodeInviteRequest {
+  string name = 1;
+  string title = 2;
+}
+
+message CreateNodeInviteResponse {
+  string name = 1;
+  string title = 2;
+  string install_command = 3;
+  string expires_at = 4;
+}
+
+message RenameNodeRequest {
+  string name = 1;
+  string title = 2;
+}
+
+message RenameNodeResponse {
+  NodeStatus node = 1;
+}
+
+message UpgradeNodeRequest {
+  string name = 1;
+}
+
+message UpgradeNodeResponse {
+  string version = 1;
+}
+
+message RemoveNodeRequest {
+  string name = 1;
+}
+
+message RemoveNodeResponse {}
 
 message ModelTier {
   string level = 1;

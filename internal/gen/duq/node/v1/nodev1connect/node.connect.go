@@ -24,6 +24,8 @@ const _ = connect.IsAtLeastVersion1_13_0
 const (
 	// NodeServiceName is the fully-qualified name of the NodeService service.
 	NodeServiceName = "duq.node.v1.NodeService"
+	// NodeUpdateServiceName is the fully-qualified name of the NodeUpdateService service.
+	NodeUpdateServiceName = "duq.node.v1.NodeUpdateService"
 	// NodeVoiceServiceName is the fully-qualified name of the NodeVoiceService service.
 	NodeVoiceServiceName = "duq.node.v1.NodeVoiceService"
 )
@@ -43,6 +45,11 @@ const (
 	// NodeServiceSwitchEngineProcedure is the fully-qualified name of the NodeService's SwitchEngine
 	// RPC.
 	NodeServiceSwitchEngineProcedure = "/duq.node.v1.NodeService/SwitchEngine"
+	// NodeServiceUpgradeProcedure is the fully-qualified name of the NodeService's Upgrade RPC.
+	NodeServiceUpgradeProcedure = "/duq.node.v1.NodeService/Upgrade"
+	// NodeUpdateServiceDownloadBinaryProcedure is the fully-qualified name of the NodeUpdateService's
+	// DownloadBinary RPC.
+	NodeUpdateServiceDownloadBinaryProcedure = "/duq.node.v1.NodeUpdateService/DownloadBinary"
 	// NodeVoiceServiceStreamProcedure is the fully-qualified name of the NodeVoiceService's Stream RPC.
 	NodeVoiceServiceStreamProcedure = "/duq.node.v1.NodeVoiceService/Stream"
 )
@@ -55,6 +62,8 @@ type NodeServiceClient interface {
 	Info(context.Context, *connect.Request[v1.InfoRequest]) (*connect.Response[v1.InfoResponse], error)
 	// SwitchEngine asks the node to switch the engine of its installation.
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
+	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
+	Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error)
 }
 
 // NewNodeServiceClient constructs a client for the duq.node.v1.NodeService service. By default, it
@@ -86,6 +95,12 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("SwitchEngine")),
 			connect.WithClientOptions(opts...),
 		),
+		upgrade: connect.NewClient[v1.UpgradeRequest, v1.UpgradeResponse](
+			httpClient,
+			baseURL+NodeServiceUpgradeProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("Upgrade")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -94,6 +109,7 @@ type nodeServiceClient struct {
 	accepted     *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
 	info         *connect.Client[v1.InfoRequest, v1.InfoResponse]
 	switchEngine *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	upgrade      *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
 }
 
 // Accepted calls duq.node.v1.NodeService.Accepted.
@@ -111,6 +127,11 @@ func (c *nodeServiceClient) SwitchEngine(ctx context.Context, req *connect.Reque
 	return c.switchEngine.CallUnary(ctx, req)
 }
 
+// Upgrade calls duq.node.v1.NodeService.Upgrade.
+func (c *nodeServiceClient) Upgrade(ctx context.Context, req *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error) {
+	return c.upgrade.CallUnary(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the duq.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Accepted tells the node that the core accepted its tunnel.
@@ -119,6 +140,8 @@ type NodeServiceHandler interface {
 	Info(context.Context, *connect.Request[v1.InfoRequest]) (*connect.Response[v1.InfoResponse], error)
 	// SwitchEngine asks the node to switch the engine of its installation.
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
+	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
+	Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -146,6 +169,12 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("SwitchEngine")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceUpgradeHandler := connect.NewUnaryHandler(
+		NodeServiceUpgradeProcedure,
+		svc.Upgrade,
+		connect.WithSchema(nodeServiceMethods.ByName("Upgrade")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceAcceptedProcedure:
@@ -154,6 +183,8 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceInfoHandler.ServeHTTP(w, r)
 		case NodeServiceSwitchEngineProcedure:
 			nodeServiceSwitchEngineHandler.ServeHTTP(w, r)
+		case NodeServiceUpgradeProcedure:
+			nodeServiceUpgradeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -173,6 +204,82 @@ func (UnimplementedNodeServiceHandler) Info(context.Context, *connect.Request[v1
 
 func (UnimplementedNodeServiceHandler) SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.SwitchEngine is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.Upgrade is not implemented"))
+}
+
+// NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.
+type NodeUpdateServiceClient interface {
+	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	DownloadBinary(context.Context, *connect.Request[v1.DownloadBinaryRequest]) (*connect.ServerStreamForClient[v1.BinaryChunk], error)
+}
+
+// NewNodeUpdateServiceClient constructs a client for the duq.node.v1.NodeUpdateService service. By
+// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
+// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewNodeUpdateServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) NodeUpdateServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	nodeUpdateServiceMethods := v1.File_duq_node_v1_node_proto.Services().ByName("NodeUpdateService").Methods()
+	return &nodeUpdateServiceClient{
+		downloadBinary: connect.NewClient[v1.DownloadBinaryRequest, v1.BinaryChunk](
+			httpClient,
+			baseURL+NodeUpdateServiceDownloadBinaryProcedure,
+			connect.WithSchema(nodeUpdateServiceMethods.ByName("DownloadBinary")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// nodeUpdateServiceClient implements NodeUpdateServiceClient.
+type nodeUpdateServiceClient struct {
+	downloadBinary *connect.Client[v1.DownloadBinaryRequest, v1.BinaryChunk]
+}
+
+// DownloadBinary calls duq.node.v1.NodeUpdateService.DownloadBinary.
+func (c *nodeUpdateServiceClient) DownloadBinary(ctx context.Context, req *connect.Request[v1.DownloadBinaryRequest]) (*connect.ServerStreamForClient[v1.BinaryChunk], error) {
+	return c.downloadBinary.CallServerStream(ctx, req)
+}
+
+// NodeUpdateServiceHandler is an implementation of the duq.node.v1.NodeUpdateService service.
+type NodeUpdateServiceHandler interface {
+	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	DownloadBinary(context.Context, *connect.Request[v1.DownloadBinaryRequest], *connect.ServerStream[v1.BinaryChunk]) error
+}
+
+// NewNodeUpdateServiceHandler builds an HTTP handler from the service implementation. It returns
+// the path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewNodeUpdateServiceHandler(svc NodeUpdateServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	nodeUpdateServiceMethods := v1.File_duq_node_v1_node_proto.Services().ByName("NodeUpdateService").Methods()
+	nodeUpdateServiceDownloadBinaryHandler := connect.NewServerStreamHandler(
+		NodeUpdateServiceDownloadBinaryProcedure,
+		svc.DownloadBinary,
+		connect.WithSchema(nodeUpdateServiceMethods.ByName("DownloadBinary")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/duq.node.v1.NodeUpdateService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case NodeUpdateServiceDownloadBinaryProcedure:
+			nodeUpdateServiceDownloadBinaryHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedNodeUpdateServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedNodeUpdateServiceHandler struct{}
+
+func (UnimplementedNodeUpdateServiceHandler) DownloadBinary(context.Context, *connect.Request[v1.DownloadBinaryRequest], *connect.ServerStream[v1.BinaryChunk]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeUpdateService.DownloadBinary is not implemented"))
 }
 
 // NodeVoiceServiceClient is a client for the duq.node.v1.NodeVoiceService service.

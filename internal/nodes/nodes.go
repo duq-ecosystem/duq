@@ -123,4 +123,45 @@ type Store interface {
 	SetTitle(ctx context.Context, name Name, title string) error
 	Touch(ctx context.Context, name Name, at time.Time) error
 	List(ctx context.Context) ([]Record, error)
+	Delete(ctx context.Context, name Name) error
+}
+
+// Invite holds a one-time hashed installation token for a node.
+type Invite struct {
+	TokenHash string
+	Name      Name
+	Title     string
+	ExpiresAt time.Time
+}
+
+// InviteStore persists single-use node installation invites.
+type InviteStore interface {
+	PutInvite(ctx context.Context, inv Invite) error
+	GetInvite(ctx context.Context, tokenHash string, now time.Time) (Invite, bool, error)
+	ClaimInvite(ctx context.Context, tokenHash string, now time.Time) (Invite, bool, error)
+}
+
+// Control performs lifecycle operations against connected nodes.
+type Control interface {
+	Upgrade(ctx context.Context, name Name, requestID string) error
+	Disconnect(name Name)
+}
+
+// Status describes a paired or currently connected node for management APIs and tools.
+type Status struct {
+	Name       string
+	Title      string
+	Connected  bool
+	Voice      bool
+	Local      bool
+	Version    string
+	Upgradable bool
+}
+
+// InviteOffer holds the generated one-line install command for a new or reinstalled node.
+type InviteOffer struct {
+	Name           string
+	Title          string
+	InstallCommand string
+	ExpiresAt      time.Time
 }

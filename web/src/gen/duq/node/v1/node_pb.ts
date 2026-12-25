@@ -12,7 +12,86 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/node/v1/node.proto.
  */
 export const file_duq_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChZkdXEvbm9kZS92MS9ub2RlLnByb3RvEgtkdXEubm9kZS52MSIRCg9BY2NlcHRlZFJlcXVlc3QiEgoQQWNjZXB0ZWRSZXNwb25zZSIhCgtJbmZvUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJInQKDEluZm9SZXNwb25zZRIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSEAoIYXVkaW9faW4YAyABKAgSEQoJYXVkaW9fb3V0GAQgASgIEhEKCXdha2Vfd29yZBgFIAEoCBINCgV0aXRsZRgGIAEoCSI5ChNTd2l0Y2hFbmdpbmVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDgoGZW5naW5lGAIgASgJIhYKFFN3aXRjaEVuZ2luZVJlc3BvbnNlMugBCgtOb2RlU2VydmljZRJHCghBY2NlcHRlZBIcLmR1cS5ub2RlLnYxLkFjY2VwdGVkUmVxdWVzdBodLmR1cS5ub2RlLnYxLkFjY2VwdGVkUmVzcG9uc2USOwoESW5mbxIYLmR1cS5ub2RlLnYxLkluZm9SZXF1ZXN0GhkuZHVxLm5vZGUudjEuSW5mb1Jlc3BvbnNlElMKDFN3aXRjaEVuZ2luZRIgLmR1cS5ub2RlLnYxLlN3aXRjaEVuZ2luZVJlcXVlc3QaIS5kdXEubm9kZS52MS5Td2l0Y2hFbmdpbmVSZXNwb25zZTJQChBOb2RlVm9pY2VTZXJ2aWNlEjwKBlN0cmVhbRIVLmR1cS52b2ljZS52MS5BdWRpb1VwGhcuZHVxLnZvaWNlLnYxLkF1ZGlvRG93bigBMAFCPlo8Z2l0aHViLmNvbS9kdXEtZWNvc3lzdGVtL2R1cS9pbnRlcm5hbC9nZW4vZHVxL25vZGUvdjE7bm9kZXYxYgZwcm90bzM", [file_duq_voice_v1_voice]);
+  fileDesc("ChZkdXEvbm9kZS92MS9ub2RlLnByb3RvEgtkdXEubm9kZS52MSIXChVEb3dubG9hZEJpbmFyeVJlcXVlc3QiPAoLQmluYXJ5Q2h1bmsSDAoEZGF0YRgBIAEoDBIPCgd2ZXJzaW9uGAIgASgJEg4KBnNoYTI1NhgDIAEoCSI8Cg5VcGdyYWRlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJIiIKD1VwZ3JhZGVSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIhEKD0FjY2VwdGVkUmVxdWVzdCISChBBY2NlcHRlZFJlc3BvbnNlIiEKC0luZm9SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkidAoMSW5mb1Jlc3BvbnNlEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIQCghhdWRpb19pbhgDIAEoCBIRCglhdWRpb19vdXQYBCABKAgSEQoJd2FrZV93b3JkGAUgASgIEg0KBXRpdGxlGAYgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UyrgIKC05vZGVTZXJ2aWNlEkcKCEFjY2VwdGVkEhwuZHVxLm5vZGUudjEuQWNjZXB0ZWRSZXF1ZXN0Gh0uZHVxLm5vZGUudjEuQWNjZXB0ZWRSZXNwb25zZRI7CgRJbmZvEhguZHVxLm5vZGUudjEuSW5mb1JlcXVlc3QaGS5kdXEubm9kZS52MS5JbmZvUmVzcG9uc2USUwoMU3dpdGNoRW5naW5lEiAuZHVxLm5vZGUudjEuU3dpdGNoRW5naW5lUmVxdWVzdBohLmR1cS5ub2RlLnYxLlN3aXRjaEVuZ2luZVJlc3BvbnNlEkQKB1VwZ3JhZGUSGy5kdXEubm9kZS52MS5VcGdyYWRlUmVxdWVzdBocLmR1cS5ub2RlLnYxLlVwZ3JhZGVSZXNwb25zZTJlChFOb2RlVXBkYXRlU2VydmljZRJQCg5Eb3dubG9hZEJpbmFyeRIiLmR1cS5ub2RlLnYxLkRvd25sb2FkQmluYXJ5UmVxdWVzdBoYLmR1cS5ub2RlLnYxLkJpbmFyeUNodW5rMAEyUAoQTm9kZVZvaWNlU2VydmljZRI8CgZTdHJlYW0SFS5kdXEudm9pY2UudjEuQXVkaW9VcBoXLmR1cS52b2ljZS52MS5BdWRpb0Rvd24oATABQj5aPGdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS9ub2RlL3YxO25vZGV2MWIGcHJvdG8z", [file_duq_voice_v1_voice]);
+
+/**
+ * @generated from message duq.node.v1.DownloadBinaryRequest
+ */
+export type DownloadBinaryRequest = Message<"duq.node.v1.DownloadBinaryRequest"> & {
+};
+
+/**
+ * Describes the message duq.node.v1.DownloadBinaryRequest.
+ * Use `create(DownloadBinaryRequestSchema)` to create a new message.
+ */
+export const DownloadBinaryRequestSchema: GenMessage<DownloadBinaryRequest> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 0);
+
+/**
+ * @generated from message duq.node.v1.BinaryChunk
+ */
+export type BinaryChunk = Message<"duq.node.v1.BinaryChunk"> & {
+  /**
+   * @generated from field: bytes data = 1;
+   */
+  data: Uint8Array;
+
+  /**
+   * @generated from field: string version = 2;
+   */
+  version: string;
+
+  /**
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message duq.node.v1.BinaryChunk.
+ * Use `create(BinaryChunkSchema)` to create a new message.
+ */
+export const BinaryChunkSchema: GenMessage<BinaryChunk> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 1);
+
+/**
+ * @generated from message duq.node.v1.UpgradeRequest
+ */
+export type UpgradeRequest = Message<"duq.node.v1.UpgradeRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: string target_version = 2;
+   */
+  targetVersion: string;
+};
+
+/**
+ * Describes the message duq.node.v1.UpgradeRequest.
+ * Use `create(UpgradeRequestSchema)` to create a new message.
+ */
+export const UpgradeRequestSchema: GenMessage<UpgradeRequest> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 2);
+
+/**
+ * @generated from message duq.node.v1.UpgradeResponse
+ */
+export type UpgradeResponse = Message<"duq.node.v1.UpgradeResponse"> & {
+  /**
+   * @generated from field: string version = 1;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message duq.node.v1.UpgradeResponse.
+ * Use `create(UpgradeResponseSchema)` to create a new message.
+ */
+export const UpgradeResponseSchema: GenMessage<UpgradeResponse> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 3);
 
 /**
  * AcceptedRequest is the core's notice that it accepted the node's tunnel.
@@ -27,7 +106,7 @@ export type AcceptedRequest = Message<"duq.node.v1.AcceptedRequest"> & {
  * Use `create(AcceptedRequestSchema)` to create a new message.
  */
 export const AcceptedRequestSchema: GenMessage<AcceptedRequest> = /*@__PURE__*/
-  messageDesc(file_duq_node_v1_node, 0);
+  messageDesc(file_duq_node_v1_node, 4);
 
 /**
  * AcceptedResponse is the node's answer to an AcceptedRequest.
@@ -42,7 +121,7 @@ export type AcceptedResponse = Message<"duq.node.v1.AcceptedResponse"> & {
  * Use `create(AcceptedResponseSchema)` to create a new message.
  */
 export const AcceptedResponseSchema: GenMessage<AcceptedResponse> = /*@__PURE__*/
-  messageDesc(file_duq_node_v1_node, 1);
+  messageDesc(file_duq_node_v1_node, 5);
 
 /**
  * InfoRequest asks a node for its name and build revision; request_id is the identifier of the core's request, which
@@ -62,7 +141,7 @@ export type InfoRequest = Message<"duq.node.v1.InfoRequest"> & {
  * Use `create(InfoRequestSchema)` to create a new message.
  */
 export const InfoRequestSchema: GenMessage<InfoRequest> = /*@__PURE__*/
-  messageDesc(file_duq_node_v1_node, 2);
+  messageDesc(file_duq_node_v1_node, 6);
 
 /**
  * InfoResponse is a node's answer to an InfoRequest.
@@ -106,7 +185,7 @@ export type InfoResponse = Message<"duq.node.v1.InfoResponse"> & {
  * Use `create(InfoResponseSchema)` to create a new message.
  */
 export const InfoResponseSchema: GenMessage<InfoResponse> = /*@__PURE__*/
-  messageDesc(file_duq_node_v1_node, 3);
+  messageDesc(file_duq_node_v1_node, 7);
 
 /**
  * SwitchEngineRequest asks a node to switch the engine of its installation to engine; request_id is the identifier of
@@ -131,7 +210,7 @@ export type SwitchEngineRequest = Message<"duq.node.v1.SwitchEngineRequest"> & {
  * Use `create(SwitchEngineRequestSchema)` to create a new message.
  */
 export const SwitchEngineRequestSchema: GenMessage<SwitchEngineRequest> = /*@__PURE__*/
-  messageDesc(file_duq_node_v1_node, 4);
+  messageDesc(file_duq_node_v1_node, 8);
 
 /**
  * SwitchEngineResponse is a node's answer to a SwitchEngineRequest whose switch succeeded.
@@ -146,7 +225,7 @@ export type SwitchEngineResponse = Message<"duq.node.v1.SwitchEngineResponse"> &
  * Use `create(SwitchEngineResponseSchema)` to create a new message.
  */
 export const SwitchEngineResponseSchema: GenMessage<SwitchEngineResponse> = /*@__PURE__*/
-  messageDesc(file_duq_node_v1_node, 5);
+  messageDesc(file_duq_node_v1_node, 9);
 
 /**
  * NodeService is what the core asks of a node. The node serves it over a reverse tunnel of grpctunnel that it opens
@@ -186,8 +265,37 @@ export const NodeService: GenService<{
     input: typeof SwitchEngineRequestSchema;
     output: typeof SwitchEngineResponseSchema;
   },
+  /**
+   * Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
+   *
+   * @generated from rpc duq.node.v1.NodeService.Upgrade
+   */
+  upgrade: {
+    methodKind: "unary";
+    input: typeof UpgradeRequestSchema;
+    output: typeof UpgradeResponseSchema;
+  },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_node_v1_node, 0);
+
+/**
+ * NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+ *
+ * @generated from service duq.node.v1.NodeUpdateService
+ */
+export const NodeUpdateService: GenService<{
+  /**
+   * DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+   *
+   * @generated from rpc duq.node.v1.NodeUpdateService.DownloadBinary
+   */
+  downloadBinary: {
+    methodKind: "server_streaming";
+    input: typeof DownloadBinaryRequestSchema;
+    output: typeof BinaryChunkSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_duq_node_v1_node, 1);
 
 /**
  * NodeVoiceService proxies authenticated node audio streams from P-1 to P-7.
@@ -206,5 +314,5 @@ export const NodeVoiceService: GenService<{
     output: typeof AudioDownSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_duq_node_v1_node, 1);
+  serviceDesc(file_duq_node_v1_node, 2);
 

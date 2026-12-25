@@ -1,0 +1,276 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/duq-ecosystem/duq/internal/nodes"
+	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+)
+
+type stubInstallNodes struct {
+	records map[string]nodes.Record
+	invites map[string]nodes.Invite
+}
+
+func newStubInstallNodes() *stubInstallNodes {
+	return &stubInstallNodes{
+		records: make(map[string]nodes.Record),
+		invites: make(map[string]nodes.Invite),
+	}
+}
+
+func (s *stubInstallNodes) Upsert(_ context.Context, r nodes.Record) error {
+	s.records[r.Name.String()] = r
+	return nil
+}
+
+func (s *stubInstallNodes) SetTitle(_ context.Context, name nodes.Name, title string) error {
+	r := s.records[name.String()]
+	r.Name = name
+	r.Title = title
+	s.records[name.String()] = r
+	return nil
+}
+
+func (s *stubInstallNodes) Touch(_ context.Context, _ nodes.Name, _ time.Time) error { return nil }
+
+func (s *stubInstallNodes) List(_ context.Context) ([]nodes.Record, error) {
+	out := make([]nodes.Record, 0, len(s.records))
+	for _, r := range s.records {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (s *stubInstallNodes) Delete(_ context.Context, name nodes.Name) error {
+	delete(s.records, name.String())
+	return nil
+}
+
+func (s *stubInstallNodes) PutInvite(_ context.Context, inv nodes.Invite) error {
+	s.invites[inv.TokenHash] = inv
+	return nil
+}
+
+func (s *stubInstallNodes) GetInvite(_ context.Context, hash string, now time.Time) (nodes.Invite, bool, error) {
+	inv, ok := s.invites[hash]
+	if !ok || !inv.ExpiresAt.After(now) {
+		return nodes.Invite{}, false, nil
+	}
+	return inv, true, nil
+}
+
+func (s *stubInstallNodes) ClaimInvite(_ context.Context, hash string, now time.Time) (nodes.Invite, bool, error) {
+	inv, ok := s.invites[hash]
+	if !ok || !inv.ExpiresAt.After(now) {
+		return nodes.Invite{}, false, nil
+	}
+	delete(s.invites, hash)
+	return inv, true, nil
+}
+
+type stubCtrl struct {
+	err error
+}
+
+func (s stubCtrl) Upgrade(context.Context, nodes.Name, string) error { return s.err }
+func (s stubCtrl) Disconnect(nodes.Name)                             {}
+
+func TestCoreNodesAddr(t *testing.T) {
+	t.Parallel()
+	if got := coreNodesAddr("https://duq.example:8443", "9091", ":9090"); got != "duq.example:9091" {
+		t.Fatalf("coreNodesAddr(explicit) = %q", got)
+	}
+	if got := coreNodesAddr("https://duq.example", "", ":9443"); got != "duq.example:9443" {
+		t.Fatalf("coreNodesAddr(nodesAddr fallback) = %q", got)
+	}
+	if got := coreNodesAddr("", "", ""); got != "127.0.0.1:9090" {
+		t.Fatalf("coreNodesAddr(empty) = %q", got)
+	}
+}
+
+func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
+	t.Parallel()
+	db := newStubInstallNodes()
+	keys := secretstest.New()
+	serverName, err := nodes.ParseName("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := nodesmanager.New(nodesmanager.Dependencies{
+		Store:        db,
+		Invites:      db,
+		Keys:         keys,
+		Control:      stubCtrl{},
+		Connected:    func() map[string]bool { return map[string]bool{"living": true} },
+		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
+		LocalNode:    serverName,
+		Revision:     "rev-1",
+		ClientOrigin: "https://duq.example",
+		CoreAddr:     "duq.example:9090",
+	})
+	adapter := nodeActionsAdapter{mgr: mgr}
+
+	offer, err := adapter.Invite(t.Context(), "living", "Гостиная")
+	if err != nil || offer.Name != "living" || !strings.Contains(offer.InstallCommand, "https://duq.example/node-install/") {
+		t.Fatalf("adapter.Invite = (%+v, %v)", offer, err)
+	}
+	if _, err := adapter.Invite(t.Context(), "Bad Name", "X"); err == nil {
+		t.Fatal("expected error for invalid invite name")
+	}
+	st, err := adapter.Rename(t.Context(), "living", "Кухня")
+	if err != nil || st.Title != "Кухня" {
+		t.Fatalf("adapter.Rename = (%+v, %v)", st, err)
+	}
+	if _, err := adapter.Rename(t.Context(), "Bad Name", "X"); err == nil {
+		t.Fatal("expected error for invalid rename node name")
+	}
+	if ver, err := adapter.Upgrade(t.Context(), "living", "req-1"); err != nil || ver != "rev-1" {
+		t.Fatalf("adapter.Upgrade = (%q, %v)", ver, err)
+	}
+	if err := adapter.Remove(t.Context(), "living"); err != nil {
+		t.Fatalf("adapter.Remove error = %v", err)
+	}
+	if err := adapter.Remove(t.Context(), "server"); err == nil {
+		t.Fatal("expected error removing local node")
+	}
+
+	// Build temporary voice assets tar.gz generator.
+	tmp := t.TempDir()
+	wakeDir := filepath.Join(tmp, "wake")
+	capiDir := filepath.Join(tmp, "capi")
+	if err := os.MkdirAll(wakeDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(capiDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wakeDir, "hey_duq.onnx"), []byte("onnx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(capiDir, "libonnxruntime.so.1.20.0"), []byte("so"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	offer2, err := mgr.Invite(t.Context(), "bedroom", "Спальня")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, _ := strings.Cut(offer2.InstallCommand, "/node-install/")
+	token, _, _ = strings.Cut(token, " ")
+
+	handler := nodeInstallHandler(
+		mgr,
+		func() ([]byte, error) { return []byte("ELF-BIN"), nil },
+		func(w io.Writer) error { return writeVoiceAssetsTarGzFrom(w, wakeDir, capiDir) },
+	)
+
+	req := func(method, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+
+	if res := req(http.MethodGet, "/node-install/"); res.Code != http.StatusNotFound {
+		t.Fatalf("empty token = %d, want 404", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/"+token+"/unknown"); res.Code != http.StatusNotFound {
+		t.Fatalf("unknown subpath = %d, want 404", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/badtoken"); res.Code != http.StatusNotFound {
+		t.Fatalf("bad token script = %d, want 404", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/"+token); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "duq-node") {
+		t.Fatalf("GET script = %d", res.Code)
+	}
+	if res := req(http.MethodPost, "/node-install/"+token+"/duq-node"); res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST duq-node = %d, want 405", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/badtoken/duq-node"); res.Code != http.StatusNotFound {
+		t.Fatalf("bad token duq-node = %d, want 404", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/"+token+"/duq-node"); res.Code != http.StatusOK || res.Body.String() != "ELF-BIN" {
+		t.Fatalf("GET duq-node = %d %q", res.Code, res.Body.String())
+	}
+	if res := req(http.MethodPost, "/node-install/"+token+"/voice-assets.tar.gz"); res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST voice-assets = %d, want 405", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/badtoken/voice-assets.tar.gz"); res.Code != http.StatusNotFound {
+		t.Fatalf("bad token voice-assets = %d, want 404", res.Code)
+	}
+	resVoice := req(http.MethodGet, "/node-install/"+token+"/voice-assets.tar.gz")
+	if resVoice.Code != http.StatusOK {
+		t.Fatalf("GET voice-assets = %d", resVoice.Code)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(resVoice.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	var names []string
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, hdr.Name)
+	}
+	if len(names) != 3 {
+		t.Fatalf("voice-assets tar entries = %v, want 3 entries", names)
+	}
+
+	if res := req(http.MethodGet, "/node-install/"+token+"/claim"); res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET claim = %d, want 405", res.Code)
+	}
+	if res := req(http.MethodPost, "/node-install/"+token+"/claim"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "bedroom\n") {
+		t.Fatalf("POST claim(1) = %d %q", res.Code, res.Body.String())
+	}
+	if res := req(http.MethodPost, "/node-install/"+token+"/claim"); res.Code != http.StatusNotFound {
+		t.Fatalf("POST claim(2) = %d, want 404", res.Code)
+	}
+
+	// Cover error paths in voice assets tar generation and handler readers.
+	var errBuf bytes.Buffer
+	if err := writeVoiceAssetsTarGzFrom(&errBuf, filepath.Join(tmp, "missing-wake"), capiDir); err == nil {
+		t.Fatal("expected error for missing wake dir")
+	}
+	if err := writeVoiceAssetsTarGzFrom(&errBuf, wakeDir, filepath.Join(tmp, "missing-capi")); err == nil {
+		t.Fatal("expected error for missing capi dir")
+	}
+	offer3, err := mgr.Invite(t.Context(), "hall", "Коридор")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tok3, _ := strings.Cut(offer3.InstallCommand, "/node-install/")
+	tok3, _, _ = strings.Cut(tok3, " ")
+	errHandler := nodeInstallHandler(
+		mgr,
+		func() ([]byte, error) { return nil, errors.New("boom bin") },
+		func(io.Writer) error { return errors.New("boom voice") },
+	)
+	for _, path := range []string{"/node-install/" + tok3 + "/duq-node", "/node-install/" + tok3 + "/voice-assets.tar.gz"} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		errHandler.ServeHTTP(w, r)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("GET %s with failing reader = %d, want 500", path, w.Code)
+		}
+	}
+}

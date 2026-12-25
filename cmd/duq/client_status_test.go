@@ -28,6 +28,7 @@ func (s stubNodesStore) SetTitle(_ context.Context, name nodes.Name, title strin
 }
 func (s stubNodesStore) Touch(context.Context, nodes.Name, time.Time) error { return nil }
 func (s stubNodesStore) List(context.Context) ([]nodes.Record, error)       { return s.records, s.err }
+func (s stubNodesStore) Delete(context.Context, nodes.Name) error           { return nil }
 
 type stubRecords struct {
 	turns []journal.Turn

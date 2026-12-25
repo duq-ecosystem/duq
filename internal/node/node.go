@@ -43,6 +43,8 @@ type Node struct {
 	SwitchEngine func(ctx context.Context, engine string) error
 	// TellReady tells the service manager the node runs under that the node is ready.
 	TellReady func(ctx context.Context) error
+	// ReplaceExecutable atomically replaces the running node binary on disk during an upgrade.
+	ReplaceExecutable func(data []byte) error
 	// Voice configures native device audio and wake-word streaming when non-nil.
 	Voice *Voice
 }
@@ -52,6 +54,8 @@ type service struct {
 	nodev1.UnimplementedNodeServiceServer
 
 	node Node
+	conn grpc.ClientConnInterface
+	key  nodes.Key
 	// switchEngine switches the engine in the context of the node's Run, which outlives the request that asks.
 	switchEngine func(engine string) error
 	// stop ends the context of the node's Run with its cause.
@@ -60,6 +64,8 @@ type service struct {
 	ready sync.Once
 	// accepted is set when the core accepts a tunnel, and cleared by Run when the tunnel ends.
 	accepted atomic.Bool
+	// upgraded is set when Upgrade replaces the executable and awaits core disconnect.
+	upgraded atomic.Bool
 }
 
 // Accepted sends the readiness at the first accepted tunnel and logs ready; a failed readiness stops the node.
@@ -109,7 +115,11 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 	ctx, stop := context.WithCancelCause(
 		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, n.Name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text()))
 	defer stop(nil)
-	served := &service{node: n, switchEngine: func(engine string) error { return n.SwitchEngine(ctx, engine) }, stop: stop}
+	served := &service{
+		node: n, conn: conn, key: key,
+		switchEngine: func(engine string) error { return n.SwitchEngine(ctx, engine) },
+		stop:         stop,
+	}
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
 	nodev1.RegisterNodeServiceServer(server, served)
 	if n.Voice != nil {
@@ -126,6 +136,9 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 	}
 	_, err := backoff.Retry(ctx, func() (bool, error) {
 		started, err := server.Serve(ctx, grpc.WaitForReady(true))
+		if served.upgraded.Load() {
+			return started, backoff.Permanent(errUpgraded)
+		}
 		if status.Code(err) == codes.Unimplemented && n.Voice != nil {
 			<-ctx.Done()
 			return started, ctx.Err()
@@ -142,7 +155,7 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 		return started, err
 	}, backoff.WithBackOff(pauses), backoff.WithMaxElapsedTime(0),
 		backoff.WithNotify(func(err error, _ time.Duration) { n.Log.Info("disconnected", "error", err) }))
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errUpgraded) {
 		return nil
 	}
 	return err

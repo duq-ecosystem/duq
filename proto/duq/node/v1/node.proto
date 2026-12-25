@@ -16,6 +16,31 @@ service NodeService {
   rpc Info(InfoRequest) returns (InfoResponse);
   // SwitchEngine asks the node to switch the engine of its installation.
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+  // Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
+  rpc Upgrade(UpgradeRequest) returns (UpgradeResponse);
+}
+
+// NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+service NodeUpdateService {
+  // DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+  rpc DownloadBinary(DownloadBinaryRequest) returns (stream BinaryChunk);
+}
+
+message DownloadBinaryRequest {}
+
+message BinaryChunk {
+  bytes data = 1;
+  string version = 2;
+  string sha256 = 3;
+}
+
+message UpgradeRequest {
+  string request_id = 1;
+  string target_version = 2;
+}
+
+message UpgradeResponse {
+  string version = 1;
 }
 
 // AcceptedRequest is the core's notice that it accepted the node's tunnel.

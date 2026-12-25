@@ -22,6 +22,198 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type DownloadBinaryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DownloadBinaryRequest) Reset() {
+	*x = DownloadBinaryRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadBinaryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadBinaryRequest) ProtoMessage() {}
+
+func (x *DownloadBinaryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadBinaryRequest.ProtoReflect.Descriptor instead.
+func (*DownloadBinaryRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{0}
+}
+
+type BinaryChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BinaryChunk) Reset() {
+	*x = BinaryChunk{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BinaryChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BinaryChunk) ProtoMessage() {}
+
+func (x *BinaryChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BinaryChunk.ProtoReflect.Descriptor instead.
+func (*BinaryChunk) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *BinaryChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *BinaryChunk) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *BinaryChunk) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type UpgradeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	TargetVersion string                 `protobuf:"bytes,2,opt,name=target_version,json=targetVersion,proto3" json:"target_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeRequest) Reset() {
+	*x = UpgradeRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeRequest) ProtoMessage() {}
+
+func (x *UpgradeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeRequest.ProtoReflect.Descriptor instead.
+func (*UpgradeRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *UpgradeRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *UpgradeRequest) GetTargetVersion() string {
+	if x != nil {
+		return x.TargetVersion
+	}
+	return ""
+}
+
+type UpgradeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeResponse) Reset() {
+	*x = UpgradeResponse{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeResponse) ProtoMessage() {}
+
+func (x *UpgradeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeResponse.ProtoReflect.Descriptor instead.
+func (*UpgradeResponse) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *UpgradeResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
 // AcceptedRequest is the core's notice that it accepted the node's tunnel.
 type AcceptedRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -31,7 +223,7 @@ type AcceptedRequest struct {
 
 func (x *AcceptedRequest) Reset() {
 	*x = AcceptedRequest{}
-	mi := &file_duq_node_v1_node_proto_msgTypes[0]
+	mi := &file_duq_node_v1_node_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -43,7 +235,7 @@ func (x *AcceptedRequest) String() string {
 func (*AcceptedRequest) ProtoMessage() {}
 
 func (x *AcceptedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_node_proto_msgTypes[0]
+	mi := &file_duq_node_v1_node_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56,7 +248,7 @@ func (x *AcceptedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedRequest.ProtoReflect.Descriptor instead.
 func (*AcceptedRequest) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{0}
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{4}
 }
 
 // AcceptedResponse is the node's answer to an AcceptedRequest.
@@ -68,7 +260,7 @@ type AcceptedResponse struct {
 
 func (x *AcceptedResponse) Reset() {
 	*x = AcceptedResponse{}
-	mi := &file_duq_node_v1_node_proto_msgTypes[1]
+	mi := &file_duq_node_v1_node_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80,7 +272,7 @@ func (x *AcceptedResponse) String() string {
 func (*AcceptedResponse) ProtoMessage() {}
 
 func (x *AcceptedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_node_proto_msgTypes[1]
+	mi := &file_duq_node_v1_node_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -93,7 +285,7 @@ func (x *AcceptedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedResponse.ProtoReflect.Descriptor instead.
 func (*AcceptedResponse) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{1}
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{5}
 }
 
 // InfoRequest asks a node for its name and build revision; request_id is the identifier of the core's request, which
@@ -107,7 +299,7 @@ type InfoRequest struct {
 
 func (x *InfoRequest) Reset() {
 	*x = InfoRequest{}
-	mi := &file_duq_node_v1_node_proto_msgTypes[2]
+	mi := &file_duq_node_v1_node_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -119,7 +311,7 @@ func (x *InfoRequest) String() string {
 func (*InfoRequest) ProtoMessage() {}
 
 func (x *InfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_node_proto_msgTypes[2]
+	mi := &file_duq_node_v1_node_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -132,7 +324,7 @@ func (x *InfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfoRequest.ProtoReflect.Descriptor instead.
 func (*InfoRequest) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{2}
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *InfoRequest) GetRequestId() string {
@@ -157,7 +349,7 @@ type InfoResponse struct {
 
 func (x *InfoResponse) Reset() {
 	*x = InfoResponse{}
-	mi := &file_duq_node_v1_node_proto_msgTypes[3]
+	mi := &file_duq_node_v1_node_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -169,7 +361,7 @@ func (x *InfoResponse) String() string {
 func (*InfoResponse) ProtoMessage() {}
 
 func (x *InfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_node_proto_msgTypes[3]
+	mi := &file_duq_node_v1_node_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -182,7 +374,7 @@ func (x *InfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfoResponse.ProtoReflect.Descriptor instead.
 func (*InfoResponse) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{3}
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InfoResponse) GetName() string {
@@ -239,7 +431,7 @@ type SwitchEngineRequest struct {
 
 func (x *SwitchEngineRequest) Reset() {
 	*x = SwitchEngineRequest{}
-	mi := &file_duq_node_v1_node_proto_msgTypes[4]
+	mi := &file_duq_node_v1_node_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -251,7 +443,7 @@ func (x *SwitchEngineRequest) String() string {
 func (*SwitchEngineRequest) ProtoMessage() {}
 
 func (x *SwitchEngineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_node_proto_msgTypes[4]
+	mi := &file_duq_node_v1_node_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -264,7 +456,7 @@ func (x *SwitchEngineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchEngineRequest.ProtoReflect.Descriptor instead.
 func (*SwitchEngineRequest) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{4}
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SwitchEngineRequest) GetRequestId() string {
@@ -290,7 +482,7 @@ type SwitchEngineResponse struct {
 
 func (x *SwitchEngineResponse) Reset() {
 	*x = SwitchEngineResponse{}
-	mi := &file_duq_node_v1_node_proto_msgTypes[5]
+	mi := &file_duq_node_v1_node_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -302,7 +494,7 @@ func (x *SwitchEngineResponse) String() string {
 func (*SwitchEngineResponse) ProtoMessage() {}
 
 func (x *SwitchEngineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_node_v1_node_proto_msgTypes[5]
+	mi := &file_duq_node_v1_node_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -315,14 +507,25 @@ func (x *SwitchEngineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchEngineResponse.ProtoReflect.Descriptor instead.
 func (*SwitchEngineResponse) Descriptor() ([]byte, []int) {
-	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{5}
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{9}
 }
 
 var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x18duq/voice/v1/voice.proto\"\x11\n" +
+	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x18duq/voice/v1/voice.proto\"\x17\n" +
+	"\x15DownloadBinaryRequest\"S\n" +
+	"\vBinaryChunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"V\n" +
+	"\x0eUpgradeRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12%\n" +
+	"\x0etarget_version\x18\x02 \x01(\tR\rtargetVersion\"+\n" +
+	"\x0fUpgradeResponse\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\"\x11\n" +
 	"\x0fAcceptedRequest\"\x12\n" +
 	"\x10AcceptedResponse\",\n" +
 	"\vInfoRequest\x12\x1d\n" +
@@ -339,11 +542,14 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
 	"\x06engine\x18\x02 \x01(\tR\x06engine\"\x16\n" +
-	"\x14SwitchEngineResponse2\xe8\x01\n" +
+	"\x14SwitchEngineResponse2\xae\x02\n" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12S\n" +
-	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponse2P\n" +
+	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponse\x12D\n" +
+	"\aUpgrade\x12\x1b.duq.node.v1.UpgradeRequest\x1a\x1c.duq.node.v1.UpgradeResponse2e\n" +
+	"\x11NodeUpdateService\x12P\n" +
+	"\x0eDownloadBinary\x12\".duq.node.v1.DownloadBinaryRequest\x1a\x18.duq.node.v1.BinaryChunk0\x012P\n" +
 	"\x10NodeVoiceService\x12<\n" +
 	"\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x010\x01B>Z<github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1b\x06proto3"
 
@@ -359,31 +565,39 @@ func file_duq_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_duq_node_v1_node_proto_rawDescData
 }
 
-var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_duq_node_v1_node_proto_goTypes = []any{
-	(*AcceptedRequest)(nil),      // 0: duq.node.v1.AcceptedRequest
-	(*AcceptedResponse)(nil),     // 1: duq.node.v1.AcceptedResponse
-	(*InfoRequest)(nil),          // 2: duq.node.v1.InfoRequest
-	(*InfoResponse)(nil),         // 3: duq.node.v1.InfoResponse
-	(*SwitchEngineRequest)(nil),  // 4: duq.node.v1.SwitchEngineRequest
-	(*SwitchEngineResponse)(nil), // 5: duq.node.v1.SwitchEngineResponse
-	(*v1.AudioUp)(nil),           // 6: duq.voice.v1.AudioUp
-	(*v1.AudioDown)(nil),         // 7: duq.voice.v1.AudioDown
+	(*DownloadBinaryRequest)(nil), // 0: duq.node.v1.DownloadBinaryRequest
+	(*BinaryChunk)(nil),           // 1: duq.node.v1.BinaryChunk
+	(*UpgradeRequest)(nil),        // 2: duq.node.v1.UpgradeRequest
+	(*UpgradeResponse)(nil),       // 3: duq.node.v1.UpgradeResponse
+	(*AcceptedRequest)(nil),       // 4: duq.node.v1.AcceptedRequest
+	(*AcceptedResponse)(nil),      // 5: duq.node.v1.AcceptedResponse
+	(*InfoRequest)(nil),           // 6: duq.node.v1.InfoRequest
+	(*InfoResponse)(nil),          // 7: duq.node.v1.InfoResponse
+	(*SwitchEngineRequest)(nil),   // 8: duq.node.v1.SwitchEngineRequest
+	(*SwitchEngineResponse)(nil),  // 9: duq.node.v1.SwitchEngineResponse
+	(*v1.AudioUp)(nil),            // 10: duq.voice.v1.AudioUp
+	(*v1.AudioDown)(nil),          // 11: duq.voice.v1.AudioDown
 }
 var file_duq_node_v1_node_proto_depIdxs = []int32{
-	0, // 0: duq.node.v1.NodeService.Accepted:input_type -> duq.node.v1.AcceptedRequest
-	2, // 1: duq.node.v1.NodeService.Info:input_type -> duq.node.v1.InfoRequest
-	4, // 2: duq.node.v1.NodeService.SwitchEngine:input_type -> duq.node.v1.SwitchEngineRequest
-	6, // 3: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	1, // 4: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
-	3, // 5: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
-	5, // 6: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
-	7, // 7: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	4, // [4:8] is the sub-list for method output_type
-	0, // [0:4] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	4,  // 0: duq.node.v1.NodeService.Accepted:input_type -> duq.node.v1.AcceptedRequest
+	6,  // 1: duq.node.v1.NodeService.Info:input_type -> duq.node.v1.InfoRequest
+	8,  // 2: duq.node.v1.NodeService.SwitchEngine:input_type -> duq.node.v1.SwitchEngineRequest
+	2,  // 3: duq.node.v1.NodeService.Upgrade:input_type -> duq.node.v1.UpgradeRequest
+	0,  // 4: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
+	10, // 5: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	5,  // 6: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
+	7,  // 7: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
+	9,  // 8: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
+	3,  // 9: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
+	1,  // 10: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
+	11, // 11: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	6,  // [6:12] is the sub-list for method output_type
+	0,  // [0:6] is the sub-list for method input_type
+	0,  // [0:0] is the sub-list for extension type_name
+	0,  // [0:0] is the sub-list for extension extendee
+	0,  // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_duq_node_v1_node_proto_init() }
@@ -397,9 +611,9 @@ func file_duq_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_node_v1_node_proto_rawDesc), len(file_duq_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   10,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_duq_node_v1_node_proto_goTypes,
 		DependencyIndexes: file_duq_node_v1_node_proto_depIdxs,
