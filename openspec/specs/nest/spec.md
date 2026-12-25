@@ -1,4 +1,10 @@
-## ADDED Requirements
+# nest Specification
+
+## Purpose
+
+`duq nest` is Duq's server-side host daemon ("hands" on the machine Duq is deployed on). It connects to the core over loopback gRPC (`DUQ_NEST_ADDR`) with `DUQ_NEST_KEY` and executes host-level operations such as switching the Compose engine (`duq switch`), cleanly separated from paired client device nodes (`duq-node`).
+
+## Requirements
 
 ### Requirement: The nest service acts for Duq on its own server
 
@@ -13,7 +19,7 @@
 
 `duq install` SHALL generate `DUQ_NEST_KEY`, derive `DUQ_NEST_ADDR` from `DUQ_NEST_PORT`, keep `secrets.Nest()` via `duq nest --key --tls-pin` (cleaning up any legacy `node/server` secret and `nodes` row), and install `/etc/systemd/system/duq-nest.service` (`duq nest`) while disabling/removing any legacy server `duq-node.service` and `duq-node` binary.
 
-#### Scenario: Pipeline: Nest key command stores nest secret and retires legacy server node
+#### Scenario: Nest key command stores nest secret and retires legacy server node
 - **GIVEN** a secrets store holding a legacy `node/server` entry
 - **WHEN** `duq nest --key --tls-pin` runs with a valid 64-hex key
 - **THEN** `secrets.Nest()` holds the SHA-256 hash, `node/server` is deleted, and a valid 44-char TLS SPKI pin is printed

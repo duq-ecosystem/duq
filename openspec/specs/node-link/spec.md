@@ -491,3 +491,11 @@ An upgrade of `duq-node`, remote or by `duq-node upgrade`, SHALL replace the pro
 - **GIVEN** a core that serves a binary with a matching SHA-256 and with no signature, or with the signature of another version
 - **WHEN** `node.DownloadAndVerify` downloads it, for `Upgrade` or for `duq-node upgrade`
 - **THEN** it fails with `duq-node of "<version>" is not signed by the project's release key`, and the program of the node is unchanged
+
+### Requirement: Client nodes exclude server host operations
+`duq` SHALL serve `NodeService`, `NodeVoiceService`, and `NodeUpdateService` on `DUQ_NODES_ADDR` (`:9090`, TLS 1.3 with SPKI pinning) exclusively for paired client devices, without `SwitchEngine` or `local` server-node flags.
+
+#### Scenario: Client nodes no longer carry SwitchEngine or local server flag
+- **WHEN** client nodes connect to `:9090` or are listed via `nodes.Manager`
+- **THEN** they represent paired client devices only
+- **AND** server-side engine switching is handled by `nest`

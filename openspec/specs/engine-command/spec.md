@@ -43,12 +43,11 @@ data as `ch:<identifier>` and SHALL treat the press as it treats a press on an a
 
 ### Requirement: The core is given the name of the server's node
 
-The core SHALL read the name of the node it asks to switch from `DUQ_NODE_NAME` and SHALL NOT start without it. The
-stack SHALL give the core the `DUQ_NODE_NAME` of `.env`.
+The core SHALL read the loopback listen address of the server's nest from `DUQ_NEST_ADDR` and SHALL NOT start without it. The stack SHALL give the core `DUQ_NEST_ADDR` in `deploy/compose.yaml`.
 
 #### Scenario: The core does not start without the node's name
-- **WHEN** the core starts with no `DUQ_NODE_NAME` in its environment
-- **THEN** it exits with a non-zero status and names `DUQ_NODE_NAME`
+- **WHEN** the core starts with no `DUQ_NEST_ADDR` in its environment
+- **THEN** it exits with a non-zero status and names `DUQ_NEST_ADDR`
 
 ### Requirement: engine-command is built of these packages
 The capability SHALL be built of `internal/command` (the port of a command of the core),

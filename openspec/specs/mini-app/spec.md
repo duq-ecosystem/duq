@@ -127,7 +127,7 @@ The core SHALL report live `duq-voice` gRPC health and paired node connection/vo
 
 ### Requirement: The owner manages the node lifecycle in the client
 
-`ClientService` SHALL expose `CreateNodeInvite`, `RenameNode`, `UpgradeNode`, and `RemoveNode`, and `NodeStatus` SHALL include `local` and `upgradable`. The Mini App SHALL allow creating a one-command install invite from `Nodes` (`+ Add`), and inspecting a node to rename it, trigger a remote upgrade, generate a reinstall command, or remove a non-local node after confirmation.
+`ClientService` SHALL expose `CreateNodeInvite`, `RenameNode`, `UpgradeNode`, and `RemoveNode`, and `GetStatusResponse` SHALL include `NestStatus` (`connected`, `version`). `Nodes` and `NodeActions` SHALL manage paired client devices exclusively (no server `local` node), while `EngineScreen` displays the server's `Nest` status and `HomeScreen` surfaces an alert if `Nest` is offline.
 
 #### Scenario: Pipeline: ClientService manages node invite, rename, upgrade, and removal
 - **GIVEN** `client.Handler` wired with `NodeActions`
