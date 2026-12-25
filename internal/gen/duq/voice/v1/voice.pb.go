@@ -30,6 +30,7 @@ const (
 	Control_CONTROL_HOLD        Control = 2
 	Control_CONTROL_RESUME      Control = 3
 	Control_CONTROL_CLEAR       Control = 4
+	Control_CONTROL_STOP_MIC    Control = 5
 )
 
 // Enum value maps for Control.
@@ -40,6 +41,7 @@ var (
 		2: "CONTROL_HOLD",
 		3: "CONTROL_RESUME",
 		4: "CONTROL_CLEAR",
+		5: "CONTROL_STOP_MIC",
 	}
 	Control_value = map[string]int32{
 		"CONTROL_UNSPECIFIED": 0,
@@ -47,6 +49,7 @@ var (
 		"CONTROL_HOLD":        2,
 		"CONTROL_RESUME":      3,
 		"CONTROL_CLEAR":       4,
+		"CONTROL_STOP_MIC":    5,
 	}
 )
 
@@ -664,6 +667,7 @@ type BrainCommand struct {
 	TurnId        string                 `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
 	Node          string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
 	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	StopMic       bool                   `protobuf:"varint,4,opt,name=stop_mic,json=stopMic,proto3" json:"stop_mic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -719,6 +723,13 @@ func (x *BrainCommand) GetText() string {
 	return ""
 }
 
+func (x *BrainCommand) GetStopMic() bool {
+	if x != nil {
+		return x.StopMic
+	}
+	return false
+}
+
 var File_duq_voice_v1_voice_proto protoreflect.FileDescriptor
 
 const file_duq_voice_v1_voice_proto_rawDesc = "" +
@@ -771,17 +782,19 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\x11playback_finished\x18\x04 \x01(\bR\x10playbackFinished\x12 \n" +
 	"\vinterrupted\x18\x05 \x01(\bR\vinterrupted\x12\x1f\n" +
 	"\vplayed_text\x18\x06 \x01(\tR\n" +
-	"playedText\"O\n" +
+	"playedText\"j\n" +
 	"\fBrainCommand\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text*r\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x19\n" +
+	"\bstop_mic\x18\x04 \x01(\bR\astopMic*\x88\x01\n" +
 	"\aControl\x12\x17\n" +
 	"\x13CONTROL_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CONTROL_START_MIC\x10\x01\x12\x10\n" +
 	"\fCONTROL_HOLD\x10\x02\x12\x12\n" +
 	"\x0eCONTROL_RESUME\x10\x03\x12\x11\n" +
-	"\rCONTROL_CLEAR\x10\x042\xfb\x02\n" +
+	"\rCONTROL_CLEAR\x10\x04\x12\x14\n" +
+	"\x10CONTROL_STOP_MIC\x10\x052\xfb\x02\n" +
 	"\fVoiceService\x12O\n" +
 	"\n" +
 	"Transcribe\x12\x1f.duq.voice.v1.TranscribeRequest\x1a .duq.voice.v1.TranscribeResponse\x12N\n" +

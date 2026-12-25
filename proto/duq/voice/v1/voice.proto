@@ -63,6 +63,7 @@ enum Control {
   CONTROL_HOLD = 2;
   CONTROL_RESUME = 3;
   CONTROL_CLEAR = 4;
+  CONTROL_STOP_MIC = 5;
 }
 
 // AudioUp is an uplink audio and telemetry frame from a node to duq-voice.
@@ -99,4 +100,5 @@ message BrainCommand {
   string turn_id = 1;
   string node = 2;
   string text = 3;
+  bool stop_mic = 4;
 }

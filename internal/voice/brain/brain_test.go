@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -273,5 +275,80 @@ func TestBrainCanceledSpeculationLeavesZeroCommitsAndReconnects(t *testing.T) {
 	}
 	if commits.Load() != 0 {
 		t.Fatalf("commits after orphan playback = %d, want 0", commits.Load())
+	}
+}
+
+// Pipeline: Silent talker reply sends stop_mic without TTS or journal events
+func TestPipelineSilentTalkerReplySendsStopMicWithoutTTSOrJournal(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	var commits atomic.Int32
+	eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		last := req.Messages[len(req.Messages)-1].Text()
+		if strings.Contains(last, "первый") {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Слушаю.")}, nil
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+	})
+	var seenUsers []string
+	var mu sync.Mutex
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		CheapEngine: eng,
+		CommitTalk: func(_ context.Context, _, _, userText, playedText string, _ bool, _ dialog.Usage) error {
+			commits.Add(1)
+			mu.Lock()
+			seenUsers = append(seenUsers, userText+":"+playedText)
+			mu.Unlock()
+			return nil
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	// 1. NO_REPLY -> stop_mic=true, Text="", zero commits.
+	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "laptop", UserText: "фоновый шум"}
+	cmd := <-s.cmds
+	if !cmd.GetStopMic() || cmd.GetText() != "" || cmd.GetNode() != "laptop" {
+		t.Fatalf("cmd = %+v, want StopMic=true and empty Text", cmd)
+	}
+	if commits.Load() != 0 {
+		t.Fatalf("commits after NO_REPLY = %d, want 0", commits.Load())
+	}
+
+	// 2. 0-ms barge-in carries user prefix into next utterance without placeholder commit.
+	s.events <- &voicev1.BrainEvent{TurnId: "t2", Node: "laptop", UserText: "первый"}
+	<-s.cmds
+	s.events <- &voicev1.BrainEvent{TurnId: "t2", Node: "laptop", PlaybackFinished: true, Interrupted: true, PlayedText: ""}
+	s.events <- &voicev1.BrainEvent{TurnId: "t3", Node: "laptop", UserText: "вопрос"}
+	cmd3 := <-s.cmds
+	if cmd3.GetText() != "Слушаю." {
+		t.Fatalf("cmd3 = %+v, want Слушаю.", cmd3)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t3", Node: "laptop", PlaybackFinished: true, PlayedText: "Слушаю."}
+
+	for commits.Load() == 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		default:
+			runtime.Gosched()
+		}
+	}
+	mu.Lock()
+	got := slices.Clone(seenUsers)
+	mu.Unlock()
+	if !slices.Equal(got, []string{"первый вопрос:Слушаю."}) {
+		t.Fatalf("committed turns = %v, want [первый вопрос:Слушаю.]", got)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
 	}
 }

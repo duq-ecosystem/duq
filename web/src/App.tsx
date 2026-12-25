@@ -92,6 +92,12 @@ function nodesSummary(nodes: NodeStatus[]): string {
   return `${online.length}/${nodes.length} online · ${online.filter((n) => n.voice).length} voice`;
 }
 
+function formatNodeVersion(version: string): string {
+  if (!version) return '';
+  if (/^[0-9a-f]{12,40}$/i.test(version)) return version.slice(0, 8);
+  return version.startsWith('v') ? version : `v${version}`;
+}
+
 function showError(err: unknown) {
   const msg = err instanceof Error ? err.message : String(err);
   webApp()?.showAlert(msg);
@@ -858,7 +864,7 @@ function SystemScreen({ client }: { client: Client }) {
           <div class="section-title">Nodes</div>
           <div class="section">
             {status.nodes.map((n) => {
-              const meta = [n.voice ? 'voice' : '', n.version ? `v${n.version}` : ''].filter(Boolean).join(' · ');
+              const meta = [n.voice ? 'voice' : '', formatNodeVersion(n.version)].filter(Boolean).join(' · ');
               return (
                 <div class="row" key={n.name}>
                   <div class="row-main">

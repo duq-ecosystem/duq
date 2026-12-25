@@ -3,6 +3,7 @@ package integration
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/creack/pty"
@@ -18,6 +20,52 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/antigravity"
 	"github.com/duq-ecosystem/duq/internal/engine/claude"
 )
+
+var (
+	engineHomesMu sync.Mutex
+	engineHomes   []string
+
+	claudeInstalled      = sync.OnceValues(func() (string, error) { return installEngine(claude.Adapter().Setup) })
+	antigravityInstalled = sync.OnceValues(func() (string, error) { return installEngine(antigravity.Adapter().Setup) })
+)
+
+// warmIntegration starts pre-building duq and installing both vendor CLIs in the background while Postgres boots.
+func warmIntegration() {
+	go func() { _ = built() }()                   //nolint:errcheck // the test calling binary checks and reports any build error.
+	go func() { _, _ = claudeInstalled() }()      //nolint:errcheck // the test reading claudeInstalled checks and reports any install error.
+	go func() { _, _ = antigravityInstalled() }() //nolint:errcheck // the test reading antigravityInstalled checks and reports any install error.
+}
+
+// installEngine installs setup into a temporary home directory tracked for removal when TestMain finishes.
+func installEngine(setup engineadapter.Setup) (string, error) {
+	home, err := os.MkdirTemp("", "duq-cli-")
+	if err != nil {
+		return "", err
+	}
+	engineHomesMu.Lock()
+	engineHomes = append(engineHomes, home)
+	engineHomesMu.Unlock()
+
+	install := exec.CommandContext(context.Background(), "sh", "-c", setup.Install) //nolint:gosec // G204: the runtime's install script is the adapter's own.
+	install.Env = append(os.Environ(), "HOME="+home)
+	if out, err := install.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("sh -c %q: %w\n%s", setup.Install, err, out)
+	}
+	return filepath.Join(home, setup.Executable), nil
+}
+
+// removeEngineInstalls deletes the temporary home directories created by installEngine.
+func removeEngineInstalls() {
+	engineHomesMu.Lock()
+	homes := engineHomes
+	engineHomes = nil
+	engineHomesMu.Unlock()
+	for _, home := range homes {
+		if err := os.RemoveAll(home); err != nil {
+			fmt.Fprintln(os.Stderr, "integration: remove cli home:", err)
+		}
+	}
+}
 
 // ownersTerminal opens a pseudo-terminal of 50 × 200 and returns its two sides: the one the owner looks at and types
 // into, and the terminal a program is given. Both are closed when the test ends.
@@ -39,19 +87,6 @@ func ownersTerminal(t *testing.T) (owner, terminal *os.File) {
 		t.Fatal(err)
 	}
 	return owner, terminal
-}
-
-// installed installs the runtime of setup with its installer command, as the installer does, into a home of its own,
-// and returns the path of its executable.
-func installed(t *testing.T, setup engineadapter.Setup) string {
-	t.Helper()
-	home := t.TempDir()
-	install := exec.CommandContext(t.Context(), "sh", "-c", setup.Install) //nolint:gosec // G204: the runtime's install script is the adapter's own.
-	install.Env = append(os.Environ(), "HOME="+home)
-	if out, err := install.CombinedOutput(); err != nil {
-		t.Fatalf("sh -c %q: %v\n%s", setup.Install, err, out)
-	}
-	return filepath.Join(home, setup.Executable)
 }
 
 // readUntil reads what the owner's terminal shows until text appears, and returns what it read before text.
@@ -78,7 +113,10 @@ func readUntil(t *testing.T, shown *bufio.Reader, text string) string {
 // Pipeline: The installed Claude CLI shows its sign-in on the owner's terminal.
 func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 	t.Parallel()
-	command := installed(t, claude.Adapter().Setup)
+	command, err := claudeInstalled()
+	if err != nil {
+		t.Fatal(err)
+	}
 	owner, terminal := ownersTerminal(t)
 
 	ctx, stop := context.WithCancel(t.Context())
@@ -106,7 +144,10 @@ func TestTheInstalledClaudeCLIShowsItsSignInOnTheOwnersTerminal(t *testing.T) {
 // Pipeline: The installed Antigravity CLI signs in on the owner's terminal.
 func TestTheInstalledAntigravityCLISignsInOnTheOwnersTerminal(t *testing.T) {
 	t.Parallel()
-	command := installed(t, antigravity.Adapter().Setup)
+	command, err := antigravityInstalled()
+	if err != nil {
+		t.Fatal(err)
+	}
 	owner, terminal := ownersTerminal(t)
 
 	cfg := engineadapter.Config{Place: engineadapter.Place{Command: command, Dir: t.TempDir()}}

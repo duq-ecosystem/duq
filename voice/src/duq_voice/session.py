@@ -24,46 +24,6 @@ def _default_now_ms() -> float:
     return asyncio.get_running_loop().time() * 1000.0
 
 
-class SpeculationGate:
-    """Pre-synthesizes the first completed clause (>=12 chars) before turn commit."""
-
-    def __init__(self, synthesizer: Synthesizer) -> None:
-        self._synthesizer = synthesizer
-        self._cached_clause: str | None = None
-        self._cached_frames: list[bytes] = []
-
-    async def on_partial_text(self, text: str) -> None:
-        clauses = split_clauses(text, min_chars=12)
-        if not clauses:
-            return
-        first = clauses[0]
-        if self._cached_clause == first:
-            return
-        pcm = self._synthesizer.synthesize_pcm(first)
-        self._cached_clause = first
-        self._cached_frames = pcm_to_opus_frames(pcm)
-
-    def has_presynthesized(self, text: str) -> bool:
-        clauses = split_clauses(text, min_chars=12)
-        return bool(clauses and self._cached_clause == clauses[0])
-
-    def consume_for_commit(self, text: str) -> list[bytes]:
-        clauses = split_clauses(text, min_chars=12)
-        if not clauses:
-            return []
-        frames: list[bytes] = []
-        start_idx = 0
-        if self._cached_clause == clauses[0]:
-            frames.extend(self._cached_frames)
-            self._cached_clause = None
-            self._cached_frames = []
-            start_idx = 1
-        for clause in clauses[start_idx:]:
-            pcm = self._synthesizer.synthesize_pcm(clause)
-            frames.extend(pcm_to_opus_frames(pcm))
-        return frames
-
-
 @dataclass
 class _ClauseSpan:
     text: str
@@ -82,7 +42,7 @@ class BareVoiceSession:
         synthesizer: Synthesizer,
         vad: VadDetector,
         turn_detector: TurnDetector,
-        on_user_utterance: Callable[[str], Awaitable[str]] | None = None,
+        on_user_utterance: Callable[[str], Awaitable[None]] | None = None,
         on_barge_in_cancel: Callable[[str], Awaitable[None]] | None = None,
         emit_fn: Callable[[voice_pb2.AudioDown], None] | None = None,
         sleep_fn: SleepFn = asyncio.sleep,
@@ -145,26 +105,37 @@ class BareVoiceSession:
         self._resume_event.set()
         self._ack_event.set()
 
-    async def _synth_clause_frames(
-        self,
-        idx: int,
-        clause: str,
-        speculation_gate: SpeculationGate | None,
-    ) -> list[bytes]:
-        if (
-            idx == 0
-            and speculation_gate is not None
-            and speculation_gate.has_presynthesized(clause)
-        ):
-            return speculation_gate.consume_for_commit(clause)
+    def reset_utterance(self) -> None:
+        """Clear any in-progress user utterance buffer when mic closes."""
+        self._utt_active = False
+        self._utt_pcm.clear()
+        self._utt_silence_ms = 0.0
+
+    async def _synth_clause_frames(self, clause: str) -> list[bytes]:
         pcm = await asyncio.to_thread(self._synthesizer.synthesize_pcm, clause)
         return pcm_to_opus_frames(pcm)
+
+    async def _pace_sleep(self, seconds: float) -> None:
+        async def _do_sleep() -> None:
+            await self._sleep(seconds)
+
+        sleep_task = asyncio.create_task(_do_sleep())
+        cancel_task = asyncio.create_task(self._cancel_event.wait())
+        done, pending = await asyncio.wait(
+            {sleep_task, cancel_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        for task in done:
+            await task
 
     async def play_text(
         self,
         text: str,
         emit: Callable[[voice_pb2.AudioDown], None],
-        speculation_gate: SpeculationGate | None = None,
     ) -> str:
         """Synthesize and pace 20 ms Opus frames for text, respecting credit & barge-in."""
         self.last_interrupted = False
@@ -193,12 +164,10 @@ class BareVoiceSession:
                     c_frames = await next_task
                     next_task = None
                 else:
-                    c_frames = await self._synth_clause_frames(idx, clause, speculation_gate)
+                    c_frames = await self._synth_clause_frames(clause)
 
                 if idx + 1 < len(clauses) and not self._cancel_event.is_set():
-                    next_task = asyncio.create_task(
-                        self._synth_clause_frames(idx + 1, clauses[idx + 1], speculation_gate)
-                    )
+                    next_task = asyncio.create_task(self._synth_clause_frames(clauses[idx + 1]))
 
                 if not c_frames:
                     continue
@@ -246,7 +215,7 @@ class BareVoiceSession:
                             opus_frame=frame,
                         )
                     )
-                    await self._sleep(0.02)
+                    await self._pace_sleep(0.02)
 
                 if self.last_interrupted:
                     break
@@ -362,9 +331,7 @@ class BareVoiceSession:
         if self._on_user_utterance is None:
             return
         with contextlib.suppress(asyncio.CancelledError):
-            reply = await self._on_user_utterance(user_text)
-            if reply.strip() and self._emit_fn is not None:
-                await self.play_text(reply, self._emit_fn)
+            await self._on_user_utterance(user_text)
 
     async def _commit_barge_in(self) -> None:
         played = self.played_text_for_ack()

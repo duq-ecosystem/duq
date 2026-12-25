@@ -285,13 +285,10 @@ func (a *Agent) Snapshot() *Snapshot {
 }
 
 // CommitTalk appends one atomic kind="talk" turn batch to the journal without touching pending approvals.
+// Empty userText or playedText (e.g. silent NO_REPLY or 0-ms barge-in) leaves zero journal events.
 func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error {
-	if strings.TrimSpace(playedText) == "" {
-		if interrupted {
-			playedText = "[interrupted]"
-		} else {
-			playedText = "[delegated to agent]"
-		}
+	if strings.TrimSpace(userText) == "" || strings.TrimSpace(playedText) == "" {
+		return nil
 	}
 	user := "owner"
 	if a.started != nil {

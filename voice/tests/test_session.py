@@ -3,23 +3,9 @@ from __future__ import annotations
 import asyncio
 
 from duq_voice.gen.duq.voice.v1 import voice_pb2
-from duq_voice.session import BareVoiceSession, SpeculationGate, WakeArbiter
+from duq_voice.session import BareVoiceSession, WakeArbiter
 from duq_voice.speech import encode_opus_frame
 from tests.conftest import FakeClock, FakeRecognizer, FakeSynthesizer, FakeTurnDetector, FakeVad
-
-
-async def test_speculation_gate_presynthesizes_first_clause_without_rerun() -> None:
-    syn = FakeSynthesizer(frames_per_call=5)
-    gate = SpeculationGate(synthesizer=syn)
-
-    await gate.on_partial_text("Хорошо, я уже проверяю.")
-    assert len(syn.calls) == 1
-    assert gate.has_presynthesized("Хорошо, я уже проверяю.")
-
-    frames = gate.consume_for_commit("Хорошо, я уже проверяю.")
-    assert len(frames) == 5
-    # Must NOT re-run Synthesizer on commit
-    assert len(syn.calls) == 1
 
 
 async def test_cough_100ms_does_not_abort_playback() -> None:
@@ -49,7 +35,10 @@ async def test_cough_100ms_does_not_abort_playback() -> None:
     play_task = asyncio.create_task(
         session.play_text("Длинная фраза для теста кашля.", down_events.append)
     )
-    await asyncio.sleep(0)
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
 
     # Inject 3 speech windows (96 ms) followed by silence (100 ms cough total)
     silence_frame = encode_opus_frame(b"\x00\x00" * 320)
@@ -73,13 +62,16 @@ async def test_cough_100ms_does_not_abort_playback() -> None:
         await clock.advance(32)
 
     # Advance clock so all 40 frames finish pacing
-    for _ in range(50):
+    for _ in range(100):
+        if play_task.done():
+            break
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="desk", epoch=1, seq=3, opus_frame=silence_frame, ack_down_seq=40
             )
         )
         await clock.advance(20)
+        await asyncio.sleep(0.001)
 
     await play_task
 
@@ -121,7 +113,10 @@ async def test_real_250ms_speech_triggers_barge_in_with_exact_played_text() -> N
     play_task = asyncio.create_task(
         session.play_text("Первая фраза. Вторая фраза.", down_events.append)
     )
-    await asyncio.sleep(0)
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
     await clock.advance(40)
 
     # Client acked seq inside first clause (e.g. seq=10 out of 20 frames in clause 1)
@@ -150,12 +145,18 @@ async def test_real_250ms_speech_triggers_barge_in_with_exact_played_text() -> N
     play_task2 = asyncio.create_task(
         session.play_text("Новая фраза для проверки.", down_events.append)
     )
-    await asyncio.sleep(0)
-    for _ in range(30):
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+    for _ in range(100):
+        if play_task2.done():
+            break
         await session.on_audio_up(
             voice_pb2.AudioUp(node="desk", epoch=2, seq=10, ack_down_seq=session.sent_seq)
         )
         await clock.advance(20)
+        await asyncio.sleep(0.001)
     await play_task2
     assert session.last_interrupted is False
 
@@ -215,8 +216,10 @@ async def test_barge_in_immediately_clears_playing_for_subsequent_audio_up() -> 
     play_task = asyncio.create_task(
         session.play_text("Длинная фраза для теста.", down_events.append)
     )
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
 
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
     for i in range(8):

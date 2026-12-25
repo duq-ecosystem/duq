@@ -13,6 +13,11 @@ func marker(line string, unfinished bool) bool {
 	return strings.EqualFold(line, silence) || unfinished && len(line) < len(silence) && strings.EqualFold(line, silence[:len(line)])
 }
 
+// Visible returns what the owner sees of a finished model answer and whether anything is spoken or shown.
+func Visible(answer string) (string, bool) {
+	return visible(answer, false)
+}
+
 // visible returns what the owner sees of the model's answer, finished or still being written, and whether there is
 // anything to see. It is the one place that decides it: every line that is the marker is left out, wherever it
 // stands, and the rest is seen without the white space around it; an answer without such a line is seen as the model

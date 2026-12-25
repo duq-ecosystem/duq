@@ -91,6 +91,7 @@ func TestClientStatusAndActivity(t *testing.T) {
 }
 
 // Pipeline: GetStatus reports live voice health and paired nodes
+// Pipeline: GetStatus expands voice nodes as node/<name> channels
 func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 	t.Parallel()
 	table, err := models.Load()
@@ -129,6 +130,15 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 	}
 	if !st.VoiceHealthy {
 		t.Fatal("VoiceHealthy = false, want true")
+	}
+	wantChannels := []string{"telegram", "node/laptop", "node/kitchen"}
+	if len(st.Channels) != len(wantChannels) {
+		t.Fatalf("Channels = %v, want %v", st.Channels, wantChannels)
+	}
+	for i, want := range wantChannels {
+		if st.Channels[i] != want {
+			t.Fatalf("Channels[%d] = %q, want %q", i, st.Channels[i], want)
+		}
 	}
 	wantNodes := []client.NodeStatus{
 		{Name: "laptop", Connected: true, Voice: true, Version: "0.5.0.2"},

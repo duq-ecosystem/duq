@@ -44,11 +44,26 @@ func (s clientStatus) Status(ctx context.Context) (client.SystemStatus, error) {
 		Engine:       current,
 		Engines:      names,
 		Models:       tiers,
-		Channels:     append([]string(nil), s.channels...),
+		Channels:     s.expandedChannels(nodeList),
 		VoiceEnabled: s.voiceEnabled,
 		VoiceHealthy: voiceHealthy,
 		Nodes:        nodeList,
 	}, nil
+}
+
+func (s clientStatus) expandedChannels(nodeList []client.NodeStatus) []string {
+	out := make([]string, 0, len(s.channels)+len(nodeList))
+	for _, ch := range s.channels {
+		if ch != "node" {
+			out = append(out, ch)
+		}
+	}
+	for _, n := range nodeList {
+		if n.Voice {
+			out = append(out, "node/"+n.Name)
+		}
+	}
+	return out
 }
 
 func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, error) {

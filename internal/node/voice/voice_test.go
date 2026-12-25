@@ -57,6 +57,18 @@ func (f *fakeOrtRunner) RunClassifiers([]float32) (float32, error) {
 
 func (f *fakeOrtRunner) Close() error { return nil }
 
+func voicedStepPCM(amp uint16) []byte {
+	buf := make([]byte, wakeStepBytes)
+	lo := byte(amp & 0xff)
+	hi := byte((amp >> 8) & 0xff)
+	for i := 0; i+1 < len(buf); i += 2 {
+		buf[i] = lo
+		buf[i+1] = hi
+	}
+	return buf
+}
+
+// Pipeline: WakeWord rejects score spike without speech energy evidence
 func TestWakeWordDetectsCooldownAndResetsWithoutBlindWindow(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
@@ -71,18 +83,33 @@ func TestWakeWordDetectsCooldownAndResetsWithoutBlindWindow(t *testing.T) {
 		}
 	})
 
-	// 1st step triggers after warmup=5 (initialized to 5, increments to 6).
-	if got := w.Feed(make([]byte, wakeStepBytes)); got < 0.8 {
-		t.Fatalf("first Feed() = %v, want >= 0.8", got)
+	// Silent/zero frames must never trigger even when classifier score is 0.9.
+	for range 6 {
+		if got := w.Feed(make([]byte, wakeStepBytes)); got != 0 {
+			t.Fatalf("silent Feed() = %v, want 0 without speech energy", got)
+		}
+	}
+
+	// 4 voiced steps supply speech evidence and trigger wake hit.
+	voiced := voicedStepPCM(500)
+	var hit float32
+	for range 4 {
+		hit = w.Feed(voiced)
+	}
+	if hit < 0.8 {
+		t.Fatalf("voiced Feed() = %v, want >= 0.8", hit)
 	}
 	// Cooldown suppresses immediate repeat.
-	if got := w.Feed(make([]byte, wakeStepBytes)); got != 0 {
+	if got := w.Feed(voiced); got != 0 {
 		t.Fatalf("cooldown Feed() = %v, want 0", got)
 	}
 	now = now.Add(2 * time.Second)
 	w.Reset()
-	if got := w.Feed(make([]byte, wakeStepBytes)); got < 0.8 {
-		t.Fatalf("post-Reset Feed() = %v, want >= 0.8", got)
+	for range 4 {
+		hit = w.Feed(voiced)
+	}
+	if hit < 0.8 {
+		t.Fatalf("post-Reset voiced Feed() = %v, want >= 0.8", hit)
 	}
 	if got := w.Feed(nil); got != 0 {
 		t.Fatalf("Feed(nil) = %v, want 0", got)

@@ -347,11 +347,11 @@ describe('Mini App', () => {
           engine: 'claude',
           engines: ['claude', 'native'],
           models: [{ level: 'default', model: 'claude-opus-4-6' }],
-          channels: ['telegram', 'node'],
+          channels: ['telegram', 'node/laptop'],
           voiceEnabled: true,
           voiceHealthy: true,
           nodes: [
-            { name: 'laptop', connected: true, voice: true, version: '0.5.0.2' },
+            { name: 'laptop', connected: true, voice: true, version: '76214bb3f8723255a7d7081f87169cc9065c55f4' },
             { name: 'server', connected: true, voice: false, version: '0.5.0.2' },
           ],
         }),
@@ -375,14 +375,14 @@ describe('Mini App', () => {
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
 
     fireEvent.click(getByText('Active brain'));
-    await waitFor(() => expect(getByText('telegram, node')).toBeTruthy());
+    await waitFor(() => expect(getByText('telegram, node/laptop')).toBeTruthy());
     expect(getByText('Nodes')).toBeTruthy();
     expect(getByText('laptop')).toBeTruthy();
     expect(getByText('server')).toBeTruthy();
-    expect(getByText('voice · v0.5.0.2')).toBeTruthy();
+    expect(getByText('voice · 76214bb3')).toBeTruthy();
     expect(getAllByText('online').length).toBe(2);
 
-    fireEvent.click(getByText('telegram, node'));
+    fireEvent.click(getByText('telegram, node/laptop'));
     window.location.hash = '#/';
     fireEvent(window, new HashChangeEvent('hashchange'));
     await waitFor(() => expect(getByText('See all ›')).toBeTruthy());
