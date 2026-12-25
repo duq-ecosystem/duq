@@ -22,24 +22,10 @@ func draftOf(m dialog.Message) channel.Draft {
 	return channel.Draft{Thinking: thinking.String(), Text: text}
 }
 
-// compactionDraftOf returns the compacting draft of the summarising call's message as it stands: its reasoning and
-// summary text so far, and no answer text.
+// compactionDraftOf returns the compacting draft of the summarising call's message as it stands: its summary text so
+// far, and no internal reasoning or answer text.
 func compactionDraftOf(m dialog.Message) channel.Draft {
-	var reasoning strings.Builder
-	for _, p := range m.Parts {
-		if p.Type == dialog.Reasoning {
-			reasoning.WriteString(p.Content)
-		}
-	}
-	thought := strings.TrimSpace(reasoning.String())
-	summary := strings.TrimSpace(m.Text())
-	progress := summary
-	if thought != "" && summary != "" {
-		progress = thought + "\n" + summary
-	} else if thought != "" {
-		progress = thought
-	}
-	return channel.Draft{Compacting: true, Thinking: progress}
+	return channel.Draft{Compacting: true, Thinking: strings.TrimSpace(m.Text())}
 }
 
 // drafter shows the draft of one turn while its model calls run. It is driven only by events: the start of the turn,

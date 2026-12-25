@@ -123,7 +123,7 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
-func TestPipelineTheCompactionDraftShowsTheZenStickerRotatingStatusAndSlidingLine(t *testing.T) {
+func TestPipelineTheCompactionDraftShowsTheZenStickerAndAppendsSummarySectionsWithoutRewriting(t *testing.T) {
 	t.Parallel()
 	sentMsg := sentMessages()
 	c, r := recording(t, func(method string) (int, string) {
@@ -133,7 +133,7 @@ func TestPipelineTheCompactionDraftShowsTheZenStickerRotatingStatusAndSlidingLin
 		return http.StatusOK, acknowledged
 	})
 
-	// 1. Initial compacting draft sends sendSticker once + initial zen header.
+	// 1. Initial compacting draft sends sendSticker once + calm fixed header once.
 	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true})
 	calls := r.Calls()
 	if len(calls) != 2 || calls[0].method != "sendSticker" || calls[1].method != "sendRichMessageDraft" {
@@ -145,34 +145,53 @@ func TestPipelineTheCompactionDraftShowsTheZenStickerRotatingStatusAndSlidingLin
 		fileInfo["filename"] != "compaction.tgs" || fileSize < 1000 {
 		t.Errorf("sendSticker body = %+v; want chat_id=42, disable_notification=true, compaction.tgs", calls[0].body)
 	}
-	if got := markdownOf(t, calls[1:])[0]; got != "<tg-thinking>✦ · · <b>Ухожу в утиный дзен…</b></tg-thinking>" {
+	if got := markdownOf(t, calls[1:])[0]; got != "**Сжимаю контекст…**" {
 		t.Errorf("initial compacting draft = %q", got)
 	}
 
-	// 2. Subsequent compacting drafts on the same draft ID do NOT re-send the sticker, rotate status phrases, and slide long lines!
-	part1 := "Обсудили архитектуру доски задач и интерактивный граф зависимостей на фронтенде "
-	part2 := "а затем проверили живую анимацию сжатия контекста на боевом сервере без таймеров"
-	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: strings.TrimSpace(part1)})
-	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: part1 + part2})
+	// 2. Stream EVERY byte prefix of a multi-section Markdown summary:
+	//    - No duplicate sendRichMessageDraft calls when the caption hasn't changed!
+	//    - Every emitted sendRichMessageDraft text is a 100% strict byte-for-byte prefix extension of the previous one!
+	summary := strings.Join([]string{
+		"**Текущее состояние Duq и подключённых MCP-серверов**",
+		"- Duq работает на версии **0.6.0.0**.",
+		"  - Вложенный подпункт с очень длинным описанием настроек, секретов и параметров окружения.",
+		"",
+		"**Obsidian-вольт владельца — структура и правила работы с очень длинным заголовком более семидесяти двух символов для проверки обрезки**",
+		"- Заметки ведутся через MCP `vault`.",
+		"",
+		"## Решения & выполненные действия <prod> `card_claim`",
+		"- Выкатили `duq-hub` и граф зависимостей.",
+	}, "\n") + "\n"
+	for end := 1; end <= len(summary); end++ {
+		if end < len(summary) && (summary[end]>>6) == 0b10 {
+			continue // skip mid-UTF-8 rune byte offsets
+		}
+		c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: summary[:end]})
+	}
 
 	calls = r.Calls()
-	if len(calls) != 4 || calls[2].method != "sendRichMessageDraft" || calls[3].method != "sendRichMessageDraft" {
-		t.Fatalf("streaming compacting Drafts made calls %+v; want 2 sendRichMessageDraft without extra sendSticker", calls)
+	// Expect exactly 1 sendSticker + 4 distinct sendRichMessageDraft calls (initial header + 3 appended sections)!
+	if len(calls) != 5 {
+		t.Fatalf("streaming %d bytes of summary made %d calls (%+v); want 5 (1 sticker + 4 deduplicated append-only drafts)", len(summary), len(calls), calls)
 	}
-	md1 := markdownOf(t, calls[2:3])[0]
-	md2 := markdownOf(t, calls[3:4])[0]
-	if !strings.Contains(md1, "<b>Отсеиваю лишний шум из памяти…</b><br><i>") {
-		t.Errorf("draft at ~79 runes = %q; want rotating stage 2 header", md1)
+	drafts := markdownOf(t, calls[1:])
+	for i := 1; i < len(drafts); i++ {
+		if !strings.HasPrefix(drafts[i], drafts[i-1]) || drafts[i] == drafts[i-1] {
+			t.Errorf("draft %d (%q) does not strictly extend draft %d (%q)", i, drafts[i], i-1, drafts[i-1])
+		}
 	}
-	if !strings.Contains(md2, "<b>Прессую историю в кристалл контекста…</b><br><i>…") ||
-		!strings.Contains(md2, "без таймеров</i></tg-thinking>") || md1 == md2 {
-		t.Errorf("draft at ~160 runes = %q; want rotating stage 4 header and sliding tail ending with latest words", md2)
+	lastDraft := drafts[len(drafts)-1]
+	if strings.Contains(lastDraft, "<tg-thinking>") ||
+		!strings.Contains(lastDraft, "  \n· _Текущее состояние Duq и подключённых MCP\\-серверов_  \n· _Obsidian\\-вольт владельца") ||
+		!strings.Contains(lastDraft, "…_  \n· _Решения &amp; выполненные действия &lt;prod\\> card\\_claim_") {
+		t.Errorf("final compacting draft = %q", lastDraft)
 	}
 
 	// 3. Non-compacting draft immediately deletes the sticker message once!
 	c.Draft(t.Context(), "42", 7, channel.Draft{})
 	calls = r.Calls()
-	if len(calls) != 6 || calls[4].method != "deleteMessage" || calls[4].body["message_id"] != float64(101) || calls[5].method != "sendMessageDraft" {
+	if len(calls) != 7 || calls[5].method != "deleteMessage" || calls[5].body["message_id"] != float64(101) || calls[6].method != "sendMessageDraft" {
 		t.Fatalf("transition out of compaction made calls %+v; want deleteMessage(101) then sendMessageDraft", calls)
 	}
 
@@ -190,11 +209,19 @@ func TestPipelineTheCompactionDraftShowsTheZenStickerRotatingStatusAndSlidingLin
 
 func TestCompactionStickerEdgeCasesAndMarkdownCleaning(t *testing.T) {
 	t.Parallel()
-	if got := richDraft(channel.Draft{Compacting: true, Thinking: " \n---\n```md\n### "}); got != "<tg-thinking>· ✦ · <b>Ухожу в утиный дзен…</b></tg-thinking>" {
+	if got := richDraft(channel.Draft{Compacting: true, Thinking: " \n---\n```md\n### \n"}); got != "**Сжимаю контекст…**" {
 		t.Errorf("fences and dividers produced %q; want header alone", got)
 	}
-	if got := richDraft(channel.Draft{Compacting: true, Thinking: "# Заголовок\n- [x] **Пункт** `card_claim` & a < b"}); !strings.Contains(got, "<br><i>Пункт card_claim &amp; a &lt; b</i></tg-thinking>") {
-		t.Errorf("cleaned markdown line = %q", got)
+	// Flat unindented list without blank lines emits first item, every 10th item, and caps at 6 milestones.
+	var flat strings.Builder
+	for i := range 70 {
+		flat.WriteString("- [x] **Пункт** `card_claim` ")
+		flat.WriteByte(byte('A' + (i % 26)))
+		flat.WriteByte('\n')
+	}
+	gotFlat := richDraft(channel.Draft{Compacting: true, Thinking: flat.String()})
+	if count := strings.Count(gotFlat, "  \n· _"); count != 6 {
+		t.Errorf("70-line flat list produced %d milestones (%q); want 6", count, gotFlat)
 	}
 
 	// Replacing a prior draft's sticker and recovering from a cancelled delete on Send.

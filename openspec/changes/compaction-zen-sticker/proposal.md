@@ -2,9 +2,10 @@
 
 ## Why
 
-During context compaction, two static Unicode emojis and a fixed header inside `<tg-thinking>` neither provide a real
-character animation during silent prompt prefill nor keep the caption alive when a summary paragraph grows past 140
-characters on a single line.
+During context compaction, mutating the `<tg-thinking>` prefix on every few runes (pulsing characters at index 0,
+rotating canned status phrases every two seconds, or shifting a sliding tail window on every token) causes Telegram
+clients (especially Telegram Web) to wipe the draft back to character 0 and replay their typewriter animation, producing
+continuous visual flicker.
 
 ## What Changes
 
@@ -15,25 +16,24 @@ characters on a single line.
   (`sendSticker` with `disable_notification: true`) for that turn's draft, and delete that sticker message
   (`deleteMessage`) as soon as compaction ends (`Draft` with `Compacting: false` at the start of the answer call, or
   before `Send` / `SendVoice` / `SendApproval` posts to the chat).
-- Make the `<tg-thinking>` draft caption underneath the sticker genuinely live:
-  - Line 1 pulses an orbital sparkle indicator (`✦ · ·`, `· ✦ ·`, `· · ✦`, advancing every 12 runes) and rotates
-    through living duck-zen status phrases every 36 runes (`Ухожу в утиный дзен…`, `Перебираю карточки прошлых ходов…`,
-    `Отсеиваю лишний шум из памяти…`, `Складываю важные факты по полочкам…`, `Прессую историю в кристалл контекста…`,
-    `Навожу порядок в чертогах разума…`).
-  - Line 2 (`<br><i>…</i>`) shows a sliding tail teleprompter window (latest 96 runes of the latest cleaned line,
-    snapped to a word boundary after `…`) so long single-line paragraphs keep moving on every streamed chunk instead of
-    freezing at the first 140 characters.
-- In `internal/agent`, accumulate reasoning + summary text monotonically in `compactionDraftOf` and emit an immediate
-  non-compacting draft (`endCompaction`) when `fit` finishes and `answer` begins so the sticker vanishes promptly even
-  before the answer's first token arrives or on a `NO_REPLY` turn.
+- Render a calm, strictly append-only, deduplicated Rich Markdown draft caption underneath the sticker (outside
+  `<tg-thinking>`, which Telegram Web collapses into a textless placeholder icon):
+  - Fixed header `**Сжимаю контекст…**` at byte 0 that never changes.
+  - As the model writes the summary (`m.Text()`), append completed section headings / paragraph leads as `  \n· _…_`
+    lines (up to 6 lines, each cleaned of Markdown markers, truncated once to 72 runes, and escaped via `channel.Plain`)
+    so every update is a strict byte-for-byte prefix extension of the previous one and zero characters are ever erased.
+  - Skip `sendRichMessageDraft` calls while the rendered compacting caption has not changed since the last successful
+    draft call for that `(chatID, draftID)`, avoiding redundant client DOM re-renders and rate-limit churn.
+- In `internal/agent`, pass only `m.Text()` (the summary in the conversation's language, not internal reasoning) in
+  `compactionDraftOf`, and emit an immediate non-compacting draft (`endCompaction`) when `fit` finishes and `answer`
+  begins so the sticker vanishes promptly.
 
 ## What Is Stored
 
-- Nothing in Postgres or the journal: the active sticker's `(draftID, messageID)` per chat lives only in process memory
-  while the compaction call runs and is deleted when compaction ends.
+- Nothing in Postgres or the journal: the active sticker's `(draftID, messageID, lastText)` per chat lives only in
+  process memory while the compaction call runs and is deleted when compaction ends.
 
 ## What Is Deliberately Absent
 
-- No timers, tickers, or polling loops (`A-18`): the 60-FPS character motion runs natively on the client via `.tgs`
-  Lottie, and caption updates follow real engine stream events.
+- No timers, tickers, or polling loops (`A-18`), and no artificial spinners or rotating canned phrases.
 - No external sticker pack or Telegram Premium dependency: `compaction.tgs` is self-contained in the binary.
