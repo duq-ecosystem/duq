@@ -102,13 +102,16 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `nodes` | Duq acts on machines where a node is installed: server, PC, phone | planned |
 | `device-actions` | Duq runs commands, reads the screen, sends and reads messages on a device | planned |
 | `browser` | Duq operates a browser: opens sites, reads and fills pages | planned |
+| `client-interface` | `ClientService` served directly over HTTPS (Let's Encrypt TLS-ALPN-01 for IP and domain origins) as the single authenticated interface for Duq clients | done |
+| `mini-app` | Telegram Mini App for managing connectors, keys, OAuth sign-in, tool states, engines, voice health, and paired nodes | done |
 | `clients` | Android app, web chat, iOS app | planned |
 
 ### Operation
 
 | ID | The user observes | Status |
 |---|---|---|
-| `journal-read` | Duq reads its own journal of past turns to see what happened and why | in-progress |
+| `journal-read` | Duq reads its own journal of past turns to see what happened and why | done |
+| `connector-hardening` | Connected servers survive outages, body/timeout bounds, and untrusted payloads without stalling Duq | done |
 | `telemetry` | The owner and Duq see what Duq does and where it fails | planned |
 | `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | planned |
 | `engine-levels` | Nothing changes in the chat; the core and `duq engine` run `default`, `cheap`, and `strong` of the active engine concurrently behind the `engine` port | done |
