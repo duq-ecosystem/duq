@@ -229,7 +229,7 @@ func TestTheClientKeepsTheContractOfTheServers(t *testing.T) {
 		case s.Failure.Cause != nil:
 			handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) })
 		default:
-			server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+			server := sdk.NewServer(&sdk.Implementation{Name: s.Name, Title: s.Title, Version: "1.0.0"}, nil)
 			for _, tool := range listed {
 				server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: s.Result.Content}}, IsError: s.Result.IsError}, nil

@@ -55,6 +55,12 @@ type Resources interface {
 	Updated() <-chan string
 }
 
+// Introduced is an optional capability of a Session whose server says who it is.
+type Introduced interface {
+	// Introduction returns the name the server gives itself, and its title, which is the name when it gives none.
+	Introduction() (name, title string)
+}
+
 // Resource is a resource as an MCP server lists it.
 type Resource struct {
 	URI         string

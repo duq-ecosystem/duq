@@ -419,6 +419,9 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	if told != nil || err != nil {
 		return connectors.Outcome{Connector: c}, told, err
 	}
+	if c, err = m.introduced(ctx, c); err != nil {
+		return connectors.Outcome{}, nil, err
+	}
 	if err := m.decisions.SetConnected(ctx, c); err != nil {
 		return connectors.Outcome{}, nil, err
 	}

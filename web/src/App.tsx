@@ -392,6 +392,7 @@ export function App({ transport }: { transport: Transport }) {
               client={client}
               name={route.name}
               onTitle={(title) => setConnectorTitle(route.name, title)}
+              onRenamed={(name) => replaceTop({ kind: 'connector', name })}
               onRemoved={() => pop()}
             />
           )}
@@ -1496,11 +1497,13 @@ function ConnectorScreen({
   client,
   name,
   onTitle,
+  onRenamed,
   onRemoved,
 }: {
   client: Client;
   name: string;
   onTitle: (title: string) => void;
+  onRenamed: (name: string) => void;
   onRemoved: () => void;
 }) {
   const [connector, setConnector] = useState<Connector | null>(null);
@@ -1512,8 +1515,12 @@ function ConnectorScreen({
     client
       .listConnectors({})
       .then((res) => {
-        const found = res.connectors.find((c) => c.name === name) ?? null;
+        // A server connected by its address takes the name it gives itself: it is found by that address then.
+        const place = connector?.place;
+        const found =
+          res.connectors.find((c) => c.name === name) ?? res.connectors.find((c) => place && c.place === place) ?? null;
         setConnector(found);
+        if (found && found.name !== name) onRenamed(found.name);
         if (found?.title) onTitle(found.title);
       })
       .catch(showError);
