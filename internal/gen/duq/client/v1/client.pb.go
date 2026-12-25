@@ -1237,6 +1237,8 @@ type GetStatusResponse struct {
 	Models        []*ModelTier           `protobuf:"bytes,4,rep,name=models,proto3" json:"models,omitempty"`
 	Channels      []string               `protobuf:"bytes,5,rep,name=channels,proto3" json:"channels,omitempty"`
 	VoiceEnabled  bool                   `protobuf:"varint,6,opt,name=voice_enabled,json=voiceEnabled,proto3" json:"voice_enabled,omitempty"`
+	VoiceHealthy  bool                   `protobuf:"varint,7,opt,name=voice_healthy,json=voiceHealthy,proto3" json:"voice_healthy,omitempty"`
+	Nodes         []*NodeStatus          `protobuf:"bytes,8,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1313,6 +1315,88 @@ func (x *GetStatusResponse) GetVoiceEnabled() bool {
 	return false
 }
 
+func (x *GetStatusResponse) GetVoiceHealthy() bool {
+	if x != nil {
+		return x.VoiceHealthy
+	}
+	return false
+}
+
+func (x *GetStatusResponse) GetNodes() []*NodeStatus {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+type NodeStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Connected     bool                   `protobuf:"varint,2,opt,name=connected,proto3" json:"connected,omitempty"`
+	Voice         bool                   `protobuf:"varint,3,opt,name=voice,proto3" json:"voice,omitempty"`
+	Version       string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeStatus) Reset() {
+	*x = NodeStatus{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeStatus) ProtoMessage() {}
+
+func (x *NodeStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeStatus.ProtoReflect.Descriptor instead.
+func (*NodeStatus) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *NodeStatus) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NodeStatus) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
+}
+
+func (x *NodeStatus) GetVoice() bool {
+	if x != nil {
+		return x.Voice
+	}
+	return false
+}
+
+func (x *NodeStatus) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
 type ModelTier struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Level         string                 `protobuf:"bytes,1,opt,name=level,proto3" json:"level,omitempty"`
@@ -1323,7 +1407,7 @@ type ModelTier struct {
 
 func (x *ModelTier) Reset() {
 	*x = ModelTier{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[25]
+	mi := &file_duq_client_v1_client_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1335,7 +1419,7 @@ func (x *ModelTier) String() string {
 func (*ModelTier) ProtoMessage() {}
 
 func (x *ModelTier) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[25]
+	mi := &file_duq_client_v1_client_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1348,7 +1432,7 @@ func (x *ModelTier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelTier.ProtoReflect.Descriptor instead.
 func (*ModelTier) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{25}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ModelTier) GetLevel() string {
@@ -1374,7 +1458,7 @@ type ListActivityRequest struct {
 
 func (x *ListActivityRequest) Reset() {
 	*x = ListActivityRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[26]
+	mi := &file_duq_client_v1_client_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1386,7 +1470,7 @@ func (x *ListActivityRequest) String() string {
 func (*ListActivityRequest) ProtoMessage() {}
 
 func (x *ListActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[26]
+	mi := &file_duq_client_v1_client_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1399,7 +1483,7 @@ func (x *ListActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivityRequest.ProtoReflect.Descriptor instead.
 func (*ListActivityRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{26}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListActivityRequest) GetLimit() int32 {
@@ -1418,7 +1502,7 @@ type ListActivityResponse struct {
 
 func (x *ListActivityResponse) Reset() {
 	*x = ListActivityResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[27]
+	mi := &file_duq_client_v1_client_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1430,7 +1514,7 @@ func (x *ListActivityResponse) String() string {
 func (*ListActivityResponse) ProtoMessage() {}
 
 func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[27]
+	mi := &file_duq_client_v1_client_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1443,7 +1527,7 @@ func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivityResponse.ProtoReflect.Descriptor instead.
 func (*ListActivityResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{27}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListActivityResponse) GetItems() []*ActivityItem {
@@ -1468,7 +1552,7 @@ type ActivityItem struct {
 
 func (x *ActivityItem) Reset() {
 	*x = ActivityItem{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[28]
+	mi := &file_duq_client_v1_client_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1480,7 +1564,7 @@ func (x *ActivityItem) String() string {
 func (*ActivityItem) ProtoMessage() {}
 
 func (x *ActivityItem) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[28]
+	mi := &file_duq_client_v1_client_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1493,7 +1577,7 @@ func (x *ActivityItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityItem.ProtoReflect.Descriptor instead.
 func (*ActivityItem) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{28}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ActivityItem) GetTurn() int64 {
@@ -1618,14 +1702,22 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x13SwitchEngineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x16\n" +
 	"\x14SwitchEngineResponse\"\x12\n" +
-	"\x10GetStatusRequest\"\xd2\x01\n" +
+	"\x10GetStatusRequest\"\xa8\x02\n" +
 	"\x11GetStatusResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
 	"\x06engine\x18\x02 \x01(\tR\x06engine\x12\x18\n" +
 	"\aengines\x18\x03 \x03(\tR\aengines\x120\n" +
 	"\x06models\x18\x04 \x03(\v2\x18.duq.client.v1.ModelTierR\x06models\x12\x1a\n" +
 	"\bchannels\x18\x05 \x03(\tR\bchannels\x12#\n" +
-	"\rvoice_enabled\x18\x06 \x01(\bR\fvoiceEnabled\"7\n" +
+	"\rvoice_enabled\x18\x06 \x01(\bR\fvoiceEnabled\x12#\n" +
+	"\rvoice_healthy\x18\a \x01(\bR\fvoiceHealthy\x12/\n" +
+	"\x05nodes\x18\b \x03(\v2\x19.duq.client.v1.NodeStatusR\x05nodes\"n\n" +
+	"\n" +
+	"NodeStatus\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\tconnected\x18\x02 \x01(\bR\tconnected\x12\x14\n" +
+	"\x05voice\x18\x03 \x01(\bR\x05voice\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\"7\n" +
 	"\tModelTier\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\"+\n" +
@@ -1666,7 +1758,7 @@ func file_duq_client_v1_client_proto_rawDescGZIP() []byte {
 	return file_duq_client_v1_client_proto_rawDescData
 }
 
-var file_duq_client_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_duq_client_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_duq_client_v1_client_proto_goTypes = []any{
 	(*ListConnectorsRequest)(nil),    // 0: duq.client.v1.ListConnectorsRequest
 	(*ListConnectorsResponse)(nil),   // 1: duq.client.v1.ListConnectorsResponse
@@ -1693,10 +1785,11 @@ var file_duq_client_v1_client_proto_goTypes = []any{
 	(*SwitchEngineResponse)(nil),     // 22: duq.client.v1.SwitchEngineResponse
 	(*GetStatusRequest)(nil),         // 23: duq.client.v1.GetStatusRequest
 	(*GetStatusResponse)(nil),        // 24: duq.client.v1.GetStatusResponse
-	(*ModelTier)(nil),                // 25: duq.client.v1.ModelTier
-	(*ListActivityRequest)(nil),      // 26: duq.client.v1.ListActivityRequest
-	(*ListActivityResponse)(nil),     // 27: duq.client.v1.ListActivityResponse
-	(*ActivityItem)(nil),             // 28: duq.client.v1.ActivityItem
+	(*NodeStatus)(nil),               // 25: duq.client.v1.NodeStatus
+	(*ModelTier)(nil),                // 26: duq.client.v1.ModelTier
+	(*ListActivityRequest)(nil),      // 27: duq.client.v1.ListActivityRequest
+	(*ListActivityResponse)(nil),     // 28: duq.client.v1.ListActivityResponse
+	(*ActivityItem)(nil),             // 29: duq.client.v1.ActivityItem
 }
 var file_duq_client_v1_client_proto_depIdxs = []int32{
 	2,  // 0: duq.client.v1.ListConnectorsResponse.connectors:type_name -> duq.client.v1.Connector
@@ -1709,35 +1802,36 @@ var file_duq_client_v1_client_proto_depIdxs = []int32{
 	2,  // 7: duq.client.v1.SetToolsResponse.connector:type_name -> duq.client.v1.Connector
 	12, // 8: duq.client.v1.RefreshConnectorResponse.outcome:type_name -> duq.client.v1.Outcome
 	2,  // 9: duq.client.v1.RemoveConnectorResponse.connector:type_name -> duq.client.v1.Connector
-	25, // 10: duq.client.v1.GetStatusResponse.models:type_name -> duq.client.v1.ModelTier
-	28, // 11: duq.client.v1.ListActivityResponse.items:type_name -> duq.client.v1.ActivityItem
-	0,  // 12: duq.client.v1.ClientService.ListConnectors:input_type -> duq.client.v1.ListConnectorsRequest
-	5,  // 13: duq.client.v1.ClientService.SearchConnectors:input_type -> duq.client.v1.SearchConnectorsRequest
-	8,  // 14: duq.client.v1.ClientService.Connect:input_type -> duq.client.v1.ConnectRequest
-	10, // 15: duq.client.v1.ClientService.GiveKey:input_type -> duq.client.v1.GiveKeyRequest
-	13, // 16: duq.client.v1.ClientService.SetTools:input_type -> duq.client.v1.SetToolsRequest
-	15, // 17: duq.client.v1.ClientService.RefreshConnector:input_type -> duq.client.v1.RefreshConnectorRequest
-	17, // 18: duq.client.v1.ClientService.RemoveConnector:input_type -> duq.client.v1.RemoveConnectorRequest
-	19, // 19: duq.client.v1.ClientService.GetEngine:input_type -> duq.client.v1.GetEngineRequest
-	21, // 20: duq.client.v1.ClientService.SwitchEngine:input_type -> duq.client.v1.SwitchEngineRequest
-	23, // 21: duq.client.v1.ClientService.GetStatus:input_type -> duq.client.v1.GetStatusRequest
-	26, // 22: duq.client.v1.ClientService.ListActivity:input_type -> duq.client.v1.ListActivityRequest
-	1,  // 23: duq.client.v1.ClientService.ListConnectors:output_type -> duq.client.v1.ListConnectorsResponse
-	6,  // 24: duq.client.v1.ClientService.SearchConnectors:output_type -> duq.client.v1.SearchConnectorsResponse
-	9,  // 25: duq.client.v1.ClientService.Connect:output_type -> duq.client.v1.ConnectResponse
-	11, // 26: duq.client.v1.ClientService.GiveKey:output_type -> duq.client.v1.GiveKeyResponse
-	14, // 27: duq.client.v1.ClientService.SetTools:output_type -> duq.client.v1.SetToolsResponse
-	16, // 28: duq.client.v1.ClientService.RefreshConnector:output_type -> duq.client.v1.RefreshConnectorResponse
-	18, // 29: duq.client.v1.ClientService.RemoveConnector:output_type -> duq.client.v1.RemoveConnectorResponse
-	20, // 30: duq.client.v1.ClientService.GetEngine:output_type -> duq.client.v1.GetEngineResponse
-	22, // 31: duq.client.v1.ClientService.SwitchEngine:output_type -> duq.client.v1.SwitchEngineResponse
-	24, // 32: duq.client.v1.ClientService.GetStatus:output_type -> duq.client.v1.GetStatusResponse
-	27, // 33: duq.client.v1.ClientService.ListActivity:output_type -> duq.client.v1.ListActivityResponse
-	23, // [23:34] is the sub-list for method output_type
-	12, // [12:23] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	26, // 10: duq.client.v1.GetStatusResponse.models:type_name -> duq.client.v1.ModelTier
+	25, // 11: duq.client.v1.GetStatusResponse.nodes:type_name -> duq.client.v1.NodeStatus
+	29, // 12: duq.client.v1.ListActivityResponse.items:type_name -> duq.client.v1.ActivityItem
+	0,  // 13: duq.client.v1.ClientService.ListConnectors:input_type -> duq.client.v1.ListConnectorsRequest
+	5,  // 14: duq.client.v1.ClientService.SearchConnectors:input_type -> duq.client.v1.SearchConnectorsRequest
+	8,  // 15: duq.client.v1.ClientService.Connect:input_type -> duq.client.v1.ConnectRequest
+	10, // 16: duq.client.v1.ClientService.GiveKey:input_type -> duq.client.v1.GiveKeyRequest
+	13, // 17: duq.client.v1.ClientService.SetTools:input_type -> duq.client.v1.SetToolsRequest
+	15, // 18: duq.client.v1.ClientService.RefreshConnector:input_type -> duq.client.v1.RefreshConnectorRequest
+	17, // 19: duq.client.v1.ClientService.RemoveConnector:input_type -> duq.client.v1.RemoveConnectorRequest
+	19, // 20: duq.client.v1.ClientService.GetEngine:input_type -> duq.client.v1.GetEngineRequest
+	21, // 21: duq.client.v1.ClientService.SwitchEngine:input_type -> duq.client.v1.SwitchEngineRequest
+	23, // 22: duq.client.v1.ClientService.GetStatus:input_type -> duq.client.v1.GetStatusRequest
+	27, // 23: duq.client.v1.ClientService.ListActivity:input_type -> duq.client.v1.ListActivityRequest
+	1,  // 24: duq.client.v1.ClientService.ListConnectors:output_type -> duq.client.v1.ListConnectorsResponse
+	6,  // 25: duq.client.v1.ClientService.SearchConnectors:output_type -> duq.client.v1.SearchConnectorsResponse
+	9,  // 26: duq.client.v1.ClientService.Connect:output_type -> duq.client.v1.ConnectResponse
+	11, // 27: duq.client.v1.ClientService.GiveKey:output_type -> duq.client.v1.GiveKeyResponse
+	14, // 28: duq.client.v1.ClientService.SetTools:output_type -> duq.client.v1.SetToolsResponse
+	16, // 29: duq.client.v1.ClientService.RefreshConnector:output_type -> duq.client.v1.RefreshConnectorResponse
+	18, // 30: duq.client.v1.ClientService.RemoveConnector:output_type -> duq.client.v1.RemoveConnectorResponse
+	20, // 31: duq.client.v1.ClientService.GetEngine:output_type -> duq.client.v1.GetEngineResponse
+	22, // 32: duq.client.v1.ClientService.SwitchEngine:output_type -> duq.client.v1.SwitchEngineResponse
+	24, // 33: duq.client.v1.ClientService.GetStatus:output_type -> duq.client.v1.GetStatusResponse
+	28, // 34: duq.client.v1.ClientService.ListActivity:output_type -> duq.client.v1.ListActivityResponse
+	24, // [24:35] is the sub-list for method output_type
+	13, // [13:24] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_duq_client_v1_client_proto_init() }
@@ -1751,7 +1845,7 @@ func file_duq_client_v1_client_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_client_v1_client_proto_rawDesc), len(file_duq_client_v1_client_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

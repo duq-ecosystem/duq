@@ -6,10 +6,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
+
+type stubNodesStore struct {
+	records []nodes.Record
+	err     error
+}
+
+func (s stubNodesStore) Upsert(context.Context, nodes.Record) error         { return nil }
+func (s stubNodesStore) Touch(context.Context, nodes.Name, time.Time) error { return nil }
+func (s stubNodesStore) List(context.Context) ([]nodes.Record, error)       { return s.records, s.err }
 
 type stubRecords struct {
 	turns []journal.Turn
@@ -76,5 +87,70 @@ func TestClientStatusAndActivity(t *testing.T) {
 	empty, err := nilRecords.Activity(t.Context(), 10)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("nil records Activity = (%+v, %v)", empty, err)
+	}
+}
+
+// Pipeline: GetStatus reports live voice health and paired nodes
+func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
+	t.Parallel()
+	table, err := models.Load()
+	if err != nil {
+		t.Fatalf("models.Load: %v", err)
+	}
+	engines := enginecommand.NewEngines("native", []string{"native"}, nil)
+	healthy := true
+	mustName := func(raw string) nodes.Name {
+		n, parseErr := nodes.ParseName(raw)
+		if parseErr != nil {
+			t.Fatalf("ParseName(%q): %v", raw, parseErr)
+		}
+		return n
+	}
+	cs := clientStatus{
+		version:      "0.5.0.2",
+		engines:      engines,
+		table:        table,
+		channels:     []string{"telegram", "node"},
+		voiceEnabled: true,
+		voiceHealth:  func(context.Context) bool { return healthy },
+		nodesStore: stubNodesStore{records: []nodes.Record{
+			{Name: mustName("server"), Version: "0.5.0.2"},
+			{Name: mustName("kitchen"), AudioIn: true, AudioOut: true, Version: "0.5.0.1"},
+			{Name: mustName("laptop"), AudioIn: true, AudioOut: true, Version: "0.5.0.2"},
+		}},
+		connected: func() map[string]bool {
+			return map[string]bool{"laptop": true, "server": true, "ephemeral": true}
+		},
+	}
+
+	st, err := cs.Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if !st.VoiceHealthy {
+		t.Fatal("VoiceHealthy = false, want true")
+	}
+	wantNodes := []client.NodeStatus{
+		{Name: "laptop", Connected: true, Voice: true, Version: "0.5.0.2"},
+		{Name: "ephemeral", Connected: true, Voice: false},
+		{Name: "server", Connected: true, Voice: false, Version: "0.5.0.2"},
+		{Name: "kitchen", Connected: false, Voice: true, Version: "0.5.0.1"},
+	}
+	if len(st.Nodes) != len(wantNodes) {
+		t.Fatalf("Nodes = %+v, want %+v", st.Nodes, wantNodes)
+	}
+	for i, want := range wantNodes {
+		if st.Nodes[i] != want {
+			t.Fatalf("Nodes[%d] = %+v, want %+v", i, st.Nodes[i], want)
+		}
+	}
+
+	healthy = false
+	stDown, err := cs.Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status(down): %v", err)
+	}
+	if stDown.VoiceHealthy {
+		t.Fatal("VoiceHealthy = true when probe returns false, want false")
 	}
 }

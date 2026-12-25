@@ -80,6 +80,18 @@ func (l *Link) Service() (*grpc.ServiceDesc, any) {
 	return &tunnelpb.TunnelService_ServiceDesc, l.tunnels.Service()
 }
 
+// Connected returns a snapshot map of node names that currently have an open reverse tunnel.
+func (l *Link) Connected() map[string]bool {
+	tunnels := l.tunnels.AllReverseTunnels()
+	out := make(map[string]bool, len(tunnels))
+	for _, ch := range tunnels {
+		if name := value(ch.Context(), tunnel.NameHeader); name != "" {
+			out[name] = true
+		}
+	}
+	return out
+}
+
 // accept closes every other tunnel of the name of ch the handler holds, and tells the node it is accepted; the
 // failure of a node at that call is logged, as the library gives the hook nobody to return it to, and its tunnel is
 // closed.

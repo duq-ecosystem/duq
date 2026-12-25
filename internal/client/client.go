@@ -40,6 +40,14 @@ type ModelTier struct {
 	Model string
 }
 
+// NodeStatus describes one paired or connected node and its voice capability.
+type NodeStatus struct {
+	Name      string
+	Connected bool
+	Voice     bool
+	Version   string
+}
+
 // SystemStatus holds a read-only snapshot of Duq's active configuration and channels.
 type SystemStatus struct {
 	Version      string
@@ -48,6 +56,8 @@ type SystemStatus struct {
 	Models       []ModelTier
 	Channels     []string
 	VoiceEnabled bool
+	VoiceHealthy bool
+	Nodes        []NodeStatus
 }
 
 // ActivityItem is a concise summary of one recorded turn in Duq's journal.
@@ -182,6 +192,15 @@ func (s *service) GetStatus(ctx context.Context, _ *connect.Request[clientv1.Get
 	for _, m := range st.Models {
 		modelsOut = append(modelsOut, &clientv1.ModelTier{Level: m.Level, Model: m.Model})
 	}
+	nodesOut := make([]*clientv1.NodeStatus, 0, len(st.Nodes))
+	for _, n := range st.Nodes {
+		nodesOut = append(nodesOut, &clientv1.NodeStatus{
+			Name:      n.Name,
+			Connected: n.Connected,
+			Voice:     n.Voice,
+			Version:   n.Version,
+		})
+	}
 	return connect.NewResponse(&clientv1.GetStatusResponse{
 		Version:      st.Version,
 		Engine:       st.Engine,
@@ -189,6 +208,8 @@ func (s *service) GetStatus(ctx context.Context, _ *connect.Request[clientv1.Get
 		Models:       modelsOut,
 		Channels:     st.Channels,
 		VoiceEnabled: st.VoiceEnabled,
+		VoiceHealthy: st.VoiceHealthy,
+		Nodes:        nodesOut,
 	}), nil
 }
 

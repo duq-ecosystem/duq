@@ -479,6 +479,11 @@ func (stubStatus) Status(context.Context) (client.SystemStatus, error) {
 		Models:       []client.ModelTier{{Level: "default", Model: "deepseek-chat"}},
 		Channels:     []string{"telegram"},
 		VoiceEnabled: true,
+		VoiceHealthy: true,
+		Nodes: []client.NodeStatus{
+			{Name: "laptop", Connected: true, Voice: true, Version: "0.3.7.0"},
+			{Name: "server", Connected: true, Voice: false, Version: "0.3.7.0"},
+		},
 	}, nil
 }
 
@@ -507,7 +512,7 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	st, err := f.client.GetStatus(t.Context(), connect.NewRequest(&clientv1.GetStatusRequest{}))
-	if err != nil || st.Msg.GetVersion() != "0.3.7.0" || !st.Msg.GetVoiceEnabled() || len(st.Msg.GetModels()) != 1 {
+	if err != nil || st.Msg.GetVersion() != "0.3.7.0" || !st.Msg.GetVoiceEnabled() || !st.Msg.GetVoiceHealthy() || len(st.Msg.GetModels()) != 1 || len(st.Msg.GetNodes()) != 2 {
 		t.Fatalf("GetStatus = (%+v, %v)", st, err)
 	}
 	act, err := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: 0}))

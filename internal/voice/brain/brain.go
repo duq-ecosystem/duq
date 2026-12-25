@@ -263,6 +263,13 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent) {
 	if node == "" {
 		node = pt.node
 	}
+	userText := pt.userText
+	if userText == "" {
+		userText = ev.GetUserText()
+	}
+	if strings.TrimSpace(userText) == "" {
+		return
+	}
 	playedText := ev.GetPlayedText()
 	if playedText == "" && !ev.GetInterrupted() {
 		playedText = pt.fullText
@@ -272,7 +279,7 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent) {
 		turnID = strconv.FormatUint(b.seq.Add(1), 10)
 	}
 	origin := fmt.Sprintf("voice:%s-%s", b.bootID, turnID)
-	if err := b.cfg.CommitTalk(ctx, origin, node, pt.userText, playedText, ev.GetInterrupted(), pt.usage); err != nil && b.cfg.Log != nil {
+	if err := b.cfg.CommitTalk(ctx, origin, node, userText, playedText, ev.GetInterrupted(), pt.usage); err != nil && b.cfg.Log != nil {
 		b.cfg.Log.Warn("voice brain commit talk failed", "node", node, "turn_id", turnID, "error", err)
 	}
 }

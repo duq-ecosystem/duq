@@ -264,8 +264,14 @@ func TestBrainCanceledSpeculationLeavesZeroCommitsAndReconnects(t *testing.T) {
 		t.Fatal("expected new stream after reconnect")
 	}
 
+	// Orphan playback_finished without user text is ignored cleanly.
+	s2.events <- &voicev1.BrainEvent{TurnId: "orphan", Node: "laptop", PlaybackFinished: true, PlayedText: "ignored"}
+
 	cancel()
 	if err := <-runDone; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run err = %v", err)
+	}
+	if commits.Load() != 0 {
+		t.Fatalf("commits after orphan playback = %d, want 0", commits.Load())
 	}
 }

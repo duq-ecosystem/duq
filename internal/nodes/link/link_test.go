@@ -330,3 +330,31 @@ func TestLinkStreamUpstreamHalfCloseDrainsDownstream(t *testing.T) {
 		t.Fatalf("OpusFrame = %q, want drained", down.GetOpusFrame())
 	}
 }
+
+func TestLinkConnectedTracksReverseTunnels(t *testing.T) {
+	t.Parallel()
+	closed := make(chan struct{}, 1)
+	c := newCore(t, func(grpctunnel.TunnelChannel) {
+		select {
+		case closed <- struct{}{}:
+		default:
+		}
+	})
+	if got := c.link.Connected(); len(got) != 0 {
+		t.Fatalf("initial Connected() = %v, want empty", got)
+	}
+	n := newNode("R1")
+	sess := c.open(t, "alpha", alphaKey, n)
+	<-n.accepted
+	if got := c.link.Connected(); !got["alpha"] || len(got) != 1 {
+		t.Fatalf("Connected() while open = %v, want {alpha: true}", got)
+	}
+	sess.close()
+	if err := <-sess.ended; err != nil && !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
+		t.Fatalf("ended = %v", err)
+	}
+	<-closed
+	if got := c.link.Connected(); len(got) != 0 {
+		t.Fatalf("Connected() after close = %v, want empty", got)
+	}
+}
