@@ -263,7 +263,7 @@ func TestPipelineAChannelWithoutDraftsGetsTheAnswerAlone(t *testing.T) {
 	})
 }
 
-// Pipeline: A compacting turn clears compaction as soon as the summarising call ends.
+// Pipeline: A compacting turn streams summary progress and clears compaction when summarising ends.
 func TestPipelineACompactingTurnShowsTheCompactionBeforeAndDuringTheSummarisingCall(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

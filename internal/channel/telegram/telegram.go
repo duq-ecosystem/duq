@@ -26,13 +26,13 @@ func refused(err error) error {
 
 // Channel talks to the Telegram Bot API as one bot.
 type Channel struct {
-	vars      variables
-	bot       *telego.Bot
-	transport http.RoundTripper
-	log       *slog.Logger
-	pace      *pace
-	stickers  *compactionStickers
-	recovered chan struct{}
+	vars       variables
+	bot        *telego.Bot
+	transport  http.RoundTripper
+	log        *slog.Logger
+	pace       *pace
+	compacting *compactionDrafts
+	recovered  chan struct{}
 }
 
 // newChannel returns the channel of the bot of token configured by vars, its calls going through transport.
@@ -47,7 +47,7 @@ func newChannel(vars variables, token string, transport http.RoundTripper, log *
 	}
 	return &Channel{
 		vars: vars, bot: bot, transport: transport, log: log,
-		pace: newPace(limits), stickers: newCompactionStickers(), recovered: make(chan struct{}, 1),
+		pace: newPace(limits), compacting: newCompactionDrafts(), recovered: make(chan struct{}, 1),
 	}, nil
 }
 

@@ -123,41 +123,42 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
-func TestPipelineTheCompactionDraftShowsTheZenStickerAndAppendsSummarySectionsWithoutRewriting(t *testing.T) {
+func TestPipelineTheCompactionDraftUsesNativeTgThinkingWithAIActionsEmojiAndPlainEscapedSectionText(t *testing.T) {
 	t.Parallel()
 	sentMsg := sentMessages()
 	c, r := recording(t, func(method string) (int, string) {
-		if method == "sendSticker" || method == "sendRichMessage" {
+		if method == "sendRichMessage" {
 			return sentMsg(method)
 		}
 		return http.StatusOK, acknowledged
 	})
 
-	// 1. Initial compacting draft sends sendSticker once + calm fixed header once.
+	// 1. Initial compacting draft sends one compact <tg-thinking> with AIActions <tg-emoji> and plain text (no sticker!).
 	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true})
 	calls := r.Calls()
-	if len(calls) != 2 || calls[0].method != "sendSticker" || calls[1].method != "sendRichMessageDraft" {
-		t.Fatalf("first compacting Draft made calls %+v; want sendSticker then sendRichMessageDraft", calls)
+	if len(calls) != 1 || calls[0].method != "sendRichMessageDraft" {
+		t.Fatalf("first compacting Draft made calls %+v; want one sendRichMessageDraft and no sendSticker", calls)
 	}
-	fileInfo, okInfo := calls[0].body["sticker"].(map[string]any)
-	fileSize, okSize := fileInfo["size"].(float64)
-	if !okInfo || !okSize || calls[0].body["chat_id"] != "42" || calls[0].body["disable_notification"] != "true" ||
-		fileInfo["filename"] != "compaction.tgs" || fileSize < 1000 {
-		t.Errorf("sendSticker body = %+v; want chat_id=42, disable_notification=true, compaction.tgs", calls[0].body)
-	}
-	if got := markdownOf(t, calls[1:])[0]; got != "**Сжимаю контекст…**" {
-		t.Errorf("initial compacting draft = %q", got)
+	const icon = `<tg-emoji emoji-id="5573333417954639880">✨</tg-emoji>`
+	if got, want := markdownOf(t, calls)[0], "<tg-thinking>"+icon+" Сжимаю контекст…</tg-thinking>"; got != want {
+		t.Errorf("initial compacting draft = %q; want %q", got, want)
 	}
 
-	// 2. Stream EVERY byte prefix of a multi-section Markdown summary:
-	//    - No duplicate sendRichMessageDraft calls when the caption hasn't changed!
-	//    - Every emitted sendRichMessageDraft text is a 100% strict byte-for-byte prefix extension of the previous one!
+	// 2. Fences/dividers alone do not emit a section or resend an unchanged draft.
+	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: " \n---\n```md\n### \n"})
+	if len(r.Calls()) != 1 {
+		t.Fatalf("fences and dividers made extra calls %+v; want unchanged draft skipped", r.Calls())
+	}
+
+	// 3. Stream EVERY byte prefix of a multi-section Markdown summary:
+	//    - No duplicate sendRichMessageDraft calls when the active section hasn't changed!
+	//    - Zero <b>, <i>, or <br> tags inside <tg-thinking> so Chromium -webkit-background-clip: text shimmers visibly!
 	summary := strings.Join([]string{
 		"**Текущее состояние Duq и подключённых MCP-серверов**",
 		"- Duq работает на версии **0.6.0.0**.",
-		"  - Вложенный подпункт с очень длинным описанием настроек, секретов и параметров окружения.",
+		"  - Вложенный подпункт с длинным описанием параметров окружения.",
 		"",
-		"**Obsidian-вольт владельца — структура и правила работы с очень длинным заголовком более семидесяти двух символов для проверки обрезки**",
+		"**Obsidian-вольт владельца — структура и правила работы с очень длинным заголовком более шестидесяти четырёх символов**",
 		"- Заметки ведутся через MCP `vault`.",
 		"",
 		"## Решения & выполненные действия <prod> `card_claim`",
@@ -165,96 +166,50 @@ func TestPipelineTheCompactionDraftShowsTheZenStickerAndAppendsSummarySectionsWi
 	}, "\n") + "\n"
 	for end := 1; end <= len(summary); end++ {
 		if end < len(summary) && (summary[end]>>6) == 0b10 {
-			continue // skip mid-UTF-8 rune byte offsets
+			continue
 		}
 		c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: summary[:end]})
 	}
 
 	calls = r.Calls()
-	// Expect exactly 1 sendSticker + 4 distinct sendRichMessageDraft calls (initial header + 3 appended sections)!
-	if len(calls) != 5 {
-		t.Fatalf("streaming %d bytes of summary made %d calls (%+v); want 5 (1 sticker + 4 deduplicated append-only drafts)", len(summary), len(calls), calls)
+	if len(calls) != 4 {
+		t.Fatalf("streaming %d bytes of summary made %d calls (%+v); want 4 deduplicated section drafts", len(summary), len(calls), calls)
 	}
-	drafts := markdownOf(t, calls[1:])
-	for i := 1; i < len(drafts); i++ {
-		if !strings.HasPrefix(drafts[i], drafts[i-1]) || drafts[i] == drafts[i-1] {
-			t.Errorf("draft %d (%q) does not strictly extend draft %d (%q)", i, drafts[i], i-1, drafts[i-1])
+	drafts := markdownOf(t, calls)
+	for i, d := range drafts {
+		if strings.Contains(d, "<b>") || strings.Contains(d, "<i>") || strings.Contains(d, "<br>") {
+			t.Errorf("draft %d (%q) contains child HTML tags that break -webkit-background-clip: text", i, d)
 		}
 	}
-	lastDraft := drafts[len(drafts)-1]
-	if strings.Contains(lastDraft, "<tg-thinking>") ||
-		!strings.Contains(lastDraft, "  \n· _Текущее состояние Duq и подключённых MCP\\-серверов_  \n· _Obsidian\\-вольт владельца") ||
-		!strings.Contains(lastDraft, "…_  \n· _Решения &amp; выполненные действия &lt;prod\\> card\\_claim_") {
-		t.Errorf("final compacting draft = %q", lastDraft)
+	if got, want := drafts[1], "<tg-thinking>"+icon+" Сжимаю контекст · Текущее состояние Duq и подключённых MCP-серверов</tg-thinking>"; got != want {
+		t.Errorf("section 1 draft = %q; want %q", got, want)
+	}
+	if !strings.HasPrefix(drafts[2], "<tg-thinking>"+icon+" Сжимаю контекст · Obsidian-вольт владельца") || !strings.HasSuffix(drafts[2], "…</tg-thinking>") {
+		t.Errorf("section 2 truncated draft = %q", drafts[2])
+	}
+	if got, want := drafts[3], "<tg-thinking>"+icon+" Сжимаю контекст · Решения &amp; выполненные действия &lt;prod&gt; card_claim</tg-thinking>"; got != want {
+		t.Errorf("section 3 escaped draft = %q; want %q", got, want)
 	}
 
-	// 3. Non-compacting draft immediately deletes the sticker message once!
+	// 4. Flat unindented list without blank lines advances every 10th line.
+	var flat strings.Builder
+	for i := range 22 {
+		flat.WriteString("- [x] **Пункт** `card_claim` ")
+		flat.WriteByte(byte('A' + i))
+		flat.WriteByte('\n')
+	}
+	if got := richDraft(channel.Draft{Compacting: true, Thinking: flat.String()}); !strings.HasSuffix(got, "Пункт card_claim L</tg-thinking>") {
+		t.Errorf("22-line flat list produced %q; want latest 10-line step 'L'", got)
+	}
+
+	// 5. Non-compacting draft transitions cleanly without deleteMessage, and Send clears compaction state.
 	c.Draft(t.Context(), "42", 7, channel.Draft{})
-	calls = r.Calls()
-	if len(calls) != 7 || calls[5].method != "deleteMessage" || calls[5].body["message_id"] != float64(101) || calls[6].method != "sendMessageDraft" {
-		t.Fatalf("transition out of compaction made calls %+v; want deleteMessage(101) then sendMessageDraft", calls)
-	}
-
-	// 4. If Send runs directly while a compaction sticker is active, Send deletes it once before sendRichMessage.
-	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true})
 	if _, err := c.Send(t.Context(), "42", "Готово", 0); err != nil {
 		t.Fatalf("Send = %v; want nil", err)
 	}
 	calls = r.Calls()
-	lastTwo := calls[len(calls)-2:]
-	if lastTwo[0].method != "deleteMessage" || lastTwo[0].body["message_id"] != float64(102) || lastTwo[1].method != "sendRichMessage" {
-		t.Errorf("Send after active compaction sticker made calls %+v; want deleteMessage(102) then sendRichMessage", lastTwo)
-	}
-}
-
-func TestCompactionStickerEdgeCasesAndMarkdownCleaning(t *testing.T) {
-	t.Parallel()
-	if got := richDraft(channel.Draft{Compacting: true, Thinking: " \n---\n```md\n### \n"}); got != "**Сжимаю контекст…**" {
-		t.Errorf("fences and dividers produced %q; want header alone", got)
-	}
-	// Flat unindented list without blank lines emits first item, every 10th item, and caps at 6 milestones.
-	var flat strings.Builder
-	for i := range 70 {
-		flat.WriteString("- [x] **Пункт** `card_claim` ")
-		flat.WriteByte(byte('A' + (i % 26)))
-		flat.WriteByte('\n')
-	}
-	gotFlat := richDraft(channel.Draft{Compacting: true, Thinking: flat.String()})
-	if count := strings.Count(gotFlat, "  \n· _"); count != 6 {
-		t.Errorf("70-line flat list produced %d milestones (%q); want 6", count, gotFlat)
-	}
-
-	// Replacing a prior draft's sticker and recovering from a cancelled delete on Send.
-	sentMsg := sentMessages()
-	failDelete := true
-	c, r := recording(t, func(method string) (int, string) {
-		if method == "sendSticker" || method == "sendRichMessage" {
-			return sentMsg(method)
-		}
-		if method == "deleteMessage" && failDelete {
-			return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: message to delete not found"}`
-		}
-		return http.StatusOK, acknowledged
-	})
-	log := logged(c)
-	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true})
-	// Switching directly to a new compacting draft ID replaces the previous sticker; "message to delete not found" logs no error.
-	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true})
-	if strings.Contains(log.String(), notShown) {
-		t.Errorf("already-deleted sticker logged %s; want no error", log.String())
-	}
-
-	// Cancelled Draft(Compacting: false) preserves sticker record so Send deletes it cleanly.
-	failDelete = false
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	c.Draft(canceled, "42", 8, channel.Draft{})
-	if _, err := c.Send(t.Context(), "42", "Hi", 0); err != nil {
-		t.Fatalf("Send = %v; want nil", err)
-	}
-	calls := r.Calls()
-	if calls[len(calls)-2].method != "deleteMessage" || calls[len(calls)-2].body["message_id"] != float64(102) {
-		t.Errorf("Send after canceled Draft made %+v; want deleteMessage(102)", calls[len(calls)-2:])
+	if len(calls) != 6 || calls[4].method != "sendMessageDraft" || calls[5].method != "sendRichMessage" {
+		t.Fatalf("transition out of compaction and Send made calls %+v; want sendMessageDraft then sendRichMessage", calls)
 	}
 }
 

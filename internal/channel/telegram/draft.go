@@ -1,9 +1,7 @@
 package telegram
 
 import (
-	"bytes"
 	"context"
-	_ "embed"
 	"errors"
 	"html"
 	"net/http"
@@ -19,26 +17,17 @@ import (
 
 var _ channel.Drafts = (*Channel)(nil)
 
-// compactionSticker is the 512x512 60-FPS Lottie .tgs sticker shown while a turn compacts earlier conversation history.
-//
-//go:embed compaction.tgs
-var compactionSticker []byte
-
 // Draft shows d in the private chat whose decimal identifier is address as the draft id: while d.Compacting is true,
-// the animated Zen Duq .tgs sticker above a deduplicated, append-only section caption; otherwise one rich draft of the
-// latest paragraph of the thinking in Telegram's thinking element, followed by the answer as far as it is written, or
-// Telegram's "Thinking…" placeholder while there is nothing to show.
+// Telegram's thinking block with the official AIActions animated icon and the latest completed summary section;
+// otherwise one rich draft of the latest paragraph of the thinking in Telegram's thinking element, followed by the
+// answer as far as it is written, or Telegram's "Thinking…" placeholder while there is nothing to show.
 func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) {
 	chatID, err := chat(address)
-	if err == nil {
-		if d.Compacting {
-			c.showCompactionSticker(ctx, chatID, id)
-		} else {
-			c.clearCompactionSticker(ctx, chatID)
-		}
+	if err == nil && !d.Compacting {
+		c.compacting.clear(chatID)
 	}
 	text := richDraft(d)
-	if err == nil && d.Compacting && c.sameCompactionDraft(chatID, id, text) {
+	if err == nil && d.Compacting && c.compacting.same(chatID, id, text) {
 		return
 	}
 	switch {
@@ -52,7 +41,7 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: text},
 		})
 		if err == nil && d.Compacting {
-			c.noteCompactionDraft(chatID, id, text)
+			c.compacting.note(chatID, id, text)
 		}
 	}
 	c.noteDraftError(chatID, err)
@@ -67,111 +56,46 @@ func (c *Channel) noteDraftError(chatID int64, err error) {
 	}
 }
 
-type activeSticker struct {
-	draftID   int64
-	messageID int
-	lastText  string
+type sentCompaction struct {
+	draftID int64
+	text    string
 }
 
-type compactionStickers struct {
+type compactionDrafts struct {
 	mu    sync.Mutex
-	chats map[int64]activeSticker
+	chats map[int64]sentCompaction
 }
 
-func newCompactionStickers() *compactionStickers {
-	return &compactionStickers{chats: map[int64]activeSticker{}}
+func newCompactionDrafts() *compactionDrafts {
+	return &compactionDrafts{chats: map[int64]sentCompaction{}}
 }
 
-func (c *Channel) sameCompactionDraft(chatID, draftID int64, text string) bool {
-	c.stickers.mu.Lock()
-	defer c.stickers.mu.Unlock()
-	cur, ok := c.stickers.chats[chatID]
-	return ok && cur.draftID == draftID && cur.lastText == text
+func (d *compactionDrafts) same(chatID, draftID int64, text string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cur, ok := d.chats[chatID]
+	return ok && cur.draftID == draftID && cur.text == text
 }
 
-func (c *Channel) noteCompactionDraft(chatID, draftID int64, text string) {
-	c.stickers.mu.Lock()
-	defer c.stickers.mu.Unlock()
-	if cur, ok := c.stickers.chats[chatID]; ok && cur.draftID == draftID {
-		cur.lastText = text
-		c.stickers.chats[chatID] = cur
-	}
+func (d *compactionDrafts) note(chatID, draftID int64, text string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.chats[chatID] = sentCompaction{draftID: draftID, text: text}
 }
 
-func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int64) {
-	if ctx.Err() != nil {
-		return
-	}
-	c.stickers.mu.Lock()
-	prev, had := c.stickers.chats[chatID]
-	if had && prev.draftID == draftID {
-		c.stickers.mu.Unlock()
-		return
-	}
-	delete(c.stickers.chats, chatID)
-	c.stickers.mu.Unlock()
-	if had && prev.messageID != 0 {
-		c.deleteSticker(ctx, chatID, prev.messageID)
-	}
-	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
-		ChatID:              telego.ChatID{ID: chatID},
-		Sticker:             telego.InputFile{File: voiceReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.tgs"}},
-		DisableNotification: true,
-	})
-	var msgID int
-	if err != nil {
-		c.noteDraftError(chatID, err)
-	} else {
-		msgID = sent.MessageID
-	}
-	c.stickers.mu.Lock()
-	c.stickers.chats[chatID] = activeSticker{draftID: draftID, messageID: msgID}
-	c.stickers.mu.Unlock()
+func (d *compactionDrafts) clear(chatID int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.chats, chatID)
 }
 
-func (c *Channel) clearCompactionSticker(ctx context.Context, chatID int64) {
-	if ctx.Err() != nil {
-		return
-	}
-	c.stickers.mu.Lock()
-	cur, ok := c.stickers.chats[chatID]
-	if !ok {
-		c.stickers.mu.Unlock()
-		return
-	}
-	delete(c.stickers.chats, chatID)
-	c.stickers.mu.Unlock()
-	if cur.messageID != 0 && !c.deleteSticker(ctx, chatID, cur.messageID) {
-		c.stickers.mu.Lock()
-		if _, exists := c.stickers.chats[chatID]; !exists {
-			c.stickers.chats[chatID] = cur
-		}
-		c.stickers.mu.Unlock()
-	}
-}
-
-func (c *Channel) deleteSticker(ctx context.Context, chatID int64, messageID int) bool {
-	err := c.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
-		ChatID:    telego.ChatID{ID: chatID},
-		MessageID: messageID,
-	})
-	if errors.Is(err, context.Canceled) {
-		return false
-	}
-	if err != nil && !badRequest(err, "message to delete not found") {
-		c.noteDraftError(chatID, err)
-	}
-	return true
-}
-
-// The tags of Telegram's thinking element and the bounds of a compacting caption.
+// The tags of Telegram's thinking element, the official AIActions animated icon, and the bounds of a compacting line.
 const (
-	thinkingOpen             = "<tg-thinking>"
-	thinkingClose            = "</tg-thinking>"
-	compactionHeader         = "**Сжимаю контекст…**"
-	compactionMaxMilestones  = 6
-	compactionMilestoneRunes = 72
-	compactionFlatStepLines  = 10
+	thinkingOpen            = "<tg-thinking>"
+	thinkingClose           = "</tg-thinking>"
+	compactionEmoji         = `<tg-emoji emoji-id="5573333417954639880">✨</tg-emoji>`
+	compactionSectionRunes  = 64
+	compactionFlatStepLines = 10
 )
 
 // compactionPrefix matches the Markdown block markers at the start of a summary line.
@@ -199,19 +123,16 @@ func richDraft(d channel.Draft) string {
 }
 
 func compactionRichDraft(summary string) string {
-	var b strings.Builder
-	b.WriteString(compactionHeader)
-	for _, m := range compactionMilestones(summary) {
-		b.WriteString("  \n· _")
-		b.WriteString(m)
-		b.WriteByte('_')
+	section := latestCompactionSection(summary)
+	if section == "" {
+		return thinkingOpen + compactionEmoji + " Сжимаю контекст…" + thinkingClose
 	}
-	return b.String()
+	return thinkingOpen + compactionEmoji + " Сжимаю контекст · " + section + thinkingClose
 }
 
-func compactionMilestones(summary string) []string {
+func latestCompactionSection(summary string) string {
 	lines := strings.Split(summary, "\n")
-	var milestones []string
+	latest := ""
 	afterBlank := true
 	sinceLast := 0
 	for _, raw := range lines[:len(lines)-1] {
@@ -223,18 +144,15 @@ func compactionMilestones(summary string) []string {
 		if cleaned == "" {
 			continue
 		}
-		if shouldEmitMilestone(len(milestones) == 0, raw, afterBlank, sinceLast) {
-			milestones = append(milestones, channel.Plain(truncateRunes(cleaned, compactionMilestoneRunes)))
-			if len(milestones) == compactionMaxMilestones {
-				break
-			}
+		if shouldEmitMilestone(latest == "", raw, afterBlank, sinceLast) {
+			latest = html.EscapeString(truncateRunes(cleaned, compactionSectionRunes))
 			sinceLast = 0
 		} else if isUnindented(raw) {
 			sinceLast++
 		}
 		afterBlank = false
 	}
-	return milestones
+	return latest
 }
 
 func isUnindented(raw string) bool {
