@@ -27,3 +27,32 @@ func TestTheUnitNamesItsPathsAsSystemdReadsThem(t *testing.T) {
 		t.Errorf("unitText of paths with a space and a percent sign =\n%s\nwant the unit systemd read:\n%s", got, want)
 	}
 }
+
+func TestReplaceExecutableAndDefaultUserUnitDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "duq-node")
+	if err := ReplaceExecutable(exe)([]byte("new-binary")); err != nil {
+		t.Fatalf("ReplaceExecutable() error = %v", err)
+	}
+	got, err := os.ReadFile(exe) //nolint:gosec // test reads temp file created in t.TempDir.
+	if err != nil || string(got) != "new-binary" {
+		t.Fatalf("ReadFile() = (%q, %v), want new-binary", got, err)
+	}
+	if got := DefaultUserUnitDir(func(k string) (string, bool) {
+		if k == "XDG_CONFIG_HOME" {
+			return "/xdg", true
+		}
+		return "", false
+	}); got != "/xdg/systemd/user" {
+		t.Fatalf("DefaultUserUnitDir(XDG) = %q", got)
+	}
+	if got := DefaultUserUnitDir(func(k string) (string, bool) {
+		if k == "HOME" {
+			return "/home/u", true
+		}
+		return "", false
+	}); got != "/home/u/.config/systemd/user" {
+		t.Fatalf("DefaultUserUnitDir(HOME) = %q", got)
+	}
+}

@@ -800,6 +800,8 @@ linters:
             # the machine; cmd/duq-node does (A-3).
             - bytes$
             - context$
+            - crypto/sha256$
+            - encoding/hex$
             - errors$
             - fmt$
             - io$
@@ -824,6 +826,8 @@ linters:
             # reads with.
             - bytes$
             - context$
+            - crypto/sha256$
+            - encoding/hex$
             - encoding/json$
             - errors$
             - fmt$
@@ -897,6 +901,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/models$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/nodes/link$
+            - github.com/duq-ecosystem/duq/internal/nodes/manager$
             - github.com/duq-ecosystem/duq/internal/nodes/postgres$
             - github.com/duq-ecosystem/duq/internal/pairing$
             - github.com/duq-ecosystem/duq/internal/programs$
@@ -1080,6 +1085,7 @@ linters:
             - "!**/internal/models/*.go"
             - "!**/internal/nodes/*.go"
             - "!**/internal/nodes/link/*.go"
+            - "!**/internal/nodes/manager/*.go"
             - "!**/internal/nodes/postgres/*.go"
             - "!**/internal/pairing/*.go"
             - "!**/internal/said/*.go"
@@ -1217,7 +1223,7 @@ linters:
         # Pipeline: The tests named in a row still import what the row names
         # Pipeline: The import rules of the gate hold
         only-approval:
-          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/speech/tools/*", "!**/test/**"]
+          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
         # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
@@ -1283,6 +1289,24 @@ linters:
         only-nodes-postgres:
           files: ["!**/internal/nodes/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/postgres$, desc: *only}]
+        only-nodes-manager:
+          files: ["!**/internal/nodes/manager/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/manager$, desc: *only}]
+        nodes-manager:
+          list-mode: strict
+          files:
+            - "**/internal/nodes/manager/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/duq-ecosystem/duq/internal/nodes/manager$
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+          deny: *machine
         only-speech-grpc:
           files: ["!**/internal/speech/grpc/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/speech/grpc$, desc: *only}]
@@ -1299,7 +1323,7 @@ linters:
           files: ["!**/internal/voice/brain/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/voice/brain$, desc: *only}]
         only-toolschema:
-          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/test/**"]
+          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nodes/manager/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
         # Pipeline: Only the registry imports the Telegram adapter
         only-channel-telegram:

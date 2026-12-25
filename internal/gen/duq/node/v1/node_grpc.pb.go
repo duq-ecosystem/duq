@@ -23,6 +23,7 @@ const (
 	NodeService_Accepted_FullMethodName     = "/duq.node.v1.NodeService/Accepted"
 	NodeService_Info_FullMethodName         = "/duq.node.v1.NodeService/Info"
 	NodeService_SwitchEngine_FullMethodName = "/duq.node.v1.NodeService/SwitchEngine"
+	NodeService_Upgrade_FullMethodName      = "/duq.node.v1.NodeService/Upgrade"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -39,6 +40,8 @@ type NodeServiceClient interface {
 	Info(ctx context.Context, in *InfoRequest, opts ...grpc.CallOption) (*InfoResponse, error)
 	// SwitchEngine asks the node to switch the engine of its installation.
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
+	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
+	Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error)
 }
 
 type nodeServiceClient struct {
@@ -79,6 +82,16 @@ func (c *nodeServiceClient) SwitchEngine(ctx context.Context, in *SwitchEngineRe
 	return out, nil
 }
 
+func (c *nodeServiceClient) Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpgradeResponse)
+	err := c.cc.Invoke(ctx, NodeService_Upgrade_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -93,6 +106,8 @@ type NodeServiceServer interface {
 	Info(context.Context, *InfoRequest) (*InfoResponse, error)
 	// SwitchEngine asks the node to switch the engine of its installation.
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
+	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
+	Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error)
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -111,6 +126,9 @@ func (UnimplementedNodeServiceServer) Info(context.Context, *InfoRequest) (*Info
 }
 func (UnimplementedNodeServiceServer) SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SwitchEngine not implemented")
+}
+func (UnimplementedNodeServiceServer) Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Upgrade not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -187,6 +205,24 @@ func _NodeService_SwitchEngine_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_Upgrade_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpgradeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).Upgrade(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_Upgrade_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).Upgrade(ctx, req.(*UpgradeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -206,8 +242,123 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "SwitchEngine",
 			Handler:    _NodeService_SwitchEngine_Handler,
 		},
+		{
+			MethodName: "Upgrade",
+			Handler:    _NodeService_Upgrade_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
+	Metadata: "duq/node/v1/node.proto",
+}
+
+const (
+	NodeUpdateService_DownloadBinary_FullMethodName = "/duq.node.v1.NodeUpdateService/DownloadBinary"
+)
+
+// NodeUpdateServiceClient is the client API for NodeUpdateService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+type NodeUpdateServiceClient interface {
+	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	DownloadBinary(ctx context.Context, in *DownloadBinaryRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[BinaryChunk], error)
+}
+
+type nodeUpdateServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewNodeUpdateServiceClient(cc grpc.ClientConnInterface) NodeUpdateServiceClient {
+	return &nodeUpdateServiceClient{cc}
+}
+
+func (c *nodeUpdateServiceClient) DownloadBinary(ctx context.Context, in *DownloadBinaryRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[BinaryChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeUpdateService_ServiceDesc.Streams[0], NodeUpdateService_DownloadBinary_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DownloadBinaryRequest, BinaryChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeUpdateService_DownloadBinaryClient = grpc.ServerStreamingClient[BinaryChunk]
+
+// NodeUpdateServiceServer is the server API for NodeUpdateService service.
+// All implementations must embed UnimplementedNodeUpdateServiceServer
+// for forward compatibility.
+//
+// NodeUpdateService serves signed/pinned duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
+type NodeUpdateServiceServer interface {
+	// DownloadBinary streams the core's duq-node binary with its revision and SHA-256 digest.
+	DownloadBinary(*DownloadBinaryRequest, grpc.ServerStreamingServer[BinaryChunk]) error
+	mustEmbedUnimplementedNodeUpdateServiceServer()
+}
+
+// UnimplementedNodeUpdateServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedNodeUpdateServiceServer struct{}
+
+func (UnimplementedNodeUpdateServiceServer) DownloadBinary(*DownloadBinaryRequest, grpc.ServerStreamingServer[BinaryChunk]) error {
+	return status.Error(codes.Unimplemented, "method DownloadBinary not implemented")
+}
+func (UnimplementedNodeUpdateServiceServer) mustEmbedUnimplementedNodeUpdateServiceServer() {}
+func (UnimplementedNodeUpdateServiceServer) testEmbeddedByValue()                           {}
+
+// UnsafeNodeUpdateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to NodeUpdateServiceServer will
+// result in compilation errors.
+type UnsafeNodeUpdateServiceServer interface {
+	mustEmbedUnimplementedNodeUpdateServiceServer()
+}
+
+func RegisterNodeUpdateServiceServer(s grpc.ServiceRegistrar, srv NodeUpdateServiceServer) {
+	// If the following call panics, it indicates UnimplementedNodeUpdateServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&NodeUpdateService_ServiceDesc, srv)
+}
+
+func _NodeUpdateService_DownloadBinary_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DownloadBinaryRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NodeUpdateServiceServer).DownloadBinary(m, &grpc.GenericServerStream[DownloadBinaryRequest, BinaryChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeUpdateService_DownloadBinaryServer = grpc.ServerStreamingServer[BinaryChunk]
+
+// NodeUpdateService_ServiceDesc is the grpc.ServiceDesc for NodeUpdateService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var NodeUpdateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "duq.node.v1.NodeUpdateService",
+	HandlerType: (*NodeUpdateServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "DownloadBinary",
+			Handler:       _NodeUpdateService_DownloadBinary_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "duq/node/v1/node.proto",
 }
 

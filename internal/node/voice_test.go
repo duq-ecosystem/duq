@@ -680,6 +680,13 @@ func (m *memNodeStore) List(_ context.Context) ([]nodes.Record, error) {
 	return out, nil
 }
 
+func (m *memNodeStore) Delete(_ context.Context, name nodes.Name) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.records, name.String())
+	return nil
+}
+
 func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 	t.Parallel()
 	key, err := nodes.ParseKey(alphaKey)

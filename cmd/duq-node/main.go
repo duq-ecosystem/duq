@@ -5,14 +5,12 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -55,18 +53,14 @@ func (p program) run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return p.node(ctx, executable)
 	}
-	if args[0] != programs.Install {
+	switch args[0] {
+	case programs.Install:
+		return p.runInstall(ctx, executable, args[1:])
+	case programs.Upgrade:
+		return p.runUpgrade(ctx, executable, args[1:])
+	case programs.Uninstall:
+		return p.runUninstall(ctx, args[1:])
+	default:
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
-	flags := flag.NewFlagSet(programs.Install, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	envFile := flags.String(programs.EnvFileFlag, "", "absolute path of the environment file the service reads")
-	unitDir := flags.String("unit-dir", "/etc/systemd/system", "directory the unit file is written to")
-	if err := flags.Parse(args[1:]); err != nil {
-		return err
-	}
-	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
-	}
-	return host.InstallUnit(ctx, *envFile, *unitDir, executable, p.err)
 }

@@ -62,6 +62,7 @@ COPY --from=voice-build /opt/python /opt/python
 COPY --from=voice-build /opt/duq-voice/.venv /opt/duq-voice/.venv
 COPY voice/pyproject.toml voice/uv.lock /opt/duq-voice/
 COPY voice/src /opt/duq-voice/src
+COPY voice/wake /opt/duq-voice/wake
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 # The volumes mounted in these directories are created from them, so they are writable by the user nonroot.
 COPY --from=build --chown=65532:65532 /out/duq /var/lib/duq

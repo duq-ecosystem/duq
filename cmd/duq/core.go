@@ -37,9 +37,11 @@ import (
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/identity"
+	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
-	"github.com/duq-ecosystem/duq/internal/nodes"
+	nodes "github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	"github.com/duq-ecosystem/duq/internal/provision"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/speech"
@@ -81,6 +83,7 @@ type RuntimePlace struct {
 type config struct {
 	HealthcheckConfig
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
+	NodesPort        string                  `env:"DUQ_NODES_PORT"`
 	NodeName         nodes.Name              `env:"DUQ_NODE_NAME,required,notEmpty"`
 	EngineDownAfter  environment.Seconds     `env:"DUQ_ENGINE_DOWN_AFTER,required,notEmpty"`
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
@@ -334,8 +337,11 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	}
 	work, end := context.WithCancelCause(ctx)
 	s := &server{
-		log:     log,
-		nodes:   link.New(db.secrets, log, link.WithStore(db.nodes), link.WithVoiceClient(cfg.voiceClient)),
+		log: log,
+		nodes: link.New(db.secrets, log,
+			link.WithStore(db.nodes),
+			link.WithVoiceClient(cfg.voiceClient),
+			link.WithNodeBinary(p.open.nodeBinary, p.revision)),
 		signIns: manager.NewSignIns(work),
 		end:     end,
 	}
@@ -345,12 +351,14 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	)
 	s.link.RegisterService(s.nodes.Service())
 	nodev1.RegisterNodeVoiceServiceServer(s.link, s.nodes)
+	nodev1.RegisterNodeUpdateServiceServer(s.link, s.nodes)
 	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
 		Handler:     api.Core(log, db.ping, p.revision, s.nodes),
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	if err := s.build(ctx, cfg, db, channels, nodeCh, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
+	nodesMgr := p.newNodesManager(cfg, db, s.nodes, s.nodes.Connected)
+	if err := s.build(ctx, cfg, db, p.open, p.revision, channels, nodeCh, nodesMgr, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
 	}
 	s.clientHTTP = &http.Server{
@@ -447,6 +455,24 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
+func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.Manager) ([]tools.Tool, error) {
+	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
+		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
+	})
+	if err != nil {
+		return nil, err
+	}
+	nodeTools, err := nodesMgr.Tools()
+	if err != nil {
+		return nil, err
+	}
+	extra := append([]tools.Tool{lookback}, nodeTools...)
+	if cfg.speech != nil {
+		extra = append(extra, speechtools.List(cfg.speech)...)
+	}
+	return extra, nil
+}
+
 func clientButtonSender(ch channel.Channel, channelName string, id interface {
 	Owner(context.Context) (identity.User, []identity.Account, bool, error)
 }, clientOrigin string, log *slog.Logger) func(context.Context, string, string, string) {
@@ -471,7 +497,7 @@ func clientButtonSender(ch channel.Channel, channelName string, id interface {
 
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
 // and commands and the engine command. It opens nothing.
-func (s *server) build(ctx context.Context, cfg setup, db database, channels []channel.Channel, nodeCh *nodechannel.Channel, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
+func (s *server) build(ctx context.Context, cfg setup, db database, open outside, revision string, channels []channel.Channel, nodeCh *nodechannel.Channel, nodesMgr *nodesmanager.Manager, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
 	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
@@ -484,22 +510,16 @@ func (s *server) build(ctx context.Context, cfg setup, db database, channels []c
 	if err != nil {
 		return err
 	}
-	lookback, err := agent.NewLookback(db.records, agent.LookbackLimits{
-		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
-	})
+	extra, err := buildExtraTools(cfg, db.records, nodesMgr)
 	if err != nil {
 		return err
-	}
-	extra := []tools.Tool{lookback}
-	if cfg.speech != nil {
-		extra = append(extra, speechtools.List(cfg.speech)...)
 	}
 	allTools := extraTools{Source: provider, extra: extra}
 	engines := enginecommand.NewEngines(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
 	})
 	engineCommand := enginecommand.New(engines)
-	if err := s.buildClient(ctx, cfg, db, engines, channels); err != nil {
+	if err := s.buildClient(ctx, cfg, db, open, revision, engines, channels, nodesMgr); err != nil {
 		return err
 	}
 
@@ -555,7 +575,7 @@ func channelNames(channels []channel.Channel) []string {
 	return out
 }
 
-func (s *server) buildClient(ctx context.Context, cfg setup, db database, engines *enginecommand.Engines, channels []channel.Channel) error {
+func (s *server) buildClient(ctx context.Context, cfg setup, db database, open outside, revision string, engines *enginecommand.Engines, channels []channel.Channel, nodesMgr *nodesmanager.Manager) error {
 	webHandler, err := webapp.Handler()
 	if err != nil {
 		return err
@@ -570,6 +590,8 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 	}
 	status := clientStatus{
 		version:      version.Version(),
+		revision:     revision,
+		localNode:    cfg.NodeName,
 		engines:      engines,
 		table:        table,
 		channels:     channelNames(channels),
@@ -579,9 +601,10 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 		connected:    s.nodes.Connected,
 		records:      db.records,
 	}
-	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, checkLaunch)
+	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch)
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
+	clientMux.Handle("/node-install/", nodeInstallHandler(nodesMgr, open.nodeBinary, open.voiceAssets))
 	clientMux.Handle("/", webHandler)
 	s.clientHandler = clientMux
 	return nil

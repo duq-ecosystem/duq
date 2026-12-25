@@ -39,9 +39,10 @@ func TestNodesPostgresStore(t *testing.T) {
 		t.Fatalf("Touch() error = %v", err)
 	}
 
-	// Upsert with empty Title preserves existing Title, while updating capabilities.
+	// Upsert with empty or stale Title preserves existing non-empty Title, while updating capabilities.
 	rec.WakeWord = false
 	rec.AudioOut = false
+	rec.Title = "Другое"
 	rec.LastSeenAt = seen2
 	if err := store.Upsert(ctx, rec); err != nil {
 		t.Fatalf("Upsert(update) error = %v", err)
@@ -58,10 +59,9 @@ func TestNodesPostgresStore(t *testing.T) {
 		t.Fatalf("List()[0] = %+v, unexpected fields", list[0])
 	}
 
-	// Upsert with non-empty Title updates it.
-	rec.Title = "Кухня"
-	if err := store.Upsert(ctx, rec); err != nil {
-		t.Fatalf("Upsert(title) error = %v", err)
+	// SetTitle updates Title explicitly.
+	if err := store.SetTitle(ctx, name, "Кухня"); err != nil {
+		t.Fatalf("SetTitle(Кухня) error = %v", err)
 	}
 	list, err = store.List(ctx)
 	if err != nil {
@@ -69,5 +69,38 @@ func TestNodesPostgresStore(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Title != "Кухня" {
 		t.Fatalf("List(after title) = %+v, want Title %q", list, "Кухня")
+	}
+
+	// PutInvite, GetInvite (valid + expired), ClaimInvite (single-use).
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	inv := nodes.Invite{
+		TokenHash: "hash-invite-1",
+		Name:      name,
+		Title:     "Кухня",
+		ExpiresAt: now.Add(15 * time.Minute),
+	}
+	if err := store.PutInvite(ctx, inv); err != nil {
+		t.Fatalf("PutInvite() error = %v", err)
+	}
+	if got, ok, err := store.GetInvite(ctx, "hash-invite-1", now.Add(20*time.Minute)); err != nil || ok {
+		t.Fatalf("GetInvite(expired) = (%+v, %v, %v), want false", got, ok, err)
+	}
+	if got, ok, err := store.GetInvite(ctx, "hash-invite-1", now); err != nil || !ok || got.Name != name {
+		t.Fatalf("GetInvite(valid) = (%+v, %v, %v), want ok", got, ok, err)
+	}
+	if got, ok, err := store.ClaimInvite(ctx, "hash-invite-1", now); err != nil || !ok || got.Title != "Кухня" {
+		t.Fatalf("ClaimInvite(1st) = (%+v, %v, %v), want ok", got, ok, err)
+	}
+	if _, ok, err := store.ClaimInvite(ctx, "hash-invite-1", now); err != nil || ok {
+		t.Fatalf("ClaimInvite(2nd) = (%v, %v), want false", ok, err)
+	}
+
+	// Delete removes the node row.
+	if err := store.Delete(ctx, name); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	list, err = store.List(ctx)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("List(after Delete) = (%+v, %v), want empty", list, err)
 	}
 }

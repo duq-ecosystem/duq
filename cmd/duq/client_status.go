@@ -16,6 +16,8 @@ import (
 
 type clientStatus struct {
 	version      string
+	revision     string
+	localNode    nodes.Name
 	engines      *enginecommand.Engines
 	table        models.Table
 	channels     []string
@@ -71,6 +73,7 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 	if s.connected != nil {
 		live = s.connected()
 	}
+	localName := s.localNode.String()
 	byName := make(map[string]client.NodeStatus, len(live))
 	if s.nodesStore != nil {
 		records, err := s.nodesStore.List(ctx)
@@ -78,22 +81,15 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 			return nil, err
 		}
 		for _, r := range records {
-			name := r.Name.String()
-			byName[name] = client.NodeStatus{
-				Name:      name,
-				Title:     r.Title,
-				Connected: live[name],
-				Voice:     r.AudioIn || r.AudioOut,
-				Version:   r.Version,
-			}
+			st := s.recordToNodeStatus(r, live[r.Name.String()], localName)
+			byName[st.Name] = st
 		}
 	}
 	for name, ok := range live {
-		if !ok {
-			continue
-		}
-		if _, exists := byName[name]; !exists {
-			byName[name] = client.NodeStatus{Name: name, Connected: true}
+		if ok {
+			if _, exists := byName[name]; !exists {
+				byName[name] = client.NodeStatus{Name: name, Connected: true, Local: localName != "" && name == localName}
+			}
 		}
 	}
 	out := make([]client.NodeStatus, 0, len(byName))
@@ -102,6 +98,20 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 	}
 	slices.SortFunc(out, compareNodeStatus)
 	return out, nil
+}
+
+func (s clientStatus) recordToNodeStatus(r nodes.Record, conn bool, localName string) client.NodeStatus {
+	name := r.Name.String()
+	local := localName != "" && name == localName
+	return client.NodeStatus{
+		Name:       name,
+		Title:      r.Title,
+		Connected:  conn,
+		Voice:      r.AudioIn || r.AudioOut,
+		Version:    r.Version,
+		Local:      local,
+		Upgradable: conn && !local && r.Version != "" && s.revision != "" && r.Version != s.revision,
+	}
 }
 
 func compareNodeStatus(a, b client.NodeStatus) int {

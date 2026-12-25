@@ -528,7 +528,7 @@ describe('Mini App', () => {
     fireEvent.touchStart(shell, { touches: [{ clientX: 260, clientY: 200 }] });
     fireEvent.touchMove(shell, { touches: [{ clientX: 180, clientY: 204 }] });
     expect(track.className).toContain('dragging');
-    expect(track.style.transform).toContain('- 80px');
+    expect(track.style.transform).toMatch(/-\s*80px/);
     fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 120, clientY: 210 }] });
     await waitFor(() => expect(window.location.hash).toBe('#/connectors'));
 
@@ -573,6 +573,67 @@ describe('Mini App', () => {
     fireEvent.click(getByText('Nodes'));
     await waitFor(() => expect(getByText('kitchen')).toBeTruthy());
     expect(getByText('offline')).toBeTruthy();
+  });
+
+  it('creates node invite, renames, upgrades, and removes a node from Nodes screens', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/nodes';
+    const created: Array<{ name: string; title: string }> = [];
+    const renamed: Array<{ name: string; title: string }> = [];
+    const upgraded: string[] = [];
+    const removed: string[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        getStatus: () => ({
+          version: '0.6.1.0',
+          engine: 'native',
+          engines: ['native'],
+          nodes: [{ name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'oldrev12', upgradable: true }],
+        }),
+        createNodeInvite: (req) => {
+          created.push({ name: req.name, title: req.title });
+          return { name: 'pk-v-gostinoy', title: req.title, installCommand: 'curl -fsSL https://duq.test/node-install/tok | sh' };
+        },
+        renameNode: (req) => {
+          renamed.push({ name: req.name, title: req.title });
+          return { node: { name: req.name, title: req.title } };
+        },
+        upgradeNode: (req) => {
+          upgraded.push(req.name);
+          return { version: 'newrev12' };
+        },
+        removeNode: (req) => {
+          removed.push(req.name);
+          return {};
+        },
+      });
+    });
+
+    const { getByText, getByLabelText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Ноутбук')).toBeTruthy());
+
+    fireEvent.click(getByText('+ Add'));
+    await waitFor(() => expect(getByLabelText('Display name')).toBeTruthy());
+    fireEvent.input(getByLabelText('Display name'), { target: { value: 'ПК в гостиной' } });
+    fireEvent.click(getByText('Create invite'));
+    await waitFor(() => expect(getByText('curl -fsSL https://duq.test/node-install/tok | sh')).toBeTruthy());
+    expect(created).toEqual([{ name: '', title: 'ПК в гостиной' }]);
+
+    mock.pressBack();
+    await waitFor(() => expect(getByText('Ноутбук')).toBeTruthy());
+    fireEvent.click(getByText('Ноутбук'));
+    await waitFor(() => expect(getByText('Update node')).toBeTruthy());
+
+    fireEvent.input(getByLabelText('Display name'), { target: { value: 'Ноут' } });
+    fireEvent.click(getByText('Save'));
+    await waitFor(() => expect(renamed).toEqual([{ name: 'laptop', title: 'Ноут' }]));
+
+    mock.pushConfirm(true, true);
+    fireEvent.click(getByText('Update node'));
+    await waitFor(() => expect(upgraded).toEqual(['laptop']));
+
+    fireEvent.click(getByText('Remove node'));
+    await waitFor(() => expect(removed).toEqual(['laptop']));
   });
 
   it('tracks navigation stack depth from Home vs Connectors and pops via breadcrumb or edge swipe', async () => {

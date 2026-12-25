@@ -59,6 +59,6 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 	return node.Run(ctx, conn, node.Node{
 		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
 		SwitchEngine: host.Installation(filepath.Dir(self)).Switch, TellReady: host.Readiness(cfg.NotifySocket).Ready,
-		Voice: voiceCfg,
+		ReplaceExecutable: host.ReplaceExecutable(self), Voice: voiceCfg,
 	}, cfg.Key)
 }

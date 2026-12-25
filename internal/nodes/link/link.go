@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jhump/grpctunnel"
@@ -44,14 +45,23 @@ func WithVoiceClient(client voicev1.VoiceServiceClient) Option {
 // Link accepts the tunnels of the nodes and asks the nodes through them.
 type Link struct {
 	nodev1.UnimplementedNodeVoiceServiceServer
-	keys    secrets.Store
-	log     *slog.Logger
-	tunnels *grpctunnel.TunnelServiceHandler
-	store   nodes.Store
-	voice   voicev1.VoiceServiceClient
+	nodev1.UnimplementedNodeUpdateServiceServer
+	keys       secrets.Store
+	log        *slog.Logger
+	tunnels    *grpctunnel.TunnelServiceHandler
+	store      nodes.Store
+	voice      voicev1.VoiceServiceClient
+	readBinary func() ([]byte, error)
+	revision   string
+
+	streamsMu sync.Mutex
+	streams   map[string][]context.CancelFunc
 }
 
-var _ nodes.Nodes = (*Link)(nil)
+var (
+	_ nodes.Nodes   = (*Link)(nil)
+	_ nodes.Control = (*Link)(nil)
+)
 
 // New returns the link that checks a node's key against the hash keys keeps under secrets.Node of its name, and logs
 // to log the failure of a node to take its acceptance.
@@ -226,6 +236,8 @@ func (l *Link) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.A
 	}
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
+	untrack := l.trackStream(name.String(), cancel)
+	defer untrack()
 	upstream, err := l.voice.Stream(ctx)
 	if err != nil {
 		return err

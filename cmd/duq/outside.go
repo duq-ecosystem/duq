@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -57,6 +58,10 @@ type outside struct {
 	// the host: what the installer, the switch and the deployment start their programs through.
 	stack   func(compose.Stack) install.Stack
 	machine func(compose.Machine) install.Machine
+	// nodeBinary reads the duq-node executable packaged beside the core.
+	nodeBinary func() ([]byte, error)
+	// voiceAssets writes the tar.gz archive of wake-word models and onnxruntime libraries to w.
+	voiceAssets func(io.Writer) error
 }
 
 // database is the core's database as the core uses it.
@@ -68,6 +73,7 @@ type database struct {
 	// decisions keeps what was decided of the connectors.
 	decisions connectors.Decisions
 	nodes     nodes.Store
+	invites   nodes.InviteStore
 	secrets   secrets.Store
 	// migrate applies the migrations the database does not have yet.
 	migrate func(ctx context.Context) error
@@ -97,6 +103,10 @@ func realOutside() outside {
 		serviceDial: func(ctx context.Context, addr string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
+		nodeBinary: func() ([]byte, error) {
+			return os.ReadFile("/usr/local/bin/duq-node")
+		},
+		voiceAssets: writeVoiceAssetsTarGz,
 	}
 }
 
@@ -180,13 +190,15 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	}
 	connected := connectorspg.New(pool)
 	journalStore := postgres.New(pool)
+	nodesStore := nodespg.New(pool)
 	return database{
 		identity:   identitypg.New(pool),
 		journal:    journalStore,
 		records:    journalStore,
 		connectors: connected,
 		decisions:  connected,
-		nodes:      nodespg.New(pool),
+		nodes:      nodesStore,
+		invites:    nodesStore,
 		secrets:    secretspg.New(pool, sealer),
 		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
 		ping:       pool.Ping,

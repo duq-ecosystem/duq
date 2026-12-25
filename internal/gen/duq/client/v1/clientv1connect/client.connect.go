@@ -61,6 +61,18 @@ const (
 	// ClientServiceListActivityProcedure is the fully-qualified name of the ClientService's
 	// ListActivity RPC.
 	ClientServiceListActivityProcedure = "/duq.client.v1.ClientService/ListActivity"
+	// ClientServiceCreateNodeInviteProcedure is the fully-qualified name of the ClientService's
+	// CreateNodeInvite RPC.
+	ClientServiceCreateNodeInviteProcedure = "/duq.client.v1.ClientService/CreateNodeInvite"
+	// ClientServiceRenameNodeProcedure is the fully-qualified name of the ClientService's RenameNode
+	// RPC.
+	ClientServiceRenameNodeProcedure = "/duq.client.v1.ClientService/RenameNode"
+	// ClientServiceUpgradeNodeProcedure is the fully-qualified name of the ClientService's UpgradeNode
+	// RPC.
+	ClientServiceUpgradeNodeProcedure = "/duq.client.v1.ClientService/UpgradeNode"
+	// ClientServiceRemoveNodeProcedure is the fully-qualified name of the ClientService's RemoveNode
+	// RPC.
+	ClientServiceRemoveNodeProcedure = "/duq.client.v1.ClientService/RemoveNode"
 )
 
 // ClientServiceClient is a client for the duq.client.v1.ClientService service.
@@ -76,6 +88,10 @@ type ClientServiceClient interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
+	CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error)
+	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
+	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
+	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
 }
 
 // NewClientServiceClient constructs a client for the duq.client.v1.ClientService service. By
@@ -155,6 +171,30 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("ListActivity")),
 			connect.WithClientOptions(opts...),
 		),
+		createNodeInvite: connect.NewClient[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse](
+			httpClient,
+			baseURL+ClientServiceCreateNodeInviteProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("CreateNodeInvite")),
+			connect.WithClientOptions(opts...),
+		),
+		renameNode: connect.NewClient[v1.RenameNodeRequest, v1.RenameNodeResponse](
+			httpClient,
+			baseURL+ClientServiceRenameNodeProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("RenameNode")),
+			connect.WithClientOptions(opts...),
+		),
+		upgradeNode: connect.NewClient[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse](
+			httpClient,
+			baseURL+ClientServiceUpgradeNodeProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("UpgradeNode")),
+			connect.WithClientOptions(opts...),
+		),
+		removeNode: connect.NewClient[v1.RemoveNodeRequest, v1.RemoveNodeResponse](
+			httpClient,
+			baseURL+ClientServiceRemoveNodeProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("RemoveNode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -171,6 +211,10 @@ type clientServiceClient struct {
 	switchEngine     *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
 	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
 	listActivity     *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
+	createNodeInvite *connect.Client[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse]
+	renameNode       *connect.Client[v1.RenameNodeRequest, v1.RenameNodeResponse]
+	upgradeNode      *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
+	removeNode       *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
 }
 
 // ListConnectors calls duq.client.v1.ClientService.ListConnectors.
@@ -228,6 +272,26 @@ func (c *clientServiceClient) ListActivity(ctx context.Context, req *connect.Req
 	return c.listActivity.CallUnary(ctx, req)
 }
 
+// CreateNodeInvite calls duq.client.v1.ClientService.CreateNodeInvite.
+func (c *clientServiceClient) CreateNodeInvite(ctx context.Context, req *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error) {
+	return c.createNodeInvite.CallUnary(ctx, req)
+}
+
+// RenameNode calls duq.client.v1.ClientService.RenameNode.
+func (c *clientServiceClient) RenameNode(ctx context.Context, req *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error) {
+	return c.renameNode.CallUnary(ctx, req)
+}
+
+// UpgradeNode calls duq.client.v1.ClientService.UpgradeNode.
+func (c *clientServiceClient) UpgradeNode(ctx context.Context, req *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error) {
+	return c.upgradeNode.CallUnary(ctx, req)
+}
+
+// RemoveNode calls duq.client.v1.ClientService.RemoveNode.
+func (c *clientServiceClient) RemoveNode(ctx context.Context, req *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error) {
+	return c.removeNode.CallUnary(ctx, req)
+}
+
 // ClientServiceHandler is an implementation of the duq.client.v1.ClientService service.
 type ClientServiceHandler interface {
 	ListConnectors(context.Context, *connect.Request[v1.ListConnectorsRequest]) (*connect.Response[v1.ListConnectorsResponse], error)
@@ -241,6 +305,10 @@ type ClientServiceHandler interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
+	CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error)
+	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
+	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
+	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
 }
 
 // NewClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -316,6 +384,30 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("ListActivity")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceCreateNodeInviteHandler := connect.NewUnaryHandler(
+		ClientServiceCreateNodeInviteProcedure,
+		svc.CreateNodeInvite,
+		connect.WithSchema(clientServiceMethods.ByName("CreateNodeInvite")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceRenameNodeHandler := connect.NewUnaryHandler(
+		ClientServiceRenameNodeProcedure,
+		svc.RenameNode,
+		connect.WithSchema(clientServiceMethods.ByName("RenameNode")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceUpgradeNodeHandler := connect.NewUnaryHandler(
+		ClientServiceUpgradeNodeProcedure,
+		svc.UpgradeNode,
+		connect.WithSchema(clientServiceMethods.ByName("UpgradeNode")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceRemoveNodeHandler := connect.NewUnaryHandler(
+		ClientServiceRemoveNodeProcedure,
+		svc.RemoveNode,
+		connect.WithSchema(clientServiceMethods.ByName("RemoveNode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.client.v1.ClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ClientServiceListConnectorsProcedure:
@@ -340,6 +432,14 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceGetStatusHandler.ServeHTTP(w, r)
 		case ClientServiceListActivityProcedure:
 			clientServiceListActivityHandler.ServeHTTP(w, r)
+		case ClientServiceCreateNodeInviteProcedure:
+			clientServiceCreateNodeInviteHandler.ServeHTTP(w, r)
+		case ClientServiceRenameNodeProcedure:
+			clientServiceRenameNodeHandler.ServeHTTP(w, r)
+		case ClientServiceUpgradeNodeProcedure:
+			clientServiceUpgradeNodeHandler.ServeHTTP(w, r)
+		case ClientServiceRemoveNodeProcedure:
+			clientServiceRemoveNodeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -391,4 +491,20 @@ func (UnimplementedClientServiceHandler) GetStatus(context.Context, *connect.Req
 
 func (UnimplementedClientServiceHandler) ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.ListActivity is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.CreateNodeInvite is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.RenameNode is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.UpgradeNode is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.RemoveNode is not implemented"))
 }

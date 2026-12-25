@@ -43,6 +43,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"SwitchEngine":     "Engines.Switch",
 		"GetStatus":        "StatusReader.Status",
 		"ListActivity":     "StatusReader.Activity",
+		"CreateNodeInvite": "NodeActions.Invite",
+		"RenameNode":       "NodeActions.Rename",
+		"UpgradeNode":      "NodeActions.Upgrade",
+		"RemoveNode":       "NodeActions.Remove",
 	}
 
 	svc := clientv1.File_duq_client_v1_client_proto.Services().ByName("ClientService")
@@ -76,6 +80,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	statusType := reflect.TypeFor[client.StatusReader]()
 	for m := range statusType.Methods() {
 		mgrActions = append(mgrActions, "StatusReader."+m.Name)
+	}
+	nodeType := reflect.TypeFor[client.NodeActions]()
+	for m := range nodeType.Methods() {
+		mgrActions = append(mgrActions, "NodeActions."+m.Name)
 	}
 
 	pairedActions := make(map[string]bool, len(want))
@@ -138,7 +146,7 @@ func newFixture(t *testing.T, auth func(context.Context, string) error) *fixture
 	if auth == nil {
 		auth = func(context.Context, string) error { return nil }
 	}
-	path, handler := client.Handler(mgr, mgr, f.engines, stubStatus{}, auth)
+	path, handler := client.Handler(mgr, mgr, f.engines, stubStatus{}, stubNodeActions{}, auth)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	f.client = clientv1connect.NewClientServiceClient(
@@ -398,7 +406,7 @@ func TestClientServiceAllMethods(t *testing.T) {
 		State: "connected",
 		Tools: []connectors.ToolStatus{{Name: "t1", State: "free"}},
 		Left:  []connectors.LeftTool{{Name: "t2", Why: "bad schema"}},
-	}}}, f.mgr, f.engines, nil, func(context.Context, string) error { return nil })
+	}}}, f.mgr, f.engines, nil, stubNodeActions{}, func(context.Context, string) error { return nil })
 	mux := http.NewServeMux()
 	mux.Handle(p, h)
 	sc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
@@ -415,7 +423,7 @@ func TestClientServiceAllMethods(t *testing.T) {
 func TestClientServiceErrorMapping(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
-	p, h := client.Handler(failingQueries{err: boom}, failingCommands{err: boom}, failingEngines{err: boom}, failingStatus{err: boom}, func(context.Context, string) error { return nil })
+	p, h := client.Handler(failingQueries{err: boom}, failingCommands{err: boom}, failingEngines{err: boom}, failingStatus{err: boom}, stubNodeActions{}, func(context.Context, string) error { return nil })
 	mux := http.NewServeMux()
 	mux.Handle(p, h)
 	c := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
@@ -520,7 +528,7 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 		t.Fatalf("ListActivity = (%+v, %v)", act, err)
 	}
 
-	p, h := client.Handler(f.mgr, f.mgr, f.engines, nil, func(context.Context, string) error { return nil })
+	p, h := client.Handler(f.mgr, f.mgr, f.engines, nil, stubNodeActions{}, func(context.Context, string) error { return nil })
 	mux := http.NewServeMux()
 	mux.Handle(p, h)
 	nc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
@@ -531,3 +539,85 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 		t.Errorf("nil status ListActivity code = %v, want unimplemented", connect.CodeOf(err))
 	}
 }
+
+type stubNodeActions struct{}
+
+func (stubNodeActions) Invite(_ context.Context, name, title string) (client.NodeInvite, error) {
+	return client.NodeInvite{Name: name, Title: title, InstallCommand: "curl -fsSL https://duq.example/node-install/tok | sh"}, nil
+}
+
+func (stubNodeActions) Rename(_ context.Context, name, title string) (client.NodeStatus, error) {
+	return client.NodeStatus{Name: name, Title: title}, nil
+}
+
+func (stubNodeActions) Upgrade(context.Context, string, string) (string, error) { return "rev-2", nil }
+func (stubNodeActions) Remove(context.Context, string) error                    { return nil }
+
+// Pipeline: ClientService manages node invite, rename, upgrade, and removal
+func TestPipelineClientServiceManagesNodeInviteRenameUpgradeAndRemoval(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	inv, err := f.client.CreateNodeInvite(t.Context(), connect.NewRequest(&clientv1.CreateNodeInviteRequest{Name: "pc", Title: "ПК"}))
+	if err != nil || inv.Msg.GetName() != "pc" || inv.Msg.GetInstallCommand() == "" {
+		t.Fatalf("CreateNodeInvite = (%+v, %v)", inv, err)
+	}
+	ren, err := f.client.RenameNode(t.Context(), connect.NewRequest(&clientv1.RenameNodeRequest{Name: "pc", Title: "Гостиная"}))
+	if err != nil || ren.Msg.GetNode().GetTitle() != "Гостиная" {
+		t.Fatalf("RenameNode = (%+v, %v)", ren, err)
+	}
+	upg, err := f.client.UpgradeNode(t.Context(), connect.NewRequest(&clientv1.UpgradeNodeRequest{Name: "pc"}))
+	if err != nil || upg.Msg.GetVersion() != "rev-2" {
+		t.Fatalf("UpgradeNode = (%+v, %v)", upg, err)
+	}
+	if _, err := f.client.RemoveNode(t.Context(), connect.NewRequest(&clientv1.RemoveNodeRequest{Name: "pc"})); err != nil {
+		t.Fatalf("RemoveNode = %v", err)
+	}
+
+	// Nil nodeActions returns Unimplemented; failing nodeActions maps errors cleanly.
+	p, h := client.Handler(f.mgr, f.mgr, f.engines, nil, nil, func(context.Context, string) error { return nil })
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	nc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+	if _, err := nc.CreateNodeInvite(t.Context(), connect.NewRequest(&clientv1.CreateNodeInviteRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("nil nodeActions CreateNodeInvite = %v", connect.CodeOf(err))
+	}
+	if _, err := nc.RenameNode(t.Context(), connect.NewRequest(&clientv1.RenameNodeRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("nil nodeActions RenameNode = %v", connect.CodeOf(err))
+	}
+	if _, err := nc.UpgradeNode(t.Context(), connect.NewRequest(&clientv1.UpgradeNodeRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("nil nodeActions UpgradeNode = %v", connect.CodeOf(err))
+	}
+	if _, err := nc.RemoveNode(t.Context(), connect.NewRequest(&clientv1.RemoveNodeRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("nil nodeActions RemoveNode = %v", connect.CodeOf(err))
+	}
+
+	pErr, hErr := client.Handler(f.mgr, f.mgr, f.engines, nil, errNodeActions{}, func(context.Context, string) error { return nil })
+	muxErr := http.NewServeMux()
+	muxErr.Handle(pErr, hErr)
+	ec := clientv1connect.NewClientServiceClient(roundTripClient(muxErr), "http://client.test")
+	if _, err := ec.CreateNodeInvite(t.Context(), connect.NewRequest(&clientv1.CreateNodeInviteRequest{})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Errorf("errNodeActions CreateNodeInvite = %v", connect.CodeOf(err))
+	}
+	if _, err := ec.RenameNode(t.Context(), connect.NewRequest(&clientv1.RenameNodeRequest{})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Errorf("errNodeActions RenameNode = %v", connect.CodeOf(err))
+	}
+	if _, err := ec.UpgradeNode(t.Context(), connect.NewRequest(&clientv1.UpgradeNodeRequest{})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Errorf("errNodeActions UpgradeNode = %v", connect.CodeOf(err))
+	}
+	if _, err := ec.RemoveNode(t.Context(), connect.NewRequest(&clientv1.RemoveNodeRequest{})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Errorf("errNodeActions RemoveNode = %v", connect.CodeOf(err))
+	}
+}
+
+type errNodeActions struct{}
+
+func (errNodeActions) Invite(context.Context, string, string) (client.NodeInvite, error) {
+	return client.NodeInvite{}, errors.New("bad invite")
+}
+func (errNodeActions) Rename(context.Context, string, string) (client.NodeStatus, error) {
+	return client.NodeStatus{}, errors.New("bad rename")
+}
+func (errNodeActions) Upgrade(context.Context, string, string) (string, error) {
+	return "", errors.New("bad upgrade")
+}
+func (errNodeActions) Remove(context.Context, string) error { return errors.New("bad remove") }
