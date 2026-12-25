@@ -7,11 +7,11 @@ from dataclasses import dataclass
 
 from duq_voice.gen.duq.voice.v1 import voice_pb2
 from duq_voice.speech import (
+    OpusFrameDecoder,
     Recognizer,
     Synthesizer,
     TurnDetector,
     VadDetector,
-    decode_opus_frame,
     pcm_to_opus_frames,
     split_clauses,
 )
@@ -83,6 +83,7 @@ class BareVoiceSession:
         self._speech_pcm = bytearray()
 
         # User utterance collection state when not playing
+        self._opus_decoder = OpusFrameDecoder()
         self._utt_active = False
         self._utt_pcm = bytearray()
         self._utt_silence_ms: float = 0.0
@@ -110,6 +111,7 @@ class BareVoiceSession:
         self._utt_active = False
         self._utt_pcm.clear()
         self._utt_silence_ms = 0.0
+        self._opus_decoder.reset()
 
     async def _synth_clause_frames(self, clause: str) -> list[bytes]:
         pcm = await asyncio.to_thread(self._synthesizer.synthesize_pcm, clause)
@@ -239,7 +241,7 @@ class BareVoiceSession:
         if not msg.opus_frame:
             return
 
-        pcm = decode_opus_frame(msg.opus_frame)
+        pcm = self._opus_decoder.decode(msg.opus_frame)
         is_speech = self._vad.is_speech(pcm)
         now = self._now_ms()
 

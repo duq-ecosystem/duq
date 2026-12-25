@@ -245,3 +245,27 @@ async def test_barge_in_immediately_clears_playing_for_subsequent_audio_up() -> 
     await play_task
     await asyncio.sleep(0)
     assert utterances == ["привет"]
+
+
+async def test_session_reuses_stateful_opus_decoder_and_resets() -> None:
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(),
+        vad=FakeVad(default_speech=False),
+        turn_detector=FakeTurnDetector(complete=False),
+    )
+    frame = encode_opus_frame(b"\x01\x00" * 320)
+    await session.on_audio_up(voice_pb2.AudioUp(node="desk", epoch=1, seq=1, opus_frame=frame))
+    first_decoder = session._opus_decoder._decoder
+    assert first_decoder is not None
+
+    await session.on_audio_up(voice_pb2.AudioUp(node="desk", epoch=1, seq=2, opus_frame=frame))
+    assert session._opus_decoder._decoder is first_decoder
+
+    session.reset_utterance()
+    assert session._opus_decoder._decoder is None
+
+    await session.on_audio_up(voice_pb2.AudioUp(node="desk", epoch=1, seq=3, opus_frame=frame))
+    assert session._opus_decoder._decoder is not None
+    assert session._opus_decoder._decoder is not first_decoder

@@ -34,6 +34,8 @@ var errClosed = errors.New("the core closed the tunnel")
 // Node is what a node is built from.
 type Node struct {
 	Name nodes.Name
+	// Title is an optional human-readable display name for this node.
+	Title string
 	// Revision is the build revision of the node's program.
 	Revision string
 	Log      *slog.Logger
@@ -77,7 +79,7 @@ func (s *service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nod
 // Info answers with the node's name, build revision, and audio capabilities.
 func (s *service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	s.node.Log.Info("info request", "request_id", r.GetRequestId())
-	resp := &nodev1.InfoResponse{Name: s.node.Name.String(), Version: s.node.Revision}
+	resp := &nodev1.InfoResponse{Name: s.node.Name.String(), Title: s.node.Title, Version: s.node.Revision}
 	if s.node.Voice != nil {
 		resp.AudioIn = true
 		resp.AudioOut = true

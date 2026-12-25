@@ -634,12 +634,25 @@ type memNodeStore struct {
 
 func (m *memNodeStore) Upsert(_ context.Context, rec nodes.Record) error {
 	m.mu.Lock()
+	if prev, ok := m.records[rec.Name.String()]; ok && rec.Title == "" {
+		rec.Title = prev.Title
+	}
 	m.records[rec.Name.String()] = rec
 	m.mu.Unlock()
 	select {
 	case m.upserted <- struct{}{}:
 	default:
 	}
+	return nil
+}
+
+func (m *memNodeStore) SetTitle(_ context.Context, name nodes.Name, title string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.records[name.String()]
+	rec.Name = name
+	rec.Title = title
+	m.records[name.String()] = rec
 	return nil
 }
 
@@ -716,6 +729,7 @@ func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 	go func() {
 		if err := node.Run(ctx, conn, node.Node{
 			Name:         alpha,
+			Title:        "ПК в гостиной",
 			Revision:     "R-cap",
 			Log:          slog.New(slog.DiscardHandler),
 			SwitchEngine: func(context.Context, string) error { return nil },
@@ -739,8 +753,8 @@ func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("nodeStore.Get() error = %v", err)
 	}
-	if !rec.AudioIn || !rec.AudioOut || !rec.WakeWord || rec.Version != "R-cap" {
-		t.Fatalf("stored capabilities = %+v, want AudioIn/AudioOut/WakeWord true and Version R-cap", rec)
+	if !rec.AudioIn || !rec.AudioOut || !rec.WakeWord || rec.Version != "R-cap" || rec.Title != "ПК в гостиной" {
+		t.Fatalf("stored capabilities = %+v, want AudioIn/AudioOut/WakeWord true, Version R-cap, Title ПК в гостиной", rec)
 	}
 }
 

@@ -220,6 +220,21 @@ def encode_opus_frame(pcm_frame: bytes) -> bytes:
     return encoder.encode(padded, FRAME_SAMPLES)
 
 
+class OpusFrameDecoder:
+    """Stateful 16 kHz mono Opus decoder preserving LPC/MDCT state across 20 ms frames."""
+
+    def __init__(self) -> None:
+        self._decoder: _OpusDecoder | None = None
+
+    def decode(self, opus_frame: bytes) -> bytes:
+        if self._decoder is None:
+            self._decoder = _OpusDecoder(SAMPLE_RATE, CHANNELS)
+        return self._decoder.decode(opus_frame, FRAME_SAMPLES)
+
+    def reset(self) -> None:
+        self._decoder = None
+
+
 def decode_opus_frame(opus_frame: bytes) -> bytes:
     """Decode an Opus packet into 20 ms 16 kHz mono s16le PCM (640 bytes)."""
     decoder = _OpusDecoder(SAMPLE_RATE, CHANNELS)

@@ -60,7 +60,7 @@ func (s clientStatus) expandedChannels(nodeList []client.NodeStatus) []string {
 	}
 	for _, n := range nodeList {
 		if n.Voice {
-			out = append(out, "node/"+n.Name)
+			out = append(out, cmp.Or(n.Title, n.Name))
 		}
 	}
 	return out
@@ -81,6 +81,7 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 			name := r.Name.String()
 			byName[name] = client.NodeStatus{
 				Name:      name,
+				Title:     r.Title,
 				Connected: live[name],
 				Voice:     r.AudioIn || r.AudioOut,
 				Version:   r.Version,

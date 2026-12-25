@@ -108,6 +108,7 @@ type Nodes interface {
 // Record holds the persisted metadata and audio capabilities of a paired node.
 type Record struct {
 	Name       Name
+	Title      string
 	AudioIn    bool
 	AudioOut   bool
 	WakeWord   bool
@@ -119,6 +120,7 @@ type Record struct {
 // Store persists paired node capabilities and last-seen timestamps.
 type Store interface {
 	Upsert(ctx context.Context, r Record) error
+	SetTitle(ctx context.Context, name Name, title string) error
 	Touch(ctx context.Context, name Name, at time.Time) error
 	List(ctx context.Context) ([]Record, error)
 }

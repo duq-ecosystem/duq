@@ -347,11 +347,17 @@ describe('Mini App', () => {
           engine: 'claude',
           engines: ['claude', 'native'],
           models: [{ level: 'default', model: 'claude-opus-4-6' }],
-          channels: ['telegram', 'node/laptop'],
+          channels: ['telegram', 'ПК в гостиной'],
           voiceEnabled: true,
           voiceHealthy: true,
           nodes: [
-            { name: 'laptop', connected: true, voice: true, version: '76214bb3f8723255a7d7081f87169cc9065c55f4' },
+            {
+              name: 'living-pc',
+              title: 'ПК в гостиной',
+              connected: true,
+              voice: true,
+              version: '76214bb3f8723255a7d7081f87169cc9065c55f4',
+            },
             { name: 'server', connected: true, voice: false, version: '0.5.0.2' },
           ],
         }),
@@ -366,9 +372,9 @@ describe('Mini App', () => {
     expect(getByText('Voice healthy · Settings')).toBeTruthy();
     expect(getByText('claude')).toBeTruthy();
     expect(getByText('claude-opus-4-6')).toBeTruthy();
-    expect(getByText('laptop · voice, server')).toBeTruthy();
+    expect(getByText('ПК в гостиной · voice, server')).toBeTruthy();
     expect(getByText('2 active')).toBeTruthy();
-    expect(getByText('telegram, node/laptop')).toBeTruthy();
+    expect(getByText('telegram, ПК в гостиной')).toBeTruthy();
     expect(getByText('Needs attention')).toBeTruthy();
     expect(getByText('GitHub')).toBeTruthy();
     expect(getByText('Check status')).toBeTruthy();
@@ -393,9 +399,9 @@ describe('Mini App', () => {
     // Home -> Nodes
     fireEvent.click(getByText('Nodes'));
     await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Nodes'));
-    await waitFor(() => expect(getByText('laptop')).toBeTruthy());
+    await waitFor(() => expect(getByText('ПК в гостиной')).toBeTruthy());
     expect(getByText('server')).toBeTruthy();
-    expect(getByText('voice · 76214bb3')).toBeTruthy();
+    expect(getByText('living-pc · voice · 76214bb3')).toBeTruthy();
     expect(getAllByText('online').length).toBe(2);
     fireEvent.click(container.querySelector('.back-btn')!);
     await waitFor(() => expect(window.location.hash).toBe('#/'));
@@ -404,7 +410,7 @@ describe('Mini App', () => {
     fireEvent.click(getByText('Channels'));
     await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Channels'));
     await waitFor(() => expect(getByText('telegram')).toBeTruthy());
-    expect(getByText('node/laptop')).toBeTruthy();
+    expect(getByText('ПК в гостиной')).toBeTruthy();
     expect(getAllByText('active').length).toBe(2);
     fireEvent.click(container.querySelector('.back-btn')!);
     await waitFor(() => expect(getByText('See all ›')).toBeTruthy());
