@@ -673,51 +673,69 @@ is sent, and the next turn's model call names that session.
   `kept`, with `first`, `one` and `second`
 
 ### Requirement: An approval card is one message
-An approval card SHALL be one message, sent by one `sendRichMessage` as blocks, so that nothing of it is parsed: a
-paragraph of the tool's name bold and its description under it, then its arguments in a pre-formatted block, with
-the `Approve` and `Reject` buttons under the message. Arguments that fit the message SHALL be shown whole. The
-channel SHALL return that message's identifier.
+An approval card SHALL be one message, sent by one `sendRichMessage` as Markdown: a code block of the tool's name and
+its description under it, a code block of its arguments, and the card's text after them, with the `Approve` and
+`Reject` buttons under the message. The fence of each code block SHALL be longer than any run of backticks in it, so
+that nothing of the call is parsed. Arguments that fit SHALL be shown whole. The channel SHALL return that message's
+identifier.
 
 #### Scenario: Pipeline: A card whose arguments fit shows them whole
 - **GIVEN** a Telegram channel talking to a transport of the test, and a card for approval `7-1` of `delete_note`
   with the description `Deletes a note permanently` and the arguments `{"path":"old.md"}`
 - **WHEN** `SendApproval` is called with that card
-- **THEN** it posts one `sendRichMessage` of two blocks, the paragraph of `delete_note` bold and `Deletes a note
-  permanently` under it and the pre-formatted block `{"path":"old.md"}`, with `Approve` (`ap:7-1:1`) and `Reject`
-  (`ap:7-1:0`), and returns the identifier of that message
+- **THEN** it posts one `sendRichMessage` of two code blocks, one of `delete_note` and `Deletes a note permanently`
+  under it and one of `{"path":"old.md"}`, with `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`), and returns the
+  identifier of that message
+
+#### Scenario: Pipeline: The text of a card stands between the call and the buttons
+- **GIVEN** a card of `delete_note` with the text `It is **old**.` and `Delete it?` on the next line
+- **WHEN** `SendApproval` is called with that card
+- **THEN** it posts one `sendRichMessage` whose Markdown ends with that text, after the code block of the arguments
+
+#### Scenario: Pipeline: Backticks in a call do not end its code block
+- **GIVEN** a card whose description holds a line of three backticks and whose arguments hold four
+- **WHEN** `SendApproval` is called with that card
+- **THEN** the fences of the two code blocks are of four and of five backticks
 
 #### Scenario: The owner reads a card of one message
 - **GIVEN** the production installation after the deployment of this change
 - **WHEN** the owner asks Duq for an action whose tool has consequences
-- **THEN** the owner receives one message with the tool's name, its description, the arguments of the call and the
-  buttons `Approve` and `Reject`, and pressing `Approve` runs the action once
+- **THEN** the owner receives one message with the tool's name, its description, the arguments of the call, what Duq
+  says of it and the buttons `Approve` and `Reject`, and pressing `Approve` runs the action once
 
 ### Requirement: Arguments that do not fit a card are cut with a mark
 Arguments that do not fit a card SHALL be shown from their beginning up to what the message holds within 32768
-UTF-16 code units, the limit an answer is cut by, never cut inside a surrogate pair. Such a card SHALL end with the
-paragraph `Arguments cut to fit one message; characters not shown: <n>`, the characters after the cut. The name and
-the description SHALL NOT be cut. The approved call runs with the whole frozen arguments.
+UTF-16 code units, never cut inside a surrogate pair, with the paragraph `Arguments cut to fit one message; characters
+not shown: <n>` after them. A card's text longer than half of that SHALL be cut so too, with `Text cut to fit one
+message; characters not shown: <n>`. The name and the description SHALL NOT be cut. The approved call runs with the
+whole frozen arguments.
 
 #### Scenario: Pipeline: A card whose arguments do not fit is one message that says how much is not shown
 - **GIVEN** a Telegram channel talking to a transport of the test, and a card for approval `7-1` of `write_note`
   with the description `Writes a note` whose arguments are 40 lines of 1000 letters `a`, 40040 characters
 - **WHEN** `SendApproval` is called with that card
-- **THEN** it posts one `sendRichMessage` of three blocks: the paragraph of the name and the description, the
-  pre-formatted block of the first 32683 characters of the arguments, and the paragraph `Arguments cut to fit one
-  message; characters not shown: 7357`; the message has `Approve` and `Reject`, and its identifier is returned
+- **THEN** it posts one `sendRichMessage` with the first 32660 characters of the arguments and then the paragraph
+  `Arguments cut to fit one message; characters not shown: 7380`; the message has `Approve` and `Reject`, and its
+  identifier is returned
+
+#### Scenario: Pipeline: A text longer than half a card is cut with a mark
+- **GIVEN** a card whose text is an unclosed code block of 32768 letters `a`
+- **WHEN** `SendApproval` is called with that card
+- **THEN** it posts one `sendRichMessage` that shows the call whole and the beginning of the text, whose code block is
+  closed before the paragraph `Text cut to fit one message; characters not shown: <n>`
 
 #### Scenario: Pipeline: A cut of a card's arguments never falls inside a surrogate pair
 - **GIVEN** a card of `write_note` with the description `Writes a note` whose arguments are 20000 characters `🗑`,
   two UTF-16 code units each
 - **WHEN** `SendApproval` is called with that card
-- **THEN** it posts one `sendRichMessage` whose pre-formatted block holds the first 16341 characters and whose last
-  paragraph is `Arguments cut to fit one message; characters not shown: 3659`
+- **THEN** it posts one `sendRichMessage` with the first 16330 characters of the arguments and then the paragraph
+  `Arguments cut to fit one message; characters not shown: 3670`
 
 #### Scenario: Pipeline: A card whose description leaves no room shows no arguments
 - **GIVEN** a card whose description is 32768 letters `a` and whose arguments are `{"path":"old.md"}`
 - **WHEN** `SendApproval` is called with that card
-- **THEN** it posts one `sendRichMessage` whose description is whole, whose pre-formatted block is empty and whose
-  last paragraph is `Arguments cut to fit one message; characters not shown: 17`
+- **THEN** it posts one `sendRichMessage` whose description is whole, whose code block of the arguments is empty and
+  whose last paragraph is `Arguments cut to fit one message; characters not shown: 17`
 
 ### Requirement: A model call names a session only of the engine the core runs
 The `data` of `model.replied` SHALL hold, as `engine`, the name of the engine that produced the reply: the value of

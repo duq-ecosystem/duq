@@ -124,7 +124,7 @@ func TestPipelineAGatedToolTurnRecordsTheRequestAndDeliversTheCardInTheDefaultCh
 	})
 }
 
-func TestPipelineTheCardOfAGatedCallIsShownBeforeTheAnswer(t *testing.T) {
+func TestPipelineTheAnswerOfAGatedCallIsOnItsCard(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, p := example(t)
@@ -132,12 +132,32 @@ func TestPipelineTheCardOfAGatedCallIsShownBeforeTheAnswer(t *testing.T) {
 
 		serve(t, p, ch, message("7", "delete old.md"))
 
-		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"}`, "send 4242: Waiting."}; !slices.Equal(got, want) {
+		if got, want := ch.Calls(), []string{`card 4242: 4-1 delete_note {"path":"old.md"} | Waiting.`}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 		want := []string{string(inputReceived), string(turnStarted), string(modelReplied), string(approvalRequested), string(turnFinished), string(approvalShown), string(answerDelivered)}
 		if got := typesAfter(t, p.Journal, greeting); !slices.Equal(got, want) {
 			t.Errorf("the journal holds %v; want %v", got, want)
+		}
+	})
+}
+
+func TestPipelineTheAnswerOfTwoGatedCallsIsOnTheLastCard(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.Gate, p.Engine = approval.NewGate(deleteNote(tools.Result{}, nil)), enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if _, err := req.Tools.Call(ctx, "delete_note", json.RawMessage(`{"path":"a.md"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return callingDeleteNote("Waiting.").Step(ctx, req)
+		})
+
+		serve(t, p, ch, message("7", "delete both"))
+
+		want := []string{`card 4242: 4-1 delete_note {"path":"a.md"}`, `card 4242: 4-2 delete_note {"path":"old.md"} | Waiting.`}
+		if got := ch.Calls(); !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
 		}
 	})
 }
@@ -628,6 +648,10 @@ func TestPipelineACardThatCannotBeSentIsClosedAsUnshownAndToldToTheModel(t *test
 
 		serve(t, p, ch, message("one", "one"))
 
+		// Pipeline: The answer whose card cannot be sent is sent by itself.
+		if got, want := ch.Calls(), []string{"send 4242: Waiting.", "send 4242: ok"}; !slices.Equal(got, want) {
+			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
 		if len(mem.Calls()) != 0 || len(data(t, p.Journal, approvalShown)) != 0 {
 			t.Errorf("delete_note was called %+v and the journal holds the cards shown %s; want neither", mem.Calls(), data(t, p.Journal, approvalShown))
 		}

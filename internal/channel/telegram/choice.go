@@ -13,7 +13,7 @@ var _ channel.Choices = (*Channel)(nil)
 // choicePrefix begins the callback data of a choice button, followed by the choice's identifier.
 const choicePrefix = "ch:"
 
-// textCut is the last paragraph of a text with choices that does not fit its message: how many of its characters the
+// textCut is the last paragraph of a text with buttons that does not fit its message: how many of its characters the
 // message leaves out.
 const textCut = "\n\nText" + cutMark
 

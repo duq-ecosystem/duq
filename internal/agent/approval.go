@@ -111,21 +111,29 @@ func (r *approvals) requestEvents(seq int64, pending []approval.Pending) []recor
 	return records
 }
 
-// show sends the card of every approval of the turn t not shown yet, one at a time, and appends its approval.shown;
+// show sends the card of every approval of the turn t not shown yet, one at a time, and appends its approval.shown; the
+// last card carries said, the answer of t the owner gets with it, and its approval.shown is appended with the
+// answer.delivered of t. No said is an answer that is not sent with a card;
 // a card that cannot be sent closes its approval as unshown. It is the one place that reads the outcome of the send
 // of a card, by the rule of an answer's message: the outcome is logged once the journal holds it, and a send the
 // core's stop cut short ends in a context in which the journal appends nothing, so the card is sent by the next
 // start.
-func (r *approvals) show(ctx context.Context, t *turn) error {
+func (r *approvals) show(ctx context.Context, t *turn, said string) error {
 	for len(t.owed) > 0 {
 		ap := t.owed[0]
 		card := channel.ApprovalCard{ID: ap.ID, Tool: ap.Tool, Description: ap.Description, Arguments: string(ap.Arguments)}
-		msgID, cause := r.cards.SendApproval(ctx, ap.Address, card)
-		shown := approvalShown.of(approvalShownData{ID: ap.ID, MessageID: msgID})
-		if cause != nil {
-			shown = approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: unshown, Error: cause.Error()})
+		if len(t.owed) == 1 {
+			card.Text = said
 		}
-		if err := r.ledger.append(ctx, t.seq, shown); err != nil {
+		msgID, cause := r.cards.SendApproval(ctx, ap.Address, card)
+		records := []record{approvalShown.of(approvalShownData{ID: ap.ID, MessageID: msgID})}
+		if card.Text != "" {
+			records = append(records, answerDelivered.of(noData{}))
+		}
+		if cause != nil {
+			records = []record{approvalDecided.of(approvalDecidedData{ID: ap.ID, Status: unshown, Error: cause.Error()})}
+		}
+		if err := r.ledger.append(ctx, t.seq, records...); err != nil {
 			return err
 		}
 		if cause != nil {
