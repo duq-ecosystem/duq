@@ -244,6 +244,35 @@ func TestPipelineTheJournalIsGivenTheWordsAKeeperReturned(t *testing.T) {
 	})
 }
 
+// recognizing is a keeper that a message beginning with secret: calls too.
+type recognizing struct{ keeping }
+
+func (*recognizing) Recognize(text string) ([]string, bool) {
+	return []string{"name", text}, strings.HasPrefix(text, "secret:")
+}
+
+func TestPipelineAMessageACommandRecognizesIsItsCall(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		c := &recognizing{}
+		p.Commands = []command.Command{c}
+		m := probeCall("7")
+		m.Command, m.Words, m.Text = "", nil, "secret:s3cret"
+
+		serve(t, p, ch, m)
+
+		if want := [][]string{{"name"}}; !reflect.DeepEqual(c.ran, want) {
+			t.Errorf("probe ran with %q; want %q", c.ran, want)
+		}
+		for _, e := range read(t, p.Journal) {
+			if strings.Contains(string(e.Data), "s3cret") {
+				t.Errorf("the event %s holds %s; want no secret of the message", e.Type, e.Data)
+			}
+		}
+	})
+}
+
 func TestPipelineAKeeperThatFailsLeavesNothingInTheJournal(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

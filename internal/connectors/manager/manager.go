@@ -165,9 +165,13 @@ func asked(headers []connectors.Header) []connectors.Header {
 	return out
 }
 
-// Connect connects the server: a kept connector's name, an https address, a name of the shipped list, or a name of
+// Connect connects the server: a kept connector's name, an https address, a connection link, a name of the shipped list, or a name of
 // the registry. A kept connector that is not connected is gone on with.
 func (m *Manager) Connect(ctx context.Context, server string) (connectors.Outcome, error) {
+	server, err := m.entrust(ctx, server)
+	if err != nil {
+		return connectors.Outcome{}, err
+	}
 	r, err := m.connector(ctx, server)
 	if err != nil {
 		return connectors.Outcome{}, err

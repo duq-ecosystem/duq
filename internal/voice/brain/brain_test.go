@@ -296,10 +296,10 @@ func TestPipelineSilentTalkerReplySendsStopMicWithoutTTSOrJournal(t *testing.T) 
 		Voice:       vc,
 		CheapEngine: eng,
 		CommitTalk: func(_ context.Context, _, _, userText, playedText string, _ bool, _ dialog.Usage) error {
-			commits.Add(1)
 			mu.Lock()
 			seenUsers = append(seenUsers, userText+":"+playedText)
 			mu.Unlock()
+			commits.Add(1)
 			return nil
 		},
 		Log: slog.New(slog.DiscardHandler),

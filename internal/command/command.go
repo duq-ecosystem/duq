@@ -23,6 +23,12 @@ type Keeper interface {
 	Keep(ctx context.Context, words []string) ([]string, error)
 }
 
+// Recognizer is a command that is called by a message without its name too, one that can mean nothing else.
+type Recognizer interface {
+	// Recognize returns the words of the call the text of a message is, and whether it is one.
+	Recognize(text string) (words []string, ok bool)
+}
+
 // Call is one call of a command.
 type Call struct {
 	// ID is "<channel>:<message id>" of the message or the press that called the command.

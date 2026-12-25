@@ -1700,12 +1700,16 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
   const [offers, setOffers] = useState<Offer[]>([]);
   const [warning, setWarning] = useState('');
   const [loading, setLoading] = useState(true);
+  const trimmed = query.trim();
+  const isURL = trimmed.startsWith('https://');
+  // What is searched for goes to the registry: an address is connected, not searched for, and its token stays here.
+  const searched = isURL ? '' : query;
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     void client
-      .searchConnectors({ query })
+      .searchConnectors({ query: searched })
       .then((res) => {
         if (!active) return;
         setOffers(res.offers);
@@ -1718,10 +1722,9 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
     return () => {
       active = false;
     };
-  }, [client, query]);
+  }, [client, searched]);
 
-  const trimmed = query.trim();
-  const isURL = trimmed.startsWith('https://');
+  const address = trimmed.split('#')[0];
   const needle = trimmed.toLowerCase();
   const verified = useMemo(
     () =>
@@ -1794,7 +1797,7 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
             type="search"
             class="input"
             aria-label="Search"
-            placeholder="Search MCP Registry or paste https:// URL"
+            placeholder="Search, or paste an address or a connection link"
             value={query}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
           />
@@ -1808,10 +1811,10 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
           <div class="section">
             <div class="row">
               <div class="row-main">
-                <div class="title mono">{trimmed}</div>
+                <div class="title mono">{address}</div>
                 <div class="subtitle">Connect directly via MCP</div>
               </div>
-              <button type="button" class="btn-connect" onClick={() => confirmConnect(trimmed, trimmed)}>
+              <button type="button" class="btn-connect" onClick={() => confirmConnect(address, trimmed)}>
                 Connect
               </button>
             </div>
