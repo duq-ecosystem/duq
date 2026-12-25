@@ -39,6 +39,22 @@ func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connecto
 	return out, failed, err
 }
 
+// registering is the http.RoundTripper of the authorization server's HTTP client. It notes connectors.ErrNoSignIn when
+// the registration of Duq, the one JSON that server is sent, finds no registration there.
+type registering struct{ outside }
+
+func (r registering) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.outside.RoundTrip(req)
+	if err != nil || req.Method != http.MethodPost || req.Header.Get("Content-Type") != "application/json" {
+		return resp, err
+	}
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:
+		noted(req.Context()).note(true, connectors.ErrNoSignIn)
+	}
+	return resp, nil
+}
+
 // errSignIn is the cause of the failure of a server that answered 401 to a session that does not sign in, and the
 // error of the fetch of such a session.
 var errSignIn = errors.New("the server asks for a sign-in")

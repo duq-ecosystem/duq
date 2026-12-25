@@ -336,7 +336,7 @@ func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch c
 	base := outside{base: c.transport}
 	var signIn auth.OAuthHandler
 	if s.OAuth != nil {
-		authClient := &http.Client{Transport: base}
+		authClient := &http.Client{Transport: registering{base}}
 		if fetch == nil {
 			authClient.Timeout = c.Timeout
 		}

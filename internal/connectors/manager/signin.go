@@ -118,6 +118,10 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector) (connectors
 // at the same time, stands.
 var errAnother = errors.New("another sign-in of the connector stands")
 
+// errKey ends the exchange of a sign-in to a server that offers none and declares nothing it takes: it is asked for by
+// its key.
+var errKey = errors.New("the server asks for a key")
+
 // signIn signs in to the server of c and keeps the outcome, once, for the connector its link was kept on: the tools of
 // a server it connected, or that the sign-in whose link was given ended. What follows a sign-in that succeeded runs
 // past the core's stop. A sign-in the core's stop or the removal of c ended keeps and tells nothing, and answers the
@@ -130,6 +134,11 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan
 	switch {
 	case errors.Is(err, errAnother):
 		return
+	case errors.Is(err, errKey):
+		c.Headers = []connectors.Header{{
+			Name: "Authorization", Description: "The token the server lets Duq in with", Value: "Bearer {token}", Required: true,
+		}}
+		outcome, err = m.finish(after, c)
 	case ok && on.Connected:
 		text = said.Text{said.Theirs(on.Title), said.Ours(" is signed in.")}
 		_, err = m.store.SetSignIn(after, on, "")
@@ -213,6 +222,8 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first ch
 	switch {
 	case begun != nil:
 		return nil, on, false, nil, begun
+	case errors.Is(signedOut.Cause, connectors.ErrNoSignIn) && c.ID == "" && len(c.Headers) == 0:
+		return nil, on, false, nil, errKey
 	case signedOut.Occurred() || err != nil && signing.Err() != nil:
 		return nil, on, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
 	}
@@ -256,7 +267,7 @@ func signInEnd(signing context.Context, c connectors.Connector, linked bool, fai
 		}
 		return text
 	case errors.Is(failed, connectors.ErrNoSignIn):
-		return append(text, said.Ours(" asks for a sign-in over a transport Duq cannot sign in over."))
+		return append(text, said.Ours(" did not let Duq in: it wants a key Duq does not have."))
 	case signing.Err() != nil && !linked:
 		return append(text, said.Ours(" did not sign in: its sign-in did not start in time"))
 	case signing.Err() != nil:
