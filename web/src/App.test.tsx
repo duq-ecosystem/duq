@@ -402,14 +402,14 @@ describe('Mini App', () => {
     const { container, getAllByText, getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Online')).toBeTruthy());
     expect(container.querySelectorAll('.tab-btn').length).toBe(3);
-    await waitFor(() => expect(getByText('2/2 online')).toBeTruthy());
+    await waitFor(() => expect(getByText('2/2')).toBeTruthy());
     expect(getByText('v0.5.0.2')).toBeTruthy();
     expect(getByText('Healthy')).toBeTruthy();
+    expect(getByText('ready')).toBeTruthy();
     expect(getByText('claude')).toBeTruthy();
     expect(getByText('claude-opus-4-6')).toBeTruthy();
-    expect(getByText('ПК в гостиной · voice, server')).toBeTruthy();
-    expect(getByText('2 active')).toBeTruthy();
-    expect(getByText('telegram, ПК в гостиной')).toBeTruthy();
+    expect(getByText('2')).toBeTruthy();
+    expect(getByText('active')).toBeTruthy();
     expect(getByText('Needs attention')).toBeTruthy();
     expect(getByText('GitHub')).toBeTruthy();
     expect(getByText('Check status')).toBeTruthy();
@@ -558,7 +558,8 @@ describe('Mini App', () => {
     const { container, getAllByText, getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Down')).toBeTruthy());
     expect(getByText('Down').closest('.status-pill')?.className).toContain('status-err');
-    expect(getByText('0/1 online')).toBeTruthy();
+    expect(getByText('Down').closest('.bento-btn')?.className).toContain('bento-err');
+    expect(getByText('0/1')).toBeTruthy();
 
     fireEvent.click(getByText('Voice'));
     await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Voice'));
