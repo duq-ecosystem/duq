@@ -607,10 +607,49 @@ body {
   border-bottom: 1px solid var(--duq-border);
 }
 
+.hero-top-btn {
+  width: 100%;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.hero-top-btn:hover,
+.hero-top-btn:active {
+  background-color: var(--duq-elevated);
+}
+
 .hero-id {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+}
+
+.hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .hero-mark {
