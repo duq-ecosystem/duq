@@ -5,7 +5,7 @@
 
 ## 2. Sharded nightly/manual full sweep (`mutation` and `mutation-report`) and documentation
 
-- [x] 2.1 Add 17-shard `mutation` matrix (`go-1`..`go-10`, `web-1`..`web-4`, `voice-1`..`voice-3`), live `mutation-report` aggregator job, and `step.Timed` canceled-context race fix, writing unified Markdown reports to `$GITHUB_STEP_SUMMARY` and uploading the 14-day `mutation-report` artifact within two minutes
+- [x] 2.1 Add 18-shard `mutation` matrix (`go-1`..`go-11`, `web-1`..`web-4`, `voice-1`..`voice-3`), live `mutation-report` aggregator job, and `step.Timed` canceled-context race fix, writing unified Markdown reports to `$GITHUB_STEP_SUMMARY` and uploading the 14-day `mutation-report` artifact within two minutes
 - [x] 2.2 Update `.github/workflows/ci.yaml` description in `AGENTS.md` and verify `openspec validate --all --strict`, `go test -short -race -count=1 ./...`, `golangci-lint run`, and YAML/shell syntax checks locally
 
 ## Production verification
