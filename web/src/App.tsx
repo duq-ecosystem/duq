@@ -9,8 +9,60 @@ type Route =
   | { kind: 'connectors' }
   | { kind: 'activity' }
   | { kind: 'system' }
-  | { kind: 'connector'; name: string }
+  | { kind: 'connector'; name: string; title?: string }
   | { kind: 'add' };
+
+type TopTabKind = 'home' | 'connectors' | 'activity';
+
+function isTopTabRoute(r: Route): r is { kind: TopTabKind } {
+  return r.kind === 'home' || r.kind === 'connectors' || r.kind === 'activity';
+}
+
+function routeHash(r: Route): string {
+  switch (r.kind) {
+    case 'home':
+      return '#/';
+    case 'connectors':
+      return '#/connectors';
+    case 'activity':
+      return '#/activity';
+    case 'system':
+      return '#/system';
+    case 'add':
+      return '#/add';
+    case 'connector':
+      return `#/connectors/${encodeURIComponent(r.name)}`;
+  }
+}
+
+function routeLabel(r: Route): string {
+  switch (r.kind) {
+    case 'home':
+      return 'Home';
+    case 'connectors':
+      return 'Connectors';
+    case 'activity':
+      return 'Activity';
+    case 'system':
+      return 'System';
+    case 'add':
+      return 'Add connector';
+    case 'connector':
+      return r.title || r.name;
+  }
+}
+
+function sameRoute(a: Route, b: Route): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'connector' && b.kind === 'connector') return a.name === b.name;
+  return true;
+}
+
+function defaultStackFor(r: Route): Route[] {
+  if (isTopTabRoute(r)) return [r];
+  if (r.kind === 'system') return [{ kind: 'home' }, r];
+  return [{ kind: 'connectors' }, r];
+}
 
 function parseRoute(hash: string): Route {
   if (hash === '#/connectors') return { kind: 'connectors' };
@@ -72,11 +124,60 @@ const TOP_TABS = [
 
 export function App({ transport }: { transport: Transport }) {
   const client = useMemo(() => makeClient(transport), [transport]);
-  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  const [stack, setStack] = useState<Route[]>(() => defaultStackFor(parseRoute(window.location.hash)));
+  const skipHashRef = useRef(false);
 
-  const navigate = (hash: string) => {
-    window.location.hash = hash;
-    setRoute(parseRoute(hash));
+  const route = stack[stack.length - 1];
+  const isTopTab = stack.length === 1 && isTopTabRoute(route);
+
+  const syncHash = (nextRoute: Route) => {
+    const h = routeHash(nextRoute);
+    if (window.location.hash !== h) {
+      skipHashRef.current = true;
+      window.location.hash = h;
+    }
+  };
+
+  const push = (next: Route) => {
+    setStack((prev) => {
+      const top = prev[prev.length - 1];
+      if (sameRoute(top, next)) return prev;
+      syncHash(next);
+      return [...prev, next];
+    });
+  };
+
+  const pop = (toIndex?: number) => {
+    setStack((prev) => {
+      if (prev.length <= 1) return prev;
+      const targetIdx = toIndex === undefined ? prev.length - 2 : Math.max(0, Math.min(toIndex, prev.length - 2));
+      const next = prev.slice(0, targetIdx + 1);
+      syncHash(next[next.length - 1]);
+      return next;
+    });
+  };
+
+  const replaceTop = (next: Route) => {
+    setStack((prev) => {
+      const updated = [...prev.slice(0, -1), next];
+      syncHash(next);
+      return updated;
+    });
+  };
+
+  const setConnectorTitle = (name: string, title: string) => {
+    if (!title || title === name) return;
+    setStack((prev) => {
+      let changed = false;
+      const next = prev.map((r) => {
+        if (r.kind === 'connector' && r.name === name && r.title !== title) {
+          changed = true;
+          return { ...r, title };
+        }
+        return r;
+      });
+      return changed ? next : prev;
+    });
   };
 
   useEffect(() => {
@@ -85,21 +186,30 @@ export function App({ transport }: { transport: Transport }) {
     tg?.expand();
     tg?.setHeaderColor?.('#09090B');
     tg?.setBackgroundColor?.('#09090B');
-    const onHash = () => setRoute(parseRoute(window.location.hash));
+    const onHash = () => {
+      if (skipHashRef.current) {
+        skipHashRef.current = false;
+        return;
+      }
+      const parsed = parseRoute(window.location.hash);
+      setStack((prev) => {
+        if (isTopTabRoute(parsed)) return [parsed];
+        if (prev.length > 1 && sameRoute(parsed, prev[prev.length - 2])) {
+          return prev.slice(0, -1);
+        }
+        if (sameRoute(parsed, prev[prev.length - 1])) return prev;
+        return defaultStackFor(parsed);
+      });
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const isTopTab =
-    route.kind === 'home' ||
-    route.kind === 'connectors' ||
-    route.kind === 'activity';
-
   useEffect(() => {
     const tg = webApp();
     if (!tg) return;
-    const onBack = () => navigate(route.kind === 'system' ? '#/' : '#/connectors');
-    if (isTopTab) {
+    const onBack = () => pop();
+    if (stack.length <= 1) {
       tg.BackButton.hide();
       return;
     }
@@ -109,13 +219,15 @@ export function App({ transport }: { transport: Transport }) {
       tg.BackButton.offClick(onBack);
       tg.BackButton.hide();
     };
-  }, [isTopTab, route.kind]);
+  }, [stack.length]);
 
-  const activeIdx = TOP_TABS.findIndex((tab) => tab.kind === route.kind);
+  const activeIdx = isTopTab ? TOP_TABS.findIndex((tab) => tab.kind === route.kind) : -1;
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [subDragX, setSubDragX] = useState(0);
+  const [subDragging, setSubDragging] = useState(false);
   const [prevTab, setPrevTab] = useState<number | null>(null);
-  const touchRef = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null);
+  const touchRef = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null; mode: 'tab' | 'back' } | null>(null);
 
   useEffect(() => {
     if (prevTab === null) return;
@@ -123,23 +235,33 @@ export function App({ transport }: { transport: Transport }) {
     return () => window.clearTimeout(id);
   }, [prevTab]);
 
-  const switchTopTab = (hash: string) => {
-    if (activeIdx >= 0 && TOP_TABS[activeIdx].hash !== hash) {
+  const switchTopTab = (kind: TopTabKind) => {
+    if (isTopTab && activeIdx >= 0 && TOP_TABS[activeIdx].kind !== kind) {
       setPrevTab(activeIdx);
     }
-    navigate(hash);
+    const next: Route = { kind };
+    syncHash(next);
+    setStack([next]);
   };
 
   const onTouchStart = (e: TouchEvent) => {
-    if (!isTopTab || e.touches.length !== 1) return;
+    if (e.touches.length !== 1) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), axis: null };
+    const x = e.touches[0].clientX;
+    const y = e.touches[0].clientY;
+    if (isTopTab) {
+      touchRef.current = { x, y, t: Date.now(), axis: null, mode: 'tab' };
+      return;
+    }
+    if (stack.length > 1 && x <= 40) {
+      touchRef.current = { x, y, t: Date.now(), axis: null, mode: 'back' };
+    }
   };
 
   const onTouchMove = (e: TouchEvent) => {
     const start = touchRef.current;
-    if (!start || !isTopTab || e.touches.length !== 1) return;
+    if (!start || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - start.x;
     const dy = e.touches[0].clientY - start.y;
     if (start.axis === null) {
@@ -147,9 +269,16 @@ export function App({ transport }: { transport: Transport }) {
       start.axis = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
     }
     if (start.axis !== 'x') return;
-    const atEdge = (activeIdx === 0 && dx > 0) || (activeIdx === TOP_TABS.length - 1 && dx < 0);
-    setDragging(true);
-    setDragX(atEdge ? dx * 0.25 : dx);
+    if (start.mode === 'tab' && isTopTab) {
+      const atEdge = (activeIdx === 0 && dx > 0) || (activeIdx === TOP_TABS.length - 1 && dx < 0);
+      setDragging(true);
+      setDragX(atEdge ? dx * 0.25 : dx);
+      return;
+    }
+    if (start.mode === 'back' && stack.length > 1) {
+      setSubDragging(true);
+      setSubDragX(Math.max(0, dx));
+    }
   };
 
   const onTouchEnd = (e: TouchEvent) => {
@@ -157,16 +286,28 @@ export function App({ transport }: { transport: Transport }) {
     touchRef.current = null;
     setDragging(false);
     setDragX(0);
-    if (!start || start.axis !== 'x' || !isTopTab || e.changedTouches.length !== 1) return;
+    setSubDragging(false);
+    setSubDragX(0);
+    if (!start || start.axis !== 'x' || e.changedTouches.length !== 1) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
     const dt = Math.max(1, Date.now() - start.t);
     const velocity = Math.abs(dx) / dt;
-    if (Math.abs(dx) < 56 && !(Math.abs(dx) >= 24 && velocity > 0.35)) return;
-    const next = dx < 0 ? activeIdx + 1 : activeIdx - 1;
-    if (next >= 0 && next < TOP_TABS.length) {
-      setPrevTab(activeIdx);
-      navigate(TOP_TABS[next].hash);
+    if (start.mode === 'tab' && isTopTab) {
+      if (Math.abs(dx) < 56 && !(Math.abs(dx) >= 24 && velocity > 0.35)) return;
+      const next = dx < 0 ? activeIdx + 1 : activeIdx - 1;
+      if (next >= 0 && next < TOP_TABS.length) {
+        setPrevTab(activeIdx);
+        const target: Route = { kind: TOP_TABS[next].kind };
+        syncHash(target);
+        setStack([target]);
+      }
+      return;
+    }
+    if (start.mode === 'back' && stack.length > 1) {
+      if (dx >= 64 || (dx >= 28 && velocity > 0.35)) {
+        pop();
+      }
     }
   };
 
@@ -174,16 +315,18 @@ export function App({ transport }: { transport: Transport }) {
     touchRef.current = null;
     setDragging(false);
     setDragX(0);
+    setSubDragging(false);
+    setSubDragX(0);
   };
 
-  const renderTopTab = (kind: (typeof TOP_TABS)[number]['kind']) => {
+  const renderTopTab = (kind: TopTabKind) => {
     switch (kind) {
       case 'connectors':
-        return <ConnectorsScreen client={client} onNavigate={navigate} />;
+        return <ConnectorsScreen client={client} onOpenRoute={push} />;
       case 'activity':
         return <ActivityScreen client={client} />;
       case 'home':
-        return <HomeScreen client={client} onNavigate={navigate} />;
+        return <HomeScreen client={client} onOpenRoute={push} onSwitchTab={switchTopTab} />;
     }
   };
 
@@ -195,13 +338,30 @@ export function App({ transport }: { transport: Transport }) {
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchCancel}
     >
-      {route.kind === 'connector' && (
-        <ConnectorScreen client={client} name={route.name} onRemoved={() => navigate('#/connectors')} />
+      {!isTopTab && (
+        <div
+          key={routeHash(route)}
+          class={subDragging ? 'sub-layer dragging' : 'sub-layer'}
+          style={subDragX > 0 ? { transform: `translate3d(${subDragX}px, 0, 0)` } : undefined}
+        >
+          <SubHeader stack={stack} onPop={pop} />
+          {route.kind === 'connector' && (
+            <ConnectorScreen
+              client={client}
+              name={route.name}
+              onTitle={(title) => setConnectorTitle(route.name, title)}
+              onRemoved={() => pop()}
+            />
+          )}
+          {route.kind === 'add' && (
+            <AddConnectorScreen
+              client={client}
+              onConnected={(name) => replaceTop({ kind: 'connector', name })}
+            />
+          )}
+          {route.kind === 'system' && <SystemScreen client={client} />}
+        </div>
       )}
-      {route.kind === 'add' && (
-        <AddConnectorScreen client={client} onConnected={(name) => navigate(`#/connectors/${encodeURIComponent(name)}`)} />
-      )}
-      {route.kind === 'system' && <SystemScreen client={client} />}
       {isTopTab && (
         <div class="tab-viewport">
           <div
@@ -222,8 +382,37 @@ export function App({ transport }: { transport: Transport }) {
           </div>
         </div>
       )}
-      {isTopTab && <TabBar active={route.kind} onNavigate={switchTopTab} />}
+      {isTopTab && <TabBar active={route.kind as TopTabKind} onNavigate={switchTopTab} />}
     </div>
+  );
+}
+
+function SubHeader({ stack, onPop }: { stack: Route[]; onPop: (toIndex?: number) => void }) {
+  const parent = stack[stack.length - 2];
+  return (
+    <header class="sub-header">
+      <button type="button" class="back-btn" onClick={() => onPop()}>
+        <span class="back-chevron" aria-hidden="true">‹</span>
+        <span>{routeLabel(parent)}</span>
+      </button>
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        {stack.map((item, idx) => {
+          const isLast = idx === stack.length - 1;
+          return (
+            <span key={`${routeHash(item)}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+              {idx > 0 && <span class="crumb-sep" aria-hidden="true">/</span>}
+              {isLast ? (
+                <span class="crumb-current">{routeLabel(item)}</span>
+              ) : (
+                <button type="button" class="crumb-btn" onClick={() => onPop(idx)}>
+                  {routeLabel(item)}
+                </button>
+              )}
+            </span>
+          );
+        })}
+      </nav>
+    </header>
   );
 }
 
@@ -231,12 +420,12 @@ function TabBar({
   active,
   onNavigate,
 }: {
-  active: 'home' | 'connectors' | 'activity';
-  onNavigate: (hash: string) => void;
+  active: TopTabKind;
+  onNavigate: (kind: TopTabKind) => void;
 }) {
   return (
     <nav class="tabbar" aria-label="Primary">
-      <button type="button" class={active === 'home' ? 'tab-btn active' : 'tab-btn'} onClick={() => onNavigate('#/')}>
+      <button type="button" class={active === 'home' ? 'tab-btn active' : 'tab-btn'} onClick={() => onNavigate('home')}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M3 10.5 12 3l9 7.5" />
           <path d="M5 9.5V21h14V9.5" />
@@ -246,7 +435,7 @@ function TabBar({
       <button
         type="button"
         class={active === 'connectors' ? 'tab-btn active' : 'tab-btn'}
-        onClick={() => onNavigate('#/connectors')}
+        onClick={() => onNavigate('connectors')}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="2" />
@@ -259,7 +448,7 @@ function TabBar({
       <button
         type="button"
         class={active === 'activity' ? 'tab-btn active' : 'tab-btn'}
-        onClick={() => onNavigate('#/activity')}
+        onClick={() => onNavigate('activity')}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
@@ -272,7 +461,15 @@ function TabBar({
 
 type Client = ReturnType<typeof makeClient>;
 
-function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
+function HomeScreen({
+  client,
+  onOpenRoute,
+  onSwitchTab,
+}: {
+  client: Client;
+  onOpenRoute: (route: Route) => void;
+  onSwitchTab: (kind: TopTabKind) => void;
+}) {
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [recent, setRecent] = useState<ActivityItem[]>([]);
@@ -325,7 +522,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
           {status?.version && <span class="badge mono">v{status.version}</span>}
         </div>
 
-        <button type="button" class="hero-brain" onClick={() => onNavigate('#/system')}>
+        <button type="button" class="hero-brain" onClick={() => onOpenRoute({ kind: 'system' })}>
           <div class="row-main">
             <span class="bento-label">Active brain</span>
             <div class="brain-values">
@@ -346,7 +543,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
                 type="button"
                 key={c.name}
                 class="row row-button"
-                onClick={() => onNavigate(`#/connectors/${encodeURIComponent(c.name)}`)}
+                onClick={() => onOpenRoute({ kind: 'connector', name: c.name, title: c.title || c.name })}
               >
                 <div class="row-main">
                   <div class="title">{c.title || c.name}</div>
@@ -366,12 +563,12 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
       )}
 
       <div class="bento-grid">
-        <button type="button" class="bento-card bento-btn" onClick={() => onNavigate('#/connectors')}>
+        <button type="button" class="bento-card bento-btn" onClick={() => onSwitchTab('connectors')}>
           <span class="bento-label">Connectors</span>
           <span class="bento-value">{connectors.length > 0 ? `${connectors.length} active` : 'None'}</span>
           <span class="subtitle mono">{totalTools > 0 ? `${totalTools} tools` : 'Add MCP server'}</span>
         </button>
-        <button type="button" class="bento-card bento-btn" onClick={() => onNavigate('#/system')}>
+        <button type="button" class="bento-card bento-btn" onClick={() => onOpenRoute({ kind: 'system' })}>
           <span class="bento-label">Voice & Nodes</span>
           <span class="bento-value">
             <span class={voiceBadge(status).cls}>
@@ -385,7 +582,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
 
       <div class="section-head">
         <div class="section-title">Recent</div>
-        <button type="button" class="link-btn" onClick={() => onNavigate('#/activity')}>
+        <button type="button" class="link-btn" onClick={() => onSwitchTab('activity')}>
           See all ›
         </button>
       </div>
@@ -399,7 +596,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
           <div class="empty">No recent activity.</div>
         ) : (
           recent.map((item) => (
-            <button type="button" key={String(item.turn)} class="row row-button" onClick={() => onNavigate('#/activity')}>
+            <button type="button" key={String(item.turn)} class="row row-button" onClick={() => onSwitchTab('activity')}>
               <div class="row-lead">
                 <span class={statusTone(item.outcome || 'delivered', item.error)}>
                   <span class="status-dot" aria-hidden="true" />
@@ -418,7 +615,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
   );
 }
 
-function ConnectorsScreen({ client, onNavigate }: { client: Client; onNavigate: (hash: string) => void }) {
+function ConnectorsScreen({ client, onOpenRoute }: { client: Client; onOpenRoute: (route: Route) => void }) {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -442,7 +639,7 @@ function ConnectorsScreen({ client, onNavigate }: { client: Client; onNavigate: 
     <div>
       <div class="page-head">
         <h1 class="page-title">Connectors</h1>
-        <button type="button" class="btn-accent" onClick={() => onNavigate('#/add')}>
+        <button type="button" class="btn-accent" onClick={() => onOpenRoute({ kind: 'add' })}>
           + Add
         </button>
       </div>
@@ -469,7 +666,7 @@ function ConnectorsScreen({ client, onNavigate }: { client: Client; onNavigate: 
                 type="button"
                 key={c.name}
                 class="row row-button"
-                onClick={() => onNavigate(`#/connectors/${encodeURIComponent(c.name)}`)}
+                onClick={() => onOpenRoute({ kind: 'connector', name: c.name, title: c.title || c.name })}
               >
                 <div class="row-main">
                   <div class="title">{c.title || c.name}</div>
@@ -712,7 +909,17 @@ function SystemScreen({ client }: { client: Client }) {
   );
 }
 
-function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: string; onRemoved: () => void }) {
+function ConnectorScreen({
+  client,
+  name,
+  onTitle,
+  onRemoved,
+}: {
+  client: Client;
+  name: string;
+  onTitle: (title: string) => void;
+  onRemoved: () => void;
+}) {
   const [connector, setConnector] = useState<Connector | null>(null);
   const [keyInput, setKeyInput] = useState('');
   const [signInOpened, setSignInOpened] = useState(false);
@@ -720,7 +927,11 @@ function ConnectorScreen({ client, name, onRemoved }: { client: Client; name: st
   const load = () => {
     client
       .listConnectors({})
-      .then((res) => setConnector(res.connectors.find((c) => c.name === name) ?? null))
+      .then((res) => {
+        const found = res.connectors.find((c) => c.name === name) ?? null;
+        setConnector(found);
+        if (found?.title) onTitle(found.title);
+      })
       .catch(showError);
   };
 

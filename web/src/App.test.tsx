@@ -501,4 +501,63 @@ describe('Mini App', () => {
     await waitFor(() => expect(getByText('kitchen')).toBeTruthy());
     expect(getByText('offline')).toBeTruthy();
   });
+
+  it('tracks navigation stack depth from Home vs Connectors and pops via breadcrumb or edge swipe', async () => {
+    const mock = setupTelegram();
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [
+            { name: 'ctx', title: 'Context7', place: 'https://mcp.context7.com/mcp', state: 'connected' },
+            { name: 'gh', title: 'GitHub', place: 'https://api.github.com/mcp', state: 'waits for a key' },
+          ],
+        }),
+        listActivity: () => ({ items: [] }),
+        getStatus: () => ({ version: '0.5.0.2', engine: 'claude', engines: ['claude'] }),
+        searchConnectors: () => ({
+          offers: [{ name: 'deepwiki', title: 'DeepWiki', description: 'Docs', checked: true }],
+        }),
+        connect: () => ({ outcome: { connector: { name: 'deepwiki', title: 'DeepWiki' }, state: 'connected' } }),
+      });
+    });
+
+    const { container, getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('GitHub')).toBeTruthy());
+
+    // Open GitHub from Home -> Needs attention: stack is [Home, GitHub].
+    fireEvent.click(getByText('GitHub'));
+    await waitFor(() => expect(container.querySelector('.sub-header')).toBeTruthy());
+    expect(container.querySelector('.back-btn')?.textContent).toContain('Home');
+    expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/GitHub');
+    expect(mock.tg.BackButton.show).toHaveBeenCalled();
+
+    // Clicking ‹ Home pops back to Home (not Connectors).
+    fireEvent.click(container.querySelector('.back-btn')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    await waitFor(() => expect(getByText('Online')).toBeTruthy());
+
+    // Open Context7 from Connectors: stack is [Connectors, Context7].
+    fireEvent.click(container.querySelectorAll('.tab-btn')[1]);
+    await waitFor(() => expect(getByText('Context7')).toBeTruthy());
+    fireEvent.click(getByText('Context7'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Connectors/Context7'));
+
+    // Left-edge swipe right pops back to Connectors.
+    const shell = container.querySelector('.app-shell')!;
+    fireEvent.touchStart(shell, { touches: [{ clientX: 18, clientY: 240 }] });
+    fireEvent.touchMove(shell, { touches: [{ clientX: 96, clientY: 244 }] });
+    fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 140, clientY: 248 }] });
+    await waitFor(() => expect(window.location.hash).toBe('#/connectors'));
+
+    // Connecting from + Add replaces top so Back returns to Connectors.
+    fireEvent.click(getByText('+ Add'));
+    await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Connectors/Add connector'));
+    await waitFor(() => expect(getByText('Connect')).toBeTruthy());
+    mock.pushConfirm(true);
+    fireEvent.click(getByText('Connect'));
+    await waitFor(() => expect(window.location.hash).toBe('#/connectors/deepwiki'));
+    expect(container.querySelector('.back-btn')?.textContent).toContain('Connectors');
+    mock.pressBack();
+    await waitFor(() => expect(window.location.hash).toBe('#/connectors'));
+  });
 });
