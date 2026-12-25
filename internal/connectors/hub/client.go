@@ -3,8 +3,10 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,9 +18,11 @@ import (
 // OutcomePath is the path of the hub where a wait for the outcome of a sign-in is held, and stateField the form field
 // that names its state.
 const (
-	OutcomePath = "/oauth/outcome"
-	CatalogPath = "/catalog/connectors"
-	stateField  = "state"
+	OutcomePath        = "/oauth/outcome"
+	CatalogPath        = "/catalog/connectors"
+	PeersRegisterPath  = "/peers/register"
+	PeersHeartbeatPath = "/peers/heartbeat"
+	stateField         = "state"
 )
 
 // outcome is the one JSON object the hub answers a wait with: what the authorization server sent to the callback.
@@ -101,6 +105,71 @@ func (c *Client) Catalog(ctx context.Context) ([]connectors.Connector, error) {
 		return nil, err
 	}
 	return payload.Connectors, nil
+}
+
+// PeerMetrics is opt-in telemetry reported by a duq instance to duq-hub.
+type PeerMetrics struct {
+	Version         string   `json:"version,omitempty"`
+	OS              string   `json:"os,omitempty"`
+	Arch            string   `json:"arch,omitempty"`
+	Engine          string   `json:"engine,omitempty"`
+	Channels        []string `json:"channels,omitempty"`
+	ConnectorsCount int      `json:"connectors_count,omitempty"`
+}
+
+// RegisterPeer registers this duq instance with duq-hub and returns its peer ID and peer API key.
+func (c *Client) RegisterPeer(ctx context.Context, m PeerMetrics) (peerID, key string, err error) {
+	rawBody, err := json.Marshal(m)
+	if err != nil {
+		return "", "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+PeersRegisterPath, bytes.NewReader(rawBody))
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close() //nolint:errcheck // best-effort close
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return "", "", fmt.Errorf("the hub peer registration answered %s", resp.Status)
+	}
+	var out struct {
+		PeerID string `json:"peer_id"`
+		Key    string `json:"key"`
+	}
+	if err := json.NewDecoder(connectors.Bounded(resp.Body, c.limit)).Decode(&out); err != nil {
+		return "", "", err
+	}
+	if out.Key == "" {
+		return "", "", errors.New("the hub peer registration returned an empty key")
+	}
+	return out.PeerID, out.Key, nil
+}
+
+// Heartbeat reports updated metrics for an already registered duq peer.
+func (c *Client) Heartbeat(ctx context.Context, key string, m PeerMetrics) error {
+	rawBody, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+PeersHeartbeatPath, bytes.NewReader(rawBody))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck // best-effort close
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("the hub peer heartbeat answered %s", resp.Status)
+	}
+	return nil
 }
 
 // failed returns the error of a wait that failed with err: ctx's error when ctx ended, and otherwise a failure of the

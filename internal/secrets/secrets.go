@@ -49,6 +49,9 @@ func Node(name string) Name { return Name{text: "node/" + name} }
 // NodesTLS is the name of the sealed ECDSA P-256 TLS certificate and keypair for the nodes listener.
 func NodesTLS() Name { return Name{text: "tls/nodes"} }
 
+// Hub is the name of the peer API key issued by duq-hub for this installation.
+func Hub() Name { return Name{text: "hub/peer"} }
+
 // Connector is the name of the values of the secret headers of the connector of the identity id, which the store of
 // connectors gives to one connector and never again.
 func Connector(id string) Name { return Name{text: connectorKind + id} }
