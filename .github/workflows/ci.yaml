@@ -569,10 +569,11 @@ jobs:
   # Pipeline: a pull request releases nothing
   # Pipeline: a push to master is deployed within the limit
   # Pipeline: a push reaches production within two minutes
-  # A push to master publishes the image of its commit, deploys it, and releases the version of its commit, read from
-  # internal/version/VERSION, when that version has no tag yet: the image gets the tags of the version and latest, and
-  # the GitHub release of the version, whose notes are internal/version/notes/<version>.md, creates its tag on the
-  # commit. The job takes the environment production, whose secrets the deployment uses and which admits master only.
+  # A push to master gives its commit a version, builds the image with it, releases the version and deploys it. The
+  # version is counted from the tags: the last one, raised by the highest type of the commits after it. The notes of
+  # the versions before are the GitHub releases, and nothing of it is written to the repository, so what production
+  # runs and what the owner is told of are one commit. A push without a commit of a released type keeps the version.
+  # The job takes the environment production, whose secrets the deployment uses and which admits master only.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
@@ -594,7 +595,42 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          filter: blob:none
+
+      # Pipeline: A capability raises the second part and resets the lower ones
+      # Pipeline: Everything that came since the last version is one version
+      # Pipeline: A commit the owner does not observe releases nothing
+      # Pipeline: A version written by hand is taken when it is higher
+      - name: Version
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | [.tag_name, (.body | @base64)] | @tsv' |
+            while read -r released body; do
+              base64 -d <<< "$body" > "internal/version/notes/$released.md"
+            done
+          last=$(git describe --tags --abbrev=0)
+          version=$last
+          written=$(cat internal/version/VERSION)
+          if [ "$written" != "$last" ] && [ "$(printf '%s\n' "$written" "$last" | sort -V | tail -1)" = "$written" ]; then
+            version=$written
+          else
+            commits=$(git log --reverse --format='%H %s' "$last..HEAD" | grep -E '^[0-9a-f]+ (feat|improve|fix)\(' || true)
+            IFS=. read -r major minor patch fix <<< "$last"
+            case "$(cut -d ' ' -f 2 <<< "$commits")" in
+              *feat\(*) version="$major.$((minor + 1)).0.0" ;;
+              *improve\(*) version="$major.$minor.$((patch + 1)).0" ;;
+              *fix\(*) version="$major.$minor.$patch.$((fix + 1))" ;;
+            esac
+            while read -r commit _; do
+              [ -n "$commit" ] || continue
+              body=$(git log -1 --format=%b "$commit")
+              trailers=$(git log -1 --format='%(trailers)' "$commit")
+              sed -e '/[^[:space:]]/,$!d' <<< "${body%"$trailers"}" | sed -e '/^[[:space:]]*$/d' >> "internal/version/notes/$version.md"
+            done <<< "$commits"
+          fi
+          echo "$version" > internal/version/VERSION
+          echo "the version of $GITHUB_SHA is $version, the last released one is $last"
+          if [ "$version" != "$last" ]; then echo "RELEASE=$version" >> "$GITHUB_ENV"; fi
 
       # Pipeline: master asks Docker Hub for nothing
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
@@ -655,6 +691,18 @@ jobs:
           EOF
           docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
+      # Pipeline: A deployed commit is released before it is deployed
+      # Pipeline: A push overtaken by a newer one is not released
+      - name: Release
+        run: |
+          head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/master)
+          if [ "${head%%[[:space:]]*}" != "$GITHUB_SHA" ] || [ -z "$RELEASE" ]; then
+            echo "no release of this push"
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$PRODUCT:$RELEASE" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
+          gh release create "$RELEASE" --target "$GITHUB_SHA" --title "$RELEASE" --notes-file "internal/version/notes/$RELEASE.md" --latest
+
       # Pipeline: green push is deployed
       # Pipeline: A deployment run again leaves production on its commit
       # Pipeline: A deployment that asked the installation first deploys its commit
@@ -684,24 +732,6 @@ jobs:
           fi
           timeout "$rem" ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
             "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
-
-      # Pipeline: the merge of version 0.0.0.0 publishes the first release with its notes
-      # Pipeline: a push with a released version leaves the release
-      - name: Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          version=$(cat internal/version/VERSION)
-          status=0
-          git ls-remote --exit-code --tags origin "refs/tags/$version" || status=$?
-          if [ "$status" -eq 0 ]; then
-            echo "release $version exists"
-            exit 0
-          elif [ "$status" -ne 2 ]; then
-            exit "$status"
-          fi
-          docker buildx imagetools create --tag "$PRODUCT:$version" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
-          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest
 
       - name: Two minutes
         if: always()
@@ -797,98 +827,6 @@ jobs:
             ~/.cache/golangci-lint
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
-
-      - name: Two minutes
-        if: always()
-        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
-
-  # A push to master of this repository opens the pull request of the next release, when a commit waits for one and
-  # no release pull request is open, and puts it into the merge queue: the version is
-  # raised by the type of the first commit that waits and its notes from that commit's body. The push of its merge
-  # is released by the job release, and opens the release of the next commit that waits. The pull request is the
-  # project's GitHub App's, so that its merge group runs this pipeline.
-  raise:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    environment: production
-    concurrency:
-      group: raise
-      cancel-in-progress: false
-    permissions: {}
-    steps:
-      - name: Deadline
-        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
-
-      - name: Token
-        id: app
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          token: ${{ steps.app.outputs.token }}
-
-      # Pipeline: A capability raises the second part and resets the lower ones
-      # Pipeline: Two capabilities merged one after the other are two releases
-      # Pipeline: A commit the owner does not observe releases nothing
-      # Pipeline: A merged fix is released without anybody's action
-      - name: Raise
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          APP: ${{ steps.app.outputs.app-slug }}
-        run: |
-          open=$(gh pr list --head release --state open --json number --jq length)
-          if [ "$open" -ne 0 ]; then
-            echo "the release pull request is open"
-            exit 0
-          fi
-          # Pipeline: A release merged beside another push is not released twice
-          # A merged release is on master by now, though it may not be in the commit of this push.
-          git fetch --quiet origin master
-          git checkout --quiet -B release origin/master
-          id=$(gh api "/users/$APP[bot]" --jq .id)
-          git config user.name "$APP[bot]"
-          git config user.email "$id+$APP[bot]@users.noreply.github.com"
-          last=$(git log -1 --format=%H -- internal/version/VERSION)
-          released=$(git log -1 --format='%(trailers:key=Released,valueonly)' "$last")
-          next=$(git log --reverse --format='%H %s' "${released:-$last}..HEAD" | grep -m 1 -E '^[0-9a-f]+ (feat|improve|fix)\(' || true)
-          if [ -z "$next" ]; then
-            echo "no commit waits for a release"
-            exit 0
-          fi
-          commit=${next%% *}
-          subject=${next#* }
-
-          IFS=. read -r major minor patch fix < internal/version/VERSION
-          case "${subject%%(*}" in
-            feat) version="$major.$((minor + 1)).0.0" ;;
-            improve) version="$major.$minor.$((patch + 1)).0" ;;
-            fix) version="$major.$minor.$patch.$((fix + 1))" ;;
-          esac
-
-          body=$(git log -1 --format=%b "$commit")
-          trailers=$(git log -1 --format='%(trailers)' "$commit")
-          note=${body%"$trailers"}
-          if [ -z "${note//[[:space:]]/}" ]; then
-            echo "the commit $commit is released and has no note in its body" >&2
-            exit 1
-          fi
-
-          echo "$version" > internal/version/VERSION
-          printf '%s\n' "$note" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "internal/version/notes/$version.md"
-          git add internal/version/VERSION "internal/version/notes/$version.md"
-          git commit --quiet -m "chore(release): $version" -m "Released: $commit"
-          git push --force origin release
-          gh pr create --base master --head release --title "chore(release): $version" \
-            --body "The release $version, opened by the pipeline: the version raised and its notes."
-          gh pr merge release --auto --rebase
 
       - name: Two minutes
         if: always()

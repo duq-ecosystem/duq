@@ -30,7 +30,8 @@ a pull request for a capability that is not on the map.
 
 ## Pull requests
 
-A pull request belongs to one OpenSpec change and contains its artifacts together with the code. Before you open it,
+A pull request belongs to one OpenSpec change and contains its artifacts together with the code. It is short:
+one change the user observes, which its merge puts on production as a version of its own. Before you open it,
 run every command of the section Commands of `AGENTS.md` and make sure each one passes: build, linters, Buf, the
 vulnerability and secret scans, all tests and the OpenSpec validation. The pipeline runs the same checks on every
 pull request.
@@ -43,11 +44,11 @@ of a commit message, the types, the part of the version each raises and the note
 body are in the section "Commit messages" of `AGENTS.md`, the one place of that rule; the pipeline refuses a pull
 request with a commit that does not follow it.
 
-After a released commit reaches `master`, the pipeline opens the pull request of its release, with the version
-raised in `internal/version/VERSION` and the commit's body as `internal/version/notes/<version>.md`, and merges it
-through the queue; its merge is tagged and published as the GitHub release. Duq tells its owner the notes when it
-comes up on the version. `major` rises only on the project owner's word, by a pull request that writes the version
-and its notes itself.
+A push to `master` is a version of its own when it holds a released commit: the pipeline raises the last tag, takes
+the bodies of the commits since it as the notes, publishes the GitHub release and deploys. The repository holds none
+of it: `internal/version/VERSION` is `0.0.0.0`, and the pipeline writes the real one into the build. Duq tells its
+owner the notes when it comes up on the version. `major` rises only on the project owner's word, by a pull request
+that writes the version and its notes itself.
 
 ## Rules contributors most often trip on
 
