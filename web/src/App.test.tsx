@@ -358,8 +358,9 @@ describe('Mini App', () => {
       });
     });
 
-    const { getAllByText, getByText } = render(<App transport={transport} />);
+    const { container, getAllByText, getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Online')).toBeTruthy());
+    expect(container.querySelectorAll('.tab-btn').length).toBe(3);
     await waitFor(() => expect(getByText('2 active')).toBeTruthy());
     expect(getByText('v0.5.0.2')).toBeTruthy();
     expect(getByText('claude')).toBeTruthy();
@@ -373,16 +374,21 @@ describe('Mini App', () => {
     expect(getByText('Check status')).toBeTruthy();
     expect(mock.tg.setHeaderColor).toHaveBeenCalledWith('#09090B');
 
-    fireEvent.click(getByText('See all ›'));
-    await waitFor(() => expect(getByText('All systems operational.')).toBeTruthy());
-
-    fireEvent.click(getByText('System'));
+    fireEvent.click(getByText('Active brain'));
     await waitFor(() => expect(getByText('telegram, node')).toBeTruthy());
     expect(getByText('Nodes')).toBeTruthy();
     expect(getByText('laptop')).toBeTruthy();
     expect(getByText('server')).toBeTruthy();
     expect(getByText('voice · v0.5.0.2')).toBeTruthy();
     expect(getAllByText('online').length).toBe(2);
+
+    fireEvent.click(getByText('telegram, node'));
+    window.location.hash = '#/';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(getByText('See all ›')).toBeTruthy());
+
+    fireEvent.click(getByText('See all ›'));
+    await waitFor(() => expect(getByText('All systems operational.')).toBeTruthy());
 
     fireEvent.click(getByText('Connectors'));
     await waitFor(() => expect(getByText('Context7')).toBeTruthy());
@@ -491,7 +497,7 @@ describe('Mini App', () => {
     expect(getByText('0/1 nodes online')).toBeTruthy();
     expect(getAllByText('Down')[0].closest('.status-pill')?.className).toContain('status-err');
 
-    fireEvent.click(getByText('System'));
+    fireEvent.click(getByText('Voice & Nodes'));
     await waitFor(() => expect(getByText('kitchen')).toBeTruthy());
     expect(getByText('offline')).toBeTruthy();
   });
