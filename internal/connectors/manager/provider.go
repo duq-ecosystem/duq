@@ -333,9 +333,15 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 	if c.URL != "" {
 		card += " (" + c.Transport + ")"
 	}
+	keys, err := m.vault.keys(ctx, c)
+	if err != nil {
+		return "", nil, "", err
+	}
 	var asks []string
 	for _, h := range asked(c.Headers) {
-		asks = append(asks, h.Name)
+		if _, given := keys[h.Name]; !given {
+			asks = append(asks, h.Name)
+		}
 	}
 	if len(asks) > 0 {
 		card += "\nAsks for: " + strings.Join(asks, ", ")

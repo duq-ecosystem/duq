@@ -271,7 +271,7 @@ func TestPipelineACheckedPackageIsOfOneVersion(t *testing.T) {
 	listed := "checked — Notes: About notes (" + place + ") (needs a key)"
 	other := "\nio.example/notes-other — Notes: About notes (runs beside Duq: npm @example/other 1.2.0) (not checked by Duq)"
 	got, err := manager.SearchText(t.Context(), m, "notes")
-	if want := listed + "\nio.example/notes — Notes: About notes (" + place + ")" + other; err != nil || got != want {
+	if want := listed + "\nio.example/notes — Notes: About notes (" + place + ") (not checked by Duq)" + other; err != nil || got != want {
 		t.Errorf("Search(notes) = %q, %v; want %q, nil", got, err, want)
 	}
 	if text, _, _ := card(t, p, "connectors_connect", `{"server":"checked"}`); text != "Connect Notes — "+place+"\nAsks for: NOTES_KEY" {
