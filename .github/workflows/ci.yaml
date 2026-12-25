@@ -222,6 +222,53 @@ jobs:
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
+  # Pipeline: Code is accepted only with a test that fails without it
+  first:
+    needs: checked
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-unit-${{ github.sha }}
+          restore-keys: go-unit-
+
+      - name: A test that fails first
+        run: |
+          go -C tools/redfirst test -count=1 .
+          if ! git diff --quiet "$BASE" HEAD -- web; then
+            npm --prefix web ci --ignore-scripts
+          fi
+          go build -C tools/redfirst -o "$RUNNER_TEMP/redfirst" .
+          "$RUNNER_TEMP/redfirst" -base "$BASE"
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   voice:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"

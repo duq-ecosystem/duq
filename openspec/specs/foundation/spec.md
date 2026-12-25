@@ -1112,7 +1112,7 @@ to a branch, the image and the cache of the branches and the copies of upstream 
   and `Packages: read`
 
 ### Requirement: CI/CD is one file and ends within two minutes
-All of CI/CD SHALL be `.github/workflows/ci.yaml`, with no script or action of this repository beside it. Every job
+All of CI/CD SHALL be `.github/workflows/ci.yaml`, with no script or action of this repository beside it but `tools/redfirst`. Every job
 SHALL be stopped at two minutes and SHALL arm at its start a background deadline from `run_started_at` that kills the
 active step at once when the two-minute limit arrives, so any run over 120 seconds from its event, runner wait included,
 aborts immediately and fails within 120 seconds. Deployment SHALL require positive remaining time and stop by 120 s.

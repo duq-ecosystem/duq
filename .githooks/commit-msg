@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Refuses a feat, an improve or a fix whose code no failing test shows (tools/redfirst). The pipeline checks it again.
+set -euo pipefail
+
+message=$(realpath "$1")
+root=$(git rev-parse --show-toplevel)
+tree=$(git write-tree)
+for name in $(git rev-parse --local-env-vars); do unset "$name"; done
+cd "$root"
+go build -C tools/redfirst -o "${XDG_CACHE_HOME:-$HOME/.cache}/duq-redfirst" .
+exec "${XDG_CACHE_HOME:-$HOME/.cache}/duq-redfirst" -head "$tree" -message "$message"

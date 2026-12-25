@@ -132,6 +132,7 @@ it.
 | `internal/gen` | Go code generated from `proto/` | Never edited by hand |
 | `internal/migrations` | The schema of the core's database as embedded goose migrations, applied at start: SQL, and one of Go (`identified.go`), which seals the secrets it renames again by the `Reseal` that `Up` is given | Adding or changing a table |
 | `proto/` | Protobuf message declarations: `ClientService`, `EngineService`, `PackagesService`, `NodeService`, `NodeVoiceService`, and `VoiceService` | Adding or changing a gRPC or ConnectRPC message |
+| `tools/redfirst`, `.githooks/commit-msg` | The program that refuses a `feat`, `improve` or `fix` whose code no test shows: the tests of the change are laid over the code before it and one of them must fail there; a separate module, run by the job `first` of the pipeline and by the hook before a commit is made | Changing what counts as code or as a test |
 | `tools/deps/go.mod`, `tools/gitleaks/go.mod` | Separate modules that pin the versions of the development tools | Updating a tool |
 | `test/integration` | Integration tests that start one Postgres for the whole run: the migrations, the contract suites against the adapters of Postgres, the built programs, the vendors' CLIs; nothing under `-short` | Changing a migration, an adapter of Postgres, or what a program does with a system outside it |
 | `test/compose` | Tests of the image, of `deploy/compose.yaml` (Postgres and the services `engine` and `packages` become healthy) and of the installer on the real Docker Compose; nothing under `-short` | Changing `deploy/compose.yaml` or `Dockerfile` |
@@ -149,6 +150,7 @@ go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 docker build --build-arg REVISION=$(git rev-parse HEAD) -t ghcr.io/duq-ecosystem/duq:$(git rev-parse HEAD) .  # the image the stack tests use
 go test -short -race -count=1 ./...                                # the unit tests; need only the Go toolchain and gcc
 go test -race -count=1 -v ./...                                    # all tests, as the pipeline runs them; needs Docker, gcc, curl, the image above and the network to the Claude CLI's download
+go build -C tools/redfirst -o /tmp/redfirst . && /tmp/redfirst     # the code of a feat, improve or fix has a test that fails without it
 npx --yes @fission-ai/openspec@2.4.1 validate --all --strict
 docker compose --file deploy/compose.yaml --env-file .env up -d --wait  # run the stack from .env at the root
 ```

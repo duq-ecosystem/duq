@@ -177,6 +177,31 @@ a unit test beside the code.
 - **WHEN** the pipeline runs the unit tests of a pull request that implements a change
 - **THEN** a test of each scenario of the change whose subject is logic of this repository runs and passes
 
+### Requirement: Code is accepted only with a test that fails without it
+A `feat`, `improve` or `fix` that changes code of the Go module, of `web/src` or of `voice` SHALL be refused unless it
+changes tests of that part, and one of them fails, or does not compile, laid over the code before it. The tests of
+`test/integration`, `test/compose` and `voice` SHALL count and not be run.
+
+#### Scenario: Pipeline: Code is accepted only with a test that fails without it
+- **GIVEN** a fix with a test that fails on the code before it, one without a test, and one whose test passes there
+- **WHEN** each is checked
+- **THEN** the first is accepted, and the others are refused with the cause
+- **AND** a refactoring without a test is accepted, and the repository has no worktree left of a check
+
+#### Scenario: Pipeline: A file is code or a test of its part
+- **WHEN** the kinds of files of the Go module, of `web` and of `voice` are asked
+- **THEN** generated code, styles, SQL and documents are neither code nor a test, and a package whose name ends in
+  `test` is laid over the old code with the tests
+
+### Requirement: The code of a change is checked in the pipeline and before a commit
+`tools/redfirst` SHALL check a change in the job `first` of the pipeline, and a commit before it is made by the hook
+`.githooks/commit-msg`.
+
+#### Scenario: Pipeline: A commit is checked by its message before it is made
+- **GIVEN** a tree with code and no test
+- **WHEN** it is checked with the message of a fix, and with that of a refactoring
+- **THEN** the first is refused and the second accepted
+
 ### Requirement: test-pyramid is built of these packages
 The capability SHALL be built of the packages `<port>test` (`internal/journal/journaltest`,
 `internal/identity/identitytest`, `internal/secrets/secretstest`, `internal/tools/toolstest`, and those of the
