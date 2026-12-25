@@ -315,7 +315,8 @@ server fails, with `, did not answer: <cause>`.
 ### Requirement: The packages of external-connectors import only what they are allowed
 
 Besides the standard library: `internal/connectors` SHALL import `internal/tools` only; the manager
-`internal/connectors`, `internal/command`, `internal/secrets`, `internal/tools` and `internal/toolschema`;
+`internal/connectors`, `internal/command`, `internal/secrets`, `internal/tools`, `internal/toolschema` and
+`github.com/cenkalti/backoff/v5`;
 `postgres` `internal/connectors` and `pgx`; `mcp` `internal/connectors`, `internal/tools`, `internal/version`, the
 MCP Go SDK and `golang.org/x/oauth2`; `registry` `internal/connectors`; `connectorstest` `internal/connectors` and
 `internal/tools`.

@@ -619,6 +619,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/cenkalti/backoff/v5$
             - github.com/google/jsonschema-go/jsonschema$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/connectors/manager$

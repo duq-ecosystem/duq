@@ -42,3 +42,17 @@ When an active MCP server advertises `resources.subscribe` capability, `connecto
 - **GIVEN** Duq connected to `duq-hub` over `/mcp` with its `duq` key
 - **WHEN** another actor posts a message or updates a card in the subscribed project
 - **THEN** Duq receives `notifications/resources/updated`, appends `input.received` (`kind: "signal"`), and handles the turn according to its model decision and `A-12` approval rules
+
+### Requirement: A subscription outlives an outage of its server
+
+While a connector is connected, the connector manager SHALL open its session and its subscriptions again after each end of the session and each failure of the server, with a pause that grows from failure to failure and starts over once it has subscribed. It SHALL give up only on a server that has no subscriptions, and on one that refused Duq's key or sign-in, until the connector is connected again.
+
+#### Scenario: Pipeline: A server that was down is subscribed to again
+- **GIVEN** a connected server that fails the first three openings of a session
+- **WHEN** Duq starts
+- **THEN** the fourth opening subscribes to its resources and tells Duq what they hold
+
+#### Scenario: Pipeline: A server that refused Duq is not asked again
+- **GIVEN** a connected server that answers 401
+- **WHEN** Duq starts
+- **THEN** it opens one session and no other
