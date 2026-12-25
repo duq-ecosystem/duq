@@ -35,6 +35,14 @@ func parseLink(raw string) (address, token string, ok bool) {
 	return u.String(), token, true
 }
 
+// bare returns the token of key when key is the connection link of the server of c, and any other key as it is.
+func bare(c connectors.Connector, key string) string {
+	if address, token, ok := parseLink(key); ok && address == c.URL {
+		return token
+	}
+	return key
+}
+
 // entrust returns the address of the connection link server, whose token it keeps as the key of the connector at that
 // address, kept then when it was not; it returns any other server as it is. It asks the server nothing. A link Duq
 // connects nothing by, and one of a server kept without a token, keeps none, and the connection of its address answers.

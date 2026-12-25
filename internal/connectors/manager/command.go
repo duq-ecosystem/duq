@@ -113,7 +113,7 @@ func (m *Manager) keepKey(ctx context.Context, words []string) ([]string, error)
 			}
 			journaled = append(journaled, c.ID)
 		}
-		keys[h.Name] = fill(h.Value, strings.Join(key, " "))
+		keys[h.Name] = fill(h.Value, bare(c, strings.Join(key, " ")))
 		return c, put(ctx, m.vault, secrets.Connector(c.ID), keys)
 	})
 	if errors.As(err, new(connectors.ActionRefusalError)) {
