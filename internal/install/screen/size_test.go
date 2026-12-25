@@ -28,3 +28,14 @@ func TestTheQRCodeOfThePairingFollowsTheSizeOfTheTerminal(t *testing.T) {
 		t.Errorf("the wait told 80 by 20, then 120 by 40, drew the QR code %v; want [false true]", drawn)
 	}
 }
+
+// Pipeline: The pairing draws nothing before it is told the size of the terminal.
+func TestThePairingDrawsNothingBeforeItIsToldTheSizeOfTheTerminal(t *testing.T) {
+	t.Parallel()
+	wait := &step{spinner: spinner.New(), title: "Waiting", above: func(int, int) string { return "code\n" }}
+	before := wait.View().Content
+	wait.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if after := wait.View().Content; before != "" || !strings.HasPrefix(after, "code\n") {
+		t.Errorf("the wait drew %q before its size and %q after; want nothing, then the code", before, after)
+	}
+}

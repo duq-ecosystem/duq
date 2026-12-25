@@ -491,6 +491,8 @@ func (s *step) View() tea.View {
 		return tea.NewView(above)
 	case s.ended:
 		return tea.NewView(above + mark(s.err == nil, s.title) + "\n")
+	case s.above != nil && s.cols == 0:
+		return tea.NewView("") // the size, which Bubble Tea tells after the first frame, decides what stays above.
 	}
 	return tea.NewView(above + s.spinner.View() + " " + s.title)
 }
