@@ -501,7 +501,7 @@ jobs:
                 '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
               gh run download "${run:?no run checked these files}" --name "coverage-$tree" ;;
             *)
-              (python3 -m pip install --quiet --disable-pip-version-check --user --break-system-packages diff-cover==9.2.0 || python3 -m pip install --quiet --disable-pip-version-check --user diff-cover==9.2.0) &
+              (python3 -m pip install --quiet --disable-pip-version-check --only-binary :all: --user --break-system-packages diff-cover==9.2.0 || python3 -m pip install --quiet --disable-pip-version-check --only-binary :all: --user diff-cover==9.2.0) &
               pip_pid=$!
               remaining="unit-1 unit-2 unit-3 integration web voice"
               while [ -n "${remaining// /}" ]; do
