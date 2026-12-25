@@ -95,14 +95,14 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		return err
 	}
 	watch, stopDrafts := tr.beginDraft(ctx, t)
-	failure, err := tr.fit(ctx, t)
+	req, failure, err := tr.fit(ctx, t)
 	if err != nil {
 		stopDrafts()
 		return err
 	}
 	var records []record
 	if failure == nil {
-		records, failure = tr.answer(ctx, t, watch, stopDrafts)
+		records, failure = tr.answer(ctx, t, req, watch, stopDrafts)
 	}
 	stopDrafts()
 	if errors.Is(failure, engine.ErrUnreachable) {
@@ -128,28 +128,34 @@ func (tr *turns) beginDraft(ctx context.Context, t *turn) (func(dialog.Message),
 	return live.watch, live.close
 }
 
-// fit compacts the context of the turn t, in the call, until one request of the engine carries it, and appends each
-// summary: failure is what fails the turn, a compaction that failed, and err the journal's refusal of a summary.
-func (tr *turns) fit(call context.Context, t *turn) (failure, err error) {
-	for !tr.fits(tr.ledger.request(t.seq)) {
-		summary, failure := tr.compact(call, t)
+// fit returns the model call of the turn t as one request of the engine carries it: it compacts the context, in the
+// call, until the request is carried or no earlier turn is left, and appends each summary; a turn that is too large by
+// itself is given as within gives it. failure is what fails the turn, a compaction that failed, and err the journal's
+// refusal of a summary.
+func (tr *turns) fit(call context.Context, t *turn) (req engine.Request, failure, err error) {
+	for {
+		req := tr.ledger.request(t.seq)
+		earlier := tr.ledger.before(t.seq)
+		if tr.fits(req) || len(earlier) == 0 {
+			req, failure := within(req, tr.fits)
+			return req, failure, nil
+		}
+		summary, failure := tr.compact(call, t, earlier)
 		if failure != nil {
-			return failure, nil
+			return engine.Request{}, failure, nil
 		}
 		if err := tr.ledger.append(call, t.seq, summary); err != nil {
-			return nil, err
+			return engine.Request{}, nil, err
 		}
 	}
-	return nil, nil
 }
 
-// answer has the model answer the turn t in the call, and returns the events of the answer: the messages that joined the
+// answer has the model answer the turn t by the request req in the call, and returns the events of the answer: the messages that joined the
 // turn, the model's reply, the approvals it requested, and the turn's end.
-func (tr *turns) answer(call context.Context, t *turn, watch func(dialog.Message), stopDrafts func()) ([]record, error) {
+func (tr *turns) answer(call context.Context, t *turn, req engine.Request, watch func(dialog.Message), stopDrafts func()) ([]record, error) {
 	var pending []approval.Pending
 	asked := make(chan struct{})
 	ask := sync.OnceFunc(func() { close(asked) })
-	req := tr.ledger.request(t.seq)
 	req.Watch, req.Tools = watch, tr.tools(func(p approval.Pending) {
 		ask()
 		pending = append(pending, p)
@@ -240,9 +246,10 @@ func (tr *turns) notifyEngineDown(ctx context.Context, t *turn) {
 }
 
 // compact returns the context.compacted of the summary the model makes, in the call, of the oldest turns of the
-// context before the turn t that one request of the engine carries, keeping its latest keepTurns turns.
-func (tr *turns) compact(call context.Context, t *turn) (record, error) {
-	req, through, err := tr.ledger.summarising(t.seq, tr.keepTurns, tr.fits)
+// context, of the turns earlier than the turn t, that one request of the engine carries, keeping its latest keepTurns
+// turns.
+func (tr *turns) compact(call context.Context, t *turn, earlier []int64) (record, error) {
+	req, through, err := tr.ledger.summarising(earlier, tr.keepTurns, tr.fits)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}

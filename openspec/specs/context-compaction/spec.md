@@ -75,7 +75,7 @@ after a compaction. The summarised messages SHALL stay in the journal.
 The summarising call SHALL carry the previous summary, when there is one, the turns older than the
 `DUQ_CONTEXT_KEEP_TURNS` latest that started before the current one, or every earlier turn when none is older, and
 the instruction of Duq: of those turns, from the oldest, as many as one request of the engine carries. When it does
-not carry the oldest, the turn SHALL fail with the error of the scenario below and no call is made. A context SHALL
+not carry the oldest, that turn is given as `What no request carries whole is given cut` states. A context SHALL
 hold one summary at most.
 
 #### Scenario: Compaction with nothing older summarises every earlier turn
@@ -90,12 +90,37 @@ hold one summary at most.
   previous summary does not reach except the latest of them, then the instruction of Duq
 - **AND** the context of the following call holds only the new summary
 
-#### Scenario: Pipeline: A turn larger than the engine's request fails the turn
-- **GIVEN** an agent whose journal holds one answered turn, and an engine whose one request does not carry that turn
-  with the summarising instruction
+### Requirement: What no request carries whole is given cut
+A turn SHALL NOT stop the conversation by its size, whether it is summarised or answered. When one request of the
+engine does not carry the oldest turn with the summarising instruction, or the present turn with nothing left to
+summarise, the core SHALL give it with its longest parts, texts, tool arguments and tool results, cut to one length,
+the greatest at which the request is carried, each cut part marked with the bytes it had. The journal SHALL keep the
+turn whole.
+
+#### Scenario: Conversation goes on after a turn larger than one request
+- **GIVEN** the production installation, whose latest turn holds more bytes of tool results than one request of the
+  engine carries
+- **WHEN** the owner sends a message
+- **THEN** the turn holds a `context.compacted` through that turn, and the owner gets an answer
+
+#### Scenario: Pipeline: A turn larger than the engine's request is summarised with its longest parts cut
+- **GIVEN** an agent whose journal holds one answered turn with forty tool calls of long arguments and long results,
+  and an engine whose one request does not carry that turn with the summarising instruction
+- **WHEN** the owner sends `second`
+- **THEN** the summarising call is a request the engine carries, holds the answer's text whole, and every long result
+  cut at a character's boundary and followed by `… (cut: it was <bytes> bytes)`
+- **AND** `context.compacted` names that turn as the latest summarised
+
+#### Scenario: Pipeline: A message larger than the engine's request is answered with its longest parts cut
+- **GIVEN** an agent with an empty journal, and an engine whose one request carries less than the owner's message
+- **WHEN** the owner sends that message
+- **THEN** the engine is called once, with the beginning of the message and the mark of the cut
+
+#### Scenario: Pipeline: A context whose summary no request carries fails the turn
+- **GIVEN** an agent whose journal holds one answered turn, and an engine whose one request carries nothing
 - **WHEN** the owner sends `second`
 - **THEN** the answer is
-  `Turn failed: context compaction failed: the oldest turn of the context is larger than one request of the engine carries`
+  `Turn failed: context compaction failed: the context is larger than one request of the engine carries`
 - **AND** the engine is not called
 
 ### Requirement: A compaction is recorded in the journal
