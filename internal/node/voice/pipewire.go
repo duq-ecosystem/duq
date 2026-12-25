@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -11,6 +12,21 @@ import (
 	"sync"
 	"syscall"
 )
+
+func ignoreKillErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) ||
+		errors.Is(err, os.ErrProcessDone) ||
+		errors.Is(err, os.ErrClosed) ||
+		errors.Is(err, syscall.ESRCH) ||
+		errors.Is(err, syscall.EPIPE) {
+		return nil
+	}
+	return err
+}
 
 func monitorAecSources() []string {
 	return []string{"duq-echo-cancel-source", "mallard-echo-cancel-source", "echo-cancel-source"}
@@ -100,9 +116,9 @@ func (p *procReader) Close() error {
 	p.once.Do(func() {
 		var killErr error
 		if p.cmd.Process != nil {
-			killErr = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+			killErr = ignoreKillErr(syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL))
 		}
-		err = errors.Join(killErr, p.ReadCloser.Close(), p.cmd.Wait())
+		err = errors.Join(killErr, ignoreKillErr(p.ReadCloser.Close()), ignoreKillErr(p.cmd.Wait()))
 	})
 	return err
 }
@@ -158,12 +174,14 @@ func (p *PipeWirePlayer) WritePCM(ctx context.Context, pcm []byte) error {
 		return err
 	}
 	if _, err := p.stdin.Write(pcm); err != nil {
-		flushErr := p.flushLocked()
-		if err := p.ensureStartedLocked(ctx); err != nil {
+		if flushErr := p.flushLocked(); flushErr != nil {
 			return errors.Join(flushErr, err)
 		}
+		if err := p.ensureStartedLocked(ctx); err != nil {
+			return err
+		}
 		_, writeErr := p.stdin.Write(pcm)
-		return errors.Join(flushErr, writeErr)
+		return writeErr
 	}
 	return nil
 }
@@ -181,13 +199,13 @@ func (p *PipeWirePlayer) flushLocked() error {
 	}
 	var err error
 	if p.stdin != nil {
-		err = p.stdin.Close()
+		err = ignoreKillErr(p.stdin.Close())
 		p.stdin = nil
 	}
 	if p.cmd.Process != nil {
-		err = errors.Join(err, syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL))
+		err = errors.Join(err, ignoreKillErr(syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)))
 	}
-	err = errors.Join(err, p.cmd.Wait())
+	err = errors.Join(err, ignoreKillErr(p.cmd.Wait()))
 	p.cmd = nil
 	return err
 }

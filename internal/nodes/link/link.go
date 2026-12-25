@@ -230,10 +230,16 @@ func (l *Link) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.A
 	select {
 	case firstErr = <-downErr:
 		cancel()
+		return firstErr
 	case firstErr = <-upErr:
+		if firstErr == nil {
+			err := <-downErr
+			cancel()
+			return err
+		}
 		cancel()
+		return firstErr
 	}
-	return firstErr
 }
 
 func forwardUp(

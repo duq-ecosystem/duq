@@ -122,6 +122,15 @@ func (s *voiceSession) run(ctx context.Context, conn grpc.ClientConnInterface) e
 }
 
 func (s *voiceSession) runOnce(ctx context.Context, client nodev1.NodeVoiceServiceClient) (bool, error) {
+	s.mu.Lock()
+	s.epoch = 1
+	s.seq = 0
+	s.ackDownSeq = 0
+	s.held = false
+	s.queue = nil
+	s.preroll = nil
+	s.mu.Unlock()
+
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := client.Stream(streamCtx, grpc.WaitForReady(true))

@@ -289,16 +289,17 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 	if a.started != nil {
 		user = a.started.place.owner
 	}
+	in := inputData{
+		Kind:     kindTalk,
+		Channel:  "node",
+		Address:  node,
+		User:     user,
+		Modality: "voice",
+		Node:     node,
+		Message:  dialog.TextMessage(dialog.User, userText),
+	}
 	records := []record{
-		inputReceived.of(inputData{
-			Kind:     kindTalk,
-			Channel:  "node",
-			Address:  node,
-			User:     user,
-			Modality: "voice",
-			Node:     node,
-			Message:  dialog.TextMessage(dialog.User, userText),
-		}),
+		inputReceived.of(in),
 		turnStarted.of(noData{}),
 		modelReplied.of(repliedData{
 			Message:     dialog.TextMessage(dialog.Assistant, playedText),
@@ -323,12 +324,15 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 		}
 		events = append(events, ev)
 	}
+	userMsg := (&turn{input: in}).messageSeen()
+	replyMsg := dialog.TextMessage(dialog.Assistant, playedText)
 	if err := a.parts.Journal.Append(ctx, events...); err != nil {
 		if errors.Is(err, journal.ErrDuplicate) {
 			return nil
 		}
 		return err
 	}
+	a.ledger.recordTalk(origin, userMsg, replyMsg)
 	a.ledger.signalWake()
 	return nil
 }

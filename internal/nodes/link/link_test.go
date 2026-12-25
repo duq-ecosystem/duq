@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -225,5 +227,106 @@ func TestACallTheNodeDoesNotServeIsTheNodesAnswerNotADisconnect(t *testing.T) {
 	}
 	if version, err := c.link.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); err != nil || version != "R" {
 		t.Errorf("Version(%q, %q) after it = %q, %v; want %q, nil", "alpha", "0123", version, err, "R")
+	}
+}
+
+type halfCloseVoiceServer struct {
+	voicev1.UnimplementedVoiceServiceServer
+}
+
+func (halfCloseVoiceServer) Stream(stream grpc.BidiStreamingServer[voicev1.AudioUp, voicev1.AudioDown]) error {
+	if _, err := stream.Recv(); err != nil {
+		return err
+	}
+	// Wait for client half-close (io.EOF), then send downstream AudioDown frames.
+	for {
+		_, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return stream.Send(&voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: []byte("drained")})
+}
+
+// Pipeline: Upstream EOF drains remaining downstream frames
+func TestLinkStreamUpstreamHalfCloseDrainsDownstream(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, halfCloseVoiceServer{})
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+
+	p7Conn, err := grpc.NewClient("passthrough:///p7-halfclose",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := New(store, slog.New(slog.DiscardHandler), WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///p1-halfclose",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs(
+		tunnel.NameHeader, "alpha",
+		tunnel.KeyHeader, tunnel.KeyScheme+alphaKey,
+	))
+	stream, err := nodev1.NewNodeVoiceServiceClient(p1Conn).Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(&voicev1.AudioUp{Node: "alpha", Epoch: 1, Seq: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	down, err := stream.Recv()
+	if err != nil {
+		t.Fatalf("Recv() after CloseSend = %v, want drained frame", err)
+	}
+	if string(down.GetOpusFrame()) != "drained" {
+		t.Fatalf("OpusFrame = %q, want drained", down.GetOpusFrame())
 	}
 }

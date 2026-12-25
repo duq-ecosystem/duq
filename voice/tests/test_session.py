@@ -185,3 +185,60 @@ async def test_wake_arbiter_picks_highest_score_and_clears_losers() -> None:
     assert winner1 == "desk"
     assert winner2 == "desk"
     assert cleared_nodes == ["kitchen"]
+
+
+async def test_barge_in_immediately_clears_playing_for_subsequent_audio_up() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="привет")
+    syn = FakeSynthesizer(frames_per_call=20)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+    utterances: list[str] = []
+
+    async def on_utt(text: str) -> str:
+        utterances.append(text)
+        return ""
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        on_user_utterance=on_utt,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза для теста.", down_events.append)
+    )
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    for i in range(8):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=1
+            )
+        )
+        await clock.advance(32)
+
+    # Even BEFORE play_task wakes from sleep(0.02), _playing must already be False
+    # so subsequent silence/speech frames go into _utt_pcm cleanly.
+    assert session._playing is False
+    assert session._utt_active is True
+
+    for i in range(10):
+        vad.speech_flags.append(False)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="desk", epoch=2, seq=20 + i, opus_frame=speech_frame)
+        )
+        await clock.advance(20)
+
+    await play_task
+    await asyncio.sleep(0)
+    assert utterances == ["привет"]

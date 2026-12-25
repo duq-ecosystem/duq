@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import grpc
 from grpc_health.v1 import health, health_pb2, health_pb2_grpc
@@ -27,6 +27,7 @@ from duq_voice.speech import (
 class _ConnectedNode:
     session: BareVoiceSession
     down_queue: asyncio.Queue[voice_pb2.AudioDown | None]
+    play_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     arbitration_lost: bool = False
 
 
@@ -91,19 +92,22 @@ class StreamHub:
 
         prev = self._play_tasks.get(cmd.node)
         if prev is not None and not prev.done():
+            conn.session.cancel_playback()
             prev.cancel()
 
         async def _run() -> None:
-            played = await conn.session.play_text(cmd.text, conn.down_queue.put_nowait)
-            self._emit_brain_event(
-                voice_pb2.BrainEvent(
-                    turn_id=cmd.turn_id,
-                    node=cmd.node,
-                    playback_finished=True,
-                    interrupted=conn.session.last_interrupted,
-                    played_text=played,
-                )
-            )
+            with contextlib.suppress(asyncio.CancelledError):
+                async with conn.play_lock:
+                    played = await conn.session.play_text(cmd.text, conn.down_queue.put_nowait)
+                    self._emit_brain_event(
+                        voice_pb2.BrainEvent(
+                            turn_id=cmd.turn_id,
+                            node=cmd.node,
+                            playback_finished=True,
+                            interrupted=conn.session.last_interrupted,
+                            played_text=played,
+                        )
+                    )
 
         self._play_tasks[cmd.node] = asyncio.create_task(_run())
 
@@ -169,14 +173,15 @@ class StreamHub:
         def emit(msg: voice_pb2.AudioDown) -> None:
             conn.down_queue.put_nowait(msg)
 
-        await conn.session.play_text(prompt, emit)
-        conn.down_queue.put_nowait(
-            voice_pb2.AudioDown(
-                node=node,
-                epoch=conn.session.epoch,
-                control=voice_pb2.CONTROL_START_MIC,
+        async with conn.play_lock:
+            await conn.session.play_text(prompt, emit)
+            conn.down_queue.put_nowait(
+                voice_pb2.AudioDown(
+                    node=node,
+                    epoch=conn.session.epoch,
+                    control=voice_pb2.CONTROL_START_MIC,
+                )
             )
-        )
         return True
 
     async def handle_audio_up(
@@ -240,7 +245,7 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
         else:
             pcm, duration_ms = decode_ogg_opus(request.audio)
 
-        text = self._recognizer.transcribe_pcm(pcm)
+        text = await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm)
         return voice_pb2.TranscribeResponse(text=text, duration_ms=duration_ms)
 
     async def Synthesize(
@@ -259,7 +264,7 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
 
         writer = None if fmt == "pcm_s16le" else OggOpusWriter()
         for idx, sentence in enumerate(sentences, start=1):
-            pcm = self._synthesizer.synthesize_pcm(sentence)
+            pcm = await asyncio.to_thread(self._synthesizer.synthesize_pcm, sentence)
             duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
             is_last = idx == len(sentences)
             if writer is None:

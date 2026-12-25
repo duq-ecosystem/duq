@@ -579,3 +579,191 @@ func TestAgentSpeechSendAudioInTurn(t *testing.T) {
 		t.Fatalf("sentVoice = %q, want [direct-ogg]", ch.sentVoice)
 	}
 }
+
+// Pipeline: CommitTalk updates Snapshot while a Default turn is blocked
+func TestCommitTalkUpdatesSnapshotDuringRunningDefaultTurn(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	ch := channeltest.New("telegram")
+
+	var once sync.Once
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		if len(req.Messages) == 0 || !strings.Contains(req.Messages[len(req.Messages)-1].Text(), "long task") {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "greeted")}, nil
+		}
+		once.Do(func() { close(entered) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return engine.Reply{}, ctx.Err()
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+	})
+
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     eng,
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{ch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runErr := make(chan error, 1)
+	go func() { runErr <- a.Run(ctx) }()
+	for ch.Posted() == 0 {
+		runtimeGosched()
+	}
+
+	if err := ch.Hand(channel.Inbound{ID: "m1", Sender: "42", Address: "42", Text: "long task"}); err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+
+	if err := a.CommitTalk(ctx, "voice:live-1", "laptop", "какой цвет?", "Синий.", false, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	snap := a.Snapshot()
+	if snap == nil ||
+		!slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool { return strings.Contains(m.Text(), "какой цвет?") }) ||
+		!slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool { return strings.Contains(m.Text(), "Синий.") }) {
+		t.Fatalf("Snapshot() during running Default turn missing talk turn: %+v", snap)
+	}
+
+	close(release)
+	for ch.Posted() < 2 {
+		runtimeGosched()
+	}
+	// Trigger a post-refresh fold (wake) and verify messages remain present without duplication.
+	a.ledger.signalWake()
+	for len(a.Snapshot().Messages) == 0 {
+		runtimeGosched()
+	}
+	// After refresh, messages must remain present without duplication.
+	snapAfter := a.Snapshot()
+	var count int
+	for _, m := range snapAfter.Messages {
+		if m.Text() == "Синий." {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("post-refresh talk reply count = %d, want 1", count)
+	}
+
+	cancel()
+	if err := <-runErr; err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+// Pipeline: CommitTalk does not stop joining on a running Telegram turn
+func TestCommitTalkDoesNotBreakJoiningOnRunningTurn(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	ch := channeltest.New("telegram")
+
+	var once sync.Once
+	entered := make(chan struct{})
+	joined := make(chan string, 1)
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		if len(req.Messages) == 0 || !strings.Contains(req.Messages[len(req.Messages)-1].Text(), "first") {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "greeted")}, nil
+		}
+		once.Do(func() { close(entered) })
+		select {
+		case msg := <-req.Joining:
+			joined <- msg.Text()
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "joined"), Joined: 1}, nil
+		case <-ctx.Done():
+			return engine.Reply{}, ctx.Err()
+		}
+	})
+
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     eng,
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{ch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runErr := make(chan error, 1)
+	go func() { runErr <- a.Run(ctx) }()
+	for ch.Posted() == 0 {
+		runtimeGosched()
+	}
+
+	if err := ch.Hand(channel.Inbound{ID: "tg-1", Sender: "42", Address: "42", Text: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+
+	// CommitTalk wakes ledger.wake while joining is listening; joining must NOT abort.
+	if err := a.CommitTalk(ctx, "voice:join-1", "laptop", "talk", "ok", false, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	// Give joining goroutine a chance to process the wake signal before delivering tg-2.
+	for range 100 {
+		runtimeGosched()
+	}
+
+	if err := ch.Hand(channel.Inbound{ID: "tg-2", Sender: "42", Address: "42", Text: "follow-up"}); err != nil {
+		t.Fatal(err)
+	}
+	got := <-joined
+	if !strings.Contains(got, "follow-up") {
+		t.Fatalf("joined message = %q, want follow-up", got)
+	}
+	for ch.Posted() < 2 {
+		runtimeGosched()
+	}
+
+	cancel()
+	if err := <-runErr; err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
