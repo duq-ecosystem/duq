@@ -65,13 +65,29 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	case m.Text == "":
 		return in.tellOnlyText(ctx, ch, m)
 	}
-	if c, ok := in.commands[m.Command]; ok {
-		return in.command(ctx, ch, m, user, c, m.Words)
+	if c, words := in.called(m); c != nil {
+		return in.command(ctx, ch, m, user, c, words)
 	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "text", Command: m.Command,
 		Message: dialog.TextMessage(dialog.User, m.Text),
 	})
+}
+
+// called returns the command the message m calls, by its name or by a text the command recognizes, with the words of
+// the call, or nil when m calls none.
+func (in *intake) called(m channel.Inbound) (command.Command, []string) {
+	if c, ok := in.commands[m.Command]; ok {
+		return c, m.Words
+	}
+	for _, c := range in.commands {
+		if r, ok := c.(command.Recognizer); ok {
+			if words, ok := r.Recognize(m.Text); ok {
+				return c, words
+			}
+		}
+	}
+	return nil, nil
 }
 
 func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {

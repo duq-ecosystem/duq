@@ -12,11 +12,13 @@ import (
 )
 
 // Commands returns the commands of the core over the connectors, connect, connectors and key, each of which replies
-// the text of its action, or the usage of the command for a form it does not know. The command key keeps the key of
-// its call before the journal is given the call.
+// the text of its action, or the usage of the command for a form it does not know. The commands key
+// and connect keep the key of their call before the journal is given the call.
 func (m *Manager) Commands() []command.Command {
 	return []command.Command{
-		textCommand{name: "connect", description: "Find an MCP server and connect it", run: m.connectCommand},
+		connectCommand{keyCommand{
+			textCommand: textCommand{name: "connect", description: "Find an MCP server and connect it", run: m.connectCommand}, keep: m.keepLink,
+		}},
 		textCommand{name: managingPrefix, description: "List the connected servers, remove one, set its tools", run: m.connectorsCommand},
 		keyCommand{textCommand: textCommand{name: "key", description: "Give a server the key it waits for", run: m.keyCommand}, keep: m.keepKey},
 	}
@@ -42,7 +44,7 @@ func (c textCommand) Run(ctx context.Context, call command.Call) error {
 	return nil
 }
 
-// keyCommand is the command key: a text command whose call carries a secret, the key, which keep keeps.
+// keyCommand is a text command whose call may carry a secret, a key, which keep keeps: the command key, or connect.
 type keyCommand struct {
 	textCommand
 	keep func(ctx context.Context, words []string) ([]string, error)
@@ -52,6 +54,21 @@ var _ command.Keeper = keyCommand{}
 
 func (c keyCommand) Keep(ctx context.Context, words []string) ([]string, error) {
 	return c.keep(ctx, words)
+}
+
+// connectCommand is the command connect, which a message with a connection link calls too: the token of the link must
+// not reach the model with the rest of the message.
+type connectCommand struct{ keyCommand }
+
+var _ command.Recognizer = connectCommand{}
+
+func (connectCommand) Recognize(text string) ([]string, bool) {
+	for _, word := range strings.Fields(text) {
+		if _, _, ok := parseLink(word); ok {
+			return []string{word}, true
+		}
+	}
+	return nil, false
 }
 
 // keyUsage is the usage of the command key.

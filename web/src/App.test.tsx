@@ -187,7 +187,7 @@ describe('Mini App', () => {
     expect(getByText('+ Add')).toBeTruthy();
 
     fireEvent.click(getByText('+ Add'));
-    await waitFor(() => expect(getByPlaceholderText('Search MCP Registry or paste https:// URL')).toBeTruthy());
+    await waitFor(() => expect(getByPlaceholderText('Search, or paste an address or a connection link')).toBeTruthy());
   });
 
   it('lists catalog servers in one list and confirms before connecting', async () => {
@@ -223,6 +223,35 @@ describe('Mini App', () => {
 
     fireEvent.click(connectBtns[0]);
     await waitFor(() => expect(connected).toEqual(['context7']));
+  });
+
+  it('connects by a pasted link and searches the registry for none of it', async () => {
+    setupTelegram().pushConfirm(true);
+    window.location.hash = '#/add';
+    const connected: string[] = [];
+    const searched: string[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        searchConnectors: (req) => {
+          searched.push(req.query);
+          return { offers: [] };
+        },
+        connect: (req) => {
+          connected.push(req.server);
+          return { outcome: { connector: { name: 'srv-test' }, state: 'connected' } };
+        },
+      });
+    });
+    const link = 'https://srv.test/mcp#token=s3cret';
+
+    const { getByText, getByLabelText, queryByText } = render(<App transport={transport} />);
+    fireEvent.input(getByLabelText('Search'), { target: { value: link } });
+    await waitFor(() => expect(getByText('https://srv.test/mcp')).toBeTruthy());
+    expect(queryByText(/s3cret/)).toBeNull();
+    fireEvent.click(getByText('Connect'));
+
+    await waitFor(() => expect(connected).toEqual([link]));
+    expect(searched.join()).not.toContain('srv.test');
   });
 
   it('sends key via GiveKey and empties the field', async () => {

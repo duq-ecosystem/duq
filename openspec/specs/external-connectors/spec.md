@@ -222,6 +222,38 @@ the required header `Authorization` of the value `Bearer {token}` and the descri
   <key>`, `srv.test did not let Duq in: it wants a key Duq does not have.`, the first again, and the text of the
   connection, and the server was sent `Authorization: Bearer t1`
 
+### Requirement: One link connects a server that lets in by a token
+
+`https://<address>#token=<token>` SHALL connect the server at the address with `Authorization: Bearer <token>`: given
+to `/connect`, sent in any message of the owner, or pasted in the client. The token SHALL be kept as the key of the
+connector, in place of an earlier one, and SHALL NOT reach the journal, the model or the registry.
+
+#### Scenario: The owner connects a server by one link
+- **WHEN** the owner sends Duq a message that is the connection link of a server
+- **THEN** Duq answers `<title> is connected as <name> with <n> tools: …`, and the journal holds no event with the token
+
+#### Scenario: Pipeline: A connection link connects its server at once
+- **WHEN** `connect` is called with `https://srv.test/mcp#token=t1`
+- **THEN** the journal is given `https://srv.test/mcp`, the reply is the text of the connection, and the server was sent
+  `Authorization: Bearer t1`
+
+#### Scenario: Pipeline: A connection link renews the token of a connected server
+- **GIVEN** a server connected by a link
+- **WHEN** it is connected by a link with the token `t2`
+- **THEN** the text is `<title> is already connected.`, and the server was asked for its tools with `t2`
+
+#### Scenario: Pipeline: A connection link of a server that refuses its token keeps nothing
+- **WHEN** a server is connected by a link whose token it refuses, and it cannot be signed in to
+- **THEN** the text begins with `<title> did not sign in: `, and neither the connector nor the token is kept
+
+#### Scenario: Pipeline: A message with a connection link is a call of connect
+- **WHEN** a message holds a link, alone or among other words
+- **THEN** it is a call of `connect` with the link alone, and an address without a token or of `http` is none
+
+#### Scenario: Pipeline: A message a command recognizes is its call
+- **WHEN** a message without a command is one that a command recognizes
+- **THEN** the command is run with the words its `Keep` returned, and the journal holds nothing else of the message
+
 ### Requirement: The key is kept past the model
 `GiveKey` of `ClientService` and `/key <name> <key>`, which SHALL offer `command.Keeper` and whose key is every word
 after the name, SHALL keep the value of the first waiting header in the secret of the connector and finish the

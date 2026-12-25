@@ -135,9 +135,7 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan
 	case errors.Is(err, errAnother):
 		return
 	case errors.Is(err, errKey):
-		c.Headers = []connectors.Header{{
-			Name: "Authorization", Description: "The token the server lets Duq in with", Value: "Bearer {token}", Required: true,
-		}}
+		c.Headers = []connectors.Header{tokenHeader()}
 		outcome, err = m.finish(after, c)
 	case ok && on.Connected:
 		text = said.Text{said.Theirs(on.Title), said.Ours(" is signed in.")}
