@@ -1,0 +1,30 @@
+# Local git hooks enforcing commit message conventions, OpenSpec validity, spec traceability, and fast checks.
+commit-msg:
+  commands:
+    trailer:
+      run: |
+        if ! grep -Eq '^Co-Authored-By: (Claude [A-Za-z0-9 .()-]+ <noreply@anthropic\.com>|Antigravity [A-Za-z0-9 .()-]+ <noreply@google\.com>)$' "{1}"; then
+          echo "commit-msg rejected: missing required Co-Authored-By trailer naming agent and model." >&2
+          exit 1
+        fi
+    commitlint:
+      run: commitlint --edit "{1}"
+
+pre-commit:
+  parallel: true
+  commands:
+    openspec:
+      glob: "openspec/**"
+      run: openspec validate --all --strict
+    specs:
+      glob: "{openspec/**,test/specs/**,**/*_test.go,web/**/*.test.ts,web/**/*.test.tsx,voice/tests/test_*.py,.golangci.yaml,.github/workflows/ci.yaml}"
+      run: go test -short -count=1 ./test/specs/...
+    go-lint:
+      glob: "**/*.go"
+      run: go tool -modfile=tools/deps/go.mod golangci-lint run --new-from-rev=HEAD
+    web:
+      glob: "web/**"
+      run: npm --prefix web test
+    voice:
+      glob: "voice/**"
+      run: uv --directory voice run ruff check && uv --directory voice run pytest -q

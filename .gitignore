@@ -6,6 +6,8 @@
 openspec/changes/archive/
 /compose.yaml
 web/node_modules/
+web/coverage/
+/coverage-*
 internal/webapp/dist/assets/
 voice/.venv/
 **/__pycache__/

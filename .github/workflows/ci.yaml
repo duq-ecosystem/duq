@@ -215,8 +215,17 @@ jobs:
       - name: Mini App
         run: |
           npm --prefix web ci --ignore-scripts
-          npm --prefix web test
+          npm --prefix web test -- --coverage
+          sed -E 's|^SF:(\./)?src/|SF:web/src/|' web/coverage/lcov.info > coverage-web.lcov
           npm --prefix web run build
+
+      - name: Coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-web
+          path: coverage-web.lcov
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Two minutes
         if: always()
@@ -264,7 +273,16 @@ jobs:
           /tmp/uv --directory voice run ruff check
           /tmp/uv --directory voice run ruff format --check
           /tmp/uv --directory voice run mypy src
-          /tmp/uv --directory voice run pytest -q
+          /tmp/uv --directory voice run --with pytest-cov==6.0.0 pytest -q --cov=src/duq_voice --cov-report=xml:../coverage-voice.xml
+          sed -i -E 's|<source>.*</source>|<source>.</source>|; s|filename="([^"]+)"|filename="voice/src/duq_voice/\1"|g' coverage-voice.xml
+
+      - name: Coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-voice
+          path: coverage-voice.xml
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Two minutes
         if: always()
@@ -472,6 +490,7 @@ jobs:
           restore-keys: sonar-
 
       # Pipeline: Master is analysed with the coverage of its merge group
+      # Pipeline: Diff coverage checks Go, Mini App, and speech service changes
       - name: Coverage
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
@@ -482,7 +501,9 @@ jobs:
                 '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
               gh run download "${run:?no run checked these files}" --name "coverage-$tree" ;;
             *)
-              remaining="unit-1 unit-2 unit-3 integration"
+              (python3 -m pip install --quiet --disable-pip-version-check --user --break-system-packages diff-cover==9.2.0 || python3 -m pip install --quiet --disable-pip-version-check --user diff-cover==9.2.0) &
+              pip_pid=$!
+              remaining="unit-1 unit-2 unit-3 integration web voice"
               while [ -n "${remaining// /}" ]; do
                 jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
                 failed=$(jq -r '.jobs[] | select(.name != "analysis" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
@@ -501,12 +522,54 @@ jobs:
                 done
                 remaining=${next# }
                 [ -n "$remaining" ] && sleep 1
-              done ;;
+              done
+              wait "$pip_pid" ;;
           esac
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             BASE=$(git rev-parse 'HEAD^1')
           fi
           echo "CHECKED=checked-$BASE-$tree" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            python3 - <<'PY'
+          import glob, os
+          hits, cache = {}, {}
+          for p in sorted(glob.glob("coverage-unit-*.out") + glob.glob("coverage-integration.out")):
+              for line in open(p, encoding="utf-8"):
+                  if line.startswith("mode:") or not line.strip():
+                      continue
+                  loc, _, cnt = line.split()
+                  path, span = loc.split(":", 1)
+                  rel = path.removeprefix("github.com/duq-ecosystem/duq/")
+                  if not os.path.isfile(rel):
+                      continue
+                  lines = cache.get(rel)
+                  if lines is None:
+                      lines = open(rel, encoding="utf-8", errors="ignore").read().splitlines()
+                      cache[rel] = lines
+                  s, e = (int(x.split(".")[0]) for x in span.split(","))
+                  c = int(cnt)
+                  fh = hits.setdefault(rel, {})
+                  for ln in range(s, min(e, len(lines)) + 1):
+                      txt = lines[ln - 1].strip()
+                      if not txt or txt.startswith("//") or txt in ("}", ")", "},"):
+                          continue
+                      fh[ln] = fh.get(ln, 0) + c
+          with open("coverage-go.lcov", "w", encoding="utf-8") as out:
+              for rel in sorted(hits):
+                  out.write(f"SF:{rel}\n")
+                  for ln in sorted(hits[rel]):
+                      out.write(f"DA:{ln},{hits[rel][ln]}\n")
+                  out.write("end_of_record\n")
+          PY
+            "$HOME/.local/bin/diff-cover" coverage-go.lcov coverage-web.lcov \
+              --compare-branch="$BASE" \
+              --exclude "internal/gen/*" "web/src/gen/*" "cmd/*/main.go" "cmd/*/outside.go" "web/src/main.tsx" "web/vite.config.ts" \
+              --fail-under=80
+            "$HOME/.local/bin/diff-cover" coverage-voice.xml \
+              --compare-branch="$BASE" \
+              --exclude "voice/src/duq_voice/gen/*" \
+              --fail-under=80
+          fi
 
       # Pipeline: A pull request is analysed by the pipeline
       # Pipeline: A pull request of a fork is not analysed
@@ -553,7 +616,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ env.TREE }}
-          path: coverage-*.out
+          path: |
+            coverage-*.out
+            coverage-web.lcov
+            coverage-voice.xml
           if-no-files-found: error
 
       # Pipeline: a job that takes longer is stopped

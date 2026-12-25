@@ -8,4 +8,5 @@ test
 tools
 voice/.venv
 voice/tests
+web/coverage
 **/__pycache__
