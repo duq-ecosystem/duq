@@ -194,3 +194,53 @@ func TestManagerResourceSubscriptionReconnectsOnEnded(t *testing.T) {
 		t.Fatalf("reconnect signal = %q", got)
 	}
 }
+
+func TestManagerSkipsEmptyFeedSignals(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	st := connectorstest.New()
+	c, err := st.Add(ctx, connectors.Connector{Name: "board", Title: "Board", URL: "https://hub.example/mcp"})
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if err := st.SetConnected(ctx, c); err != nil {
+		t.Fatalf("SetConnected: %v", err)
+	}
+
+	rs := &resourceSession{
+		resources: []connectors.Resource{{URI: "board://projects/duq/feed"}},
+		content:   map[string]string{"board://projects/duq/feed": `{"items":[],"latest_id":51}`},
+		subCh:     make(chan string, 4),
+		updated:   make(chan string, 4),
+		ended:     make(chan struct{}),
+	}
+	signals := make(chan string, 4)
+	m := New(Dependencies{
+		Store: st, Decisions: st, Keys: st.Secrets(),
+		Servers: stubServers{openFn: func() connectors.Session { return rs }},
+		Notify:  func(context.Context, string) {},
+		Signal: func(_ context.Context, conn, _, content string) {
+			signals <- conn + "|" + content
+		},
+	}, Config{HubURL: "https://hub.example", Text: 4000})
+	defer m.Close()
+
+	if err := m.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := <-rs.subCh; got != "board://projects/duq/feed" {
+		t.Fatalf("subscribed %q", got)
+	}
+
+	// Non-empty update must still arrive while the initial empty feed was skipped.
+	rs.mu.Lock()
+	rs.content["board://projects/duq/feed"] = `{"items":[{"id":52}],"latest_id":52}`
+	rs.mu.Unlock()
+	rs.updated <- "board://projects/duq/feed"
+
+	if got := <-signals; got != `board|{"items":[{"id":52}],"latest_id":52}` {
+		t.Fatalf("signal = %q, want only non-empty item 52", got)
+	}
+}

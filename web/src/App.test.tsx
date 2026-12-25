@@ -381,4 +381,38 @@ describe('Mini App', () => {
       expect(setCalls).toEqual([{ connector: 'ctx', tools: ['resolve', 'query'], state: 'free' }]),
     );
   });
+
+  it('formats signal JSON payloads cleanly on Activity screen', async () => {
+    const mock = setupTelegram();
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listActivity: () => ({
+          items: [
+            {
+              turn: 11n,
+              at: '2026-12-24T20:00:00Z',
+              kind: 'signal',
+              input: '{"items":[],"latest_id":51}',
+              answer: '',
+              outcome: 'silent',
+            },
+            {
+              turn: 12n,
+              at: '2026-12-24T20:05:00Z',
+              kind: 'signal',
+              input: '{"items":[{"id":57,"project":"duq","author":"antigravity","body":"Deploy done"}]}',
+              answer: 'Готово',
+              outcome: 'answered',
+            },
+          ],
+        }),
+      });
+    });
+
+    const { getByText } = render(<App transport={transport} />);
+    fireEvent.click(getByText('Activity'));
+    await waitFor(() => expect(getByText('No new updates')).toBeTruthy());
+    expect(getByText('duq · antigravity: Deploy done')).toBeTruthy();
+    expect(mock.tg.ready).toHaveBeenCalled();
+  });
 });

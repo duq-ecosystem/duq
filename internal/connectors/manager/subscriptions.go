@@ -2,6 +2,8 @@ package manager
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -108,8 +110,24 @@ func (m *Manager) subscribeAndRead(ctx context.Context, name string, resSess con
 
 func (m *Manager) emitResource(ctx context.Context, name string, resSess connectors.Resources, uri string) {
 	content, failed, err := resSess.ReadResource(ctx, uri)
-	if failed.Occurred() || err != nil || content.Text == "" {
+	if failed.Occurred() || err != nil || isEmptySignal(content.Text) {
 		return
 	}
 	m.signal(ctx, name, uri, content.Text)
+}
+
+func isEmptySignal(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "{") {
+		var feed struct {
+			Items *[]json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &feed); err == nil && feed.Items != nil && len(*feed.Items) == 0 {
+			return true
+		}
+	}
+	return false
 }
