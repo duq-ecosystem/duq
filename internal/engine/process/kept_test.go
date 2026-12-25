@@ -40,7 +40,7 @@ func runningFor(k *process.Kept[*runtime], key string) (*runtime, error) {
 
 // kept returns the frame of cfg whose bridge listens in the test's process.
 func kept(cfg adapter.Config) *process.Kept[*runtime] {
-	return process.NewKept[*runtime](cfg, (&processtest.Bridge{}).Listen)
+	return process.NewKept[*runtime](cfg, (&processtest.Bridge{}).Listen, 1000)
 }
 
 // Pipeline: A kept runtime is started again when it does not serve the step.
@@ -154,7 +154,7 @@ func TestAToolThatFailsInTheCoreEndsTheStepAtOnceAndStopsTheRuntime(t *testing.T
 		return tools.Result{}, failed
 	})
 	bridge := &processtest.Bridge{}
-	k := process.NewKept[*runtime](adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)}, bridge.Listen)
+	k := process.NewKept[*runtime](adapter.Config{Timeout: time.Minute, Log: slog.New(slog.DiscardHandler)}, bridge.Listen, 1000)
 	var served *runtime
 	_, err := k.Run(t.Context(), engine.Request{Tools: provider}, func(ctx context.Context, offer mcpbridge.Offer, _ *step.Written) (process.Answer, error) {
 		var startErr error

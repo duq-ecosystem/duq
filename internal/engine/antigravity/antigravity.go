@@ -61,6 +61,11 @@ const authenticationRequired = -32000
 // is of the request, not of a block or of a session.
 const requestBytes = 191_589
 
+// resultBytes is the most bytes of a tool's result the runtime gives the model whole: of a longer one the model sees the
+// ends and the name of a file, which it has no tool to open. Measured on the Antigravity CLI 1.5.32: 10,240 bytes passed
+// whole and 10,241 did not; the bound is of all blocks of a result together, and no setting moves it.
+const resultBytes = 10_240
+
 // text returns the bytes of the prompt that builds a new session from the context of the request.
 func text(req engine.Request) int {
 	return len(transcript.Prompt(req, true))
@@ -97,7 +102,7 @@ func New(cfg adapter.Config) engine.Engine {
 
 // newEngine returns the engine of the configuration whose bridge listen serves.
 func newEngine(cfg adapter.Config, listen mcpbridge.Listen) *Engine {
-	return &Engine{Kept: process.NewKept[*runtime](cfg, listen)}
+	return &Engine{Kept: process.NewKept[*runtime](cfg, listen, resultBytes)}
 }
 
 // SignedIn runs "<runtime> login --status" with the environment and directory the engine runs it with: the exit

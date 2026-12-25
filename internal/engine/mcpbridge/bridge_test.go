@@ -35,6 +35,9 @@ func TestTheLoopbackFailsWithTheErrorOfItsListen(t *testing.T) {
 	}
 }
 
+// resultBytes is the most bytes of a result the runtime of these tests gives the model whole.
+const resultBytes = 400
+
 // served is a bridge whose listener is the test's process.
 type served struct {
 	*mcpbridge.Bridge
@@ -43,7 +46,7 @@ type served struct {
 
 func serve(log *slog.Logger) *served {
 	listener := &processtest.Bridge{}
-	return &served{Bridge: mcpbridge.New(log, listener.Listen), listener: listener}
+	return &served{Bridge: mcpbridge.New(log, listener.Listen, resultBytes), listener: listener}
 }
 
 // connect connects a runtime to the tools of the offer.
@@ -128,6 +131,16 @@ func TestTheBridgeRefusesARequestWithoutItsBearerToken(t *testing.T) {
 	}
 }
 
+// ofTheProvider returns the listed tools without the bridge's own, which must be among them once.
+func ofTheProvider(t *testing.T, listed []*mcp.Tool) []*mcp.Tool {
+	t.Helper()
+	provided := slices.DeleteFunc(slices.Clone(listed), func(tool *mcp.Tool) bool { return tool.Name == "result_part" })
+	if len(listed) != len(provided)+1 {
+		t.Errorf("the listed tools hold result_part %d times; want once", len(listed)-len(provided))
+	}
+	return provided
+}
+
 func TestTheRuntimeIsOfferedTheToolsWithTheirSchemas(t *testing.T) {
 	t.Parallel()
 	provider := toolstest.New()
@@ -144,8 +157,8 @@ func TestTheRuntimeIsOfferedTheToolsWithTheirSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() = %v; want nil", err)
 	}
-	if !reflect.DeepEqual(res.Tools, want) {
-		t.Errorf("ListTools() = %+v; want %+v", res.Tools, want)
+	if got := ofTheProvider(t, res.Tools); !reflect.DeepEqual(got, want) {
+		t.Errorf("ListTools() = %+v besides the bridge's own tool; want %+v", got, want)
 	}
 }
 
@@ -291,8 +304,8 @@ func TestANewOfferReplacesTheTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() after a new offer = %v; want nil", err)
 	}
-	if want := []*mcp.Tool{{Name: "new_tool", InputSchema: map[string]any{"type": "object"}}}; !reflect.DeepEqual(listed.Tools, want) {
-		t.Errorf("ListTools() after a new offer = %+v; want %+v", listed.Tools, want)
+	if want := []*mcp.Tool{{Name: "new_tool", InputSchema: map[string]any{"type": "object"}}}; !reflect.DeepEqual(ofTheProvider(t, listed.Tools), want) {
+		t.Errorf("ListTools() after a new offer = %+v; want %+v and the bridge's own tool", listed.Tools, want)
 	}
 }
 

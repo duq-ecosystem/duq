@@ -40,9 +40,10 @@ type Kept[R Runtime] struct {
 	runtime R
 }
 
-// NewKept returns the frame of the configuration whose bridge listen serves, with no runtime started.
-func NewKept[R Runtime](cfg adapter.Config, listen mcpbridge.Listen) *Kept[R] {
-	return &Kept[R]{Config: cfg, Start: Start, bridge: mcpbridge.New(cfg.Log, listen)}
+// NewKept returns the frame of the configuration whose bridge listen serves, with no runtime started, for a runtime that
+// gives the model a tool's result of at most resultBytes whole.
+func NewKept[R Runtime](cfg adapter.Config, listen mcpbridge.Listen, resultBytes int) *Kept[R] {
+	return &Kept[R]{Config: cfg, Start: Start, bridge: mcpbridge.New(cfg.Log, listen, resultBytes)}
 }
 
 // Run runs run within the timeout, with the tools of the request offered to the runtime and what the model writes
