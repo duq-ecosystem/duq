@@ -170,7 +170,8 @@ context, and `RequestBytes`, the most of them one request carries; `Fits` SHALL 
 - **GIVEN** an agent with one kept turn whose context has reached the limit
 - **WHEN** the owner sends a message
 - **THEN** the engine's `Step` is called twice: first with the text of `compaction.md` as its last message, no
-  tools, no session and no watcher, then with the turn's context
+  tools, no session, and a watcher only when the turn's channel implements `channel.Drafts`, then with the turn's
+  context
 
 #### Scenario: Pipeline: One rule compares an adapter's text with its bound
 - **GIVEN** an adapter whose text of a request is the bytes of its system text, and whose bound is the window's
