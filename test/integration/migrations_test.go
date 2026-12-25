@@ -97,6 +97,26 @@ func seal(t *testing.T, pool *pgxpool.Pool, name secrets.Name) {
 	}
 }
 
+// A core that ran the isolated agents kept their tables after they were removed.
+func TestTheMigrationDropsTheTablesOfTheIsolatedAgents(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	want := tables(t, pool)
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id >= 15;
+		INSERT INTO goose_db_version (version_id, is_applied) VALUES (12, true);
+		CREATE TABLE isolated_sessions (agent text);
+		CREATE TABLE isolated_idempotency (agent text);
+		CREATE TABLE isolated_usage (agent text)`); err != nil {
+		t.Fatalf("the database as it was with the isolated agents = %v; want nil", err)
+	}
+	if err := migrations.Up(t.Context(), pool, sealer(t).Reseal); err != nil {
+		t.Fatalf("migrations.Up over the tables of the isolated agents = %v; want nil", err)
+	}
+	if got := tables(t, pool); !slices.Equal(got, want) {
+		t.Errorf("the tables after the migration = %v; want %v", got, want)
+	}
+}
+
 func TestPipelineTheMigrationKeepsTheSecretsOfTheKeptConnectorsAndNoOther(t *testing.T) {
 	t.Parallel()
 	pool := migratedPool(t)
