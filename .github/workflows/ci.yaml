@@ -1753,18 +1753,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/shards"
           remaining="go-1 go-2 go-3 go-4 go-5 go-6 go-7 go-8 go-9 go-10 go-11 web-1 web-2 web-3 web-4 voice-1 voice-2 voice-3"
+          failed_shards=""
           while [ -n "${remaining// /}" ]; do
             jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
-            failed=$(jq -r '.jobs[] | select(.name != "mutation-report" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
-            if [ -n "$failed" ]; then
-              echo "mutation shard failed:" >&2
-              echo "$failed" >&2
-              exit 1
-            fi
             artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
             next=""
             for part in $remaining; do
               if grep -qx "mutation-$part" <<< "$artifacts" && gh run download "$GITHUB_RUN_ID" --name "mutation-$part" --dir "$RUNNER_TEMP/shards" 2>/dev/null; then
+                continue
+              fi
+              conclusion=$(jq -r --arg name "mutation ($part)" '.jobs[] | select(.name == $name and .status == "completed") | .conclusion // empty' <<< "$jobs" | head -n 1)
+              if [ -n "$conclusion" ] && [ "$conclusion" != "success" ]; then
+                failed_shards="${failed_shards:+$failed_shards, }$part ($conclusion)"
                 continue
               fi
               next="$next $part"
@@ -1772,9 +1772,10 @@ jobs:
             remaining=${next# }
             [ -n "$remaining" ] && sleep 1
           done
-          python3 - <<'PY'
+          FAILED_SHARDS="$failed_shards" python3 - <<'PY'
           import glob, json, os, sys
 
+          failed_shards = [s.strip() for s in os.environ.get("FAILED_SHARDS", "").split(",") if s.strip()]
           shards = [
               json.load(open(p, encoding="utf-8"))
               for p in sorted(glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "shards", "mutation-*.json")))
@@ -1799,6 +1800,7 @@ jobs:
           full_report = {
               "commit": os.environ.get("GITHUB_SHA", ""),
               "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+              "failed_shards": failed_shards,
               "overall": {**tot, "efficacy_percent": round(tot_eff, 2)},
               "ecosystems": by_eco,
               "shards": shards,
@@ -1811,6 +1813,10 @@ jobs:
               "# Full Repository Mutation Report\n",
               f"- **Commit**: `{os.environ.get('GITHUB_SHA', '')}`",
               f"- **Overall Assertion Efficacy**: **{tot_eff:.1f}%** ({tot['killed']} killed / {tot_tested} tested, {tot['timed_out']} timed out)\n",
+          ]
+          if failed_shards:
+              header.append(f"- **Failed Shards**: {', '.join(f'`{s}`' for s in failed_shards)}\n")
+          header += [
               "## By Ecosystem\n",
               "| Ecosystem | Tool | Killed | Timed Out | Survived | No Coverage | Errors | Efficacy |",
               "|---|---|---:|---:|---:|---:|---:|---:|",
@@ -1863,6 +1869,9 @@ jobs:
               with open(sp, "a", encoding="utf-8") as sf:
                   sf.write(step_md)
 
+          if failed_shards:
+              print(f"mutation-report failed: shard(s) {', '.join(failed_shards)}", file=sys.stderr)
+              raise SystemExit(1)
           if tot["errored"] > 0:
               print(f"mutation-report failed: {tot['errored']} errored mutant(s)", file=sys.stderr)
               raise SystemExit(1)

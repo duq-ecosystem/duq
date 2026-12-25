@@ -44,10 +44,9 @@ type runtime struct {
 type call struct {
 	session acp.SessionId
 	written *step.Written
-	// begun is closed by begin once the model works on the first prompt: only then is another one a prompt into a
-	// running one.
-	begun chan struct{}
-	begin func()
+	// work receives once whenever the runtime works on the prompt of the call: only after that is another message sent
+	// into the running prompt.
+	work chan struct{}
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime says so in
 	// one message chunk that begins with failureMark, and ends the prompt without usage.
 	lastChunk string
@@ -214,8 +213,7 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 
 // newCall returns a call in the session that gives written what the model writes.
 func newCall(session string, written *step.Written) *call {
-	begun := make(chan struct{})
-	return &call{session: acp.SessionId(session), written: written, begun: begun, begin: sync.OnceFunc(func() { close(begun) })}
+	return &call{session: acp.SessionId(session), written: written, work: make(chan struct{}, 1)}
 }
 
 // prompt has the runtime answer the text in the call, with the messages of joining as later prompts, and returns the
@@ -250,10 +248,10 @@ type answered struct {
 
 // converse sends the text into the session of the call, and each message of joining as one more prompt while the one
 // before it is open: the runtime then answers the one before and goes on with the work, so that the answer of the last
-// prompt ends the call. It returns that answer and how many messages the runtime took. The first message is received
-// once the model works on the text, and the next one once the runtime has answered the prompt that the one before it
-// replaced. A later prompt that fails while the one before it is open was not taken: no more are sent, and the call
-// goes on under the open one. When the call ends with a prompt still unanswered, that prompt is cancelled.
+// prompt ends the call. It returns that answer and how many messages the runtime took. Each message is received once
+// the runtime works on the open prompt. A later prompt that fails without replacing the open one was not taken: no
+// more are sent, and the call ends with the open one. When the call ends with a prompt still unanswered, that prompt
+// is cancelled.
 func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <-chan dialog.Message) (acp.PromptResponse, int, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	var sending sync.WaitGroup
@@ -268,13 +266,17 @@ func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <
 	}
 	send(0, text)
 	var p prompts
-	// next gives the next message, or nothing while the one before it is not known to be taken.
+	// next gives the next message, or nothing while the runtime has not yet worked on p.open.
 	var next <-chan dialog.Message
-	begun := c.begun
+	var work <-chan struct{} = c.work
 	for {
 		select {
-		case <-begun:
-			begun, next = nil, joining
+		case <-work:
+			if p.prev != nil {
+				rt.replaced(c, p.prev.resp.Usage)
+				p.prev = nil
+			}
+			work, next = nil, joining
 		case m, more := <-next:
 			next = nil
 			if more {
@@ -282,43 +284,95 @@ func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <
 				send(p.open+1, m.Text())
 			}
 		case a := <-answers:
-			if p.later && a.n == p.open {
-				if a.err != nil {
-					return acp.PromptResponse{}, 0, a.err
-				}
-				rt.replaced(c, a.resp.Usage)
-				next = joining
-			}
-			if last := p.answered(a); last != nil {
-				return last.resp, p.open, last.err
+			last, joined, done := rt.stepAnswer(c, &p, a, joining, &work, &next)
+			if done {
+				return last.resp, joined, last.err
 			}
 		}
 	}
 }
 
 // prompts is where a call stands: the number of the prompt the runtime works on, whether the one after it is sent and
-// not known to be taken, and the answer of that later one when it is read before the answer of the open one.
+// not yet answered, an answer of that later one read before the answer of the open one, and the answer of the prompt
+// before open while open has not yet worked.
 type prompts struct {
 	open  int
 	later bool
 	early *answered
+	prev  *answered
 }
 
-// answered records the answer of the open prompt or of the later one, and returns the answer that ends the call, or nil
-// when the runtime goes on.
-func (p *prompts) answered(a answered) *answered {
-	switch {
-	case a.n == p.open && !p.later:
-		return &a
-	case a.n == p.open:
-		p.open, p.later = p.open+1, false
-		return p.early
-	case a.err != nil:
-		p.later = false
-	default:
-		p.early = &a
+// stepAnswer records the answer a of a prompt and reports the answer that ends the call, how many joining messages
+// were taken, and whether the call is done.
+func (rt *runtime) stepAnswer(
+	c *call, p *prompts, a answered, joining <-chan dialog.Message, work *<-chan struct{}, next *<-chan dialog.Message,
+) (answered, int, bool) {
+	if a.n != p.open {
+		if a.err != nil {
+			p.later = false
+		} else {
+			p.early = &a
+		}
+		return answered{}, 0, false
 	}
-	return nil
+	if p.later {
+		return rt.openAnswered(c, p, a, joining, work, next)
+	}
+	if a.err != nil && p.prev != nil && rt.alive() {
+		return *p.prev, p.open - 1, true
+	}
+	if a.err == nil && p.prev != nil {
+		rt.replaced(c, p.prev.resp.Usage)
+	}
+	return a, p.open, true
+}
+
+// alive reports whether the connection to the runtime is still open.
+func (rt *runtime) alive() bool {
+	select {
+	case <-rt.conn.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+// ended reports whether the last model call of c ended without starting another or asking for a tool.
+func (rt *runtime) ended(c *call) bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return c.ended
+}
+
+// openAnswered handles the answer of p.open while a later prompt p.open+1 is already sent.
+func (rt *runtime) openAnswered(
+	c *call, p *prompts, a answered, joining <-chan dialog.Message, work *<-chan struct{}, next *<-chan dialog.Message,
+) (answered, int, bool) {
+	if a.err != nil {
+		return a, 0, true
+	}
+	if p.early != nil {
+		rt.replaced(c, a.resp.Usage)
+		return *p.early, p.open + 1, true
+	}
+	p.open, p.later = p.open+1, false
+	if !rt.ended(c) {
+		rt.replaced(c, a.resp.Usage)
+		*next = joining
+		return answered{}, 0, false
+	}
+	clearWork(c.work)
+	p.prev = &a
+	*work = c.work
+	return answered{}, 0, false
+}
+
+// clearWork drops any pending work signal from ch so it fires only on later work.
+func clearWork(ch <-chan struct{}) {
+	select {
+	case <-ch:
+	default:
+	}
 }
 
 // replaced records the usage, nil for none, with which the runtime answered a prompt of the call that a later one
@@ -409,16 +463,24 @@ func (rt *runtime) SessionUpdate(_ context.Context, params acp.SessionNotificati
 		if c.unread != nil {
 			return c.unread
 		}
-		c.begin()
+		c.works()
 		c.counted, c.ended = append(c.counted, usage(reported.TurnUsage)), true
 	}
 	return nil
 }
 
+// works signals that the runtime has worked on the running prompt of c.
+func (c *call) works() {
+	select {
+	case c.work <- struct{}{}:
+	default:
+	}
+}
+
 // goesOn records that the model writes: when its call before ended without asking for a tool, that was an answer, and
 // it goes on because of a message that joined the step.
 func (c *call) goesOn() {
-	c.begin()
+	c.works()
 	if c.ended {
 		c.ended = false
 		c.written.Answered()
@@ -432,7 +494,7 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	allowed := false
 	rt.mu.Lock()
 	if c := rt.call; c != nil && c.session == params.SessionId {
-		c.begin()
+		c.works()
 		c.ended = false
 		c.written.ToolCalled()
 		allowed = allowsTool(rt.offer.Tools, params.ToolCall)

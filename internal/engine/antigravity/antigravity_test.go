@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/acp-go-sdk"
@@ -46,6 +47,8 @@ type acpAgent struct {
 	exits bool
 	// script, when it is set, is what the model does in every prompt, in place of the fields above.
 	script *enginetest.Script
+	// prompt, when it is set, answers the n-th prompt in place of the fields above.
+	prompt func(context.Context, int, acp.PromptRequest) (acp.PromptResponse, error)
 	// version is the version the runtime names; empty is 1.5.32.
 	version string
 	// running is the script being played, which is given the prompts that come meanwhile, and nil while there is none.
@@ -97,7 +100,11 @@ func (a *acpAgent) SetSessionConfigOption(context.Context, acp.SetSessionConfigO
 func (a *acpAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptResponse, error) {
 	a.mu.Lock()
 	a.prompts = append(a.prompts, req.Prompt)
+	n := len(a.prompts) - 1
 	a.mu.Unlock()
+	if a.prompt != nil {
+		return a.prompt(ctx, n, req)
+	}
 	if a.exits {
 		return acp.PromptResponse{}, a.out.Close()
 	}
@@ -488,4 +495,104 @@ func TestSlotIsolatesAgentFileAndFlag(t *testing.T) {
 			t.Errorf("slot %q agent file = %q; want name %q", r.slot, string(data), r.wantName)
 		}
 	}
+}
+
+// Pipeline: A later prompt refused after the open prompt answered leaves the step to the open one.
+func TestALaterPromptRefusedAfterTheOpenOneAnsweredLeavesTheStepToTheOpenOne(t *testing.T) {
+	t.Parallel()
+	turnMeta, err := acp.NewMeta(map[string]any{"antigravity": map[string]acp.Usage{"turnUsage": *promptUsage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		secondArrived := make(chan struct{})
+		gate := make(chan struct{})
+		var a *acpAgent
+		a = &acpAgent{prompt: func(ctx context.Context, n int, req acp.PromptRequest) (acp.PromptResponse, error) {
+			uCtx := context.WithoutCancel(ctx)
+			if n == 0 {
+				if err := a.conn.SessionUpdate(uCtx, acp.SessionNotification{
+					SessionId: req.SessionId, Update: acp.UpdateAgentMessageText("First answer."),
+				}); err != nil {
+					return acp.PromptResponse{}, err
+				}
+				if err := a.conn.SessionUpdate(uCtx, acp.SessionNotification{
+					SessionId: req.SessionId, Update: acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Meta: turnMeta}},
+				}); err != nil {
+					return acp.PromptResponse{}, err
+				}
+				<-secondArrived
+				return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}, nil
+			}
+			if n == 1 {
+				close(secondArrived)
+			}
+			<-gate
+			return acp.PromptResponse{}, acp.NewRequestError(-32603, "Can't add this prompt", nil)
+		}}
+		go func() {
+			<-secondArrived
+			synctest.Wait()
+			close(gate)
+		}()
+		e, _ := served(t, a)
+		joining := make(chan dialog.Message, 2)
+		joining <- dialog.TextMessage(dialog.User, "second")
+		joining <- dialog.TextMessage(dialog.User, "third")
+		req := conversation
+		req.Joining = joining
+		reply, err := e.Step(t.Context(), req)
+		wantUsage := dialog.Usage{InputTokens: 2200, OutputTokens: 50, CacheReadInputTokens: 1000}
+		if err != nil || reply.Message.Text() != "First answer." || reply.Usage != wantUsage ||
+			reply.Joined != 0 || len(joining) != 1 || len(a.prompts) != 2 {
+			t.Errorf("Step(req) = %+v, %v (%d left, %d prompts); want First answer., usage %+v, 0 joined, 1 left, 2 prompts",
+				reply, err, len(joining), len(a.prompts), wantUsage)
+		}
+	})
+}
+
+func TestALaterPromptWhenTheRuntimeExitsAfterTheOpenOneAnsweredFailsTheStep(t *testing.T) {
+	t.Parallel()
+	turnMeta, err := acp.NewMeta(map[string]any{"antigravity": map[string]acp.Usage{"turnUsage": *promptUsage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		secondArrived := make(chan struct{})
+		gate := make(chan struct{})
+		var a *acpAgent
+		a = &acpAgent{prompt: func(ctx context.Context, n int, req acp.PromptRequest) (acp.PromptResponse, error) {
+			uCtx := context.WithoutCancel(ctx)
+			if n == 0 {
+				if err := a.conn.SessionUpdate(uCtx, acp.SessionNotification{
+					SessionId: req.SessionId, Update: acp.UpdateAgentMessageText("First answer."),
+				}); err != nil {
+					return acp.PromptResponse{}, err
+				}
+				if err := a.conn.SessionUpdate(uCtx, acp.SessionNotification{
+					SessionId: req.SessionId, Update: acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Meta: turnMeta}},
+				}); err != nil {
+					return acp.PromptResponse{}, err
+				}
+				<-secondArrived
+				return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}, nil
+			}
+			close(secondArrived)
+			<-gate
+			return acp.PromptResponse{}, a.out.Close()
+		}}
+		go func() {
+			<-secondArrived
+			synctest.Wait()
+			close(gate)
+		}()
+		e, _ := served(t, a)
+		joining := make(chan dialog.Message, 1)
+		joining <- dialog.TextMessage(dialog.User, "second")
+		req := conversation
+		req.Joining = joining
+		if reply, err := e.Step(t.Context(), req); err == nil || !strings.HasPrefix(err.Error(), "the engine exited") {
+			t.Errorf("Step(req) = %+v, %v; want an error starting with \"the engine exited\"", reply, err)
+		}
+	})
 }
