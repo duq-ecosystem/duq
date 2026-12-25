@@ -911,7 +911,7 @@ function EngineScreen({ client }: { client: Client }) {
   );
 }
 
-function NodesScreen({ client }: { client: Client }) {
+function useStatus(client: Client) {
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -931,6 +931,11 @@ function NodesScreen({ client }: { client: Client }) {
     };
   }, [client]);
 
+  return { status, loading };
+}
+
+function NodesScreen({ client }: { client: Client }) {
+  const { status, loading } = useStatus(client);
   const nodes = status?.nodes ?? [];
 
   return (
@@ -970,25 +975,7 @@ function NodesScreen({ client }: { client: Client }) {
 }
 
 function ChannelsScreen({ client }: { client: Client }) {
-  const [status, setStatus] = useState<GetStatusResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    client
-      .getStatus({})
-      .then((res) => {
-        if (active) setStatus(res);
-      })
-      .catch(showError)
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [client]);
-
+  const { status, loading } = useStatus(client);
   const channels = status?.channels ?? [];
 
   return (
@@ -1022,21 +1009,7 @@ function ChannelsScreen({ client }: { client: Client }) {
 }
 
 function SettingsScreen({ client }: { client: Client }) {
-  const [status, setStatus] = useState<GetStatusResponse | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    client
-      .getStatus({})
-      .then((res) => {
-        if (active) setStatus(res);
-      })
-      .catch(showError);
-    return () => {
-      active = false;
-    };
-  }, [client]);
-
+  const { status } = useStatus(client);
   const voice = voiceBadge(status);
 
   return (
