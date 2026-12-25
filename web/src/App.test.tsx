@@ -347,19 +347,27 @@ describe('Mini App', () => {
           engine: 'claude',
           engines: ['claude', 'native'],
           models: [{ level: 'default', model: 'claude-opus-4-6' }],
-          channels: ['telegram'],
+          channels: ['telegram', 'node'],
           voiceEnabled: true,
+          voiceHealthy: true,
+          nodes: [
+            { name: 'laptop', connected: true, voice: true, version: '0.5.0.2' },
+            { name: 'server', connected: true, voice: false, version: '0.5.0.2' },
+          ],
         }),
       });
     });
 
-    const { getByText } = render(<App transport={transport} />);
+    const { getAllByText, getByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText('Online')).toBeTruthy());
     await waitFor(() => expect(getByText('2 active')).toBeTruthy());
     expect(getByText('v0.5.0.2')).toBeTruthy();
     expect(getByText('claude')).toBeTruthy();
     expect(getByText('claude-opus-4-6')).toBeTruthy();
     expect(getByText('2 tools')).toBeTruthy();
+    expect(getByText('Voice & Nodes')).toBeTruthy();
+    expect(getAllByText('Healthy').length).toBeGreaterThan(0);
+    expect(getByText('laptop · voice, server')).toBeTruthy();
     expect(getByText('Needs attention')).toBeTruthy();
     expect(getByText('GitHub')).toBeTruthy();
     expect(getByText('Check status')).toBeTruthy();
@@ -369,8 +377,12 @@ describe('Mini App', () => {
     await waitFor(() => expect(getByText('All systems operational.')).toBeTruthy());
 
     fireEvent.click(getByText('System'));
-    await waitFor(() => expect(getByText('telegram')).toBeTruthy());
-    expect(getByText('Enabled')).toBeTruthy();
+    await waitFor(() => expect(getByText('telegram, node')).toBeTruthy());
+    expect(getByText('Nodes')).toBeTruthy();
+    expect(getByText('laptop')).toBeTruthy();
+    expect(getByText('server')).toBeTruthy();
+    expect(getByText('voice · v0.5.0.2')).toBeTruthy();
+    expect(getAllByText('online').length).toBe(2);
 
     fireEvent.click(getByText('Connectors'));
     await waitFor(() => expect(getByText('Context7')).toBeTruthy());
@@ -454,5 +466,33 @@ describe('Mini App', () => {
     expect(track.className).toContain('dragging');
     fireEvent.touchEnd(shell, { changedTouches: [{ clientX: 240, clientY: 205 }] });
     await waitFor(() => expect(window.location.hash).toBe('#/'));
+  });
+
+  it('shows Down voice health and offline nodes cleanly', async () => {
+    setupTelegram();
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        listActivity: () => ({ items: [] }),
+        getStatus: () => ({
+          version: '0.5.0.2',
+          engine: 'native',
+          engines: ['native'],
+          channels: ['telegram', 'node'],
+          voiceEnabled: true,
+          voiceHealthy: false,
+          nodes: [{ name: 'kitchen', connected: false, voice: true, version: '0.5.0.1' }],
+        }),
+      });
+    });
+
+    const { getAllByText, getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getAllByText('Down').length).toBeGreaterThan(0));
+    expect(getByText('0/1 nodes online')).toBeTruthy();
+    expect(getAllByText('Down')[0].closest('.status-pill')?.className).toContain('status-err');
+
+    fireEvent.click(getByText('System'));
+    await waitFor(() => expect(getByText('kitchen')).toBeTruthy());
+    expect(getByText('offline')).toBeTruthy();
   });
 });

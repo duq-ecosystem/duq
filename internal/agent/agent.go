@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -285,6 +286,13 @@ func (a *Agent) Snapshot() *Snapshot {
 
 // CommitTalk appends one atomic kind="talk" turn batch to the journal without touching pending approvals.
 func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error {
+	if strings.TrimSpace(playedText) == "" {
+		if interrupted {
+			playedText = "[interrupted]"
+		} else {
+			playedText = "[delegated to agent]"
+		}
+	}
 	user := "owner"
 	if a.started != nil {
 		user = a.started.place.owner

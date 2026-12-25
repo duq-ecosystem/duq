@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/api"
@@ -573,6 +574,9 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 		table:        table,
 		channels:     channelNames(channels),
 		voiceEnabled: cfg.VoiceAddr != "",
+		voiceHealth:  voiceHealthChecker(cfg.voiceConn),
+		nodesStore:   db.nodes,
+		connected:    s.nodes.Connected,
 		records:      db.records,
 	}
 	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, checkLaunch)
@@ -581,6 +585,19 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, engine
 	clientMux.Handle("/", webHandler)
 	s.clientHandler = clientMux
 	return nil
+}
+
+func voiceHealthChecker(conn *grpc.ClientConn) func(context.Context) bool {
+	if conn == nil {
+		return nil
+	}
+	hc := grpc_health_v1.NewHealthClient(conn)
+	return func(ctx context.Context) bool {
+		hctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		resp, err := hc.Check(hctx, &grpc_health_v1.HealthCheckRequest{Service: "duq.voice.v1.VoiceService"})
+		return err == nil && resp.GetStatus() == grpc_health_v1.HealthCheckResponse_SERVING
+	}
 }
 
 func launchValidator(ctx context.Context, cfg setup, db database) (func(context.Context, string) error, error) {

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
@@ -9,6 +11,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 type clientStatus struct {
@@ -17,16 +20,24 @@ type clientStatus struct {
 	table        models.Table
 	channels     []string
 	voiceEnabled bool
+	voiceHealth  func(context.Context) bool
+	nodesStore   nodes.Store
+	connected    func() map[string]bool
 	records      journal.Records
 }
 
-func (s clientStatus) Status(_ context.Context) (client.SystemStatus, error) {
+func (s clientStatus) Status(ctx context.Context) (client.SystemStatus, error) {
 	current, names := s.engines.Current()
 	tiers := make([]client.ModelTier, 0, 3)
 	for _, lvl := range allLevels() {
 		if m := s.table.Levels[lvl][current]; m != "" {
 			tiers = append(tiers, client.ModelTier{Level: string(lvl), Model: m})
 		}
+	}
+	voiceHealthy := s.voiceEnabled && s.voiceHealth != nil && s.voiceHealth(ctx)
+	nodeList, err := s.nodeStatuses(ctx)
+	if err != nil {
+		return client.SystemStatus{}, err
 	}
 	return client.SystemStatus{
 		Version:      s.version,
@@ -35,7 +46,62 @@ func (s clientStatus) Status(_ context.Context) (client.SystemStatus, error) {
 		Models:       tiers,
 		Channels:     append([]string(nil), s.channels...),
 		VoiceEnabled: s.voiceEnabled,
+		VoiceHealthy: voiceHealthy,
+		Nodes:        nodeList,
 	}, nil
+}
+
+func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, error) {
+	var live map[string]bool
+	if s.connected != nil {
+		live = s.connected()
+	}
+	byName := make(map[string]client.NodeStatus, len(live))
+	if s.nodesStore != nil {
+		records, err := s.nodesStore.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range records {
+			name := r.Name.String()
+			byName[name] = client.NodeStatus{
+				Name:      name,
+				Connected: live[name],
+				Voice:     r.AudioIn || r.AudioOut,
+				Version:   r.Version,
+			}
+		}
+	}
+	for name, ok := range live {
+		if !ok {
+			continue
+		}
+		if _, exists := byName[name]; !exists {
+			byName[name] = client.NodeStatus{Name: name, Connected: true}
+		}
+	}
+	out := make([]client.NodeStatus, 0, len(byName))
+	for _, n := range byName {
+		out = append(out, n)
+	}
+	slices.SortFunc(out, compareNodeStatus)
+	return out, nil
+}
+
+func compareNodeStatus(a, b client.NodeStatus) int {
+	if a.Connected != b.Connected {
+		if a.Connected {
+			return -1
+		}
+		return 1
+	}
+	if a.Voice != b.Voice {
+		if a.Voice {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Compare(a.Name, b.Name)
 }
 
 func (s clientStatus) Activity(ctx context.Context, limit int) ([]client.ActivityItem, error) {

@@ -137,6 +137,15 @@ message GetStatusResponse {
   repeated ModelTier models = 4;
   repeated string channels = 5;
   bool voice_enabled = 6;
+  bool voice_healthy = 7;
+  repeated NodeStatus nodes = 8;
+}
+
+message NodeStatus {
+  string name = 1;
+  bool connected = 2;
+  bool voice = 3;
+  string version = 4;
 }
 
 message ModelTier {

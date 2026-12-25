@@ -767,3 +767,45 @@ func TestCommitTalkDoesNotBreakJoiningOnRunningTurn(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 }
+
+func TestCommitTalkNormalizesEmptyPlayedText(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.New(enginetest.Answer("ok")),
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CommitTalk(t.Context(), "voice:empty-1", "laptop", "стой", "", true, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CommitTalk(t.Context(), "voice:empty-2", "laptop", "проверь", "  ", false, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	snap := a.Snapshot()
+	if snap == nil || !slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool { return m.Text() == "[interrupted]" }) ||
+		!slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool { return m.Text() == "[delegated to agent]" }) {
+		t.Fatalf("Snapshot() = %+v, want [interrupted] and [delegated to agent]", snap)
+	}
+}

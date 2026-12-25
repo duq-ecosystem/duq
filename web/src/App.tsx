@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { makeClient } from './api';
-import type { ActivityItem, Connector, GetStatusResponse, Offer } from './gen/duq/client/v1/client_pb';
+import type { ActivityItem, Connector, GetStatusResponse, NodeStatus, Offer } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 
 type Route =
@@ -21,6 +21,23 @@ function parseRoute(hash: string): Route {
     return { kind: 'connector', name: decodeURIComponent(hash.slice('#/connectors/'.length)) };
   }
   return { kind: 'home' };
+}
+
+function voiceBadge(status: GetStatusResponse | null): { cls: string; label: string } {
+  if (!status) return { cls: 'status-pill status-wait', label: '…' };
+  if (!status.voiceEnabled) return { cls: 'status-pill status-wait', label: 'Off' };
+  if (status.voiceHealthy) return { cls: 'status-pill', label: 'Healthy' };
+  return { cls: 'status-pill status-err', label: 'Down' };
+}
+
+function nodesSummary(nodes: NodeStatus[]): string {
+  if (nodes.length === 0) return 'No nodes paired';
+  const online = nodes.filter((n) => n.connected);
+  if (online.length === 0) return `0/${nodes.length} nodes online`;
+  if (online.length <= 2) {
+    return online.map((n) => (n.voice ? `${n.name} · voice` : n.name)).join(', ');
+  }
+  return `${online.length}/${nodes.length} online · ${online.filter((n) => n.voice).length} voice`;
 }
 
 function showError(err: unknown) {
@@ -369,14 +386,14 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
           <span class="subtitle mono">{totalTools > 0 ? `${totalTools} tools` : 'Add MCP server'}</span>
         </button>
         <button type="button" class="bento-card bento-btn" onClick={() => onNavigate('#/system')}>
-          <span class="bento-label">Voice</span>
+          <span class="bento-label">Voice & Nodes</span>
           <span class="bento-value">
-            <span class={status?.voiceEnabled ? 'status-pill' : 'status-pill status-wait'}>
+            <span class={voiceBadge(status).cls}>
               <span class="status-dot" aria-hidden="true" />
-              {status?.voiceEnabled ? 'Enabled' : 'Off'}
+              {voiceBadge(status).label}
             </span>
           </span>
-          <span class="subtitle mono">{status?.channels.join(', ') || 'telegram'}</span>
+          <span class="subtitle mono clamp-1">{status ? nodesSummary(status.nodes) : '…'}</span>
         </button>
       </div>
 
@@ -644,13 +661,36 @@ function SystemScreen({ client }: { client: Client }) {
           <div class="bento-card">
             <span class="bento-label">Voice</span>
             <span class="bento-value">
-              <span class={status.voiceEnabled ? 'status-pill' : 'status-pill status-wait'}>
+              <span class={voiceBadge(status).cls}>
                 <span class="status-dot" aria-hidden="true" />
-                {status.voiceEnabled ? 'Enabled' : 'Off'}
+                {voiceBadge(status).label}
               </span>
             </span>
           </div>
         </div>
+      )}
+
+      {status && status.nodes.length > 0 && (
+        <>
+          <div class="section-title">Nodes</div>
+          <div class="section">
+            {status.nodes.map((n) => {
+              const meta = [n.voice ? 'voice' : '', n.version ? `v${n.version}` : ''].filter(Boolean).join(' · ');
+              return (
+                <div class="row" key={n.name}>
+                  <div class="row-main">
+                    <span class="title mono">{n.name}</span>
+                    {meta && <span class="subtitle mono">{meta}</span>}
+                  </div>
+                  <span class={n.connected ? 'status-pill' : 'status-pill status-wait'}>
+                    <span class="status-dot" aria-hidden="true" />
+                    {n.connected ? 'online' : 'offline'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
 
       <div class="section-title">Engines</div>
