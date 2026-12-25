@@ -28,7 +28,6 @@ type Dependencies struct {
 	Control      nodes.Control
 	Connected    func() map[string]bool
 	TLSPin       func(context.Context) (string, error)
-	LocalNode    nodes.Name
 	Revision     string
 	Arch         string
 	ClientOrigin string
@@ -58,7 +57,6 @@ func (m *Manager) List(ctx context.Context) ([]nodes.Status, error) {
 	if m.deps.Connected != nil {
 		live = m.deps.Connected()
 	}
-	localName := m.deps.LocalNode.String()
 	byName := make(map[string]nodes.Status, len(live))
 	if m.deps.Store != nil {
 		records, err := m.deps.Store.List(ctx)
@@ -66,14 +64,14 @@ func (m *Manager) List(ctx context.Context) ([]nodes.Status, error) {
 			return nil, err
 		}
 		for _, r := range records {
-			st := m.statusFromRecord(r, live[r.Name.String()], localName)
+			st := m.statusFromRecord(r, live[r.Name.String()])
 			byName[st.Name] = st
 		}
 	}
 	for name, ok := range live {
 		if ok {
 			if _, exists := byName[name]; !exists {
-				byName[name] = nodes.Status{Name: name, Connected: true, Local: localName != "" && name == localName}
+				byName[name] = nodes.Status{Name: name, Connected: true}
 			}
 		}
 	}
@@ -85,17 +83,15 @@ func (m *Manager) List(ctx context.Context) ([]nodes.Status, error) {
 	return out, nil
 }
 
-func (m *Manager) statusFromRecord(r nodes.Record, conn bool, localName string) nodes.Status {
+func (m *Manager) statusFromRecord(r nodes.Record, conn bool) nodes.Status {
 	name := r.Name.String()
-	local := localName != "" && name == localName
 	return nodes.Status{
 		Name:       name,
 		Title:      r.Title,
 		Connected:  conn,
 		Voice:      r.AudioIn || r.AudioOut,
-		Local:      local,
 		Version:    r.Version,
-		Upgradable: conn && !local && r.Version != "" && m.deps.Revision != "" && r.Version != m.deps.Revision,
+		Upgradable: conn && r.Version != "" && m.deps.Revision != "" && r.Version != m.deps.Revision,
 	}
 }
 
@@ -125,9 +121,6 @@ func (m *Manager) Invite(ctx context.Context, rawName, rawTitle string) (nodes.I
 	if err != nil {
 		return nodes.InviteOffer{}, err
 	}
-	if name == m.deps.LocalNode && m.deps.LocalNode.String() != "" {
-		return nodes.InviteOffer{}, fmt.Errorf("cannot overwrite the server's own local node %q", name.String())
-	}
 	token, err := randomHex(16)
 	if err != nil {
 		return nodes.InviteOffer{}, err
@@ -155,9 +148,6 @@ func (m *Manager) resolveInviteName(ctx context.Context, rawName, title string) 
 		return nodes.ParseName(rawName)
 	}
 	used := make(map[string]bool)
-	if m.deps.LocalNode.String() != "" {
-		used[m.deps.LocalNode.String()] = true
-	}
 	if m.deps.Store != nil {
 		records, err := m.deps.Store.List(ctx)
 		if err != nil {
@@ -253,9 +243,6 @@ func (m *Manager) Upgrade(ctx context.Context, rawName, requestID string) (strin
 	if err != nil {
 		return "", err
 	}
-	if name == m.deps.LocalNode && m.deps.LocalNode.String() != "" {
-		return "", errors.New("cannot remotely upgrade the server's own local node")
-	}
 	if m.deps.Control == nil {
 		return "", errors.New("node control is not configured")
 	}
@@ -270,9 +257,6 @@ func (m *Manager) Remove(ctx context.Context, rawName string) error {
 	name, err := nodes.ParseName(strings.TrimSpace(rawName))
 	if err != nil {
 		return err
-	}
-	if name == m.deps.LocalNode && m.deps.LocalNode.String() != "" {
-		return fmt.Errorf("cannot remove the server's own local node %q", name.String())
 	}
 	if m.deps.Keys != nil {
 		if err := m.deps.Keys.Delete(ctx, secrets.Node(name.String())); err != nil {

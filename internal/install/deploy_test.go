@@ -224,7 +224,7 @@ func TestDeployChecksNestPathWhenNestPortIsSet(t *testing.T) {
 	}
 	envMap := deploy.Variables(deploy.EnvExample)
 	envMap["DUQ_IMAGE"] = "duq:latest"
-	envMap["DUQ_NODE_NAME"] = ""
+	envMap["DUQ_NEST_PORT"] = "9095"
 	envMap["DUQ_ENGINE"] = provider
 	if err := os.WriteFile(filepath.Join(o.Dir, ".env"), []byte(deploy.Env(envMap)), 0o600); err != nil {
 		t.Fatal(err)

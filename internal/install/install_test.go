@@ -46,7 +46,7 @@ func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 	}
 	first := env(t, o.Dir)
 	storeKey := strconv.Itoa(2 * o.StoreKeySize)
-	for key, digits := range map[string]string{"DUQ_POSTGRES_PASSWORD": "32", "DUQ_STORE_KEY": storeKey, "DUQ_NODE_KEY": "64"} {
+	for key, digits := range map[string]string{"DUQ_POSTGRES_PASSWORD": "32", "DUQ_STORE_KEY": storeKey, "DUQ_NEST_KEY": "64"} {
 		if !regexp.MustCompile(`^[0-9a-f]{` + digits + `}$`).MatchString(first[key]) {
 			t.Errorf("%s after Run is %q; want %s hexadecimal digits", key, first[key], digits)
 		}
@@ -54,9 +54,9 @@ func TestTheKeysAreGeneratedOnceAndKept(t *testing.T) {
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	if second := env(t, o.Dir); second["DUQ_STORE_KEY"] != first["DUQ_STORE_KEY"] || second["DUQ_NODE_KEY"] != first["DUQ_NODE_KEY"] {
+	if second := env(t, o.Dir); second["DUQ_STORE_KEY"] != first["DUQ_STORE_KEY"] || second["DUQ_NEST_KEY"] != first["DUQ_NEST_KEY"] {
 		t.Errorf("the second Run wrote the keys %q and %q; want the first %q and %q", second["DUQ_STORE_KEY"],
-			second["DUQ_NODE_KEY"], first["DUQ_STORE_KEY"], first["DUQ_NODE_KEY"])
+			second["DUQ_NEST_KEY"], first["DUQ_STORE_KEY"], first["DUQ_NEST_KEY"])
 	}
 }
 
@@ -176,8 +176,8 @@ func TestTheNodesKeyIsGivenOnTheStandardInput(t *testing.T) {
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	if !slices.Contains(s.calls, call{kind: "core", args: "node --name server --tls-pin", stdin: existing["DUQ_NODE_KEY"]}) {
-		t.Errorf("Run ran %v; want duq node --name server --tls-pin given the node's key on its standard input", s.calls)
+	if !slices.Contains(s.calls, call{kind: "core", args: "nest --key --tls-pin", stdin: existing["DUQ_NEST_KEY"]}) {
+		t.Errorf("Run ran %v; want duq nest --key --tls-pin given the nest's key on its standard input", s.calls)
 	}
 }
 
@@ -312,32 +312,16 @@ func TestAnEngineWithoutARuntimeHasNone(t *testing.T) {
 	}
 }
 
-// Pipeline: The node's program is taken out of the image.
-func TestTheNodesProgramIsTakenOutOfTheImage(t *testing.T) {
+func TestTheNestServiceIsInstalled(t *testing.T) {
 	t.Parallel()
 	o, s := installer(t, with(installation(provider), "DUQ_IMAGE", "registry.example/duq:1"), nil, "", &strings.Builder{})
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	node := o.Dir + "/duq-node"
-	copied := slices.Index(s.calls, call{kind: "copy", args: "registry.example/duq:1 duq-node " + node})
-	installed := slices.Index(s.calls, call{kind: "program", args: node + " install --env-file " + o.Dir + "/.env"})
+	installed := slices.Index(s.calls, call{kind: "program", args: o.Dir + "/duq nest install --env-file " + o.Dir + "/.env"})
 	stackCopied := slices.ContainsFunc(s.calls, func(c call) bool { return c.kind == "compose" && strings.HasPrefix(c.args, "cp ") })
-	if copied < 0 || installed < copied || stackCopied {
-		t.Errorf("Run ran %v; want duq-node copied out of the image, then installed, and no cp of the stack", s.calls)
-	}
-}
-
-func TestTheCopyOfTheNodesProgramWritesToItsStep(t *testing.T) {
-	t.Parallel()
-	out := &strings.Builder{}
-	o, s := installer(t, installation(provider), nil, "", out)
-	s.copyStderr = "copied duq-node\n"
-	if err := install.Run(t.Context(), o); err != nil {
-		t.Fatalf("Run = %v; want nil", err)
-	}
-	if !strings.Contains(out.String(), "copied duq-node\n") {
-		t.Errorf("the installer printed %q; want the standard error of the copy in its step", out.String())
+	if installed < 0 || stackCopied {
+		t.Errorf("Run ran %v; want duq nest install and no cp of the stack", s.calls)
 	}
 }
 
@@ -351,15 +335,15 @@ func installed(t *testing.T, existing map[string]string, answers string) (map[st
 	return env(t, o.Dir), out.String(), err
 }
 
-func TestTheServersNodeDialsTheNodesPortOfTheCore(t *testing.T) {
+func TestTheServersNestDialsTheNestPortOfTheCore(t *testing.T) {
 	t.Parallel()
-	existing := with(installation(provider), "DUQ_NODES_PORT", "9191", "DUQ_NODE_CORE_ADDR", "127.0.0.1:9090")
+	existing := with(installation(provider), "DUQ_NEST_PORT", "9191", "DUQ_NEST_ADDR", "127.0.0.1:9095")
 	values, _, err := installed(t, existing, "")
 	if err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	if values["DUQ_NODE_CORE_ADDR"] != "127.0.0.1:9191" {
-		t.Errorf("DUQ_NODE_CORE_ADDR after Run is %q; want %q", values["DUQ_NODE_CORE_ADDR"], "127.0.0.1:9191")
+	if values["DUQ_NEST_ADDR"] != "127.0.0.1:9191" {
+		t.Errorf("DUQ_NEST_ADDR after Run is %q; want %q", values["DUQ_NEST_ADDR"], "127.0.0.1:9191")
 	}
 }
 
@@ -481,7 +465,7 @@ func TestTheVariablesOfThePublicAddressLeaveTheEnvFile(t *testing.T) {
 		}
 	}
 	for key, value := range existing {
-		if key != "DUQ_NODE_CORE_ADDR" && values[key] != value {
+		if key != "DUQ_NEST_ADDR" && values[key] != value {
 			t.Errorf("%s after Run is %q; want the kept %q", key, values[key], value)
 		}
 	}
@@ -542,7 +526,7 @@ func TestPipelineTheInstallerWritesNothingPastItsScreen(t *testing.T) {
 	if err := install.Run(t.Context(), o); err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	want := []string{"header", "step:Database", "step:Starting Duq", "step:Node", "done:Duq is installed."}
+	want := []string{"header", "step:Database", "step:Starting Duq", "step:Nest", "done:Duq is installed."}
 	if !slices.Equal(scr.events, want) {
 		t.Errorf("Run called the screen with %q; want %q", scr.events, want)
 	}
@@ -563,8 +547,27 @@ func TestVoiceImageProfileAndTLSPinProvisioning(t *testing.T) {
 		t.Errorf("DUQ_NODE_TLS_PIN = %q; want %q", got["DUQ_NODE_TLS_PIN"], "sha256:testpin")
 	}
 	o2, s2 := installer(t, installation(provider), nil, "", &strings.Builder{})
-	s2.failed = map[string]error{"core node": errors.New("node failed")}
+	s2.failed = map[string]error{"core nest": errors.New("nest failed")}
 	if err := install.Run(t.Context(), o2); err == nil {
-		t.Fatal("Run with core node error expected error")
+		t.Fatal("Run with core nest error expected error")
+	}
+}
+
+func TestLegacyServerNodeIsRetiredOnUpgrade(t *testing.T) {
+	t.Parallel()
+	o, s := installer(t, installation(provider), nil, "", &strings.Builder{})
+	envPath := filepath.Join(o.Dir, ".env")
+	raw, err := os.ReadFile(envPath) //nolint:gosec // test path
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(envPath, append(raw, "DUQ_NODE_NAME=server\n"...), 0o600); err != nil { //nolint:gosec // test path
+		t.Fatal(err)
+	}
+	if err := install.Run(t.Context(), o); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	if !slices.Contains(s.calls, call{kind: "core", args: "node --remove --name server"}) {
+		t.Errorf("Run ran %v; want duq node --remove --name server", s.calls)
 	}
 }

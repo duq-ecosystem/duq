@@ -8,6 +8,7 @@ import (
 
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 
+	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
@@ -45,6 +46,11 @@ func KeepCredential(ctx context.Context, store secrets.Store, name, credential s
 // NodeKey keeps in store the hash of key, the key of the node name.
 func NodeKey(ctx context.Context, store secrets.Store, name nodes.Name, key nodes.Key) error {
 	return store.Put(ctx, secrets.Node(name.String()), key.Hash())
+}
+
+// NestKey keeps in store the hash of key, the key of the server's nest daemon.
+func NestKey(ctx context.Context, store secrets.Store, key nest.Key) error {
+	return store.Put(ctx, secrets.Nest(), key.Hash())
 }
 
 // Screen is Duq's screen of an engine's sign-in: the dialogue of its question and check, and the steps of a runtime's

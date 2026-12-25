@@ -20,7 +20,7 @@ const (
 	oauthKind     = "oauth/"
 )
 
-// Name is the name of a secret, <kind>/<name>. Only Channel, Engine, Node, NodesTLS, Connector and OAuth build one.
+// Name is the name of a secret, <kind>/<name>. Only Channel, Engine, Node, Nest, NodesTLS, Connector and OAuth build one.
 type Name struct{ text string }
 
 // String returns the text of the name, <kind>/<name>.
@@ -45,6 +45,9 @@ func Engine(adapter string) Name { return Name{text: "engine/" + adapter} }
 
 // Node is the name of the hash of the key of the node name.
 func Node(name string) Name { return Name{text: "node/" + name} }
+
+// Nest is the name of the hash of the key of the server's nest daemon.
+func Nest() Name { return Name{text: "nest/key"} }
 
 // NodesTLS is the name of the sealed ECDSA P-256 TLS certificate and keypair for the nodes listener.
 func NodesTLS() Name { return Name{text: "tls/nodes"} }

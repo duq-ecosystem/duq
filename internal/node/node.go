@@ -40,8 +40,6 @@ type Node struct {
 	// Revision is the build revision of the node's program.
 	Revision string
 	Log      *slog.Logger
-	// SwitchEngine switches the engine of the installation of Duq the node belongs to.
-	SwitchEngine func(ctx context.Context, engine string) error
 	// TellReady tells the service manager the node runs under that the node is ready.
 	TellReady func(ctx context.Context) error
 	// ReplaceExecutable atomically replaces the running node binary on disk during an upgrade.
@@ -59,8 +57,6 @@ type service struct {
 	node Node
 	conn grpc.ClientConnInterface
 	key  nodes.Key
-	// switchEngine switches the engine in the context of the node's Run, which outlives the request that asks.
-	switchEngine func(engine string) error
 	// stop ends the context of the node's Run with its cause.
 	stop context.CancelCauseFunc
 	// ready sends the readiness once, at the first accepted tunnel.
@@ -97,19 +93,6 @@ func (s *service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoRe
 	return resp, nil
 }
 
-// SwitchEngine switches the engine of the node's installation for as long as the node runs, whatever becomes of the
-// request: the switch ends the core that asks, and its tunnel with it. It logs how the switch ended, which a core
-// that ended is not answered; the failure of the switch is the answer's.
-func (s *service) SwitchEngine(_ context.Context, r *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
-	s.node.Log.Info("engine switch request", "request_id", r.GetRequestId(), "engine", r.GetEngine())
-	if err := s.switchEngine(r.GetEngine()); err != nil {
-		s.node.Log.Error("engine not switched", "request_id", r.GetRequestId(), "engine", r.GetEngine(), "error", err)
-		return nil, err
-	}
-	s.node.Log.Info("engine switched", "request_id", r.GetRequestId(), "engine", r.GetEngine())
-	return &nodev1.SwitchEngineResponse{}, nil
-}
-
 // Run serves the node n over a reverse tunnel opened to the core on conn with the node's name and key, until ctx ends,
 // and opens it again after the pause of gRPC's connection backoff, backoff.DefaultConfig, counted again from its first
 // after an accepted tunnel. It returns ErrRefused when the core refuses the key, the failure of the readiness, and nil
@@ -120,8 +103,7 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 	defer stop(nil)
 	served := &service{
 		node: n, conn: conn, key: key,
-		switchEngine: func(engine string) error { return n.SwitchEngine(ctx, engine) },
-		stop:         stop,
+		stop: stop,
 	}
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
 	nodev1.RegisterNodeServiceServer(server, served)

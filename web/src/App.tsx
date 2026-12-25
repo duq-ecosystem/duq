@@ -544,6 +544,7 @@ function HomeScreen({
   }, [client]);
 
   const attention = connectors.filter((c) => c.state.startsWith('waits') || Boolean(c.error));
+  const nestOffline = Boolean(status && !status.nest?.connected);
   const defaultModel = status?.models.find((m) => m.level === 'default')?.model ?? '';
   const onlineNodes = status?.nodes.filter((n) => n.connected).length ?? 0;
 
@@ -568,10 +569,29 @@ function HomeScreen({
         {status?.version && <span class="meta-value mono">v{status.version}</span>}
       </div>
 
-      {attention.length > 0 && (
+      {(attention.length > 0 || nestOffline) && (
         <>
           <div class="section-title">Needs attention</div>
           <div class="section attention-card">
+            {nestOffline && (
+              <button
+                type="button"
+                class="row row-button"
+                onClick={() => onOpenRoute({ kind: 'engine' })}
+              >
+                <div class="row-main">
+                  <div class="title">Nest</div>
+                  <div class="subtitle">Server host daemon offline</div>
+                </div>
+                <div class="row-end">
+                  <span class="status-pill status-wait">
+                    <span class="status-dot" aria-hidden="true" />
+                    offline
+                  </span>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </div>
+              </button>
+            )}
             {attention.map((c) => (
               <button
                 type="button"
@@ -897,6 +917,26 @@ function EngineScreen({ client }: { client: Client }) {
           </button>
         ))}
       </div>
+
+      {status && (
+        <>
+          <div class="section-title">Nest</div>
+          <div class="section">
+            <div class="row">
+              <div class="row-main">
+                <span class="title">Server daemon</span>
+                {status.nest?.version && (
+                  <span class="subtitle mono">{formatNodeVersion(status.nest.version)}</span>
+                )}
+              </div>
+              <span class={status.nest?.connected ? 'status-pill' : 'status-pill status-wait'}>
+                <span class="status-dot" aria-hidden="true" />
+                {status.nest?.connected ? 'online' : 'offline'}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
 
       {status && status.models.length > 0 && (
         <>
@@ -1233,7 +1273,7 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
     });
   };
 
-  const showActions = node && !node.local;
+  const showActions = Boolean(node);
   const showUpgradeSection = showActions && (node.connected || upgradeState !== null);
 
   return (

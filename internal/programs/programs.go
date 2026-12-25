@@ -21,6 +21,7 @@ const (
 	Pair       = "pair"
 	Login      = "login"
 	Node       = "node"
+	Nest       = "nest"
 	Install    = "install"
 	Switch     = "switch"
 	Upgrade    = "upgrade"
@@ -40,6 +41,7 @@ const (
 	UserFlag     = "user"
 	InviteFlag   = "invite"
 	RemoveFlag   = "remove"
+	KeyFlag      = "key"
 )
 
 // The exit statuses of a command: StatusNo of a --status that answers no, and StatusInterrupted of a command that

@@ -90,10 +90,9 @@ func TestPipelineRemoteNodeUpgradesBinaryOverTunnelWithSHA256Verification(t *tes
 	defer cancel()
 	go func() {
 		runDone <- node.Run(ctx, conn, node.Node{
-			Name:         alpha,
-			Revision:     "rev-v1",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
+			Name:     alpha,
+			Revision: "rev-v1",
+			Log:      slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error {
 				once.Do(func() { close(ready) })
 				return nil

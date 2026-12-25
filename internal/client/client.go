@@ -47,8 +47,13 @@ type NodeStatus struct {
 	Connected  bool
 	Voice      bool
 	Version    string
-	Local      bool
 	Upgradable bool
+}
+
+// NestStatus describes the connection state of the server's nest daemon.
+type NestStatus struct {
+	Connected bool
+	Version   string
 }
 
 // NodeInvite describes a generated single-use install command for a node.
@@ -77,6 +82,7 @@ type SystemStatus struct {
 	VoiceEnabled bool
 	VoiceHealthy bool
 	Nodes        []NodeStatus
+	Nest         NestStatus
 }
 
 // ActivityItem is a concise summary of one recorded turn in Duq's journal.
@@ -225,6 +231,10 @@ func (s *service) GetStatus(ctx context.Context, _ *connect.Request[clientv1.Get
 		VoiceEnabled: st.VoiceEnabled,
 		VoiceHealthy: st.VoiceHealthy,
 		Nodes:        nodesOut,
+		Nest: &clientv1.NestStatus{
+			Connected: st.Nest.Connected,
+			Version:   st.Nest.Version,
+		},
 	}), nil
 }
 
@@ -310,7 +320,6 @@ func toProtoNode(n NodeStatus) *clientv1.NodeStatus {
 		Connected:  n.Connected,
 		Voice:      n.Voice,
 		Version:    n.Version,
-		Local:      n.Local,
 		Upgradable: n.Upgradable,
 	}
 }

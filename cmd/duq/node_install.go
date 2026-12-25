@@ -33,7 +33,6 @@ func (p program) newNodesManager(cfg setup, db database, l nodes.Control, connec
 			_, pin, err := tunneltls.EnsureCert(ctx, db.secrets)
 			return pin, err
 		},
-		LocalNode:    cfg.NodeName,
 		Revision:     p.revision,
 		Arch:         runtime.GOARCH,
 		ClientOrigin: string(cfg.ClientOrigin),
@@ -90,7 +89,6 @@ func (a nodeActionsAdapter) Rename(ctx context.Context, name, title string) (cli
 		Connected:  st.Connected,
 		Voice:      st.Voice,
 		Version:    st.Version,
-		Local:      st.Local,
 		Upgradable: st.Upgradable,
 	}, nil
 }

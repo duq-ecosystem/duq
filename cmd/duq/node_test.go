@@ -122,7 +122,6 @@ func TestTheCoreCreatesNodeInviteAndRemovesNode(t *testing.T) {
 	}
 	env := coreEnvironment(t)
 	env["DUQ_CLIENT_ORIGIN"] = "https://duq.example"
-	env["DUQ_NODE_NAME"] = "server"
 
 	r := runCoreOn(t, out, "", "rev", env, "node", "--invite", "--title", "Кухня")
 	if r.code != 0 || !strings.Contains(r.stdout, "https://duq.example/node-install/") {

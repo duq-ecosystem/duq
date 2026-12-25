@@ -15,7 +15,9 @@ service NodeService {
   // Info asks the node for its name and build revision.
   rpc Info(InfoRequest) returns (InfoResponse);
   // SwitchEngine asks the node to switch the engine of its installation.
-  rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+  rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse) {
+    option deprecated = true;
+  }
   // Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
   rpc Upgrade(UpgradeRequest) returns (UpgradeResponse);
 }

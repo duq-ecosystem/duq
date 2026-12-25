@@ -73,7 +73,7 @@ func coreEnvironment(t *testing.T) map[string]string {
 		"DUQ_HTTP_ADDR":                 "127.0.0.1:0",
 		"DUQ_POSTGRES_DSN":              "postgres://duq@database.invalid:5432/duq",
 		"DUQ_NODES_ADDR":                "127.0.0.1:0",
-		"DUQ_NODE_NAME":                 "server",
+		"DUQ_NEST_ADDR":                 "127.0.0.1:0",
 		"DUQ_EXAMPLE_ADDRESS":           "http://platform.invalid",
 		"DUQ_ENGINE":                    runtimeEngine(t),
 		"DUQ_ENGINE_COMMAND":            "/nonexistent/runtime",
@@ -316,8 +316,7 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 		{name: "Core_refuses_an_address_of_the_database_it_cannot_parse", named: "DUQ_POSTGRES_DSN", env: with(core, "DUQ_POSTGRES_DSN", "not a dsn"), open: withPostgres},
 		{name: "Core_refuses_to_start_without_its_HTTP_address", named: "DUQ_HTTP_ADDR", env: without(core, "DUQ_HTTP_ADDR"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_nodes_address", named: "DUQ_NODES_ADDR", env: without(core, "DUQ_NODES_ADDR"), open: closedOutside},
-		{name: "Pipeline_The_core_does_not_start_without_the_nodes_name", named: "DUQ_NODE_NAME", env: without(core, "DUQ_NODE_NAME"), open: closedOutside},
-		{name: "Pipeline_A_node_name_outside_the_pattern_stops_the_core", named: "DUQ_NODE_NAME: invalid node name", env: with(core, "DUQ_NODE_NAME", "My.Node"), open: closedOutside},
+		{name: "Core_refuses_to_start_without_the_nest_address", named: "DUQ_NEST_ADDR", env: without(core, "DUQ_NEST_ADDR"), open: closedOutside},
 		{name: "Core_refuses_to_start_without_the_store_key", named: "DUQ_STORE_KEY", env: without(core, "DUQ_STORE_KEY"), open: closedOutside},
 		{name: "Pipeline_Store_key_of_a_wrong_form", named: "DUQ_STORE_KEY", env: with(core, "DUQ_STORE_KEY", "abc"), open: withPostgres},
 		{name: "Pipeline_A_count_of_kept_turns_below_zero_stops_the_core", named: "DUQ_CONTEXT_KEEP_TURNS: below zero: -1", env: with(core, "DUQ_CONTEXT_KEEP_TURNS", "-1"), open: closedOutside},
@@ -390,9 +389,9 @@ func TestAVariableAbsentOrWrongStopsTheCoreAndIsNamed(t *testing.T) {
 // Pipeline: Every wrong variable of the core is told on one line.
 func TestEveryWrongVariableOfTheCoreIsNamedInOneError(t *testing.T) {
 	t.Parallel()
-	env := with(with(with(coreEnvironment(t), "DUQ_HUB_URL", "http://duq.example"), "DUQ_NODE_NAME", "Alpha.1"), "DUQ_TOOLS_SEARCH_LIMIT", "0")
+	env := with(with(with(coreEnvironment(t), "DUQ_HUB_URL", "http://duq.example"), "DUQ_NEST_ADDR", ""), "DUQ_TOOLS_SEARCH_LIMIT", "0")
 	r := runCore(t, "rev", env)
-	want := ran{code: 1, stderr: `duq: DUQ_NODE_NAME: invalid node name DUQ_TOOLS_SEARCH_LIMIT: not above zero: 0 ` +
+	want := ran{code: 1, stderr: `duq: environment variable "DUQ_NEST_ADDR" should not be empty DUQ_TOOLS_SEARCH_LIMIT: not above zero: 0 ` +
 		`DUQ_HUB_URL: not https://<host> without a path: "http://duq.example"` + "\n"}
 	if r != want {
 		t.Errorf("duq left %+v; want %+v", r, want)

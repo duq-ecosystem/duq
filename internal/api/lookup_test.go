@@ -13,12 +13,13 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/api"
+	"github.com/duq-ecosystem/duq/internal/nest/nesttest"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
 // lookUp serves GET /nodes/<name> by the core's routes on nodes in ctx and returns the response.
 func lookUp(ctx context.Context, known *nodestest.Memory, text string) *httptest.ResponseRecorder {
-	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", known)
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nesttest.New(), known)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/nodes/"+text, nil))
 	return rec
@@ -92,7 +93,7 @@ func TestALookupThatFailsIsAnsweredWithItsError(t *testing.T) {
 func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
 	t.Parallel()
 	var log bytes.Buffer
-	h := api.Core(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return nil }, "R", nodestest.New())
+	h := api.Core(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return nil }, "R", nesttest.New(), nodestest.New())
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nodes/ghost", nil)
 	req.Header.Set("X-Request-Id", "client-value")
 	rec := httptest.NewRecorder()
@@ -117,5 +118,64 @@ func TestRequestIdentifierIsReturnedAndLogged(t *testing.T) {
 	want := logLine{Msg: "http request", RequestID: id, Method: http.MethodGet, Path: "/nodes/ghost", Status: rec.Code}
 	if line != want {
 		t.Errorf("GET /nodes/ghost logged %+v; want %+v", line, want)
+	}
+}
+
+func TestLookupNest(t *testing.T) {
+	t.Parallel()
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, c := range []struct {
+		name   string
+		nest   *nesttest.Memory
+		ctx    context.Context //nolint:containedctx // the context of the row's request: one has ended.
+		status int
+		body   map[string]string
+	}{
+		{
+			name:   "connected",
+			nest:   func() *nesttest.Memory { m := nesttest.New(); m.Connect(nesttest.Peer{Version: "R"}); return m }(),
+			ctx:    t.Context(),
+			status: http.StatusOK,
+			body:   map[string]string{"version": "R"},
+		},
+		{
+			name:   "absent",
+			nest:   nesttest.New(),
+			ctx:    t.Context(),
+			status: http.StatusServiceUnavailable,
+			body:   map[string]string{"error": "nest not connected"},
+		},
+		{
+			name:   "remote_error",
+			nest:   func() *nesttest.Memory { m := nesttest.New(); m.Connect(nesttest.Peer{Cause: "boom"}); return m }(),
+			ctx:    t.Context(),
+			status: http.StatusBadGateway,
+			body:   map[string]string{"error": "nest error: boom"},
+		},
+		{
+			name:   "request_ended",
+			nest:   func() *nesttest.Memory { m := nesttest.New(); m.Connect(nesttest.Peer{Version: "R"}); return m }(),
+			ctx:    ended,
+			status: http.StatusInternalServerError,
+			body:   map[string]string{"error": "nest lookup failed"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", c.nest, nodestest.New())
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(c.ctx, http.MethodGet, "/nest", nil))
+			got := body(t, rec)
+			if rec.Code != c.status || !maps.Equal(got, c.body) {
+				t.Errorf("GET /nest = %d %v; want %d %v", rec.Code, got, c.status, c.body)
+			}
+		})
+	}
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nil, nodestest.New())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nest", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET /nest with nil nest = %d, want 503", rec.Code)
 	}
 }

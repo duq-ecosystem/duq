@@ -28,6 +28,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
+	nesthost "github.com/duq-ecosystem/duq/internal/nest/host"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	nodespg "github.com/duq-ecosystem/duq/internal/nodes/postgres"
 	"github.com/duq-ecosystem/duq/internal/release"
@@ -68,6 +69,12 @@ type outside struct {
 	nodeSignature func() ([]byte, error)
 	// voiceAssets writes the tar.gz archive of wake-word models and onnxruntime libraries to w.
 	voiceAssets func(io.Writer) error
+	// installNestUnit writes and enables/restarts duq-nest.service.
+	installNestUnit func(ctx context.Context, envFile, executable string, stderr io.Writer) error
+	// nestSwitch returns the SwitchEngine handler for an installation directory.
+	nestSwitch func(dir string) func(ctx context.Context, engine string) error
+	// nestReady signals systemd readiness for duq nest.
+	nestReady func(socket string) func(ctx context.Context) error
 }
 
 // database is the core's database as the core uses it.
@@ -116,6 +123,15 @@ func realOutside() outside {
 			return os.ReadFile(nodePath + release.SignatureSuffix)
 		},
 		voiceAssets: writeVoiceAssetsTarGz,
+		installNestUnit: func(ctx context.Context, envFile, executable string, stderr io.Writer) error {
+			return nesthost.InstallUnit(ctx, envFile, "/etc/systemd/system", executable, stderr)
+		},
+		nestSwitch: func(dir string) func(ctx context.Context, engine string) error {
+			return nesthost.Installation(dir).Switch
+		},
+		nestReady: func(socket string) func(ctx context.Context) error {
+			return nesthost.Readiness(socket).Ready
+		},
 	}
 }
 

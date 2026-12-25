@@ -552,11 +552,11 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
 	"\x06engine\x18\x02 \x01(\tR\x06engine\"\x16\n" +
-	"\x14SwitchEngineResponse2\xae\x02\n" +
+	"\x14SwitchEngineResponse2\xb3\x02\n" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
-	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12S\n" +
-	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponse\x12D\n" +
+	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12X\n" +
+	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponse\"\x03\x88\x02\x01\x12D\n" +
 	"\aUpgrade\x12\x1b.duq.node.v1.UpgradeRequest\x1a\x1c.duq.node.v1.UpgradeResponse2e\n" +
 	"\x11NodeUpdateService\x12P\n" +
 	"\x0eDownloadBinary\x12\".duq.node.v1.DownloadBinaryRequest\x1a\x18.duq.node.v1.BinaryChunk0\x012P\n" +

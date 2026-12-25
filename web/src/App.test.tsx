@@ -417,6 +417,7 @@ describe('Mini App', () => {
           channels: ['telegram', 'ПК в гостиной'],
           voiceEnabled: true,
           voiceHealthy: true,
+          nest: { connected: true, version: '0.5.0.2' },
           nodes: [
             {
               name: 'living-pc',
@@ -460,6 +461,8 @@ describe('Mini App', () => {
     await waitFor(() => expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Engine'));
     await waitFor(() => expect(getByText('Models')).toBeTruthy());
     expect(getByText('Engines')).toBeTruthy();
+    expect(getByText('Server daemon')).toBeTruthy();
+    expect(getByText('online')).toBeTruthy();
     fireEvent.click(container.querySelector('.back-btn')!);
     await waitFor(() => expect(window.location.hash).toBe('#/'));
 

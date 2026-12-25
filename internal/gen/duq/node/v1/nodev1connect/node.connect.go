@@ -61,6 +61,8 @@ type NodeServiceClient interface {
 	// Info asks the node for its name and build revision.
 	Info(context.Context, *connect.Request[v1.InfoRequest]) (*connect.Response[v1.InfoResponse], error)
 	// SwitchEngine asks the node to switch the engine of its installation.
+	//
+	// Deprecated: do not use.
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
 	Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error)
@@ -123,6 +125,8 @@ func (c *nodeServiceClient) Info(ctx context.Context, req *connect.Request[v1.In
 }
 
 // SwitchEngine calls duq.node.v1.NodeService.SwitchEngine.
+//
+// Deprecated: do not use.
 func (c *nodeServiceClient) SwitchEngine(ctx context.Context, req *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error) {
 	return c.switchEngine.CallUnary(ctx, req)
 }
@@ -139,6 +143,8 @@ type NodeServiceHandler interface {
 	// Info asks the node for its name and build revision.
 	Info(context.Context, *connect.Request[v1.InfoRequest]) (*connect.Response[v1.InfoResponse], error)
 	// SwitchEngine asks the node to switch the engine of its installation.
+	//
+	// Deprecated: do not use.
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
 	Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error)

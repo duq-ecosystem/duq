@@ -106,10 +106,6 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 	t.Parallel()
 	db := newStubInstallNodes()
 	keys := secretstest.New()
-	serverName, err := nodes.ParseName("server")
-	if err != nil {
-		t.Fatal(err)
-	}
 	mgr := nodesmanager.New(nodesmanager.Dependencies{
 		Store:        db,
 		Invites:      db,
@@ -117,7 +113,6 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 		Control:      stubCtrl{},
 		Connected:    func() map[string]bool { return map[string]bool{"living": true} },
 		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
-		LocalNode:    serverName,
 		Revision:     "rev-1",
 		ClientOrigin: "https://duq.example",
 		CoreAddr:     "duq.example:9090",
@@ -143,9 +138,6 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 	}
 	if err := adapter.Remove(t.Context(), "living"); err != nil {
 		t.Fatalf("adapter.Remove error = %v", err)
-	}
-	if err := adapter.Remove(t.Context(), "server"); err == nil {
-		t.Fatal("expected error removing local node")
 	}
 
 	// Build temporary voice assets tar.gz generator.

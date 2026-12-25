@@ -19,7 +19,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
-	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/programs"
 )
 
@@ -81,7 +81,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := handCredential(ctx, o, cfg, s.kept); err != nil {
 		return err
 	}
-	if err := giveNodeKey(ctx, o, cfg.values); err != nil {
+	if err := giveNestKey(ctx, o, cfg.values, cfg.legacyNode); err != nil {
 		return err
 	}
 	if err := pairOwner(ctx, o, s.owned); err != nil {
@@ -96,13 +96,9 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	node := filepath.Join(o.Dir, "duq-node")
-	err = o.Screen.Step(ctx, "Node", func(ctx context.Context, stdout, stderr io.Writer) error {
-		if err := o.Machine.CopyProgram(ctx, stderr, cfg.values[keyImage], "duq-node", node); err != nil {
-			return err
-		}
-		return o.Machine.Run(ctx, nil, stdout, stderr, node, programs.Install,
-			"--"+programs.EnvFileFlag, filepath.Join(o.Dir, ".env"))
+	err = o.Screen.Step(ctx, "Nest", func(ctx context.Context, stdout, stderr io.Writer) error {
+		return o.Machine.Run(ctx, nil, stdout, stderr, filepath.Join(o.Dir, "duq"), programs.Nest, programs.Install,
+			"--"+programs.EnvFileFlag, filepath.Join(o.Dir, envFile))
 	})
 	if err != nil {
 		return err
@@ -116,9 +112,10 @@ func Run(ctx context.Context, o Options) error {
 // configured is what configure wrote: the variables of .env, the engine adapter and the installation of the default
 // channel.
 type configured struct {
-	values  map[string]string
-	engine  engineadapter.Adapter
-	channel *channeladapter.Install
+	values     map[string]string
+	engine     engineadapter.Adapter
+	channel    *channeladapter.Install
+	legacyNode string
 }
 
 // configure writes compose.yaml and .env into the install directory, with what the installation lacks found out and
@@ -155,7 +152,7 @@ func configure(ctx context.Context, o Options) (configured, error) {
 		return configured{}, err
 	}
 	values := c.variables(adapter)
-	return configured{values: values, engine: adapter, channel: setup}, replace(filepath.Join(o.Dir, ".env"), deploy.Env(values))
+	return configured{values: values, engine: adapter, channel: setup, legacyNode: existing["DUQ_NODE_NAME"]}, replace(filepath.Join(o.Dir, ".env"), deploy.Env(values))
 }
 
 // statuses is what the installer need not do: kept, a credential of the default channel need not be handed; owned, an
@@ -203,11 +200,15 @@ func handCredential(ctx context.Context, o Options, cfg configured, kept bool) e
 	return err
 }
 
-// giveNodeKey gives the core the node's key of values, receives the core's TLS SPKI pin, and updates .env when set.
-func giveNodeKey(ctx context.Context, o Options, values map[string]string) error {
-	pin, err := o.Stack.InCore(ctx, values[keyNodeKey], programs.Node, "--"+programs.NameFlag, values[keyNodeName], "--"+programs.TLSPinFlag)
+// giveNestKey gives the core the nest's key of values, retires any legacy server node, receives the core's TLS SPKI
+// pin, and updates .env when set.
+func giveNestKey(ctx context.Context, o Options, values map[string]string, legacyNode string) error {
+	pin, err := o.Stack.InCore(ctx, values[keyNestKey], programs.Nest, "--"+programs.KeyFlag, "--"+programs.TLSPinFlag)
 	if err != nil {
 		return err
+	}
+	if legacyNode != "" {
+		_, _ = o.Stack.InCore(ctx, "", programs.Node, "--"+programs.RemoveFlag, "--"+programs.NameFlag, legacyNode) //nolint:errcheck // best-effort retirement of legacy server node
 	}
 	if pin == "" || pin == values[keyNodeTLSPin] {
 		return nil
@@ -258,7 +259,7 @@ func find(ctx context.Context, o Options, c configuration) error {
 		}
 		c.values[keyEngine] = name
 	}
-	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: o.StoreKeySize, keyNodeKey: nodes.KeyDigits / 2} {
+	for key, n := range map[string]int{keyPassword: 16, keyStoreKey: o.StoreKeySize, keyNestKey: nest.KeyDigits / 2} {
 		if _, ok := c.values[key]; !ok {
 			c.values[key] = random(n)
 		}

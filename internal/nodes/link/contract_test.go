@@ -65,10 +65,6 @@ func (p *peer) Info(_ context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoRespo
 	return &nodev1.InfoResponse{Version: p.Version}, p.answer()
 }
 
-func (p *peer) SwitchEngine(_ context.Context, _ *nodev1.SwitchEngineRequest) (*nodev1.SwitchEngineResponse, error) {
-	return &nodev1.SwitchEngineResponse{}, p.answer()
-}
-
 // answer is the end of a request: it waits for the end of the test when the peer waits, so that the node answers
 // nothing before its tunnel ends, and is the peer's cause.
 func (p *peer) answer() error {

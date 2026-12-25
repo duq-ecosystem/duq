@@ -84,7 +84,7 @@ func (s *stack) InCore(_ context.Context, stdin string, args ...string) (string,
 		if err := s.failed["core "+args[0]]; err != nil {
 			return "", err
 		}
-		if args[0] == "node" && s.nodePin != "" {
+		if args[0] == "nest" && s.nodePin != "" {
 			return s.nodePin, nil
 		}
 	}
@@ -198,7 +198,7 @@ func installation(engine string) map[string]string {
 	values["DUQ_DEFAULT_CHANNEL"] = chat
 	values["DUQ_POSTGRES_PASSWORD"] = "password"
 	values["DUQ_STORE_KEY"] = strings.Repeat("0123456789abcdef", 4)
-	values["DUQ_NODE_KEY"] = strings.Repeat("fedcba9876543210", 4)
+	values["DUQ_NEST_KEY"] = strings.Repeat("fedcba9876543210", 4)
 	values["DUQ_HTTP_PORT"] = "8081"
 	values["DUQ_ENGINE"] = engine
 	values["DUQ_ENGINE_URL"] = ""

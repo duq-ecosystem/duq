@@ -248,11 +248,13 @@ linters:
             - "**/internal/api/*.go"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/felixge/httpsnoop$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/api$
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
         pairing:
           list-mode: strict
@@ -445,6 +447,78 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        nest:
+          list-mode: strict
+          files:
+            - "**/internal/nest/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/nest$
+        nest-double:
+          list-mode: strict
+          files:
+            - "**/internal/nest/nesttest/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/nest$
+        nest-link:
+          list-mode: strict
+          files:
+            - "**/internal/nest/link/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/tunnel$
+            - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/nest/link$
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+        nest-host:
+          list-mode: strict
+          files:
+            - "**/internal/nest/host/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/programs$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/nest/host$
+        nest-daemon:
+          list-mode: strict
+          files:
+            - "**/internal/nest/daemon/*.go"
+            - "!$test"
+          allow:
+            - context$
+            - errors$
+            - log/slog$
+            - sync$
+            - sync/atomic$
+            - time$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/tunnel$
+            - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
+            - github.com/cenkalti/backoff/v5$
+        nest-daemon-tests:
+          list-mode: strict
+          files:
+            - "**/internal/nest/daemon/*_test.go"
+          allow:
+            - $gostd
+            - google.golang.org/grpc
+            - github.com/jhump/grpctunnel
+            - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/nest/daemon$
+            - github.com/duq-ecosystem/duq/internal/nest/link$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         # Pipeline: The linter holds the imports of the packages of node-link
         nodes-link:
           list-mode: strict
@@ -684,7 +758,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/channel/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
-            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/release$
             # Its tests also import:
@@ -718,6 +792,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
+            - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
             # Its tests also import:
@@ -913,6 +988,10 @@ linters:
             - github.com/duq-ecosystem/duq/internal/journal/postgres$
             - github.com/duq-ecosystem/duq/internal/migrations$
             - github.com/duq-ecosystem/duq/internal/models$
+            - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/nest/daemon$
+            - github.com/duq-ecosystem/duq/internal/nest/host$
+            - github.com/duq-ecosystem/duq/internal/nest/link$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/nodes/link$
             - github.com/duq-ecosystem/duq/internal/nodes/manager$
@@ -1098,6 +1177,11 @@ linters:
             - "!**/internal/journal/postgres/*.go"
             - "!**/internal/migrations/*.go"
             - "!**/internal/models/*.go"
+            - "!**/internal/nest/*.go"
+            - "!**/internal/nest/nesttest/*.go"
+            - "!**/internal/nest/link/*.go"
+            - "!**/internal/nest/daemon/*.go"
+            - "!**/internal/nest/host/*.go"
             - "!**/internal/nodes/*.go"
             - "!**/internal/nodes/link/*.go"
             - "!**/internal/nodes/manager/*.go"
@@ -1245,6 +1329,18 @@ linters:
         only-provision:
           files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/provision$, desc: *only}]
+        only-nest-link:
+          files: ["!**/internal/nest/link/*", "!**/internal/nest/daemon/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/link$, desc: *only}]
+        only-nest-daemon:
+          files: ["!**/internal/nest/daemon/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/daemon$, desc: *only}]
+        only-nest-host:
+          files: ["!**/internal/nest/host/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/host$, desc: *only}]
+        only-nest-nesttest:
+          files: ["!$test", "!**/test/**", "!**/internal/nest/nesttest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/nesttest$, desc: *only}]
         # Pipeline: The link is imported by the core's composition root alone
         only-nodes-link:
           files: ["!**/internal/nodes/link/*", "!**/cmd/duq/*", "!**/internal/node/*", "!**/test/**"]
@@ -1260,7 +1356,7 @@ linters:
           files: ["!**/internal/node/voice/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/node/voice$, desc: *only}]
         only-programs:
-          files: ["!**/internal/programs/*", "!**/internal/api/*", "!**/internal/install/*", "!**/internal/install/compose/*", "!**/internal/node/host/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          files: ["!**/internal/programs/*", "!**/internal/api/*", "!**/internal/install/*", "!**/internal/install/compose/*", "!**/internal/nest/host/*", "!**/internal/node/host/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/programs$, desc: *only}]
         # Pipeline: A package of doubles is not imported by a program
         # Pipeline: Working code that imports the channel in memory fails the linter
@@ -1297,7 +1393,7 @@ linters:
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tools/toolstest$, desc: *only}]
         # Pipeline: Only the two sides of the tunnel import its metadata
         only-tunnel:
-          files: ["!**/internal/tunnel/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
+          files: ["!**/internal/tunnel/*", "!**/internal/nest/link/*", "!**/internal/nest/daemon/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]
         only-tunnel-tls:
           files: ["!**/internal/tunnel/tls/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
@@ -1445,7 +1541,7 @@ linters:
         text: http\.DefaultTransport
       # The programs' outside.go, the node's notification of readiness to systemd's socket on its own machine (A-2),
       # and the tests with their doubles, which the rule of A-14 holds.
-      - path: (^cmd/[^/]+/outside\.go$|^internal/node/host/readiness\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)
+      - path: (^cmd/[^/]+/outside\.go$|^internal/(node|nest)/host/readiness\.go$|_test\.go$|/[a-z]+test/[^/]+\.go$|^test/)
         linters:
           - forbidigo
         text: in its outside\.go alone

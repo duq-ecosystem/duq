@@ -59,7 +59,7 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	return node.Run(ctx, conn, node.Node{
 		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
-		SwitchEngine: host.Installation(filepath.Dir(self)).Switch, TellReady: host.Readiness(cfg.NotifySocket).Ready,
+		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
 	}, cfg.Key)
 }

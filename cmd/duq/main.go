@@ -154,6 +154,7 @@ func (p program) commands() map[string]func(ctx context.Context, args []string) 
 		programs.Pair:       forOwner(flagged(p.pairCommand)),
 		programs.Credential: forOwner(flagged(p.credentialCommand)),
 		programs.Node:       forOwner(flagged(p.nodeCommand)),
+		programs.Nest:       p.nest,
 		"deploy":            forOwner(p.deploy),
 		programs.Switch:     forOwner(p.switchEngine),
 		"engine":            p.engine,

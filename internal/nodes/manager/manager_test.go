@@ -120,10 +120,6 @@ func TestPipelineNodeInviteScriptDoesNotBurnTokenOnGETAndClaimsOnceOnPOST(t *tes
 	db := newMemNodes()
 	keys := secretstest.New()
 	ctrl := &fakeControl{}
-	serverName, err := nodes.ParseName("server")
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Date(2026, 12, 25, 6, 0, 0, 0, time.UTC)
 
 	mgr := manager.New(manager.Dependencies{
@@ -133,7 +129,6 @@ func TestPipelineNodeInviteScriptDoesNotBurnTokenOnGETAndClaimsOnceOnPOST(t *tes
 		Control:      ctrl,
 		Connected:    func() map[string]bool { return map[string]bool{"server": true} },
 		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
-		LocalNode:    serverName,
 		Revision:     "rev-new",
 		Arch:         "amd64",
 		ClientOrigin: "https://duq.example",
@@ -180,10 +175,6 @@ func TestLifecycleRenameUpgradeRemoveAndTools(t *testing.T) {
 	db := newMemNodes()
 	keys := secretstest.New()
 	ctrl := &fakeControl{}
-	serverName, err := nodes.ParseName("server")
-	if err != nil {
-		t.Fatal(err)
-	}
 	laptopName, err := nodes.ParseName("laptop")
 	if err != nil {
 		t.Fatal(err)
@@ -202,15 +193,14 @@ func TestLifecycleRenameUpgradeRemoveAndTools(t *testing.T) {
 		Control:      ctrl,
 		Connected:    func() map[string]bool { return map[string]bool{"laptop": true} },
 		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
-		LocalNode:    serverName,
 		Revision:     "rev-new",
 		ClientOrigin: "https://duq.example",
 		CoreAddr:     "duq.example:9090",
 	})
 
 	list, err := mgr.List(t.Context())
-	if err != nil || len(list) != 1 || !list[0].Upgradable || list[0].Local {
-		t.Fatalf("List() = (%+v, %v), want upgradable non-local laptop", list, err)
+	if err != nil || len(list) != 1 || !list[0].Upgradable {
+		t.Fatalf("List() = (%+v, %v), want upgradable laptop", list, err)
 	}
 	if _, err := mgr.Rename(t.Context(), "laptop", "Гостиная"); err != nil {
 		t.Fatalf("Rename() error = %v", err)
@@ -247,9 +237,6 @@ func TestLifecycleRenameUpgradeRemoveAndTools(t *testing.T) {
 	if len(ctrl.disconnected) != 1 || ctrl.disconnected[0] != "laptop" {
 		t.Fatalf("disconnected = %v, want [laptop]", ctrl.disconnected)
 	}
-	if err := mgr.Remove(t.Context(), "server"); err == nil {
-		t.Fatal("expected error removing local server node")
-	}
 }
 
 func TestManagerToolsAndCards(t *testing.T) {
@@ -257,10 +244,6 @@ func TestManagerToolsAndCards(t *testing.T) {
 	db := newMemNodes()
 	keys := secretstest.New()
 	ctrl := &fakeControl{}
-	serverName, err := nodes.ParseName("server")
-	if err != nil {
-		t.Fatal(err)
-	}
 	mgr := manager.New(manager.Dependencies{
 		Store:        db,
 		Invites:      db,
@@ -268,7 +251,6 @@ func TestManagerToolsAndCards(t *testing.T) {
 		Control:      ctrl,
 		Connected:    func() map[string]bool { return map[string]bool{} },
 		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
-		LocalNode:    serverName,
 		Revision:     "rev-new",
 		ClientOrigin: "https://duq.example",
 		CoreAddr:     "duq.example:9090",
@@ -325,10 +307,6 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	db := newMemNodes()
 	keys := secretstest.New()
 	ctrl := &fakeControl{}
-	serverName, err := nodes.ParseName("server")
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Date(2026, 12, 25, 6, 0, 0, 0, time.UTC)
 	mgr := manager.New(manager.Dependencies{
 		Store:        db,
@@ -337,7 +315,6 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 		Control:      ctrl,
 		Connected:    func() map[string]bool { return map[string]bool{} },
 		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
-		LocalNode:    serverName,
 		Revision:     "rev-new",
 		ClientOrigin: "https://duq.example",
 		CoreAddr:     "duq.example:9090",
@@ -379,9 +356,6 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	if _, err := mgr.Rename(t.Context(), "Bad Name", "X"); err == nil {
 		t.Fatal("expected invalid rename node name error")
 	}
-	if _, err := mgr.Upgrade(t.Context(), "server", "r1"); err == nil {
-		t.Fatal("expected local node upgrade error")
-	}
 	if _, err := mgr.Upgrade(t.Context(), "Bad Name", "r1"); err == nil {
 		t.Fatal("expected invalid node name upgrade error")
 	}
@@ -402,17 +376,11 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	if res, err := toolList[3].Call(t.Context(), json.RawMessage(`{invalid`)); err != nil || !res.IsError {
 		t.Fatalf("nodes_upgrade invalid json = (%+v, %v)", res, err)
 	}
-	if res, err := toolList[3].Call(t.Context(), json.RawMessage(`{"name":"server"}`)); err != nil || !res.IsError {
-		t.Fatalf("nodes_upgrade offline = (%+v, %v)", res, err)
-	}
 	if res, err := toolList[4].Call(t.Context(), json.RawMessage(`{invalid`)); err != nil || !res.IsError {
 		t.Fatalf("nodes_remove invalid json = (%+v, %v)", res, err)
 	}
-	if res, err := toolList[4].Call(t.Context(), json.RawMessage(`{"name":"server"}`)); err != nil || !res.IsError {
-		t.Fatalf("nodes_remove local = (%+v, %v)", res, err)
-	}
 
-	// Cover compareStatus across local, connected, and disconnected nodes.
+	// Cover compareStatus across connected and disconnected nodes.
 	alpha, err := nodes.ParseName("alpha")
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +389,7 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []nodes.Name{serverName, alpha, beta} {
+	for _, n := range []nodes.Name{alpha, beta} {
 		if err := db.Upsert(t.Context(), nodes.Record{Name: n, Title: n.String()}); err != nil {
 			t.Fatal(err)
 		}
@@ -431,12 +399,11 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 		Invites:   db,
 		Keys:      keys,
 		Control:   ctrl,
-		Connected: func() map[string]bool { return map[string]bool{"alpha": true, "server": true} },
-		LocalNode: serverName,
+		Connected: func() map[string]bool { return map[string]bool{"alpha": true} },
 		Revision:  "rev-new",
 	})
 	sorted, err := mgr2.List(t.Context())
-	if err != nil || len(sorted) < 4 || !sorted[0].Connected || !sorted[1].Connected || sorted[2].Connected {
+	if err != nil || len(sorted) < 2 || !sorted[0].Connected || sorted[1].Connected {
 		t.Fatalf("sorted List() = (%+v, %v)", sorted, err)
 	}
 
@@ -457,7 +424,6 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 		Control:   failControl{err: errors.New("upgrade boom")},
 		Connected: func() map[string]bool { return map[string]bool{"alpha": true} },
 		TLSPin:    func(context.Context) (string, error) { return "", errors.New("pin boom") },
-		LocalNode: serverName,
 		Now:       func() time.Time { return now },
 	})
 	if _, err := mgrErr.Upgrade(t.Context(), "alpha", "r1"); err == nil {

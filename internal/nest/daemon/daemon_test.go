@@ -1,0 +1,192 @@
+package daemon_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/duq-ecosystem/duq/internal/nest"
+	"github.com/duq-ecosystem/duq/internal/nest/daemon"
+	"github.com/duq-ecosystem/duq/internal/nest/link"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+)
+
+func dialLink(t *testing.T, l *link.Link) (*grpc.ClientConn, func()) {
+	t.Helper()
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	srv.RegisterService(l.Service())
+	go func() {
+		if err := srv.Serve(lis); err != nil {
+			t.Log(err)
+		}
+	}()
+	conn, err := grpc.NewClient("passthrough:///buf",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup := sync.OnceFunc(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+		srv.Stop()
+	})
+	t.Cleanup(cleanup)
+	return conn, cleanup
+}
+
+// Pipeline: Nest daemon connects, answers info, and switches engine when tunnel closes
+// Pipeline: A switch request is answered by the connected node.
+// Pipeline: A switch that fails on the node returns its text.
+// Pipeline: A failure of the node's handler is a remote error with its text.
+// Pipeline: A switch that fails is logged by the node.
+// Pipeline: A switch goes on when its tunnel ends
+// Pipeline: A node that stops ends its switch
+func TestPipelineNestDaemonConnectsAnswersInfoAndSwitchesEngineWhenTunnelCloses(t *testing.T) {
+	t.Parallel()
+	key, err := nest.ParseKey(strings.Repeat("ab", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := secretstest.New()
+	if err := keys.Put(t.Context(), secrets.Nest(), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	conn, stopCore := dialLink(t, l)
+
+	switchedLogged := make(chan struct{})
+	log := syncBuffer{onWrite: func(s string) {
+		if strings.Contains(s, `"msg":"engine switched"`) {
+			select {
+			case <-switchedLogged:
+			default:
+				close(switchedLogged)
+			}
+		}
+	}}
+	ready := make(chan struct{})
+	switching := make(chan struct{})
+	releaseSwitch := make(chan struct{})
+	switchedDone := make(chan struct{})
+	var switchCtxErr error
+	var failSwitch atomic.Bool
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- daemon.Run(ctx, conn, daemon.Config{
+			Revision: "rev-1",
+			Log:      slog.New(slog.NewJSONHandler(&log, nil)),
+			TellReady: func(context.Context) error {
+				close(ready)
+				return nil
+			},
+			SwitchEngine: func(sctx context.Context, engine string) error {
+				if failSwitch.Load() {
+					return errors.New("boom")
+				}
+				if engine == "wait" {
+					close(switching)
+					<-releaseSwitch
+					switchCtxErr = sctx.Err()
+					close(switchedDone)
+					return nil
+				}
+				return nil
+			},
+		}, key)
+	}()
+	<-ready
+
+	if ver, err := l.Version(t.Context(), "r1"); err != nil || ver != "rev-1" {
+		t.Fatalf("Version() = (%q, %v), want rev-1", ver, err)
+	}
+	if err := l.SwitchEngine(t.Context(), "r2", "native"); err != nil {
+		t.Fatalf("SwitchEngine(native) = %v", err)
+	}
+
+	failSwitch.Store(true)
+	if err := l.SwitchEngine(t.Context(), "r3", "claude"); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("SwitchEngine(boom) = %v, want boom", err)
+	}
+	failSwitch.Store(false)
+
+	// Tunnel ends while switch is running -> switch continues in Run context.
+	errCh := make(chan error, 1)
+	go func() { errCh <- l.SwitchEngine(t.Context(), "r4", "wait") }()
+	<-switching
+	stopCore()
+	if err := <-errCh; !errors.Is(err, nest.ErrNotConnected) {
+		t.Fatalf("SwitchEngine(wait) after core stop = %v, want ErrNotConnected", err)
+	}
+	close(releaseSwitch)
+	<-switchedDone
+	<-switchedLogged
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon.Run exited with %v, want nil", err)
+	}
+	if switchCtxErr != nil {
+		t.Fatalf("switch ctx ended prematurely: %v", switchCtxErr)
+	}
+	if !strings.Contains(log.String(), `"msg":"engine not switched"`) || !strings.Contains(log.String(), `"msg":"engine switched"`) {
+		t.Fatalf("expected switch log lines, got:\n%s", log.String())
+	}
+}
+
+type syncBuffer struct {
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	onWrite func(string)
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	n, err := b.buf.Write(p)
+	b.mu.Unlock()
+	if b.onWrite != nil {
+		b.onWrite(string(p))
+	}
+	return n, err
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestDaemonRefusedKeyEndsWithErrRefused(t *testing.T) {
+	t.Parallel()
+	key, err := nest.ParseKey(strings.Repeat("cd", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	conn, _ := dialLink(t, l)
+	err = daemon.Run(t.Context(), conn, daemon.Config{
+		Revision:     "rev-1",
+		Log:          slog.New(slog.DiscardHandler),
+		SwitchEngine: func(context.Context, string) error { return nil },
+	}, key)
+	if !errors.Is(err, daemon.ErrRefused) {
+		t.Fatalf("daemon.Run with wrong key = %v, want ErrRefused", err)
+	}
+}
