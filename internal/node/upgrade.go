@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
@@ -22,8 +24,9 @@ const maxNodeBinaryBytes = 128 << 20
 
 var errUpgraded = errors.New("node upgraded")
 
-// DownloadAndVerify downloads the latest duq-node binary over NodeUpdateService and verifies its SHA-256 digest.
-func DownloadAndVerify(ctx context.Context, conn grpc.ClientConnInterface, name nodes.Name, key nodes.Key) ([]byte, string, error) {
+// DownloadAndVerify downloads the latest duq-node binary over NodeUpdateService and verifies its SHA-256 digest
+// and that the holder of releaseKey signed it for the version it comes with.
+func DownloadAndVerify(ctx context.Context, conn grpc.ClientConnInterface, name nodes.Name, key nodes.Key, releaseKey ed25519.PublicKey) ([]byte, string, error) {
 	authCtx := metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text())
 	stream, err := nodev1.NewNodeUpdateServiceClient(conn).DownloadBinary(authCtx, &nodev1.DownloadBinaryRequest{})
 	if err != nil {
@@ -31,6 +34,7 @@ func DownloadAndVerify(ctx context.Context, conn grpc.ClientConnInterface, name 
 	}
 	var buf bytes.Buffer
 	var wantVer, wantHash string
+	var signature []byte
 	for {
 		chunk, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -45,12 +49,22 @@ func DownloadAndVerify(ctx context.Context, conn grpc.ClientConnInterface, name 
 		if wantHash == "" {
 			wantHash = chunk.GetSha256()
 		}
+		if signature == nil {
+			signature = chunk.GetSignature()
+		}
 		if buf.Len()+len(chunk.GetData()) > maxNodeBinaryBytes {
 			return nil, "", errors.New("node binary exceeds maximum size")
 		}
 		buf.Write(chunk.GetData())
 	}
-	return verifyBinary(buf.Bytes(), wantVer, wantHash)
+	data, version, err := verifyBinary(buf.Bytes(), wantVer, wantHash)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := release.Verify(releaseKey, release.Node, version, data, signature); err != nil {
+		return nil, "", err
+	}
+	return data, version, nil
 }
 
 func verifyBinary(data []byte, wantVer, wantHash string) ([]byte, string, error) {
@@ -74,7 +88,7 @@ func (s *service) Upgrade(ctx context.Context, r *nodev1.UpgradeRequest) (*nodev
 	}
 	dlCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	data, ver, err := DownloadAndVerify(dlCtx, s.conn, s.node.Name, s.key)
+	data, ver, err := DownloadAndVerify(dlCtx, s.conn, s.node.Name, s.key, s.node.ReleaseKey)
 	if err != nil {
 		s.node.Log.Error("upgrade download failed", "request_id", r.GetRequestId(), "error", err)
 		return nil, err

@@ -3,11 +3,15 @@ package node_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -18,6 +22,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -34,8 +39,19 @@ func TestPipelineRemoteNodeUpgradesBinaryOverTunnelWithSHA256Verification(t *tes
 		t.Fatal(err)
 	}
 	wantBin := []byte("ELF-duq-node-v2-payload")
+	releaseKey, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// published says that the image of the core holds the signature.
+	var published atomic.Bool
 	l := link.New(store, slog.New(slog.DiscardHandler), link.WithNodeBinary(func() ([]byte, error) {
 		return wantBin, nil
+	}, func() ([]byte, error) {
+		if !published.Load() {
+			return nil, errors.New("no signature")
+		}
+		return ed25519.Sign(signer, release.Statement(release.Node, "rev-v2", wantBin)), nil
 	}, "rev-v2"))
 
 	srv := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
@@ -82,6 +98,7 @@ func TestPipelineRemoteNodeUpgradesBinaryOverTunnelWithSHA256Verification(t *tes
 				once.Do(func() { close(ready) })
 				return nil
 			},
+			ReleaseKey: releaseKey,
 			ReplaceExecutable: func(data []byte) error {
 				gotBin = bytes.Clone(data)
 				return nil
@@ -90,6 +107,10 @@ func TestPipelineRemoteNodeUpgradesBinaryOverTunnelWithSHA256Verification(t *tes
 	}()
 	<-ready
 
+	if err := l.Upgrade(t.Context(), alpha, "req-0"); err == nil || gotBin != nil {
+		t.Fatalf("l.Upgrade() from an image without a signature = %v, the node took %q; want an error and nothing", err, gotBin)
+	}
+	published.Store(true)
 	if err := l.Upgrade(t.Context(), alpha, "req-1"); err != nil {
 		t.Fatalf("l.Upgrade() error = %v", err)
 	}
@@ -105,10 +126,12 @@ type mismatchUpdateServer struct {
 	nodev1.UnimplementedNodeUpdateServiceServer
 	data []byte
 	hash string
+	// signature is sent as it is.
+	signature []byte
 }
 
 func (m *mismatchUpdateServer) DownloadBinary(_ *nodev1.DownloadBinaryRequest, stream grpc.ServerStreamingServer[nodev1.BinaryChunk]) error {
-	return stream.Send(&nodev1.BinaryChunk{Data: m.data, Sha256: m.hash, Version: "v2"})
+	return stream.Send(&nodev1.BinaryChunk{Data: m.data, Sha256: m.hash, Signature: m.signature, Version: "v2"})
 }
 
 func TestDownloadAndVerifyErrors(t *testing.T) {
@@ -145,12 +168,28 @@ func TestDownloadAndVerifyErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+	releaseKey, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
 		t.Fatalf("expected sha256 mismatch, got %v", err)
+	}
+	// Pipeline: A node refuses a program the project did not sign
+	sum := sha256.Sum256(up.data)
+	up.hash = hex.EncodeToString(sum[:])
+	for name, signature := range map[string][]byte{
+		"none":            nil,
+		"another version": ed25519.Sign(signer, release.Statement(release.Node, "v1", up.data)),
+	} {
+		up.signature = signature
+		if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "is not signed") {
+			t.Fatalf("signature of %s: got %v, want a refusal", name, err)
+		}
 	}
 	up.data = nil
 	up.hash = ""
-	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key); err == nil || !strings.Contains(err.Error(), "incomplete") {
+	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "incomplete") {
 		t.Fatalf("expected incomplete download error, got %v", err)
 	}
 }

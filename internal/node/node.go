@@ -4,6 +4,7 @@ package node
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -45,6 +46,8 @@ type Node struct {
 	TellReady func(ctx context.Context) error
 	// ReplaceExecutable atomically replaces the running node binary on disk during an upgrade.
 	ReplaceExecutable func(data []byte) error
+	// ReleaseKey is the public key an upgrade must be signed with.
+	ReleaseKey ed25519.PublicKey
 	// Voice configures native device audio and wake-word streaming when non-nil.
 	Voice *Voice
 }

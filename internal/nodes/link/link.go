@@ -52,7 +52,9 @@ type Link struct {
 	store      nodes.Store
 	voice      voicev1.VoiceServiceClient
 	readBinary func() ([]byte, error)
-	revision   string
+	// readSignature reads the signature of that binary.
+	readSignature func() ([]byte, error)
+	revision      string
 
 	streamsMu sync.Mutex
 	streams   map[string][]context.CancelFunc

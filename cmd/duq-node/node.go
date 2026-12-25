@@ -13,6 +13,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/release"
 )
 
 type config struct {
@@ -59,6 +60,6 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 	return node.Run(ctx, conn, node.Node{
 		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
 		SwitchEngine: host.Installation(filepath.Dir(self)).Switch, TellReady: host.Readiness(cfg.NotifySocket).Ready,
-		ReplaceExecutable: host.ReplaceExecutable(self), Voice: voiceCfg,
+		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
 	}, cfg.Key)
 }

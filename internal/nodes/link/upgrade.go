@@ -15,10 +15,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
-// WithNodeBinary configures the duq-node binary reader and core revision served over NodeUpdateService.
-func WithNodeBinary(read func() ([]byte, error), revision string) Option {
+// WithNodeBinary configures the readers of the duq-node binary and of its signature, and the core revision, served over
+// NodeUpdateService.
+func WithNodeBinary(read, signature func() ([]byte, error), revision string) Option {
 	return func(l *Link) {
 		l.readBinary = read
+		l.readSignature = signature
 		l.revision = revision
 	}
 }
@@ -76,7 +78,8 @@ func (l *Link) Upgrade(ctx context.Context, name nodes.Name, requestID string) e
 	return nil
 }
 
-// DownloadBinary authenticates the requesting node and streams the duq-node binary in 64 KB chunks with SHA-256.
+// DownloadBinary authenticates the requesting node and streams the duq-node binary in 64 KB chunks with SHA-256 and its
+// signature.
 func (l *Link) DownloadBinary(_ *nodev1.DownloadBinaryRequest, stream grpc.ServerStreamingServer[nodev1.BinaryChunk]) error {
 	if _, err := l.authenticate(stream.Context()); err != nil {
 		return err
@@ -88,6 +91,10 @@ func (l *Link) DownloadBinary(_ *nodev1.DownloadBinaryRequest, stream grpc.Serve
 	if err != nil {
 		return status.Errorf(codes.Internal, "read node binary: %v", err)
 	}
+	signature, err := l.readSignature()
+	if err != nil {
+		return status.Errorf(codes.Internal, "read node signature: %v", err)
+	}
 	sum := sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
 
@@ -98,6 +105,7 @@ func (l *Link) DownloadBinary(_ *nodev1.DownloadBinaryRequest, stream grpc.Serve
 		if offset == 0 {
 			msg.Version = l.revision
 			msg.Sha256 = digest
+			msg.Signature = signature
 		}
 		if err := stream.Send(msg); err != nil {
 			return err

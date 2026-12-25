@@ -673,7 +673,7 @@ jobs:
           restore-keys: go-image-
 
       # Pipeline: the push of a commit publishes the image its merge group built
-      - name: Publish
+      - name: Programs
         if: github.event_name == 'push' || env.RELEASE != ''
         run: |
           if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
@@ -692,6 +692,23 @@ jobs:
           wait $web_pid
           CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA -X github.com/duq-ecosystem/duq/internal/version.Edge=${EDGE:-}" -o ~/prebuild/out/bin/ ./cmd/duq
           wait $node_pid
+
+      # Pipeline: A published image holds the signature of its programs
+      # The text signed is release.Statement; the key is in the environment production alone.
+      - name: Sign
+        if: github.event_name == 'push' || env.RELEASE != ''
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: |
+          cd ~/prebuild/out/bin
+          for name in duq duq-node; do
+            printf 'duq release\nprogram %s\nrevision %s\nsha256 %s\n' "$name" "$GITHUB_SHA" "$(sha256sum < "$name" | cut -d ' ' -f 1)" > "$RUNNER_TEMP/statement"
+            openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in "$RUNNER_TEMP/statement" -out "$name.sig"
+          done
+
+      - name: Publish
+        if: github.event_name == 'push' || env.RELEASE != ''
+        run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           prev=$(git rev-parse HEAD~1 2>/dev/null || echo latest)
           docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF

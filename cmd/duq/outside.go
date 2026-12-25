@@ -30,9 +30,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	nodespg "github.com/duq-ecosystem/duq/internal/nodes/postgres"
+	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 )
+
+// nodePath is the path of the duq-node executable in the image of the core.
+const nodePath = install.ProgramDir + "/" + release.Node
 
 // outside opens what the core uses outside its process.
 type outside struct {
@@ -60,6 +64,8 @@ type outside struct {
 	machine func(compose.Machine) install.Machine
 	// nodeBinary reads the duq-node executable packaged beside the core.
 	nodeBinary func() ([]byte, error)
+	// nodeSignature reads the signature of nodeBinary, which lies beside it in a published image.
+	nodeSignature func() ([]byte, error)
 	// voiceAssets writes the tar.gz archive of wake-word models and onnxruntime libraries to w.
 	voiceAssets func(io.Writer) error
 }
@@ -104,7 +110,10 @@ func realOutside() outside {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
 		nodeBinary: func() ([]byte, error) {
-			return os.ReadFile("/usr/local/bin/duq-node")
+			return os.ReadFile(nodePath)
+		},
+		nodeSignature: func() ([]byte, error) {
+			return os.ReadFile(nodePath + release.SignatureSuffix)
 		},
 		voiceAssets: writeVoiceAssetsTarGz,
 	}
