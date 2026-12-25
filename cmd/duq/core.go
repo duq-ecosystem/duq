@@ -367,7 +367,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext:       func(net.Listener) context.Context { return work },
 	}
 	go reportToHub(work, log, cfg.hub, db.secrets, hub.PeerMetrics{
-		Version:  version.Version(),
+		Version:  version.Display(),
 		OS:       runtime.GOOS,
 		Arch:     runtime.GOARCH,
 		Engine:   cfg.engineName,
@@ -589,7 +589,7 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		return err
 	}
 	status := clientStatus{
-		version:      version.Version(),
+		version:      version.Display(),
 		revision:     revision,
 		localNode:    cfg.NodeName,
 		engines:      engines,

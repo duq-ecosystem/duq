@@ -14,6 +14,10 @@ import (
 // -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=<revision>"; it has no default.
 var Revision string //nolint:gochecknoglobals // The linker sets it; a constant cannot be set by -X.
 
+// Edge is non-empty when the binary was built from a pre-release push rather than a tagged release.
+// The build sets it with -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Edge=true"; it has no default.
+var Edge string //nolint:gochecknoglobals // The linker sets it; a constant cannot be set by -X.
+
 //go:embed VERSION
 var file string
 
@@ -23,6 +27,22 @@ var notes embed.FS
 // Version returns the version of the source, the text of the file VERSION without its newline.
 func Version() string {
 	return strings.TrimSuffix(file, "\n")
+}
+
+// Display returns the version shown to clients: <version>+<short-sha> for edge builds and <version> for releases.
+func Display() string {
+	return display(Version(), Revision, Edge)
+}
+
+func display(ver, rev, edge string) string {
+	const shortRevLen = 8
+	if edge == "" || rev == "" {
+		return ver
+	}
+	if len(rev) > shortRevLen {
+		rev = rev[:shortRevLen]
+	}
+	return ver + "+" + rev
 }
 
 // Note is what one version brought, told to a user.

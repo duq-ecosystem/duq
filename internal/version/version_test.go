@@ -73,3 +73,22 @@ func TestTheShippedVersionHasItsNote(t *testing.T) {
 		t.Errorf("NotesSince(\"\") = %+v, %v; want the note of %s alone, nil", got, err, Version())
 	}
 }
+
+func TestDisplayFormatsEdgeBuildMetadata(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, ver, rev, edge, want string
+	}{
+		{name: "release_build", ver: "0.5.12.0", rev: "2ed3d103abcdef", edge: "", want: "0.5.12.0"},
+		{name: "edge_build_full_sha", ver: "0.5.11.1", rev: "2ed3d103abcdef0123456789", edge: "true", want: "0.5.11.1+2ed3d103"},
+		{name: "edge_build_short_sha", ver: "0.5.11.1", rev: "abc", edge: "true", want: "0.5.11.1+abc"},
+		{name: "edge_build_empty_rev", ver: "0.5.11.1", rev: "", edge: "true", want: "0.5.11.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := display(c.ver, c.rev, c.edge); got != c.want {
+				t.Errorf("display(%q, %q, %q) = %q; want %q", c.ver, c.rev, c.edge, got, c.want)
+			}
+		})
+	}
+}

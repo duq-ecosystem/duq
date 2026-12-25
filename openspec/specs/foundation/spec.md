@@ -1162,57 +1162,59 @@ template of a pull request SHALL refer to that section and SHALL NOT restate it.
 
 ### Requirement: A pull request brings one change
 A pull request SHALL be short: one change the person who talks to Duq observes, merged as soon as it is done. Its
-merge SHALL be one deployment and, when it holds a commit of the type `feat`, `improve` or `fix`, one version.
+merge SHALL be one pre-release edge deployment without cutting a version or a GitHub release.
 
-#### Scenario: Two changes are two versions
-- **WHEN** a pull request with a commit `improve` is merged and deployed, and then one with a commit `fix`
-- **THEN** the owner is greeted twice, by two versions, each with the note of its own change
+#### Scenario: Two changes before release become one version
+- **WHEN** a pull request with a commit `improve` is merged and deployed as edge, and then one with a commit `fix`, and
+  then a manual release is triggered via `workflow_dispatch`
+- **THEN** the edge deployments create no GitHub release, and the manual release cuts one version holding the notes of both
+  changes so the owner is greeted once
 
 ### Requirement: A deployed commit carries its version
-The job `release` SHALL count the version of the pushed commit and build the programs with it: the last tag, one part
-raised by one by the highest type of the commits after it, `minor` for `feat`, else `patch` for `improve`, else `fix`
-for `fix`, the lower parts `0`. Its notes SHALL be the bodies of those commits without trailers. Without such a commit
-the version SHALL stay. Neither SHALL be written to the repository.
+On `push` to `master`, the job `release` SHALL deploy an edge image (`:<sha>` and `:edge`) carrying the last released
+`VERSION` and `<last>+<short-sha>` build metadata without creating a GitHub release. On `workflow_dispatch` on
+`master`, it SHALL raise the highest commit type (`feat`→`minor`, `improve`→`patch`, `fix`→`fix`) from the last tag,
+collect commit bodies without trailers, and skip releasing if no such commits exist.
 
 #### Scenario: Pipeline: A capability raises the second part and resets the lower ones
 - **GIVEN** the last tag `0.3.0.2`
-- **WHEN** a pull request with one commit of the type `feat` is merged
+- **WHEN** a pull request with one commit of the type `feat` is merged and `workflow_dispatch` runs on `master`
 - **THEN** production runs the version `0.4.0.0`, and the repository has its tag and its GitHub release
 
 #### Scenario: Pipeline: Everything that came since the last version is one version
-- **GIVEN** the last tag `0.4.0.1`, and after it commits of the types `fix`, `feat` and `improve`, whose own pushes
-  were not deployed
-- **WHEN** the job `release` of the last of them runs
+- **GIVEN** the last tag `0.4.0.1`, and after it commits of the types `fix`, `feat` and `improve`
+- **WHEN** `workflow_dispatch` runs on `master`
 - **THEN** its version is `0.5.0.0`, whose notes are the bodies of the three commits in that order
 
 #### Scenario: Pipeline: A commit the owner does not observe releases nothing
 - **WHEN** a pull request whose commits are of the types `refactor` and `test` is merged
-- **THEN** it is deployed under the version of the last tag, and the job `release` prints `no release of this push`
+- **THEN** `push` deploys it as edge under `<last>+<short-sha>`, and `workflow_dispatch` prints `nothing to release since <last>` without creating a release
 
 ### Requirement: The major part rises on the owner's word
 `major` SHALL rise only on the project owner's word, by a pull request that writes `internal/version/VERSION` and its
-notes itself. The pipeline SHALL take the version of that file when it is higher than the last tag.
+notes itself. A manual `workflow_dispatch` SHALL take the version of that file when it is higher than the last tag.
 
 #### Scenario: Pipeline: A version written by hand is taken when it is higher
 - **GIVEN** the last tag `0.5.0.2`
-- **WHEN** a pull request that writes `1.0.0.0` into `VERSION`, and its notes, is merged
-- **THEN** the version of its push is `1.0.0.0`, and that of a later `fix` is `1.0.0.1`
+- **WHEN** a pull request that writes `1.0.0.0` into `VERSION`, and its notes, is merged and `workflow_dispatch` runs on `master`
+- **THEN** the released version is `1.0.0.0`, and that of a later `fix` release is `1.0.0.1`
 
 ### Requirement: A version is released before it is deployed
-The job `release` SHALL release a new version once its image is published and before it is deployed: the image gets
-the tags `<version>` and `latest`, and the GitHub release of the version is created on the commit, with its tag and
-its notes, as the latest one. When `master` has moved on by then, it SHALL release nothing: the push that overtook it
-takes its commits. A deployment that failed is thus never followed by another content under the same version.
+On `workflow_dispatch` on `master`, the job `release` SHALL release a new version once its image is published and before
+it is deployed: the image gets the tags `<version>` and `latest`, and the GitHub release of the version is created on
+the commit, with its tag and its notes, as the latest one. When `master` has moved on by then, it SHALL release
+nothing: a later `workflow_dispatch` takes the commits. A deployment that failed is thus never followed by another
+content under the same version.
 
 #### Scenario: Pipeline: A deployed commit is released before it is deployed
-- **WHEN** a commit `H` of the type `fix` is pushed to `master` on the last tag `0.5.0.2`
+- **WHEN** `workflow_dispatch` runs on commit `H` on `master` with a `fix` commit after the last tag `0.5.0.2`
 - **THEN** the step `Release` of its job `release` creates the tag and the GitHub release `0.5.0.3` on `H` and gives
   `ghcr.io/duq-ecosystem/duq:H` the tags `0.5.0.3` and `latest`, and the step `Deploy` after it deploys `H`
 
 #### Scenario: Pipeline: A push overtaken by a newer one is not released
-- **GIVEN** a push to `master` whose job `release` reaches its step `Release` after a newer push
+- **GIVEN** a `workflow_dispatch` run on `master` whose job `release` reaches its step `Release` after a newer push
 - **WHEN** the step runs
-- **THEN** it creates no release, and the version of the newer push holds the commits of both
+- **THEN** it creates no release, and a subsequent `workflow_dispatch` on the newer commit holds the commits of both
 
 #### Scenario: Pipeline: a pull request releases nothing
 - **WHEN** the checks of a pull request pass

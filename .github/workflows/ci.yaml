@@ -6,13 +6,15 @@ name: ci
 #
 # Nothing is checked twice. A pull request is checked as what master becomes by it, each check once, the jobs side by
 # side. Its merge group is checked again only when master has moved since, which makes other files of it. A push to
-# master checks nothing: it builds, deploys and releases.
+# master checks nothing: it builds and deploys a pre-release edge image. A manual workflow_dispatch on master cuts a
+# versioned GitHub release from all commits since the last tag and deploys it.
 on:
   push:
     branches: [master]
   pull_request:
   merge_group:
     types: [checks_requested]
+  workflow_dispatch:
 
 defaults:
   run:
@@ -115,7 +117,7 @@ jobs:
   # Pipeline: The checks of a pull request and of a merge group hold a token that reads
   check:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -198,7 +200,7 @@ jobs:
 
   web:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -222,7 +224,7 @@ jobs:
 
   voice:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -272,7 +274,7 @@ jobs:
   # The tests, each package in one part; the part compose runs on the image of the commit.
   tests:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -443,7 +445,7 @@ jobs:
       group: analysis-${{ github.event_name == 'push' && 'master' || github.run_id }}
       cancel-in-progress: true
     needs: checked
-    if: "!cancelled() && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'workflow_dispatch' && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -575,7 +577,7 @@ jobs:
   # runs and what the owner is told of are one commit. A push without a commit of a released type keeps the version.
   # The job takes the environment production, whose secrets the deployment uses and which admits master only.
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     environment: production
@@ -610,43 +612,56 @@ jobs:
             done
           last=$(git describe --tags --abbrev=0)
           version=$last
-          written=$(cat internal/version/VERSION)
-          if [ "$written" != "$last" ] && [ "$(printf '%s\n' "$written" "$last" | sort -V | tail -1)" = "$written" ]; then
-            version=$written
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "$version" > internal/version/VERSION
+            echo "EDGE=true" >> "$GITHUB_ENV"
+            echo "edge build of $GITHUB_SHA on $version"
           else
-            commits=$(git log --reverse --format='%H %s' "$last..HEAD" | grep -E '^[0-9a-f]+ (feat|improve|fix)\(' || true)
-            IFS=. read -r major minor patch fix <<< "$last"
-            case "$(cut -d ' ' -f 2 <<< "$commits")" in
-              *feat\(*) version="$major.$((minor + 1)).0.0" ;;
-              *improve\(*) version="$major.$minor.$((patch + 1)).0" ;;
-              *fix\(*) version="$major.$minor.$patch.$((fix + 1))" ;;
-            esac
-            while read -r commit _; do
-              [ -n "$commit" ] || continue
-              body=$(git log -1 --format=%b "$commit")
-              trailers=$(git log -1 --format='%(trailers)' "$commit")
-              sed -e '/[^[:space:]]/,$!d' <<< "${body%"$trailers"}" | sed -e '/^[[:space:]]*$/d' >> "internal/version/notes/$version.md"
-            done <<< "$commits"
+            written=$(cat internal/version/VERSION)
+            if [ "$written" != "$last" ] && [ "$(printf '%s\n' "$written" "$last" | sort -V | tail -1)" = "$written" ]; then
+              version=$written
+            else
+              commits=$(git log --reverse --format='%H %s' "$last..HEAD" | grep -E '^[0-9a-f]+ (feat|improve|fix)\(' || true)
+              IFS=. read -r major minor patch fix <<< "$last"
+              case "$(cut -d ' ' -f 2 <<< "$commits")" in
+                *feat\(*) version="$major.$((minor + 1)).0.0" ;;
+                *improve\(*) version="$major.$minor.$((patch + 1)).0" ;;
+                *fix\(*) version="$major.$minor.$patch.$((fix + 1))" ;;
+              esac
+              while read -r commit _; do
+                [ -n "$commit" ] || continue
+                body=$(git log -1 --format=%b "$commit")
+                trailers=$(git log -1 --format='%(trailers)' "$commit")
+                sed -e '/[^[:space:]]/,$!d' <<< "${body%"$trailers"}" | sed -e '/^[[:space:]]*$/d' >> "internal/version/notes/$version.md"
+              done <<< "$commits"
+            fi
+            echo "$version" > internal/version/VERSION
+            echo "the version of $GITHUB_SHA is $version, the last released one is $last"
+            if [ "$version" != "$last" ]; then
+              echo "RELEASE=$version" >> "$GITHUB_ENV"
+            else
+              echo "nothing to release since $last"
+            fi
           fi
-          echo "$version" > internal/version/VERSION
-          echo "the version of $GITHUB_SHA is $version, the last released one is $last"
-          if [ "$version" != "$last" ]; then echo "RELEASE=$version" >> "$GITHUB_ENV"; fi
 
       # Pipeline: master asks Docker Hub for nothing
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
       - name: Images
+        if: github.event_name == 'push' || env.RELEASE != ''
         run: |
           for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" Dockerfile | grep -v '/golang:'); do
             nohup docker pull --quiet "$image" > /dev/null 2>&1 &
           done
 
       - name: Go
+        if: github.event_name == 'push' || env.RELEASE != ''
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
 
       - name: Image compiled before
+        if: github.event_name == 'push' || env.RELEASE != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -659,6 +674,7 @@ jobs:
 
       # Pipeline: the push of a commit publishes the image its merge group built
       - name: Publish
+        if: github.event_name == 'push' || env.RELEASE != ''
         run: |
           if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
             export GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw
@@ -674,7 +690,7 @@ jobs:
           done
           find ~/icache -exec touch -h -d @0 {} +
           wait $web_pid
-          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA -X github.com/duq-ecosystem/duq/internal/version.Edge=${EDGE:-}" -o ~/prebuild/out/bin/ ./cmd/duq
           wait $node_pid
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           prev=$(git rev-parse HEAD~1 2>/dev/null || echo latest)
@@ -690,13 +706,17 @@ jobs:
           }
           EOF
           docker push --quiet "$PRODUCT:$GITHUB_SHA"
+          if [ -n "${EDGE:-}" ]; then
+            docker buildx imagetools create --tag "$PRODUCT:edge" "$PRODUCT:$GITHUB_SHA"
+          fi
 
       # Pipeline: A deployed commit is released before it is deployed
       # Pipeline: A push overtaken by a newer one is not released
       - name: Release
+        if: github.event_name == 'workflow_dispatch' && env.RELEASE != ''
         run: |
           head=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/master)
-          if [ "${head%%[[:space:]]*}" != "$GITHUB_SHA" ] || [ -z "$RELEASE" ]; then
+          if [ "${head%%[[:space:]]*}" != "$GITHUB_SHA" ]; then
             echo "no release of this push"
             exit 0
           fi
@@ -711,6 +731,7 @@ jobs:
       # Pipeline: A deployment whose programs read no input deploys its commit
       # Pipeline: A deployment reads the versions through the machine
       - name: Deploy
+        if: github.event_name == 'push' || env.RELEASE != ''
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
