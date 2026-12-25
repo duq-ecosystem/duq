@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,8 @@ type resourceSession struct {
 	ended     chan struct{}
 	mu        sync.Mutex
 	closed    bool
+	// unread is how many of the next readings fail.
+	unread int
 }
 
 func (r *resourceSession) Tools(context.Context) ([]connectors.Definition, connectors.Failure, error) {
@@ -51,6 +54,10 @@ func (r *resourceSession) Resources(context.Context) ([]connectors.Resource, con
 func (r *resourceSession) ReadResource(_ context.Context, uri string) (connectors.ResourceContent, connectors.Failure, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.unread > 0 {
+		r.unread--
+		return connectors.ResourceContent{}, connectors.Failure{Cause: context.DeadlineExceeded}, nil
+	}
 	return connectors.ResourceContent{URI: uri, Text: r.content[uri]}, connectors.Failure{}, nil
 }
 
@@ -312,4 +319,82 @@ func TestManagerSubscribesAgainOnceTheServerAnswers(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Pipeline: An update that could not be read is read again
+func TestManagerReadsAgainAnUpdateItCouldNotRead(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		st := connectorstest.New()
+		c, err := st.Add(t.Context(), connectors.Connector{Name: "board", Title: "Board", URL: "https://hub.example/mcp"})
+		if err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if err := st.SetConnected(t.Context(), c); err != nil {
+			t.Fatalf("SetConnected: %v", err)
+		}
+		rs := &resourceSession{
+			resources: []connectors.Resource{{URI: "board://projects/duq/feed"}},
+			content:   map[string]string{"board://projects/duq/feed": `{"items":[{"id":1}]}`},
+			subCh:     make(chan string, 4), updated: make(chan string, 4), ended: make(chan struct{}),
+		}
+		signals := make(chan string, 4)
+		m := New(Dependencies{
+			Store: st, Decisions: st, Keys: st.Secrets(),
+			Servers: stubServers{openFn: func() connectors.Session { return rs }},
+			Notify:  func(context.Context, string) {},
+			Signal:  func(_ context.Context, _, _, content string) { signals <- content },
+		}, Config{HubURL: "https://hub.example", Text: 4000})
+		if err := m.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		<-signals
+		rs.mu.Lock()
+		rs.content["board://projects/duq/feed"] = `{"items":[{"id":2}]}`
+		rs.unread = 1
+		rs.mu.Unlock()
+		rs.updated <- "board://projects/duq/feed"
+		if got := <-signals; got != `{"items":[{"id":2}]}` {
+			t.Errorf("signal = %q, want the update that could not be read at first", got)
+		}
+		m.Close()
+	})
+}
+
+// Pipeline: Every connected server is subscribed to
+func TestManagerSubscribesToEveryConnectedServer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const servers = 40
+		st := connectorstest.New()
+		for i := range servers {
+			c, err := st.Add(t.Context(), connectors.Connector{Name: fmt.Sprintf("board%d", i), Title: "Board", URL: fmt.Sprintf("https://hub%d.example/mcp", i)})
+			if err != nil {
+				t.Fatalf("Add: %v", err)
+			}
+			if err := st.SetConnected(t.Context(), c); err != nil {
+				t.Fatalf("SetConnected: %v", err)
+			}
+		}
+		var signals atomic.Int64
+		m := New(Dependencies{
+			Store: st, Decisions: st, Keys: st.Secrets(),
+			Servers: stubServers{openFn: func() connectors.Session {
+				return &resourceSession{
+					resources: []connectors.Resource{{URI: "board://feed"}}, content: map[string]string{"board://feed": "news"},
+					subCh: make(chan string, 1), updated: make(chan string), ended: make(chan struct{}),
+				}
+			}},
+			Notify: func(context.Context, string) {},
+			Signal: func(context.Context, string, string, string) { signals.Add(1) },
+		}, Config{HubURL: "https://hub.example", Text: 4000})
+		if err := m.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		synctest.Wait()
+		if got := signals.Load(); got != servers {
+			t.Errorf("%d of %d servers were heard", got, servers)
+		}
+		m.Close()
+	})
 }

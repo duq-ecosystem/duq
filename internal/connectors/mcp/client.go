@@ -63,14 +63,9 @@ func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Sess
 	}
 	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	out := &session{client: c, changed: make(chan struct{}), ended: make(chan struct{})}
+	out := &session{client: c, changed: make(chan struct{}), updated: make(chan string, 32), ended: make(chan struct{}), streams: map[string]*stream{}}
 	ctx, said := noting(ctx)
-	o, err := c.connect(ctx, life, s, nil, &sdk.ClientOptions{
-		ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) { out.say() },
-		ResourceUpdatedHandler: func(_ context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
-			out.notifyResource(req.Params.URI)
-		},
-	})
+	o, err := c.connect(ctx, life, s, nil, out)
 	if failed, err := said.ended(err); failed.Occurred() || err != nil {
 		return nil, failed, err
 	}
@@ -78,9 +73,6 @@ func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Sess
 		out.mu.Lock()
 		out.changed = nil
 		out.mu.Unlock()
-	}
-	if hearsResources(o.session.InitializeResult()) {
-		out.updated = make(chan string, 32)
 	}
 	out.opened = o
 	go out.wait()
@@ -104,7 +96,7 @@ func hearsResources(init *sdk.InitializeResult) bool {
 	return init != nil && init.Capabilities != nil && init.Capabilities.Resources != nil && init.Capabilities.Resources.Subscribe
 }
 
-// session is an open session of the SDK with a server. Its mu guards changed.
+// session is an open session of the SDK with a server. Its mu guards changed and streams.
 type session struct {
 	opened
 	client  *Client
@@ -113,6 +105,8 @@ type session struct {
 	updated chan string
 	ended   chan struct{}
 	endOnce sync.Once
+	// streams are the subscriptions/listen streams of the session, by the URI each is of.
+	streams map[string]*stream
 }
 
 var (
@@ -243,8 +237,11 @@ func (s *session) ReadResource(ctx context.Context, uri string) (connectors.Reso
 	return out, failed, err
 }
 
-// Subscribe subscribes to updates of uri on the server.
+// Subscribe subscribes to updates of uri on the server, and returns once the server has acknowledged it.
 func (s *session) Subscribe(ctx context.Context, uri string) (connectors.Failure, error) {
+	if s.session.InitializeResult().ProtocolVersion >= listChangedRevision {
+		return s.listen(ctx, uri)
+	}
 	return s.request(ctx, func(ctx context.Context) error {
 		return s.session.Subscribe(ctx, &sdk.SubscribeParams{URI: uri})
 	})
@@ -257,18 +254,24 @@ func (s *session) Unsubscribe(ctx context.Context, uri string) (connectors.Failu
 	})
 }
 
-// Updated returns a channel receiving resource URIs on notifications/resources/updated, or nil if unsupported.
+// Updated returns a channel receiving resource URIs on notifications/resources/updated, or nil if unsupported. The
+// session ends when more of them wait than it holds, as one that was not heard is an update lost.
 func (s *session) Updated() <-chan string {
+	if !hearsResources(s.session.InitializeResult()) {
+		return nil
+	}
 	return s.updated
 }
 
-func (s *session) notifyResource(uri string) {
-	if s.updated == nil || uri == "" {
+// notifyResource notes that the server of init said that the resource uri was updated.
+func (s *session) notifyResource(init *sdk.InitializeResult, uri string) {
+	if uri == "" || !hearsResources(init) {
 		return
 	}
 	select {
 	case s.updated <- uri:
 	default:
+		s.end()
 	}
 }
 
@@ -312,15 +315,15 @@ type opened struct {
 // connectors.ErrNoSignIn.
 var errOverSSE = errors.New("a sign-in over SSE")
 
-// connect opens, in ctx, a session of a client of the options with the server, which signs in by fetch when the
+// connect opens, in ctx, a session with the server heard by hearer, unless it is nil, which signs in by fetch when the
 // server has OAuth and fetch is not nil; a sign-in over SSE is the failure connectors.ErrNoSignIn before any request.
 // The sign-in of the session keeps and renews its grant in life, which lasts as long as the session; a session that
 // does not sign in is kept past the request that opened it, so each of its requests to the authorization server is
 // bounded by the client's timeout, the SDK asking for a token with no context of the request it is for. It returns the
 // session, or the error its opening ended with, which the note of ctx tells from the server's failure.
-func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch connectors.Fetch, options *sdk.ClientOptions) (opened, error) {
+func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch connectors.Fetch, hearer *session) (opened, error) {
 	if s.Package != nil {
-		return c.run(ctx, s, options)
+		return c.run(ctx, s, hearer)
 	}
 	u, err := url.Parse(s.URL)
 	switch {
@@ -344,13 +347,17 @@ func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch c
 		signIn = h
 	}
 	server := &http.Client{Transport: &headers{outside: base, values: s.Headers, body: c.Body, origin: u, signs: fetch != nil}}
-	return c.begin(ctx, connection(s, server, signIn), options, "host", u.Host)
+	return c.begin(ctx, connection(s, server, signIn), hearer, "host", u.Host)
 }
 
-// begin opens, in ctx, a session of a client of the options over the transport; a failed close of it is logged with
+// begin opens, in ctx, a session over the transport heard by hearer, unless it is nil; a failed close of it is logged with
 // the attribute key of the value of.
-func (c *Client) begin(ctx context.Context, over sdk.Transport, options *sdk.ClientOptions, key, of string) (opened, error) {
-	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, options)
+func (c *Client) begin(ctx context.Context, over sdk.Transport, hearer *session, key, of string) (opened, error) {
+	client := sdk.NewClient(&sdk.Implementation{Name: "duq", Version: version.Version()}, hearer.options())
+	if hearer != nil {
+		client.AddSendingMiddleware(hearer.streaming)
+		client.AddReceivingMiddleware(hearer.acknowledging)
+	}
 	session, err := client.Connect(ctx, over, nil)
 	if err != nil {
 		return opened{}, err
