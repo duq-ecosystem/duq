@@ -114,7 +114,12 @@ function nodesSummary(nodes: NodeStatus[]): string {
   const online = nodes.filter((n) => n.connected);
   if (online.length === 0) return `0/${nodes.length} nodes online`;
   if (online.length <= 2) {
-    return online.map((n) => (n.voice ? `${n.name} · voice` : n.name)).join(', ');
+    return online
+      .map((n) => {
+        const label = n.title || n.name;
+        return n.voice ? `${label} · voice` : label;
+      })
+      .join(', ');
   }
   return `${online.length}/${nodes.length} online · ${online.filter((n) => n.voice).length} voice`;
 }
@@ -954,11 +959,14 @@ function NodesScreen({ client }: { client: Client }) {
           <div class="empty">No nodes paired.</div>
         ) : (
           nodes.map((n) => {
-            const meta = [n.voice ? 'voice' : '', formatNodeVersion(n.version)].filter(Boolean).join(' · ');
+            const label = n.title || n.name;
+            const meta = [n.title && n.title !== n.name ? n.name : '', n.voice ? 'voice' : '', formatNodeVersion(n.version)]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <div class="row" key={n.name}>
                 <div class="row-main">
-                  <span class="title mono">{n.name}</span>
+                  <span class={n.title ? 'title' : 'title mono'}>{label}</span>
                   {meta && <span class="subtitle mono">{meta}</span>}
                 </div>
                 <span class={n.connected ? 'status-pill' : 'status-pill status-wait'}>
@@ -995,7 +1003,7 @@ function ChannelsScreen({ client }: { client: Client }) {
         ) : (
           channels.map((ch) => (
             <div class="row" key={ch}>
-              <span class="title mono">{ch}</span>
+              <span class="title">{ch}</span>
               <span class="status-pill">
                 <span class="status-dot" aria-hidden="true" />
                 active

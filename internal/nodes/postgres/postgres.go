@@ -3,6 +3,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,15 +31,24 @@ func (s *Store) Upsert(ctx context.Context, r nodes.Record) error {
 		t := r.LastSeenAt.UTC()
 		seen = &t
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (name, audio_in, audio_out, wake_word, version, last_seen_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (name, title, audio_in, audio_out, wake_word, version, last_seen_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (name) DO UPDATE SET
+			title = CASE WHEN EXCLUDED.title <> '' THEN EXCLUDED.title ELSE nodes.title END,
 			audio_in = EXCLUDED.audio_in,
 			audio_out = EXCLUDED.audio_out,
 			wake_word = EXCLUDED.wake_word,
 			version = EXCLUDED.version,
 			last_seen_at = COALESCE(EXCLUDED.last_seen_at, nodes.last_seen_at)`,
-		r.Name.String(), r.AudioIn, r.AudioOut, r.WakeWord, r.Version, seen)
+		r.Name.String(), strings.TrimSpace(r.Title), r.AudioIn, r.AudioOut, r.WakeWord, r.Version, seen)
+	return err
+}
+
+// SetTitle sets or updates the user-defined display title for a paired node.
+func (s *Store) SetTitle(ctx context.Context, name nodes.Name, title string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (name, title) VALUES ($1, $2)
+		ON CONFLICT (name) DO UPDATE SET title = EXCLUDED.title`,
+		name.String(), strings.TrimSpace(title))
 	return err
 }
 
@@ -50,16 +60,16 @@ func (s *Store) Touch(ctx context.Context, name nodes.Name, at time.Time) error 
 
 // List returns all paired nodes ordered by name.
 func (s *Store) List(ctx context.Context) ([]nodes.Record, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, audio_in, audio_out, wake_word, version, paired_at, last_seen_at FROM nodes ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `SELECT name, title, audio_in, audio_out, wake_word, version, paired_at, last_seen_at FROM nodes ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
 	var out []nodes.Record
-	var rawName, version string
+	var rawName, title, version string
 	var audioIn, audioOut, wakeWord bool
 	var pairedAt time.Time
 	var lastSeen *time.Time
-	_, err = pgx.ForEachRow(rows, []any{&rawName, &audioIn, &audioOut, &wakeWord, &version, &pairedAt, &lastSeen}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&rawName, &title, &audioIn, &audioOut, &wakeWord, &version, &pairedAt, &lastSeen}, func() error {
 		name, err := nodes.ParseName(rawName)
 		if err != nil {
 			return err
@@ -70,6 +80,7 @@ func (s *Store) List(ctx context.Context) ([]nodes.Record, error) {
 		}
 		out = append(out, nodes.Record{
 			Name:       name,
+			Title:      title,
 			AudioIn:    audioIn,
 			AudioOut:   audioOut,
 			WakeWord:   wakeWord,

@@ -32,6 +32,7 @@ const (
 	StatusFlag   = "status"
 	AcceptedFlag = "accepted"
 	NameFlag     = "name"
+	TitleFlag    = "title"
 	TLSPinFlag   = "tls-pin"
 	EnvFileFlag  = "env-file"
 )

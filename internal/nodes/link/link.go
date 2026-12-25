@@ -122,6 +122,7 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 	}
 	if err := l.store.Upsert(ch.Context(), nodes.Record{
 		Name:       name,
+		Title:      strings.TrimSpace(info.GetTitle()),
 		AudioIn:    info.GetAudioIn(),
 		AudioOut:   info.GetAudioOut(),
 		WakeWord:   info.GetWakeWord(),

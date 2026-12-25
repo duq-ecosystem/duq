@@ -146,6 +146,7 @@ message NodeStatus {
   bool connected = 2;
   bool voice = 3;
   string version = 4;
+  string title = 5;
 }
 
 message ModelTier {

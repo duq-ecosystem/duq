@@ -150,6 +150,7 @@ type InfoResponse struct {
 	AudioIn       bool                   `protobuf:"varint,3,opt,name=audio_in,json=audioIn,proto3" json:"audio_in,omitempty"`
 	AudioOut      bool                   `protobuf:"varint,4,opt,name=audio_out,json=audioOut,proto3" json:"audio_out,omitempty"`
 	WakeWord      bool                   `protobuf:"varint,5,opt,name=wake_word,json=wakeWord,proto3" json:"wake_word,omitempty"`
+	Title         string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -217,6 +218,13 @@ func (x *InfoResponse) GetWakeWord() bool {
 		return x.WakeWord
 	}
 	return false
+}
+
+func (x *InfoResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 // SwitchEngineRequest asks a node to switch the engine of its installation to engine; request_id is the identifier of
@@ -319,13 +327,14 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\x10AcceptedResponse\",\n" +
 	"\vInfoRequest\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\"\x91\x01\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\"\xa7\x01\n" +
 	"\fInfoResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x19\n" +
 	"\baudio_in\x18\x03 \x01(\bR\aaudioIn\x12\x1b\n" +
 	"\taudio_out\x18\x04 \x01(\bR\baudioOut\x12\x1b\n" +
-	"\twake_word\x18\x05 \x01(\bR\bwakeWord\"L\n" +
+	"\twake_word\x18\x05 \x01(\bR\bwakeWord\x12\x14\n" +
+	"\x05title\x18\x06 \x01(\tR\x05title\"L\n" +
 	"\x13SwitchEngineRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +

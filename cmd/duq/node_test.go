@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -77,5 +78,29 @@ func TestTheCorePrintsTLSPinWhenRequested(t *testing.T) {
 	}
 	if _, err := tunneltls.ClientCredentials(pin); err != nil {
 		t.Fatalf("ClientCredentials(%q) error = %v", pin, err)
+	}
+}
+
+func TestTheCoreStoresNodeUserTitleWhenGiven(t *testing.T) {
+	t.Parallel()
+	store := secretstest.New()
+	titles := make(map[string]string)
+	out := inMemory(identitytest.New(), store)
+	origDB := out.database
+	out.database = func(ctx context.Context, dsn, key string) (database, error) {
+		db, err := origDB(ctx, dsn, key)
+		if err != nil {
+			return db, err
+		}
+		db.nodes = stubNodesStore{titles: titles}
+		return db, nil
+	}
+
+	r := runCoreOn(t, out, nodeKey+"\n", "rev", coreEnvironment(t), "node", "--name", "living-pc", "--title", "  ПК в гостиной  ")
+	if r != (ran{}) {
+		t.Fatalf("duq node --title left %+v; want code 0 and empty output", r)
+	}
+	if titles["living-pc"] != "ПК в гостиной" {
+		t.Fatalf("stored title = %q, want %q", titles["living-pc"], "ПК в гостиной")
 	}
 }

@@ -43,6 +43,7 @@ type ModelTier struct {
 // NodeStatus describes one paired or connected node and its voice capability.
 type NodeStatus struct {
 	Name      string
+	Title     string
 	Connected bool
 	Voice     bool
 	Version   string
@@ -196,6 +197,7 @@ func (s *service) GetStatus(ctx context.Context, _ *connect.Request[clientv1.Get
 	for _, n := range st.Nodes {
 		nodesOut = append(nodesOut, &clientv1.NodeStatus{
 			Name:      n.Name,
+			Title:     n.Title,
 			Connected: n.Connected,
 			Voice:     n.Voice,
 			Version:   n.Version,

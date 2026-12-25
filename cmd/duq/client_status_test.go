@@ -16,9 +16,16 @@ import (
 type stubNodesStore struct {
 	records []nodes.Record
 	err     error
+	titles  map[string]string
 }
 
-func (s stubNodesStore) Upsert(context.Context, nodes.Record) error         { return nil }
+func (s stubNodesStore) Upsert(context.Context, nodes.Record) error { return nil }
+func (s stubNodesStore) SetTitle(_ context.Context, name nodes.Name, title string) error {
+	if s.titles != nil {
+		s.titles[name.String()] = title
+	}
+	return nil
+}
 func (s stubNodesStore) Touch(context.Context, nodes.Name, time.Time) error { return nil }
 func (s stubNodesStore) List(context.Context) ([]nodes.Record, error)       { return s.records, s.err }
 
@@ -92,6 +99,7 @@ func TestClientStatusAndActivity(t *testing.T) {
 
 // Pipeline: GetStatus reports live voice health and paired nodes
 // Pipeline: GetStatus expands voice nodes as node/<name> channels
+// Pipeline: GetStatus expands voice nodes by user title or name
 func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 	t.Parallel()
 	table, err := models.Load()
@@ -117,7 +125,7 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 		nodesStore: stubNodesStore{records: []nodes.Record{
 			{Name: mustName("server"), Version: "0.5.0.2"},
 			{Name: mustName("kitchen"), AudioIn: true, AudioOut: true, Version: "0.5.0.1"},
-			{Name: mustName("laptop"), AudioIn: true, AudioOut: true, Version: "0.5.0.2"},
+			{Name: mustName("laptop"), Title: "Ноутбук", AudioIn: true, AudioOut: true, Version: "0.5.0.2"},
 		}},
 		connected: func() map[string]bool {
 			return map[string]bool{"laptop": true, "server": true, "ephemeral": true}
@@ -131,7 +139,7 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 	if !st.VoiceHealthy {
 		t.Fatal("VoiceHealthy = false, want true")
 	}
-	wantChannels := []string{"telegram", "node/laptop", "node/kitchen"}
+	wantChannels := []string{"telegram", "Ноутбук", "kitchen"}
 	if len(st.Channels) != len(wantChannels) {
 		t.Fatalf("Channels = %v, want %v", st.Channels, wantChannels)
 	}
@@ -141,7 +149,7 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 		}
 	}
 	wantNodes := []client.NodeStatus{
-		{Name: "laptop", Connected: true, Voice: true, Version: "0.5.0.2"},
+		{Name: "laptop", Title: "Ноутбук", Connected: true, Voice: true, Version: "0.5.0.2"},
 		{Name: "ephemeral", Connected: true, Voice: false},
 		{Name: "server", Connected: true, Voice: false, Version: "0.5.0.2"},
 		{Name: "kitchen", Connected: false, Voice: true, Version: "0.5.0.1"},

@@ -1335,6 +1335,7 @@ type NodeStatus struct {
 	Connected     bool                   `protobuf:"varint,2,opt,name=connected,proto3" json:"connected,omitempty"`
 	Voice         bool                   `protobuf:"varint,3,opt,name=voice,proto3" json:"voice,omitempty"`
 	Version       string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	Title         string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1393,6 +1394,13 @@ func (x *NodeStatus) GetVoice() bool {
 func (x *NodeStatus) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *NodeStatus) GetTitle() string {
+	if x != nil {
+		return x.Title
 	}
 	return ""
 }
@@ -1711,13 +1719,14 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\bchannels\x18\x05 \x03(\tR\bchannels\x12#\n" +
 	"\rvoice_enabled\x18\x06 \x01(\bR\fvoiceEnabled\x12#\n" +
 	"\rvoice_healthy\x18\a \x01(\bR\fvoiceHealthy\x12/\n" +
-	"\x05nodes\x18\b \x03(\v2\x19.duq.client.v1.NodeStatusR\x05nodes\"n\n" +
+	"\x05nodes\x18\b \x03(\v2\x19.duq.client.v1.NodeStatusR\x05nodes\"\x84\x01\n" +
 	"\n" +
 	"NodeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tconnected\x18\x02 \x01(\bR\tconnected\x12\x14\n" +
 	"\x05voice\x18\x03 \x01(\bR\x05voice\x12\x18\n" +
-	"\aversion\x18\x04 \x01(\tR\aversion\"7\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12\x14\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\"7\n" +
 	"\tModelTier\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\"+\n" +

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/node"
@@ -16,6 +17,7 @@ import (
 
 type config struct {
 	Name          nodes.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
+	Title         string     `env:"DUQ_NODE_TITLE"`
 	CoreAddr      string     `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
 	Key           nodes.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
 	TLSPin        string     `env:"DUQ_NODE_TLS_PIN"`
@@ -55,7 +57,7 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	return node.Run(ctx, conn, node.Node{
-		Name: cfg.Name, Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
+		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
 		SwitchEngine: host.Installation(filepath.Dir(self)).Switch, TellReady: host.Readiness(cfg.NotifySocket).Ready,
 		Voice: voiceCfg,
 	}, cfg.Key)
