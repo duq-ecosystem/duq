@@ -896,12 +896,13 @@ jobs:
           fetch-depth: 0
 
       - name: Scanner of before
+        id: scanner_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.sonar
             /opt/hostedtoolcache/sonar-scanner-cli
-          key: sonar-${{ github.sha }}
+          key: sonar-v9-${{ hashFiles('sonar-project.properties') }}
           restore-keys: sonar-
 
       # Pipeline: Master is analysed with the coverage of its merge group
@@ -1018,22 +1019,22 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_SCANNER_JAVA_OPTS: -XX:TieredStopAtLevel=1
+          SONAR_SCANNER_JAVA_OPTS: ${{ github.event_name != 'push' && '-XX:TieredStopAtLevel=1' || '' }}
         with:
           args: -Dsonar.qualitygate.wait=true -Dsonar.scanner.skipJreProvisioning=true
 
       - name: Prune scanner cache
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.scanner_cache.outputs.cache-hit != 'true'
         run: rm -rf ~/.sonar/cache/*/jre* 2>/dev/null || true
 
       - name: Keep the scanner
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.scanner_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.sonar
             /opt/hostedtoolcache/sonar-scanner-cli
-          key: sonar-${{ github.sha }}
+          key: sonar-v9-${{ hashFiles('sonar-project.properties') }}
 
       - name: The tests of compose
         if: github.event_name != 'push'
