@@ -52,5 +52,8 @@ const (
 // HealthPath is the path of the core's health check.
 const HealthPath = "/health"
 
+// NestPath is the path of the core's lookup of the server's nest.
+const NestPath = "/nest"
+
 // NodePath returns the path of the core's lookup of the node name.
 func NodePath(name string) string { return "/nodes/" + name }
