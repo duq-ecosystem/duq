@@ -514,14 +514,27 @@ jobs:
                 fi
                 artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
                 next=""
+                pids=""
+                ready_parts=""
                 for part in $remaining; do
-                  if grep -qx "coverage-$part" <<< "$artifacts" && gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; then
-                    continue
+                  if grep -qx "coverage-$part" <<< "$artifacts"; then
+                    mkdir -p "$RUNNER_TEMP/dl-$part"
+                    (gh run download "$GITHUB_RUN_ID" --name "coverage-$part" --dir "$RUNNER_TEMP/dl-$part" 2> /dev/null && mv "$RUNNER_TEMP/dl-$part"/* .) &
+                    pids="$pids $!"
+                    ready_parts="$ready_parts $part"
+                  else
+                    next="$next $part"
                   fi
-                  next="$next $part"
+                done
+                set -- $ready_parts
+                for pid in $pids; do
+                  if ! wait "$pid"; then
+                    next="$next $1"
+                  fi
+                  shift
                 done
                 remaining=${next# }
-                [ -n "$remaining" ] && sleep 1
+                [ -n "$remaining" ] && sleep 0.5
               done
               wait "$pip_pid" ;;
           esac
@@ -530,30 +543,36 @@ jobs:
           fi
           echo "CHECKED=checked-$BASE-$tree" >> "$GITHUB_ENV"
           if [ "$GITHUB_EVENT_NAME" != push ]; then
-            python3 - <<'PY'
-          import glob, os
+            BASE="$BASE" python3 - <<'PY'
+          import glob, os, subprocess
+          changed = {
+              f.strip()
+              for f in subprocess.check_output(["git", "diff", "--name-only", os.environ["BASE"]], text=True).splitlines()
+              if f.strip().endswith(".go")
+          }
           hits, cache = {}, {}
-          for p in sorted(glob.glob("coverage-unit-*.out") + glob.glob("coverage-integration.out")):
-              for line in open(p, encoding="utf-8"):
-                  if line.startswith("mode:") or not line.strip():
-                      continue
-                  loc, _, cnt = line.split()
-                  path, span = loc.split(":", 1)
-                  rel = path.removeprefix("github.com/duq-ecosystem/duq/")
-                  if not os.path.isfile(rel):
-                      continue
-                  lines = cache.get(rel)
-                  if lines is None:
-                      lines = open(rel, encoding="utf-8", errors="ignore").read().splitlines()
-                      cache[rel] = lines
-                  s, e = (int(x.split(".")[0]) for x in span.split(","))
-                  c = int(cnt)
-                  fh = hits.setdefault(rel, {})
-                  for ln in range(s, min(e, len(lines)) + 1):
-                      txt = lines[ln - 1].strip()
-                      if not txt or txt.startswith("//") or txt in ("}", ")", "},"):
+          if changed:
+              for p in sorted(glob.glob("coverage-unit-*.out") + glob.glob("coverage-integration.out")):
+                  for line in open(p, encoding="utf-8"):
+                      if line.startswith("mode:") or not line.strip():
                           continue
-                      fh[ln] = fh.get(ln, 0) + c
+                      loc, _, cnt = line.split()
+                      path, span = loc.split(":", 1)
+                      rel = path.removeprefix("github.com/duq-ecosystem/duq/")
+                      if rel not in changed or not os.path.isfile(rel):
+                          continue
+                      lines = cache.get(rel)
+                      if lines is None:
+                          lines = open(rel, encoding="utf-8", errors="ignore").read().splitlines()
+                          cache[rel] = lines
+                      s, e = (int(x.split(".")[0]) for x in span.split(","))
+                      c = int(cnt)
+                      fh = hits.setdefault(rel, {})
+                      for ln in range(s, min(e, len(lines)) + 1):
+                          txt = lines[ln - 1].strip()
+                          if not txt or txt.startswith("//") or txt in ("}", ")", "},"):
+                              continue
+                          fh[ln] = fh.get(ln, 0) + c
           with open("coverage-go.lcov", "w", encoding="utf-8") as out:
               for rel in sorted(hits):
                   out.write(f"SF:{rel}\n")
@@ -561,14 +580,20 @@ jobs:
                       out.write(f"DA:{ln},{hits[rel][ln]}\n")
                   out.write("end_of_record\n")
           PY
-            "$HOME/.local/bin/diff-cover" coverage-go.lcov coverage-web.lcov \
+            lcov_files="coverage-web.lcov"
+            [ -s coverage-go.lcov ] && lcov_files="coverage-go.lcov coverage-web.lcov"
+            "$HOME/.local/bin/diff-cover" $lcov_files \
               --compare-branch="$BASE" \
               --exclude "internal/gen/*" "web/src/gen/*" "cmd/*/main.go" "cmd/*/outside.go" "web/src/main.tsx" "web/vite.config.ts" \
-              --fail-under=80
+              --fail-under=80 &
+            dc1=$!
             "$HOME/.local/bin/diff-cover" coverage-voice.xml \
               --compare-branch="$BASE" \
               --exclude "voice/src/duq_voice/gen/*" \
-              --fail-under=80
+              --fail-under=80 &
+            dc2=$!
+            wait "$dc1"
+            wait "$dc2"
           fi
 
       # Pipeline: A pull request is analysed by the pipeline
@@ -578,6 +603,7 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_SCANNER_JAVA_OPTS: -XX:TieredStopAtLevel=1
         with:
           args: -Dsonar.qualitygate.wait=true -Dsonar.scanner.skipJreProvisioning=true
 
