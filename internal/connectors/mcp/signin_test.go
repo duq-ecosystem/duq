@@ -153,6 +153,42 @@ func TestASignInWithoutAClientIDMetadataDocumentRegistersDuq(t *testing.T) {
 // Pipeline: Two calls renew once.
 // Pipeline: A renewed token is kept.
 // Pipeline: Of two sessions only the first renews a token.
+func TestPipelineAServerThatRegistersNoClientOffersNoSignIn(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		register int
+		offers   bool
+	}{
+		"every_path_asks_for_the_token": {register: http.StatusUnauthorized},
+		"nothing_registers_a_client":    {register: http.StatusNotFound},
+		"the_registration_fails":        {register: http.StatusBadGateway, offers: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				status := http.StatusUnauthorized
+				if r.URL.Path == "/register" {
+					status = c.register
+				}
+				w.WriteHeader(status)
+			})
+			reached := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
+
+			_, failed, err := reached.SignIn(t.Context(), connectors.Server{
+				URL: "https://server.test/mcp", Transport: connectors.StreamableHTTP,
+				OAuth: &connectors.OAuth{Client: client, Grants: &connectorstest.Grants{}},
+			}, func(context.Context, string, string) (connectors.Authorization, error) {
+				t.Error("SignIn() asked the fetch; want no link")
+				return connectors.Authorization{}, nil
+			})
+
+			if err != nil || !failed.Occurred() || errors.Is(failed.Cause, connectors.ErrNoSignIn) == c.offers {
+				t.Errorf("SignIn() = %+v, %v; want a failure whose cause is %v: %t, nil", failed, err, connectors.ErrNoSignIn, !c.offers)
+			}
+		})
+	}
+}
+
 func TestPipelineOfTwoSessionsWithAnExpiredTokenOnlyTheFirstRenewsIt(t *testing.T) {
 	t.Parallel()
 	a := &authorization{}

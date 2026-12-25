@@ -54,7 +54,7 @@ channel.
 - **THEN** the text carries the same URL, and neither the authorization server nor the return is asked anything
 
 #### Scenario: Pipeline: A server that cannot be signed in to says why
-- **GIVEN** a server that answers 401 and has no resource metadata
+- **GIVEN** a server that answers 401 and whose authorization server fails
 - **WHEN** it is connected
 - **THEN** the text begins with `<title> did not sign in: `, and no connector is kept
 
@@ -147,8 +147,7 @@ in the chain of either error. The manager implements it over the store of secret
 
 `Servers.SignIn` SHALL sign in to a server whose `OAuth` has no grant: it gives `fetch` the link and its `state`,
 keeps the grant by `OAuth.Grants.Keep`, and returns the server's tools, bounded by its context alone. An error of
-`fetch` SHALL be the sign-in's error, but a `connectors.RefusalError`, which SHALL be the cause of its failure. Over
-`sse` it SHALL return a failure whose cause is `ErrNoSignIn`, before any request.
+`fetch` SHALL be the sign-in's error, but a `connectors.RefusalError`, which SHALL be the cause of its failure.
 
 #### Scenario: Pipeline: A sign-in is not bounded by the time of a call
 - **GIVEN** a client of the servers with the timeout of 30 seconds
@@ -163,10 +162,22 @@ keeps the grant by `OAuth.Grants.Keep`, and returns the server's tools, bounded 
 - **WHEN** `fetch` returns the `connectors.RefusalError` of the code `access_denied`
 - **THEN** `SignIn` returns no error and a failure whose cause is that `RefusalError`, and no grant is kept
 
+### Requirement: A sign-in of a server that offers none
+
+For a server that offers no sign-in `Servers.SignIn` SHALL return a failure whose cause is `ErrNoSignIn`: over `sse`
+before any request, and over `streamable-http` when the registration of Duq is answered 401, 403, 404 or 405.
+
 #### Scenario: Pipeline: A sign-in over SSE is refused before any request
 - **WHEN** `SignIn` is called for a server of the transport `sse`
 - **THEN** it returns a failure whose cause is `ErrNoSignIn`, whose text is
-  `the transport of the server is not one Duq signs in over`, and the server is asked nothing
+  `the server offers no sign-in`, and the server is asked nothing
+
+#### Scenario: Pipeline: A server that registers no client offers no sign-in
+- **GIVEN** servers without metadata that answer 401 to everything, but the registration of a client: one 401, one 404,
+  one 502
+- **WHEN** `SignIn` is called for each
+- **THEN** `fetch` is asked nothing, and the cause of the failure is `ErrNoSignIn` for the first two and not for the
+  third
 
 ### Requirement: What connector-sign-in stores
 

@@ -300,19 +300,38 @@ func TestAShippedServersAddressConnectsTheShippedServerWithoutTheRegistry(t *tes
 	}
 }
 
-// Pipeline: A server that asks for a sign-in over SSE is refused.
-func TestAServerThatAsksForASignInOverSSEIsRefused(t *testing.T) {
+func TestPipelineAnAddressThatOffersNoSignInAsksTheOwnerForItsKey(t *testing.T) {
 	t.Parallel()
-	sse := entry("io.example/sse", "https://srv.test/sse")
-	sse.Remotes[0].Transport = connectors.SSE
-	f := newFixture(t, sse)
-	f.servers.Serve("https://srv.test/sse", connectorstest.Server{Failure: refused})
+	for name, address := range map[string]string{"over_streamable_http": "https://srv.test/mcp", "over_sse": "https://srv.test/sse"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.servers.Serve(address, connectorstest.Server{Failure: refused, SignInFailure: connectors.Failure{Refused: true, Cause: connectors.ErrNoSignIn}})
 
-	if got, err := manager.ConnectText(t.Context(), f.manager, "io.example/sse"); err != nil || got != "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over." {
-		t.Errorf("Connect(%q) = %q, %v; want %q, nil", "io.example/sse", got, err, "Title of io.example/sse asks for a sign-in over a transport Duq cannot sign in over.")
-	}
-	if list, err := f.store.List(t.Context()); err != nil || len(list) != 0 {
-		t.Errorf("List() of the store = %+v, %v; want no connector, nil", list, err)
+			asked, err := manager.ConnectText(t.Context(), f.manager, address)
+
+			if want := "srv.test needs a key: The token the server lets Duq in with. The owner sends: /key srv-test <key>"; err != nil || asked != want {
+				t.Errorf("Connect(%q) = %q, %v; want %q, nil", address, asked, err, want)
+			}
+			refusal := run(t, f.manager, "key", "srv-test wrong")
+			if want := "srv.test did not let Duq in: it wants a key Duq does not have."; refusal != want {
+				t.Errorf("/key with a key the server refuses replied %q; want %q", refusal, want)
+			}
+			if _, err := manager.ConnectText(t.Context(), f.manager, address); err != nil {
+				t.Fatal(err)
+			}
+			f.servers.Serve(address, connectorstest.Server{Tools: definitions("find")})
+
+			connected := run(t, f.manager, "key", "srv-test t1")
+
+			if !strings.HasPrefix(connected, "srv.test is connected as srv-test with 1 tool: find.") {
+				t.Errorf("/key replied %q; want the text of the connection", connected)
+			}
+			sent := f.servers.Requests(address)
+			if got := sent[len(sent)-1].Server.Headers["Authorization"]; got != "Bearer t1" {
+				t.Errorf("the server was sent the Authorization %q; want %q", got, "Bearer t1")
+			}
+		})
 	}
 }
 

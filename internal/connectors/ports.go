@@ -19,8 +19,8 @@ type Servers interface {
 	Open(ctx context.Context, s Server) (Session, Failure, error)
 	// SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and
 	// returns the tools the server lists. The session is bounded by ctx alone. A RefusalError, of fetch or of the token
-	// endpoint, is the cause of its failure, and so is ErrNoSignIn over a transport Duq does not sign in over, before
-	// any request; another error of fetch is the error.
+	// endpoint, is the cause of its failure, and so is ErrNoSignIn of a server that offers no sign-in; another error of
+	// fetch is the error.
 	SignIn(ctx context.Context, s Server, fetch Fetch) ([]Definition, Failure, error)
 }
 
@@ -116,8 +116,9 @@ type Return interface {
 // ErrReturn is the error of the return of a sign-in that failed: Duq's own part, not the server's.
 var ErrReturn = errors.New("the return of the sign-in failed")
 
-// ErrNoSignIn is the cause of the failure of a sign-in over a transport Duq does not sign in over.
-var ErrNoSignIn = errors.New("the transport of the server is not one Duq signs in over")
+// ErrNoSignIn is the cause of the failure of a sign-in to a server that offers none: its authorization server does not
+// register Duq, or its transport, SSE, is one Duq does not sign in over. What such a server asks for is a key.
+var ErrNoSignIn = errors.New("the server offers no sign-in")
 
 // TooLargeError is the error of an answer from outside longer than the Limit bytes Duq reads of it: the cause of the
 // failure of a server that answered so, and in the error of a registry and of a return that did.

@@ -140,21 +140,14 @@ registry name before the slash.
 ### Requirement: A connection that fails is told with its cause
 
 A connection that fails SHALL answer `<server> did not connect: <cause>` for a name the
-registry does not hold, a server Duq neither reaches nor runs or one with no name, `<title> did not connect:
-<cause>` for a server whose tools cannot be read, and `<title> asks for a sign-in over a transport Duq cannot sign in
-over.` for a 401 over `sse`. A name kept at another address after the card SHALL be refused with
+registry does not hold, a server Duq neither reaches nor runs or one with no name, and `<title> did not connect:
+<cause>` for a server whose tools cannot be read. A name kept at another address after the card SHALL be refused with
 `<name> is connected at another address: <address>.`.
 
 #### Scenario: Pipeline: A server that fails is told with its cause
 - **GIVEN** a server whose tools cannot be read, with the error `boom`
 - **WHEN** it is connected
 - **THEN** the text is `<title> did not connect: calling "tools/list": boom`, and no connector is kept
-
-#### Scenario: Pipeline: A server that asks for a sign-in over SSE is refused
-- **GIVEN** a server of the transport `sse` that answers 401 and declares no key
-- **WHEN** it is connected
-- **THEN** the text is `<title> asks for a sign-in over a transport Duq cannot sign in over.`, and no connector is
-  kept
 
 #### Scenario: Pipeline: A server the registry does not know or Duq cannot reach is told
 - **GIVEN** a registry that does not hold `io.example/none` and holds `io.example/local` whose only
@@ -213,6 +206,21 @@ give it.`. Several such headers SHALL be asked for in turn. `/key` for a connect
 #### Scenario: Pipeline: A key nobody asked for is refused
 - **WHEN** the owner sends `/key nothing abc`
 - **THEN** the owner is sent `Nothing asks for a key.`, and no secret is kept
+
+### Requirement: A server that offers no sign-in is asked for by its key
+
+A server not kept that answers 401, offers no sign-in and declares no header SHALL be connected as one that declares
+the required header `Authorization` of the value `Bearer {token}` and the description
+`The token the server lets Duq in with`. Any other that answers 401 and offers no sign-in SHALL be answered
+`<title> did not let Duq in: it wants a key Duq does not have.`.
+
+#### Scenario: Pipeline: An address that offers no sign-in asks the owner for its key
+- **GIVEN** the servers `https://srv.test/mcp` and `https://srv.test/sse`, neither in a list, that answer 401 and offer
+  no sign-in
+- **WHEN** each is connected, given a key it refuses, connected again and given its key `t1`
+- **THEN** the texts are `srv.test needs a key: The token the server lets Duq in with. The owner sends: /key srv-test
+  <key>`, `srv.test did not let Duq in: it wants a key Duq does not have.`, the first again, and the text of the
+  connection, and the server was sent `Authorization: Bearer t1`
 
 ### Requirement: The key is kept past the model
 `GiveKey` of `ClientService` and `/key <name> <key>`, which SHALL offer `command.Keeper` and whose key is every word
