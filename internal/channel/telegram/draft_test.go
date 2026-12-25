@@ -123,6 +123,69 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
+func TestPipelineTheCompactionDraftShowsThePreeningHeaderAndOnlyTheLatestCleanedLine(t *testing.T) {
+	t.Parallel()
+	longLine := strings.Repeat("п", 160)
+	wantCut := strings.Repeat("п", 139) + "…"
+	for _, c := range []struct {
+		name  string
+		draft channel.Draft
+		want  string
+	}{
+		{
+			name:  "empty_thinking_shows_header_alone",
+			draft: channel.Draft{Compacting: true},
+			want:  "<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b></tg-thinking>",
+		},
+		{
+			name:  "dividers_and_fences_without_words_keep_header_alone",
+			draft: channel.Draft{Compacting: true, Thinking: " \n---\n```md"},
+			want:  "<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b></tg-thinking>",
+		},
+		{
+			name:  "frame_0_under_12_runes",
+			draft: channel.Draft{Compacting: true, Thinking: "Коротко"},
+			want:  "<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b><br><i>Коротко</i></tg-thinking>",
+		},
+		{
+			name:  "frame_1_at_12_to_23_runes",
+			draft: channel.Draft{Compacting: true, Thinking: "Укладываю факт"},
+			want:  "<tg-thinking>🪶🦆 <b>Перебираю пёрышки памяти…</b><br><i>Укладываю факт</i></tg-thinking>",
+		},
+		{
+			name:  "frame_2_at_24_to_35_runes",
+			draft: channel.Draft{Compacting: true, Thinking: "Перебираю решения по доске"},
+			want:  "<tg-thinking>🦆✨ <b>Перебираю пёрышки памяти…</b><br><i>Перебираю решения по доске</i></tg-thinking>",
+		},
+		{
+			name:  "frame_3_at_36_to_47_runes",
+			draft: channel.Draft{Compacting: true, Thinking: "Сохраняю архитектуру голосового узла и"},
+			want:  "<tg-thinking>✨🦆 <b>Перебираю пёрышки памяти…</b><br><i>Сохраняю архитектуру голосового узла и</i></tg-thinking>",
+		},
+		{
+			name: "multiline_markdown_shows_only_latest_cleaned_escaped_line",
+			draft: channel.Draft{
+				Compacting: true,
+				Thinking:   "# Старый заголовок\n- Первый пункт\n> 1. [x] **Второй** *пункт* `card_claim` & a < b \"ok\"\n---\n## ",
+				Text:       "ignored",
+			},
+			want: "<tg-thinking>✨🦆 <b>Перебираю пёрышки памяти…</b><br><i>Второй пункт card_claim &amp; a &lt; b &#34;ok&#34;</i></tg-thinking>",
+		},
+		{
+			name:  "line_over_140_runes_is_cut_with_ellipsis",
+			draft: channel.Draft{Compacting: true, Thinking: "Первая строка\n" + longLine},
+			want:  "<tg-thinking>🦆✨ <b>Перебираю пёрышки памяти…</b><br><i>" + wantCut + "</i></tg-thinking>",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := draftOf(t, c.draft); got != c.want {
+				t.Errorf("Draft(%+v) =\n  %q\nwant\n  %q", c.draft, got, c.want)
+			}
+		})
+	}
+}
+
 // elapse returns when d has passed on the clock of the test's bubble.
 func elapse(d time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), d)

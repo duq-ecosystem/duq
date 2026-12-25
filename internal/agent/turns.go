@@ -11,7 +11,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command"
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -94,17 +93,17 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	if err := tr.ledger.start(ctx, t); err != nil {
 		return err
 	}
-	watch, stopDrafts := tr.beginDraft(ctx, t)
-	req, failure, err := tr.fit(ctx, t)
+	var live *drafter
+	req, failure, err := tr.fit(ctx, t, &live)
 	if err != nil {
-		stopDrafts()
+		live.close()
 		return err
 	}
 	var records []record
 	if failure == nil {
-		records, failure = tr.answer(ctx, t, req, watch, stopDrafts)
+		records, failure = tr.answer(ctx, t, req, &live)
 	}
-	stopDrafts()
+	live.close()
 	if errors.Is(failure, engine.ErrUnreachable) {
 		tr.log.Info("step cut by the stop of the engine's service", "request_id", t.origin)
 		// The step took the wake-ups of what came during it, and nothing is appended that reads the journal.
@@ -116,23 +115,29 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 	return tr.ledger.append(ctx, t.seq, records...)
 }
 
-func (tr *turns) beginDraft(ctx context.Context, t *turn) (func(dialog.Message), func()) {
+func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compacting bool) *drafter {
+	if *live != nil {
+		if compacting {
+			(*live).beginCompaction()
+		}
+		return *live
+	}
 	if t.input.Modality == "voice" {
-		return nil, func() {}
+		return nil
 	}
 	drafts, ok := tr.channels[t.input.Channel].(channel.Drafts)
 	if !ok {
-		return nil, func() {}
+		return nil
 	}
-	live := startDrafter(ctx, drafts, t.input.Address, t.seq)
-	return live.watch, live.close
+	*live = startDrafter(ctx, drafts, t.input.Address, t.seq, channel.Draft{Compacting: compacting})
+	return *live
 }
 
 // fit returns the model call of the turn t as one request of the engine carries it: it compacts the context, in the
 // call, until the request is carried or no earlier turn is left, and appends each summary; a turn that is too large by
 // itself is given as within gives it. failure is what fails the turn, a compaction that failed, and err the journal's
 // refusal of a summary.
-func (tr *turns) fit(call context.Context, t *turn) (req engine.Request, failure, err error) {
+func (tr *turns) fit(call context.Context, t *turn, live **drafter) (req engine.Request, failure, err error) {
 	for {
 		req := tr.ledger.request(t.seq)
 		earlier := tr.ledger.before(t.seq)
@@ -140,7 +145,7 @@ func (tr *turns) fit(call context.Context, t *turn) (req engine.Request, failure
 			req, failure := within(req, tr.fits)
 			return req, failure, nil
 		}
-		summary, failure := tr.compact(call, t, earlier)
+		summary, failure := tr.compact(call, t, earlier, live)
 		if failure != nil {
 			return engine.Request{}, failure, nil
 		}
@@ -152,11 +157,12 @@ func (tr *turns) fit(call context.Context, t *turn) (req engine.Request, failure
 
 // answer has the model answer the turn t by the request req in the call, and returns the events of the answer: the messages that joined the
 // turn, the model's reply, the approvals it requested, and the turn's end.
-func (tr *turns) answer(call context.Context, t *turn, req engine.Request, watch func(dialog.Message), stopDrafts func()) ([]record, error) {
+func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live **drafter) ([]record, error) {
+	d := tr.ensureDraft(call, t, live, false)
 	var pending []approval.Pending
 	asked := make(chan struct{})
 	ask := sync.OnceFunc(func() { close(asked) })
-	req.Watch, req.Tools = watch, tr.tools(func(p approval.Pending) {
+	req.Watch, req.Tools = d.watcher(), tr.tools(func(p approval.Pending) {
 		ask()
 		pending = append(pending, p)
 	})
@@ -169,8 +175,8 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, watch
 			tr.replyModes = make(map[int64]string)
 		}
 		tr.replyModes[t.seq] = modality
-		if modality == "voice" && stopDrafts != nil {
-			stopDrafts()
+		if modality == "voice" {
+			d.close()
 		}
 	})
 	if vs, ok := tr.channels[t.input.Channel].(channel.VoiceSender); ok {
@@ -248,11 +254,13 @@ func (tr *turns) notifyEngineDown(ctx context.Context, t *turn) {
 // compact returns the context.compacted of the summary the model makes, in the call, of the oldest turns of the
 // context, of the turns earlier than the turn t, that one request of the engine carries, keeping its latest keepTurns
 // turns.
-func (tr *turns) compact(call context.Context, t *turn, earlier []int64) (record, error) {
+func (tr *turns) compact(call context.Context, t *turn, earlier []int64, live **drafter) (record, error) {
 	req, through, err := tr.ledger.summarising(earlier, tr.keepTurns, tr.fits)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
+	d := tr.ensureDraft(call, t, live, true)
+	req.Watch = d.compactionWatcher()
 	reply, err := tr.call(call, t, req)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)

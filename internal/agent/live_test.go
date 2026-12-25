@@ -236,17 +236,165 @@ func TestPipelineAChannelWithoutDraftsGetsTheAnswerAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ch := channeltest.New("example")
 		p := parts(t, ch.Approvals())
-		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		p.Fits, p.KeepTurns = carries(2*len(long)+50), 1
+		answered(t, p.Journal, "example:1", "first", long, "kept")
+		answered(t, p.Journal, "example:2", "second", long, "kept")
+		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 			if req.Watch != nil {
 				req.Watch(written("Plan", "Hello"))
 			}
+			if req.Messages[len(req.Messages)-1].Text() == compaction {
+				return enginetest.Answer("summary")(ctx, req)
+			}
 			return enginetest.Answer("Hello")(ctx, req)
 		})
+		p.Engine = eng
 
 		serve(t, p, ch, message("7", "hello"))
 
+		for i, req := range eng.Requests() {
+			if req.Watch != nil {
+				t.Errorf("request %d on a channel without drafts had a non-nil Watch", i)
+			}
+		}
 		if got, want := ch.Calls(), []string{"send 4242: Hello"}; !slices.Equal(got, want) {
 			t.Errorf("the channel %s was called %q; want %q", ch.Name(), got, want)
+		}
+	})
+}
+
+func TestPipelineACompactingTurnShowsTheCompactionBeforeAndDuringTheSummarisingCall(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Drafts())
+		p.Fits, p.KeepTurns = carries(2*len(long)+50), 1
+		answered(t, p.Journal, "example:1", "first", long, "kept")
+		answered(t, p.Journal, "example:2", "second", long, "kept")
+
+		compactReports := make(chan dialog.Message)
+		answerReports := make(chan dialog.Message)
+		stream := func(ctx context.Context, reports <-chan dialog.Message, watch func(dialog.Message)) error {
+			for {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case m, ok := <-reports:
+					if !ok {
+						return nil
+					}
+					watch(m)
+				}
+			}
+		}
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if req.Messages[len(req.Messages)-1].Text() == compaction {
+				if req.Watch == nil {
+					return engine.Reply{}, errors.New("summarising call has no watcher")
+				}
+				if err := stream(ctx, compactReports, req.Watch); err != nil {
+					return engine.Reply{}, err
+				}
+				return enginetest.Answer("summary")(ctx, req)
+			}
+			if err := stream(ctx, answerReports, req.Watch); err != nil {
+				return engine.Reply{}, err
+			}
+			return enginetest.Answer("Final answer")(ctx, req)
+		})
+
+		stop := running(t, p)
+		defer func() {
+			if err := stop(); err != nil {
+				t.Errorf("Run() = %v; want nil", err)
+			}
+		}()
+		say(t, ch, message("9", "third"))
+		synctest.Wait()
+
+		if got, want := ch.Calls(), []string{"draft 4242 14 compacting: "}; !slices.Equal(got, want) {
+			t.Fatalf("before summarising reports, channel calls = %q; want %q", got, want)
+		}
+
+		for _, m := range []dialog.Message{
+			written("Scanning earlier turns", ""),
+			written("Scanning earlier turns", "## Решения\nПеренесли доску в duq-hub"),
+		} {
+			compactReports <- m
+			synctest.Wait()
+		}
+		close(compactReports)
+		synctest.Wait()
+
+		answerReports <- written("Formulating reply", "Final")
+		synctest.Wait()
+		close(answerReports)
+		synctest.Wait()
+
+		want := []string{
+			"draft 4242 14 compacting: ",
+			"draft 4242 14 compacting: Scanning earlier turns",
+			"draft 4242 14 compacting: ## Решения\nПеренесли доску в duq-hub",
+			"draft 4242 14: Final | Formulating reply",
+			"send 4242: Final answer",
+		}
+		if got := ch.Calls(); !slices.Equal(got, want) {
+			t.Errorf("channel calls = %q; want %q", got, want)
+		}
+	})
+}
+
+func TestTwoCompactionPassesResetAndStreamOnTheSameDraft(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		p := parts(t, ch.Drafts())
+		p.Fits, p.KeepTurns = carries(2*len(long)+120), 1
+		answered(t, p.Journal, "example:1", "first", long, "kept")
+		answered(t, p.Journal, "example:2", "second", long, "kept")
+		answered(t, p.Journal, "example:3", "third", long, "kept")
+
+		next := make(chan struct{})
+		pass := 0
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if req.Messages[len(req.Messages)-1].Text() == compaction {
+				pass++
+				if pass == 1 {
+					req.Watch(written("", "First pass summary"))
+				} else {
+					req.Watch(written("", "Second pass summary"))
+				}
+				select {
+				case <-ctx.Done():
+					return engine.Reply{}, ctx.Err()
+				case <-next:
+				}
+				return enginetest.Answer("summary")(ctx, req)
+			}
+			req.Watch(written("", "Ready"))
+			select {
+			case <-ctx.Done():
+				return engine.Reply{}, ctx.Err()
+			case <-next:
+			}
+			return enginetest.Answer("Ready")(ctx, req)
+		})
+
+		stop := running(t, p)
+		say(t, ch, message("10", "fourth"))
+		for range 3 {
+			synctest.Wait()
+			next <- struct{}{}
+		}
+		synctest.Wait()
+		if err := stop(); err != nil {
+			t.Errorf("Run() = %v; want nil", err)
+		}
+
+		if calls := ch.Calls(); !slices.Contains(calls, "draft 4242 19 compacting: First pass summary") ||
+			!slices.Contains(calls, "draft 4242 19 compacting: Second pass summary") ||
+			calls[len(calls)-1] != "send 4242: Ready" {
+			t.Errorf("two-pass compaction calls = %q; want both compaction passes on draft 19 and final send", calls)
 		}
 	})
 }
