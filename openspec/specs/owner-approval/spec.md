@@ -84,6 +84,17 @@ close an approval: there is no timer.
 - **WHEN** the owner asks Duq for an action whose tool has consequences
 - **THEN** the owner receives the card with `Approve` and `Reject`, and after it Duq's message of that turn
 
+### Requirement: The card is the question
+The system text of Duq SHALL tell the model that the card of a gated call is itself the question to the owner: for an
+action that needs the owner's yes, the model calls the tool with what it proposes, and does not ask in words whether to
+do it.
+
+#### Scenario: The owner decides on a connector proposal with a button
+- **GIVEN** the production installation connected to the hub with a `root` key
+- **WHEN** an agent proposes a connector with `catalog_propose`
+- **THEN** the owner receives the card of `catalog_save` with the proposed connector and the buttons `Approve` and
+  `Reject`, and the connector is approved in the hub only after the press of `Approve`
+
 ### Requirement: Approve runs the frozen call once
 At a press of `Approve` on an open card, the core SHALL append `input.received` of the kind `approval`
 with `"approved": true`, remove its buttons, append `approval.decided` of the status `approved`, append
