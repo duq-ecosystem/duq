@@ -110,7 +110,8 @@ SHALL change nothing.
 
 ### Requirement: Every version has its file of notes
 Every version SHALL have one file of notes, `internal/version/notes/<version>.md`, that tells a user what the version
-brought. The programs SHALL carry the notes of every version. A version without its notes, or a file of notes not
+brought. The programs of a release SHALL carry the notes of every version: the repository holds those of `0.0.0.0`,
+and the pipeline SHALL write the others into the build from the GitHub releases. A version without its notes, or a file of notes not
 named by a version, SHALL fail the pipeline before anything is published.
 
 #### Scenario: Pipeline: A version without its notes fails the tests
