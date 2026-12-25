@@ -3,8 +3,11 @@ package manager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -64,9 +67,16 @@ func (r *resourceSession) Updated() <-chan string { return r.updated }
 
 type stubServers struct {
 	openFn func() connectors.Session
+	// failFn is what the next opening fails with, when it is set.
+	failFn func() connectors.Failure
 }
 
 func (s stubServers) Open(context.Context, connectors.Server) (connectors.Session, connectors.Failure, error) {
+	if s.failFn != nil {
+		if failed := s.failFn(); failed.Occurred() {
+			return nil, failed, nil
+		}
+	}
 	return s.openFn(), connectors.Failure{}, nil
 }
 
@@ -242,5 +252,64 @@ func TestManagerSkipsEmptyFeedSignals(t *testing.T) {
 
 	if got := <-signals; got != `board|{"items":[{"id":52}],"latest_id":52}` {
 		t.Fatalf("signal = %q, want only non-empty item 52", got)
+	}
+}
+
+// Pipeline: A server that was down is subscribed to again
+// Pipeline: A server that refused Duq is not asked again
+func TestManagerSubscribesAgainOnceTheServerAnswers(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		failed connectors.Failure
+		opens  int
+		want   int
+	}{
+		"down three times": {failed: connectors.Failure{Cause: errors.New("connection refused")}, opens: 4, want: 1},
+		"refused":          {failed: connectors.Failure{Refused: true, Cause: errors.New("401")}, opens: 1, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				st := connectorstest.New()
+				c, err := st.Add(t.Context(), connectors.Connector{Name: "board", Title: "Board", URL: "https://hub.example/mcp"})
+				if err != nil {
+					t.Fatalf("Add: %v", err)
+				}
+				if err := st.SetConnected(t.Context(), c); err != nil {
+					t.Fatalf("SetConnected: %v", err)
+				}
+				rs := &resourceSession{
+					resources: []connectors.Resource{{URI: "board://projects/duq/feed"}},
+					content:   map[string]string{"board://projects/duq/feed": `{"items":[{"id":1}]}`},
+					subCh:     make(chan string, 4), updated: make(chan string, 4), ended: make(chan struct{}),
+				}
+				var opens, signals atomic.Int64
+				m := New(Dependencies{
+					Store: st, Decisions: st, Keys: st.Secrets(),
+					Servers: stubServers{
+						openFn: func() connectors.Session { return rs },
+						failFn: func() connectors.Failure {
+							if opens.Add(1) <= 3 {
+								return tc.failed
+							}
+							return connectors.Failure{}
+						},
+					},
+					Notify: func(context.Context, string) {},
+					Signal: func(context.Context, string, string, string) { signals.Add(1) },
+				}, Config{HubURL: "https://hub.example", Text: 4000})
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+				defer cancel()
+				if err := m.Start(ctx); err != nil {
+					t.Fatalf("Start: %v", err)
+				}
+				<-ctx.Done()
+				synctest.Wait()
+				if int(opens.Load()) != tc.opens || int(signals.Load()) != tc.want {
+					t.Errorf("%d openings and %d signals, want %d and %d", opens.Load(), signals.Load(), tc.opens, tc.want)
+				}
+				m.Close()
+			})
+		})
 	}
 }

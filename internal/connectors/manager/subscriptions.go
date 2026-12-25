@@ -3,8 +3,11 @@ package manager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
+
+	"github.com/cenkalti/backoff/v5"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
@@ -65,46 +68,65 @@ func (w *watchers) stopAll() {
 	}
 }
 
+var (
+	errSessionEnded = errors.New("the session of the subscriptions ended")
+	errNoUpdates    = errors.New("the server tells of no update of a resource")
+)
+
+// runWatcher keeps Duq subscribed to the resources of the server of c until ctx ends: a session that ended, or a
+// server that does not answer, is met by another session after a pause, which grows from failure to failure. It gives
+// up on a server that has no subscriptions, and on one that refused Duq, which is watched again once it is signed in to.
 func (m *Manager) runWatcher(ctx context.Context, c connectors.Connector) {
-	for ctx.Err() == nil {
-		held, failed, err := m.session(ctx, c)
-		if failed.Occurred() || err != nil {
-			return
+	pauses := backoff.NewExponentialBackOff()
+	_, _ = backoff.Retry(ctx, func() (struct{}, error) { //nolint:errcheck // it ends with ctx or for good, as said above
+		return struct{}{}, m.watch(ctx, c, pauses.Reset)
+	}, backoff.WithBackOff(pauses), backoff.WithMaxElapsedTime(0))
+}
+
+// watch subscribes to every resource of the server of c, calls subscribed, and tells of their updates until the
+// session ends. It always returns an error, a permanent one when there is nothing to wait for.
+func (m *Manager) watch(ctx context.Context, c connectors.Connector, subscribed func()) error {
+	held, failed, err := m.session(ctx, c)
+	if err := unheard(failed, err); err != nil {
+		return err
+	}
+	session, ok := held.session.(connectors.Resources)
+	if !ok || session.Updated() == nil {
+		return backoff.Permanent(errNoUpdates)
+	}
+	resources, failed, err := session.Resources(ctx)
+	if err := unheard(failed, err); err != nil {
+		return err
+	}
+	for _, r := range resources {
+		failed, err := session.Subscribe(ctx, r.URI)
+		if err := unheard(failed, err); err != nil {
+			return err
 		}
-		resSess, ok := held.session.(connectors.Resources)
-		if !ok || resSess.Updated() == nil {
-			return
+		m.emitResource(ctx, c.Name, session, r.URI)
+	}
+	subscribed()
+	for {
+		select {
+		case uri := <-session.Updated():
+			m.emitResource(ctx, c.Name, session, uri)
+		case <-held.session.Ended():
+			return errSessionEnded
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		if !m.subscribeAndRead(ctx, c.Name, resSess, held.session.Ended()) {
-			return
-		}
-		m.lists.drop(c.ID)
 	}
 }
 
-func (m *Manager) subscribeAndRead(ctx context.Context, name string, resSess connectors.Resources, ended <-chan struct{}) bool {
-	resources, failed, err := resSess.Resources(ctx)
-	if failed.Occurred() || err != nil {
-		return false
-	}
-	for _, r := range resources {
-		if failed, err := resSess.Subscribe(ctx, r.URI); failed.Occurred() || err != nil {
-			return false
-		}
-		m.emitResource(ctx, name, resSess, r.URI)
-	}
-	for {
-		select {
-		case uri, ok := <-resSess.Updated():
-			if !ok {
-				return true
-			}
-			m.emitResource(ctx, name, resSess, uri)
-		case <-ended:
-			return true
-		case <-ctx.Done():
-			return false
-		}
+// unheard returns the error of a request to a server, a permanent one when the server refused Duq.
+func unheard(failed connectors.Failure, err error) error {
+	switch {
+	case err != nil:
+		return err
+	case failed.Refused:
+		return backoff.Permanent(failed.Cause)
+	default:
+		return failed.Cause
 	}
 }
 
