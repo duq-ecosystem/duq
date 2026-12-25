@@ -7,14 +7,26 @@ name: ci
 # Nothing is checked twice. A pull request is checked as what master becomes by it, each check once, the jobs side by
 # side. Its merge group is checked again only when master has moved since, which makes other files of it. A push to
 # master checks nothing: it builds and deploys a pre-release edge image. A manual workflow_dispatch on master cuts a
-# versioned GitHub release from all commits since the last tag and deploys it.
+# versioned GitHub release from all commits since the last tag and deploys it (or runs the full mutation sweep when
+# target=mutation, matching the nightly schedule).
 on:
   push:
     branches: [master]
   pull_request:
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: '0 3 * * *'
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Workflow target (release or mutation)'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - mutation
 
 defaults:
   run:
@@ -117,7 +129,7 @@ jobs:
   # Pipeline: The checks of a pull request and of a merge group hold a token that reads
   check:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -200,7 +212,7 @@ jobs:
 
   web:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -233,7 +245,7 @@ jobs:
 
   voice:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -288,11 +300,410 @@ jobs:
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
+  # Pipeline: Diff mutation checks changed Go, Mini App, and speech service code
+  mutation-diff:
+    needs: checked
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-image-${{ github.sha }}
+          restore-keys: |
+            go-image-
+            go-unit-
+
+      - name: Diff mutation
+        env:
+          UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
+        run: |
+          python3 - <<'PY'
+          import ast, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
+
+          temp = os.environ["RUNNER_TEMP"]
+          event = os.environ.get("GITHUB_EVENT_NAME", "")
+          if event == "pull_request":
+              diff_base = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
+          else:
+              diff_base = os.environ["BASE"]
+
+          results = []
+
+          # 1. Go diff mutation (gremlins v0.10.2)
+          changed_go = [
+              f for f in subprocess.check_output(
+                  ["git", "diff", "--name-only", f"{diff_base}...HEAD", "--", "cmd", "internal"],
+                  text=True,
+              ).splitlines()
+              if f.endswith(".go")
+              and not f.endswith("_test.go")
+              and not f.startswith("internal/gen/")
+              and not re.search(r"(^|/)[^/]+test/", f)
+              and not re.match(r"^cmd/[^/]+/(main|outside)\.go$", f)
+              and os.path.isfile(f)
+          ]
+          go_dirs = sorted({
+              os.path.dirname(f)
+              for f in changed_go
+              if glob.glob(os.path.join(os.path.dirname(f), "*_test.go"))
+          })
+          if go_dirs:
+              tgz = os.path.join(temp, "gremlins.tgz")
+              urllib.request.urlretrieve(
+                  "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
+                  tgz,
+              )
+              digest = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
+              if digest != "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69":
+                  raise SystemExit(f"gremlins sha256 mismatch: {digest}")
+              with tarfile.open(tgz, "r:gz") as tf:
+                  tf.extract("gremlins", path=temp, filter="data")
+              grem = os.path.join(temp, "gremlins")
+              os.chmod(grem, 0o755)
+
+              root = os.getcwd()
+              all_dirs = [
+                  os.path.relpath(d.strip(), root)
+                  for d in subprocess.check_output(
+                      ["go", "list", "-f", "{{.Dir}}", "./cmd/...", "./internal/..."], text=True
+                  ).splitlines()
+                  if d.strip()
+              ]
+              chosen = set(go_dirs)
+              ex = ["^internal/gen/", r"(^|/)[^/]+test/", r"^cmd/[^/]+/(main|outside)\.go$"]
+              for d in all_dirs:
+                  if d not in chosen and any(d.startswith(p + "/") for p in chosen):
+                      ex.append(f"^{re.escape(d)}/")
+
+              go_json = os.path.join(temp, "mutation-diff-go.json")
+              cmd = [
+                  grem, "unleash", "--schemata", "--diff", diff_base,
+                  "--timeout-max", "3s", "--workers", "4", "-o", go_json,
+              ]
+              for pat in ex:
+                  cmd += ["-E", pat]
+              cmd += ["./" + d for d in go_dirs]
+              proc = subprocess.run(cmd)
+              if proc.returncode not in (0, 19, 20):
+                  raise SystemExit(f"gremlins exited with {proc.returncode}")
+              rec = {
+                  "ecosystem": "Go", "tool": "gremlins 0.10.2", "min_efficacy": 60.0,
+                  "killed": 0, "lived": 0, "timed_out": 0, "not_covered": 0, "errored": 0, "survived": [],
+              }
+              if proc.returncode != 20 and os.path.isfile(go_json):
+                  gd = json.load(open(go_json, encoding="utf-8"))
+                  rec["killed"] = gd.get("mutants_killed", 0)
+                  rec["lived"] = gd.get("mutants_lived", 0)
+                  rec["timed_out"] = gd.get("mutants_timed_out", 0) + gd.get("mutants_run_timed_out", 0)
+                  rec["not_covered"] = gd.get("mutants_not_covered", 0)
+                  rec["errored"] = gd.get("mutants_errored", 0)
+                  for f in gd.get("files", []):
+                      for m in f.get("mutations", []):
+                          if m.get("status") == "LIVED":
+                              fn = f["file_name"]
+                              if "/" not in fn and m.get("package"):
+                                  pkg_rel = m["package"].removeprefix("github.com/duq-ecosystem/duq/")
+                                  fn = f"{pkg_rel}/{os.path.basename(fn)}"
+                              rec["survived"].append({
+                                  "file": fn, "line": m.get("line", 0),
+                                  "mutator": m.get("type", ""), "detail": m.get("function", ""),
+                              })
+              results.append(rec)
+
+          # 2. Mini App diff mutation (Stryker 10.2.0)
+          web_diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "web/src"], text=True
+          )
+          web_ranges, cur_web, span_budget = [], None, 120
+          for line in web_diff.splitlines():
+              if line.startswith("+++ b/"):
+                  cand = line[6:]
+                  if (
+                      (cand.endswith(".ts") or cand.endswith(".tsx"))
+                      and not cand.endswith(".test.ts")
+                      and not cand.endswith(".test.tsx")
+                      and not cand.startswith("web/src/gen/")
+                      and cand != "web/src/main.tsx"
+                      and os.path.isfile(cand)
+                  ):
+                      cur_web = cand.removeprefix("web/")
+                  else:
+                      cur_web = None
+              elif cur_web and line.startswith("@@ ") and span_budget > 0:
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  if m:
+                      s = int(m.group(1))
+                      c = int(m.group(2)) if m.group(2) is not None else 1
+                      if c > 0:
+                          take = min(c, span_budget)
+                          web_ranges.append(f"{cur_web}:{s}-{s + take - 1}")
+                          span_budget -= take
+          if web_ranges:
+              web_dir = os.path.join(temp, "web-mut")
+              shutil.copytree(
+                  "web", web_dir,
+                  ignore=shutil.ignore_patterns("node_modules", "coverage", ".stryker-tmp"),
+              )
+              subprocess.check_call(["npm", "ci", "--ignore-scripts"], cwd=web_dir)
+              subprocess.check_call([
+                  "npm", "install", "--no-save", "--ignore-scripts",
+                  "@stryker-mutator/core@10.2.0", "@stryker-mutator/vitest-runner@10.2.0", "happy-dom@21.0.4",
+              ], cwd=web_dir)
+              with open(os.path.join(web_dir, "stryker.vitest.ts"), "w", encoding="utf-8") as vf:
+                  vf.write(
+                      "import { defineConfig, mergeConfig } from 'vitest/config';\n"
+                      "import base from './vite.config.ts';\n"
+                      "export default mergeConfig(base, defineConfig({\n"
+                      "  test: { environment: 'happy-dom', exclude: ['**/node_modules/**', '**/.stryker-tmp/**'] },\n"
+                      "}));\n"
+                  )
+              with open(os.path.join(web_dir, "stryker.config.json"), "w", encoding="utf-8") as cf:
+                  json.dump({
+                      "testRunner": "vitest",
+                      "vitest": {"configFile": "stryker.vitest.ts", "pool": "threads"},
+                      "reporters": ["clear-text", "json"],
+                      "allowEmpty": True,
+                      "concurrency": 4,
+                      "timeoutMS": 1500,
+                      "ignoreStatic": True,
+                      "mutate": web_ranges,
+                      "mutator": {
+                          "excludedMutations": [
+                              "StringLiteral", "ObjectLiteral", "ArrayDeclaration", "OptionalChaining",
+                              "BlockStatement", "MethodExpression", "ArrowFunction", "ConditionalExpression",
+                          ],
+                      },
+                  }, cf)
+              subprocess.check_call(["npx", "stryker", "run", "stryker.config.json"], cwd=web_dir)
+              rec = {
+                  "ecosystem": "Mini App (web)", "tool": "stryker 10.2.0", "min_efficacy": 50.0,
+                  "killed": 0, "lived": 0, "timed_out": 0, "not_covered": 0, "errored": 0, "survived": [],
+              }
+              rep = os.path.join(web_dir, "reports", "mutation", "mutation.json")
+              if os.path.isfile(rep):
+                  sd = json.load(open(rep, encoding="utf-8"))
+                  for fn, fobj in sd.get("files", {}).items():
+                      rel_fn = "web/" + fn.lstrip("./")
+                      for m in fobj.get("mutants", []):
+                          st = m.get("status", "")
+                          if st == "Killed":
+                              rec["killed"] += 1
+                          elif st == "Survived":
+                              rec["lived"] += 1
+                              rec["survived"].append({
+                                  "file": rel_fn,
+                                  "line": m.get("location", {}).get("start", {}).get("line", 0),
+                                  "mutator": m.get("mutatorName", ""),
+                                  "detail": m.get("replacement", ""),
+                              })
+                          elif st == "Timeout":
+                              rec["timed_out"] += 1
+                          elif st == "NoCoverage":
+                              rec["not_covered"] += 1
+                          elif st in ("RuntimeError", "CompileError"):
+                              rec["errored"] += 1
+              results.append(rec)
+
+          # 3. Speech service diff mutation (mutmut 3.10.0)
+          voice_diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "voice/src/duq_voice"], text=True
+          )
+          voice_lines, cur_v = {}, None
+          for line in voice_diff.splitlines():
+              if line.startswith("+++ b/"):
+                  cand = line[6:]
+                  base_fn = os.path.basename(cand)
+                  if (
+                      cand.endswith(".py")
+                      and not cand.startswith("voice/src/duq_voice/gen/")
+                      and base_fn not in ("__init__.py", "__main__.py")
+                      and os.path.isfile(cand)
+                  ):
+                      cur_v = cand.removeprefix("voice/")
+                  else:
+                      cur_v = None
+              elif cur_v and line.startswith("@@ "):
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  if m:
+                      s = int(m.group(1))
+                      c = int(m.group(2)) if m.group(2) is not None else 1
+                      if c > 0:
+                          voice_lines.setdefault(cur_v, set()).update(range(s, s + c))
+          if voice_lines:
+              patterns = set()
+              for rel_v, lns in voice_lines.items():
+                  mod = os.path.splitext(os.path.basename(rel_v))[0]
+                  tree = ast.parse(open(os.path.join("voice", rel_v), encoding="utf-8").read())
+                  matched_ln = set()
+                  for node in tree.body:
+                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                          span = set(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+                          if span & lns:
+                              patterns.add(f"duq_voice.{mod}.x_{node.name}*")
+                              matched_ln |= (span & lns)
+                      elif isinstance(node, ast.ClassDef):
+                          for sub in node.body:
+                              if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                                  span = set(range(sub.lineno, (sub.end_lineno or sub.lineno) + 1))
+                                  if span & lns:
+                                      patterns.add(f"duq_voice.{mod}.x\u01c1{node.name}\u01c1{sub.name}*")
+                                      matched_ln |= (span & lns)
+                  if lns - matched_ln:
+                      patterns.add(f"duq_voice.{mod}.*")
+
+              uv_cache = os.environ["UV_CACHE_DIR"]
+              uv_py = os.environ["UV_PYTHON_INSTALL_DIR"]
+              home_img = os.path.expanduser("~/image")
+              os.makedirs(uv_cache, exist_ok=True)
+              os.makedirs(uv_py, exist_ok=True)
+              subprocess.run(["bash", "-c", f'cp -a "{home_img}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
+              subprocess.run(["bash", "-c", f'cp -a "{home_img}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
+              cid = subprocess.check_output([
+                  "docker", "create",
+                  "ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+              ], text=True).strip()
+              subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
+              subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
+              debs = glob.glob(os.path.join(home_img, "debs", "*.deb"))
+              if debs:
+                  subprocess.check_call(["sudo", "dpkg", "-i", *debs])
+              else:
+                  subprocess.check_call(["sudo", "apt-get", "update"])
+                  subprocess.check_call(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "libopus0"])
+
+              v_dir = os.path.join(temp, "voice-mut")
+              shutil.copytree("voice", v_dir, ignore=shutil.ignore_patterns(".venv", "mutants", "__pycache__"))
+              subprocess.check_call(["/tmp/uv", "python", "install", "3.12"], cwd=v_dir)
+              subprocess.check_call(["/tmp/uv", "sync", "--frozen", "--python", "3.12"], cwd=v_dir)
+              only_block = "\n    ".join(sorted(voice_lines.keys()))
+              with open(os.path.join(v_dir, "setup.cfg"), "w", encoding="utf-8") as sf:
+                  sf.write(
+                      "[mutmut]\n"
+                      "source_paths = src/duq_voice\n"
+                      f"only_mutate =\n    {only_block}\n"
+                      "do_not_mutate =\n    src/duq_voice/gen/*\n    src/duq_voice/__main__.py\n"
+                      "mutate_only_covered_lines = true\n"
+                      "process_isolation = forkserver\n"
+                      "timeout_multiplier = 2.0\n"
+                      "timeout_constant = 0.5\n"
+                      "disable_mutation_types =\n    string\n    argument\n    assignment\n"
+                  )
+              proc = subprocess.run(
+                  ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
+                   "mutmut", "run", "--max-children", "4", *sorted(patterns)],
+                  cwd=v_dir, text=True, capture_output=True,
+              )
+              rec = {
+                  "ecosystem": "Speech service (voice)", "tool": "mutmut 3.10.0", "min_efficacy": 60.0,
+                  "killed": 0, "lived": 0, "timed_out": 0, "not_covered": 0, "errored": 0, "survived": [],
+              }
+              combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+              if proc.returncode != 0 and "Filtered for specific mutants, but nothing matches" not in combined:
+                  sys.stderr.write(combined)
+                  raise SystemExit(f"mutmut exited with {proc.returncode}")
+              if proc.returncode == 0:
+                  subprocess.check_call(
+                      ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
+                       "mutmut", "export-cicd-stats"],
+                      cwd=v_dir,
+                  )
+                  st_path = os.path.join(v_dir, "mutants", "mutmut-cicd-stats.json")
+                  if os.path.isfile(st_path):
+                      ms = json.load(open(st_path, encoding="utf-8"))
+                      rec["killed"] = ms.get("killed", 0)
+                      rec["lived"] = ms.get("survived", 0)
+                      rec["timed_out"] = ms.get("timeout", 0)
+                      rec["not_covered"] = ms.get("no_tests", 0)
+                      rec["errored"] = ms.get("segfault", 0) + ms.get("suspicious", 0)
+                  for mp in sorted(glob.glob(os.path.join(v_dir, "mutants", "src", "duq_voice", "*.py.meta"))):
+                      md = json.load(open(mp, encoding="utf-8"))
+                      spans = md.get("source_span_by_key", {})
+                      src_rel = "voice/src/duq_voice/" + os.path.basename(mp).removesuffix(".meta")
+                      for k, code in md.get("exit_code_by_key", {}).items():
+                          if code == 0:
+                              ln = spans.get(k, [0])[0]
+                              rec["survived"].append({
+                                  "file": src_rel, "line": ln, "mutator": "mutmut", "detail": k,
+                              })
+              results.append(rec)
+
+          # Write summary and check gates
+          lines = ["## Diff Mutation Testing\n"]
+          failures = []
+          if not results:
+              lines.append("No mutatable production Go, Mini App, or speech service code changed against base.\n")
+          else:
+              lines.append("| Ecosystem | Tool | Killed | Timed Out | Survived | No Coverage | Errors | Efficacy |")
+              lines.append("|---|---|---:|---:|---:|---:|---:|---:|")
+              for r in results:
+                  tested = r["killed"] + r["lived"]
+                  eff = f"{(r['killed'] * 100.0 / tested):.1f}%" if tested > 0 else "n/a"
+                  lines.append(
+                      f"| {r['ecosystem']} | `{r['tool']}` | {r['killed']} | {r['timed_out']} | "
+                      f"{r['lived']} | {r['not_covered']} | {r['errored']} | {eff} |"
+                  )
+                  if r["errored"] > 0:
+                      failures.append(f"{r['ecosystem']}: {r['errored']} errored mutant(s)")
+                  if 2 <= tested < 4 and r["killed"] == 0:
+                      failures.append(f"{r['ecosystem']}: 0/{tested} mutants killed (assertion-free tests)")
+                  elif tested >= 4 and (r["killed"] * 100.0 / tested) < r["min_efficacy"]:
+                      failures.append(
+                          f"{r['ecosystem']}: efficacy {(r['killed'] * 100.0 / tested):.1f}% < {r['min_efficacy']:.1f}%"
+                      )
+              survived_all = [s for r in results for s in r["survived"]]
+              if survived_all:
+                  lines.append("\n### Surviving Mutants on Changed Code\n")
+                  lines.append("| Location | Mutator | Detail |")
+                  lines.append("|---|---|---|")
+                  for s in survived_all[:50]:
+                      det = str(s["detail"]).replace("|", "\\|").replace("\n", " ")
+                      lines.append(f"| `{s['file']}:{s['line']}` | `{s['mutator']}` | `{det}` |")
+
+          summary_text = "\n".join(lines) + "\n"
+          print(summary_text)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write(summary_text)
+          if failures:
+              for msg in failures:
+                  print(f"mutation-diff gate failed: {msg}", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   # Pipeline: tests pass without credentials
   # The tests, each package in one part; the part compose runs on the image of the commit.
   tests:
     needs: checked
-    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -463,7 +874,7 @@ jobs:
       group: analysis-${{ github.event_name == 'push' && 'master' || github.run_id }}
       cancel-in-progress: true
     needs: checked
-    if: "!cancelled() && github.event_name != 'workflow_dispatch' && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
+    if: "!cancelled() && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -643,7 +1054,7 @@ jobs:
   # runs and what the owner is told of are one commit. A push without a commit of a released type keeps the version.
   # The job takes the environment production, whose secrets the deployment uses and which admits master only.
   release:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target != 'mutation')) && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     environment: production
@@ -931,6 +1342,516 @@ jobs:
             ~/.cache/golangci-lint
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
+  mutation:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'mutation')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [go-1, go-2, go-3, go-4, go-5, go-6, go-7, go-8, go-9, web-1, web-2, web-3, web-4, voice-1, voice-2, voice-3]
+    steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Go
+        if: startsWith(matrix.part, 'go-')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compiled before
+        if: startsWith(matrix.part, 'go-') || startsWith(matrix.part, 'voice-')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/image
+          key: go-${{ startsWith(matrix.part, 'voice-') && 'image' || 'unit' }}-${{ github.sha }}
+          restore-keys: go-${{ startsWith(matrix.part, 'voice-') && 'image' || 'unit' }}-
+
+      - name: Verdict cache
+        if: "!startsWith(matrix.part, 'voice-')"
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mutation
+          key: mutation-verdicts-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: mutation-verdicts-${{ matrix.part }}-
+
+      - name: Mutate
+        env:
+          PART: ${{ matrix.part }}
+          UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
+        run: |
+          python3 - <<'PY'
+          import glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, time, urllib.request
+
+          t0 = time.monotonic()
+          part = os.environ["PART"]
+          temp = os.environ["RUNNER_TEMP"]
+          kind, idx_s = part.split("-", 1)
+          shard_idx = int(idx_s) - 1
+          cache_root = os.path.expanduser("~/.cache/mutation")
+          os.makedirs(cache_root, exist_ok=True)
+
+          rec = {
+              "part": part,
+              "ecosystem": {"go": "Go", "web": "Mini App (web)", "voice": "Speech service (voice)"}[kind],
+              "tool": {"go": "gremlins 0.10.2", "web": "stryker 10.2.0", "voice": "mutmut 3.10.0"}[kind],
+              "killed": 0, "lived": 0, "timed_out": 0, "not_covered": 0, "errored": 0,
+              "elapsed_seconds": 0.0, "survived": [],
+          }
+
+          if kind == "go":
+              tgz = os.path.join(temp, "gremlins.tgz")
+              urllib.request.urlretrieve(
+                  "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
+                  tgz,
+              )
+              digest = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
+              if digest != "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69":
+                  raise SystemExit(f"gremlins sha256 mismatch: {digest}")
+              with tarfile.open(tgz, "r:gz") as tf:
+                  tf.extract("gremlins", path=temp, filter="data")
+              grem = os.path.join(temp, "gremlins")
+              os.chmod(grem, 0o755)
+
+              root = os.getcwd()
+              all_dirs = [
+                  os.path.relpath(d.strip(), root)
+                  for d in subprocess.check_output(
+                      ["go", "list", "-f", "{{.Dir}}", "./cmd/...", "./internal/..."], text=True
+                  ).splitlines()
+                  if d.strip()
+              ]
+              tested_out = subprocess.check_output(
+                  ["go", "list", "-f", "{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}", "./cmd/...", "./internal/..."],
+                  text=True,
+              )
+              pkgs = []
+              for line in tested_out.splitlines():
+                  d = line.strip()
+                  if not d:
+                      continue
+                  rel = os.path.relpath(d, root)
+                  if rel.startswith("internal/gen/") or re.search(r"(^|/)[^/]+test$", rel):
+                      continue
+                  sz = sum(
+                      os.path.getsize(p)
+                      for p in glob.glob(os.path.join(d, "*.go"))
+                      if not p.endswith("_test.go") and os.path.basename(p) not in ("main.go", "outside.go")
+                  )
+                  if sz > 0:
+                      pkgs.append((sz, rel))
+              pkgs.sort(key=lambda x: (-x[0], x[1]))
+              bins = [[] for _ in range(9)]
+              loads = [0] * 9
+              for sz, rel in pkgs:
+                  b = min(range(9), key=lambda i: loads[i])
+                  bins[b].append(rel)
+                  loads[b] += sz
+
+              dirs = bins[shard_idx]
+              if dirs:
+                  chosen = set(dirs)
+                  ex = ["^internal/gen/", r"(^|/)[^/]+test/", r"^cmd/[^/]+/(main|outside)\.go$"]
+                  for d in all_dirs:
+                      if d not in chosen and any(d.startswith(p + "/") for p in chosen):
+                          ex.append(f"^{re.escape(d)}/")
+                  cdir = os.path.join(cache_root, "gremlins")
+                  mdir = os.path.join(cache_root, "testmap")
+                  os.makedirs(cdir, exist_ok=True)
+                  os.makedirs(mdir, exist_ok=True)
+                  go_json = os.path.join(temp, f"raw-{part}.json")
+                  cmd = [
+                      grem, "unleash", "--schemata", "--timeout-max", "3s", "--workers", "4",
+                      "--cache-dir", cdir, "--test-map-dir", mdir, "-o", go_json,
+                  ]
+                  for pat in ex:
+                      cmd += ["-E", pat]
+                  cmd += ["./" + d for d in dirs]
+                  proc = subprocess.run(cmd)
+                  if proc.returncode not in (0, 19):
+                      raise SystemExit(f"gremlins {part} exited with {proc.returncode}")
+                  if os.path.isfile(go_json):
+                      gd = json.load(open(go_json, encoding="utf-8"))
+                      rec["killed"] = gd.get("mutants_killed", 0)
+                      rec["lived"] = gd.get("mutants_lived", 0)
+                      rec["timed_out"] = gd.get("mutants_timed_out", 0) + gd.get("mutants_run_timed_out", 0)
+                      rec["not_covered"] = gd.get("mutants_not_covered", 0)
+                      rec["errored"] = gd.get("mutants_errored", 0)
+                      for f in gd.get("files", []):
+                          for m in f.get("mutations", []):
+                              if m.get("status") == "LIVED":
+                                  fn = f["file_name"]
+                                  if "/" not in fn and m.get("package"):
+                                      pkg_rel = m["package"].removeprefix("github.com/duq-ecosystem/duq/")
+                                      fn = f"{pkg_rel}/{os.path.basename(fn)}"
+                                  rec["survived"].append({
+                                      "file": fn, "line": m.get("line", 0),
+                                      "mutator": m.get("type", ""), "detail": m.get("function", ""),
+                                  })
+
+          elif kind == "web":
+              chunks = []
+              for root_dir, _, files in os.walk("web/src"):
+                  if root_dir.startswith("web/src/gen"):
+                      continue
+                  for fn in sorted(files):
+                      if not (fn.endswith(".ts") or fn.endswith(".tsx")):
+                          continue
+                      if fn.endswith(".test.ts") or fn.endswith(".test.tsx") or fn == "main.tsx":
+                          continue
+                      full = os.path.join(root_dir, fn)
+                      rel = os.path.relpath(full, "web")
+                      nlines = max(1, len(open(full, encoding="utf-8").read().splitlines()))
+                      for s in range(1, nlines + 1, 150):
+                          e = min(nlines, s + 149)
+                          chunks.append((e - s + 1, f"{rel}:{s}-{e}"))
+              chunks.sort(key=lambda x: (-x[0], x[1]))
+              wbins = [[] for _ in range(4)]
+              wloads = [0] * 4
+              for span, spec in chunks:
+                  b = min(range(4), key=lambda i: wloads[i])
+                  wbins[b].append(spec)
+                  wloads[b] += span
+              ranges = wbins[shard_idx]
+              if ranges:
+                  web_dir = os.path.join(temp, "web-mut")
+                  shutil.copytree(
+                      "web", web_dir,
+                      ignore=shutil.ignore_patterns("node_modules", "coverage", ".stryker-tmp"),
+                  )
+                  subprocess.check_call(["npm", "ci", "--ignore-scripts"], cwd=web_dir)
+                  subprocess.check_call([
+                      "npm", "install", "--no-save", "--ignore-scripts",
+                      "@stryker-mutator/core@10.2.0", "@stryker-mutator/vitest-runner@10.2.0", "happy-dom@21.0.4",
+                  ], cwd=web_dir)
+                  inc_dir = os.path.join(cache_root, "stryker")
+                  os.makedirs(inc_dir, exist_ok=True)
+                  with open(os.path.join(web_dir, "stryker.vitest.ts"), "w", encoding="utf-8") as vf:
+                      vf.write(
+                          "import { defineConfig, mergeConfig } from 'vitest/config';\n"
+                          "import base from './vite.config.ts';\n"
+                          "export default mergeConfig(base, defineConfig({\n"
+                          "  test: { environment: 'happy-dom', exclude: ['**/node_modules/**', '**/.stryker-tmp/**'] },\n"
+                          "}));\n"
+                      )
+                  with open(os.path.join(web_dir, "stryker.config.json"), "w", encoding="utf-8") as cf:
+                      json.dump({
+                          "testRunner": "vitest",
+                          "vitest": {"configFile": "stryker.vitest.ts", "pool": "threads"},
+                          "reporters": ["clear-text", "json"],
+                          "allowEmpty": True,
+                          "incremental": True,
+                          "incrementalFile": os.path.join(inc_dir, f"{part}.json"),
+                          "concurrency": 4,
+                          "timeoutMS": 1500,
+                          "ignoreStatic": True,
+                          "mutate": ranges,
+                          "mutator": {
+                              "excludedMutations": [
+                                  "StringLiteral", "ObjectLiteral", "ArrayDeclaration", "OptionalChaining",
+                                  "BlockStatement", "MethodExpression", "ArrowFunction", "ConditionalExpression",
+                              ],
+                          },
+                      }, cf)
+                  subprocess.check_call(["npx", "stryker", "run", "stryker.config.json"], cwd=web_dir)
+                  rep = os.path.join(web_dir, "reports", "mutation", "mutation.json")
+                  if os.path.isfile(rep):
+                      sd = json.load(open(rep, encoding="utf-8"))
+                      for fn, fobj in sd.get("files", {}).items():
+                          rel_fn = "web/" + fn.lstrip("./")
+                          for m in fobj.get("mutants", []):
+                              st = m.get("status", "")
+                              if st == "Killed":
+                                  rec["killed"] += 1
+                              elif st == "Survived":
+                                  rec["lived"] += 1
+                                  rec["survived"].append({
+                                      "file": rel_fn,
+                                      "line": m.get("location", {}).get("start", {}).get("line", 0),
+                                      "mutator": m.get("mutatorName", ""),
+                                      "detail": m.get("replacement", ""),
+                                  })
+                              elif st == "Timeout":
+                                  rec["timed_out"] += 1
+                              elif st == "NoCoverage":
+                                  rec["not_covered"] += 1
+                              elif st in ("RuntimeError", "CompileError"):
+                                  rec["errored"] += 1
+
+          elif kind == "voice":
+              vfiles = []
+              for root_dir, _, files in os.walk("voice/src/duq_voice"):
+                  if root_dir.startswith("voice/src/duq_voice/gen"):
+                      continue
+                  for fn in sorted(files):
+                      if not fn.endswith(".py") or fn in ("__init__.py", "__main__.py"):
+                          continue
+                      full = os.path.join(root_dir, fn)
+                      vfiles.append((os.path.getsize(full), os.path.relpath(full, "voice")))
+              vfiles.sort(key=lambda x: (-x[0], x[1]))
+              vbins = [[] for _ in range(3)]
+              vloads = [0] * 3
+              for sz, rel in vfiles:
+                  b = min(range(3), key=lambda i: vloads[i])
+                  vbins[b].append(rel)
+                  vloads[b] += sz
+              assigned = vbins[shard_idx]
+              if assigned:
+                  uv_cache = os.environ["UV_CACHE_DIR"]
+                  uv_py = os.environ["UV_PYTHON_INSTALL_DIR"]
+                  home_img = os.path.expanduser("~/image")
+                  os.makedirs(uv_cache, exist_ok=True)
+                  os.makedirs(uv_py, exist_ok=True)
+                  subprocess.run(["bash", "-c", f'cp -a "{home_img}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
+                  subprocess.run(["bash", "-c", f'cp -a "{home_img}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
+                  cid = subprocess.check_output([
+                      "docker", "create",
+                      "ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+                  ], text=True).strip()
+                  subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
+                  subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
+                  debs = glob.glob(os.path.join(home_img, "debs", "*.deb"))
+                  if debs:
+                      subprocess.check_call(["sudo", "dpkg", "-i", *debs])
+                  else:
+                      subprocess.check_call(["sudo", "apt-get", "update"])
+                      subprocess.check_call(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "libopus0"])
+
+                  v_dir = os.path.join(temp, "voice-mut")
+                  shutil.copytree("voice", v_dir, ignore=shutil.ignore_patterns(".venv", "mutants", "__pycache__"))
+                  subprocess.check_call(["/tmp/uv", "python", "install", "3.12"], cwd=v_dir)
+                  subprocess.check_call(["/tmp/uv", "sync", "--frozen", "--python", "3.12"], cwd=v_dir)
+                  only_block = "\n    ".join(assigned)
+                  with open(os.path.join(v_dir, "setup.cfg"), "w", encoding="utf-8") as sf:
+                      sf.write(
+                          "[mutmut]\n"
+                          "source_paths = src/duq_voice\n"
+                          f"only_mutate =\n    {only_block}\n"
+                          "do_not_mutate =\n    src/duq_voice/gen/*\n    src/duq_voice/__main__.py\n"
+                          "mutate_only_covered_lines = true\n"
+                          "process_isolation = forkserver\n"
+                          "timeout_multiplier = 2.0\n"
+                          "timeout_constant = 0.5\n"
+                          "disable_mutation_types =\n    string\n    argument\n    assignment\n"
+                      )
+                  subprocess.check_call(
+                      ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
+                       "mutmut", "run", "--max-children", "4"],
+                      cwd=v_dir,
+                  )
+                  subprocess.check_call(
+                      ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
+                       "mutmut", "export-cicd-stats"],
+                      cwd=v_dir,
+                  )
+                  st_path = os.path.join(v_dir, "mutants", "mutmut-cicd-stats.json")
+                  if os.path.isfile(st_path):
+                      ms = json.load(open(st_path, encoding="utf-8"))
+                      rec["killed"] = ms.get("killed", 0)
+                      rec["lived"] = ms.get("survived", 0)
+                      rec["timed_out"] = ms.get("timeout", 0)
+                      rec["not_covered"] = ms.get("no_tests", 0)
+                      rec["errored"] = ms.get("segfault", 0) + ms.get("suspicious", 0)
+                  for mp in sorted(glob.glob(os.path.join(v_dir, "mutants", "src", "duq_voice", "*.py.meta"))):
+                      md = json.load(open(mp, encoding="utf-8"))
+                      spans = md.get("source_span_by_key", {})
+                      src_rel = "voice/src/duq_voice/" + os.path.basename(mp).removesuffix(".meta")
+                      for k, code in md.get("exit_code_by_key", {}).items():
+                          if code == 0:
+                              ln = spans.get(k, [0])[0]
+                              rec["survived"].append({
+                                  "file": src_rel, "line": ln, "mutator": "mutmut", "detail": k,
+                              })
+
+          rec["elapsed_seconds"] = round(time.monotonic() - t0, 2)
+          with open(f"mutation-{part}.json", "w", encoding="utf-8") as out:
+              json.dump(rec, out, indent=2)
+          if rec["errored"] > 0:
+              raise SystemExit(f"{part}: {rec['errored']} errored mutant(s)")
+          PY
+
+      - name: Save verdict cache
+        if: success() && !startsWith(matrix.part, 'voice-')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mutation
+          key: mutation-verdicts-${{ matrix.part }}-${{ github.run_id }}
+
+      - name: Report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.part }}
+          path: mutation-${{ matrix.part }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
+  # Pipeline: Scheduled and manual full mutation sweeps save aggregated reports
+  mutation-report:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'mutation')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
+      - name: Aggregate
+        run: |
+          mkdir -p "$RUNNER_TEMP/shards"
+          remaining="go-1 go-2 go-3 go-4 go-5 go-6 go-7 go-8 go-9 web-1 web-2 web-3 web-4 voice-1 voice-2 voice-3"
+          while [ -n "${remaining// /}" ]; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
+            failed=$(jq -r '.jobs[] | select(.name != "mutation-report" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
+            if [ -n "$failed" ]; then
+              echo "mutation shard failed:" >&2
+              echo "$failed" >&2
+              exit 1
+            fi
+            artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
+            next=""
+            for part in $remaining; do
+              if grep -qx "mutation-$part" <<< "$artifacts" && gh run download "$GITHUB_RUN_ID" --name "mutation-$part" --dir "$RUNNER_TEMP/shards" 2>/dev/null; then
+                continue
+              fi
+              next="$next $part"
+            done
+            remaining=${next# }
+            [ -n "$remaining" ] && sleep 1
+          done
+          python3 - <<'PY'
+          import glob, json, os, sys
+
+          shards = [
+              json.load(open(p, encoding="utf-8"))
+              for p in sorted(glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "shards", "mutation-*.json")))
+          ]
+          by_eco = {}
+          for s in shards:
+              e = by_eco.setdefault(s["ecosystem"], {
+                  "tool": s["tool"], "killed": 0, "lived": 0, "timed_out": 0, "not_covered": 0, "errored": 0,
+              })
+              for k in ("killed", "lived", "timed_out", "not_covered", "errored"):
+                  e[k] += s.get(k, 0)
+
+          tot = {k: sum(e[k] for e in by_eco.values()) for k in ("killed", "lived", "timed_out", "not_covered", "errored")}
+          tot_tested = tot["killed"] + tot["lived"]
+          tot_eff = (tot["killed"] * 100.0 / tot_tested) if tot_tested > 0 else 100.0
+
+          survived = sorted(
+              (item for s in shards for item in s.get("survived", [])),
+              key=lambda x: (x["file"], x["line"], x["mutator"]),
+          )
+
+          full_report = {
+              "commit": os.environ.get("GITHUB_SHA", ""),
+              "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+              "overall": {**tot, "efficacy_percent": round(tot_eff, 2)},
+              "ecosystems": by_eco,
+              "shards": shards,
+              "survived": survived,
+          }
+          with open("mutation-full.json", "w", encoding="utf-8") as jf:
+              json.dump(full_report, jf, indent=2)
+
+          header = [
+              "# Full Repository Mutation Report\n",
+              f"- **Commit**: `{os.environ.get('GITHUB_SHA', '')}`",
+              f"- **Overall Assertion Efficacy**: **{tot_eff:.1f}%** ({tot['killed']} killed / {tot_tested} tested, {tot['timed_out']} timed out)\n",
+              "## By Ecosystem\n",
+              "| Ecosystem | Tool | Killed | Timed Out | Survived | No Coverage | Errors | Efficacy |",
+              "|---|---|---:|---:|---:|---:|---:|---:|",
+          ]
+          for eco in ("Go", "Mini App (web)", "Speech service (voice)"):
+              if eco not in by_eco:
+                  continue
+              e = by_eco[eco]
+              t = e["killed"] + e["lived"]
+              ef = f"{(e['killed'] * 100.0 / t):.1f}%" if t > 0 else "n/a"
+              header.append(
+                  f"| {eco} | `{e['tool']}` | {e['killed']} | {e['timed_out']} | "
+                  f"{e['lived']} | {e['not_covered']} | {e['errored']} | {ef} |"
+              )
+          header.append(
+              f"| **Total** | — | **{tot['killed']}** | **{tot['timed_out']}** | "
+              f"**{tot['lived']}** | **{tot['not_covered']}** | **{tot['errored']}** | **{tot_eff:.1f}%** |"
+          )
+
+          header.append("\n## Shards\n")
+          header.append("| Shard | Ecosystem | Killed | Survived | Timed Out | Elapsed (s) |")
+          header.append("|---|---|---:|---:|---:|---:|")
+          for s in sorted(shards, key=lambda x: x["part"]):
+              header.append(
+                  f"| `{s['part']}` | {s['ecosystem']} | {s['killed']} | {s['lived']} | "
+                  f"{s['timed_out']} | {s.get('elapsed_seconds', 0):.1f} |"
+              )
+
+          def fmt_survived(items):
+              out = ["\n## Surviving Mutants\n", "| Location | Mutator | Detail |", "|---|---|---|"]
+              for it in items:
+                  det = str(it["detail"]).replace("|", "\\|").replace("\n", " ")[:120]
+                  out.append(f"| `{it['file']}:{it['line']}` | `{it['mutator']}` | `{det}` |")
+              return out
+
+          with open("mutation-summary.md", "w", encoding="utf-8") as mf:
+              mf.write("\n".join(header + fmt_survived(survived)) + "\n")
+
+          step_lines = list(header)
+          if survived:
+              step_lines += fmt_survived(survived[:100])
+              if len(survived) > 100:
+                  step_lines.append(
+                      f"\n_Showing first 100 of {len(survived)} surviving mutants; full list saved in the `mutation-report` artifact._"
+                  )
+          step_md = "\n".join(step_lines) + "\n"
+          print(step_md)
+          sp = os.environ.get("GITHUB_STEP_SUMMARY")
+          if sp:
+              with open(sp, "a", encoding="utf-8") as sf:
+                  sf.write(step_md)
+
+          if tot["errored"] > 0:
+              print(f"mutation-report failed: {tot['errored']} errored mutant(s)", file=sys.stderr)
+              raise SystemExit(1)
+          if tot_eff < 65.0:
+              print(f"mutation-report failed: overall efficacy {tot_eff:.1f}% < 65.0%", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+
+      - name: Save mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: |
+            mutation-summary.md
+            mutation-full.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Two minutes
         if: always()
