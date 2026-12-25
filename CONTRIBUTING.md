@@ -13,7 +13,8 @@ A vulnerability is not reported in an issue: see `SECURITY.md`.
 
 ## What gets built
 
-The capabilities of Duq and their order are set by the project owner in `docs/capabilities.md`. To propose a new
+The capabilities of Duq are listed in `docs/capabilities.md`; readiness and dependencies are tracked on the project
+task board. To propose a new
 capability or a change to an existing one, open an issue first and describe what the user should observe. Do not open
 a pull request for a capability that is not on the map.
 
