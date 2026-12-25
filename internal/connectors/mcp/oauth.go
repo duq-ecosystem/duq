@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -33,6 +34,9 @@ func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connecto
 	failed, err := c.open(ctx, s, fetch, func(ctx context.Context, session *sdk.ClientSession) error {
 		return list(ctx, session, &out)
 	})
+	if failed.Occurred() && failed.Cause != nil && strings.Contains(failed.Cause.Error(), "no configured client registration methods are supported by the authorization server") {
+		failed.Cause = connectors.ErrNoSignIn
+	}
 	if refused, ok := errors.AsType[*oauth2.RetrieveError](failed.Cause); ok && refused.ErrorCode != "" {
 		failed.Cause = connectors.RefusalError{Code: refused.ErrorCode, Description: refused.ErrorDescription}
 	}
