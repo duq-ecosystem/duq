@@ -24,7 +24,7 @@ it.
 | Path | Contents | Read when |
 |---|---|---|
 | `docs/architecture.md` | Processes, connections, architecture rules `A-*`, open questions `Q-*` | Before any design or code decision |
-| `docs/capabilities.md` | Capability map with IDs, order, and status | To find a capability or its ID |
+| `docs/capabilities.md` | Capability map with IDs and status | To find a capability or its ID |
 | `docs/design-system.md` | Visual language, color tokens, typography, and spacing for the Mini App (`web/`) and `duq-hub` board | Changing client UI styling |
 | `docs/images/first-greeting-0.0.0.0.png` | The picture in `README.md`: the first message Duq sent, on version 0.0.0.0, a keepsake, never replaced | Changing what `README.md` shows |
 | `openspec/specs/<capability>/spec.md` | Current requirements of a capability; changed only by archiving a change | Before touching that capability |
