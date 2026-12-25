@@ -67,9 +67,12 @@ func (c *catalogue) shipped(ctx context.Context, name string) bool {
 	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool { return f.Name == name })
 }
 
-// checked reports whether the project checked the server at the address: the curated list has it.
-func (c *catalogue) checked(ctx context.Context, address string) bool {
-	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool { return f.URL == address })
+// checked reports whether the project checked the server of the connector: the curated list has its address, or its
+// package in that very version, since another version is a program nobody checked.
+func (c *catalogue) checked(ctx context.Context, conn connectors.Connector) bool {
+	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool {
+		return same(f.Connector, conn) && (conn.Package == nil || f.Package.Version == conn.Package.Version)
+	})
 }
 
 // search returns the servers of the registry whose name has the query, and any registry error warning.
@@ -95,7 +98,7 @@ func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Offe
 			Description: e.Description,
 			Package:     pkg,
 			NeedsKey:    len(asked(s.Headers)) > 0,
-			Checked:     c.checked(ctx, s.URL),
+			Checked:     c.checked(ctx, s),
 		})
 	}
 	return offers, warning
