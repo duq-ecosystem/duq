@@ -13,6 +13,7 @@ import (
 
 	"github.com/felixge/httpsnoop"
 
+	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/programs"
 )
@@ -24,10 +25,11 @@ const healthRoute = "GET " + programs.HealthPath
 const requestIDHeader = "X-Request-Id"
 
 // Core returns the routes of the core's HTTP listener, each request with its identifier: the health check of the
-// build revision and of the database ping pings, and the lookup of a node of known.
-func Core(log *slog.Logger, ping func(ctx context.Context) error, revision string, known nodes.Nodes) http.Handler {
+// build revision and of the database ping pings, the lookup of the nest service n, and the lookup of a node of known.
+func Core(log *slog.Logger, ping func(ctx context.Context) error, revision string, n nest.Nest, known nodes.Nodes) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(healthRoute, health(log, ping, revision))
+	mux.Handle("GET "+programs.NestPath, lookupNest(n))
 	mux.Handle("GET "+programs.NodePath("{name}"), lookup(known))
 	return withRequestID(log, mux)
 }
@@ -78,7 +80,7 @@ func withRequestID(log *slog.Logger, next http.Handler) http.Handler {
 }
 
 // writeJSON writes body, one of the bodies this adapter answers with, as JSON with the given status.
-func writeJSON[B healthBody | nodeInfo | errorBody](w http.ResponseWriter, status int, body B) {
+func writeJSON[B healthBody | nestInfo | nodeInfo | errorBody](w http.ResponseWriter, status int, body B) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(body) //nolint:errcheck,gosec // such a body always encodes, and withRequestID logs a failed write.

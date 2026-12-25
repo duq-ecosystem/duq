@@ -172,8 +172,8 @@ func installation(t *testing.T, image string) string {
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
 	env := exampleEnvWith(map[string]string{"COMPOSE_PROJECT_NAME": uniqueProject(t), "DUQ_IMAGE": image,
-		"DUQ_HTTP_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_ENGINE": withoutRuntime(t),
-		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_STORE_KEY": key, "DUQ_NODE_KEY": key})
+		"DUQ_HTTP_PORT": freePort(t), "DUQ_NEST_PORT": freePort(t), "DUQ_NODES_PORT": freePort(t), "DUQ_ENGINE": withoutRuntime(t),
+		"DUQ_ENGINE_URL": "http://127.0.0.1:1", "DUQ_STORE_KEY": key, "DUQ_NEST_KEY": key})
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600); err != nil {
 		t.Fatal(err)
 	}

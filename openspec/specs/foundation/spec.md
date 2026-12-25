@@ -545,7 +545,7 @@ the `host:port` of the service `engine`; for one without, `DUQ_ENGINE_TIMEOUT`, 
 - **WHEN** the core's function is called
 - **THEN** it returns 1 and standard error is one line that starts with `duq: DUQ_ENGINE: `
 
-#### Scenario: Pipeline: A node name outside the pattern stops the core
+#### Scenario: A node name outside the pattern stops the core
 - **GIVEN** a complete environment with `DUQ_NODE_NAME=My.Node`
 - **WHEN** the core's function is called
 - **THEN** it returns 1 and standard error is one line that starts with `duq: DUQ_NODE_NAME: `

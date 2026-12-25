@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/api"
+	"github.com/duq-ecosystem/duq/internal/nest/nesttest"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 )
 
@@ -30,7 +31,7 @@ func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var log bytes.Buffer
-			h := api.Core(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return c.ping }, "R", nodestest.New())
+			h := api.Core(slog.New(slog.NewJSONHandler(&log, nil)), func(context.Context) error { return c.ping }, "R", nesttest.New(), nodestest.New())
 			rec := httptest.NewRecorder()
 
 			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil))
@@ -51,7 +52,7 @@ func TestHealthAnswersTheRevisionAndWhetherTheDatabaseAnswers(t *testing.T) {
 // Pipeline: The handler of the core serves its two routes and no other.
 func TestTheCoreServesNoOtherPath(t *testing.T) {
 	t.Parallel()
-	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nodestest.New())
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nesttest.New(), nodestest.New())
 	rec := httptest.NewRecorder()
 
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/other", nil))
@@ -64,7 +65,7 @@ func TestTheCoreServesNoOtherPath(t *testing.T) {
 // Pipeline: The core has no route of a sign-in.
 func TestTheCoreHasNoRouteOfASignIn(t *testing.T) {
 	t.Parallel()
-	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nodestest.New())
+	h := api.Core(slog.New(slog.DiscardHandler), func(context.Context) error { return nil }, "R", nesttest.New(), nodestest.New())
 	for _, path := range []string{"/oauth/callback", "/oauth/client.json"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))

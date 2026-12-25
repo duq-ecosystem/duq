@@ -63,7 +63,7 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 	if env, err = installed(o.Dir); err != nil {
 		return err
 	}
-	for _, path := range []string{programs.HealthPath, peerHealthPath(env)} {
+	for _, path := range []string{programs.HealthPath, programs.NestPath} {
 		version, err := o.Machine.Version(ctx, env[keyHTTPPort], path)
 		if err != nil {
 			return err
@@ -73,14 +73,6 @@ func Deploy(ctx context.Context, o DeployOptions, hash string) error {
 		}
 	}
 	return nil
-}
-
-// replaceCore replaces the program at path with the duq of image.
-func peerHealthPath(env map[string]string) string {
-	if env["DUQ_NEST_PORT"] != "" || env[keyNodeName] == "" {
-		return programs.NestPath
-	}
-	return programs.NodePath(env[keyNodeName])
 }
 
 // replaceCore replaces the program at path with the duq of image. The installation takes the node of the same pulled

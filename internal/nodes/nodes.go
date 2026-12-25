@@ -89,7 +89,7 @@ func (k Key) Hash() string {
 var ErrDisconnected = &RemoteError{Cause: "node disconnected"}
 
 // ErrNotConnected is the error of a name with no connected node.
-var ErrNotConnected = errors.New("the program on the server that switches the engine is not connected")
+var ErrNotConnected = errors.New("the node is not connected")
 
 // RemoteError is the error a node answered with, or the end of its stream while a request waited.
 type RemoteError struct{ Cause string }
@@ -100,9 +100,6 @@ func (e *RemoteError) Error() string { return e.Cause }
 type Nodes interface {
 	// Version asks the node name for the version it runs, under the request identifier requestID.
 	Version(ctx context.Context, name Name, requestID string) (string, error)
-	// SwitchEngine asks the node name to switch the engine of its installation to engine under the request identifier
-	// requestID; it returns nil when the node switched.
-	SwitchEngine(ctx context.Context, name Name, requestID, engine string) error
 }
 
 // Record holds the persisted metadata and audio capabilities of a paired node.
@@ -153,7 +150,6 @@ type Status struct {
 	Title      string
 	Connected  bool
 	Voice      bool
-	Local      bool
 	Version    string
 	Upgradable bool
 }

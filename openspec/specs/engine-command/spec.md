@@ -46,7 +46,7 @@ data as `ch:<identifier>` and SHALL treat the press as it treats a press on an a
 The core SHALL read the name of the node it asks to switch from `DUQ_NODE_NAME` and SHALL NOT start without it. The
 stack SHALL give the core the `DUQ_NODE_NAME` of `.env`.
 
-#### Scenario: Pipeline: The core does not start without the node's name
+#### Scenario: The core does not start without the node's name
 - **WHEN** the core starts with no `DUQ_NODE_NAME` in its environment
 - **THEN** it exits with a non-zero status and names `DUQ_NODE_NAME`
 

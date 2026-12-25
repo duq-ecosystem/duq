@@ -18,7 +18,6 @@ import (
 type nodeInviteEnv struct {
 	ClientOrigin environment.Origin `env:"DUQ_CLIENT_ORIGIN,required,notEmpty"`
 	NodesPort    string             `env:"DUQ_NODES_PORT"`
-	NodeName     nodes.Name         `env:"DUQ_NODE_NAME,required,notEmpty"`
 }
 
 // nodeCommand declares the flags --name, --title, --tls-pin, --invite, and --remove of the command node.
@@ -53,7 +52,6 @@ func (p program) inviteNode(ctx context.Context, name, title string) error {
 				_, pin, err := tunneltls.EnsureCert(ctx, db.secrets)
 				return pin, err
 			},
-			LocalNode:    envCfg.NodeName,
 			Revision:     p.revision,
 			Arch:         runtime.GOARCH,
 			ClientOrigin: string(envCfg.ClientOrigin),

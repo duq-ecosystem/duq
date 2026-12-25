@@ -6,9 +6,10 @@ Rules are numbered; cite the ID.
 
 | ID | Process | Runs where | Responsibility |
 |---|---|---|---|
-| P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, and Duq's own keys, sealed in P-2 |
+| P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, the nest loopback gRPC listener, and Duq's own keys, sealed in P-2 |
 | P-2 | Postgres | server, compose | The only store of state |
-| P-4 | `duq-node` | any machine; a host service, not a container | Acts on the machine it runs on and drives native Linux device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`) |
+| P-4 | `duq-node` | client devices; a host service, not a container | Acts on paired devices (laptop, phone, speaker) and drives native Linux device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`) |
+| P-8 | `duq nest` | server; a host service, not a container | Server-side host daemon ("hands" on the machine Duq is deployed on): executes host operations such as `SwitchEngine` (`duq switch`) over loopback gRPC (`DUQ_NEST_ADDR`) |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child on the `runtime` network, apart from every other process |
 | P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, on the `packages` network, apart from every other process |
 | P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (Silero VAD, Smart Turn v3.2, GigaAM v4 ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |
@@ -188,9 +189,9 @@ flowchart TB
     `internal/toolschema` reach nothing of the machine: none imports `net`, `net/http`, `os`,
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
   - `internal/gen` and gRPC/ConnectRPC are imported only by the adapters of a gRPC or ConnectRPC service
-    (`internal/engine/remote`, `internal/nodes/link`, `internal/connectors/packages`, `internal/speech/remote`,
-    `internal/voice/brain`, `internal/client`), by the node's packages (`internal/node`, `internal/node/voice`) and by
-    the composition roots.
+    (`internal/engine/remote`, `internal/nest/link`, `internal/nodes/link`, `internal/connectors/packages`,
+    `internal/speech/remote`, `internal/voice/brain`, `internal/client`), by the nest and node daemons
+    (`internal/nest/daemon`, `internal/node`, `internal/node/voice`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Outside tests, no file but a program's `outside.go` and the node's notification of readiness to systemd's socket

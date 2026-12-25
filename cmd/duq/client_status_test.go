@@ -123,6 +123,7 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 		channels:     []string{"telegram", "node"},
 		voiceEnabled: true,
 		voiceHealth:  func(context.Context) bool { return healthy },
+		nestStatus:   func() (bool, string) { return true, "0.5.0.2" },
 		nodesStore: stubNodesStore{records: []nodes.Record{
 			{Name: mustName("server"), Version: "0.5.0.2"},
 			{Name: mustName("kitchen"), AudioIn: true, AudioOut: true, Version: "0.5.0.1"},
@@ -137,8 +138,8 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
-	if !st.VoiceHealthy {
-		t.Fatal("VoiceHealthy = false, want true")
+	if !st.VoiceHealthy || !st.Nest.Connected || st.Nest.Version != "0.5.0.2" {
+		t.Fatalf("VoiceHealthy/Nest = (%t, %+v), want healthy & connected", st.VoiceHealthy, st.Nest)
 	}
 	wantChannels := []string{"telegram", "Ноутбук", "kitchen"}
 	if len(st.Channels) != len(wantChannels) {

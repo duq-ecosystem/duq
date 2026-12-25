@@ -134,9 +134,9 @@ type running struct {
 	stop context.CancelFunc
 }
 
-// start runs the node alpha with key, switched as its installation and ready as its readiness, connected to c, and
+// start runs the node alpha with key and ready as its readiness, connected to c, and
 // stops it when the test ends.
-func start(t *testing.T, c *core, key string, switched func(ctx context.Context, engine string) error, ready *readiness) *running {
+func start(t *testing.T, c *core, key string, ready *readiness) *running {
 	t.Helper()
 	parsed, err := nodes.ParseKey(key)
 	if err != nil {
@@ -152,7 +152,7 @@ func start(t *testing.T, c *core, key string, switched func(ctx context.Context,
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1), stop: stop}
 	alpha := node.Node{
 		Name: nodestest.Name(t, "alpha"), Revision: "R", Log: slog.New(slog.NewJSONHandler(r.out, nil)),
-		SwitchEngine: switched, TellReady: ready.Ready,
+		TellReady: ready.Ready,
 	}
 	go func() { r.ended <- node.Run(ctx, conn, alpha, parsed) }()
 	t.Cleanup(func() {
@@ -198,7 +198,7 @@ func TestAnInformationRequestIsAnsweredByTheNodeOfTheName(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
 	l := c.link(t)
-	n := start(t, c, alphaKey, nil, &readiness{})
+	n := start(t, c, alphaKey, &readiness{})
 	n.accepted(t)
 	if version, err := l.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); err != nil || version != "R" {
 		t.Errorf("Version(%q, %q) = %q, %v; want %q, nil", "alpha", "0123", version, err, "R")
@@ -213,7 +213,7 @@ func TestPipelineAnAcceptedTunnelIsToldToTheNode(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
 	c.link(t)
-	n := start(t, c, alphaKey, nil, &readiness{})
+	n := start(t, c, alphaKey, &readiness{})
 	n.accepted(t)
 	if sent := n.ready.sent.Load(); sent != 1 {
 		t.Errorf("the node sent its readiness %d times; want once", sent)
@@ -227,7 +227,7 @@ func TestAnAcceptedNodeSendsItsReadinessOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newIdleCore()
 		tunnels := c.tunnels(t, nil)
-		n := start(t, c, alphaKey, nil, &readiness{})
+		n := start(t, c, alphaKey, &readiness{})
 		for range 2 {
 			ch := <-tunnels
 			if _, err := nodev1.NewNodeServiceClient(ch).Accepted(t.Context(), &nodev1.AcceptedRequest{}); err != nil {
@@ -252,7 +252,7 @@ func TestTheNodeConnectsWhenTheCoreAppears(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c := newIdleCore()
-		n := start(t, c, alphaKey, nil, &readiness{})
+		n := start(t, c, alphaKey, &readiness{})
 		c.link(t)
 		n.accepted(t)
 		c.end()
@@ -264,114 +264,11 @@ func TestTheNodeConnectsWhenTheCoreAppears(t *testing.T) {
 	})
 }
 
-// Pipeline: A switch request is answered by the connected node.
-func TestTheNodeSwitchesTheEngineItIsAskedFor(t *testing.T) {
-	t.Parallel()
-	c := newIdleCore()
-	l := c.link(t)
-	switched := make(chan string, 1)
-	n := start(t, c, alphaKey, func(_ context.Context, engine string) error {
-		switched <- engine
-		return nil
-	}, &readiness{})
-	n.accepted(t)
-	if err := l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two"); err != nil {
-		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want nil", "alpha", "0123", "two", err)
-	}
-	if line := n.line(t); line["msg"] != "engine switch request" || line["request_id"] != "0123" || line["engine"] != "two" {
-		t.Errorf("the node logged %v; want msg engine switch request, request_id 0123 and engine two", line)
-	}
-	if engine := <-switched; engine != "two" {
-		t.Errorf("the node switched to %q; want %q", engine, "two")
-	}
-}
-
-// Pipeline: A failure of the node's handler is a remote error with its text.
-// Pipeline: A switch that fails on the node returns its text.
-// Pipeline: A switch that fails is logged by the node.
-func TestASwitchThatFailsOnTheNodeIsARemoteErrorWithItsText(t *testing.T) {
-	t.Parallel()
-	c := newIdleCore()
-	l := c.link(t)
-	n := start(t, c, alphaKey, func(context.Context, string) error { return errors.New("boom") }, &readiness{})
-	n.accepted(t)
-	var remote *nodes.RemoteError
-	if err := l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two"); !errors.As(err, &remote) || remote.Cause != "boom" {
-		t.Errorf("SwitchEngine(%q, %q, %q) = %v; want a *nodes.RemoteError with the cause %q", "alpha", "0123", "two", err, "boom")
-	}
-	n.line(t)
-	if line := n.line(t); line["msg"] != "engine not switched" || line["request_id"] != "0123" || line["engine"] != "two" || line["error"] != "boom" {
-		t.Errorf("the node logged %v; want msg engine not switched, request_id 0123, engine two and error boom", line)
-	}
-}
-
-// TestPipelineASwitchGoesOnWhenItsTunnelEnds asks over a tunnel the test is handed, where the link would wait for the
-// node's answer, and ends the core under the switch, as the switch itself does.
-func TestPipelineASwitchGoesOnWhenItsTunnelEnds(t *testing.T) {
-	t.Parallel()
-	c := newIdleCore()
-	tunnels := c.tunnels(t, nil)
-	started, finish := make(chan context.Context), make(chan struct{})
-	n := start(t, c, alphaKey, func(ctx context.Context, _ string) error {
-		started <- ctx
-		<-finish
-		return context.Cause(ctx)
-	}, &readiness{})
-	ch := <-tunnels
-	asked := make(chan error, 1)
-	go func() {
-		_, err := nodev1.NewNodeServiceClient(ch).SwitchEngine(t.Context(), &nodev1.SwitchEngineRequest{RequestId: "0123", Engine: "two"})
-		asked <- err
-	}()
-	switching := <-started
-	if line := n.line(t); line["msg"] != "engine switch request" {
-		t.Fatalf("the node logged %v; want msg engine switch request", line)
-	}
-	c.end()
-	if err := <-asked; err == nil {
-		t.Error("SwitchEngine of a core that ended = nil; want an error")
-	}
-	if line := n.line(t); line["msg"] != "disconnected" {
-		t.Fatalf("the node logged %v; want msg disconnected", line)
-	}
-	if err := context.Cause(switching); err != nil {
-		t.Errorf("the context of the switch ended with %v when its tunnel ended; want it to live as the node does", err)
-	}
-	close(finish)
-	if line := n.line(t); line["msg"] != "engine switched" || line["request_id"] != "0123" || line["engine"] != "two" {
-		t.Errorf("the node logged %v; want msg engine switched, request_id 0123 and engine two", line)
-	}
-}
-
-func TestPipelineANodeThatStopsEndsItsSwitch(t *testing.T) {
-	t.Parallel()
-	c := newIdleCore()
-	l := c.link(t)
-	started, ended := make(chan struct{}), make(chan error, 1)
-	n := start(t, c, alphaKey, func(ctx context.Context, _ string) error {
-		close(started)
-		<-ctx.Done()
-		ended <- ctx.Err()
-		return ctx.Err()
-	}, &readiness{})
-	n.accepted(t)
-	asked := make(chan error, 1)
-	go func() { asked <- l.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two") }()
-	<-started
-	n.stop()
-	if err := <-ended; !errors.Is(err, context.Canceled) {
-		t.Errorf("the context of the switch ended with %v when the node stopped; want %v", err, context.Canceled)
-	}
-	if err := <-asked; err == nil {
-		t.Error("SwitchEngine of a node that stopped = nil; want an error")
-	}
-}
-
 func TestTheNodeStopsWhenTheCoreRefusesItsKey(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
 	c.link(t)
-	n := start(t, c, strings.Repeat("0", nodes.KeyDigits), nil, &readiness{})
+	n := start(t, c, strings.Repeat("0", nodes.KeyDigits), &readiness{})
 	if err := <-n.ended; !errors.Is(err, node.ErrRefused) {
 		t.Errorf("Run = %v; want %v", err, node.ErrRefused)
 	}
@@ -383,7 +280,7 @@ func TestTheNodeStopsWhenItsReadinessFails(t *testing.T) {
 	t.Parallel()
 	c := newIdleCore()
 	c.link(t)
-	n := start(t, c, alphaKey, nil, &readiness{failure: errors.New("no socket")})
+	n := start(t, c, alphaKey, &readiness{failure: errors.New("no socket")})
 	if err := <-n.ended; err == nil || err.Error() != "readiness notification: no socket" {
 		t.Errorf("Run = %v; want the error %q", err, "readiness notification: no socket")
 	}
@@ -406,7 +303,7 @@ func TestTheNodePausesBeforeItOpensItsTunnelAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newIdleCore()
 		c.tunnels(t, status.Error(codes.Internal, "the store failed"))
-		start(t, c, alphaKey, nil, &readiness{})
+		start(t, c, alphaKey, &readiness{})
 		cfg := backoff.DefaultConfig
 		ceiling := time.Duration(float64(cfg.MaxDelay) * (1 + cfg.Jitter))
 		floor := time.Duration(float64(cfg.MaxDelay) * (1 - cfg.Jitter))

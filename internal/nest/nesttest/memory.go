@@ -1,0 +1,91 @@
+// Package nesttest holds the contract of the port nest and its in-memory double.
+package nesttest
+
+import (
+	"context"
+	"sync"
+
+	"github.com/duq-ecosystem/duq/internal/nest"
+)
+
+// Peer is the nest in memory behind Connect.
+type Peer struct {
+	Version string
+	Cause   string
+}
+
+// Memory is an in-memory implementation of nest.Nest for tests.
+type Memory struct {
+	mu        sync.Mutex
+	connected bool
+	peer      Peer
+	asked     []string
+	switched  [][2]string
+}
+
+// New returns an empty, disconnected Memory nest.
+func New() *Memory { return &Memory{} }
+
+// Connect attaches peer to m.
+func (m *Memory) Connect(peer Peer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.connected = true
+	m.peer = peer
+}
+
+// Disconnect detaches the peer from m.
+func (m *Memory) Disconnect() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.connected = false
+	m.peer = Peer{}
+}
+
+// Version returns the connected peer's Version or error.
+func (m *Memory) Version(ctx context.Context, requestID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if !m.connected {
+		return "", nest.ErrNotConnected
+	}
+	m.asked = append(m.asked, requestID)
+	if m.peer.Cause != "" {
+		return "", &nest.RemoteError{Cause: m.peer.Cause}
+	}
+	return m.peer.Version, nil
+}
+
+// SwitchEngine records a switch request on m.
+func (m *Memory) SwitchEngine(ctx context.Context, requestID, engine string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !m.connected {
+		return nest.ErrNotConnected
+	}
+	m.switched = append(m.switched, [2]string{requestID, engine})
+	if m.peer.Cause != "" {
+		return &nest.RemoteError{Cause: m.peer.Cause}
+	}
+	return nil
+}
+
+// Asked returns the request IDs passed to Version.
+func (m *Memory) Asked() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.asked...)
+}
+
+// Switched returns the [requestID, engine] pairs passed to SwitchEngine.
+func (m *Memory) Switched() [][2]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([][2]string(nil), m.switched...)
+}

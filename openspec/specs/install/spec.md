@@ -936,7 +936,7 @@ error naming the path.
 - **WHEN** the installer runs with the home directory `/home/ann`
 - **THEN** the machine was asked to run `sh -c <the adapter's installer>` with `HOME=/home/ann` in `env`, once
 
-#### Scenario: Pipeline: The node's program is taken out of the image
+#### Scenario: The node's program is taken out of the image
 - **GIVEN** a machine and a stack in memory, and a `.env` whose `DUQ_IMAGE` is `registry.example/duq:1`
 - **WHEN** the installer reaches the step `Node` in the install directory `/opt/duq`
 - **THEN** the machine was asked to copy `duq-node` of `registry.example/duq:1` to `/opt/duq/duq-node`, before it was

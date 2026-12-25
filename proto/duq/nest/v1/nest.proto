@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package duq.nest.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1";
+
+// NestService is what the core asks of the server's own nest daemon over a reverse tunnel.
+service NestService {
+  // Accepted tells the nest daemon that the core accepted its tunnel.
+  rpc Accepted(AcceptedRequest) returns (AcceptedResponse);
+  // Info asks the nest daemon for its build revision.
+  rpc Info(InfoRequest) returns (InfoResponse);
+  // SwitchEngine asks the nest daemon to switch the engine of the server installation.
+  rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+}
+
+message AcceptedRequest {}
+message AcceptedResponse {}
+
+message InfoRequest {
+  string request_id = 1;
+}
+
+message InfoResponse {
+  string version = 1;
+}
+
+message SwitchEngineRequest {
+  string request_id = 1;
+  string engine = 2;
+}
+
+message SwitchEngineResponse {}

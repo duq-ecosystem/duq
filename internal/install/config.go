@@ -18,17 +18,17 @@ const (
 	keyImage    = "DUQ_IMAGE"
 	keyPassword = "DUQ_POSTGRES_PASSWORD" //nolint:gosec // G101: the name of a variable, not a credential.
 	keyStoreKey = "DUQ_STORE_KEY"
-	keyNodeKey  = "DUQ_NODE_KEY"
-	keyNodeName = "DUQ_NODE_NAME"
+	keyNestKey  = "DUQ_NEST_KEY"
 	keyHTTPPort = "DUQ_HTTP_PORT"
-	// keyNodesPort names the core's node port on the server, and keyNodeCoreAddr the address the server's node dials,
-	// which the installer derives from it.
-	keyNodesPort    = "DUQ_NODES_PORT"
-	keyNodeCoreAddr = "DUQ_NODE_CORE_ADDR"
-	keyNodeTLSPin   = "DUQ_NODE_TLS_PIN"
-	keyEngine       = "DUQ_ENGINE"
-	keyURL          = "DUQ_ENGINE_URL"
-	keyRuntime      = "DUQ_ENGINE_RUNTIME"
+	// keyNestPort names the core's nest port on the server, and keyNestAddr the address the server's nest daemon
+	// dials, which the installer derives from it.
+	keyNestPort   = "DUQ_NEST_PORT"
+	keyNestAddr   = "DUQ_NEST_ADDR"
+	keyNodesPort  = "DUQ_NODES_PORT"
+	keyNodeTLSPin = "DUQ_NODE_TLS_PIN"
+	keyEngine     = "DUQ_ENGINE"
+	keyURL        = "DUQ_ENGINE_URL"
+	keyRuntime    = "DUQ_ENGINE_RUNTIME"
 	// keyProfiles names the Compose profiles of the stack, which the chosen engine decides.
 	keyProfiles = "COMPOSE_PROFILES"
 	// keyDefaultChannel names the channel the owner is paired and greeted in.
@@ -84,13 +84,13 @@ func (c configuration) value(key string) string {
 }
 
 // variables returns every variable of .env with its value on the engine of adapter. The variables the installer
-// derives are never kept: COMPOSE_PROFILES follows the placement of the engine, DUQ_NODE_CORE_ADDR is DUQ_NODES_PORT
+// derives are never kept: COMPOSE_PROFILES follows the placement of the engine, DUQ_NEST_ADDR is DUQ_NEST_PORT
 // of the loopback interface, DUQ_ENGINE_RUNTIME for an engine without one is that of .env.example, and DUQ_ENGINE_URL
 // is the engine's own when the installation has none.
 func (c configuration) variables(adapter engineadapter.Adapter) map[string]string {
 	vars := maps.Clone(c.example)
 	maps.Copy(vars, c.values)
-	vars[keyNodeCoreAddr] = loopback + ":" + vars[keyNodesPort]
+	vars[keyNestAddr] = loopback + ":" + vars[keyNestPort]
 	var profiles []string
 	if adapter.Runtime {
 		profiles = append(profiles, runtimeProfile)

@@ -219,11 +219,11 @@ func TestACallTheNodeDoesNotServeIsTheNodesAnswerNotADisconnect(t *testing.T) {
 	n := newNode("R")
 	c.open(t, "alpha", alphaKey, n)
 	<-n.accepted
-	err := c.link.SwitchEngine(t.Context(), nodestest.Name(t, "alpha"), "0123", "two")
+	err := c.link.Upgrade(t.Context(), nodestest.Name(t, "alpha"), "0123")
 	var remote *nodes.RemoteError
 	if !errors.As(err, &remote) || !strings.Contains(remote.Cause, "not implemented") || remote.Cause == "node disconnected" {
-		t.Errorf("SwitchEngine(%q, %q, %q) of a node that does not serve it = %v; want a *nodes.RemoteError whose text "+
-			"holds %q", "alpha", "0123", "two", err, "not implemented")
+		t.Errorf("Upgrade(%q, %q) of a node that does not serve it = %v; want a *nodes.RemoteError whose text "+
+			"holds %q", "alpha", "0123", err, "not implemented")
 	}
 	if version, err := c.link.Version(t.Context(), nodestest.Name(t, "alpha"), "0123"); err != nil || version != "R" {
 		t.Errorf("Version(%q, %q) after it = %q, %v; want %q, nil", "alpha", "0123", version, err, "R")

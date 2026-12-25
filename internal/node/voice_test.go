@@ -279,10 +279,9 @@ func TestVoiceCapabilitiesWakePrerollAndControls(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:         alpha,
-			Revision:     "R-voice",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
+			Name:     alpha,
+			Revision: "R-voice",
+			Log:      slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error {
 				readyOnce.Do(func() { close(readyCh) })
 				return nil
@@ -440,11 +439,10 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	})
 
 	err = node.Run(t.Context(), p1Conn, node.Node{
-		Name:         alpha,
-		Revision:     "R-err",
-		Log:          slog.New(slog.DiscardHandler),
-		SwitchEngine: func(context.Context, string) error { return nil },
-		TellReady:    func(context.Context) error { return nil },
+		Name:      alpha,
+		Revision:  "R-err",
+		Log:       slog.New(slog.DiscardHandler),
+		TellReady: func(context.Context) error { return nil },
 		Voice: &node.Voice{
 			Recorder: &errRecorder{err: errors.New("mic failed")},
 			Player:   newFakePlayer(),
@@ -492,12 +490,11 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	nvDone := make(chan error, 1)
 	go func() {
 		nvDone <- node.Run(nvCtx, nvConn, node.Node{
-			Name:         alpha,
-			Revision:     "R-nv",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
-			Voice:        &node.Voice{Recorder: newFakeRecorder(), Player: newFakePlayer(), Codec: fakeCodec{}},
+			Name:      alpha,
+			Revision:  "R-nv",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
+			Voice:     &node.Voice{Recorder: newFakeRecorder(), Player: newFakePlayer(), Codec: fakeCodec{}},
 		}, key)
 	}()
 	nvCancel()
@@ -557,11 +554,10 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	recErr := &errRecorder{err: errors.New("mic open fail"), tried: make(chan struct{})}
 	go func() {
 		capDone <- node.Run(capCtx, capConn, node.Node{
-			Name:         alpha,
-			Revision:     "R-caperr",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
+			Name:      alpha,
+			Revision:  "R-caperr",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
 			Voice: &node.Voice{
 				Recorder: recErr,
 				Player:   newFakePlayer(),
@@ -581,11 +577,10 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	encDone := make(chan error, 1)
 	go func() {
 		encDone <- node.Run(encCtx, capConn, node.Node{
-			Name:         alpha,
-			Revision:     "R-encerr",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
+			Name:      alpha,
+			Revision:  "R-encerr",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
 			Voice: &node.Voice{
 				Recorder: encRec,
 				Player:   newFakePlayer(),
@@ -606,11 +601,10 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	decDone := make(chan error, 1)
 	go func() {
 		decDone <- node.Run(decCtx, capConn, node.Node{
-			Name:         alpha,
-			Revision:     "R-decerr",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
+			Name:      alpha,
+			Revision:  "R-decerr",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
 			Voice: &node.Voice{
 				Recorder: newFakeRecorder(),
 				Player:   newFakePlayer(),
@@ -735,11 +729,10 @@ func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 	defer cancel()
 	go func() {
 		if err := node.Run(ctx, conn, node.Node{
-			Name:         alpha,
-			Title:        "ПК в гостиной",
-			Revision:     "R-cap",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
+			Name:     alpha,
+			Title:    "ПК в гостиной",
+			Revision: "R-cap",
+			Log:      slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error {
 				once.Do(func() { close(ready) })
 				return nil
@@ -834,11 +827,10 @@ func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:         alpha,
-			Revision:     "R-nowake",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
+			Name:      alpha,
+			Revision:  "R-nowake",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
 			Voice: &node.Voice{
 				Recorder: rec,
 				Player:   player,
@@ -929,11 +921,10 @@ func TestPipelineControlStopMicClosesActiveWindow(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:         alpha,
-			Revision:     "R-stopmic",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
+			Name:      alpha,
+			Revision:  "R-stopmic",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
 			Voice: &node.Voice{
 				Recorder: rec,
 				Player:   player,
@@ -1032,11 +1023,10 @@ func TestVoiceReconnectAfterBargeInResetsEpoch(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:         alpha,
-			Revision:     "R-reconn",
-			Log:          slog.New(slog.DiscardHandler),
-			SwitchEngine: func(context.Context, string) error { return nil },
-			TellReady:    func(context.Context) error { return nil },
+			Name:      alpha,
+			Revision:  "R-reconn",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
 			Voice: &node.Voice{
 				Recorder: rec,
 				Player:   player,

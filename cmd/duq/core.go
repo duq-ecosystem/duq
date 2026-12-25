@@ -39,7 +39,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
-	nodes "github.com/duq-ecosystem/duq/internal/nodes"
+	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	"github.com/duq-ecosystem/duq/internal/provision"
@@ -82,9 +82,9 @@ type RuntimePlace struct {
 
 type config struct {
 	HealthcheckConfig
+	NestAddr         string                  `env:"DUQ_NEST_ADDR,required,notEmpty"`
 	NodesAddr        string                  `env:"DUQ_NODES_ADDR,required,notEmpty"`
 	NodesPort        string                  `env:"DUQ_NODES_PORT"`
-	NodeName         nodes.Name              `env:"DUQ_NODE_NAME,required,notEmpty"`
 	EngineDownAfter  environment.Seconds     `env:"DUQ_ENGINE_DOWN_AFTER,required,notEmpty"`
 	ContextKeepTurns environment.NonNegative `env:"DUQ_CONTEXT_KEEP_TURNS,required,notEmpty"`
 	ToolsSearch      environment.Positive    `env:"DUQ_TOOLS_SEARCH_LIMIT,required,notEmpty"`
@@ -337,7 +337,8 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	}
 	work, end := context.WithCancelCause(ctx)
 	s := &server{
-		log: log,
+		log:  log,
+		nest: nestlink.New(db.secrets, log),
 		nodes: link.New(db.secrets, log,
 			link.WithStore(db.nodes),
 			link.WithVoiceClient(cfg.voiceClient),
@@ -345,6 +346,8 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		signIns: manager.NewSignIns(work),
 		end:     end,
 	}
+	s.nestGRPC = grpc.NewServer(grpc.StreamInterceptor(s.nest.Authenticate))
+	s.nestGRPC.RegisterService(s.nest.Service())
 	s.link = grpc.NewServer(
 		grpc.Creds(tunneltls.ServerCredentials(tlsCert)),
 		grpc.StreamInterceptor(s.nodes.Authenticate),
@@ -353,7 +356,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	nodev1.RegisterNodeVoiceServiceServer(s.link, s.nodes)
 	nodev1.RegisterNodeUpdateServiceServer(s.link, s.nodes)
 	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
-		Handler:     api.Core(log, db.ping, p.revision, s.nodes),
+		Handler:     api.Core(log, db.ping, p.revision, s.nest, s.nodes),
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
@@ -433,6 +436,9 @@ func closeServeResources(err error, voiceConn *grpc.ClientConn, engines map[mode
 
 func (s *server) shutdown(work context.Context, err error) error {
 	s.end(err)
+	if s.nestGRPC != nil {
+		s.nestGRPC.Stop()
+	}
 	s.link.Stop()
 	shut := s.http.Shutdown(context.WithoutCancel(work))
 	var clientShut error
@@ -516,7 +522,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	}
 	allTools := extraTools{Source: provider, extra: extra}
 	engines := enginecommand.NewEngines(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
-		return s.nodes.SwitchEngine(ctx, cfg.NodeName, requestID, engine)
+		return s.nest.SwitchEngine(ctx, requestID, engine)
 	})
 	engineCommand := enginecommand.New(engines)
 	if err := s.buildClient(ctx, cfg, db, open, revision, engines, channels, nodesMgr); err != nil {
@@ -591,12 +597,12 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 	status := clientStatus{
 		version:      version.Display(),
 		revision:     revision,
-		localNode:    cfg.NodeName,
 		engines:      engines,
 		table:        table,
 		channels:     channelNames(channels),
 		voiceEnabled: cfg.VoiceAddr != "",
 		voiceHealth:  voiceHealthChecker(cfg.voiceConn),
+		nestStatus:   s.nest.Status,
 		nodesStore:   db.nodes,
 		connected:    s.nodes.Connected,
 		records:      db.records,
@@ -660,6 +666,8 @@ type server struct {
 	log *slog.Logger
 	// nodes serves the streams of the nodes and asks the nodes through them, on the server link; http is the server of
 	// the health check and of the lookup of a node. Both are built without serving, and run has them serve.
+	nest          *nestlink.Link
+	nestGRPC      *grpc.Server
 	nodes         *link.Link
 	link          *grpc.Server
 	http          *http.Server
@@ -685,7 +693,7 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 	if err := s.connectors.Start(work); err != nil {
 		return err
 	}
-	listener, nodesListener, err := listen(work, open.listen, cfg.HTTPAddr, cfg.NodesAddr)
+	listener, nestListener, nodesListener, err := listen(work, open.listen, cfg.HTTPAddr, cfg.NestAddr, cfg.NodesAddr)
 	if err != nil {
 		return err
 	}
@@ -694,14 +702,15 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 	}
 	u, err := url.Parse(string(cfg.ClientOrigin))
 	if err != nil || u.Hostname() == "" {
-		return errors.Join(fmt.Errorf("%s: invalid origin %q", environment.Name(func(c *config) *environment.Origin { return &c.ClientOrigin }), cfg.ClientOrigin), listener.Close(), nodesListener.Close())
+		return errors.Join(fmt.Errorf("%s: invalid origin %q", environment.Name(func(c *config) *environment.Origin { return &c.ClientOrigin }), cfg.ClientOrigin), listener.Close(), nestListener.Close(), nodesListener.Close())
 	}
 	clientListener, err := open.clientTLS(work, cfg.ClientAddr, u.Hostname(), string(cfg.ClientCertDir))
 	if err != nil {
-		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.ClientAddr }), err), listener.Close(), nodesListener.Close())
+		return errors.Join(fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.ClientAddr }), err), listener.Close(), nestListener.Close(), nodesListener.Close())
 	}
 	s.log.Info("listening", "addr", listener.Addr().String(), "client_addr", clientListener.Addr().String())
 	go func() { s.end(s.http.Serve(listener)) }()
+	go func() { s.end(s.nestGRPC.Serve(nestListener)) }()
 	go func() { s.end(s.link.Serve(nodesListener)) }()
 	go func() { s.end(s.clientHTTP.Serve(clientListener)) }()
 	return s.agent.Run(work)
@@ -721,18 +730,22 @@ func (s *server) signal(ctx context.Context, connector, uri, content string) {
 	}
 }
 
-// listen listens through open at the addresses for HTTP and for nodes. A failure names the variable of its address,
-// and the one of the second closes the first.
-func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nodesAddr string,
-) (listener, nodesListener net.Listener, err error) {
+// listen listens through open at the addresses for HTTP, nest, and nodes. A failure names the variable of its
+// address, and closes any already-opened listeners.
+func listen(ctx context.Context, open func(ctx context.Context, addr string) (net.Listener, error), httpAddr, nestAddr, nodesAddr string,
+) (listener, nestListener, nodesListener net.Listener, err error) {
 	if listener, err = open(ctx, httpAddr); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", environment.Name(func(c *HealthcheckConfig) *string { return &c.HTTPAddr }), err)
+	}
+	if nestListener, err = open(ctx, nestAddr); err != nil {
+		err = fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.NestAddr }), err)
+		return nil, nil, nil, errors.Join(err, listener.Close())
 	}
 	if nodesListener, err = open(ctx, nodesAddr); err != nil {
 		err = fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.NodesAddr }), err)
-		return nil, nil, errors.Join(err, listener.Close())
+		return nil, nil, nil, errors.Join(err, listener.Close(), nestListener.Close())
 	}
-	return listener, nodesListener, nil
+	return listener, nestListener, nodesListener, nil
 }
 
 // notesSince returns the notes of every version after last up to the version of the source, as the agent takes them.

@@ -17,12 +17,12 @@ import (
 type clientStatus struct {
 	version      string
 	revision     string
-	localNode    nodes.Name
 	engines      *enginecommand.Engines
 	table        models.Table
 	channels     []string
 	voiceEnabled bool
 	voiceHealth  func(context.Context) bool
+	nestStatus   func() (bool, string)
 	nodesStore   nodes.Store
 	connected    func() map[string]bool
 	records      journal.Records
@@ -41,6 +41,10 @@ func (s clientStatus) Status(ctx context.Context) (client.SystemStatus, error) {
 	if err != nil {
 		return client.SystemStatus{}, err
 	}
+	var nestSt client.NestStatus
+	if s.nestStatus != nil {
+		nestSt.Connected, nestSt.Version = s.nestStatus()
+	}
 	return client.SystemStatus{
 		Version:      s.version,
 		Engine:       current,
@@ -50,6 +54,7 @@ func (s clientStatus) Status(ctx context.Context) (client.SystemStatus, error) {
 		VoiceEnabled: s.voiceEnabled,
 		VoiceHealthy: voiceHealthy,
 		Nodes:        nodeList,
+		Nest:         nestSt,
 	}, nil
 }
 
@@ -73,7 +78,6 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 	if s.connected != nil {
 		live = s.connected()
 	}
-	localName := s.localNode.String()
 	byName := make(map[string]client.NodeStatus, len(live))
 	if s.nodesStore != nil {
 		records, err := s.nodesStore.List(ctx)
@@ -81,14 +85,14 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 			return nil, err
 		}
 		for _, r := range records {
-			st := s.recordToNodeStatus(r, live[r.Name.String()], localName)
+			st := s.recordToNodeStatus(r, live[r.Name.String()])
 			byName[st.Name] = st
 		}
 	}
 	for name, ok := range live {
 		if ok {
 			if _, exists := byName[name]; !exists {
-				byName[name] = client.NodeStatus{Name: name, Connected: true, Local: localName != "" && name == localName}
+				byName[name] = client.NodeStatus{Name: name, Connected: true}
 			}
 		}
 	}
@@ -100,17 +104,15 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 	return out, nil
 }
 
-func (s clientStatus) recordToNodeStatus(r nodes.Record, conn bool, localName string) client.NodeStatus {
+func (s clientStatus) recordToNodeStatus(r nodes.Record, conn bool) client.NodeStatus {
 	name := r.Name.String()
-	local := localName != "" && name == localName
 	return client.NodeStatus{
 		Name:       name,
 		Title:      r.Title,
 		Connected:  conn,
 		Voice:      r.AudioIn || r.AudioOut,
 		Version:    r.Version,
-		Local:      local,
-		Upgradable: conn && !local && r.Version != "" && s.revision != "" && r.Version != s.revision,
+		Upgradable: conn && r.Version != "" && s.revision != "" && r.Version != s.revision,
 	}
 }
 

@@ -38,6 +38,7 @@ type NodeServiceClient interface {
 	Accepted(ctx context.Context, in *AcceptedRequest, opts ...grpc.CallOption) (*AcceptedResponse, error)
 	// Info asks the node for its name and build revision.
 	Info(ctx context.Context, in *InfoRequest, opts ...grpc.CallOption) (*InfoResponse, error)
+	// Deprecated: Do not use.
 	// SwitchEngine asks the node to switch the engine of its installation.
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
@@ -72,6 +73,7 @@ func (c *nodeServiceClient) Info(ctx context.Context, in *InfoRequest, opts ...g
 	return out, nil
 }
 
+// Deprecated: Do not use.
 func (c *nodeServiceClient) SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SwitchEngineResponse)
@@ -104,6 +106,7 @@ type NodeServiceServer interface {
 	Accepted(context.Context, *AcceptedRequest) (*AcceptedResponse, error)
 	// Info asks the node for its name and build revision.
 	Info(context.Context, *InfoRequest) (*InfoResponse, error)
+	// Deprecated: Do not use.
 	// SwitchEngine asks the node to switch the engine of its installation.
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.

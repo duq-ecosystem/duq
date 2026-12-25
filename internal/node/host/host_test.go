@@ -1,3 +1,4 @@
+// Package host tests the node's host helpers.
 package host
 
 import (

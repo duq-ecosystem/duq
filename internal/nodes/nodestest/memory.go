@@ -57,12 +57,6 @@ func (m *Memory) Version(ctx context.Context, name nodes.Name, requestID string)
 	return node.Version, err
 }
 
-// SwitchEngine answers as ask does.
-func (m *Memory) SwitchEngine(ctx context.Context, name nodes.Name, requestID, _ string) error {
-	_, err := m.ask(ctx, name, requestID)
-	return err
-}
-
 // ask records requestID for name and returns its node: the error of ctx when it has ended, nodes.ErrNotConnected for
 // a name without a node, the node's cause as a nodes.RemoteError, and for a node that waits, a disconnect when it is
 // taken away or the error of ctx when ctx ends first.

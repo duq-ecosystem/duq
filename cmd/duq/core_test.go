@@ -54,6 +54,7 @@ func (l *idle) Addr() net.Addr { return &net.UnixAddr{Name: "memory", Net: "unix
 type served struct {
 	open  outside
 	http  *bufconn.Listener
+	nest  *idle
 	nodes *idle
 	// asked is closed when the database is pinged after the start; pings counts the pings and closed the closings
 	// of the database.
@@ -62,15 +63,17 @@ type served struct {
 }
 
 // serving returns listening whose listeners stay open and whose engine cannot be reached: the first listener the
-// core opens is the one of HTTP, the second the one of the nodes.
+// core opens is the one of HTTP, the second the one of nest, and the third the one of the nodes.
 func serving(t *testing.T) *served {
 	t.Helper()
 	s := &served{
 		open: listening(t), http: bufconn.Listen(1 << 10),
+		nest:  &idle{broken: make(chan error, 1), closed: make(chan struct{})},
 		nodes: &idle{broken: make(chan error, 1), closed: make(chan struct{})}, asked: make(chan struct{}),
 	}
-	listeners := make(chan net.Listener, 2)
+	listeners := make(chan net.Listener, 3)
 	listeners <- s.http
+	listeners <- s.nest
 	listeners <- s.nodes
 	s.open.listen = func(context.Context, string) (net.Listener, error) { return <-listeners, nil }
 	s.open.clientTLS = func(context.Context, string, string, string) (net.Listener, error) {
@@ -190,6 +193,7 @@ func TestPipelineAStopAnswersTheRequestUnderWayAndEndsTheCore(t *testing.T) {
 		if status := <-answered; status != http.StatusServiceUnavailable {
 			t.Errorf("the request under way was answered with %d; want %d", status, http.StatusServiceUnavailable)
 		}
+		<-s.nest.closed
 		<-s.nodes.closed
 		if _, err := s.http.Dial(); err == nil {
 			t.Error("the listener of HTTP takes a connection after the stop; want it closed")
@@ -251,8 +255,10 @@ func TestPipelineANodeListenerThatCannotBeOpenedClosesTheHTTPListener(t *testing
 	t.Parallel()
 	open := listening(t)
 	first := &idle{closed: make(chan struct{})}
-	listeners := make(chan net.Listener, 1)
+	second := &idle{closed: make(chan struct{})}
+	listeners := make(chan net.Listener, 2)
 	listeners <- first
+	listeners <- second
 	open.listen = func(context.Context, string) (net.Listener, error) {
 		select {
 		case l := <-listeners:
@@ -267,10 +273,12 @@ func TestPipelineANodeListenerThatCannotBeOpenedClosesTheHTTPListener(t *testing
 	if want := (ran{code: 1, stderr: "duq: DUQ_NODES_ADDR: in use\n"}); r.code != want.code || r.stderr != want.stderr {
 		t.Errorf("duq whose listener of the nodes cannot be opened left %+v; want %+v", r, want)
 	}
-	select {
-	case <-first.closed:
-	default:
-		t.Error("the listener of HTTP is open after the refusal of the second; want it closed")
+	for name, l := range map[string]*idle{"HTTP": first, "nest": second} {
+		select {
+		case <-l.closed:
+		default:
+			t.Errorf("the listener of %s is open after the refusal of nodes; want it closed", name)
+		}
 	}
 }
 

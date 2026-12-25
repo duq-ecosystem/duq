@@ -206,9 +206,6 @@ func formatStatuses(list []nodes.Status) string {
 		if n.Voice {
 			b.WriteString(", voice")
 		}
-		if n.Local {
-			b.WriteString(", local")
-		}
 		if n.Upgradable {
 			b.WriteString(", update available")
 		}
