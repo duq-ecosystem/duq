@@ -835,6 +835,11 @@ thus show the QR code.
 - **WHEN** the installer reaches the pairing
 - **THEN** the QR code of the pairing link is drawn under the hint line
 
+#### Scenario: Pipeline: The pairing draws nothing before it is told the size of the terminal
+- **GIVEN** a running wait of the pairing
+- **WHEN** it is drawn before the terminal's size is told, and after
+- **THEN** it draws nothing first, and then what stays above the wait with the wait under it
+
 #### Scenario: Pipeline: The QR code of the pairing follows the size of the terminal
 - **GIVEN** the wait of a pairing on a colour terminal
 - **WHEN** its program is told a terminal of 80 columns and 20 rows, then one of 120 columns and 40 rows
