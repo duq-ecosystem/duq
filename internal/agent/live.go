@@ -22,18 +22,22 @@ func draftOf(m dialog.Message) channel.Draft {
 	return channel.Draft{Thinking: thinking.String(), Text: text}
 }
 
-// compactionDraftOf returns the compacting draft of the summarising call's message as it stands: its text so far when
-// it has written words, else its reasoning so far, and no answer text.
+// compactionDraftOf returns the compacting draft of the summarising call's message as it stands: its reasoning and
+// summary text so far, and no answer text.
 func compactionDraftOf(m dialog.Message) channel.Draft {
-	progress := strings.TrimSpace(m.Text())
-	if progress == "" {
-		var reasoning strings.Builder
-		for _, p := range m.Parts {
-			if p.Type == dialog.Reasoning {
-				reasoning.WriteString(p.Content)
-			}
+	var reasoning strings.Builder
+	for _, p := range m.Parts {
+		if p.Type == dialog.Reasoning {
+			reasoning.WriteString(p.Content)
 		}
-		progress = strings.TrimSpace(reasoning.String())
+	}
+	thought := strings.TrimSpace(reasoning.String())
+	summary := strings.TrimSpace(m.Text())
+	progress := summary
+	if thought != "" && summary != "" {
+		progress = thought + "\n" + summary
+	} else if thought != "" {
+		progress = thought
 	}
 	return channel.Draft{Compacting: true, Thinking: progress}
 }
@@ -90,6 +94,13 @@ func (d *drafter) show(draft channel.Draft) {
 func (d *drafter) beginCompaction() {
 	if d != nil {
 		d.show(channel.Draft{Compacting: true})
+	}
+}
+
+// endCompaction clears the compacting flag once summarising calls finish; it is a no-op on a nil drafter.
+func (d *drafter) endCompaction() {
+	if d != nil {
+		d.show(channel.Draft{})
 	}
 }
 

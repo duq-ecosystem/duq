@@ -1,11 +1,14 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"reflect"
@@ -82,7 +85,29 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &c.body); err != nil {
+		mediaType, params, parseErr := mime.ParseMediaType(req.Header.Get("Content-Type"))
+		if parseErr == nil && strings.HasPrefix(mediaType, "multipart/") {
+			c.body = map[string]any{}
+			mr := multipart.NewReader(bytes.NewReader(raw), params["boundary"])
+			for {
+				part, err := mr.NextPart()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					return nil, err
+				}
+				val, err := io.ReadAll(part)
+				if err != nil {
+					return nil, err
+				}
+				if part.FileName() != "" {
+					c.body[part.FormName()] = map[string]any{"filename": part.FileName(), "size": float64(len(val))}
+				} else {
+					c.body[part.FormName()] = string(val)
+				}
+			}
+		} else if err := json.Unmarshal(raw, &c.body); err != nil {
 			return nil, err
 		}
 	}

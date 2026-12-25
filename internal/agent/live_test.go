@@ -263,6 +263,7 @@ func TestPipelineAChannelWithoutDraftsGetsTheAnswerAlone(t *testing.T) {
 	})
 }
 
+// Pipeline: A compacting turn clears compaction as soon as the summarising call ends.
 func TestPipelineACompactingTurnShowsTheCompactionBeforeAndDuringTheSummarisingCall(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -326,6 +327,10 @@ func TestPipelineACompactingTurnShowsTheCompactionBeforeAndDuringTheSummarisingC
 		close(compactReports)
 		synctest.Wait()
 
+		if calls := ch.Calls(); calls[len(calls)-1] != "draft 4242 14:  | " {
+			t.Fatalf("after compaction ended and before answer streamed, last call = %q; want non-compacting empty draft", calls[len(calls)-1])
+		}
+
 		answerReports <- written("Formulating reply", "Final")
 		synctest.Wait()
 		close(answerReports)
@@ -334,7 +339,8 @@ func TestPipelineACompactingTurnShowsTheCompactionBeforeAndDuringTheSummarisingC
 		want := []string{
 			"draft 4242 14 compacting: ",
 			"draft 4242 14 compacting: Scanning earlier turns",
-			"draft 4242 14 compacting: ## Решения\nПеренесли доску в duq-hub",
+			"draft 4242 14 compacting: Scanning earlier turns\n## Решения\nПеренесли доску в duq-hub",
+			"draft 4242 14:  | ",
 			"draft 4242 14: Final | Formulating reply",
 			"send 4242: Final answer",
 		}
