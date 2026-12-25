@@ -199,6 +199,9 @@ func TestPipelineALinkInAMessageIsGivenToTheServerThatWaitsForOne(t *testing.T) 
 	if !strings.HasPrefix(card, "Connect Own — "+linked) || !strings.HasPrefix(text, "Own is connected as own with 1 tool: find.") {
 		t.Errorf("the card is %q and the call answers %q; want both of Own at %s", card, text, linked)
 	}
+	if strings.Contains(card, "not checked by Duq") || strings.Contains(card, "Asks for") {
+		t.Errorf("the card of a server of the catalogue is %q; want no mark of an unchecked one, and no ask for the token given", card)
+	}
 }
 
 func TestPipelineWhatIsNotAConnectionLinkLeavesTheServerWaiting(t *testing.T) {

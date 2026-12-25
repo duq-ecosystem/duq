@@ -67,11 +67,11 @@ func (c *catalogue) shipped(ctx context.Context, name string) bool {
 	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool { return f.Name == name })
 }
 
-// checked reports whether the project checked the server of the connector: the curated list has its address, or its
-// package in that very version, since another version is a program nobody checked.
+// checked reports whether the connector is one of the curated list: it has the name of one, which no other server is
+// given, and of a package its very version, since another version is a program nobody checked.
 func (c *catalogue) checked(ctx context.Context, conn connectors.Connector) bool {
 	return slices.ContainsFunc(c.curated(ctx), func(f Featured) bool {
-		return same(f.Connector, conn) && (conn.Package == nil || f.Package.Version == conn.Package.Version)
+		return f.Name == conn.Name && (conn.Package == nil || f.Package != nil && f.Package.Version == conn.Package.Version)
 	})
 }
 
@@ -98,7 +98,6 @@ func (c *catalogue) search(ctx context.Context, query string) ([]connectors.Offe
 			Description: e.Description,
 			Package:     pkg,
 			NeedsKey:    len(asked(s.Headers)) > 0,
-			Checked:     c.checked(ctx, s),
 		})
 	}
 	return offers, warning

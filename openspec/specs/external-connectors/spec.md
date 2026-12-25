@@ -994,11 +994,10 @@ replaced. Both are of the identity given, and `ErrNotFound` for one that is not 
 
 ### Requirement: A server the project did not check is marked
 
-A server SHALL be checked when the shipped list has a server at its address, or, for a server published as a
-package, that package in the same version, and only then. The line of a server
-that is not checked SHALL end, in a search, with ` (not checked by Duq)`, after ` (needs a key)` when it has it. The
-card of `connectors_connect` SHALL end with the line `not checked by Duq` when the server it shows is not checked,
-whatever the call named. Nothing of the mark SHALL be kept.
+A server SHALL be checked when it is one of the shipped list, by its name there, and a package in the version of the
+list, and only then. The line of a server that is not checked SHALL end, in a search, with ` (not checked by Duq)`,
+after ` (needs a key)` when it has it. The card of `connectors_connect` SHALL end with the line `not checked by Duq`
+when the server it shows is not checked, whatever the call named. Nothing of the mark SHALL be kept.
 
 #### Scenario: The owner sees in a search which servers are not checked
 - **GIVEN** the production installation
@@ -1027,7 +1026,7 @@ whatever the call named. Nothing of the mark SHALL be kept.
   the package `@example/other`
 - **WHEN** the model searches, and calls `connectors_connect` with the shipped package, and with the registry's one
   after it became `1.3.0`
-- **THEN** the lines of `@example/notes` `1.2.0` and its card have no mark, and the line of `@example/other` and the
+- **THEN** the line of the shipped package and its card have no mark, and the lines of the registry's packages and the
   card of `1.3.0` end with `not checked by Duq`
 
 #### Scenario: The owner is offered a checked package
@@ -1264,7 +1263,8 @@ that waits for its link when exactly one does.
 #### Scenario: Pipeline: A link in a message is given to the server that waits for one
 - **GIVEN** `own`, which waits for its link
 - **WHEN** a message with `https://srv.test/mcp#token=t1` is received
-- **THEN** the card of `connectors_connect` for `https://srv.test/mcp` begins with `Connect Own — https://srv.test/mcp`
+- **THEN** the card of `connectors_connect` for `https://srv.test/mcp` is `Connect Own — https://srv.test/mcp
+  (streamable-http)`, without `not checked by Duq` and without `Asks for`
 
 ### Requirement: A connection link connects a server that lets in by a token
 
