@@ -852,3 +852,65 @@ body {
     background-position: -200% 0;
   }
 }
+
+.upgrade-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--duq-border);
+}
+
+.upgrade-box:last-child {
+  border-bottom: none;
+}
+
+.upgrade-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.progress-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--duq-elevated);
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--duq-yellow);
+  transition: width 0.25s ease, background-color 0.2s ease;
+}
+
+.progress-bar.indeterminate {
+  width: 40%;
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation: duq-progress 1.2s ease-in-out infinite;
+}
+
+.progress-bar.done {
+  width: 100%;
+  background-color: var(--duq-ok);
+}
+
+.progress-bar.err {
+  width: 100%;
+  background-color: var(--duq-danger);
+}
+
+@keyframes duq-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
