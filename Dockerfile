@@ -46,7 +46,6 @@ RUN --mount=from=image-cache,source=/,target=/tmp/cache,ro \
    && uv sync --frozen --no-dev --no-install-project --no-build --python 3.12 \
    && rm -rf /opt/python/*/lib/python3.12/test /opt/python/*/lib/python3.12/tkinter /opt/python/*/lib/python3.12/idlelib /opt/python/*/lib/python3.12/ensurepip; \
     fi
-COPY voice/src ./src
 
 # The MCP servers published as packages are run by npx, which this image has, and uvx; the engine runtime mounted into
 # it needs the C library, which it has too. The voice service uses libopus0 and the bundled Python runtime.
@@ -59,12 +58,14 @@ RUN --mount=from=image-cache,source=/,target=/tmp/cache,ro \
     fi \
  && useradd --uid 65532 --user-group --create-home nonroot
 COPY --from=uv /uv /uvx /usr/local/bin/
+COPY --from=voice-build /opt/python /opt/python
+COPY --from=voice-build /opt/duq-voice/.venv /opt/duq-voice/.venv
+COPY voice/pyproject.toml voice/uv.lock /opt/duq-voice/
+COPY voice/src /opt/duq-voice/src
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 # The volumes mounted in these directories are created from them, so they are writable by the user nonroot.
 COPY --from=build --chown=65532:65532 /out/duq /var/lib/duq
 COPY --from=build /out/bin/ /usr/local/bin/
-COPY --from=voice-build /opt/python /opt/python
-COPY --from=voice-build /opt/duq-voice /opt/duq-voice
 ENV PYTHONPATH=/opt/duq-voice/src
 USER 65532:65532
 WORKDIR /home/nonroot

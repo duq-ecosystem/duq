@@ -1,7 +1,8 @@
 name: ci
 
-# The whole of CI/CD: there is no other file of it. Every job is stopped at two minutes, and a run that has taken
-# longer from its event fails; the deployment is stopped at two minutes from the push.
+# The whole of CI/CD: there is no other file of it. Every job is stopped at two minutes, and a run that reaches the
+# two-minute limit from its start kills its active step on the spot and fails; the deployment is stopped within two
+# minutes of the push.
 #
 # Nothing is checked twice. A pull request is checked as what master becomes by it, each check once, the jobs side by
 # side. Its merge group is checked again only when master has moved since, which makes other files of it. A push to
@@ -18,13 +19,59 @@ defaults:
     shell: bash
 
 env:
+  GH_TOKEN: ${{ github.token }}
+  GORACE: atexit_sleep_ms=0
   PRODUCT: ghcr.io/duq-ecosystem/duq
   BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+  ARM_DEADLINE: |
+    worker=$1
+    started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at 2>/dev/null || curl -fsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | jq -r .run_started_at)
+    started_s=$(date --date "${started:?missing run_started_at}" +%s)
+    deadline=$((started_s + 117))
+    printf 'STARTED=%s\nDEADLINE=%s\n' "$started_s" "$deadline" >> "$GITHUB_ENV"
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then
+      echo "the run has taken $((now - started_s)) seconds (exceeded the two-minute limit)" >&2
+      exit 1
+    fi
+    env -u RUNNER_TRACKING_ID setsid bash -c '
+      deadline=$1; worker=$2; temp=$3
+      kill_tree() {
+        local p=$1 c
+        [ "$p" = "$$" ] && return 0
+        kill -STOP "$p" 2>/dev/null || true
+        for c in $(pgrep -P "$p" 2>/dev/null || true); do kill_tree "$c"; done
+        kill -9 "$p" 2>/dev/null || true
+      }
+      rem=$((deadline - $(date +%s)))
+      [ "$rem" -gt 0 ] && sleep "$rem"
+      [ -f "$temp/steps_done" ] && exit 0
+      printf "%s\n" "exceeded 2m limit" > "$temp/timed_out"
+      for _ in $(seq 1 20); do
+        [ -f "$temp/steps_done" ] && exit 0
+        kids=$(pgrep -P "$worker" 2>/dev/null || true)
+        if [ -n "$kids" ]; then
+          for k in $kids; do [ "$k" = "$$" ] || kill_tree "$k"; done
+          exit 0
+        fi
+        sleep 0.1
+      done
+    ' _ "$deadline" "$worker" "$RUNNER_TEMP" </dev/null >/dev/null 2>&1 &
+  CHECK_DEADLINE: |
+    touch "$RUNNER_TEMP/steps_done"
+    [ -n "${DEADLINE:-}" ] || exit 1
+    now=$(date +%s)
+    taken=$((now - STARTED))
+    echo "the run has taken $taken seconds"
+    if [ -f "$RUNNER_TEMP/timed_out" ] || [ "$now" -gt "$DEADLINE" ]; then
+      echo "exceeded the two-minute limit" >&2
+      exit 1
+    fi
 
 jobs:
   # Pipeline: a merge group of checked files is not checked again
   # Pipeline: A pull request reaches master through the queue
-  # Of a merge group: the run that checked these files upon this commit of master, by the artifact it kept.
+  # Of a merge group: the successful run that checked these files upon this commit of master, by the artifact it kept.
   checked:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
@@ -35,6 +82,11 @@ jobs:
     outputs:
       run: ${{ steps.checked.outputs.run }}
     steps:
+      - name: Deadline
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -43,9 +95,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=checked-$BASE-$(git rev-parse 'HEAD^{tree}')" --jq \
-            '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
+          run=""
+          for candidate in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=checked-$BASE-$(git rev-parse 'HEAD^{tree}')" --jq \
+            '.artifacts[].workflow_run | select(.head_repository_id == .repository_id) | .id'); do
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate" --jq .conclusion)" = "success" ]; then
+              run=$candidate
+              break
+            fi
+          done
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
   # Pipeline: passing push is green
   # Pipeline: A merge group is checked, and neither published nor deployed
@@ -59,6 +121,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,6 +192,10 @@ jobs:
       - name: Secrets
         run: go tool -modfile=tools/gitleaks/go.mod gitleaks git .
 
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   web:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
@@ -135,6 +204,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -144,6 +216,10 @@ jobs:
           npm --prefix web test
           npm --prefix web run build
 
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   voice:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && needs.checked.outputs.run == ''"
@@ -152,6 +228,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -177,17 +256,17 @@ jobs:
           cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
           docker cp "$cid:/uv" /tmp/uv
           docker rm "$cid" > /dev/null
-          if compgen -G "$HOME/image/debs/*.deb" > /dev/null; then
-            sudo dpkg -i "$HOME"/image/debs/*.deb
-          else
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
-          fi
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
           /tmp/uv --directory voice python install 3.12
           /tmp/uv --directory voice sync --frozen --python 3.12
           /tmp/uv --directory voice run ruff check
           /tmp/uv --directory voice run ruff format --check
           /tmp/uv --directory voice run mypy src
           /tmp/uv --directory voice run pytest -q
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
   # Pipeline: tests pass without credentials
   # The tests, each package in one part; the part compose runs on the image of the commit.
@@ -199,10 +278,12 @@ jobs:
     permissions:
       contents: read
     strategy:
-      fail-fast: false
       matrix:
         part: [unit-1, unit-2, unit-3, integration, compose]
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -306,6 +387,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   # Pipeline: a branch copies an image the registry lacks
   # A Docker Hub image is named in the repository as its copy, ghcr.io/duq-ecosystem/mirror/<its name on Docker Hub>,
   # with the digest of the original. A copy the registry lacks is made from Docker Hub.
@@ -317,6 +402,11 @@ jobs:
       contents: read
       packages: write
     steps:
+      - name: Deadline
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -337,12 +427,15 @@ jobs:
             docker buildx imagetools inspect "$copy" > /dev/null
           done
 
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   # The code analysis of SonarQube Cloud, in a job of its own so that its token is in no job that runs the code of
   # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis of
   # a pull request is compared with. A pull request of a fork is not analysed: its run has no token. It starts
-  # with the tests and takes what each part covered once that part passed: without all three it fails at the limit. The
-  # part compose, whose coverage would only raise what the gate asks to be high, is not waited for by the analysis
-  # itself. Then the job keeps the coverage and the name of the checked files.
+  # with the tests, aborts at once if any sibling job fails, and records the checked files only after every other job
+  # of the run has passed within the two-minute limit.
   # The analysis of a push is ended by that of the next one: SonarQube Cloud refuses a report older than its last.
   # Pipeline: The analysis of an older push is ended by the next
   analysis:
@@ -359,6 +452,9 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -384,12 +480,26 @@ jobs:
                 '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
               gh run download "${run:?no run checked these files}" --name "coverage-$tree" ;;
             *)
-              pids=()
-              for part in unit-1 unit-2 unit-3 integration; do
-                (until gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; do sleep 1; done) &
-                pids+=("$!")
-              done
-              for pid in "${pids[@]}"; do wait "$pid"; done ;;
+              remaining="unit-1 unit-2 unit-3 integration"
+              while [ -n "${remaining// /}" ]; do
+                jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
+                failed=$(jq -r '.jobs[] | select(.name != "analysis" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
+                if [ -n "$failed" ]; then
+                  echo "sibling job failed:" >&2
+                  echo "$failed" >&2
+                  exit 1
+                fi
+                artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
+                next=""
+                for part in $remaining; do
+                  if grep -qx "coverage-$part" <<< "$artifacts" && gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; then
+                    continue
+                  fi
+                  next="$next $part"
+                done
+                remaining=${next# }
+                [ -n "$remaining" ] && sleep 1
+              done ;;
           esac
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             BASE=$(git rev-parse 'HEAD^1')
@@ -404,7 +514,11 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
-          args: -Dsonar.qualitygate.wait=true
+          args: -Dsonar.qualitygate.wait=true -Dsonar.scanner.skipJreProvisioning=true
+
+      - name: Prune scanner cache
+        if: github.event_name == 'push'
+        run: rm -rf ~/.sonar/cache/*/jre* 2>/dev/null || true
 
       - name: Keep the scanner
         if: github.event_name == 'push'
@@ -417,7 +531,20 @@ jobs:
 
       - name: The tests of compose
         if: github.event_name != 'push'
-        run: until gh run download "$GITHUB_RUN_ID" --name coverage-compose 2> /dev/null; do sleep 1; done
+        run: |
+          while :; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
+            failed=$(jq -r '.jobs[] | select(.name != "analysis" and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") | "\(.name) (\(.conclusion))"' <<< "$jobs")
+            if [ -n "$failed" ]; then
+              echo "sibling job failed:" >&2
+              echo "$failed" >&2
+              exit 1
+            fi
+            pending=$(jq -r '[.jobs[] | select(.name != "analysis" and .status != "completed")] | length' <<< "$jobs")
+            [ "$pending" -eq 0 ] && break
+            sleep 2
+          done
+          gh run download "$GITHUB_RUN_ID" --name coverage-compose
 
       - name: Keep the coverage
         if: github.event_name != 'push'
@@ -427,20 +554,17 @@ jobs:
           path: coverage-*.out
           if-no-files-found: error
 
+      # Pipeline: a job that takes longer is stopped
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
       - name: Keep the name of the checked files
-        if: github.event_name != 'push'
+        if: success() && github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.CHECKED }}
           path: go.mod
-
-      # Pipeline: a job that takes longer is stopped
-      - name: Two minutes
-        run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
-          taken=$(($(date +%s) - $(date --date "$started" +%s)))
-          echo "the run has taken $taken seconds"
-          [ "$taken" -le 117 ] # GitHub ends the job and the run in the three seconds left
 
   # Pipeline: a pull request releases nothing
   # Pipeline: a push to master is deployed within the limit
@@ -464,8 +588,13 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       # Pipeline: master asks Docker Hub for nothing
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
@@ -495,8 +624,6 @@ jobs:
       # Pipeline: the push of a commit publishes the image its merge group built
       - name: Publish
         run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
-          echo "STARTED=$(date --date "$started" +%s)" >> "$GITHUB_ENV"
           if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
             export GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw
           fi
@@ -509,19 +636,23 @@ jobs:
           for d in python voice-venv uv debs; do
             if [ -d ~/image/$d ]; then cp -al ~/image/$d ~/icache/$d; else mkdir -p ~/icache/$d; fi
           done
+          find ~/icache -exec touch -h -d @0 {} +
           wait $web_pid
           CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq
           wait $node_pid
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          prev=$(git rev-parse HEAD~1 2>/dev/null || echo latest)
           docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF
           target "image" {
             context = "."
             contexts = { build = "$HOME/prebuild", image-cache = "$HOME/icache" }
             args = { REVISION = "$GITHUB_SHA" }
+            cache-from = ["type=registry,ref=$PRODUCT:$prev", "type=registry,ref=$PRODUCT:latest"]
+            cache-to = ["type=inline"]
             tags = ["$PRODUCT:$GITHUB_SHA"]
             output = ["type=docker"]
           }
           EOF
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           docker push --quiet "$PRODUCT:$GITHUB_SHA"
 
       # Pipeline: green push is deployed
@@ -546,7 +677,12 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          timeout $((STARTED + 120 - $(date +%s))) ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
+          rem=$((DEADLINE - $(date +%s)))
+          if [ "$rem" -le 0 ]; then
+            echo "exceeded the two-minute limit before deployment" >&2
+            exit 1
+          fi
+          timeout "$rem" ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
             "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
       # Pipeline: the merge of version 0.0.0.0 publishes the first release with its notes
@@ -567,6 +703,10 @@ jobs:
           docker buildx imagetools create --tag "$PRODUCT:$version" --tag "$PRODUCT:latest" "$PRODUCT:$GITHUB_SHA"
           gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file "internal/version/notes/$version.md" --latest
 
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
   # A push to master compiles what the jobs of the next pull requests start from. It checks nothing. What is kept is
   # found again only by the same list of paths, so every job names the same one.
   compile:
@@ -580,6 +720,9 @@ jobs:
       matrix:
         part: [check, unit, integration, compose, image]
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -604,6 +747,7 @@ jobs:
         run: |
           case "${{ matrix.part }}" in
             check)
+              rm -rf ~/.cache/golangci-lint
               go tool -modfile=tools/deps/go.mod buf --version
               go tool -modfile=tools/gitleaks/go.mod gitleaks version
               go tool -modfile=tools/deps/go.mod govulncheck -version
@@ -638,8 +782,9 @@ jobs:
               go build -race -buildvcs=false -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=integration" -o "$RUNNER_TEMP/" ./cmd/duq ;;
             compose) go test -race -exec /bin/true -coverpkg=./... ./test/compose/... ;;
           esac
+          find ~/go/pkg/mod/cache/download -name '*.zip' -delete 2>/dev/null || true
           if [ "${{ matrix.part }}" != image ]; then
-            find ~/.cache/go-build -type f -mtime +1 -delete 2>/dev/null || true
+            find ~/.cache/go-build -type f -mtime +0 -delete 2>/dev/null || true
           fi
 
       - name: Keep
@@ -652,6 +797,10 @@ jobs:
             ~/.cache/golangci-lint
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
   # A push to master of this repository opens the pull request of the next release, when a commit waits for one and
   # no release pull request is open, and puts it into the merge queue: the version is
@@ -668,6 +817,9 @@ jobs:
       cancel-in-progress: false
     permissions: {}
     steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
       - name: Token
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -737,3 +889,7 @@ jobs:
           gh pr create --base master --head release --title "chore(release): $version" \
             --body "The release $version, opened by the pipeline: the version raised and its notes."
           gh pr merge release --auto --rebase
+
+      - name: Two minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
