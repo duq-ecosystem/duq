@@ -123,186 +123,120 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
-func TestPipelineTheCompactionDraftShowsTheCompactZenDuqCustomEmojiAndDuckHumorThinkingSections(t *testing.T) {
+func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSteadySingleLineDuckHeadings(t *testing.T) {
 	t.Parallel()
 	sentMsg := sentMessages()
-	setCreated := false
+	stickerUploads := 0
 	c, r := recording(t, func(method string) (int, string) {
 		switch method {
-		case "getMe":
-			return http.StatusOK, bot
-		case "getStickerSet":
-			if !setCreated {
-				return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: STICKERSET_INVALID"}`
-			}
-			return http.StatusOK, `{"ok":true,"result":{"name":"duq_zen_1_by_duq_bot","title":"Duq","sticker_type":"custom_emoji","stickers":[{"file_id":"f1","file_unique_id":"u1","type":"custom_emoji","width":512,"height":512,"is_animated":true,"is_video":false,"custom_emoji_id":"9988776655"}]}}`
-		case "uploadStickerFile":
-			return http.StatusOK, `{"ok":true,"result":{"file_id":"uploaded_tgs_1","file_unique_id":"u_tgs_1"}}`
-		case "createNewStickerSet":
-			setCreated = true
-			return http.StatusOK, acknowledged
-		case "sendMessage", "sendRichMessage", "sendVoice":
+		case "sendSticker":
+			stickerUploads++
+			return http.StatusOK, `{"ok":true,"result":{"message_id":501,"date":1,"chat":{"id":42,"type":"private"},"sticker":{"file_id":"cached_webm_id","file_unique_id":"u_webm","type":"regular","width":512,"height":224,"is_animated":false,"is_video":true}}}`
+		case "sendRichMessage", "sendVoice":
 			return sentMsg(method)
 		default:
 			return http.StatusOK, acknowledged
 		}
 	})
 
-	// 1. Initial compacting draft lazily provisions the custom_emoji set, sends one silent 96x96 🦆 custom_emoji message,
-	//    and sends the initial Zen Duq <tg-thinking> draft.
-	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true})
+	// 1. Initial compacting draft posts one silent compaction.webm sticker and one steady single-line <tg-thinking> draft.
+	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true})
 	calls := r.Calls()
-	methods := make([]string, 0, len(calls))
-	for _, call := range calls {
-		methods = append(methods, call.method)
+	if len(calls) != 2 || calls[0].method != "sendSticker" || calls[1].method != "sendRichMessageDraft" {
+		t.Fatalf("first compacting Draft made calls %+v; want sendSticker then sendRichMessageDraft", calls)
 	}
-	wantInit := []string{"getMe", "getStickerSet", "uploadStickerFile", "createNewStickerSet", "getStickerSet", "sendMessage", "sendRichMessageDraft"}
-	if strings.Join(methods, ",") != strings.Join(wantInit, ",") {
-		t.Fatalf("first compacting Draft made calls %v; want %v", methods, wantInit)
+	if calls[0].body["disable_notification"] != "true" {
+		t.Errorf("sendSticker body = %+v; want disable_notification=true", calls[0].body)
 	}
-	if calls[3].body["name"] != "duq_zen_1_by_duq_bot" || calls[3].body["sticker_type"] != "custom_emoji" {
-		t.Errorf("createNewStickerSet body = %+v; want duq_zen_1_by_duq_bot custom_emoji", calls[3].body)
-	}
-	if calls[5].body["text"] != "🦆" || calls[5].body["disable_notification"] != true {
-		t.Errorf("sendMessage custom emoji body = %+v; want silent 🦆", calls[5].body)
-	}
-	if got, want := markdownOf(t, calls[6:7])[0], "<tg-thinking>✦ Ухожу в утиный дзен — перебираю память по пёрышкам…</tg-thinking>"; got != want {
+	const quip8 = "Перебираю пёрышки памяти"
+	if got, want := markdownOf(t, calls[1:2])[0], "<tg-thinking>"+quip8+"…</tg-thinking>"; got != want {
 		t.Errorf("initial compacting draft = %q; want %q", got, want)
 	}
 
-	// 2. Fences/dividers alone do not emit a section or resend an unchanged draft.
-	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: " \n---\n```md\n### \n"})
-	if len(r.Calls()) != len(wantInit) {
-		t.Fatalf("fences and dividers made extra calls %+v; want unchanged draft skipped", r.Calls())
+	// 2. Fences, dividers, and unindented bullet items alone do NOT change the caption or spam Telegram.
+	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true, Thinking: " \n---\n- Первый пункт списка\n- Второй пункт\n"})
+	if len(r.Calls()) != 2 {
+		t.Fatalf("bullets and dividers made extra calls %+v; want unchanged draft skipped", r.Calls())
 	}
 
-	// 3. Stream EVERY byte prefix of a multi-section Markdown summary: rotating duck-humor quips, plain escaped text,
-	//    zero duplicate drafts or extra sendMessage calls, and zero <b>/<i>/<br> tags inside <tg-thinking>.
+	// 3. Stream EVERY byte prefix of a multi-section Markdown summary:
+	//    - Steady duck phrase for the entire draftID 8 (never jumps on new sections!).
+	//    - Only completed headings update the caption; subtitle tails ("(...)", " — ...") are stripped and long headings
+	//      are cut cleanly on whole-word boundaries (<= 30 runes, never mid-word!).
 	summary := strings.Join([]string{
 		"**Текущее состояние Duq и подключённых MCP-серверов**",
 		"- Duq работает на версии **0.6.0.0**.",
-		"  - Вложенный подпункт с длинным описанием параметров окружения.",
+		"- Много пунктов списка, которые не должны дёргать подпись.",
 		"",
-		"**Obsidian-вольт владельца — структура и правила работы с очень длинным заголовком более шестидесяти четырёх символов**",
+		"**Obsidian-вольт владельца (Cipher Sync) — структура и правила работы**",
 		"- Заметки ведутся через MCP `vault`.",
 		"",
-		"## Решения & выполненные действия <prod> `card_claim`",
-		"- Выкатили `duq-hub` и граф зависимостей.",
+		"## Решения & действия <prod>: выкатка графа",
+		"- Сверхдлинноебеспробельноесловодляпроверкибезопаснойобрезки",
+		"## Сверхдлинноебеспробельноесловодляпроверкибезопаснойобрезки",
 	}, "\n") + "\n"
 	for end := 1; end <= len(summary); end++ {
 		if end < len(summary) && (summary[end]>>6) == 0b10 {
 			continue
 		}
-		c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: summary[:end]})
+		c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true, Thinking: summary[:end]})
 	}
 
 	calls = r.Calls()
-	if len(calls) != len(wantInit)+3 {
-		t.Fatalf("streaming %d bytes of summary made %d total calls (%+v); want %d", len(summary), len(calls), calls, len(wantInit)+3)
+	if len(calls) != 6 {
+		t.Fatalf("streaming %d bytes of summary made %d total calls (%+v); want 2 initial + 4 heading drafts", len(summary), len(calls), calls)
 	}
-	drafts := markdownOf(t, calls[6:])
+	drafts := markdownOf(t, calls[1:])
 	for i, d := range drafts {
-		if strings.Contains(d, "<b>") || strings.Contains(d, "<i>") || strings.Contains(d, "<br>") {
-			t.Errorf("draft %d (%q) contains child HTML tags that break -webkit-background-clip: text", i, d)
+		if strings.Contains(d, "<b>") || strings.Contains(d, "<i>") || strings.Contains(d, "<br>") || strings.Contains(d, "\n") {
+			t.Errorf("draft %d (%q) is multi-line or contains child HTML tags", i, d)
 		}
 	}
-	if got, want := drafts[1], "<tg-thinking>✦ Чищу пёрышки памяти · Текущее состояние Duq и подключённых MCP-серверов</tg-thinking>"; got != want {
-		t.Errorf("section 1 draft = %q; want %q", got, want)
+	if got, want := drafts[1], "<tg-thinking>"+quip8+" · Текущее состояние Duq и…</tg-thinking>"; got != want {
+		t.Errorf("heading 1 draft = %q; want %q", got, want)
 	}
-	if !strings.HasPrefix(drafts[2], "<tg-thinking>✦ Сортирую хлебные крошки · Obsidian-вольт владельца") || !strings.HasSuffix(drafts[2], "…</tg-thinking>") {
-		t.Errorf("section 2 truncated draft = %q", drafts[2])
+	if got, want := drafts[2], "<tg-thinking>"+quip8+" · Obsidian-вольт владельца</tg-thinking>"; got != want {
+		t.Errorf("heading 2 draft = %q; want %q", got, want)
 	}
-	if got, want := drafts[3], "<tg-thinking>✦ Ныряю на дно контекста · Решения &amp; выполненные действия &lt;prod&gt; card_claim</tg-thinking>"; got != want {
-		t.Errorf("section 3 escaped draft = %q; want %q", got, want)
+	if got, want := drafts[3], "<tg-thinking>"+quip8+" · Решения &amp; действия &lt;prod&gt;</tg-thinking>"; got != want {
+		t.Errorf("heading 3 draft = %q; want %q", got, want)
 	}
-
-	// 4. Flat list & 9+ sections wrap rotating duck quips cleanly.
-	var many strings.Builder
-	for i := range 9 {
-		many.WriteString("## Раздел ")
-		many.WriteByte(byte('A' + i))
-		many.WriteString("\n\n")
-	}
-	if got, want := richDraft(channel.Draft{Compacting: true, Thinking: many.String()}), "<tg-thinking>✦ Чищу пёрышки памяти · Раздел I</tg-thinking>"; got != want {
-		t.Errorf("9th section wrap = %q; want %q", got, want)
-	}
-	var flat strings.Builder
-	for i := range 22 {
-		flat.WriteString("- [x] **Пункт** `card_claim` ")
-		flat.WriteByte(byte('A' + i))
-		flat.WriteByte('\n')
-	}
-	if got := richDraft(channel.Draft{Compacting: true, Thinking: flat.String()}); !strings.HasSuffix(got, "Пункт card_claim L</tg-thinking>") {
-		t.Errorf("22-line flat list produced %q; want latest 10-line step 'L'", got)
+	if !strings.HasPrefix(drafts[4], "<tg-thinking>"+quip8+" · Сверхдлинноебеспробельноеслов") || !strings.HasSuffix(drafts[4], "…</tg-thinking>") {
+		t.Errorf("heading 4 single-token truncation = %q", drafts[4])
 	}
 
-	// 5. Non-compacting draft deletes the first custom emoji message; a second compaction reuses cached emojiID without
-	//    re-querying getStickerSet, and cancelling its draft context deletes the second custom emoji automatically.
-	c.Draft(t.Context(), "42", 7, channel.Draft{})
+	// 4. Transition out of compaction deletes the sticker; a second compaction reuses cached file_id (JSON sendSticker)
+	//    with its own steady duck phrase and auto-deletes when its draft context is canceled.
+	c.Draft(t.Context(), "42", 8, channel.Draft{})
 	if _, err := c.Send(t.Context(), "42", "Готово", 0); err != nil {
 		t.Fatalf("Send = %v; want nil", err)
 	}
-	beforeSecond := len(r.Calls())
-	if r.Calls()[beforeSecond-3].method != "deleteMessage" || r.Calls()[beforeSecond-2].method != "sendMessageDraft" || r.Calls()[beforeSecond-1].method != "sendRichMessage" {
-		t.Fatalf("transition out of compaction and Send made tail calls %+v; want deleteMessage, sendMessageDraft, sendRichMessage", r.Calls()[beforeSecond-3:])
+	if calls := r.Calls(); calls[6].method != "deleteMessage" || calls[7].method != "sendMessageDraft" || calls[8].method != "sendRichMessage" {
+		t.Fatalf("post-compaction calls = %+v; want deleteMessage, sendMessageDraft, sendRichMessage", calls[6:])
 	}
 
 	synctest.Test(t, func(t *testing.T) {
 		ctx2, cancel2 := context.WithCancel(t.Context())
-		c.Draft(ctx2, "42", 8, channel.Draft{Compacting: true})
+		c.Draft(ctx2, "42", 9, channel.Draft{Compacting: true})
 		cancel2()
 		synctest.Wait()
 	})
-	secondCalls := r.Calls()[beforeSecond:]
-	if len(secondCalls) != 3 || secondCalls[0].method != "sendMessage" || secondCalls[1].method != "sendRichMessageDraft" || secondCalls[2].method != "deleteMessage" {
-		t.Fatalf("second compaction with canceled context made calls %+v; want sendMessage, sendRichMessageDraft, deleteMessage", secondCalls)
+	tail := r.Calls()[9:]
+	if len(tail) != 3 || tail[0].method != "sendSticker" || tail[0].body["sticker"] != "cached_webm_id" || tail[1].method != "sendRichMessageDraft" || tail[2].method != "deleteMessage" {
+		t.Fatalf("second compaction calls = %+v; want cached sendSticker, sendRichMessageDraft, deleteMessage", tail)
+	}
+	if got := markdownOf(t, tail[1:2])[0]; got == "<tg-thinking>"+quip8+"…</tg-thinking>" {
+		t.Errorf("second compaction on draftID 9 used same quip %q as draftID 8; want deterministic variety across turns", got)
 	}
 
-	// 6. Existing sticker set on startup is reused without uploadStickerFile/createNewStickerSet, and refused custom_emoji
-	//    falls back cleanly without retrying on every chunk.
-	cReuse, rReuse := recording(t, func(method string) (int, string) {
-		switch method {
-		case "getMe":
-			return http.StatusOK, bot
-		case "getStickerSet":
-			return http.StatusOK, `{"ok":true,"result":{"name":"duq_zen_1_by_duq_bot","title":"Duq","sticker_type":"custom_emoji","stickers":[{"file_id":"f1","file_unique_id":"u1","type":"custom_emoji","width":512,"height":512,"is_animated":true,"is_video":false,"custom_emoji_id":"9988776655"}]}}`
-		case "sendMessage", "sendRichMessage", "sendVoice":
-			return sentMsg(method)
-		default:
-			return http.StatusOK, acknowledged
-		}
-	})
-	cReuse.Draft(t.Context(), "42", 9, channel.Draft{Compacting: true})
-	if _, err := cReuse.Send(t.Context(), "42", "Ок", 0); err != nil {
-		t.Fatalf("cReuse.Send = %v; want nil", err)
-	}
-	if len(rReuse.Calls()) != 6 || rReuse.Calls()[2].method != "sendMessage" || rReuse.Calls()[4].method != "deleteMessage" {
-		t.Errorf("reuse existing set calls = %+v; want getMe, getStickerSet, sendMessage, sendRichMessageDraft, deleteMessage, sendRichMessage", rReuse.Calls())
-	}
-
-	cNoEmoji, rNoEmoji := recording(t, func(method string) (int, string) {
-		switch method {
-		case "getMe":
-			return http.StatusOK, bot
-		case "getStickerSet":
-			return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: STICKERSET_INVALID"}`
-		case "uploadStickerFile":
-			return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: USER_IS_BOT"}`
-		default:
-			return http.StatusOK, acknowledged
-		}
-	})
-	_ = slog.New(slog.DiscardHandler)
-	cNoEmoji.Draft(t.Context(), "42", 10, channel.Draft{Compacting: true})
-	cNoEmoji.Draft(t.Context(), "42", 10, channel.Draft{Compacting: true, Thinking: "## Раздел\n\n"})
-	if len(rNoEmoji.Calls()) != 5 || rNoEmoji.Calls()[3].method != "sendRichMessageDraft" || rNoEmoji.Calls()[4].method != "sendRichMessageDraft" {
-		t.Errorf("fallback when custom_emoji refused made calls %+v; want one setup attempt then pure sendRichMessageDrafts", rNoEmoji.Calls())
-	}
-
-	cReuse.Draft(t.Context(), "42", 11, channel.Draft{Compacting: true})
-	cReuse.Draft(t.Context(), "42", 12, channel.Draft{Compacting: true})
-	if err := cReuse.SendVoice(t.Context(), "42", nil); err != nil {
-		t.Fatalf("cReuse.SendVoice = %v; want nil", err)
+	// 5. Direct draftID replacement, canceled entry context, and SendVoice cleanup.
+	canceledCtx, cancelNow := context.WithCancel(t.Context())
+	cancelNow()
+	c.Draft(canceledCtx, "42", 10, channel.Draft{Compacting: true})
+	c.Draft(t.Context(), "42", 10, channel.Draft{Compacting: true})
+	c.Draft(t.Context(), "42", 11, channel.Draft{Compacting: true})
+	if err := c.SendVoice(t.Context(), "42", nil); err != nil {
+		t.Fatalf("SendVoice = %v; want nil", err)
 	}
 }
 
