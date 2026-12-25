@@ -558,8 +558,8 @@ body {
 }
 
 .bento-err {
+  background-color: var(--duq-surface);
   border-color: rgba(248, 113, 113, 0.35);
-  background: linear-gradient(180deg, rgba(248, 113, 113, 0.08) 0%, var(--duq-surface) 100%);
 }
 
 .bento-metric {
@@ -584,8 +584,8 @@ body {
   padding: 14px 16px;
   margin-bottom: 10px;
   border-radius: 14px;
-  border: 1px solid rgba(250, 204, 21, 0.22);
-  background: linear-gradient(180deg, rgba(250, 204, 21, 0.08) 0%, var(--duq-surface) 70%);
+  border: 1px solid var(--duq-border);
+  background-color: var(--duq-surface);
   color: inherit;
   text-align: left;
   font: inherit;
@@ -594,8 +594,8 @@ body {
 }
 
 .hero-engine:hover {
-  border-color: rgba(250, 204, 21, 0.38);
-  background: linear-gradient(180deg, rgba(250, 204, 21, 0.12) 0%, var(--duq-elevated) 75%);
+  border-color: var(--duq-border-strong);
+  background-color: var(--duq-elevated);
 }
 
 .hero-engine:active {
@@ -728,8 +728,8 @@ body {
 }
 
 .attention-card {
-  border-color: rgba(250, 204, 21, 0.35);
-  background: linear-gradient(180deg, rgba(250, 204, 21, 0.06) 0%, var(--duq-surface) 100%);
+  background-color: var(--duq-surface);
+  border-color: rgba(250, 204, 21, 0.3);
 }
 
 .link-btn {
