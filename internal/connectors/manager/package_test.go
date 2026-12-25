@@ -1,6 +1,7 @@
 package manager_test
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"reflect"
@@ -244,5 +245,41 @@ func TestPipelineAPackageIsGivenItsVariables(t *testing.T) {
 	}
 	if c := f.kept(t, "notes"); slices.ContainsFunc(c.Headers, func(h connectors.Header) bool { return h.Value == "a" || h.Value == "d" }) {
 		t.Errorf("the kept connector %+v holds a value the owner gave", c)
+	}
+}
+
+// Pipeline: A checked package carries no mark, and another version of it does.
+func TestPipelineACheckedPackageIsOfOneVersion(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, published("notes", npm()), published("notes-other", connectors.Published{
+		Type: connectors.NPM, Identifier: "@example/other", Version: "1.2.0", Transport: connectors.Stdio,
+	}))
+	m := manager.New(manager.Dependencies{
+		Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry,
+		Catalog: func(context.Context) ([]connectors.Connector, error) {
+			return []connectors.Connector{{
+				Name: "checked", Title: "Notes", Description: "About notes", Transport: connectors.Stdio,
+				Headers: []connectors.Header{{Name: "NOTES_KEY", Required: true}},
+				Package: &connectors.Package{Type: connectors.NPM, Identifier: "@example/notes", Version: "1.2.0"},
+			}}, nil
+		},
+		Keys: f.secrets, SignIns: f.signIns, Return: f.ret, Notify: func(context.Context, string) {},
+	}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
+	p := provider(t, m)
+
+	place := "runs beside Duq: npm @example/notes 1.2.0"
+	listed := "checked — Notes: About notes (" + place + ") (needs a key)"
+	other := "\nio.example/notes-other — Notes: About notes (runs beside Duq: npm @example/other 1.2.0) (not checked by Duq)"
+	got, err := manager.SearchText(t.Context(), m, "notes")
+	if want := listed + "\nio.example/notes — Notes: About notes (" + place + ")" + other; err != nil || got != want {
+		t.Errorf("Search(notes) = %q, %v; want %q, nil", got, err, want)
+	}
+	if text, _, _ := card(t, p, "connectors_connect", `{"server":"checked"}`); text != "Connect Notes — "+place+"\nAsks for: NOTES_KEY" {
+		t.Errorf("the card of the checked package = %q; want no mark", text)
+	}
+
+	f.registry.Entries[0].Packages[0].Version = "1.3.0"
+	if text, _, _ := card(t, p, "connectors_connect", `{"server":"io.example/notes"}`); !strings.HasSuffix(text, "\nnot checked by Duq") {
+		t.Errorf("the card of another version = %q; want the mark", text)
 	}
 }

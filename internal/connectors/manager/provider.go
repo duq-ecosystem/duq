@@ -339,7 +339,7 @@ func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json
 	if len(asks) > 0 {
 		card += "\nAsks for: " + strings.Join(asks, ", ")
 	}
-	if !m.catalogue.checked(ctx, c.URL) {
+	if !m.catalogue.checked(ctx, c) {
 		card += "\n" + unchecked
 	}
 	frozen, err := json.Marshal(frozenConnect{Connector: c})
