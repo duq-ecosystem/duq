@@ -295,7 +295,7 @@ function HomeScreen({ client, onNavigate }: { client: Client; onNavigate: (hash:
                   <span class="status-dot" aria-hidden="true" />
                 </span>
                 <div class="row-main">
-                  <div class="title clamp-1">{item.input || item.kind || 'Turn'}</div>
+                  <div class="title clamp-1">{formatActivityInput(item.kind, item.input) || item.kind || 'Turn'}</div>
                   {item.answer && <div class="subtitle clamp-1">{item.answer}</div>}
                 </div>
               </div>
@@ -443,7 +443,7 @@ function ActivityScreen({ client }: { client: Client }) {
                   </div>
                   <span class="activity-time mono">{shortTime(item.at)}</span>
                 </div>
-                {item.input && <div class={isOpen ? 'title' : 'title clamp-2'}>{item.input}</div>}
+                {item.input && <div class={isOpen ? 'title' : 'title clamp-2'}>{formatActivityInput(item.kind, item.input)}</div>}
                 {item.answer && <div class={isOpen ? 'subtitle' : 'subtitle clamp-2'}>{item.answer}</div>}
                 {item.error && <div class="subtitle danger">{item.error}</div>}
               </button>
@@ -453,6 +453,30 @@ function ActivityScreen({ client }: { client: Client }) {
       </div>
     </div>
   );
+}
+
+function formatActivityInput(kind: string, input: string): string {
+  const trimmed = input.trim();
+  if (kind !== 'signal' || !trimmed.startsWith('{')) {
+    return input;
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as { items?: Array<{ project?: string; author?: string; body?: string }> };
+    if (!Array.isArray(parsed.items)) {
+      return input;
+    }
+    if (parsed.items.length === 0) {
+      return 'No new updates';
+    }
+    const first = parsed.items[0];
+    const head = [first?.project, first?.author].filter(Boolean).join(' · ');
+    if (first?.body) {
+      return head ? `${head}: ${first.body}` : first.body;
+    }
+    return `${parsed.items.length} feed updates`;
+  } catch {
+    return input;
+  }
 }
 
 function SystemScreen({ client }: { client: Client }) {
