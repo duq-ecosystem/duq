@@ -110,8 +110,9 @@ type session struct {
 }
 
 var (
-	_ connectors.Session   = (*session)(nil)
-	_ connectors.Resources = (*session)(nil)
+	_ connectors.Session    = (*session)(nil)
+	_ connectors.Resources  = (*session)(nil)
+	_ connectors.Introduced = (*session)(nil)
 )
 
 // Tools returns the tools the server lists, every page, read within the client's timeout.
@@ -166,6 +167,15 @@ func (s *session) Changed() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.changed
+}
+
+// Introduction returns the name the server gave at the opening of the session, and its title.
+func (s *session) Introduction() (name, title string) {
+	init := s.session.InitializeResult()
+	if init == nil || init.ServerInfo == nil {
+		return "", ""
+	}
+	return init.ServerInfo.Name, cmp.Or(init.ServerInfo.Title, init.ServerInfo.Name)
 }
 
 // say notes that the server said that its list of tools changed.

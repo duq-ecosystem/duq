@@ -104,6 +104,31 @@ func Contract(t *testing.T, open func(t *testing.T) (Stores, secrets.Store)) {
 				t.Errorf("SetAddress(%q) of a removed connector = %v; want %v", "a", err, connectors.ErrNotFound)
 			}
 		}},
+		{name: "a_connector_is_given_the_name_of_its_server_unless_another_has_it", run: func(t *testing.T, s Stores) {
+			want, other := add(t, s, sample("a")), add(t, s, sample("b"))
+			setState(t, s, "a", connectors.Free, "x")
+
+			if err := s.SetName(t.Context(), want, "b", "B"); err == nil || errors.Is(err, connectors.ErrNotFound) {
+				t.Errorf("SetName(%q) of a taken name = %v; want an error that is not %v", "b", err, connectors.ErrNotFound)
+			}
+			if err := s.SetName(t.Context(), want, "own", "Own"); err != nil {
+				t.Fatalf("SetName(%q) = %v; want nil", "own", err)
+			}
+
+			want.Name, want.Title = "own", "Own"
+			if got, gotOther := kept(t, s, "own"), kept(t, s, "b"); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotOther, other) {
+				t.Errorf("the connectors are %+v and %+v; want %+v and %+v", got, gotOther, want, other)
+			}
+			if _, err := s.Get(t.Context(), "a"); !errors.Is(err, connectors.ErrNotFound) {
+				t.Errorf("Get(%q) of the former name = %v; want %v", "a", err, connectors.ErrNotFound)
+			}
+			if err := s.Remove(t.Context(), want); err != nil {
+				t.Fatalf("Remove(%q) = %v; want nil", "own", err)
+			}
+			if err := s.SetName(t.Context(), want, "c", "C"); !errors.Is(err, connectors.ErrNotFound) {
+				t.Errorf("SetName(%q) of a removed connector = %v; want %v", "c", err, connectors.ErrNotFound)
+			}
+		}},
 		{name: "a_taken_name_keeps_the_first_connector", run: func(t *testing.T, s Stores) {
 			first := add(t, s, sample("a"))
 			second := sample("a")
@@ -430,6 +455,21 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			case <-session.Ended():
 				t.Errorf("the session of a server that answered is ended")
 			default:
+			}
+		}},
+		{name: "a_session_has_the_name_the_server_gives_itself_and_its_title_or_the_name_for_none", run: func(t *testing.T) {
+			for _, c := range []struct{ title, want string }{{title: "Own Notes", want: "Own Notes"}, {want: "own"}} {
+				servers, at := open(t, Server{Tools: listed, Name: "own", Title: c.title})
+				session := opened(t, servers, at)
+				defer session.Close()
+
+				introduced, ok := session.(connectors.Introduced)
+				if !ok {
+					t.Fatal("the session does not say who its server is")
+				}
+				if name, title := introduced.Introduction(); name != "own" || title != c.want {
+					t.Errorf("Introduction() = %q, %q; want %q, %q", name, title, "own", c.want)
+				}
 			}
 		}},
 		{name: "every_call_of_a_session_returns_the_servers_result", run: func(t *testing.T) {

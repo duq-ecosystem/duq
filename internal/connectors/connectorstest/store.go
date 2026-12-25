@@ -2,6 +2,7 @@ package connectorstest
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -82,8 +83,10 @@ func (k vault) Delete(_ context.Context, name secrets.Name) error {
 
 // kept returns the entry of the connector of the identity of c, or connectors.ErrNotFound. The caller holds the lock.
 func (s *Store) kept(c connectors.Connector) (*entry, error) {
-	if e, ok := s.entries[c.Name]; ok && e.connector.ID == c.ID {
-		return e, nil
+	for _, e := range s.entries {
+		if e.connector.ID == c.ID {
+			return e, nil
+		}
 	}
 	return nil, connectors.ErrNotFound
 }
@@ -136,8 +139,8 @@ func (s *Store) List(context.Context) ([]connectors.Listed, error) {
 func (s *Store) Remove(_ context.Context, c connectors.Connector) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.kept(c); err == nil {
-		delete(s.entries, c.Name)
+	if e, err := s.kept(c); err == nil {
+		delete(s.entries, e.connector.Name)
 		maps.DeleteFunc(s.secrets, func(name secrets.Name, _ string) bool {
 			id, ok := name.Of()
 			return ok && id == c.ID
@@ -155,6 +158,23 @@ func (s *Store) SetAddress(_ context.Context, c connectors.Connector, address, t
 		return err
 	}
 	e.connector.URL, e.connector.Transport = address, transport
+	return nil
+}
+
+// SetName keeps the name and the title of the connector c.
+func (s *Store) SetName(_ context.Context, c connectors.Connector, name, title string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.kept(c)
+	if err != nil {
+		return err
+	}
+	if other, taken := s.entries[name]; taken && other != e {
+		return errors.New("the name " + name + " is taken")
+	}
+	delete(s.entries, e.connector.Name)
+	e.connector.Name, e.connector.Title = name, title
+	s.entries[name] = e
 	return nil
 }
 

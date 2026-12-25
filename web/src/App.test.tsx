@@ -280,6 +280,28 @@ describe('Mini App', () => {
     expect(input.value).toBe('');
   });
 
+  it('follows a server that takes its own name once its key is given', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/connectors/srv-test';
+    let connector = { name: 'srv-test', title: 'srv.test', place: 'https://srv.test/mcp', state: 'waits for a key', asks: 'API key' };
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [connector] }),
+        giveKey: () => {
+          connector = { ...connector, name: 'own', title: 'Own Notes', state: 'connected', asks: '' };
+          return { outcome: { connector: { name: 'own' }, state: 'connected' } };
+        },
+      });
+    });
+
+    const { getByLabelText, getAllByText } = render(<App transport={transport} />);
+    fireEvent.input(await waitFor(() => getByLabelText('Key')), { target: { value: 'abc' } });
+    mock.pressMain();
+
+    await waitFor(() => expect(window.location.hash).toBe('#/connectors/own'));
+    await waitFor(() => expect(getAllByText('Own Notes').length).toBeGreaterThan(0));
+  });
+
   it('shows that a key is being tried until the answer comes', async () => {
     const mock = setupTelegram();
     window.location.hash = '#/connectors/srv';

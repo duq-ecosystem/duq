@@ -137,6 +137,21 @@ registry name before the slash.
 - **THEN** the first is kept as `io-example`, and the text of the second is
   `_/- did not connect: _/- has no name Duq can give it`, and it is not kept
 
+### Requirement: A server connected by its address has the name it gives itself
+
+A connector named by the host of its address SHALL, once its server is connected, have the name and the title the
+server gives itself, the name made as any other and standing for a title the server does not give. A server of the
+catalogue whose address each user has SHALL then have its title there. The connector SHALL keep the name of the host
+when that name is empty, another connector or a server the catalogue has at an address has it, or the catalogue does
+not answer.
+
+#### Scenario: Pipeline: A server connected by its address has the name it gives itself
+- **GIVEN** the server at `https://srv.test/mcp`, which calls itself `own`, titled `Own Notes`
+- **WHEN** it is connected by its connection link
+- **THEN** the text begins with `Own Notes is connected as own with`, and connecting its address again answers
+  `Own Notes is already connected.`
+- **AND** a server without a name, or with one that another connector has, is connected as `srv-test`
+
 ### Requirement: A connection that fails is told with its cause
 
 A connection that fails SHALL answer `<server> did not connect: <cause>` for a name the

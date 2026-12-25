@@ -277,3 +277,49 @@ func TestPipelineAConnectionLinkGivenAsTheKeyGivesItsToken(t *testing.T) {
 		}
 	}
 }
+
+func TestPipelineAServerConnectedByItsAddressHasTheNameItGivesItself(t *testing.T) {
+	t.Parallel()
+	own := connectors.Connector{Name: "own", Title: "Own Notes", Headers: []connectors.Header{{Name: "Authorization", Value: "Bearer {token}", Required: true}}}
+	hosted := connectors.Connector{Name: "own", Title: "Own Notes", URL: "https://own.test/mcp", Transport: connectors.StreamableHTTP}
+	for _, c := range []struct {
+		scenario, name, title string
+		listed                []connectors.Connector
+		unread                error
+		want                  string
+	}{
+		{scenario: "a name and a title", name: "own", title: "Own\nNotes", want: "Own Notes is connected as own with"},
+		{scenario: "a name alone", name: "Own Notes", want: "Own Notes is connected as own-notes with"},
+		{scenario: "none", want: "srv.test is connected as srv-test with"},
+		{scenario: "a name Duq cannot give", name: "_", want: "srv.test is connected as srv-test with"},
+		{scenario: "the name of a kept connector", name: "kept", want: "srv.test is connected as srv-test with"},
+		{scenario: "the name of a server of the catalogue each user has", name: "own", listed: []connectors.Connector{own}, want: "Own Notes is connected as own with"},
+		{scenario: "the name of a server of the catalogue at its address", name: "own", listed: []connectors.Connector{hosted}, want: "srv.test is connected as srv-test with"},
+		{scenario: "a name while the catalogue does not answer", name: "own", unread: errors.New("503"), want: "srv.test is connected as srv-test with"},
+	} {
+		t.Run(c.scenario, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find"), Name: c.name, Title: c.title})
+			if _, err := f.store.Add(t.Context(), connectors.Connector{Name: "kept", Title: "Kept", URL: "https://kept.test/mcp", Transport: connectors.StreamableHTTP}); err != nil {
+				t.Fatal(err)
+			}
+			m := manager.New(manager.Dependencies{
+				Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
+				Notify:  func(context.Context, string) {},
+				Catalog: func(context.Context) ([]connectors.Connector, error) { return c.listed, c.unread },
+			}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
+
+			got, err := manager.ConnectText(t.Context(), m, link)
+
+			if err != nil || !strings.HasPrefix(got, c.want) {
+				t.Errorf("Connect() = %q, %v; want the prefix %q, nil", got, err, c.want)
+			}
+			again, err := manager.ConnectText(t.Context(), m, linked)
+			title, _, _ := strings.Cut(c.want, " is connected")
+			if want := title + " is already connected."; err != nil || again != want {
+				t.Errorf("Connect() again = %q, %v; want %q, nil", again, err, want)
+			}
+		})
+	}
+}

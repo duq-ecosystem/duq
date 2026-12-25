@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -293,11 +294,11 @@ func TestPipelineANewServerIsKeptAfterItAnswered(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.servers.Serve("https://srv.test/mcp", connectorstest.Server{Tools: definitions("find")})
-	f.reach = meanwhile{f.servers, func() {
+	f.reach = meanwhile{f.servers, sync.OnceFunc(func() { // the session held after the connection is opened once it is kept.
 		if c, err := f.store.Get(t.Context(), "srv-test"); !errors.Is(err, connectors.ErrNotFound) {
 			t.Errorf("Get(%q) while the server is asked = %+v, %v; want %v", "srv-test", c, err, connectors.ErrNotFound)
 		}
-	}}
+	})}
 
 	if got, err := manager.ConnectText(t.Context(), f.built(t, f.store, f.secrets, 16384), "https://srv.test/mcp"); err != nil {
 		t.Fatalf("Connect(%q) = %q, %v; want no error", "https://srv.test/mcp", got, err)

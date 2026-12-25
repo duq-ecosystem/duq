@@ -107,6 +107,15 @@ func (s *Store) SetAddress(ctx context.Context, c connectors.Connector, address,
 	return err
 }
 
+// SetName keeps the name and the title of the connector c, in one statement.
+func (s *Store) SetName(ctx context.Context, c connectors.Connector, name, title string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE connectors SET name = $2, title = $3 WHERE id = $1`, c.ID, name, title)
+	if err == nil && tag.RowsAffected() == 0 {
+		return connectors.ErrNotFound
+	}
+	return err
+}
+
 // setSignIn keeps the link $2 of the connector $1 unless the connector holds one, or, $2 empty, that there is none,
 // and returns the link the connector then holds.
 const setSignIn = `UPDATE connectors SET sign_in = CASE WHEN $2 = '' OR sign_in = '' THEN $2 ELSE sign_in END

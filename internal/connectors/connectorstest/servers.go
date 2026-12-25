@@ -1,6 +1,7 @@
 package connectorstest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,8 @@ import (
 // Server is an MCP server in memory.
 type Server struct {
 	Tools []connectors.Definition
+	// Name and Title are who the server says it is.
+	Name, Title string
 	// Result is the result of every call of a tool.
 	Result tools.Result
 	// Failure is what the server does instead of answering every request but a sign-in.
@@ -159,6 +162,14 @@ type session struct {
 }
 
 var _ connectors.Session = (*session)(nil)
+
+// Introduction returns who the server says it is.
+func (o *session) Introduction() (name, title string) {
+	o.servers.mu.Lock()
+	defer o.servers.mu.Unlock()
+	server := o.servers.servers[o.server.URL]
+	return server.Name, cmp.Or(server.Title, server.Name)
+}
 
 // errEnded is the cause of the failure of a request in a session that ended.
 var errEnded = errors.New("the session ended")

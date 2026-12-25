@@ -112,6 +112,9 @@ type Decisions interface {
 	// SetAddress keeps address, reached over transport, as the address of the connector c, which has none until the
 	// owner gives its connection link; ErrNotFound when c is not kept.
 	SetAddress(ctx context.Context, c Connector, address, transport string) error
+	// SetName keeps name and title as those of the connector c, whose server was asked who it is; ErrNotFound when c is
+	// not kept, and another error when another connector has the name.
+	SetName(ctx context.Context, c Connector, name, title string) error
 	// SetConnected marks the connector c connected and ends its sign-in; ErrNotFound when c is not kept.
 	SetConnected(ctx context.Context, c Connector) error
 	// SetState keeps s as the owner's decision about every tool of the connector c that tools names, whatever was
