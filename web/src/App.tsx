@@ -1147,6 +1147,12 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
     return () => window.clearInterval(id);
   }, [upgradeState?.phase, name]);
 
+  useEffect(() => {
+    if (upgradeState?.phase !== 'done') return;
+    const id = window.setTimeout(() => setUpgradeState(null), 3000);
+    return () => window.clearTimeout(id);
+  }, [upgradeState?.phase]);
+
   const rename = () => {
     client
       .renameNode({ name, title: title.trim() })
@@ -1269,11 +1275,23 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
 
       {showActions && (
         <div class="section">
-          {showUpgradeSection && upgradeState === null && (
+          {showUpgradeSection && upgradeState === null && node.upgradable && (
             <button type="button" class="row row-button" onClick={upgrade}>
               <span class="title">Update node</span>
-              <span class="chevron" aria-hidden="true">›</span>
+              <span class="row-end">
+                <span class="badge">Update available</span>
+                <span class="chevron" aria-hidden="true">›</span>
+              </span>
             </button>
+          )}
+          {showUpgradeSection && upgradeState === null && !node.upgradable && (
+            <div class="row">
+              <span class="subtitle">Software</span>
+              <span class="status-pill">
+                <span class="status-dot" aria-hidden="true" />
+                Up to date
+              </span>
+            </div>
           )}
           {upgradeState?.phase === 'starting' && (
             <div class="upgrade-box">
@@ -1307,9 +1325,6 @@ function NodeDetailScreen({ client, name, onRemoved }: { client: Client; name: s
                   <span class="status-dot" aria-hidden="true" />
                   Updated{upgradeState.version ? ` to ${formatNodeVersion(upgradeState.version)}` : ''}
                 </span>
-                <button type="button" class="pill-btn" onClick={() => setUpgradeState(null)}>
-                  Done
-                </button>
               </div>
               <div class="progress-track">
                 <div class="progress-bar done" />

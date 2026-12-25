@@ -648,16 +648,22 @@ describe('Mini App', () => {
           getStatus: () => {
             if (pollStep === 1) {
               return {
-                nodes: [{ name: 'laptop', title: 'Ноутбук', connected: false, voice: true, version: 'ecbbbd4b12345678' }],
+                nodes: [
+                  { name: 'laptop', title: 'Ноутбук', connected: false, voice: true, version: 'ecbbbd4b12345678', upgradable: false },
+                ],
               };
             }
             if (pollStep >= 2) {
               return {
-                nodes: [{ name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'f4f56efa12345678' }],
+                nodes: [
+                  { name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'f4f56efa12345678', upgradable: false },
+                ],
               };
             }
             return {
-              nodes: [{ name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'ecbbbd4b12345678' }],
+              nodes: [
+                { name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'ecbbbd4b12345678', upgradable: true },
+              ],
             };
           },
           upgradeNode: () => {
@@ -697,6 +703,11 @@ describe('Mini App', () => {
       await waitFor(() => expect(getByText('Updated to f4f56efa')).toBeTruthy());
       expect(container.querySelector('.progress-bar.done')).toBeTruthy();
       expect(getByText('f4f56efa')).toBeTruthy();
+
+      // Auto-clears to Up to date after 3s and hides Update node button.
+      await vi.advanceTimersByTimeAsync(3100);
+      await waitFor(() => expect(getByText('Up to date')).toBeTruthy());
+      expect(container.querySelector('.progress-bar')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
