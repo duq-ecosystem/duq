@@ -338,8 +338,8 @@ func TestPipelineACompactingTurnShowsTheCompactionBeforeAndDuringTheSummarisingC
 
 		want := []string{
 			"draft 4242 14 compacting: ",
-			"draft 4242 14 compacting: Scanning earlier turns",
-			"draft 4242 14 compacting: Scanning earlier turns\n## Решения\nПеренесли доску в duq-hub",
+			"draft 4242 14 compacting: ",
+			"draft 4242 14 compacting: ## Решения\nПеренесли доску в duq-hub",
 			"draft 4242 14:  | ",
 			"draft 4242 14: Final | Formulating reply",
 			"send 4242: Final answer",

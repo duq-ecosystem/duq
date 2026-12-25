@@ -2,9 +2,8 @@
 
 ## Application (`internal/agent`)
 
-- `compactionDraftOf(m dialog.Message)` concatenates trimmed `dialog.Reasoning` parts and trimmed `m.Text()` separated
-  by `"\n"` when both are non-empty, so `Thinking` grows monotonically across reasoning-to-summary transitions while
-  its last line is always the latest summary text once summary tokens start.
+- `compactionDraftOf(m dialog.Message)` returns `channel.Draft{Compacting: true, Thinking: m.Text()}`, streaming only
+  the summary text (which grows monotonically in the conversation's language) and ignoring internal `dialog.Reasoning`.
 - `turns.ensureDraft(ctx, t, live, compacting)`:
   - When `*live != nil && compacting`: calls `(*live).beginCompaction()` (`channel.Draft{Compacting: true}`).
   - When `*live != nil && !compacting`: calls `(*live).endCompaction()` (`channel.Draft{}`), immediately signalling the
@@ -13,28 +12,26 @@
 ## Telegram Adapter (`internal/channel/telegram`)
 
 - `//go:embed compaction.tgs` embeds the 512×512 60-FPS gzipped Lottie `.tgs` asset (`"tgs": 1`, 180 frames, 6.2 KB).
-- `compactionStickers` on `Channel` tracks `map[int64]activeSticker` (`draftID int64`, `messageID int`) under a mutex:
-  - `showCompactionSticker(ctx, chatID, draftID)`: when `d.Compacting` is `true` and no sticker is recorded for
-    `(chatID, draftID)`, clears any prior sticker for `chatID` and calls `bot.SendSticker` (`DisableNotification: true`,
-    `compaction.tgs`), recording `(draftID, sent.MessageID)`. Failures are handled like draft errors (`429` holds pace,
-    other non-canceled errors log `telegram draft not shown`) without failing the turn.
-  - `clearCompactionSticker(ctx, chatID)`: called when `Draft` receives `!d.Compacting` (before `pace.allow` so rate
-    limits never skip sticker cleanup), and at the start of `Channel.send` and `Channel.SendVoice`. Calls
-    `bot.DeleteMessage`; if cancelled mid-flight (`context.Canceled`), restores the record so `send` / `SendVoice`
-    deletes it under the delivery context. `message to delete not found` is ignored.
-- `compactionRichDraft(progress string)`:
-  - Orbital pulse (`✦ · ·`, `· ✦ ·`, `· · ✦`) indexed by `(runes / 12) % 3`.
-  - Rotating zen status phrase (`compactionStage(runes)`): `"Ухожу в утиный дзен…"` for `< 36` runes, then cycling
-    every 36 runes through `"Перебираю карточки прошлых ходов…"`, `"Отсеиваю лишний шум из памяти…"`,
-    `"Складываю важные факты по полочкам…"`, `"Прессую историю в кристалл контекста…"`, and
-    `"Навожу порядок в чертогах разума…"`.
-  - Line 2 (`compactionLine(progress)`): finds the latest non-empty cleaned line and applies `slidingWindow(cleaned, 96)`
-    — whole line when `<= 96` runes, else `"…"` followed by the trailing `95` runes trimmed to the next word boundary
-    when a space lies within the first 24 runes — HTML-escaped inside `<br><i>…</i>`.
+- `compactionStickers` on `Channel` tracks `map[int64]activeSticker` (`draftID int64`, `messageID int`, `lastText string`)
+  under a mutex:
+  - `showCompactionSticker(ctx, chatID, draftID)` posts `compaction.tgs` once via `bot.SendSticker`
+    (`DisableNotification: true`) and records `(draftID, sent.MessageID)`.
+  - While `d.Compacting` is `true`, `Draft` checks `sameCompactionDraft(chatID, id, text)`: when `text` equals the last
+    successfully sent compacting draft text for `(chatID, id)`, `Draft` returns without calling Telegram or consuming a
+    `pace` slot; after a successful `SendRichMessageDraft`, `noteCompactionDraft(chatID, id, text)` records `text`.
+  - `clearCompactionSticker(ctx, chatID)` deletes the sticker on `!d.Compacting` and at the start of `Channel.send` and
+    `Channel.SendVoice`, restoring the record if `DeleteMessage` is cut short by `context.Canceled`.
+- `compactionRichDraft(summary string)`:
+  - Fixed Rich Markdown header `**Сжимаю контекст…**` (outside `<tg-thinking>`, so Telegram Web, Desktop, and Mobile all
+    display the live caption text directly instead of collapsing `<tg-thinking>` into a textless shimmer icon).
+  - `compactionMilestones(summary)` inspects only `\n`-terminated completed lines `lines[:len(lines)-1]`, so every
+    emitted milestone is immutable forever: it emits up to `6` cleaned, `channel.Plain`-escaped lines (`<= 72` runes
+    each), appended as `  \n· _<milestone>_`, taking the first non-empty line, any unindented line immediately after a
+    blank line, any unindented `#` or standalone `**…**` heading line, or every 10th unindented line in flat lists.
 
 ## Size Budget
 
 | Package | Working LOC budget | Test LOC budget |
 |---|---|---|
-| `internal/agent` | +20 | +20 |
-| `internal/channel/telegram` | +120 | +70 |
+| `internal/agent` | +15 | +20 |
+| `internal/channel/telegram` | +145 | +85 |

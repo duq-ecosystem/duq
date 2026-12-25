@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mymmrac/telego"
 
@@ -26,7 +25,7 @@ var _ channel.Drafts = (*Channel)(nil)
 var compactionSticker []byte
 
 // Draft shows d in the private chat whose decimal identifier is address as the draft id: while d.Compacting is true,
-// the animated Zen Duq .tgs sticker above a live rotating/sliding thinking caption; otherwise one rich draft of the
+// the animated Zen Duq .tgs sticker above a deduplicated, append-only section caption; otherwise one rich draft of the
 // latest paragraph of the thinking in Telegram's thinking element, followed by the answer as far as it is written, or
 // Telegram's "Thinking…" placeholder while there is nothing to show.
 func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) {
@@ -38,7 +37,11 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 			c.clearCompactionSticker(ctx, chatID)
 		}
 	}
-	switch text := richDraft(d); {
+	text := richDraft(d)
+	if err == nil && d.Compacting && c.sameCompactionDraft(chatID, id, text) {
+		return
+	}
+	switch {
 	case err != nil:
 	case !c.pace.allow(chatID, time.Now()):
 		return
@@ -48,6 +51,9 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 		err = c.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
 			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: text},
 		})
+		if err == nil && d.Compacting {
+			c.noteCompactionDraft(chatID, id, text)
+		}
 	}
 	c.noteDraftError(chatID, err)
 }
@@ -64,6 +70,7 @@ func (c *Channel) noteDraftError(chatID int64, err error) {
 type activeSticker struct {
 	draftID   int64
 	messageID int
+	lastText  string
 }
 
 type compactionStickers struct {
@@ -73,6 +80,22 @@ type compactionStickers struct {
 
 func newCompactionStickers() *compactionStickers {
 	return &compactionStickers{chats: map[int64]activeSticker{}}
+}
+
+func (c *Channel) sameCompactionDraft(chatID, draftID int64, text string) bool {
+	c.stickers.mu.Lock()
+	defer c.stickers.mu.Unlock()
+	cur, ok := c.stickers.chats[chatID]
+	return ok && cur.draftID == draftID && cur.lastText == text
+}
+
+func (c *Channel) noteCompactionDraft(chatID, draftID int64, text string) {
+	c.stickers.mu.Lock()
+	defer c.stickers.mu.Unlock()
+	if cur, ok := c.stickers.chats[chatID]; ok && cur.draftID == draftID {
+		cur.lastText = text
+		c.stickers.chats[chatID] = cur
+	}
 }
 
 func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int64) {
@@ -87,7 +110,7 @@ func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int
 	}
 	delete(c.stickers.chats, chatID)
 	c.stickers.mu.Unlock()
-	if had {
+	if had && prev.messageID != 0 {
 		c.deleteSticker(ctx, chatID, prev.messageID)
 	}
 	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
@@ -95,12 +118,14 @@ func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int
 		Sticker:             telego.InputFile{File: voiceReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.tgs"}},
 		DisableNotification: true,
 	})
+	var msgID int
 	if err != nil {
 		c.noteDraftError(chatID, err)
-		return
+	} else {
+		msgID = sent.MessageID
 	}
 	c.stickers.mu.Lock()
-	c.stickers.chats[chatID] = activeSticker{draftID: draftID, messageID: sent.MessageID}
+	c.stickers.chats[chatID] = activeSticker{draftID: draftID, messageID: msgID}
 	c.stickers.mu.Unlock()
 }
 
@@ -116,7 +141,7 @@ func (c *Channel) clearCompactionSticker(ctx context.Context, chatID int64) {
 	}
 	delete(c.stickers.chats, chatID)
 	c.stickers.mu.Unlock()
-	if !c.deleteSticker(ctx, chatID, cur.messageID) {
+	if cur.messageID != 0 && !c.deleteSticker(ctx, chatID, cur.messageID) {
 		c.stickers.mu.Lock()
 		if _, exists := c.stickers.chats[chatID]; !exists {
 			c.stickers.chats[chatID] = cur
@@ -139,13 +164,14 @@ func (c *Channel) deleteSticker(ctx context.Context, chatID int64, messageID int
 	return true
 }
 
-// The tags of Telegram's thinking element and the pacing of a compacting caption.
+// The tags of Telegram's thinking element and the bounds of a compacting caption.
 const (
-	thinkingOpen          = "<tg-thinking>"
-	thinkingClose         = "</tg-thinking>"
-	compactionPulseRunes  = 12
-	compactionStageRunes  = 36
-	compactionWindowRunes = 96
+	thinkingOpen             = "<tg-thinking>"
+	thinkingClose            = "</tg-thinking>"
+	compactionHeader         = "**Сжимаю контекст…**"
+	compactionMaxMilestones  = 6
+	compactionMilestoneRunes = 72
+	compactionFlatStepLines  = 10
 )
 
 // compactionPrefix matches the Markdown block markers at the start of a summary line.
@@ -172,40 +198,63 @@ func richDraft(d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-func compactionRichDraft(progress string) string {
-	runes := utf8.RuneCountInString(progress)
-	pulses := [...]string{"✦ · ·", "· ✦ ·", "· · ✦"}
-	pulse := pulses[(runes/compactionPulseRunes)%len(pulses)]
-	header := pulse + " <b>" + compactionStage(runes) + "</b>"
-	line := compactionLine(progress)
-	if line == "" {
-		return thinkingOpen + header + thinkingClose
+func compactionRichDraft(summary string) string {
+	var b strings.Builder
+	b.WriteString(compactionHeader)
+	for _, m := range compactionMilestones(summary) {
+		b.WriteString("  \n· _")
+		b.WriteString(m)
+		b.WriteByte('_')
 	}
-	return thinkingOpen + header + "<br><i>" + line + "</i>" + thinkingClose
+	return b.String()
 }
 
-func compactionStage(runes int) string {
-	if runes < compactionStageRunes {
-		return "Ухожу в утиный дзен…"
-	}
-	stages := [...]string{
-		"Перебираю карточки прошлых ходов…",
-		"Отсеиваю лишний шум из памяти…",
-		"Складываю важные факты по полочкам…",
-		"Прессую историю в кристалл контекста…",
-		"Навожу порядок в чертогах разума…",
-	}
-	return stages[((runes-compactionStageRunes)/compactionStageRunes)%len(stages)]
-}
-
-func compactionLine(progress string) string {
-	lines := strings.Split(progress, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if cleaned := cleanCompactionLine(lines[i]); cleaned != "" {
-			return html.EscapeString(slidingWindow(cleaned, compactionWindowRunes))
+func compactionMilestones(summary string) []string {
+	lines := strings.Split(summary, "\n")
+	var milestones []string
+	afterBlank := true
+	sinceLast := 0
+	for _, raw := range lines[:len(lines)-1] {
+		if strings.TrimSpace(raw) == "" {
+			afterBlank = true
+			continue
 		}
+		cleaned := cleanCompactionLine(raw)
+		if cleaned == "" {
+			continue
+		}
+		if shouldEmitMilestone(len(milestones) == 0, raw, afterBlank, sinceLast) {
+			milestones = append(milestones, channel.Plain(truncateRunes(cleaned, compactionMilestoneRunes)))
+			if len(milestones) == compactionMaxMilestones {
+				break
+			}
+			sinceLast = 0
+		} else if isUnindented(raw) {
+			sinceLast++
+		}
+		afterBlank = false
 	}
-	return ""
+	return milestones
+}
+
+func isUnindented(raw string) bool {
+	return raw != "" && raw[0] != ' ' && raw[0] != '\t'
+}
+
+func shouldEmitMilestone(first bool, raw string, afterBlank bool, sinceLast int) bool {
+	if first {
+		return true
+	}
+	return isUnindented(raw) && (afterBlank || isHeadingLine(raw) || sinceLast >= compactionFlatStepLines)
+}
+
+func isHeadingLine(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "#") {
+		return true
+	}
+	s = strings.TrimRight(s, ":")
+	return len(s) > 4 && strings.HasPrefix(s, "**") && strings.HasSuffix(s, "**") && !strings.Contains(s[2:len(s)-2], "**")
 }
 
 func cleanCompactionLine(line string) string {
@@ -222,16 +271,12 @@ func isRule(s string) bool {
 	return len(s) >= 3 && (strings.Trim(s, "- ") == "" || strings.Trim(s, "* ") == "" || strings.Trim(s, "_ ") == "")
 }
 
-func slidingWindow(s string, limit int) string {
+func truncateRunes(s string, limit int) string {
 	runes := []rune(s)
 	if len(runes) <= limit {
 		return s
 	}
-	tail := string(runes[len(runes)-(limit-1):])
-	if sp := strings.IndexByte(tail, ' '); sp > 0 && sp < 24 {
-		tail = strings.TrimLeft(tail[sp+1:], " ")
-	}
-	return "…" + tail
+	return strings.TrimRight(string(runes[:limit-1]), " ") + "…"
 }
 
 // asWritten returns answer, the Markdown of an answer that is still written, as Telegram is certain to draw it: the
