@@ -697,6 +697,48 @@ body {
   font-weight: 600;
 }
 
+.status-busy .status-dot {
+  animation: duq-pulse 1s ease-in-out infinite alternate;
+}
+
+.progress {
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: var(--duq-yellow-soft);
+}
+
+.progress::before {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--duq-yellow);
+  animation: duq-progress 1.2s ease-in-out infinite;
+}
+
+@keyframes duq-pulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.35;
+    transform: scale(1.7);
+  }
+}
+
+@keyframes duq-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
 .skeleton-row {
   display: flex;
   flex-direction: column;

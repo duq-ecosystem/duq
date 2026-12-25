@@ -270,18 +270,21 @@ describe('Mini App', () => {
       });
     });
 
-    const { getByLabelText } = render(<App transport={transport} />);
+    const { getByLabelText, getByRole, queryByRole } = render(<App transport={transport} />);
     const input = await waitFor(() => getByLabelText('Key') as HTMLInputElement);
+    expect(queryByRole('progressbar')).toBeNull();
     fireEvent.input(input, { target: { value: 'abc' } });
     mock.pressMain();
     await waitFor(() => expect(mock.tg.MainButton.showProgress).toHaveBeenCalledWith(false));
     expect(input.disabled).toBe(true);
     expect(input.placeholder).toBe('Connecting…');
+    expect(getByRole('progressbar', { name: 'Connecting' })).toBeTruthy();
     expect(mock.tg.MainButton.hideProgress).not.toHaveBeenCalled();
 
     answer();
     await waitFor(() => expect(mock.tg.MainButton.hideProgress).toHaveBeenCalled());
     expect(input.disabled).toBe(false);
+    expect(queryByRole('progressbar')).toBeNull();
   });
 
   it('re-reads connector on activated event after Sign in', async () => {

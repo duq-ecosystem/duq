@@ -1211,12 +1211,12 @@ function ConnectorScreen({
             {connector.description && <div class="subtitle">{connector.description}</div>}
             <div class="subtitle mono">{connector.place}</div>
           </div>
-          <span class={statusTone(state, connector.error)}>
+          <span class={saving ? 'status-pill status-wait status-busy' : statusTone(state, connector.error)}>
             <span class="status-dot" aria-hidden="true" />
-            {state}
+            {saving ? 'connecting' : state}
           </span>
         </div>
-        {connector.error && <div class="notice danger">{connector.error}</div>}
+        {!saving && connector.error && <div class="notice danger">{connector.error}</div>}
       </div>
 
       {connector.state === 'waits for a key' && (
@@ -1232,6 +1232,7 @@ function ConnectorScreen({
               value={keyInput}
               onInput={(e) => setKeyInput((e.target as HTMLInputElement).value)}
             />
+            {saving && <div class="progress" role="progressbar" aria-label="Connecting" />}
           </div>
         </div>
       )}
