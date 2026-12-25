@@ -1,6 +1,7 @@
 package install_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"io"
@@ -10,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/deploy"
 	"github.com/duq-ecosystem/duq/internal/install"
+	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/release"
 )
 
@@ -188,5 +191,52 @@ func TestADeploymentReplacesItsProgramOnlyByOneTheProjectSigned(t *testing.T) {
 				t.Errorf("ReplaceCore = %v, the program is %q; want an error with %q and the program of before", err, after, c.want)
 			}
 		})
+	}
+}
+
+type deployMachine struct {
+	*stack
+	paths []string
+	hash  string
+}
+
+func (m *deployMachine) Version(_ context.Context, _, path string) (string, error) {
+	m.paths = append(m.paths, path)
+	return m.hash, nil
+}
+
+func TestDeployChecksNestPathWhenNestPortIsSet(t *testing.T) {
+	t.Parallel()
+	o, s := unattended(t, provider)
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.ReleaseKey = pub
+	const hash = "abc123"
+	core := []byte("core")
+	node := []byte("node")
+	s.image = map[string][]byte{
+		release.Core:                           core,
+		release.Core + release.SignatureSuffix: ed25519.Sign(priv, release.Statement(release.Core, hash, core)),
+		release.Node:                           node,
+		release.Node + release.SignatureSuffix: ed25519.Sign(priv, release.Statement(release.Node, hash, node)),
+	}
+	envMap := deploy.Variables(deploy.EnvExample)
+	envMap["DUQ_IMAGE"] = "duq:latest"
+	envMap["DUQ_NODE_NAME"] = ""
+	envMap["DUQ_ENGINE"] = provider
+	if err := os.WriteFile(filepath.Join(o.Dir, ".env"), []byte(deploy.Env(envMap)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &deployMachine{stack: s, hash: hash}
+	o.Machine = m
+
+	if err := install.Deploy(t.Context(), o, hash); err != nil {
+		t.Fatalf("Deploy() with DUQ_NEST_PORT = %v", err)
+	}
+	want := []string{programs.HealthPath, programs.NestPath}
+	if !reflect.DeepEqual(m.paths, want) {
+		t.Fatalf("Deploy() checked version paths %v, want %v", m.paths, want)
 	}
 }
