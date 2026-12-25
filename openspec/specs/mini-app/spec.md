@@ -124,3 +124,12 @@ The core SHALL report live `duq-voice` gRPC health and paired node connection/vo
 - **GIVEN** `clientStatus` with `"telegram"` and `"node"` in `channels`, paired `living-pc` (`Title="ПК в гостиной", AudioIn=true, AudioOut=true`), `kitchen` (`Title="", AudioIn=true, AudioOut=true`), and `server` (`AudioIn=false, AudioOut=false`)
 - **WHEN** `Status` is called
 - **THEN** `SystemStatus.Channels` is `["telegram", "ПК в гостиной", "kitchen"]` and each `NodeStatus` carries its `Title`
+
+### Requirement: The owner manages the node lifecycle in the client
+
+`ClientService` SHALL expose `CreateNodeInvite`, `RenameNode`, `UpgradeNode`, and `RemoveNode`, and `NodeStatus` SHALL include `local` and `upgradable`. The Mini App SHALL allow creating a one-command install invite from `Nodes` (`+ Add`), and inspecting a node to rename it, trigger a remote upgrade, generate a reinstall command, or remove a non-local node after confirmation.
+
+#### Scenario: Pipeline: ClientService manages node invite, rename, upgrade, and removal
+- **GIVEN** `client.Handler` wired with `NodeActions`
+- **WHEN** `CreateNodeInvite`, `RenameNode`, `UpgradeNode`, and `RemoveNode` are called
+- **THEN** each delegates to `NodeActions` and returns the resulting invite, status, or target version
