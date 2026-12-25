@@ -12,39 +12,36 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
+// watchers are the watches of the connected connectors, one for each, by the identity of the connector.
 type watchers struct {
 	mu     sync.Mutex
 	cancel map[string]context.CancelFunc
-	ch     chan connectors.Connector
+	// watch starts the watch of a connector and returns its end; it is nil before start and after stopAll.
+	watch func(connectors.Connector) context.CancelFunc
 }
 
 func newWatchers() *watchers {
-	return &watchers{cancel: map[string]context.CancelFunc{}, ch: make(chan connectors.Connector, 16)}
+	return &watchers{cancel: map[string]context.CancelFunc{}}
 }
 
+// start has every connector added from now on watched by run until ctx ends.
 func (w *watchers) start(ctx context.Context, run func(context.Context, connectors.Connector)) {
-	go func() {
-		for {
-			select {
-			case c := <-w.ch:
-				w.stop(c.ID)
-				wctx, cancel := context.WithCancel(ctx)
-				w.mu.Lock()
-				w.cancel[c.ID] = cancel
-				w.mu.Unlock()
-				go run(wctx, c)
-			case <-ctx.Done():
-				w.stopAll()
-				return
-			}
-		}
-	}()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.watch = func(c connectors.Connector) context.CancelFunc {
+		ctx, cancel := context.WithCancel(ctx)
+		go run(ctx, c)
+		return cancel
+	}
 }
 
+// add watches c, in place of the watch it had.
 func (w *watchers) add(c connectors.Connector) {
-	select {
-	case w.ch <- c:
-	default:
+	w.stop(c.ID)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.watch != nil {
+		w.cancel[c.ID] = w.watch(c)
 	}
 }
 
@@ -58,9 +55,11 @@ func (w *watchers) stop(id string) {
 	}
 }
 
+// stopAll ends every watch, and none is added after it.
 func (w *watchers) stopAll() {
 	w.mu.Lock()
 	all := w.cancel
+	w.watch = nil
 	w.cancel = map[string]context.CancelFunc{}
 	w.mu.Unlock()
 	for _, cancel := range all {
@@ -84,7 +83,7 @@ func (m *Manager) runWatcher(ctx context.Context, c connectors.Connector) {
 }
 
 // watch subscribes to every resource of the server of c, calls subscribed, and tells of their updates until the
-// session ends. It always returns an error, a permanent one when there is nothing to wait for.
+// session ends or an update of one cannot be read, which the next watch reads again. It always returns an error, a permanent one when there is nothing to wait for.
 func (m *Manager) watch(ctx context.Context, c connectors.Connector, subscribed func()) error {
 	held, failed, err := m.session(ctx, c)
 	if err := unheard(failed, err); err != nil {
@@ -103,13 +102,15 @@ func (m *Manager) watch(ctx context.Context, c connectors.Connector, subscribed 
 		if err := unheard(failed, err); err != nil {
 			return err
 		}
-		m.emitResource(ctx, c.Name, session, r.URI)
+		_ = m.emitResource(ctx, c.Name, session, r.URI) //nolint:errcheck // a resource that cannot be read leaves the others heard
 	}
 	subscribed()
 	for {
 		select {
 		case uri := <-session.Updated():
-			m.emitResource(ctx, c.Name, session, uri)
+			if err := m.emitResource(ctx, c.Name, session, uri); err != nil {
+				return err
+			}
 		case <-held.session.Ended():
 			return errSessionEnded
 		case <-ctx.Done():
@@ -130,12 +131,16 @@ func unheard(failed connectors.Failure, err error) error {
 	}
 }
 
-func (m *Manager) emitResource(ctx context.Context, name string, resSess connectors.Resources, uri string) {
+// emitResource reads the resource uri and tells of what it holds, unless it holds nothing.
+func (m *Manager) emitResource(ctx context.Context, name string, resSess connectors.Resources, uri string) error {
 	content, failed, err := resSess.ReadResource(ctx, uri)
-	if failed.Occurred() || err != nil || isEmptySignal(content.Text) {
-		return
+	if err := unheard(failed, err); err != nil {
+		return err
 	}
-	m.signal(ctx, name, uri, content.Text)
+	if !isEmptySignal(content.Text) {
+		m.signal(ctx, name, uri, content.Text)
+	}
+	return nil
 }
 
 func isEmptySignal(text string) bool {

@@ -1,0 +1,180 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sync"
+	"testing"
+	"testing/synctest"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+)
+
+const feed = "board://projects/duq/feed"
+
+// restarting is a handler that ends the subscriptions/listen streams it holds when it is told to, as a server that is
+// started anew does, and goes on answering.
+type restarting struct {
+	http.Handler
+	mu      sync.Mutex
+	streams []context.CancelFunc
+}
+
+func (r *restarting) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		panic(err)
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	if bytes.Contains(body, []byte(`"subscriptions/listen"`)) {
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		r.mu.Lock()
+		r.streams = append(r.streams, cancel)
+		r.mu.Unlock()
+		req = req.WithContext(ctx)
+	}
+	r.Handler.ServeHTTP(w, req)
+}
+
+func (r *restarting) restart() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, cancel := range r.streams {
+		cancel()
+	}
+	r.streams = nil
+}
+
+// board returns a server with the resource feed, whose list of tools is said to change if listed, and which answers a
+// subscription with refusal.
+func board(listed bool, refusal error) *sdk.Server {
+	srv := sdk.NewServer(&sdk.Implementation{Name: "board", Version: "1.0"}, &sdk.ServerOptions{
+		Capabilities: &sdk.ServerCapabilities{
+			Tools: &sdk.ToolCapabilities{ListChanged: listed}, Resources: &sdk.ResourceCapabilities{Subscribe: true},
+		},
+		SubscribeHandler:   func(context.Context, *sdk.SubscribeRequest) error { return refusal },
+		UnsubscribeHandler: func(context.Context, *sdk.UnsubscribeRequest) error { return nil },
+	})
+	srv.AddTool(&sdk.Tool{Name: "card", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{}, nil
+		})
+	return srv
+}
+
+// heard opens a session with the server behind a handler that restarts.
+func heard(t *testing.T, srv *sdk.Server) (connectors.Session, *restarting) {
+	t.Helper()
+	handler := &restarting{Handler: sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{Stateless: true})}
+	c := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
+	sess, failed, err := c.Open(t.Context(), connectors.Server{URL: "https://hub.example/mcp"})
+	if failed.Occurred() || err != nil {
+		t.Fatalf("Open: failed=%+v err=%v", failed, err)
+	}
+	return sess, handler
+}
+
+func resourcesOf(t *testing.T, sess connectors.Session) connectors.Resources {
+	t.Helper()
+	res, ok := sess.(connectors.Resources)
+	if !ok {
+		t.Fatal("the session does not implement connectors.Resources")
+	}
+	return res
+}
+
+func hasEnded(sess connectors.Session) bool {
+	synctest.Wait()
+	select {
+	case <-sess.Ended():
+		return true
+	default:
+		return false
+	}
+}
+
+// Pipeline: A server that restarted ends the session it was heard in
+func TestTheEndOfAStreamOfTheServerEndsTheSession(t *testing.T) {
+	t.Parallel()
+	for name, listed := range map[string]bool{"of a resource": false, "of the list of tools": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				sess, server := heard(t, board(listed, nil))
+				defer sess.Close()
+				if !listed {
+					if failed, err := resourcesOf(t, sess).Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
+						t.Fatalf("Subscribe: failed=%+v err=%v", failed, err)
+					}
+				}
+				if hasEnded(sess) {
+					t.Fatal("the session ended while the server was up")
+				}
+				server.restart()
+				if !hasEnded(sess) {
+					t.Error("the session goes on with no stream to hear the server over")
+				}
+			})
+		})
+	}
+}
+
+func TestASubscriptionTheServerRefusesFailsAndEndsNoSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sess, _ := heard(t, board(false, errors.New("no such resource")))
+		defer sess.Close()
+		failed, err := resourcesOf(t, sess).Subscribe(t.Context(), feed)
+		if !failed.Occurred() || failed.Refused || err != nil {
+			t.Errorf("Subscribe: failed=%+v err=%v; want the failure of the server", failed, err)
+		}
+		if hasEnded(sess) {
+			t.Error("a refused subscription ended the session")
+		}
+	})
+}
+
+func TestAnUnsubscriptionEndsNoSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sess, _ := heard(t, board(false, nil))
+		defer sess.Close()
+		res := resourcesOf(t, sess)
+		if failed, err := res.Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
+			t.Fatalf("Subscribe: failed=%+v err=%v", failed, err)
+		}
+		if failed, err := res.Unsubscribe(t.Context(), feed); failed.Occurred() || err != nil {
+			t.Fatalf("Unsubscribe: failed=%+v err=%v", failed, err)
+		}
+		if hasEnded(sess) {
+			t.Error("Duq's own end of a subscription ended the session")
+		}
+	})
+}
+
+func TestUpdatesNobodyHearsEndTheSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := board(false, nil)
+		sess, _ := heard(t, srv)
+		defer sess.Close()
+		if failed, err := resourcesOf(t, sess).Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
+			t.Fatalf("Subscribe: failed=%+v err=%v", failed, err)
+		}
+		for range 33 {
+			if err := srv.ResourceUpdated(t.Context(), &sdk.ResourceUpdatedNotificationParams{URI: feed}); err != nil {
+				t.Fatalf("ResourceUpdated: %v", err)
+			}
+		}
+		if !hasEnded(sess) {
+			t.Error("an update was lost and the session goes on")
+		}
+	})
+}

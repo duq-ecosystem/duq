@@ -12,9 +12,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// run runs the package of the server and opens, in ctx, a session of a client of the options with it. The program
+// run runs the package of the server and opens, in ctx, a session with it heard by hearer. The program
 // runs until the session is closed.
-func (c *Client) run(ctx context.Context, s connectors.Server, options *sdk.ClientOptions) (opened, error) {
+func (c *Client) run(ctx context.Context, s connectors.Server, hearer *session) (opened, error) {
 	said := noted(ctx)
 	said.note(false, nil)
 	streams, err := c.packages.Run(ctx, *s.Package, s.Headers)
@@ -22,7 +22,7 @@ func (c *Client) run(ctx context.Context, s connectors.Server, options *sdk.Clie
 		return opened{}, err
 	}
 	p := &program{ReadWriteCloser: streams, limit: c.Body}
-	o, err := c.begin(ctx, &sdk.IOTransport{Reader: p, Writer: p, MaxLineLength: -1}, options, "package", s.Package.Identifier)
+	o, err := c.begin(ctx, &sdk.IOTransport{Reader: p, Writer: p, MaxLineLength: -1}, hearer, "package", s.Package.Identifier)
 	if err != nil {
 		if ctx.Err() == nil {
 			// Past the bound of an opening the SDK closes the program, and what its output then ends with is no cause.

@@ -56,3 +56,22 @@ While a connector is connected, the connector manager SHALL open its session and
 - **GIVEN** a connected server that answers 401
 - **WHEN** Duq starts
 - **THEN** it opens one session and no other
+
+### Requirement: No update of a subscribed resource is lost
+
+A subscription SHALL count as open only once the server acknowledged its `subscriptions/listen` stream. The end of an acknowledged stream that Duq did not close, and an update that finds no room among those waiting, SHALL end the session, so that the next one reads every subscribed resource. An update whose resource could not be read SHALL be read again.
+
+#### Scenario: Pipeline: A server that restarted ends the session it was heard in
+- **GIVEN** a session with an acknowledged `subscriptions/listen` stream, of a resource or of the list of tools
+- **WHEN** the server ends the stream, as it does when it restarts
+- **THEN** the session ends, and the connector manager opens another
+
+#### Scenario: Pipeline: An update that could not be read is read again
+- **GIVEN** an open subscription
+- **WHEN** the server tells of an update and fails the first reading of the resource
+- **THEN** Duq is told what the resource holds from the next reading
+
+#### Scenario: Pipeline: Every connected server is subscribed to
+- **GIVEN** 40 connected servers with a resource each
+- **WHEN** Duq starts
+- **THEN** it is told what the resource of each holds
