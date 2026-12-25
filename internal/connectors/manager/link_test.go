@@ -368,3 +368,27 @@ func TestPipelineAStoreThatFailsToKeepTheNameLeavesAConnectionToGoOnWith(t *test
 		t.Errorf("Connect() again = %q, %v; want the prefix %q, nil", got, err, want)
 	}
 }
+
+// nameless are the servers in memory whose sessions cannot say who their server is.
+type nameless struct{ *connectorstest.Servers }
+
+func (n nameless) Open(ctx context.Context, s connectors.Server) (connectors.Session, connectors.Failure, error) {
+	session, failed, err := n.Servers.Open(ctx, s)
+	if session == nil {
+		return nil, failed, err
+	}
+	return struct{ connectors.Session }{session}, failed, err
+}
+
+func TestPipelineAServerThatCannotSayItsNameIsConnectedByItsHost(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.servers.Serve(linked, connectorstest.Server{Tools: definitions("find"), Name: "own"})
+	f.reach = nameless{f.servers}
+
+	got, err := manager.ConnectText(t.Context(), f.built(t, f.store, f.secrets, 16384), link)
+
+	if want := "srv.test is connected as srv-test with"; err != nil || !strings.HasPrefix(got, want) {
+		t.Errorf("Connect() = %q, %v; want the prefix %q, nil", got, err, want)
+	}
+}
