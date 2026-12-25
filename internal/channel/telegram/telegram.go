@@ -31,6 +31,7 @@ type Channel struct {
 	transport http.RoundTripper
 	log       *slog.Logger
 	pace      *pace
+	stickers  *compactionStickers
 	recovered chan struct{}
 }
 
@@ -44,7 +45,10 @@ func newChannel(vars variables, token string, transport http.RoundTripper, log *
 		{calls: int(vars.DraftsShort), within: vars.DraftsShortSeconds.Duration()},
 		{calls: int(vars.DraftsLong), within: vars.DraftsLongSeconds.Duration()},
 	}
-	return &Channel{vars: vars, bot: bot, transport: transport, log: log, pace: newPace(limits), recovered: make(chan struct{}, 1)}, nil
+	return &Channel{
+		vars: vars, bot: bot, transport: transport, log: log,
+		pace: newPace(limits), stickers: newCompactionStickers(), recovered: make(chan struct{}, 1),
+	}, nil
 }
 
 // Recovered returns a channel that receives once each time a poll succeeds after a prior poll failed.

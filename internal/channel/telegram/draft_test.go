@@ -123,66 +123,111 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
-func TestPipelineTheCompactionDraftShowsThePreeningHeaderAndOnlyTheLatestCleanedLine(t *testing.T) {
+func TestPipelineTheCompactionDraftShowsTheZenStickerRotatingStatusAndSlidingLine(t *testing.T) {
 	t.Parallel()
-	longLine := strings.Repeat("п", 160)
-	wantCut := strings.Repeat("п", 139) + "…"
-	for _, c := range []struct {
-		name  string
-		draft channel.Draft
-		want  string
-	}{
-		{
-			name:  "empty_thinking_shows_header_alone",
-			draft: channel.Draft{Compacting: true},
-			want:  "<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b></tg-thinking>",
-		},
-		{
-			name:  "dividers_and_fences_without_words_keep_header_alone",
-			draft: channel.Draft{Compacting: true, Thinking: " \n---\n```md"},
-			want:  "<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b></tg-thinking>",
-		},
-		{
-			name:  "frame_0_under_12_runes",
-			draft: channel.Draft{Compacting: true, Thinking: "Коротко"},
-			want:  "<tg-thinking>🦆🪶 <b>Перебираю пёрышки памяти…</b><br><i>Коротко</i></tg-thinking>",
-		},
-		{
-			name:  "frame_1_at_12_to_23_runes",
-			draft: channel.Draft{Compacting: true, Thinking: "Укладываю факт"},
-			want:  "<tg-thinking>🪶🦆 <b>Перебираю пёрышки памяти…</b><br><i>Укладываю факт</i></tg-thinking>",
-		},
-		{
-			name:  "frame_2_at_24_to_35_runes",
-			draft: channel.Draft{Compacting: true, Thinking: "Перебираю решения по доске"},
-			want:  "<tg-thinking>🦆✨ <b>Перебираю пёрышки памяти…</b><br><i>Перебираю решения по доске</i></tg-thinking>",
-		},
-		{
-			name:  "frame_3_at_36_to_47_runes",
-			draft: channel.Draft{Compacting: true, Thinking: "Сохраняю архитектуру голосового узла и"},
-			want:  "<tg-thinking>✨🦆 <b>Перебираю пёрышки памяти…</b><br><i>Сохраняю архитектуру голосового узла и</i></tg-thinking>",
-		},
-		{
-			name: "multiline_markdown_shows_only_latest_cleaned_escaped_line",
-			draft: channel.Draft{
-				Compacting: true,
-				Thinking:   "# Старый заголовок\n- Первый пункт\n> 1. [x] **Второй** *пункт* `card_claim` & a < b \"ok\"\n---\n## ",
-				Text:       "ignored",
-			},
-			want: "<tg-thinking>✨🦆 <b>Перебираю пёрышки памяти…</b><br><i>Второй пункт card_claim &amp; a &lt; b &#34;ok&#34;</i></tg-thinking>",
-		},
-		{
-			name:  "line_over_140_runes_is_cut_with_ellipsis",
-			draft: channel.Draft{Compacting: true, Thinking: "Первая строка\n" + longLine},
-			want:  "<tg-thinking>🦆✨ <b>Перебираю пёрышки памяти…</b><br><i>" + wantCut + "</i></tg-thinking>",
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			if got := draftOf(t, c.draft); got != c.want {
-				t.Errorf("Draft(%+v) =\n  %q\nwant\n  %q", c.draft, got, c.want)
-			}
-		})
+	sentMsg := sentMessages()
+	c, r := recording(t, func(method string) (int, string) {
+		if method == "sendSticker" || method == "sendRichMessage" {
+			return sentMsg(method)
+		}
+		return http.StatusOK, acknowledged
+	})
+
+	// 1. Initial compacting draft sends sendSticker once + initial zen header.
+	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true})
+	calls := r.Calls()
+	if len(calls) != 2 || calls[0].method != "sendSticker" || calls[1].method != "sendRichMessageDraft" {
+		t.Fatalf("first compacting Draft made calls %+v; want sendSticker then sendRichMessageDraft", calls)
+	}
+	fileInfo, okInfo := calls[0].body["sticker"].(map[string]any)
+	fileSize, okSize := fileInfo["size"].(float64)
+	if !okInfo || !okSize || calls[0].body["chat_id"] != "42" || calls[0].body["disable_notification"] != "true" ||
+		fileInfo["filename"] != "compaction.tgs" || fileSize < 1000 {
+		t.Errorf("sendSticker body = %+v; want chat_id=42, disable_notification=true, compaction.tgs", calls[0].body)
+	}
+	if got := markdownOf(t, calls[1:])[0]; got != "<tg-thinking>✦ · · <b>Ухожу в утиный дзен…</b></tg-thinking>" {
+		t.Errorf("initial compacting draft = %q", got)
+	}
+
+	// 2. Subsequent compacting drafts on the same draft ID do NOT re-send the sticker, rotate status phrases, and slide long lines!
+	part1 := "Обсудили архитектуру доски задач и интерактивный граф зависимостей на фронтенде "
+	part2 := "а затем проверили живую анимацию сжатия контекста на боевом сервере без таймеров"
+	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: strings.TrimSpace(part1)})
+	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true, Thinking: part1 + part2})
+
+	calls = r.Calls()
+	if len(calls) != 4 || calls[2].method != "sendRichMessageDraft" || calls[3].method != "sendRichMessageDraft" {
+		t.Fatalf("streaming compacting Drafts made calls %+v; want 2 sendRichMessageDraft without extra sendSticker", calls)
+	}
+	md1 := markdownOf(t, calls[2:3])[0]
+	md2 := markdownOf(t, calls[3:4])[0]
+	if !strings.Contains(md1, "<b>Отсеиваю лишний шум из памяти…</b><br><i>") {
+		t.Errorf("draft at ~79 runes = %q; want rotating stage 2 header", md1)
+	}
+	if !strings.Contains(md2, "<b>Прессую историю в кристалл контекста…</b><br><i>…") ||
+		!strings.Contains(md2, "без таймеров</i></tg-thinking>") || md1 == md2 {
+		t.Errorf("draft at ~160 runes = %q; want rotating stage 4 header and sliding tail ending with latest words", md2)
+	}
+
+	// 3. Non-compacting draft immediately deletes the sticker message once!
+	c.Draft(t.Context(), "42", 7, channel.Draft{})
+	calls = r.Calls()
+	if len(calls) != 6 || calls[4].method != "deleteMessage" || calls[4].body["message_id"] != float64(101) || calls[5].method != "sendMessageDraft" {
+		t.Fatalf("transition out of compaction made calls %+v; want deleteMessage(101) then sendMessageDraft", calls)
+	}
+
+	// 4. If Send runs directly while a compaction sticker is active, Send deletes it once before sendRichMessage.
+	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true})
+	if _, err := c.Send(t.Context(), "42", "Готово", 0); err != nil {
+		t.Fatalf("Send = %v; want nil", err)
+	}
+	calls = r.Calls()
+	lastTwo := calls[len(calls)-2:]
+	if lastTwo[0].method != "deleteMessage" || lastTwo[0].body["message_id"] != float64(102) || lastTwo[1].method != "sendRichMessage" {
+		t.Errorf("Send after active compaction sticker made calls %+v; want deleteMessage(102) then sendRichMessage", lastTwo)
+	}
+}
+
+func TestCompactionStickerEdgeCasesAndMarkdownCleaning(t *testing.T) {
+	t.Parallel()
+	if got := richDraft(channel.Draft{Compacting: true, Thinking: " \n---\n```md\n### "}); got != "<tg-thinking>· ✦ · <b>Ухожу в утиный дзен…</b></tg-thinking>" {
+		t.Errorf("fences and dividers produced %q; want header alone", got)
+	}
+	if got := richDraft(channel.Draft{Compacting: true, Thinking: "# Заголовок\n- [x] **Пункт** `card_claim` & a < b"}); !strings.Contains(got, "<br><i>Пункт card_claim &amp; a &lt; b</i></tg-thinking>") {
+		t.Errorf("cleaned markdown line = %q", got)
+	}
+
+	// Replacing a prior draft's sticker and recovering from a cancelled delete on Send.
+	sentMsg := sentMessages()
+	failDelete := true
+	c, r := recording(t, func(method string) (int, string) {
+		if method == "sendSticker" || method == "sendRichMessage" {
+			return sentMsg(method)
+		}
+		if method == "deleteMessage" && failDelete {
+			return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: message to delete not found"}`
+		}
+		return http.StatusOK, acknowledged
+	})
+	log := logged(c)
+	c.Draft(t.Context(), "42", 7, channel.Draft{Compacting: true})
+	// Switching directly to a new compacting draft ID replaces the previous sticker; "message to delete not found" logs no error.
+	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true})
+	if strings.Contains(log.String(), notShown) {
+		t.Errorf("already-deleted sticker logged %s; want no error", log.String())
+	}
+
+	// Cancelled Draft(Compacting: false) preserves sticker record so Send deletes it cleanly.
+	failDelete = false
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	c.Draft(canceled, "42", 8, channel.Draft{})
+	if _, err := c.Send(t.Context(), "42", "Hi", 0); err != nil {
+		t.Fatalf("Send = %v; want nil", err)
+	}
+	calls := r.Calls()
+	if calls[len(calls)-2].method != "deleteMessage" || calls[len(calls)-2].body["message_id"] != float64(102) {
+		t.Errorf("Send after canceled Draft made %+v; want deleteMessage(102)", calls[len(calls)-2:])
 	}
 }
 

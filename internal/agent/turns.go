@@ -119,6 +119,8 @@ func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compa
 	if *live != nil {
 		if compacting {
 			(*live).beginCompaction()
+		} else {
+			(*live).endCompaction()
 		}
 		return *live
 	}
