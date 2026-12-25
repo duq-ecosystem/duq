@@ -58,6 +58,8 @@ func setUp(m *testing.M) (int, error) {
 		return 0, err
 	}
 	repoRoot = root
+	warmIntegration()
+	defer removeEngineInstalls()
 	defer removeBuilds()
 	ctx := context.Background()
 	postgresImage, err := composeImage(ctx, "postgres")
@@ -66,6 +68,7 @@ func setUp(m *testing.M) (int, error) {
 	}
 	database, err := testcontainers.Run(ctx, postgresImage,
 		testcontainers.WithEnv(map[string]string{"POSTGRES_USER": "duq", "POSTGRES_PASSWORD": "duq", "POSTGRES_DB": "duq"}),
+		testcontainers.WithCmd("postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"),
 		testcontainers.WithExposedPorts("5432/tcp"),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),

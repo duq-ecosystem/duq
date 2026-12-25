@@ -394,6 +394,13 @@ async def test_brain_stream_reconnect_and_disconnected_node() -> None:
             assert ev.interrupted is True
             assert ev.played_text == ""
 
+            # stop_mic emits CONTROL_STOP_MIC without TTS or playback_finished
+            desk = hub.register("desk")
+            await cmd_q2.put(voice_pb2.BrainCommand(turn_id="t-silent", node="desk", stop_mic=True))
+            down_msg = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            assert down_msg.control == voice_pb2.CONTROL_STOP_MIC
+            assert syn.calls == []
+
             await cmd_q1.put(None)
             await cmd_q2.put(None)
     finally:

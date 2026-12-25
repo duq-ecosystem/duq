@@ -11,16 +11,19 @@ import (
 )
 
 const (
-	wakeStepSamples = 1280 // 80 ms @ 16 kHz mono
-	wakeStepBytes   = wakeStepSamples * 2
-	melBins         = 32
-	melWindowRows   = 76
-	embDim          = 96
-	featWindowRows  = 16
-	rawMaxSamples   = 160000
-	melMaxRows      = 970
-	featMaxRows     = 120
-	initSilenceSamp = 32000
+	wakeStepSamples    = 1280 // 80 ms @ 16 kHz mono
+	wakeStepBytes      = wakeStepSamples * 2
+	melBins            = 32
+	melWindowRows      = 76
+	embDim             = 96
+	featWindowRows     = 16
+	rawMaxSamples      = 160000
+	melMaxRows         = 970
+	featMaxRows        = 120
+	initSilenceSamp    = 32000
+	wakeEvidenceWindow = 16
+	wakeMinSpeechSteps = 4
+	wakeSpeechRMSFloor = 200.0
 )
 
 func defaultWakeFiles() []string {
@@ -36,19 +39,21 @@ type ortRunner interface {
 
 // WakeWord detects wake words from streaming 16 kHz mono s16le PCM.
 type WakeWord struct {
-	mu        sync.Mutex
-	runner    ortRunner
-	threshold float32
-	cooldown  time.Duration
-	now       func() time.Time
-	lastHit   time.Time
-	pending   []byte
-	rawBuf    []float32
-	melBuf    []float32
-	melRows   int
-	featBuf   []float32
-	featRows  int
-	warmup    int
+	mu         sync.Mutex
+	runner     ortRunner
+	threshold  float32
+	cooldown   time.Duration
+	now        func() time.Time
+	lastHit    time.Time
+	pending    []byte
+	rawBuf     []float32
+	melBuf     []float32
+	melRows    int
+	featBuf    []float32
+	featRows   int
+	warmup     int
+	speechRing [wakeEvidenceWindow]bool
+	speechPos  int
 }
 
 // NewWakeWord loads ONNX openWakeWord models from wakeDir using libonnxruntime.
@@ -104,6 +109,8 @@ func (w *WakeWord) resetLocked() error {
 	}
 	w.melRows = melWindowRows
 	w.warmup = 5
+	w.speechRing = [wakeEvidenceWindow]bool{}
+	w.speechPos = 0
 
 	zeros := make([]float32, initSilenceSamp)
 	spec, rows, err := w.runner.RunMel(zeros)
@@ -153,12 +160,14 @@ func (w *WakeWord) Feed(pcm []byte) float32 {
 }
 
 func (w *WakeWord) stepLocked(chunk []byte) float32 {
+	w.speechRing[w.speechPos] = chunkHasSpeech(chunk)
+	w.speechPos = (w.speechPos + 1) % wakeEvidenceWindow
 	w.appendSamplesLocked(chunk)
 	if !w.updateFeaturesLocked() {
 		return 0
 	}
 	w.warmup++
-	if w.warmup <= 5 || w.featRows < featWindowRows {
+	if w.warmup <= 5 || w.featRows < featWindowRows || w.voicedStepsLocked() < wakeMinSpeechSteps {
 		return 0
 	}
 	now := w.now()
@@ -171,7 +180,33 @@ func (w *WakeWord) stepLocked(chunk []byte) float32 {
 		return 0
 	}
 	w.lastHit = now
+	w.speechRing = [wakeEvidenceWindow]bool{}
+	w.speechPos = 0
 	return score
+}
+
+func (w *WakeWord) voicedStepsLocked() int {
+	n := 0
+	for _, voiced := range w.speechRing {
+		if voiced {
+			n++
+		}
+	}
+	return n
+}
+
+func chunkHasSpeech(chunk []byte) bool {
+	samples := len(chunk) / 2
+	if samples == 0 {
+		return false
+	}
+	var sumSq float64
+	for i := 0; i+1 < len(chunk); i += 2 {
+		s := int16(chunk[i+1])<<8 | int16(chunk[i])
+		v := float64(s)
+		sumSq += v * v
+	}
+	return sumSq/float64(samples) >= wakeSpeechRMSFloor*wakeSpeechRMSFloor
 }
 
 func (w *WakeWord) appendSamplesLocked(chunk []byte) {

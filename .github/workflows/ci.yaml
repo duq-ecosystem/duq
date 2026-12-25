@@ -177,7 +177,11 @@ jobs:
           cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
           docker cp "$cid:/uv" /tmp/uv
           docker rm "$cid" > /dev/null
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
+          if compgen -G "$HOME/image/debs/*.deb" > /dev/null; then
+            sudo dpkg -i "$HOME"/image/debs/*.deb
+          else
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
+          fi
           /tmp/uv --directory voice python install 3.12
           /tmp/uv --directory voice sync --frozen --python 3.12
           /tmp/uv --directory voice run ruff check
@@ -201,8 +205,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       # Pipeline: The tests pull no image the repository does not pin
       # The images are pulled beside the steps that prepare the job; Docker joins a later pull of the same image to this.
@@ -293,7 +295,7 @@ jobs:
               exit 0 ;;
             *) packages=./test/${{ matrix.part }}/... ;;
           esac
-          go test -race -count=1 -v -coverpkg=./... -coverprofile=profile $packages
+          go test -p 8 -race -count=1 -coverpkg=./... -coverprofile=profile $packages
           awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > coverage-${{ matrix.part }}.out
 
       - name: Coverage
@@ -382,9 +384,12 @@ jobs:
                 '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // empty')
               gh run download "${run:?no run checked these files}" --name "coverage-$tree" ;;
             *)
+              pids=()
               for part in unit-1 unit-2 unit-3 integration; do
-                until gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; do sleep 2; done
-              done ;;
+                (until gh run download "$GITHUB_RUN_ID" --name "coverage-$part" 2> /dev/null; do sleep 1; done) &
+                pids+=("$!")
+              done
+              for pid in "${pids[@]}"; do wait "$pid"; done ;;
           esac
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             BASE=$(git rev-parse 'HEAD^1')
@@ -412,7 +417,7 @@ jobs:
 
       - name: The tests of compose
         if: github.event_name != 'push'
-        run: until gh run download "$GITHUB_RUN_ID" --name coverage-compose 2> /dev/null; do sleep 2; done
+        run: until gh run download "$GITHUB_RUN_ID" --name coverage-compose 2> /dev/null; do sleep 1; done
 
       - name: Keep the coverage
         if: github.event_name != 'push'
@@ -630,9 +635,12 @@ jobs:
               fi ;;
             integration)
               go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
-              go build -race -buildvcs=false -o "$RUNNER_TEMP/" ./cmd/duq ./cmd/duq-node ;;
+              go build -race -buildvcs=false -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=integration" -o "$RUNNER_TEMP/" ./cmd/duq ;;
             compose) go test -race -exec /bin/true -coverpkg=./... ./test/compose/... ;;
           esac
+          if [ "${{ matrix.part }}" != image ]; then
+            find ~/.cache/go-build -type f -mtime +1 -delete 2>/dev/null || true
+          fi
 
       - name: Keep
         if: always()

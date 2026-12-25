@@ -768,7 +768,7 @@ func TestCommitTalkDoesNotBreakJoiningOnRunningTurn(t *testing.T) {
 	}
 }
 
-func TestCommitTalkNormalizesEmptyPlayedText(t *testing.T) {
+func TestCommitTalkSkipsEmptyTextWithoutPlaceholders(t *testing.T) {
 	t.Parallel()
 	j := journaltest.New()
 	id := identitytest.New()
@@ -803,9 +803,7 @@ func TestCommitTalkNormalizesEmptyPlayedText(t *testing.T) {
 	if err := a.CommitTalk(t.Context(), "voice:empty-2", "laptop", "проверь", "  ", false, dialog.Usage{}); err != nil {
 		t.Fatal(err)
 	}
-	snap := a.Snapshot()
-	if snap == nil || !slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool { return m.Text() == "[interrupted]" }) ||
-		!slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool { return m.Text() == "[delegated to agent]" }) {
-		t.Fatalf("Snapshot() = %+v, want [interrupted] and [delegated to agent]", snap)
+	if evs, err := j.Read(t.Context(), 0); err != nil || len(evs) != 0 {
+		t.Fatalf("journal events = (%d, %v), want 0 events", len(evs), err)
 	}
 }

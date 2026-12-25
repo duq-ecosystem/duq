@@ -12,11 +12,13 @@ class Control(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CONTROL_HOLD: _ClassVar[Control]
     CONTROL_RESUME: _ClassVar[Control]
     CONTROL_CLEAR: _ClassVar[Control]
+    CONTROL_STOP_MIC: _ClassVar[Control]
 CONTROL_UNSPECIFIED: Control
 CONTROL_START_MIC: Control
 CONTROL_HOLD: Control
 CONTROL_RESUME: Control
 CONTROL_CLEAR: Control
+CONTROL_STOP_MIC: Control
 
 class TranscribeRequest(_message.Message):
     __slots__ = ("audio", "mime_type")
@@ -117,11 +119,13 @@ class BrainEvent(_message.Message):
     def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ...) -> None: ...
 
 class BrainCommand(_message.Message):
-    __slots__ = ("turn_id", "node", "text")
+    __slots__ = ("turn_id", "node", "text", "stop_mic")
     TURN_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
+    STOP_MIC_FIELD_NUMBER: _ClassVar[int]
     turn_id: str
     node: str
     text: str
-    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ...) -> None: ...
+    stop_mic: bool
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ...) -> None: ...

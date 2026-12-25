@@ -32,8 +32,11 @@ type Config struct {
 	Snapshot    func() *agent.Snapshot
 	CommitTalk  func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error
 	EnqueueTask func(ctx context.Context, id, node, text string) error
+	Now         func() time.Time
 	Log         *slog.Logger
 }
+
+const carryTTL = 10 * time.Second
 
 type pendingTurn struct {
 	node     string
@@ -42,25 +45,38 @@ type pendingTurn struct {
 	usage    dialog.Usage
 }
 
+type carryTurn struct {
+	text string
+	at   time.Time
+}
+
 // Brain maintains the VoiceService.Brain stream to duq-voice (P-7).
 type Brain struct {
 	cfg    Config
 	bootID string
+	now    func() time.Time
 	seq    atomic.Uint64
 
 	mu             sync.Mutex
 	nodeCancels    map[string]context.CancelFunc
 	pending        map[string]pendingTurn
+	carry          map[string]carryTurn
 	lastActiveNode string
 }
 
 // New returns a new voice Brain.
 func New(cfg Config) *Brain {
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &Brain{
 		cfg:         cfg,
 		bootID:      rand.Text()[:12],
+		now:         now,
 		nodeCancels: make(map[string]context.CancelFunc),
 		pending:     make(map[string]pendingTurn),
+		carry:       make(map[string]carryTurn),
 	}
 }
 
@@ -173,19 +189,24 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		}
 		return
 	}
+	userText := strings.TrimSpace(ev.GetUserText())
+	if carried := b.takeCarry(ev.GetNode()); carried != "" {
+		userText = carried + " " + userText
+	}
 	snap := b.loadSnapshot()
 	sys := snap.System
 	if len(snap.ActiveTasks) > 0 {
 		sys += "\n\nActive background tasks:\n- " + strings.Join(snap.ActiveTasks, "\n- ")
 	}
-	tagged := fmt.Sprintf("[channel: node/%s, modality: voice]\n%s", ev.GetNode(), ev.GetUserText())
+	tagged := fmt.Sprintf("[channel: node/%s, modality: voice]\n%s", ev.GetNode(), userText)
 	msgs := append(slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, tagged))
 
+	var delegated atomic.Bool
 	req := engine.Request{
 		System:   sys,
 		Summary:  snap.Summary,
 		Messages: msgs,
-		Tools:    b.askAgentTools(ev),
+		Tools:    b.askAgentTools(ev, &delegated),
 	}
 	reply, err := b.cfg.CheapEngine.Step(ctx, req)
 	if ctx.Err() != nil {
@@ -199,26 +220,52 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		return
 	}
 
-	text := reply.Message.Text()
-	b.mu.Lock()
-	b.pending[ev.GetTurnId()] = pendingTurn{
-		node:     ev.GetNode(),
-		userText: ev.GetUserText(),
-		fullText: text,
-		usage:    reply.Usage,
+	spokenText, hasSpeech := agent.Visible(reply.Message.Text())
+	if !hasSpeech {
+		if !delegated.Load() {
+			b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+				TurnId:  ev.GetTurnId(),
+				Node:    ev.GetNode(),
+				StopMic: true,
+			})
+		}
+		return
 	}
-	b.mu.Unlock()
 
-	if err := sendCmd(&voicev1.BrainCommand{
+	b.storePending(ev.GetTurnId(), pendingTurn{
+		node:     ev.GetNode(),
+		userText: userText,
+		fullText: spokenText,
+		usage:    reply.Usage,
+	})
+	b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
 		TurnId: ev.GetTurnId(),
 		Node:   ev.GetNode(),
-		Text:   text,
-	}); err != nil && ctx.Err() == nil && b.cfg.Log != nil {
-		b.cfg.Log.Warn("voice brain send command failed", "node", ev.GetNode(), "turn_id", ev.GetTurnId(), "error", err)
+		Text:   spokenText,
+	})
+}
+
+func (b *Brain) storePending(turnID string, pt pendingTurn) {
+	b.mu.Lock()
+	b.pending[turnID] = pt
+	b.mu.Unlock()
+}
+
+func (b *Brain) popPending(turnID string) pendingTurn {
+	b.mu.Lock()
+	pt := b.pending[turnID]
+	delete(b.pending, turnID)
+	b.mu.Unlock()
+	return pt
+}
+
+func (b *Brain) sendBrainCmd(ctx context.Context, sendCmd func(*voicev1.BrainCommand) error, cmd *voicev1.BrainCommand) {
+	if err := sendCmd(cmd); err != nil && ctx.Err() == nil && b.cfg.Log != nil {
+		b.cfg.Log.Warn("voice brain send command failed", "node", cmd.GetNode(), "turn_id", cmd.GetTurnId(), "error", err)
 	}
 }
 
-func (b *Brain) askAgentTools(ev *voicev1.BrainEvent) tools.Provider {
+func (b *Brain) askAgentTools(ev *voicev1.BrainEvent, delegated *atomic.Bool) tools.Provider {
 	if b.cfg.EnqueueTask == nil {
 		return nil
 	}
@@ -240,6 +287,7 @@ func (b *Brain) askAgentTools(ev *voicev1.BrainEvent) tools.Provider {
 			if err := b.cfg.EnqueueTask(ctx, id, ev.GetNode(), args.Task); err != nil {
 				return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
 			}
+			delegated.Store(true)
 			return tools.Result{Content: "Task queued for the main agent."}, nil
 		},
 	}
@@ -252,27 +300,23 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent) {
 	if b.cfg.CommitTalk == nil {
 		return
 	}
-	b.mu.Lock()
-	pt, ok := b.pending[ev.GetTurnId()]
-	if ok {
-		delete(b.pending, ev.GetTurnId())
-	}
-	b.mu.Unlock()
-
-	node := ev.GetNode()
-	if node == "" {
-		node = pt.node
-	}
-	userText := pt.userText
-	if userText == "" {
-		userText = ev.GetUserText()
-	}
+	pt := b.popPending(ev.GetTurnId())
+	node := cmpOr(ev.GetNode(), pt.node)
+	userText := cmpOr(pt.userText, ev.GetUserText())
 	if strings.TrimSpace(userText) == "" {
+		return
+	}
+	if ev.GetInterrupted() && strings.TrimSpace(ev.GetPlayedText()) == "" {
+		b.putCarry(node, userText)
 		return
 	}
 	playedText := ev.GetPlayedText()
 	if playedText == "" && !ev.GetInterrupted() {
 		playedText = pt.fullText
+	}
+	playedText, visible := agent.Visible(playedText)
+	if !visible {
+		return
 	}
 	turnID := ev.GetTurnId()
 	if turnID == "" {
@@ -282,6 +326,33 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent) {
 	if err := b.cfg.CommitTalk(ctx, origin, node, userText, playedText, ev.GetInterrupted(), pt.usage); err != nil && b.cfg.Log != nil {
 		b.cfg.Log.Warn("voice brain commit talk failed", "node", node, "turn_id", turnID, "error", err)
 	}
+}
+
+func cmpOr(primary, fallback string) string {
+	if primary != "" {
+		return primary
+	}
+	return fallback
+}
+
+func (b *Brain) putCarry(node, text string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.carry[node] = carryTurn{text: text, at: b.now()}
+}
+
+func (b *Brain) takeCarry(node string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, ok := b.carry[node]
+	if !ok {
+		return ""
+	}
+	delete(b.carry, node)
+	if b.now().Sub(c.at) > carryTTL {
+		return ""
+	}
+	return c.text
 }
 
 // NotifyApprovalDone announces a completed approval decision aloud on the last active voice node.

@@ -113,24 +113,40 @@ func (fakeCodec) Encode(pcm []byte) ([]byte, error)  { return bytes.Clone(pcm), 
 func (fakeCodec) Decode(opus []byte) ([]byte, error) { return bytes.Clone(opus), nil }
 
 type fakeWake struct {
-	mu    sync.Mutex
-	score float32
-	calls int
+	mu     sync.Mutex
+	score  float32
+	calls  int
+	resets atomic.Int32
+	reset  chan struct{}
+	fed    chan struct{}
 }
 
 func (w *fakeWake) Feed([]byte) float32 {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.calls++
 	s := w.score
 	w.score = 0
+	w.mu.Unlock()
+	if w.fed != nil {
+		select {
+		case w.fed <- struct{}{}:
+		default:
+		}
+	}
 	return s
 }
 
 func (w *fakeWake) Reset() {
+	w.resets.Add(1)
 	w.mu.Lock()
 	w.score = 0
 	w.mu.Unlock()
+	if w.reset != nil {
+		select {
+		case w.reset <- struct{}{}:
+		default:
+		}
+	}
 }
 
 type fakeP7 struct {
@@ -818,6 +834,107 @@ func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
 	if up.GetWakeScore() != 0 || !bytes.Equal(up.GetOpusFrame(), pcm) {
 		t.Fatalf("always-active frame = score=%v len=%d, want 0 and %d", up.GetWakeScore(), len(up.GetOpusFrame()), len(pcm))
 	}
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+// Pipeline: CONTROL_STOP_MIC closes node active window back to wake-word mode
+func TestPipelineControlStopMicClosesActiveWindow(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-stopmic",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-stopmic",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	wake := &fakeWake{reset: make(chan struct{}, 4), fed: make(chan struct{}, 8)}
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         alpha,
+			Revision:     "R-stopmic",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			TellReady:    func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				Wake:     wake,
+			},
+		}, key)
+	}()
+
+	<-p7.gotUp
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_START_MIC}
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_STOP_MIC}
+	<-wake.reset
+
+	rec.frames <- bytes.Repeat([]byte{2}, 640)
+	<-wake.fed
+	select {
+	case up := <-p7.gotUp:
+		t.Fatalf("unexpected AudioUp frame %+v after CONTROL_STOP_MIC", up)
+	default:
+	}
+
 	cancel()
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() error = %v", err)

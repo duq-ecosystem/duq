@@ -21,7 +21,7 @@ import (
 const (
 	voiceFrameBytes    = 640
 	voicePrerollFrames = 30
-	voiceIdleWindow    = 30 * time.Second
+	voiceIdleWindow    = 15 * time.Second
 )
 
 // Recorder captures 16 kHz mono s16le PCM audio.
@@ -190,21 +190,7 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 	if down.GetEpoch() > 0 && down.GetEpoch() < s.epoch {
 		return false
 	}
-	flushed := false
-	switch down.GetControl() {
-	case voicev1.Control_CONTROL_UNSPECIFIED:
-	case voicev1.Control_CONTROL_START_MIC:
-		s.activateLocked()
-	case voicev1.Control_CONTROL_HOLD:
-		s.held = true
-	case voicev1.Control_CONTROL_RESUME:
-		s.held = false
-	case voicev1.Control_CONTROL_CLEAR:
-		s.queue = nil
-		s.held = false
-		s.epoch = max(s.epoch+1, down.GetEpoch())
-		flushed = true
-	}
+	flushed := s.applyDownControlLocked(down)
 	if len(down.GetOpusFrame()) > 0 && down.GetControl() != voicev1.Control_CONTROL_CLEAR {
 		if down.GetEpoch() > s.epoch {
 			s.epoch = down.GetEpoch()
@@ -217,6 +203,30 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 		})
 	}
 	return flushed
+}
+
+func (s *voiceSession) applyDownControlLocked(down *voicev1.AudioDown) bool {
+	switch down.GetControl() {
+	case voicev1.Control_CONTROL_UNSPECIFIED:
+	case voicev1.Control_CONTROL_START_MIC:
+		s.activateLocked()
+	case voicev1.Control_CONTROL_STOP_MIC:
+		s.activeUntil = time.Time{}
+		s.preroll = nil
+		if s.voice.Wake != nil {
+			s.voice.Wake.Reset()
+		}
+	case voicev1.Control_CONTROL_HOLD:
+		s.held = true
+	case voicev1.Control_CONTROL_RESUME:
+		s.held = false
+	case voicev1.Control_CONTROL_CLEAR:
+		s.queue = nil
+		s.held = false
+		s.epoch = max(s.epoch+1, down.GetEpoch())
+		return true
+	}
+	return false
 }
 
 func (s *voiceSession) activateLocked() {

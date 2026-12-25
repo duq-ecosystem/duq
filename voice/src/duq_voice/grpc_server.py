@@ -78,6 +78,17 @@ class StreamHub:
     def play_brain_command(self, cmd: voice_pb2.BrainCommand) -> None:
         """Execute a BrainCommand on the target node and emit playback_finished BrainEvent."""
         conn = self._nodes.get(cmd.node)
+        if cmd.stop_mic:
+            if conn is not None:
+                conn.session.reset_utterance()
+                conn.down_queue.put_nowait(
+                    voice_pb2.AudioDown(
+                        node=cmd.node,
+                        epoch=conn.session.epoch,
+                        control=voice_pb2.CONTROL_STOP_MIC,
+                    )
+                )
+            return
         if conn is None or not cmd.text.strip():
             self._emit_brain_event(
                 voice_pb2.BrainEvent(
@@ -114,7 +125,7 @@ class StreamHub:
     def register(self, node: str) -> _ConnectedNode:
         down_queue: asyncio.Queue[voice_pb2.AudioDown | None] = asyncio.Queue()
 
-        async def on_utterance(text: str) -> str:
+        async def on_utterance(text: str) -> None:
             self._turn_seq += 1
             turn_id = f"{node}-{self._turn_seq}"
             self._emit_brain_event(
@@ -124,7 +135,6 @@ class StreamHub:
                     user_text=text,
                 )
             )
-            return ""
 
         session = BareVoiceSession(
             node=node,
@@ -347,8 +357,6 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
                 yield item
         finally:
             cmd_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await cmd_task
             self._hub.detach_brain(brain_queue)
 
 
