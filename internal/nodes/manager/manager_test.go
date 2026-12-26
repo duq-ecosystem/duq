@@ -559,7 +559,7 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 	if err != nil || !ok {
 		t.Fatalf("WindowsScript() = (%v, %v)", ok, err)
 	}
-	for _, want := range []string{"os=windows&arch=amd64", "/claim", "install --env-file", `duq-node.exe.old`} {
+	for _, want := range []string{"os=windows&arch=amd64", "/claim", "install --env-file", `duq-node.exe.old`, `cmd.exe /c "schtasks.exe /End`} {
 		if !strings.Contains(psScript, want) {
 			t.Fatalf("WindowsScript missing %q", want)
 		}
