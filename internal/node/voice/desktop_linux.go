@@ -29,6 +29,7 @@ typedef void* (*fn_ind_new)(const char*, const char*, int);
 typedef void (*fn_ind_set_status)(void*, int);
 typedef void (*fn_ind_set_menu)(void*, void*);
 typedef void (*fn_ind_set_icon)(void*, const char*, const char*);
+typedef void (*fn_win_one)(void*);
 typedef void* (*fn_menu_item)(const char*);
 
 extern void goDuqHudToggleVisible(void);
@@ -59,6 +60,7 @@ typedef struct {
 	fn_set_int2 gtk_window_set_default_size;
 	fn_set_int2 gtk_window_resize;
 	fn_win_move gtk_window_move;
+	fn_win_one gtk_window_stick;
 	fn_container_add gtk_container_add;
 	fn_set_bool gtk_widget_set_app_paintable;
 	fn_widget_get_screen gtk_widget_get_screen;
@@ -78,6 +80,8 @@ typedef struct {
 	fn_ind_set_status app_indicator_set_status;
 	fn_ind_set_menu app_indicator_set_menu;
 	fn_ind_set_icon app_indicator_set_icon_full;
+	fn_set_str app_indicator_set_icon_theme_path;
+	int has_custom_icons;
 	fn_ptr0 gtk_menu_new;
 	fn_menu_item gtk_menu_item_new_with_label;
 	fn_container_add gtk_menu_shell_append;
@@ -113,10 +117,16 @@ static int duq_idle_dispatch(void* data) {
 		if (s->win) s->gtk_window_resize(s->win, 360, 76);
 		break;
 	case 5:
-		if (s->ind && s->app_indicator_set_icon_full) s->app_indicator_set_icon_full(s->ind, "audio-input-microphone", "Duq");
+		if (s->ind && s->app_indicator_set_icon_full) {
+			const char* ic = s->has_custom_icons ? "duq-tray-active" : "audio-input-microphone";
+			s->app_indicator_set_icon_full(s->ind, ic, "Duq");
+		}
 		break;
 	case 6:
-		if (s->ind && s->app_indicator_set_icon_full) s->app_indicator_set_icon_full(s->ind, "microphone-sensitivity-muted", "Duq Muted");
+		if (s->ind && s->app_indicator_set_icon_full) {
+			const char* ic = s->has_custom_icons ? "duq-tray-muted" : "microphone-sensitivity-muted";
+			s->app_indicator_set_icon_full(s->ind, ic, "Duq Muted");
+		}
 		break;
 	case 7:
 		if (s->win) ((void(*)(void*))s->gtk_widget_destroy)(s->win);
@@ -157,6 +167,8 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	if (!s->gtk_init_check || !s->gtk_main || !s->gtk_main_quit || !s->gtk_window_new) return 0;
 
 	if (dlsym(s->h_gtk, "webkit_web_view_new") == NULL) {
+		// Prevent blank RGBA surface on Ubuntu 24.04 hybrid GPUs with WebKit2GTK DMA-BUF.
+		setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0);
 		s->h_gdk = dlopen("libgdk-3.so.0", RTLD_LAZY | RTLD_GLOBAL);
 		s->h_gobj = dlopen("libgobject-2.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
 		s->h_glib = dlopen("libglib-2.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
@@ -175,6 +187,7 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gtk_window_set_default_size = (fn_set_int2)dlsym(s->h_gtk, "gtk_window_set_default_size");
 	s->gtk_window_resize = (fn_set_int2)dlsym(s->h_gtk, "gtk_window_resize");
 	s->gtk_window_move = (fn_win_move)dlsym(s->h_gtk, "gtk_window_move");
+	s->gtk_window_stick = (fn_win_one)dlsym(s->h_gtk, "gtk_window_stick");
 	s->gtk_container_add = (fn_container_add)dlsym(s->h_gtk, "gtk_container_add");
 	s->gtk_widget_set_app_paintable = (fn_set_bool)dlsym(s->h_gtk, "gtk_widget_set_app_paintable");
 	s->gtk_widget_get_screen = (fn_widget_get_screen)dlsym(s->h_gtk, "gtk_widget_get_screen");
@@ -194,6 +207,7 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->app_indicator_set_status = (fn_ind_set_status)duq_sym(s->h_ind, s->h_gtk, "app_indicator_set_status");
 	s->app_indicator_set_menu = (fn_ind_set_menu)duq_sym(s->h_ind, s->h_gtk, "app_indicator_set_menu");
 	s->app_indicator_set_icon_full = (fn_ind_set_icon)duq_sym(s->h_ind, s->h_gtk, "app_indicator_set_icon_full");
+	s->app_indicator_set_icon_theme_path = (fn_set_str)duq_sym(s->h_ind, s->h_gtk, "app_indicator_set_icon_theme_path");
 	s->gtk_menu_new = (fn_ptr0)dlsym(s->h_gtk, "gtk_menu_new");
 	s->gtk_menu_item_new_with_label = (fn_menu_item)dlsym(s->h_gtk, "gtk_menu_item_new_with_label");
 	s->gtk_menu_shell_append = (fn_container_add)dlsym(s->h_gtk, "gtk_menu_shell_append");
@@ -223,13 +237,14 @@ static void duq_run_main(duq_hud_syms* s) {
 	if (s && s->gtk_main) s->gtk_main();
 }
 
-static int duq_create_ui(duq_hud_syms* s, const char* url) {
+static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir) {
 	if (!duq_init_check(s)) return 0;
 	void* win = s->gtk_window_new(0);
 	if (!win) return 0;
 	s->gtk_window_set_title(win, "Duq HUD");
 	s->gtk_window_set_decorated(win, 0);
 	s->gtk_window_set_keep_above(win, 1);
+	if (s->gtk_window_stick) s->gtk_window_stick(win);
 	s->gtk_window_set_skip_taskbar_hint(win, 1);
 	s->gtk_window_set_skip_pager_hint(win, 1);
 	s->gtk_window_set_accept_focus(win, 0);
@@ -258,8 +273,17 @@ static int duq_create_ui(duq_hud_syms* s, const char* url) {
 
 	void* ind = NULL;
 	if (s->app_indicator_new && s->gtk_menu_new && s->g_signal_connect_data) {
-		ind = s->app_indicator_new("duq-node-hud", "audio-input-microphone", 0);
+		const char* initial_icon = "audio-input-microphone";
+		if (icon_dir && icon_dir[0] != '\0' && s->app_indicator_set_icon_theme_path) {
+			s->has_custom_icons = 1;
+			initial_icon = "duq-tray-active";
+		}
+		ind = s->app_indicator_new("duq-node-hud", initial_icon, 0);
 		if (ind) {
+			if (s->has_custom_icons) {
+				s->app_indicator_set_icon_theme_path(ind, icon_dir);
+				if (s->app_indicator_set_icon_full) s->app_indicator_set_icon_full(ind, "duq-tray-active", "Duq");
+			}
 			s->app_indicator_set_status(ind, 1);
 			void* menu = s->gtk_menu_new();
 			void* mi1 = s->gtk_menu_item_new_with_label("Показать / Скрыть Дака");
@@ -289,6 +313,8 @@ static void duq_close_syms(duq_hud_syms* s) {
 import "C"
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"unsafe"
@@ -305,7 +331,7 @@ const (
 )
 
 type gtkRunner interface {
-	Start(gtkLib, url string) bool
+	Start(gtkLib, url, iconDir string) bool
 	RunMain()
 	PostCmd(cmd int)
 	Unload()
@@ -376,17 +402,19 @@ func (r *cGTKRunner) dispatchIdle(cmd int) {
 	C.duq_dispatch_now(r.syms, C.int(cmd))
 }
 
-func (r *cGTKRunner) createUI(url string) bool {
+func (r *cGTKRunner) createUI(url, iconDir string) bool {
 	cURL := C.CString(url)
 	defer C.free(unsafe.Pointer(cURL))
-	return C.duq_create_ui(r.syms, cURL) != 0
+	cIconDir := C.CString(iconDir)
+	defer C.free(unsafe.Pointer(cIconDir))
+	return C.duq_create_ui(r.syms, cURL, cIconDir) != 0
 }
 
-func (r *cGTKRunner) Start(gtkLib, url string) bool {
+func (r *cGTKRunner) Start(gtkLib, url, iconDir string) bool {
 	if !r.loadSyms(gtkLib) {
 		return false
 	}
-	return r.createUI(url)
+	return r.createUI(url, iconDir)
 }
 
 func (r *cGTKRunner) RunMain()        { C.duq_run_main(r.syms) }
@@ -422,13 +450,45 @@ func openDesktopWith(env func(string) (string, bool), url string, cb DesktopCall
 	}
 	setDesktopCallbacks(cb)
 
+	iconDir := prepareTrayIcons(env)
 	d := &linuxDesktop{runner: newRunner(), done: make(chan struct{})}
 	ready := make(chan bool, 1)
-	go d.runLoop(gtkLib, url, ready)
+	go d.runLoop(gtkLib, url, iconDir, ready)
 	if !<-ready {
 		return nil
 	}
 	return d
+}
+
+const (
+	trayActiveSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="34" r="24" fill="#FACC15"/><path d="M48 31l11 4-11 4z" fill="#F59E0B"/><circle cx="39" cy="27" r="4" fill="#09090B"/><circle cx="40.5" cy="25.5" r="1.4" fill="#FFFFFF"/></svg>`
+	trayMutedSVG  = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="34" r="24" fill="#8E8E98"/><path d="M48 31l11 4-11 4z" fill="#6B7280"/><circle cx="39" cy="27" r="4" fill="#09090B"/><line x1="12" y1="52" x2="52" y2="12" stroke="#F87171" stroke-width="6" stroke-linecap="round"/></svg>`
+)
+
+func prepareTrayIcons(env func(string) (string, bool)) string {
+	var dir string
+	if env != nil {
+		if xdg, _ := env("XDG_RUNTIME_DIR"); filepath.IsAbs(xdg) {
+			dir = filepath.Join(xdg, "duq-node-hud")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				dir = ""
+			}
+		}
+	}
+	if dir == "" {
+		tmp, err := os.MkdirTemp("", "duq-hud-icons-*")
+		if err != nil {
+			return ""
+		}
+		dir = tmp
+	}
+	if err := os.WriteFile(filepath.Join(dir, "duq-tray-active.svg"), []byte(trayActiveSVG), 0o600); err != nil {
+		return ""
+	}
+	if err := os.WriteFile(filepath.Join(dir, "duq-tray-muted.svg"), []byte(trayMutedSVG), 0o600); err != nil {
+		return ""
+	}
+	return dir
 }
 
 func desktopAllowed(env func(string) (string, bool)) bool {
@@ -443,12 +503,12 @@ func desktopAllowed(env func(string) (string, bool)) bool {
 	return disp != "" || wayland != ""
 }
 
-func (d *linuxDesktop) runLoop(gtkLib, url string, ready chan<- bool) {
+func (d *linuxDesktop) runLoop(gtkLib, url, iconDir string, ready chan<- bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(d.done)
 
-	if !d.runner.Start(gtkLib, url) {
+	if !d.runner.Start(gtkLib, url, iconDir) {
 		d.runner.Unload()
 		ready <- false
 		return

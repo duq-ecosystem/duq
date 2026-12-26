@@ -63,10 +63,16 @@ func (p program) runInstall(ctx context.Context, executable string, args []strin
 		if dir == "" {
 			dir = host.DefaultUserUnitDir(p.env)
 		}
+		if p.open.installUserUnit != nil {
+			return p.open.installUserUnit(ctx, *envFile, dir, executable, p.err)
+		}
 		return host.InstallUserUnit(ctx, *envFile, dir, executable, p.err)
 	}
 	if dir == "" {
 		dir = "/etc/systemd/system"
+	}
+	if p.open.installUnit != nil {
+		return p.open.installUnit(ctx, *envFile, dir, executable, p.err)
 	}
 	return host.InstallUnit(ctx, *envFile, dir, executable, p.err)
 }
@@ -90,6 +96,9 @@ func (p program) runUninstall(ctx context.Context, args []string) error {
 		} else {
 			dir = "/etc/systemd/system"
 		}
+	}
+	if p.open.uninstallUnit != nil {
+		return p.open.uninstallUnit(ctx, *user, dir, *envFile, p.err)
 	}
 	return host.UninstallUnit(ctx, *user, dir, *envFile, p.err)
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -26,13 +27,20 @@ type outside struct {
 	openDesktop func(func(string) (string, bool), string, func(string)) host.HudDesktop
 	// supervise runs the node supervisor loop for a Windows scheduled task.
 	supervise func(ctx context.Context, executable, envFile string) error
+	// installUnit, installUserUnit, uninstallUnit manage the systemd unit on the host.
+	installUnit     func(ctx context.Context, envFile, unitDir, executable string, stderr io.Writer) error
+	installUserUnit func(ctx context.Context, envFile, unitDir, executable string, stderr io.Writer) error
+	uninstallUnit   func(ctx context.Context, user bool, unitDir, envFile string, stderr io.Writer) error
 }
 
 func defaultOutside() outside {
 	return outside{
-		dial:      dialCore,
-		transport: &http.Transport{},
-		supervise: host.Supervise,
+		dial:            dialCore,
+		transport:       &http.Transport{},
+		supervise:       host.Supervise,
+		installUnit:     host.InstallUnit,
+		installUserUnit: host.InstallUserUnit,
+		uninstallUnit:   host.UninstallUnit,
 		startHud: func(ctx context.Context, cfg host.HudConfig) (*host.HudServer, string, error) {
 			srv, err := host.NewHudServer(cfg)
 			if err != nil {

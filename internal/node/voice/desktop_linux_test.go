@@ -3,6 +3,8 @@
 package voice
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -10,20 +12,22 @@ import (
 )
 
 type fakeGTKRunner struct {
-	mu         sync.Mutex
-	failStart  bool
-	startedLib string
-	startedURL string
-	cmds       []int
-	unloaded   bool
-	quit       chan struct{}
-	quitOnce   sync.Once
+	mu             sync.Mutex
+	failStart      bool
+	startedLib     string
+	startedURL     string
+	startedIconDir string
+	cmds           []int
+	unloaded       bool
+	quit           chan struct{}
+	quitOnce       sync.Once
 }
 
-func (f *fakeGTKRunner) Start(gtkLib, url string) bool {
+func (f *fakeGTKRunner) Start(gtkLib, url, iconDir string) bool {
 	f.mu.Lock()
 	f.startedLib = gtkLib
 	f.startedURL = url
+	f.startedIconDir = iconDir
 	f.quit = make(chan struct{})
 	f.mu.Unlock()
 	return !f.failStart
@@ -84,8 +88,8 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	if d == nil {
 		t.Fatal("openDesktopWith(ok) = nil")
 	}
-	if fake.startedLib != "libgtk-3.so.0" || fake.startedURL != "http://127.0.0.1:45123/tok/" {
-		t.Fatalf("started = (%q, %q)", fake.startedLib, fake.startedURL)
+	if fake.startedLib != "libgtk-3.so.0" || fake.startedURL != "http://127.0.0.1:45123/tok/" || fake.startedIconDir == "" {
+		t.Fatalf("started = (%q, %q, %q)", fake.startedLib, fake.startedURL, fake.startedIconDir)
 	}
 	d.SetExpanded(true)
 	d.SetExpanded(false)
@@ -106,7 +110,7 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	}
 
 	realRunner := newCGTKRunner()
-	if realRunner.Start("libc.so.6", "http://127.0.0.1:1/") {
+	if realRunner.Start("libc.so.6", "http://127.0.0.1:1/", "") {
 		realRunner.Unload()
 		t.Fatal("newCGTKRunner().Start(libc.so.6) = true, want false")
 	}
@@ -119,7 +123,7 @@ func TestCGTKRunnerSafeOnZeroAndHeadlessGTK(t *testing.T) {
 	r := newCGTKRunner()
 	r.PostCmd(cmdShow)
 	r.RunMain()
-	if r.Start("libgtk-3.so.0", "http://127.0.0.1:1/") {
+	if r.Start("libgtk-3.so.0", "http://127.0.0.1:1/", "") {
 		r.Unload()
 		t.Fatal("Start(libgtk-3.so.0) with empty DISPLAY = true, want false")
 	}
@@ -160,7 +164,64 @@ func TestCGTKRunnerCreateUIFailsWithoutDisplay(t *testing.T) {
 	}
 	defer r.Unload()
 	_ = r.loadSyms("libgtk-3.so.0")
-	if r.createUI("http://127.0.0.1:45123/tok/") {
+	if r.createUI("http://127.0.0.1:45123/tok/", "") {
 		t.Fatal("createUI without DISPLAY = true, want false")
+	}
+}
+
+func TestPrepareTrayIcons(t *testing.T) {
+	t.Parallel()
+	xdg := t.TempDir()
+	dir := prepareTrayIcons(func(k string) (string, bool) {
+		if k == "XDG_RUNTIME_DIR" {
+			return xdg, true
+		}
+		return "", false
+	})
+	if dir != filepath.Join(xdg, "duq-node-hud") {
+		t.Fatalf("prepareTrayIcons(xdg) = %q", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "duq-tray-active.svg")); err != nil {
+		t.Fatalf("missing active svg: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "duq-tray-muted.svg")); err != nil {
+		t.Fatalf("missing muted svg: %v", err)
+	}
+
+	notDir := filepath.Join(xdg, "file")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fallback := prepareTrayIcons(func(k string) (string, bool) {
+		if k == "XDG_RUNTIME_DIR" {
+			return notDir, true
+		}
+		return "", false
+	})
+	t.Cleanup(func() {
+		if err := os.RemoveAll(fallback); err != nil {
+			t.Error(err)
+		}
+	})
+	if fallback == "" {
+		t.Fatal("prepareTrayIcons fallback returned empty")
+	}
+
+	roDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(roDir, "duq-node-hud"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(filepath.Join(roDir, "duq-node-hud"), 0o700); err != nil { //nolint:gosec // restore perms for TempDir cleanup.
+			t.Error(err)
+		}
+	})
+	if got := prepareTrayIcons(func(k string) (string, bool) {
+		if k == "XDG_RUNTIME_DIR" {
+			return roDir, true
+		}
+		return "", false
+	}); got != "" {
+		t.Fatalf("prepareTrayIcons(read-only) = %q, want empty", got)
 	}
 }
