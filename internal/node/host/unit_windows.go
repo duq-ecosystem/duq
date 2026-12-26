@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -48,27 +49,42 @@ type jobExtendedLimitInfo struct {
 	peakJobMemUsed  uintptr
 }
 
+func currentWindowsUser() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	if name := strings.TrimSpace(u.Username); name != "" {
+		return name
+	}
+	return strings.TrimSpace(u.Uid)
+}
+
 // InstallUnit registers and starts the Windows Task Scheduler job \Duq\duq-node.
-func InstallUnit(ctx context.Context, envFile, _, executable string, stderr io.Writer) error {
-	return InstallWindowsTask(ctx, envFile, executable, windowsExec(stderr))
+func InstallUnit(ctx context.Context, envFile, _, executable string, _ io.Writer) error {
+	return InstallWindowsTask(ctx, envFile, executable, currentWindowsUser(), windowsExec())
 }
 
 // InstallUserUnit registers and starts the Windows Task Scheduler job \Duq\duq-node.
-func InstallUserUnit(ctx context.Context, envFile, _, executable string, stderr io.Writer) error {
-	return InstallWindowsTask(ctx, envFile, executable, windowsExec(stderr))
+func InstallUserUnit(ctx context.Context, envFile, _, executable string, _ io.Writer) error {
+	return InstallWindowsTask(ctx, envFile, executable, currentWindowsUser(), windowsExec())
 }
 
 // UninstallUnit stops and deletes \Duq\duq-node and removes envFile when non-empty.
-func UninstallUnit(ctx context.Context, _ bool, _, envFile string, stderr io.Writer) error {
-	return UninstallWindowsTask(ctx, envFile, windowsExec(stderr))
+func UninstallUnit(ctx context.Context, _ bool, _, envFile string, _ io.Writer) error {
+	return UninstallWindowsTask(ctx, envFile, windowsExec())
 }
 
-func windowsExec(stderr io.Writer) TaskRunner {
+func windowsExec() TaskRunner {
 	return func(ctx context.Context, name string, args ...string) error {
 		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: fixed Windows system utility.
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		cmd.Stderr = stderr
-		if err := cmd.Run(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			msg := strings.TrimSpace(string(out))
+			if msg != "" {
+				return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, msg)
+			}
 			return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 		}
 		return nil
@@ -128,9 +144,22 @@ func createKillOnCloseJob() syscall.Handle {
 	return syscall.Handle(h)
 }
 
+func validStdFile(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	_, err := f.Stat()
+	return err == nil
+}
+
 // AttachParentConsole attaches the parent console when a Windows GUI binary is invoked with CLI subcommands.
 func AttachParentConsole() {
-	if len(os.Args) <= 1 {
+	if len(os.Args) <= 1 || strings.HasPrefix(os.Args[1], "-") {
+		return
+	}
+	stdoutMissing := !validStdFile(os.Stdout)
+	stderrMissing := !validStdFile(os.Stderr)
+	if !stdoutMissing && !stderrMissing {
 		return
 	}
 	r, _, _ := procAttachConsole.Call(^uintptr(0))
@@ -138,6 +167,11 @@ func AttachParentConsole() {
 		return
 	}
 	if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {
-		os.Stdout, os.Stderr = f, f
+		if stdoutMissing {
+			os.Stdout = f
+		}
+		if stderrMissing {
+			os.Stderr = f
+		}
 	}
 }

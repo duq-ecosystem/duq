@@ -18,6 +18,7 @@ import (
 )
 
 func main() {
+	host.AttachParentConsole()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	open := defaultOutside()
 	open.executable = os.Executable
@@ -60,7 +61,6 @@ func (p program) run(ctx context.Context, args []string) error {
 	if strings.HasPrefix(args[0], "-") {
 		return p.runFlags(ctx, executable, args)
 	}
-	host.AttachParentConsole()
 	switch args[0] {
 	case programs.Install:
 		return p.runInstall(ctx, executable, args[1:])
