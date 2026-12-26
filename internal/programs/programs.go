@@ -26,6 +26,7 @@ const (
 	Switch     = "switch"
 	Upgrade    = "upgrade"
 	Uninstall  = "uninstall"
+	Eval       = "eval"
 )
 
 // The flags of those commands: --status of a command that answers a fact Duq itself keeps and asks no system outside
@@ -44,6 +45,7 @@ const (
 	KeyFlag       = "key"
 	WindowsFlag   = "windows"
 	SuperviseFlag = "supervise"
+	JSONFlag      = "json"
 )
 
 // The exit statuses of a command: StatusNo of a --status that answers no, and StatusInterrupted of a command that

@@ -204,3 +204,71 @@ func TestPipelineGreetingAndNoticeCarryTheOwnersStoredLanguageWithoutChangingSys
 		_ = channel.Inbound{}
 	})
 }
+
+// Pipeline: Owner conversation history suppresses client UI language tag on later notices.
+func TestPipelineOwnerConversationHistorySuppressesClientUILanguageTagOnLaterNotices(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("example")
+		ids := identitytest.New()
+		if err := ids.PairOwner(t.Context(), identity.Account{Channel: "example", ExternalID: owner, Address: owner}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ids.SetLanguage(t.Context(), "owner", "en"); err != nil {
+			t.Fatal(err)
+		}
+
+		eng := enginetest.New(enginetest.Answer("Принято."))
+		p := parts(t, ch.Approvals())
+		p.Identity = ids
+		p.Journal = journaltest.New()
+		p.Engine = eng
+		p.Version = current
+
+		a, err := New(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- a.Run(ctx) }()
+		synctest.Wait()
+
+		// Owner sends a Russian message from an English-UI client (Language: "en").
+		in := message("m1", "Привет, работаем по-русски.")
+		in.Language = "en"
+		if err := ch.Hand(in); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+
+		// Subsequent core notice must omit [owner language: en] so Russian history governs.
+		if err := a.Notify(t.Context(), "Connector signed in."); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		reqs := eng.Requests()
+		if len(reqs) != 3 {
+			t.Fatalf("len(reqs) = %d; want 3 (greeting, owner message, notice)", len(reqs))
+		}
+		if first := reqs[0].Messages[len(reqs[0].Messages)-1].Text(); !strings.HasPrefix(first, "[owner language: en]\n") {
+			t.Errorf("pre-conversation greeting = %q; want [owner language: en] fallback", first)
+		}
+		noticeText := reqs[2].Messages[len(reqs[2].Messages)-1].Text()
+		if strings.Contains(noticeText, "[owner language:") {
+			t.Errorf("post-conversation notice = %q; want no [owner language: ...] header once owner history exists", noticeText)
+		}
+		if reqs[0].System != reqs[2].System {
+			t.Errorf("System mutated between greeting and notice")
+		}
+	})
+}

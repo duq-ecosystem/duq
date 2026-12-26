@@ -290,8 +290,10 @@ type state struct {
 	engine string
 	// system is the boot-sealed compiled system text for Default and compaction calls.
 	system string
-	// ownerLanguage is the owner's stored IETF language tag folded for core-initiated turns.
+	// ownerLanguage is the owner's stored IETF language tag folded for pre-conversation core turns.
 	ownerLanguage string
+	// ownerSpoke reports whether the journal holds at least one owner message or talk turn.
+	ownerSpoke bool
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
@@ -438,8 +440,18 @@ func (s *state) received(e journal.Event) error {
 	if t.input.Kind == kindVersion {
 		s.versions = append(s.versions, strings.TrimPrefix(e.Origin, versionOrigin))
 	}
+	if t.input.Kind == kindMessage || t.input.Kind == kindTalk {
+		s.ownerSpoke = true
+	}
 	s.open = append(s.open, t)
 	return nil
+}
+
+func (s *state) fallbackLanguage() string {
+	if s.ownerSpoke || s.summary != "" {
+		return ""
+	}
+	return s.ownerLanguage
 }
 
 // start records the turn.started of the turn t and buffers its message on t until reply or failure; a press on
@@ -450,7 +462,7 @@ func (s *state) start(t *turn, _ noData) error {
 	t.talkGenAtStart = s.talkGen
 	switch t.input.Kind {
 	case kindMessage, kindVersion, kindNotice, kindSignal, kindTalk:
-		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.ownerLanguage)}
+		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.fallbackLanguage())}
 		s.untold, s.again = 0, false
 	case kindApproval:
 		if t.decided != nil {
@@ -469,7 +481,7 @@ func (s *state) joined(t *turn, d joinedData) error {
 	if target == nil {
 		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
 	}
-	target.messages = append(target.messages, t.messageSeen(s.nodeLabel, s.ownerLanguage))
+	target.messages = append(target.messages, t.messageSeen(s.nodeLabel, s.fallbackLanguage()))
 	return s.answered(t, noData{})
 }
 

@@ -396,7 +396,7 @@ func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, app
 	snap := b.loadSnapshot()
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "[channel: node/%s, modality: voice]\n", node)
-	if snap.OwnerLanguage != "" {
+	if snap.OwnerLanguage != "" && snap.Summary == "" && len(snap.Messages) == 0 {
 		fmt.Fprintf(&msg, "[owner language: %s]\n", snap.OwnerLanguage)
 	}
 	fmt.Fprintf(&msg, "[notice]\n%s", fallback)

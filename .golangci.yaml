@@ -353,6 +353,27 @@ linters:
             - github.com/duq-ecosystem/duq/internal/speech/speechtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
+        # Pipeline: The linter enforces internal/evals machine-free and importer boundaries
+        evals:
+          list-mode: strict
+          files:
+            - "**/internal/evals/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/agent$
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/channel$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/identity$
+            - github.com/duq-ecosystem/duq/internal/journal$
+            - github.com/duq-ecosystem/duq/internal/persona$
+            - github.com/duq-ecosystem/duq/internal/speech$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/evals$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+          deny: *machine
         # Pipeline: The ACP library is used by the Antigravity adapter only
         # Pipeline: The Antigravity adapter uses no terminal library
         # Pipeline: No engine adapter imports a pseudo-terminal library
@@ -985,6 +1006,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/registry$
             - github.com/duq-ecosystem/duq/internal/engine/remote$
             - github.com/duq-ecosystem/duq/internal/environment$
+            - github.com/duq-ecosystem/duq/internal/evals$
             - github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2$
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/packages/v1$
@@ -1027,6 +1049,8 @@ linters:
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/channel/channeltest$
             - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/identity/identitytest$
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
@@ -1180,6 +1204,7 @@ linters:
             - "!**/internal/engine/step/*.go"
             - "!**/internal/engine/transcript/*.go"
             - "!**/internal/environment/*.go"
+            - "!**/internal/evals/*.go"
             - "!**/internal/identity/*.go"
             - "!**/internal/identity/postgres/*.go"
             - "!**/internal/install/*.go"
@@ -1335,7 +1360,7 @@ linters:
         # Pipeline: The tests named in a row still import what the row names
         # Pipeline: The import rules of the gate hold
         only-approval:
-          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/test/**"]
+          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/internal/discovery/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
         # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
@@ -1447,8 +1472,11 @@ linters:
           files: ["!**/internal/voice/brain/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/voice/brain$, desc: *only}]
         only-persona:
-          files: ["!**/internal/persona/*", "!**/internal/agent/*", "!**/test/**"]
+          files: ["!**/internal/persona/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/persona$, desc: *only}]
+        only-evals:
+          files: ["!**/internal/evals/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/evals$, desc: *only}]
         only-toolschema:
           files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nodes/manager/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
