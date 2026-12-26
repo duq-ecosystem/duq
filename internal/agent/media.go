@@ -93,9 +93,11 @@ func (s sendFile) deliver(ctx context.Context, target mediaTarget, args sendFile
 	}
 	mimeType := resolveMime(name, args.MimeType, args.Content != "")
 	att := channel.Attachment{Name: name, MimeType: mimeType, Data: data}
-	kind, err := "file", error(nil)
+	var err error
+	kind := "file"
 	if isPhotoMime(mimeType) && !args.AsDocument {
-		kind, err = "photo", target.sender.SendPhoto(ctx, target.address, att, args.Caption)
+		kind = "photo"
+		err = target.sender.SendPhoto(ctx, target.address, att, args.Caption)
 	} else {
 		err = target.sender.SendDocument(ctx, target.address, att, args.Caption)
 	}
