@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// versionNote is the text of the input of a version: the version twice, then the notes of the versions it tells
-// about.
+// versionNote is the core startup signal of a version: the version tag followed by the release notes.
 //
 //go:embed version.md
 var versionNote string
@@ -35,6 +34,6 @@ func (g *greeter) greet(ctx context.Context) error {
 	for _, n := range notes {
 		told = append(told, fmt.Sprintf("Version %s:\n%s\n", n.Version, n.Text))
 	}
-	text := fmt.Sprintf(versionNote, g.version.Name, g.version.Name, strings.Join(told, "\n"))
+	text := fmt.Sprintf(versionNote, g.version.Name, strings.Join(told, "\n"))
 	return g.ledger.put(ctx, versionOrigin+g.version.Name, g.place.input(kindVersion, text))
 }
