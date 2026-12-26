@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/duq-ecosystem/duq/internal/node"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 // Config configures native Linux voice capture, playback, Opus codec, and wake-word detection.

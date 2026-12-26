@@ -437,7 +437,7 @@ jobs:
           if part == "go":
               changed_go = [
                   f for f in subprocess.check_output(
-                      ["git", "diff", "--name-only", f"{base}...HEAD", "--", "cmd", "internal"], text=True
+                      ["git", "diff", "--name-only", f"{base}...HEAD", "--", "cmd", "internal", "pkg"], text=True
                   ).splitlines()
                   if f.endswith(".go")
                   and not f.endswith("_test.go")
@@ -563,7 +563,7 @@ jobs:
           # 1. Go diff mutation (gremlins v0.10.2)
           changed_go = [
               f for f in subprocess.check_output(
-                  ["git", "diff", "--name-only", f"{diff_base}...HEAD", "--", "cmd", "internal"],
+                  ["git", "diff", "--name-only", f"{diff_base}...HEAD", "--", "cmd", "internal", "pkg"],
                   text=True,
               ).splitlines()
               if f.endswith(".go")
@@ -600,7 +600,7 @@ jobs:
               all_dirs = [
                   os.path.relpath(d.strip(), root)
                   for d in subprocess.check_output(
-                      ["go", "list", "-f", "{{.Dir}}", "./cmd/...", "./internal/..."], text=True
+                      ["go", "list", "-f", "{{.Dir}}", "./cmd/...", "./internal/...", "./pkg/..."], text=True
                   ).splitlines()
                   if d.strip()
               ]
@@ -1881,7 +1881,7 @@ jobs:
 
               root = os.getcwd()
               tested_out = subprocess.check_output(
-                  ["go", "list", "-f", "{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}", "./cmd/...", "./internal/..."],
+                  ["go", "list", "-f", "{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}", "./cmd/...", "./internal/...", "./pkg/..."],
                   text=True,
               )
               units = set()

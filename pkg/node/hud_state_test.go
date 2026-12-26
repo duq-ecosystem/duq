@@ -14,11 +14,11 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 func TestVoiceHudTelemetryMuteAndPushToTalk(t *testing.T) {
@@ -138,7 +138,7 @@ func TestVoiceHudTelemetryMuteAndPushToTalk(t *testing.T) {
 	defer cancel()
 	go func() {
 		if rErr := node.Run(ctx, p1Conn, node.Node{
-			Name:         alpha,
+			Name:         node.FromNodesName(alpha),
 			Title:        "Ноутбук",
 			Revision:     "R-hud",
 			Log:          slog.New(slog.DiscardHandler),
@@ -152,7 +152,7 @@ func TestVoiceHudTelemetryMuteAndPushToTalk(t *testing.T) {
 				Wake:     wake,
 				Now:      curNow,
 			},
-		}, key); rErr != nil && ctx.Err() == nil {
+		}, node.FromNodesKey(key)); rErr != nil && ctx.Err() == nil {
 			t.Log(rErr)
 		}
 	}()

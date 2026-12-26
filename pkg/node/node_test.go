@@ -22,12 +22,12 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 var alphaKey = strings.Repeat("a1", 32)
@@ -151,10 +151,10 @@ func start(t *testing.T, c *core, key string, ready *readiness) *running {
 	ctx, stop := context.WithCancel(context.Background())
 	r := &running{out: make(lines, 64), ready: ready, ended: make(chan error, 1), stop: stop}
 	alpha := node.Node{
-		Name: nodestest.Name(t, "alpha"), Revision: "R", Log: slog.New(slog.NewJSONHandler(r.out, nil)),
+		Name: node.FromNodesName(nodestest.Name(t, "alpha")), Revision: "R", Log: slog.New(slog.NewJSONHandler(r.out, nil)),
 		TellReady: ready.Ready,
 	}
-	go func() { r.ended <- node.Run(ctx, conn, alpha, parsed) }()
+	go func() { r.ended <- node.Run(ctx, conn, alpha, node.FromNodesKey(parsed)) }()
 	t.Cleanup(func() {
 		stop()
 		if err := <-r.ended; err != nil {

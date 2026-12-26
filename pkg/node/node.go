@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
 
@@ -34,7 +33,7 @@ var errClosed = errors.New("the core closed the tunnel")
 
 // Node is what a node is built from.
 type Node struct {
-	Name nodes.Name
+	Name Name
 	// Title is an optional human-readable display name for this node.
 	Title string
 	// Revision is the build revision of the node's program.
@@ -69,7 +68,7 @@ type service struct {
 
 	node Node
 	conn grpc.ClientConnInterface
-	key  nodes.Key
+	key  Key
 	hud  *hudState
 	// stop ends the context of the node's Run with its cause.
 	stop context.CancelCauseFunc
@@ -114,7 +113,7 @@ func (s *service) Info(_ context.Context, r *nodev1.InfoRequest) (*nodev1.InfoRe
 // and opens it again after the pause of gRPC's connection backoff, backoff.DefaultConfig, counted again from its first
 // after an accepted tunnel. It returns ErrRefused when the core refuses the key, the failure of the readiness, and nil
 // when ctx is canceled.
-func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.Key) error {
+func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key Key) error {
 	ctx, stop := context.WithCancelCause(
 		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, n.Name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text()))
 	defer stop(nil)

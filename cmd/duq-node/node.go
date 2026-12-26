@@ -11,26 +11,25 @@ import (
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
-	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/release"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 type config struct {
-	ID            string     `env:"DUQ_NODE_ID"`
-	Name          nodes.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
-	Title         string     `env:"DUQ_NODE_TITLE"`
-	CoreAddr      string     `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
-	Key           nodes.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
-	ClientOrigin  string     `env:"DUQ_CLIENT_ORIGIN"`
-	HUD           string     `env:"DUQ_NODE_HUD"`
-	TLSPin        string     `env:"DUQ_NODE_TLS_PIN"`
-	NotifySocket  string     `env:"NOTIFY_SOCKET"`
-	WakeDir       string     `env:"DUQ_NODE_WAKE_DIR"`
-	WakeThreshold float32    `env:"DUQ_NODE_WAKE_THRESHOLD"`
-	OnnxLib       string     `env:"DUQ_NODE_ONNX_LIB"`
+	ID            string    `env:"DUQ_NODE_ID"`
+	Name          node.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
+	Title         string    `env:"DUQ_NODE_TITLE"`
+	CoreAddr      string    `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
+	Key           node.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
+	ClientOrigin  string    `env:"DUQ_CLIENT_ORIGIN"`
+	HUD           string    `env:"DUQ_NODE_HUD"`
+	TLSPin        string    `env:"DUQ_NODE_TLS_PIN"`
+	NotifySocket  string    `env:"NOTIFY_SOCKET"`
+	WakeDir       string    `env:"DUQ_NODE_WAKE_DIR"`
+	WakeThreshold float32   `env:"DUQ_NODE_WAKE_THRESHOLD"`
+	OnnxLib       string    `env:"DUQ_NODE_ONNX_LIB"`
 }
 
 func startNodeHud(ctx context.Context, cfg config, env func(string) (string, bool), open outside, vc *node.VoiceController) (*host.HudServer, func(node.HudSnapshot)) {
@@ -136,14 +135,14 @@ func (hostFileStore) OpenWrite(path string, mode uint32, overwrite bool, offset 
 
 type hostActionRunner struct{}
 
-func (hostActionRunner) ListDir(_ context.Context, path string, recursive bool, maxEntries int32) (nodes.ListDirResult, error) {
+func (hostActionRunner) ListDir(_ context.Context, path string, recursive bool, maxEntries int32) (node.ListDirResult, error) {
 	res, err := host.LocalActions{}.ListDir(path, recursive, maxEntries)
 	if err != nil {
-		return nodes.ListDirResult{}, err
+		return node.ListDirResult{}, err
 	}
-	entries := make([]nodes.DirEntry, 0, len(res.Entries))
+	entries := make([]node.DirEntry, 0, len(res.Entries))
 	for _, e := range res.Entries {
-		entries = append(entries, nodes.DirEntry{
+		entries = append(entries, node.DirEntry{
 			Path:        e.Path,
 			Name:        e.Name,
 			IsDir:       e.IsDir,
@@ -151,15 +150,15 @@ func (hostActionRunner) ListDir(_ context.Context, path string, recursive bool, 
 			ModTimeUnix: e.ModTimeUnix,
 		})
 	}
-	return nodes.ListDirResult{RootPath: res.RootPath, Entries: entries, Truncated: res.Truncated}, nil
+	return node.ListDirResult{RootPath: res.RootPath, Entries: entries, Truncated: res.Truncated}, nil
 }
 
-func (hostActionRunner) ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (nodes.ExecResult, error) {
+func (hostActionRunner) ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (node.ExecResult, error) {
 	res, err := host.LocalActions{}.ExecCommand(ctx, command, workdir, timeoutSeconds)
 	if err != nil {
-		return nodes.ExecResult{}, err
+		return node.ExecResult{}, err
 	}
-	return nodes.ExecResult{
+	return node.ExecResult{
 		ExitCode:  res.ExitCode,
 		Stdout:    res.Stdout,
 		Stderr:    res.Stderr,

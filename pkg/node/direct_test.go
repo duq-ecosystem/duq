@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 type fakeDirectTransfer struct {

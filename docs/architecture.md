@@ -151,9 +151,9 @@ flowchart TB
   lies in a package below the port that the application does not import (`internal/engine/adapter`,
   `internal/channel/adapter`). Application: `internal/agent`, the use cases, with `internal/persona`, Duq's boot-sealed system contours, and `internal/evals`, the behavioural drift suite and release baseline gate;
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
-  `internal/discovery`, the discovery of tools over the port `tools`; `internal/node`, the node's application, which
-  `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host` and
-  `internal/node/voice`, which `cmd/duq-node` alone imports. A package that takes a port takes the port's interface and
+  `internal/discovery`, the discovery of tools over the port `tools`; `pkg/node`, the shared node library, which
+  `cmd/duq-node` and mobile nodes run; what the node's application asks of the machine is implemented in `internal/node/host`,
+  `pkg/node/local`, and `internal/node/voice`. A package that takes a port takes the port's interface and
   declares no copy of it. What the applications share lies in a package of its own that they alone import
   (`internal/toolschema`, the check of a tool's arguments). What the core's side of the nodes' tunnel and the node
   share of its protocol lies in a package of its own that they alone import (`internal/tunnel`, the metadata a node
@@ -186,13 +186,13 @@ flowchart TB
     `internal/channel/adapter`) is imported only by the adapters and what they share, their registries,
     `internal/credentials/*`, `internal/install`, `internal/provision` and `cmd/duq`. Nothing imports a `cmd` package.
   - The ports, `internal/dialog`, `internal/approval`, `internal/agent`, `internal/evals`, `internal/connectors/manager`,
-    `internal/discovery`, `internal/node`, `internal/pairing`, `internal/command/enginecommand` and
+    `internal/discovery`, `pkg/node`, `internal/pairing`, `internal/command/enginecommand` and
     `internal/toolschema` reach nothing of the machine: none imports `net`, `net/http`, `os`,
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
   - `internal/gen` and gRPC/ConnectRPC are imported only by the adapters of a gRPC or ConnectRPC service
     (`internal/engine/remote`, `internal/nest/link`, `internal/nodes/link`, `internal/connectors/packages`,
     `internal/speech/remote`, `internal/voice/brain`, `internal/client`), by the nest and node daemons
-    (`internal/nest/daemon`, `internal/node`, `internal/node/voice`) and by the composition roots.
+    (`internal/nest/daemon`, `pkg/node`, `pkg/node/local`, `internal/node/voice`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Outside tests, no file but a program's `outside.go` and the node's notification of readiness to systemd's socket

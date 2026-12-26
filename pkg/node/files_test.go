@@ -17,12 +17,12 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 type memFileStore struct {
@@ -154,12 +154,12 @@ func startTestNode(t *testing.T, c *core, name string, key nodes.Key, store node
 	conn := dialCoreConn(t, c)
 	go func() {
 		done <- node.Run(ctx, conn, node.Node{
-			Name:      nodestest.Name(t, name),
+			Name:      node.FromNodesName(nodestest.Name(t, name)),
 			Revision:  "test",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { ready <- struct{}{}; return nil },
 			Files:     store,
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-ready
 	t.Cleanup(func() {

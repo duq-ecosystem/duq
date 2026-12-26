@@ -20,31 +20,47 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 type fakeRecorder struct {
-	frames  chan []byte
-	started chan struct{}
-	once    sync.Once
+	frames   chan []byte
+	started  chan struct{}
+	opened   chan struct{}
+	closedCh chan struct{}
+	calls    atomic.Int32
+	closed   atomic.Int32
+	once     sync.Once
 }
 
 func newFakeRecorder() *fakeRecorder {
 	return &fakeRecorder{
-		frames:  make(chan []byte, 64),
-		started: make(chan struct{}),
+		frames:   make(chan []byte, 64),
+		started:  make(chan struct{}),
+		opened:   make(chan struct{}, 16),
+		closedCh: make(chan struct{}, 16),
 	}
 }
 
 func (r *fakeRecorder) Capture(ctx context.Context) (io.ReadCloser, error) {
+	r.calls.Add(1)
 	r.once.Do(func() { close(r.started) })
+	select {
+	case r.opened <- struct{}{}:
+	default:
+	}
 	pr, pw := io.Pipe()
 	go func() {
 		defer func() {
+			r.closed.Add(1)
+			select {
+			case r.closedCh <- struct{}{}:
+			default:
+			}
 			if err := pw.Close(); err != nil {
 				return
 			}
@@ -279,7 +295,7 @@ func TestVoiceCapabilitiesWakePrerollAndControls(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:     alpha,
+			Name:     node.FromNodesName(alpha),
 			Revision: "R-voice",
 			Log:      slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error {
@@ -293,7 +309,7 @@ func TestVoiceCapabilitiesWakePrerollAndControls(t *testing.T) {
 				Wake:     wake,
 				Now:      func() time.Time { return now },
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 
 	// Wait for initial registration frame and accepted reverse tunnel.
@@ -439,7 +455,7 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	})
 
 	err = node.Run(t.Context(), p1Conn, node.Node{
-		Name:      alpha,
+		Name:      node.FromNodesName(alpha),
 		Revision:  "R-err",
 		Log:       slog.New(slog.DiscardHandler),
 		TellReady: func(context.Context) error { return nil },
@@ -448,7 +464,7 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 			Player:   newFakePlayer(),
 			Codec:    errCodec{encErr: errors.New("enc fail"), decErr: errors.New("dec fail")},
 		},
-	}, key)
+	}, node.FromNodesKey(key))
 	if !errors.Is(err, node.ErrRefused) {
 		t.Fatalf("Run(unauth) = %v, want ErrRefused", err)
 	}
@@ -490,12 +506,12 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	nvDone := make(chan error, 1)
 	go func() {
 		nvDone <- node.Run(nvCtx, nvConn, node.Node{
-			Name:      alpha,
+			Name:      node.FromNodesName(alpha),
 			Revision:  "R-nv",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { return nil },
 			Voice:     &node.Voice{Recorder: newFakeRecorder(), Player: newFakePlayer(), Codec: fakeCodec{}},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	nvCancel()
 	if err := <-nvDone; err != nil && !errors.Is(err, context.Canceled) {
@@ -554,7 +570,7 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	recErr := &errRecorder{err: errors.New("mic open fail"), tried: make(chan struct{})}
 	go func() {
 		capDone <- node.Run(capCtx, capConn, node.Node{
-			Name:      alpha,
+			Name:      node.FromNodesName(alpha),
 			Revision:  "R-caperr",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { return nil },
@@ -562,8 +578,9 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 				Recorder: recErr,
 				Player:   newFakePlayer(),
 				Codec:    fakeCodec{},
+				Wake:     &fakeWake{},
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-recErr.tried
 	capCancel()
@@ -577,7 +594,7 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	encDone := make(chan error, 1)
 	go func() {
 		encDone <- node.Run(encCtx, capConn, node.Node{
-			Name:      alpha,
+			Name:      node.FromNodesName(alpha),
 			Revision:  "R-encerr",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { return nil },
@@ -585,8 +602,9 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 				Recorder: encRec,
 				Player:   newFakePlayer(),
 				Codec:    errCodec{encErr: errors.New("enc fail")},
+				Wake:     &fakeWake{},
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-capP7.gotUp
 	<-encRec.started
@@ -601,7 +619,7 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 	decDone := make(chan error, 1)
 	go func() {
 		decDone <- node.Run(decCtx, capConn, node.Node{
-			Name:      alpha,
+			Name:      node.FromNodesName(alpha),
 			Revision:  "R-decerr",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { return nil },
@@ -610,7 +628,7 @@ func TestVoiceErrorBranchesAndUnauthenticatedStop(t *testing.T) {
 				Player:   newFakePlayer(),
 				Codec:    errCodec{decErr: errors.New("dec fail")},
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-capP7.gotUp
 	capP7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: []byte{1, 2}}
@@ -735,7 +753,7 @@ func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 	defer cancel()
 	go func() {
 		if err := node.Run(ctx, conn, node.Node{
-			Name:     alpha,
+			Name:     node.FromNodesName(alpha),
 			Title:    "ПК в гостиной",
 			Revision: "R-cap",
 			Log:      slog.New(slog.DiscardHandler),
@@ -749,7 +767,7 @@ func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 				Codec:    fakeCodec{},
 				Wake:     &fakeWake{},
 			},
-		}, key); err != nil && !errors.Is(err, context.Canceled) {
+		}, node.FromNodesKey(key)); err != nil && !errors.Is(err, context.Canceled) {
 			t.Error(err)
 		}
 	}()
@@ -764,7 +782,8 @@ func TestLinkPersistsNodeVoiceCapabilities(t *testing.T) {
 	}
 }
 
-func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
+// Pipeline: Voice node without wake-word keeps microphone closed in idle and opens capture only during active calls
+func TestPipelineVoiceNodeWithoutWakeWordKeepsMicrophoneClosedInIdleAndOpensCaptureOnlyDuringActiveCalls(t *testing.T) {
 	t.Parallel()
 	key, err := nodes.ParseKey(alphaKey)
 	if err != nil {
@@ -824,6 +843,15 @@ func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
 
 	rec := newFakeRecorder()
 	player := newFakePlayer()
+	ctrl := node.NewVoiceController()
+	activeCh := make(chan bool, 8)
+	var nowMu sync.Mutex
+	curTime := time.Unix(1_700_000_000, 0)
+	curNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
 	alpha, err := nodes.ParseName("alpha")
 	if err != nil {
 		t.Fatal(err)
@@ -833,26 +861,81 @@ func TestVoiceAlwaysActiveWithoutWakeWord(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:      alpha,
-			Revision:  "R-nowake",
-			Log:       slog.New(slog.DiscardHandler),
-			TellReady: func(context.Context) error { return nil },
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-nowake",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
 			Voice: &node.Voice{
 				Recorder: rec,
 				Player:   player,
 				Codec:    fakeCodec{},
+				Now:      curNow,
+				OnActive: func(active bool) {
+					activeCh <- active
+				},
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 
 	<-p7.gotUp
-	<-rec.started
+	if rec.calls.Load() != 0 || ctrl.Active() {
+		t.Fatalf("idle state captured early: calls=%d active=%v, want 0/false", rec.calls.Load(), ctrl.Active())
+	}
+
+	// Server starts call via CONTROL_START_MIC -> OnActive(true) and Recorder.Capture opens.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_START_MIC}
+	if !<-activeCh {
+		t.Fatal("OnActive = false, want true on CONTROL_START_MIC")
+	}
+	<-rec.opened
+	if rec.calls.Load() != 1 || !ctrl.Active() {
+		t.Fatalf("active state mismatch: calls=%d active=%v, want 1/true", rec.calls.Load(), ctrl.Active())
+	}
 	pcm := bytes.Repeat([]byte{7}, 640)
 	rec.frames <- pcm
 	up := <-p7.gotUp
 	if up.GetWakeScore() != 0 || !bytes.Equal(up.GetOpusFrame(), pcm) {
-		t.Fatalf("always-active frame = score=%v len=%d, want 0 and %d", up.GetWakeScore(), len(up.GetOpusFrame()), len(pcm))
+		t.Fatalf("active frame = score=%v len=%d, want 0 and %d", up.GetWakeScore(), len(up.GetOpusFrame()), len(pcm))
 	}
+
+	// Server stops call via CONTROL_STOP_MIC -> OnActive(false) and capture closes.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_STOP_MIC}
+	if <-activeCh {
+		t.Fatal("OnActive = true, want false on CONTROL_STOP_MIC")
+	}
+	<-rec.closedCh
+
+	// Local TriggerListen starts Call #2 and StopListen hangs up.
+	ctrl.TriggerListen()
+	if !<-activeCh {
+		t.Fatal("OnActive = false, want true on TriggerListen")
+	}
+	<-rec.opened
+	rec.frames <- pcm
+	<-p7.gotUp
+	ctrl.StopListen()
+	if <-activeCh {
+		t.Fatal("OnActive = true, want false on StopListen")
+	}
+	<-rec.closedCh
+
+	// Downlink AudioDown (Duq calls the phone) opens Call #3 and idle window expiry closes it.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: pcm}
+	if !<-activeCh {
+		t.Fatal("OnActive = false, want true on downlink AudioDown")
+	}
+	<-player.played
+	<-rec.opened
+	nowMu.Lock()
+	curTime = curTime.Add(20 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	if <-activeCh {
+		t.Fatal("OnActive = true, want false after idle window expiry")
+	}
+	<-rec.closedCh
+
 	cancel()
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() error = %v", err)
@@ -927,7 +1010,7 @@ func TestPipelineControlStopMicClosesActiveWindow(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:      alpha,
+			Name:      node.FromNodesName(alpha),
 			Revision:  "R-stopmic",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { return nil },
@@ -937,7 +1020,7 @@ func TestPipelineControlStopMicClosesActiveWindow(t *testing.T) {
 				Codec:    fakeCodec{},
 				Wake:     wake,
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 
 	<-p7.gotUp
@@ -1029,7 +1112,7 @@ func TestVoiceReconnectAfterBargeInResetsEpoch(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- node.Run(ctx, p1Conn, node.Node{
-			Name:      alpha,
+			Name:      node.FromNodesName(alpha),
 			Revision:  "R-reconn",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { return nil },
@@ -1038,7 +1121,7 @@ func TestVoiceReconnectAfterBargeInResetsEpoch(t *testing.T) {
 				Player:   player,
 				Codec:    fakeCodec{},
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 
 	// Stream 1: trigger barge-in CONTROL_CLEAR so node advances to epoch=2.
