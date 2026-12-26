@@ -210,6 +210,27 @@ type FileTransfer interface {
 	Transfer(ctx context.Context, src Name, srcPath string, dst Name, dstPath string, overwrite bool, requestID string) (TransferResult, error)
 }
 
+// TransferRecord persists a background file or directory transfer so active jobs survive core restarts.
+type TransferRecord struct {
+	ID         string
+	SourceNode Name
+	SourcePath string
+	DestNode   Name
+	DestPath   string
+	Overwrite  bool
+	Recursive  bool
+	State      string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// TransferStore persists background transfer jobs and their lifecycle state.
+type TransferStore interface {
+	SaveTransfer(ctx context.Context, r TransferRecord) error
+	UpdateTransferState(ctx context.Context, id, state string, updatedAt time.Time) error
+	ListRunningTransfers(ctx context.Context) ([]TransferRecord, error)
+}
+
 // DirEntry describes one file or directory returned by a node directory listing.
 type DirEntry struct {
 	Path        string

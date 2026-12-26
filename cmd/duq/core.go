@@ -856,6 +856,11 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 	go func() { s.end(s.nestGRPC.Serve(nestListener)) }()
 	go func() { s.end(s.link.Serve(nodesListener)) }()
 	go func() { s.end(s.clientHTTP.Serve(clientListener)) }()
+	if s.nodesMgr != nil {
+		if err := s.nodesMgr.ResumePending(work); err != nil {
+			s.log.Warn("resume pending transfers failed", "error", err)
+		}
+	}
 	return s.agent.Run(work)
 }
 

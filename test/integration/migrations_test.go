@@ -57,7 +57,7 @@ func TestTheSchemaAppliesOnceAndAgainChangesNothing(t *testing.T) {
 	if err := migrations.Up(t.Context(), pool, sealer(t).Reseal); err != nil {
 		t.Fatalf("the first migrations.Up = %v; want nil", err)
 	}
-	want := []string{"channel_accounts", "connector_tools", "connectors", "events", "goose_db_version", "node_invites", "nodes", "secrets", "triggers", "users"}
+	want := []string{"channel_accounts", "connector_tools", "connectors", "events", "goose_db_version", "node_invites", "node_transfers", "nodes", "secrets", "triggers", "users"}
 	if got := tables(t, pool); !slices.Equal(got, want) {
 		t.Errorf("the tables after the first migrations.Up = %v; want %v", got, want)
 	}

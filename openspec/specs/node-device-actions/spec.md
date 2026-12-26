@@ -7,7 +7,7 @@ Allows Duq to inspect directories and execute bounded shell commands on paired `
 ## Requirements
 
 ### Requirement: Directory listing and command execution RPCs on NodeService
-`duq.node.v1.NodeService` SHALL define `ListDir` (returning `root_path`, `entries`, and `truncated`, defaulting empty `path` to home and `max_entries` to 500 capped at 5000) and `ExecCommand` (platform shell, timeout default 60s capped at 600s, stdout/stderr capped at 64 KiB each). `pkg/node` SHALL remain machine-free (`A-3`) via `ActionRunner` in `internal/node/host` and `pkg/node/local`.
+`duq.node.v1.NodeService` SHALL define `ListDir` (returning `root_path`, `entries`, and `truncated`, defaulting empty `path` to home and `max_entries` to 500 capped at 50000) and `ExecCommand` (platform shell, timeout default 60s capped at 600s, stdout/stderr capped at 64 KiB each). `pkg/node` SHALL remain machine-free (`A-3`) via `ActionRunner` in `internal/node/host` and `pkg/node/local`.
 
 #### Scenario: Pipeline: Node lists directory entries recursively and non-recursively with limit
 - **WHEN** `LocalActions.ListDir` is called with empty or explicit path, `recursive` false or true, and `max_entries`

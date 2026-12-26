@@ -26,6 +26,7 @@ const inviteTTL = 15 * time.Minute
 type Dependencies struct {
 	Store         nodes.Store
 	Invites       nodes.InviteStore
+	Transfers     nodes.TransferStore
 	Keys          secrets.Store
 	Control       nodes.Control
 	Files         nodes.FileTransfer

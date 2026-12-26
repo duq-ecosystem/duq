@@ -56,11 +56,15 @@ Streams files of any size (including multi-gigabyte files) chunk by chunk betwee
 - **THEN** the active transfer context is canceled and returns confirmation, while completed, empty, and unknown IDs return error results
 
 ### Requirement: Recursive directory transfer via node_transfer
-`internal/nodes/manager` SHALL support transferring directories via `node_transfer` (auto-detected when `Actions` is set, enforced when `recursive: true`), preserving nested paths across Linux and Windows, paginating truncated listings via BFS `ListDir`, streaming files sequentially through `nodes.FileTransfer`, aggregating live progress and `node_transfer_status` metrics, and honoring `node_transfer_cancel` and shutdown.
+`internal/nodes/manager` SHALL transfer directories (auto-detected with `Actions`, enforced when `recursive: true`), preserving cross-platform paths, listing up to 50000 entries per `ListDir` with BFS fallback and disconnect retries, skipping matching non-zero destination files, streaming remaining files concurrently (up to 6 workers), aggregating progress, and honoring cancel and shutdown.
 
 #### Scenario: Pipeline: Directory transfer copies nested files cross-platform with aggregated progress and notifies completion
 - **WHEN** `node_transfer` transfers a Linux directory containing nested files to a Windows destination path (and vice versa) across `lan` and `relay` routes while `StartProgress` and `Notify` are configured
 - **THEN** destination paths use the target platform separator without double slashes or traversal segments, each file streams via `Files.Transfer`, the single progress handle reports aggregated bytes and `file i/N`, `node_transfer_status` shows `files_done/files_total`, and `Notify` reports total files, bytes, and combined route (`lan`, `relay`, or `lan+relay`)
+
+#### Scenario: Pipeline: Directory transfer skips matching destination files and transfers remaining files concurrently
+- **WHEN** `node_transfer` transfers a directory where some files already exist on the destination with matching non-zero sizes (while zero-byte or mismatched-size files do not match) and more than 6 pending files remain
+- **THEN** matching destination files are skipped and counted immediately in progress and completion totals, remaining files run through a bounded pool of up to 6 concurrent `Files.Transfer` calls, and transient `ErrNotConnected` errors during `ListDir` are retried
 
 #### Scenario: Pipeline: Directory transfer handles empty directories, BFS pagination, and flat directory limit
 - **WHEN** a source directory is empty, or its recursive `ListDir` returns `Truncated: true` across multiple subdirectories, or a single flat directory returns `Truncated: true`
@@ -73,3 +77,14 @@ Streams files of any size (including multi-gigabyte files) chunk by chunk betwee
 #### Scenario: Pipeline: Directory transfer stops on cancel and reports file-level failure
 - **WHEN** an active directory transfer is canceled via `node_transfer_cancel`, stopped by core shutdown, or encounters a file transfer error mid-directory
 - **THEN** cancel stops further files, sets status `canceled`, calls `Fail` and `Notify`, shutdown sets status `canceled` without calling `Fail` or `Notify`, and a file error sets status `failed` and reports the failing relative path and completed file count
+
+### Requirement: Transfer persistence and auto-resume across core restarts
+`internal/nodes/postgres` SHALL persist active transfers in the `node_transfers` table via `nodes.TransferStore`. `internal/nodes/manager` SHALL save new transfers in state `running`, update terminal state on completion, failure, or explicit cancel, keep state `running` across core shutdown (`Close`), and reload and resume persisted running transfers via `ResumePending` under their original IDs.
+
+#### Scenario: Pipeline: Running transfers persist across shutdown and auto-resume on restart
+- **WHEN** `Manager` has `Transfers` configured, starts a transfer, shuts down via `Close()`, and a new `Manager` calls `ResumePending`
+- **THEN** `Close()` leaves the persisted row in state `running` without calling `Fail` or `Notify`, `ResumePending` restarts the job under its original ID without duplicating already-running jobs, and completion, failure, or explicit cancel updates the persisted state
+
+#### Scenario: Pipeline: Postgres transfer store persists updates and lists running transfers
+- **WHEN** `nodes/postgres.Store` saves running and terminal transfers, updates state, and lists running transfers
+- **THEN** `ListRunningTransfers` returns only rows in state `running` ordered by `created_at` and `id` with full source, destination, and flag fidelity
