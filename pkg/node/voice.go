@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	voiceFrameBytes    = 640
-	voicePrerollFrames = 30
-	voiceIdleWindow    = 15 * time.Second
+	voiceFrameBytes     = 640
+	voicePrerollFrames  = 30
+	voiceIdleWindow     = 15 * time.Second
+	voiceThinkingWindow = 60 * time.Second
 )
 
 // Recorder captures 16 kHz mono s16le PCM audio.
@@ -66,25 +67,29 @@ type downFrame struct {
 }
 
 type voiceSession struct {
-	nodeName      string
-	voice         *Voice
-	ctrl          *VoiceController
-	hud           *hudState
-	now           func() time.Time
-	mu            sync.Mutex
-	epoch         uint64
-	seq           uint64
-	ackDownSeq    uint64
-	held          bool
-	activeUntil   time.Time
-	callActive    bool
-	callID        uint64
-	callCancel    context.CancelFunc
-	preroll       [][]byte
-	queue         []downFrame
-	notifyPlay    chan struct{}
-	notifyCapture chan struct{}
-	sendMu        sync.Mutex
+	nodeName       string
+	voice          *Voice
+	ctrl           *VoiceController
+	hud            *hudState
+	now            func() time.Time
+	mu             sync.Mutex
+	epoch          uint64
+	seq            uint64
+	ackDownSeq     uint64
+	held           bool
+	streaming      bool
+	serverPhase    voicev1.HudPhase
+	activeUntil    time.Time
+	thinkingUntil  time.Time
+	callActive     bool
+	callID         uint64
+	callCancel     context.CancelFunc
+	preroll        [][]byte
+	queue          []downFrame
+	notifyPlay     chan struct{}
+	notifyCapture  chan struct{}
+	notifyDeadline chan struct{}
+	sendMu         sync.Mutex
 }
 
 func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudState) *voiceSession {
@@ -93,14 +98,15 @@ func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudS
 		now = time.Now
 	}
 	return &voiceSession{
-		nodeName:      nodeName,
-		voice:         v,
-		ctrl:          ctrl,
-		hud:           hud,
-		now:           now,
-		epoch:         1,
-		notifyPlay:    make(chan struct{}, 1),
-		notifyCapture: make(chan struct{}, 1),
+		nodeName:       nodeName,
+		voice:          v,
+		ctrl:           ctrl,
+		hud:            hud,
+		now:            now,
+		epoch:          1,
+		notifyPlay:     make(chan struct{}, 1),
+		notifyCapture:  make(chan struct{}, 1),
+		notifyDeadline: make(chan struct{}, 1),
 	}
 }
 
@@ -182,9 +188,12 @@ func (s *voiceSession) resetStreamState() {
 	s.seq = 0
 	s.ackDownSeq = 0
 	s.held = false
+	s.streaming = false
+	s.serverPhase = voicev1.HudPhase_HUD_PHASE_UNSPECIFIED
 	s.queue = nil
 	s.preroll = nil
 	s.activeUntil = time.Time{}
+	s.thinkingUntil = time.Time{}
 	s.callActive = false
 	s.callID = 0
 	if s.callCancel != nil {
@@ -192,6 +201,9 @@ func (s *voiceSession) resetStreamState() {
 		s.callCancel = nil
 	}
 	s.mu.Unlock()
+	if s.hud != nil {
+		s.hud.setPhase(HudIdle)
+	}
 }
 
 func (s *voiceSession) send(stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown], msg *voicev1.AudioUp) error {
@@ -235,6 +247,7 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 
 func (s *voiceSession) applyDownLocked(down *voicev1.AudioDown) (bool, *bool) {
 	flushed, notifyActive := s.applyDownControlLocked(down)
+	s.applyHudPhaseLocked(down.GetHud())
 	if len(down.GetOpusFrame()) > 0 && down.GetControl() != voicev1.Control_CONTROL_CLEAR {
 		if down.GetEpoch() > s.epoch {
 			s.epoch = down.GetEpoch()
@@ -247,20 +260,33 @@ func (s *voiceSession) applyDownLocked(down *voicev1.AudioDown) (bool, *bool) {
 			seq:   down.GetSeq(),
 			opus:  bytes.Clone(down.GetOpusFrame()),
 		})
-	} else if s.callActive && isActiveHudPhase(down.GetHud()) {
-		s.activateLocked()
 	}
 	return flushed, notifyActive
 }
 
-func isActiveHudPhase(hud *voicev1.HudState) bool {
-	if hud == nil {
-		return false
+func (s *voiceSession) isWaitingServerLocked() bool {
+	return s.serverPhase == voicev1.HudPhase_HUD_PHASE_THINKING ||
+		s.serverPhase == voicev1.HudPhase_HUD_PHASE_SPEAKING
+}
+
+func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
+	if hud == nil || hud.GetPhase() == voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
+		return
 	}
-	p := hud.GetPhase()
-	return p == voicev1.HudPhase_HUD_PHASE_LISTENING ||
-		p == voicev1.HudPhase_HUD_PHASE_THINKING ||
-		p == voicev1.HudPhase_HUD_PHASE_SPEAKING
+	wasWaiting := s.isWaitingServerLocked()
+	s.serverPhase = hud.GetPhase()
+	if s.isWaitingServerLocked() {
+		s.thinkingUntil = s.now().Add(voiceThinkingWindow)
+	} else {
+		s.thinkingUntil = time.Time{}
+	}
+	if s.isConversationActiveLocked() || (s.serverPhase == voicev1.HudPhase_HUD_PHASE_IDLE && wasWaiting && (s.callActive || s.streaming)) {
+		s.extendActiveWindowLocked()
+	}
+	select {
+	case s.notifyDeadline <- struct{}{}:
+	default:
+	}
 }
 
 func (s *voiceSession) applyDownControlLocked(down *voicev1.AudioDown) (bool, *bool) {
@@ -275,19 +301,57 @@ func (s *voiceSession) applyDownControlLocked(down *voicev1.AudioDown) (bool, *b
 	case voicev1.Control_CONTROL_RESUME:
 		s.held = false
 	case voicev1.Control_CONTROL_CLEAR:
-		s.queue = nil
-		s.held = false
-		s.epoch = max(s.epoch+1, down.GetEpoch())
+		s.clearQueueLocked(down)
 		return true, nil
 	}
 	return false, nil
 }
 
-func (s *voiceSession) activateLocked() *bool {
+func (s *voiceSession) clearQueueLocked(down *voicev1.AudioDown) {
+	for _, qf := range s.queue {
+		if qf.seq > s.ackDownSeq {
+			s.ackDownSeq = qf.seq
+		}
+	}
+	if down.GetSeq() > s.ackDownSeq {
+		s.ackDownSeq = down.GetSeq()
+	}
+	s.queue = nil
+	s.held = false
+	s.thinkingUntil = time.Time{}
+	if down.GetEpoch() > s.epoch {
+		s.epoch = down.GetEpoch()
+	}
+	if s.callActive || s.streaming {
+		s.extendActiveWindowLocked()
+	}
+}
+
+func (s *voiceSession) extendActiveWindowLocked() {
+	s.streaming = true
 	until := s.now().Add(voiceIdleWindow)
 	if until.After(s.activeUntil) {
 		s.activeUntil = until
+		select {
+		case s.notifyDeadline <- struct{}{}:
+		default:
+		}
 	}
+}
+
+func (s *voiceSession) isConversationActiveLocked() bool {
+	if s.voice.Wake == nil && !s.callActive {
+		return false
+	}
+	now := s.now()
+	if now.Before(s.activeUntil) || len(s.queue) > 0 {
+		return true
+	}
+	return s.isWaitingServerLocked() && now.Before(s.thinkingUntil)
+}
+
+func (s *voiceSession) activateLocked() *bool {
+	s.extendActiveWindowLocked()
 	if s.voice.Wake != nil || s.callActive {
 		return nil
 	}
@@ -303,6 +367,9 @@ func (s *voiceSession) activateLocked() *bool {
 
 func (s *voiceSession) deactivateLocked() *bool {
 	s.activeUntil = time.Time{}
+	s.thinkingUntil = time.Time{}
+	s.streaming = false
+	s.serverPhase = voicev1.HudPhase_HUD_PHASE_IDLE
 	s.preroll = nil
 	if s.voice.Wake != nil {
 		s.voice.Wake.Reset()
@@ -391,6 +458,9 @@ func (s *voiceSession) playLoop(ctx context.Context, stream grpc.BidiStreamingCl
 			return err
 		}
 		s.mu.Lock()
+		if s.callActive || s.streaming {
+			s.extendActiveWindowLocked()
+		}
 		ep, ack := s.epoch, s.ackDownSeq
 		s.mu.Unlock()
 		if err := s.send(stream, &voicev1.AudioUp{Node: s.nodeName, Epoch: ep, AckDownSeq: ack}); err != nil {
@@ -448,6 +518,10 @@ func (s *voiceSession) runCallCapture(ctx context.Context, stream grpc.BidiStrea
 		return err
 	}
 
+	if s.voice.Now == nil {
+		go s.watchCallExpiry(callCtx, callCancel, myCallID)
+	}
+
 	readErr := s.readCallFrames(callCtx, myCallID, stream, capReader)
 	callCancel()
 	closeErr := errors.Join(capReader.Close(), s.voice.Player.Close())
@@ -462,16 +536,50 @@ func (s *voiceSession) runCallCapture(ctx context.Context, stream grpc.BidiStrea
 }
 
 func (s *voiceSession) newCallContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if s.voice.Now != nil {
-		return context.WithCancel(ctx)
-	}
+	return context.WithCancel(ctx)
+}
+
+func (s *voiceSession) callExpiryDeadline(id uint64) time.Time {
 	s.mu.Lock()
-	until := s.activeUntil
-	s.mu.Unlock()
-	if until.IsZero() {
-		until = s.now().Add(voiceIdleWindow)
+	defer s.mu.Unlock()
+	if !s.callActive || s.callID != id {
+		return time.Time{}
 	}
-	return context.WithDeadline(ctx, until)
+	deadline := s.activeUntil
+	if s.isWaitingServerLocked() && s.thinkingUntil.After(deadline) {
+		deadline = s.thinkingUntil
+	}
+	if len(s.queue) > 0 {
+		qDeadline := s.now().Add(voiceIdleWindow)
+		if qDeadline.After(deadline) {
+			deadline = qDeadline
+		}
+	}
+	return deadline
+}
+
+func (s *voiceSession) watchCallExpiry(callCtx context.Context, callCancel context.CancelFunc, id uint64) {
+	for {
+		deadline := s.callExpiryDeadline(id)
+		if deadline.IsZero() {
+			callCancel()
+			return
+		}
+		waitCtx, waitCancel := context.WithDeadline(callCtx, deadline)
+		select {
+		case <-callCtx.Done():
+			waitCancel()
+			return
+		case <-s.notifyDeadline:
+			waitCancel()
+		case <-waitCtx.Done():
+			waitCancel()
+			if s.callExpired(id) {
+				callCancel()
+				return
+			}
+		}
+	}
 }
 
 func (s *voiceSession) readCallFrames(
@@ -509,7 +617,7 @@ func (s *voiceSession) readCallFrames(
 func (s *voiceSession) callExpired(id uint64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.callActive || s.callID != id || (!s.now().Before(s.activeUntil) && len(s.queue) == 0)
+	return !s.callActive || s.callID != id || !s.isConversationActiveLocked()
 }
 
 func (s *voiceSession) captureLoop(stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown], r io.Reader) error {
@@ -569,7 +677,7 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 		return nil, 0
 	}
 	s.mu.Lock()
-	active := s.now().Before(s.activeUntil) || len(s.queue) > 0
+	active := s.isConversationActiveLocked()
 	now := s.now()
 	if active {
 		s.mu.Unlock()
@@ -578,19 +686,25 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 		}
 		return [][]byte{bytes.Clone(pcm)}, 0
 	}
-	defer s.mu.Unlock()
+	expired := s.streaming
+	s.streaming = false
 	s.preroll = append(s.preroll, bytes.Clone(pcm))
 	if len(s.preroll) > voicePrerollFrames {
 		s.preroll = s.preroll[len(s.preroll)-voicePrerollFrames:]
 	}
 	score := s.voice.Wake.Feed(pcm)
 	if score <= 0 {
+		s.mu.Unlock()
+		if expired && s.hud != nil {
+			s.hud.setPhase(HudIdle)
+		}
 		return nil, 0
 	}
 	s.activateLocked()
 	s.voice.Wake.Reset()
 	out := s.preroll
 	s.preroll = nil
+	s.mu.Unlock()
 	if s.hud != nil {
 		s.hud.setPhase(HudListening)
 	}

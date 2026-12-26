@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -22,6 +23,10 @@ NowMsFn = Callable[[], float]
 
 def _default_now_ms() -> float:
     return asyncio.get_running_loop().time() * 1000.0
+
+
+def _normalize_speech(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.lower().replace("\u0451", "\u0435")))
 
 
 @dataclass
@@ -71,6 +76,7 @@ class BareVoiceSession:
         self._held = False
         self._emit_fn: Callable[[voice_pb2.AudioDown], None] | None = emit_fn
         self._clause_spans: list[_ClauseSpan] = []
+        self._current_play_text: str = ""
 
         self._ack_event = asyncio.Event()
         self._resume_event = asyncio.Event()
@@ -173,9 +179,11 @@ class BareVoiceSession:
         self._cancel_event.clear()
         self._resume_event.set()
         self._clause_spans = []
+        self._current_play_text = text
         play_epoch = self.epoch
 
         next_task: asyncio.Task[list[bytes]] | None = None
+        self.ack_down_seq = self.sent_seq
         seq_cursor = self.sent_seq
 
         try:
@@ -262,6 +270,7 @@ class BareVoiceSession:
             if self.epoch == play_epoch:
                 self._playing = False
                 self._held = False
+                self._current_play_text = ""
 
         played = self.played_text_for_ack()
         if not self.last_interrupted and self.epoch == play_epoch:
@@ -276,6 +285,32 @@ class BareVoiceSession:
                 )
             )
         return played
+
+    def _is_echo_or_empty(self, words: str) -> bool:
+        norm_words = _normalize_speech(words)
+        if not norm_words:
+            return True
+        norm_ast = _normalize_speech(self._current_play_text)
+        return bool(norm_ast and norm_words in norm_ast)
+
+    def _reset_barge_probe(self) -> None:
+        self._speech_windows = 0
+        self._speech_started_ms = None
+        self._speech_pcm.clear()
+
+    def _resume_held_playback(self) -> None:
+        was_held = self._held
+        self._held = False
+        self._reset_barge_probe()
+        if was_held and self._emit_fn is not None:
+            self._emit_fn(
+                voice_pb2.AudioDown(
+                    node=self.node,
+                    epoch=self.epoch,
+                    control=voice_pb2.CONTROL_RESUME,
+                )
+            )
+        self._resume_event.set()
 
     async def on_audio_up(self, msg: voice_pb2.AudioUp) -> None:
         """Process incoming AudioUp frame, ack pacing, and two-phase barge-in."""
@@ -330,8 +365,8 @@ class BareVoiceSession:
             self._speech_windows += 1
             self._speech_pcm.extend(pcm)
 
-            # Phase 1: 3 VAD speech windows (96 ms) -> CONTROL_HOLD
-            if self._speech_windows == 3 and not self._held:
+            # Phase 1: 5 VAD speech frames (100 ms) -> CONTROL_HOLD
+            if self._speech_windows == 5 and not self._held:
                 self._held = True
                 self._resume_event.clear()
                 if self._emit_fn is not None:
@@ -343,41 +378,31 @@ class BareVoiceSession:
                         )
                     )
 
-            # Phase 2: >= 240 ms -> commit barge-in
+            # Phase 2: >= 240 ms (or 12 frames) -> verify speech is not echo/noise before commit
             elapsed_ms = now - self._speech_started_ms
-            if elapsed_ms >= 240.0 or self._speech_windows >= 8:
-                await self._commit_barge_in()
-        else:
-            if self._held:
-                # Cough check: stopped before 240 ms with 0 recognized words -> RESUME
-                elapsed_ms = (
-                    now - self._speech_started_ms if self._speech_started_ms is not None else 0.0
-                )
+            if elapsed_ms >= 240.0 or self._speech_windows >= 12:
                 words = (
                     await asyncio.to_thread(
                         self._recognizer.transcribe_pcm, bytes(self._speech_pcm)
                     )
                 ).strip()
-                if elapsed_ms < 240.0 and not words:
-                    self._held = False
-                    self._speech_windows = 0
-                    self._speech_started_ms = None
-                    self._speech_pcm.clear()
-                    if self._emit_fn is not None:
-                        self._emit_fn(
-                            voice_pb2.AudioDown(
-                                node=self.node,
-                                epoch=self.epoch,
-                                control=voice_pb2.CONTROL_RESUME,
-                            )
-                        )
-                    self._resume_event.set()
+                if self._is_echo_or_empty(words):
+                    self._resume_held_playback()
+                else:
+                    await self._commit_barge_in()
+        else:
+            if self._held:
+                words = (
+                    await asyncio.to_thread(
+                        self._recognizer.transcribe_pcm, bytes(self._speech_pcm)
+                    )
+                ).strip()
+                if self._is_echo_or_empty(words):
+                    self._resume_held_playback()
                 else:
                     await self._commit_barge_in()
             else:
-                self._speech_windows = 0
-                self._speech_started_ms = None
-                self._speech_pcm.clear()
+                self._reset_barge_probe()
 
     async def _run_turn(self, user_text: str) -> None:
         if self._on_user_utterance is None:
@@ -387,6 +412,8 @@ class BareVoiceSession:
 
     async def _commit_barge_in(self) -> None:
         played = self.played_text_for_ack()
+        self.ack_down_seq = self.sent_seq
+        self._current_play_text = ""
         self.epoch += 1
         self._playing = False
         self._cancel_event.set()
@@ -397,9 +424,7 @@ class BareVoiceSession:
             self._utt_active = True
             self._utt_pcm = bytearray(self._speech_pcm)
             self._utt_silence_ms = 0.0
-        self._speech_windows = 0
-        self._speech_started_ms = None
-        self._speech_pcm.clear()
+        self._reset_barge_probe()
 
         if self._emit_fn is not None:
             self._emit_fn(

@@ -1158,3 +1158,288 @@ func TestVoiceReconnectAfterBargeInResetsEpoch(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 }
+
+// Pipeline: Duplicate CONTROL_CLEAR at the same epoch does not desync or drop subsequent AudioDown frames
+func TestVoiceControlClearSameEpochDoesNotDropSubsequentAudio(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-clear-epoch",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-clear-epoch",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:      node.FromNodesName(alpha),
+			Revision:  "R-clear",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { return nil },
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	<-p7.gotUp
+	for seq := uint64(1); seq <= 5; seq++ {
+		p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: seq, OpusFrame: bytes.Repeat([]byte{byte(seq)}, 640)}
+		<-player.played
+	}
+	// Two CONTROL_CLEAR messages at epoch=2 (e.g. barge-in + duplicate clear) must keep node at epoch=2.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
+	<-player.flushed
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
+	<-player.flushed
+
+	wantPCM := bytes.Repeat([]byte{6}, 640)
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Seq: 6, OpusFrame: wantPCM}
+	select {
+	case <-player.played:
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for epoch=2 seq=6 audio after duplicate CONTROL_CLEAR")
+	}
+
+	var gotAck uint64
+	for range 10 {
+		up := <-p7.gotUp
+		if up.GetAckDownSeq() >= 6 {
+			gotAck = up.GetAckDownSeq()
+			break
+		}
+	}
+	if gotAck < 6 {
+		t.Fatalf("ack_down_seq = %d, want >= 6", gotAck)
+	}
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+// Pipeline: Desktop voice keeps mic active across >15s thinking and playback, then resets HUD to idle
+func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-desktop-keepalive",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-desktop-keepalive",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	wake := &fakeWake{fed: make(chan struct{}, 16)}
+	ctrl := node.NewVoiceController()
+	var (
+		nowMu      sync.Mutex
+		curTime    = time.Unix(1_700_000_000, 0)
+		thinkingCh = make(chan struct{}, 4)
+		idleCh     = make(chan struct{}, 4)
+	)
+	curNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-keepalive",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			OnHud: func(snap node.HudSnapshot) {
+				switch snap.Phase {
+				case node.HudThinking:
+					select {
+					case thinkingCh <- struct{}{}:
+					default:
+					}
+				case node.HudIdle:
+					select {
+					case idleCh <- struct{}{}:
+					default:
+					}
+				case node.HudListening, node.HudSpeaking:
+				}
+			},
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				Wake:     wake,
+				Now:      curNow,
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	<-p7.gotUp
+	<-rec.started
+
+	// Push-to-Talk activates listening, then server enters HUD_PHASE_THINKING.
+	ctrl.TriggerListen()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "Тест"},
+	}
+	<-thinkingCh
+
+	// Advance 25s (>15s voiceIdleWindow): mic must STILL stream while thinking!
+	nowMu.Lock()
+	curTime = curTime.Add(25 * time.Second)
+	nowMu.Unlock()
+	pcm := bytes.Repeat([]byte{4}, 640)
+	rec.frames <- pcm
+	up := <-p7.gotUp
+	if !bytes.Equal(up.GetOpusFrame(), pcm) {
+		t.Fatalf("expected uplink frame during >15s thinking")
+	}
+
+	// Server plays reply and finishes with HUD_PHASE_IDLE.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: pcm}
+	<-player.played
+	<-p7.gotUp
+	// Drain any prior idle notifications before expecting the post-reply HudIdle.
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE, AssistantText: "Готово"},
+	}
+	<-idleCh
+
+	// 10s after reply, follow-up window is still open -> streams without wake word.
+	nowMu.Lock()
+	curTime = curTime.Add(10 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-p7.gotUp
+
+	// Another 10s (20s total > 15s after playback) -> returns to wake preroll and emits HudIdle.
+	nowMu.Lock()
+	curTime = curTime.Add(10 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-wake.fed
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}

@@ -59,7 +59,9 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 		}
 	}
 	return srv, func(snap node.HudSnapshot) {
+		connected := snap.Connected
 		srv.Publish(host.HudUpdate{
+			Connected:  &connected,
 			Phase:      string(snap.Phase),
 			Level:      snap.MicLevel,
 			Muted:      snap.Muted,
