@@ -83,12 +83,13 @@ func (r *fakeRecorder) Capture(ctx context.Context) (io.ReadCloser, error) {
 }
 
 type fakePlayer struct {
-	mu      sync.Mutex
-	written [][]byte
-	flushes atomic.Int32
-	closed  atomic.Int32
-	played  chan struct{}
-	flushed chan struct{}
+	mu       sync.Mutex
+	written  [][]byte
+	flushes  atomic.Int32
+	closed   atomic.Int32
+	played   chan struct{}
+	flushed  chan struct{}
+	flushErr error
 }
 
 func newFakePlayer() *fakePlayer {
@@ -115,7 +116,10 @@ func (p *fakePlayer) Flush() error {
 	case p.flushed <- struct{}{}:
 	default:
 	}
-	return nil
+	p.mu.Lock()
+	err := p.flushErr
+	p.mu.Unlock()
+	return err
 }
 
 func (p *fakePlayer) Close() error {
@@ -1416,9 +1420,13 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	}
 	rec.frames <- pcm
 	<-wake.fed
+	<-thinkingCh
 
 	// Push-to-Talk activates listening, then server enters HUD_PHASE_THINKING and HUD_PHASE_SPEAKING.
 	ctrl.TriggerListen()
+	for len(thinkingCh) > 0 {
+		<-thinkingCh
+	}
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
 		Epoch: 1,
@@ -1531,6 +1539,9 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	// TriggerListen during a 60s thinking window resets activeUntil back to 15s (expires at +20s)
 	// and flushes any held playback immediately.
 	ctrl.TriggerListen()
+	for len(thinkingCh) > 0 {
+		<-thinkingCh
+	}
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
 		Epoch: 2,
@@ -1547,8 +1558,55 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_SPEAKING},
 	}
 	<-speakingCh
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
 	ctrl.TriggerListen()
+	for len(thinkingCh) > 0 {
+		<-thinkingCh
+	}
 	<-player.flushed
+	select {
+	case <-idleCh:
+		t.Fatal("unexpected HudIdle when Player.Flush succeeds")
+	default:
+	}
+
+	// If Player.Flush fails during TriggerListen, HUD resets to HudIdle.
+	for len(thinkingCh) > 0 {
+		<-thinkingCh
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 2,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "FlushErr"},
+	}
+	<-thinkingCh
+	for len(speakingCh) > 0 {
+		<-speakingCh
+	}
+	player.mu.Lock()
+	player.flushErr = errors.New("flush failed")
+	player.mu.Unlock()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   2,
+		Control: voicev1.Control_CONTROL_HOLD,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_SPEAKING},
+	}
+	<-speakingCh
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	ctrl.TriggerListen()
+	for len(thinkingCh) > 0 {
+		<-thinkingCh
+	}
+	<-player.flushed
+	<-idleCh
+	player.mu.Lock()
+	player.flushErr = nil
+	player.mu.Unlock()
 	nowMu.Lock()
 	curTime = curTime.Add(20 * time.Second)
 	nowMu.Unlock()
@@ -1557,6 +1615,9 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 
 	// Reconnect while HUD is non-idle must reset HUD to HudIdle.
 	ctrl.TriggerListen()
+	for len(thinkingCh) > 0 {
+		<-thinkingCh
+	}
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
 		Epoch: 2,
