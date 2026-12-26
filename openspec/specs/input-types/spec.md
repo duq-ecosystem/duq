@@ -8,11 +8,7 @@ what the signal is. The journal is the only queue of inputs; the stack has no me
 ## Requirements
 
 ### Requirement: An input names its kind
-The data of every `input.received` SHALL hold `"kind"`: `message` for a channel message, `version` for a
-new-version notice, `approval` for a press on an approval card, `notice` for what the core tells the model of
-something outside a turn, or `command` for a command of the core and a press on a choice of one. An
-`input.received` of any other kind, or of none, SHALL stop core startup with
-`duq: event <seq>: unknown input kind "<kind>"` and exit code 1.
+The data of every `input.received` SHALL hold `"kind"`: `message`, `version`, `approval`, `notice`, `signal` (connector resource update), `trigger` (fired time or event trigger), `talk` (committed fast-talker turn), or `command`. Any other or missing kind SHALL stop core startup with `duq: event <seq>: unknown input kind "<kind>"` and exit code 1.
 
 #### Scenario: An input is a fact of the journal with its kind
 - **GIVEN** the production installation
@@ -43,6 +39,11 @@ something outside a turn, or `command` for a command of the core and a press on 
   choice `probe:x` with the identifier `8`
 - **THEN** the journal holds two `input.received` of the kind `command`, with the origins `example:7` and
   `example:8`, whose data hold `"command":"probe"`, and `"words":["one","two"]` and `"words":["x"]`
+
+#### Scenario: Pipeline: A fired trigger is recorded with its kind
+- **GIVEN** a started agent whose owner is known in the default channel
+- **WHEN** `Agent.Trigger` is called with origin `trigger:t1:1700000000`, id `t1`, name `morning`, and prompt `Check status`
+- **THEN** the journal holds one `input.received` of the kind `trigger` with `"trigger_id":"t1"` and `"trigger_name":"morning"`, and calling `Agent.Trigger` again with the same origin appends nothing
 
 #### Scenario: Pipeline: The greeted version is read by the kind
 - **GIVEN** a journal that holds an `input.received` of the kind `message` whose origin is `version:9.9.9.9`, and no
