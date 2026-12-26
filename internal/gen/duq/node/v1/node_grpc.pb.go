@@ -27,6 +27,8 @@ const (
 	NodeService_ReadFile_FullMethodName     = "/duq.node.v1.NodeService/ReadFile"
 	NodeService_WriteFile_FullMethodName    = "/duq.node.v1.NodeService/WriteFile"
 	NodeService_StatPartial_FullMethodName  = "/duq.node.v1.NodeService/StatPartial"
+	NodeService_ListDir_FullMethodName      = "/duq.node.v1.NodeService/ListDir"
+	NodeService_ExecCommand_FullMethodName  = "/duq.node.v1.NodeService/ExecCommand"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -52,6 +54,10 @@ type NodeServiceClient interface {
 	WriteFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteFileRequest, WriteFileResponse], error)
 	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
 	StatPartial(ctx context.Context, in *StatPartialRequest, opts ...grpc.CallOption) (*StatPartialResponse, error)
+	// ListDir lists entries in a directory on the node (the user's home directory when path is empty).
+	ListDir(ctx context.Context, in *ListDirRequest, opts ...grpc.CallOption) (*ListDirResponse, error)
+	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
+	ExecCommand(ctx context.Context, in *ExecCommandRequest, opts ...grpc.CallOption) (*ExecCommandResponse, error)
 }
 
 type nodeServiceClient struct {
@@ -145,6 +151,26 @@ func (c *nodeServiceClient) StatPartial(ctx context.Context, in *StatPartialRequ
 	return out, nil
 }
 
+func (c *nodeServiceClient) ListDir(ctx context.Context, in *ListDirRequest, opts ...grpc.CallOption) (*ListDirResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDirResponse)
+	err := c.cc.Invoke(ctx, NodeService_ListDir_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) ExecCommand(ctx context.Context, in *ExecCommandRequest, opts ...grpc.CallOption) (*ExecCommandResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecCommandResponse)
+	err := c.cc.Invoke(ctx, NodeService_ExecCommand_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -168,6 +194,10 @@ type NodeServiceServer interface {
 	WriteFile(grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]) error
 	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
 	StatPartial(context.Context, *StatPartialRequest) (*StatPartialResponse, error)
+	// ListDir lists entries in a directory on the node (the user's home directory when path is empty).
+	ListDir(context.Context, *ListDirRequest) (*ListDirResponse, error)
+	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
+	ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error)
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -198,6 +228,12 @@ func (UnimplementedNodeServiceServer) WriteFile(grpc.ClientStreamingServer[Write
 }
 func (UnimplementedNodeServiceServer) StatPartial(context.Context, *StatPartialRequest) (*StatPartialResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StatPartial not implemented")
+}
+func (UnimplementedNodeServiceServer) ListDir(context.Context, *ListDirRequest) (*ListDirResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDir not implemented")
+}
+func (UnimplementedNodeServiceServer) ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecCommand not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -328,6 +364,42 @@ func _NodeService_StatPartial_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_ListDir_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDirRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ListDir(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ListDir_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ListDir(ctx, req.(*ListDirRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_ExecCommand_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecCommandRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ExecCommand(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ExecCommand_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ExecCommand(ctx, req.(*ExecCommandRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -354,6 +426,14 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StatPartial",
 			Handler:    _NodeService_StatPartial_Handler,
+		},
+		{
+			MethodName: "ListDir",
+			Handler:    _NodeService_ListDir_Handler,
+		},
+		{
+			MethodName: "ExecCommand",
+			Handler:    _NodeService_ExecCommand_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

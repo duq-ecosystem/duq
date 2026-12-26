@@ -27,6 +27,7 @@ type Dependencies struct {
 	Keys         secrets.Store
 	Control      nodes.Control
 	Files        nodes.FileTransfer
+	Actions      nodes.DeviceActions
 	Connected    func() map[string]bool
 	TLSPin       func(context.Context) (string, error)
 	Revision     string
@@ -370,6 +371,33 @@ func (m *Manager) Transfer(ctx context.Context, srcRef, srcPath, dstRef, dstPath
 		return nodes.TransferResult{}, errors.New("source_path and dest_path are required")
 	}
 	return m.deps.Files.Transfer(ctx, srcName, srcPath, dstName, dstPath, overwrite, requestID)
+}
+
+// ListDir lists entries inside path (or the node user's home directory when empty) on connected node ref.
+func (m *Manager) ListDir(ctx context.Context, ref, path string, recursive bool, maxEntries int32, requestID string) (nodes.ListDirResult, error) {
+	if m.deps.Actions == nil {
+		return nodes.ListDirResult{}, errors.New("node device actions are not configured")
+	}
+	name, err := m.resolveName(ctx, ref)
+	if err != nil {
+		return nodes.ListDirResult{}, err
+	}
+	return m.deps.Actions.ListDir(ctx, name, path, recursive, maxEntries, requestID)
+}
+
+// ExecCommand executes a shell command on connected node ref with bounded timeout and output.
+func (m *Manager) ExecCommand(ctx context.Context, ref, command, workdir string, timeoutSeconds int32, requestID string) (nodes.ExecResult, error) {
+	if m.deps.Actions == nil {
+		return nodes.ExecResult{}, errors.New("node device actions are not configured")
+	}
+	if strings.TrimSpace(command) == "" {
+		return nodes.ExecResult{}, errors.New("command is required")
+	}
+	name, err := m.resolveName(ctx, ref)
+	if err != nil {
+		return nodes.ExecResult{}, err
+	}
+	return m.deps.Actions.ExecCommand(ctx, name, command, workdir, timeoutSeconds, requestID)
 }
 
 // HashToken returns the lowercase hex SHA-256 hash of a raw invite token.

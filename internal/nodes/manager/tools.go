@@ -38,6 +38,20 @@ type transferArgs struct {
 	Overwrite  bool   `json:"overwrite,omitempty" jsonschema:"Allow replacing an existing file at dest_path"`
 }
 
+type listDirArgs struct {
+	Node       string `json:"node" jsonschema:"Node slug or UUID"`
+	Path       string `json:"path,omitempty" jsonschema:"Directory path on the node (defaults to the user's home directory when omitted)"`
+	Recursive  bool   `json:"recursive,omitempty" jsonschema:"Walk subdirectories recursively"`
+	MaxEntries int32  `json:"max_entries,omitempty" jsonschema:"Maximum number of entries to return (default 500, max 5000)"`
+}
+
+type execArgs struct {
+	Node           string `json:"node" jsonschema:"Node slug or UUID"`
+	Command        string `json:"command" jsonschema:"Shell command to execute (sh -c on Unix, PowerShell on Windows)"`
+	Workdir        string `json:"workdir,omitempty" jsonschema:"Optional working directory on the node"`
+	TimeoutSeconds int32  `json:"timeout_seconds,omitempty" jsonschema:"Command timeout in seconds (default 60, max 600)"`
+}
+
 // Tools returns the built-in node management tools for the model, with Consequences: true on mutating actions.
 func (m *Manager) Tools() ([]tools.Tool, error) {
 	emptySchema, e1 := toolschema.For[emptyArgs]()
@@ -45,7 +59,9 @@ func (m *Manager) Tools() ([]tools.Tool, error) {
 	renameSchema, e3 := toolschema.For[renameArgs]()
 	nameSchema, e4 := toolschema.For[nodeNameArgs]()
 	transferSchema, e5 := toolschema.For[transferArgs]()
-	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
+	listDirSchema, e6 := toolschema.For[listDirArgs]()
+	execSchema, e7 := toolschema.For[execArgs]()
+	if err := errors.Join(e1, e2, e3, e4, e5, e6, e7); err != nil {
 		return nil, err
 	}
 	return []tools.Tool{
@@ -55,6 +71,8 @@ func (m *Manager) Tools() ([]tools.Tool, error) {
 		m.upgradeTool(nameSchema),
 		m.removeTool(nameSchema),
 		m.transferTool(transferSchema),
+		m.listDirTool(listDirSchema),
+		m.execTool(execSchema),
 	}, nil
 }
 
@@ -191,6 +209,81 @@ func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
 				res.BytesWritten, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, res.SHA256)}, nil
 		},
 	}
+}
+
+func (m *Manager) listDirTool(schema json.RawMessage) tools.Tool {
+	return tools.Tool{
+		Name:        "node_list_dir",
+		Description: "List files and directories on a connected node (defaults to the user's home directory when path is omitted).",
+		InputSchema: schema,
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			args, wrong, err := decodeArgs[listDirArgs](schema, raw)
+			if err != nil || wrong != "" {
+				return failResult(wrong), err
+			}
+			res, err := m.ListDir(ctx, args.Node, args.Path, args.Recursive, args.MaxEntries, "tool:list_dir:"+args.Node)
+			if err != nil {
+				return failResult(err.Error()), nil
+			}
+			return tools.Result{Content: formatDirEntries(res)}, nil
+		},
+	}
+}
+
+func (m *Manager) execTool(schema json.RawMessage) tools.Tool {
+	return tools.Tool{
+		Name:        "node_exec",
+		Description: "Execute a shell command on a connected node (sh -c on Unix, PowerShell on Windows) with bounded timeout and output.",
+		InputSchema: schema,
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			args, wrong, err := decodeArgs[execArgs](schema, raw)
+			if err != nil || wrong != "" {
+				return failResult(wrong), err
+			}
+			res, err := m.ExecCommand(ctx, args.Node, args.Command, args.Workdir, args.TimeoutSeconds, "tool:exec:"+args.Node)
+			if err != nil {
+				return failResult(err.Error()), nil
+			}
+			return tools.Result{Content: formatExecResult(res)}, nil
+		},
+	}
+}
+
+func formatDirEntries(res nodes.ListDirResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "root=%s", res.RootPath)
+	if len(res.Entries) == 0 {
+		b.WriteString("\n(empty)")
+		return b.String()
+	}
+	for _, e := range res.Entries {
+		kind := "file"
+		if e.IsDir {
+			kind = "dir"
+		}
+		fmt.Fprintf(&b, "\n[%s] %d %s", kind, e.Size, e.Path)
+	}
+	if res.Truncated {
+		b.WriteString("\n... (truncated)")
+	}
+	return b.String()
+}
+
+func formatExecResult(res nodes.ExecResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "exit_code=%d", res.ExitCode)
+	if res.Stdout != "" {
+		b.WriteString("\nstdout:\n")
+		b.WriteString(res.Stdout)
+	}
+	if res.Stderr != "" {
+		b.WriteString("\nstderr:\n")
+		b.WriteString(res.Stderr)
+	}
+	if res.Truncated {
+		b.WriteString("\n[output truncated]")
+	}
+	return b.String()
 }
 
 func nodeNameCard(format string, schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {

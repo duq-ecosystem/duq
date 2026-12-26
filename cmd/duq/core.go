@@ -375,7 +375,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	nodesMgr := p.newNodesManager(cfg, db, s.nodes, s.nodes, s.nodes.Connected)
+	nodesMgr := p.newNodesManager(cfg, db, s.nodes, s.nodes, s.nodes, s.nodes.Connected)
 	if err := s.build(ctx, cfg, db, p.open, p.revision, channels, nodeCh, nodesMgr, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
 	}

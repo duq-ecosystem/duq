@@ -53,6 +53,10 @@ const (
 	NodeServiceWriteFileProcedure = "/duq.node.v1.NodeService/WriteFile"
 	// NodeServiceStatPartialProcedure is the fully-qualified name of the NodeService's StatPartial RPC.
 	NodeServiceStatPartialProcedure = "/duq.node.v1.NodeService/StatPartial"
+	// NodeServiceListDirProcedure is the fully-qualified name of the NodeService's ListDir RPC.
+	NodeServiceListDirProcedure = "/duq.node.v1.NodeService/ListDir"
+	// NodeServiceExecCommandProcedure is the fully-qualified name of the NodeService's ExecCommand RPC.
+	NodeServiceExecCommandProcedure = "/duq.node.v1.NodeService/ExecCommand"
 	// NodeUpdateServiceDownloadBinaryProcedure is the fully-qualified name of the NodeUpdateService's
 	// DownloadBinary RPC.
 	NodeUpdateServiceDownloadBinaryProcedure = "/duq.node.v1.NodeUpdateService/DownloadBinary"
@@ -78,6 +82,10 @@ type NodeServiceClient interface {
 	WriteFile(context.Context) *connect.ClientStreamForClient[v1.WriteFileRequest, v1.WriteFileResponse]
 	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
 	StatPartial(context.Context, *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error)
+	// ListDir lists entries in a directory on the node (the user's home directory when path is empty).
+	ListDir(context.Context, *connect.Request[v1.ListDirRequest]) (*connect.Response[v1.ListDirResponse], error)
+	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
+	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
 }
 
 // NewNodeServiceClient constructs a client for the duq.node.v1.NodeService service. By default, it
@@ -133,6 +141,18 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("StatPartial")),
 			connect.WithClientOptions(opts...),
 		),
+		listDir: connect.NewClient[v1.ListDirRequest, v1.ListDirResponse](
+			httpClient,
+			baseURL+NodeServiceListDirProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ListDir")),
+			connect.WithClientOptions(opts...),
+		),
+		execCommand: connect.NewClient[v1.ExecCommandRequest, v1.ExecCommandResponse](
+			httpClient,
+			baseURL+NodeServiceExecCommandProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ExecCommand")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -145,6 +165,8 @@ type nodeServiceClient struct {
 	readFile     *connect.Client[v1.ReadFileRequest, v1.FileChunk]
 	writeFile    *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
 	statPartial  *connect.Client[v1.StatPartialRequest, v1.StatPartialResponse]
+	listDir      *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
+	execCommand  *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
 }
 
 // Accepted calls duq.node.v1.NodeService.Accepted.
@@ -184,6 +206,16 @@ func (c *nodeServiceClient) StatPartial(ctx context.Context, req *connect.Reques
 	return c.statPartial.CallUnary(ctx, req)
 }
 
+// ListDir calls duq.node.v1.NodeService.ListDir.
+func (c *nodeServiceClient) ListDir(ctx context.Context, req *connect.Request[v1.ListDirRequest]) (*connect.Response[v1.ListDirResponse], error) {
+	return c.listDir.CallUnary(ctx, req)
+}
+
+// ExecCommand calls duq.node.v1.NodeService.ExecCommand.
+func (c *nodeServiceClient) ExecCommand(ctx context.Context, req *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error) {
+	return c.execCommand.CallUnary(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the duq.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Accepted tells the node that the core accepted its tunnel.
@@ -202,6 +234,10 @@ type NodeServiceHandler interface {
 	WriteFile(context.Context, *connect.ClientStream[v1.WriteFileRequest]) (*connect.Response[v1.WriteFileResponse], error)
 	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
 	StatPartial(context.Context, *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error)
+	// ListDir lists entries in a directory on the node (the user's home directory when path is empty).
+	ListDir(context.Context, *connect.Request[v1.ListDirRequest]) (*connect.Response[v1.ListDirResponse], error)
+	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
+	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -253,6 +289,18 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("StatPartial")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceListDirHandler := connect.NewUnaryHandler(
+		NodeServiceListDirProcedure,
+		svc.ListDir,
+		connect.WithSchema(nodeServiceMethods.ByName("ListDir")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceExecCommandHandler := connect.NewUnaryHandler(
+		NodeServiceExecCommandProcedure,
+		svc.ExecCommand,
+		connect.WithSchema(nodeServiceMethods.ByName("ExecCommand")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceAcceptedProcedure:
@@ -269,6 +317,10 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceWriteFileHandler.ServeHTTP(w, r)
 		case NodeServiceStatPartialProcedure:
 			nodeServiceStatPartialHandler.ServeHTTP(w, r)
+		case NodeServiceListDirProcedure:
+			nodeServiceListDirHandler.ServeHTTP(w, r)
+		case NodeServiceExecCommandProcedure:
+			nodeServiceExecCommandHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -304,6 +356,14 @@ func (UnimplementedNodeServiceHandler) WriteFile(context.Context, *connect.Clien
 
 func (UnimplementedNodeServiceHandler) StatPartial(context.Context, *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.StatPartial is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) ListDir(context.Context, *connect.Request[v1.ListDirRequest]) (*connect.Response[v1.ListDirResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ListDir is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ExecCommand is not implemented"))
 }
 
 // NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.

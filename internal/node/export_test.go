@@ -10,3 +10,8 @@ import (
 func NewFileServiceForTest(store FileStore, log *slog.Logger) nodev1.NodeServiceServer {
 	return &service{node: Node{Files: store, Log: log}}
 }
+
+// NewActionServiceForTest returns a NodeServiceServer backed by actions for unit testing ListDir/ExecCommand directly.
+func NewActionServiceForTest(actions ActionRunner, log *slog.Logger) nodev1.NodeServiceServer {
+	return &service{node: Node{Actions: actions, Log: log}}
+}
