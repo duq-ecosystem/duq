@@ -4,7 +4,7 @@
 
 Allows Duq to inspect directories and execute bounded shell commands on paired `duq-node` devices (Linux and Windows) over their authenticated reverse tunnels, with home-directory defaults, entry limits, timeouts, capped output streams, and direct built-in tools (`node_list_dir` and `node_exec`).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Directory listing and command execution RPCs on NodeService
 `duq.node.v1.NodeService` SHALL define `ListDir` (returning `root_path`, `entries`, and `truncated`, defaulting empty `path` to home and `max_entries` to 500 capped at 5000) and `ExecCommand` (platform shell, timeout default 60s capped at 600s, stdout/stderr capped at 64 KiB each). `internal/node` SHALL remain machine-free (`A-3`) via `ActionRunner` in `internal/node/host`.
