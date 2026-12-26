@@ -126,6 +126,10 @@ func (hostFileStore) OpenRead(path string) (io.ReadCloser, int64, uint32, error)
 	return host.LocalFiles{}.OpenRead(path)
 }
 
-func (hostFileStore) OpenWrite(path string, mode uint32, overwrite bool) (node.AtomicWriter, error) {
-	return host.LocalFiles{}.OpenWrite(path, mode, overwrite)
+func (hostFileStore) StatPartial(path string) (int64, bool, error) {
+	return host.LocalFiles{}.StatPartial(path)
+}
+
+func (hostFileStore) OpenWrite(path string, mode uint32, overwrite bool, offset int64) (node.AtomicWriter, error) {
+	return host.LocalFiles{}.OpenWrite(path, mode, overwrite, offset)
 }

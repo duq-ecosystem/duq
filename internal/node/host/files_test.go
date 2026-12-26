@@ -2,6 +2,7 @@ package host
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,18 +35,20 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 		t.Fatalf("OpenRead got len=%d size=%d mode=%o", len(got), size, mode)
 	}
 
-	// Relative path rejected.
+	// Relative path and directory rejected.
 	if _, _, _, err := lf.OpenRead("relative.bin"); err == nil {
 		t.Fatal("OpenRead(relative) expected error")
 	}
-	// Directory rejected.
 	if _, _, _, err := lf.OpenRead(dir); err == nil {
 		t.Fatal("OpenRead(dir) expected error")
+	}
+	if _, _, err := lf.StatPartial("relative.bin"); err == nil {
+		t.Fatal("StatPartial(relative) expected error")
 	}
 
 	// Atomic write + commit.
 	dstPath := filepath.Join(dir, "nested", "dst.bin")
-	w, err := lf.OpenWrite(dstPath, 0o600, false)
+	w, err := lf.OpenWrite(dstPath, 0o600, false, 0)
 	if err != nil {
 		t.Fatalf("OpenWrite() error = %v", err)
 	}
@@ -63,30 +66,79 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 		t.Fatalf("dst content = %q, want %q", readBack, want)
 	}
 
-	// Overwrite=false refuses existing destination.
-	if _, err := lf.OpenWrite(dstPath, 0o600, false); err == nil {
+	// Overwrite=false refuses existing destination; negative offset rejected.
+	if _, err := lf.OpenWrite(dstPath, 0o600, false, 0); err == nil {
 		t.Fatal("OpenWrite(existing, overwrite=false) expected error")
 	}
+	if _, err := lf.OpenWrite(dstPath, 0o600, true, -1); err == nil {
+		t.Fatal("OpenWrite(negative offset) expected error")
+	}
 
-	// Abort removes temp file and leaves destination untouched.
-	abortPath := filepath.Join(dir, "aborted.bin")
-	w2, err := lf.OpenWrite(abortPath, 0o600, true)
+	// Pause preserves .duqpart and resumes cleanly with HashPrefix + Commit.
+	resumePath := filepath.Join(dir, "resumed.bin")
+	wp, err := lf.OpenWrite(resumePath, 0o600, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpName := w2.tmp
+	if _, err := wp.Write([]byte("first-half-")); err != nil {
+		t.Fatal(err)
+	}
+	if err := wp.Pause(); err != nil {
+		t.Fatalf("Pause() error = %v", err)
+	}
+	if err := wp.Pause(); err != nil {
+		t.Fatalf("second Pause() error = %v", err)
+	}
+	partBytes, exists, err := lf.StatPartial(resumePath)
+	if err != nil || !exists || partBytes != int64(len("first-half-")) {
+		t.Fatalf("StatPartial() = (%d, %v, %v)", partBytes, exists, err)
+	}
+	if _, err := lf.OpenWrite(resumePath, 0o600, false, partBytes+5); err == nil {
+		t.Fatal("OpenWrite(offset > partial size) expected error")
+	}
+	wr, err := lf.OpenWrite(resumePath, 0o600, false, partBytes)
+	if err != nil {
+		t.Fatalf("OpenWrite(resume) error = %v", err)
+	}
+	h := sha256.New()
+	if n, err := wr.HashPrefix(h); err != nil || n != partBytes {
+		t.Fatalf("HashPrefix() = (%d, %v), want %d", n, err, partBytes)
+	}
+	if _, err := wr.Write([]byte("second-half")); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = h.Write([]byte("second-half"))
+	if err := wr.Commit(); err != nil {
+		t.Fatalf("Commit(resumed) error = %v", err)
+	}
+	resumedData, err := os.ReadFile(filepath.Clean(resumePath))
+	if err != nil || string(resumedData) != "first-half-second-half" {
+		t.Fatalf("resumedData = %q, err = %v", resumedData, err)
+	}
+	if _, exists, err := lf.StatPartial(resumePath); err != nil || exists {
+		t.Fatalf("StatPartial(after commit) = (%v, %v), want false", exists, err)
+	}
+
+	// Abort removes partial file and leaves destination untouched.
+	abortPath := filepath.Join(dir, "aborted.bin")
+	w2, err := lf.OpenWrite(abortPath, 0o600, true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	partName := w2.part
 	if _, err := w2.Write([]byte("partial")); err != nil {
 		t.Fatal(err)
 	}
 	if err := w2.Abort(); err != nil {
 		t.Fatalf("Abort() error = %v", err)
 	}
-	if _, err := os.Stat(tmpName); !os.IsNotExist(err) {
-		t.Fatalf("temp file %s still exists after Abort", tmpName)
+	if _, err := os.Stat(partName); !os.IsNotExist(err) {
+		t.Fatalf("partial file %s still exists after Abort", partName)
 	}
 	if _, err := os.Stat(abortPath); !os.IsNotExist(err) {
 		t.Fatalf("target file %s should not exist after Abort", abortPath)
 	}
+
 	// Idempotent Commit/Abort and invalid write path.
 	if err := w.Commit(); err != nil {
 		t.Fatalf("second Commit() error = %v", err)
@@ -94,11 +146,11 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 	if err := w2.Abort(); err != nil {
 		t.Fatalf("second Abort() error = %v", err)
 	}
-	if _, err := lf.OpenWrite("relative.bin", 0, true); err == nil {
+	if _, err := lf.OpenWrite("relative.bin", 0, true, 0); err == nil {
 		t.Fatal("OpenWrite(relative) expected error")
 	}
 	defaultModePath := filepath.Join(dir, "default-mode.bin")
-	w3, err := lf.OpenWrite(defaultModePath, 0, true)
+	w3, err := lf.OpenWrite(defaultModePath, 0, true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

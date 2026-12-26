@@ -26,6 +26,7 @@ const (
 	NodeService_Upgrade_FullMethodName      = "/duq.node.v1.NodeService/Upgrade"
 	NodeService_ReadFile_FullMethodName     = "/duq.node.v1.NodeService/ReadFile"
 	NodeService_WriteFile_FullMethodName    = "/duq.node.v1.NodeService/WriteFile"
+	NodeService_StatPartial_FullMethodName  = "/duq.node.v1.NodeService/StatPartial"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -49,6 +50,8 @@ type NodeServiceClient interface {
 	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FileChunk], error)
 	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
 	WriteFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteFileRequest, WriteFileResponse], error)
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(ctx context.Context, in *StatPartialRequest, opts ...grpc.CallOption) (*StatPartialResponse, error)
 }
 
 type nodeServiceClient struct {
@@ -132,6 +135,16 @@ func (c *nodeServiceClient) WriteFile(ctx context.Context, opts ...grpc.CallOpti
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_WriteFileClient = grpc.ClientStreamingClient[WriteFileRequest, WriteFileResponse]
 
+func (c *nodeServiceClient) StatPartial(ctx context.Context, in *StatPartialRequest, opts ...grpc.CallOption) (*StatPartialResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StatPartialResponse)
+	err := c.cc.Invoke(ctx, NodeService_StatPartial_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -153,6 +166,8 @@ type NodeServiceServer interface {
 	ReadFile(*ReadFileRequest, grpc.ServerStreamingServer[FileChunk]) error
 	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
 	WriteFile(grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]) error
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(context.Context, *StatPartialRequest) (*StatPartialResponse, error)
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -180,6 +195,9 @@ func (UnimplementedNodeServiceServer) ReadFile(*ReadFileRequest, grpc.ServerStre
 }
 func (UnimplementedNodeServiceServer) WriteFile(grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]) error {
 	return status.Error(codes.Unimplemented, "method WriteFile not implemented")
+}
+func (UnimplementedNodeServiceServer) StatPartial(context.Context, *StatPartialRequest) (*StatPartialResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StatPartial not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -292,6 +310,24 @@ func _NodeService_WriteFile_Handler(srv interface{}, stream grpc.ServerStream) e
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_WriteFileServer = grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]
 
+func _NodeService_StatPartial_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StatPartialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).StatPartial(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_StatPartial_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).StatPartial(ctx, req.(*StatPartialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -314,6 +350,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Upgrade",
 			Handler:    _NodeService_Upgrade_Handler,
+		},
+		{
+			MethodName: "StatPartial",
+			Handler:    _NodeService_StatPartial_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

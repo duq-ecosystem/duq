@@ -78,5 +78,15 @@ func dialCore(addr, tlsPin string) (*grpc.ClientConn, error) {
 			return nil, err
 		}
 	}
-	return grpc.NewClient(addr, grpc.WithTransportCredentials(creds))
+	return grpc.NewClient(addr,
+		grpc.WithTransportCredentials(creds),
+		grpc.WithInitialWindowSize(16<<20),
+		grpc.WithInitialConnWindowSize(32<<20),
+		grpc.WithReadBufferSize(1<<20),
+		grpc.WithWriteBufferSize(1<<20),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(8<<20),
+			grpc.MaxCallSendMsgSize(8<<20),
+		),
+	)
 }

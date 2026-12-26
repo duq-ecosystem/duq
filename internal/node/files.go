@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,23 +15,42 @@ import (
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 )
 
-// fileChunkSize is the streaming chunk size (256 KiB) used for ReadFile and WriteFile.
-const fileChunkSize = 256 << 10
+// fileChunkSize is the streaming chunk size (1 MiB) used for high-throughput ReadFile and WriteFile.
+const fileChunkSize = 1 << 20
 
-// AtomicWriter writes streamed file bytes to a temporary file and atomically commits or aborts on close.
+// AtomicWriter writes streamed file bytes to a resumable partial file and commits, pauses, or aborts it.
 type AtomicWriter interface {
 	io.Writer
+	HashPrefix(dst io.Writer) (int64, error)
 	Commit() error
+	Pause() error
 	Abort() error
 }
 
 // FileStore provides streaming local file I/O for a node without exposing os to internal/node (A-3).
 type FileStore interface {
 	OpenRead(path string) (r io.ReadCloser, size int64, mode uint32, err error)
-	OpenWrite(path string, mode uint32, overwrite bool) (AtomicWriter, error)
+	StatPartial(path string) (bytesWritten int64, exists bool, err error)
+	OpenWrite(path string, mode uint32, overwrite bool, offset int64) (AtomicWriter, error)
 }
 
-// ReadFile streams the file at req.Path in 256 KiB chunks with its size, mode, and final SHA-256 digest.
+// StatPartial reports the persisted partial transfer byte count for req.Path so interrupted transfers can resume.
+func (s *service) StatPartial(_ context.Context, req *nodev1.StatPartialRequest) (*nodev1.StatPartialResponse, error) {
+	if s.node.Files == nil {
+		return nil, status.Error(codes.Unimplemented, "file transfer is not enabled on this node")
+	}
+	path := req.GetPath()
+	if path == "" {
+		return nil, status.Error(codes.InvalidArgument, "path is required")
+	}
+	n, exists, err := s.node.Files.StatPartial(path)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "stat partial %q: %v", path, err)
+	}
+	return &nodev1.StatPartialResponse{BytesWritten: n, Exists: exists}, nil
+}
+
+// ReadFile streams the file at req.Path from req.Offset in 1 MiB chunks with its size, mode, and full-file SHA-256.
 func (s *service) ReadFile(req *nodev1.ReadFileRequest, stream grpc.ServerStreamingServer[nodev1.FileChunk]) error {
 	if s.node.Files == nil {
 		return status.Error(codes.Unimplemented, "file transfer is not enabled on this node")
@@ -39,7 +59,11 @@ func (s *service) ReadFile(req *nodev1.ReadFileRequest, stream grpc.ServerStream
 	if path == "" {
 		return status.Error(codes.InvalidArgument, "path is required")
 	}
-	s.node.Log.Info("read file request", "request_id", req.GetRequestId(), "path", path)
+	offset := req.GetOffset()
+	if offset < 0 {
+		return status.Error(codes.InvalidArgument, "offset must be non-negative")
+	}
+	s.node.Log.Info("read file request", "request_id", req.GetRequestId(), "path", path, "offset", offset)
 	r, size, mode, err := s.node.Files.OpenRead(path)
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "open %q: %v", path, err)
@@ -49,12 +73,20 @@ func (s *service) ReadFile(req *nodev1.ReadFileRequest, stream grpc.ServerStream
 			s.node.Log.Warn("close read file failed", "path", path, "error", cErr)
 		}
 	}()
-	return streamFileChunks(stream, r, size, mode)
+	if offset > size {
+		return status.Errorf(codes.OutOfRange, "offset %d exceeds file size %d", offset, size)
+	}
+	return streamFileChunks(stream, r, size, mode, offset)
 }
 
-func streamFileChunks(stream grpc.ServerStreamingServer[nodev1.FileChunk], r io.Reader, size int64, mode uint32) error {
-	buf := make([]byte, fileChunkSize)
+func streamFileChunks(stream grpc.ServerStreamingServer[nodev1.FileChunk], r io.Reader, size int64, mode uint32, offset int64) error {
 	hasher := sha256.New()
+	if offset > 0 {
+		if _, err := io.CopyN(hasher, r, offset); err != nil {
+			return status.Errorf(codes.Internal, "hash prefix up to %d: %v", offset, err)
+		}
+	}
+	buf := make([]byte, fileChunkSize)
 	first := true
 	for {
 		n, readErr := r.Read(buf)
@@ -81,7 +113,8 @@ func streamFileChunks(stream grpc.ServerStreamingServer[nodev1.FileChunk], r io.
 	}
 }
 
-// WriteFile receives a file streamed in chunks, writes it atomically, verifies SHA-256, and commits it.
+// WriteFile receives a file streamed in chunks from offset, verifies full-file SHA-256, and commits it atomically.
+// On transient stream errors, the partial file is synced and preserved so a subsequent call can resume.
 func (s *service) WriteFile(stream grpc.ClientStreamingServer[nodev1.WriteFileRequest, nodev1.WriteFileResponse]) error {
 	if s.node.Files == nil {
 		return status.Error(codes.Unimplemented, "file transfer is not enabled on this node")
@@ -94,28 +127,50 @@ func (s *service) WriteFile(stream grpc.ClientStreamingServer[nodev1.WriteFileRe
 	if path == "" {
 		return status.Error(codes.InvalidArgument, "path is required")
 	}
-	s.node.Log.Info("write file request", "request_id", first.GetRequestId(), "path", path)
-	w, err := s.node.Files.OpenWrite(path, first.GetMode(), first.GetOverwrite())
+	offset := first.GetOffset()
+	if offset < 0 {
+		return status.Error(codes.InvalidArgument, "offset must be non-negative")
+	}
+	s.node.Log.Info("write file request", "request_id", first.GetRequestId(), "path", path, "offset", offset)
+	w, err := s.node.Files.OpenWrite(path, first.GetMode(), first.GetOverwrite(), offset)
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "open %q for write: %v", path, err)
 	}
-	written, digest, err := s.receiveAndCommit(stream, first, w)
+	written, digest, err := s.receiveAndCommit(stream, first, w, offset)
 	if err != nil {
-		if aErr := w.Abort(); aErr != nil {
-			s.node.Log.Warn("abort write file failed", "path", path, "error", aErr)
-		}
+		s.cleanupWrite(path, w, err)
 		return err
 	}
 	return stream.SendAndClose(&nodev1.WriteFileResponse{BytesWritten: written, Sha256: digest})
+}
+
+func (s *service) cleanupWrite(path string, w AtomicWriter, err error) {
+	if status.Code(err) == codes.DataLoss {
+		if aErr := w.Abort(); aErr != nil {
+			s.node.Log.Warn("abort write file failed", "path", path, "error", aErr)
+		}
+		return
+	}
+	if pErr := w.Pause(); pErr != nil {
+		s.node.Log.Warn("pause write file failed", "path", path, "error", pErr)
+	}
 }
 
 func (s *service) receiveAndCommit(
 	stream grpc.ClientStreamingServer[nodev1.WriteFileRequest, nodev1.WriteFileResponse],
 	msg *nodev1.WriteFileRequest,
 	w AtomicWriter,
+	offset int64,
 ) (int64, string, error) {
 	hasher := sha256.New()
 	var written int64
+	if offset > 0 {
+		n, err := w.HashPrefix(hasher)
+		if err != nil {
+			return 0, "", status.Errorf(codes.Internal, "hash existing prefix: %v", err)
+		}
+		written = n
+	}
 	for {
 		if data := msg.GetData(); len(data) > 0 {
 			n, err := w.Write(data)
@@ -131,7 +186,7 @@ func (s *service) receiveAndCommit(
 		var err error
 		msg, err = stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return 0, "", status.Error(codes.InvalidArgument, "stream ended before final eof chunk")
+			return 0, "", status.Error(codes.Unavailable, "stream ended before final eof chunk")
 		}
 		if err != nil {
 			return 0, "", err

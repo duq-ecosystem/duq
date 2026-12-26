@@ -26,9 +26,11 @@ import (
 )
 
 type memFileStore struct {
-	mu      sync.Mutex
-	files   map[string][]byte
-	aborted int
+	mu       sync.Mutex
+	files    map[string][]byte
+	partials map[string][]byte
+	aborted  int
+	paused   int
 }
 
 func newMemFileStore(initial map[string][]byte) *memFileStore {
@@ -36,7 +38,7 @@ func newMemFileStore(initial map[string][]byte) *memFileStore {
 	for k, v := range initial {
 		cp[k] = append([]byte(nil), v...)
 	}
-	return &memFileStore{files: cp}
+	return &memFileStore{files: cp, partials: map[string][]byte{}}
 }
 
 func (m *memFileStore) OpenRead(path string) (io.ReadCloser, int64, uint32, error) {
@@ -49,7 +51,17 @@ func (m *memFileStore) OpenRead(path string) (io.ReadCloser, int64, uint32, erro
 	return io.NopCloser(bytes.NewReader(data)), int64(len(data)), 0o644, nil
 }
 
-func (m *memFileStore) OpenWrite(path string, _ uint32, overwrite bool) (node.AtomicWriter, error) {
+func (m *memFileStore) StatPartial(path string) (int64, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.partials[path]
+	if !ok {
+		return 0, false, nil
+	}
+	return int64(len(data)), true, nil
+}
+
+func (m *memFileStore) OpenWrite(path string, _ uint32, overwrite bool, offset int64) (node.AtomicWriter, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !overwrite {
@@ -57,13 +69,30 @@ func (m *memFileStore) OpenWrite(path string, _ uint32, overwrite bool) (node.At
 			return nil, errors.New("destination already exists")
 		}
 	}
-	return &memAtomicWriter{store: m, path: path}, nil
+	w := &memAtomicWriter{store: m, path: path, offset: offset}
+	if offset > 0 {
+		part, ok := m.partials[path]
+		if !ok || int64(len(part)) < offset {
+			return nil, errors.New("partial missing for resume")
+		}
+		w.buf.Write(part[:offset])
+	}
+	return w, nil
 }
 
 type memAtomicWriter struct {
-	store *memFileStore
-	path  string
-	buf   bytes.Buffer
+	store  *memFileStore
+	path   string
+	offset int64
+	buf    bytes.Buffer
+}
+
+func (w *memAtomicWriter) HashPrefix(dst io.Writer) (int64, error) {
+	if w.offset == 0 {
+		return 0, nil
+	}
+	n, err := dst.Write(w.buf.Bytes()[:w.offset])
+	return int64(n), err
 }
 
 func (w *memAtomicWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
@@ -72,12 +101,22 @@ func (w *memAtomicWriter) Commit() error {
 	w.store.mu.Lock()
 	defer w.store.mu.Unlock()
 	w.store.files[w.path] = append([]byte(nil), w.buf.Bytes()...)
+	delete(w.store.partials, w.path)
+	return nil
+}
+
+func (w *memAtomicWriter) Pause() error {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	w.store.partials[w.path] = append([]byte(nil), w.buf.Bytes()...)
+	w.store.paused++
 	return nil
 }
 
 func (w *memAtomicWriter) Abort() error {
 	w.store.mu.Lock()
 	defer w.store.mu.Unlock()
+	delete(w.store.partials, w.path)
 	w.store.aborted++
 	return nil
 }
@@ -146,8 +185,8 @@ func TestPipelineCoreRelaysStreamingFileTransferBetweenTwoNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Build a multi-chunk payload (> 600 KiB so it spans 3 x 256 KiB chunks).
-	payload := bytes.Repeat([]byte("0123456789abcdef"), 40_000)
+	// Build a multi-chunk payload (> 2.5 MiB so it spans 3 x 1 MiB chunks).
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 165_000)
 	wantSum := sha256.Sum256(payload)
 	wantHex := hex.EncodeToString(wantSum[:])
 
@@ -183,6 +222,53 @@ func TestPipelineCoreRelaysStreamingFileTransferBetweenTwoNodes(t *testing.T) {
 	// Overwrite=true should succeed.
 	if _, err := l.Transfer(t.Context(), nodestest.Name(t, "alpha"), "/data/big.bin", nodestest.Name(t, "beta"), "/out/big.bin", true, "req-3"); err != nil {
 		t.Fatalf("Transfer(overwrite=true) error = %v", err)
+	}
+}
+
+// Pipeline: Interrupted transfer resumes from partial bytes and verifies full-file SHA-256
+func TestPipelineInterruptedTransferResumesFromPartialBytes(t *testing.T) {
+	t.Parallel()
+
+	keys := secretstest.New()
+	keyA := mustKey(t, strings.Repeat("d4", 32))
+	keyB := mustKey(t, strings.Repeat("e5", 32))
+	if err := keys.Put(t.Context(), secrets.Node("srcnode"), keyA.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Put(t.Context(), secrets.Node("dstnode"), keyB.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := bytes.Repeat([]byte("resumable-block-"), 100_000) // ~1.6 MiB
+	wantSum := sha256.Sum256(payload)
+	wantHex := hex.EncodeToString(wantSum[:])
+
+	srcStore := newMemFileStore(map[string][]byte{"/data/video.bin": payload})
+	dstStore := newMemFileStore(nil)
+	// Pre-seed partial transfer with the first 700 KiB already on disk.
+	dstStore.partials["/out/video.bin"] = append([]byte(nil), payload[:700<<10]...)
+
+	c := newIdleCore()
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	desc, impl := l.Service()
+	c.serve(t, l.Authenticate, desc, impl)
+
+	startTestNode(t, c, "srcnode", keyA, srcStore)
+	startTestNode(t, c, "dstnode", keyB, dstStore)
+
+	res, err := l.Transfer(t.Context(), nodestest.Name(t, "srcnode"), "/data/video.bin", nodestest.Name(t, "dstnode"), "/out/video.bin", false, "req-resume")
+	if err != nil {
+		t.Fatalf("Transfer(resume) error = %v", err)
+	}
+	if res.BytesWritten != int64(len(payload)) || res.SHA256 != wantHex {
+		t.Fatalf("Transfer(resume) = %+v, want bytes=%d sha256=%s", res, len(payload), wantHex)
+	}
+	dstStore.mu.Lock()
+	got := dstStore.files["/out/video.bin"]
+	_, partLeft := dstStore.partials["/out/video.bin"]
+	dstStore.mu.Unlock()
+	if !bytes.Equal(got, payload) || partLeft {
+		t.Fatalf("resumed file mismatch or partial left behind (partLeft=%v)", partLeft)
 	}
 }
 
@@ -247,7 +333,7 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 		t.Fatalf("aborted = %d, want 1", aborted)
 	}
 
-	// Empty path, nil FileStore, and missing eof error paths.
+	// Empty path, invalid offset, and missing eof (paused partial) error paths.
 	readEmpty, err := client.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: ""})
 	if err != nil {
 		t.Fatal(err)
@@ -255,16 +341,23 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 	if _, err := readEmpty.Recv(); err == nil {
 		t.Fatal("ReadFile(empty path) expected error")
 	}
+	if _, err := client.StatPartial(t.Context(), &nodev1.StatPartialRequest{Path: ""}); err == nil {
+		t.Fatal("StatPartial(empty path) expected error")
+	}
 
 	writeNoEOF, err := client.WriteFile(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeNoEOF.Send(&nodev1.WriteFileRequest{Path: "/noeof.bin", Overwrite: true, Data: []byte("x")}); err != nil {
+	if err := writeNoEOF.Send(&nodev1.WriteFileRequest{Path: "/noeof.bin", Overwrite: true, Data: []byte("partial-ok")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := writeNoEOF.CloseAndRecv(); err == nil {
 		t.Fatal("WriteFile(missing eof) expected error")
+	}
+	st, err := client.StatPartial(t.Context(), &nodev1.StatPartialRequest{Path: "/noeof.bin"})
+	if err != nil || !st.GetExists() || st.GetBytesWritten() != 10 {
+		t.Fatalf("StatPartial(paused) = %+v, %v", st, err)
 	}
 
 	// Empty 0-byte file transfer round-trip.

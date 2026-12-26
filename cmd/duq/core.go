@@ -355,6 +355,12 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	s.link = grpc.NewServer(
 		grpc.Creds(tunneltls.ServerCredentials(tlsCert)),
 		grpc.StreamInterceptor(s.nodes.Authenticate),
+		grpc.InitialWindowSize(16<<20),
+		grpc.InitialConnWindowSize(32<<20),
+		grpc.ReadBufferSize(1<<20),
+		grpc.WriteBufferSize(1<<20),
+		grpc.MaxRecvMsgSize(8<<20),
+		grpc.MaxSendMsgSize(8<<20),
 	)
 	s.link.RegisterService(s.nodes.Service())
 	nodev1.RegisterNodeVoiceServiceServer(s.link, s.nodes)
