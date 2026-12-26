@@ -23,8 +23,8 @@ func (f *fakeTransfer) Transfer(_ context.Context, src nodes.Name, srcPath strin
 	return f.res, f.err
 }
 
-// Pipeline: Manager exposes owner-approved node_transfer tool
-func TestPipelineManagerExposesOwnerApprovedNodeTransferTool(t *testing.T) {
+// Pipeline: Manager exposes node_transfer tool without approval
+func TestPipelineManagerExposesNodeTransferToolWithoutApproval(t *testing.T) {
 	t.Parallel()
 
 	ft := &fakeTransfer{
@@ -41,14 +41,13 @@ func TestPipelineManagerExposesOwnerApprovedNodeTransferTool(t *testing.T) {
 			continue
 		}
 		found = true
-		if !tl.Consequences {
-			t.Fatal("node_transfer must have Consequences=true")
+		if tl.Consequences {
+			t.Fatal("node_transfer must have Consequences=false")
+		}
+		if tl.Card != nil {
+			t.Fatal("node_transfer must not define an approval Card")
 		}
 		raw := json.RawMessage(`{"source_node":"laptop","source_path":"/a.iso","dest_node":"nas","dest_path":"/b.iso","overwrite":true}`)
-		desc, _, refusal, err := tl.Card(t.Context(), raw)
-		if err != nil || refusal != "" || !strings.Contains(desc, "/a.iso") || !strings.Contains(desc, "nas") {
-			t.Fatalf("Card() = %q, %q, %v", desc, refusal, err)
-		}
 		res, err := tl.Call(t.Context(), raw)
 		if err != nil || res.IsError {
 			t.Fatalf("Call() = %+v, %v", res, err)
@@ -79,13 +78,16 @@ func TestPipelineManagerExposesOwnerApprovedNodeTransferTool(t *testing.T) {
 		t.Fatal("Transfer(empty path) expected error")
 	}
 
-	// Card refusal and Call error result paths on node_transfer tool.
+	// Call validation and error result paths on node_transfer tool.
 	for _, tl := range toolList {
 		if tl.Name != "node_transfer" {
 			continue
 		}
-		if _, _, refusal, err := tl.Card(t.Context(), json.RawMessage(`{"source_node":"laptop","source_path":"","dest_node":"nas","dest_path":"/b"}`)); err != nil || refusal == "" {
-			t.Fatalf("Card(empty path) = refusal=%q err=%v", refusal, err)
+		if res, err := tl.Call(t.Context(), json.RawMessage(`{"source_node":123}`)); err != nil || !res.IsError {
+			t.Fatalf("Call(wrong schema) = %+v, %v", res, err)
+		}
+		if res, err := tl.Call(t.Context(), json.RawMessage(`{"source_node":"laptop","source_path":"","dest_node":"nas","dest_path":"/b"}`)); err != nil || !res.IsError {
+			t.Fatalf("Call(empty path) = %+v, %v", res, err)
 		}
 		ft.err = context.DeadlineExceeded
 		if res, err := tl.Call(t.Context(), json.RawMessage(`{"source_node":"laptop","source_path":"/a","dest_node":"nas","dest_path":"/b"}`)); err != nil || !res.IsError {

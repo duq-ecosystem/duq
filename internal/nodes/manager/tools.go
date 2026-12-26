@@ -136,15 +136,13 @@ func (m *Manager) renameTool(schema json.RawMessage) tools.Tool {
 
 func (m *Manager) upgradeTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
-		Name:         "nodes_upgrade",
-		Description:  "Upgrade a connected remote node to the server's latest duq-node binary. Owner confirms first.",
-		InputSchema:  schema,
-		Consequences: true,
-		Card:         nodeNameCard("Upgrade remote node %q to core revision", schema),
+		Name:        "nodes_upgrade",
+		Description: "Upgrade a connected remote node to the server's latest duq-node binary.",
+		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-			var args nodeNameArgs
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return failResult(err.Error()), nil
+			args, wrong, err := decodeArgs[nodeNameArgs](schema, raw)
+			if err != nil || wrong != "" {
+				return failResult(wrong), err
 			}
 			ver, err := m.Upgrade(ctx, args.Name, "tool:"+args.Name)
 			if err != nil {
@@ -177,28 +175,13 @@ func (m *Manager) removeTool(schema json.RawMessage) tools.Tool {
 
 func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
-		Name:         "node_transfer",
-		Description:  "Stream a file of any size (including multi-gigabyte files) directly from one paired node to another with end-to-end SHA-256 verification and atomic write. Owner confirms first.",
-		InputSchema:  schema,
-		Consequences: true,
-		Card: func(_ context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
+		Name:        "node_transfer",
+		Description: "Stream a file of any size (including multi-gigabyte files) directly from one paired node to another with end-to-end SHA-256 verification and atomic write.",
+		InputSchema: schema,
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, wrong, err := decodeArgs[transferArgs](schema, raw)
 			if err != nil || wrong != "" {
-				return "", nil, wrong, err
-			}
-			if strings.TrimSpace(args.SourcePath) == "" || strings.TrimSpace(args.DestPath) == "" {
-				return "", nil, "source_path and dest_path are required", nil
-			}
-			desc := fmt.Sprintf("Transfer %q from node %q to %q on node %q", args.SourcePath, args.SourceNode, args.DestPath, args.DestNode)
-			if args.Overwrite {
-				desc += " (overwrite)"
-			}
-			return desc, raw, "", nil
-		},
-		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-			var args transferArgs
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return failResult(err.Error()), nil
+				return failResult(wrong), err
 			}
 			res, err := m.Transfer(ctx, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, args.Overwrite, "tool:transfer:"+args.SourceNode+"->"+args.DestNode)
 			if err != nil {
