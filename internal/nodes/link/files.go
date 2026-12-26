@@ -180,7 +180,7 @@ func relayChunksPipelined(
 		}
 		if msg.err != nil {
 			// Half-close the write stream so the destination flushes and pauses already-sent chunks to .duqpart.
-			_, _ = writeStream.CloseAndRecv()
+			_, _ = writeStream.CloseAndRecv() //nolint:errcheck // best-effort half-close before retrying from partial offset.
 			return nodes.TransferResult{}, relayed, fmt.Errorf("read from %s: %w", src, answered(ctx, msg.err))
 		}
 		req := buildWriteReq(msg.chunk, first, requestID, dstPath, overwrite, offset)
