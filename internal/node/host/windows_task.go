@@ -3,25 +3,29 @@ package host
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
 )
 
 const windowsTaskName = `\Duq\duq-node`
 
-const windowsTaskXMLTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+const windowsTaskXMLTemplate = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
+      <UserId>%s</UserId>
     </LogonTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
+      <UserId>%s</UserId>
       <LogonType>InteractiveToken</LogonType>
       <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
@@ -38,6 +42,10 @@ const windowsTaskXMLTemplate = `<?xml version="1.0" encoding="UTF-8"?>
     <Hidden>false</Hidden>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>7</Priority>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>3</Count>
+    </RestartOnFailure>
   </Settings>
   <Actions Context="Author">
     <Exec>
@@ -57,8 +65,21 @@ func escapeXMLText(s string) string {
 }
 
 // WindowsTaskXML renders the Windows Task Scheduler XML for \Duq\duq-node.
-func WindowsTaskXML(executable, envFile string) []byte {
-	return fmt.Appendf(nil, windowsTaskXMLTemplate, escapeXMLText(executable), escapeXMLText(envFile))
+func WindowsTaskXML(executable, envFile, userID string) string {
+	uid := escapeXMLText(userID)
+	return fmt.Sprintf(windowsTaskXMLTemplate, uid, uid, escapeXMLText(executable), escapeXMLText(envFile))
+}
+
+// EncodeUTF16LE encodes s as UTF-16LE with a leading byte-order mark for schtasks.exe /XML.
+func EncodeUTF16LE(s string) []byte {
+	units := utf16.Encode([]rune(s))
+	out := make([]byte, 2+len(units)*2)
+	out[0] = 0xff
+	out[1] = 0xfe
+	for i, u := range units {
+		binary.LittleEndian.PutUint16(out[2+i*2:], u)
+	}
+	return out
 }
 
 // IsAbsAnyOS reports whether p is an absolute Unix, Windows drive, or UNC path.
@@ -99,9 +120,13 @@ func runBestEffort(ctx context.Context, run TaskRunner, name string, args ...str
 }
 
 // InstallWindowsTask registers and starts \Duq\duq-node via schtasks.exe.
-func InstallWindowsTask(ctx context.Context, envFile, executable string, run TaskRunner) error {
+func InstallWindowsTask(ctx context.Context, envFile, executable, userID string, run TaskRunner) error {
 	if err := validateEnvFile(envFile); err != nil {
 		return err
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return errors.New("windows task user is required")
 	}
 	tmp, err := os.CreateTemp("", "duq-node-task-*.xml")
 	if err != nil {
@@ -109,7 +134,7 @@ func InstallWindowsTask(ctx context.Context, envFile, executable string, run Tas
 	}
 	xmlPath := tmp.Name()
 	defer removeBestEffort(xmlPath)
-	if _, err := tmp.Write(WindowsTaskXML(executable, envFile)); err != nil {
+	if _, err := tmp.Write(EncodeUTF16LE(WindowsTaskXML(executable, envFile, userID))); err != nil {
 		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {

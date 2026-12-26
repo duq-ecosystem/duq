@@ -141,6 +141,7 @@ $tmpBin = Join-Path $binDir 'duq-node.exe.new'
 $oldBin = Join-Path $binDir 'duq-node.exe.old'
 Invoke-WebRequest -UseBasicParsing -Uri "$Origin/node-install/$Token/duq-node?os=windows&arch=amd64" -OutFile $tmpBin
 cmd.exe /c "schtasks.exe /End /TN \Duq\duq-node >nul 2>nul"
+Stop-Process -Name 'duq-node' -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 300
 Remove-Item -Force -ErrorAction SilentlyContinue $oldBin
 if (Test-Path $bin) {
@@ -176,9 +177,18 @@ $tmpEnv = Join-Path $cfgDir "$nodeName.env.tmp.$PID"
 [System.IO.File]::WriteAllLines($tmpEnv, $envLines, [System.Text.UTF8Encoding]::new($false))
 icacls.exe $tmpEnv /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
 Move-Item -Force $tmpEnv $envFile
-$out = & $bin install --env-file $envFile 2>&1
-if ($LASTEXITCODE -ne 0) {
-  throw ($out -join [Environment]::NewLine)
+$outFile = Join-Path $env:TEMP "duq-node-install-$PID.out"
+$errFile = Join-Path $env:TEMP "duq-node-install-$PID.err"
+try {
+  $proc = Start-Process -FilePath $bin -ArgumentList @('install', '--env-file', $envFile) -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+  if ($proc.ExitCode -ne 0) {
+    $msg = if (Test-Path $errFile) { (Get-Content $errFile -Raw).Trim() } else { '' }
+    if (-not $msg -and (Test-Path $outFile)) { $msg = (Get-Content $outFile -Raw).Trim() }
+    if (-not $msg) { $msg = "duq-node install exited with code $($proc.ExitCode)" }
+    throw $msg
+  }
+} finally {
+  Remove-Item -Force -ErrorAction SilentlyContinue $outFile, $errFile
 }
 Write-Host "duq-node installed: $nodeName"
 `
