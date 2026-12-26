@@ -1,4 +1,10 @@
-## ADDED Requirements
+# delegated-tasks Specification
+
+## Purpose
+
+Duq delegates tasks to connected external Agent2Agent (A2A) agent systems behind the unified connector list and approval gate (`A-12`, `A-17`, `A-19`), streaming `input-required` prompts and terminal task outcomes into the journal without polling (`A-7`, `A-18`).
+
+## Requirements
 
 ### Requirement: An A2A agent system is connected behind the unified connector list
 Duq SHALL detect an A2A server at an `https://` address via `<address>/.well-known/agent-card.json` (falling back to origin `/.well-known/agent-card.json` on 404) using `github.com/a2aproject/a2a-go/v2` (`A-17`, `A-19`). Valid Agent Cards SHALL persist `transport = "a2a"` and introduce the agent's name. HTTP 401/403 SHALL report `Refused` for `/key` and `#token=`, while non-A2A `streamable-http` endpoints SHALL fall back to MCP.

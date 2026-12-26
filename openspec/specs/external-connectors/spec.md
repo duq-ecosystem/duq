@@ -106,8 +106,10 @@ Registry at `DUQ_MCP_REGISTRY_URL` with a `streamable-http` or `sse` remote or a
 
 ### Requirement: An address names its transport
 
-An `https://` address that is neither a shipped server's nor a registry server's SHALL be connected over `sse` when
-its path ends in `/sse`, and over `streamable-http` otherwise; its card SHALL name that transport.
+An `https://` address that is neither a shipped server's nor a registry server's SHALL be proposed over `sse` when
+its path ends in `/sse`, and over `streamable-http` otherwise; its card SHALL name that transport. Once connected,
+a `streamable-http` address whose server presents a valid A2A Agent Card at `/.well-known/agent-card.json` SHALL be
+kept with the transport `a2a`.
 
 #### Scenario: Pipeline: An address is connected over the transport its path names
 - **WHEN** `connectors_connect` is called with `https://srv.test/sse` and with `https://srv.test/mcp`
@@ -351,14 +353,14 @@ MCP Go SDK and `golang.org/x/oauth2`; `registry` `internal/connectors`; `connect
 
 ### Requirement: The adapters of the connectors are imported by the composition root alone
 
-`internal/connectors/manager`, `internal/connectors/mcp` and `internal/connectors/registry` SHALL be imported only
-by `cmd/duq`; `internal/connectors/postgres` only by `cmd/duq` and `test/integration`;
-`internal/connectors/connectorstest` only by test files. No package under `internal/connectors` SHALL import
-another one of them but `internal/connectors`.
+`internal/connectors/manager`, `internal/connectors/a2a`, `internal/connectors/mcp` and `internal/connectors/registry`
+SHALL be imported only by `cmd/duq` (and `manager` by `internal/client` tests); `internal/connectors/postgres` only by
+`cmd/duq` and `test/integration`; `internal/connectors/connectorstest` only by test files. No package under
+`internal/connectors` SHALL import another one of them but `internal/connectors`.
 
 #### Scenario: Pipeline: No package but the composition root imports an adapter of the connectors
 - **WHEN** `golangci-lint run` checks the repository
-- **THEN** `depguard` reports nothing: the strict list of no package but `cmd/duq` allows the manager, the client
+- **THEN** `depguard` reports nothing: the strict list of no package but `cmd/duq` allows the manager, the clients
   of the servers or the client of the registry, and `connectorstest` is allowed to test files only
 
 ### Requirement: The port connectors.Store
