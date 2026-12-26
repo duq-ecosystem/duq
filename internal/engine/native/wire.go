@@ -2,11 +2,13 @@ package native
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -16,13 +18,52 @@ import (
 // The text of this error is shown to the owner as sentences, so it ends with a period.
 var errBalance = errors.New("the model provider's balance is used up.")
 
-// message is one message of the chat completion protocol.
+// contentPart is one multimodal element of an OpenAI-compatible chat message's content array.
+type contentPart struct {
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	ImageURL *imageURL `json:"image_url,omitempty"`
+	File     *filePart `json:"file,omitempty"`
+}
+
+type imageURL struct {
+	URL string `json:"url"`
+}
+
+type filePart struct {
+	Filename string `json:"filename,omitempty"`
+	FileData string `json:"file_data"`
+}
+
+// message is one message of the chat completion protocol. When Parts is non-empty it is marshaled as an array of
+// multimodal content parts instead of a plain Content string.
 type message struct {
-	Role             string     `json:"role"`
-	Content          string     `json:"content"`
-	ReasoningContent string     `json:"reasoning_content,omitempty"`
-	ToolCalls        []toolCall `json:"tool_calls,omitempty"`
-	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	Role             string        `json:"role"`
+	Content          string        `json:"content"`
+	Parts            []contentPart `json:"-"`
+	ReasoningContent string        `json:"reasoning_content,omitempty"`
+	ToolCalls        []toolCall    `json:"tool_calls,omitempty"`
+	ToolCallID       string        `json:"tool_call_id,omitempty"`
+}
+
+func (m message) MarshalJSON() ([]byte, error) {
+	if len(m.Parts) == 0 {
+		type plain message
+		return json.Marshal(plain(m))
+	}
+	return json.Marshal(struct {
+		Role             string        `json:"role"`
+		Content          []contentPart `json:"content"`
+		ReasoningContent string        `json:"reasoning_content,omitempty"`
+		ToolCalls        []toolCall    `json:"tool_calls,omitempty"`
+		ToolCallID       string        `json:"tool_call_id,omitempty"`
+	}{
+		Role:             m.Role,
+		Content:          m.Parts,
+		ReasoningContent: m.ReasoningContent,
+		ToolCalls:        m.ToolCalls,
+		ToolCallID:       m.ToolCallID,
+	})
 }
 
 type toolDefinition struct {
@@ -109,14 +150,66 @@ func messages(req engine.Request) []message {
 			out = append(out, replayToolMessage(m)...)
 			continue
 		}
+		converted := toWireMessage(m)
 		last := &out[len(out)-1]
-		if last.Role == string(m.Role) && len(last.ToolCalls) == 0 {
-			last.Content += "\n\n" + m.Text()
+		if last.Role == converted.Role && len(last.ToolCalls) == 0 && len(last.Parts) == 0 && len(converted.Parts) == 0 {
+			last.Content += "\n\n" + converted.Content
 			continue
 		}
-		out = append(out, message{Role: string(m.Role), Content: m.Text()})
+		out = append(out, converted)
 	}
 	return out
+}
+
+func toWireMessage(m dialog.Message) message {
+	if !m.HasBlobs() {
+		return message{Role: string(m.Role), Content: m.Text()}
+	}
+	var parts []contentPart
+	var textBuf strings.Builder
+	flushText := func() {
+		if textBuf.Len() > 0 {
+			parts = append(parts, contentPart{Type: "text", Text: textBuf.String()})
+			textBuf.Reset()
+		}
+	}
+	appendText := func(s string) {
+		if s == "" {
+			return
+		}
+		if textBuf.Len() > 0 {
+			textBuf.WriteString("\n\n")
+		}
+		textBuf.WriteString(s)
+	}
+	hasNative := false
+	for _, p := range m.Parts {
+		switch p.Type {
+		case dialog.Text:
+			appendText(p.Content)
+		case dialog.Blob:
+			switch {
+			case p.IsImage():
+				flushText()
+				hasNative = true
+				dataURI := "data:" + p.MimeType + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
+				parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURL{URL: dataURI}})
+			case p.IsPDF():
+				flushText()
+				hasNative = true
+				dataURI := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(p.Data)
+				parts = append(parts, contentPart{Type: "file", File: &filePart{Filename: p.Name, FileData: dataURI}})
+			default:
+				appendText(p.InlineText())
+			}
+		case dialog.Reasoning, dialog.ToolCall, dialog.ToolResponse:
+		}
+	}
+	if !hasNative {
+		return message{Role: string(m.Role), Content: textBuf.String()}
+	}
+	flushText()
+	return message{Role: string(m.Role), Parts: parts}
 }
 
 // errorMark is the line the content of a tool's response that is an error begins with: the chat completion protocol
@@ -162,6 +255,7 @@ func replayToolMessage(m dialog.Message) []message {
 				flush()
 			}
 			out = append(out, toolMessage(p.ID, tools.Result{Content: p.Content, IsError: p.IsError}))
+		case dialog.Blob:
 		}
 	}
 	if len(calls) > 0 {

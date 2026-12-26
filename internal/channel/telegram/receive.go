@@ -2,9 +2,12 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -108,17 +111,83 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		}
 		in.Voice = voice
 	}
+	if err := c.attachMedia(ctx, m, &in); err != nil {
+		return err
+	}
 	return accept(ctx, in)
 }
 
+var errFileTooLarge = errors.New("file exceeds size limit")
+
 func (c *Channel) downloadVoice(ctx context.Context, v *telego.Voice) (*channel.VoiceAttachment, error) {
 	maxBytes := int64(c.vars.VoiceMaxBytes)
-	if v.FileSize > maxBytes {
+	data, err := c.downloadFile(ctx, v.FileID, int64(v.FileSize), maxBytes)
+	if errors.Is(err, errFileTooLarge) {
 		return nil, fmt.Errorf("telegram voice attachment (%d bytes) exceeds DUQ_VOICE_MAX_BYTES (%d)", v.FileSize, maxBytes)
 	}
-	file, err := c.bot.GetFile(ctx, &telego.GetFileParams{FileID: v.FileID})
 	if err != nil {
-		return nil, fmt.Errorf("telegram getFile: %w", err)
+		return nil, fmt.Errorf("telegram download voice: %w", err)
+	}
+	mimeType := v.MimeType
+	if mimeType == "" {
+		mimeType = "audio/ogg"
+	}
+	return &channel.VoiceAttachment{Audio: data, MimeType: mimeType}, nil
+}
+
+func (c *Channel) attachMedia(ctx context.Context, m *telego.Message, in *channel.Inbound) error {
+	maxBytes := int64(c.vars.MediaMaxBytes)
+	switch {
+	case len(m.Photo) > 0:
+		best := m.Photo[len(m.Photo)-1]
+		data, err := c.downloadFile(ctx, best.FileID, int64(best.FileSize), maxBytes)
+		if errors.Is(err, errFileTooLarge) {
+			in.AttachmentError = fmt.Sprintf("Photo is too large (limit is %d bytes).", maxBytes)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("telegram download photo: %w", err)
+		}
+		mimeType := detectMime("photo.jpg", "", data)
+		in.Attachments = append(in.Attachments, channel.Attachment{
+			Name:     "photo.jpg",
+			MimeType: mimeType,
+			Data:     data,
+		})
+	case m.Document != nil:
+		doc := m.Document
+		data, err := c.downloadFile(ctx, doc.FileID, doc.FileSize, maxBytes)
+		if errors.Is(err, errFileTooLarge) {
+			in.AttachmentError = fmt.Sprintf("File %q is too large (limit is %d bytes).", doc.FileName, maxBytes)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("telegram download document: %w", err)
+		}
+		name := doc.FileName
+		if name == "" {
+			name = "file"
+		}
+		mimeType := detectMime(name, doc.MimeType, data)
+		in.Attachments = append(in.Attachments, channel.Attachment{
+			Name:     name,
+			MimeType: mimeType,
+			Data:     data,
+		})
+	}
+	return nil
+}
+
+func (c *Channel) downloadFile(ctx context.Context, fileID string, reportedSize, maxBytes int64) ([]byte, error) {
+	if reportedSize > maxBytes {
+		return nil, errFileTooLarge
+	}
+	file, err := c.bot.GetFile(ctx, &telego.GetFileParams{FileID: fileID})
+	if err != nil {
+		return nil, fmt.Errorf("getFile: %w", err)
+	}
+	if file.FileSize > maxBytes {
+		return nil, errFileTooLarge
 	}
 	callCtx, cancel := context.WithTimeout(ctx, c.vars.CallTimeout.Duration())
 	defer cancel()
@@ -128,28 +197,44 @@ func (c *Channel) downloadVoice(ctx context.Context, v *telego.Voice) (*channel.
 	}
 	resp, err := (&http.Client{Transport: c.transport}).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("telegram download voice: %w", err)
+		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close() //nolint:errcheck // best-effort close on HTTP error status.
-		return nil, fmt.Errorf("telegram download voice: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	closeErr := resp.Body.Close()
 	if readErr != nil {
-		return nil, fmt.Errorf("telegram read voice: %w", readErr)
+		return nil, fmt.Errorf("read body: %w", readErr)
 	}
 	if closeErr != nil {
-		return nil, fmt.Errorf("telegram close voice body: %w", closeErr)
+		return nil, fmt.Errorf("close body: %w", closeErr)
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("telegram voice attachment exceeds DUQ_VOICE_MAX_BYTES (%d)", maxBytes)
+		return nil, errFileTooLarge
 	}
-	mimeType := v.MimeType
-	if mimeType == "" {
-		mimeType = "audio/ogg"
+	return data, nil
+}
+
+func detectMime(name, declared string, data []byte) string {
+	if declared != "" && declared != "application/octet-stream" {
+		return declared
 	}
-	return &channel.VoiceAttachment{Audio: data, MimeType: mimeType}, nil
+	if ext := filepath.Ext(name); ext != "" {
+		if byExt := mime.TypeByExtension(ext); byExt != "" {
+			base, _, _ := strings.Cut(byExt, ";")
+			return strings.TrimSpace(base)
+		}
+	}
+	if len(data) > 0 {
+		base, _, _ := strings.Cut(http.DetectContentType(data), ";")
+		return strings.TrimSpace(base)
+	}
+	if declared != "" {
+		return declared
+	}
+	return "application/octet-stream"
 }
 
 // takeCallback handles one callback query update: valid approval button presses and choice button presses in private

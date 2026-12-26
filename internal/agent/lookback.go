@@ -269,11 +269,19 @@ func (s *turnSummary) joined(t journal.Turn) {
 }
 
 func inputSummary(in inputData) string {
-	if text := in.Message.Text(); text != "" {
+	text := in.Message.Text()
+	blobs := in.Message.BlobSummary()
+	if text != "" {
 		if in.Kind == kindSignal {
 			return signalSummary(text)
 		}
+		if blobs != "" {
+			return blobs + " " + text
+		}
 		return text
+	}
+	if blobs != "" {
+		return blobs
 	}
 	if in.Command != "" {
 		if len(in.Words) > 0 {
@@ -404,6 +412,11 @@ func trimValue(v any, limit int) any {
 		}
 		return x
 	case map[string]any:
+		if x["type"] == "blob" {
+			if raw, ok := x["data"].(string); ok && raw != "" {
+				x["data"] = fmt.Sprintf("[base64 omitted: %d chars]", len(raw))
+			}
+		}
 		for k, elem := range x {
 			x[k] = trimValue(elem, limit)
 		}

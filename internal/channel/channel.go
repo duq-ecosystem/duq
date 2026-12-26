@@ -27,6 +27,25 @@ type Inbound struct {
 	Press Press
 	// Voice is the inbound voice attachment, if the message carried one.
 	Voice *VoiceAttachment
+	// Attachments are inbound photos or files carried by the message.
+	Attachments []Attachment
+	// AttachmentError describes why an inbound attachment could not be accepted (e.g. size limit exceeded).
+	AttachmentError string
+}
+
+// Attachment is an inbound or outbound photo or file.
+type Attachment struct {
+	Name     string
+	MimeType string
+	Data     []byte
+}
+
+// MediaSender is a channel that can deliver photos and files.
+type MediaSender interface {
+	// SendPhoto sends an image to address with an optional caption.
+	SendPhoto(ctx context.Context, address string, photo Attachment, caption string) error
+	// SendDocument sends a file to address with an optional caption.
+	SendDocument(ctx context.Context, address string, doc Attachment, caption string) error
 }
 
 // VoiceAttachment holds an inbound voice message's audio bytes and MIME type.

@@ -186,6 +186,9 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 			return vs.SendVoice(call, t.input.Address, ogg)
 		})
 	}
+	if ms, ok := tr.channels[t.input.Channel].(channel.MediaSender); ok {
+		call = withMediaSender(call, ms, t.input.Address)
+	}
 	reply, err := tr.call(call, t, req)
 	joining.stop()
 	if err != nil {

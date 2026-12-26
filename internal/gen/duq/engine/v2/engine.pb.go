@@ -30,6 +30,8 @@ type Part struct {
 	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	Arguments     []byte                 `protobuf:"bytes,5,opt,name=arguments,proto3" json:"arguments,omitempty"`
 	IsError       bool                   `protobuf:"varint,6,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	MimeType      string                 `protobuf:"bytes,7,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	Data          []byte                 `protobuf:"bytes,8,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -104,6 +106,20 @@ func (x *Part) GetIsError() bool {
 		return x.IsError
 	}
 	return false
+}
+
+func (x *Part) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
+func (x *Part) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
 }
 
 // Message is one message of a conversation.
@@ -822,14 +838,16 @@ var File_duq_engine_v2_engine_proto protoreflect.FileDescriptor
 
 const file_duq_engine_v2_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1aduq/engine/v2/engine.proto\x12\rduq.engine.v2\"\x91\x01\n" +
+	"\x1aduq/engine/v2/engine.proto\x12\rduq.engine.v2\"\xc2\x01\n" +
 	"\x04Part\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x0e\n" +
 	"\x02id\x18\x03 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1c\n" +
 	"\targuments\x18\x05 \x01(\fR\targuments\x12\x19\n" +
-	"\bis_error\x18\x06 \x01(\bR\aisError\"H\n" +
+	"\bis_error\x18\x06 \x01(\bR\aisError\x12\x1b\n" +
+	"\tmime_type\x18\a \x01(\tR\bmimeType\x12\x12\n" +
+	"\x04data\x18\b \x01(\fR\x04data\"H\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12)\n" +
 	"\x05parts\x18\x02 \x03(\v2\x13.duq.engine.v2.PartR\x05parts\"\x86\x01\n" +

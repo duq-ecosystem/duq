@@ -108,7 +108,7 @@ func (d *compactionDrafts) cachedSticker() telego.InputFile {
 	if id != "" {
 		return telego.InputFile{FileID: id}
 	}
-	return telego.InputFile{File: voiceReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.webm"}}
+	return telego.InputFile{File: namedReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.webm"}}
 }
 
 func (d *compactionDrafts) rememberSticker(msg *telego.Message) {

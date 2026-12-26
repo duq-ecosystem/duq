@@ -35,9 +35,44 @@ func Prompt(req engine.Request, fresh bool) string {
 		out = append(out, h.String())
 	}
 	for _, m := range messages[tail:] {
-		out = append(out, m.Text())
+		if text := formatCurrentMessage(m); text != "" {
+			out = append(out, text)
+		}
 	}
 	return strings.Join(out, "\n\n")
+}
+
+// Blobs returns the native binary attachments (images and PDFs) from the current-turn messages of req, in order.
+func Blobs(req engine.Request) []dialog.Part {
+	messages := req.Messages
+	tail := len(messages)
+	for tail > 0 && messages[tail-1].Role != dialog.Assistant {
+		tail--
+	}
+	var blobs []dialog.Part
+	for _, m := range messages[tail:] {
+		for _, p := range m.Parts {
+			if p.IsImage() || p.IsPDF() {
+				blobs = append(blobs, p)
+			}
+		}
+	}
+	return blobs
+}
+
+// formatCurrentMessage returns the text of a current-turn message, including inline text for UTF-8 text files and
+// placeholders for non-native binary attachments. Native images and PDFs are delivered via Blobs.
+func formatCurrentMessage(m dialog.Message) string {
+	var parts []string
+	if text := m.Text(); text != "" {
+		parts = append(parts, text)
+	}
+	for _, p := range m.Parts {
+		if p.Type == dialog.Blob && !p.IsImage() && !p.IsPDF() {
+			parts = append(parts, p.InlineText())
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // formatHistoryMessage returns the text of a message of the history: its text parts, and its tool parts each on a
@@ -67,6 +102,12 @@ func formatHistoryMessage(m dialog.Message) string {
 				b.WriteByte('\n')
 			}
 			fmt.Fprintf(&b, "<tool_call_response id=\"%s\" name=\"%s\"%s>%s</tool_call_response>", html.EscapeString(p.ID), html.EscapeString(p.Name), errorMark(p), html.EscapeString(p.Content))
+			prevWasTool = true
+		case dialog.Blob:
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			fmt.Fprintf(&b, "<attachment name=\"%s\" mime_type=\"%s\" bytes=\"%d\"/>", html.EscapeString(p.Name), html.EscapeString(p.MimeType), len(p.Data))
 			prevWasTool = true
 		case dialog.Reasoning:
 		}

@@ -135,11 +135,20 @@ func realOutside() outside {
 	}
 }
 
+// maxGRPCMessageBytes bounds internal gRPC messages between core and services (e.g. attachments up to 10 MiB+).
+const maxGRPCMessageBytes = 32 << 20
+
 // dialService returns the connection to the service of the stack served at addr, without TLS: the Compose network is the
 // boundary. It connects on the first call.
 func (p program) dialService(addr string) (*grpc.ClientConn, error) {
 	return grpc.NewClient("passthrough:///"+addr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(p.open.serviceDial))
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(p.open.serviceDial),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(maxGRPCMessageBytes),
+			grpc.MaxCallSendMsgSize(maxGRPCMessageBytes),
+		),
+	)
 }
 
 // public returns the control of a dialer that refuses, on any port, an address of the IANA special-purpose

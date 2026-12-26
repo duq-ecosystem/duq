@@ -165,8 +165,9 @@ func (e *Engine) call(ctx context.Context, p *cli, req engine.Request, fresh boo
 		}
 	})()
 	// A process that has no such session may exit before it reads its input: its result is still read.
-	sent := p.send(transcript.Prompt(req, fresh))
-	joining := &joining{cli: p, messages: req.Joining, stop: make(chan struct{})}
+	initial := userBlocks(transcript.Prompt(req, fresh), transcript.Blobs(req))
+	sent := p.sendBlocks(initial)
+	joining := &joining{cli: p, messages: req.Joining, stop: make(chan struct{}), initialBlocks: len(initial)}
 	defer joining.close()
 	// failure is the error an assistant line named, and last the usage of the last model call.
 	var failure string

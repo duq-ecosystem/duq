@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -27,6 +26,9 @@ func text(req engine.Request) int {
 	size := 0
 	for _, m := range messages(req) {
 		size += len(m.Content)
+		for _, p := range m.Parts {
+			size += len(p.Text)
+		}
 		for _, call := range m.ToolCalls {
 			size += len(call.Function.Arguments)
 		}
@@ -124,20 +126,29 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 // and the one message of the user they make, none when there is none: neighbouring messages of one role are joined, as
 // in the context (messages).
 func arrivals(joining <-chan dialog.Message) ([]message, int) {
-	var texts []string
+	var msgs []dialog.Message
 	for {
 		select {
 		case m, open := <-joining:
 			if open {
-				texts = append(texts, m.Text())
+				msgs = append(msgs, m)
 				continue
 			}
 		default:
 		}
-		if len(texts) == 0 {
+		if len(msgs) == 0 {
 			return nil, 0
 		}
-		return []message{{Role: string(dialog.User), Content: strings.Join(texts, "\n\n")}}, len(texts)
+		var out []message
+		for _, m := range msgs {
+			converted := toWireMessage(m)
+			if len(out) > 0 && len(out[len(out)-1].Parts) == 0 && len(converted.Parts) == 0 {
+				out[len(out)-1].Content += "\n\n" + converted.Content
+				continue
+			}
+			out = append(out, converted)
+		}
+		return out, len(msgs)
 	}
 }
 

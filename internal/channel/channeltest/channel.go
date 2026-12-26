@@ -399,3 +399,22 @@ func (c *Channel) Draft(_ context.Context, address string, id int64, d channel.D
 	}
 	c.record("draft %s %d: %s | %s", address, id, d.Text, d.Thinking)
 }
+
+// Media returns the channel with approval cards and MediaSender support.
+func (c *Channel) Media() channel.Channel {
+	return struct {
+		channel.Channel
+		channel.Approvals
+		channel.MediaSender
+	}{c, c, c}
+}
+
+// SendPhoto records "photo <address>: <name> (<mime>, <len> bytes) | <caption>".
+func (c *Channel) SendPhoto(_ context.Context, address string, photo channel.Attachment, caption string) error {
+	return c.post(message{}, "photo %s: %s (%s, %d bytes) | %s", address, photo.Name, photo.MimeType, len(photo.Data), caption)
+}
+
+// SendDocument records "document <address>: <name> (<mime>, <len> bytes) | <caption>".
+func (c *Channel) SendDocument(_ context.Context, address string, doc channel.Attachment, caption string) error {
+	return c.post(message{}, "document %s: %s (%s, %d bytes) | %s", address, doc.Name, doc.MimeType, len(doc.Data), caption)
+}

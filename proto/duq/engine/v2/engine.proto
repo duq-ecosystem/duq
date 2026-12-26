@@ -20,6 +20,8 @@ message Part {
   string name = 4;
   bytes arguments = 5;
   bool is_error = 6;
+  string mime_type = 7;
+  bytes data = 8;
 }
 
 // Message is one message of a conversation.

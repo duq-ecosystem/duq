@@ -78,7 +78,14 @@ func (t *turn) messageSeen(nodeLabel func(string) string) dialog.Message {
 		return t.input.Message
 	}
 	b.WriteString(t.input.Message.Text())
-	return dialog.TextMessage(t.input.Message.Role, b.String())
+	if !t.input.Message.HasBlobs() {
+		return dialog.TextMessage(t.input.Message.Role, b.String())
+	}
+	blobs := t.input.Message.Blobs()
+	parts := make([]dialog.Part, 0, len(blobs)+1)
+	parts = append(parts, dialog.Part{Type: dialog.Text, Content: b.String()})
+	parts = append(parts, blobs...)
+	return dialog.Message{Role: t.input.Message.Role, Parts: parts}
 }
 
 // approvalNotice returns the message of a turn of an approval as the model sees it: the notice of its decision and,
@@ -162,10 +169,21 @@ func (s *state) summarising(turns []int64, keep int, fits func(engine.Request) b
 	return req, turns[0], err
 }
 
-// within returns the request as one request of the engine carries it: as it is, or with the longest parts of its
-// messages cut to one length, the greatest at which fits takes it. It is what keeps a turn of any size, such as one
-// of many long tool results, from stopping the conversation; the journal keeps the turn whole.
+// within returns the request as one request of the engine carries it: as it is, or with earlier blob payloads
+// replaced by compact notes, or with the longest parts of its messages cut to one length, the greatest at which fits
+// takes it. It is what keeps a turn of any size, such as one of many long tool results or large attachments, from
+// stopping the conversation; the journal keeps the turn whole.
 func within(req engine.Request, fits func(engine.Request) bool) (engine.Request, error) {
+	if fits(req) {
+		return req, nil
+	}
+	if len(req.Messages) > 1 {
+		req.Messages = stripBlobs(req.Messages, len(req.Messages)-1)
+		if fits(req) {
+			return req, nil
+		}
+	}
+	req.Messages = stripBlobs(req.Messages, len(req.Messages))
 	if fits(req) {
 		return req, nil
 	}
@@ -185,6 +203,33 @@ func within(req engine.Request, fits func(engine.Request) bool) (engine.Request,
 		return engine.Request{}, errTooLarge
 	}
 	return cut(limit), nil
+}
+
+// stripBlobs replaces blob parts in messages[:upto] with compact text notes, leaving the original slice untouched.
+func stripBlobs(messages []dialog.Message, upto int) []dialog.Message {
+	changed := false
+	for i := range min(upto, len(messages)) {
+		if messages[i].HasBlobs() {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return messages
+	}
+	out := slices.Clone(messages)
+	for i := range min(upto, len(out)) {
+		if !out[i].HasBlobs() {
+			continue
+		}
+		out[i].Parts = slices.Clone(out[i].Parts)
+		for j, p := range out[i].Parts {
+			if p.Type == dialog.Blob {
+				out[i].Parts[j] = dialog.Part{Type: dialog.Text, Content: p.BlobNote()}
+			}
+		}
+	}
+	return out
 }
 
 // cutParts returns the messages with every content and every arguments longer than limit bytes cut to them, marked

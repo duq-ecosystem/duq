@@ -62,11 +62,15 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		return nil
 	case m.Voice != nil:
 		return in.acceptVoice(ctx, ch, m, user)
-	case m.Text == "":
+	case m.AttachmentError != "":
+		return in.tellReply(ctx, ch, m, m.AttachmentError)
+	case m.Text == "" && len(m.Attachments) == 0:
 		return in.tellOnlyText(ctx, ch, m)
 	}
-	if c, ok := in.commands[m.Command]; ok {
-		return in.command(ctx, ch, m, user, c, m.Words)
+	if m.Command != "" {
+		if c, ok := in.commands[m.Command]; ok {
+			return in.command(ctx, ch, m, user, c, m.Words)
+		}
 	}
 	text, err := in.redacted(ctx, m.Text)
 	if err != nil {
@@ -74,8 +78,27 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "text", Command: m.Command,
-		Message: dialog.TextMessage(dialog.User, text),
+		Message: inboundMessage(text, m.Attachments),
 	})
+}
+
+func inboundMessage(text string, attachments []channel.Attachment) dialog.Message {
+	if len(attachments) == 0 {
+		return dialog.TextMessage(dialog.User, text)
+	}
+	parts := make([]dialog.Part, 0, len(attachments)+1)
+	if text != "" {
+		parts = append(parts, dialog.Part{Type: dialog.Text, Content: text})
+	}
+	for _, a := range attachments {
+		parts = append(parts, dialog.Part{
+			Type:     dialog.Blob,
+			Name:     a.Name,
+			MimeType: a.MimeType,
+			Data:     a.Data,
+		})
+	}
+	return dialog.Message{Role: dialog.User, Parts: parts}
 }
 
 // redacted returns the text of a message that calls no command without the secrets of the commands, which keep them.
@@ -130,7 +153,11 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 // tellOnlyText sends the fixed onlyText reply to the owner and, if that fails, notes it in the journal so the model
 // decides what to do next.
 func (in *intake) tellOnlyText(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
-	err := send(ctx, ch, m.Address, onlyText)
+	return in.tellReply(ctx, ch, m, onlyText)
+}
+
+func (in *intake) tellReply(ctx context.Context, ch channel.Channel, m channel.Inbound, reply string) error {
+	err := send(ctx, ch, m.Address, reply)
 	if err == nil {
 		return nil
 	}
@@ -139,7 +166,7 @@ func (in *intake) tellOnlyText(ctx context.Context, ch channel.Channel, m channe
 	}
 	notSent(in.log, origin(ch, m.ID), err)
 	text := said.Text{
-		said.Ours(`The reply "` + onlyText + `" to a message of your owner without text was not sent: `),
+		said.Ours(`The reply "` + reply + `" to a message of your owner was not sent: `),
 		said.Theirs(err.Error()),
 	}.Framed()
 	return in.ledger.put(ctx, failureOrigin+origin(ch, m.ID), in.place.input(kindNotice, text))

@@ -50,13 +50,10 @@ func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendVoice(ctx, &telego.SendVoiceParams{
 		ChatID:   telego.ChatID{ID: chatID},
-		Voice:    telego.InputFile{File: voiceReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
+		Voice:    telego.InputFile{File: namedReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
 		Duration: oggDurationSeconds(oggBytes),
 	})
-	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
-		return forGood(err)
-	}
-	return err
+	return classifySendErr(err)
 }
 
 // oggDurationSeconds computes the rounded duration in seconds from an Ogg/Opus stream's granule positions.
@@ -92,14 +89,70 @@ func oggDurationSeconds(b []byte) int {
 	return max(1, int((samples+24000)/48000))
 }
 
-type voiceReader struct {
+// captionLimit is the maximum UTF-16 code units Telegram accepts in a media caption.
+const captionLimit = 1024
+
+// SendPhoto sends an image to the chat whose decimal identifier is address with an optional caption.
+func (c *Channel) SendPhoto(ctx context.Context, address string, photo channel.Attachment, caption string) error {
+	chatID, err := chat(address)
+	if err != nil {
+		return forGood(err)
+	}
+	name := photo.Name
+	if name == "" {
+		name = "photo.jpg"
+	}
+	c.clearCompaction(ctx, chatID)
+	_, err = c.bot.SendPhoto(ctx, &telego.SendPhotoParams{
+		ChatID:  telego.ChatID{ID: chatID},
+		Photo:   telego.InputFile{File: namedReader{Reader: bytes.NewReader(photo.Data), name: name}},
+		Caption: truncateCaption(caption),
+	})
+	return classifySendErr(err)
+}
+
+// SendDocument sends a file to the chat whose decimal identifier is address with an optional caption.
+func (c *Channel) SendDocument(ctx context.Context, address string, doc channel.Attachment, caption string) error {
+	chatID, err := chat(address)
+	if err != nil {
+		return forGood(err)
+	}
+	name := doc.Name
+	if name == "" {
+		name = "file"
+	}
+	c.clearCompaction(ctx, chatID)
+	_, err = c.bot.SendDocument(ctx, &telego.SendDocumentParams{
+		ChatID:   telego.ChatID{ID: chatID},
+		Document: telego.InputFile{File: namedReader{Reader: bytes.NewReader(doc.Data), name: name}},
+		Caption:  truncateCaption(caption),
+	})
+	return classifySendErr(err)
+}
+
+func classifySendErr(err error) error {
+	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
+		return forGood(err)
+	}
+	return err
+}
+
+func truncateCaption(caption string) string {
+	u := units(caption)
+	if len(u) <= captionLimit {
+		return caption
+	}
+	return decode(u[:captionLimit-1]) + "…"
+}
+
+type namedReader struct {
 	*bytes.Reader
 	name string
 }
 
-func (v voiceReader) Name() string { return v.name }
+func (r namedReader) Name() string { return r.name }
 
-var _ ta.NamedReader = voiceReader{}
+var _ ta.NamedReader = namedReader{}
 
 // forGood returns err, the error of a message that will never be taken, as channel.ErrRefused.
 func forGood(err error) error {

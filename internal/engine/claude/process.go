@@ -3,14 +3,17 @@ package claude
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"uuid"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
 	"github.com/duq-ecosystem/duq/internal/engine/process"
@@ -111,27 +114,86 @@ func writeMCPConfig(cfg adapter.Config, url, authorization string) error {
 	return atomicfile.Write(mcpConfigPath(cfg), data, 0o600)
 }
 
-// textBlock is a text block of a user message.
-type textBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+// contentBlock is one block of a user message in the Claude CLI stream-json protocol.
+type contentBlock struct {
+	Type   string       `json:"type"`
+	Text   string       `json:"text,omitempty"`
+	Source *blockSource `json:"source,omitempty"`
+}
+
+// blockSource carries base64-encoded binary data for image or document content blocks.
+type blockSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
 }
 
 // userLine is a line of the input: one user message.
 type userLine struct {
 	Type    string `json:"type"`
 	Message struct {
-		Role    string      `json:"role"`
-		Content []textBlock `json:"content"`
+		Role    string         `json:"role"`
+		Content []contentBlock `json:"content"`
 	} `json:"message"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 }
 
-// send writes the text to the input as one user message.
-func (p *cli) send(text string) error {
+// userBlocks builds the stream-json content blocks for prompt text and native binary blobs.
+func userBlocks(text string, blobs []dialog.Part) []contentBlock {
+	blocks := make([]contentBlock, 0, len(blobs)+1)
+	if text != "" || len(blobs) == 0 {
+		blocks = append(blocks, contentBlock{Type: "text", Text: text})
+	}
+	for _, b := range blobs {
+		switch {
+		case b.IsImage():
+			blocks = append(blocks, contentBlock{
+				Type: "image",
+				Source: &blockSource{
+					Type:      "base64",
+					MediaType: b.MimeType,
+					Data:      base64.StdEncoding.EncodeToString(b.Data),
+				},
+			})
+		case b.IsPDF():
+			blocks = append(blocks, contentBlock{
+				Type: "document",
+				Source: &blockSource{
+					Type:      "base64",
+					MediaType: "application/pdf",
+					Data:      base64.StdEncoding.EncodeToString(b.Data),
+				},
+			})
+		}
+	}
+	return blocks
+}
+
+// messageBlocks builds the stream-json content blocks for one joining dialog.Message.
+func messageBlocks(m dialog.Message) []contentBlock {
+	var texts []string
+	if t := m.Text(); t != "" {
+		texts = append(texts, t)
+	}
+	var blobs []dialog.Part
+	for _, p := range m.Parts {
+		if p.Type != dialog.Blob {
+			continue
+		}
+		if p.IsImage() || p.IsPDF() {
+			blobs = append(blobs, p)
+		} else {
+			texts = append(texts, p.InlineText())
+		}
+	}
+	return userBlocks(strings.Join(texts, "\n\n"), blobs)
+}
+
+// sendBlocks writes blocks to the input as one user message.
+func (p *cli) sendBlocks(blocks []contentBlock) error {
 	line := userLine{Type: "user"}
 	line.Message.Role = "user"
-	line.Message.Content = []textBlock{{Type: "text", Text: text}}
+	line.Message.Content = blocks
 	data, err := json.Marshal(line)
 	if err != nil {
 		return err
@@ -245,7 +307,7 @@ func (l outputLine) taken() (int, error) {
 	if !l.IsReplay {
 		return 0, nil
 	}
-	var blocks []textBlock
+	var blocks []json.RawMessage
 	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
 		return 0, fmt.Errorf("the Claude CLI wrote back the message %s: %w", l.Message.Content, err)
 	}
