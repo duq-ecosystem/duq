@@ -93,6 +93,9 @@ func newLink(keys secrets.Store, log *slog.Logger, closed func(grpctunnel.Tunnel
 		AffinityKey:          func(ch grpctunnel.TunnelChannel) any { return value(ch.Context(), tunnel.NameHeader) },
 		OnReverseTunnelOpen:  l.accept,
 		OnReverseTunnelClose: closed,
+		InitialWindowSize:    16 << 20,
+		MaxChunkSize:         1 << 20,
+		MinWindowUpdateSize:  256 << 10,
 	})
 	return l
 }
