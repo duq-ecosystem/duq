@@ -119,7 +119,12 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 		node: n, conn: conn, key: key, hud: hud,
 		stop: stop,
 	}
-	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
+	server := grpctunnel.NewReverseTunnelServer(
+		tunnelpb.NewTunnelServiceClient(conn),
+		grpctunnel.WithInitialWindowSize(16<<20),
+		grpctunnel.WithMaxChunkSize(1<<20),
+		grpctunnel.WithMinWindowUpdateSize(256<<10),
+	)
 	nodev1.RegisterNodeServiceServer(server, served)
 	if n.Voice != nil {
 		vs := newVoiceSession(n.Name.String(), n.Voice, n.VoiceControl, hud)
