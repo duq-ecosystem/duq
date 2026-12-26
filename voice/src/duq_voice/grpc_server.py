@@ -229,6 +229,8 @@ class StreamHub:
     async def clear_node(self, node: str) -> None:
         conn = self._nodes.get(node)
         if conn is not None:
+            conn.session.epoch += 1
+            conn.session.ack_down_seq = conn.session.sent_seq
             conn.down_queue.put_nowait(
                 voice_pb2.AudioDown(
                     node=node,

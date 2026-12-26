@@ -297,8 +297,9 @@
   }
 
   function renderBadge() {
-    pill.dataset.ws = wsConnected ? 'online' : 'offline';
-    if (!wsConnected) {
+    const online = wsConnected && (!curState || curState.connected !== false);
+    pill.dataset.ws = online ? 'online' : 'offline';
+    if (!online) {
       phaseLabel.textContent = 'Offline';
       return;
     }

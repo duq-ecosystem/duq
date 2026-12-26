@@ -38,6 +38,7 @@ type HudActions struct {
 
 // HudUpdate carries live voice telemetry to the HUD UI.
 type HudUpdate struct {
+	Connected  *bool   `json:"connected,omitempty"`
 	Phase      string  `json:"phase"`
 	Level      float32 `json:"level"`
 	Muted      bool    `json:"muted"`
@@ -48,6 +49,7 @@ type HudUpdate struct {
 
 // HudView is the JSON state rendered by the loopback HUD UI.
 type HudView struct {
+	Connected  bool    `json:"connected"`
 	Phase      string  `json:"phase"`
 	Level      float32 `json:"level"`
 	Muted      bool    `json:"muted"`
@@ -102,6 +104,7 @@ func NewHudServer(cfg HudConfig) (*HudServer, error) {
 		uiFS:  http.FileServerFS(sub),
 		subs:  make(map[chan []byte]struct{}),
 		view: HudView{
+			Connected: true,
 			Phase:     "idle",
 			Visible:   true,
 			NodeName:  cfg.NodeName,
@@ -185,6 +188,9 @@ func (s *HudServer) Close() error {
 // Publish broadcasts a voice telemetry update to connected SSE clients.
 func (s *HudServer) Publish(up HudUpdate) {
 	s.mu.Lock()
+	if up.Connected != nil {
+		s.view.Connected = *up.Connected
+	}
 	if up.Phase != "" {
 		s.view.Phase = up.Phase
 	}

@@ -1224,3 +1224,31 @@ func TestHUDMediaAndProtoCodec(t *testing.T) {
 		t.Fatal("resolveHudMime mismatch")
 	}
 }
+
+func TestHUDPublishConnectedStatus(t *testing.T) {
+	t.Parallel()
+	srv, err := NewHudServer(HudConfig{NodeName: "laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	checkConnected := func(want bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+		var v HudView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		if v.Connected != want {
+			t.Fatalf("view.Connected = %v, want %v", v.Connected, want)
+		}
+	}
+	checkConnected(true)
+	falseVal := false
+	srv.Publish(HudUpdate{Connected: &falseVal, Phase: "idle"})
+	checkConnected(false)
+	trueVal := true
+	srv.Publish(HudUpdate{Connected: &trueVal, Phase: "idle"})
+	checkConnected(true)
+}

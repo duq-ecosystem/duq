@@ -123,9 +123,11 @@ async def test_stream_hub_arbitrates_multi_node_wake() -> None:
 
     assert kitchen.arbitration_lost is True
     assert desk.arbitration_lost is False
+    assert kitchen.session.epoch == 2
     k_msg = kitchen.down_queue.get_nowait()
     assert k_msg is not None
     assert k_msg.control == voice_pb2.CONTROL_CLEAR
+    assert k_msg.epoch == 2
 
 
 async def test_brain_stream_full_roundtrip() -> None:
@@ -269,10 +271,10 @@ async def test_brain_stream_barge_in() -> None:
             )
             await asyncio.wait_for(got_10.wait(), timeout=2.0)
 
-            # Switch VAD to speech and send 8+ speech frames with ack_down_seq=10
+            # Switch VAD to speech and send 12+ speech frames with ack_down_seq=10
             vad.default_speech = True
             speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-            for i in range(1, 10):
+            for i in range(1, 14):
                 await up_q.put(
                     voice_pb2.AudioUp(
                         node="desk",
