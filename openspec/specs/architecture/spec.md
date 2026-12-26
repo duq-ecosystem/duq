@@ -692,14 +692,14 @@ A function that may refuse SHALL say so by a result of its own.
 
 ### Requirement: The node has an application package
 
-What the node does for the core SHALL be the package `internal/node`, which imports no program of the machine and
-no file. What the application asks of the machine SHALL be implemented in `internal/node/host`. `cmd/duq-node` SHALL
-hold the configuration, the connection and the wiring, and no adapter.
+What the node does for the core SHALL be the exported package `pkg/node`, which imports no program of the machine and
+no file. What the application asks of the machine SHALL be implemented in `internal/node/host` and `pkg/node/local`.
+`cmd/duq-node` SHALL hold the configuration, the connection and the wiring, and no adapter.
 
 #### Scenario: Pipeline: The node's application reaches nothing of the machine
 
 - **WHEN** the linter runs
-- **THEN** it refuses `os`, `os/exec`, `net` and `syscall` in `internal/node`, and `os/exec` and `net` in
+- **THEN** it refuses `os`, `os/exec`, `net`, `net/http` and `syscall` in `pkg/node`, and `os/exec` and `net` in
   `cmd/duq-node`
 
 ### Requirement: A port holds only what the application asks
@@ -1253,7 +1253,7 @@ the row and in the rule. The rule `application-tests` SHALL NOT exist.
 
 #### Scenario: Pipeline: The tests named in a row still import what the row names
 - **WHEN** the linter runs over the repository
-- **THEN** it is green with the tests of `internal/node` importing `internal/nodes/link` and the tests of
+- **THEN** it is green with the tests of `pkg/node` importing `internal/nodes/link` and the tests of
   `internal/discovery` importing `internal/approval`; the tests of `internal/engine/native` import no
   `internal/provision`, and the tests of `internal/install/screen` no `internal/engine/adapter`
 

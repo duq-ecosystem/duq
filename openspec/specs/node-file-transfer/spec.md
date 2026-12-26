@@ -7,7 +7,7 @@ Streams files of any size (including multi-gigabyte files) chunk by chunk betwee
 ## Requirements
 
 ### Requirement: Streaming file RPCs on NodeService
-`duq.node.v1.NodeService` SHALL define `ReadFile` (1 MiB chunks from `offset` with full-file SHA-256), `WriteFile` (resumable `.duqpart` writes from `offset`, atomic rename, overwrite guard, and full-file SHA-256 check), and `StatPartial` (persisted `.duqpart` byte offset). `internal/node` SHALL remain machine-free (`A-3`) via `FileStore` in `internal/node/host`.
+`duq.node.v1.NodeService` SHALL define `ReadFile` (1 MiB chunks from `offset` with full-file SHA-256), `WriteFile` (resumable `.duqpart` writes from `offset`, atomic rename, overwrite guard, and full-file SHA-256 check), and `StatPartial` (persisted `.duqpart` byte offset). `pkg/node` SHALL remain machine-free (`A-3`) via `FileStore` in `internal/node/host` and `pkg/node/local`.
 
 #### Scenario: Pipeline: Node streams file read and atomic write with SHA-256 verification
 - **WHEN** `ReadFile` streams a multi-chunk file from a source node and `WriteFile` receives it on a destination node

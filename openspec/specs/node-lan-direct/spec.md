@@ -7,7 +7,7 @@ Accelerates file transfers between paired `duq-node` devices on the same LAN usi
 ## Requirements
 
 ### Requirement: Ephemeral TLS 1.3 direct LAN transport on NodeService
-`duq.node.v1.NodeService` SHALL define `OpenDirectRead` (candidate IPv4 `addresses`, ephemeral SHA-256 `tls_pin`, `total_size`, `mode`) and server-streaming `PullDirect` (`PullDirectProgress` ending with `done=true`, `bytes_written`, `sha256`). Sources authenticate a one-time token on a one-shot TLS 1.3 listener; receivers verify the SPKI pin, resume from `.duqpart`, and check full-file SHA-256. `internal/node` SHALL remain machine-free (`A-3`).
+`duq.node.v1.NodeService` SHALL define `OpenDirectRead` (candidate IPv4 `addresses`, ephemeral SHA-256 `tls_pin`, `total_size`, `mode`) and server-streaming `PullDirect` (`PullDirectProgress` ending with `done=true`, `bytes_written`, `sha256`). Sources authenticate a one-time token on a one-shot TLS 1.3 listener; receivers verify the SPKI pin, resume from `.duqpart`, and check full-file SHA-256. `pkg/node` SHALL remain machine-free (`A-3`).
 
 #### Scenario: Pipeline: Source node opens ephemeral TLS listener with SPKI pin and local addresses
 - **WHEN** `OpenDirectRead` is called with a valid absolute file path, non-negative offset, and one-time token
