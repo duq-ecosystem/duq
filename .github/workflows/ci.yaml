@@ -155,6 +155,12 @@ jobs:
           path: web/node_modules
           key: web-deps-${{ hashFiles('web/package-lock.json') }}
 
+      - name: Check tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/check-tools
+          key: check-tools-v1-${{ hashFiles('tools/deps/go.mod', 'tools/deps/go.sum', 'tools/gitleaks/go.mod', 'tools/gitleaks/go.sum') }}
+
       - name: Compiled before
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -171,17 +177,27 @@ jobs:
       # Pipeline: no reachable vulnerability
       - name: Tools, lint, vulnerabilities, and secrets
         run: |
-          modhash=$(sha256sum go.mod go.sum tools/deps/go.mod tools/deps/go.sum tools/gitleaks/go.mod tools/gitleaks/go.sum | sha256sum | cut -d' ' -f1)
-          have_tools=false
-          if [ "$(cat ~/image/tools/.modhash 2>/dev/null)" = "$modhash" ] &&
-             [ -x ~/image/tools/bin/golangci-lint ] &&
-             [ -x ~/image/tools/bin/govulncheck ] &&
-             [ -x ~/image/tools/bin/buf ] &&
-             [ -x ~/image/tools/bin/gitleaks ] &&
-             [ -x ~/image/tools/npm/node_modules/.bin/openspec ] &&
-             [ -x ~/image/tools/npm/node_modules/.bin/commitlint ]; then
-            have_tools=true
-            export PATH="$HOME/image/tools/bin:$HOME/image/tools/npm/node_modules/.bin:$PATH"
+          tools_dir=""
+          for candidate in "$HOME/check-tools" "$HOME/image/tools"; do
+            if [ -x "$candidate/bin/golangci-lint" ] &&
+               [ -x "$candidate/bin/govulncheck" ] &&
+               [ -x "$candidate/bin/buf" ] &&
+               [ -x "$candidate/bin/gitleaks" ] &&
+               [ -x "$candidate/npm/node_modules/.bin/openspec" ] &&
+               [ -x "$candidate/npm/node_modules/.bin/commitlint" ]; then
+              if [ "$candidate" = "$HOME/check-tools" ]; then
+                tools_dir="$candidate"
+                break
+              fi
+              modhash=$(sha256sum go.mod go.sum tools/deps/go.mod tools/deps/go.sum tools/gitleaks/go.mod tools/gitleaks/go.sum | sha256sum | cut -d' ' -f1)
+              if [ "$(cat "$candidate/.modhash" 2>/dev/null)" = "$modhash" ]; then
+                tools_dir="$candidate"
+                break
+              fi
+            fi
+          done
+          if [ -n "$tools_dir" ]; then
+            export PATH="$tools_dir/bin:$tools_dir/npm/node_modules/.bin:$PATH"
           fi
           run_bg() {
             local name=$1; shift
@@ -189,16 +205,16 @@ jobs:
             eval "pid_${name}=$!"
           }
           jobs_list="secrets vuln lint"
-          if [ "$have_tools" != true ]; then
-            mkdir -p ~/image/tools/npm
-            run_bg npm_global npm install --prefix ~/image/tools/npm --no-audit --no-fund --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+          if [ -z "$tools_dir" ]; then
+            mkdir -p ~/check-tools/npm
+            run_bg npm_global npm install --prefix ~/check-tools/npm --no-audit --no-fund --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
             jobs_list="npm_global $jobs_list"
           fi
           if [ ! -x web/node_modules/.bin/protoc-gen-es ]; then
             run_bg npm_web npm --prefix web ci --no-audit --no-fund --ignore-scripts
             jobs_list="npm_web $jobs_list"
           fi
-          if [ "$have_tools" = true ]; then
+          if [ -n "$tools_dir" ]; then
             run_bg secrets gitleaks git .
             run_bg vuln govulncheck ./...
             run_bg lint golangci-lint run
@@ -235,7 +251,7 @@ jobs:
         env:
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          export PATH="$HOME/image/tools/bin:$HOME/image/tools/npm/node_modules/.bin:$PATH"
+          export PATH="$HOME/check-tools/bin:$HOME/check-tools/npm/node_modules/.bin:$HOME/image/tools/bin:$HOME/image/tools/npm/node_modules/.bin:$PATH"
           if command -v buf >/dev/null 2>&1; then
             buf_cmd=(buf)
           else
@@ -1567,11 +1583,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Go
-        if: matrix.part != 'deps'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
+
+      - name: Check tools
+        if: matrix.part == 'deps' || matrix.part == 'check'
+        id: tools_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/check-tools
+          key: check-tools-v1-${{ hashFiles('tools/deps/go.mod', 'tools/deps/go.sum', 'tools/gitleaks/go.mod', 'tools/gitleaks/go.sum') }}
 
       - name: Web dependencies
         if: matrix.part == 'deps' || matrix.part == 'image'
@@ -1590,7 +1613,7 @@ jobs:
           key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
 
       - name: Compiled before
-        if: matrix.part != 'deps'
+        if: matrix.part != 'deps' || steps.tools_cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1598,16 +1621,42 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/image
-          key: go-${{ matrix.part }}-${{ github.sha }}
-          restore-keys: go-${{ matrix.part }}-
+          key: go-${{ matrix.part == 'deps' && 'check' || matrix.part }}-${{ github.sha }}
+          restore-keys: go-${{ matrix.part == 'deps' && 'check' || matrix.part }}-
 
       - name: Compile
         env:
           PART: ${{ matrix.part }}
+          TOOLS_HIT: ${{ steps.tools_cache.outputs.cache-hit }}
           WEB_HIT: ${{ steps.web_cache.outputs.cache-hit }}
           VOICE_HIT: ${{ steps.voice_cache.outputs.cache-hit }}
         run: |
           if [ "$PART" = deps ]; then
+            if [ "$TOOLS_HIT" != true ]; then
+              rm -rf ~/check-tools
+              mkdir -p ~/check-tools/bin ~/check-tools/npm
+              tools_hash=$(sha256sum tools/deps/go.mod tools/deps/go.sum tools/gitleaks/go.mod tools/gitleaks/go.sum | sha256sum | cut -d' ' -f1)
+              if [ -x ~/image/tools/bin/golangci-lint ] && [ -x ~/image/tools/bin/buf ] && [ -x ~/image/tools/bin/govulncheck ] && [ -x ~/image/tools/bin/gitleaks ]; then
+                cp -a ~/image/tools/bin/. ~/check-tools/bin/
+              else
+                go build -modfile=tools/deps/go.mod -trimpath -o ~/check-tools/bin/ \
+                  github.com/bufbuild/buf/cmd/buf \
+                  github.com/golangci/golangci-lint/v2/cmd/golangci-lint \
+                  golang.org/x/vuln/cmd/govulncheck &
+                p_deps=$!
+                go build -modfile=tools/gitleaks/go.mod -trimpath -o ~/check-tools/bin/ \
+                  github.com/zricethezav/gitleaks/v8 &
+                p_leak=$!
+                wait "$p_deps" "$p_leak"
+              fi
+              if [ -x ~/image/tools/npm/node_modules/.bin/openspec ] && [ -x ~/image/tools/npm/node_modules/.bin/commitlint ]; then
+                cp -a ~/image/tools/npm/. ~/check-tools/npm/
+              else
+                npm install --prefix ~/check-tools/npm --no-audit --no-fund --ignore-scripts \
+                  @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+              fi
+              printf '%s\n' "$tools_hash" > ~/check-tools/.toolshash
+            fi
             if [ "$WEB_HIT" != true ]; then
               npm --prefix web ci --no-audit --no-fund --ignore-scripts
             fi
@@ -1635,39 +1684,30 @@ jobs:
           fi
 
           rm -rf ~/image/build ~/image/mod ~/image/python ~/image/voice-venv ~/image/uv ~/image/debs ~/image/uv-bin
+          main_mod_hash=$(sha256sum go.mod go.sum | sha256sum | cut -d' ' -f1)
+          if [ "$(cat ~/go/pkg/mod/.mainhash 2>/dev/null)" != "$main_mod_hash" ]; then
+            go clean -modcache
+            go mod download
+            mkdir -p ~/go/pkg/mod
+            printf '%s\n' "$main_mod_hash" > ~/go/pkg/mod/.mainhash
+          fi
           find ~/.cache/go-build -type f -exec touch -d '2 hours ago' {} + 2>/dev/null || true
 
           case "$PART" in
             check)
-              rm -rf ~/.cache/golangci-lint
-              modhash=$(sha256sum go.mod go.sum tools/deps/go.mod tools/deps/go.sum tools/gitleaks/go.mod tools/gitleaks/go.sum | sha256sum | cut -d' ' -f1)
-              if [ "$(cat ~/image/tools/.modhash 2>/dev/null)" != "$modhash" ] ||
-                 [ ! -x ~/image/tools/bin/golangci-lint ] ||
-                 [ ! -x ~/image/tools/npm/node_modules/.bin/openspec ]; then
-                rm -rf ~/image/tools
-                mkdir -p ~/image/tools/bin ~/image/tools/npm "$RUNNER_TEMP/tbuild" "$RUNNER_TEMP/tmod"
-                GOCACHE="$RUNNER_TEMP/tbuild" GOMODCACHE="$RUNNER_TEMP/tmod" GOFLAGS=-modcacherw \
-                  go build -modfile=tools/deps/go.mod -trimpath -o ~/image/tools/bin/ \
-                    github.com/bufbuild/buf/cmd/buf \
-                    github.com/golangci/golangci-lint/v2/cmd/golangci-lint \
-                    golang.org/x/vuln/cmd/govulncheck &
-                p_deps=$!
-                GOCACHE="$RUNNER_TEMP/tbuild2" GOMODCACHE="$RUNNER_TEMP/tmod2" GOFLAGS=-modcacherw \
-                  go build -modfile=tools/gitleaks/go.mod -trimpath -o ~/image/tools/bin/ \
-                    github.com/zricethezav/gitleaks/v8 &
-                p_leak=$!
-                npm install --prefix ~/image/tools/npm --no-audit --no-fund --ignore-scripts \
-                  @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0 &
-                p_npm=$!
-                wait "$p_deps" "$p_leak" "$p_npm"
-                rm -rf "$RUNNER_TEMP/tbuild" "$RUNNER_TEMP/tmod" "$RUNNER_TEMP/tbuild2" "$RUNNER_TEMP/tmod2"
-                printf '%s\n' "$modhash" > ~/image/tools/.modhash
+              rm -rf ~/.cache/golangci-lint ~/image
+              if [ -x ~/check-tools/bin/golangci-lint ] && [ -x ~/check-tools/bin/govulncheck ]; then
+                lint_cmd=(~/check-tools/bin/golangci-lint)
+                vuln_cmd=(~/check-tools/bin/govulncheck)
+              else
+                lint_cmd=(go tool -modfile=tools/deps/go.mod golangci-lint)
+                vuln_cmd=(go tool -modfile=tools/deps/go.mod govulncheck)
               fi
               go tool protoc-gen-go --version > /dev/null & p1=$!
               go tool protoc-gen-go-grpc --version > /dev/null & p2=$!
               go tool protoc-gen-connect-go --version > /dev/null & p3=$!
-              ~/image/tools/bin/govulncheck ./... > /dev/null & p4=$!
-              ~/image/tools/bin/golangci-lint run
+              "${vuln_cmd[@]}" ./... > /dev/null & p4=$!
+              "${lint_cmd[@]}" run
               wait "$p1" "$p2" "$p3" "$p4" ;;
             unit)
               rm -rf ~/.cache/golangci-lint
@@ -1700,6 +1740,13 @@ jobs:
           find ~/go/pkg/mod/cache/download -name '*.zip' -delete 2>/dev/null || true
           find ~/.cache/go-build -type f -mmin +60 -delete 2>/dev/null || true
 
+      - name: Keep check tools
+        if: success() && matrix.part == 'deps' && steps.tools_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/check-tools
+          key: check-tools-v1-${{ hashFiles('tools/deps/go.mod', 'tools/deps/go.sum', 'tools/gitleaks/go.mod', 'tools/gitleaks/go.sum') }}
+
       - name: Keep web dependencies
         if: success() && matrix.part == 'deps' && steps.web_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1715,7 +1762,7 @@ jobs:
           key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
 
       - name: Keep
-        if: always() && matrix.part != 'deps'
+        if: success() && matrix.part != 'deps'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
