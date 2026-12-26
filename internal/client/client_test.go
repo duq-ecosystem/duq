@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,7 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"SwitchEngine":     "Engines.Switch",
 		"GetStatus":        "StatusReader.Status",
 		"ListActivity":     "StatusReader.Activity",
+		"WatchActivity":    "StatusReader.WatchActivity",
 		"CreateNodeInvite": "NodeActions.Invite",
 		"RenameNode":       "NodeActions.Rename",
 		"UpgradeNode":      "NodeActions.Upgrade",
@@ -469,6 +471,18 @@ func TestClientServiceErrorMapping(t *testing.T) {
 			_, err := c.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{}))
 			return err
 		},
+		func() error {
+			stream, err := c.WatchActivity(t.Context(), connect.NewRequest(&clientv1.WatchActivityRequest{}))
+			if err != nil {
+				return err
+			}
+			stream.Receive()
+			sErr := stream.Err()
+			if cErr := stream.Close(); cErr != nil {
+				return cErr
+			}
+			return sErr
+		},
 	}
 	for i, call := range calls {
 		if err := call(); connect.CodeOf(err) != connect.CodeInternal {
@@ -495,7 +509,7 @@ func (stubStatus) Status(context.Context) (client.SystemStatus, error) {
 	}, nil
 }
 
-func (stubStatus) Activity(_ context.Context, _ int, convOnly bool) ([]client.ActivityItem, error) {
+func (stubStatus) Activity(_ context.Context, limit int, convOnly bool) ([]client.ActivityItem, error) {
 	ch := "Telegram"
 	mod := "text"
 	if convOnly {
@@ -507,11 +521,19 @@ func (stubStatus) Activity(_ context.Context, _ int, convOnly bool) ([]client.Ac
 		At:       "2026-12-24T15:00:00Z",
 		Kind:     "message",
 		Input:    "hello",
-		Answer:   "hi",
+		Answer:   "hi:" + strconv.Itoa(limit),
 		Outcome:  "delivered",
 		Channel:  ch,
 		Modality: mod,
 	}}, nil
+}
+
+func (s stubStatus) WatchActivity(ctx context.Context, limit int, convOnly bool, send func([]client.ActivityItem) error) error {
+	items, err := s.Activity(ctx, limit, convOnly)
+	if err != nil {
+		return err
+	}
+	return send(items)
 }
 
 type failingStatus struct{ err error }
@@ -524,6 +546,10 @@ func (f failingStatus) Activity(context.Context, int, bool) ([]client.ActivityIt
 	return nil, f.err
 }
 
+func (f failingStatus) WatchActivity(context.Context, int, bool, func([]client.ActivityItem) error) error {
+	return f.err
+}
+
 func TestClientServiceStatusAndActivity(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
@@ -534,10 +560,50 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 	if st.Msg.GetNodes()[0].GetId() != "uuid-laptop" || st.Msg.GetNodes()[0].GetDescription() != "Ноутбук в кабинете" {
 		t.Fatalf("GetStatus node[0] = %+v, want id & description", st.Msg.GetNodes()[0])
 	}
+	for _, tc := range []struct {
+		req  int32
+		want string
+	}{{0, "hi:20"}, {1, "hi:1"}, {50, "hi:50"}, {51, "hi:20"}} {
+		res, lErr := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: tc.req}))
+		if lErr != nil || len(res.Msg.GetItems()) != 1 || res.Msg.GetItems()[0].GetAnswer() != tc.want {
+			t.Fatalf("ListActivity(limit=%d) = (%+v, %v), want %q", tc.req, res, lErr, tc.want)
+		}
+	}
 	act, err := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: 0, ConversationOnly: true}))
 	if err != nil || len(act.Msg.GetItems()) != 1 || act.Msg.GetItems()[0].GetOutcome() != "delivered" ||
 		act.Msg.GetItems()[0].GetChannel() != "Ноутбук" || act.Msg.GetItems()[0].GetModality() != "voice" {
 		t.Fatalf("ListActivity = (%+v, %v)", act, err)
+	}
+
+	stream, err := f.client.WatchActivity(t.Context(), connect.NewRequest(&clientv1.WatchActivityRequest{Limit: 10, ConversationOnly: true}))
+	if err != nil {
+		t.Fatalf("WatchActivity: %v", err)
+	}
+	if !stream.Receive() || len(stream.Msg().GetItems()) != 1 || stream.Msg().GetItems()[0].GetChannel() != "Ноутбук" {
+		t.Fatalf("WatchActivity first msg = (%v, %v, %v)", stream.Msg(), stream.Err(), err)
+	}
+	if cErr := stream.Close(); cErr != nil {
+		t.Fatalf("stream.Close: %v", cErr)
+	}
+
+	// Streaming handler enforces Authorization header just like unary RPCs.
+	fAuth := newFixture(t, func(_ context.Context, authHeader string) error {
+		if authHeader != "tma valid-owner" {
+			return errors.New("unauthorized")
+		}
+		return nil
+	})
+	badStream, err := fAuth.client.WatchActivity(t.Context(), connect.NewRequest(&clientv1.WatchActivityRequest{}))
+	if err == nil {
+		if badStream.Receive() {
+			t.Fatal("expected unauthenticated WatchActivity stream to fail")
+		}
+		if connect.CodeOf(badStream.Err()) != connect.CodeUnauthenticated {
+			t.Fatalf("WatchActivity(unauth) code = %v, want unauthenticated", connect.CodeOf(badStream.Err()))
+		}
+		if cErr := badStream.Close(); cErr != nil {
+			t.Fatalf("badStream.Close: %v", cErr)
+		}
 	}
 
 	p, h := client.Handler(f.mgr, f.mgr, f.engines, nil, stubNodeActions{}, func(context.Context, string) error { return nil })
@@ -550,6 +616,41 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 	if _, err := nc.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Errorf("nil status ListActivity code = %v, want unimplemented", connect.CodeOf(err))
 	}
+	nilWatch, err := nc.WatchActivity(t.Context(), connect.NewRequest(&clientv1.WatchActivityRequest{}))
+	if err == nil {
+		nilWatch.Receive()
+		if connect.CodeOf(nilWatch.Err()) != connect.CodeUnimplemented {
+			t.Errorf("nil status WatchActivity code = %v, want unimplemented", connect.CodeOf(nilWatch.Err()))
+		}
+		if cErr := nilWatch.Close(); cErr != nil {
+			t.Fatal(cErr)
+		}
+	}
+
+	// Client-canceled WatchActivity ends cleanly without an internal error.
+	ctxCancel, cancel := context.WithCancel(t.Context())
+	cancel()
+	pc, hc := client.Handler(f.mgr, f.mgr, f.engines, canceledWatchStatus{}, stubNodeActions{}, func(context.Context, string) error { return nil })
+	muxC := http.NewServeMux()
+	muxC.Handle(pc, hc)
+	cc := clientv1connect.NewClientServiceClient(roundTripClient(muxC), "http://client.test")
+	cStream, err := cc.WatchActivity(ctxCancel, connect.NewRequest(&clientv1.WatchActivityRequest{}))
+	if err == nil {
+		cStream.Receive()
+		if cStream.Err() != nil && connect.CodeOf(cStream.Err()) == connect.CodeInternal {
+			t.Errorf("canceled WatchActivity returned CodeInternal: %v", cStream.Err())
+		}
+		if cErr := cStream.Close(); cErr != nil {
+			t.Fatal(cErr)
+		}
+	}
+}
+
+type canceledWatchStatus struct{ stubStatus }
+
+func (canceledWatchStatus) WatchActivity(ctx context.Context, _ int, _ bool, _ func([]client.ActivityItem) error) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 type stubNodeActions struct{}

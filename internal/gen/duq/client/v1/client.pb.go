@@ -2071,6 +2071,102 @@ func (x *ListActivityResponse) GetItems() []*ActivityItem {
 	return nil
 }
 
+type WatchActivityRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Limit            int32                  `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	ConversationOnly bool                   `protobuf:"varint,2,opt,name=conversation_only,json=conversationOnly,proto3" json:"conversation_only,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *WatchActivityRequest) Reset() {
+	*x = WatchActivityRequest{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchActivityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchActivityRequest) ProtoMessage() {}
+
+func (x *WatchActivityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchActivityRequest.ProtoReflect.Descriptor instead.
+func (*WatchActivityRequest) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *WatchActivityRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *WatchActivityRequest) GetConversationOnly() bool {
+	if x != nil {
+		return x.ConversationOnly
+	}
+	return false
+}
+
+type WatchActivityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*ActivityItem        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchActivityResponse) Reset() {
+	*x = WatchActivityResponse{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchActivityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchActivityResponse) ProtoMessage() {}
+
+func (x *WatchActivityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchActivityResponse.ProtoReflect.Descriptor instead.
+func (*WatchActivityResponse) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *WatchActivityResponse) GetItems() []*ActivityItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 type ActivityItem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Turn          int64                  `protobuf:"varint,1,opt,name=turn,proto3" json:"turn,omitempty"`
@@ -2088,7 +2184,7 @@ type ActivityItem struct {
 
 func (x *ActivityItem) Reset() {
 	*x = ActivityItem{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[38]
+	mi := &file_duq_client_v1_client_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2100,7 +2196,7 @@ func (x *ActivityItem) String() string {
 func (*ActivityItem) ProtoMessage() {}
 
 func (x *ActivityItem) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[38]
+	mi := &file_duq_client_v1_client_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2113,7 +2209,7 @@ func (x *ActivityItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityItem.ProtoReflect.Descriptor instead.
 func (*ActivityItem) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{38}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ActivityItem) GetTurn() int64 {
@@ -2314,6 +2410,11 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x05limit\x18\x01 \x01(\x05R\x05limit\x12+\n" +
 	"\x11conversation_only\x18\x02 \x01(\bR\x10conversationOnly\"I\n" +
 	"\x14ListActivityResponse\x121\n" +
+	"\x05items\x18\x01 \x03(\v2\x1b.duq.client.v1.ActivityItemR\x05items\"Y\n" +
+	"\x14WatchActivityRequest\x12\x14\n" +
+	"\x05limit\x18\x01 \x01(\x05R\x05limit\x12+\n" +
+	"\x11conversation_only\x18\x02 \x01(\bR\x10conversationOnly\"J\n" +
+	"\x15WatchActivityResponse\x121\n" +
 	"\x05items\x18\x01 \x03(\v2\x1b.duq.client.v1.ActivityItemR\x05items\"\xda\x01\n" +
 	"\fActivityItem\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\x03R\x04turn\x12\x0e\n" +
@@ -2324,8 +2425,7 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x14\n" +
 	"\x05error\x18\a \x01(\tR\x05error\x12\x18\n" +
 	"\achannel\x18\b \x01(\tR\achannel\x12\x1a\n" +
-	"\bmodality\x18\t \x01(\tR\bmodality2\xae\n" +
-	"\n" +
+	"\bmodality\x18\t \x01(\tR\bmodality2\x8c\v\n" +
 	"\rClientService\x12]\n" +
 	"\x0eListConnectors\x12$.duq.client.v1.ListConnectorsRequest\x1a%.duq.client.v1.ListConnectorsResponse\x12c\n" +
 	"\x10SearchConnectors\x12&.duq.client.v1.SearchConnectorsRequest\x1a'.duq.client.v1.SearchConnectorsResponse\x12H\n" +
@@ -2337,7 +2437,8 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\tGetEngine\x12\x1f.duq.client.v1.GetEngineRequest\x1a .duq.client.v1.GetEngineResponse\x12W\n" +
 	"\fSwitchEngine\x12\".duq.client.v1.SwitchEngineRequest\x1a#.duq.client.v1.SwitchEngineResponse\x12N\n" +
 	"\tGetStatus\x12\x1f.duq.client.v1.GetStatusRequest\x1a .duq.client.v1.GetStatusResponse\x12W\n" +
-	"\fListActivity\x12\".duq.client.v1.ListActivityRequest\x1a#.duq.client.v1.ListActivityResponse\x12c\n" +
+	"\fListActivity\x12\".duq.client.v1.ListActivityRequest\x1a#.duq.client.v1.ListActivityResponse\x12\\\n" +
+	"\rWatchActivity\x12#.duq.client.v1.WatchActivityRequest\x1a$.duq.client.v1.WatchActivityResponse0\x01\x12c\n" +
 	"\x10CreateNodeInvite\x12&.duq.client.v1.CreateNodeInviteRequest\x1a'.duq.client.v1.CreateNodeInviteResponse\x12Q\n" +
 	"\n" +
 	"RenameNode\x12 .duq.client.v1.RenameNodeRequest\x1a!.duq.client.v1.RenameNodeResponse\x12T\n" +
@@ -2357,7 +2458,7 @@ func file_duq_client_v1_client_proto_rawDescGZIP() []byte {
 	return file_duq_client_v1_client_proto_rawDescData
 }
 
-var file_duq_client_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_duq_client_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_duq_client_v1_client_proto_goTypes = []any{
 	(*ListConnectorsRequest)(nil),    // 0: duq.client.v1.ListConnectorsRequest
 	(*ListConnectorsResponse)(nil),   // 1: duq.client.v1.ListConnectorsResponse
@@ -2397,7 +2498,9 @@ var file_duq_client_v1_client_proto_goTypes = []any{
 	(*ModelTier)(nil),                // 35: duq.client.v1.ModelTier
 	(*ListActivityRequest)(nil),      // 36: duq.client.v1.ListActivityRequest
 	(*ListActivityResponse)(nil),     // 37: duq.client.v1.ListActivityResponse
-	(*ActivityItem)(nil),             // 38: duq.client.v1.ActivityItem
+	(*WatchActivityRequest)(nil),     // 38: duq.client.v1.WatchActivityRequest
+	(*WatchActivityResponse)(nil),    // 39: duq.client.v1.WatchActivityResponse
+	(*ActivityItem)(nil),             // 40: duq.client.v1.ActivityItem
 }
 var file_duq_client_v1_client_proto_depIdxs = []int32{
 	2,  // 0: duq.client.v1.ListConnectorsResponse.connectors:type_name -> duq.client.v1.Connector
@@ -2414,42 +2517,45 @@ var file_duq_client_v1_client_proto_depIdxs = []int32{
 	26, // 11: duq.client.v1.GetStatusResponse.nodes:type_name -> duq.client.v1.NodeStatus
 	25, // 12: duq.client.v1.GetStatusResponse.nest:type_name -> duq.client.v1.NestStatus
 	26, // 13: duq.client.v1.RenameNodeResponse.node:type_name -> duq.client.v1.NodeStatus
-	38, // 14: duq.client.v1.ListActivityResponse.items:type_name -> duq.client.v1.ActivityItem
-	0,  // 15: duq.client.v1.ClientService.ListConnectors:input_type -> duq.client.v1.ListConnectorsRequest
-	5,  // 16: duq.client.v1.ClientService.SearchConnectors:input_type -> duq.client.v1.SearchConnectorsRequest
-	8,  // 17: duq.client.v1.ClientService.Connect:input_type -> duq.client.v1.ConnectRequest
-	10, // 18: duq.client.v1.ClientService.GiveKey:input_type -> duq.client.v1.GiveKeyRequest
-	13, // 19: duq.client.v1.ClientService.SetTools:input_type -> duq.client.v1.SetToolsRequest
-	15, // 20: duq.client.v1.ClientService.RefreshConnector:input_type -> duq.client.v1.RefreshConnectorRequest
-	17, // 21: duq.client.v1.ClientService.RemoveConnector:input_type -> duq.client.v1.RemoveConnectorRequest
-	19, // 22: duq.client.v1.ClientService.GetEngine:input_type -> duq.client.v1.GetEngineRequest
-	21, // 23: duq.client.v1.ClientService.SwitchEngine:input_type -> duq.client.v1.SwitchEngineRequest
-	23, // 24: duq.client.v1.ClientService.GetStatus:input_type -> duq.client.v1.GetStatusRequest
-	36, // 25: duq.client.v1.ClientService.ListActivity:input_type -> duq.client.v1.ListActivityRequest
-	27, // 26: duq.client.v1.ClientService.CreateNodeInvite:input_type -> duq.client.v1.CreateNodeInviteRequest
-	29, // 27: duq.client.v1.ClientService.RenameNode:input_type -> duq.client.v1.RenameNodeRequest
-	31, // 28: duq.client.v1.ClientService.UpgradeNode:input_type -> duq.client.v1.UpgradeNodeRequest
-	33, // 29: duq.client.v1.ClientService.RemoveNode:input_type -> duq.client.v1.RemoveNodeRequest
-	1,  // 30: duq.client.v1.ClientService.ListConnectors:output_type -> duq.client.v1.ListConnectorsResponse
-	6,  // 31: duq.client.v1.ClientService.SearchConnectors:output_type -> duq.client.v1.SearchConnectorsResponse
-	9,  // 32: duq.client.v1.ClientService.Connect:output_type -> duq.client.v1.ConnectResponse
-	11, // 33: duq.client.v1.ClientService.GiveKey:output_type -> duq.client.v1.GiveKeyResponse
-	14, // 34: duq.client.v1.ClientService.SetTools:output_type -> duq.client.v1.SetToolsResponse
-	16, // 35: duq.client.v1.ClientService.RefreshConnector:output_type -> duq.client.v1.RefreshConnectorResponse
-	18, // 36: duq.client.v1.ClientService.RemoveConnector:output_type -> duq.client.v1.RemoveConnectorResponse
-	20, // 37: duq.client.v1.ClientService.GetEngine:output_type -> duq.client.v1.GetEngineResponse
-	22, // 38: duq.client.v1.ClientService.SwitchEngine:output_type -> duq.client.v1.SwitchEngineResponse
-	24, // 39: duq.client.v1.ClientService.GetStatus:output_type -> duq.client.v1.GetStatusResponse
-	37, // 40: duq.client.v1.ClientService.ListActivity:output_type -> duq.client.v1.ListActivityResponse
-	28, // 41: duq.client.v1.ClientService.CreateNodeInvite:output_type -> duq.client.v1.CreateNodeInviteResponse
-	30, // 42: duq.client.v1.ClientService.RenameNode:output_type -> duq.client.v1.RenameNodeResponse
-	32, // 43: duq.client.v1.ClientService.UpgradeNode:output_type -> duq.client.v1.UpgradeNodeResponse
-	34, // 44: duq.client.v1.ClientService.RemoveNode:output_type -> duq.client.v1.RemoveNodeResponse
-	30, // [30:45] is the sub-list for method output_type
-	15, // [15:30] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	40, // 14: duq.client.v1.ListActivityResponse.items:type_name -> duq.client.v1.ActivityItem
+	40, // 15: duq.client.v1.WatchActivityResponse.items:type_name -> duq.client.v1.ActivityItem
+	0,  // 16: duq.client.v1.ClientService.ListConnectors:input_type -> duq.client.v1.ListConnectorsRequest
+	5,  // 17: duq.client.v1.ClientService.SearchConnectors:input_type -> duq.client.v1.SearchConnectorsRequest
+	8,  // 18: duq.client.v1.ClientService.Connect:input_type -> duq.client.v1.ConnectRequest
+	10, // 19: duq.client.v1.ClientService.GiveKey:input_type -> duq.client.v1.GiveKeyRequest
+	13, // 20: duq.client.v1.ClientService.SetTools:input_type -> duq.client.v1.SetToolsRequest
+	15, // 21: duq.client.v1.ClientService.RefreshConnector:input_type -> duq.client.v1.RefreshConnectorRequest
+	17, // 22: duq.client.v1.ClientService.RemoveConnector:input_type -> duq.client.v1.RemoveConnectorRequest
+	19, // 23: duq.client.v1.ClientService.GetEngine:input_type -> duq.client.v1.GetEngineRequest
+	21, // 24: duq.client.v1.ClientService.SwitchEngine:input_type -> duq.client.v1.SwitchEngineRequest
+	23, // 25: duq.client.v1.ClientService.GetStatus:input_type -> duq.client.v1.GetStatusRequest
+	36, // 26: duq.client.v1.ClientService.ListActivity:input_type -> duq.client.v1.ListActivityRequest
+	38, // 27: duq.client.v1.ClientService.WatchActivity:input_type -> duq.client.v1.WatchActivityRequest
+	27, // 28: duq.client.v1.ClientService.CreateNodeInvite:input_type -> duq.client.v1.CreateNodeInviteRequest
+	29, // 29: duq.client.v1.ClientService.RenameNode:input_type -> duq.client.v1.RenameNodeRequest
+	31, // 30: duq.client.v1.ClientService.UpgradeNode:input_type -> duq.client.v1.UpgradeNodeRequest
+	33, // 31: duq.client.v1.ClientService.RemoveNode:input_type -> duq.client.v1.RemoveNodeRequest
+	1,  // 32: duq.client.v1.ClientService.ListConnectors:output_type -> duq.client.v1.ListConnectorsResponse
+	6,  // 33: duq.client.v1.ClientService.SearchConnectors:output_type -> duq.client.v1.SearchConnectorsResponse
+	9,  // 34: duq.client.v1.ClientService.Connect:output_type -> duq.client.v1.ConnectResponse
+	11, // 35: duq.client.v1.ClientService.GiveKey:output_type -> duq.client.v1.GiveKeyResponse
+	14, // 36: duq.client.v1.ClientService.SetTools:output_type -> duq.client.v1.SetToolsResponse
+	16, // 37: duq.client.v1.ClientService.RefreshConnector:output_type -> duq.client.v1.RefreshConnectorResponse
+	18, // 38: duq.client.v1.ClientService.RemoveConnector:output_type -> duq.client.v1.RemoveConnectorResponse
+	20, // 39: duq.client.v1.ClientService.GetEngine:output_type -> duq.client.v1.GetEngineResponse
+	22, // 40: duq.client.v1.ClientService.SwitchEngine:output_type -> duq.client.v1.SwitchEngineResponse
+	24, // 41: duq.client.v1.ClientService.GetStatus:output_type -> duq.client.v1.GetStatusResponse
+	37, // 42: duq.client.v1.ClientService.ListActivity:output_type -> duq.client.v1.ListActivityResponse
+	39, // 43: duq.client.v1.ClientService.WatchActivity:output_type -> duq.client.v1.WatchActivityResponse
+	28, // 44: duq.client.v1.ClientService.CreateNodeInvite:output_type -> duq.client.v1.CreateNodeInviteResponse
+	30, // 45: duq.client.v1.ClientService.RenameNode:output_type -> duq.client.v1.RenameNodeResponse
+	32, // 46: duq.client.v1.ClientService.UpgradeNode:output_type -> duq.client.v1.UpgradeNodeResponse
+	34, // 47: duq.client.v1.ClientService.RemoveNode:output_type -> duq.client.v1.RemoveNodeResponse
+	32, // [32:48] is the sub-list for method output_type
+	16, // [16:32] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_duq_client_v1_client_proto_init() }
@@ -2464,7 +2570,7 @@ func file_duq_client_v1_client_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_client_v1_client_proto_rawDesc), len(file_duq_client_v1_client_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   39,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

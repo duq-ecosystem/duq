@@ -544,14 +544,15 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 		return s.nest.SwitchEngine(ctx, requestID, engine)
 	})
 	engineCommand := enginecommand.New(engines)
-	if err := s.buildClient(ctx, cfg, db, open, revision, engines, channels, nodesMgr); err != nil {
+	actSig := newActivitySignal()
+	if err := s.buildClient(ctx, cfg, db, open, revision, engines, channels, nodesMgr, actSig); err != nil {
 		return err
 	}
 
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
-		Journal: db.journal, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
+		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 		Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr),
@@ -600,7 +601,7 @@ func channelNames(channels []channel.Channel) []string {
 	return out
 }
 
-func (s *server) buildClient(ctx context.Context, cfg setup, db database, open outside, revision string, engines *enginecommand.Engines, channels []channel.Channel, nodesMgr *nodesmanager.Manager) error {
+func (s *server) buildClient(ctx context.Context, cfg setup, db database, open outside, revision string, engines *enginecommand.Engines, channels []channel.Channel, nodesMgr *nodesmanager.Manager, actSig *activitySignal) error {
 	webHandler, err := webapp.Handler()
 	if err != nil {
 		return err
@@ -625,6 +626,7 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		nodesStore:   db.nodes,
 		connected:    s.nodes.Connected,
 		records:      db.records,
+		watch:        actSig,
 	}
 	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch)
 	clientMux := http.NewServeMux()
