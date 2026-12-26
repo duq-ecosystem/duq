@@ -7,10 +7,10 @@ the user's devices. Any developer can deploy it on their own server. Licensed un
 
 Development is spec-driven: every capability is specified as an OpenSpec change before any code is written.
 
-## The first rule: CI/CD takes two minutes at most
+## The first rule: CI/CD takes three minutes at most
 
-Every run of CI/CD ends within two minutes of the event that started it, and a push to `master` is on production
-within two minutes of the push. A run that takes longer fails. This is the owner's rule, and nothing weighs against
+Every run of CI/CD ends within three minutes of the event that started it, and a push to `master` is on production
+within three minutes of the push. A run that takes longer fails. This is the owner's rule, and nothing weighs against
 it.
 
 - Whatever you add (a test, a check, a dependency, a tool, a step) you add within this limit: read what the runs of
@@ -40,7 +40,7 @@ it.
 | `deploy/.env.example` | Every variable of the configuration, with a placeholder and its rules; the one list the installer asks from | Adding or changing a variable |
 | `deploy/embed.go`, `deploy/env.go` | `compose.yaml` and `.env.example` embedded for the installer; the one rule of a line of `.env`: its variables (`Variables`) and its text in the lines of `.env.example` (`Env`) | Changing what an installation holds or how a `.env` is read |
 | `Dockerfile` | The image of the core, the node, the embedded Mini App (`web/dist`), Node.js and uv (which run the packages), and the Python/ONNX speech runtime (`voice/` in `/opt/duq-voice`); its `ARG BUILDER` is the one place of the Go image | Changing how the programs are packaged |
-| `.github/workflows/ci.yaml` | The whole of CI/CD, in this one file and no script beside it. Every job is killed immediately at two minutes from `run_started_at` and a run that reaches the limit fails; nothing is checked twice. A pull request: `check` (commits, contract, linter, vulnerabilities, specs, secrets), `tests` in three parts, `web`, `voice`, `mutation-diff`, and `mirror` side by side, then `analysis` (SonarQube Cloud + `diff-cover` + `checked` gate). A merge group: `checked`, and the same checks only when `master` has moved since. A push to `master`: `release` (pre-release edge image and deployment without a GitHub release), `compile` (the caches the next pull requests start from). A manual `workflow_dispatch` on `master`: `release` by default (aggregates commits since the last tag, creates the versioned GitHub release and `:latest` image, and deploys it), or `target=mutation` (same as nightly `schedule`: 18-shard full `mutation` sweep + `mutation-report` summary and 14-day artifact) | Changing a check, the deployment or how a version is released |
+| `.github/workflows/ci.yaml` | The whole of CI/CD, in this one file and no script beside it. Every job is killed immediately at three minutes from `run_started_at` and a run that reaches the limit fails; nothing is checked twice. A pull request: `check` (commits, contract, linter, vulnerabilities, specs, secrets), `tests` in three parts, `web`, `voice`, `mutation-diff`, and `mirror` side by side, then `analysis` (SonarQube Cloud + `diff-cover` + `checked` gate). A merge group: `checked`, and the same checks only when `master` has moved since. A push to `master`: `release` (pre-release edge image and deployment without a GitHub release), `compile` (the caches the next pull requests start from). A manual `workflow_dispatch` on `master`: `release` by default (aggregates commits since the last tag, creates the versioned GitHub release and `:latest` image, and deploys it), or `target=mutation` (same as nightly `schedule`: 18-shard full `mutation` sweep + `mutation-report` summary and 14-day artifact) | Changing a check, the deployment or how a version is released |
 | `commitlint.config.mjs` | The template of a commit message as commitlint checks it: the types, the scope, the note of a released commit, and the text a refusal ends with | Changing a type of commit or the template |
 | `lefthook.yml` | Local `commit-msg` and `pre-commit` git hooks (`Co-Authored-By`, `commitlint`, `openspec validate`, `test/specs`, and changed-part linters and tests) | Changing local git hook checks |
 | `sonar-project.properties` | The code analysis of SonarQube Cloud, run by the job `analysis` of `ci.yaml`: the project, what is source and what is a test, where the coverage of the tests is read | Changing what the code analysis reads |

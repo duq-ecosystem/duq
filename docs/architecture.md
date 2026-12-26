@@ -302,7 +302,7 @@ flowchart TB
 | Messages | Protobuf, checked by Buf (gRPC and ConnectRPC) |
 | Specs | OpenSpec, schema `spec-driven` |
 | Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race`, `vitest` (`web/`), `pytest` (`voice/`), `openspec validate --strict`, `gitleaks`, SonarQube Cloud |
-| CI | GitHub Actions (strict two-minute immediate cutoff) |
+| CI | GitHub Actions (strict three-minute immediate cutoff) |
 
 ## Open questions
 

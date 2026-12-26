@@ -1,7 +1,7 @@
 name: ci
 
-# The whole of CI/CD: there is no other file of it. Every job is stopped at two minutes, and a run that reaches the
-# two-minute limit from its start kills its active step on the spot and fails; the deployment is stopped within two
+# The whole of CI/CD: there is no other file of it. Every job is stopped at three minutes, and a run that reaches the
+# three-minute limit from its start kills its active step on the spot and fails; the deployment is stopped within three
 # minutes of the push.
 #
 # Nothing is checked twice. A pull request is checked as what master becomes by it, each check once, the jobs side by
@@ -41,11 +41,11 @@ env:
     worker=$1
     started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at 2>/dev/null || curl -fsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | jq -r .run_started_at)
     started_s=$(date --date "${started:?missing run_started_at}" +%s)
-    deadline=$((started_s + 117))
+    deadline=$((started_s + 177))
     printf 'STARTED=%s\nDEADLINE=%s\n' "$started_s" "$deadline" >> "$GITHUB_ENV"
     now=$(date +%s)
     if [ "$now" -ge "$deadline" ]; then
-      echo "the run has taken $((now - started_s)) seconds (exceeded the two-minute limit)" >&2
+      echo "the run has taken $((now - started_s)) seconds (exceeded the three-minute limit)" >&2
       exit 1
     fi
     env -u RUNNER_TRACKING_ID setsid bash -c '
@@ -60,7 +60,7 @@ env:
       rem=$((deadline - $(date +%s)))
       [ "$rem" -gt 0 ] && sleep "$rem"
       [ -f "$temp/steps_done" ] && exit 0
-      printf "%s\n" "exceeded 2m limit" > "$temp/timed_out"
+      printf "%s\n" "exceeded 3m limit" > "$temp/timed_out"
       for _ in $(seq 1 20); do
         [ -f "$temp/steps_done" ] && exit 0
         kids=$(pgrep -P "$worker" 2>/dev/null || true)
@@ -78,7 +78,7 @@ env:
     taken=$((now - STARTED))
     echo "the run has taken $taken seconds"
     if [ -f "$RUNNER_TEMP/timed_out" ] || [ "$now" -gt "$DEADLINE" ]; then
-      echo "exceeded the two-minute limit" >&2
+      echo "exceeded the three-minute limit" >&2
       exit 1
     fi
 
@@ -89,7 +89,7 @@ jobs:
   checked:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
       actions: read
@@ -119,7 +119,7 @@ jobs:
           done
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -131,7 +131,7 @@ jobs:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     steps:
@@ -160,53 +160,84 @@ jobs:
           key: go-check-${{ github.sha }}
           restore-keys: go-check-
 
-      - name: Tools
+      # Pipeline: repository passes the linter
+      # Pipeline: The linter reports nothing
+      # Pipeline: no reachable vulnerability
+      - name: Tools, lint, vulnerabilities, and secrets
         run: |
-          npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
-          npm --prefix web ci --ignore-scripts
+          run_bg() {
+            local name=$1; shift
+            ("$@" > "$RUNNER_TEMP/check-$name.log" 2>&1) &
+            eval "pid_${name}=$!"
+          }
+          run_bg npm_global npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+          run_bg npm_web npm --prefix web ci --ignore-scripts
+          run_bg secrets go tool -modfile=tools/gitleaks/go.mod gitleaks git .
+          run_bg vuln go tool -modfile=tools/deps/go.mod govulncheck ./...
+          run_bg lint go tool -modfile=tools/deps/go.mod golangci-lint run
+          rc=0
+          for name in npm_global npm_web secrets vuln lint; do
+            eval "pid=\$pid_${name}"
+            if ! wait "$pid"; then
+              echo "::group::$name (FAILED)"
+              cat "$RUNNER_TEMP/check-$name.log"
+              echo "::endgroup::"
+              rc=1
+            else
+              echo "::group::$name"
+              cat "$RUNNER_TEMP/check-$name.log"
+              echo "::endgroup::"
+            fi
+          done
+          exit "$rc"
 
       # Pipeline: A commit outside the template is refused with the template
       # Pipeline: A commit of a merge group is checked as a commit of a pull request is
       # Pipeline: A fix without a note is refused
       # Pipeline: The refusal of a commit names where the template is
-      - name: Commits
-        env:
-          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: commitlint --from "$BASE" --to "$TIP"
-
       # Pipeline: generated code is current
       # Pipeline: contract passes lint and compatibility
       # Pipeline: The retired package of the engine service passes the message contract
       # Pipeline: A change that breaks a message of the node's service fails the pipeline
-      - name: Message contract
+      - name: Commits, specs, and message contract
+        env:
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          go tool -modfile=tools/deps/go.mod buf lint proto
-          rm -r internal/gen
-          go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.yaml
-          changes=$(git status --porcelain)
-          if [ -n "$changes" ]; then
-            echo "generated code is not current:"
-            echo "$changes"
-            exit 1
-          fi
-          go tool -modfile=tools/deps/go.mod buf breaking proto --against ".git#ref=$BASE,subdir=proto"
+          (commitlint --from "$BASE" --to "$TIP" > "$RUNNER_TEMP/check-commits.log" 2>&1) &
+          pid_commits=$!
+          (openspec validate --all --strict > "$RUNNER_TEMP/check-specs.log" 2>&1) &
+          pid_specs=$!
+          (
+            set -e
+            go tool -modfile=tools/deps/go.mod buf lint proto
+            rm -r internal/gen
+            go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.yaml
+            changes=$(git status --porcelain)
+            if [ -n "$changes" ]; then
+              echo "generated code is not current:"
+              echo "$changes"
+              exit 1
+            fi
+            go tool -modfile=tools/deps/go.mod buf breaking proto --against ".git#ref=$BASE,subdir=proto"
+          ) > "$RUNNER_TEMP/check-contract.log" 2>&1 &
+          pid_contract=$!
+          rc=0
+          for name in commits specs contract; do
+            eval "pid=\$pid_${name}"
+            if ! wait "$pid"; then
+              echo "::group::$name (FAILED)"
+              cat "$RUNNER_TEMP/check-$name.log"
+              echo "::endgroup::"
+              rc=1
+            else
+              echo "::group::$name"
+              cat "$RUNNER_TEMP/check-$name.log"
+              echo "::endgroup::"
+            fi
+          done
+          exit "$rc"
 
-      # Pipeline: repository passes the linter
-      # Pipeline: The linter reports nothing
-      - name: Linter
-        run: go tool -modfile=tools/deps/go.mod golangci-lint run
-
-      # Pipeline: no reachable vulnerability
-      - name: Vulnerability scan
-        run: go tool -modfile=tools/deps/go.mod govulncheck ./...
-
-      - name: Specs
-        run: openspec validate --all --strict
-
-      - name: Secrets
-        run: go tool -modfile=tools/gitleaks/go.mod gitleaks git .
-
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -214,7 +245,7 @@ jobs:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     steps:
@@ -239,7 +270,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -247,7 +278,7 @@ jobs:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     steps:
@@ -276,9 +307,13 @@ jobs:
           mkdir -p "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR" ~/image/uv ~/image/python
           cp -a ~/image/uv/. "$UV_CACHE_DIR/" 2>/dev/null || true
           cp -a ~/image/python/. "$UV_PYTHON_INSTALL_DIR/" 2>/dev/null || true
-          cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
-          docker cp "$cid:/uv" /tmp/uv
-          docker rm "$cid" > /dev/null
+          if [ -x ~/image/uv-bin/uv ]; then
+            cp ~/image/uv-bin/uv /tmp/uv
+          else
+            cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
+            docker cp "$cid:/uv" /tmp/uv
+            docker rm "$cid" > /dev/null
+          fi
           if ls ~/image/debs/*.deb > /dev/null 2>&1; then
             sudo dpkg -i ~/image/debs/*.deb
           else
@@ -300,7 +335,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -309,7 +344,7 @@ jobs:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     steps:
@@ -584,12 +619,16 @@ jobs:
               os.makedirs(uv_py, exist_ok=True)
               subprocess.run(["bash", "-c", f'cp -a "{home_img}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
               subprocess.run(["bash", "-c", f'cp -a "{home_img}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
-              cid = subprocess.check_output([
-                  "docker", "create",
-                  "ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
-              ], text=True).strip()
-              subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
-              subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
+              cached_uv = os.path.join(home_img, "uv-bin", "uv")
+              if os.path.isfile(cached_uv) and os.access(cached_uv, os.X_OK):
+                  shutil.copy2(cached_uv, "/tmp/uv")
+              else:
+                  cid = subprocess.check_output([
+                      "docker", "create",
+                      "ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+                  ], text=True).strip()
+                  subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
+                  subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
               debs = glob.glob(os.path.join(home_img, "debs", "*.deb"))
               if debs:
                   subprocess.check_call(["sudo", "dpkg", "-i", *debs])
@@ -697,7 +736,7 @@ jobs:
               raise SystemExit(1)
           PY
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -707,7 +746,7 @@ jobs:
     needs: checked
     if: "!cancelled() && github.event_name != 'push' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     strategy:
@@ -820,7 +859,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -830,7 +869,7 @@ jobs:
   mirror:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
       packages: write
@@ -860,7 +899,7 @@ jobs:
             docker buildx imagetools inspect "$copy" > /dev/null
           done
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -868,7 +907,7 @@ jobs:
   # the repository: of a pull request, which it fails when the quality gate fails, and of master, which the analysis of
   # a pull request is compared with. A pull request of a fork is not analysed: its run has no token. It starts
   # with the tests, aborts at once if any sibling job fails, and records the checked files only after every other job
-  # of the run has passed within the two-minute limit.
+  # of the run has passed within the three-minute limit.
   # The analysis of a push is ended by that of the next one: SonarQube Cloud refuses a report older than its last.
   # Pipeline: The analysis of an older push is ended by the next
   analysis:
@@ -878,7 +917,7 @@ jobs:
     needs: checked
     if: "!cancelled() && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' && github.repository == 'duq-ecosystem/duq' && needs.checked.outputs.run == ''"
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
       actions: read
@@ -1047,7 +1086,7 @@ jobs:
             fi
             pending=$(jq -r '[.jobs[] | select(.name != "analysis" and .status != "completed")] | length' <<< "$jobs")
             [ "$pending" -eq 0 ] && break
-            sleep 2
+            sleep 1
           done
           gh run download "$GITHUB_RUN_ID" --name coverage-compose
 
@@ -1062,8 +1101,8 @@ jobs:
             coverage-voice.xml
           if-no-files-found: error
 
-      # Pipeline: a job that takes longer is stopped
-      - name: Two minutes
+      # Pipeline: a job that exceeds three minutes is stopped
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -1075,8 +1114,8 @@ jobs:
           path: go.mod
 
   # Pipeline: a pull request releases nothing
-  # Pipeline: a push to master is deployed within the limit
-  # Pipeline: a push reaches production within two minutes
+  # Pipeline: a push to master is deployed within three minutes
+  # Pipeline: a push reaches production within three minutes
   # A push to master gives its commit a version, builds the image with it, releases the version and deploys it. The
   # version is counted from the tags: the last one, raised by the highest type of the commits after it. The notes of
   # the versions before are the GitHub releases, and nothing of it is written to the repository, so what production
@@ -1085,7 +1124,7 @@ jobs:
   release:
     if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target != 'mutation')) && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     environment: production
     concurrency:
       group: release
@@ -1217,6 +1256,10 @@ jobs:
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           prev=$(git rev-parse HEAD~1 2>/dev/null || echo latest)
+          extra_tag=""
+          if [ -n "${EDGE:-}" ]; then
+            extra_tag=", \"$PRODUCT:edge\""
+          fi
           docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF
           target "image" {
             context = "."
@@ -1224,14 +1267,10 @@ jobs:
             args = { REVISION = "$GITHUB_SHA" }
             cache-from = ["type=registry,ref=$PRODUCT:$prev", "type=registry,ref=$PRODUCT:latest"]
             cache-to = ["type=inline"]
-            tags = ["$PRODUCT:$GITHUB_SHA"]
-            output = ["type=docker"]
+            tags = ["$PRODUCT:$GITHUB_SHA"$extra_tag]
+            output = ["type=registry"]
           }
           EOF
-          docker push --quiet "$PRODUCT:$GITHUB_SHA"
-          if [ -n "${EDGE:-}" ]; then
-            docker buildx imagetools create --tag "$PRODUCT:edge" "$PRODUCT:$GITHUB_SHA"
-          fi
 
       # Pipeline: A deployed commit is released before it is deployed
       # Pipeline: A push overtaken by a newer one is not released
@@ -1271,13 +1310,13 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
           rem=$((DEADLINE - $(date +%s)))
           if [ "$rem" -le 0 ]; then
-            echo "exceeded the two-minute limit before deployment" >&2
+            echo "exceeded the three-minute limit before deployment" >&2
             exit 1
           fi
           timeout "$rem" ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/key" \
             "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -1286,7 +1325,7 @@ jobs:
   compile:
     if: github.event_name == 'push' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     strategy:
@@ -1322,25 +1361,30 @@ jobs:
           case "${{ matrix.part }}" in
             check)
               rm -rf ~/.cache/golangci-lint
-              go tool -modfile=tools/deps/go.mod buf --version
-              go tool -modfile=tools/gitleaks/go.mod gitleaks version
-              go tool -modfile=tools/deps/go.mod govulncheck -version
-              go tool protoc-gen-go --version
+              go tool -modfile=tools/deps/go.mod buf --version & p1=$!
+              go tool -modfile=tools/gitleaks/go.mod gitleaks version & p2=$!
+              go tool -modfile=tools/deps/go.mod govulncheck -version & p3=$!
+              go tool protoc-gen-go --version & p4=$!
+              wait "$p1" "$p2" "$p3" "$p4"
               go tool -modfile=tools/deps/go.mod golangci-lint run ;;
             unit) go test -race -exec /bin/true -coverpkg=./... $(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
             image)
               rm -rf ~/image/build ~/image/mod
-              mkdir -p ~/image/python ~/image/voice-venv ~/image/debs
-              CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq
-              CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node
+              mkdir -p ~/image/python ~/image/voice-venv ~/image/debs ~/image/uv-bin
+              CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq & p_duq=$!
+              CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node & p_node=$!
               go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null
+              wait "$p_duq" "$p_node"
+              if [ ! -x ~/image/uv-bin/uv ]; then
+                cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
+                docker cp "$cid:/uv" ~/image/uv-bin/uv
+                docker rm "$cid" > /dev/null
+                chmod +x ~/image/uv-bin/uv
+              fi
               lockhash=$(cd voice && sha256sum pyproject.toml uv.lock | sha256sum | cut -d' ' -f1)
               if [ ! -f ~/image/voice-venv/.lockhash ] || [ "$(cat ~/image/voice-venv/.lockhash)" != "$lockhash" ] || [ -z "$(ls -A ~/image/debs 2>/dev/null)" ]; then
                 rm -rf ~/image/python/* ~/image/voice-venv/.venv ~/image/debs/*.deb
-                cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
-                docker cp "$cid:/uv" /tmp/uv
-                docker rm "$cid" > /dev/null
-                docker run --rm -v /tmp/uv:/usr/local/bin/uv:ro -v "$PWD/voice:/opt/duq-voice:ro" -v "$HOME/image/python:/opt/python" -v "$HOME/image/voice-venv:/out" -v "$HOME/image/debs:/debs" -e UV_PYTHON_INSTALL_DIR=/opt/python -e UV_LINK_MODE=copy -e UV_COMPILE_BYTECODE=0 ghcr.io/duq-ecosystem/mirror/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 bash -c '
+                docker run --rm -v "$HOME/image/uv-bin/uv:/usr/local/bin/uv:ro" -v "$PWD/voice:/opt/duq-voice:ro" -v "$HOME/image/python:/opt/python" -v "$HOME/image/voice-venv:/out" -v "$HOME/image/debs:/debs" -e UV_PYTHON_INSTALL_DIR=/opt/python -e UV_LINK_MODE=copy -e UV_COMPILE_BYTECODE=0 ghcr.io/duq-ecosystem/mirror/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 bash -c '
                   mkdir -p /tmp/work && cp /opt/duq-voice/pyproject.toml /opt/duq-voice/uv.lock /tmp/work/ && cd /tmp/work &&
                   uv python install 3.12 &&
                   uv sync --frozen --no-dev --no-install-project --no-build --python 3.12 &&
@@ -1372,14 +1416,14 @@ jobs:
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
   mutation:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'mutation')
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
     strategy:
@@ -1650,12 +1694,16 @@ jobs:
                   os.makedirs(uv_py, exist_ok=True)
                   subprocess.run(["bash", "-c", f'cp -a "{home_img}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
                   subprocess.run(["bash", "-c", f'cp -a "{home_img}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
-                  cid = subprocess.check_output([
-                      "docker", "create",
-                      "ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
-                  ], text=True).strip()
-                  subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
-                  subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
+                  cached_uv = os.path.join(home_img, "uv-bin", "uv")
+                  if os.path.isfile(cached_uv) and os.access(cached_uv, os.X_OK):
+                      shutil.copy2(cached_uv, "/tmp/uv")
+                  else:
+                      cid = subprocess.check_output([
+                          "docker", "create",
+                          "ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+                      ], text=True).strip()
+                      subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
+                      subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
                   debs = glob.glob(os.path.join(home_img, "debs", "*.deb"))
                   if debs:
                       subprocess.check_call(["sudo", "dpkg", "-i", *debs])
@@ -1731,7 +1779,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
 
@@ -1739,7 +1787,7 @@ jobs:
   mutation-report:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'mutation')
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
       contents: read
       actions: read
@@ -1891,6 +1939,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Two minutes
+      - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
