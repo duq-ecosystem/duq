@@ -91,9 +91,17 @@ func TestPipelineWindowsLifecycleHelpers(t *testing.T) {
 	if err := os.WriteFile(exe+".old", []byte("stale"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(exe+".old.12345", []byte("stale-ts"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	CleanOldExecutable("")
+	CleanOldExecutable("[")
 	CleanOldExecutable(exe)
 	if _, err := os.Stat(exe + ".old"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected .old to be removed, stat err = %v", err)
+	}
+	if _, err := os.Stat(exe + ".old.12345"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected .old.12345 to be removed, stat err = %v", err)
 	}
 
 	// Uninstall removes task and env file.
@@ -201,7 +209,10 @@ func TestSuperviseLoopAndUnixStub(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(lockedExe+".old", "sub"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReplaceExecutable(lockedExe)([]byte("v2")); err == nil {
-		t.Fatal("expected ReplaceExecutable error when .old is non-empty directory")
+	if err := ReplaceExecutable(lockedExe)([]byte("v2")); err != nil {
+		t.Fatalf("ReplaceExecutable() with locked .old error = %v, want nil", err)
+	}
+	if gotLocked, err := os.ReadFile(lockedExe); err != nil || string(gotLocked) != "v2" { //nolint:gosec // test file in t.TempDir.
+		t.Fatalf("lockedExe = (%q, %v), want v2", gotLocked, err)
 	}
 }
