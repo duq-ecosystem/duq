@@ -57,6 +57,8 @@ type Node struct {
 	OnHud func(HudSnapshot)
 	// Files provides streaming local file read/write operations for node-to-node transfers.
 	Files FileStore
+	// Actions provides local directory inspection and shell command execution on the node.
+	Actions ActionRunner
 }
 
 // service is what the node answers and does at the core's request, for as long as the node runs.

@@ -934,6 +934,351 @@ func (x *StatPartialResponse) GetExists() bool {
 	return false
 }
 
+// DirEntry describes one file or directory returned by ListDir.
+type DirEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	IsDir         bool                   `protobuf:"varint,3,opt,name=is_dir,json=isDir,proto3" json:"is_dir,omitempty"`
+	Size          int64                  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	ModTimeUnix   int64                  `protobuf:"varint,5,opt,name=mod_time_unix,json=modTimeUnix,proto3" json:"mod_time_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DirEntry) Reset() {
+	*x = DirEntry{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DirEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DirEntry) ProtoMessage() {}
+
+func (x *DirEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DirEntry.ProtoReflect.Descriptor instead.
+func (*DirEntry) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *DirEntry) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *DirEntry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DirEntry) GetIsDir() bool {
+	if x != nil {
+		return x.IsDir
+	}
+	return false
+}
+
+func (x *DirEntry) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *DirEntry) GetModTimeUnix() int64 {
+	if x != nil {
+		return x.ModTimeUnix
+	}
+	return 0
+}
+
+// ListDirRequest asks a node to list entries in path (or the node user's home directory when empty).
+type ListDirRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Recursive     bool                   `protobuf:"varint,3,opt,name=recursive,proto3" json:"recursive,omitempty"`
+	MaxEntries    int32                  `protobuf:"varint,4,opt,name=max_entries,json=maxEntries,proto3" json:"max_entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDirRequest) Reset() {
+	*x = ListDirRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDirRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDirRequest) ProtoMessage() {}
+
+func (x *ListDirRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDirRequest.ProtoReflect.Descriptor instead.
+func (*ListDirRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListDirRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ListDirRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ListDirRequest) GetRecursive() bool {
+	if x != nil {
+		return x.Recursive
+	}
+	return false
+}
+
+func (x *ListDirRequest) GetMaxEntries() int32 {
+	if x != nil {
+		return x.MaxEntries
+	}
+	return 0
+}
+
+// ListDirResponse reports the resolved directory path and its entries, setting truncated when capped by max_entries.
+type ListDirResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RootPath      string                 `protobuf:"bytes,1,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	Entries       []*DirEntry            `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	Truncated     bool                   `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDirResponse) Reset() {
+	*x = ListDirResponse{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDirResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDirResponse) ProtoMessage() {}
+
+func (x *ListDirResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDirResponse.ProtoReflect.Descriptor instead.
+func (*ListDirResponse) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ListDirResponse) GetRootPath() string {
+	if x != nil {
+		return x.RootPath
+	}
+	return ""
+}
+
+func (x *ListDirResponse) GetEntries() []*DirEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *ListDirResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+// ExecCommandRequest asks a node to run command via the platform shell (sh -c on Unix, PowerShell on Windows).
+type ExecCommandRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RequestId      string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Command        string                 `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	Workdir        string                 `protobuf:"bytes,3,opt,name=workdir,proto3" json:"workdir,omitempty"`
+	TimeoutSeconds int32                  `protobuf:"varint,4,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ExecCommandRequest) Reset() {
+	*x = ExecCommandRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecCommandRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecCommandRequest) ProtoMessage() {}
+
+func (x *ExecCommandRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecCommandRequest.ProtoReflect.Descriptor instead.
+func (*ExecCommandRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ExecCommandRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ExecCommandRequest) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *ExecCommandRequest) GetWorkdir() string {
+	if x != nil {
+		return x.Workdir
+	}
+	return ""
+}
+
+func (x *ExecCommandRequest) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+// ExecCommandResponse reports the exit status and bounded stdout/stderr of an executed command.
+type ExecCommandResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExitCode      int32                  `protobuf:"varint,1,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Stdout        string                 `protobuf:"bytes,2,opt,name=stdout,proto3" json:"stdout,omitempty"`
+	Stderr        string                 `protobuf:"bytes,3,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	Truncated     bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecCommandResponse) Reset() {
+	*x = ExecCommandResponse{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecCommandResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecCommandResponse) ProtoMessage() {}
+
+func (x *ExecCommandResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecCommandResponse.ProtoReflect.Descriptor instead.
+func (*ExecCommandResponse) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ExecCommandResponse) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *ExecCommandResponse) GetStdout() string {
+	if x != nil {
+		return x.Stdout
+	}
+	return ""
+}
+
+func (x *ExecCommandResponse) GetStderr() string {
+	if x != nil {
+		return x.Stderr
+	}
+	return ""
+}
+
+func (x *ExecCommandResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
 var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
@@ -1001,7 +1346,35 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\tR\x04path\"R\n" +
 	"\x13StatPartialResponse\x12#\n" +
 	"\rbytes_written\x18\x01 \x01(\x03R\fbytesWritten\x12\x16\n" +
-	"\x06exists\x18\x02 \x01(\bR\x06exists2\x97\x04\n" +
+	"\x06exists\x18\x02 \x01(\bR\x06exists\"\x81\x01\n" +
+	"\bDirEntry\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x15\n" +
+	"\x06is_dir\x18\x03 \x01(\bR\x05isDir\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\x12\"\n" +
+	"\rmod_time_unix\x18\x05 \x01(\x03R\vmodTimeUnix\"\x82\x01\n" +
+	"\x0eListDirRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1c\n" +
+	"\trecursive\x18\x03 \x01(\bR\trecursive\x12\x1f\n" +
+	"\vmax_entries\x18\x04 \x01(\x05R\n" +
+	"maxEntries\"}\n" +
+	"\x0fListDirResponse\x12\x1b\n" +
+	"\troot_path\x18\x01 \x01(\tR\brootPath\x12/\n" +
+	"\aentries\x18\x02 \x03(\v2\x15.duq.node.v1.DirEntryR\aentries\x12\x1c\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"\x90\x01\n" +
+	"\x12ExecCommandRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x18\n" +
+	"\acommand\x18\x02 \x01(\tR\acommand\x12\x18\n" +
+	"\aworkdir\x18\x03 \x01(\tR\aworkdir\x12'\n" +
+	"\x0ftimeout_seconds\x18\x04 \x01(\x05R\x0etimeoutSeconds\"\x80\x01\n" +
+	"\x13ExecCommandResponse\x12\x1b\n" +
+	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
+	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
+	"\x06stderr\x18\x03 \x01(\tR\x06stderr\x12\x1c\n" +
+	"\ttruncated\x18\x04 \x01(\bR\ttruncated2\xaf\x05\n" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12X\n" +
@@ -1009,7 +1382,9 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\aUpgrade\x12\x1b.duq.node.v1.UpgradeRequest\x1a\x1c.duq.node.v1.UpgradeResponse\x12B\n" +
 	"\bReadFile\x12\x1c.duq.node.v1.ReadFileRequest\x1a\x16.duq.node.v1.FileChunk0\x01\x12L\n" +
 	"\tWriteFile\x12\x1d.duq.node.v1.WriteFileRequest\x1a\x1e.duq.node.v1.WriteFileResponse(\x01\x12P\n" +
-	"\vStatPartial\x12\x1f.duq.node.v1.StatPartialRequest\x1a .duq.node.v1.StatPartialResponse2e\n" +
+	"\vStatPartial\x12\x1f.duq.node.v1.StatPartialRequest\x1a .duq.node.v1.StatPartialResponse\x12D\n" +
+	"\aListDir\x12\x1b.duq.node.v1.ListDirRequest\x1a\x1c.duq.node.v1.ListDirResponse\x12P\n" +
+	"\vExecCommand\x12\x1f.duq.node.v1.ExecCommandRequest\x1a .duq.node.v1.ExecCommandResponse2e\n" +
 	"\x11NodeUpdateService\x12P\n" +
 	"\x0eDownloadBinary\x12\".duq.node.v1.DownloadBinaryRequest\x1a\x18.duq.node.v1.BinaryChunk0\x012P\n" +
 	"\x10NodeVoiceService\x12<\n" +
@@ -1027,7 +1402,7 @@ func file_duq_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_duq_node_v1_node_proto_rawDescData
 }
 
-var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_duq_node_v1_node_proto_goTypes = []any{
 	(*DownloadBinaryRequest)(nil), // 0: duq.node.v1.DownloadBinaryRequest
 	(*BinaryChunk)(nil),           // 1: duq.node.v1.BinaryChunk
@@ -1045,33 +1420,43 @@ var file_duq_node_v1_node_proto_goTypes = []any{
 	(*WriteFileResponse)(nil),     // 13: duq.node.v1.WriteFileResponse
 	(*StatPartialRequest)(nil),    // 14: duq.node.v1.StatPartialRequest
 	(*StatPartialResponse)(nil),   // 15: duq.node.v1.StatPartialResponse
-	(*v1.AudioUp)(nil),            // 16: duq.voice.v1.AudioUp
-	(*v1.AudioDown)(nil),          // 17: duq.voice.v1.AudioDown
+	(*DirEntry)(nil),              // 16: duq.node.v1.DirEntry
+	(*ListDirRequest)(nil),        // 17: duq.node.v1.ListDirRequest
+	(*ListDirResponse)(nil),       // 18: duq.node.v1.ListDirResponse
+	(*ExecCommandRequest)(nil),    // 19: duq.node.v1.ExecCommandRequest
+	(*ExecCommandResponse)(nil),   // 20: duq.node.v1.ExecCommandResponse
+	(*v1.AudioUp)(nil),            // 21: duq.voice.v1.AudioUp
+	(*v1.AudioDown)(nil),          // 22: duq.voice.v1.AudioDown
 }
 var file_duq_node_v1_node_proto_depIdxs = []int32{
-	4,  // 0: duq.node.v1.NodeService.Accepted:input_type -> duq.node.v1.AcceptedRequest
-	6,  // 1: duq.node.v1.NodeService.Info:input_type -> duq.node.v1.InfoRequest
-	8,  // 2: duq.node.v1.NodeService.SwitchEngine:input_type -> duq.node.v1.SwitchEngineRequest
-	2,  // 3: duq.node.v1.NodeService.Upgrade:input_type -> duq.node.v1.UpgradeRequest
-	10, // 4: duq.node.v1.NodeService.ReadFile:input_type -> duq.node.v1.ReadFileRequest
-	12, // 5: duq.node.v1.NodeService.WriteFile:input_type -> duq.node.v1.WriteFileRequest
-	14, // 6: duq.node.v1.NodeService.StatPartial:input_type -> duq.node.v1.StatPartialRequest
-	0,  // 7: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
-	16, // 8: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	5,  // 9: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
-	7,  // 10: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
-	9,  // 11: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
-	3,  // 12: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
-	11, // 13: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
-	13, // 14: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
-	15, // 15: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
-	1,  // 16: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
-	17, // 17: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	9,  // [9:18] is the sub-list for method output_type
-	0,  // [0:9] is the sub-list for method input_type
-	0,  // [0:0] is the sub-list for extension type_name
-	0,  // [0:0] is the sub-list for extension extendee
-	0,  // [0:0] is the sub-list for field type_name
+	16, // 0: duq.node.v1.ListDirResponse.entries:type_name -> duq.node.v1.DirEntry
+	4,  // 1: duq.node.v1.NodeService.Accepted:input_type -> duq.node.v1.AcceptedRequest
+	6,  // 2: duq.node.v1.NodeService.Info:input_type -> duq.node.v1.InfoRequest
+	8,  // 3: duq.node.v1.NodeService.SwitchEngine:input_type -> duq.node.v1.SwitchEngineRequest
+	2,  // 4: duq.node.v1.NodeService.Upgrade:input_type -> duq.node.v1.UpgradeRequest
+	10, // 5: duq.node.v1.NodeService.ReadFile:input_type -> duq.node.v1.ReadFileRequest
+	12, // 6: duq.node.v1.NodeService.WriteFile:input_type -> duq.node.v1.WriteFileRequest
+	14, // 7: duq.node.v1.NodeService.StatPartial:input_type -> duq.node.v1.StatPartialRequest
+	17, // 8: duq.node.v1.NodeService.ListDir:input_type -> duq.node.v1.ListDirRequest
+	19, // 9: duq.node.v1.NodeService.ExecCommand:input_type -> duq.node.v1.ExecCommandRequest
+	0,  // 10: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
+	21, // 11: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	5,  // 12: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
+	7,  // 13: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
+	9,  // 14: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
+	3,  // 15: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
+	11, // 16: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
+	13, // 17: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
+	15, // 18: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
+	18, // 19: duq.node.v1.NodeService.ListDir:output_type -> duq.node.v1.ListDirResponse
+	20, // 20: duq.node.v1.NodeService.ExecCommand:output_type -> duq.node.v1.ExecCommandResponse
+	1,  // 21: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
+	22, // 22: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	12, // [12:23] is the sub-list for method output_type
+	1,  // [1:12] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_duq_node_v1_node_proto_init() }
@@ -1085,7 +1470,7 @@ func file_duq_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_node_v1_node_proto_rawDesc), len(file_duq_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

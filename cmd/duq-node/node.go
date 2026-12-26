@@ -116,7 +116,7 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 		Log:               slog.New(slog.NewJSONHandler(p.out, nil)),
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
-		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{},
+		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{}, Actions: hostActionRunner{},
 	}, cfg.Key)
 }
 
@@ -132,4 +132,37 @@ func (hostFileStore) StatPartial(path string) (int64, bool, error) {
 
 func (hostFileStore) OpenWrite(path string, mode uint32, overwrite bool, offset int64) (node.AtomicWriter, error) {
 	return host.LocalFiles{}.OpenWrite(path, mode, overwrite, offset)
+}
+
+type hostActionRunner struct{}
+
+func (hostActionRunner) ListDir(_ context.Context, path string, recursive bool, maxEntries int32) (nodes.ListDirResult, error) {
+	res, err := host.LocalActions{}.ListDir(path, recursive, maxEntries)
+	if err != nil {
+		return nodes.ListDirResult{}, err
+	}
+	entries := make([]nodes.DirEntry, 0, len(res.Entries))
+	for _, e := range res.Entries {
+		entries = append(entries, nodes.DirEntry{
+			Path:        e.Path,
+			Name:        e.Name,
+			IsDir:       e.IsDir,
+			Size:        e.Size,
+			ModTimeUnix: e.ModTimeUnix,
+		})
+	}
+	return nodes.ListDirResult{RootPath: res.RootPath, Entries: entries, Truncated: res.Truncated}, nil
+}
+
+func (hostActionRunner) ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (nodes.ExecResult, error) {
+	res, err := host.LocalActions{}.ExecCommand(ctx, command, workdir, timeoutSeconds)
+	if err != nil {
+		return nodes.ExecResult{}, err
+	}
+	return nodes.ExecResult{
+		ExitCode:  res.ExitCode,
+		Stdout:    res.Stdout,
+		Stderr:    res.Stderr,
+		Truncated: res.Truncated,
+	}, nil
 }

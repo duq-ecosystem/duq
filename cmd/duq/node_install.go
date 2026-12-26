@@ -22,13 +22,14 @@ import (
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 )
 
-func (p program) newNodesManager(cfg setup, db database, l nodes.Control, files nodes.FileTransfer, connected func() map[string]bool) *nodesmanager.Manager {
+func (p program) newNodesManager(cfg setup, db database, l nodes.Control, files nodes.FileTransfer, actions nodes.DeviceActions, connected func() map[string]bool) *nodesmanager.Manager {
 	return nodesmanager.New(nodesmanager.Dependencies{
 		Store:     db.nodes,
 		Invites:   db.invites,
 		Keys:      db.secrets,
 		Control:   l,
 		Files:     files,
+		Actions:   actions,
 		Connected: connected,
 		TLSPin: func(ctx context.Context) (string, error) {
 			_, pin, err := tunneltls.EnsureCert(ctx, db.secrets)

@@ -185,6 +185,36 @@ type FileTransfer interface {
 	Transfer(ctx context.Context, src Name, srcPath string, dst Name, dstPath string, overwrite bool, requestID string) (TransferResult, error)
 }
 
+// DirEntry describes one file or directory returned by a node directory listing.
+type DirEntry struct {
+	Path        string
+	Name        string
+	IsDir       bool
+	Size        int64
+	ModTimeUnix int64
+}
+
+// ListDirResult reports the resolved root directory and bounded entries returned by a node.
+type ListDirResult struct {
+	RootPath  string
+	Entries   []DirEntry
+	Truncated bool
+}
+
+// ExecResult reports the exit code and bounded stdout/stderr of a command executed on a node.
+type ExecResult struct {
+	ExitCode  int32
+	Stdout    string
+	Stderr    string
+	Truncated bool
+}
+
+// DeviceActions performs direct directory inspection and shell command execution on connected nodes.
+type DeviceActions interface {
+	ListDir(ctx context.Context, name Name, path string, recursive bool, maxEntries int32, requestID string) (ListDirResult, error)
+	ExecCommand(ctx context.Context, name Name, command, workdir string, timeoutSeconds int32, requestID string) (ExecResult, error)
+}
+
 // Status describes a paired or currently connected node for management APIs and tools.
 type Status struct {
 	ID          string

@@ -26,6 +26,10 @@ service NodeService {
   rpc WriteFile(stream WriteFileRequest) returns (WriteFileResponse);
   // StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
   rpc StatPartial(StatPartialRequest) returns (StatPartialResponse);
+  // ListDir lists entries in a directory on the node (the user's home directory when path is empty).
+  rpc ListDir(ListDirRequest) returns (ListDirResponse);
+  // ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
+  rpc ExecCommand(ExecCommandRequest) returns (ExecCommandResponse);
 }
 
 // NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
@@ -139,4 +143,44 @@ message StatPartialRequest {
 message StatPartialResponse {
   int64 bytes_written = 1;
   bool exists = 2;
+}
+
+// DirEntry describes one file or directory returned by ListDir.
+message DirEntry {
+  string path = 1;
+  string name = 2;
+  bool is_dir = 3;
+  int64 size = 4;
+  int64 mod_time_unix = 5;
+}
+
+// ListDirRequest asks a node to list entries in path (or the node user's home directory when empty).
+message ListDirRequest {
+  string request_id = 1;
+  string path = 2;
+  bool recursive = 3;
+  int32 max_entries = 4;
+}
+
+// ListDirResponse reports the resolved directory path and its entries, setting truncated when capped by max_entries.
+message ListDirResponse {
+  string root_path = 1;
+  repeated DirEntry entries = 2;
+  bool truncated = 3;
+}
+
+// ExecCommandRequest asks a node to run command via the platform shell (sh -c on Unix, PowerShell on Windows).
+message ExecCommandRequest {
+  string request_id = 1;
+  string command = 2;
+  string workdir = 3;
+  int32 timeout_seconds = 4;
+}
+
+// ExecCommandResponse reports the exit status and bounded stdout/stderr of an executed command.
+message ExecCommandResponse {
+  int32 exit_code = 1;
+  string stdout = 2;
+  string stderr = 3;
+  bool truncated = 4;
 }
