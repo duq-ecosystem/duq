@@ -36,7 +36,7 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 			c.clearCompaction(ctx, chatID)
 		}
 	}
-	text := richDraftFor(id, d)
+	text := richDraft(d)
 	if err == nil && d.Compacting && c.compacting.same(chatID, id, text) {
 		return
 	}
@@ -192,16 +192,16 @@ func (c *Channel) deleteCompactionMessage(ctx context.Context, chatID int64, mes
 	}
 }
 
-// The tags of Telegram's thinking element and the bound of a single-line compacting heading.
+// The tags of Telegram's thinking element and the bound of a compacting heading.
 const (
 	thinkingOpen           = "<tg-thinking>"
 	thinkingClose          = "</tg-thinking>"
-	compactionHeadingRunes = 30
+	compactionHeadingRunes = 36
 )
 
-func richDraftFor(draftID int64, d channel.Draft) string {
+func richDraft(d channel.Draft) string {
 	if d.Compacting {
-		return compactionRichDraft(draftID, d.Thinking)
+		return compactionRichDraft(d.Thinking)
 	}
 	answer := cutMarkdown(hardBreaks(asWritten(d.Text)))[0]
 	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
@@ -219,27 +219,12 @@ func richDraftFor(draftID int64, d channel.Draft) string {
 	return element + "\n\n" + answer
 }
 
-func compactionRichDraft(draftID int64, summary string) string {
-	quip := compactionQuip(draftID)
-	heading := latestCompactionHeading(summary)
-	if heading == "" {
-		return thinkingOpen + quip + "…" + thinkingClose
+func compactionRichDraft(summary string) string {
+	line := latestCompactionHeading(summary)
+	if line == "" {
+		line = "Читаю историю…"
 	}
-	return thinkingOpen + quip + " · " + heading + thinkingClose
-}
-
-func compactionQuip(draftID int64) string {
-	quips := [...]string{
-		"Перебираю пёрышки памяти",
-		"Навожу порядок под кепкой",
-		"Укладываю главное в гнездо",
-		"Сортирую хлебные крошки",
-	}
-	idx := int(draftID % int64(len(quips)))
-	if idx < 0 {
-		idx += len(quips)
-	}
-	return quips[idx]
+	return thinkingOpen + "Compacting context" + thinkingClose + "\n\n" + channel.Plain(line)
 }
 
 func latestCompactionHeading(summary string) string {
@@ -250,7 +235,7 @@ func latestCompactionHeading(summary string) string {
 			continue
 		}
 		if cleaned := cleanCompactionHeading(raw); cleaned != "" {
-			latest = html.EscapeString(truncateWords(cleaned, compactionHeadingRunes))
+			latest = truncateWords(cleaned, compactionHeadingRunes)
 		}
 	}
 	return latest
