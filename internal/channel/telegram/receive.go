@@ -55,7 +55,7 @@ func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) 
 
 // private reports whether m is a message of a user in a private chat.
 func private(m *telego.Message) bool {
-	return m != nil && m.From != nil && m.Chat.Type == telego.ChatTypePrivate
+	return m != nil && m.From != nil && !m.From.IsBot && m.PinnedMessage == nil && m.Chat.Type == telego.ChatTypePrivate
 }
 
 // Receive receives updates by long polling until ctx ends, when it returns the error of ctx, and hands every private
