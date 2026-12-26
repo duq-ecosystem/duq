@@ -551,11 +551,7 @@ recording holds SHALL answer the adapter with the recording and with no stream w
   called once with the recorded arguments, and each prompt holds the last message alone
 
 ### Requirement: The Antigravity engine sends the messages of a running step as later prompts
-The adapter SHALL send each message of `Request.Joining` as one more `session/prompt`, one at a time, once the model works.
-The answer of a replaced prompt SHALL end nothing, whatever its stop reason
-or usage; that of the last prompt SHALL end the step. A later prompt that fails while the one before it is open was not
-read: it SHALL NOT be counted, and no more SHALL be sent in the step. A runtime of a version before 1.5.31, or of none
-it names, SHALL be sent none.
+The adapter SHALL send each message of `Request.Joining` as one more `session/prompt`, one at a time, once the runtime works on the open prompt. The answer of a replaced prompt SHALL end nothing, whatever its stop reason or usage; that of the last prompt SHALL end the step. A later prompt that fails without replacing the open prompt SHALL NOT be counted, and no more SHALL be sent in the step. A runtime before 1.5.31, or naming no version, SHALL be sent none.
 
 #### Scenario: Pipeline: A runtime that takes no later prompt is sent none
 - **GIVEN** a runtime that names the version `1.5.30`
@@ -578,6 +574,11 @@ it names, SHALL be sent none.
 - **GIVEN** the recording `joined-refused`, in which a prompt sent while a permission request is open fails with -32603
 - **WHEN** a step runs on it and is given the message
 - **THEN** the step is answered by the first prompt, and `Joined` is 0
+
+#### Scenario: Pipeline: A later prompt refused after the open prompt answered leaves the step to the open one
+- **GIVEN** a running prompt that completes its turn and returns its answer before a sent later prompt's refusal error arrives
+- **WHEN** the step finishes with another message still waiting in `Request.Joining`
+- **THEN** the step returns the completed open prompt's answer and usage with `Joined` equal to 0, and sends no third prompt
 
 ### Requirement: EngineService carries the target model level
 

@@ -633,6 +633,12 @@ and SHALL stop its runtime for no failure of its own.
 - **WHEN** the caller's context ends before the timeout
 - **THEN** the step ends with the context's error, and what it left running is stopped
 
+#### Scenario: Pipeline: A step that answers after its context ended still stops and fails
+
+- **GIVEN** a step whose function returns no error after its bounded context has already ended
+- **WHEN** `step.Timed` finishes
+- **THEN** it returns the ended context's error joined with the error of `stop`, and calls `stop`
+
 #### Scenario: Pipeline: A step that fails within its time stops what it left running
 
 - **GIVEN** a step that returns the error `E` before its timeout, and a stop that returns the error `S`
