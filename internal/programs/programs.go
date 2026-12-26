@@ -44,6 +44,7 @@ const (
 	RemoveFlag    = "remove"
 	KeyFlag       = "key"
 	WindowsFlag   = "windows"
+	AndroidFlag   = "android"
 	SuperviseFlag = "supervise"
 	JSONFlag      = "json"
 )

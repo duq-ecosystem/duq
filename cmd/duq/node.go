@@ -27,10 +27,11 @@ func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	tlsPin := flags.Bool(programs.TLSPinFlag, false, "print the SHA-256 SPKI pin of DUQ_NODES_PORT")
 	invite := flags.Bool(programs.InviteFlag, false, "create a 15-minute one-command install invite")
 	windows := flags.Bool(programs.WindowsFlag, false, "print the Windows PowerShell install command for --invite")
+	android := flags.Bool(programs.AndroidFlag, false, "print the Android pairing page URL for --invite")
 	remove := flags.Bool(programs.RemoveFlag, false, "revoke and remove the paired node named by --name")
 	return func(ctx context.Context) error {
 		if *invite {
-			return p.inviteNode(ctx, *name, *title, *windows)
+			return p.inviteNode(ctx, *name, *title, *windows, *android)
 		}
 		if *remove {
 			return p.removeNode(ctx, *name)
@@ -39,7 +40,7 @@ func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	}
 }
 
-func (p program) inviteNode(ctx context.Context, name, title string, windows bool) error {
+func (p program) inviteNode(ctx context.Context, name, title string, windows, android bool) error {
 	var envCfg nodeInviteEnv
 	if err := environment.Parse(p.env, &envCfg); err != nil {
 		return err
@@ -65,6 +66,8 @@ func (p program) inviteNode(ctx context.Context, name, title string, windows boo
 		cmd := offer.InstallCommand
 		if windows {
 			cmd = offer.WindowsInstallCommand
+		} else if android {
+			cmd = offer.AndroidInstallURL
 		}
 		_, err = fmt.Fprintln(p.out, cmd)
 		return err

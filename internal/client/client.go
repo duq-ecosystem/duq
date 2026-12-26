@@ -66,6 +66,8 @@ type NodeInvite struct {
 	Description           string
 	InstallCommand        string
 	WindowsInstallCommand string
+	AndroidInstallURL     string
+	AndroidPairURL        string
 	ExpiresAt             string
 }
 
@@ -337,6 +339,8 @@ func (s *service) CreateNodeInvite(ctx context.Context, req *connect.Request[cli
 		Description:           inv.Description,
 		InstallCommand:        inv.InstallCommand,
 		WindowsInstallCommand: inv.WindowsInstallCommand,
+		AndroidInstallUrl:     inv.AndroidInstallURL,
+		AndroidPairUrl:        inv.AndroidPairURL,
 		ExpiresAt:             inv.ExpiresAt,
 	}), nil
 }

@@ -542,9 +542,9 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 		t.Fatalf("nodes_list = %q, want ID and description", res.Content)
 	}
 
-	// nodes_invite accepts description and outputs id= and Windows PowerShell command.
+	// nodes_invite accepts description and outputs id=, Windows PowerShell command, and Android link.
 	invRes, err := toolList[1].Call(t.Context(), json.RawMessage(`{"title":"Тест","description":"Описание для Дака"}`))
-	if err != nil || invRes.IsError || !strings.Contains(invRes.Content, "id=") || !strings.Contains(invRes.Content, "windows (PowerShell): irm ") {
+	if err != nil || invRes.IsError || !strings.Contains(invRes.Content, "id=") || !strings.Contains(invRes.Content, "windows (PowerShell): irm ") || !strings.Contains(invRes.Content, "android: https://") {
 		t.Fatalf("nodes_invite = (%+v, %v)", invRes, err)
 	}
 
@@ -569,6 +569,43 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 	}
 	if _, ok, err := mgr.WindowsScript(t.Context(), "missing-tok"); err != nil || ok {
 		t.Fatalf("WindowsScript(missing) = (%v, %v), want (false, nil)", ok, err)
+	}
+
+	// AndroidPage renders onboarding HTML without consuming the invite, and android-* nodes are not marked Upgradable.
+	if !strings.HasPrefix(winOffer.AndroidInstallURL, "https://") || !strings.HasSuffix(winOffer.AndroidInstallURL, "/android") {
+		t.Fatalf("AndroidInstallURL = %q", winOffer.AndroidInstallURL)
+	}
+	if !strings.HasPrefix(winOffer.AndroidPairURL, "duq://pair?") {
+		t.Fatalf("AndroidPairURL = %q", winOffer.AndroidPairURL)
+	}
+	androidHTML, ok, err := mgr.AndroidPage(t.Context(), winTok)
+	if err != nil || !ok {
+		t.Fatalf("AndroidPage() = (%v, %v)", ok, err)
+	}
+	for _, want := range []string{nodes.AndroidApkURL, "duq://pair?origin="} {
+		if !strings.Contains(androidHTML, want) {
+			t.Fatalf("AndroidPage missing %q", want)
+		}
+	}
+	if _, ok, err := mgr.AndroidPage(t.Context(), "missing-tok"); err != nil || ok {
+		t.Fatalf("AndroidPage(missing) = (%v, %v), want (false, nil)", ok, err)
+	}
+	phoneName, err := nodes.ParseName("phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Upsert(t.Context(), nodes.Record{Name: phoneName, Version: "android-rev1"}); err != nil {
+		t.Fatal(err)
+	}
+	mgrLive := manager.New(manager.Dependencies{Store: db, Invites: db, Keys: keys, Revision: "rev2", Connected: func() map[string]bool { return map[string]bool{"phone": true} }})
+	listed, err := mgrLive.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range listed {
+		if item.Name == "phone" && item.Upgradable {
+			t.Fatalf("android node should not be marked Upgradable: %+v", item)
+		}
 	}
 
 	// nodes_rename accepts UUID and description.

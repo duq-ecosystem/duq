@@ -155,7 +155,7 @@ func isPermanentUpgradeError(err error) bool {
 }
 
 func (l *Link) maybeAutoUpgrade(ch grpctunnel.TunnelChannel, name nodes.Name, nodeVersion string) {
-	if !l.autoUpgrade || !l.hasBinarySource() || l.revision == "" || nodeVersion == "" {
+	if !l.autoUpgrade || !l.hasBinarySource() || l.revision == "" || nodeVersion == "" || strings.HasPrefix(nodeVersion, nodes.AndroidRevisionPrefix) {
 		return
 	}
 	target := name.String()

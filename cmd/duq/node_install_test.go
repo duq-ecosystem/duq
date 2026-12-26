@@ -340,6 +340,27 @@ func TestWindowsAndMultiTargetNodeInstallHandler(t *testing.T) {
 		t.Fatalf("GET plan9 binary = %d, want 404", res.Code)
 	}
 
+	// Pipeline: Android invite page does not consume token and android-prefixed nodes skip binary auto-upgrade
+	for range 2 {
+		res := req(http.MethodGet, "/node-install/"+tok+"/android")
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "duq-node.apk") || !strings.Contains(res.Body.String(), "duq://pair?origin=") {
+			t.Fatalf("GET android page = %d %q", res.Code, res.Body.String())
+		}
+	}
+	if res := req(http.MethodPost, "/node-install/"+tok+"/android"); res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST android page = %d, want 405", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/bad/android"); res.Code != http.StatusNotFound {
+		t.Fatalf("GET bad android page = %d, want 404", res.Code)
+	}
+	inv, err := (nodeActionsAdapter{mgr: mgr}).Invite(t.Context(), "", "Phone", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.WindowsInstallCommand == "" || inv.AndroidInstallURL == "" || inv.AndroidPairURL == "" {
+		t.Fatalf("nodeActionsAdapter.Invite missing fields: %+v", inv)
+	}
+
 	// Cover outside target binary helpers.
 	if _, _, err := (outside{}).readNodeTargetBinary("", ""); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("empty outside.readNodeTargetBinary = %v, want ErrNotExist", err)

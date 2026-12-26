@@ -127,8 +127,8 @@ func (m *Manager) inviteTool(schema json.RawMessage) tools.Tool {
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
-			return tools.Result{Content: fmt.Sprintf("node=%s id=%s title=%q expires=%s\nlinux: %s\nwindows (PowerShell): %s",
-				offer.Name, offer.ID, offer.Title, offer.ExpiresAt.Format("15:04 UTC"), offer.InstallCommand, offer.WindowsInstallCommand)}, nil
+			return tools.Result{Content: fmt.Sprintf("node=%s id=%s title=%q expires=%s\nlinux: %s\nwindows (PowerShell): %s\nandroid: %s",
+				offer.Name, offer.ID, offer.Title, offer.ExpiresAt.Format("15:04 UTC"), offer.InstallCommand, offer.WindowsInstallCommand, offer.AndroidInstallURL)}, nil
 		},
 	}
 }

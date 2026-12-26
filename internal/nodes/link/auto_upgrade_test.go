@@ -306,6 +306,7 @@ func TestAutoUpgradePermanentErrorsAndEdgeGuards(t *testing.T) {
 		{opts: []Option{WithAutoUpgrade()}, version: "rev-1"},
 		{opts: []Option{WithAutoUpgrade(), targetBinOpt("")}, version: "rev-1"},
 		{opts: []Option{WithAutoUpgrade(), targetBinOpt("rev-2")}, version: ""},
+		{opts: []Option{WithAutoUpgrade(), targetBinOpt("rev-2")}, version: "android-rev-1"},
 	} {
 		lSkip, stubSkip := newAutoUpgradeCore(t, tc.opts...)
 		nSkip := &autoUpgradeNode{

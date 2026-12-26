@@ -73,12 +73,15 @@ func (a nodeActionsAdapter) Invite(ctx context.Context, name, title, description
 		return client.NodeInvite{}, err
 	}
 	return client.NodeInvite{
-		ID:             offer.ID,
-		Name:           offer.Name,
-		Title:          offer.Title,
-		Description:    offer.Description,
-		InstallCommand: offer.InstallCommand,
-		ExpiresAt:      offer.ExpiresAt.UTC().Format(time.RFC3339),
+		ID:                    offer.ID,
+		Name:                  offer.Name,
+		Title:                 offer.Title,
+		Description:           offer.Description,
+		InstallCommand:        offer.InstallCommand,
+		WindowsInstallCommand: offer.WindowsInstallCommand,
+		AndroidInstallURL:     offer.AndroidInstallURL,
+		AndroidPairURL:        offer.AndroidPairURL,
+		ExpiresAt:             offer.ExpiresAt.UTC().Format(time.RFC3339),
 	}, nil
 }
 
@@ -190,6 +193,8 @@ func nodeTargetInstallHandler(mgr *nodesmanager.Manager, readBinary func(goos, g
 		switch sub {
 		case "install.ps1":
 			serveWindowsInviteScript(w, r, mgr, token)
+		case "android":
+			serveAndroidInvitePage(w, r, mgr, token)
 		case "duq-node":
 			serveNodeBinary(w, r, mgr, token, readBinary)
 		case "voice-assets.tar.gz":
@@ -232,6 +237,24 @@ func serveWindowsInviteScript(w http.ResponseWriter, r *http.Request, mgr *nodes
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, script) //nolint:errcheck,gosec // G705: plain-text PowerShell script response.
+}
+
+func serveAndroidInvitePage(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.Manager, token string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	page, ok, err := mgr.AndroidPage(r.Context(), token)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, page) //nolint:errcheck,gosec // G705: HTML values are escaped with html.EscapeString in AndroidPage.
 }
 
 func serveNodeBinary(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.Manager, token string, readBinary func(goos, goarch string) ([]byte, error)) {

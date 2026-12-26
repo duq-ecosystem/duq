@@ -1568,6 +1568,8 @@ type CreateNodeInviteResponse struct {
 	Id                    string                 `protobuf:"bytes,5,opt,name=id,proto3" json:"id,omitempty"`
 	Description           string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	WindowsInstallCommand string                 `protobuf:"bytes,7,opt,name=windows_install_command,json=windowsInstallCommand,proto3" json:"windows_install_command,omitempty"`
+	AndroidInstallUrl     string                 `protobuf:"bytes,8,opt,name=android_install_url,json=androidInstallUrl,proto3" json:"android_install_url,omitempty"`
+	AndroidPairUrl        string                 `protobuf:"bytes,9,opt,name=android_pair_url,json=androidPairUrl,proto3" json:"android_pair_url,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1647,6 +1649,20 @@ func (x *CreateNodeInviteResponse) GetDescription() string {
 func (x *CreateNodeInviteResponse) GetWindowsInstallCommand() string {
 	if x != nil {
 		return x.WindowsInstallCommand
+	}
+	return ""
+}
+
+func (x *CreateNodeInviteResponse) GetAndroidInstallUrl() string {
+	if x != nil {
+		return x.AndroidInstallUrl
+	}
+	return ""
+}
+
+func (x *CreateNodeInviteResponse) GetAndroidPairUrl() string {
+	if x != nil {
+		return x.AndroidPairUrl
 	}
 	return ""
 }
@@ -2379,7 +2395,7 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x17CreateNodeInviteRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xf6\x01\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd0\x02\n" +
 	"\x18CreateNodeInviteResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12'\n" +
@@ -2388,7 +2404,9 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"expires_at\x18\x04 \x01(\tR\texpiresAt\x12\x0e\n" +
 	"\x02id\x18\x05 \x01(\tR\x02id\x12 \n" +
 	"\vdescription\x18\x06 \x01(\tR\vdescription\x126\n" +
-	"\x17windows_install_command\x18\a \x01(\tR\x15windowsInstallCommand\"t\n" +
+	"\x17windows_install_command\x18\a \x01(\tR\x15windowsInstallCommand\x12.\n" +
+	"\x13android_install_url\x18\b \x01(\tR\x11androidInstallUrl\x12(\n" +
+	"\x10android_pair_url\x18\t \x01(\tR\x0eandroidPairUrl\"t\n" +
 	"\x11RenameNodeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12%\n" +

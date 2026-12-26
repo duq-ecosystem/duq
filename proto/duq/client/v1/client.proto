@@ -178,6 +178,8 @@ message CreateNodeInviteResponse {
   string id = 5;
   string description = 6;
   string windows_install_command = 7;
+  string android_install_url = 8;
+  string android_pair_url = 9;
 }
 
 message RenameNodeRequest {
