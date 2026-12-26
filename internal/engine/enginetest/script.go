@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -97,7 +98,8 @@ func joining(ctx context.Context, messages <-chan dialog.Message, texts []string
 	return nil
 }
 
-// run runs the tool calls of the model call n that provider, which may be nil, offers, and returns their parts.
+// run runs the tool calls of the model call n that provider, which may be nil, offers, concurrently, and returns their
+// parts in call order.
 func run(ctx context.Context, provider tools.Provider, n int, calls []ToolCall) ([]dialog.Part, error) {
 	var list []tools.Tool
 	if provider != nil {
@@ -106,16 +108,37 @@ func run(ctx context.Context, provider tools.Provider, n int, calls []ToolCall) 
 			return nil, err
 		}
 	}
-	var parts []dialog.Part
+	type outcome struct {
+		parts []dialog.Part
+		err   error
+	}
+	outcomes := make([]outcome, len(calls))
+	callCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
 	for i, tc := range calls {
 		if !slices.ContainsFunc(list, func(t tools.Tool) bool { return t.Name == tc.Name }) {
 			continue
 		}
-		res, err := provider.Call(ctx, tc.Name, tc.Arguments)
-		if err != nil {
-			return nil, err
+		wg.Add(1)
+		go func(i int, tc ToolCall) {
+			defer wg.Done()
+			res, err := provider.Call(tools.WithCallIndex(callCtx, i), tc.Name, tc.Arguments)
+			if err != nil {
+				outcomes[i].err = err
+				cancel()
+				return
+			}
+			outcomes[i].parts = dialog.ToolCalled(fmt.Sprintf("call-%d-%d", n, i), tc.Name, tc.Arguments, res.Content, res.IsError)
+		}(i, tc)
+	}
+	wg.Wait()
+	parts := make([]dialog.Part, 0, 2*len(outcomes))
+	for _, o := range outcomes {
+		if o.err != nil {
+			return nil, o.err
 		}
-		parts = append(parts, dialog.ToolCalled(fmt.Sprintf("call-%d-%d", n, i), tc.Name, tc.Arguments, res.Content, res.IsError)...)
+		parts = append(parts, o.parts...)
 	}
 	return parts, nil
 }

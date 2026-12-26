@@ -30,20 +30,19 @@ var errNoActiveStep = errors.New("no active step")
 // close.
 type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
-// step is one step: its provider, what stops it, the turn the one call that runs holds, the tool parts its calls
-// recorded, the parts of its results that are longer than the runtime gives the model whole, and the errors the provider
-// returned for its calls.
+// step is one step: its provider, what stops it, the tool-part slots reserved in arrival order, the parts of its
+// results that are longer than the runtime gives the model whole, and the errors the provider returned for its calls.
 type step struct {
 	provider tools.Provider
 	stop     func()
-	turn     chan struct{}
-	parts    []dialog.Part
+	calls    [][]dialog.Part
+	longMu   sync.Mutex
 	long     [][]string
 	failed   error
 }
 
-// Bridge serves the tools of a step over MCP, gives the provider the calls a runtime makes one after the other, as
-// engine.Request.Tools is promised them, and records every tool call and response in order.
+// Bridge serves the tools of a step over MCP, runs the calls a runtime makes concurrently through the provider, and
+// records every tool call and response in arrival order.
 type Bridge struct {
 	// authorization is the value of the Authorization header a runtime presents: the bearer token.
 	authorization string
@@ -138,7 +137,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()
 	b.mu.Lock()
 	removed := b.registered
 	b.registered = names
-	b.step = &step{provider: provider, stop: stop, turn: make(chan struct{}, 1)}
+	b.step = &step{provider: provider, stop: stop}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
 	for _, t := range listed {
@@ -169,8 +168,8 @@ func (b *Bridge) served(ctx context.Context) (string, error) {
 	return url, nil
 }
 
-// Taken ends the step: it returns the tool parts the step's calls recorded and the failure of the step, the errors
-// the provider returned for its calls, and refuses every later call until the next offer.
+// Taken ends the step: it returns the tool parts the step's calls recorded in arrival order and the failure of the
+// step, the errors the provider returned for its calls, and refuses every later call until the next offer.
 func (b *Bridge) Taken() ([]dialog.Part, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -179,7 +178,11 @@ func (b *Bridge) Taken() ([]dialog.Part, error) {
 	if st == nil {
 		return nil, nil
 	}
-	return st.parts, st.failed
+	var parts []dialog.Part
+	for _, call := range st.calls {
+		parts = append(parts, call...)
+	}
+	return parts, st.failed
 }
 
 // Close ends the step and stops the listener, if it has started, returning what ended it other than Close.
@@ -195,23 +198,24 @@ func (b *Bridge) Close() error {
 	return closeServer()
 }
 
-// call returns the handler of the tool name: it runs the tool through the provider of the step, after every call of
-// the step made before it has returned, and records the call and its response. A call waits for its turn and runs
-// holding nothing else, so that the next offer and the end of the step never wait for a tool. What is recorded is what
-// the runtime is given: a part of a result that is given in parts. An error of the provider fails the step and is the
-// error of the call; when the step has ended before it, nothing is left to fail, and the error is logged.
+// call returns the handler of the tool name: it reserves a slot in arrival order, runs the tool concurrently through
+// the provider of the step without holding the bridge lock, and records the call and its response in its slot. What is
+// recorded is what the runtime is given: a part of a result that is given in parts. An error of the provider fails the
+// step and is the error of the call; when the step has ended before it, nothing is left to fail, and the error is
+// logged.
 func (b *Bridge) call(name string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		b.mu.Lock()
 		st := b.step
-		b.mu.Unlock()
 		if st == nil {
+			b.mu.Unlock()
 			return nil, errNoActiveStep
 		}
-		st.turn <- struct{}{}
-		defer func() { <-st.turn }()
+		slot := len(st.calls)
+		st.calls = append(st.calls, nil)
+		b.mu.Unlock()
 		args := tools.Arguments(string(req.Params.Arguments))
-		res, err := st.call(ctx, name, args, b.resultBytes)
+		res, err := st.call(tools.WithCallIndex(ctx, slot), name, args, b.resultBytes)
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		switch {
@@ -223,8 +227,10 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 			st.stop()
 			return nil, err
 		}
-		// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.
-		st.parts = append(st.parts, dialog.ToolCalled(rand.Text(), name, args, res.Content, res.IsError)...)
+		if b.step == st {
+			// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.
+			st.calls[slot] = dialog.ToolCalled(rand.Text(), name, args, res.Content, res.IsError)
+		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res.Content}}, IsError: res.IsError}, nil
 	}
 }

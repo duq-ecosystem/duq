@@ -973,3 +973,56 @@ func TestPipelineUnknownLevelFailsWithInvalidArgument(t *testing.T) {
 		t.Fatalf("Step error = %v (code %v); want InvalidArgument naming %q", err, status.Code(err), "unknown")
 	}
 }
+
+func TestConcurrentToolCallsCompleteOutOfOrderAndPropagateCallIndex(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		slowEntered := make(chan struct{})
+		fastFinished := make(chan struct{})
+		provider := toolstest.New()
+		provider.Add(tools.Tool{Name: "slow"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			if idx, ok := tools.CallIndex(ctx); !ok || idx != 0 {
+				return tools.Result{}, fmt.Errorf("slow CallIndex = %d, %t; want 0, true", idx, ok)
+			}
+			close(slowEntered)
+			<-fastFinished
+			return tools.Result{Content: "slow-ok"}, nil
+		})
+		provider.Add(tools.Tool{Name: "fast"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			if idx, ok := tools.CallIndex(ctx); !ok || idx != 1 {
+				return tools.Result{}, fmt.Errorf("fast CallIndex = %d, %t; want 1, true", idx, ok)
+			}
+			close(fastFinished)
+			return tools.Result{Content: "fast-ok"}, nil
+		})
+		c := client(t, enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			var slowRes, fastRes tools.Result
+			var slowErr, fastErr error
+			var wg sync.WaitGroup
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				slowRes, slowErr = req.Tools.Call(ctx, "slow", json.RawMessage(`{}`))
+			}()
+			<-slowEntered
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				fastRes, fastErr = req.Tools.Call(ctx, "fast", json.RawMessage(`{}`))
+			}()
+			wg.Wait()
+			if err := errors.Join(slowErr, fastErr); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{
+				Message: dialog.TextMessage(dialog.Assistant, slowRes.Content+"/"+fastRes.Content),
+				Usage:   dialog.Usage{InputTokens: 1, OutputTokens: 1},
+			}, nil
+		}))
+
+		reply, err := c.Step(t.Context(), engine.Request{Tools: provider})
+		if err != nil || reply.Message.Text() != "slow-ok/fast-ok" {
+			t.Fatalf("Step = (%+v, %v); want slow-ok/fast-ok, nil", reply, err)
+		}
+	})
+}

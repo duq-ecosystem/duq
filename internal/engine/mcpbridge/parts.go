@@ -38,8 +38,12 @@ func (st *step) given(res tools.Result, limit int) tools.Result {
 	if len(res.Content) <= limit {
 		return res
 	}
-	st.long = append(st.long, split(res.Content, limit-noteBytes))
-	return tools.Result{Content: st.part(len(st.long), 1), IsError: res.IsError}
+	chunks := split(res.Content, limit-noteBytes)
+	st.longMu.Lock()
+	st.long = append(st.long, chunks)
+	text := st.part(len(st.long), 1)
+	st.longMu.Unlock()
+	return tools.Result{Content: text, IsError: res.IsError}
 }
 
 // again returns the part of a long result that the arguments of a call of partTool name.
@@ -51,6 +55,8 @@ func (st *step) again(args json.RawMessage) tools.Result {
 	if err := json.Unmarshal(args, &asked); err != nil {
 		return tools.Result{Content: "result and part are whole numbers: " + err.Error(), IsError: true}
 	}
+	st.longMu.Lock()
+	defer st.longMu.Unlock()
 	if asked.Result < 1 || asked.Result > len(st.long) || asked.Part < 1 || asked.Part > len(st.long[asked.Result-1]) {
 		return tools.Result{Content: "There is no part " + strconv.Itoa(asked.Part) + " of a result " + strconv.Itoa(asked.Result) +
 			". Results are kept until the answer they were read for: call the tool again.", IsError: true}

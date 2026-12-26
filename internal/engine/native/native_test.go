@@ -462,13 +462,13 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 	if !strings.Contains(string(p.requests[0]), `"parameters":{"type":"object"}`) {
 		t.Errorf("Step(go) sent first %s; want the parameters {\"type\":\"object\"}", p.requests[0])
 	}
-	wantCalls := []toolstest.Call{
-		{Name: "first", Arguments: json.RawMessage(`{"n":1}`)},
-		{Name: "second", Arguments: json.RawMessage(`{}`)},
-		{Name: "second", Arguments: json.RawMessage(`{}`)},
-	}
-	if got := mem.Calls(); !reflect.DeepEqual(got, wantCalls) {
-		t.Errorf("Step(go) called the tools %+v; want %+v", got, wantCalls)
+	gotCalls := mem.Calls()
+	firstCall := toolstest.Call{Name: "first", Arguments: json.RawMessage(`{"n":1}`)}
+	secondCall := toolstest.Call{Name: "second", Arguments: json.RawMessage(`{}`)}
+	if len(gotCalls) != 3 || !reflect.DeepEqual(gotCalls[2], secondCall) ||
+		(!reflect.DeepEqual(gotCalls[:2], []toolstest.Call{firstCall, secondCall}) &&
+			!reflect.DeepEqual(gotCalls[:2], []toolstest.Call{secondCall, firstCall})) {
+		t.Errorf("Step(go) called the tools %+v; want first and second in round 1 then second in round 2", gotCalls)
 	}
 	wantReply := engine.Reply{
 		Message: dialog.Message{Role: dialog.Assistant, Parts: []dialog.Part{
@@ -754,6 +754,78 @@ func TestTenRefusedKeysAreAskedTenTimes(t *testing.T) {
 		}
 		if passed := time.Since(start); passed != 0 {
 			t.Errorf("Login() took %v on the fake clock; want no time", passed)
+		}
+	})
+}
+
+func TestNativeEngineRunsToolCallsConcurrentlyAndKeepsCallOrder(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fastDone := make(chan struct{})
+		mem := toolstest.New()
+		mem.Add(tools.Tool{Name: "slow"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			if idx, ok := tools.CallIndex(ctx); !ok || idx != 0 {
+				return tools.Result{}, fmt.Errorf("slow CallIndex = %d, %t; want 0, true", idx, ok)
+			}
+			<-fastDone
+			return tools.Result{Content: "slow-res"}, nil
+		})
+		mem.Add(tools.Tool{Name: "fast"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			if idx, ok := tools.CallIndex(ctx); !ok || idx != 1 {
+				return tools.Result{}, fmt.Errorf("fast CallIndex = %d, %t; want 1, true", idx, ok)
+			}
+			close(fastDone)
+			return tools.Result{Content: "fast-res"}, nil
+		})
+		p := &provider{bodies: []string{
+			stream(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","type":"function","function":{"name":"slow","arguments":"{}"}},{"index":1,"id":"c1","type":"function","function":{"name":"fast","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, used),
+			stream(answered("Done.", "stop"), used),
+		}}
+
+		reply, err := step(t, p, asked("both", mem))
+		if err != nil {
+			t.Fatalf("Step(both) = %v; want nil", err)
+		}
+		wantParts := []dialog.Part{
+			{Type: dialog.ToolCall, ID: "c0", Name: "slow", Arguments: json.RawMessage(`{}`)},
+			{Type: dialog.ToolResponse, ID: "c0", Name: "slow", Content: "slow-res"},
+			{Type: dialog.ToolCall, ID: "c1", Name: "fast", Arguments: json.RawMessage(`{}`)},
+			{Type: dialog.ToolResponse, ID: "c1", Name: "fast", Content: "fast-res"},
+			{Type: dialog.Text, Content: "Done."},
+		}
+		if !reflect.DeepEqual(reply.Message.Parts, wantParts) {
+			t.Errorf("Step(both) parts = %+v; want %+v", reply.Message.Parts, wantParts)
+		}
+		msgs := sentMessages(t, p.requests[1])
+		if msgs[len(msgs)-2]["tool_call_id"] != "c0" || msgs[len(msgs)-1]["tool_call_id"] != "c1" {
+			t.Errorf("Step(both) sent tool messages %+v; want c0 before c1", msgs)
+		}
+	})
+}
+
+func TestNativeEngineToolCallErrorCancelsSiblingCall(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		boom := errors.New("core tool failed")
+		siblingCancelled := make(chan struct{})
+		mem := toolstest.New()
+		mem.Add(tools.Tool{Name: "waiter"}, func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			<-ctx.Done()
+			close(siblingCancelled)
+			return tools.Result{}, ctx.Err()
+		})
+		mem.Add(tools.Tool{Name: "failing"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			synctest.Wait()
+			return tools.Result{}, boom
+		})
+		p := &provider{bodies: []string{
+			stream(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","type":"function","function":{"name":"waiter","arguments":"{}"}},{"index":1,"id":"c1","type":"function","function":{"name":"failing","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, used),
+		}}
+
+		_, err := step(t, p, asked("fail", mem))
+		<-siblingCancelled
+		if err == nil {
+			t.Fatal("Step(fail) = nil; want error")
 		}
 	})
 }

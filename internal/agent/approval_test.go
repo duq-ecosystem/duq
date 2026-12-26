@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -795,4 +796,64 @@ func TestOpenApprovalsAreClosedInOrderBeforeACommandOfTheMessenger(t *testing.T)
 			t.Errorf("the model was given %q; want %q", got, seen)
 		}
 	})
+}
+
+func TestConcurrentGatedCallsRecordApprovalsInCallOrderWhenCardsFinishOutOfOrder(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		secondReady := make(chan struct{})
+		mem := toolstest.New()
+		mem.Add(tools.Tool{
+			Name: "delete_note", Description: "Deletes a note.", Consequences: true,
+			Card: func(_ context.Context, args json.RawMessage) (string, json.RawMessage, string, error) {
+				if string(args) == `{"path":"a.md"}` {
+					<-secondReady
+				}
+				return "Deletes a note.", args, "", nil
+			},
+		}, nil)
+		p.Gate = approval.NewGate(mem)
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			var wg sync.WaitGroup
+			var errs [2]error
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				_, errs[0] = req.Tools.Call(tools.WithCallIndex(ctx, 0), "delete_note", json.RawMessage(`{"path":"a.md"}`))
+			}()
+			go func() {
+				defer wg.Done()
+				_, errs[1] = req.Tools.Call(tools.WithCallIndex(ctx, 1), "delete_note", json.RawMessage(`{"path":"b.md"}`))
+				close(secondReady)
+			}()
+			wg.Wait()
+			if err := errors.Join(errs[:]...); err != nil {
+				return engine.Reply{}, err
+			}
+			return enginetest.Answer("Waiting.")(ctx, req)
+		})
+
+		serve(t, p, ch, message("7", "delete both concurrently"))
+
+		want := []string{requested("4-1", `{"path":"a.md"}`), requested("4-2", `{"path":"b.md"}`)}
+		if got := data(t, p.Journal, approvalRequested); !slices.Equal(got, want) {
+			t.Errorf("the journal stores the requests %s; want %s", got, want)
+		}
+	})
+}
+
+func TestOrderApprovalsPlacesOrderedBeforeUnorderedStably(t *testing.T) {
+	t.Parallel()
+	items := []approval.Pending{
+		{Tool: "u1"},
+		{Tool: "o2", Order: 2, HasOrder: true},
+		{Tool: "u2"},
+		{Tool: "o0", Order: 0, HasOrder: true},
+	}
+	orderApprovals(items)
+	got := []string{items[0].Tool, items[1].Tool, items[2].Tool, items[3].Tool}
+	if want := []string{"o0", "o2", "u1", "u2"}; !slices.Equal(got, want) {
+		t.Errorf("orderApprovals = %v; want %v", got, want)
+	}
 }

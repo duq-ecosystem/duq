@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -20,25 +21,48 @@ import (
 // readNote is the arguments of the calls of read_note.
 const readNote = `{"path":"a.md"}`
 
-// errOverlap is the error of a call of read_note that runs while another one does.
-var errOverlap = errors.New("two calls of the provider ran at once")
+// errNotConcurrent is the error of a call of read_note when expected sibling calls do not overlap in flight.
+var errNotConcurrent = errors.New("tool calls of the step did not run concurrently")
 
 // notes returns the recording provider of the tool read_note, whose n-th call, counted from one, returns what fails
-// says of n, nil for no error, and the note, and errOverlap when it runs while another call of it does. A call returns
-// once everything else in the bubble of its test waits, so that a call the engine makes beside it has begun by then.
-func notes(fails func(n int) error) *toolstest.Memory {
-	var running atomic.Int32
-	var calls int
+// says of n, nil for no error, and the note, and errNotConcurrent when fewer than concurrent calls run in flight at
+// once. A call returns once everything else in the bubble of its test waits, so that any call the engine makes beside
+// it has begun by then.
+func notes(concurrent int32, fails func(n int) error) *toolstest.Memory {
+	var running, peak, calls atomic.Int32
+	var waiter atomic.Bool
+	var initOnce sync.Once
+	var released chan struct{}
 	provider := toolstest.New()
 	provider.Add(tools.Tool{Name: "read_note", Description: "Reads a note.", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		func(context.Context, json.RawMessage) (tools.Result, error) {
+		func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			initOnce.Do(func() { released = make(chan struct{}) })
+			cur := running.Add(1)
 			defer running.Add(-1)
-			if running.Add(1) > 1 {
-				return tools.Result{}, errOverlap
+			for {
+				seen := peak.Load()
+				if cur <= seen || peak.CompareAndSwap(seen, cur) {
+					break
+				}
 			}
-			calls++
-			synctest.Wait()
-			return tools.Result{Content: "the note"}, fails(calls)
+			n := int(calls.Add(1))
+			switch {
+			case concurrent <= 1:
+				synctest.Wait()
+			case waiter.CompareAndSwap(false, true):
+				synctest.Wait()
+				close(released)
+			default:
+				select {
+				case <-released:
+				case <-ctx.Done():
+					return tools.Result{}, ctx.Err()
+				}
+			}
+			if peak.Load() < concurrent {
+				return tools.Result{}, errNotConcurrent
+			}
+			return tools.Result{Content: "the note"}, fails(n)
 		})
 	return provider
 }
@@ -85,25 +109,25 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 			// Pipeline: A reply has its parts in the port's order.
 			name:   "a_reply_has_its_parts_in_the_ports_order",
 			script: Script{Calls: []Call{{Reasoning: "Think", Tools: reading, Usage: first}, {Text: "Done.", Usage: last}}},
-			tools:  notes(never), want: engine.Message(true, "Think", "Done.", called...), calls: 1,
+			tools:  notes(1, never), want: engine.Message(true, "Think", "Done.", called...), calls: 1,
 		},
 		{
 			// Pipeline: Text written before a tool call is not in the reply.
 			name:   "text_written_before_a_tool_call_is_not_in_the_reply",
 			script: Script{Calls: []Call{{Text: "Let me look.", Tools: reading, Usage: first}, {Text: "Done.", Usage: last}}},
-			tools:  notes(never), want: engine.Message(false, "", "Done.", called...), calls: 1,
+			tools:  notes(1, never), want: engine.Message(false, "", "Done.", called...), calls: 1,
 		},
 		{
 			// Pipeline: A step with two model calls reports the second call's usage.
 			name:   "a_step_with_two_model_calls_reports_the_second_calls_usage",
 			script: Script{Calls: []Call{{Tools: reading, Usage: first}, {Text: "Done.", Usage: last}}},
-			tools:  notes(never), want: engine.Message(false, "", "Done.", called...), calls: 1,
+			tools:  notes(1, never), want: engine.Message(false, "", "Done.", called...), calls: 1,
 		},
 		{
-			// Pipeline: A step's tool calls reach the provider one at a time.
-			name:   "the_tool_calls_of_a_step_reach_the_provider_one_at_a_time",
+			// Pipeline: A step's tool calls run concurrently and keep call order.
+			name:   "the_tool_calls_of_a_step_run_concurrently_and_keep_call_order",
 			script: Script{Calls: []Call{{Tools: slices.Repeat(reading, 2), Usage: first}, {Text: "Done.", Usage: last}}},
-			tools:  notes(never), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...), calls: 2,
+			tools:  notes(2, never), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...), calls: 2,
 		},
 		{
 			// Pipeline: A call of a tool that was not offered does not fail the step.
@@ -111,7 +135,7 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 			script: Script{Calls: []Call{
 				{Tools: []ToolCall{{Name: "delete_note", Arguments: json.RawMessage(readNote)}}, Usage: first}, {Text: "I cannot.", Usage: last},
 			}},
-			tools: notes(never), want: dialog.TextMessage(dialog.Assistant, "I cannot."),
+			tools: notes(1, never), want: dialog.TextMessage(dialog.Assistant, "I cannot."),
 		},
 		{
 			name:   "a_call_of_a_tool_when_none_was_offered_does_not_fail_the_step",
@@ -127,7 +151,7 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 		{
 			name:   "an_error_of_the_tools_call_fails_the_step",
 			script: Script{Calls: []Call{{Tools: reading, Usage: first}, {Text: "Done.", Usage: last}}},
-			tools:  notes(func(int) error { return failed }), calls: 1, failure: failed.Error(),
+			tools:  notes(1, func(int) error { return failed }), calls: 1, failure: failed.Error(),
 		},
 	}
 	for _, c := range append(cases, joiningCases(first, last)...) {
@@ -157,7 +181,7 @@ func joiningCases(first, last dialog.Usage) []contractCase {
 			script: Script{Calls: []Call{
 				{Text: "Let me look.", Tools: reading, Usage: first}, {Joined: []string{"the other one"}, Text: "Done.", Usage: last},
 			}},
-			tools: notes(never), want: engine.Message(false, "", "Done.", called...), calls: 1,
+			tools: notes(1, never), want: engine.Message(false, "", "Done.", called...), calls: 1,
 		},
 		{
 			// Pipeline: An answer that a message continues is kept.
@@ -172,7 +196,7 @@ func joiningCases(first, last dialog.Usage) []contractCase {
 				{Tools: reading, Usage: first}, {Joined: []string{"one more"}, Tools: reading, Usage: first},
 				{Joined: []string{"and another"}, Text: "Done.", Usage: last},
 			}},
-			tools: notes(never), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...), calls: 2,
+			tools: notes(1, never), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...), calls: 2,
 		},
 		{
 			// Pipeline: A step that fails after it took a message leaves a working engine.
@@ -180,7 +204,7 @@ func joiningCases(first, last dialog.Usage) []contractCase {
 			script: Script{Calls: []Call{
 				{Tools: reading, Usage: first}, {Joined: []string{"one more"}, Tools: reading, Usage: first}, {Text: "Done.", Usage: last},
 			}},
-			tools: notes(atSecond), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...),
+			tools: notes(1, atSecond), want: engine.Message(false, "", "Done.", slices.Repeat(called, 2)...),
 			calls: 2, failure: failed.Error(), again: true,
 		},
 		{
@@ -189,7 +213,7 @@ func joiningCases(first, last dialog.Usage) []contractCase {
 			script: Script{Calls: []Call{
 				{Tools: reading, Usage: first}, {Joined: []string{"one more"}, Text: "Done.", Usage: last},
 			}},
-			tools: notes(never), calls: 1, failure: context.Canceled.Error(), stopped: true,
+			tools: notes(1, never), calls: 1, failure: context.Canceled.Error(), stopped: true,
 		},
 	}
 }
@@ -236,8 +260,9 @@ func (c contractCase) step(t *testing.T, e engine.Engine, usage dialog.Usage) {
 	case err != nil:
 		t.Errorf("Step = _, %v; want nil", err)
 	default:
-		if got := withoutIdentifiers(t, reply.Message); !reflect.DeepEqual(got, c.want) || reply.Usage != usage || reply.Joined != owner.sent {
-			t.Errorf("Step = the message %+v, the usage %+v and %d joined; want %+v, %+v and %d", got, reply.Usage, reply.Joined, c.want, usage, owner.sent)
+		sent := owner.sentCount()
+		if got := withoutIdentifiers(t, reply.Message); !reflect.DeepEqual(got, c.want) || reply.Usage != usage || reply.Joined != sent {
+			t.Errorf("Step = the message %+v, the usage %+v and %d joined; want %+v, %+v and %d", got, reply.Usage, reply.Joined, c.want, usage, sent)
 		}
 		c.reported(t, watched)
 	}
@@ -253,13 +278,40 @@ func (c contractCase) called(t *testing.T) {
 
 // owner is the owner of a case, who writes the messages of the script while the step runs.
 type owner struct {
+	mu      sync.Mutex
 	script  Script
 	joining chan dialog.Message
 	ended   <-chan struct{}
 	// stop, when it is set, ends the context of the step after a tool's call, with a message on its way.
 	stop func()
-	// call is the model call the step is in, and sent the count of the messages sent.
-	call, sent int
+	// call is the model call the step is in, sent the count of the messages sent, and remaining the tools left in that call.
+	call, sent, remaining int
+}
+
+func (o *owner) sentCount() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.sent
+}
+
+func (o *owner) onToolCall() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var texts []string
+	if o.remaining == 0 {
+		for o.call < len(o.script.Calls) && len(o.script.Calls[o.call].Tools) == 0 {
+			o.call++
+		}
+		if o.call < len(o.script.Calls) {
+			o.remaining = len(o.script.Calls[o.call].Tools)
+		}
+		o.call++
+		texts = o.nextJoined()
+	}
+	if o.remaining > 0 {
+		o.remaining--
+	}
+	return texts
 }
 
 // beside returns the provider whose first call of a model call also has the owner write.
@@ -269,11 +321,7 @@ func (o *owner) beside(provider tools.Provider) tools.Provider {
 		list = slices.Clone(list)
 		for i, t := range list {
 			list[i].Call = func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
-				for o.call < len(o.script.Calls) && len(o.script.Calls[o.call].Tools) == 0 {
-					o.call++
-				}
-				o.call++
-				o.writes()
+				o.sendJoined(o.onToolCall())
 				res, err := t.Call(ctx, arguments)
 				if o.stop != nil {
 					o.stop()
@@ -287,19 +335,30 @@ func (o *owner) beside(provider tools.Provider) tools.Provider {
 
 // reads has the owner write once the text of a model call without a tool, before the last, is reported.
 func (o *owner) reads(text string) {
+	o.mu.Lock()
+	var texts []string
 	if o.call < len(o.script.Calls)-1 && len(o.script.Calls[o.call].Tools) == 0 && strings.HasSuffix(text, o.script.Calls[o.call].Text) {
 		o.call++
-		o.writes()
+		texts = o.nextJoined()
 	}
+	o.mu.Unlock()
+	o.sendJoined(texts)
 }
 
-// writes sends the messages the model call reads on their way, and returns once everything else waits.
-func (o *owner) writes() {
+func (o *owner) nextJoined() []string {
 	if o.call >= len(o.script.Calls) || len(o.script.Calls[o.call].Joined) == 0 {
-		return
+		return nil
 	}
 	texts := o.script.Calls[o.call].Joined
 	o.sent += len(texts)
+	return texts
+}
+
+// sendJoined sends the messages the model call reads on their way, and returns once everything else waits.
+func (o *owner) sendJoined(texts []string) {
+	if len(texts) == 0 {
+		return
+	}
 	go func() {
 		for _, text := range texts {
 			select {

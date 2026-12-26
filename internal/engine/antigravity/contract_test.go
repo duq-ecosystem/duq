@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
@@ -123,19 +124,35 @@ func (p *playback) call(ctx context.Context, i int) error {
 	if err := p.count(ctx, call.Usage); err != nil {
 		return err
 	}
-	for _, tc := range call.Tools {
-		allowed, err := p.agent.ask(ctx, p.session, "mcp_duq_"+tc.Name)
-		if err == nil && allowed {
-			err = p.agent.callTool(ctx, tc.Name, tc.Arguments)
-		}
-		if err != nil {
-			return err
-		}
+	if err := p.callTools(ctx, call.Tools); err != nil {
+		return err
 	}
 	if len(call.Tools) > 0 {
 		return p.joined(ctx, i+1, true)
 	}
 	return nil
+}
+
+func (p *playback) callTools(ctx context.Context, tools []enginetest.ToolCall) error {
+	errs := make([]error, len(tools))
+	var wg sync.WaitGroup
+	for i, tc := range tools {
+		allowed, err := p.agent.ask(ctx, p.session, "mcp_duq_"+tc.Name)
+		if err != nil {
+			wg.Wait()
+			return err
+		}
+		if !allowed {
+			continue
+		}
+		wg.Add(1)
+		go func(i int, tc enginetest.ToolCall) {
+			defer wg.Done()
+			errs[i] = p.agent.callTool(ctx, tc.Name, tc.Arguments)
+		}(i, tc)
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 // update sends the update.

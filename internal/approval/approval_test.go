@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
+	"strconv"
+	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
@@ -235,4 +239,49 @@ func TestGatePropagatesSourceErrors(t *testing.T) {
 	if _, err := NewGate(failingSource{groupsErr: boom}).ForTurn(func(Pending) {}).Groups(t.Context()); !errors.Is(err, boom) {
 		t.Errorf("ForTurn.Groups(groupsErr) = %v; want %v", err, boom)
 	}
+}
+
+func TestForTurnSerializesConcurrentRecordCallsAndPreservesCallIndex(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fastRecorded := make(chan struct{})
+		mem := toolstest.New()
+		mem.Add(tools.Tool{
+			Name: "act", Description: "Act", Consequences: true,
+			Card: func(_ context.Context, args json.RawMessage) (string, json.RawMessage, string, error) {
+				if string(args) == `{"n":0}` {
+					<-fastRecorded
+				}
+				return "Card " + string(args), args, "", nil
+			},
+		}, nil)
+		gate := NewGate(mem)
+		var recorded []Pending
+		provider := tools.ProviderFunc(gate.ForTurn(func(p Pending) {
+			recorded = append(recorded, p)
+			if p.Order == 1 {
+				close(fastRecorded)
+			}
+		}).List)
+
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				ctx := tools.WithCallIndex(t.Context(), i)
+				args := json.RawMessage(`{"n":` + strconv.Itoa(i) + `}`)
+				if res, err := provider.Call(ctx, "act", args); err != nil || res.Content != confirmationRequested {
+					t.Errorf("Call(%d) = %+v, %v; want confirmationRequested, nil", i, res, err)
+				}
+			}(i)
+		}
+		wg.Wait()
+
+		wantArrival := []int{1, 0}
+		gotOrders := []int{recorded[0].Order, recorded[1].Order}
+		if !slices.Equal(gotOrders, wantArrival) || !recorded[0].HasOrder || !recorded[1].HasOrder {
+			t.Errorf("ForTurn recorded %+v; want orders [1, 0] with HasOrder=true", recorded)
+		}
+	})
 }

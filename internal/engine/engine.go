@@ -46,8 +46,8 @@ type Request struct {
 	// Reply would hold it if the call ended there. It is called in order, never after Step has returned, and must not
 	// block.
 	Watch func(dialog.Message)
-	// Tools, when set, offers the request's tools through the core's approval gate. It is given the tool calls of the
-	// step one after the other, in the order the model made them, never two at once.
+	// Tools, when set, offers the request's tools through the core's approval gate. Multiple tool calls of a step may
+	// call it concurrently, while Reply.Message records their parts in the order the model made the calls.
 	Tools tools.Provider
 	// Joining, when set, gives the owner's messages that arrive while the step runs, in their order. An engine receives
 	// from it when it can pass a message on, and must not wait for it. It is closed when no more will come.

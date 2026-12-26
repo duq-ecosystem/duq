@@ -54,7 +54,12 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 	if err != nil {
 		return err
 	}
-	rs := &runStream{stream: stream, arrived: make(chan dialog.Message), ended: make(chan struct{})}
+	rs := &runStream{
+		stream:  stream,
+		waiting: make(map[string]chan *enginev2.ToolResult),
+		arrived: make(chan dialog.Message),
+		ended:   make(chan struct{}),
+	}
 	joining := make(chan dialog.Message)
 	joined := make(chan struct{})
 	go func() {
@@ -127,10 +132,9 @@ type runStream struct {
 	sendErr error
 
 	mu sync.Mutex
-	// calls numbers the tool calls of the step, which come one after the other (engine.Request.Tools); waiting takes
-	// the result of the latest while it is in flight.
+	// calls numbers the tool calls of the step; waiting maps each in-flight call's identifier to what takes its result.
 	calls   int
-	waiting chan *enginev2.ToolResult
+	waiting map[string]chan *enginev2.ToolResult
 	// arrived gives the messages that join the step to join, as the reader receives them, until ended is closed.
 	arrived chan dialog.Message
 	ended   chan struct{}
@@ -147,31 +151,35 @@ func (r *runStream) send(resp *enginev2.RunResponse) error {
 	return r.sendErr
 }
 
-// register begins the tool call in flight and returns its identifier and what takes its result.
+// register begins a tool call in flight and returns its identifier and what takes its result.
 func (r *runStream) register() (string, chan *enginev2.ToolResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls++
-	r.waiting = make(chan *enginev2.ToolResult, 1)
-	return strconv.Itoa(r.calls), r.waiting
+	id := strconv.Itoa(r.calls)
+	ch := make(chan *enginev2.ToolResult, 1)
+	r.waiting[id] = ch
+	return id, ch
 }
 
-// forget ends the tool call in flight: its result, if it comes later, is one no call waits for.
-func (r *runStream) forget() {
+// forget ends the tool call id in flight: its result, if it comes later, is one no call waits for.
+func (r *runStream) forget(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.waiting = nil
+	delete(r.waiting, id)
 }
 
-// deliver hands res to the tool call in flight; a result of any other call is one no call waits for, an error.
+// deliver hands res to the tool call in flight that waits for it; a result no call waits for is an error.
 func (r *runStream) deliver(res *enginev2.ToolResult) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.waiting == nil || res.GetId() != strconv.Itoa(r.calls) {
-		return status.Errorf(codes.InvalidArgument, "remote: a tool result %q no call waits for", res.GetId())
+	id := res.GetId()
+	ch, ok := r.waiting[id]
+	if !ok {
+		return status.Errorf(codes.InvalidArgument, "remote: a tool result %q no call waits for", id)
 	}
-	r.waiting <- res
-	r.waiting = nil
+	delete(r.waiting, id)
+	ch <- res
 	return nil
 }
 
@@ -252,7 +260,7 @@ func remoteTools(list []tools.Tool, stream *runStream) tools.Provider {
 // call sends the call of the tool name to the caller's side and returns the result it sends back.
 func (r *runStream) call(ctx context.Context, name string, arguments json.RawMessage) (tools.Result, error) {
 	id, ch := r.register()
-	defer r.forget()
+	defer r.forget(id)
 	if err := r.send(&enginev2.RunResponse{
 		Event: &enginev2.RunResponse_ToolCall{ToolCall: &enginev2.ToolCall{
 			Id:        id,

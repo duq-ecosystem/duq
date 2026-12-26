@@ -146,3 +146,16 @@ func (p ProviderFunc) Call(ctx context.Context, name string, arguments json.RawM
 func UnknownTool(name string) Result {
 	return Result{Content: fmt.Sprintf("unknown tool %q", name), IsError: true}
 }
+
+type callIndexKey struct{}
+
+// WithCallIndex returns a context carrying the zero-based call index of a tool call within its step or round.
+func WithCallIndex(ctx context.Context, index int) context.Context {
+	return context.WithValue(ctx, callIndexKey{}, index)
+}
+
+// CallIndex returns the call index carried by ctx, and whether one was set.
+func CallIndex(ctx context.Context) (int, bool) {
+	idx, ok := ctx.Value(callIndexKey{}).(int)
+	return idx, ok
+}
