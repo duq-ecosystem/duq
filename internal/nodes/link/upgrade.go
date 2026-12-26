@@ -7,7 +7,10 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
+	"time"
 
+	"github.com/jhump/grpctunnel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -59,6 +62,20 @@ func (l *Link) trackStream(nodeName string, cancel context.CancelFunc) func() {
 	}
 }
 
+const maxAutoUpgradeAttempts = 2
+
+// WithAutoUpgrade enables event-driven automatic upgrades on tunnel acceptance when a connected node reports a
+// version different from the core's revision.
+func WithAutoUpgrade() Option {
+	return func(l *Link) {
+		l.autoUpgrade = true
+	}
+}
+
+func (l *Link) hasBinarySource() bool {
+	return l.readTargetBinary != nil || l.readBinary != nil
+}
+
 // Disconnect closes all open reverse tunnels and audio streams for name immediately.
 func (l *Link) Disconnect(name nodes.Name) {
 	target := name.String()
@@ -67,6 +84,10 @@ func (l *Link) Disconnect(name nodes.Name) {
 			ch.Close()
 		}
 	}
+	l.cancelStreams(target)
+}
+
+func (l *Link) cancelStreams(target string) {
 	l.streamsMu.Lock()
 	cancels := slices.Clone(l.streams[target])
 	delete(l.streams, target)
@@ -88,7 +109,81 @@ func (l *Link) Upgrade(ctx context.Context, name nodes.Name, requestID string) e
 		return answered(ctx, err)
 	}
 	l.Disconnect(name) //nolint:contextcheck // Disconnect inspects stored tunnel contexts, not caller ctx.
+	l.resetAutoUpgrade(name.String())
 	return nil
+}
+
+func (l *Link) resetAutoUpgrade(target string) {
+	l.upgradeMu.Lock()
+	delete(l.autoAttempts, target)
+	l.upgradeMu.Unlock()
+}
+
+func (l *Link) claimAutoUpgrade(target string) bool {
+	l.upgradeMu.Lock()
+	defer l.upgradeMu.Unlock()
+	if l.upgradeInFlight[target] || l.autoAttempts[target] >= maxAutoUpgradeAttempts {
+		return false
+	}
+	l.upgradeInFlight[target] = true
+	return true
+}
+
+func (l *Link) finishAutoUpgrade(target string, err error) {
+	l.upgradeMu.Lock()
+	defer l.upgradeMu.Unlock()
+	delete(l.upgradeInFlight, target)
+	if err == nil || status.Code(err) == codes.Canceled {
+		return
+	}
+	if isPermanentUpgradeError(err) {
+		l.autoAttempts[target] = maxAutoUpgradeAttempts
+		return
+	}
+	l.autoAttempts[target]++
+}
+
+func isPermanentUpgradeError(err error) bool {
+	s := status.Convert(err)
+	if s.Code() == codes.NotFound || s.Code() == codes.Unimplemented {
+		return true
+	}
+	msg := s.Message()
+	return strings.Contains(msg, "not available") ||
+		strings.Contains(msg, "is not signed") ||
+		strings.Contains(msg, "not configured")
+}
+
+func (l *Link) maybeAutoUpgrade(ch grpctunnel.TunnelChannel, name nodes.Name, nodeVersion string) {
+	if !l.autoUpgrade || !l.hasBinarySource() || l.revision == "" || nodeVersion == "" {
+		return
+	}
+	target := name.String()
+	if nodeVersion == l.revision {
+		l.resetAutoUpgrade(target)
+		return
+	}
+	if !l.claimAutoUpgrade(target) {
+		return
+	}
+	go l.runAutoUpgrade(ch, target, nodeVersion)
+}
+
+func (l *Link) runAutoUpgrade(ch grpctunnel.TunnelChannel, target, fromVersion string) {
+	ctx, cancel := context.WithTimeout(ch.Context(), 2*time.Minute)
+	defer cancel()
+	resp, err := nodev1.NewNodeServiceClient(ch).Upgrade(ctx, &nodev1.UpgradeRequest{
+		RequestId:     "auto-" + l.revision,
+		TargetVersion: l.revision,
+	})
+	l.finishAutoUpgrade(target, err)
+	if err != nil {
+		l.log.Warn("node auto-upgrade failed", "node", target, "from_version", fromVersion, "target_version", l.revision, "error", err)
+		return
+	}
+	l.log.Info("node auto-upgraded", "node", target, "from_version", fromVersion, "version", resp.GetVersion())
+	ch.Close()
+	l.cancelStreams(target)
 }
 
 // DownloadBinary authenticates the requesting node and streams the duq-node binary in 64 KB chunks with SHA-256 and its

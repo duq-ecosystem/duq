@@ -269,3 +269,122 @@ func TestPipelineCoreServesTargetNodeBinaryAndSignatureForWindowsAndLinux(t *tes
 		t.Fatalf("DownloadAndVerifyTarget(ioerr) code = %v, want Internal (%v)", status.Code(err), err)
 	}
 }
+
+// Pipeline: Outdated node upgrades automatically on tunnel acceptance
+func TestPipelineOutdatedNodeUpgradesAutomaticallyOnTunnelAcceptance(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	winBin := []byte("MZ-windows-v2")
+	releaseKey, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memStore := &memNodeStore{records: make(map[string]nodes.Record), upserted: make(chan struct{}, 4)}
+	l := link.New(store, slog.New(slog.DiscardHandler),
+		link.WithStore(memStore),
+		link.WithNodeTargetBinary(func(goos, goarch string) ([]byte, []byte, error) {
+			if goos != "windows" || goarch != "amd64" {
+				return nil, nil, link.ErrTargetNotFound
+			}
+			return winBin, ed25519.Sign(signer, release.Statement(release.Node, "rev-v2", winBin)), nil
+		}, "rev-v2"),
+		link.WithAutoUpgrade(),
+	)
+
+	srv := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	srv.RegisterService(desc, impl)
+	nodev1.RegisterNodeUpdateServiceServer(srv, l)
+	lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := srv.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///auto-upgrade-e2e",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotBin []byte
+	run1Err := make(chan error, 1)
+	go func() {
+		run1Err <- node.Run(t.Context(), conn, node.Node{
+			Name:       alpha,
+			Revision:   "rev-v1",
+			OS:         "windows",
+			Arch:       "amd64",
+			Log:        slog.New(slog.DiscardHandler),
+			TellReady:  func(context.Context) error { return nil },
+			ReleaseKey: releaseKey,
+			ReplaceExecutable: func(data []byte) error {
+				gotBin = bytes.Clone(data)
+				return nil
+			},
+		}, key)
+	}()
+	if err := <-run1Err; err != nil {
+		t.Fatalf("outdated node.Run exited with error = %v, want nil clean upgrade exit", err)
+	}
+	if !bytes.Equal(gotBin, winBin) {
+		t.Fatalf("ReplaceExecutable got %q, want %q", gotBin, winBin)
+	}
+
+	readyV2 := make(chan struct{})
+	var once sync.Once
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	defer cancel2()
+	run2Err := make(chan error, 1)
+	go func() {
+		run2Err <- node.Run(ctx2, conn, node.Node{
+			Name:     alpha,
+			Revision: "rev-v2",
+			OS:       "windows",
+			Arch:     "amd64",
+			Log:      slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error {
+				once.Do(func() { close(readyV2) })
+				return nil
+			},
+			ReleaseKey: releaseKey,
+			ReplaceExecutable: func([]byte) error {
+				return errors.New("unexpected upgrade when already on rev-v2")
+			},
+		}, key)
+	}()
+	<-readyV2
+	<-memStore.upserted
+	<-memStore.upserted
+	ver, err := l.Version(t.Context(), alpha, "v2-check")
+	if err != nil || ver != "rev-v2" {
+		t.Fatalf("Version after auto-upgrade = (%q, %v), want rev-v2", ver, err)
+	}
+	rec, err := memStore.Get(t.Context(), alpha)
+	if err != nil || rec.Version != "rev-v2" {
+		t.Fatalf("stored node record = (%+v, %v), want Version=rev-v2", rec, err)
+	}
+	cancel2()
+	if err := <-run2Err; err != nil {
+		t.Fatalf("reconnected v2 node.Run = %v", err)
+	}
+}
