@@ -1390,6 +1390,16 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	<-p7.gotUp
 	<-rec.started
 
+	// Sending HUD_PHASE_UNSPECIFIED while idle must NOT start streaming.
+	pcm := bytes.Repeat([]byte{4}, 640)
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_UNSPECIFIED},
+	}
+	rec.frames <- pcm
+	<-wake.fed
+
 	// Push-to-Talk activates listening, then server enters HUD_PHASE_THINKING.
 	ctrl.TriggerListen()
 	p7.downCh <- &voicev1.AudioDown{
@@ -1403,7 +1413,6 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	nowMu.Lock()
 	curTime = curTime.Add(25 * time.Second)
 	nowMu.Unlock()
-	pcm := bytes.Repeat([]byte{4}, 640)
 	rec.frames <- pcm
 	up := <-p7.gotUp
 	if !bytes.Equal(up.GetOpusFrame(), pcm) {
@@ -1432,15 +1441,62 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	rec.frames <- pcm
 	<-p7.gotUp
 
-	// Another 10s (20s total > 15s after playback) -> returns to wake preroll and emits HudIdle.
-	for len(idleCh) > 0 {
-		<-idleCh
-	}
+	// CONTROL_CLEAR extends the active window by another 15s from now.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
+	<-player.flushed
 	nowMu.Lock()
 	curTime = curTime.Add(10 * time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
+	<-p7.gotUp
+
+	// Another 20s (>15s after CONTROL_CLEAR) -> returns to wake preroll and emits HudIdle once.
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	nowMu.Lock()
+	curTime = curTime.Add(20 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
 	<-wake.fed
+	<-idleCh
+
+	// Subsequent idle frame must NOT emit redundant HudIdle.
+	rec.frames <- pcm
+	<-wake.fed
+	select {
+	case <-idleCh:
+		t.Fatal("unexpected redundant HudIdle on steady idle frame")
+	default:
+	}
+
+	// Thinking window expires after >60s if server stalls.
+	ctrl.TriggerListen()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 2,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "Завис"},
+	}
+	<-thinkingCh
+	nowMu.Lock()
+	curTime = curTime.Add(65 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-wake.fed
+
+	// Reconnect while HUD is non-idle must reset HUD to HudIdle.
+	ctrl.TriggerListen()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 2,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "Реконнект"},
+	}
+	<-thinkingCh
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	close(p7.closeNow)
+	<-p7.gotUp
 	<-idleCh
 
 	cancel()
