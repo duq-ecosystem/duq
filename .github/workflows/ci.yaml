@@ -6,9 +6,9 @@ name: ci
 #
 # Nothing is checked twice. A pull request is checked as what master becomes by it, each check once, the jobs side by
 # side. Its merge group is checked again only when master has moved since, which makes other files of it. A push to
-# master checks nothing: it builds and deploys a pre-release edge image. A manual workflow_dispatch on master cuts a
-# versioned GitHub release from all commits since the last tag and deploys it (or runs the full mutation sweep when
-# target=mutation, matching the nightly schedule).
+# master checks nothing: it builds and deploys a pre-release edge image. A manual workflow_dispatch cuts a versioned
+# GitHub release on master (target=release), runs the full mutation sweep (target=mutation, matching the nightly
+# schedule), or runs the live behavioural drift evaluation suite on demand (target=evals).
 on:
   push:
     branches: [master]
@@ -20,13 +20,14 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Workflow target (release or mutation)'
+        description: 'Workflow target (release, mutation, or evals)'
         required: false
         default: 'release'
         type: choice
         options:
           - release
           - mutation
+          - evals
 
 defaults:
   run:
@@ -1356,7 +1357,7 @@ jobs:
   # runs and what the owner is told of are one commit. A push without a commit of a released type keeps the version.
   # The job takes the environment production, whose secrets the deployment uses and which admits master only.
   release:
-    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.target != 'mutation')) && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'release' || github.event.inputs.target == ''))) && github.ref == 'refs/heads/master' && github.repository == 'duq-ecosystem/duq'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: production
@@ -1514,11 +1515,6 @@ jobs:
             output = ["type=registry"]
           }
           EOF
-
-      # Pipeline: Release job evaluates behavioural baseline before creating a release
-      - name: Evaluate
-        if: github.event_name == 'workflow_dispatch' && env.RELEASE != ''
-        run: go test -count=1 ./internal/evals
 
       # Pipeline: A deployed commit is released before it is deployed
       # Pipeline: A push overtaken by a newer one is not released
@@ -2332,6 +2328,119 @@ jobs:
           path: |
             mutation-summary.md
             mutation-full.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Three minutes
+        if: always()
+        run: bash -eo pipefail <<< "$CHECK_DEADLINE"
+
+  # Pipeline: Manual evals workflow job runs separately on demand and saves drift report
+  evals:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'evals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Deadline
+        run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-unit-${{ github.sha }}
+          restore-keys: go-unit-
+
+      - name: Run behavioural evals
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_API_KEY }}
+        run: |
+          if [ -z "${EVAL_API_KEY:-}" ]; then
+            echo "EVAL_API_KEY repository secret is not configured" >&2
+            exit 1
+          fi
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o "$RUNNER_TEMP/duq" ./cmd/duq
+          set +e
+          DUQ_ENGINE=native \
+            DUQ_ENGINE_URL=https://api.deepseek.com \
+            DUQ_ENGINE_TIMEOUT=150 \
+            DUQ_ENGINE_DOWN_AFTER=30 \
+            DUQ_TOOLS_SEARCH_LIMIT=8 \
+            DUQ_TOOLS_LISTING_LIMIT=4096 \
+            "$RUNNER_TEMP/duq" eval --json <<< "$EVAL_API_KEY" > evals-verdict.json
+          eval_rc=$?
+          set -e
+          EVAL_RC="$eval_rc" python3 - <<'PY'
+          import json, os, sys
+
+          rc = int(os.environ["EVAL_RC"])
+          if not os.path.isfile("evals-verdict.json") or os.path.getsize("evals-verdict.json") == 0:
+              print("duq eval produced no JSON verdict", file=sys.stderr)
+              raise SystemExit(rc or 1)
+          v = json.load(open("evals-verdict.json", encoding="utf-8"))
+          rep = v.get("report", {})
+          base = v.get("baseline", {})
+          status = "PASS" if v.get("allowed") else "STOPPED"
+
+          lines = [
+              "# Behavioural Evaluation Drift Report\n",
+              f"- **Commit**: `{os.environ.get('GITHUB_SHA', '')}`",
+              f"- **Ref**: `{os.environ.get('GITHUB_REF_NAME', '')}`",
+              f"- **Engine**: `{rep.get('engine', '')}`",
+              f"- **Verdict**: **{status}**",
+              f"- **Overall Drift**: `{rep.get('overall_drift', 0):.4f}` (max `{base.get('max_overall_drift', 0):.4f}`)",
+              f"- **Prompt Cache (`SystemMutated`)**: `{rep.get('system_mutated', False)}`",
+              f"- **System Budgets**: `Compiled.Agent={rep.get('agent_system_bytes', 0)} B <= 3600 B`, `Compiled.Talker={rep.get('talker_system_bytes', 0)} B <= 1200 B`\n",
+          ]
+          for r in v.get("reasons") or []:
+              lines.append(f"- **Stop Reason**: {r}")
+          lines += [
+              "\n## Cases\n",
+              "| Case | Drift | Max Drift | Failed Checks | Error |",
+              "|---|---:|---:|---|---|",
+          ]
+          base_cases = base.get("cases") or {}
+          for c in rep.get("cases") or []:
+              cid = c.get("id", "")
+              max_d = (base_cases.get(cid) or {}).get("max_drift", 0.0)
+              failed = [chk["name"] for chk in (c.get("checks") or []) if not chk.get("passed")]
+              failed_str = ", ".join(f"`{f}`" for f in failed) if failed else "—"
+              err_str = (c.get("error") or "—").replace("|", "\\|").replace("\n", " ")
+              lines.append(f"| `{cid}` | `{c.get('drift', 0):.4f}` | `{max_d:.4f}` | {failed_str} | {err_str} |")
+
+          md = "\n".join(lines) + "\n"
+          with open("evals-summary.md", "w", encoding="utf-8") as mf:
+              mf.write(md)
+          print(md)
+          sp = os.environ.get("GITHUB_STEP_SUMMARY")
+          if sp:
+              with open(sp, "a", encoding="utf-8") as sf:
+                  sf.write(md)
+          if rc != 0 or not v.get("allowed"):
+              raise SystemExit(1)
+          PY
+
+      - name: Save evals report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evals-report
+          path: |
+            evals-summary.md
+            evals-verdict.json
           if-no-files-found: warn
           retention-days: 14
 

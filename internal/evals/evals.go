@@ -38,6 +38,7 @@ type Config struct {
 	Cheap      engine.Engine
 	Fits       func(engine.Request) bool
 	Tools      func(tools.Source) tools.Provider
+	Parallel   bool
 }
 
 // CheckResult records one weighted behavioural assertion within a case.

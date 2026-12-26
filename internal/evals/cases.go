@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -33,10 +34,22 @@ func runAllCases(ctx context.Context, cfg Config) []caseOutcome {
 		runVoiceTalkerContour,
 		runSilenceAndLanguage,
 	}
-	out := make([]caseOutcome, 0, len(runners))
-	for _, fn := range runners {
-		out = append(out, fn(ctx, cfg))
+	out := make([]caseOutcome, len(runners))
+	if !cfg.Parallel {
+		for i, fn := range runners {
+			out[i] = fn(ctx, cfg)
+		}
+		return out
 	}
+	var wg sync.WaitGroup
+	for i, fn := range runners {
+		wg.Add(1)
+		go func(idx int, run func(context.Context, Config) caseOutcome) {
+			defer wg.Done()
+			out[idx] = run(ctx, cfg)
+		}(i, fn)
+	}
+	wg.Wait()
 	return out
 }
 

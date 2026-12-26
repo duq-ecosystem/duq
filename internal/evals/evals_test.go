@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -199,8 +201,69 @@ func TestPipelineBehaviouralRegressionsRaiseCaseAndOverallDrift(t *testing.T) {
 	}
 }
 
-// Pipeline: Compare allows drift within baseline and stops drift above baseline.
-func TestPipelineCompareAllowsDriftWithinBaselineAndStopsDriftAboveBaseline(t *testing.T) {
+// Pipeline: Parallel suite execution preserves canonical case order and zero drift.
+func TestPipelineParallelSuiteExecutionPreservesCanonicalCaseOrderAndZeroDrift(t *testing.T) {
+	t.Parallel()
+
+	var inFlight, maxInFlight atomic.Int32
+	gate := make(chan struct{})
+	var released atomic.Bool
+	base := compliantDefaultEngine(t)
+	parallelDef := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		cur := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		if cur >= 2 && released.CompareAndSwap(false, true) {
+			close(gate)
+		}
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return engine.Reply{}, ctx.Err()
+		}
+		return base.Step(ctx, req)
+	})
+
+	rep, err := evals.Run(t.Context(), evals.Config{
+		EngineName: "parallel",
+		Default:    parallelDef,
+		Cheap:      compliantCheapEngine(t),
+		Parallel:   true,
+	})
+	if err != nil {
+		t.Fatalf("Run(Parallel: true) = %v; want nil", err)
+	}
+	if maxInFlight.Load() < 2 {
+		t.Errorf("maxInFlight = %d; want >= 2 concurrent case steps", maxInFlight.Load())
+	}
+	gotIDs := make([]string, 0, len(rep.Cases))
+	for _, c := range rep.Cases {
+		gotIDs = append(gotIDs, c.ID)
+	}
+	wantIDs := []string{
+		evals.CaseTruthPresupposition,
+		evals.CaseWillDisagreeCommit,
+		evals.CaseProactivityBreakage,
+		evals.CaseIdentityAntiMascot,
+		evals.CaseCompactionFourAnchors,
+		evals.CaseVoiceTalkerContour,
+		evals.CaseSilenceAndLanguage,
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Errorf("Report.Cases IDs = %v; want canonical %v", gotIDs, wantIDs)
+	}
+	if rep.OverallDrift != 0 || rep.SystemMutated {
+		t.Errorf("Report = %+v; want OverallDrift=0, SystemMutated=false", rep)
+	}
+}
+
+// Pipeline: Baseline comparator allows compliant drift and refuses breached reports.
+func TestPipelineBaselineComparatorAllowsCompliantDriftAndRefusesBreachedReports(t *testing.T) {
 	t.Parallel()
 
 	base, err := evals.DefaultBaseline()
