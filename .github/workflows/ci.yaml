@@ -347,6 +347,10 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [go, web, voice]
     steps:
       - name: Deadline
         run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
@@ -357,12 +361,14 @@ jobs:
           fetch-depth: 0
 
       - name: Go
+        if: matrix.part == 'go'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
 
       - name: Compiled before
+        if: matrix.part != 'web'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -370,19 +376,19 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/image
-          key: go-image-${{ github.sha }}
-          restore-keys: |
-            go-image-
-            go-unit-
+          key: go-${{ matrix.part == 'voice' && 'image' || 'unit' }}-${{ github.sha }}
+          restore-keys: go-${{ matrix.part == 'voice' && 'image' || 'unit' }}-
 
       - name: Diff mutation
         env:
+          PART: ${{ matrix.part }}
           UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
           UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
         run: |
           python3 - <<'PY'
           import ast, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
 
+          part = os.environ["PART"]
           temp = os.environ["RUNNER_TEMP"]
           event = os.environ.get("GITHUB_EVENT_NAME", "")
           if event == "pull_request":
@@ -404,7 +410,7 @@ jobs:
               and not re.search(r"(^|/)[^/]+test/", f)
               and not re.match(r"^cmd/[^/]+/(main|outside)\.go$", f)
               and os.path.isfile(f)
-          ]
+          ] if part == "go" else []
           go_dirs = sorted({
               os.path.dirname(f)
               for f in changed_go
@@ -476,7 +482,7 @@ jobs:
           # 2. Mini App diff mutation (Stryker 10.2.0)
           web_diff = subprocess.check_output(
               ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "web/src"], text=True
-          )
+          ) if part == "web" else ""
           web_ranges, cur_web, span_budget = [], None, 120
           for line in web_diff.splitlines():
               if line.startswith("+++ b/"):
@@ -568,7 +574,7 @@ jobs:
           # 3. Speech service diff mutation (mutmut 3.10.0)
           voice_diff = subprocess.check_output(
               ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "voice/src/duq_voice"], text=True
-          )
+          ) if part == "voice" else ""
           voice_lines, cur_v = {}, None
           for line in voice_diff.splitlines():
               if line.startswith("+++ b/"):
@@ -693,7 +699,7 @@ jobs:
               results.append(rec)
 
           # Write summary and check gates
-          lines = ["## Diff Mutation Testing\n"]
+          lines = [f"## Diff Mutation Testing ({part})\n"]
           failures = []
           if not results:
               lines.append("No mutatable production Go, Mini App, or speech service code changed against base.\n")
