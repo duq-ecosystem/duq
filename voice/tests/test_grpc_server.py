@@ -407,3 +407,50 @@ async def test_brain_stream_reconnect_and_disconnected_node() -> None:
             await cmd_q2.put(None)
     finally:
         await server.stop(grace=0)
+
+
+async def test_stream_hub_defaults_barge_in_rms_and_unregister_cleanup() -> None:
+    default_hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(),
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    assert default_hub._rtt_margin_ms == 400
+    assert default_hub._barge_in_min_rms == 0.0
+    assert default_hub._arbiter._arbitration_ms == 150
+
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(),
+        vad_factory=lambda: FakeVad(default_speech=True),
+        turn_factory=lambda: FakeTurnDetector(complete=False),
+        barge_in_min_rms=850.0,
+    )
+    alpha = hub.register("alpha")
+    beta = hub.register("beta")
+    assert alpha.session._barge_in_min_rms == 850.0
+    assert hub.last_active_node == "beta"
+    assert await hub.wait_for_node("beta", timeout=0.05) is True
+
+    speech_frame = encode_opus_frame(b"\x01\x00" * 320)
+    await beta.session.on_audio_up(
+        voice_pb2.AudioUp(node="beta", epoch=1, seq=1, opus_frame=speech_frame)
+    )
+    assert beta.session._utt_active is True
+    assert beta.session._utt_flush_task is not None
+
+    dummy_play = asyncio.create_task(asyncio.sleep(10))
+    hub._play_tasks["beta"] = dummy_play
+
+    hub.unregister("beta")
+    assert beta.session._utt_active is False
+    assert beta.session._utt_flush_task is None
+    await asyncio.sleep(0)
+    assert dummy_play.cancelled() is True
+    assert hub.last_active_node == "alpha"
+    assert hub._node_events["beta"].is_set() is False
+
+    hub.unregister("nonexistent")
+    hub.unregister("alpha")
+    assert hub.last_active_node is None

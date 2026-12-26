@@ -627,3 +627,204 @@ async def test_prefix_echo_during_playback_resumes_instead_of_barge_in() -> None
     assert voice_pb2.CONTROL_RESUME in controls
     assert voice_pb2.CONTROL_CLEAR not in controls
     assert session.last_interrupted is False
+
+
+async def test_echo_filter_and_utterance_boundaries() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(responses=["", "вторая реплика", "третья"])
+    syn = FakeSynthesizer(frames_per_call=5)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=False)
+    utterances: list[str] = []
+    first_turn_started = asyncio.Event()
+    release_first_turn = asyncio.Event()
+    first_cancelled = False
+
+    async def on_utt(text: str) -> None:
+        nonlocal first_cancelled
+        utterances.append(text)
+        if text == "вторая реплика":
+            first_turn_started.set()
+            try:
+                await release_first_turn.wait()
+            except asyncio.CancelledError:
+                first_cancelled = True
+                raise
+
+    down_events: list[voice_pb2.AudioDown] = []
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        on_user_utterance=on_utt,
+        emit_fn=down_events.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+
+    # _is_echo_or_empty edge cases
+    assert session._is_echo_or_empty("да") is False  # _current_play_text == ""
+    session._current_play_text = "Привет, Денис! Рад слышать."
+    assert session._is_echo_or_empty("") is True
+    assert session._is_echo_or_empty("я") is True
+    assert session._is_echo_or_empty("да") is False
+    assert session._is_echo_or_empty("прив дени") is True
+    assert session._is_echo_or_empty("я прив") is True
+    assert session._is_echo_or_empty("приветствуйте") is True
+    assert session._is_echo_or_empty("стоп хватит") is False
+    session._current_play_text = "Да ок"
+    assert session._is_echo_or_empty("давай") is False
+    session._current_play_text = ""
+
+    # No-op when not active and on empty opus_frame
+    await session._finalize_utterance()
+    assert rec.calls == []
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", epoch=1, seq=0, opus_frame=b""))
+    assert session._utt_active is False
+    session._resume_held_playback()
+    assert down_events == []
+
+    # _utt_idle_loop re-sleep when another speech frame arrives at t=600 ms
+    speech_frame = encode_opus_frame(b"\x01\x00" * 320)
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=1, opus_frame=speech_frame)
+    )
+    await clock.advance(600)
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=2, opus_frame=speech_frame)
+    )
+    await clock.advance(650)  # 650 ms since last frame < 1200 ms -> still active
+    assert session._utt_active is True
+    assert rec.calls == []
+
+    # Advance remaining 600 ms -> flushes empty transcript -> HUD_PHASE_IDLE
+    await clock.advance(600)
+    for _ in range(50):
+        if not session._utt_active and any(
+            e.hud.phase == voice_pb2.HUD_PHASE_IDLE for e in down_events if e.HasField("hud")
+        ):
+            break
+        await asyncio.sleep(0.002)
+    assert session._utt_active is False
+    assert len(rec.calls) == 1
+    assert any(e.hud.phase == voice_pb2.HUD_PHASE_IDLE for e in down_events if e.HasField("hud"))
+
+    # reset_utterance cancels pending _utt_flush_task
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=3, opus_frame=speech_frame)
+    )
+    flush_task = session._utt_flush_task
+    assert flush_task is not None
+    session.reset_utterance()
+    await asyncio.sleep(0)
+    assert flush_task.cancelled() is True
+    assert session._utt_active is False
+
+    # 1s periodic HUD_PHASE_LISTENING refresh at 50 frames (32000 bytes) + reply cancellation
+    down_events.clear()
+    for i in range(49):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=10 + i, opus_frame=speech_frame)
+        )
+    listening_before_50 = sum(
+        1 for e in down_events if e.HasField("hud") and e.hud.phase == voice_pb2.HUD_PHASE_LISTENING
+    )
+    assert listening_before_50 == 1
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=59, opus_frame=speech_frame)
+    )
+    listening_at_50 = sum(
+        1 for e in down_events if e.HasField("hud") and e.hud.phase == voice_pb2.HUD_PHASE_LISTENING
+    )
+    assert listening_at_50 == 2
+
+    # Trigger _finalize_utterance via 1000 ms silence (50 silence frames)
+    vad.default_speech = False
+    for i in range(50):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=100 + i, opus_frame=speech_frame)
+        )
+        if not session._utt_active:
+            break
+    await asyncio.wait_for(first_turn_started.wait(), timeout=1.0)
+    assert utterances == ["вторая реплика"]
+
+    # Stream 1000 speech frames (640000 == _MAX_UTT_BYTES) -> auto-flushes and cancels first turn
+    vad.default_speech = True
+    for i in range(1000):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=200 + i, opus_frame=speech_frame)
+        )
+    await asyncio.sleep(0.01)
+    assert session._utt_active is False
+    assert utterances == ["вторая реплика", "третья"]
+    assert first_cancelled is True
+
+
+async def test_play_text_credit_pacing_empty_and_cancel() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer()
+    syn = FakeSynthesizer(frames_per_call=5)
+    vad = FakeVad(default_speech=False)
+    turn = FakeTurnDetector(complete=True)
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_ms=0.0,
+        rtt_margin_ms=40,
+    )
+
+    down: list[voice_pb2.AudioDown] = []
+    assert await session.play_text("   ", down.append) == ""
+    assert session._playing is False
+    assert session.played_text_for_ack(0) == ""
+
+    # 2 clauses -> 5 frames each (1..5, 6..10)
+    play_task = asyncio.create_task(
+        session.play_text("Первая фраза здесь. Вторая фраза тоже.", down.append)
+    )
+    # Wait until credit limit pauses after 3 sent frames (3 * 20 > 40)
+    for _ in range(100):
+        if session.sent_seq == 3:
+            break
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+    assert session.sent_seq == 3
+    assert session.played_text_for_ack(0) == ""
+    assert session.played_text_for_ack(5) == "Первая фраза здесь."
+
+    # Ack frame 3 and let playback finish
+    for _ in range(60):
+        if play_task.done():
+            break
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=1, ack_down_seq=session.sent_seq)
+        )
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+    played = await play_task
+    assert played == "Первая фраза здесь. Вторая фраза тоже."
+    assert session.played_text_for_ack(5) == "Первая фраза здесь."
+    assert session.played_text_for_ack(6) == "Первая фраза здесь. Вторая фраза тоже."
+    assert session._playing is False
+    assert any(e.hud.phase == voice_pb2.HUD_PHASE_IDLE for e in down if e.HasField("hud"))
+
+    # Mid-playback cancel_playback sets last_interrupted and skips HUD_PHASE_IDLE
+    down2: list[voice_pb2.AudioDown] = []
+    play_task2 = asyncio.create_task(session.play_text("Длинная фраза для отмены.", down2.append))
+    for _ in range(100):
+        if any(e.opus_frame for e in down2):
+            break
+        await asyncio.sleep(0.001)
+    session.cancel_playback()
+    await play_task2
+    assert session.last_interrupted is True
+    assert session._playing is False
+    assert not any(e.hud.phase == voice_pb2.HUD_PHASE_IDLE for e in down2 if e.HasField("hud"))
