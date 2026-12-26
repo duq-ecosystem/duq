@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -161,39 +163,27 @@ func (tr *turns) fit(call context.Context, t *turn, live **drafter) (req engine.
 // turn, the model's reply, the approvals it requested, and the turn's end.
 func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live **drafter) ([]record, error) {
 	d := tr.ensureDraft(call, t, live, false)
+	var pendingMu sync.Mutex
 	var pending []approval.Pending
 	asked := make(chan struct{})
 	ask := sync.OnceFunc(func() { close(asked) })
 	req.Watch, req.Tools = d.watcher(), tr.tools(func(p approval.Pending) {
 		ask()
+		pendingMu.Lock()
 		pending = append(pending, p)
+		pendingMu.Unlock()
 	})
 	joining := tr.join(call, t, req, asked)
 	if joining != nil {
 		req.Joining = joining.messages
 	}
-	call = speech.WithReplyMode(call, func(modality string) {
-		if tr.replyModes == nil {
-			tr.replyModes = make(map[int64]string)
-		}
-		tr.replyModes[t.seq] = modality
-		if modality == "voice" {
-			d.close()
-		}
-	})
-	if vs, ok := tr.channels[t.input.Channel].(channel.VoiceSender); ok {
-		call = speech.WithAudioSender(call, func(ogg []byte) error {
-			return vs.SendVoice(call, t.input.Address, ogg)
-		})
-	}
-	if ms, ok := tr.channels[t.input.Channel].(channel.MediaSender); ok {
-		call = withMediaSender(call, ms, t.input.Address)
-	}
+	call = tr.bindReplySenders(call, t, d)
 	reply, err := tr.call(call, t, req)
 	joining.stop()
 	if err != nil {
 		return nil, err
 	}
+	orderApprovals(pending)
 	records, err := joining.records(reply.Joined)
 	if err != nil {
 		return nil, err
@@ -216,6 +206,43 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 	records = append(records, modelReplied.of(replied))
 	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
+}
+
+func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) context.Context {
+	call = speech.WithReplyMode(call, func(modality string) {
+		if tr.replyModes == nil {
+			tr.replyModes = make(map[int64]string)
+		}
+		tr.replyModes[t.seq] = modality
+		if modality == "voice" {
+			d.close()
+		}
+	})
+	if vs, ok := tr.channels[t.input.Channel].(channel.VoiceSender); ok {
+		call = speech.WithAudioSender(call, func(ogg []byte) error {
+			return vs.SendVoice(call, t.input.Address, ogg)
+		})
+	}
+	if ms, ok := tr.channels[t.input.Channel].(channel.MediaSender); ok {
+		call = withMediaSender(call, ms, t.input.Address)
+	}
+	return call
+}
+
+// orderApprovals stably sorts pending approvals by call-order index when stamped via tools.WithCallIndex.
+func orderApprovals(pending []approval.Pending) {
+	slices.SortStableFunc(pending, func(a, b approval.Pending) int {
+		switch {
+		case a.HasOrder && b.HasOrder:
+			return cmp.Compare(a.Order, b.Order)
+		case a.HasOrder:
+			return -1
+		case b.HasOrder:
+			return 1
+		default:
+			return 0
+		}
+	})
 }
 
 func (tr *turns) replyModality(t *turn) string {

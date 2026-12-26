@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,18 +169,26 @@ func (p *player) model(t *testing.T, call enginetest.Call) []string {
 	}))
 }
 
-// calls calls, as the CLI does, every tool of the model call that Duq's server lists. It reports whether the step goes
-// on: a call the bridge fails has failed the step, which kills the CLI.
+// calls calls, as the CLI does, every tool of the model call that Duq's server lists, concurrently. It reports whether
+// the step goes on: a call the bridge fails has failed the step, which kills the CLI.
 func (p *player) calls(t *testing.T, call enginetest.Call) bool {
 	t.Helper()
+	var wg sync.WaitGroup
+	var failed atomic.Bool
 	for _, tc := range call.Tools {
-		if slices.Contains(p.listed, tc.Name) {
-			if _, err := p.session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.Name, Arguments: tc.Arguments}); err != nil {
-				return false
-			}
+		if !slices.Contains(p.listed, tc.Name) {
+			continue
 		}
+		wg.Add(1)
+		go func(tc enginetest.ToolCall) {
+			defer wg.Done()
+			if _, err := p.session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.Name, Arguments: tc.Arguments}); err != nil {
+				failed.Store(true)
+			}
+		}(tc)
 	}
-	return true
+	wg.Wait()
+	return !failed.Load()
 }
 
 // result returns the result line of the step so far, whose last model call is call.

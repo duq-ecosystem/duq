@@ -128,7 +128,7 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	}()
 	// A send the stream holds up ends with the stream.
 	defer func() { stop(); cancel(); <-forwarded }()
-	reply, err := stream.receive(ctx, req)
+	reply, err := stream.receive(ctx, cancel, req)
 	if err != nil {
 		return engine.Reply{}, err
 	}
@@ -140,8 +140,8 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	return reply, nil
 }
 
-// clientStream is the client's side of the stream of one step. The results of its tool calls and the messages that
-// join it are sent by two goroutines, one at a time.
+// clientStream is the client's side of the stream of one step. Sends of tool results and joining messages are
+// serialized on mu.
 type clientStream struct {
 	stream grpc.BidiStreamingClient[enginev2.RunRequest, enginev2.RunResponse]
 	mu     sync.Mutex
@@ -173,12 +173,63 @@ func (s *clientStream) send(r *enginev2.RunRequest) error {
 	return reached(err)
 }
 
-// receive serves the events of the served engine until its reply or its failure.
-func (s *clientStream) receive(ctx context.Context, req engine.Request) (engine.Reply, error) {
+type toolRunner struct {
+	stream    *clientStream
+	provider  tools.Provider
+	stopCalls context.CancelFunc
+	cancelRun context.CancelFunc
+	wg        sync.WaitGroup
+	once      sync.Once
+	err       error
+	calls     int
+}
+
+func (r *toolRunner) start(ctx context.Context, tc *enginev2.ToolCall) {
+	idx := r.calls
+	r.calls++
+	callCtx := tools.WithCallIndex(ctx, idx)
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		if err := r.stream.runToolCall(callCtx, r.provider, tc); err != nil {
+			r.once.Do(func() {
+				r.err = err
+				r.stopCalls()
+				r.cancelRun()
+			})
+		}
+	}()
+}
+
+func (r *toolRunner) wait() error {
+	r.wg.Wait()
+	return r.err
+}
+
+func (r *toolRunner) abort(fallback error) error {
+	r.stopCalls()
+	r.wg.Wait()
+	if r.err != nil {
+		return r.err
+	}
+	return fallback
+}
+
+func (r *toolRunner) stop() {
+	r.stopCalls()
+	r.wg.Wait()
+}
+
+// receive serves the events of the served engine until its reply or its failure, running incoming tool calls
+// concurrently.
+func (s *clientStream) receive(ctx context.Context, cancelRun context.CancelFunc, req engine.Request) (engine.Reply, error) {
+	stepCtx, stopCalls := context.WithCancel(ctx)
+	runner := &toolRunner{stream: s, provider: req.Tools, stopCalls: stopCalls, cancelRun: cancelRun}
+	defer runner.stop()
 	for {
 		resp, err := s.stream.Recv()
 		if err != nil {
-			return engine.Reply{}, reached(err)
+			return engine.Reply{}, runner.abort(reached(err))
 		}
 		switch event := resp.GetEvent().(type) {
 		case *enginev2.RunResponse_Watched:
@@ -186,15 +237,16 @@ func (s *clientStream) receive(ctx context.Context, req engine.Request) (engine.
 				req.Watch(fromMessage(event.Watched))
 			}
 		case *enginev2.RunResponse_ToolCall:
-			if err := s.runToolCall(ctx, req.Tools, event.ToolCall); err != nil {
+			runner.start(stepCtx, event.ToolCall)
+		case *enginev2.RunResponse_Failure:
+			return engine.Reply{}, runner.abort(errors.New(event.Failure.GetText()))
+		case *enginev2.RunResponse_Reply:
+			if err := runner.wait(); err != nil {
 				return engine.Reply{}, err
 			}
-		case *enginev2.RunResponse_Failure:
-			return engine.Reply{}, errors.New(event.Failure.GetText())
-		case *enginev2.RunResponse_Reply:
 			return fromReply(event.Reply), nil
 		default:
-			return engine.Reply{}, fmt.Errorf("remote: unexpected event %T", event)
+			return engine.Reply{}, runner.abort(fmt.Errorf("remote: unexpected event %T", event))
 		}
 	}
 }

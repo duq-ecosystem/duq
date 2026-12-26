@@ -215,40 +215,93 @@ func TestTakenGivesEveryCallFollowedByItsResponseUnderAnIdentifierOfItsOwn(t *te
 	}
 }
 
-// Pipeline: A step's tool calls reach the provider one at a time.
-func TestTwoCallsTheRuntimeMakesAtOnceReachTheProviderOneAfterTheOther(t *testing.T) {
+// Pipeline: A step's tool calls run concurrently and keep call order.
+func TestTwoCallsTheRuntimeMakesAtOnceRunConcurrentlyAndKeepArrivalOrder(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		var running atomic.Int32
+		firstEntered := make(chan struct{})
+		secondDone := make(chan struct{})
+		var running, peak atomic.Int32
 		provider := toolstest.New()
-		provider.Add(tools.Tool{Name: "read_note"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+		provider.Add(tools.Tool{Name: "read_note"}, func(ctx context.Context, args json.RawMessage) (tools.Result, error) {
+			cur := running.Add(1)
 			defer running.Add(-1)
-			if running.Add(1) > 1 {
-				t.Error("two calls of the provider ran at once; want one after the other")
-				return tools.Result{}, nil
+			if cur > peak.Load() {
+				peak.Store(cur)
 			}
-			// The call the runtime made beside this one has reached the bridge once everything else in the bubble waits.
-			synctest.Wait()
-			return tools.Result{Content: string(args)}, nil
+			idx, ok := tools.CallIndex(ctx)
+			if !ok {
+				t.Error("CallIndex missing on bridge tool context")
+			}
+			if string(args) == `{"path":"a.md"}` {
+				if idx != 0 {
+					t.Errorf("a.md CallIndex = %d; want 0", idx)
+				}
+				close(firstEntered)
+				<-secondDone
+				return tools.Result{Content: "alpha"}, nil
+			}
+			if idx != 1 {
+				t.Errorf("b.md CallIndex = %d; want 1", idx)
+			}
+			close(secondDone)
+			return tools.Result{Content: "beta"}, nil
 		})
 		s, session := offered(t, slog.New(slog.DiscardHandler), provider)
 
 		var calls sync.WaitGroup
-		for _, path := range []string{"a.md", "b.md"} {
-			calls.Go(func() {
-				if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": path}}); err != nil {
-					t.Errorf("CallTool(read_note %s) = %v; want nil", path, err)
-				}
-			})
-		}
+		calls.Go(func() {
+			if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "a.md"}}); err != nil {
+				t.Errorf("CallTool(a.md) = %v; want nil", err)
+			}
+		})
+		<-firstEntered
+		calls.Go(func() {
+			if _, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_note", Arguments: map[string]any{"path": "b.md"}}); err != nil {
+				t.Errorf("CallTool(b.md) = %v; want nil", err)
+			}
+		})
 		calls.Wait()
 
+		if peak.Load() < 2 {
+			t.Errorf("peak concurrent bridge calls = %d; want at least 2", peak.Load())
+		}
 		parts := taken(t, s)
-		if len(parts) != 4 || parts[1].Type != dialog.ToolResponse || parts[1].Content != string(parts[0].Arguments) ||
-			parts[3].Type != dialog.ToolResponse || parts[3].Content != string(parts[2].Arguments) {
-			t.Errorf("Taken() = %+v; want two calls, each followed by its response", parts)
+		if len(parts) != 4 || parts[1].Content != "alpha" || parts[3].Content != "beta" {
+			t.Errorf("Taken() = %+v; want a.md (alpha) before b.md (beta)", parts)
 		}
 	})
+}
+
+func TestConcurrentLongResultsPaginateWithoutRace(t *testing.T) {
+	t.Parallel()
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "big"}, func(_ context.Context, args json.RawMessage) (tools.Result, error) {
+		return tools.Result{Content: strings.Repeat(string(args)+"\n", 60)}, nil
+	})
+	_, session := offered(t, slog.New(slog.DiscardHandler), provider)
+
+	var wg sync.WaitGroup
+	for _, tag := range []string{"alpha", "bravo"} {
+		wg.Add(1)
+		go func(tag string) {
+			defer wg.Done()
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "big", Arguments: map[string]any{"k": tag}})
+			if err != nil || len(res.Content) == 0 {
+				t.Errorf("CallTool(big %s) = %+v, %v; want paginated first part", tag, res, err)
+			}
+		}(tag)
+	}
+	wg.Wait()
+
+	for idx := 1; idx <= 2; idx++ {
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "result_part", Arguments: map[string]any{"result": idx, "part": 2},
+		})
+		if err != nil || res.IsError {
+			t.Errorf("CallTool(result_part %d) = %+v, %v; want second part", idx, res, err)
+		}
+	}
 }
 
 // Pipeline: A tool called outside a step is refused.

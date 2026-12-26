@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -207,9 +208,15 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 	return defs, nil
 }
 
-// runToolCalls runs the tool calls of the model's message in order and returns the messages of the exchange and the
-// parts of the calls that ran. A call of a tool that is not offered runs nothing and records no part: the model is
-// answered that the tool is unknown.
+type callOutcome struct {
+	msg   message
+	parts []dialog.Part
+	err   error
+}
+
+// runToolCalls runs the tool calls of the model's message concurrently and returns the messages of the exchange and the
+// parts of the calls that ran, both in call order. A call of a tool that is not offered runs nothing and records no
+// part: the model is answered that the tool is unknown.
 func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDefinition, w delta) ([]message, []dialog.Part, error) {
 	if len(w.ToolCalls) == 0 {
 		return nil, nil, errors.New("the model call ended with tool_calls but named no tools.")
@@ -218,28 +225,56 @@ func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDe
 	for i, d := range w.ToolCalls {
 		calls[i] = d.toolCall
 	}
-	out := []message{{Role: string(dialog.Assistant), Content: w.Content, ReasoningContent: w.ReasoningContent, ToolCalls: calls}}
-	parts := make([]dialog.Part, 0, 2*len(calls))
-	for _, tc := range calls {
+	outcomes := make([]callOutcome, len(calls))
+	callCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i, tc := range calls {
 		if !slices.ContainsFunc(offered, func(def toolDefinition) bool { return def.Function.Name == tc.Function.Name }) {
-			out = append(out, toolMessage(tc.ID, tools.UnknownTool(tc.Function.Name)))
+			outcomes[i].msg = toolMessage(tc.ID, tools.UnknownTool(tc.Function.Name))
 			continue
 		}
 		args := tools.Arguments(tc.Function.Arguments)
-		var res tools.Result
-		var err error
-		if json.Valid(args) {
-			res, err = provider.Call(ctx, tc.Function.Name, args)
-		} else {
-			res = tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: not JSON", tc.Function.Name), IsError: true}
+		if !json.Valid(args) {
+			res := tools.Result{Content: fmt.Sprintf("invalid arguments for tool %q: not JSON", tc.Function.Name), IsError: true}
 			// The part keeps the text the model sent as a JSON string, so that the message stays JSON.
-			args, err = json.Marshal(tc.Function.Arguments)
+			raw, err := json.Marshal(tc.Function.Arguments)
+			outcomes[i] = callOutcome{
+				msg:   toolMessage(tc.ID, res),
+				parts: dialog.ToolCalled(tc.ID, tc.Function.Name, raw, res.Content, true),
+				err:   err,
+			}
+			continue
 		}
-		if err != nil {
-			return nil, nil, err
+		wg.Add(1)
+		go func(i int, tc toolCall, args json.RawMessage) {
+			defer wg.Done()
+			res, err := provider.Call(tools.WithCallIndex(callCtx, i), tc.Function.Name, args)
+			if err != nil {
+				outcomes[i].err = err
+				cancel()
+				return
+			}
+			outcomes[i] = callOutcome{
+				msg:   toolMessage(tc.ID, res),
+				parts: dialog.ToolCalled(tc.ID, tc.Function.Name, args, res.Content, res.IsError),
+			}
+		}(i, tc, args)
+	}
+	wg.Wait()
+	return collectOutcomes(w, calls, outcomes)
+}
+
+func collectOutcomes(w delta, calls []toolCall, outcomes []callOutcome) ([]message, []dialog.Part, error) {
+	out := make([]message, 1, 1+len(outcomes))
+	out[0] = message{Role: string(dialog.Assistant), Content: w.Content, ReasoningContent: w.ReasoningContent, ToolCalls: calls}
+	parts := make([]dialog.Part, 0, 2*len(outcomes))
+	for _, o := range outcomes {
+		if o.err != nil {
+			return nil, nil, o.err
 		}
-		parts = append(parts, dialog.ToolCalled(tc.ID, tc.Function.Name, args, res.Content, res.IsError)...)
-		out = append(out, toolMessage(tc.ID, res))
+		parts = append(parts, o.parts...)
+		out = append(out, o.msg)
 	}
 	return out, parts, nil
 }

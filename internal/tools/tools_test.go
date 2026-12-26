@@ -94,3 +94,14 @@ func TestFindChecksHeldBeforeReadAndReadsTargetGroupOnly(t *testing.T) {
 		t.Errorf("Find(nogroup) = %t, %v; want false, nil", ok, err)
 	}
 }
+
+func TestCallIndexRoundTripsOnContext(t *testing.T) {
+	t.Parallel()
+	if idx, ok := CallIndex(t.Context()); ok || idx != 0 {
+		t.Errorf("CallIndex(empty) = %d, %t; want 0, false", idx, ok)
+	}
+	ctx := WithCallIndex(t.Context(), 3)
+	if idx, ok := CallIndex(ctx); !ok || idx != 3 {
+		t.Errorf("CallIndex(WithCallIndex(3)) = %d, %t; want 3, true", idx, ok)
+	}
+}

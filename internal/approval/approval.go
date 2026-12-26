@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -18,6 +19,8 @@ type Pending struct {
 	Tool        string
 	Description string
 	Arguments   json.RawMessage
+	Order       int
+	HasOrder    bool
 }
 
 // Gate wraps a tools.Source so tools marked with Consequences never run on a model call directly.
@@ -31,10 +34,17 @@ func NewGate(inner tools.Source) *Gate {
 }
 
 // ForTurn returns the tools of one step: the tools and groups of the wrapped source, each with the call that passes
-// the gate, which gives record every call with consequences, in order.
+// the gate, which gives record every call with consequences, serialized across concurrent calls and stamped with any
+// call-order index carried on the context.
 func (g *Gate) ForTurn(record func(Pending)) tools.Source {
+	var mu sync.Mutex
+	serialized := func(p Pending) {
+		mu.Lock()
+		defer mu.Unlock()
+		record(p)
+	}
 	return g.passing(func(ctx context.Context, tool tools.Tool, arguments json.RawMessage) (tools.Result, error) {
-		return requestApproval(ctx, tool, arguments, record)
+		return requestApproval(ctx, tool, arguments, serialized)
 	})
 }
 
@@ -151,6 +161,13 @@ func requestApproval(ctx context.Context, tool tools.Tool, arguments json.RawMes
 		}
 		description, arguments = card, frozen
 	}
-	record(Pending{Tool: tool.Name, Description: description, Arguments: arguments})
+	order, hasOrder := tools.CallIndex(ctx)
+	record(Pending{
+		Tool:        tool.Name,
+		Description: description,
+		Arguments:   arguments,
+		Order:       order,
+		HasOrder:    hasOrder,
+	})
 	return tools.Result{Content: confirmationRequested}, nil
 }
