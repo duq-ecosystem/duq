@@ -79,26 +79,30 @@ func (s sendFile) call(ctx context.Context, raw json.RawMessage) (tools.Result, 
 	if !ok || target.sender == nil {
 		return tools.Result{Content: "send_file: the active channel does not support sending files or images", IsError: true}, nil
 	}
+	return s.deliver(ctx, target, args), nil
+}
+
+func (s sendFile) deliver(ctx context.Context, target mediaTarget, args sendFileArgs) tools.Result {
 	data, errMsg := s.decodePayload(args)
 	if errMsg != "" {
-		return tools.Result{Content: sendFileTool + ": " + errMsg, IsError: true}, nil
+		return tools.Result{Content: sendFileTool + ": " + errMsg, IsError: true}
 	}
 	name := filepath.Base(strings.TrimSpace(args.Filename))
 	if name == "" || name == "." || name == "/" {
-		return tools.Result{Content: "send_file: filename is required", IsError: true}, nil
+		return tools.Result{Content: "send_file: filename is required", IsError: true}
 	}
 	mimeType := resolveMime(name, args.MimeType, args.Content != "")
 	att := channel.Attachment{Name: name, MimeType: mimeType, Data: data}
+	kind, err := "file", error(nil)
 	if isPhotoMime(mimeType) && !args.AsDocument {
-		if err := target.sender.SendPhoto(ctx, target.address, att, args.Caption); err != nil {
-			return tools.Result{Content: "send_file: " + err.Error(), IsError: true}, nil //nolint:nilerr // delivery failure is reported to the model.
-		}
-		return tools.Result{Content: fmt.Sprintf("sent photo %s (%s, %d bytes)", name, mimeType, len(data))}, nil
+		kind, err = "photo", target.sender.SendPhoto(ctx, target.address, att, args.Caption)
+	} else {
+		err = target.sender.SendDocument(ctx, target.address, att, args.Caption)
 	}
-	if err := target.sender.SendDocument(ctx, target.address, att, args.Caption); err != nil {
-		return tools.Result{Content: "send_file: " + err.Error(), IsError: true}, nil //nolint:nilerr // delivery failure is reported to the model.
+	if err != nil {
+		return tools.Result{Content: "send_file: " + err.Error(), IsError: true}
 	}
-	return tools.Result{Content: fmt.Sprintf("sent file %s (%s, %d bytes)", name, mimeType, len(data))}, nil
+	return tools.Result{Content: fmt.Sprintf("sent %s %s (%s, %d bytes)", kind, name, mimeType, len(data))}
 }
 
 func (s sendFile) decodePayload(args sendFileArgs) ([]byte, string) {
