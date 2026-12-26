@@ -1,4 +1,10 @@
-## ADDED Requirements
+# node-file-transfer Specification
+
+## Purpose
+
+Streams files of any size (including multi-gigabyte files) chunk by chunk between paired `duq-node` devices over their authenticated reverse tunnels, with constant memory usage, end-to-end SHA-256 verification, atomic writes, and owner confirmation via the `node_transfer` tool.
+
+## Requirements
 
 ### Requirement: Streaming file RPCs on NodeService
 `duq.node.v1.NodeService` SHALL define `ReadFile` (server-streaming `FileChunk` in 256 KiB chunks with total size, mode, and final SHA-256 digest) and `WriteFile` (client-streaming `WriteFileRequest` with atomic write, overwrite guard, and SHA-256 verification). `internal/node` SHALL remain machine-free (`A-3`) by delegating filesystem I/O to `FileStore` implemented in `internal/node/host`.
