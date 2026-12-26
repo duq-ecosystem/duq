@@ -53,7 +53,7 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 		return nil, nil
 	}
 	if open.openDesktop != nil {
-		if desk := open.openDesktop(env, url, actions, func() { srv.Publish(host.HudUpdate{}) }); desk != nil {
+		if desk := open.openDesktop(env, url, srv.ApplyAction); desk != nil {
 			srv.AttachDesktop(desk)
 		}
 	}

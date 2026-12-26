@@ -347,10 +347,6 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [go, web, voice]
     steps:
       - name: Deadline
         run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
@@ -360,15 +356,24 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Changed ecosystems
+        id: changed
+        run: |
+          base="${BASE}"
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && base=$(git rev-parse 'HEAD^1')
+          changed=$(git diff --name-only "$base...HEAD")
+          grep -qE '^(cmd|internal)/.*\.go$' <<< "$changed" && echo "go=true" >> "$GITHUB_OUTPUT" || true
+          grep -qE '^voice/src/duq_voice/.*\.py$' <<< "$changed" && echo "voice=true" >> "$GITHUB_OUTPUT" || true
+
       - name: Go
-        if: matrix.part == 'go'
+        if: steps.changed.outputs.go == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
 
       - name: Compiled before
-        if: matrix.part != 'web'
+        if: steps.changed.outputs.go == 'true' || steps.changed.outputs.voice == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -376,19 +381,17 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/image
-          key: go-${{ matrix.part == 'voice' && 'image' || 'unit' }}-${{ github.sha }}
-          restore-keys: go-${{ matrix.part == 'voice' && 'image' || 'unit' }}-
+          key: go-${{ steps.changed.outputs.voice == 'true' && 'image' || 'unit' }}-${{ github.sha }}
+          restore-keys: go-${{ steps.changed.outputs.voice == 'true' && 'image' || 'unit' }}-
 
       - name: Diff mutation
         env:
-          PART: ${{ matrix.part }}
           UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
           UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
         run: |
           python3 - <<'PY'
-          import ast, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
+          import ast, concurrent.futures, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
 
-          part = os.environ["PART"]
           temp = os.environ["RUNNER_TEMP"]
           event = os.environ.get("GITHUB_EVENT_NAME", "")
           if event == "pull_request":
@@ -396,9 +399,6 @@ jobs:
           else:
               diff_base = os.environ["BASE"]
 
-          results = []
-
-          # 1. Go diff mutation (gremlins v0.10.2)
           changed_go = [
               f for f in subprocess.check_output(
                   ["git", "diff", "--name-only", f"{diff_base}...HEAD", "--", "cmd", "internal"],
@@ -410,13 +410,67 @@ jobs:
               and not re.search(r"(^|/)[^/]+test/", f)
               and not re.match(r"^cmd/[^/]+/(main|outside)\.go$", f)
               and os.path.isfile(f)
-          ] if part == "go" else []
+          ]
           go_dirs = sorted({
               os.path.dirname(f)
               for f in changed_go
               if glob.glob(os.path.join(os.path.dirname(f), "*_test.go"))
           })
-          if go_dirs:
+
+          web_diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "web/src"], text=True
+          )
+          web_ranges, cur_web, span_budget = [], None, 120
+          for line in web_diff.splitlines():
+              if line.startswith("+++ b/"):
+                  cand = line[6:]
+                  if (
+                      (cand.endswith(".ts") or cand.endswith(".tsx"))
+                      and not cand.endswith(".test.ts")
+                      and not cand.endswith(".test.tsx")
+                      and not cand.startswith("web/src/gen/")
+                      and cand != "web/src/main.tsx"
+                      and os.path.isfile(cand)
+                  ):
+                      cur_web = cand.removeprefix("web/")
+                  else:
+                      cur_web = None
+              elif cur_web and line.startswith("@@ ") and span_budget > 0:
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  if m:
+                      s = int(m.group(1))
+                      c = int(m.group(2)) if m.group(2) is not None else 1
+                      if c > 0:
+                          take = min(c, span_budget)
+                          web_ranges.append(f"{cur_web}:{s}-{s + take - 1}")
+                          span_budget -= take
+
+          voice_diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "voice/src/duq_voice"], text=True
+          )
+          voice_lines, cur_v = {}, None
+          for line in voice_diff.splitlines():
+              if line.startswith("+++ b/"):
+                  cand = line[6:]
+                  base_fn = os.path.basename(cand)
+                  if (
+                      cand.endswith(".py")
+                      and not cand.startswith("voice/src/duq_voice/gen/")
+                      and base_fn not in ("__init__.py", "__main__.py")
+                      and os.path.isfile(cand)
+                  ):
+                      cur_v = cand.removeprefix("voice/")
+                  else:
+                      cur_v = None
+              elif cur_v and line.startswith("@@ "):
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  if m:
+                      s = int(m.group(1))
+                      c = int(m.group(2)) if m.group(2) is not None else 1
+                      if c > 0:
+                          voice_lines.setdefault(cur_v, set()).update(range(s, s + c))
+
+          def run_go(workers):
               tgz = os.path.join(temp, "gremlins.tgz")
               urllib.request.urlretrieve(
                   "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
@@ -447,7 +501,7 @@ jobs:
               go_json = os.path.join(temp, "mutation-diff-go.json")
               cmd = [
                   grem, "unleash", "--schemata", "--diff", diff_base,
-                  "--timeout-max", "3s", "--workers", "4", "-o", go_json,
+                  "--timeout-max", "2s", "--workers", str(workers), "-o", go_json,
               ]
               for pat in ex:
                   cmd += ["-E", pat]
@@ -477,37 +531,9 @@ jobs:
                                   "file": fn, "line": m.get("line", 0),
                                   "mutator": m.get("type", ""), "detail": m.get("function", ""),
                               })
-              results.append(rec)
+              return rec
 
-          # 2. Mini App diff mutation (Stryker 10.2.0)
-          web_diff = subprocess.check_output(
-              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "web/src"], text=True
-          ) if part == "web" else ""
-          web_ranges, cur_web, span_budget = [], None, 120
-          for line in web_diff.splitlines():
-              if line.startswith("+++ b/"):
-                  cand = line[6:]
-                  if (
-                      (cand.endswith(".ts") or cand.endswith(".tsx"))
-                      and not cand.endswith(".test.ts")
-                      and not cand.endswith(".test.tsx")
-                      and not cand.startswith("web/src/gen/")
-                      and cand != "web/src/main.tsx"
-                      and os.path.isfile(cand)
-                  ):
-                      cur_web = cand.removeprefix("web/")
-                  else:
-                      cur_web = None
-              elif cur_web and line.startswith("@@ ") and span_budget > 0:
-                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
-                  if m:
-                      s = int(m.group(1))
-                      c = int(m.group(2)) if m.group(2) is not None else 1
-                      if c > 0:
-                          take = min(c, span_budget)
-                          web_ranges.append(f"{cur_web}:{s}-{s + take - 1}")
-                          span_budget -= take
-          if web_ranges:
+          def run_web(workers):
               web_dir = os.path.join(temp, "web-mut")
               shutil.copytree(
                   "web", web_dir,
@@ -532,7 +558,7 @@ jobs:
                       "vitest": {"configFile": "stryker.vitest.ts", "pool": "threads"},
                       "reporters": ["clear-text", "json"],
                       "allowEmpty": True,
-                      "concurrency": 4,
+                      "concurrency": workers,
                       "timeoutMS": 1500,
                       "ignoreStatic": True,
                       "mutate": web_ranges,
@@ -569,34 +595,9 @@ jobs:
                               rec["timed_out"] += 1
                           elif st == "NoCoverage":
                               rec["not_covered"] += 1
-              results.append(rec)
+              return rec
 
-          # 3. Speech service diff mutation (mutmut 3.10.0)
-          voice_diff = subprocess.check_output(
-              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "voice/src/duq_voice"], text=True
-          ) if part == "voice" else ""
-          voice_lines, cur_v = {}, None
-          for line in voice_diff.splitlines():
-              if line.startswith("+++ b/"):
-                  cand = line[6:]
-                  base_fn = os.path.basename(cand)
-                  if (
-                      cand.endswith(".py")
-                      and not cand.startswith("voice/src/duq_voice/gen/")
-                      and base_fn not in ("__init__.py", "__main__.py")
-                      and os.path.isfile(cand)
-                  ):
-                      cur_v = cand.removeprefix("voice/")
-                  else:
-                      cur_v = None
-              elif cur_v and line.startswith("@@ "):
-                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
-                  if m:
-                      s = int(m.group(1))
-                      c = int(m.group(2)) if m.group(2) is not None else 1
-                      if c > 0:
-                          voice_lines.setdefault(cur_v, set()).update(range(s, s + c))
-          if voice_lines:
+          def run_voice(workers):
               patterns = set()
               for rel_v, lns in voice_lines.items():
                   mod = os.path.splitext(os.path.basename(rel_v))[0]
@@ -661,7 +662,7 @@ jobs:
                   )
               proc = subprocess.run(
                   ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
-                   "mutmut", "run", "--max-children", "4", *sorted(patterns)],
+                   "mutmut", "run", "--max-children", str(workers), *sorted(patterns)],
                   cwd=v_dir, text=True, capture_output=True,
               )
               rec = {
@@ -696,10 +697,24 @@ jobs:
                               rec["survived"].append({
                                   "file": src_rel, "line": ln, "mutator": "mutmut", "detail": k,
                               })
-              results.append(rec)
+              return rec
+
+          tasks = []
+          if go_dirs:
+              tasks.append(run_go)
+          if web_ranges:
+              tasks.append(run_web)
+          if voice_lines:
+              tasks.append(run_voice)
+          workers = 2 if len(tasks) > 1 else 4
+          if tasks:
+              with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+                  results = [fut.result() for fut in [pool.submit(fn, workers) for fn in tasks]]
+          else:
+              results = []
 
           # Write summary and check gates
-          lines = [f"## Diff Mutation Testing ({part})\n"]
+          lines = ["## Diff Mutation Testing\n"]
           failures = []
           if not results:
               lines.append("No mutatable production Go, Mini App, or speech service code changed against base.\n")

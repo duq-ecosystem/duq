@@ -14,6 +14,7 @@
   let curPhase = 'idle';
 
   function renderState(s) {
+    if (!s) return;
     curPhase = s.phase || 'idle';
     pill.dataset.phase = curPhase;
     pill.dataset.muted = String(Boolean(s.muted));
@@ -33,11 +34,74 @@
   }
 
   async function postAction(action) {
-    await fetch('action', {
+    const res = await fetch('action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
     });
+    if (!res.ok) return null;
+    const st = await res.json();
+    renderState(st);
+    return st;
+  }
+
+  function shortTime(at) {
+    if (!at) return '';
+    const d = new Date(at);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function formatInput(kind, input) {
+    const raw = (input || '').trim();
+    if (kind !== 'signal' || !raw.startsWith('{')) return raw;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.items)) return raw;
+      if (parsed.items.length === 0) return 'Нет обновлений';
+      const first = parsed.items[0] || {};
+      const head = [first.project, first.author].filter(Boolean).join(' · ');
+      if (first.body) return head ? `${head}: ${first.body}` : first.body;
+      return `${parsed.items.length} событий`;
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  function renderHistoryItem(item) {
+    const card = document.createElement('div');
+    card.className = 'history-item';
+
+    const meta = document.createElement('div');
+    meta.className = 'history-meta';
+    meta.textContent = [
+      item.kind || item.channel || 'turn',
+      item.outcome || item.role || '',
+      shortTime(item.at),
+    ].filter(Boolean).join(' · ');
+    card.appendChild(meta);
+
+    const inputText = formatInput(item.kind, item.input || item.text || item.summary || '');
+    if (inputText) {
+      const req = document.createElement('div');
+      req.className = 'history-input';
+      req.textContent = inputText;
+      card.appendChild(req);
+    }
+
+    if (item.answer) {
+      const ans = document.createElement('div');
+      ans.className = 'history-answer';
+      ans.textContent = item.answer;
+      card.appendChild(ans);
+    }
+    if (item.error) {
+      const err = document.createElement('div');
+      err.className = 'history-error';
+      err.textContent = item.error;
+      card.appendChild(err);
+    }
+    return card;
   }
 
   async function loadHistory() {
@@ -54,32 +118,21 @@
         return;
       }
       items.slice(0, 25).forEach((item) => {
-        const card = document.createElement('div');
-        card.className = 'history-item';
-        const meta = document.createElement('div');
-        meta.className = 'history-meta';
-        meta.textContent = [item.channel || 'duq', item.role || ''].filter(Boolean).join(' · ');
-        const body = document.createElement('div');
-        body.textContent = item.text || item.summary || '';
-        card.appendChild(meta);
-        card.appendChild(body);
-        historyList.appendChild(card);
+        historyList.appendChild(renderHistoryItem(item));
       });
     } catch (_) {
       // Keep UI responsive offline.
     }
   }
 
-  document.getElementById('duckBtn').addEventListener('click', () => {
-    void postAction('toggle_expand').then(() => {
-      if (pill.dataset.expanded === 'true') void loadHistory();
+  function onToggleExpand() {
+    void postAction('toggle_expand').then((st) => {
+      if (st && st.expanded) void loadHistory();
     }).catch(() => {});
-  });
-  document.getElementById('expandBtn').addEventListener('click', () => {
-    void postAction('toggle_expand').then(() => {
-      if (pill.dataset.expanded === 'true') void loadHistory();
-    }).catch(() => {});
-  });
+  }
+
+  document.getElementById('duckBtn').addEventListener('click', onToggleExpand);
+  document.getElementById('expandBtn').addEventListener('click', onToggleExpand);
   document.getElementById('pttBtn').addEventListener('click', () => {
     void postAction(curPhase === 'listening' ? 'stop_listen' : 'push_to_talk').catch(() => {});
   });
