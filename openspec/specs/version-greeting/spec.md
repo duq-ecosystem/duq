@@ -8,7 +8,7 @@ naming the version and telling what came with it since the last greeted version.
 ## Requirements
 
 ### Requirement: Duq greets its owner on a new version
-At start, the core SHALL append an `input.received` of kind `version` (`origin` `version:<version>`) asking the model to greet the owner and tell what came with `VERSION`; starts on an already greeted version send nothing. Non-empty owner `Language` SHALL prepend `[owner language: <tag>]` on `version` and `notice` turns only before any owner message, talk turn, or compacted summary exists in the conversation, without mutating `Request.System`.
+At start, the core SHALL append an `input.received` of kind `version` (`origin` `version:<version>`) carrying the core startup signal `[startup: version <version>]` and the notes since the last greeted version; starts on an already greeted version send nothing. Non-empty owner `Language` SHALL prepend `[owner language: <tag>]` on `version`, `notice`, and `trigger` turns only before any owner message, talk turn, or compacted summary exists in the conversation, without mutating `Request.System`.
 
 #### Scenario: Duq greets its owner when it comes up on a new version
 - **GIVEN** the production installation, whose journal holds no input with the origin `version:0.0.0.0`

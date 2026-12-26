@@ -1,4 +1,10 @@
-## ADDED Requirements
+# proactive-messages Specification
+
+## Purpose
+
+Autonomous proactive turns (`version`, `notice`, `signal`, `trigger`) run through one declarative `kinds` table, stream thoughts and drafts into the default channel via `live.go` while holding back `NO_REPLY`, use a core startup signal (`[startup: version <v>]`), and keep owner conversation turns safe from silent background checks (`keepTurns`).
+
+## Requirements
 
 ### Requirement: Declarative input kind table and uniform default-channel draft streaming
 `internal/agent` SHALL define every input kind in one declarative `kinds` table (`kindSpec`) governing `ownerSpoke`, `closesApprovals`, `preparesApproval`, `coreCommand`, `autonomous`, and `carriesOwnerLang`. Autonomous turns (`version`, `notice`, `signal`, `trigger`) SHALL stream thinking and draft text into the default channel (`place.channel`) through the shared `drafter` (`live.go`) while `chosen-silence` (`visible`) holds back `NO_REPLY` and closes silent turns with `answer.withheld`.
