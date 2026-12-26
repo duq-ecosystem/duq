@@ -37,6 +37,7 @@ func (p program) newNodesManager(
 	return nodesmanager.New(nodesmanager.Dependencies{
 		Store:         db.nodes,
 		Invites:       db.invites,
+		Transfers:     db.transfers,
 		Keys:          db.secrets,
 		Control:       l,
 		Files:         files,

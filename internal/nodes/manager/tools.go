@@ -51,7 +51,7 @@ type listDirArgs struct {
 	Node       string `json:"node" jsonschema:"Node slug or UUID"`
 	Path       string `json:"path,omitempty" jsonschema:"Directory path on the node (defaults to the user's home directory when omitted)"`
 	Recursive  bool   `json:"recursive,omitempty" jsonschema:"Walk subdirectories recursively"`
-	MaxEntries int32  `json:"max_entries,omitempty" jsonschema:"Maximum number of entries to return (default 500, max 5000)"`
+	MaxEntries int32  `json:"max_entries,omitempty" jsonschema:"Maximum number of entries to return (default 500, max 50000)"`
 }
 
 type execArgs struct {

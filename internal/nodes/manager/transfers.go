@@ -154,12 +154,23 @@ func (m *Manager) Close() {
 	m.transfers.wg.Wait()
 }
 
-func (t *transferTracker) register(job *trackedTransfer) {
+func (t *transferTracker) register(job *trackedTransfer, skipIfRunning bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if skipIfRunning {
+		if existing, ok := t.jobs[job.id]; ok && existing.currentState() == TransferRunning {
+			return false
+		}
+		if _, ok := t.jobs[job.id]; ok {
+			t.jobs[job.id] = job
+			t.pruneLocked()
+			return true
+		}
+	}
 	t.jobs[job.id] = job
 	t.order = append(t.order, job.id)
 	t.pruneLocked()
+	return true
 }
 
 func (t *transferTracker) pruneLocked() {
@@ -229,7 +240,7 @@ func (m *Manager) StartTransfer(ctx context.Context, srcRef, srcPath, dstRef, ds
 }
 
 // StartTransferWithOptions behaves like StartTransfer, requiring directory mode when recursive is true.
-func (m *Manager) StartTransferWithOptions(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite, recursive bool) (TransferJob, error) { //nolint:contextcheck // background transfer intentionally outlives the single model step.
+func (m *Manager) StartTransferWithOptions(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite, recursive bool) (TransferJob, error) {
 	srcName, dstName, err := m.validateTransfer(ctx, srcRef, srcPath, dstRef, dstPath)
 	if err != nil {
 		return TransferJob{}, err
@@ -241,25 +252,88 @@ func (m *Manager) StartTransferWithOptions(ctx context.Context, srcRef, srcPath,
 	if err != nil {
 		return TransferJob{}, err
 	}
+	now := m.deps.Now().UTC()
+	rec := nodes.TransferRecord{
+		ID:         "tr-" + suffix,
+		SourceNode: srcName,
+		SourcePath: srcPath,
+		DestNode:   dstName,
+		DestPath:   dstPath,
+		Overwrite:  overwrite,
+		Recursive:  recursive,
+		State:      TransferRunning,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	if m.deps.Transfers != nil {
+		if err := m.deps.Transfers.SaveTransfer(ctx, rec); err != nil {
+			return TransferJob{}, fmt.Errorf("persist transfer: %w", err)
+		}
+	}
+	return m.launchTransfer(rec, false), nil //nolint:contextcheck // background transfer intentionally outlives the single model step.
+}
+
+// ResumePending reloads persisted running transfers and restarts them in the background under their original IDs.
+func (m *Manager) ResumePending(ctx context.Context) error {
+	if m.deps.Transfers == nil {
+		return nil
+	}
+	select {
+	case <-m.transfers.baseCtx.Done():
+		return nil
+	default:
+	}
+	if m.deps.Files == nil {
+		return errors.New("node file transfer is not configured")
+	}
+	records, err := m.deps.Transfers.ListRunningTransfers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, rec := range records {
+		if rec.Recursive && m.deps.Actions == nil {
+			m.persistTransferState(ctx, rec.ID, TransferFailed, m.deps.Now().UTC())
+			continue
+		}
+		m.launchTransfer(rec, true) //nolint:contextcheck // resumed transfer runs on the core lifecycle context.
+	}
+	return nil
+}
+
+func (m *Manager) launchTransfer(rec nodes.TransferRecord, isResume bool) TransferJob {
+	startedAt := rec.CreatedAt.UTC()
+	if rec.CreatedAt.IsZero() {
+		startedAt = m.deps.Now().UTC()
+	}
 	tctx, cancel := context.WithCancel(m.transfers.baseCtx)
 	job := &trackedTransfer{
-		id:        "tr-" + suffix,
-		srcNode:   srcName.String(),
-		srcPath:   srcPath,
-		dstNode:   dstName.String(),
-		dstPath:   dstPath,
-		overwrite: overwrite,
-		recursive: recursive,
+		id:        rec.ID,
+		srcNode:   rec.SourceNode.String(),
+		srcPath:   rec.SourcePath,
+		dstNode:   rec.DestNode.String(),
+		dstPath:   rec.DestPath,
+		overwrite: rec.Overwrite,
+		recursive: rec.Recursive,
 		cancel:    cancel,
-		isDir:     recursive,
+		isDir:     rec.Recursive,
 		state:     TransferRunning,
-		startedAt: m.deps.Now().UTC(),
+		startedAt: startedAt,
 	}
-	m.transfers.register(job)
+	if !m.transfers.register(job, isResume) {
+		cancel()
+		return TransferJob{}
+	}
 	m.transfers.wg.Go(func() {
-		m.runTransfer(tctx, job, srcName, dstName)
+		m.runTransfer(tctx, job, rec.SourceNode, rec.DestNode)
 	})
-	return job.snapshot(), nil
+	return job.snapshot()
+}
+
+func (m *Manager) persistTransferState(ctx context.Context, id, state string, at time.Time) {
+	if m.deps.Transfers == nil {
+		return
+	}
+	_ = m.deps.Transfers.UpdateTransferState(ctx, id, state, at) //nolint:errcheck // best-effort transfer state persistence.
 }
 
 // TransferStatus returns the matching transfer snapshot when id is non-empty, or all active and recent transfers otherwise.
@@ -317,6 +391,7 @@ func (m *Manager) CancelTransfer(id string) (TransferJob, error) {
 	cancel := job.cancel
 	snap := job.snapshotLocked(TransferCanceled)
 	job.mu.Unlock()
+	m.persistTransferState(context.WithoutCancel(m.transfers.baseCtx), id, TransferCanceled, m.deps.Now().UTC())
 	cancel()
 	return snap, nil
 }
@@ -409,6 +484,7 @@ func (m *Manager) finalizeTransfer(job *trackedTransfer, handle channel.Progress
 	if shuttingDown {
 		return
 	}
+	m.persistTransferState(m.transfers.baseCtx, job.id, state, now)
 	m.emitOutcome(handle, job, src, dst, via, state, res, errText)
 }
 
@@ -480,7 +556,7 @@ func (m *Manager) transferCancelTool(schema json.RawMessage) tools.Tool {
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			job, err := m.CancelTransfer(args.TransferID)
+			job, err := m.CancelTransfer(args.TransferID) //nolint:contextcheck // explicit cancel persists against the core context so shutdown cannot drop it.
 			if err != nil {
 				return failResult(err.Error()), nil
 			}

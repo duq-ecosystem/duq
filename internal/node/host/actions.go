@@ -19,7 +19,7 @@ const (
 	// DefaultMaxDirEntries is used when ListDir receives a non-positive max_entries value.
 	DefaultMaxDirEntries = 500
 	// MaxDirEntriesLimit caps ListDir entries per call to protect node memory and tunnel payloads.
-	MaxDirEntriesLimit = 5000
+	MaxDirEntriesLimit = 50000
 	// DefaultExecTimeout is used when ExecCommand receives a non-positive timeout_seconds value.
 	DefaultExecTimeout = 60 * time.Second
 	// MaxExecTimeout caps ExecCommand runtime per call.

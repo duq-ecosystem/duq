@@ -92,6 +92,7 @@ type database struct {
 	decisions connectors.Decisions
 	nodes     nodes.Store
 	invites   nodes.InviteStore
+	transfers nodes.TransferStore
 	secrets   secrets.Store
 	triggers  triggers.Store
 	// migrate applies the migrations the database does not have yet.
@@ -254,6 +255,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		decisions:  connected,
 		nodes:      nodesStore,
 		invites:    nodesStore,
+		transfers:  nodesStore,
 		secrets:    secretspg.New(pool, sealer),
 		triggers:   triggerspg.New(pool),
 		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },

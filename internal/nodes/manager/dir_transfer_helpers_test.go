@@ -1,8 +1,13 @@
 package manager
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 func TestDirTransferPathHelpers(t *testing.T) {
@@ -71,6 +76,9 @@ func TestDirTransferPathHelpers(t *testing.T) {
 	if got := dirDetail(2, 5, "a/b.txt", "lan"); got != "file 2/5 · a/b.txt · via=lan" {
 		t.Fatalf("dirDetail(lan) = %q", got)
 	}
+	if got := dirDetail(2, 5, "", ""); got != "file 2/5" {
+		t.Fatalf("dirDetail(empty rel) = %q", got)
+	}
 	if got := firstNonEmpty("  ", "/fallback"); got != "/fallback" {
 		t.Fatalf("firstNonEmpty = %q", got)
 	}
@@ -102,5 +110,79 @@ func TestDirTransferPathHelpers(t *testing.T) {
 		if !strings.Contains(runningDir, want) {
 			t.Fatalf("runningDir %q missing %q", runningDir, want)
 		}
+	}
+}
+
+func TestDirTransferRetryAndPartitionHelpers(t *testing.T) {
+	t.Parallel()
+
+	// Retry succeeds after ErrNotConnected and ErrDisconnected.
+	attempts := 0
+	res, err := retryDirList(t.Context(), func(context.Context) (nodes.ListDirResult, error) {
+		attempts++
+		switch attempts {
+		case 1:
+			return nodes.ListDirResult{}, nodes.ErrNotConnected
+		case 2:
+			return nodes.ListDirResult{}, nodes.ErrDisconnected
+		default:
+			return nodes.ListDirResult{RootPath: "/ok"}, nil
+		}
+	}, time.Millisecond, 2*time.Millisecond, 3)
+	if err != nil || res.RootPath != "/ok" || attempts != 3 {
+		t.Fatalf("retryDirList(success) = (%+v, %v, attempts=%d)", res, err, attempts)
+	}
+
+	// Non-retriable error stops immediately.
+	attempts = 0
+	boom := errors.New("not a dir")
+	if _, err := retryDirList(t.Context(), func(context.Context) (nodes.ListDirResult, error) {
+		attempts++
+		return nodes.ListDirResult{}, boom
+	}, time.Millisecond, 2*time.Millisecond, 3); !errors.Is(err, boom) || attempts != 1 {
+		t.Fatalf("retryDirList(non-retriable) = (%v, attempts=%d)", err, attempts)
+	}
+
+	// Exhausting maxRetries returns the last retriable error.
+	attempts = 0
+	if _, err := retryDirList(t.Context(), func(context.Context) (nodes.ListDirResult, error) {
+		attempts++
+		return nodes.ListDirResult{}, nodes.ErrNotConnected
+	}, time.Millisecond, 2*time.Millisecond, 2); !errors.Is(err, nodes.ErrNotConnected) || attempts != 3 {
+		t.Fatalf("retryDirList(exhausted) = (%v, attempts=%d)", err, attempts)
+	}
+
+	// Canceled context stops retry loop during backoff.
+	ctx, cancel := context.WithCancel(t.Context())
+	if _, err := retryDirList(ctx, func(context.Context) (nodes.ListDirResult, error) {
+		cancel()
+		return nodes.ListDirResult{}, nodes.ErrNotConnected
+	}, time.Second, time.Second, 3); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retryDirList(canceled) = %v, want context.Canceled", err)
+	}
+
+	if got := dirRetryDelay(4, 2*time.Millisecond, 5*time.Millisecond); got != 5*time.Millisecond {
+		t.Fatalf("dirRetryDelay(cap) = %v, want 5ms", got)
+	}
+
+	// partitionPendingFiles skips only matching non-zero files.
+	pending, skippedBytes, skippedFiles := partitionPendingFiles([]dirTransferFile{
+		{rel: "a", size: 100},
+		{rel: "b", size: 0},
+		{rel: "c", size: 200},
+		{rel: "d", size: 50},
+	}, map[string]int64{"a": 100, "b": 0, "c": 199})
+	if skippedFiles != 1 || skippedBytes != 100 || len(pending) != 3 {
+		t.Fatalf("partitionPendingFiles = (pending=%d, bytes=%d, files=%d)", len(pending), skippedBytes, skippedFiles)
+	}
+
+	// listExistingSizes returns empty map when Actions is nil.
+	mgr := New(Dependencies{})
+	dst, err := nodes.ParseName("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := mgr.listExistingSizes(t.Context(), dst, "/dst", "r"); err != nil || len(got) != 0 {
+		t.Fatalf("listExistingSizes(nil Actions) = (%v, %v)", got, err)
 	}
 }

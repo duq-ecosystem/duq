@@ -115,3 +115,56 @@ func TestNodesPostgresStore(t *testing.T) {
 		t.Fatalf("List(after Delete) = (%+v, %v), want empty", list, err)
 	}
 }
+
+// Pipeline: Postgres transfer store persists updates and lists running transfers
+func TestPipelinePostgresTransferStorePersistsUpdatesAndListsRunningTransfers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := nodespg.New(migratedPool(t))
+
+	src, err := nodes.ParseName("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := nodes.ParseName("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 26, 7, 0, 0, 0, time.UTC)
+	r1 := nodes.TransferRecord{
+		ID: "tr-0001", SourceNode: src, SourcePath: "/sims/game", DestNode: dst, DestPath: `D:\Sims`,
+		Overwrite: false, Recursive: true, State: "running", CreatedAt: t0, UpdatedAt: t0,
+	}
+	r2 := nodes.TransferRecord{
+		ID: "tr-0002", SourceNode: src, SourcePath: "/sims/mods", DestNode: dst, DestPath: `C:\Mods`,
+		Overwrite: true, Recursive: true, State: "running", CreatedAt: t0.Add(time.Minute), UpdatedAt: t0.Add(time.Minute),
+	}
+	rDone := nodes.TransferRecord{
+		ID: "tr-0003", SourceNode: src, SourcePath: "/done.bin", DestNode: dst, DestPath: `C:\done.bin`,
+		State: "completed", CreatedAt: t0.Add(-time.Minute), UpdatedAt: t0,
+	}
+	for _, r := range []nodes.TransferRecord{r2, r1, rDone} {
+		if err := store.SaveTransfer(ctx, r); err != nil {
+			t.Fatalf("SaveTransfer(%s) = %v", r.ID, err)
+		}
+	}
+	// Upsert updates existing row.
+	r1.Overwrite = true
+	if err := store.SaveTransfer(ctx, r1); err != nil {
+		t.Fatalf("SaveTransfer(upsert) = %v", err)
+	}
+	running, err := store.ListRunningTransfers(ctx)
+	if err != nil {
+		t.Fatalf("ListRunningTransfers() = %v", err)
+	}
+	if len(running) != 2 || running[0].ID != "tr-0001" || !running[0].Overwrite || !running[0].Recursive || running[1].ID != "tr-0002" {
+		t.Fatalf("ListRunningTransfers() = %+v", running)
+	}
+	if err := store.UpdateTransferState(ctx, "tr-0001", "canceled", t0.Add(2*time.Minute)); err != nil {
+		t.Fatalf("UpdateTransferState() = %v", err)
+	}
+	running, err = store.ListRunningTransfers(ctx)
+	if err != nil || len(running) != 1 || running[0].ID != "tr-0002" {
+		t.Fatalf("ListRunningTransfers(after cancel) = (%+v, %v)", running, err)
+	}
+}

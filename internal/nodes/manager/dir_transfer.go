@@ -8,19 +8,55 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-const maxDirEntries = 5000
+const (
+	maxDirEntries          = 50000
+	dirTransferConcurrency = 6
+	dirListMaxRetries      = 15
+	dirListRetryBase       = 500 * time.Millisecond
+	dirListRetryCap        = 5 * time.Second
+)
 
-var errDirTooLarge = errors.New("directory exceeds maximum listable entries")
+var (
+	errDirTooLarge     = errors.New("directory exceeds maximum listable entries")
+	errInvalidDirEntry = errors.New("invalid directory entry path")
+)
 
 type dirTransferFile struct {
 	srcPath string
 	rel     string
 	size    int64
+}
+
+type indexedDirFile struct {
+	index int
+	file  dirTransferFile
+}
+
+type dirTransferState struct {
+	mu             sync.Mutex
+	completedBytes int64
+	totalBytes     int64
+	filesDone      int
+	filesTotal     int
+	inFlightBytes  map[int]int64
+	firstErr       error
+	firstErrFile   string
+	firstErrDone   int
+}
+
+func (s *dirTransferState) aggBytesLocked() int64 {
+	total := s.completedBytes
+	for _, n := range s.inFlightBytes {
+		total += n
+	}
+	return total
 }
 
 func (m *Manager) probeDirTransfer(ctx context.Context, job *trackedTransfer, src nodes.Name) ([]dirTransferFile, bool, error) {
@@ -31,31 +67,18 @@ func (m *Manager) probeDirTransfer(ctx context.Context, job *trackedTransfer, sr
 	if ctx.Err() != nil {
 		return nil, false, ctx.Err()
 	}
-	if errors.Is(err, errDirTooLarge) || job.recursive {
+	if errors.Is(err, errDirTooLarge) || job.recursive || errors.Is(err, errInvalidDirEntry) {
 		return nil, true, err
 	}
 	// When recursive was not requested, a failed ListDir (e.g. regular file or older node)
-	// falls back transparently to single-file transfer; invalid relative paths fail explicitly.
-	if errors.Is(err, errInvalidDirEntry) {
-		return nil, true, err
-	}
+	// falls back transparently to single-file transfer.
 	return nil, false, nil
 }
 
-var errInvalidDirEntry = errors.New("invalid directory entry path")
-
 func (m *Manager) listDirTransferFiles(ctx context.Context, src nodes.Name, srcPath, requestID string) ([]dirTransferFile, error) {
-	res, err := m.deps.Actions.ListDir(ctx, src, srcPath, true, maxDirEntries, requestID)
+	root, entries, err := m.listDirEntries(ctx, src, srcPath, requestID)
 	if err != nil {
 		return nil, err
-	}
-	root := firstNonEmpty(res.RootPath, srcPath)
-	entries := res.Entries
-	if res.Truncated {
-		entries, err = m.listDirBFS(ctx, src, root, requestID)
-		if err != nil {
-			return nil, err
-		}
 	}
 	files := make([]dirTransferFile, 0, len(entries))
 	for _, entry := range entries {
@@ -78,6 +101,98 @@ func (m *Manager) listDirTransferFiles(ctx context.Context, src nodes.Name, srcP
 	return files, nil
 }
 
+func (m *Manager) listExistingSizes(ctx context.Context, dst nodes.Name, dstPath, requestID string) (map[string]int64, error) {
+	if m.deps.Actions == nil {
+		return map[string]int64{}, nil
+	}
+	root, entries, err := m.listDirEntries(ctx, dst, dstPath, requestID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return map[string]int64{}, nil
+	}
+	existing := make(map[string]int64, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir {
+			continue
+		}
+		rel, err := relativeEntryPath(root, entry.Path)
+		if err != nil {
+			continue
+		}
+		existing[rel] = max(entry.Size, 0)
+	}
+	return existing, nil
+}
+
+func (m *Manager) listDirEntries(ctx context.Context, node nodes.Name, path, requestID string) (string, []nodes.DirEntry, error) {
+	res, err := m.listDirWithRetry(ctx, node, path, true, maxDirEntries, requestID)
+	if err != nil {
+		return "", nil, err
+	}
+	root := firstNonEmpty(res.RootPath, path)
+	if !res.Truncated {
+		return root, res.Entries, nil
+	}
+	entries, err := m.listDirBFS(ctx, node, root, requestID)
+	if err != nil {
+		return "", nil, err
+	}
+	return root, entries, nil
+}
+
+func (m *Manager) listDirWithRetry(ctx context.Context, node nodes.Name, path string, recursive bool, maxEntries int32, requestID string) (nodes.ListDirResult, error) {
+	return retryDirList(ctx, func(callCtx context.Context) (nodes.ListDirResult, error) {
+		return m.deps.Actions.ListDir(callCtx, node, path, recursive, maxEntries, requestID)
+	}, dirListRetryBase, dirListRetryCap, dirListMaxRetries)
+}
+
+func retryDirList(
+	ctx context.Context,
+	fn func(context.Context) (nodes.ListDirResult, error),
+	baseDelay, capDelay time.Duration,
+	maxRetries int,
+) (nodes.ListDirResult, error) {
+	for attempt := 0; ; attempt++ {
+		res, err := fn(ctx)
+		if err == nil {
+			return res, nil
+		}
+		if ctx.Err() != nil {
+			return nodes.ListDirResult{}, ctx.Err()
+		}
+		if !isRetriableDirErr(err) || attempt >= maxRetries {
+			return nodes.ListDirResult{}, err
+		}
+		if waitErr := waitDirBackoff(ctx, dirRetryDelay(attempt+1, baseDelay, capDelay)); waitErr != nil {
+			return nodes.ListDirResult{}, waitErr
+		}
+	}
+}
+
+func isRetriableDirErr(err error) bool {
+	return errors.Is(err, nodes.ErrNotConnected) || errors.Is(err, nodes.ErrDisconnected)
+}
+
+func dirRetryDelay(attempt int, base, capDelay time.Duration) time.Duration {
+	d := base
+	for i := 1; i < attempt && d < capDelay; i++ {
+		d *= 2
+		if d > capDelay {
+			return capDelay
+		}
+	}
+	return d
+}
+
+func waitDirBackoff(ctx context.Context, d time.Duration) error {
+	waitCtx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	<-waitCtx.Done()
+	return ctx.Err()
+}
+
 func (m *Manager) listDirBFS(ctx context.Context, src nodes.Name, root, requestID string) ([]nodes.DirEntry, error) {
 	queue := []string{root}
 	visited := map[string]bool{root: true}
@@ -88,7 +203,7 @@ func (m *Manager) listDirBFS(ctx context.Context, src nodes.Name, root, requestI
 		}
 		dir := queue[0]
 		queue = queue[1:]
-		page, err := m.deps.Actions.ListDir(ctx, src, dir, false, maxDirEntries, requestID)
+		page, err := m.listDirWithRetry(ctx, src, dir, false, maxDirEntries, requestID)
 		if err != nil {
 			return nil, err
 		}
@@ -109,6 +224,19 @@ func (m *Manager) listDirBFS(ctx context.Context, src nodes.Name, root, requestI
 	return out, nil
 }
 
+func partitionPendingFiles(files []dirTransferFile, existing map[string]int64) (pending []indexedDirFile, skippedBytes int64, skippedFiles int) {
+	pending = make([]indexedDirFile, 0, len(files))
+	for i, f := range files {
+		if existingSize, ok := existing[f.rel]; ok && existingSize == f.size && f.size > 0 {
+			skippedBytes += f.size
+			skippedFiles++
+			continue
+		}
+		pending = append(pending, indexedDirFile{index: i, file: f})
+	}
+	return pending, skippedBytes, skippedFiles
+}
+
 func (m *Manager) runDirTransfer(ctx context.Context, job *trackedTransfer, src, dst nodes.Name, files []dirTransferFile) {
 	var totalBytes int64
 	for _, f := range files {
@@ -125,41 +253,134 @@ func (m *Manager) runDirTransfer(ctx context.Context, job *trackedTransfer, src,
 		m.finalizeDirSuccess(job, handle, src, dst, 0, 0, "")
 		return
 	}
-
-	var completedBytes int64
-	filesDone := 0
-	for i, f := range files {
-		if err := ctx.Err(); err != nil {
-			m.finalizeDirFailure(job, handle, src, dst, filesDone, len(files), err)
-			return
-		}
+	existing, err := m.listExistingSizes(ctx, dst, job.dstPath, "transfer:"+job.id+":dst")
+	if err != nil {
+		m.finalizeDirFailure(job, handle, src, dst, 0, len(files), err)
+		return
+	}
+	pending, skippedBytes, skippedFiles := partitionPendingFiles(files, existing)
+	if skippedFiles > 0 {
 		m.recordDirProgress(ctx, job, handle, dirProgressUpdate{
-			bytes:      completedBytes,
+			bytes:      skippedBytes,
 			total:      totalBytes,
-			filesDone:  filesDone,
+			filesDone:  skippedFiles,
 			filesTotal: len(files),
-			fileIdx:    i,
-			rel:        f.rel,
-		})
-		res, err := m.transferOneDirFile(ctx, job, handle, src, dst, f, completedBytes, totalBytes, i, len(files))
-		if err != nil {
-			m.finalizeDirFailure(job, handle, src, dst, filesDone, len(files), fmt.Errorf("%s (%d/%d): %w", f.rel, filesDone, len(files), err))
-			return
-		}
-		completedBytes += res.BytesWritten
-		totalBytes = max(totalBytes, completedBytes)
-		filesDone++
-		m.recordDirProgress(ctx, job, handle, dirProgressUpdate{
-			bytes:      completedBytes,
-			total:      totalBytes,
-			filesDone:  filesDone,
-			filesTotal: len(files),
-			fileIdx:    i,
-			rel:        f.rel,
-			via:        res.Via,
+			fileIdx:    max(skippedFiles-1, 0),
 		})
 	}
-	m.finalizeDirSuccess(job, handle, src, dst, filesDone, completedBytes, job.combinedVia())
+	if len(pending) == 0 {
+		m.finalizeDirSuccess(job, handle, src, dst, skippedFiles, skippedBytes, job.combinedVia())
+		return
+	}
+	st := &dirTransferState{
+		completedBytes: skippedBytes,
+		totalBytes:     totalBytes,
+		filesDone:      skippedFiles,
+		filesTotal:     len(files),
+		inFlightBytes:  make(map[int]int64, min(dirTransferConcurrency, len(pending))),
+	}
+	m.runDirWorkers(ctx, job, handle, src, dst, pending, st)
+	m.finishDirTransfer(ctx, job, handle, src, dst, st)
+}
+
+func (m *Manager) runDirWorkers(
+	ctx context.Context,
+	job *trackedTransfer,
+	handle channel.ProgressHandle,
+	src, dst nodes.Name,
+	pending []indexedDirFile,
+	st *dirTransferState,
+) {
+	workCtx, cancelWorkers := context.WithCancel(ctx)
+	defer cancelWorkers()
+
+	workerCount := min(dirTransferConcurrency, len(pending))
+	jobs := make(chan indexedDirFile)
+	var wg sync.WaitGroup
+	for range workerCount {
+		wg.Go(func() {
+			for item := range jobs {
+				if workCtx.Err() != nil {
+					return
+				}
+				if !m.transferDirItem(workCtx, job, handle, src, dst, item, st) {
+					cancelWorkers()
+					return
+				}
+			}
+		})
+	}
+	for _, item := range pending {
+		select {
+		case <-workCtx.Done():
+		case jobs <- item:
+			continue
+		}
+		break
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+func (m *Manager) finishDirTransfer(
+	ctx context.Context,
+	job *trackedTransfer,
+	handle channel.ProgressHandle,
+	src, dst nodes.Name,
+	st *dirTransferState,
+) {
+	if err := ctx.Err(); err != nil {
+		m.finalizeDirFailure(job, handle, src, dst, st.filesDone, st.filesTotal, err)
+		return
+	}
+	if st.firstErr != nil {
+		wrapped := fmt.Errorf("%s (%d/%d): %w", st.firstErrFile, st.firstErrDone, st.filesTotal, st.firstErr)
+		m.finalizeDirFailure(job, handle, src, dst, st.firstErrDone, st.filesTotal, wrapped)
+		return
+	}
+	m.finalizeDirSuccess(job, handle, src, dst, st.filesDone, st.completedBytes, job.combinedVia())
+}
+
+func (m *Manager) transferDirItem(
+	ctx context.Context,
+	job *trackedTransfer,
+	handle channel.ProgressHandle,
+	src, dst nodes.Name,
+	item indexedDirFile,
+	st *dirTransferState,
+) bool {
+	res, err := m.transferOneDirFile(ctx, job, handle, src, dst, item, st)
+	if err != nil {
+		st.mu.Lock()
+		delete(st.inFlightBytes, item.index)
+		if st.firstErr == nil {
+			st.firstErr = err
+			st.firstErrFile = item.file.rel
+			st.firstErrDone = st.filesDone
+		}
+		st.mu.Unlock()
+		return false
+	}
+	st.mu.Lock()
+	delete(st.inFlightBytes, item.index)
+	st.completedBytes += res.BytesWritten
+	agg := st.aggBytesLocked()
+	st.totalBytes = max(st.totalBytes, agg)
+	st.filesDone++
+	total := st.totalBytes
+	done := st.filesDone
+	filesTotal := st.filesTotal
+	st.mu.Unlock()
+	m.recordDirProgress(ctx, job, handle, dirProgressUpdate{
+		bytes:      agg,
+		total:      total,
+		filesDone:  done,
+		filesTotal: filesTotal,
+		fileIdx:    max(done-1, 0),
+		rel:        item.file.rel,
+		via:        res.Via,
+	})
+	return true
 }
 
 func (m *Manager) transferOneDirFile(
@@ -167,25 +388,31 @@ func (m *Manager) transferOneDirFile(
 	job *trackedTransfer,
 	handle channel.ProgressHandle,
 	src, dst nodes.Name,
-	f dirTransferFile,
-	completedBytes, totalBytes int64,
-	fileIdx, filesTotal int,
+	item indexedDirFile,
+	st *dirTransferState,
 ) (nodes.TransferResult, error) {
-	dstFile := joinDestPath(job.dstPath, f.rel)
+	dstFile := joinDestPath(job.dstPath, item.file.rel)
 	pctx := nodes.WithTransferProgress(ctx, func(p nodes.TransferProgress) {
-		agg := completedBytes + p.BytesTransferred
+		st.mu.Lock()
+		st.inFlightBytes[item.index] = p.BytesTransferred
+		agg := st.aggBytesLocked()
+		st.totalBytes = max(st.totalBytes, agg)
+		total := st.totalBytes
+		done := st.filesDone
+		filesTotal := st.filesTotal
+		st.mu.Unlock()
 		m.recordDirProgress(ctx, job, handle, dirProgressUpdate{
 			bytes:      agg,
-			total:      max(totalBytes, agg),
-			filesDone:  fileIdx,
+			total:      total,
+			filesDone:  done,
 			filesTotal: filesTotal,
-			fileIdx:    fileIdx,
-			rel:        f.rel,
+			fileIdx:    min(done, filesTotal-1),
+			rel:        item.file.rel,
 			via:        p.Via,
 		})
 	})
-	reqID := "transfer:" + job.id + ":" + strconv.Itoa(fileIdx+1)
-	return m.deps.Files.Transfer(pctx, src, f.srcPath, dst, dstFile, job.overwrite, reqID)
+	reqID := "transfer:" + job.id + ":" + strconv.Itoa(item.index+1)
+	return m.deps.Files.Transfer(pctx, src, item.file.srcPath, dst, dstFile, job.overwrite, reqID)
 }
 
 type dirProgressUpdate struct {
@@ -202,13 +429,15 @@ func (m *Manager) recordDirProgress(ctx context.Context, job *trackedTransfer, h
 	now := m.deps.Now().UTC()
 	job.mu.Lock()
 	job.recordRouteLocked(u.via)
-	job.bytesTransferred = u.bytes
+	job.bytesTransferred = max(job.bytesTransferred, u.bytes)
 	job.totalBytes = max(job.totalBytes, u.total)
-	job.filesDone = u.filesDone
+	job.filesDone = max(job.filesDone, u.filesDone)
 	job.filesTotal = u.filesTotal
-	job.currentFile = u.rel
-	rate := job.estimator.record(now, u.bytes)
-	eta := computeETA(u.bytes, job.totalBytes, rate)
+	if u.rel != "" {
+		job.currentFile = u.rel
+	}
+	rate := job.estimator.record(now, job.bytesTransferred)
+	eta := computeETA(job.bytesTransferred, job.totalBytes, rate)
 	job.rateBPS = rate
 	job.eta = eta
 	detail := dirDetail(u.fileIdx+1, u.filesTotal, u.rel, job.via)
@@ -287,6 +516,7 @@ func (m *Manager) finalizeDirSuccess(job *trackedTransfer, handle channel.Progre
 	if shuttingDown {
 		return
 	}
+	m.persistTransferState(m.transfers.baseCtx, job.id, TransferCompleted, now)
 	notifyCtx := m.transfers.baseCtx
 	if filesDone == 0 {
 		if handle != nil {
@@ -320,6 +550,7 @@ func (m *Manager) finalizeDirFailure(job *trackedTransfer, handle channel.Progre
 	if shuttingDown {
 		return
 	}
+	m.persistTransferState(m.transfers.baseCtx, job.id, state, now)
 	notifyCtx := m.transfers.baseCtx
 	if state == TransferCanceled {
 		if handle != nil {
@@ -393,7 +624,10 @@ func dirBase(p string) string {
 }
 
 func dirDetail(idx, total int, rel, via string) string {
-	detail := fmt.Sprintf("file %d/%d · %s", idx, total, rel)
+	detail := fmt.Sprintf("file %d/%d", idx, total)
+	if rel != "" {
+		detail += " · " + rel
+	}
 	if via != "" {
 		detail += " · via=" + via
 	}

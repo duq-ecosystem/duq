@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,14 +26,19 @@ type scriptActions struct {
 	mu      sync.Mutex
 	calls   []string
 	listFn  func(ctx context.Context, path string, recursive bool, maxEntries int32) (nodes.ListDirResult, error)
+	nodeFn  func(ctx context.Context, node nodes.Name, path string, recursive bool, maxEntries int32) (nodes.ListDirResult, error)
 	execErr error
 }
 
-func (s *scriptActions) ListDir(ctx context.Context, _ nodes.Name, path string, recursive bool, maxEntries int32, _ string) (nodes.ListDirResult, error) {
+func (s *scriptActions) ListDir(ctx context.Context, node nodes.Name, path string, recursive bool, maxEntries int32, _ string) (nodes.ListDirResult, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, path)
+	nodeFn := s.nodeFn
 	fn := s.listFn
 	s.mu.Unlock()
+	if nodeFn != nil {
+		return nodeFn(ctx, node, path, recursive, maxEntries)
+	}
 	if fn != nil {
 		return fn(ctx, path, recursive, maxEntries)
 	}
@@ -87,9 +93,15 @@ func TestPipelineDirectoryTransferCrossPlatformAggregatedProgress(t *testing.T) 
 	var gotTitle string
 
 	actions := &scriptActions{
-		listFn: func(_ context.Context, _ string, recursive bool, _ int32) (nodes.ListDirResult, error) {
+		nodeFn: func(_ context.Context, node nodes.Name, _ string, recursive bool, maxEntries int32) (nodes.ListDirResult, error) {
+			if node.String() == "pc" {
+				return nodes.ListDirResult{}, errors.New("destination does not exist")
+			}
 			if !recursive {
 				t.Fatal("expected initial recursive ListDir")
+			}
+			if maxEntries != 50000 {
+				t.Fatalf("maxEntries = %d, want 50000", maxEntries)
 			}
 			return nodes.ListDirResult{
 				RootPath: "/home/danny/Sims 4/Mods",
@@ -102,6 +114,7 @@ func TestPipelineDirectoryTransferCrossPlatformAggregatedProgress(t *testing.T) 
 		},
 	}
 
+	firstDone := make(chan struct{})
 	activeStarted := make(chan struct{})
 	releaseSecond := make(chan struct{})
 	ft := &scriptTransfer{
@@ -110,13 +123,15 @@ func TestPipelineDirectoryTransferCrossPlatformAggregatedProgress(t *testing.T) 
 				nodes.ReportTransferProgress(ctx, nodes.TransferProgress{BytesTransferred: 100, TotalBytes: 400, Via: "lan"})
 				advance(time.Second)
 				nodes.ReportTransferProgress(ctx, nodes.TransferProgress{BytesTransferred: 400, TotalBytes: 400, Via: "lan"})
+				defer close(firstDone)
 				return nodes.TransferResult{BytesWritten: 400, SHA256: "aaa", Via: "lan"}, nil
 			}
-			close(activeStarted)
-			<-releaseSecond
+			<-firstDone
 			// Simulate resuming from partial 200 bytes on second file over relay.
 			advance(time.Second)
 			nodes.ReportTransferProgress(ctx, nodes.TransferProgress{BytesTransferred: 200, TotalBytes: 600, Via: "relay"})
+			close(activeStarted)
+			<-releaseSecond
 			advance(time.Second)
 			return nodes.TransferResult{BytesWritten: 600, SHA256: "bbb", Via: "relay"}, nil
 		},
@@ -171,11 +186,15 @@ func TestPipelineDirectoryTransferCrossPlatformAggregatedProgress(t *testing.T) 
 	if len(ft.calls) != 2 {
 		t.Fatalf("transfer calls = %d, want 2", len(ft.calls))
 	}
-	if ft.calls[0].dstPath != `C:\Users\danny\Mods\CAS\hair.package` || !ft.calls[0].overwrite {
-		t.Fatalf("call[0] = %+v", ft.calls[0])
+	bySrc := make(map[string]recordedCall, len(ft.calls))
+	for _, c := range ft.calls {
+		bySrc[c.srcPath] = c
 	}
-	if ft.calls[1].dstPath != `C:\Users\danny\Mods\mc.ts4script` || ft.calls[1].reqID != "transfer:"+id+":2" {
-		t.Fatalf("call[1] = %+v", ft.calls[1])
+	if c := bySrc["/home/danny/Sims 4/Mods/CAS/hair.package"]; c.dstPath != `C:\Users\danny\Mods\CAS\hair.package` || !c.overwrite {
+		t.Fatalf("hair call = %+v", c)
+	}
+	if c := bySrc["/home/danny/Sims 4/Mods/mc.ts4script"]; c.dstPath != `C:\Users\danny\Mods\mc.ts4script` || c.reqID != "transfer:"+id+":2" {
+		t.Fatalf("mc call = %+v", c)
 	}
 	ft.mu.Unlock()
 
@@ -196,7 +215,10 @@ func TestPipelineDirectoryTransferCrossPlatformAggregatedProgress(t *testing.T) 
 
 	// Verify reverse direction (Windows -> Linux) and StartProgress failure tolerance.
 	winActions := &scriptActions{
-		listFn: func(context.Context, string, bool, int32) (nodes.ListDirResult, error) {
+		nodeFn: func(_ context.Context, node nodes.Name, _ string, _ bool, _ int32) (nodes.ListDirResult, error) {
+			if node.String() == "laptop" {
+				return nodes.ListDirResult{}, errors.New("destination does not exist")
+			}
 			return nodes.ListDirResult{
 				RootPath: `C:\Mods`,
 				Entries: []nodes.DirEntry{
@@ -277,7 +299,10 @@ func TestPipelineDirectoryTransferEmptyBFSAndFlatLimit(t *testing.T) {
 	bfsMgr := manager.New(manager.Dependencies{
 		Files: bfsFT,
 		Actions: &scriptActions{
-			listFn: func(_ context.Context, path string, recursive bool, _ int32) (nodes.ListDirResult, error) {
+			nodeFn: func(_ context.Context, node nodes.Name, path string, recursive bool, _ int32) (nodes.ListDirResult, error) {
+				if node.String() != "laptop" {
+					return nodes.ListDirResult{}, errors.New("destination does not exist")
+				}
 				if recursive {
 					return nodes.ListDirResult{RootPath: "/big", Truncated: true}, nil
 				}
@@ -315,8 +340,15 @@ func TestPipelineDirectoryTransferEmptyBFSAndFlatLimit(t *testing.T) {
 		t.Fatalf("bfs notice = %q", msg)
 	}
 	bfsFT.mu.Lock()
-	if len(bfsFT.calls) != 3 || bfsFT.calls[0].dstPath != "/dst/root.txt" || bfsFT.calls[2].dstPath != "/dst/sub2/b.txt" {
-		t.Fatalf("bfs calls = %+v", bfsFT.calls)
+	if len(bfsFT.calls) != 3 {
+		t.Fatalf("bfs calls = %+v, want 3", bfsFT.calls)
+	}
+	bfsDsts := map[string]bool{}
+	for _, c := range bfsFT.calls {
+		bfsDsts[c.dstPath] = true
+	}
+	if !bfsDsts["/dst/root.txt"] || !bfsDsts["/dst/sub1/a.txt"] || !bfsDsts["/dst/sub2/b.txt"] {
+		t.Fatalf("bfs dsts = %+v", bfsDsts)
 	}
 	bfsFT.mu.Unlock()
 
@@ -338,7 +370,7 @@ func TestPipelineDirectoryTransferEmptyBFSAndFlatLimit(t *testing.T) {
 	if _, err := flatMgr.StartTransfer(t.Context(), "laptop", "/huge", "nas", "/dst", false); err != nil {
 		t.Fatal(err)
 	}
-	if msg := waitNotice(t, notified); !strings.Contains(msg, "failed") || !strings.Contains(msg, "5000") {
+	if msg := waitNotice(t, notified); !strings.Contains(msg, "failed") || !strings.Contains(msg, "50000") {
 		t.Fatalf("flat-limit notice = %q", msg)
 	}
 }
@@ -429,12 +461,153 @@ func TestPipelineDirectoryTransferFallbackAndRecursiveErrors(t *testing.T) {
 	}
 }
 
+// Pipeline: Directory transfer skips matching destination files and transfers remaining files concurrently
+func TestPipelineDirectoryTransferSkipsMatchingFilesAndRunsConcurrently(t *testing.T) {
+	t.Parallel()
+
+	srcEntries := make([]nodes.DirEntry, 0, 12)
+	srcEntries = append(srcEntries,
+		nodes.DirEntry{Path: "/src/skip1.bin", Name: "skip1.bin", Size: 100},
+		nodes.DirEntry{Path: "/src/skip2.bin", Name: "skip2.bin", Size: 200},
+		nodes.DirEntry{Path: "/src/zero.bin", Name: "zero.bin", Size: 0},
+		nodes.DirEntry{Path: "/src/mismatch.bin", Name: "mismatch.bin", Size: 300},
+	)
+	for _, name := range []string{"f1.bin", "f2.bin", "f3.bin", "f4.bin", "f5.bin", "f6.bin", "f7.bin", "f8.bin"} {
+		srcEntries = append(srcEntries, nodes.DirEntry{Path: "/src/" + name, Name: name, Size: 50})
+	}
+	var srcAttempts atomic.Int32
+	actions := &scriptActions{
+		nodeFn: func(_ context.Context, node nodes.Name, _ string, _ bool, maxEntries int32) (nodes.ListDirResult, error) {
+			if maxEntries != 50000 {
+				t.Fatalf("maxEntries = %d, want 50000", maxEntries)
+			}
+			if node.String() == "laptop" {
+				if srcAttempts.Add(1) == 1 {
+					return nodes.ListDirResult{}, nodes.ErrNotConnected
+				}
+				return nodes.ListDirResult{RootPath: "/src", Entries: srcEntries}, nil
+			}
+			return nodes.ListDirResult{
+				RootPath: `C:\Dst`,
+				Entries: []nodes.DirEntry{
+					{Path: `C:\Dst\sub`, Name: "sub", IsDir: true},
+					{Path: `C:\Dst\..\escape.bin`, Name: "escape.bin", Size: 1},
+					{Path: `C:\Dst\skip1.bin`, Name: "skip1.bin", Size: 100},
+					{Path: `C:\Dst\skip2.bin`, Name: "skip2.bin", Size: 200},
+					{Path: `C:\Dst\zero.bin`, Name: "zero.bin", Size: 0},
+					{Path: `C:\Dst\mismatch.bin`, Name: "mismatch.bin", Size: 150},
+				},
+			}, nil
+		},
+	}
+
+	var inFlight, maxInFlight atomic.Int32
+	sixReady := make(chan struct{})
+	var sixOnce sync.Once
+	ft := &scriptTransfer{
+		fn: func(ctx context.Context, srcPath, _ string, _ bool, _ string) (nodes.TransferResult, error) {
+			if strings.Contains(srcPath, "skip") {
+				t.Errorf("already-matching file %s must be skipped", srcPath)
+			}
+			cur := inFlight.Add(1)
+			for {
+				prev := maxInFlight.Load()
+				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			if cur == 6 {
+				sixOnce.Do(func() { close(sixReady) })
+			}
+			if cur <= 6 && !strings.HasSuffix(srcPath, "f7.bin") && !strings.HasSuffix(srcPath, "f8.bin") {
+				select {
+				case <-sixReady:
+				case <-ctx.Done():
+				}
+			}
+			inFlight.Add(-1)
+			size := int64(50)
+			switch {
+			case strings.HasSuffix(srcPath, "zero.bin"):
+				size = 0
+			case strings.HasSuffix(srcPath, "mismatch.bin"):
+				size = 300
+			}
+			return nodes.TransferResult{BytesWritten: size, Via: "lan"}, nil
+		},
+	}
+
+	handle := &spyProgressHandle{}
+	notified := make(chan string, 2)
+	mgr := manager.New(manager.Dependencies{
+		Files:         ft,
+		Actions:       actions,
+		WorkCtx:       t.Context(),
+		StartProgress: func(context.Context, string) (channel.ProgressHandle, error) { return handle, nil },
+		Notify:        func(_ context.Context, text string) { notified <- text },
+	})
+	t.Cleanup(mgr.Close)
+
+	if _, err := mgr.StartTransfer(t.Context(), "laptop", "/src", "pc", `C:\Dst`, true); err != nil {
+		t.Fatal(err)
+	}
+	note := waitNotice(t, notified)
+	if !strings.Contains(note, "12 files (1000 bytes)") || !strings.Contains(note, "via=lan") {
+		t.Fatalf("notice = %q, want 12 files (1000 bytes) via=lan", note)
+	}
+	if srcAttempts.Load() != 2 {
+		t.Fatalf("srcAttempts = %d, want 2 (1 retry after ErrNotConnected)", srcAttempts.Load())
+	}
+	if got := maxInFlight.Load(); got != 6 {
+		t.Fatalf("maxInFlight = %d, want 6", got)
+	}
+	ft.mu.Lock()
+	if len(ft.calls) != 10 {
+		t.Fatalf("transfer calls = %d, want 10 (2 skipped)", len(ft.calls))
+	}
+	ft.mu.Unlock()
+	handle.mu.Lock()
+	if len(handle.updates) == 0 || handle.updates[0].Current != 300 || !strings.Contains(handle.updates[0].Detail, "file 2/12") {
+		t.Fatalf("first update = %+v, want skipped bytes 300 and file 2/12", handle.updates)
+	}
+	handle.mu.Unlock()
+
+	// All files already present on dst finishes immediately with zero Transfer calls.
+	allSkipActions := &scriptActions{
+		nodeFn: func(context.Context, nodes.Name, string, bool, int32) (nodes.ListDirResult, error) {
+			return nodes.ListDirResult{
+				RootPath: "/all",
+				Entries:  []nodes.DirEntry{{Path: "/all/done.bin", Name: "done.bin", Size: 42}},
+			}, nil
+		},
+	}
+	allSkipMgr := manager.New(manager.Dependencies{
+		Files: &scriptTransfer{fn: func(context.Context, string, string, bool, string) (nodes.TransferResult, error) {
+			t.Fatal("all-skipped transfer must not call Files.Transfer")
+			return nodes.TransferResult{}, nil
+		}},
+		Actions: allSkipActions,
+		WorkCtx: t.Context(),
+		Notify:  func(_ context.Context, text string) { notified <- text },
+	})
+	t.Cleanup(allSkipMgr.Close)
+	if _, err := allSkipMgr.StartTransfer(t.Context(), "laptop", "/all", "pc", "/dst", false); err != nil {
+		t.Fatal(err)
+	}
+	if msg := waitNotice(t, notified); !strings.Contains(msg, "1 files (42 bytes)") {
+		t.Fatalf("all-skip notice = %q", msg)
+	}
+}
+
 // Pipeline: Directory transfer stops on cancel and reports file-level failure
 func TestPipelineDirectoryTransferCancelShutdownAndFileFailure(t *testing.T) {
 	t.Parallel()
 
 	twoFiles := &scriptActions{
-		listFn: func(context.Context, string, bool, int32) (nodes.ListDirResult, error) {
+		nodeFn: func(_ context.Context, node nodes.Name, _ string, _ bool, _ int32) (nodes.ListDirResult, error) {
+			if node.String() != "laptop" {
+				return nodes.ListDirResult{}, errors.New("destination does not exist")
+			}
 			return nodes.ListDirResult{
 				RootPath: "/dir",
 				Entries: []nodes.DirEntry{
@@ -444,24 +617,40 @@ func TestPipelineDirectoryTransferCancelShutdownAndFileFailure(t *testing.T) {
 			}, nil
 		},
 	}
+	eightFiles := &scriptActions{
+		nodeFn: func(_ context.Context, node nodes.Name, _ string, _ bool, _ int32) (nodes.ListDirResult, error) {
+			if node.String() != "laptop" {
+				return nodes.ListDirResult{}, errors.New("destination does not exist")
+			}
+			entries := make([]nodes.DirEntry, 0, 8)
+			for _, name := range []string{"1.bin", "2.bin", "3.bin", "4.bin", "5.bin", "6.bin", "7.bin", "8.bin"} {
+				entries = append(entries, nodes.DirEntry{Path: "/dir/" + name, Name: name, Size: 10})
+			}
+			return nodes.ListDirResult{RootPath: "/dir", Entries: entries}, nil
+		},
+	}
 
-	// Explicit cancel mid-directory stops further files, calls Fail, and notifies.
+	// Explicit cancel mid-directory stops further files beyond active workers, calls Fail, and notifies.
 	notified := make(chan string, 4)
-	cancelStarted := make(chan struct{})
+	var startedCount atomic.Int32
+	sixActive := make(chan struct{})
+	var sixOnce sync.Once
 	cancelHandle := &spyProgressHandle{}
 	cancelFT := &scriptTransfer{
 		fn: func(ctx context.Context, srcPath, _ string, _ bool, _ string) (nodes.TransferResult, error) {
-			if strings.HasSuffix(srcPath, "2.bin") {
-				t.Fatal("canceled directory transfer must not start second file")
+			if strings.HasSuffix(srcPath, "7.bin") || strings.HasSuffix(srcPath, "8.bin") {
+				t.Errorf("canceled directory transfer must not start queued file %s", srcPath)
 			}
-			close(cancelStarted)
+			if startedCount.Add(1) == 6 {
+				sixOnce.Do(func() { close(sixActive) })
+			}
 			<-ctx.Done()
 			return nodes.TransferResult{}, ctx.Err()
 		},
 	}
 	cancelMgr := manager.New(manager.Dependencies{
 		Files:         cancelFT,
-		Actions:       twoFiles,
+		Actions:       eightFiles,
 		WorkCtx:       t.Context(),
 		StartProgress: func(context.Context, string) (channel.ProgressHandle, error) { return cancelHandle, nil },
 		Notify:        func(_ context.Context, text string) { notified <- text },
@@ -471,11 +660,11 @@ func TestPipelineDirectoryTransferCancelShutdownAndFileFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-cancelStarted
+	<-sixActive
 	if _, err := cancelMgr.CancelTransfer(cJob.ID); err != nil {
 		t.Fatal(err)
 	}
-	if msg := waitNotice(t, notified); !strings.Contains(msg, "canceled") || !strings.Contains(msg, "(0/2 files)") {
+	if msg := waitNotice(t, notified); !strings.Contains(msg, "canceled") || !strings.Contains(msg, "(0/8 files)") {
 		t.Fatalf("cancel notice = %q", msg)
 	}
 	cancelHandle.mu.Lock()
@@ -487,11 +676,12 @@ func TestPipelineDirectoryTransferCancelShutdownAndFileFailure(t *testing.T) {
 	// Core shutdown stops directory transfer silently without Fail or Notify.
 	shutCtx, shutCancel := context.WithCancel(t.Context())
 	shutStarted := make(chan struct{})
+	var shutOnce sync.Once
 	shutHandle := &spyProgressHandle{}
 	shutNotified := make(chan string, 1)
 	shutMgr := manager.New(manager.Dependencies{
 		Files: &scriptTransfer{fn: func(ctx context.Context, _, _ string, _ bool, _ string) (nodes.TransferResult, error) {
-			close(shutStarted)
+			shutOnce.Do(func() { close(shutStarted) })
 			<-ctx.Done()
 			return nodes.TransferResult{}, ctx.Err()
 		}},
@@ -518,10 +708,17 @@ func TestPipelineDirectoryTransferCancelShutdownAndFileFailure(t *testing.T) {
 
 	// File failure mid-directory reports failing relative path and completed count.
 	failHandle := &spyProgressHandle{}
+	firstDone := make(chan struct{})
 	failMgr := manager.New(manager.Dependencies{
-		Files: &scriptTransfer{fn: func(_ context.Context, srcPath, _ string, _ bool, _ string) (nodes.TransferResult, error) {
+		Files: &scriptTransfer{fn: func(ctx context.Context, srcPath, _ string, _ bool, _ string) (nodes.TransferResult, error) {
 			if strings.HasSuffix(srcPath, "1.bin") {
+				defer close(firstDone)
 				return nodes.TransferResult{BytesWritten: 10, Via: "relay"}, nil
+			}
+			select {
+			case <-firstDone:
+			case <-ctx.Done():
+				return nodes.TransferResult{}, ctx.Err()
 			}
 			return nodes.TransferResult{}, errors.New("permission denied")
 		}},
