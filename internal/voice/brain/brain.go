@@ -36,7 +36,10 @@ type Config struct {
 	Log         *slog.Logger
 }
 
-const carryTTL = 10 * time.Second
+const (
+	carryTTL          = 10 * time.Second
+	talkerStepTimeout = 25 * time.Second
+)
 
 type pendingTurn struct {
 	node     string
@@ -205,7 +208,9 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		Messages: msgs,
 		Tools:    b.askAgentTools(ev, &delegated, sendCmd),
 	}
-	reply, err := b.cfg.CheapEngine.Step(ctx, req)
+	stepCtx, cancelStep := context.WithTimeout(ctx, talkerStepTimeout)
+	defer cancelStep()
+	reply, err := b.cfg.CheapEngine.Step(stepCtx, req)
 	if ctx.Err() != nil {
 		// Canceled speculation sends no BrainCommand and leaves zero events in the journal.
 		return
@@ -214,17 +219,16 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		if b.cfg.Log != nil {
 			b.cfg.Log.Warn("voice brain cheap step failed", "node", ev.GetNode(), "turn_id", ev.GetTurnId(), "error", err)
 		}
+		if !delegated.Load() {
+			b.sendStopMic(ctx, sendCmd, ev)
+		}
 		return
 	}
 
 	spokenText, hasSpeech := agent.Visible(reply.Message.Text())
 	if !hasSpeech {
 		if !delegated.Load() {
-			b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
-				TurnId:  ev.GetTurnId(),
-				Node:    ev.GetNode(),
-				StopMic: true,
-			})
+			b.sendStopMic(ctx, sendCmd, ev)
 		}
 		return
 	}
@@ -254,6 +258,14 @@ func (b *Brain) popPending(turnID string) pendingTurn {
 	delete(b.pending, turnID)
 	b.mu.Unlock()
 	return pt
+}
+
+func (b *Brain) sendStopMic(ctx context.Context, sendCmd func(*voicev1.BrainCommand) error, ev *voicev1.BrainEvent) {
+	b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+		TurnId:  ev.GetTurnId(),
+		Node:    ev.GetNode(),
+		StopMic: true,
+	})
 }
 
 func (b *Brain) sendBrainCmd(ctx context.Context, sendCmd func(*voicev1.BrainCommand) error, cmd *voicev1.BrainCommand) {

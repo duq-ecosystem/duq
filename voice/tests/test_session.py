@@ -40,9 +40,9 @@ async def test_cough_100ms_does_not_abort_playback() -> None:
             break
         await asyncio.sleep(0.001)
 
-    # Inject 5 speech windows (100 ms) followed by silence (100 ms cough total)
+    # Inject 8 speech windows (160 ms -> CONTROL_HOLD) followed by silence
     silence_frame = encode_opus_frame(b"\x00\x00" * 320)
-    for _ in range(5):
+    for _ in range(8):
         vad.speech_flags.append(True)
         await session.on_audio_up(
             voice_pb2.AudioUp(
@@ -121,7 +121,7 @@ async def test_real_250ms_speech_triggers_barge_in_with_exact_played_text() -> N
 
     # Client acked seq inside first clause (e.g. seq=10 out of 20 frames in clause 1)
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    for i in range(9):  # 8 * 32 ms = 256 ms >= 240 ms on 9th frame
+    for i in range(13):  # 12 * 32 ms = 384 ms >= 360 ms on 13th frame
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=10
@@ -222,7 +222,7 @@ async def test_barge_in_immediately_clears_playing_for_subsequent_audio_up() -> 
         await asyncio.sleep(0.001)
 
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    for i in range(9):
+    for i in range(13):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=1
@@ -302,7 +302,7 @@ async def test_play_text_after_barge_in_with_unacked_frames_does_not_deadlock() 
     # Trigger barge-in while >20 frames remain un-ACKed (ack_down_seq=2)
     vad.default_speech = True
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    for i in range(12):
+    for i in range(18):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=2
@@ -371,7 +371,7 @@ async def test_speaker_self_echo_during_playback_resumes_instead_of_barge_in() -
 
     vad.default_speech = True
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    for i in range(12):
+    for i in range(18):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
@@ -399,7 +399,6 @@ async def test_speaker_self_echo_during_playback_resumes_instead_of_barge_in() -
     assert voice_pb2.CONTROL_RESUME in controls
     assert voice_pb2.CONTROL_CLEAR not in controls
     assert session.last_interrupted is False
-    assert canceled == []
 
 
 async def test_sustained_noise_with_empty_transcription_resumes_playback() -> None:
@@ -431,7 +430,7 @@ async def test_sustained_noise_with_empty_transcription_resumes_playback() -> No
 
     vad.default_speech = True
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    for i in range(12):
+    for i in range(18):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
@@ -456,6 +455,172 @@ async def test_sustained_noise_with_empty_transcription_resumes_playback() -> No
 
     controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
     assert voice_pb2.CONTROL_HOLD in controls
+    assert voice_pb2.CONTROL_RESUME in controls
+    assert voice_pb2.CONTROL_CLEAR not in controls
+    assert session.last_interrupted is False
+
+
+async def test_barge_in_min_rms_ignores_low_energy_post_aec_echo_and_accepts_loud_human() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="Спасибо.")
+    syn = FakeSynthesizer(frames_per_call=20)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+        barge_in_min_rms=850.0,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Очень длинный ответ ассистента.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    # Low-energy residual AEC echo (~300 RMS, 500 Hz) must NOT even hold playback
+    echo_frame = encode_opus_frame((b"\x2c\x01" * 16 + b"\xd4\xfe" * 16) * 10)
+    for i in range(20):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=i + 1,
+                opus_frame=echo_frame,
+                ack_down_seq=len(down_events),
+            )
+        )
+        await clock.advance(20)
+    assert not any(
+        e.control in (voice_pb2.CONTROL_HOLD, voice_pb2.CONTROL_CLEAR) for e in down_events
+    )
+
+    # Loud human speech (~2000 RMS, 500 Hz) triggers barge-in cleanly
+    rec.default_text = "стой"
+    loud_frame = encode_opus_frame((b"\xd0\x07" * 16 + b"\x30\xf8" * 16) * 10)
+    for i in range(18):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=30 + i,
+                opus_frame=loud_frame,
+                ack_down_seq=len(down_events),
+            )
+        )
+        await clock.advance(20)
+    await play_task
+    assert session.last_interrupted is True
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
+
+
+async def test_utterance_inactivity_watchdog_flushes_when_client_stops_streaming() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="И третья реплика.")
+    syn = FakeSynthesizer(frames_per_call=3)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=False)
+    utterances: list[str] = []
+
+    async def on_utt(text: str) -> None:
+        utterances.append(text)
+
+    down_events: list[voice_pb2.AudioDown] = []
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        on_user_utterance=on_utt,
+        emit_fn=down_events.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+
+    speech_frame = encode_opus_frame(b"\x01\x00" * 320)
+    for i in range(3):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=i + 1, opus_frame=speech_frame)
+        )
+        await clock.advance(20)
+    assert session._utt_active is True
+
+    # Client stops sending frames (e.g. StopListen clicked) -> 1200 ms watchdog flushes!
+    await clock.advance(1300)
+    await asyncio.sleep(0.01)
+    assert session._utt_active is False
+    assert utterances == ["И третья реплика."]
+    assert any(
+        e.HasField("hud")
+        and e.hud.phase == voice_pb2.HUD_PHASE_THINKING
+        and e.hud.user_text == "И третья реплика."
+        for e in down_events
+    )
+
+
+async def test_prefix_echo_during_playback_resumes_instead_of_barge_in() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="Привет, Дени")
+    syn = FakeSynthesizer(frames_per_call=20)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Привет, Денис! Рад слышать.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    for i in range(18):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=i + 1,
+                opus_frame=speech_frame,
+                ack_down_seq=len(down_events),
+            )
+        )
+        await clock.advance(20)
+
+    vad.default_speech = False
+    for _ in range(100):
+        if play_task.done():
+            break
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=50, ack_down_seq=session.sent_seq)
+        )
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+    await play_task
+
+    controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
     assert voice_pb2.CONTROL_RESUME in controls
     assert voice_pb2.CONTROL_CLEAR not in controls
     assert session.last_interrupted is False

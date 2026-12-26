@@ -8,17 +8,22 @@ from dataclasses import dataclass
 
 from duq_voice.gen.duq.voice.v1 import voice_pb2
 from duq_voice.speech import (
+    SAMPLE_RATE,
     OpusFrameDecoder,
     Recognizer,
     Synthesizer,
     TurnDetector,
     VadDetector,
+    pcm_rms,
     pcm_to_opus_frames,
     split_clauses,
 )
 
 SleepFn = Callable[[float], Awaitable[None]]
 NowMsFn = Callable[[], float]
+
+_MAX_UTT_BYTES = SAMPLE_RATE * 2 * 20
+_UTT_IDLE_FLUSH_MS = 1200.0
 
 
 def _default_now_ms() -> float:
@@ -54,6 +59,7 @@ class BareVoiceSession:
         now_ms_fn: NowMsFn = _default_now_ms,
         rtt_margin_ms: int = 400,
         rtt_ms: float = 0.0,
+        barge_in_min_rms: float = 0.0,
     ) -> None:
         self.node = node
         self.epoch: int = 1
@@ -87,12 +93,15 @@ class BareVoiceSession:
         self._speech_windows: int = 0
         self._speech_started_ms: float | None = None
         self._speech_pcm = bytearray()
+        self._barge_in_min_rms = barge_in_min_rms
 
         # User utterance collection state when not playing
         self._opus_decoder = OpusFrameDecoder()
         self._utt_active = False
         self._utt_pcm = bytearray()
         self._utt_silence_ms: float = 0.0
+        self._last_utt_frame_ms: float = 0.0
+        self._utt_flush_task: asyncio.Task[None] | None = None
         self._reply_task: asyncio.Task[None] | None = None
 
     def played_text_for_ack(self, ack_seq: int | None = None) -> str:
@@ -134,8 +143,14 @@ class BareVoiceSession:
                 )
             )
 
+    def _cancel_utt_flush(self) -> None:
+        if self._utt_flush_task is not None and not self._utt_flush_task.done():
+            self._utt_flush_task.cancel()
+        self._utt_flush_task = None
+
     def reset_utterance(self) -> None:
         """Clear any in-progress user utterance buffer when mic closes."""
+        self._cancel_utt_flush()
         self._utt_active = False
         self._utt_pcm.clear()
         self._utt_silence_ms = 0.0
@@ -173,6 +188,7 @@ class BareVoiceSession:
         if not clauses:
             return ""
 
+        self._cancel_utt_flush()
         self._playing = True
         self._held = False
         self._emit_fn = emit
@@ -288,10 +304,46 @@ class BareVoiceSession:
 
     def _is_echo_or_empty(self, words: str) -> bool:
         norm_words = _normalize_speech(words)
-        if not norm_words:
+        if len(norm_words) < 2:
             return True
         norm_ast = _normalize_speech(self._current_play_text)
-        return bool(norm_ast and norm_words in norm_ast)
+        if not norm_ast:
+            return False
+        if norm_words in norm_ast:
+            return True
+        ast_tokens = norm_ast.split()
+        word_tokens = [w for w in norm_words.split() if len(w) >= 2]
+        return bool(word_tokens) and all(
+            any(at.startswith(wt) or (len(at) >= 3 and wt.startswith(at)) for at in ast_tokens)
+            for wt in word_tokens
+        )
+
+    async def _finalize_utterance(self) -> None:
+        self._cancel_utt_flush()
+        if not self._utt_active:
+            return
+        utt = bytes(self._utt_pcm)
+        self._utt_active = False
+        self._utt_pcm.clear()
+        self._utt_silence_ms = 0.0
+        user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)).strip()
+        if user_text:
+            self._emit_hud(voice_pb2.HUD_PHASE_THINKING, user_text=user_text)
+            if self._on_user_utterance is not None:
+                if self._reply_task is not None and not self._reply_task.done():
+                    self._reply_task.cancel()
+                self._reply_task = asyncio.create_task(self._run_turn(user_text))
+        else:
+            self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
+
+    async def _utt_idle_loop(self) -> None:
+        with contextlib.suppress(asyncio.CancelledError):
+            while self._utt_active and not self._playing:
+                rem_ms = _UTT_IDLE_FLUSH_MS - (self._now_ms() - self._last_utt_frame_ms)
+                if rem_ms <= 0:
+                    await self._finalize_utterance()
+                    return
+                await self._sleep(rem_ms / 1000.0)
 
     def _reset_barge_probe(self) -> None:
         self._speech_windows = 0
@@ -333,40 +385,41 @@ class BareVoiceSession:
                     self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
                 self._utt_pcm.extend(pcm)
                 self._utt_silence_ms = 0.0
+                self._last_utt_frame_ms = now
+                if len(self._utt_pcm) % (SAMPLE_RATE * 2) == 0:
+                    self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
+                if self._utt_flush_task is None or self._utt_flush_task.done():
+                    self._utt_flush_task = asyncio.create_task(self._utt_idle_loop())
+                if len(self._utt_pcm) >= _MAX_UTT_BYTES:
+                    await self._finalize_utterance()
             elif self._utt_active:
                 self._utt_pcm.extend(pcm)
                 self._utt_silence_ms += 20.0
+                self._last_utt_frame_ms = now
                 if (
-                    self._utt_silence_ms >= 200.0
-                    and await asyncio.to_thread(
-                        self._turn_detector.is_complete, bytes(self._utt_pcm)
+                    (
+                        self._utt_silence_ms >= 200.0
+                        and await asyncio.to_thread(
+                            self._turn_detector.is_complete, bytes(self._utt_pcm)
+                        )
                     )
-                ) or self._utt_silence_ms >= 1000.0:
-                    utt = bytes(self._utt_pcm)
-                    self._utt_active = False
-                    self._utt_pcm.clear()
-                    self._utt_silence_ms = 0.0
-                    user_text = (
-                        await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)
-                    ).strip()
-                    if user_text:
-                        self._emit_hud(voice_pb2.HUD_PHASE_THINKING, user_text=user_text)
-                        if self._on_user_utterance is not None:
-                            if self._reply_task is not None and not self._reply_task.done():
-                                self._reply_task.cancel()
-                            self._reply_task = asyncio.create_task(self._run_turn(user_text))
-                    else:
-                        self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
+                    or self._utt_silence_ms >= 1000.0
+                    or len(self._utt_pcm) >= _MAX_UTT_BYTES
+                ):
+                    await self._finalize_utterance()
             return
 
-        if is_speech:
+        barge_speech = is_speech and (
+            self._barge_in_min_rms <= 0.0 or pcm_rms(pcm) >= self._barge_in_min_rms
+        )
+        if barge_speech:
             if self._speech_started_ms is None:
                 self._speech_started_ms = now
             self._speech_windows += 1
             self._speech_pcm.extend(pcm)
 
-            # Phase 1: 5 VAD speech frames (100 ms) -> CONTROL_HOLD
-            if self._speech_windows == 5 and not self._held:
+            # Phase 1: 8 VAD speech frames (160 ms) -> CONTROL_HOLD
+            if self._speech_windows == 8 and not self._held:
                 self._held = True
                 self._resume_event.clear()
                 if self._emit_fn is not None:
@@ -378,9 +431,9 @@ class BareVoiceSession:
                         )
                     )
 
-            # Phase 2: >= 240 ms (or 12 frames) -> verify speech is not echo/noise before commit
+            # Phase 2: >= 360 ms (or 18 frames) -> verify speech is not echo/noise before commit
             elapsed_ms = now - self._speech_started_ms
-            if elapsed_ms >= 240.0 or self._speech_windows >= 12:
+            if elapsed_ms >= 360.0 or self._speech_windows >= 18:
                 words = (
                     await asyncio.to_thread(
                         self._recognizer.transcribe_pcm, bytes(self._speech_pcm)

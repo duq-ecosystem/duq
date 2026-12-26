@@ -43,12 +43,14 @@ class StreamHub:
         turn_factory: Callable[[], TurnDetector],
         arbitration_ms: int = 150,
         rtt_margin_ms: int = 400,
+        barge_in_min_rms: float = 0.0,
     ) -> None:
         self._recognizer = recognizer
         self._synthesizer = synthesizer
         self._vad_factory = vad_factory
         self._turn_factory = turn_factory
         self._rtt_margin_ms = rtt_margin_ms
+        self._barge_in_min_rms = barge_in_min_rms
         self._arbiter = WakeArbiter(arbitration_ms=arbitration_ms)
         self._nodes: dict[str, _ConnectedNode] = {}
         self._node_events: dict[str, asyncio.Event] = {}
@@ -162,6 +164,7 @@ class StreamHub:
             on_user_utterance=on_utterance,
             emit_fn=down_queue.put_nowait,
             rtt_margin_ms=self._rtt_margin_ms,
+            barge_in_min_rms=self._barge_in_min_rms,
         )
         conn = _ConnectedNode(session=session, down_queue=down_queue)
         self._nodes[node] = conn
@@ -171,7 +174,9 @@ class StreamHub:
         return conn
 
     def unregister(self, node: str) -> None:
-        self._nodes.pop(node, None)
+        conn = self._nodes.pop(node, None)
+        if conn is not None:
+            conn.session.reset_utterance()
         task = self._play_tasks.pop(node, None)
         if task is not None and not task.done():
             task.cancel()

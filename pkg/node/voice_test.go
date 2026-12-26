@@ -1250,6 +1250,12 @@ func TestVoiceControlClearSameEpochDoesNotDropSubsequentAudio(t *testing.T) {
 	<-player.flushed
 	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
 	<-player.flushed
+	// Stale-epoch HUD packet (epoch=1 < 2) must be ignored without overwriting HUD.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_LISTENING},
+	}
 
 	wantPCM := bytes.Repeat([]byte{6}, 640)
 	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Seq: 6, OpusFrame: wantPCM}
@@ -1522,7 +1528,7 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	default:
 	}
 
-	// Thinking window expires after >60s if server stalls.
+	// TriggerListen during a 60s thinking window resets activeUntil back to 15s (expires at +20s).
 	ctrl.TriggerListen()
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
@@ -1530,8 +1536,9 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "Завис"},
 	}
 	<-thinkingCh
+	ctrl.TriggerListen()
 	nowMu.Lock()
-	curTime = curTime.Add(65 * time.Second)
+	curTime = curTime.Add(20 * time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
 	<-wake.fed

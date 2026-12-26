@@ -8,6 +8,7 @@ from duq_voice.speech import (
     decode_opus_frame,
     encode_ogg_opus,
     encode_opus_frame,
+    pcm_rms,
     split_clauses,
     split_sentences,
 )
@@ -62,3 +63,6 @@ def test_long_ogg_pagination_and_clean_tts_text() -> None:
     assert clean_tts_text("Привет, **друг**! Смотри [сайт](https://duq.ai) и `код`.") == (
         "Привет, друг! Смотри сайт и код."
     )
+    assert pcm_rms(b"") == 0.0
+    assert pcm_rms(b"\x00\x00" * 320) == 0.0
+    assert abs(pcm_rms(b"\xe8\x03" * 320) - 1000.0) < 0.1

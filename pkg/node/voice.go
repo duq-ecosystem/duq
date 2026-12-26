@@ -225,9 +225,6 @@ func (s *voiceSession) recvLoop(stream grpc.BidiStreamingClient[voicev1.AudioUp,
 }
 
 func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
-	if s.hud != nil && down.GetHud() != nil {
-		s.hud.applyProto(down.GetHud())
-	}
 	s.mu.Lock()
 	if down.GetEpoch() > 0 && down.GetEpoch() < s.epoch {
 		s.mu.Unlock()
@@ -235,6 +232,9 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 	}
 	flushed, notifyActive := s.applyDownLocked(down)
 	s.mu.Unlock()
+	if s.hud != nil && down.GetHud() != nil {
+		s.hud.applyProto(down.GetHud())
+	}
 	s.notifyCallState(notifyActive)
 	return flushed
 }
@@ -580,7 +580,16 @@ func (s *voiceSession) sendFrame(stream grpc.BidiStreamingClient[voicev1.AudioUp
 func (s *voiceSession) triggerListen() {
 	s.mu.Lock()
 	notifyActive := s.activateLocked()
+	s.setWindowLocked(voiceIdleWindow)
+	hadPlayback := len(s.queue) > 0 || s.held
+	s.queue = nil
+	s.held = false
 	s.mu.Unlock()
+	if hadPlayback {
+		if err := s.voice.Player.Flush(); err != nil && s.hud != nil {
+			s.hud.setPhase(HudIdle)
+		}
+	}
 	s.notifyCallState(notifyActive)
 }
 

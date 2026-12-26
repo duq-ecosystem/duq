@@ -125,6 +125,7 @@ async def _serve(settings: Settings) -> None:
         turn_factory=runtime.create_turn_detector,
         arbitration_ms=settings.arbitration_ms,
         rtt_margin_ms=settings.rtt_margin_ms,
+        barge_in_min_rms=850.0,
     )
 
     grpc_server, _ = await create_grpc_server(

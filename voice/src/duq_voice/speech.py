@@ -459,6 +459,15 @@ def _parse_ogg_packets(data: bytes) -> list[bytes]:
     return packets
 
 
+def pcm_rms(pcm: bytes) -> float:
+    """Compute int16 RMS amplitude (0..32768) of a 16-bit signed LE PCM buffer."""
+    n = len(pcm) - (len(pcm) % 2)
+    if n <= 0:
+        return 0.0
+    samples = np.frombuffer(pcm[:n], dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(samples * samples)))
+
+
 class SileroVad:
     """Silero VAD wrapper over sherpa-onnx (32 ms / 512 samples @ 16 kHz)."""
 
@@ -476,7 +485,10 @@ class SileroVad:
     def is_speech(self, pcm_frame: bytes) -> bool:
         samples = np.frombuffer(pcm_frame, dtype=np.int16).astype(np.float32) / 32768.0
         self._vad.accept_waveform(samples)
-        return bool(self._vad.is_speech_detected())
+        detected = bool(self._vad.is_speech_detected())
+        while not self._vad.empty():
+            self._vad.pop()
+        return detected
 
 
 def _whisper_mel_filters(

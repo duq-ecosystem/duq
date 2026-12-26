@@ -496,3 +496,34 @@ func TestPipelineNotifyApprovalDoneOmitsClientLocaleTagOnceConversationHistoryEx
 		t.Fatalf("Run err = %v", err)
 	}
 }
+
+func TestBrainStepErrorSendsStopMicToClearHud(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	eng := enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{}, errors.New("provider timeout")
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		CheapEngine: eng,
+		Log:         slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	s.events <- &voicev1.BrainEvent{TurnId: "t-err", Node: "laptop", UserText: "зависни"}
+	cmd := <-s.cmds
+	if !cmd.GetStopMic() || cmd.GetTurnId() != "t-err" || cmd.GetNode() != "laptop" {
+		t.Fatalf("cmd on CheapEngine error = %+v, want StopMic=true on laptop/t-err", cmd)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}
