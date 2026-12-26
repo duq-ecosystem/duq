@@ -25,6 +25,8 @@ import (
 	nodechannel "github.com/duq-ecosystem/duq/internal/channel/node"
 	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/command/enginecommand"
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	connectorsa2a "github.com/duq-ecosystem/duq/internal/connectors/a2a"
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
@@ -254,7 +256,7 @@ type setup struct {
 	fits        map[models.Level]func(engine.Request) bool
 	channel     string
 	channels    map[string]channeladapter.Adapter
-	servers     *mcp.Client
+	servers     connectors.Servers
 	packages    *packages.Client
 	catalogue   *connectorsregistry.Client
 	hub         *hub.Client
@@ -292,9 +294,13 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		return setup{}, fmt.Errorf("%s: %w", environment.Name(func(c *PackagesConfig) *string { return &c.PackagesAddr }), err)
 	}
 	run := packages.NewClient(conn)
-	servers, serversErr := mcp.New(p.open.connectors, run, mcp.Limits{
+	mcpServers, mcpErr := mcp.New(p.open.connectors, run, mcp.Limits{
 		Start: cfg.PackagesStart.Duration(), Timeout: timeout, Result: int(cfg.ResultLimit), Body: body,
 	}, log)
+	servers, a2aErr := connectorsa2a.New(p.open.connectors, mcpServers, connectorsa2a.Limits{
+		Timeout: timeout, Result: int(cfg.ResultLimit), Body: body,
+	}, log)
+	serversErr := errors.Join(mcpErr, a2aErr)
 	catalogue, catalogueErr := connectorsregistry.New(p.open.connectors, string(cfg.RegistryURL), int(cfg.SearchLimit), body, timeout)
 	discover, discoverErr := discovery.New(discovery.Limits{Search: int(cfg.ToolsSearch), Listing: int(cfg.ToolsListing)})
 	var sp speech.Speech

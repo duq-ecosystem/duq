@@ -774,6 +774,22 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
           deny: *machine
+        # Pipeline: The linter enforces connectors-a2a import and transport boundaries
+        connectors-a2a:
+          list-mode: strict
+          files:
+            - "**/internal/connectors/a2a/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/a2aproject/a2a-go/v2/a2a$
+            - github.com/a2aproject/a2a-go/v2/a2aclient$
+            - github.com/a2aproject/a2a-go/v2/a2aclient/agentcard$
+            # Its tests also import:
+            - github.com/a2aproject/a2a-go/v2/a2asrv$
+            - github.com/duq-ecosystem/duq/internal/connectors/a2a$
+            - github.com/duq-ecosystem/duq/internal/connectors/connectorstest$
         # Pipeline: The import rules of the sign-in hold
         connectors-mcp:
           list-mode: strict
@@ -1051,6 +1067,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/client$
             - github.com/duq-ecosystem/duq/internal/command/enginecommand$
             - github.com/duq-ecosystem/duq/internal/connectors$
+            - github.com/duq-ecosystem/duq/internal/connectors/a2a$
             - github.com/duq-ecosystem/duq/internal/connectors/hub$
             - github.com/duq-ecosystem/duq/internal/connectors/manager$
             - github.com/duq-ecosystem/duq/internal/connectors/mcp$
@@ -1249,6 +1266,7 @@ linters:
             - "!**/internal/command/*.go"
             - "!**/internal/command/enginecommand/*.go"
             - "!**/internal/connectors/*.go"
+            - "!**/internal/connectors/a2a/*.go"
             - "!**/internal/connectors/hub/*.go"
             - "!**/internal/connectors/manager/*.go"
             - "!**/internal/connectors/mcp/*.go"
@@ -1387,6 +1405,9 @@ linters:
           files: ["!**/internal/connectors/manager/*", "!**/internal/client/*_test.go", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/manager$, desc: *only}]
         # Pipeline: The connectors do not import their clients
+        only-connectors-a2a:
+          files: ["!**/internal/connectors/a2a/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/a2a$, desc: *only}]
         only-connectors-mcp:
           files: ["!**/internal/connectors/mcp/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/connectors/mcp$, desc: *only}]

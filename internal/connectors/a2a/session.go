@@ -1,0 +1,343 @@
+package a2a
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2aclient"
+
+	"github.com/duq-ecosystem/duq/internal/connectors"
+	"github.com/duq-ecosystem/duq/internal/tools"
+)
+
+const (
+	toolSendTask   = "send_task"
+	toolGetTask    = "get_task"
+	toolCancelTask = "cancel_task"
+)
+
+var errSessionEnded = errors.New("the A2A session ended")
+
+const sendTaskSchema = `{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Instruction or follow-up reply sent to the remote A2A agent."
+    },
+    "task_id": {
+      "type": "string",
+      "description": "Existing task ID when replying to an input-required or auth-required task."
+    },
+    "context_id": {
+      "type": "string",
+      "description": "Optional context ID grouping related tasks on the remote agent."
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Optional key-value metadata sent with the message."
+    }
+  },
+  "required": ["prompt"],
+  "additionalProperties": false
+}`
+
+const taskIDSchema = `{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ID of the delegated A2A task."
+    }
+  },
+  "required": ["task_id"],
+  "additionalProperties": false
+}`
+
+type sendTaskArgs struct {
+	Prompt    string         `json:"prompt"`
+	TaskID    string         `json:"task_id,omitempty"`
+	ContextID string         `json:"context_id,omitempty"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
+}
+
+type taskIDArgs struct {
+	TaskID string `json:"task_id"`
+}
+
+type activeStream struct {
+	cancel context.CancelFunc
+}
+
+type session struct {
+	client    *Client
+	card      *a2a.AgentCard
+	a2aClient *a2aclient.Client
+	changed   chan struct{}
+	updated   chan string
+	ended     chan struct{}
+	endOnce   sync.Once
+	closeOnce sync.Once
+	wg        sync.WaitGroup
+
+	mu      sync.Mutex
+	closed  bool
+	seq     uint64
+	pending []taskUpdateItem
+	streams map[a2a.TaskID]*activeStream
+	running map[*activeStream]struct{}
+}
+
+var (
+	_ connectors.Session     = (*session)(nil)
+	_ connectors.Introduced  = (*session)(nil)
+	_ connectors.Transported = (*session)(nil)
+	_ connectors.Resources   = (*session)(nil)
+)
+
+func newSession(client *Client, card *a2a.AgentCard, a2aCli *a2aclient.Client) *session {
+	return &session{
+		client:    client,
+		card:      card,
+		a2aClient: a2aCli,
+		changed:   make(chan struct{}),
+		updated:   make(chan string, 1),
+		ended:     make(chan struct{}),
+		streams:   map[a2a.TaskID]*activeStream{},
+		running:   map[*activeStream]struct{}{},
+	}
+}
+
+func (s *session) Transport() string { return connectors.A2A }
+
+func (s *session) Introduction() (name, title string) {
+	trimmed := strings.TrimSpace(s.card.Name)
+	return trimmed, trimmed
+}
+
+func (s *session) Changed() <-chan struct{} { return s.changed }
+func (s *session) Ended() <-chan struct{}   { return s.ended }
+
+func (s *session) end() { s.endOnce.Do(func() { close(s.ended) }) }
+
+func (s *session) Close() {
+	s.closeOnce.Do(func() {
+		s.cancelAllStreams()
+		s.end()
+		s.wg.Wait()
+		if err := s.a2aClient.Destroy(); err != nil && s.client.log != nil {
+			s.client.log.Error("a2a session close", "agent", s.card.Name, "error", err)
+		}
+	})
+}
+
+func (s *session) Tools(context.Context) ([]connectors.Definition, connectors.Failure, error) {
+	select {
+	case <-s.ended:
+		return nil, connectors.Failure{Cause: errSessionEnded}, nil
+	default:
+	}
+	return []connectors.Definition{
+		{
+			Name:        toolSendTask,
+			Description: sendTaskDescription(s.card),
+			InputSchema: json.RawMessage(sendTaskSchema),
+		},
+		{
+			Name:        toolGetTask,
+			Description: fmt.Sprintf("Read the current state, message, and artifacts of a delegated task on %s.", s.card.Name),
+			InputSchema: json.RawMessage(taskIDSchema),
+		},
+		{
+			Name:        toolCancelTask,
+			Description: fmt.Sprintf("Cancel an active delegated task on %s.", s.card.Name),
+			InputSchema: json.RawMessage(taskIDSchema),
+		},
+	}, connectors.Failure{}, nil
+}
+
+func sendTaskDescription(card *a2a.AgentCard) string {
+	var b strings.Builder
+	b.WriteString("Delegate a task or reply to an input-required task on ")
+	b.WriteString(card.Name)
+	if desc := strings.TrimSpace(card.Description); desc != "" {
+		b.WriteString(": ")
+		b.WriteString(desc)
+	}
+	if !strings.HasSuffix(b.String(), ".") {
+		b.WriteByte('.')
+	}
+	if len(card.Skills) > 0 {
+		parts := make([]string, 0, len(card.Skills))
+		for _, sk := range card.Skills {
+			label := strings.TrimSpace(sk.Name)
+			if label == "" {
+				label = strings.TrimSpace(sk.ID)
+			}
+			if skDesc := strings.TrimSpace(sk.Description); skDesc != "" && label != "" {
+				parts = append(parts, label+" ("+skDesc+")")
+			} else if label != "" {
+				parts = append(parts, label)
+			}
+		}
+		if len(parts) > 0 {
+			b.WriteString("\nSkills: ")
+			b.WriteString(strings.Join(parts, "; "))
+		}
+	}
+	return b.String()
+}
+
+func (s *session) Call(ctx context.Context, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
+	select {
+	case <-s.ended:
+		return tools.Result{}, connectors.Failure{Cause: errSessionEnded}, nil
+	default:
+	}
+	switch tool {
+	case toolSendTask:
+		return s.callSendTask(ctx, arguments)
+	case toolGetTask:
+		return s.callGetTask(ctx, arguments)
+	case toolCancelTask:
+		return s.callCancelTask(ctx, arguments)
+	default:
+		return tools.Result{Content: fmt.Sprintf("unknown tool %q", tool), IsError: true}, connectors.Failure{}, nil
+	}
+}
+
+func decodeStrict[T any](tool string, raw json.RawMessage, out *T) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return tool + ": arguments must be a JSON object"
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(out); err != nil {
+		return tool + ": " + err.Error()
+	}
+	return ""
+}
+
+func buildSendRequest(args sendTaskArgs) *a2a.SendMessageRequest {
+	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(args.Prompt))
+	msg.TaskID = a2a.TaskID(strings.TrimSpace(args.TaskID))
+	msg.ContextID = strings.TrimSpace(args.ContextID)
+	msg.Metadata = args.Metadata
+	return &a2a.SendMessageRequest{Message: msg, Metadata: args.Metadata}
+}
+
+func (s *session) callSendTask(ctx context.Context, raw json.RawMessage) (tools.Result, connectors.Failure, error) {
+	var args sendTaskArgs
+	if wrong := decodeStrict(toolSendTask, raw, &args); wrong != "" {
+		return tools.Result{Content: wrong, IsError: true}, connectors.Failure{}, nil
+	}
+	if strings.TrimSpace(args.Prompt) == "" {
+		return tools.Result{Content: toolSendTask + ": prompt is required", IsError: true}, connectors.Failure{}, nil
+	}
+	req := buildSendRequest(args)
+	if s.card.Capabilities.Streaming {
+		return s.sendStreaming(ctx, req)
+	}
+	callCtx, cancel := s.client.withTimeout(ctx)
+	defer cancel()
+	callCtx, note := withNote(callCtx)
+
+	res, err := s.a2aClient.SendMessage(callCtx, req)
+	if err != nil {
+		return s.handleCallError(note, err)
+	}
+	acc := newTaskAccumulator(req.Message.TaskID, req.Message.ContextID)
+	item, _, _ := acc.apply(res)
+	item.Seq = 0
+	return s.formatItemResult(item)
+}
+
+func (s *session) callGetTask(ctx context.Context, raw json.RawMessage) (tools.Result, connectors.Failure, error) {
+	var args taskIDArgs
+	if wrong := decodeStrict(toolGetTask, raw, &args); wrong != "" {
+		return tools.Result{Content: wrong, IsError: true}, connectors.Failure{}, nil
+	}
+	id := a2a.TaskID(strings.TrimSpace(args.TaskID))
+	if id == "" {
+		return tools.Result{Content: toolGetTask + ": task_id is required", IsError: true}, connectors.Failure{}, nil
+	}
+	callCtx, cancel := s.client.withTimeout(ctx)
+	defer cancel()
+	callCtx, note := withNote(callCtx)
+
+	task, err := s.a2aClient.GetTask(callCtx, &a2a.GetTaskRequest{ID: id})
+	if err != nil {
+		return s.handleCallError(note, err)
+	}
+	return s.formatTaskResult(task)
+}
+
+func (s *session) callCancelTask(ctx context.Context, raw json.RawMessage) (tools.Result, connectors.Failure, error) {
+	var args taskIDArgs
+	if wrong := decodeStrict(toolCancelTask, raw, &args); wrong != "" {
+		return tools.Result{Content: wrong, IsError: true}, connectors.Failure{}, nil
+	}
+	id := a2a.TaskID(strings.TrimSpace(args.TaskID))
+	if id == "" {
+		return tools.Result{Content: toolCancelTask + ": task_id is required", IsError: true}, connectors.Failure{}, nil
+	}
+	s.stopStream(id)
+
+	callCtx, cancel := s.client.withTimeout(ctx)
+	defer cancel()
+	callCtx, note := withNote(callCtx)
+
+	task, err := s.a2aClient.CancelTask(callCtx, &a2a.CancelTaskRequest{ID: id})
+	if err != nil {
+		return s.handleCallError(note, err)
+	}
+	return s.formatTaskResult(task)
+}
+
+func (s *session) handleCallError(note *exchangeNote, err error) (tools.Result, connectors.Failure, error) {
+	if errors.Is(err, a2a.ErrTaskNotFound) || errors.Is(err, a2a.ErrTaskNotCancelable) || errors.Is(err, a2a.ErrInvalidParams) {
+		return tools.Result{Content: err.Error(), IsError: true}, connectors.Failure{}, nil
+	}
+	failed := classifyError(note, err)
+	if failed.Refused {
+		s.end()
+	}
+	return tools.Result{}, failed, nil
+}
+
+func (s *session) formatTaskResult(task *a2a.Task) (tools.Result, connectors.Failure, error) {
+	acc := newTaskAccumulator("", "")
+	item, _, _ := acc.apply(task)
+	item.Seq = 0
+	return s.formatItemResult(item)
+}
+
+func (s *session) formatItemResult(item taskUpdateItem) (tools.Result, connectors.Failure, error) {
+	data, err := marshalCompact(item)
+	if err != nil {
+		return tools.Result{}, connectors.Failure{}, err
+	}
+	return tools.Result{Content: s.cutResult(data)}, connectors.Failure{}, nil
+}
+
+func (s *session) cutResult(content string) string {
+	limit := s.client.Result
+	if limit <= 0 || len(content) <= limit {
+		return content
+	}
+	bound := limit
+	for bound > 0 && !utf8.RuneStart(content[bound]) {
+		bound--
+	}
+	return fmt.Sprintf("%s… (cut: the result was %d bytes)", content[:bound], len(content))
+}
