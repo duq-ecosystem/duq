@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 )
@@ -26,4 +27,14 @@ func (socket Readiness) Ready(ctx context.Context) error {
 // listenLoopback binds a random loopback TCP port on 127.0.0.1 for the node HUD server.
 func listenLoopback(ctx context.Context) (net.Listener, error) {
 	return (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+}
+
+// listenDirectTCP binds an ephemeral TCPv4 port for a one-shot direct LAN file transfer.
+func listenDirectTCP(ctx context.Context, addr string) (net.Listener, error) {
+	return (&net.ListenConfig{}).Listen(ctx, "tcp4", addr)
+}
+
+// dialDirectTLS opens a TLS 1.3 TCPv4 connection to a peer node's ephemeral LAN listener.
+func dialDirectTLS(ctx context.Context, addr string, cfg *tls.Config) (net.Conn, error) {
+	return (&tls.Dialer{Config: cfg}).DialContext(ctx, "tcp4", addr)
 }

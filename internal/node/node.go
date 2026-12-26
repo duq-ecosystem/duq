@@ -57,6 +57,8 @@ type Node struct {
 	OnHud func(HudSnapshot)
 	// Files provides streaming local file read/write operations for node-to-node transfers.
 	Files FileStore
+	// Direct provides optional ephemeral TLS 1.3 LAN direct transfers between paired nodes.
+	Direct DirectTransfer
 	// Actions provides local directory inspection and shell command execution on the node.
 	Actions ActionRunner
 }

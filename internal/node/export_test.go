@@ -15,3 +15,8 @@ func NewFileServiceForTest(store FileStore, log *slog.Logger) nodev1.NodeService
 func NewActionServiceForTest(actions ActionRunner, log *slog.Logger) nodev1.NodeServiceServer {
 	return &service{node: Node{Actions: actions, Log: log}}
 }
+
+// NewDirectServiceForTest returns a NodeServiceServer backed by direct for unit testing OpenDirectRead/PullDirect directly.
+func NewDirectServiceForTest(direct DirectTransfer, log *slog.Logger) nodev1.NodeServiceServer {
+	return &service{node: Node{Direct: direct, Log: log}}
+}

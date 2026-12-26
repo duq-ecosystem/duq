@@ -361,17 +361,20 @@ func (m *Manager) finalizeTransfer(job *trackedTransfer, handle channel.Progress
 	if job.via == "" {
 		job.via = "relay"
 	}
-	via := job.via
-	state, errText := classifyOutcome(job.cancelRequested, shuttingDown, err)
-	job.state = state
-	job.errMsg = errText
 	if err == nil {
+		if res.Via != "" {
+			job.via = res.Via
+		}
 		job.bytesTransferred = res.BytesWritten
 		if job.totalBytes < res.BytesWritten {
 			job.totalBytes = res.BytesWritten
 		}
 		job.sha256 = res.SHA256
 	}
+	via := job.via
+	state, errText := classifyOutcome(job.cancelRequested, shuttingDown, err)
+	job.state = state
+	job.errMsg = errText
 	job.mu.Unlock()
 	if shuttingDown {
 		return
