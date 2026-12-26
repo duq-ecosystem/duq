@@ -12,11 +12,12 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
 
+// Pipeline: Channel progress contract runs on channels implementing ProgressReporter
 func TestPipelineTheChannelInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	for name, view := range map[string]func(*Channel) channel.Channel{
 		"plain": (*Channel).Plain, "approvals": (*Channel).Approvals, "choices": (*Channel).Choices, "drafts": (*Channel).Drafts,
-		"menu": (*Channel).Menu,
+		"menu": (*Channel).Menu, "progress": (*Channel).Progress,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -55,7 +56,7 @@ func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.
 	optional := func(c channel.Channel) []string {
 		var ports []string
 		for _, s := range scenarios(c) {
-			if name, _, _ := strings.Cut(s.name, "_"); slices.Contains([]string{"Drafts", "Approvals", "Choices", "Menu"}, name) {
+			if name, _, _ := strings.Cut(s.name, "_"); slices.Contains([]string{"Drafts", "Approvals", "Choices", "Menu", "ProgressReporter"}, name) {
 				ports = append(ports, name)
 			}
 		}
@@ -69,6 +70,53 @@ func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.
 	}
 	if got, want := optional(New("memory").Menu()), []string{"Approvals", "Menu"}; !slices.Equal(got, want) {
 		t.Errorf("the channel in memory with a menu has cases of the ports %q; want %q", got, want)
+	}
+	if got, want := optional(New("memory").Progress()), []string{"Approvals", "ProgressReporter"}; !slices.Equal(got, want) {
+		t.Errorf("the channel in memory with progress has cases of the ports %q; want %q", got, want)
+	}
+}
+
+func TestChanneltestProgressTracksPinDedupeAndClose(t *testing.T) {
+	t.Parallel()
+	c := New("memory")
+	h, err := c.StartProgress(t.Context(), "42", "Sync")
+	if err != nil {
+		t.Fatalf("StartProgress = %v; want nil", err)
+	}
+	if _, pinned, closed, ok := c.ProgressState(0); !ok || !pinned || closed {
+		t.Fatalf("initial ProgressState = pinned:%v closed:%v ok:%v; want true, false, true", pinned, closed, ok)
+	}
+	p := channel.Progress{Current: 50, Total: 100}
+	if err := h.Update(t.Context(), p); err != nil {
+		t.Fatalf("Update = %v; want nil", err)
+	}
+	callsAfterFirst := len(c.Calls())
+	if err := h.Update(t.Context(), p); err != nil {
+		t.Fatalf("duplicate Update = %v; want nil", err)
+	}
+	if len(c.Calls()) != callsAfterFirst {
+		t.Errorf("duplicate Update recorded an extra call: %v", c.Calls())
+	}
+	if err := h.Done(t.Context(), "ok"); err != nil {
+		t.Fatalf("Done = %v; want nil", err)
+	}
+	text, pinned, closed, ok := c.ProgressState(0)
+	if !ok || pinned || !closed || !strings.Contains(text, "✓ Sync") {
+		t.Errorf("final ProgressState = %q pinned:%v closed:%v ok:%v", text, pinned, closed, ok)
+	}
+	callsAfterDone := len(c.Calls())
+	if err := h.Update(t.Context(), channel.Progress{Current: 90, Total: 100}); err != nil {
+		t.Errorf("Update after Done = %v; want nil", err)
+	}
+	if err := h.Fail(t.Context(), "ignored"); err != nil {
+		t.Errorf("Fail after Done = %v; want nil", err)
+	}
+	if len(c.Calls()) != callsAfterDone {
+		t.Errorf("calls after Done recorded extra entries: %v", c.Calls())
+	}
+	c.Refuse("blocked")
+	if _, err := c.StartProgress(t.Context(), "42", "Fail"); !errors.Is(err, channel.ErrRefused) {
+		t.Errorf("StartProgress on refused channel = %v; want %v", err, channel.ErrRefused)
 	}
 }
 

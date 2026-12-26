@@ -36,6 +36,21 @@ type Channel struct {
 	posted []message
 	// offered are the commands the platform offers people.
 	offered []channel.Command
+	// progress holds the active and finished progress messages by ID.
+	progress map[string]*progressState
+}
+
+type progressState struct {
+	address string
+	text    string
+	pinned  bool
+	closed  bool
+}
+
+type progressHandle struct {
+	ch    *Channel
+	id    string
+	title string
 }
 
 // message is a message the platform took: its identifier, of a card alone, and the labels of the buttons under it.
@@ -58,6 +73,7 @@ func New(name string) *Channel {
 		recovered: make(chan struct{}, 1),
 		peers:     map[string]channel.Peer{},
 		messages:  map[string]int{},
+		progress:  map[string]*progressState{},
 	}
 }
 
@@ -417,4 +433,90 @@ func (c *Channel) SendPhoto(_ context.Context, address string, photo channel.Att
 // SendDocument records "document <address>: <name> (<mime>, <len> bytes) | <caption>".
 func (c *Channel) SendDocument(_ context.Context, address string, doc channel.Attachment, caption string) error {
 	return c.post(message{}, "document %s: %s (%s, %d bytes) | %s", address, doc.Name, doc.MimeType, len(doc.Data), caption)
+}
+
+// Progress returns the channel with approval cards and ProgressReporter support.
+func (c *Channel) Progress() channel.Channel {
+	return struct {
+		channel.Channel
+		channel.Approvals
+		channel.ProgressReporter
+	}{c, c, c}
+}
+
+// StartProgress records "progress start <address>: <title>", marks the message pinned, and returns its handle.
+func (c *Channel) StartProgress(_ context.Context, address, title string) (channel.ProgressHandle, error) {
+	c.mu.Lock()
+	c.cards++
+	id := fmt.Sprintf("p%d", c.cards)
+	c.mu.Unlock()
+	text := channel.FormatProgress(title, channel.Progress{})
+	if err := c.post(message{id: id}, "progress start %s: %s", address, title); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.progress[id] = &progressState{address: address, text: text, pinned: true}
+	c.mu.Unlock()
+	return &progressHandle{ch: c, id: id, title: title}, nil
+}
+
+// ProgressState returns the rendered text, pinned flag, and closed flag of progress message n (from 0), or ok=false.
+func (c *Channel) ProgressState(n int) (text string, pinned, closed, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n < 0 || n >= len(c.posted) {
+		return "", false, false, false
+	}
+	st, found := c.progress[c.posted[n].id]
+	if !found {
+		return "", false, false, false
+	}
+	return st.text, st.pinned, st.closed, true
+}
+
+func (h *progressHandle) Update(_ context.Context, p channel.Progress) error {
+	text := channel.FormatProgress(h.title, p)
+	h.ch.mu.Lock()
+	st, ok := h.ch.progress[h.id]
+	if !ok || st.closed || st.text == text {
+		h.ch.mu.Unlock()
+		return nil
+	}
+	addr := st.address
+	h.ch.mu.Unlock()
+	if err := h.ch.call("progress update %s %s: %s", addr, h.id, text); err != nil {
+		return err
+	}
+	h.ch.mu.Lock()
+	st.text = text
+	h.ch.mu.Unlock()
+	return nil
+}
+
+func (h *progressHandle) Done(_ context.Context, summary string) error {
+	return h.finish("done", channel.FormatProgressDone(h.title, summary))
+}
+
+func (h *progressHandle) Fail(_ context.Context, reason string) error {
+	return h.finish("fail", channel.FormatProgressFail(h.title, reason))
+}
+
+func (h *progressHandle) finish(kind, text string) error {
+	h.ch.mu.Lock()
+	st, ok := h.ch.progress[h.id]
+	if !ok || st.closed {
+		h.ch.mu.Unlock()
+		return nil
+	}
+	addr := st.address
+	h.ch.mu.Unlock()
+	err := h.ch.call("progress %s %s %s: %s", kind, addr, h.id, text)
+	h.ch.mu.Lock()
+	if err == nil {
+		st.text = text
+	}
+	st.pinned = false
+	st.closed = true
+	h.ch.mu.Unlock()
+	return err
 }

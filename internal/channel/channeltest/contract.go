@@ -91,6 +91,10 @@ func scenarios(c channel.Channel) []scenario {
 		// Pipeline: The channel Recovery contract signals once after a failed poll.
 		cases = append(cases, scenario{name: "Recovery_a_poll_after_a_failed_poll_signals_once_and_not_after_two_successes", run: recovery})
 	}
+	if _, ok := c.(channel.ProgressReporter); ok {
+		// Pipeline: Channel progress contract runs on channels implementing ProgressReporter
+		cases = append(cases, scenario{name: "ProgressReporter_a_progress_operation_posts_one_message_and_updates_in_place", run: progress})
+	}
 	return cases
 }
 
@@ -311,5 +315,27 @@ func recovery(tb testing.TB, c channel.Channel, p Platform) {
 	case <-rec.Recovered():
 		tb.Errorf("Recovered() received a signal after two consecutive successes; want none")
 	default:
+	}
+}
+
+func progress(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	reporter := port[channel.ProgressReporter](tb, c)
+	handle, err := reporter.StartProgress(tb.Context(), address, "Transfer")
+	if err != nil || handle == nil || p.Posted() != 1 {
+		tb.Fatalf("StartProgress = %v, %v, posted=%d; want non-nil handle, nil error, posted=1", handle, err, p.Posted())
+	}
+	if err := handle.Update(tb.Context(), channel.Progress{Current: 50, Total: 100}); err != nil || p.Posted() != 1 {
+		tb.Errorf("Update = %v, posted=%d; want nil and posted=1", err, p.Posted())
+	}
+	if err := handle.Done(tb.Context(), "Complete"); err != nil || p.Posted() != 1 {
+		tb.Errorf("Done = %v, posted=%d; want nil and posted=1", err, p.Posted())
+	}
+	second, err := reporter.StartProgress(tb.Context(), address, "Backup")
+	if err != nil || second == nil || p.Posted() != 2 {
+		tb.Fatalf("second StartProgress = %v, %v, posted=%d; want non-nil handle, nil error, posted=2", second, err, p.Posted())
+	}
+	if err := second.Fail(tb.Context(), "network lost"); err != nil || p.Posted() != 2 {
+		tb.Errorf("Fail = %v, posted=%d; want nil and posted=2", err, p.Posted())
 	}
 }
