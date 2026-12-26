@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/mymmrac/telego"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -235,4 +238,45 @@ func TestPipelineTelegramIgnoresPinAndUnpinFailuresAndRejectsInvalidChatAddresse
 			t.Errorf("StartProgress on 400 = %v; want %v", err, channel.ErrRefused)
 		}
 	})
+}
+
+func TestReceiveIgnoresBotAndPinnedServiceMessages(t *testing.T) {
+	t.Parallel()
+	pinned := telego.Update{
+		UpdateID: 1,
+		Message: &telego.Message{
+			MessageID:     10,
+			Date:          1,
+			From:          &telego.User{ID: 999, IsBot: true, FirstName: "Duq"},
+			Chat:          telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+			PinnedMessage: &telego.Message{MessageID: 9, Date: 1, Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate}},
+		},
+	}
+	userPinned := telego.Update{
+		UpdateID: 2,
+		Message: &telego.Message{
+			MessageID:     11,
+			Date:          1,
+			From:          &telego.User{ID: 4242, FirstName: "Owner"},
+			Chat:          telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+			PinnedMessage: &telego.Message{MessageID: 9, Date: 1, Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate}},
+		},
+	}
+	real := privateMessage(3, 4242, "hello", nil)
+
+	ch, _ := recording(t, updatesOf(t, pinned, userPinned, real))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var got []channel.Inbound
+	err := ch.Receive(ctx, func(_ context.Context, in channel.Inbound) error {
+		got = append(got, in)
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Receive() = %v; want context.Canceled", err)
+	}
+	if len(got) != 1 || got[0].Text != "hello" {
+		t.Fatalf("accepted = %+v; want only [hello]", got)
+	}
 }
