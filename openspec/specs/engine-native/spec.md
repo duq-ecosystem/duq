@@ -311,19 +311,6 @@ content of the response; the content of any other response SHALL be the content 
 - **THEN** the second request carries the tool message `[tool error]`, a line break and
   `invalid arguments for tool "read_note": not JSON`
 
-### Requirement: The tool calls of a step reach the provider one at a time
-The provider of a request, `engine.Request.Tools`, SHALL be given the tool calls of a step one after the other, in
-the order the model made them, and never two at once: the agent names the approvals of a step by that order. The
-port SHALL say so at `Request.Tools`, and the suite `enginetest.Contract` SHALL hold a case that fails an
-implementation of the port whose calls overlap.
-
-#### Scenario: Pipeline: A step's tool calls reach the provider one at a time
-- **GIVEN** a step whose first model call calls `read_note` twice, and a provider whose call fails when it runs
-  while another call of it does
-- **WHEN** the step runs on each implementation of the engine port
-- **THEN** the step does not fail, the provider is given two calls, and the reply holds the two calls, each followed
-  by its response
-
 ### Requirement: The engine adapter of a name is looked up by one function
 
 The adapter of a name SHALL be looked up by one function, `Named` of `internal/engine/adapter`, which `Get` of the
@@ -522,3 +509,16 @@ after the first, and when a completion ends with `stop`, where a message there i
 #### Scenario: Pipeline: A step whose caller stops it while a message arrives leaves nothing running
 - **WHEN** the context of a step ends while a message is passed on
 - **THEN** the step returns the context's error, and no goroutine of it is left
+
+### Requirement: The tool calls of a step run concurrently and record their parts in call order
+`engine.Request.Tools` MAY be called concurrently by multiple tool calls of one step, each carrying its call index via `tools.WithCallIndex`. `Reply.Message` SHALL hold their tool-call and tool-response parts in call order, `approval.Pending` requests SHALL be recorded in that same call order without races, and `enginetest.Contract` SHALL require sibling tool calls of a round to run concurrently.
+
+#### Scenario: Pipeline: A step's tool calls run concurrently and keep call order
+- **GIVEN** a step whose first model call calls `read_note` twice, and a provider whose call requires both calls to be in flight concurrently before either returns
+- **WHEN** the step runs on each implementation of the engine port, and when call 0 finishes after call 1
+- **THEN** both calls run concurrently without error, `Reply.Message` holds each call followed by its response in the order the calls were made, and concurrent gated calls record `approval.Pending` items ordered by call index
+
+#### Scenario: Concurrent tool calls of one answer run in parallel
+- **GIVEN** the production installation with two tools that the model calls together in one round
+- **WHEN** the owner asks a question that triggers both tool calls in one model round
+- **THEN** both tools execute concurrently during the round, their parts are recorded in `model.replied` in call order, and the owner receives the final answer
