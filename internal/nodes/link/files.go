@@ -94,6 +94,9 @@ func (l *Link) transferOnce(
 	if err != nil {
 		return nodes.TransferResult{}, 0, err
 	}
+	if offset > 0 {
+		nodes.ReportTransferProgress(streamCtx, nodes.TransferProgress{BytesTransferred: offset, Via: "relay"})
+	}
 	readStream, err := srcClient.ReadFile(streamCtx, &nodev1.ReadFileRequest{
 		RequestId: requestID,
 		Path:      srcPath,
@@ -173,6 +176,7 @@ func relayChunksPipelined(
 	var (
 		first   = true
 		relayed int64
+		total   int64
 	)
 	for msg := range startChunkReader(ctx, readStream) {
 		if errors.Is(msg.err, io.EOF) {
@@ -189,6 +193,14 @@ func relayChunksPipelined(
 			return nodes.TransferResult{}, relayed, fmt.Errorf("write to %s: %w", dst, answered(ctx, err))
 		}
 		relayed += int64(len(msg.chunk.GetData()))
+		if ts := msg.chunk.GetTotalSize(); ts > 0 {
+			total = ts
+		}
+		nodes.ReportTransferProgress(ctx, nodes.TransferProgress{
+			BytesTransferred: offset + relayed,
+			TotalBytes:       total,
+			Via:              "relay",
+		})
 		if msg.chunk.GetEof() {
 			break
 		}

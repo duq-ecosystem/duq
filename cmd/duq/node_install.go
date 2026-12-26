@@ -16,21 +16,35 @@ import (
 	"strings"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 )
 
-func (p program) newNodesManager(cfg setup, db database, l nodes.Control, files nodes.FileTransfer, actions nodes.DeviceActions, connected func() map[string]bool) *nodesmanager.Manager {
+func (p program) newNodesManager(
+	workCtx context.Context,
+	cfg setup,
+	db database,
+	l nodes.Control,
+	files nodes.FileTransfer,
+	actions nodes.DeviceActions,
+	connected func() map[string]bool,
+	notify func(context.Context, string),
+	startProgress func(context.Context, string) (channel.ProgressHandle, error),
+) *nodesmanager.Manager {
 	return nodesmanager.New(nodesmanager.Dependencies{
-		Store:     db.nodes,
-		Invites:   db.invites,
-		Keys:      db.secrets,
-		Control:   l,
-		Files:     files,
-		Actions:   actions,
-		Connected: connected,
+		Store:         db.nodes,
+		Invites:       db.invites,
+		Keys:          db.secrets,
+		Control:       l,
+		Files:         files,
+		Actions:       actions,
+		Connected:     connected,
+		WorkCtx:       workCtx,
+		Notify:        notify,
+		StartProgress: startProgress,
 		TLSPin: func(ctx context.Context) (string, error) {
 			_, pin, err := tunneltls.EnsureCert(ctx, db.secrets)
 			return pin, err
