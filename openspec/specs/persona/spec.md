@@ -1,4 +1,10 @@
-## ADDED Requirements
+# persona Specification
+
+## Purpose
+
+Compiles Duq's boot-sealed, capability-gated functional persona contours (`Compiled.Agent` and `Compiled.Talker`) under strict byte budgets so Duq speaks across engines and live voice nodes with a direct non-mascot character, orthogonal Truth and Will stances (`Disagree & Commit`), and unmutated prompt-cached system instructions.
+
+## Requirements
 
 ### Requirement: Boot-sealed multi-contour persona compilation with byte budgets
 `internal/persona` SHALL compile Duq's system instructions once from `Capabilities` (`Channels`, `Speech`, `Nodes`, `Client`) and `Marks` into immutable `Compiled.Agent` (`<= 3600` UTF-8 bytes) for `Default` turns and compaction and `Compiled.Talker` (`<= 1200` UTF-8 bytes) for `CheapEngine` voice, omitting instructions for unwired capabilities (`Speech`, `Nodes`, `Client`).
