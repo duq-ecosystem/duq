@@ -1,4 +1,10 @@
-## ADDED Requirements
+# channel-progress Specification
+
+## Purpose
+
+Defines the optional `channel.ProgressReporter` port for long-running background operations, pure cross-channel progress formatting helpers, `channeltest` double and contract scenarios, and the Telegram implementation using one silently pinned, throttled editable message that unpins when finished or failed.
+
+## Requirements
 
 ### Requirement: Optional ProgressReporter port and progress formatting
 `internal/channel` SHALL declare `Progress`, `ProgressHandle` (`Update`, `Done`, `Fail`), and `ProgressReporter` (`StartProgress`), remaining stdlib-only (`A-2`, `A-3`, `A-4`). It SHALL provide `FormatProgress`, `FormatProgressDone`, and `FormatProgressFail` to render bar, percentage, IEC bytes, throughput, and ETA, or indeterminate status when `Total <= 0`.
