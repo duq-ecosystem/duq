@@ -1,0 +1,53 @@
+## ADDED Requirements
+
+### Requirement: Inbound photos and files
+`channel.Inbound` SHALL carry inbound photos and files as `Attachments []channel.Attachment` (`Name`, `MimeType`, `Data`) and an optional `AttachmentError` when an attachment cannot be accepted (such as exceeding `DUQ_MEDIA_MAX_BYTES`). `telegram.Receive` SHALL download private `m.Photo` (largest resolution, `image/jpeg`) and `m.Document` bounded by `DUQ_MEDIA_MAX_BYTES` (default 10 MiB) without stopping the polling loop on oversized files.
+
+#### Scenario: Pipeline: Telegram receives photo and document
+- **WHEN** the owner sends a photo or a document in a private Telegram chat within `DUQ_MEDIA_MAX_BYTES`
+- **THEN** `telegram.Receive` downloads the file via `getFile` and hands `channel.Inbound` with `Attachments` populated and any caption in `Text`
+
+#### Scenario: Pipeline: Telegram rejects oversized attachment without stopping receive
+- **WHEN** the owner sends a photo or document whose size exceeds `DUQ_MEDIA_MAX_BYTES`
+- **THEN** `telegram.Receive` sets `Inbound.AttachmentError` without downloading the file and continues polling
+
+### Requirement: Multimodal dialog parts and journal persistence
+`dialog.Part` SHALL support `dialog.Blob` (`type: "blob"`) with `Name`, `MimeType`, and `Data []byte`. `agent` intake SHALL accept owner messages with attachments (with or without text), record them as `dialog.Blob` parts in `input.received`, preserve them in turn context, omit large blob payloads during context truncation (`within`), and summarize them concisely in `journal` lookback.
+
+#### Scenario: Pipeline: Agent accepts photo or file without text
+- **WHEN** the owner sends a message with an attachment and empty text
+- **THEN** `agent` records the message with its `dialog.Blob` part in the journal and passes it to the engine instead of replying with the text-only message
+
+#### Scenario: Pipeline: Agent reports oversized attachment error
+- **WHEN** an inbound message carries `AttachmentError`
+- **THEN** `agent` replies to the owner explaining that the attachment could not be accepted without recording a broken turn
+
+### Requirement: Engine multimodal delivery and remote transport
+`proto/duq/engine/v2/engine.proto` `Part` SHALL carry optional `mime_type` (field 7) and `data` (field 8), and `internal/engine/remote` SHALL round-trip `dialog.Blob` parts over gRPC. Each engine adapter (`native`, `claude`, `antigravity`) SHALL deliver current-turn `dialog.Blob` parts natively (images, PDFs, inline UTF-8 text files, or binary placeholders), while `transcript` SHALL represent past attachments compactly in history.
+
+#### Scenario: Pipeline: Remote engine round-trips blob parts
+- **WHEN** `remote.Client` sends a `dialog.Message` containing a `dialog.Blob` part to `remote.Server`
+- **THEN** the served engine receives the identical `Name`, `MimeType`, and `Data`
+
+#### Scenario: Pipeline: Native engine encodes image and text file parts
+- **WHEN** `native.Engine` runs a step whose user message contains an image `dialog.Blob` or a UTF-8 text file `dialog.Blob`
+- **THEN** the Chat Completions request sends an `image_url` data URI for the image and inline text with filename metadata for the text file
+
+#### Scenario: Pipeline: Claude engine sends image and document blocks
+- **WHEN** `claude.Engine` runs a step whose user message contains an image or PDF `dialog.Blob`
+- **THEN** the `stream-json` user message includes base64 `image` or `document` content blocks alongside text
+
+#### Scenario: Pipeline: Antigravity engine sends ACP image and resource blocks
+- **WHEN** `antigravity.Engine` runs a step whose user message contains an image or PDF `dialog.Blob`
+- **THEN** the ACP `Prompt` request includes `acp.ImageBlock` or `acp.ResourceBlock` alongside `acp.TextBlock`
+
+### Requirement: Outbound photos and files
+`channel.MediaSender` SHALL define `SendPhoto` and `SendDocument`. `telegram.Channel` SHALL implement `channel.MediaSender` using `SendPhoto` and `SendDocument`, classifying 4xx errors other than 429 as `channel.ErrRefused`. The core SHALL offer a built-in `send_file` tool (`Consequences: false`) wired per turn to `channel.MediaSender` so the model can send UTF-8 text files or base64-encoded files and images to the owner.
+
+#### Scenario: Pipeline: Telegram sends photo and document
+- **WHEN** `telegram.Channel.SendPhoto` or `SendDocument` is called for a valid chat address
+- **THEN** the adapter posts the multipart upload to `/sendPhoto` or `/sendDocument` and classifies non-429 4xx responses as `channel.ErrRefused`
+
+#### Scenario: Pipeline: Model sends file and image via send_file tool
+- **WHEN** the model calls `send_file` with a filename and `content` or `data_base64` during a turn on a `channel.MediaSender`
+- **THEN** the core delivers the image via `SendPhoto` (unless `as_document` is true) or the file via `SendDocument` within `DUQ_MEDIA_MAX_BYTES`

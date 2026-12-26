@@ -27,6 +27,8 @@ func toMessage(m dialog.Message) *enginev2.Message {
 			Name:      p.Name,
 			Arguments: p.Arguments,
 			IsError:   p.IsError,
+			MimeType:  p.MimeType,
+			Data:      p.Data,
 		})
 	}
 	return &enginev2.Message{Role: string(m.Role), Parts: parts}
@@ -50,6 +52,8 @@ func fromMessage(m *enginev2.Message) dialog.Message {
 			Name:      p.GetName(),
 			Arguments: json.RawMessage(p.GetArguments()),
 			IsError:   p.GetIsError(),
+			MimeType:  p.GetMimeType(),
+			Data:      p.GetData(),
 		})
 	}
 	return dialog.Message{Role: dialog.Role(m.GetRole()), Parts: parts}

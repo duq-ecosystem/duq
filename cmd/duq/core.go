@@ -95,6 +95,7 @@ type config struct {
 	ConnectorsConfig
 	PackagesConfig
 	VoiceConfig
+	MediaMaxBytes   environment.Positive     `env:"DUQ_MEDIA_MAX_BYTES" envDefault:"10485760"`
 	ClientOrigin    environment.Origin       `env:"DUQ_CLIENT_ORIGIN,required,notEmpty"`
 	ClientAddr      string                   `env:"DUQ_CLIENT_ADDR,required,notEmpty"`
 	ClientCertDir   environment.AbsolutePath `env:"DUQ_CLIENT_CERT_DIR,required,notEmpty"`
@@ -468,11 +469,15 @@ func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.
 	if err != nil {
 		return nil, err
 	}
+	sendFile, err := agent.NewSendFile(int(cfg.MediaMaxBytes))
+	if err != nil {
+		return nil, err
+	}
 	nodeTools, err := nodesMgr.Tools()
 	if err != nil {
 		return nil, err
 	}
-	extra := append([]tools.Tool{lookback}, nodeTools...)
+	extra := append([]tools.Tool{lookback, sendFile}, nodeTools...)
 	if cfg.speech != nil {
 		extra = append(extra, speechtools.List(cfg.speech)...)
 	}

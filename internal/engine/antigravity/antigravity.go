@@ -145,7 +145,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
-		answer, err := rt.prompt(ctx, newCall(session, written), transcript.Prompt(req, fresh), req.Joining)
+		answer, err := rt.prompt(ctx, newCall(session, written), promptBlocks(transcript.Prompt(req, fresh), transcript.Blobs(req)), req.Joining)
 		answer.Session = session
 		return answer, err
 	})

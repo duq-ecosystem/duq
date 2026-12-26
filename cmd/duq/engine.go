@@ -88,7 +88,11 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 // serveUntil serves on lis the service register registers and gRPC's health service until ctx or the server ends; then
 // it stops at once and returns when every handler has. It returns what first ended the serving, and nil for a signal.
 func serveUntil(ctx context.Context, lis net.Listener, register func(*grpc.Server)) error {
-	server := grpc.NewServer(grpc.WaitForHandlers(true))
+	server := grpc.NewServer(
+		grpc.WaitForHandlers(true),
+		grpc.MaxRecvMsgSize(maxGRPCMessageBytes),
+		grpc.MaxSendMsgSize(maxGRPCMessageBytes),
+	)
 	register(server)
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())
 	work, end := context.WithCancelCause(ctx)

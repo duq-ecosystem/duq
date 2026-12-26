@@ -3,6 +3,7 @@ package antigravity
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -216,9 +217,57 @@ func newCall(session string, written *step.Written) *call {
 	return &call{session: acp.SessionId(session), written: written, work: make(chan struct{}, 1)}
 }
 
-// prompt has the runtime answer the text in the call, with the messages of joining as later prompts, and returns the
+// promptBlocks builds ACP content blocks for prompt text and native binary blobs.
+func promptBlocks(text string, blobs []dialog.Part) []acp.ContentBlock {
+	blocks := make([]acp.ContentBlock, 0, len(blobs)+1)
+	if text != "" || len(blobs) == 0 {
+		blocks = append(blocks, acp.TextBlock(text))
+	}
+	for _, b := range blobs {
+		switch {
+		case b.IsImage():
+			blocks = append(blocks, acp.ImageBlock(base64.StdEncoding.EncodeToString(b.Data), b.MimeType))
+		case b.IsPDF():
+			name := b.Name
+			if name == "" {
+				name = "document.pdf"
+			}
+			mime := "application/pdf"
+			blocks = append(blocks, acp.ResourceBlock(acp.EmbeddedResourceResource{
+				BlobResourceContents: &acp.BlobResourceContents{
+					Uri:      "attachment://" + name,
+					MimeType: &mime,
+					Blob:     base64.StdEncoding.EncodeToString(b.Data),
+				},
+			}))
+		}
+	}
+	return blocks
+}
+
+// messageBlocks builds ACP content blocks for one joining dialog.Message.
+func messageBlocks(m dialog.Message) []acp.ContentBlock {
+	var texts []string
+	if t := m.Text(); t != "" {
+		texts = append(texts, t)
+	}
+	var blobs []dialog.Part
+	for _, p := range m.Parts {
+		if p.Type != dialog.Blob {
+			continue
+		}
+		if p.IsImage() || p.IsPDF() {
+			blobs = append(blobs, p)
+		} else {
+			texts = append(texts, p.InlineText())
+		}
+	}
+	return promptBlocks(strings.Join(texts, "\n\n"), blobs)
+}
+
+// prompt has the runtime answer the blocks in the call, with the messages of joining as later prompts, and returns the
 // answer; an error of the connection says what caused it.
-func (rt *runtime) prompt(ctx context.Context, c *call, text string, joining <-chan dialog.Message) (process.Answer, error) {
+func (rt *runtime) prompt(ctx context.Context, c *call, blocks []acp.ContentBlock, joining <-chan dialog.Message) (process.Answer, error) {
 	rt.mu.Lock()
 	rt.call = c
 	rt.mu.Unlock()
@@ -230,7 +279,7 @@ func (rt *runtime) prompt(ctx context.Context, c *call, text string, joining <-c
 	if !rt.steered {
 		joining = nil
 	}
-	resp, joined, err := rt.converse(ctx, c, text, joining)
+	resp, joined, err := rt.converse(ctx, c, blocks, joining)
 	if err != nil {
 		return process.Answer{}, rt.cause(err)
 	}
@@ -246,25 +295,25 @@ type answered struct {
 	err  error
 }
 
-// converse sends the text into the session of the call, and each message of joining as one more prompt while the one
+// converse sends blocks into the session of the call, and each message of joining as one more prompt while the one
 // before it is open: the runtime then answers the one before and goes on with the work, so that the answer of the last
 // prompt ends the call. It returns that answer and how many messages the runtime took. Each message is received once
 // the runtime works on the open prompt. A later prompt that fails without replacing the open one was not taken: no
 // more are sent, and the call ends with the open one. When the call ends with a prompt still unanswered, that prompt
 // is cancelled.
-func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <-chan dialog.Message) (acp.PromptResponse, int, error) {
+func (rt *runtime) converse(ctx context.Context, c *call, blocks []acp.ContentBlock, joining <-chan dialog.Message) (acp.PromptResponse, int, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	var sending sync.WaitGroup
 	defer sending.Wait()
 	defer cancel()
 	answers := make(chan answered, 2)
-	send := func(n int, text string) {
+	send := func(n int, prompt []acp.ContentBlock) {
 		sending.Go(func() {
-			resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
+			resp, err := rt.conn.Prompt(ctx, acp.PromptRequest{SessionId: c.session, Prompt: prompt})
 			answers <- answered{n, resp, err}
 		})
 	}
-	send(0, text)
+	send(0, blocks)
 	var p prompts
 	// next gives the next message, or nothing while the runtime has not yet worked on p.open.
 	var next <-chan dialog.Message
@@ -281,7 +330,7 @@ func (rt *runtime) converse(ctx context.Context, c *call, text string, joining <
 			next = nil
 			if more {
 				p.later = true
-				send(p.open+1, m.Text())
+				send(p.open+1, messageBlocks(m))
 			}
 		case a := <-answers:
 			last, joined, done := rt.stepAnswer(c, &p, a, joining, &work, &next)
