@@ -4,7 +4,7 @@
 
 Accelerates file transfers between paired `duq-node` devices on the same LAN using an ephemeral, SPKI-pinned TLS 1.3 direct connection authenticated by a coordinator-issued one-time token, while keeping transparent fallback to the VPS relay, identical `.duqpart` resume semantics, end-to-end SHA-256 verification, and route reporting (`via=lan` or `via=relay`) through `node_transfer`.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Ephemeral TLS 1.3 direct LAN transport on NodeService
 `duq.node.v1.NodeService` SHALL define `OpenDirectRead` (candidate IPv4 `addresses`, ephemeral SHA-256 `tls_pin`, `total_size`, `mode`) and server-streaming `PullDirect` (`PullDirectProgress` ending with `done=true`, `bytes_written`, `sha256`). Sources authenticate a one-time token on a one-shot TLS 1.3 listener; receivers verify the SPKI pin, resume from `.duqpart`, and check full-file SHA-256. `internal/node` SHALL remain machine-free (`A-3`).
