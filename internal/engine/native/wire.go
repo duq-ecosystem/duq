@@ -188,18 +188,11 @@ func toWireMessage(m dialog.Message) message {
 		case dialog.Text:
 			appendText(p.Content)
 		case dialog.Blob:
-			switch {
-			case p.IsImage():
+			if cp, ok := blobContentPart(p); ok {
 				flushText()
 				hasNative = true
-				dataURI := "data:" + p.MimeType + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
-				parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURL{URL: dataURI}})
-			case p.IsPDF():
-				flushText()
-				hasNative = true
-				dataURI := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(p.Data)
-				parts = append(parts, contentPart{Type: "file", File: &filePart{Filename: p.Name, FileData: dataURI}})
-			default:
+				parts = append(parts, cp)
+			} else {
 				appendText(p.InlineText())
 			}
 		case dialog.Reasoning, dialog.ToolCall, dialog.ToolResponse:
@@ -210,6 +203,19 @@ func toWireMessage(m dialog.Message) message {
 	}
 	flushText()
 	return message{Role: string(m.Role), Parts: parts}
+}
+
+func blobContentPart(p dialog.Part) (contentPart, bool) {
+	switch {
+	case p.IsImage():
+		dataURI := "data:" + p.MimeType + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
+		return contentPart{Type: "image_url", ImageURL: &imageURL{URL: dataURI}}, true
+	case p.IsPDF():
+		dataURI := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(p.Data)
+		return contentPart{Type: "file", File: &filePart{Filename: p.Name, FileData: dataURI}}, true
+	default:
+		return contentPart{}, false
+	}
 }
 
 // errorMark is the line the content of a tool's response that is an error begins with: the chat completion protocol

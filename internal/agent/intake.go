@@ -53,13 +53,18 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	if m.Press != nil {
 		return in.acceptPress(ctx, ch, m, user, byOwner)
 	}
-	switch {
-	case !byOwner:
+	if !byOwner {
 		// A stranger must not be able to start a model call.
 		if err := send(ctx, ch, m.Address, stranger); err != nil {
 			notSent(in.log, origin(ch, m.ID), err)
 		}
 		return nil
+	}
+	return in.acceptOwner(ctx, ch, m, user)
+}
+
+func (in *intake) acceptOwner(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {
+	switch {
 	case m.Voice != nil:
 		return in.acceptVoice(ctx, ch, m, user)
 	case m.AttachmentError != "":
@@ -67,10 +72,8 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	case m.Text == "" && len(m.Attachments) == 0:
 		return in.tellOnlyText(ctx, ch, m)
 	}
-	if m.Command != "" {
-		if c, ok := in.commands[m.Command]; ok {
-			return in.command(ctx, ch, m, user, c, m.Words)
-		}
+	if c, ok := in.commands[m.Command]; m.Command != "" && ok {
+		return in.command(ctx, ch, m, user, c, m.Words)
 	}
 	text, err := in.redacted(ctx, m.Text)
 	if err != nil {

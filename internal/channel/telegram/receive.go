@@ -121,7 +121,7 @@ var errFileTooLarge = errors.New("file exceeds size limit")
 
 func (c *Channel) downloadVoice(ctx context.Context, v *telego.Voice) (*channel.VoiceAttachment, error) {
 	maxBytes := int64(c.vars.VoiceMaxBytes)
-	data, err := c.downloadFile(ctx, v.FileID, int64(v.FileSize), maxBytes)
+	data, err := c.downloadFile(ctx, v.FileID, v.FileSize, maxBytes)
 	if errors.Is(err, errFileTooLarge) {
 		return nil, fmt.Errorf("telegram voice attachment (%d bytes) exceeds DUQ_VOICE_MAX_BYTES (%d)", v.FileSize, maxBytes)
 	}
