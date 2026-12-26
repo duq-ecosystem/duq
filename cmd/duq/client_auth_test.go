@@ -32,7 +32,7 @@ func TestPipelineClientServiceAcceptsValidPairedNodeKeyAndRejectsWrongOrRevokedK
 		t.Fatal(err)
 	}
 	uuid := "11111111-1111-4111-8111-111111111111"
-	laptopName := mustNodeName(t, "laptop")
+	laptopName := mustLaptopName(t)
 	nodeStore := stubNodesStore{records: []nodes.Record{{
 		ID:          uuid,
 		Name:        laptopName,
@@ -95,7 +95,7 @@ func TestCoreBuildWiresNodeLabelIntoAgent(t *testing.T) {
 	}
 	db.nodes = stubNodesStore{records: []nodes.Record{{
 		ID:          "11111111-1111-4111-8111-111111111111",
-		Name:        mustNodeName(t, "laptop"),
+		Name:        mustLaptopName(t),
 		Title:       "Ноутбук",
 		Description: "В кабинете",
 	}}}

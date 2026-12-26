@@ -100,7 +100,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
               aria-label="Display name"
               class="input"
               type="text"
-              placeholder="ПК в гостиной"
+              placeholder="Living room PC"
               value={title}
               onInput={(e) => setTitle((e.target as HTMLInputElement).value)}
             />
@@ -120,7 +120,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
               aria-label="Description for Duq"
               class="input"
               type="text"
-              placeholder="Где стоит и для чего используется (видит Дак)"
+              placeholder="Where this device sits and how Duq should use it"
               value={description}
               onInput={(e) => setDescription((e.target as HTMLInputElement).value)}
             />
@@ -353,7 +353,7 @@ export function NodeDetailScreen({ client, name, onRemoved }: { client: Client; 
               aria-label="Description for Duq"
               class="input"
               type="text"
-              placeholder="Где стоит и для чего используется (видит Дак)"
+              placeholder="Where this device sits and how Duq should use it"
               value={description}
               onInput={(e) => setDescription((e.target as HTMLInputElement).value)}
             />

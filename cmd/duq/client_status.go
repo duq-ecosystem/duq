@@ -134,26 +134,113 @@ func compareNodeStatus(a, b client.NodeStatus) int {
 	return cmp.Compare(a.Name, b.Name)
 }
 
-func (s clientStatus) Activity(ctx context.Context, limit int) ([]client.ActivityItem, error) {
-	if s.records == nil {
+func (s clientStatus) Activity(ctx context.Context, limit int, conversationOnly bool) ([]client.ActivityItem, error) {
+	if s.records == nil || limit <= 0 {
 		return nil, nil
 	}
-	turns, err := s.records.Turns(ctx, journal.Query{Limit: limit})
-	if err != nil {
-		return nil, err
+	titles := s.nodeTitleMap(ctx)
+	if !conversationOnly {
+		turns, err := s.records.Turns(ctx, journal.Query{Limit: limit})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]client.ActivityItem, 0, len(turns))
+		for _, t := range turns {
+			out = append(out, toActivityItem(agent.SummarizeTurn(t), titles, false))
+		}
+		return out, nil
 	}
-	out := make([]client.ActivityItem, 0, len(turns))
-	for _, t := range turns {
-		sum := agent.SummarizeTurn(t)
-		out = append(out, client.ActivityItem{
-			Turn:    sum.Turn,
-			At:      sum.At,
-			Kind:    sum.Kind,
-			Input:   sum.Input,
-			Answer:  sum.Answer,
-			Outcome: sum.Outcome,
-			Error:   strings.Join(sum.Failures, "; "),
-		})
+	return s.conversationActivity(ctx, limit, titles)
+}
+
+func (s clientStatus) conversationActivity(ctx context.Context, limit int, titles map[string]string) ([]client.ActivityItem, error) {
+	const maxPages = 10
+	batchSize := max(limit*2, 40)
+	out := make([]client.ActivityItem, 0, limit)
+	var cursor int64
+	for range maxPages {
+		turns, err := s.records.Turns(ctx, journal.Query{Before: cursor, Limit: batchSize})
+		if err != nil {
+			return nil, err
+		}
+		if len(turns) == 0 {
+			break
+		}
+		for _, t := range turns {
+			sum := agent.SummarizeTurn(t)
+			if !isConversationTurn(sum) {
+				continue
+			}
+			out = append(out, toActivityItem(sum, titles, true))
+			if len(out) == limit {
+				return out, nil
+			}
+		}
+		if len(turns) < batchSize || len(turns[len(turns)-1].Events) == 0 {
+			break
+		}
+		cursor = turns[len(turns)-1].Events[0].Seq
 	}
 	return out, nil
+}
+
+func (s clientStatus) nodeTitleMap(ctx context.Context) map[string]string {
+	if s.nodesStore == nil {
+		return nil
+	}
+	records, err := s.nodesStore.List(ctx)
+	if err != nil {
+		return nil
+	}
+	titles := make(map[string]string, len(records))
+	for _, r := range records {
+		if t := strings.TrimSpace(r.Title); t != "" {
+			titles[r.Name.String()] = t
+		}
+	}
+	return titles
+}
+
+func isConversationTurn(sum agent.TurnSummary) bool {
+	if sum.Outcome == "joined" {
+		return false
+	}
+	switch sum.Kind {
+	case "message", "talk", "command":
+		return sum.Input != "" || sum.Answer != "" || len(sum.Failures) > 0
+	default:
+		return sum.Outcome == "answered" && sum.Answer != ""
+	}
+}
+
+func toActivityItem(sum agent.TurnSummary, titles map[string]string, conversationOnly bool) client.ActivityItem {
+	input := sum.Input
+	if conversationOnly && sum.Kind != "message" && sum.Kind != "talk" && sum.Kind != "command" {
+		input = ""
+	}
+	return client.ActivityItem{
+		Turn:     sum.Turn,
+		At:       sum.At,
+		Kind:     sum.Kind,
+		Input:    input,
+		Answer:   sum.Answer,
+		Outcome:  sum.Outcome,
+		Error:    strings.Join(sum.Failures, "; "),
+		Channel:  resolveActivityChannel(sum, titles),
+		Modality: sum.Modality,
+	}
+}
+
+func resolveActivityChannel(sum agent.TurnSummary, titles map[string]string) string {
+	if sum.Node != "" {
+		return cmp.Or(titles[sum.Node], sum.Node)
+	}
+	switch strings.ToLower(strings.TrimSpace(sum.Channel)) {
+	case "":
+		return ""
+	case "telegram":
+		return "Telegram"
+	default:
+		return sum.Channel
+	}
 }

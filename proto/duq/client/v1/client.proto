@@ -210,6 +210,7 @@ message ModelTier {
 
 message ListActivityRequest {
   int32 limit = 1;
+  bool conversation_only = 2;
 }
 
 message ListActivityResponse {
@@ -224,4 +225,6 @@ message ActivityItem {
   string answer = 5;
   string outcome = 6;
   string error = 7;
+  string channel = 8;
+  string modality = 9;
 }

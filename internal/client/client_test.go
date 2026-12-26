@@ -495,14 +495,22 @@ func (stubStatus) Status(context.Context) (client.SystemStatus, error) {
 	}, nil
 }
 
-func (stubStatus) Activity(_ context.Context, _ int) ([]client.ActivityItem, error) {
+func (stubStatus) Activity(_ context.Context, _ int, convOnly bool) ([]client.ActivityItem, error) {
+	ch := "Telegram"
+	mod := "text"
+	if convOnly {
+		ch = "Ноутбук"
+		mod = "voice"
+	}
 	return []client.ActivityItem{{
-		Turn:    12,
-		At:      "2026-12-24T15:00:00Z",
-		Kind:    "message",
-		Input:   "hello",
-		Answer:  "hi",
-		Outcome: "delivered",
+		Turn:     12,
+		At:       "2026-12-24T15:00:00Z",
+		Kind:     "message",
+		Input:    "hello",
+		Answer:   "hi",
+		Outcome:  "delivered",
+		Channel:  ch,
+		Modality: mod,
 	}}, nil
 }
 
@@ -512,7 +520,7 @@ func (f failingStatus) Status(context.Context) (client.SystemStatus, error) {
 	return client.SystemStatus{}, f.err
 }
 
-func (f failingStatus) Activity(context.Context, int) ([]client.ActivityItem, error) {
+func (f failingStatus) Activity(context.Context, int, bool) ([]client.ActivityItem, error) {
 	return nil, f.err
 }
 
@@ -526,8 +534,9 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 	if st.Msg.GetNodes()[0].GetId() != "uuid-laptop" || st.Msg.GetNodes()[0].GetDescription() != "Ноутбук в кабинете" {
 		t.Fatalf("GetStatus node[0] = %+v, want id & description", st.Msg.GetNodes()[0])
 	}
-	act, err := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: 0}))
-	if err != nil || len(act.Msg.GetItems()) != 1 || act.Msg.GetItems()[0].GetOutcome() != "delivered" {
+	act, err := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: 0, ConversationOnly: true}))
+	if err != nil || len(act.Msg.GetItems()) != 1 || act.Msg.GetItems()[0].GetOutcome() != "delivered" ||
+		act.Msg.GetItems()[0].GetChannel() != "Ноутбук" || act.Msg.GetItems()[0].GetModality() != "voice" {
 		t.Fatalf("ListActivity = (%+v, %v)", act, err)
 	}
 

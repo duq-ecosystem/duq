@@ -35,8 +35,21 @@ type stubRecords struct {
 	err   error
 }
 
-func (r stubRecords) Turns(_ context.Context, _ journal.Query) ([]journal.Turn, error) {
-	return r.turns, r.err
+func (r stubRecords) Turns(_ context.Context, q journal.Query) ([]journal.Turn, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	var out []journal.Turn
+	for _, t := range r.turns {
+		if q.Before > 0 && len(t.Events) > 0 && t.Events[0].Seq >= q.Before {
+			continue
+		}
+		out = append(out, t)
+		if q.Limit > 0 && len(out) == q.Limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 func TestClientStatusAndActivity(t *testing.T) {
@@ -54,7 +67,7 @@ func TestClientStatusAndActivity(t *testing.T) {
 		voiceEnabled: true,
 		nodesStore: stubNodesStore{records: []nodes.Record{{
 			ID:          "11111111-1111-4111-8111-111111111111",
-			Name:        mustNodeName(t, "laptop"),
+			Name:        mustLaptopName(t),
 			Title:       "Ноутбук",
 			Description: "В кабинете",
 		}}},
@@ -92,7 +105,7 @@ func TestClientStatusAndActivity(t *testing.T) {
 		t.Fatalf("Status.Nodes = %+v, want ID and Description", st.Nodes)
 	}
 
-	items, err := cs.Activity(t.Context(), 10)
+	items, err := cs.Activity(t.Context(), 10, false)
 	if err != nil {
 		t.Fatalf("Activity: %v", err)
 	}
@@ -101,15 +114,15 @@ func TestClientStatusAndActivity(t *testing.T) {
 	}
 
 	nilRecords := clientStatus{engines: engines}
-	empty, err := nilRecords.Activity(t.Context(), 10)
+	empty, err := nilRecords.Activity(t.Context(), 10, false)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("nil records Activity = (%+v, %v)", empty, err)
 	}
 }
 
-func mustNodeName(t *testing.T, s string) nodes.Name {
+func mustLaptopName(t *testing.T) nodes.Name {
 	t.Helper()
-	n, err := nodes.ParseName(s)
+	n, err := nodes.ParseName("laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,5 +203,71 @@ func TestPipelineGetStatusReportsLiveVoiceHealthAndPairedNodes(t *testing.T) {
 	}
 	if stDown.VoiceHealthy {
 		t.Fatal("VoiceHealthy = true when probe returns false, want false")
+	}
+}
+
+// Pipeline: ListActivity filters conversation turns and resolves channel titles
+func TestPipelineListActivityFiltersConversationTurnsAndResolvesChannelTitles(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 25, 22, 0, 0, 0, time.UTC)
+	makeTurn := func(seq int64, inputJSON string, events ...journal.Recorded) journal.Turn {
+		evs := make([]journal.Recorded, 0, 1+len(events))
+		evs = append(evs, journal.Recorded{
+			At: now,
+			Event: journal.Event{
+				Seq:  seq,
+				Type: "input.received",
+				Data: json.RawMessage(inputJSON),
+			},
+		})
+		evs = append(evs, events...)
+		return journal.Turn{Events: evs}
+	}
+
+	turns := make([]journal.Turn, 0, 49)
+	turns = append(turns, makeTurn(100, `{"kind":"message","channel":"telegram","message":{"role":"user","parts":[{"type":"text","content":"Привет"}]}}`,
+		journal.Recorded{At: now, Event: journal.Event{Seq: 101, Turn: 100, Type: "model.replied", Data: json.RawMessage(`{"message":{"role":"assistant","parts":[{"type":"text","content":"Привет!"}]}}`)}},
+		journal.Recorded{At: now, Event: journal.Event{Seq: 102, Turn: 100, Type: "answer.delivered", Data: json.RawMessage(`{}`)}},
+	))
+	for i := range 45 {
+		seq := int64(99 - i)
+		turns = append(turns, makeTurn(seq, `{"kind":"signal","message":{"role":"user","parts":[{"type":"text","content":"{\"items\":[{\"body\":\"silent update\"}]}"}]}}`,
+			journal.Recorded{At: now, Event: journal.Event{Seq: seq, Turn: seq, Type: "answer.withheld", Data: json.RawMessage(`{}`)}},
+		))
+	}
+	turns = append(turns,
+		makeTurn(50, `{"kind":"message","channel":"telegram","message":{"role":"user","parts":[{"type":"text","content":"joined msg"}]}}`,
+			journal.Recorded{At: now, Event: journal.Event{Seq: 51, Turn: 50, Type: "turn.joined", Data: json.RawMessage(`{"into":100}`)}},
+		),
+		makeTurn(40, `{"kind":"talk","channel":"node","node":"laptop","modality":"voice","message":{"role":"user","parts":[{"type":"text","content":"Который час?"}]}}`,
+			journal.Recorded{At: now, Event: journal.Event{Seq: 41, Turn: 40, Type: "model.replied", Data: json.RawMessage(`{"message":{"role":"assistant","parts":[{"type":"text","content":"Полночь."}]}}`)}},
+			journal.Recorded{At: now, Event: journal.Event{Seq: 42, Turn: 40, Type: "answer.delivered", Data: json.RawMessage(`{}`)}},
+		),
+		makeTurn(30, `{"kind":"signal","message":{"role":"user","parts":[{"type":"text","content":"{\"items\":[{\"body\":\"alert\"}]}"}]}}`,
+			journal.Recorded{At: now, Event: journal.Event{Seq: 31, Turn: 30, Type: "model.replied", Data: json.RawMessage(`{"message":{"role":"assistant","parts":[{"type":"text","content":"Сборка завершилась."}]}}`)}},
+			journal.Recorded{At: now, Event: journal.Event{Seq: 32, Turn: 30, Type: "answer.delivered", Data: json.RawMessage(`{}`)}},
+		),
+	)
+
+	cs := clientStatus{
+		nodesStore: stubNodesStore{records: []nodes.Record{{Name: mustLaptopName(t), Title: "Ноутбук"}}},
+		records:    stubRecords{turns: turns},
+	}
+
+	got, err := cs.Activity(t.Context(), 10, true)
+	if err != nil {
+		t.Fatalf("Activity(conversationOnly=true): %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("len(got) = %d, want 3: %+v", len(got), got)
+	}
+	if got[0].Turn != 100 || got[0].Channel != "Telegram" || got[0].Input != "Привет" {
+		t.Fatalf("got[0] = %+v", got[0])
+	}
+	if got[1].Turn != 40 || got[1].Channel != "Ноутбук" || got[1].Modality != "voice" || got[1].Answer != "Полночь." {
+		t.Fatalf("got[1] = %+v", got[1])
+	}
+	if got[2].Turn != 30 || got[2].Input != "" || got[2].Answer != "Сборка завершилась." {
+		t.Fatalf("got[2] = %+v, want empty Input and delivered Answer", got[2])
 	}
 }

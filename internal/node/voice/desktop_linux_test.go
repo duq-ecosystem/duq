@@ -37,7 +37,7 @@ func (f *fakeGTKRunner) RunMain() {
 	<-f.quit
 }
 
-func (f *fakeGTKRunner) PostCmd(cmd int) {
+func (f *fakeGTKRunner) PostCmd(cmd, _, _ int) {
 	f.mu.Lock()
 	f.cmds = append(f.cmds, cmd)
 	f.mu.Unlock()
@@ -97,6 +97,8 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	d.SetVisible(true)
 	d.SetStatus("listening", true)
 	d.SetStatus("idle", false)
+	d.Drag(true, 100, 200)
+	d.Drag(false, 120, 180)
 	if err := d.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -105,7 +107,7 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if !fake.unloaded || !slices.Equal(fake.cmds, []int{cmdExpand, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdQuit}) {
+	if !fake.unloaded || !slices.Equal(fake.cmds, []int{cmdExpand, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdDragStart, cmdDragMove, cmdQuit}) {
 		t.Fatalf("unloaded=%v cmds=%v", fake.unloaded, fake.cmds)
 	}
 
@@ -121,7 +123,7 @@ func TestCGTKRunnerSafeOnZeroAndHeadlessGTK(t *testing.T) {
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
 	r := newCGTKRunner()
-	r.PostCmd(cmdShow)
+	r.PostCmd(cmdShow, 0, 0)
 	r.RunMain()
 	if r.Start("libgtk-3.so.0", "http://127.0.0.1:1/", "") {
 		r.Unload()

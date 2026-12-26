@@ -1976,10 +1976,11 @@ func (x *ModelTier) GetModel() string {
 }
 
 type ListActivityRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Limit         int32                  `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Limit            int32                  `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	ConversationOnly bool                   `protobuf:"varint,2,opt,name=conversation_only,json=conversationOnly,proto3" json:"conversation_only,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListActivityRequest) Reset() {
@@ -2017,6 +2018,13 @@ func (x *ListActivityRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListActivityRequest) GetConversationOnly() bool {
+	if x != nil {
+		return x.ConversationOnly
+	}
+	return false
 }
 
 type ListActivityResponse struct {
@@ -2072,6 +2080,8 @@ type ActivityItem struct {
 	Answer        string                 `protobuf:"bytes,5,opt,name=answer,proto3" json:"answer,omitempty"`
 	Outcome       string                 `protobuf:"bytes,6,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	Error         string                 `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	Channel       string                 `protobuf:"bytes,8,opt,name=channel,proto3" json:"channel,omitempty"`
+	Modality      string                 `protobuf:"bytes,9,opt,name=modality,proto3" json:"modality,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2151,6 +2161,20 @@ func (x *ActivityItem) GetOutcome() string {
 func (x *ActivityItem) GetError() string {
 	if x != nil {
 		return x.Error
+	}
+	return ""
+}
+
+func (x *ActivityItem) GetChannel() string {
+	if x != nil {
+		return x.Channel
+	}
+	return ""
+}
+
+func (x *ActivityItem) GetModality() string {
+	if x != nil {
+		return x.Modality
 	}
 	return ""
 }
@@ -2285,11 +2309,12 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x12RemoveNodeResponse\"7\n" +
 	"\tModelTier\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x14\n" +
-	"\x05model\x18\x02 \x01(\tR\x05model\"+\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\"X\n" +
 	"\x13ListActivityRequest\x12\x14\n" +
-	"\x05limit\x18\x01 \x01(\x05R\x05limit\"I\n" +
+	"\x05limit\x18\x01 \x01(\x05R\x05limit\x12+\n" +
+	"\x11conversation_only\x18\x02 \x01(\bR\x10conversationOnly\"I\n" +
 	"\x14ListActivityResponse\x121\n" +
-	"\x05items\x18\x01 \x03(\v2\x1b.duq.client.v1.ActivityItemR\x05items\"\xa4\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\x1b.duq.client.v1.ActivityItemR\x05items\"\xda\x01\n" +
 	"\fActivityItem\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\x03R\x04turn\x12\x0e\n" +
 	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
@@ -2297,7 +2322,9 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x05input\x18\x04 \x01(\tR\x05input\x12\x16\n" +
 	"\x06answer\x18\x05 \x01(\tR\x06answer\x12\x18\n" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x14\n" +
-	"\x05error\x18\a \x01(\tR\x05error2\xae\n" +
+	"\x05error\x18\a \x01(\tR\x05error\x12\x18\n" +
+	"\achannel\x18\b \x01(\tR\achannel\x12\x1a\n" +
+	"\bmodality\x18\t \x01(\tR\bmodality2\xae\n" +
 	"\n" +
 	"\rClientService\x12]\n" +
 	"\x0eListConnectors\x12$.duq.client.v1.ListConnectorsRequest\x1a%.duq.client.v1.ListConnectorsResponse\x12c\n" +

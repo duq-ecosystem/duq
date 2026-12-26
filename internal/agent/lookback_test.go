@@ -775,4 +775,48 @@ func TestSummarizeTurnFormatsSignalPayloads(t *testing.T) {
 	if gotEmpty := SummarizeTurn(emptyTurn); gotEmpty.Input != "No new updates" {
 		t.Fatalf("SummarizeTurn(empty signal).Input = %q, want No new updates", gotEmpty.Input)
 	}
+
+	longReply := strings.TrimSpace(strings.Repeat("word ", 60))
+	voiceTurn := journal.Turn{
+		Events: []journal.Recorded{
+			{
+				At: now,
+				Event: journal.Event{
+					Seq:  12,
+					Type: string(inputReceived),
+					Data: mustMarshal(t, inputData{
+						Kind:     kindTalk,
+						Channel:  "node",
+						Node:     "laptop",
+						Modality: "voice",
+						Message:  dialog.TextMessage("user", "Привет, Дак"),
+					}),
+				},
+			},
+			{
+				At: now,
+				Event: journal.Event{
+					Seq:  13,
+					Turn: 12,
+					Type: string(modelReplied),
+					Data: mustMarshal(t, repliedData{
+						Message: dialog.TextMessage("assistant", longReply),
+					}),
+				},
+			},
+			{
+				At: now,
+				Event: journal.Event{
+					Seq:  14,
+					Turn: 12,
+					Type: string(answerDelivered),
+					Data: json.RawMessage(`{}`),
+				},
+			},
+		},
+	}
+	voiceSum := SummarizeTurn(voiceTurn)
+	if voiceSum.Channel != "node" || voiceSum.Node != "laptop" || voiceSum.Modality != "voice" || voiceSum.Answer != strings.TrimSpace(longReply) {
+		t.Fatalf("SummarizeTurn(voice) = %+v", voiceSum)
+	}
 }

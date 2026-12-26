@@ -70,6 +70,7 @@ var (
 	procFindWindowW      = user32.NewProc("FindWindowW")
 	procShowWindow       = user32.NewProc("ShowWindow")
 	procSetWindowPos     = user32.NewProc("SetWindowPos")
+	procGetWindowRect    = user32.NewProc("GetWindowRect")
 	procGetWindowLongW   = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongW   = user32.NewProc("SetWindowLongPtrW")
 	procShellNotifyIconW = shell32.NewProc("Shell_NotifyIconW")
@@ -113,11 +114,22 @@ type winNOTIFYICONDATAW struct {
 	szTip            [128]uint16
 }
 
+type winRECT struct {
+	left   int32
+	top    int32
+	right  int32
+	bottom int32
+}
+
 type winDesktop struct {
 	mu       sync.Mutex
 	onAction func(string)
 	hwnd     uintptr
 	cmd      *exec.Cmd
+	dragSX   int
+	dragSY   int
+	dragWX   int
+	dragWY   int
 	closed   bool
 	done     chan struct{}
 }
@@ -181,7 +193,7 @@ func (d *winDesktop) runLoop(ready chan<- bool) {
 	d.hwnd = hwnd
 	d.mu.Unlock()
 
-	d.notifyIcon(winNIMAdd, "Duq HUD — Готов")
+	d.notifyIcon(winNIMAdd, "Duq — Ready")
 	ready <- true
 
 	var msg winMSG
@@ -227,9 +239,9 @@ func (d *winDesktop) handleTrayEvent(hwnd uintptr, ev uint32) {
 	}
 	defer procDestroyMenu.Call(menu)
 
-	appendWinMenuItem(menu, winMenuToggleVisible, "Показать / Скрыть Дака")
-	appendWinMenuItem(menu, winMenuPushToTalk, "Сказать Даку (Push-to-Talk)")
-	appendWinMenuItem(menu, winMenuToggleMute, "Микрофон Вкл/Выкл")
+	appendWinMenuItem(menu, winMenuToggleVisible, "Show / Hide Duq")
+	appendWinMenuItem(menu, winMenuPushToTalk, "Push to Talk")
+	appendWinMenuItem(menu, winMenuToggleMute, "Mute / Unmute Mic")
 
 	var pt winPOINT
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -334,15 +346,15 @@ func edgeProfileDir(env func(string) (string, bool)) string {
 func edgeArgs(hudURL, profileDir string, screenW, screenH int) []string {
 	x := 24
 	y := 24
-	if screenW > 384 {
-		x = screenW - 384
+	if screenW > 404 {
+		x = screenW - 404
 	}
-	if screenH > 130 {
-		y = screenH - 130
+	if screenH > 106 {
+		y = screenH - 106
 	}
 	args := []string{
 		"--app=" + hudURL,
-		"--window-size=360,76",
+		"--window-size=380,58",
 		"--window-position=" + strconv.Itoa(x) + "," + strconv.Itoa(y),
 		"--no-first-run",
 	}
@@ -370,11 +382,19 @@ func (d *winDesktop) SetExpanded(expanded bool) {
 	if hwnd == 0 {
 		return
 	}
-	h := uintptr(76)
+	h := uintptr(58)
 	if expanded {
-		h = 420
+		h = 460
 	}
-	procSetWindowPos.Call(hwnd, winHWNDTopMost, 0, 0, 360, h, winSWPNoMove|winSWPNoActivate)
+	sw, _, _ := procGetSystemMetrics.Call(winSMCXScreen)
+	sh, _, _ := procGetSystemMetrics.Call(winSMCYScreen)
+	if int(sw) > 410 && int(sh) > int(h)+64 {
+		x := uintptr(int(sw) - 404)
+		y := uintptr(int(sh) - int(h) - 48)
+		procSetWindowPos.Call(hwnd, winHWNDTopMost, x, y, 380, h, winSWPNoActivate)
+		return
+	}
+	procSetWindowPos.Call(hwnd, winHWNDTopMost, 0, 0, 380, h, winSWPNoMove|winSWPNoActivate)
 }
 
 func (d *winDesktop) SetVisible(visible bool) {
@@ -394,14 +414,43 @@ func (d *winDesktop) SetStatus(phase string, muted bool) {
 	d.notifyIcon(winNIMModify, statusTooltip(phase, muted))
 }
 
+func (d *winDesktop) Drag(start bool, screenX, screenY int) {
+	hwnd := findHudWindow()
+	if hwnd == 0 {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if start {
+		var rc winRECT
+		procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+		d.dragSX = screenX
+		d.dragSY = screenY
+		d.dragWX = int(rc.left)
+		d.dragWY = int(rc.top)
+		return
+	}
+	nx := max(0, d.dragWX+(screenX-d.dragSX))
+	ny := max(0, d.dragWY+(screenY-d.dragSY))
+	procSetWindowPos.Call(hwnd, winHWNDTopMost, uintptr(nx), uintptr(ny), 0, 0, 0x0001|winSWPNoActivate)
+}
+
 func statusTooltip(phase string, muted bool) string {
 	if muted {
-		return "Duq HUD — Без звука"
+		return "Duq — Muted"
 	}
-	if phase == "" {
-		return "Duq HUD — Готов"
+	switch strings.ToLower(strings.TrimSpace(phase)) {
+	case "", "idle":
+		return "Duq — Ready"
+	case "listening":
+		return "Duq — Listening"
+	case "thinking":
+		return "Duq — Thinking"
+	case "speaking":
+		return "Duq — Speaking"
+	default:
+		return "Duq — " + phase
 	}
-	return "Duq HUD — " + phase
 }
 
 func (d *winDesktop) Close() error {
