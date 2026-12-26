@@ -1528,7 +1528,8 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	default:
 	}
 
-	// TriggerListen during a 60s thinking window resets activeUntil back to 15s (expires at +20s).
+	// TriggerListen during a 60s thinking window resets activeUntil back to 15s (expires at +20s)
+	// and flushes any held playback immediately.
 	ctrl.TriggerListen()
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
@@ -1536,7 +1537,18 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "Завис"},
 	}
 	<-thinkingCh
+	for len(speakingCh) > 0 {
+		<-speakingCh
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   2,
+		Control: voicev1.Control_CONTROL_HOLD,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_SPEAKING},
+	}
+	<-speakingCh
 	ctrl.TriggerListen()
+	<-player.flushed
 	nowMu.Lock()
 	curTime = curTime.Add(20 * time.Second)
 	nowMu.Unlock()

@@ -558,7 +558,10 @@ async def test_utterance_inactivity_watchdog_flushes_when_client_stops_streaming
 
     # Client stops sending frames (e.g. StopListen clicked) -> 1200 ms watchdog flushes!
     await clock.advance(1300)
-    await asyncio.sleep(0.01)
+    for _ in range(200):
+        if utterances and not session._utt_active:
+            break
+        await asyncio.sleep(0.005)
     assert session._utt_active is False
     assert utterances == ["И третья реплика."]
     assert any(
