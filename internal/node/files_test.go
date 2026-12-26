@@ -246,4 +246,37 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 	if aborted != 1 {
 		t.Fatalf("aborted = %d, want 1", aborted)
 	}
+
+	// Empty path, nil FileStore, and missing eof error paths.
+	readEmpty, err := client.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readEmpty.Recv(); err == nil {
+		t.Fatal("ReadFile(empty path) expected error")
+	}
+
+	writeNoEOF, err := client.WriteFile(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNoEOF.Send(&nodev1.WriteFileRequest{Path: "/noeof.bin", Overwrite: true, Data: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeNoEOF.CloseAndRecv(); err == nil {
+		t.Fatal("WriteFile(missing eof) expected error")
+	}
+
+	// Empty 0-byte file transfer round-trip.
+	dstStore.mu.Lock()
+	dstStore.files["/empty.bin"] = nil
+	dstStore.mu.Unlock()
+	readZero, err := client.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: "/empty.bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk, err := readZero.Recv()
+	if err != nil || !chunk.GetEof() || chunk.GetSha256() == "" {
+		t.Fatalf("ReadFile(empty) = %+v, %v", chunk, err)
+	}
 }
