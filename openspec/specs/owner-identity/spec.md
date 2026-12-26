@@ -212,21 +212,21 @@ pairing of the owner, which imports the standard library, `internal/channel` and
 - **THEN** it fails
 
 ### Requirement: The port identity
-`identity.Identity` SHALL have `Resolve`, the user of an account in a channel and whether there is one; `Owner`,
-the owner, its accounts ordered by channel, and whether there is an owner; and `PairOwner`, which makes the person
-of an account the owner. A `User` SHALL hold its identifier and whether it is the owner; an `Account` its channel,
-its identifier in the channel and its address.
+`identity.Identity` SHALL offer `Resolve`, `Owner`, `PairOwner`, and `SetLanguage` (updating a user's stored language when given a non-empty trimmed tag). `User` SHALL hold `ID`, `Owner`, and `Language`; `Account` SHALL hold `Channel`, `ExternalID`, and `Address`. `channel.Peer` and `channel.Inbound` SHALL carry `Language`, populated in `internal/channel/telegram` from `From.LanguageCode` and persisted by `pairing.Owner` via `SetLanguage`.
 
 #### Scenario: Pipeline: The owner is returned with the accounts of every channel
 - **GIVEN** an identity whose owner was paired in two channels
 - **WHEN** the owner is asked
 - **THEN** it is returned with both accounts, ordered by the channel's name
 
+#### Scenario: Pipeline: Pairing and SetLanguage persist and update the owner's language
+- **GIVEN** an identity paired through `pairing.Owner` with a peer carrying `Language: "ru"`
+- **WHEN** `Owner` and `Resolve` are called, then `SetLanguage` is called with `""` and then with `"en"`
+- **THEN** `Owner` and `Resolve` first report `Language: "ru"`, the empty `SetLanguage` keeps `"ru"`, and `"en"`
+  updates both `Owner` and `Resolve` to `Language: "en"`
+
 ### Requirement: The owner is made in one transaction
-`PairOwner` of `internal/identity/postgres` SHALL, in one transaction, lock the owner's row or insert the owner when
-there is none, delete the owner's other accounts of the account's channel, and insert the account or give an
-existing row of that channel and identifier the address and the owner. A second owner SHALL be refused by the
-index `users_one_owner`, not by the code.
+`PairOwner` of `internal/identity/postgres` SHALL, in one transaction, lock the owner's row or insert the owner when there is none, delete the owner's other accounts of the account's channel, and insert the account or give an existing row of that channel and identifier the address and the owner. A second owner SHALL be refused by the index `users_one_owner`, not by the code.
 
 #### Scenario: Pipeline: Pairing in another channel makes no second owner
 - **GIVEN** an owner paired in one channel
@@ -234,32 +234,18 @@ index `users_one_owner`, not by the code.
 - **THEN** the identity holds one user, the owner, with an account in each channel
 
 ### Requirement: What owner-identity stores
-The capability SHALL store the people in the table `users`, whose `id` is Duq's own identifier of a person and
-whose partial unique index admits one owner, and how a person is known in a channel in the table
-`channel_accounts`, keyed by the channel and the platform's identifier. Who the owner is SHALL be kept nowhere
-else: no variable names a person. The capability keeps no secret.
+The capability SHALL store people in `users` (`id`, `owner`, `created_at`, and `language text NOT NULL DEFAULT ''` added by `0019_owner_language.sql`, with partial unique index `users_one_owner`) and channel accounts in `channel_accounts`, keyed by channel and platform identifier. Who the owner is SHALL be kept nowhere else, and the capability keeps no secret.
 
 #### Scenario: Pipeline: The migrations create the tables of the people
 - **WHEN** the migrations are applied to an empty database
-- **THEN** the database holds what these statements of `internal/migrations/0001_schema.sql` declare:
+- **THEN** the database holds what `internal/migrations/0001_schema.sql` and `0019_owner_language.sql` declare for
+  `users` (`id`, `owner`, `created_at`, `language`) and `channel_accounts` (`channel`, `external_id`, `address`,
+  `user_id`, `created_at`)
 
-```sql
-CREATE TABLE users (
-    id         uuid        PRIMARY KEY DEFAULT uuidv7(),
-    owner      boolean     NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX users_one_owner ON users ((true)) WHERE owner;
-
-CREATE TABLE channel_accounts (
-    channel     text        NOT NULL,
-    external_id text        NOT NULL,
-    address     text        NOT NULL,
-    user_id     uuid        NOT NULL REFERENCES users (id),
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (channel, external_id)
-);
-```
+#### Scenario: Pipeline: Migration 19 adds language to users without losing existing owners
+- **GIVEN** a database migrated through version 18 holding an owner row in `users`
+- **WHEN** `migrations.Up` applies `0019_owner_language.sql`
+- **THEN** the existing owner row remains with `language = ''` and subsequent `SetLanguage` persists the updated tag
 
 ### Requirement: The configuration and the libraries of owner-identity
 The packages of the capability SHALL read no variable: `cmd/duq` reads `DUQ_DEFAULT_CHANNEL`, the registered

@@ -8,9 +8,7 @@ naming the version and telling what came with it since the last greeted version.
 ## Requirements
 
 ### Requirement: Duq greets its owner on a new version
-Once the core has started, the core SHALL append to the journal an input of the kind `version` with the origin
-`version:<version>` of `internal/version/VERSION`, whose text asks the model to greet the owner, name that version and
-tell what the owner can do now. The owner SHALL receive the model's answer, and no fixed greeting text. A start whose version the journal already holds SHALL send nothing.
+At start, the core SHALL append an `input.received` of kind `version` (`origin` `version:<version>`) asking the model to greet the owner and tell what came with `VERSION`; starts on an already greeted version send nothing. Non-empty owner `Language` SHALL prepend `[owner language: <tag>]` on `version` and `notice` turns without mutating `Request.System`, and changed non-empty inbound `Language` SHALL update the owner's stored tag.
 
 #### Scenario: Duq greets its owner when it comes up on a new version
 - **GIVEN** the production installation, whose journal holds no input with the origin `version:0.0.0.0`
@@ -44,6 +42,12 @@ tell what the owner can do now. The owner SHALL receive the model's answer, and 
   `version:1.2.3.4`
 - **WHEN** it starts again
 - **THEN** the journal holds one `input.received` with that origin
+
+#### Scenario: Pipeline: Greeting and notice carry the owner's stored language without changing System
+- **GIVEN** an agent whose paired owner has `Language: "ru"` and an empty journal
+- **WHEN** the agent starts and greets on its version, and then runs a `notice` turn
+- **THEN** both model calls receive `[owner language: ru]` at the top of the turn's user message while
+  `engine.Request.System` remains byte-identical to an agent whose owner has `Language: ""`
 
 ### Requirement: The greeting tells what came since the last greeted version
 The text of the input of the version SHALL hold the notes of every version after the last version greeted, up to and
