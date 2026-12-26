@@ -232,7 +232,7 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 	}
 	flushed, notifyActive := s.applyDownLocked(down)
 	s.mu.Unlock()
-	if s.hud != nil && down.GetHud() != nil {
+	if s.hud != nil {
 		s.hud.applyProto(down.GetHud())
 	}
 	s.notifyCallState(notifyActive)
