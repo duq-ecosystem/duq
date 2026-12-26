@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -9,34 +9,77 @@
 <body class="hud-body">
   <div id="pill" class="hud-pill" data-phase="idle" data-muted="false" data-expanded="false">
     <div class="hud-bar">
-      <button id="duckBtn" class="duck-btn" type="button" title="Развернуть / свернуть">
-        <span class="duck-ring"></span>
+      <button id="duckBtn" class="duck-btn" type="button" title="Toggle conversation">
         <img class="duck-img" src="duck.svg" alt="Duq" />
-        <span class="mute-slash" aria-hidden="true">×</span>
+        <span class="status-pip" aria-hidden="true"></span>
       </button>
       <div class="hud-mid">
         <div class="hud-top">
           <span id="nodeTitle" class="node-title">Duq</span>
-          <span id="phaseLabel" class="phase-label">Готов</span>
+          <span id="phaseBadge" class="phase-badge">
+            <span class="phase-dot" aria-hidden="true"></span>
+            <span id="phaseLabel">Ready</span>
+          </span>
           <div id="wave" class="wave" aria-hidden="true">
             <span></span><span></span><span></span><span></span><span></span>
           </div>
         </div>
-        <div id="subtitle" class="subtitle">Скажите «Эй, Дак» или нажмите микрофон</div>
+        <div id="subtitle" class="subtitle">Say "Hey Duq" or click Talk</div>
       </div>
       <div class="hud-actions">
-        <button id="pttBtn" class="icon-btn ptt-btn" type="button" title="Сказать Даку">●</button>
-        <button id="muteBtn" class="icon-btn" type="button" title="Микрофон вкл/выкл">🎙</button>
-        <button id="expandBtn" class="icon-btn" type="button" title="История">▾</button>
-        <button id="hideBtn" class="icon-btn" type="button" title="Свернуть в трей">✕</button>
+        <button id="pttBtn" class="icon-btn ptt-btn" type="button" title="Push to talk" aria-label="Push to talk">
+          <svg class="ic ic-talk" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v18"/>
+            <path d="M8 7v10"/>
+            <path d="M16 7v10"/>
+            <path d="M4 10v4"/>
+            <path d="M20 10v4"/>
+          </svg>
+          <svg class="ic ic-stop" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="6" width="12" height="12" rx="2.5"/>
+          </svg>
+        </button>
+        <button id="muteBtn" class="icon-btn" type="button" title="Mute microphone" aria-label="Mute microphone">
+          <svg class="ic ic-mic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="17" x2="12" y2="22"/>
+          </svg>
+          <svg class="ic ic-mic-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="2" y1="2" x2="22" y2="22"/>
+            <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12"/>
+            <path d="M5 10a7 7 0 0 0 12 5"/>
+            <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/>
+            <line x1="12" y1="17" x2="12" y2="22"/>
+          </svg>
+        </button>
+        <button id="expandBtn" class="icon-btn" type="button" title="Toggle chat" aria-label="Toggle chat">
+          <svg class="ic-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+        <button id="hideBtn" class="icon-btn" type="button" title="Hide to tray" aria-label="Hide to tray">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
     </div>
-    <div id="drawer" class="drawer">
+    <div id="drawer" class="chat-drawer">
       <div class="drawer-head">
-        <span>Единая история</span>
-        <button id="refreshBtn" class="refresh-btn" type="button">↻</button>
+        <span class="drawer-title">Conversation</span>
+        <div class="drawer-tools">
+          <span class="drawer-meta">Unified session</span>
+          <button id="refreshBtn" class="refresh-btn" type="button" title="Refresh" aria-label="Refresh">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"/>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
+        </div>
       </div>
-      <div id="historyList" class="history-list"></div>
+      <div id="historyList" class="chat-list" role="log" aria-live="polite"></div>
     </div>
   </div>
   <script src="app.js"></script>

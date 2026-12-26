@@ -92,19 +92,21 @@ type SystemStatus struct {
 
 // ActivityItem is a concise summary of one recorded turn in Duq's journal.
 type ActivityItem struct {
-	Turn    int64
-	At      string
-	Kind    string
-	Input   string
-	Answer  string
-	Outcome string
-	Error   string
+	Turn     int64
+	At       string
+	Kind     string
+	Input    string
+	Answer   string
+	Outcome  string
+	Error    string
+	Channel  string
+	Modality string
 }
 
 // StatusReader reads Duq's system status and recent journal activity for clients.
 type StatusReader interface {
 	Status(ctx context.Context) (SystemStatus, error)
-	Activity(ctx context.Context, limit int) ([]ActivityItem, error)
+	Activity(ctx context.Context, limit int, conversationOnly bool) ([]ActivityItem, error)
 }
 
 // Handler returns the ConnectRPC path prefix and HTTP handler for ClientService, authenticating every call with check.
@@ -251,20 +253,22 @@ func (s *service) ListActivity(ctx context.Context, req *connect.Request[clientv
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	items, err := s.status.Activity(ctx, limit)
+	items, err := s.status.Activity(ctx, limit, req.Msg.GetConversationOnly())
 	if err != nil {
 		return nil, toError(err)
 	}
 	out := make([]*clientv1.ActivityItem, 0, len(items))
 	for _, item := range items {
 		out = append(out, &clientv1.ActivityItem{
-			Turn:    item.Turn,
-			At:      item.At,
-			Kind:    item.Kind,
-			Input:   item.Input,
-			Answer:  item.Answer,
-			Outcome: item.Outcome,
-			Error:   item.Error,
+			Turn:     item.Turn,
+			At:       item.At,
+			Kind:     item.Kind,
+			Input:    item.Input,
+			Answer:   item.Answer,
+			Outcome:  item.Outcome,
+			Error:    item.Error,
+			Channel:  item.Channel,
+			Modality: item.Modality,
 		})
 	}
 	return connect.NewResponse(&clientv1.ListActivityResponse{Items: out}), nil

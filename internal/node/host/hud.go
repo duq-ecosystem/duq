@@ -25,6 +25,7 @@ type HudDesktop interface {
 	SetExpanded(expanded bool)
 	SetVisible(visible bool)
 	SetStatus(phase string, muted bool)
+	Drag(start bool, screenX, screenY int)
 	Close() error
 }
 
@@ -189,10 +190,10 @@ func (s *HudServer) Publish(up HudUpdate) {
 	}
 	s.view.Level = up.Level
 	s.view.Muted = up.Muted
-	if up.UserText != "" {
+	if up.UserText != "" || up.Phase == "idle" {
 		s.view.UserText = up.UserText
 	}
-	if up.AgentText != "" {
+	if up.AgentText != "" || up.Phase == "idle" {
 		s.view.AgentText = up.AgentText
 	}
 	if up.StatusText != "" || up.Phase == "idle" {
@@ -302,13 +303,37 @@ func (s *HudServer) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Action string `json:"action"`
+		X      int    `json:"x"`
+		Y      int    `json:"y"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
+	switch req.Action {
+	case "drag_start":
+		s.ApplyDrag(true, req.X, req.Y)
+		w.Header().Set("Content-Type", "application/json")
+		writeJSONBytes(w, []byte(`{"ok":true}`))
+		return
+	case "drag_move":
+		s.ApplyDrag(false, req.X, req.Y)
+		w.Header().Set("Content-Type", "application/json")
+		writeJSONBytes(w, []byte(`{"ok":true}`))
+		return
+	}
 	s.ApplyAction(req.Action)
 	s.handleState(w)
+}
+
+// ApplyDrag forwards a pointer drag start or move event to the native desktop overlay.
+func (s *HudServer) ApplyDrag(start bool, screenX, screenY int) {
+	s.mu.Lock()
+	desk := s.desktop
+	s.mu.Unlock()
+	if desk != nil {
+		desk.Drag(start, screenX, screenY)
+	}
 }
 
 // ApplyAction executes a HUD control action and broadcasts the updated state.

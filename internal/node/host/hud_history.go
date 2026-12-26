@@ -23,7 +23,10 @@ func (s *HudServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	if authID == "" {
 		authID = s.cfg.NodeName
 	}
-	body, err := json.Marshal(map[string]int{"limit": 30})
+	body, err := json.Marshal(struct {
+		Limit            int  `json:"limit"`
+		ConversationOnly bool `json:"conversationOnly"`
+	}{Limit: 30, ConversationOnly: true})
 	if err != nil {
 		writeJSONBytes(w, []byte(`{"items":[]}`))
 		return

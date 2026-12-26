@@ -56,6 +56,7 @@ type recordingDesktop struct {
 	expanded []bool
 	visible  []bool
 	statuses []string
+	drags    [][3]int
 	closed   bool
 }
 
@@ -78,6 +79,16 @@ func (d *recordingDesktop) SetStatus(phase string, muted bool) {
 		mode = "muted"
 	}
 	d.statuses = append(d.statuses, phase+":"+mode)
+	d.mu.Unlock()
+}
+
+func (d *recordingDesktop) Drag(start bool, screenX, screenY int) {
+	d.mu.Lock()
+	s := 0
+	if start {
+		s = 1
+	}
+	d.drags = append(d.drags, [3]int{s, screenX, screenY})
 	d.mu.Unlock()
 }
 
@@ -238,7 +249,7 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	}
 	if gotPath != "https://duq.example/duq.client.v1.ClientService/ListActivity" ||
 		gotAuth != "node 11111111-1111-4111-8111-111111111111:secret-key" ||
-		gotProto != "1" || !strings.Contains(gotBody, `"limit":30`) {
+		gotProto != "1" || !strings.Contains(gotBody, `"limit":30`) || !strings.Contains(gotBody, `"conversationOnly":true`) {
 		t.Fatalf("upstream proxy call mismatch: path=%q auth=%q proto=%q body=%q", gotPath, gotAuth, gotProto, gotBody)
 	}
 
@@ -278,8 +289,8 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	srv.Publish(HudUpdate{Phase: "idle"})
 	st3Rec := httptest.NewRecorder()
 	h.ServeHTTP(st3Rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/state", nil))
-	if strings.Contains(st3Rec.Body.String(), `"В работе"`) {
-		t.Fatalf("expected StatusText cleared on idle, got %s", st3Rec.Body.String())
+	if strings.Contains(st3Rec.Body.String(), `"В работе"`) || strings.Contains(st3Rec.Body.String(), `"Готово!"`) {
+		t.Fatalf("expected StatusText/AgentText cleared on idle, got %s", st3Rec.Body.String())
 	}
 
 	// 9. Method / payload validation on /action.
@@ -297,6 +308,19 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	h.ServeHTTP(unkAct, httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+token+"/action", strings.NewReader(`{"action":"bogus"}`)))
 	if unkAct.Code != http.StatusOK {
 		t.Fatalf("POST unknown /action = %d, want 200", unkAct.Code)
+	}
+	for _, body := range []string{`{"action":"drag_start","x":100,"y":200}`, `{"action":"drag_move","x":120,"y":180}`} {
+		dragRec := httptest.NewRecorder()
+		h.ServeHTTP(dragRec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+token+"/action", strings.NewReader(body)))
+		if dragRec.Code != http.StatusOK || !strings.Contains(dragRec.Body.String(), `"ok":true`) {
+			t.Fatalf("POST %s = (%d, %s)", body, dragRec.Code, dragRec.Body.String())
+		}
+	}
+	desk.mu.Lock()
+	drags := slices.Clone(desk.drags)
+	desk.mu.Unlock()
+	if !slices.Equal(drags, [][3]int{{1, 100, 200}, {0, 120, 180}}) {
+		t.Fatalf("drags = %v, want [[1 100 200] [0 120 180]]", drags)
 	}
 
 	// 10. Upstream error on /history falls back cleanly to empty items, and Close before Start is safe.

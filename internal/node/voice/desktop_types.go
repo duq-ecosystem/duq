@@ -5,6 +5,7 @@ type Desktop interface {
 	SetExpanded(expanded bool)
 	SetVisible(visible bool)
 	SetStatus(phase string, muted bool)
+	Drag(start bool, screenX, screenY int)
 	Close() error
 }
 

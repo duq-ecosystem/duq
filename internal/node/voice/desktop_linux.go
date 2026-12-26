@@ -21,6 +21,7 @@ typedef void* (*fn_screen_get_rgba)(void*);
 typedef void (*fn_widget_set_visual)(void*, void*);
 typedef int (*fn_screen_dim)(void*);
 typedef void (*fn_win_move)(void*, int, int);
+typedef void (*fn_win_pos)(void*, int*, int*);
 typedef void (*fn_wv_load_uri)(void*, const char*);
 typedef void (*fn_wv_set_bg)(void*, const double*);
 typedef unsigned long (*fn_g_sig_connect)(void*, const char*, void*, void*, void*, int);
@@ -45,6 +46,16 @@ typedef struct {
 	void* h_ind;
 	void* win;
 	void* ind;
+	int screen_w;
+	int screen_h;
+	int win_x;
+	int win_y;
+	int expanded;
+	int expanded_up;
+	int drag_sx;
+	int drag_sy;
+	int drag_wx;
+	int drag_wy;
 
 	fn_init_check gtk_init_check;
 	fn_void gtk_main;
@@ -60,6 +71,7 @@ typedef struct {
 	fn_set_int2 gtk_window_set_default_size;
 	fn_set_int2 gtk_window_resize;
 	fn_win_move gtk_window_move;
+	fn_win_pos gtk_window_get_position;
 	fn_win_one gtk_window_stick;
 	fn_container_add gtk_container_add;
 	fn_set_bool gtk_widget_set_app_paintable;
@@ -94,7 +106,44 @@ extern void goDuqHudToggleMute(void);
 typedef struct {
 	duq_hud_syms* s;
 	int cmd;
+	int x;
+	int y;
 } duq_idle_req;
+
+static void duq_sync_pos(duq_hud_syms* s) {
+	if (s && s->win && s->gtk_window_get_position) {
+		s->gtk_window_get_position(s->win, &s->win_x, &s->win_y);
+	}
+}
+
+static void duq_set_expanded(duq_hud_syms* s, int exp) {
+	if (!s || !s->win) return;
+	if (exp) {
+		if (!s->expanded) {
+			duq_sync_pos(s);
+			s->expanded_up = 0;
+			if (s->screen_h > 484 && s->win_y + 460 > s->screen_h - 24) {
+				int ny = s->win_y - 402;
+				if (ny < 24) ny = 24;
+				s->expanded_up = s->win_y - ny;
+				s->win_y = ny;
+			}
+			s->expanded = 1;
+		}
+		s->gtk_window_resize(s->win, 380, 460);
+		if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
+		return;
+	}
+	if (s->expanded) {
+		if (s->expanded_up > 0) {
+			s->win_y += s->expanded_up;
+			s->expanded_up = 0;
+		}
+		s->expanded = 0;
+	}
+	s->gtk_window_resize(s->win, 380, 58);
+	if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
+}
 
 static int duq_idle_dispatch(void* data) {
 	duq_idle_req* r = (duq_idle_req*)data;
@@ -111,10 +160,10 @@ static int duq_idle_dispatch(void* data) {
 		if (s->win) ((void(*)(void*))s->gtk_widget_hide)(s->win);
 		break;
 	case 3:
-		if (s->win) s->gtk_window_resize(s->win, 360, 420);
+		duq_set_expanded(s, 1);
 		break;
 	case 4:
-		if (s->win) s->gtk_window_resize(s->win, 360, 76);
+		duq_set_expanded(s, 0);
 		break;
 	case 5:
 		if (s->ind && s->app_indicator_set_icon_full) {
@@ -131,6 +180,27 @@ static int duq_idle_dispatch(void* data) {
 	case 7:
 		if (s->win) ((void(*)(void*))s->gtk_widget_destroy)(s->win);
 		if (s->gtk_main_quit) s->gtk_main_quit();
+		break;
+	case 8:
+		duq_sync_pos(s);
+		s->drag_sx = r->x;
+		s->drag_sy = r->y;
+		s->drag_wx = s->win_x;
+		s->drag_wy = s->win_y;
+		break;
+	case 9:
+		if (s->win && s->gtk_window_move) {
+			int cur_h = s->expanded ? 460 : 58;
+			int nx = s->drag_wx + (r->x - s->drag_sx);
+			int ny = s->drag_wy + (r->y - s->drag_sy);
+			if (nx < 0) nx = 0;
+			if (ny < 0) ny = 0;
+			if (s->screen_w > 380 && nx > s->screen_w - 380) nx = s->screen_w - 380;
+			if (s->screen_h > cur_h && ny > s->screen_h - cur_h) ny = s->screen_h - cur_h;
+			s->win_x = nx;
+			s->win_y = ny;
+			s->gtk_window_move(s->win, nx, ny);
+		}
 		break;
 	}
 	free(r);
@@ -187,6 +257,7 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gtk_window_set_default_size = (fn_set_int2)dlsym(s->h_gtk, "gtk_window_set_default_size");
 	s->gtk_window_resize = (fn_set_int2)dlsym(s->h_gtk, "gtk_window_resize");
 	s->gtk_window_move = (fn_win_move)dlsym(s->h_gtk, "gtk_window_move");
+	s->gtk_window_get_position = (fn_win_pos)dlsym(s->h_gtk, "gtk_window_get_position");
 	s->gtk_window_stick = (fn_win_one)dlsym(s->h_gtk, "gtk_window_stick");
 	s->gtk_container_add = (fn_container_add)dlsym(s->h_gtk, "gtk_container_add");
 	s->gtk_widget_set_app_paintable = (fn_set_bool)dlsym(s->h_gtk, "gtk_widget_set_app_paintable");
@@ -224,12 +295,14 @@ static void on_menu_toggle(void* w, void* d) { (void)w; (void)d; goDuqHudToggleV
 static void on_menu_ptt(void* w, void* d) { (void)w; (void)d; goDuqHudPushToTalk(); }
 static void on_menu_mute(void* w, void* d) { (void)w; (void)d; goDuqHudToggleMute(); }
 
-static void duq_post_idle(duq_hud_syms* s, int cmd) {
+static void duq_post_idle(duq_hud_syms* s, int cmd, int x, int y) {
 	if (!s || !s->g_idle_add) return;
 	duq_idle_req* r = (duq_idle_req*)malloc(sizeof(duq_idle_req));
 	if (!r) return;
 	r->s = s;
 	r->cmd = cmd;
+	r->x = x;
+	r->y = y;
 	s->g_idle_add(duq_idle_dispatch, r);
 }
 
@@ -249,7 +322,7 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 	s->gtk_window_set_skip_pager_hint(win, 1);
 	s->gtk_window_set_accept_focus(win, 0);
 	s->gtk_window_set_focus_on_map(win, 0);
-	s->gtk_window_set_default_size(win, 360, 76);
+	s->gtk_window_set_default_size(win, 380, 58);
 	s->gtk_widget_set_app_paintable(win, 1);
 
 	void* scr = s->gtk_widget_get_screen(win);
@@ -258,7 +331,13 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 		if (vis) s->gtk_widget_set_visual(win, vis);
 		int w = s->gdk_screen_get_width(scr);
 		int h = s->gdk_screen_get_height(scr);
-		if (w > 380 && h > 120) s->gtk_window_move(win, w - 384, h - 130);
+		s->screen_w = w;
+		s->screen_h = h;
+		if (w > 412 && h > 122) {
+			s->win_x = w - 404;
+			s->win_y = h - 106;
+			s->gtk_window_move(win, s->win_x, s->win_y);
+		}
 	}
 
 	void* wv = s->webkit_web_view_new();
@@ -286,9 +365,9 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 			}
 			s->app_indicator_set_status(ind, 1);
 			void* menu = s->gtk_menu_new();
-			void* mi1 = s->gtk_menu_item_new_with_label("Показать / Скрыть Дака");
-			void* mi2 = s->gtk_menu_item_new_with_label("Сказать Даку (Push-to-Talk)");
-			void* mi3 = s->gtk_menu_item_new_with_label("Микрофон Вкл/Выкл");
+			void* mi1 = s->gtk_menu_item_new_with_label("Show / Hide Duq");
+			void* mi2 = s->gtk_menu_item_new_with_label("Push to Talk");
+			void* mi3 = s->gtk_menu_item_new_with_label("Mute / Unmute Mic");
 			s->g_signal_connect_data(mi1, "activate", (void*)on_menu_toggle, NULL, NULL, 0);
 			s->g_signal_connect_data(mi2, "activate", (void*)on_menu_ptt, NULL, NULL, 0);
 			s->g_signal_connect_data(mi3, "activate", (void*)on_menu_mute, NULL, NULL, 0);
@@ -328,12 +407,14 @@ const (
 	cmdStatusOpen  = 5
 	cmdStatusMuted = 6
 	cmdQuit        = 7
+	cmdDragStart   = 8
+	cmdDragMove    = 9
 )
 
 type gtkRunner interface {
 	Start(gtkLib, url, iconDir string) bool
 	RunMain()
-	PostCmd(cmd int)
+	PostCmd(cmd, x, y int)
 	Unload()
 }
 
@@ -417,8 +498,8 @@ func (r *cGTKRunner) Start(gtkLib, url, iconDir string) bool {
 	return r.createUI(url, iconDir)
 }
 
-func (r *cGTKRunner) RunMain()        { C.duq_run_main(r.syms) }
-func (r *cGTKRunner) PostCmd(cmd int) { C.duq_post_idle(r.syms, C.int(cmd)) }
+func (r *cGTKRunner) RunMain()              { C.duq_run_main(r.syms) }
+func (r *cGTKRunner) PostCmd(cmd, x, y int) { C.duq_post_idle(r.syms, C.int(cmd), C.int(x), C.int(y)) }
 func (r *cGTKRunner) Unload() {
 	if r.syms != nil {
 		C.duq_close_syms(r.syms)
@@ -461,8 +542,8 @@ func openDesktopWith(env func(string) (string, bool), url string, cb DesktopCall
 }
 
 const (
-	trayActiveSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="34" r="24" fill="#FACC15"/><path d="M48 31l11 4-11 4z" fill="#F59E0B"/><circle cx="39" cy="27" r="4" fill="#09090B"/><circle cx="40.5" cy="25.5" r="1.4" fill="#FFFFFF"/></svg>`
-	trayMutedSVG  = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="34" r="24" fill="#8E8E98"/><path d="M48 31l11 4-11 4z" fill="#6B7280"/><circle cx="39" cy="27" r="4" fill="#09090B"/><line x1="12" y1="52" x2="52" y2="12" stroke="#F87171" stroke-width="6" stroke-linecap="round"/></svg>`
+	trayActiveSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FFFFFF" fill-rule="evenodd" clip-rule="evenodd" d="M12.8 4.2c-2.3 0-4 1.6-4 3.7 0 .9.3 1.7.8 2.3-2.5.8-4.4 2.4-4.4 4.9 0 2.9 2.4 4.7 6.3 4.7h1.9c3.1 0 5.1-1.7 5.1-4.3 0-1.3-.5-2.4-1.4-3.3-.4-.4-.7-.9-.7-1.5V7.9c0-2.1-1.5-3.7-3.6-3.7Zm3.6 3.1 2.9.9-2.7 1.3V7.3Zm-2.6-.1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/><circle cx="18.5" cy="18.5" r="2.6" fill="#34D399" stroke="#111113" stroke-width="1.6"/></svg>`
+	trayMutedSVG  = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FFFFFF" fill-opacity="0.42" fill-rule="evenodd" clip-rule="evenodd" d="M12.8 4.2c-2.3 0-4 1.6-4 3.7 0 .9.3 1.7.8 2.3-2.5.8-4.4 2.4-4.4 4.9 0 2.9 2.4 4.7 6.3 4.7h1.9c3.1 0 5.1-1.7 5.1-4.3 0-1.3-.5-2.4-1.4-3.3-.4-.4-.7-.9-.7-1.5V7.9c0-2.1-1.5-3.7-3.6-3.7Zm3.6 3.1 2.9.9-2.7 1.3V7.3Zm-2.6-.1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/><circle cx="18.5" cy="18.5" r="2.6" fill="#F87171" stroke="#111113" stroke-width="1.6"/></svg>`
 )
 
 func prepareTrayIcons(env func(string) (string, bool)) string {
@@ -518,38 +599,46 @@ func (d *linuxDesktop) runLoop(gtkLib, url, iconDir string, ready chan<- bool) {
 	d.runner.Unload()
 }
 
-func (d *linuxDesktop) postCmd(cmd int) {
+func (d *linuxDesktop) postCmd(cmd, x, y int) {
 	d.mu.Lock()
 	closed := d.closed
 	r := d.runner
 	d.mu.Unlock()
 	if !closed && r != nil {
-		r.PostCmd(cmd)
+		r.PostCmd(cmd, x, y)
 	}
 }
 
 func (d *linuxDesktop) SetExpanded(expanded bool) {
 	if expanded {
-		d.postCmd(cmdExpand)
+		d.postCmd(cmdExpand, 0, 0)
 		return
 	}
-	d.postCmd(cmdCollapse)
+	d.postCmd(cmdCollapse, 0, 0)
 }
 
 func (d *linuxDesktop) SetVisible(visible bool) {
 	if visible {
-		d.postCmd(cmdShow)
+		d.postCmd(cmdShow, 0, 0)
 		return
 	}
-	d.postCmd(cmdHide)
+	d.postCmd(cmdHide, 0, 0)
 }
 
 func (d *linuxDesktop) SetStatus(_ string, muted bool) {
 	if muted {
-		d.postCmd(cmdStatusMuted)
+		d.postCmd(cmdStatusMuted, 0, 0)
 		return
 	}
-	d.postCmd(cmdStatusOpen)
+	d.postCmd(cmdStatusOpen, 0, 0)
+}
+
+func (d *linuxDesktop) Drag(start bool, screenX, screenY int) {
+	if start {
+		d.postCmd(cmdDragStart, screenX, screenY)
+		return
+	}
+	d.postCmd(cmdDragMove, screenX, screenY)
 }
 
 func (d *linuxDesktop) Close() error {
@@ -562,7 +651,7 @@ func (d *linuxDesktop) Close() error {
 	r := d.runner
 	d.mu.Unlock()
 	if r != nil {
-		r.PostCmd(cmdQuit)
+		r.PostCmd(cmdQuit, 0, 0)
 		<-d.done
 	}
 	return nil

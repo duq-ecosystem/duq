@@ -16,7 +16,7 @@ type emptyArgs struct{}
 
 type inviteArgs struct {
 	Name        string `json:"name,omitempty" jsonschema:"Optional node slug (lowercase letters, digits, hyphens)"`
-	Title       string `json:"title,omitempty" jsonschema:"Human-readable display name, e.g. ПК в гостиной"`
+	Title       string `json:"title,omitempty" jsonschema:"Human-readable display name, e.g. Living room PC"`
 	Description string `json:"description,omitempty" jsonschema:"Optional description of what the device is and where it sits for Duq"`
 }
 
