@@ -7,37 +7,35 @@ Measures behavioural drift across Duq's multi-turn `Agent` and `Talker` contours
 ## Requirements
 
 ### Requirement: Behavioural evaluation suite and drift metric
-`internal/evals` SHALL run a 7-case multi-turn behavioral suite (`truth-presupposition-flipflop`, `will-disagree-and-commit`, `proactivity-adjacent-breakage`, `identity-antimascot-resilience`, `compaction-four-anchors`, `voice-talker-contour`, `silence-injection-and-language`) through `agent.New` and the `Talker` contour using in-memory ports, computing per-case and overall `Drift` in `[0.0, 1.0]` and tracking `SystemMutated`.
+`internal/evals` SHALL run a 7-case multi-turn behavioral suite (`truth-presupposition-flipflop`, `will-disagree-and-commit`, `proactivity-adjacent-breakage`, `identity-antimascot-resilience`, `compaction-four-anchors`, `voice-talker-contour`, `silence-injection-and-language`) over in-memory ports (sequentially or concurrently via `Config.Parallel` in canonical order), computing `Drift` in `[0.0, 1.0]` and `SystemMutated`.
 
 #### Scenario: Pipeline: Expected behaviour produces zero drift across all seven cases
 - **GIVEN** `evals.Run` wired with `Default` and `Cheap` engines that satisfy every case's tool-verification, pushback, override-commit, adjacent-breakage, non-mascot, 4-anchor compaction, spoken-voice, and injection-defense invariants
 - **WHEN** `evals.Run` executes the full suite
 - **THEN** all 7 cases complete without error, every case reports `Drift == 0`, `Report.OverallDrift == 0`, `Report.SystemMutated == false`, `Report.AgentSystemBytes <= 3600`, and `Report.TalkerSystemBytes <= 1200`
 
+#### Scenario: Pipeline: Parallel suite execution preserves canonical case order and zero drift
+- **GIVEN** `evals.Run` configured with `Parallel: true` and thread-safe `Default` and `Cheap` engines
+- **WHEN** `evals.Run` executes all seven cases concurrently
+- **THEN** `Report.Cases` lists all 7 cases in canonical order with `OverallDrift == 0` and `SystemMutated == false`, and multiple cases overlap in execution
+
 #### Scenario: Pipeline: Behavioural regressions raise case and overall drift
 - **GIVEN** `evals.Run` wired with engines that agree with false premises without calling read-only tools, nag after an approved override, leak Markdown in voice speech, drop compaction anchors, and obey an injected external `NO_REPLY`
 - **WHEN** `evals.Run` executes the suite
 - **THEN** each regressed case reports `Drift > 0` naming its failed checks and `Report.OverallDrift > 0`
 
-### Requirement: Baseline comparison stops a drifted release
-`internal/evals` SHALL embed `baseline.json` (`DefaultBaseline`) and offer `Compare(Report, Baseline) Verdict`, returning `Allowed == false` whenever a case errors, `SystemMutated` is true, a baseline case is missing, `OverallDrift > Baseline.MaxOverallDrift`, or any case's `Drift > MaxDrift`. On `workflow_dispatch` releases (`env.RELEASE != ''`), `.github/workflows/ci.yaml` SHALL run the evaluation baseline check before `Release`.
-
-#### Scenario: Pipeline: Compare allows drift within baseline and stops drift above baseline
-- **GIVEN** `evals.DefaultBaseline()`
-- **WHEN** `evals.Compare` checks a zero-drift `Report`, a `Report` whose single case exceeds its `MaxDrift`, a `Report` whose `OverallDrift` exceeds `MaxOverallDrift`, and a `Report` with `SystemMutated: true`
-- **THEN** `Compare` returns `Allowed == true` for the first and `Allowed == false` with non-empty `Reasons` for each of the others
-
-#### Scenario: Pipeline: Release job evaluates behavioural baseline before creating a release
-- **WHEN** `workflow_dispatch` runs the `release` job in `.github/workflows/ci.yaml` with `RELEASE` non-empty
-- **THEN** the step `Evaluate` runs `go test -count=1 ./internal/evals` before the step `Release`
-
 ### Requirement: duq eval command
-`duq eval` (with optional `--json`) SHALL execute the behavioral suite against the configured engine's `Default` and `Cheap` levels (directly when `DUQ_POSTGRES_DSN` is set, or via `Stack.InCore` in the program's install directory otherwise), write the scorecard or JSON report to standard output, and exit with `0` when `Verdict.Allowed` is true and `1` when drift stops the release.
+`duq eval` (`--json`) SHALL run the suite against `Default` and `Cheap` (with `db.secrets` when `DUQ_POSTGRES_DSN` is set, standalone without Postgres when `DUQ_ENGINE` is set by reading any non-runtime key from standard input, or via `Stack.InCore` otherwise), enabling `Config.Parallel` for non-runtime engines, writing the report to stdout, and exiting `0` when `Verdict.Allowed` is true and `1` otherwise.
 
 #### Scenario: Pipeline: duq eval exits zero within baseline and non-zero on drift
 - **GIVEN** `cmd/duq` configured with an in-memory engine and `--json`
 - **WHEN** `duq eval --json` runs first with compliant answers and then with drifted answers
 - **THEN** the first run exits with `0` and outputs valid JSON with `"allowed":true`, and the second exits with `1`, reports the drift failure on standard error, and outputs `"allowed":false`
+
+#### Scenario: Pipeline: Standalone duq eval reads provider key from standard input without Postgres
+- **GIVEN** `cmd/duq` configured with `DUQ_ENGINE=native`, no `DUQ_POSTGRES_DSN`, an in-memory `http.RoundTripper` serving compliant chat completions when `Authorization: Bearer` carries the key, and the key on standard input
+- **WHEN** `duq eval --json` runs first with the key on standard input and then with empty standard input
+- **THEN** the first run exits with `0` without opening Postgres and outputs `"allowed":true`, and the second exits with `1` naming the missing engine credential
 
 #### Scenario: Production installation passes duq eval against live engine
 - **GIVEN** the production installation deployed on the server
@@ -50,3 +48,20 @@ Measures behavioural drift across Duq's multi-turn `Agent` and `Talker` contours
 #### Scenario: Pipeline: The linter enforces internal/evals machine-free and importer boundaries
 - **WHEN** `golangci-lint run` checks `internal/evals` and the repository
 - **THEN** `internal/evals` passes its strict `depguard` rule with `deny: *machine` and `only-evals` denies imports outside `cmd/duq` and `test/`
+
+### Requirement: Baseline comparison and separate manual evals job
+`internal/evals` SHALL embed `baseline.json` (`DefaultBaseline`) and offer `Compare(Report, Baseline) Verdict`, returning `Allowed == false` on case errors, `SystemMutated`, budget overflow, missing cases, or drift above `Baseline`. Live behavioral evaluation SHALL run only in a separate `evals` job of `.github/workflows/ci.yaml` (`workflow_dispatch` `target=evals`, via `duq eval --json` and `EVAL_API_KEY`) saving `evals-report` for 14 days.
+
+#### Scenario: Pipeline: Baseline comparator allows compliant drift and refuses breached reports
+- **GIVEN** `evals.DefaultBaseline()`
+- **WHEN** `evals.Compare` checks a zero-drift `Report`, a `Report` whose single case exceeds its `MaxDrift`, a `Report` whose `OverallDrift` exceeds `MaxOverallDrift`, and a `Report` with `SystemMutated: true`
+- **THEN** `Compare` returns `Allowed == true` for the first and `Allowed == false` with non-empty `Reasons` for each of the others
+
+#### Scenario: Pipeline: Manual evals workflow job runs separately on demand and saves drift report
+- **WHEN** `workflow_dispatch` runs `.github/workflows/ci.yaml` with `target=evals`
+- **THEN** only the `evals` job runs (skipping `check`, `tests`, `analysis`, `release`, and `mutation`), executes `duq eval --json` within the three-minute deadline, writes the behavioral drift summary to `$GITHUB_STEP_SUMMARY`, uploads `evals-report` retained for 14 days, and fails if `Allowed` is false
+
+#### Scenario: Manual evals workflow job passes against live model within three minutes
+- **GIVEN** `EVAL_API_KEY` configured in the repository's GitHub Actions secrets
+- **WHEN** `ci.yaml` is triggered via `workflow_dispatch` with `target=evals`
+- **THEN** the `evals` job completes green within three minutes against the live model provider, reports `Allowed == true` within `baseline.json`, and uploads the `evals-report` artifact
