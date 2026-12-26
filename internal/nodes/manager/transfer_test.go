@@ -78,4 +78,18 @@ func TestPipelineManagerExposesOwnerApprovedNodeTransferTool(t *testing.T) {
 	if _, err := mgr.Transfer(t.Context(), "laptop", "", "nas", "/b", false, "r4"); err == nil {
 		t.Fatal("Transfer(empty path) expected error")
 	}
+
+	// Card refusal and Call error result paths on node_transfer tool.
+	for _, tl := range toolList {
+		if tl.Name != "node_transfer" {
+			continue
+		}
+		if _, _, refusal, err := tl.Card(t.Context(), json.RawMessage(`{"source_node":"laptop","source_path":"","dest_node":"nas","dest_path":"/b"}`)); err != nil || refusal == "" {
+			t.Fatalf("Card(empty path) = refusal=%q err=%v", refusal, err)
+		}
+		ft.err = context.DeadlineExceeded
+		if res, err := tl.Call(t.Context(), json.RawMessage(`{"source_node":"laptop","source_path":"/a","dest_node":"nas","dest_path":"/b"}`)); err != nil || !res.IsError {
+			t.Fatalf("Call(err) = %+v, %v", res, err)
+		}
+	}
 }

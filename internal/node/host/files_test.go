@@ -87,4 +87,22 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 	if _, err := os.Stat(abortPath); !os.IsNotExist(err) {
 		t.Fatalf("target file %s should not exist after Abort", abortPath)
 	}
+	// Idempotent Commit/Abort and invalid write path.
+	if err := w.Commit(); err != nil {
+		t.Fatalf("second Commit() error = %v", err)
+	}
+	if err := w2.Abort(); err != nil {
+		t.Fatalf("second Abort() error = %v", err)
+	}
+	if _, err := lf.OpenWrite("relative.bin", 0, true); err == nil {
+		t.Fatal("OpenWrite(relative) expected error")
+	}
+	defaultModePath := filepath.Join(dir, "default-mode.bin")
+	w3, err := lf.OpenWrite(defaultModePath, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w3.Commit(); err != nil {
+		t.Fatal(err)
+	}
 }

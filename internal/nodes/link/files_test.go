@@ -85,7 +85,9 @@ func TestLinkTransferStreamsChunks(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
+			t.Errorf("rev.Serve: %v", err)
+		}
 	})
 
 	// Wait until tunnel is connected.
