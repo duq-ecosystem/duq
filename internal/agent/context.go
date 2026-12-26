@@ -121,13 +121,13 @@ func (t *turn) triggerMessageSeen(ownerLang string) dialog.Message {
 }
 
 func (t *turn) writeOwnerLanguage(b *strings.Builder, ownerLang string) {
-	if (t.input.Kind == kindVersion || t.input.Kind == kindNotice || t.input.Kind == kindTrigger) && ownerLang != "" {
+	if kinds[t.input.Kind].carriesOwnerLang && ownerLang != "" {
 		fmt.Fprintf(b, "[%s%s]\n", ownerLanguageMark, ownerLang)
 	}
 }
 
 func (t *turn) writeSource(b *strings.Builder, nodeLabel func(string) string) {
-	if t.input.Kind != kindMessage && t.input.Kind != kindTalk {
+	if !kinds[t.input.Kind].ownerSpoke {
 		return
 	}
 	switch {
@@ -205,9 +205,7 @@ func (s *state) before(current int64) []int64 {
 // turns, the oldest that one request of the engine carries with the instruction, as fits tells. An oldest turn that no
 // request carries whole is given as within gives it, so every call summarises at least one turn.
 func (s *state) summarising(turns []int64, keep int, fits func(engine.Request) bool) (engine.Request, int64, error) {
-	if len(turns) > keep {
-		turns = turns[:len(turns)-keep]
-	}
+	turns = trimKeptTurns(turns, keep, s.silent)
 	call := func(through int64) engine.Request {
 		messages := append(s.messagesThrough(through), dialog.TextMessage(dialog.User, compaction))
 		return engine.Request{System: s.system, Summary: summary(s.summary), Messages: messages}
@@ -219,6 +217,26 @@ func (s *state) summarising(turns []int64, keep int, fits func(engine.Request) b
 	}
 	req, err := within(call(turns[0]), fits)
 	return req, turns[0], err
+}
+
+func trimKeptTurns(turns []int64, keep int, silent map[int64]bool) []int64 {
+	if keep > 0 {
+		kept := 0
+		for i := len(turns) - 1; i >= 0; i-- {
+			if !silent[turns[i]] {
+				if kept++; kept == keep {
+					if i > 0 {
+						return turns[:i]
+					}
+					break
+				}
+			}
+		}
+	}
+	if len(turns) > keep {
+		return turns[:len(turns)-keep]
+	}
+	return turns
 }
 
 // within returns the request as one request of the engine carries it: as it is, or with earlier blob payloads

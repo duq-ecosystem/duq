@@ -67,7 +67,7 @@ func (tr *turns) advance(ctx context.Context) error {
 // run runs the turn t, which is not finished: a turn of a command of the core by its command, any other by a step
 // on the engine.
 func (tr *turns) run(ctx context.Context, t *turn) error {
-	if t.input.Kind == kindCommand {
+	if kinds[t.input.Kind].coreCommand {
 		return tr.command(ctx, t)
 	}
 	return tr.step(ctx, t)
@@ -82,12 +82,11 @@ func (tr *turns) run(ctx context.Context, t *turn) error {
 // (engine.ErrUnreachable), by the runner at once, whose next call waits until the service serves.
 func (tr *turns) step(ctx context.Context, t *turn) error {
 	var err error
-	switch t.input.Kind {
-	case kindMessage:
+	switch spec := kinds[t.input.Kind]; {
+	case spec.closesApprovals:
 		err = tr.approvals.closeUnanswered(ctx, t)
-	case kindApproval:
+	case spec.preparesApproval:
 		err = tr.approvals.prepare(ctx, t)
-	case kindVersion, kindNotice, kindSignal, kindTrigger, kindCommand, kindTalk:
 	}
 	if err != nil || t.finished {
 		return err

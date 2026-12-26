@@ -81,6 +81,27 @@ const (
 	kindTalk     kind = "talk"
 )
 
+// kindSpec declares the lifecycle and formatting properties of an input kind in one table.
+type kindSpec struct {
+	ownerSpoke       bool
+	closesApprovals  bool
+	preparesApproval bool
+	coreCommand      bool
+	autonomous       bool
+	carriesOwnerLang bool
+}
+
+var kinds = map[kind]kindSpec{ //nolint:gochecknoglobals // declarative table of input kind properties.
+	kindMessage:  {ownerSpoke: true, closesApprovals: true},
+	kindTalk:     {ownerSpoke: true},
+	kindApproval: {preparesApproval: true},
+	kindCommand:  {coreCommand: true},
+	kindVersion:  {autonomous: true, carriesOwnerLang: true},
+	kindNotice:   {autonomous: true, carriesOwnerLang: true},
+	kindSignal:   {autonomous: true},
+	kindTrigger:  {autonomous: true, carriesOwnerLang: true},
+}
+
 // inputData is the data of an input.received.
 type inputData struct {
 	Kind        kind   `json:"kind"`
@@ -263,6 +284,8 @@ type turn struct {
 	answered bool
 	// owed are the approvals it requested whose cards are not shown yet, in order.
 	owed []*openApproval
+	// requestedApproval records whether this turn requested at least one approval card.
+	requestedApproval bool
 	// decided is the approval the press of a turn of an approval decided, as status; nil before.
 	decided *openApproval
 	status  decision
@@ -325,6 +348,8 @@ type state struct {
 	// again is whether that turn was itself started by a failure.
 	again     bool
 	nodeLabel func(string) string
+	// silent holds turn seqs of autonomous turns that ended with answer.withheld and no approval request.
+	silent map[int64]bool
 }
 
 // next returns the first open turn; nil for none.
@@ -412,7 +437,7 @@ var turnEvents = []handler{ //nolint:gochecknoglobals // the table of the fold: 
 	on(sendFailed, (*state).failed),
 	on(answerUndelivered, (*state).refused),
 	on(answerDelivered, (*state).answered),
-	on(answerWithheld, (*state).answered),
+	on(answerWithheld, (*state).withheld),
 	on(approvalRequested, (*state).requested),
 	on(approvalShown, (*state).cardShown),
 	on(approvalDecided, (*state).decided),
@@ -428,12 +453,10 @@ func opened(e journal.Event) (*turn, error) {
 	if err := json.Unmarshal(e.Data, &t.input); err != nil {
 		return nil, err
 	}
-	switch t.input.Kind {
-	case kindMessage, kindVersion, kindApproval, kindNotice, kindSignal, kindTrigger, kindCommand, kindTalk:
-		return t, nil
-	default:
+	if _, ok := kinds[t.input.Kind]; !ok {
 		return nil, fmt.Errorf("unknown input kind %q", t.input.Kind)
 	}
+	return t, nil
 }
 
 // received opens the turn of the input.received e; the version of an input of a version is greeted.
@@ -445,7 +468,7 @@ func (s *state) received(e journal.Event) error {
 	if t.input.Kind == kindVersion {
 		s.versions = append(s.versions, strings.TrimPrefix(e.Origin, versionOrigin))
 	}
-	if t.input.Kind == kindMessage || t.input.Kind == kindTalk {
+	if kinds[t.input.Kind].ownerSpoke {
 		s.ownerSpoke = true
 	}
 	s.open = append(s.open, t)
@@ -465,16 +488,16 @@ func (s *state) fallbackLanguage() string {
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	t.talkGenAtStart = s.talkGen
-	switch t.input.Kind {
-	case kindMessage, kindVersion, kindNotice, kindSignal, kindTrigger, kindTalk:
-		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.fallbackLanguage())}
-		s.untold, s.again = 0, false
-	case kindApproval:
+	switch spec := kinds[t.input.Kind]; {
+	case spec.coreCommand:
+	case spec.preparesApproval:
 		if t.decided != nil {
 			t.messages = []dialog.Message{t.approvalNotice()}
 			s.untold, s.again = 0, false
 		}
-	case kindCommand:
+	default:
+		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.fallbackLanguage())}
+		s.untold, s.again = 0, false
 	}
 	return nil
 }
@@ -540,11 +563,22 @@ func (s *state) noted(t *turn, d faultNotedData) error {
 	return nil
 }
 
-// answered records the answer.delivered or answer.withheld of the turn t.
+// answered records the answer.delivered of the turn t.
 func (s *state) answered(t *turn, _ noData) error {
 	t.answered = true
 	s.closeIfComplete(t)
 	return nil
+}
+
+// withheld records the answer.withheld of the turn t and marks silent autonomous turns for keepTurns hygiene.
+func (s *state) withheld(t *turn, _ noData) error {
+	if kinds[t.input.Kind].autonomous && !t.requestedApproval {
+		if s.silent == nil {
+			s.silent = make(map[int64]bool)
+		}
+		s.silent[t.seq] = true
+	}
+	return s.answered(t, noData{})
 }
 
 // closeIfComplete closes the turn t once its answer is delivered or withheld and every approval it requested is
@@ -593,6 +627,11 @@ func (s *state) compact(_ *turn, d compactedData) error {
 	if lastIdx >= 0 {
 		s.context = slices.Clone(s.context[lastIdx+1:])
 	}
+	for seq := range s.silent {
+		if seq <= d.Through {
+			delete(s.silent, seq)
+		}
+	}
 	return nil
 }
 
@@ -622,6 +661,7 @@ func (s *state) requested(t *turn, d approvalRequestedData) error {
 	ap := &openApproval{approvalRequestedData: d}
 	s.approvals = append(s.approvals, ap)
 	t.owed = append(t.owed, ap)
+	t.requestedApproval = true
 	return nil
 }
 
