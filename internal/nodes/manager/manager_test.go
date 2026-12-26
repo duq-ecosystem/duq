@@ -299,9 +299,12 @@ func TestManagerToolsAndCards(t *testing.T) {
 		t.Fatalf("rename invalid = (%+v, %v)", res, err)
 	}
 
-	// nodes_upgrade / nodes_remove Card validation
-	if _, _, wrong, err := toolList[3].Card(t.Context(), json.RawMessage(`{"name":"bad name"}`)); err != nil || wrong == "" {
-		t.Fatalf("upgrade Card invalid = (%q, %v)", wrong, err)
+	// nodes_upgrade (no approval) / nodes_remove Card validation
+	if toolList[3].Consequences {
+		t.Fatal("nodes_upgrade must have Consequences=false")
+	}
+	if res, err := toolList[3].Call(t.Context(), json.RawMessage(`{"name":"bad name"}`)); err != nil || !res.IsError {
+		t.Fatalf("upgrade Call invalid = (%+v, %v)", res, err)
 	}
 	if msg, _, wrong, err := toolList[4].Card(t.Context(), json.RawMessage(`{"name":"kukhnya"}`)); err != nil || wrong != "" || !strings.Contains(msg, "kukhnya") {
 		t.Fatalf("remove Card = (%q, %q, %v)", msg, wrong, err)
@@ -420,8 +423,8 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	if _, _, wrong, err := toolList[1].Card(t.Context(), json.RawMessage(`{"name":123}`)); err != nil || wrong == "" {
 		t.Fatalf("nodes_invite Card wrong schema = (%q, %v)", wrong, err)
 	}
-	if _, _, wrong, err := toolList[3].Card(t.Context(), json.RawMessage(`{"name":123}`)); err != nil || wrong == "" {
-		t.Fatalf("nodes_upgrade Card wrong schema = (%q, %v)", wrong, err)
+	if res, err := toolList[3].Call(t.Context(), json.RawMessage(`{"name":123}`)); err != nil || !res.IsError {
+		t.Fatalf("nodes_upgrade Call wrong schema = (%+v, %v)", res, err)
 	}
 	mgrErr := manager.New(manager.Dependencies{
 		Store:     db,
