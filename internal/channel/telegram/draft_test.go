@@ -123,14 +123,12 @@ func TestNothingToShowIsThePlaceholder(t *testing.T) {
 	}
 }
 
-func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSteadySingleLineDuckHeadings(t *testing.T) {
+func TestPipelineTheCompactionDraftPostsTheZenDuqVideoStickerAndAlignsATwoLineCompactingCaption(t *testing.T) {
 	t.Parallel()
 	sentMsg := sentMessages()
-	stickerUploads := 0
 	c, r := recording(t, func(method string) (int, string) {
 		switch method {
 		case "sendSticker":
-			stickerUploads++
 			return http.StatusOK, `{"ok":true,"result":{"message_id":501,"date":1,"chat":{"id":42,"type":"private"},"sticker":{"file_id":"cached_webm_id","file_unique_id":"u_webm","type":"regular","width":512,"height":224,"is_animated":false,"is_video":true}}}`
 		case "sendRichMessage", "sendVoice":
 			return sentMsg(method)
@@ -139,7 +137,7 @@ func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSt
 		}
 	})
 
-	// 1. Initial compacting draft posts one silent compaction.webm sticker and one steady single-line <tg-thinking> draft.
+	// 1. Initial compacting draft posts one silent compaction.webm sticker and a two-line bubble (no empty bottom row).
 	c.Draft(t.Context(), "42", 8, channel.Draft{Compacting: true})
 	calls := r.Calls()
 	if len(calls) != 2 || calls[0].method != "sendSticker" || calls[1].method != "sendRichMessageDraft" {
@@ -148,8 +146,8 @@ func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSt
 	if calls[0].body["disable_notification"] != "true" {
 		t.Errorf("sendSticker body = %+v; want disable_notification=true", calls[0].body)
 	}
-	const quip8 = "Перебираю пёрышки памяти"
-	if got, want := markdownOf(t, calls[1:2])[0], "<tg-thinking>"+quip8+"…</tg-thinking>"; got != want {
+	const header = "<tg-thinking>Compacting context</tg-thinking>\n\n"
+	if got, want := markdownOf(t, calls[1:2])[0], header+channel.Plain("Читаю историю…"); got != want {
 		t.Errorf("initial compacting draft = %q; want %q", got, want)
 	}
 
@@ -160,9 +158,8 @@ func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSt
 	}
 
 	// 3. Stream EVERY byte prefix of a multi-section Markdown summary:
-	//    - Steady duck phrase for the entire draftID 8 (never jumps on new sections!).
-	//    - Only completed headings update the caption; subtitle tails ("(...)", " — ...") are stripped and long headings
-	//      are cut cleanly on whole-word boundaries (<= 30 runes, never mid-word!).
+	//    - Only completed headings update line 2; subtitle tails ("(...)", " — ...") are stripped and long headings
+	//      are cut cleanly on whole-word boundaries (<= 36 runes).
 	summary := strings.Join([]string{
 		"**Текущее состояние Duq и подключённых MCP-серверов**",
 		"- Duq работает на версии **0.6.0.0**.",
@@ -187,26 +184,21 @@ func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSt
 		t.Fatalf("streaming %d bytes of summary made %d total calls (%+v); want 2 initial + 4 heading drafts", len(summary), len(calls), calls)
 	}
 	drafts := markdownOf(t, calls[1:])
-	for i, d := range drafts {
-		if strings.Contains(d, "<b>") || strings.Contains(d, "<i>") || strings.Contains(d, "<br>") || strings.Contains(d, "\n") {
-			t.Errorf("draft %d (%q) is multi-line or contains child HTML tags", i, d)
-		}
-	}
-	if got, want := drafts[1], "<tg-thinking>"+quip8+" · Текущее состояние Duq и…</tg-thinking>"; got != want {
+	if got, want := drafts[1], header+channel.Plain("Текущее состояние Duq и подключённых…"); got != want {
 		t.Errorf("heading 1 draft = %q; want %q", got, want)
 	}
-	if got, want := drafts[2], "<tg-thinking>"+quip8+" · Obsidian-вольт владельца</tg-thinking>"; got != want {
+	if got, want := drafts[2], header+channel.Plain("Obsidian-вольт владельца"); got != want {
 		t.Errorf("heading 2 draft = %q; want %q", got, want)
 	}
-	if got, want := drafts[3], "<tg-thinking>"+quip8+" · Решения &amp; действия &lt;prod&gt;</tg-thinking>"; got != want {
+	if got, want := drafts[3], header+channel.Plain("Решения & действия <prod>"); got != want {
 		t.Errorf("heading 3 draft = %q; want %q", got, want)
 	}
-	if !strings.HasPrefix(drafts[4], "<tg-thinking>"+quip8+" · Сверхдлинноебеспробельноеслов") || !strings.HasSuffix(drafts[4], "…</tg-thinking>") {
+	if !strings.HasPrefix(drafts[4], header+"Сверхдлинноебеспробельноесловодляпр") || !strings.HasSuffix(drafts[4], "…") {
 		t.Errorf("heading 4 single-token truncation = %q", drafts[4])
 	}
 
-	// 4. Transition out of compaction deletes the sticker; a second compaction reuses cached file_id (JSON sendSticker)
-	//    with its own steady duck phrase and auto-deletes when its draft context is canceled.
+	// 4. Transition out of compaction deletes the sticker; a second compaction reuses cached file_id
+	//    and auto-deletes when its draft context is canceled.
 	c.Draft(t.Context(), "42", 8, channel.Draft{})
 	if _, err := c.Send(t.Context(), "42", "Готово", 0); err != nil {
 		t.Fatalf("Send = %v; want nil", err)
@@ -224,9 +216,6 @@ func TestPipelineTheCompactionDraftPostsTheCompactZenDuqVideoStickerAndFormatsSt
 	tail := r.Calls()[9:]
 	if len(tail) != 3 || tail[0].method != "sendSticker" || tail[0].body["sticker"] != "cached_webm_id" || tail[1].method != "sendRichMessageDraft" || tail[2].method != "deleteMessage" {
 		t.Fatalf("second compaction calls = %+v; want cached sendSticker, sendRichMessageDraft, deleteMessage", tail)
-	}
-	if got := markdownOf(t, tail[1:2])[0]; got == "<tg-thinking>"+quip8+"…</tg-thinking>" {
-		t.Errorf("second compaction on draftID 9 used same quip %q as draftID 8; want deterministic variety across turns", got)
 	}
 
 	// 5. Direct draftID replacement, canceled entry context, and SendVoice cleanup.
