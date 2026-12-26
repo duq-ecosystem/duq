@@ -20,6 +20,10 @@ func (m *Manager) introduced(ctx context.Context, c connectors.Connector) (conne
 	if failed.Occurred() || err != nil {
 		return c, err
 	}
+	c, err = m.applyTransport(ctx, c, sessionTransport(held.session))
+	if err != nil {
+		return c, err
+	}
 	server, ok := held.session.(connectors.Introduced)
 	if !ok {
 		return c, nil
@@ -31,6 +35,24 @@ func (m *Manager) introduced(ctx context.Context, c connectors.Connector) (conne
 	}
 	c.Name, c.Title = name, title
 	return c, m.decisions.SetName(ctx, c, name, title)
+}
+
+func sessionTransport(s connectors.Session) string {
+	if tr, ok := s.(connectors.Transported); ok {
+		return tr.Transport()
+	}
+	return ""
+}
+
+func (m *Manager) applyTransport(ctx context.Context, c connectors.Connector, transport string) (connectors.Connector, error) {
+	if transport == "" || c.Transport == transport {
+		return c, nil
+	}
+	c.Transport = transport
+	if c.ID == "" {
+		return c, nil
+	}
+	return c, m.decisions.SetAddress(ctx, c, c.URL, c.Transport)
 }
 
 // own returns the name and the title of the connector of whose server calls itself name and title, or no name when it

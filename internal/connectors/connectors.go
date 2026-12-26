@@ -10,7 +10,7 @@ import (
 // ErrNotFound is the error of a connector the store does not hold.
 var ErrNotFound = errors.New("no such connector")
 
-// The transports of an MCP server.
+// The transports of a connected server.
 const (
 	// StreamableHTTP is the streamable HTTP transport of MCP.
 	StreamableHTTP = "streamable-http"
@@ -18,6 +18,8 @@ const (
 	SSE = "sse"
 	// Stdio is the transport of a server published as a package: the standard input and output of its program.
 	Stdio = "stdio"
+	// A2A is the Agent2Agent protocol transport for a system with its own agents.
+	A2A = "a2a"
 )
 
 // The types of a package Duq runs.

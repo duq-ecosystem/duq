@@ -1,0 +1,47 @@
+## ADDED Requirements
+
+### Requirement: An A2A agent system is connected behind the unified connector list
+Duq SHALL detect an A2A server at an `https://` address via `<address>/.well-known/agent-card.json` (falling back to origin `/.well-known/agent-card.json` on 404) using `github.com/a2aproject/a2a-go/v2` (`A-17`, `A-19`). Valid Agent Cards SHALL persist `transport = "a2a"` and introduce the agent's name. HTTP 401/403 SHALL report `Refused` for `/key` and `#token=`, while non-A2A `streamable-http` endpoints SHALL fall back to MCP.
+
+#### Scenario: The owner connects an A2A swarm service and delegates a task
+- **GIVEN** the production installation and a live A2A agent service (`duq-swarm`) reachable at an `https://` address
+- **WHEN** the owner connects the service, approves its connection, and asks Duq to delegate a task to it
+- **THEN** `/connectors` lists the service with its tools `send_task`, `get_task`, and `cancel_task`, Duq delegates the task after approval, and Duq reports the streamed outcome in the chat once the remote agent finishes
+
+#### Scenario: Pipeline: An https address serving an A2A Agent Card connects as transport a2a and introduces itself
+- **GIVEN** an `https://` server serving a valid A2A Agent Card named `Duq Swarm` at `/.well-known/agent-card.json` (in either v1.0 or v0.3 format, or mounted under a subpath whose origin serves the card)
+- **WHEN** `Manager.Connect` connects the address
+- **THEN** the connector is kept in `connectors.Store` as `duq-swarm` titled `Duq Swarm` with `Transport == "a2a"` and tools `send_task`, `get_task`, and `cancel_task`, while a non-A2A `https://` server without an Agent Card falls back to the MCP `connectors.Servers` adapter
+
+#### Scenario: Pipeline: An A2A server requiring a bearer token prompts for a key and connects with same-origin headers
+- **GIVEN** an A2A server that answers 401 or 403 without `Authorization: Bearer <token>`
+- **WHEN** it is connected by bare address and then given its token via `/key` or `https://<host>#token=<token>`
+- **THEN** the initial connection reports `Refused` and waits for a key, the token is sent in `Authorization` to the same origin, cross-origin interface URLs or responses exceeding `Body` bytes fail without leaking headers, and the connector is persisted with `Transport == "a2a"`
+
+### Requirement: Delegated task tools run through tool discovery and the approval gate
+Every connected A2A session SHALL list `send_task` (`prompt` required; optional `task_id`, `context_id`, `metadata`), `get_task` (`task_id` required), and `cancel_task` (`task_id` required) carrying the Agent Card's description and skills. All three SHALL default to `asks` under `internal/approval` (`A-12`). Non-streaming agents SHALL use `SendMessage`; streaming agents SHALL use `SendStreamingMessage` and return upon initial acknowledgement (`submitted`/`working`) or immediate answer.
+
+#### Scenario: Pipeline: Streaming send_task returns on acknowledgement and get_task and cancel_task inspect and stop the task
+- **GIVEN** a connected streaming A2A agent whose execution stays in `working` until released or canceled, and a non-streaming A2A agent
+- **WHEN** `send_task`, `get_task`, and `cancel_task` are called
+- **THEN** streaming `send_task` returns immediately upon `submitted`/`working` with `task_id` and `context_id`, `get_task` returns the live state and history/artifacts, `cancel_task` transitions the remote task to `canceled`, and non-streaming `send_task` returns the `SendMessage` result
+
+### Requirement: Streamed task outcomes and input-required requests arrive as journal signals without polling
+An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`. Background streams (`SendStreamingMessage` and `SubscribeToTask`) SHALL accumulate artifact chunks and, on `input-required`, `auth-required`, `completed`, `failed`, `canceled`, or `rejected`, enqueue JSON items and notify `Updated()` without polling (`A-18`, `A-7`). On `Subscribe`, `ListTasks` (`submitted`, `working`, ignoring `ErrUnsupportedOperation`) SHALL launch background `SubscribeToTask` recovery.
+
+#### Scenario: Pipeline: Background stream delivers input-required and final artifacts through a2a://tasks/updates without polling
+- **GIVEN** a connected streaming A2A agent managed by `connectors/manager` with a `Signal` receiver
+- **WHEN** `send_task` starts a task that later transitions to `input-required`, and `send_task` is then called with that `task_id` and a reply, after which the task emits artifact chunks and `completed`
+- **THEN** `Manager` emits a signal for `a2a://tasks/updates` carrying `state: "input-required"` and the agent's question, and after the reply emits a signal carrying `state: "completed"` and the assembled artifact text
+
+#### Scenario: Pipeline: Subscribe reattaches to active remote tasks after a core restart
+- **GIVEN** a remote A2A server holding an in-flight `working` task before `Manager.Start` runs on a fresh core instance, and another server that returns `a2a.ErrUnsupportedOperation` for `ListTasks`
+- **WHEN** `Manager.Start` subscribes to `a2a://tasks/updates` on both connected A2A connectors and the `working` task completes
+- **THEN** the session calls `ListTasks` and `SubscribeToTask` to deliver the `completed` signal on the first connector and ignores `ErrUnsupportedOperation` without failing subscription on the second
+
+### Requirement: delegated-tasks respects package and machine boundaries
+`internal/connectors/a2a` SHALL import only the Go standard library, `internal/connectors`, `internal/tools`, and `github.com/a2aproject/a2a-go/v2` (`a2a`, `a2aclient`, `a2aclient/agentcard`, plus `a2asrv` and `connectorstest` in tests), SHALL accept its `http.RoundTripper` as a value without `http.DefaultClient` or `http.DefaultTransport`, and SHALL be imported only by `cmd/duq` (`A-2`, `A-3`, `A-4`).
+
+#### Scenario: Pipeline: The linter enforces connectors-a2a import and transport boundaries
+- **WHEN** `golangci-lint run` checks `internal/connectors`, `internal/connectors/a2a`, `internal/connectors/manager`, and `cmd/duq`
+- **THEN** all `depguard`, `forbidigo`, `interfacebloat`, and complexity rules pass with zero issues

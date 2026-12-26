@@ -103,7 +103,7 @@ func served(e connectors.Entry) (connectors.Connector, bool) {
 // and whether it has one.
 func remote(e connectors.Entry) (connectors.Remote, bool) {
 	i := slices.IndexFunc(e.Remotes, func(r connectors.Remote) bool {
-		return r.Transport == connectors.StreamableHTTP || r.Transport == connectors.SSE
+		return r.Transport == connectors.StreamableHTTP || r.Transport == connectors.SSE || r.Transport == connectors.A2A
 	})
 	if i < 0 {
 		return connectors.Remote{}, false

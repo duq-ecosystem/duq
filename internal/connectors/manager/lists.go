@@ -74,15 +74,20 @@ func (m *Manager) open(ctx context.Context, c connectors.Connector) (connectors.
 	return m.client.Open(ctx, s)
 }
 
-// read reads the tools of the server of c in a session of its own, closed when it returns: the reading of a server
-// that is not connected yet. failed is the server's failure, err the core's.
-func (m *Manager) read(ctx context.Context, c connectors.Connector) ([]connectors.Definition, connectors.Failure, error) {
+// read reads the tools and optional reported transport of the server of c in a session of its own, closed when it
+// returns: the reading of a server that is not connected yet. failed is the server's failure, err the core's.
+func (m *Manager) read(ctx context.Context, c connectors.Connector) ([]connectors.Definition, string, connectors.Failure, error) {
 	session, failed, err := m.open(ctx, c)
 	if failed.Occurred() || err != nil {
-		return nil, failed, err
+		return nil, "", failed, err
 	}
 	defer session.Close()
-	return session.Tools(ctx)
+	var tr string
+	if t, ok := session.(connectors.Transported); ok {
+		tr = t.Transport()
+	}
+	defs, failed, err := session.Tools(ctx)
+	return defs, tr, failed, err
 }
 
 // session returns the session of the server of the kept connector c: the held one, or, when none is held or the held

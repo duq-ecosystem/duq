@@ -61,6 +61,12 @@ type Introduced interface {
 	Introduction() (name, title string)
 }
 
+// Transported is an optional capability of a Session that reports the transport protocol it connected over.
+type Transported interface {
+	// Transport returns the transport the session speaks, such as A2A.
+	Transport() string
+}
+
 // Resource is a resource as an MCP server lists it.
 type Resource struct {
 	URI         string

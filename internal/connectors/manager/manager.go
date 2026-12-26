@@ -382,7 +382,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (connector
 		}
 		return connectors.Outcome{Connector: kept, State: "waits for a key", Asks: desc, Text: text}, nil
 	}
-	read, failed, err := m.read(ctx, c)
+	read, detectedTransport, failed, err := m.read(ctx, c)
 	switch {
 	case err != nil:
 		return connectors.Outcome{}, err
@@ -392,7 +392,7 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (connector
 		text, err := m.failed(ctx, c, said.Text{said.Theirs(c.Title), said.Ours(" did not connect: "), said.Theirs(failed.Cause.Error())})
 		return connectors.Outcome{Connector: c, Text: text.Plain()}, err
 	}
-	outcome, text, err := m.connected(ctx, c, read)
+	outcome, text, err := m.connectedWithTransport(ctx, c, detectedTransport, read)
 	outcome.Text = text.Plain()
 	return outcome, err
 }
@@ -415,9 +415,19 @@ func (m *Manager) again(ctx context.Context, c connectors.Connector) (connectors
 // connected keeps the connector c, unless it is kept, and marks it connected, which ends its sign-in, and returns the
 // outcome and text of the connection.
 func (m *Manager) connected(ctx context.Context, c connectors.Connector, definitions []connectors.Definition) (connectors.Outcome, said.Text, error) {
+	return m.connectedWithTransport(ctx, c, "", definitions)
+}
+
+func (m *Manager) connectedWithTransport(ctx context.Context, c connectors.Connector, detectedTransport string, definitions []connectors.Definition) (connectors.Outcome, said.Text, error) {
+	if c.ID == "" && detectedTransport != "" {
+		c.Transport = detectedTransport
+	}
 	c, told, err := m.keep(ctx, c)
 	if told != nil || err != nil {
 		return connectors.Outcome{Connector: c}, told, err
+	}
+	if c, err = m.applyTransport(ctx, c, detectedTransport); err != nil {
+		return connectors.Outcome{}, nil, err
 	}
 	if c, err = m.introduced(ctx, c); err != nil {
 		return connectors.Outcome{}, nil, err
@@ -428,6 +438,19 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 	if m.signal != nil && m.watchers != nil {
 		m.watchers.add(c)
 	}
+	tools, leftTools, text := summarizeConnectedTools(c, definitions)
+	text, err = m.withTaken(ctx, c, text)
+	c.Connected = true
+	return connectors.Outcome{
+		Connector: c,
+		State:     "connected",
+		Text:      text.Plain(),
+		Tools:     tools,
+		Left:      leftTools,
+	}, text, err
+}
+
+func summarizeConnectedTools(c connectors.Connector, definitions []connectors.Definition) ([]string, []connectors.LeftTool, said.Text) {
 	chosen := choose(c, definitions)
 	tools := names(chosen.offered)
 	text := said.Text{
@@ -447,15 +470,7 @@ func (m *Manager) connected(ctx context.Context, c connectors.Connector, definit
 		text = append(text, said.Ours("."))
 	}
 	text = append(text, said.Ours("\nEvery tool asks the owner before it runs."))
-	text, err = m.withTaken(ctx, c, text)
-	c.Connected = true
-	return connectors.Outcome{
-		Connector: c,
-		State:     "connected",
-		Text:      text.Plain(),
-		Tools:     tools,
-		Left:      leftTools,
-	}, text, err
+	return tools, leftTools, text
 }
 
 // names returns the names of the definitions.
