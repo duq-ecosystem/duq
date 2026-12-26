@@ -15,7 +15,8 @@
   let curExpanded = false;
   let curState = null;
   let historyItems = [];
-  let loadedOnce = false;
+  let ws = null;
+  let wsConnected = false;
 
   function shortTime(at) {
     if (!at) return '';
@@ -217,10 +218,17 @@
     historyList.scrollTop = historyList.scrollHeight;
   }
 
+  function renderBadge() {
+    pill.dataset.ws = wsConnected ? 'online' : 'offline';
+    if (!wsConnected) {
+      phaseLabel.textContent = 'Offline';
+      return;
+    }
+    phaseLabel.textContent = (curState && curState.muted) ? 'Muted' : (phaseNames[curPhase] || 'Ready');
+  }
+
   function renderState(s) {
     if (!s) return;
-    const prevPhase = curPhase;
-    const wasExpanded = curExpanded;
     curState = s;
     curPhase = s.phase || 'idle';
     curExpanded = Boolean(s.expanded);
@@ -228,8 +236,8 @@
     pill.dataset.phase = curPhase;
     pill.dataset.muted = String(Boolean(s.muted));
     pill.dataset.expanded = String(curExpanded);
-    nodeTitle.textContent = s.nodeTitle || s.nodeName || 'Duq';
-    phaseLabel.textContent = s.muted ? 'Muted' : (phaseNames[curPhase] || 'Ready');
+    nodeTitle.textContent = 'Duq';
+    renderBadge();
 
     const line = s.agentText || s.statusText || s.userText || 'Say "Hey Duq" or click Talk';
     subtitle.textContent = line;
@@ -241,74 +249,67 @@
       bar.style.height = h + 'px';
     });
 
-    if (curExpanded && (!loadedOnce || (!wasExpanded && curExpanded) || (prevPhase !== 'idle' && curPhase === 'idle'))) {
-      void loadHistory();
-      return;
-    }
     if (curExpanded) {
       renderChat();
     }
   }
 
-  async function postAction(action) {
-    const res = await fetch('action', {
+  function sendCommand(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return;
+    }
+    void fetch('action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    });
-    if (!res.ok) return null;
-    const st = await res.json();
-    renderState(st);
-    return st;
-  }
-
-  async function loadHistory() {
-    try {
-      const res = await fetch('history');
-      const data = await res.json();
-      historyItems = Array.isArray(data.items) ? data.items : [];
-      loadedOnce = true;
-      renderChat();
-    } catch (_) {
-      // Keep UI responsive offline.
-    }
-  }
-
-  function onToggleExpand() {
-    void postAction('toggle_expand').then((st) => {
-      if (st && st.expanded) void loadHistory();
+      body: JSON.stringify(payload),
     }).catch(() => {});
+  }
+
+  function connectWS() {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${window.location.host}${window.location.pathname}ws`;
+    const sock = new WebSocket(url);
+    ws = sock;
+    sock.onopen = () => {
+      wsConnected = true;
+      renderBadge();
+    };
+    sock.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'state' && msg.state) {
+          renderState(msg.state);
+        } else if (msg.type === 'history') {
+          historyItems = Array.isArray(msg.items) ? msg.items : [];
+          renderChat();
+        }
+      } catch (_) {}
+    };
+    sock.onclose = () => {
+      if (ws === sock) {
+        wsConnected = false;
+        renderBadge();
+        window.setTimeout(connectWS, 1500);
+      }
+    };
+    sock.onerror = () => {
+      sock.close();
+    };
   }
 
   const hudBar = document.querySelector('.hud-bar');
   let dragState = null;
   let suppressClick = false;
   let dragRAF = 0;
-  let dragInFlight = false;
   let pendingDrag = null;
-
-  function sendDrag(action, x, y) {
-    return fetch('action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, x: Math.round(x), y: Math.round(y) }),
-    });
-  }
 
   function flushDrag() {
     dragRAF = 0;
-    if (dragInFlight || !pendingDrag) return;
+    if (!pendingDrag) return;
     const pt = pendingDrag;
     pendingDrag = null;
-    dragInFlight = true;
-    void sendDrag('drag_move', pt.x, pt.y)
-      .catch(() => {})
-      .finally(() => {
-        dragInFlight = false;
-        if (pendingDrag && !dragRAF) {
-          dragRAF = window.requestAnimationFrame(flushDrag);
-        }
-      });
+    sendCommand({ action: 'drag_move', x: Math.round(pt.x), y: Math.round(pt.y) });
   }
 
   hudBar.addEventListener('mousedown', (e) => {
@@ -331,18 +332,10 @@
       dragState.active = true;
       suppressClick = true;
       pill.dataset.dragging = 'true';
-      dragInFlight = true;
-      void sendDrag('drag_start', dragState.sx, dragState.sy)
-        .catch(() => {})
-        .finally(() => {
-          dragInFlight = false;
-          if (pendingDrag && !dragRAF) {
-            dragRAF = window.requestAnimationFrame(flushDrag);
-          }
-        });
+      sendCommand({ action: 'drag_start', x: Math.round(dragState.sx), y: Math.round(dragState.sy) });
     }
     pendingDrag = { x: e.screenX, y: e.screenY };
-    if (!dragInFlight && !dragRAF) {
+    if (!dragRAF) {
       dragRAF = window.requestAnimationFrame(flushDrag);
     }
   });
@@ -362,19 +355,20 @@
       suppressClick = false;
       return;
     }
-    onToggleExpand();
+    sendCommand({ action: 'toggle_expand' });
   });
-  document.getElementById('expandBtn').addEventListener('click', onToggleExpand);
+  document.getElementById('expandBtn').addEventListener('click', () => {
+    sendCommand({ action: 'toggle_expand' });
+  });
   document.getElementById('pttBtn').addEventListener('click', () => {
-    void postAction(curPhase === 'listening' ? 'stop_listen' : 'push_to_talk').catch(() => {});
+    sendCommand({ action: curPhase === 'listening' ? 'stop_listen' : 'push_to_talk' });
   });
-  document.getElementById('muteBtn').addEventListener('click', () => { void postAction('toggle_mute').catch(() => {}); });
-  document.getElementById('hideBtn').addEventListener('click', () => { void postAction('hide').catch(() => {}); });
-  document.getElementById('refreshBtn').addEventListener('click', () => { void loadHistory(); });
+  document.getElementById('muteBtn').addEventListener('click', () => {
+    sendCommand({ action: 'toggle_mute' });
+  });
+  document.getElementById('hideBtn').addEventListener('click', () => {
+    sendCommand({ action: 'hide' });
+  });
 
-  void fetch('state').then((r) => r.json()).then(renderState).catch(() => {});
-  const es = new EventSource('events');
-  es.onmessage = (ev) => {
-    try { renderState(JSON.parse(ev.data)); } catch (_) {}
-  };
+  connectWS();
 })();

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -269,5 +271,153 @@ func TestPipelineListActivityFiltersConversationTurnsAndResolvesChannelTitles(t 
 	}
 	if got[2].Turn != 30 || got[2].Input != "" || got[2].Answer != "Сборка завершилась." {
 		t.Fatalf("got[2] = %+v, want empty Input and delivered Answer", got[2])
+	}
+}
+
+type fakeLiveJournal struct {
+	mu    sync.Mutex
+	turns []journal.Turn
+	err   error
+}
+
+func (f *fakeLiveJournal) Append(_ context.Context, events ...journal.Event) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	recs := make([]journal.Recorded, 0, len(events))
+	for _, ev := range events {
+		recs = append(recs, journal.Recorded{Event: ev, At: now})
+	}
+	f.turns = append([]journal.Turn{{Events: recs}}, f.turns...)
+	return nil
+}
+
+func (f *fakeLiveJournal) Read(context.Context, int64) ([]journal.Event, error) { return nil, nil }
+
+func (f *fakeLiveJournal) Turns(_ context.Context, q journal.Query) ([]journal.Turn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]journal.Turn, 0, len(f.turns))
+	for _, t := range f.turns {
+		if q.Before > 0 && len(t.Events) > 0 && t.Events[0].Seq >= q.Before {
+			continue
+		}
+		out = append(out, t)
+		if q.Limit > 0 && len(out) == q.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func TestWatchActivityPushesOnConversationAppend(t *testing.T) {
+	t.Parallel()
+	sig := newActivitySignal()
+	base := &fakeLiveJournal{}
+	nj := notifyingJournal{Journal: base, sig: sig}
+	if err := nj.Append(t.Context(), journal.Event{
+		Seq:  1,
+		Type: "input.received",
+		Data: json.RawMessage(`{"kind":"message","channel":"telegram","message":{"role":"user","parts":[{"type":"text","content":"first"}]}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cs := clientStatus{records: base, watch: sig}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	pushes := make(chan []client.ActivityItem, 8)
+	done := make(chan error, 1)
+	go func() {
+		done <- cs.WatchActivity(ctx, 10, true, func(items []client.ActivityItem) error {
+			pushes <- items
+			return nil
+		})
+	}()
+
+	first := <-pushes
+	if len(first) != 1 || first[0].Input != "first" {
+		t.Fatalf("first push = %+v", first)
+	}
+
+	// Silent signal append does not emit a duplicate push.
+	if err := nj.Append(t.Context(), journal.Event{
+		Seq:  2,
+		Type: "input.received",
+		Data: json.RawMessage(`{"kind":"signal","message":{"role":"user","parts":[{"type":"text","content":"{}"}]}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Conversation append triggers an immediate push.
+	if err := nj.Append(t.Context(), journal.Event{
+		Seq:  3,
+		Type: "input.received",
+		Data: json.RawMessage(`{"kind":"talk","channel":"node","node":"laptop","modality":"voice","message":{"role":"user","parts":[{"type":"text","content":"second"}]}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	second := <-pushes
+	if len(second) != 2 || second[0].Input != "second" {
+		t.Fatalf("second push = %+v", second)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("WatchActivity exit err = %v", err)
+	}
+
+	// Failed journal Append must not notify activitySignal; nil sig Append succeeds cleanly.
+	waitCh := sig.Wait()
+	base.mu.Lock()
+	base.err = errors.New("db err")
+	base.mu.Unlock()
+	if err := nj.Append(t.Context(), journal.Event{Seq: 4}); err == nil {
+		t.Fatal("expected Append error")
+	}
+	select {
+	case <-waitCh:
+		t.Fatal("activitySignal notified on failed Append")
+	default:
+	}
+
+	base.mu.Lock()
+	base.err = nil
+	base.mu.Unlock()
+	if err := (notifyingJournal{Journal: base}).Append(t.Context(), journal.Event{Seq: 4}); err != nil {
+		t.Fatalf("nil-sig Append = %v", err)
+	}
+
+	// WatchActivity with nil watch sends initial snapshot and exits on context cancel.
+	ctxNil, cancelNil := context.WithCancel(t.Context())
+	nilDone := make(chan error, 1)
+	go func() {
+		nilDone <- (clientStatus{records: base, watch: nil}).WatchActivity(ctxNil, 5, true, func([]client.ActivityItem) error {
+			cancelNil()
+			return nil
+		})
+	}()
+	if err := <-nilDone; err != nil {
+		t.Fatalf("nil-watch WatchActivity = %v", err)
+	}
+
+	// WatchActivity propagates send error and Activity error.
+	sendBoom := errors.New("send boom")
+	if err := cs.WatchActivity(t.Context(), 5, true, func([]client.ActivityItem) error { return sendBoom }); !errors.Is(err, sendBoom) {
+		t.Fatalf("send error = %v, want %v", err, sendBoom)
+	}
+	base.mu.Lock()
+	base.err = errors.New("turns boom")
+	base.mu.Unlock()
+	if err := cs.WatchActivity(t.Context(), 5, true, func([]client.ActivityItem) error { return nil }); err == nil {
+		t.Fatal("expected WatchActivity error when records fail")
 	}
 }

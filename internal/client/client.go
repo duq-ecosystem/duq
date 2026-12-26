@@ -107,19 +107,41 @@ type ActivityItem struct {
 type StatusReader interface {
 	Status(ctx context.Context) (SystemStatus, error)
 	Activity(ctx context.Context, limit int, conversationOnly bool) ([]ActivityItem, error)
+	WatchActivity(ctx context.Context, limit int, conversationOnly bool, send func([]ActivityItem) error) error
+}
+
+type authInterceptor struct {
+	check func(ctx context.Context, authHeader string) error
+}
+
+func (a authInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if err := a.check(ctx, req.Header().Get("Authorization")); err != nil {
+			return nil, connect.NewError(connect.CodeUnauthenticated, err)
+		}
+		return next(ctx, req)
+	}
+}
+
+func (a authInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+func (a authInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		if err := a.check(ctx, conn.RequestHeader().Get("Authorization")); err != nil {
+			return connect.NewError(connect.CodeUnauthenticated, err)
+		}
+		return next(ctx, conn)
+	}
 }
 
 // Handler returns the ConnectRPC path prefix and HTTP handler for ClientService, authenticating every call with check.
 func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status StatusReader, n NodeActions, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
-	interceptor := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			if err := check(ctx, req.Header().Get("Authorization")); err != nil {
-				return nil, connect.NewError(connect.CodeUnauthenticated, err)
-			}
-			return next(ctx, req)
-		}
-	})
-	return clientv1connect.NewClientServiceHandler(&service{queries: q, commands: c, engines: e, status: status, nodes: n}, connect.WithInterceptors(interceptor))
+	return clientv1connect.NewClientServiceHandler(
+		&service{queries: q, commands: c, engines: e, status: status, nodes: n},
+		connect.WithInterceptors(authInterceptor{check: check}),
+	)
 }
 
 type service struct {
@@ -249,14 +271,40 @@ func (s *service) ListActivity(ctx context.Context, req *connect.Request[clientv
 	if s.status == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("status reader not configured"))
 	}
-	limit := int(req.Msg.GetLimit())
-	if limit <= 0 || limit > 50 {
-		limit = 20
-	}
+	limit := clampActivityLimit(req.Msg.GetLimit())
 	items, err := s.status.Activity(ctx, limit, req.Msg.GetConversationOnly())
 	if err != nil {
 		return nil, toError(err)
 	}
+	return connect.NewResponse(&clientv1.ListActivityResponse{Items: toProtoActivityItems(items)}), nil
+}
+
+func (s *service) WatchActivity(ctx context.Context, req *connect.Request[clientv1.WatchActivityRequest], stream *connect.ServerStream[clientv1.WatchActivityResponse]) error {
+	if s.status == nil {
+		return connect.NewError(connect.CodeUnimplemented, errors.New("status reader not configured"))
+	}
+	limit := clampActivityLimit(req.Msg.GetLimit())
+	err := s.status.WatchActivity(ctx, limit, req.Msg.GetConversationOnly(), func(items []ActivityItem) error {
+		return stream.Send(&clientv1.WatchActivityResponse{Items: toProtoActivityItems(items)})
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil //nolint:nilerr // client-canceled WatchActivity stream ends cleanly.
+		}
+		return toError(err)
+	}
+	return nil
+}
+
+func clampActivityLimit(raw int32) int {
+	limit := int(raw)
+	if limit <= 0 || limit > 50 {
+		return 20
+	}
+	return limit
+}
+
+func toProtoActivityItems(items []ActivityItem) []*clientv1.ActivityItem {
 	out := make([]*clientv1.ActivityItem, 0, len(items))
 	for _, item := range items {
 		out = append(out, &clientv1.ActivityItem{
@@ -271,7 +319,7 @@ func (s *service) ListActivity(ctx context.Context, req *connect.Request[clientv
 			Modality: item.Modality,
 		})
 	}
-	return connect.NewResponse(&clientv1.ListActivityResponse{Items: out}), nil
+	return out
 }
 
 func (s *service) CreateNodeInvite(ctx context.Context, req *connect.Request[clientv1.CreateNodeInviteRequest]) (*connect.Response[clientv1.CreateNodeInviteResponse], error) {

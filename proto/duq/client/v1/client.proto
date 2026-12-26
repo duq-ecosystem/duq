@@ -17,6 +17,7 @@ service ClientService {
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
+  rpc WatchActivity(WatchActivityRequest) returns (stream WatchActivityResponse);
   rpc CreateNodeInvite(CreateNodeInviteRequest) returns (CreateNodeInviteResponse);
   rpc RenameNode(RenameNodeRequest) returns (RenameNodeResponse);
   rpc UpgradeNode(UpgradeNodeRequest) returns (UpgradeNodeResponse);
@@ -214,6 +215,15 @@ message ListActivityRequest {
 }
 
 message ListActivityResponse {
+  repeated ActivityItem items = 1;
+}
+
+message WatchActivityRequest {
+  int32 limit = 1;
+  bool conversation_only = 2;
+}
+
+message WatchActivityResponse {
   repeated ActivityItem items = 1;
 }
 

@@ -222,6 +222,8 @@ func (s *HudServer) Handler() http.Handler {
 			s.handleState(w)
 		case "events":
 			s.handleEvents(w, r)
+		case "ws":
+			s.handleWS(w, r)
 		case "action":
 			s.handleAction(w, r)
 		case "history":

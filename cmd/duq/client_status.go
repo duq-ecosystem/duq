@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/client"
@@ -13,6 +14,42 @@ import (
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 )
+
+type activitySignal struct {
+	mu sync.Mutex
+	ch chan struct{}
+}
+
+func newActivitySignal() *activitySignal {
+	return &activitySignal{ch: make(chan struct{})}
+}
+
+func (s *activitySignal) Notify() {
+	s.mu.Lock()
+	close(s.ch)
+	s.ch = make(chan struct{})
+	s.mu.Unlock()
+}
+
+func (s *activitySignal) Wait() <-chan struct{} {
+	s.mu.Lock()
+	ch := s.ch
+	s.mu.Unlock()
+	return ch
+}
+
+type notifyingJournal struct {
+	journal.Journal
+	sig *activitySignal
+}
+
+func (j notifyingJournal) Append(ctx context.Context, events ...journal.Event) error {
+	err := j.Journal.Append(ctx, events...)
+	if err == nil && j.sig != nil {
+		j.sig.Notify()
+	}
+	return err
+}
 
 type clientStatus struct {
 	version      string
@@ -26,6 +63,7 @@ type clientStatus struct {
 	nodesStore   nodes.Store
 	connected    func() map[string]bool
 	records      journal.Records
+	watch        *activitySignal
 }
 
 func (s clientStatus) Status(ctx context.Context) (client.SystemStatus, error) {
@@ -228,6 +266,39 @@ func toActivityItem(sum agent.TurnSummary, titles map[string]string, conversatio
 		Error:    strings.Join(sum.Failures, "; "),
 		Channel:  resolveActivityChannel(sum, titles),
 		Modality: sum.Modality,
+	}
+}
+
+func (s clientStatus) WatchActivity(ctx context.Context, limit int, conversationOnly bool, send func([]client.ActivityItem) error) error {
+	var (
+		prev []client.ActivityItem
+		sent bool
+	)
+	for {
+		var wait <-chan struct{}
+		if s.watch != nil {
+			wait = s.watch.Wait()
+		}
+		items, err := s.Activity(ctx, limit, conversationOnly)
+		if err != nil {
+			return err
+		}
+		if !sent || !slices.Equal(items, prev) {
+			if err := send(items); err != nil {
+				return err
+			}
+			prev = slices.Clone(items)
+			sent = true
+		}
+		if wait == nil {
+			<-ctx.Done()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-wait:
+		}
 	}
 }
 

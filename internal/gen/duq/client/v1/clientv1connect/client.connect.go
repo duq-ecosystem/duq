@@ -61,6 +61,9 @@ const (
 	// ClientServiceListActivityProcedure is the fully-qualified name of the ClientService's
 	// ListActivity RPC.
 	ClientServiceListActivityProcedure = "/duq.client.v1.ClientService/ListActivity"
+	// ClientServiceWatchActivityProcedure is the fully-qualified name of the ClientService's
+	// WatchActivity RPC.
+	ClientServiceWatchActivityProcedure = "/duq.client.v1.ClientService/WatchActivity"
 	// ClientServiceCreateNodeInviteProcedure is the fully-qualified name of the ClientService's
 	// CreateNodeInvite RPC.
 	ClientServiceCreateNodeInviteProcedure = "/duq.client.v1.ClientService/CreateNodeInvite"
@@ -88,6 +91,7 @@ type ClientServiceClient interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
+	WatchActivity(context.Context, *connect.Request[v1.WatchActivityRequest]) (*connect.ServerStreamForClient[v1.WatchActivityResponse], error)
 	CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error)
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
@@ -171,6 +175,12 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("ListActivity")),
 			connect.WithClientOptions(opts...),
 		),
+		watchActivity: connect.NewClient[v1.WatchActivityRequest, v1.WatchActivityResponse](
+			httpClient,
+			baseURL+ClientServiceWatchActivityProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("WatchActivity")),
+			connect.WithClientOptions(opts...),
+		),
 		createNodeInvite: connect.NewClient[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse](
 			httpClient,
 			baseURL+ClientServiceCreateNodeInviteProcedure,
@@ -211,6 +221,7 @@ type clientServiceClient struct {
 	switchEngine     *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
 	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
 	listActivity     *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
+	watchActivity    *connect.Client[v1.WatchActivityRequest, v1.WatchActivityResponse]
 	createNodeInvite *connect.Client[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse]
 	renameNode       *connect.Client[v1.RenameNodeRequest, v1.RenameNodeResponse]
 	upgradeNode      *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
@@ -272,6 +283,11 @@ func (c *clientServiceClient) ListActivity(ctx context.Context, req *connect.Req
 	return c.listActivity.CallUnary(ctx, req)
 }
 
+// WatchActivity calls duq.client.v1.ClientService.WatchActivity.
+func (c *clientServiceClient) WatchActivity(ctx context.Context, req *connect.Request[v1.WatchActivityRequest]) (*connect.ServerStreamForClient[v1.WatchActivityResponse], error) {
+	return c.watchActivity.CallServerStream(ctx, req)
+}
+
 // CreateNodeInvite calls duq.client.v1.ClientService.CreateNodeInvite.
 func (c *clientServiceClient) CreateNodeInvite(ctx context.Context, req *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error) {
 	return c.createNodeInvite.CallUnary(ctx, req)
@@ -305,6 +321,7 @@ type ClientServiceHandler interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
+	WatchActivity(context.Context, *connect.Request[v1.WatchActivityRequest], *connect.ServerStream[v1.WatchActivityResponse]) error
 	CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error)
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
@@ -384,6 +401,12 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("ListActivity")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceWatchActivityHandler := connect.NewServerStreamHandler(
+		ClientServiceWatchActivityProcedure,
+		svc.WatchActivity,
+		connect.WithSchema(clientServiceMethods.ByName("WatchActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
 	clientServiceCreateNodeInviteHandler := connect.NewUnaryHandler(
 		ClientServiceCreateNodeInviteProcedure,
 		svc.CreateNodeInvite,
@@ -432,6 +455,8 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceGetStatusHandler.ServeHTTP(w, r)
 		case ClientServiceListActivityProcedure:
 			clientServiceListActivityHandler.ServeHTTP(w, r)
+		case ClientServiceWatchActivityProcedure:
+			clientServiceWatchActivityHandler.ServeHTTP(w, r)
 		case ClientServiceCreateNodeInviteProcedure:
 			clientServiceCreateNodeInviteHandler.ServeHTTP(w, r)
 		case ClientServiceRenameNodeProcedure:
@@ -491,6 +516,10 @@ func (UnimplementedClientServiceHandler) GetStatus(context.Context, *connect.Req
 
 func (UnimplementedClientServiceHandler) ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.ListActivity is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) WatchActivity(context.Context, *connect.Request[v1.WatchActivityRequest], *connect.ServerStream[v1.WatchActivityResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.WatchActivity is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error) {

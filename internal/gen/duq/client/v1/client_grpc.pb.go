@@ -30,6 +30,7 @@ const (
 	ClientService_SwitchEngine_FullMethodName     = "/duq.client.v1.ClientService/SwitchEngine"
 	ClientService_GetStatus_FullMethodName        = "/duq.client.v1.ClientService/GetStatus"
 	ClientService_ListActivity_FullMethodName     = "/duq.client.v1.ClientService/ListActivity"
+	ClientService_WatchActivity_FullMethodName    = "/duq.client.v1.ClientService/WatchActivity"
 	ClientService_CreateNodeInvite_FullMethodName = "/duq.client.v1.ClientService/CreateNodeInvite"
 	ClientService_RenameNode_FullMethodName       = "/duq.client.v1.ClientService/RenameNode"
 	ClientService_UpgradeNode_FullMethodName      = "/duq.client.v1.ClientService/UpgradeNode"
@@ -53,6 +54,7 @@ type ClientServiceClient interface {
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	ListActivity(ctx context.Context, in *ListActivityRequest, opts ...grpc.CallOption) (*ListActivityResponse, error)
+	WatchActivity(ctx context.Context, in *WatchActivityRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchActivityResponse], error)
 	CreateNodeInvite(ctx context.Context, in *CreateNodeInviteRequest, opts ...grpc.CallOption) (*CreateNodeInviteResponse, error)
 	RenameNode(ctx context.Context, in *RenameNodeRequest, opts ...grpc.CallOption) (*RenameNodeResponse, error)
 	UpgradeNode(ctx context.Context, in *UpgradeNodeRequest, opts ...grpc.CallOption) (*UpgradeNodeResponse, error)
@@ -177,6 +179,25 @@ func (c *clientServiceClient) ListActivity(ctx context.Context, in *ListActivity
 	return out, nil
 }
 
+func (c *clientServiceClient) WatchActivity(ctx context.Context, in *WatchActivityRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchActivityResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ClientService_ServiceDesc.Streams[0], ClientService_WatchActivity_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchActivityRequest, WatchActivityResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ClientService_WatchActivityClient = grpc.ServerStreamingClient[WatchActivityResponse]
+
 func (c *clientServiceClient) CreateNodeInvite(ctx context.Context, in *CreateNodeInviteRequest, opts ...grpc.CallOption) (*CreateNodeInviteResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateNodeInviteResponse)
@@ -234,6 +255,7 @@ type ClientServiceServer interface {
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	ListActivity(context.Context, *ListActivityRequest) (*ListActivityResponse, error)
+	WatchActivity(*WatchActivityRequest, grpc.ServerStreamingServer[WatchActivityResponse]) error
 	CreateNodeInvite(context.Context, *CreateNodeInviteRequest) (*CreateNodeInviteResponse, error)
 	RenameNode(context.Context, *RenameNodeRequest) (*RenameNodeResponse, error)
 	UpgradeNode(context.Context, *UpgradeNodeRequest) (*UpgradeNodeResponse, error)
@@ -280,6 +302,9 @@ func (UnimplementedClientServiceServer) GetStatus(context.Context, *GetStatusReq
 }
 func (UnimplementedClientServiceServer) ListActivity(context.Context, *ListActivityRequest) (*ListActivityResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListActivity not implemented")
+}
+func (UnimplementedClientServiceServer) WatchActivity(*WatchActivityRequest, grpc.ServerStreamingServer[WatchActivityResponse]) error {
+	return status.Error(codes.Unimplemented, "method WatchActivity not implemented")
 }
 func (UnimplementedClientServiceServer) CreateNodeInvite(context.Context, *CreateNodeInviteRequest) (*CreateNodeInviteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateNodeInvite not implemented")
@@ -512,6 +537,17 @@ func _ClientService_ListActivity_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClientService_WatchActivity_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchActivityRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(ClientServiceServer).WatchActivity(m, &grpc.GenericServerStream[WatchActivityRequest, WatchActivityResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ClientService_WatchActivityServer = grpc.ServerStreamingServer[WatchActivityResponse]
+
 func _ClientService_CreateNodeInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CreateNodeInviteRequest)
 	if err := dec(in); err != nil {
@@ -652,6 +688,12 @@ var ClientService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ClientService_RemoveNode_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "WatchActivity",
+			Handler:       _ClientService_WatchActivity_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "duq/client/v1/client.proto",
 }

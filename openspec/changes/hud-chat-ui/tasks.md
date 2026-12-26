@@ -1,9 +1,7 @@
 ## Tasks
 
 - [x] Validate OpenSpec change `hud-chat-ui` with `openspec validate --all --strict`
-- [x] Extend `proto/duq/client/v1/client.proto` (`ListActivityRequest.conversation_only`, `ActivityItem.channel`, `ActivityItem.modality`) and regenerate Go/TS bindings
-- [x] Extend `internal/agent.SummarizeTurn`, `internal/client.StatusReader.Activity`, and `cmd/duq.clientStatus.Activity` with `conversationOnly` filtering, channel/title resolution, and `clientSummaryCut = 1200` + unit tests
-- [x] Update `internal/node/host` (`/history` `conversationOnly: true`, idle text cleanup, `drag_start`/`drag_move`) and `desktop_linux.go` / `hud_windows.go` (English tray/tooltips, draggable `380x58` / `380x460` placement, monochrome tray SVGs) + unit & integration tests
-- [x] Replace Russian placeholders in `web/src/NodesScreens.tsx` and `internal/nodes/manager/tools.go`
-- [x] Redesign `internal/node/host/ui/*` into Precision Industrial Dark English chronological chat with monochrome SVG icons and zero outer shadow clipping
-- [x] Run full local checks (`openspec validate`, `buf`, `golangci-lint`, `go test -race`, Windows cross-compile, `npm --prefix web test`) and deploy/verify on `DISPLAY=:0`
+- [x] Add `ClientService.WatchActivity` server-streaming RPC, streaming auth interceptor, and `activitySignal` journal notifier in `cmd/duq` + unit tests
+- [x] Implement RFC 6455 `/<token>/ws` and `WatchActivity` `application/connect+json` stream client in `internal/node/host` + WebSocket unit tests
+- [x] Redesign `internal/node/host/ui/*` into an airy translucent smoked-glass WebSocket chat without a manual refresh button or sub-header bar
+- [x] Run full local checks (`openspec validate`, `buf`, `golangci-lint`, `go test -race`, Windows cross-compile, `npm --prefix web test`) and verify composited screenshot on `DISPLAY=:0`
