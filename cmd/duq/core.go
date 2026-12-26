@@ -345,7 +345,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		nodes: link.New(db.secrets, log,
 			link.WithStore(db.nodes),
 			link.WithVoiceClient(cfg.voiceClient),
-			link.WithNodeBinary(p.open.nodeBinary, p.open.nodeSignature, p.revision)),
+			link.WithNodeTargetBinary(p.open.readNodeTargetBinary, p.revision)),
 		signIns: manager.NewSignIns(work),
 		end:     end,
 	}
@@ -617,7 +617,7 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch)
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
-	clientMux.Handle("/node-install/", nodeInstallHandler(nodesMgr, open.nodeBinary, open.voiceAssets))
+	clientMux.Handle("/node-install/", nodeTargetInstallHandler(nodesMgr, open.readNodeBinaryOnly, open.voiceAssets))
 	clientMux.Handle("/", webHandler)
 	s.clientHandler = clientMux
 	return nil

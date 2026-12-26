@@ -539,10 +539,33 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 		t.Fatalf("nodes_list = %q, want ID and description", res.Content)
 	}
 
-	// nodes_invite accepts description and outputs id=.
+	// nodes_invite accepts description and outputs id= and Windows PowerShell command.
 	invRes, err := toolList[1].Call(t.Context(), json.RawMessage(`{"title":"Тест","description":"Описание для Дака"}`))
-	if err != nil || invRes.IsError || !strings.Contains(invRes.Content, "id=") {
+	if err != nil || invRes.IsError || !strings.Contains(invRes.Content, "id=") || !strings.Contains(invRes.Content, "windows (PowerShell): irm ") {
 		t.Fatalf("nodes_invite = (%+v, %v)", invRes, err)
+	}
+
+	// WindowsScript renders PowerShell installer without consuming the invite.
+	winOffer, err := mgr.Invite(t.Context(), "win-pc", "Windows ПК", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(winOffer.WindowsInstallCommand, "irm https://") || !strings.HasSuffix(winOffer.WindowsInstallCommand, "/install.ps1 | iex") {
+		t.Fatalf("WindowsInstallCommand = %q", winOffer.WindowsInstallCommand)
+	}
+	_, winTok, _ := strings.Cut(winOffer.WindowsInstallCommand, "/node-install/")
+	winTok, _, _ = strings.Cut(winTok, "/")
+	psScript, ok, err := mgr.WindowsScript(t.Context(), winTok)
+	if err != nil || !ok {
+		t.Fatalf("WindowsScript() = (%v, %v)", ok, err)
+	}
+	for _, want := range []string{"os=windows&arch=amd64", "/claim", "install --env-file", `duq-node.exe.old`} {
+		if !strings.Contains(psScript, want) {
+			t.Fatalf("WindowsScript missing %q", want)
+		}
+	}
+	if _, ok, err := mgr.WindowsScript(t.Context(), "missing-tok"); err != nil || ok {
+		t.Fatalf("WindowsScript(missing) = (%v, %v), want (false, nil)", ok, err)
 	}
 
 	// nodes_rename accepts UUID and description.

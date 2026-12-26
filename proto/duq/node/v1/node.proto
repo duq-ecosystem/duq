@@ -28,7 +28,10 @@ service NodeUpdateService {
   rpc DownloadBinary(DownloadBinaryRequest) returns (stream BinaryChunk);
 }
 
-message DownloadBinaryRequest {}
+message DownloadBinaryRequest {
+  string os = 1;
+  string arch = 2;
+}
 
 message BinaryChunk {
   bytes data = 1;

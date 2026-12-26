@@ -58,14 +58,15 @@ type NestStatus struct {
 	Version   string
 }
 
-// NodeInvite describes a generated single-use install command for a node.
+// NodeInvite describes generated single-use install commands for a node.
 type NodeInvite struct {
-	ID             string
-	Name           string
-	Title          string
-	Description    string
-	InstallCommand string
-	ExpiresAt      string
+	ID                    string
+	Name                  string
+	Title                 string
+	Description           string
+	InstallCommand        string
+	WindowsInstallCommand string
+	ExpiresAt             string
 }
 
 // NodeActions are the lifecycle actions over paired nodes.
@@ -278,12 +279,13 @@ func (s *service) CreateNodeInvite(ctx context.Context, req *connect.Request[cli
 		return nil, toError(err)
 	}
 	return connect.NewResponse(&clientv1.CreateNodeInviteResponse{
-		Id:             inv.ID,
-		Name:           inv.Name,
-		Title:          inv.Title,
-		Description:    inv.Description,
-		InstallCommand: inv.InstallCommand,
-		ExpiresAt:      inv.ExpiresAt,
+		Id:                    inv.ID,
+		Name:                  inv.Name,
+		Title:                 inv.Title,
+		Description:           inv.Description,
+		InstallCommand:        inv.InstallCommand,
+		WindowsInstallCommand: inv.WindowsInstallCommand,
+		ExpiresAt:             inv.ExpiresAt,
 	}), nil
 }
 

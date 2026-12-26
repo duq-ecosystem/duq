@@ -186,12 +186,13 @@ type Status struct {
 	Upgradable  bool
 }
 
-// InviteOffer holds the generated one-line install command for a new or reinstalled node.
+// InviteOffer holds the generated one-line install commands for a new or reinstalled node.
 type InviteOffer struct {
-	ID             string
-	Name           string
-	Title          string
-	Description    string
-	InstallCommand string
-	ExpiresAt      time.Time
+	ID                    string
+	Name                  string
+	Title                 string
+	Description           string
+	InstallCommand        string
+	WindowsInstallCommand string
+	ExpiresAt             time.Time
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -44,7 +45,7 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 		NodeID:       strings.TrimSpace(cfg.ID),
 		NodeName:     cfg.Name.String(),
 		NodeTitle:    strings.TrimSpace(cfg.Title),
-		NodeKey:      cfg.Key.String(),
+		NodeKey:      cfg.Key.Text(),
 		ClientOrigin: strings.TrimSpace(cfg.ClientOrigin),
 		Transport:    open.transport,
 		Actions:      actions,
@@ -72,14 +73,19 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 // node reads the configuration from the environment and runs the node over its tunnel to the core until ctx ends,
 // logging to the standard output. The installation it switches is the directory of executable, its links resolved.
 func (p program) node(ctx context.Context, executable string) (err error) {
+	return p.nodeWithEnv(ctx, executable, p.env)
+}
+
+func (p program) nodeWithEnv(ctx context.Context, executable string, env func(string) (string, bool)) (err error) {
 	var cfg config
-	if err := environment.Parse(p.env, &cfg); err != nil {
+	if err := environment.Parse(env, &cfg); err != nil {
 		return err
 	}
 	self, err := filepath.EvalSymlinks(executable)
 	if err != nil {
 		return err
 	}
+	host.CleanOldExecutable(self)
 	var voiceCfg *node.Voice
 	if cfg.WakeDir != "" {
 		var closeVoice func() error
@@ -94,7 +100,7 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 		defer func() { err = errors.Join(err, closeVoice()) }()
 	}
 	vc := node.NewVoiceController()
-	hudSrv, onHud := startNodeHud(ctx, cfg, p.env, p.open, vc)
+	hudSrv, onHud := startNodeHud(ctx, cfg, env, p.open, vc)
 	if hudSrv != nil {
 		defer func() { err = errors.Join(err, hudSrv.Close()) }()
 	}
@@ -104,7 +110,9 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	return node.Run(ctx, conn, node.Node{
-		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
+		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision,
+		OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Log:               slog.New(slog.NewJSONHandler(p.out, nil)),
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
 		VoiceControl: vc, OnHud: onHud,

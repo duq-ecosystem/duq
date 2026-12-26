@@ -873,6 +873,7 @@ describe('Mini App', () => {
             title: req.title,
             description: req.description,
             installCommand: 'curl -fsSL https://duq.example/node-install/tok | sh',
+            windowsInstallCommand: 'irm https://duq.example/node-install/tok/install.ps1 | iex',
             expiresAt: '2026-12-25T23:00:00Z',
           };
         },
@@ -905,5 +906,10 @@ describe('Mini App', () => {
     await waitFor(() =>
       expect(inviteCalls).toEqual([{ name: '', title: 'ПК', description: 'В гостиной у ТВ' }]),
     );
+    const copied: string[] = [];
+    Object.assign(navigator, { clipboard: { writeText: (text: string) => Promise.resolve(copied.push(text)) } });
+    await waitFor(() => expect(getByText('irm https://duq.example/node-install/tok/install.ps1 | iex')).toBeTruthy());
+    fireEvent.click(getByLabelText('Copy Windows command'));
+    expect(copied).toEqual(['irm https://duq.example/node-install/tok/install.ps1 | iex']);
   });
 });

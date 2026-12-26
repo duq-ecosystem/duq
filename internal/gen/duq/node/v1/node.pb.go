@@ -24,6 +24,8 @@ const (
 
 type DownloadBinaryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Os            string                 `protobuf:"bytes,1,opt,name=os,proto3" json:"os,omitempty"`
+	Arch          string                 `protobuf:"bytes,2,opt,name=arch,proto3" json:"arch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -56,6 +58,20 @@ func (x *DownloadBinaryRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DownloadBinaryRequest.ProtoReflect.Descriptor instead.
 func (*DownloadBinaryRequest) Descriptor() ([]byte, []int) {
 	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *DownloadBinaryRequest) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *DownloadBinaryRequest) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
 }
 
 type BinaryChunk struct {
@@ -523,8 +539,10 @@ var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x18duq/voice/v1/voice.proto\"\x17\n" +
-	"\x15DownloadBinaryRequest\"q\n" +
+	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x18duq/voice/v1/voice.proto\";\n" +
+	"\x15DownloadBinaryRequest\x12\x0e\n" +
+	"\x02os\x18\x01 \x01(\tR\x02os\x12\x12\n" +
+	"\x04arch\x18\x02 \x01(\tR\x04arch\"q\n" +
 	"\vBinaryChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x16\n" +

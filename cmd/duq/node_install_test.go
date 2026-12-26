@@ -273,3 +273,70 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 		}
 	}
 }
+
+// Pipeline: AddNodeScreen renders and copies Windows PowerShell install command
+func TestWindowsAndMultiTargetNodeInstallHandler(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		targetOS, targetArch string
+		want                 string
+		ok                   bool
+	}{
+		{"", "", nodePath, true},
+		{"linux", "amd64", nodePath, true},
+		{"linux", "arm64", nodePath + "-linux-arm64", true},
+		{"windows", "amd64", nodePath + "-windows-amd64.exe", true},
+		{"darwin", "arm64", "", false},
+	} {
+		got, ok := nodeBinaryPath("linux", "amd64", tc.targetOS, tc.targetArch)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("nodeBinaryPath(%q, %q) = (%q, %v), want (%q, %v)", tc.targetOS, tc.targetArch, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	db := newStubInstallNodes()
+	mgr := nodesmanager.New(nodesmanager.Dependencies{
+		Store:        db,
+		Invites:      db,
+		Keys:         secretstest.New(),
+		TLSPin:       func(context.Context) (string, error) { return "pin", nil },
+		Arch:         "amd64",
+		ClientOrigin: "https://duq.example",
+		CoreAddr:     "duq.example:9090",
+	})
+	offer, err := mgr.Invite(t.Context(), "winpc", "ПК", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tok, _ := strings.Cut(offer.WindowsInstallCommand, "/node-install/")
+	tok, _, _ = strings.Cut(tok, "/")
+
+	h := nodeTargetInstallHandler(mgr, func(goos, goarch string) ([]byte, error) {
+		if goos == "windows" && goarch == "amd64" {
+			return []byte("MZ-WIN"), nil
+		}
+		return nil, os.ErrNotExist
+	}, nil)
+
+	req := func(method, target string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), method, target, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if res := req(http.MethodGet, "/node-install/"+tok+"/install.ps1"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "os=windows&arch=amd64") {
+		t.Fatalf("GET install.ps1 = %d %q", res.Code, res.Body.String())
+	}
+	if res := req(http.MethodPost, "/node-install/"+tok+"/install.ps1"); res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST install.ps1 = %d, want 405", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/bad/install.ps1"); res.Code != http.StatusNotFound {
+		t.Fatalf("GET bad install.ps1 = %d, want 404", res.Code)
+	}
+	if res := req(http.MethodGet, "/node-install/"+tok+"/duq-node?os=windows&arch=amd64"); res.Code != http.StatusOK || res.Body.String() != "MZ-WIN" {
+		t.Fatalf("GET windows binary = %d %q", res.Code, res.Body.String())
+	}
+	if res := req(http.MethodGet, "/node-install/"+tok+"/duq-node?os=plan9&arch=amd64"); res.Code != http.StatusNotFound {
+		t.Fatalf("GET plan9 binary = %d, want 404", res.Code)
+	}
+}

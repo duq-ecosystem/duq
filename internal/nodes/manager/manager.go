@@ -141,12 +141,13 @@ func (m *Manager) Invite(ctx context.Context, rawName, rawTitle, rawDescription 
 	}
 	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
 	return nodes.InviteOffer{
-		ID:             id,
-		Name:           name.String(),
-		Title:          title,
-		Description:    desc,
-		InstallCommand: fmt.Sprintf("curl -fsSL %s/node-install/%s | sh", origin, token),
-		ExpiresAt:      exp,
+		ID:                    id,
+		Name:                  name.String(),
+		Title:                 title,
+		Description:           desc,
+		InstallCommand:        fmt.Sprintf("curl -fsSL %s/node-install/%s | sh", origin, token),
+		WindowsInstallCommand: fmt.Sprintf("irm %s/node-install/%s/install.ps1 | iex", origin, token),
+		ExpiresAt:             exp,
 	}, nil
 }
 

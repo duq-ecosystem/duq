@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"os"
 	"slices"
 
 	"google.golang.org/grpc"
@@ -21,6 +23,17 @@ func WithNodeBinary(read, signature func() ([]byte, error), revision string) Opt
 	return func(l *Link) {
 		l.readBinary = read
 		l.readSignature = signature
+		l.revision = revision
+	}
+}
+
+// ErrTargetNotFound reports that no node binary exists for the requested platform.
+var ErrTargetNotFound = os.ErrNotExist
+
+// WithNodeTargetBinary configures a multi-target reader of the duq-node binary and its signature for NodeUpdateService.
+func WithNodeTargetBinary(read func(goos, goarch string) (binary, signature []byte, err error), revision string) Option {
+	return func(l *Link) {
+		l.readTargetBinary = read
 		l.revision = revision
 	}
 }
@@ -80,20 +93,13 @@ func (l *Link) Upgrade(ctx context.Context, name nodes.Name, requestID string) e
 
 // DownloadBinary authenticates the requesting node and streams the duq-node binary in 64 KB chunks with SHA-256 and its
 // signature.
-func (l *Link) DownloadBinary(_ *nodev1.DownloadBinaryRequest, stream grpc.ServerStreamingServer[nodev1.BinaryChunk]) error {
+func (l *Link) DownloadBinary(req *nodev1.DownloadBinaryRequest, stream grpc.ServerStreamingServer[nodev1.BinaryChunk]) error {
 	if _, err := l.authenticate(stream.Context()); err != nil {
 		return err
 	}
-	if l.readBinary == nil {
-		return status.Error(codes.Unavailable, "node binary is not available")
-	}
-	data, err := l.readBinary()
+	data, signature, err := l.readBinaryForRequest(req)
 	if err != nil {
-		return status.Errorf(codes.Internal, "read node binary: %v", err)
-	}
-	signature, err := l.readSignature()
-	if err != nil {
-		return status.Errorf(codes.Internal, "read node signature: %v", err)
+		return err
 	}
 	sum := sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
@@ -112,4 +118,29 @@ func (l *Link) DownloadBinary(_ *nodev1.DownloadBinaryRequest, stream grpc.Serve
 		}
 	}
 	return nil
+}
+
+func (l *Link) readBinaryForRequest(req *nodev1.DownloadBinaryRequest) ([]byte, []byte, error) {
+	if l.readTargetBinary != nil {
+		data, sig, err := l.readTargetBinary(req.GetOs(), req.GetArch())
+		if errors.Is(err, ErrTargetNotFound) {
+			return nil, nil, status.Error(codes.NotFound, "node binary for target platform is not available")
+		}
+		if err != nil {
+			return nil, nil, status.Errorf(codes.Internal, "read node binary: %v", err)
+		}
+		return data, sig, nil
+	}
+	if l.readBinary == nil {
+		return nil, nil, status.Error(codes.Unavailable, "node binary is not available")
+	}
+	data, err := l.readBinary()
+	if err != nil {
+		return nil, nil, status.Errorf(codes.Internal, "read node binary: %v", err)
+	}
+	signature, err := l.readSignature()
+	if err != nil {
+		return nil, nil, status.Errorf(codes.Internal, "read node signature: %v", err)
+	}
+	return data, signature, nil
 }

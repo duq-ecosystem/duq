@@ -1251,6 +1251,10 @@ jobs:
           cp /etc/ssl/certs/ca-certificates.crt ~/prebuild/etc/ssl/certs/ca-certificates.crt
           CGO_ENABLED=1 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq-node &
           node_pid=$!
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/duq-node-linux-arm64 ./cmd/duq-node &
+          node_arm64_pid=$!
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/duq-node-windows-amd64.exe ./cmd/duq-node &
+          node_win_pid=$!
           for d in python voice-venv uv debs; do
             if [ -d ~/image/$d ]; then cp -al ~/image/$d ~/icache/$d; else mkdir -p ~/icache/$d; fi
           done
@@ -1258,6 +1262,8 @@ jobs:
           wait $web_pid
           CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA -X github.com/duq-ecosystem/duq/internal/version.Edge=${EDGE:-}" -o ~/prebuild/out/bin/ ./cmd/duq
           wait $node_pid
+          wait $node_arm64_pid
+          wait $node_win_pid
 
       # Pipeline: A published image holds the signature of its programs
       # The text signed is release.Statement; the key is in the environment production alone.
@@ -1267,9 +1273,11 @@ jobs:
           RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
         run: |
           cd ~/prebuild/out/bin
-          for name in duq duq-node; do
-            printf 'duq release\nprogram %s\nrevision %s\nsha256 %s\n' "$name" "$GITHUB_SHA" "$(sha256sum < "$name" | cut -d ' ' -f 1)" > "$RUNNER_TEMP/statement"
-            openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in "$RUNNER_TEMP/statement" -out "$name.sig"
+          for file in duq duq-node duq-node-linux-arm64 duq-node-windows-amd64.exe; do
+            prog="duq-node"
+            [ "$file" = "duq" ] && prog="duq"
+            printf 'duq release\nprogram %s\nrevision %s\nsha256 %s\n' "$prog" "$GITHUB_SHA" "$(sha256sum < "$file" | cut -d ' ' -f 1)" > "$RUNNER_TEMP/statement"
+            openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in "$RUNNER_TEMP/statement" -out "$file.sig"
           done
 
       - name: Publish
@@ -1394,8 +1402,10 @@ jobs:
               mkdir -p ~/image/python ~/image/voice-venv ~/image/debs ~/image/uv-bin
               CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq & p_duq=$!
               CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node & p_node=$!
+              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/duq-node & p_node_arm64=$!
+              CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/duq-node & p_node_win=$!
               go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null
-              wait "$p_duq" "$p_node"
+              wait "$p_duq" "$p_node" "$p_node_arm64" "$p_node_win"
               if [ ! -x ~/image/uv-bin/uv ]; then
                 cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
                 docker cp "$cid:/uv" ~/image/uv-bin/uv

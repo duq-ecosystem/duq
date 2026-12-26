@@ -39,7 +39,10 @@ type Node struct {
 	Title string
 	// Revision is the build revision of the node's program.
 	Revision string
-	Log      *slog.Logger
+	// OS and Arch identify the target platform for signed self-upgrades.
+	OS   string
+	Arch string
+	Log  *slog.Logger
 	// TellReady tells the service manager the node runs under that the node is ready.
 	TellReady func(ctx context.Context) error
 	// ReplaceExecutable atomically replaces the running node binary on disk during an upgrade.

@@ -23,6 +23,12 @@ RUN : "${REVISION:?build argument REVISION is required}" \
  && CGO_ENABLED=1 go build -trimpath \
       -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
       -o /out/bin/ ./cmd/duq-node \
+ && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
+      -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
+      -o /out/bin/duq-node-linux-arm64 ./cmd/duq-node \
+ && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+      -ldflags "-H=windowsgui -X github.com/duq-ecosystem/duq/internal/version.Revision=${REVISION}" \
+      -o /out/bin/duq-node-windows-amd64.exe ./cmd/duq-node \
  && mkdir -p /out/duq/engine /out/duq/packages /out/duq/certs /out/duq/voice
 
 FROM ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv

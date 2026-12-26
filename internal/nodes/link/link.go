@@ -53,8 +53,9 @@ type Link struct {
 	voice      voicev1.VoiceServiceClient
 	readBinary func() ([]byte, error)
 	// readSignature reads the signature of that binary.
-	readSignature func() ([]byte, error)
-	revision      string
+	readSignature    func() ([]byte, error)
+	readTargetBinary func(goos, goarch string) ([]byte, []byte, error)
+	revision         string
 
 	streamsMu sync.Mutex
 	streams   map[string][]context.CancelFunc
