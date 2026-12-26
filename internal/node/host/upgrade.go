@@ -2,7 +2,10 @@ package host
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 )
@@ -13,16 +16,15 @@ func removeBestEffort(path string) {
 	}
 }
 
-// ReplaceExecutable atomically replaces the executable file at path, moving any running binary aside to path+".old"
-// first so Windows allows swapping the active .exe before restart.
+// ReplaceExecutable atomically replaces the executable file at path, moving any running binary aside to a unique
+// path+".old.<timestamp>" first so Windows allows swapping the active .exe even when an earlier .old.* is locked.
 func ReplaceExecutable(path string) func([]byte) error {
 	return func(data []byte) error {
 		nextPath := path + ".new"
 		if err := atomicfile.Write(nextPath, data, 0o755); err != nil {
 			return err
 		}
-		oldPath := path + ".old"
-		removeBestEffort(oldPath)
+		oldPath := fmt.Sprintf("%s.old.%d", path, time.Now().UnixNano())
 		movedOld := false
 		if _, err := os.Stat(path); err == nil {
 			if err := os.Rename(path, oldPath); err != nil {
@@ -43,10 +45,18 @@ func ReplaceExecutable(path string) func([]byte) error {
 	}
 }
 
-// CleanOldExecutable removes a leftover .old executable left by a prior Windows self-upgrade.
+// CleanOldExecutable removes leftover .old and .old.* executables left by prior Windows self-upgrades.
 func CleanOldExecutable(path string) {
-	if path != "" {
-		removeBestEffort(path + ".old")
+	if path == "" {
+		return
+	}
+	removeBestEffort(path + ".old")
+	matches, err := filepath.Glob(path + ".old.*")
+	if err != nil {
+		return
+	}
+	for _, m := range matches {
+		removeBestEffort(m)
 	}
 }
 
