@@ -3,11 +3,7 @@
 package host
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -15,15 +11,17 @@ import (
 )
 
 const (
-	winSMCXScreen        = 0
-	winSMCYScreen        = 1
 	winSMCMons           = 80
+	winSPIWorkArea       = 0x0030
 	winWMApp             = 0x8000
 	winWMClose           = 0x0010
 	winWMDestroy         = 0x0002
+	winWMEraseBkgnd      = 0x0014
+	winWMNCCalcSize      = 0x0083
 	winWMLButtonUp       = 0x0202
 	winWMRButtonUp       = 0x0205
 	winWMUserTray        = winWMApp + 1
+	winWMHudCmd          = winWMApp + 2
 	winNIMAdd            = 0x00000000
 	winNIMModify         = 0x00000001
 	winNIMDelete         = 0x00000002
@@ -34,48 +32,136 @@ const (
 	winTPMNonotify       = 0x0080
 	winMFString          = 0x00000000
 	winSWHide            = 0
+	winSWShow            = 5
 	winSWShowNoActivate  = 4
 	winGWLExStyle        = ^uintptr(19) // GWL_EXSTYLE (-20)
+	winWSPopup           = 0x80000000
+	winWSClipSiblings    = 0x04000000
+	winWSClipChildren    = 0x02000000
+	winWSEXTopMost       = 0x00000008
 	winWSEXToolWindow    = 0x00000080
+	winWSEXNoActivate    = 0x08000000
 	winHWNDTopMost       = ^uintptr(0)
-	winSWPNoMove         = 0x0002
+	winSWPNoSize         = 0x0001
 	winSWPNoActivate     = 0x0010
+	winSWPFrameChanged   = 0x0020
+	winIDCArrow          = 32512
 	winIDIApplication    = 32512
+	winDWMBlurEnable     = 0x00000001
+	winDWMBlurRegion     = 0x00000002
+	winDWMWABorderColor  = 34
+	winDWMColorNone      = 0xFFFFFFFE
+	winPNGIconVersion    = 0x00030000
 	winMenuToggleVisible = 1
 	winMenuPushToTalk    = 2
 	winMenuToggleMute    = 3
+	hudCmdExpand         = 1
+	hudCmdCollapse       = 2
+	hudCmdShow           = 3
+	hudCmdHide           = 4
+	hudCmdStatus         = 5
+	hudCmdDragStart      = 6
+	hudCmdDragMove       = 7
 )
 
-var (
-	user32               = syscall.NewLazyDLL("user32.dll")
-	shell32              = syscall.NewLazyDLL("shell32.dll")
-	kernel32             = syscall.NewLazyDLL("kernel32.dll")
-	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
-	procRegisterClassW   = user32.NewProc("RegisterClassW")
-	procCreateWindowExW  = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW   = user32.NewProc("DefWindowProcW")
-	procDestroyWindow    = user32.NewProc("DestroyWindow")
-	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
-	procPostMessageW     = user32.NewProc("PostMessageW")
-	procGetMessageW      = user32.NewProc("GetMessageW")
-	procTranslateMessage = user32.NewProc("TranslateMessage")
-	procDispatchMessageW = user32.NewProc("DispatchMessageW")
-	procLoadIconW        = user32.NewProc("LoadIconW")
-	procCreatePopupMenu  = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW      = user32.NewProc("AppendMenuW")
-	procTrackPopupMenu   = user32.NewProc("TrackPopupMenu")
-	procDestroyMenu      = user32.NewProc("DestroyMenu")
-	procGetCursorPos     = user32.NewProc("GetCursorPos")
-	procSetForegroundWnd = user32.NewProc("SetForegroundWindow")
-	procFindWindowW      = user32.NewProc("FindWindowW")
-	procShowWindow       = user32.NewProc("ShowWindow")
-	procSetWindowPos     = user32.NewProc("SetWindowPos")
-	procGetWindowRect    = user32.NewProc("GetWindowRect")
-	procGetWindowLongW   = user32.NewProc("GetWindowLongPtrW")
-	procSetWindowLongW   = user32.NewProc("SetWindowLongPtrW")
-	procShellNotifyIconW = shell32.NewProc("Shell_NotifyIconW")
-	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
-)
+type win32Procs struct {
+	getSystemMetrics *syscall.LazyProc
+	systemParamsInfo *syscall.LazyProc
+	setDPIAwareness  *syscall.LazyProc
+	getDPIForWindow  *syscall.LazyProc
+	registerClassW   *syscall.LazyProc
+	createWindowExW  *syscall.LazyProc
+	defWindowProcW   *syscall.LazyProc
+	destroyWindow    *syscall.LazyProc
+	postQuitMessage  *syscall.LazyProc
+	postMessageW     *syscall.LazyProc
+	getMessageW      *syscall.LazyProc
+	translateMessage *syscall.LazyProc
+	dispatchMessageW *syscall.LazyProc
+	loadIconW        *syscall.LazyProc
+	loadCursorW      *syscall.LazyProc
+	createIconFromRs *syscall.LazyProc
+	destroyIcon      *syscall.LazyProc
+	createPopupMenu  *syscall.LazyProc
+	appendMenuW      *syscall.LazyProc
+	trackPopupMenu   *syscall.LazyProc
+	destroyMenu      *syscall.LazyProc
+	getCursorPos     *syscall.LazyProc
+	setForegroundWnd *syscall.LazyProc
+	findWindowExW    *syscall.LazyProc
+	showWindow       *syscall.LazyProc
+	setWindowPos     *syscall.LazyProc
+	getWindowRect    *syscall.LazyProc
+	getClientRect    *syscall.LazyProc
+	getWindowLongW   *syscall.LazyProc
+	setWindowLongW   *syscall.LazyProc
+	shellNotifyIconW *syscall.LazyProc
+	getModuleHandleW *syscall.LazyProc
+	setEnvVarW       *syscall.LazyProc
+	coInitializeEx   *syscall.LazyProc
+	coUninitialize   *syscall.LazyProc
+	dwmBlurBehind    *syscall.LazyProc
+	dwmSetAttr       *syscall.LazyProc
+	createRectRgn    *syscall.LazyProc
+	deleteObject     *syscall.LazyProc
+	regOpenKeyExW    *syscall.LazyProc
+	regQueryValueEx  *syscall.LazyProc
+	regCloseKey      *syscall.LazyProc
+}
+
+func loadWin32Procs() *win32Procs {
+	user32 := syscall.NewLazyDLL("user32.dll")
+	shell32 := syscall.NewLazyDLL("shell32.dll")
+	kernel32 := syscall.NewLazyDLL("kernel32.dll")
+	ole32 := syscall.NewLazyDLL("ole32.dll")
+	dwmapi := syscall.NewLazyDLL("dwmapi.dll")
+	gdi32 := syscall.NewLazyDLL("gdi32.dll")
+	advapi32 := syscall.NewLazyDLL("advapi32.dll")
+	return &win32Procs{
+		getSystemMetrics: user32.NewProc("GetSystemMetrics"),
+		systemParamsInfo: user32.NewProc("SystemParametersInfoW"),
+		setDPIAwareness:  user32.NewProc("SetProcessDpiAwarenessContext"),
+		getDPIForWindow:  user32.NewProc("GetDpiForWindow"),
+		registerClassW:   user32.NewProc("RegisterClassW"),
+		createWindowExW:  user32.NewProc("CreateWindowExW"),
+		defWindowProcW:   user32.NewProc("DefWindowProcW"),
+		destroyWindow:    user32.NewProc("DestroyWindow"),
+		postQuitMessage:  user32.NewProc("PostQuitMessage"),
+		postMessageW:     user32.NewProc("PostMessageW"),
+		getMessageW:      user32.NewProc("GetMessageW"),
+		translateMessage: user32.NewProc("TranslateMessage"),
+		dispatchMessageW: user32.NewProc("DispatchMessageW"),
+		loadIconW:        user32.NewProc("LoadIconW"),
+		loadCursorW:      user32.NewProc("LoadCursorW"),
+		createIconFromRs: user32.NewProc("CreateIconFromResourceEx"),
+		destroyIcon:      user32.NewProc("DestroyIcon"),
+		createPopupMenu:  user32.NewProc("CreatePopupMenu"),
+		appendMenuW:      user32.NewProc("AppendMenuW"),
+		trackPopupMenu:   user32.NewProc("TrackPopupMenu"),
+		destroyMenu:      user32.NewProc("DestroyMenu"),
+		getCursorPos:     user32.NewProc("GetCursorPos"),
+		setForegroundWnd: user32.NewProc("SetForegroundWindow"),
+		findWindowExW:    user32.NewProc("FindWindowExW"),
+		showWindow:       user32.NewProc("ShowWindow"),
+		setWindowPos:     user32.NewProc("SetWindowPos"),
+		getWindowRect:    user32.NewProc("GetWindowRect"),
+		getClientRect:    user32.NewProc("GetClientRect"),
+		getWindowLongW:   user32.NewProc("GetWindowLongPtrW"),
+		setWindowLongW:   user32.NewProc("SetWindowLongPtrW"),
+		shellNotifyIconW: shell32.NewProc("Shell_NotifyIconW"),
+		getModuleHandleW: kernel32.NewProc("GetModuleHandleW"),
+		setEnvVarW:       kernel32.NewProc("SetEnvironmentVariableW"),
+		coInitializeEx:   ole32.NewProc("CoInitializeEx"),
+		coUninitialize:   ole32.NewProc("CoUninitialize"),
+		dwmBlurBehind:    dwmapi.NewProc("DwmEnableBlurBehindWindow"),
+		dwmSetAttr:       dwmapi.NewProc("DwmSetWindowAttribute"),
+		createRectRgn:    gdi32.NewProc("CreateRectRgn"),
+		deleteObject:     gdi32.NewProc("DeleteObject"),
+		regOpenKeyExW:    advapi32.NewProc("RegOpenKeyExW"),
+		regQueryValueEx:  advapi32.NewProc("RegQueryValueExW"),
+		regCloseKey:      advapi32.NewProc("RegCloseKey"),
+	}
+}
 
 type winWNDCLASSW struct {
 	style         uint32
@@ -121,35 +207,56 @@ type winRECT struct {
 	bottom int32
 }
 
-type winDesktop struct {
-	mu       sync.Mutex
-	onAction func(string)
-	hwnd     uintptr
-	cmd      *exec.Cmd
-	dragSX   int
-	dragSY   int
-	dragWX   int
-	dragWY   int
-	closed   bool
-	done     chan struct{}
+type winDWMBlurBehind struct {
+	dwFlags                uint32
+	fEnable                int32
+	hRgnBlur               uintptr
+	fTransitionOnMaximized int32
 }
 
-// OpenWindowsDesktop opens the native Win32 system tray and topmost WebView Duck HUD on Windows.
+type winDesktop struct {
+	mu         sync.Mutex
+	w32        *win32Procs
+	onAction   func(string)
+	hwnd       uintptr
+	wv2        *wv2Host
+	iconActive uintptr
+	iconMuted  uintptr
+	phase      string
+	muted      bool
+	dragSX     int
+	dragSY     int
+	dragWX     int
+	dragWY     int
+	closed     bool
+	done       chan struct{}
+}
+
+func winCall(proc *syscall.LazyProc, args ...uintptr) uintptr {
+	r, _, errno := proc.Call(args...)
+	if errno != nil {
+		return r
+	}
+	return r
+}
+
+// OpenWindowsDesktop opens the native Win32 system tray and frameless translucent WebView2 Duck HUD on Windows.
 // Returns nil cleanly in headless / non-interactive sessions or when disabled via DUQ_NODE_HUD=off.
 func OpenWindowsDesktop(env func(string) (string, bool), hudURL string, onAction func(string)) HudDesktop {
 	if !winDesktopAllowed(env) {
 		return nil
 	}
-	d := &winDesktop{
-		onAction: onAction,
-		done:     make(chan struct{}),
+	w32 := loadWin32Procs()
+	if winCall(w32.getSystemMetrics, winSMCMons) == 0 {
+		return nil
 	}
+	closeLegacyEdgeHud(w32)
+	d := &winDesktop{w32: w32, onAction: onAction, done: make(chan struct{})}
 	ready := make(chan bool, 1)
-	go d.runLoop(ready)
+	go d.runLoop(env, hudURL, ready)
 	if !<-ready {
 		return nil
 	}
-	d.launchOverlay(env, hudURL)
 	return d
 }
 
@@ -160,69 +267,228 @@ func winDesktopAllowed(env func(string) (string, bool)) bool {
 	if v, _ := env("DUQ_NODE_HUD"); strings.EqualFold(strings.TrimSpace(v), "off") {
 		return false
 	}
-	mons, _, _ := procGetSystemMetrics.Call(winSMCMons)
-	return mons > 0
+	return true
 }
 
-func (d *winDesktop) runLoop(ready chan<- bool) {
+func closeLegacyEdgeHud(w32 *win32Procs) {
+	cls, err := syscall.UTF16PtrFromString("Chrome_WidgetWin_1")
+	if err != nil {
+		return
+	}
+	title, err := syscall.UTF16PtrFromString("Duq HUD")
+	if err != nil {
+		return
+	}
+	if old := winCall(w32.findWindowExW, 0, 0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title))); old != 0 { //nolint:gosec // Win32 API string pointers.
+		winCall(w32.postMessageW, old, winWMClose, 0, 0)
+	}
+}
+
+func (d *winDesktop) runLoop(env func(string) (string, bool), hudURL string, ready chan<- bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(d.done)
 
-	hInst, _, _ := procGetModuleHandleW.Call(0)
-	clsName, err := syscall.UTF16PtrFromString("DuqHudTrayClass")
-	if err != nil {
-		ready <- false
-		return
-	}
-	wc := winWNDCLASSW{
-		lpfnWndProc:   syscall.NewCallback(d.wndProc),
-		hInstance:     hInst,
-		lpszClassName: clsName,
-	}
-	if atom, _, _ := procRegisterClassW.Call(uintptr(unsafe.Pointer(&wc))); atom == 0 {
-		ready <- false
-		return
-	}
-	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(clsName)), uintptr(unsafe.Pointer(clsName)), 0, 0, 0, 0, 0, 0, 0, hInst, 0)
+	initWindowsUIThread(d.w32)
+	defer winCall(d.w32.coUninitialize)
+
+	hwnd := d.createOverlayWindow()
 	if hwnd == 0 {
 		ready <- false
 		return
 	}
 	d.mu.Lock()
 	d.hwnd = hwnd
+	d.iconActive = createTrayIconFromPNG(d.w32, trayDuckPNG(false))
+	d.iconMuted = createTrayIconFromPNG(d.w32, trayDuckPNG(true))
 	d.mu.Unlock()
 
-	d.notifyIcon(winNIMAdd, "Duq — Ready")
+	d.notifyIcon(winNIMAdd, "Duq — Ready", false)
 	ready <- true
 
+	winCall(d.w32.showWindow, hwnd, winSWShowNoActivate)
+	d.wv2 = startWebView2(hwnd, d.w32, env, hudURL)
+
 	var msg winMSG
-	for {
-		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-		if int32(ret) <= 0 {
-			break
-		}
-		procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
-		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+	for int32(winCall(d.w32.getMessageW, uintptr(unsafe.Pointer(&msg)), 0, 0, 0)&0xFFFFFFFF) > 0 { //nolint:gosec // Win32 message struct pointer.
+		winCall(d.w32.translateMessage, uintptr(unsafe.Pointer(&msg))) //nolint:gosec // Win32 message struct pointer.
+		winCall(d.w32.dispatchMessageW, uintptr(unsafe.Pointer(&msg))) //nolint:gosec // Win32 message struct pointer.
 	}
-	d.notifyIcon(winNIMDelete, "")
+	d.cleanupResources()
+}
+
+func initWindowsUIThread(w32 *win32Procs) {
+	if w32.setDPIAwareness.Find() == nil {
+		winCall(w32.setDPIAwareness, ^uintptr(3)) // PER_MONITOR_AWARE_V2
+	}
+	winCall(w32.coInitializeEx, 0, 2) // COINIT_APARTMENTTHREADED
+	if k, err := syscall.UTF16PtrFromString("WEBVIEW2_DEFAULT_BACKGROUND_COLOR"); err == nil {
+		if v, err := syscall.UTF16PtrFromString("00000000"); err == nil {
+			winCall(w32.setEnvVarW, uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(v))) //nolint:gosec // Win32 API string pointers.
+		}
+	}
+}
+
+func (d *winDesktop) createOverlayWindow() uintptr {
+	hInst := winCall(d.w32.getModuleHandleW, 0)
+	clsName, err := syscall.UTF16PtrFromString("DuqHudOverlayClass")
+	if err != nil {
+		return 0
+	}
+	title, err := syscall.UTF16PtrFromString("Duq HUD")
+	if err != nil {
+		return 0
+	}
+	wc := winWNDCLASSW{
+		lpfnWndProc:   syscall.NewCallback(d.wndProc),
+		hInstance:     hInst,
+		hCursor:       winCall(d.w32.loadCursorW, 0, winIDCArrow),
+		lpszClassName: clsName,
+	}
+	winCall(d.w32.registerClassW, uintptr(unsafe.Pointer(&wc))) //nolint:gosec // Win32 struct pointer.
+	work := workAreaRect(d.w32)
+	x, y, w, h := hudOverlayBounds(int(work.left), int(work.top), int(work.right), int(work.bottom), 96, false)
+	exStyle := uintptr(winWSEXTopMost | winWSEXToolWindow | winWSEXNoActivate)
+	style := uintptr(winWSPopup | winWSClipSiblings | winWSClipChildren)
+	hwnd := winCall(d.w32.createWindowExW, exStyle, uintptr(unsafe.Pointer(clsName)), uintptr(unsafe.Pointer(title)), style, //nolint:gosec // Win32 API string pointers.
+		uintptr(max(0, x)), uintptr(max(0, y)), uintptr(max(1, w)), uintptr(max(1, h)), 0, 0, hInst, 0)
+	if hwnd == 0 {
+		return 0
+	}
+	enableOverlayTransparency(d.w32, hwnd)
+	if dpi := windowDPI(d.w32, hwnd); dpi != 96 {
+		dx, dy, dw, dh := hudOverlayBounds(int(work.left), int(work.top), int(work.right), int(work.bottom), dpi, false)
+		winCall(d.w32.setWindowPos, hwnd, winHWNDTopMost, uintptr(max(0, dx)), uintptr(max(0, dy)), uintptr(max(1, dw)), uintptr(max(1, dh)), winSWPNoActivate)
+	}
+	return hwnd
+}
+
+func enableOverlayTransparency(w32 *win32Procs, hwnd uintptr) {
+	rgn := winCall(w32.createRectRgn, 0, 0, ^uintptr(0), ^uintptr(0))
+	if rgn != 0 {
+		bb := winDWMBlurBehind{dwFlags: winDWMBlurEnable | winDWMBlurRegion, fEnable: 1, hRgnBlur: rgn}
+		winCall(w32.dwmBlurBehind, hwnd, uintptr(unsafe.Pointer(&bb))) //nolint:gosec // Win32 struct pointer.
+		winCall(w32.deleteObject, rgn)
+	}
+	if w32.dwmSetAttr.Find() == nil {
+		none := uint32(winDWMColorNone)
+		winCall(w32.dwmSetAttr, hwnd, winDWMWABorderColor, uintptr(unsafe.Pointer(&none)), unsafe.Sizeof(none)) //nolint:gosec // Win32 API pointer.
+	}
+}
+
+func (d *winDesktop) cleanupResources() {
+	d.notifyIcon(winNIMDelete, "", false)
+	if d.wv2 != nil {
+		d.wv2.close()
+		d.wv2 = nil
+	}
+	d.mu.Lock()
+	aIcon, mIcon := d.iconActive, d.iconMuted
+	d.iconActive, d.iconMuted = 0, 0
+	d.mu.Unlock()
+	if aIcon != 0 {
+		winCall(d.w32.destroyIcon, aIcon)
+	}
+	if mIcon != 0 {
+		winCall(d.w32.destroyIcon, mIcon)
+	}
+}
+
+func createTrayIconFromPNG(w32 *win32Procs, pngBytes []byte) uintptr {
+	if len(pngBytes) == 0 {
+		return winCall(w32.loadIconW, 0, winIDIApplication)
+	}
+	h := winCall(w32.createIconFromRs, uintptr(unsafe.Pointer(&pngBytes[0])), uintptr(len(pngBytes)), 1, winPNGIconVersion, 32, 32, 0) //nolint:gosec // Win32 buffer pointer.
+	if h == 0 {
+		return winCall(w32.loadIconW, 0, winIDIApplication)
+	}
+	return h
 }
 
 func (d *winDesktop) wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	switch msg {
+	case winWMEraseBkgnd:
+		return 1
+	case winWMNCCalcSize:
+		if wParam != 0 {
+			return 0
+		}
 	case winWMUserTray:
-		d.handleTrayEvent(hwnd, uint32(lParam))
+		d.handleTrayEvent(hwnd, uint32(lParam&0xFFFFFFFF)) //nolint:gosec // Win32 tray event ID fits uint32.
+		return 0
+	case winWMHudCmd:
+		d.handleHudCmd(hwnd, wParam)
 		return 0
 	case winWMClose:
-		procDestroyWindow.Call(hwnd)
+		winCall(d.w32.destroyWindow, hwnd)
 		return 0
 	case winWMDestroy:
-		procPostQuitMessage.Call(0)
+		winCall(d.w32.postQuitMessage, 0)
 		return 0
-	default:
-		ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
-		return ret
 	}
+	return winCall(d.w32.defWindowProcW, hwnd, uintptr(msg), wParam, lParam)
+}
+
+func (d *winDesktop) handleHudCmd(hwnd uintptr, cmd uintptr) {
+	switch cmd {
+	case hudCmdExpand:
+		d.resizeHud(hwnd, true)
+	case hudCmdCollapse:
+		d.resizeHud(hwnd, false)
+	case hudCmdShow:
+		winCall(d.w32.showWindow, hwnd, winSWShowNoActivate)
+		d.wv2.setVisible(true)
+	case hudCmdHide:
+		d.wv2.setVisible(false)
+		winCall(d.w32.showWindow, hwnd, winSWHide)
+	case hudCmdStatus:
+		d.mu.Lock()
+		phase, muted := d.phase, d.muted
+		d.mu.Unlock()
+		d.notifyIcon(winNIMModify, statusTooltip(phase, muted), muted)
+	case hudCmdDragStart, hudCmdDragMove:
+		d.handleDrag(hwnd, cmd == hudCmdDragStart)
+	}
+}
+
+func (d *winDesktop) resizeHud(hwnd uintptr, expanded bool) {
+	ex := winCall(d.w32.getWindowLongW, hwnd, winGWLExStyle)
+	if expanded {
+		winCall(d.w32.setWindowLongW, hwnd, winGWLExStyle, ex&^uintptr(winWSEXNoActivate))
+	} else {
+		winCall(d.w32.setWindowLongW, hwnd, winGWLExStyle, ex|winWSEXNoActivate)
+	}
+	var rc winRECT
+	winCall(d.w32.getWindowRect, hwnd, uintptr(unsafe.Pointer(&rc))) //nolint:gosec // Win32 struct pointer.
+	work := workAreaRect(d.w32)
+	x, y, w, h := hudAnchorResize(int(rc.left), int(rc.bottom), int(work.left), int(work.top), int(work.right), int(work.bottom), windowDPI(d.w32, hwnd), expanded)
+	flags := uintptr(winSWPFrameChanged)
+	if !expanded {
+		flags |= winSWPNoActivate
+	}
+	winCall(d.w32.setWindowPos, hwnd, winHWNDTopMost, uintptr(max(0, x)), uintptr(max(0, y)), uintptr(max(1, w)), uintptr(max(1, h)), flags)
+	d.wv2.syncBounds(w, h)
+	if expanded {
+		winCall(d.w32.showWindow, hwnd, winSWShow)
+		winCall(d.w32.setForegroundWnd, hwnd)
+		d.wv2.focus()
+	}
+}
+
+func (d *winDesktop) handleDrag(hwnd uintptr, start bool) {
+	var pt winPOINT
+	winCall(d.w32.getCursorPos, uintptr(unsafe.Pointer(&pt))) //nolint:gosec // Win32 struct pointer.
+	if start {
+		var rc winRECT
+		winCall(d.w32.getWindowRect, hwnd, uintptr(unsafe.Pointer(&rc))) //nolint:gosec // Win32 struct pointer.
+		d.dragSX, d.dragSY = int(pt.x), int(pt.y)
+		d.dragWX, d.dragWY = int(rc.left), int(rc.top)
+		return
+	}
+	nx := max(0, d.dragWX+(int(pt.x)-d.dragSX))
+	ny := max(0, d.dragWY+(int(pt.y)-d.dragSY))
+	winCall(d.w32.setWindowPos, hwnd, winHWNDTopMost, uintptr(nx), uintptr(ny), 0, 0, winSWPNoSize|winSWPNoActivate)
+	d.wv2.notifyMoved()
 }
 
 func (d *winDesktop) handleTrayEvent(hwnd uintptr, ev uint32) {
@@ -233,21 +499,19 @@ func (d *winDesktop) handleTrayEvent(hwnd uintptr, ev uint32) {
 	if ev != winWMRButtonUp {
 		return
 	}
-	menu, _, _ := procCreatePopupMenu.Call()
+	menu := winCall(d.w32.createPopupMenu)
 	if menu == 0 {
 		return
 	}
-	defer procDestroyMenu.Call(menu)
-
-	appendWinMenuItem(menu, winMenuToggleVisible, "Show / Hide Duq")
-	appendWinMenuItem(menu, winMenuPushToTalk, "Push to Talk")
-	appendWinMenuItem(menu, winMenuToggleMute, "Mute / Unmute Mic")
+	defer winCall(d.w32.destroyMenu, menu)
+	appendWinMenuItem(d.w32, menu, winMenuToggleVisible, "Show / Hide Duq")
+	appendWinMenuItem(d.w32, menu, winMenuPushToTalk, "Push to Talk")
+	appendWinMenuItem(d.w32, menu, winMenuToggleMute, "Mute / Unmute Mic")
 
 	var pt winPOINT
-	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-	procSetForegroundWnd.Call(hwnd)
-	cmd, _, _ := procTrackPopupMenu.Call(menu, winTPMReturnCmd|winTPMNonotify, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
-	switch cmd {
+	winCall(d.w32.getCursorPos, uintptr(unsafe.Pointer(&pt))) //nolint:gosec // Win32 struct pointer.
+	winCall(d.w32.setForegroundWnd, hwnd)
+	switch winCall(d.w32.trackPopupMenu, menu, winTPMReturnCmd|winTPMNonotify, uintptr(max(0, int(pt.x))), uintptr(max(0, int(pt.y))), 0, hwnd, 0) {
 	case winMenuToggleVisible:
 		d.dispatchAction("toggle_visible")
 	case winMenuPushToTalk:
@@ -257,12 +521,10 @@ func (d *winDesktop) handleTrayEvent(hwnd uintptr, ev uint32) {
 	}
 }
 
-func appendWinMenuItem(menu, id uintptr, label string) {
-	ptr, err := syscall.UTF16PtrFromString(label)
-	if err != nil {
-		return
+func appendWinMenuItem(w32 *win32Procs, menu, id uintptr, label string) {
+	if ptr, err := syscall.UTF16PtrFromString(label); err == nil {
+		winCall(w32.appendMenuW, menu, winMFString, id, uintptr(unsafe.Pointer(ptr))) //nolint:gosec // Win32 API pointer.
 	}
-	procAppendMenuW.Call(menu, winMFString, id, uintptr(unsafe.Pointer(ptr)))
 }
 
 func (d *winDesktop) dispatchAction(action string) {
@@ -271,186 +533,68 @@ func (d *winDesktop) dispatchAction(action string) {
 	}
 }
 
-func (d *winDesktop) notifyIcon(action uint32, tip string) {
+func (d *winDesktop) notifyIcon(action uint32, tip string, muted bool) {
 	d.mu.Lock()
-	hwnd := d.hwnd
+	hwnd, icon := d.hwnd, d.iconActive
+	if muted && d.iconMuted != 0 {
+		icon = d.iconMuted
+	}
 	d.mu.Unlock()
 	if hwnd == 0 {
 		return
 	}
-	icon, _, _ := procLoadIconW.Call(0, winIDIApplication)
-	var nid winNOTIFYICONDATAW
-	nid.cbSize = uint32(unsafe.Sizeof(nid))
-	nid.hwnd = hwnd
-	nid.uID = 1
-	nid.uFlags = winNIFMessage | winNIFIcon | winNIFTip
-	nid.uCallbackMessage = winWMUserTray
-	nid.hIcon = icon
+	if icon == 0 {
+		icon = winCall(d.w32.loadIconW, 0, winIDIApplication)
+	}
+	nid := winNOTIFYICONDATAW{
+		cbSize: uint32(unsafe.Sizeof(winNOTIFYICONDATAW{})),
+		hwnd:   hwnd, uID: 1, uFlags: winNIFMessage | winNIFIcon | winNIFTip,
+		uCallbackMessage: winWMUserTray, hIcon: icon,
+	}
 	if tipUTF16, err := syscall.UTF16FromString(tip); err == nil {
 		copy(nid.szTip[:len(nid.szTip)-1], tipUTF16)
 	}
-	procShellNotifyIconW.Call(uintptr(action), uintptr(unsafe.Pointer(&nid)))
+	winCall(d.w32.shellNotifyIconW, uintptr(action), uintptr(unsafe.Pointer(&nid))) //nolint:gosec // Win32 struct pointer.
 }
 
-func (d *winDesktop) launchOverlay(env func(string) (string, bool), hudURL string) {
-	bin := findEdgeBinary(env)
-	if bin == "" {
-		return
-	}
-	w, _, _ := procGetSystemMetrics.Call(winSMCXScreen)
-	h, _, _ := procGetSystemMetrics.Call(winSMCYScreen)
-	profileDir := edgeProfileDir(env)
-	args := edgeArgs(hudURL, profileDir, int(w), int(h))
-	cmd := exec.Command(bin, args...) //nolint:gosec // Resolved local Edge binary with loopback HUD URL.
-	if err := cmd.Start(); err != nil {
-		return
-	}
+func (d *winDesktop) postHudCmd(cmd uintptr) {
 	d.mu.Lock()
-	d.cmd = cmd
+	hwnd, closed := d.hwnd, d.closed
 	d.mu.Unlock()
-}
-
-func findEdgeBinary(env func(string) (string, bool)) string {
-	for _, key := range []string{"ProgramFiles(x86)", "ProgramFiles", "LocalAppData"} {
-		base, _ := env(key)
-		if strings.TrimSpace(base) == "" {
-			continue
-		}
-		cand := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
-		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
-			return cand
-		}
+	if !closed && hwnd != 0 {
+		winCall(d.w32.postMessageW, hwnd, winWMHudCmd, cmd, 0)
 	}
-	if p, err := exec.LookPath("msedge.exe"); err == nil {
-		return p
-	}
-	return ""
-}
-
-func edgeProfileDir(env func(string) (string, bool)) string {
-	if env != nil {
-		if base, _ := env("LocalAppData"); strings.TrimSpace(base) != "" {
-			dir := filepath.Join(base, "duq-node", "hud")
-			if err := os.MkdirAll(dir, 0o700); err == nil {
-				return dir
-			}
-		}
-	}
-	dir, err := os.MkdirTemp("", "duq-node-hud-*")
-	if err != nil {
-		return ""
-	}
-	return dir
-}
-
-func edgeArgs(hudURL, profileDir string, screenW, screenH int) []string {
-	x := 24
-	y := 24
-	if screenW > 404 {
-		x = screenW - 404
-	}
-	if screenH > 106 {
-		y = screenH - 106
-	}
-	args := []string{
-		"--app=" + hudURL,
-		"--window-size=380,58",
-		"--window-position=" + strconv.Itoa(x) + "," + strconv.Itoa(y),
-		"--no-first-run",
-	}
-	if profileDir != "" {
-		args = append(args, "--user-data-dir="+profileDir)
-	}
-	return args
-}
-
-func findHudWindow() uintptr {
-	title, err := syscall.UTF16PtrFromString("Duq HUD")
-	if err != nil {
-		return 0
-	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
-	if hwnd != 0 {
-		ex, _, _ := procGetWindowLongW.Call(hwnd, uintptr(winGWLExStyle))
-		procSetWindowLongW.Call(hwnd, uintptr(winGWLExStyle), ex|winWSEXToolWindow)
-	}
-	return hwnd
 }
 
 func (d *winDesktop) SetExpanded(expanded bool) {
-	hwnd := findHudWindow()
-	if hwnd == 0 {
-		return
-	}
-	h := uintptr(58)
 	if expanded {
-		h = 460
-	}
-	sw, _, _ := procGetSystemMetrics.Call(winSMCXScreen)
-	sh, _, _ := procGetSystemMetrics.Call(winSMCYScreen)
-	if int(sw) > 410 && int(sh) > int(h)+64 {
-		x := uintptr(int(sw) - 404)
-		y := uintptr(int(sh) - int(h) - 48)
-		procSetWindowPos.Call(hwnd, winHWNDTopMost, x, y, 380, h, winSWPNoActivate)
+		d.postHudCmd(hudCmdExpand)
 		return
 	}
-	procSetWindowPos.Call(hwnd, winHWNDTopMost, 0, 0, 380, h, winSWPNoMove|winSWPNoActivate)
+	d.postHudCmd(hudCmdCollapse)
 }
 
 func (d *winDesktop) SetVisible(visible bool) {
-	hwnd := findHudWindow()
-	if hwnd == 0 {
-		return
-	}
 	if visible {
-		procShowWindow.Call(hwnd, winSWShowNoActivate)
-		procSetWindowPos.Call(hwnd, winHWNDTopMost, 0, 0, 0, 0, winSWPNoMove|winSWPNoActivate|0x0001)
+		d.postHudCmd(hudCmdShow)
 		return
 	}
-	procShowWindow.Call(hwnd, winSWHide)
+	d.postHudCmd(hudCmdHide)
 }
 
 func (d *winDesktop) SetStatus(phase string, muted bool) {
-	d.notifyIcon(winNIMModify, statusTooltip(phase, muted))
-}
-
-func (d *winDesktop) Drag(start bool, screenX, screenY int) {
-	hwnd := findHudWindow()
-	if hwnd == 0 {
-		return
-	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if start {
-		var rc winRECT
-		procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
-		d.dragSX = screenX
-		d.dragSY = screenY
-		d.dragWX = int(rc.left)
-		d.dragWY = int(rc.top)
-		return
-	}
-	nx := max(0, d.dragWX+(screenX-d.dragSX))
-	ny := max(0, d.dragWY+(screenY-d.dragSY))
-	procSetWindowPos.Call(hwnd, winHWNDTopMost, uintptr(nx), uintptr(ny), 0, 0, 0x0001|winSWPNoActivate)
+	d.phase, d.muted = phase, muted
+	d.mu.Unlock()
+	d.postHudCmd(hudCmdStatus)
 }
 
-func statusTooltip(phase string, muted bool) string {
-	if muted {
-		return "Duq — Muted"
+func (d *winDesktop) Drag(start bool, _, _ int) {
+	if start {
+		d.postHudCmd(hudCmdDragStart)
+		return
 	}
-	switch strings.ToLower(strings.TrimSpace(phase)) {
-	case "", "idle":
-		return "Duq — Ready"
-	case "listening":
-		return "Duq — Listening"
-	case "thinking":
-		return "Duq — Thinking"
-	case "speaking":
-		return "Duq — Speaking"
-	default:
-		return "Duq — " + phase
-	}
+	d.postHudCmd(hudCmdDragMove)
 }
 
 func (d *winDesktop) Close() error {
@@ -461,17 +605,30 @@ func (d *winDesktop) Close() error {
 	}
 	d.closed = true
 	hwnd := d.hwnd
-	cmd := d.cmd
 	d.mu.Unlock()
-
 	if hwnd != 0 {
-		procPostMessageW.Call(hwnd, winWMClose, 0, 0)
+		winCall(d.w32.postMessageW, hwnd, winWMClose, 0, 0)
 		<-d.done
 	}
-	if cmd != nil && cmd.Process != nil {
-		if err := cmd.Process.Kill(); err != nil && !strings.Contains(err.Error(), "process already finished") {
-			return err
+	return nil
+}
+
+func workAreaRect(w32 *win32Procs) winRECT {
+	var rc winRECT
+	if winCall(w32.systemParamsInfo, winSPIWorkArea, 0, uintptr(unsafe.Pointer(&rc)), 0) != 0 { //nolint:gosec // Win32 struct pointer.
+		return rc
+	}
+	return winRECT{
+		right:  int32(winCall(w32.getSystemMetrics, 0) & 0xFFFFFFFF), //nolint:gosec // Screen pixel width.
+		bottom: int32(winCall(w32.getSystemMetrics, 1) & 0xFFFFFFFF), //nolint:gosec // Screen pixel height.
+	}
+}
+
+func windowDPI(w32 *win32Procs, hwnd uintptr) int {
+	if hwnd != 0 && w32.getDPIForWindow.Find() == nil {
+		if dpi := int(winCall(w32.getDPIForWindow, hwnd)); dpi > 0 {
+			return dpi
 		}
 	}
-	return nil
+	return hudBaseDPI
 }
