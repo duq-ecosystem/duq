@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"syscall"
 
 	"code.dny.dev/ssrf"
@@ -67,6 +68,8 @@ type outside struct {
 	nodeBinary func() ([]byte, error)
 	// nodeSignature reads the signature of nodeBinary, which lies beside it in a published image.
 	nodeSignature func() ([]byte, error)
+	// nodeTargetBinary reads the duq-node executable and signature for a target OS and architecture.
+	nodeTargetBinary func(goos, goarch string) ([]byte, []byte, error)
 	// voiceAssets writes the tar.gz archive of wake-word models and onnxruntime libraries to w.
 	voiceAssets func(io.Writer) error
 	// installNestUnit writes and enables/restarts duq-nest.service.
@@ -121,6 +124,21 @@ func realOutside() outside {
 		},
 		nodeSignature: func() ([]byte, error) {
 			return os.ReadFile(nodePath + release.SignatureSuffix)
+		},
+		nodeTargetBinary: func(goos, goarch string) ([]byte, []byte, error) {
+			binPath, ok := nodeBinaryPath(runtime.GOOS, runtime.GOARCH, goos, goarch)
+			if !ok {
+				return nil, nil, os.ErrNotExist
+			}
+			data, err := os.ReadFile(binPath) //nolint:gosec // path comes from fixed platform map.
+			if err != nil {
+				return nil, nil, err
+			}
+			sig, err := os.ReadFile(binPath + release.SignatureSuffix) //nolint:gosec // path comes from fixed platform map.
+			if err != nil {
+				return nil, nil, err
+			}
+			return data, sig, nil
 		},
 		voiceAssets: writeVoiceAssetsTarGz,
 		installNestUnit: func(ctx context.Context, envFile, executable string, stderr io.Writer) error {

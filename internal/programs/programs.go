@@ -32,16 +32,18 @@ const (
 // it, --accepted of a command that asks the system outside Duq whether it accepts what is kept, --name of the node
 // whose key duq node keeps, and --env-file of duq-node install.
 const (
-	StatusFlag   = "status"
-	AcceptedFlag = "accepted"
-	NameFlag     = "name"
-	TitleFlag    = "title"
-	TLSPinFlag   = "tls-pin"
-	EnvFileFlag  = "env-file"
-	UserFlag     = "user"
-	InviteFlag   = "invite"
-	RemoveFlag   = "remove"
-	KeyFlag      = "key"
+	StatusFlag    = "status"
+	AcceptedFlag  = "accepted"
+	NameFlag      = "name"
+	TitleFlag     = "title"
+	TLSPinFlag    = "tls-pin"
+	EnvFileFlag   = "env-file"
+	UserFlag      = "user"
+	InviteFlag    = "invite"
+	RemoveFlag    = "remove"
+	KeyFlag       = "key"
+	WindowsFlag   = "windows"
+	SuperviseFlag = "supervise"
 )
 
 // The exit statuses of a command: StatusNo of a --status that answers no, and StatusInterrupted of a command that

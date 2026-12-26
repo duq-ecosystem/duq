@@ -68,6 +68,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [command, setCommand] = useState('');
+  const [windowsCommand, setWindowsCommand] = useState('');
   const [nodeName, setNodeName] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -77,6 +78,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
       .createNodeInvite({ name: name.trim(), title: title.trim(), description: description.trim() })
       .then((res) => {
         setCommand(res.installCommand);
+        setWindowsCommand(res.windowsInstallCommand);
         setNodeName(res.name);
       })
       .catch(showError)
@@ -131,23 +133,43 @@ export function AddNodeScreen({ client }: { client: Client }) {
         </div>
       </div>
 
-      {command && (
+      {(command || windowsCommand) && (
         <div class="section">
-          <div class="row">
-            <div class="row-main">
-              <div class="title">Run on device ({nodeName})</div>
-              <div class="subtitle mono">{command}</div>
+          {command && (
+            <div class="row">
+              <div class="row-main">
+                <div class="title">Run on Linux ({nodeName})</div>
+                <div class="subtitle mono">{command}</div>
+              </div>
+              <button
+                type="button"
+                class="btn-ghost"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(command);
+                }}
+              >
+                Copy
+              </button>
             </div>
-            <button
-              type="button"
-              class="btn-ghost"
-              onClick={() => {
-                void navigator.clipboard?.writeText(command);
-              }}
-            >
-              Copy
-            </button>
-          </div>
+          )}
+          {windowsCommand && (
+            <div class="row">
+              <div class="row-main">
+                <div class="title">Run on Windows PowerShell ({nodeName})</div>
+                <div class="subtitle mono">{windowsCommand}</div>
+              </div>
+              <button
+                type="button"
+                class="btn-ghost"
+                aria-label="Copy Windows command"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(windowsCommand);
+                }}
+              >
+                Copy
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

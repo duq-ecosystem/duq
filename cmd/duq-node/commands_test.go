@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+
+	"github.com/duq-ecosystem/duq/internal/node/host"
 )
 
 func TestUninstallFlagsAndUserUnit(t *testing.T) {
@@ -75,5 +78,54 @@ func TestUpgradeFlagsAndEnvFile(t *testing.T) {
 	code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "upgrade", "--env-file", envFile)
 	if code != 1 || !strings.Contains(stderr, "dial stopped in unit test") {
 		t.Fatalf("upgrade = (%d, %q), want dial error", code, stderr)
+	}
+}
+
+func TestEnvFileFlagsSuperviseAndRealHudKey(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "duq-node")
+	if err := os.WriteFile(exe, []byte("bin"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envFile := filepath.Join(dir, "pc.env")
+	rawKey := strings.Repeat("ab", 32)
+	content := "\ufeffDUQ_NODE_NAME=pc\nDUQ_NODE_CORE_ADDR=127.0.0.1:9090\nDUQ_NODE_KEY=" + rawKey + "\nDUQ_CLIENT_ORIGIN=https://duq.example\n"
+	if err := os.WriteFile(envFile, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var supervisedExe, supervisedEnv string
+	open := outside{
+		executable: func() (string, error) { return exe, nil },
+		supervise: func(_ context.Context, e, f string) error {
+			supervisedExe, supervisedEnv = e, f
+			return nil
+		},
+	}
+	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--supervise"); code != 1 || !strings.Contains(stderr, "--env-file is required") {
+		t.Fatalf("--supervise without env-file = (%d, %q)", code, stderr)
+	}
+	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--supervise", "--env-file", envFile); code != 0 || supervisedExe != exe || supervisedEnv != envFile {
+		t.Fatalf("--supervise = (%d, %q, %q, %q)", code, stderr, supervisedExe, supervisedEnv)
+	}
+
+	var gotHudKey string
+	openNode := outside{
+		executable: func() (string, error) { return exe, nil },
+		startHud: func(_ context.Context, cfg host.HudConfig) (*host.HudServer, string, error) {
+			gotHudKey = cfg.NodeKey
+			return nil, "", errors.New("stop hud")
+		},
+		dial: func(string, string) (*grpc.ClientConn, error) {
+			return nil, errors.New("dial stopped")
+		},
+	}
+	code, stderr := runNodeWith(t, openNode, "rev-1", map[string]string{}, "--env-file", envFile)
+	if code != 1 || !strings.Contains(stderr, "dial stopped") {
+		t.Fatalf("--env-file run = (%d, %q)", code, stderr)
+	}
+	if gotHudKey != rawKey {
+		t.Fatalf("HudConfig.NodeKey = %q, want real key %q", gotHudKey, rawKey)
 	}
 }

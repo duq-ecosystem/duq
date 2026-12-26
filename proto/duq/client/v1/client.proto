@@ -176,6 +176,7 @@ message CreateNodeInviteResponse {
   string expires_at = 4;
   string id = 5;
   string description = 6;
+  string windows_install_command = 7;
 }
 
 message RenameNodeRequest {

@@ -15,7 +15,9 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
@@ -190,5 +192,75 @@ func TestDownloadAndVerifyErrors(t *testing.T) {
 	up.hash = ""
 	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "incomplete") {
 		t.Fatalf("expected incomplete download error, got %v", err)
+	}
+}
+
+// Pipeline: Core serves target node binary and signature for Windows and Linux
+func TestPipelineCoreServesTargetNodeBinaryAndSignatureForWindowsAndLinux(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	releaseKey, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	winBin := []byte("MZ-windows-amd64")
+	linuxBin := []byte("ELF-linux-amd64")
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithNodeTargetBinary(func(goos, goarch string) ([]byte, []byte, error) {
+		switch goos + "/" + goarch {
+		case "windows/amd64":
+			return winBin, ed25519.Sign(signer, release.Statement(release.Node, "rev-win", winBin)), nil
+		case "/":
+			return linuxBin, ed25519.Sign(signer, release.Statement(release.Node, "rev-win", linuxBin)), nil
+		default:
+			return nil, nil, link.ErrTargetNotFound
+		}
+	}, "rev-win"))
+
+	srv := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	srv.RegisterService(desc, impl)
+	nodev1.RegisterNodeUpdateServiceServer(srv, l)
+	lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := srv.Serve(lis); err != nil {
+			t.Log(err)
+		}
+	}()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///buf",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotWin, ver, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "windows", "amd64")
+	if err != nil || !bytes.Equal(gotWin, winBin) || ver != "rev-win" {
+		t.Fatalf("DownloadAndVerifyTarget(windows/amd64) = (%q, %q, %v)", gotWin, ver, err)
+	}
+	gotDef, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey)
+	if err != nil || !bytes.Equal(gotDef, linuxBin) {
+		t.Fatalf("DownloadAndVerify(default) = (%q, %v)", gotDef, err)
+	}
+	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "plan9", "amd64"); status.Code(err) != codes.NotFound {
+		t.Fatalf("DownloadAndVerifyTarget(plan9) code = %v, want NotFound (%v)", status.Code(err), err)
 	}
 }

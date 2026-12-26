@@ -105,7 +105,75 @@ func (a nodeActionsAdapter) Remove(ctx context.Context, name string) error {
 	return a.mgr.Remove(ctx, name)
 }
 
+func nodeBinaryPath(hostOS, hostArch, targetOS, targetArch string) (string, bool) {
+	if targetOS == "" {
+		targetOS = hostOS
+	}
+	if targetArch == "" {
+		targetArch = hostArch
+	}
+	if targetOS == hostOS && targetArch == hostArch {
+		return nodePath, true
+	}
+	switch targetOS + "/" + targetArch {
+	case "linux/arm64":
+		return nodePath + "-linux-arm64", true
+	case "windows/amd64":
+		return nodePath + "-windows-amd64.exe", true
+	default:
+		return "", false
+	}
+}
+
+func (o outside) readNodeTargetBinary(goos, goarch string) ([]byte, []byte, error) {
+	if o.nodeTargetBinary != nil {
+		return o.nodeTargetBinary(goos, goarch)
+	}
+	if o.nodeBinary == nil || o.nodeSignature == nil {
+		return nil, nil, os.ErrNotExist
+	}
+	if (goos != "" && goos != runtime.GOOS) || (goarch != "" && goarch != runtime.GOARCH) {
+		return nil, nil, os.ErrNotExist
+	}
+	data, err := o.nodeBinary()
+	if err != nil {
+		return nil, nil, err
+	}
+	sig, err := o.nodeSignature()
+	if err != nil {
+		return nil, nil, err
+	}
+	return data, sig, nil
+}
+
+func (o outside) readNodeBinaryOnly(goos, goarch string) ([]byte, error) {
+	if o.nodeTargetBinary != nil {
+		data, _, err := o.nodeTargetBinary(goos, goarch)
+		return data, err
+	}
+	if o.nodeBinary == nil {
+		return nil, os.ErrNotExist
+	}
+	if (goos != "" && goos != runtime.GOOS) || (goarch != "" && goarch != runtime.GOARCH) {
+		return nil, os.ErrNotExist
+	}
+	return o.nodeBinary()
+}
+
 func nodeInstallHandler(mgr *nodesmanager.Manager, readBinary func() ([]byte, error), writeVoice func(io.Writer) error) http.Handler {
+	var readTarget func(string, string) ([]byte, error)
+	if readBinary != nil {
+		readTarget = func(goos, goarch string) ([]byte, error) {
+			if (goos != "" && goos != runtime.GOOS) || (goarch != "" && goarch != runtime.GOARCH) {
+				return nil, os.ErrNotExist
+			}
+			return readBinary()
+		}
+	}
+	return nodeTargetInstallHandler(mgr, readTarget, writeVoice)
+}
+
+func nodeTargetInstallHandler(mgr *nodesmanager.Manager, readBinary func(goos, goarch string) ([]byte, error), writeVoice func(io.Writer) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, "/node-install/")
 		token, sub, hasSub := strings.Cut(rest, "/")
@@ -118,6 +186,8 @@ func nodeInstallHandler(mgr *nodesmanager.Manager, readBinary func() ([]byte, er
 			return
 		}
 		switch sub {
+		case "install.ps1":
+			serveWindowsInviteScript(w, r, mgr, token)
 		case "duq-node":
 			serveNodeBinary(w, r, mgr, token, readBinary)
 		case "voice-assets.tar.gz":
@@ -144,7 +214,25 @@ func serveInviteScript(w http.ResponseWriter, r *http.Request, mgr *nodesmanager
 	_, _ = io.WriteString(w, script) //nolint:errcheck,gosec // G705: non-HTML shell script response.
 }
 
-func serveNodeBinary(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.Manager, token string, readBinary func() ([]byte, error)) {
+func serveWindowsInviteScript(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.Manager, token string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	script, ok, err := mgr.WindowsScript(r.Context(), token)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, script) //nolint:errcheck,gosec // G705: plain-text PowerShell script response.
+}
+
+func serveNodeBinary(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.Manager, token string, readBinary func(goos, goarch string) ([]byte, error)) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -158,7 +246,11 @@ func serveNodeBinary(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.M
 		http.NotFound(w, r)
 		return
 	}
-	data, err := readBinary()
+	data, err := readBinary(r.URL.Query().Get("os"), r.URL.Query().Get("arch"))
+	if errors.Is(err, os.ErrNotExist) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

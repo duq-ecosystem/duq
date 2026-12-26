@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,6 +18,33 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/release"
 )
+
+func (p program) runFlags(ctx context.Context, executable string, args []string) error {
+	flags := flag.NewFlagSet("duq-node", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	envFile := flags.String(programs.EnvFileFlag, "", "optional path to the node's .env file")
+	supervise := flags.Bool(programs.SuperviseFlag, false, "supervise child node process for Windows Task Scheduler")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
+	}
+	if *supervise {
+		if *envFile == "" {
+			return errors.New("--env-file is required with --supervise")
+		}
+		if p.open.supervise == nil {
+			return errors.New("supervise is not configured")
+		}
+		return p.open.supervise(ctx, executable, *envFile)
+	}
+	lookup, err := envWithOptionalFile(p.env, *envFile)
+	if err != nil {
+		return err
+	}
+	return p.nodeWithEnv(ctx, executable, lookup)
+}
 
 func (p program) runInstall(ctx context.Context, executable string, args []string) error {
 	flags := flag.NewFlagSet(programs.Install, flag.ContinueOnError)
@@ -95,7 +123,7 @@ func (p program) runUpgrade(ctx context.Context, executable string, args []strin
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	dlCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	data, ver, err := node.DownloadAndVerify(dlCtx, conn, cfg.Name, cfg.Key, release.Key())
+	data, ver, err := node.DownloadAndVerifyTarget(dlCtx, conn, cfg.Name, cfg.Key, release.Key(), runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return err
 	}
@@ -128,7 +156,8 @@ func readEnvFile(path string) (map[string]string, error) {
 		return nil, err
 	}
 	out := make(map[string]string)
-	for line := range strings.SplitSeq(string(raw), "\n") {
+	text := strings.TrimPrefix(string(raw), "\ufeff")
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

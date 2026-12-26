@@ -9,8 +9,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
+	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/version"
 )
@@ -55,6 +57,10 @@ func (p program) run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return p.node(ctx, executable)
 	}
+	if strings.HasPrefix(args[0], "-") {
+		return p.runFlags(ctx, executable, args)
+	}
+	host.AttachParentConsole()
 	switch args[0] {
 	case programs.Install:
 		return p.runInstall(ctx, executable, args[1:])

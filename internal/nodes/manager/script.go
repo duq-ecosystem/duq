@@ -22,8 +22,8 @@ const installScriptTemplate = `#!/bin/sh
 		echo "duq-node install: unsupported OS: $OS (Linux required)" >&2
 		exit 1
 	fi
-	if [ "$ARCH" != "$EXPECTED_ARCH" ]; then
-		echo "duq-node install: architecture mismatch ($ARCH != server $EXPECTED_ARCH)" >&2
+	if [ "$ARCH" != "amd64" ] && [ "$ARCH" != "arm64" ]; then
+		echo "duq-node install: unsupported architecture: $ARCH" >&2
 		exit 1
 	fi
 	IS_ROOT=0
@@ -39,12 +39,12 @@ const installScriptTemplate = `#!/bin/sh
 	fi
 	mkdir -p "$BIN_DIR" "$CFG_DIR"
 	TMP_BIN="${BIN_DIR}/duq-node.new"
-	curl --noproxy '*' -fsSL "${ORIGIN}/node-install/${TOKEN}/duq-node" -o "$TMP_BIN"
+	curl --noproxy '*' -fsSL "${ORIGIN}/node-install/${TOKEN}/duq-node?os=linux&arch=${ARCH}" -o "$TMP_BIN"
 	chmod 0755 "$TMP_BIN"
 	mv -f "$TMP_BIN" "${BIN_DIR}/duq-node"
 
 	VOICE_READY=0
-	if [ "$IS_ROOT" = "0" ] && command -v pw-cli >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libopus\.so\.0'; then
+	if [ "$IS_ROOT" = "0" ] && [ "$ARCH" = "$EXPECTED_ARCH" ] && command -v pw-cli >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libopus\.so\.0'; then
 		mkdir -p "$DATA_DIR" "${HOME}/.config/pipewire/pipewire.conf.d"
 		curl --noproxy '*' -fsSL "${ORIGIN}/node-install/${TOKEN}/voice-assets.tar.gz" | tar -xzf - -C "$DATA_DIR"
 		rm -f "${HOME}/.config/pipewire/pipewire.conf.d/duq-echo-cancel.conf"
@@ -121,4 +121,74 @@ func (m *Manager) Script(ctx context.Context, rawToken string) (string, bool, er
 	}
 	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
 	return fmt.Sprintf(installScriptTemplate, origin, rawToken, m.deps.Arch), true, nil
+}
+
+const windowsInstallScriptTemplate = `$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$Origin = %q
+$Token = %q
+$arch = $env:PROCESSOR_ARCHITECTURE
+if ($env:PROCESSOR_ARCHITEW6432) { $arch = $env:PROCESSOR_ARCHITEW6432 }
+if ($arch -ne 'AMD64') {
+  throw "duq-node install: unsupported architecture: $arch (AMD64 required)"
+}
+$binDir = Join-Path $env:LOCALAPPDATA 'Duq\bin'
+$cfgDir = Join-Path $env:APPDATA 'Duq'
+New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+$bin = Join-Path $binDir 'duq-node.exe'
+$tmpBin = Join-Path $binDir 'duq-node.exe.new'
+$oldBin = Join-Path $binDir 'duq-node.exe.old'
+Invoke-WebRequest -UseBasicParsing -Uri "$Origin/node-install/$Token/duq-node?os=windows&arch=amd64" -OutFile $tmpBin
+schtasks.exe /End /TN '\Duq\duq-node' *>$null
+Start-Sleep -Milliseconds 300
+Remove-Item -Force -ErrorAction SilentlyContinue $oldBin
+if (Test-Path $bin) {
+  Move-Item -Force $bin $oldBin
+}
+Move-Item -Force $tmpBin $bin
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$parts = @()
+if ($userPath) { $parts = $userPath -split ';' | Where-Object { $_ -ne '' } }
+if ($parts -notcontains $binDir) {
+  [Environment]::SetEnvironmentVariable('Path', (($parts + $binDir) -join ';'), 'User')
+}
+$claim = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$Origin/node-install/$Token/claim"
+$lines = ($claim -replace "\r\n", "\n") -split "\n"
+$nodeName = $lines[0].Trim()
+$coreAddr = $lines[1].Trim()
+$nodeKey = $lines[2].Trim()
+$tlsPin = $lines[3].Trim()
+$nodeTitle = if ($lines.Length -gt 4) { $lines[4].Trim() } else { '' }
+$clientOrigin = if ($lines.Length -gt 5) { $lines[5].Trim() } else { '' }
+$nodeId = if ($lines.Length -gt 6) { $lines[6].Trim() } else { '' }
+$envLines = @(
+  "DUQ_NODE_NAME=$nodeName",
+  "DUQ_NODE_CORE_ADDR=$coreAddr",
+  "DUQ_NODE_KEY=$nodeKey",
+  "DUQ_NODE_TLS_PIN=$tlsPin"
+)
+if ($nodeTitle -ne '') { $envLines += "DUQ_NODE_TITLE=$nodeTitle" }
+if ($clientOrigin -ne '') { $envLines += "DUQ_CLIENT_ORIGIN=$clientOrigin" }
+if ($nodeId -ne '') { $envLines += "DUQ_NODE_ID=$nodeId" }
+$envFile = Join-Path $cfgDir "$nodeName.env"
+$tmpEnv = Join-Path $cfgDir "$nodeName.env.tmp.$PID"
+[System.IO.File]::WriteAllLines($tmpEnv, $envLines, [System.Text.UTF8Encoding]::new($false))
+icacls.exe $tmpEnv /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+Move-Item -Force $tmpEnv $envFile
+$out = & $bin install --env-file $envFile 2>&1
+if ($LASTEXITCODE -ne 0) {
+  throw ($out -join [Environment]::NewLine)
+}
+Write-Host "duq-node installed: $nodeName"
+`
+
+// WindowsScript renders the one-command PowerShell installer for an unexpired invite token without consuming it.
+func (m *Manager) WindowsScript(ctx context.Context, rawToken string) (string, bool, error) {
+	ok, err := m.ValidInvite(ctx, rawToken)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
+	return fmt.Sprintf(windowsInstallScriptTemplate, origin, rawToken), true, nil
 }

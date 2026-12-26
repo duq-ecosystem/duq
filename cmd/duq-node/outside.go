@@ -24,12 +24,15 @@ type outside struct {
 	startHud func(context.Context, host.HudConfig) (*host.HudServer, string, error)
 	// openDesktop opens the native desktop HUD overlay and tray.
 	openDesktop func(func(string) (string, bool), string, func(string)) host.HudDesktop
+	// supervise runs the node supervisor loop for a Windows scheduled task.
+	supervise func(ctx context.Context, executable, envFile string) error
 }
 
 func defaultOutside() outside {
 	return outside{
 		dial:      dialCore,
 		transport: &http.Transport{},
+		supervise: host.Supervise,
 		startHud: func(ctx context.Context, cfg host.HudConfig) (*host.HudServer, string, error) {
 			srv, err := host.NewHudServer(cfg)
 			if err != nil {

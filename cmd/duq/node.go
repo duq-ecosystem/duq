@@ -26,10 +26,11 @@ func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	title := flags.String(programs.TitleFlag, "", "optional user display name of the node")
 	tlsPin := flags.Bool(programs.TLSPinFlag, false, "print the SHA-256 SPKI pin of DUQ_NODES_PORT")
 	invite := flags.Bool(programs.InviteFlag, false, "create a 15-minute one-command install invite")
+	windows := flags.Bool(programs.WindowsFlag, false, "print the Windows PowerShell install command for --invite")
 	remove := flags.Bool(programs.RemoveFlag, false, "revoke and remove the paired node named by --name")
 	return func(ctx context.Context) error {
 		if *invite {
-			return p.inviteNode(ctx, *name, *title)
+			return p.inviteNode(ctx, *name, *title, *windows)
 		}
 		if *remove {
 			return p.removeNode(ctx, *name)
@@ -38,7 +39,7 @@ func (p program) nodeCommand(flags *flag.FlagSet) func(context.Context) error {
 	}
 }
 
-func (p program) inviteNode(ctx context.Context, name, title string) error {
+func (p program) inviteNode(ctx context.Context, name, title string, windows bool) error {
 	var envCfg nodeInviteEnv
 	if err := environment.Parse(p.env, &envCfg); err != nil {
 		return err
@@ -61,7 +62,11 @@ func (p program) inviteNode(ctx context.Context, name, title string) error {
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintln(p.out, offer.InstallCommand)
+		cmd := offer.InstallCommand
+		if windows {
+			cmd = offer.WindowsInstallCommand
+		}
+		_, err = fmt.Fprintln(p.out, cmd)
 		return err
 	})
 }
