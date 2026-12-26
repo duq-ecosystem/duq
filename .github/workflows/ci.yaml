@@ -39,7 +39,7 @@ env:
   BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
   ARM_DEADLINE: |
     worker=$1
-    started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at 2>/dev/null || curl -fsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | jq -r .run_started_at)
+    started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at 2>/dev/null || curl --proto '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | jq -r .run_started_at)
     started_s=$(date --date "${started:?missing run_started_at}" +%s)
     deadline=$((started_s + 177))
     printf 'STARTED=%s\nDEADLINE=%s\n' "$started_s" "$deadline" >> "$GITHUB_ENV"
@@ -149,6 +149,12 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Web dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
+
       - name: Compiled before
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -165,18 +171,44 @@ jobs:
       # Pipeline: no reachable vulnerability
       - name: Tools, lint, vulnerabilities, and secrets
         run: |
+          modhash=$(sha256sum go.mod go.sum tools/deps/go.mod tools/deps/go.sum tools/gitleaks/go.mod tools/gitleaks/go.sum | sha256sum | cut -d' ' -f1)
+          have_tools=false
+          if [ "$(cat ~/image/tools/.modhash 2>/dev/null)" = "$modhash" ] &&
+             [ -x ~/image/tools/bin/golangci-lint ] &&
+             [ -x ~/image/tools/bin/govulncheck ] &&
+             [ -x ~/image/tools/bin/buf ] &&
+             [ -x ~/image/tools/bin/gitleaks ] &&
+             [ -x ~/image/tools/npm/node_modules/.bin/openspec ] &&
+             [ -x ~/image/tools/npm/node_modules/.bin/commitlint ]; then
+            have_tools=true
+            export PATH="$HOME/image/tools/bin:$HOME/image/tools/npm/node_modules/.bin:$PATH"
+          fi
           run_bg() {
             local name=$1; shift
             ("$@" > "$RUNNER_TEMP/check-$name.log" 2>&1) &
             eval "pid_${name}=$!"
           }
-          run_bg npm_global npm install --global --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
-          run_bg npm_web npm --prefix web ci --ignore-scripts
-          run_bg secrets go tool -modfile=tools/gitleaks/go.mod gitleaks git .
-          run_bg vuln go tool -modfile=tools/deps/go.mod govulncheck ./...
-          run_bg lint go tool -modfile=tools/deps/go.mod golangci-lint run
+          jobs_list="secrets vuln lint"
+          if [ "$have_tools" != true ]; then
+            mkdir -p ~/image/tools/npm
+            run_bg npm_global npm install --prefix ~/image/tools/npm --no-audit --no-fund --ignore-scripts @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0
+            jobs_list="npm_global $jobs_list"
+          fi
+          if [ ! -x web/node_modules/.bin/protoc-gen-es ]; then
+            run_bg npm_web npm --prefix web ci --no-audit --no-fund --ignore-scripts
+            jobs_list="npm_web $jobs_list"
+          fi
+          if [ "$have_tools" = true ]; then
+            run_bg secrets gitleaks git .
+            run_bg vuln govulncheck ./...
+            run_bg lint golangci-lint run
+          else
+            run_bg secrets go tool -modfile=tools/gitleaks/go.mod gitleaks git .
+            run_bg vuln go tool -modfile=tools/deps/go.mod govulncheck ./...
+            run_bg lint go tool -modfile=tools/deps/go.mod golangci-lint run
+          fi
           rc=0
-          for name in npm_global npm_web secrets vuln lint; do
+          for name in $jobs_list; do
             eval "pid=\$pid_${name}"
             if ! wait "$pid"; then
               echo "::group::$name (FAILED)"
@@ -203,22 +235,28 @@ jobs:
         env:
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          export PATH="$HOME/image/tools/bin:$HOME/image/tools/npm/node_modules/.bin:$PATH"
+          if command -v buf >/dev/null 2>&1; then
+            buf_cmd=(buf)
+          else
+            buf_cmd=(go tool -modfile=tools/deps/go.mod buf)
+          fi
           (commitlint --from "$BASE" --to "$TIP" > "$RUNNER_TEMP/check-commits.log" 2>&1) &
           pid_commits=$!
           (openspec validate --all --strict > "$RUNNER_TEMP/check-specs.log" 2>&1) &
           pid_specs=$!
           (
             set -e
-            go tool -modfile=tools/deps/go.mod buf lint proto
+            "${buf_cmd[@]}" lint proto
             rm -r internal/gen
-            go tool -modfile=tools/deps/go.mod buf generate proto --template proto/buf.gen.yaml
+            "${buf_cmd[@]}" generate proto --template proto/buf.gen.yaml
             changes=$(git status --porcelain)
             if [ -n "$changes" ]; then
               echo "generated code is not current:"
               echo "$changes"
               exit 1
             fi
-            go tool -modfile=tools/deps/go.mod buf breaking proto --against ".git#ref=$BASE,subdir=proto"
+            "${buf_cmd[@]}" breaking proto --against ".git#ref=$BASE,subdir=proto"
           ) > "$RUNNER_TEMP/check-contract.log" 2>&1 &
           pid_contract=$!
           rc=0
@@ -255,12 +293,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Web dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
+
       - name: Mini App
         run: |
-          npm --prefix web ci --ignore-scripts
+          [ -x web/node_modules/.bin/vitest ] || npm --prefix web ci --no-audit --no-fund --ignore-scripts
+          npm --prefix web run build &
+          build_pid=$!
           npm --prefix web test -- --coverage
           sed -E 's|^SF:(\./)?src/|SF:web/src/|' web/coverage/lcov.info > coverage-web.lcov
-          npm --prefix web run build
+          wait "$build_pid"
 
       - name: Coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -288,34 +334,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Image compiled before
+      - name: Voice dependencies
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/.cache/golangci-lint
-            ~/image
-          key: go-image-${{ github.sha }}
-          restore-keys: go-image-
+          path: ~/voice-cache
+          key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
+          restore-keys: voice-deps-v1-
 
       - name: Speech service
         env:
-          UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
-          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
+          UV_CACHE_DIR: ${{ runner.temp }}/../voice-uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/../voice-uv-python
         run: |
-          mkdir -p "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR" ~/image/uv ~/image/python
-          cp -a ~/image/uv/. "$UV_CACHE_DIR/" 2>/dev/null || true
-          cp -a ~/image/python/. "$UV_PYTHON_INSTALL_DIR/" 2>/dev/null || true
-          if [ -x ~/image/uv-bin/uv ]; then
-            cp ~/image/uv-bin/uv /tmp/uv
+          mkdir -p "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR"
+          [ -d ~/voice-cache/uv ] && cp -al ~/voice-cache/uv/. "$UV_CACHE_DIR/" 2>/dev/null || true
+          [ -d ~/voice-cache/python ] && cp -al ~/voice-cache/python/. "$UV_PYTHON_INSTALL_DIR/" 2>/dev/null || true
+          if [ -x ~/voice-cache/uv-bin/uv ]; then
+            cp ~/voice-cache/uv-bin/uv /tmp/uv
           else
             cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
             docker cp "$cid:/uv" /tmp/uv
             docker rm "$cid" > /dev/null
           fi
-          if ls ~/image/debs/*.deb > /dev/null 2>&1; then
-            sudo dpkg -i ~/image/debs/*.deb
+          if ls ~/voice-cache/debs/*.deb > /dev/null 2>&1; then
+            sudo dpkg -i ~/voice-cache/debs/*.deb
           else
             sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus0
           fi
@@ -347,6 +389,10 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [go, web, voice]
     steps:
       - name: Deadline
         run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
@@ -358,22 +404,89 @@ jobs:
 
       - name: Changed ecosystems
         id: changed
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          base="${BASE}"
-          [ "$GITHUB_EVENT_NAME" = pull_request ] && base=$(git rev-parse 'HEAD^1')
-          changed=$(git diff --name-only "$base...HEAD")
-          grep -qE '^(cmd|internal)/.*\.go$' <<< "$changed" && echo "go=true" >> "$GITHUB_OUTPUT" || true
-          grep -qE '^voice/src/duq_voice/.*\.py$' <<< "$changed" && echo "voice=true" >> "$GITHUB_OUTPUT" || true
+          python3 - <<'PY'
+          import glob, os, re, subprocess
+
+          part = os.environ["PART"]
+          if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+              base = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
+          else:
+              base = os.environ["BASE"]
+
+          active = False
+          if part == "go":
+              changed_go = [
+                  f for f in subprocess.check_output(
+                      ["git", "diff", "--name-only", f"{base}...HEAD", "--", "cmd", "internal"], text=True
+                  ).splitlines()
+                  if f.endswith(".go")
+                  and not f.endswith("_test.go")
+                  and not f.startswith("internal/gen/")
+                  and not re.search(r"(^|/)[^/]+test/", f)
+                  and not re.match(r"^cmd/[^/]+/(main|outside)\.go$", f)
+                  and os.path.isfile(f)
+              ]
+              active = any(glob.glob(os.path.join(os.path.dirname(f), "*_test.go")) for f in changed_go)
+          elif part == "web":
+              web_diff = subprocess.check_output(["git", "diff", "-U0", f"{base}...HEAD", "--", "web/src"], text=True)
+              cur = None
+              for line in web_diff.splitlines():
+                  if line.startswith("+++ b/"):
+                      cand = line[6:]
+                      cur = cand if (
+                          (cand.endswith(".ts") or cand.endswith(".tsx"))
+                          and not cand.endswith(".test.ts")
+                          and not cand.endswith(".test.tsx")
+                          and not cand.startswith("web/src/gen/")
+                          and cand != "web/src/main.tsx"
+                          and os.path.isfile(cand)
+                      ) else None
+                  elif cur and line.startswith("@@ "):
+                      m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                      if m and (m.group(2) is None or int(m.group(2)) > 0):
+                          active = True
+                          break
+          elif part == "voice":
+              v_diff = subprocess.check_output(["git", "diff", "-U0", f"{base}...HEAD", "--", "voice/src/duq_voice"], text=True)
+              cur = None
+              for line in v_diff.splitlines():
+                  if line.startswith("+++ b/"):
+                      cand = line[6:]
+                      cur = cand if (
+                          cand.endswith(".py")
+                          and not cand.startswith("voice/src/duq_voice/gen/")
+                          and os.path.basename(cand) not in ("__init__.py", "__main__.py")
+                          and os.path.isfile(cand)
+                      ) else None
+                  elif cur and line.startswith("@@ "):
+                      m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                      if m and (m.group(2) is None or int(m.group(2)) > 0):
+                          active = True
+                          break
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"active={'true' if active else 'false'}\n")
+          if not active:
+              msg = f"## Diff Mutation Testing ({part})\n\nNo mutatable production {part} code changed against base.\n"
+              print(msg)
+              sp = os.environ.get("GITHUB_STEP_SUMMARY")
+              if sp:
+                  with open(sp, "a", encoding="utf-8") as sf:
+                      sf.write(msg)
+          PY
 
       - name: Go
-        if: steps.changed.outputs.go == 'true'
+        if: matrix.part == 'go' && steps.changed.outputs.active == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
 
       - name: Compiled before
-        if: steps.changed.outputs.go == 'true' || steps.changed.outputs.voice == 'true'
+        if: matrix.part == 'go' && steps.changed.outputs.active == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -381,24 +494,56 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/image
-          key: go-${{ steps.changed.outputs.voice == 'true' && 'image' || 'unit' }}-${{ github.sha }}
-          restore-keys: go-${{ steps.changed.outputs.voice == 'true' && 'image' || 'unit' }}-
+          key: go-unit-${{ github.sha }}
+          restore-keys: go-unit-
+
+      - name: Web dependencies
+        if: matrix.part == 'web' && steps.changed.outputs.active == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
+
+      - name: Voice dependencies
+        if: matrix.part == 'voice' && steps.changed.outputs.active == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/voice-cache
+          key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
+          restore-keys: voice-deps-v1-
+
+      - name: Verdict cache
+        if: matrix.part != 'voice' && steps.changed.outputs.active == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mutation
+          key: mutation-diff-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            mutation-diff-${{ matrix.part }}-
+            mutation-verdicts-${{ matrix.part }}-
 
       - name: Diff mutation
+        if: steps.changed.outputs.active == 'true'
         env:
-          UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
-          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
+          PART: ${{ matrix.part }}
+          UV_CACHE_DIR: ${{ runner.temp }}/../voice-uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/../voice-uv-python
         run: |
           python3 - <<'PY'
-          import ast, concurrent.futures, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
+          import ast, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
 
+          part = os.environ["PART"]
           temp = os.environ["RUNNER_TEMP"]
-          event = os.environ.get("GITHUB_EVENT_NAME", "")
-          if event == "pull_request":
+          cache_root = os.path.expanduser("~/.cache/mutation")
+          os.makedirs(cache_root, exist_ok=True)
+          if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
               diff_base = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
           else:
               diff_base = os.environ["BASE"]
 
+          results = []
+
+          # 1. Go diff mutation (gremlins v0.10.2)
           changed_go = [
               f for f in subprocess.check_output(
                   ["git", "diff", "--name-only", f"{diff_base}...HEAD", "--", "cmd", "internal"],
@@ -410,79 +555,29 @@ jobs:
               and not re.search(r"(^|/)[^/]+test/", f)
               and not re.match(r"^cmd/[^/]+/(main|outside)\.go$", f)
               and os.path.isfile(f)
-          ]
+          ] if part == "go" else []
           go_dirs = sorted({
               os.path.dirname(f)
               for f in changed_go
               if glob.glob(os.path.join(os.path.dirname(f), "*_test.go"))
           })
-
-          web_diff = subprocess.check_output(
-              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "web/src"], text=True
-          )
-          web_ranges, cur_web, span_budget = [], None, 120
-          for line in web_diff.splitlines():
-              if line.startswith("+++ b/"):
-                  cand = line[6:]
-                  if (
-                      (cand.endswith(".ts") or cand.endswith(".tsx"))
-                      and not cand.endswith(".test.ts")
-                      and not cand.endswith(".test.tsx")
-                      and not cand.startswith("web/src/gen/")
-                      and cand != "web/src/main.tsx"
-                      and os.path.isfile(cand)
-                  ):
-                      cur_web = cand.removeprefix("web/")
-                  else:
-                      cur_web = None
-              elif cur_web and line.startswith("@@ ") and span_budget > 0:
-                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
-                  if m:
-                      s = int(m.group(1))
-                      c = int(m.group(2)) if m.group(2) is not None else 1
-                      if c > 0:
-                          take = min(c, span_budget)
-                          web_ranges.append(f"{cur_web}:{s}-{s + take - 1}")
-                          span_budget -= take
-
-          voice_diff = subprocess.check_output(
-              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "voice/src/duq_voice"], text=True
-          )
-          voice_lines, cur_v = {}, None
-          for line in voice_diff.splitlines():
-              if line.startswith("+++ b/"):
-                  cand = line[6:]
-                  base_fn = os.path.basename(cand)
-                  if (
-                      cand.endswith(".py")
-                      and not cand.startswith("voice/src/duq_voice/gen/")
-                      and base_fn not in ("__init__.py", "__main__.py")
-                      and os.path.isfile(cand)
-                  ):
-                      cur_v = cand.removeprefix("voice/")
-                  else:
-                      cur_v = None
-              elif cur_v and line.startswith("@@ "):
-                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
-                  if m:
-                      s = int(m.group(1))
-                      c = int(m.group(2)) if m.group(2) is not None else 1
-                      if c > 0:
-                          voice_lines.setdefault(cur_v, set()).update(range(s, s + c))
-
-          def run_go(workers):
-              tgz = os.path.join(temp, "gremlins.tgz")
-              urllib.request.urlretrieve(
-                  "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
-                  tgz,
-              )
-              digest = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
-              if digest != "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69":
-                  raise SystemExit(f"gremlins sha256 mismatch: {digest}")
-              with tarfile.open(tgz, "r:gz") as tf:
-                  tf.extract("gremlins", path=temp, filter="data")
-              grem = os.path.join(temp, "gremlins")
-              os.chmod(grem, 0o755)
+          if go_dirs:
+              cached_grem = os.path.expanduser("~/image/tools/bin/gremlins")
+              if os.path.isfile(cached_grem) and os.access(cached_grem, os.X_OK):
+                  grem = cached_grem
+              else:
+                  tgz = os.path.join(temp, "gremlins.tgz")
+                  urllib.request.urlretrieve(
+                      "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
+                      tgz,
+                  )
+                  digest = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
+                  if digest != "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69":
+                      raise SystemExit(f"gremlins sha256 mismatch: {digest}")
+                  with tarfile.open(tgz, "r:gz") as tf:
+                      tf.extract("gremlins", path=temp, filter="data")
+                  grem = os.path.join(temp, "gremlins")
+                  os.chmod(grem, 0o755)
 
               root = os.getcwd()
               all_dirs = [
@@ -493,15 +588,27 @@ jobs:
                   if d.strip()
               ]
               chosen = set(go_dirs)
-              ex = ["^internal/gen/", r"(^|/)[^/]+test/", r"^cmd/[^/]+/(main|outside)\.go$"]
+              ex = [r"(^|/)gen/", r"(^|/)[^/]+test/", r"(^|/)(main|outside)\.go$"]
+              ex_seen = set(ex)
               for d in all_dirs:
-                  if d not in chosen and any(d.startswith(p + "/") for p in chosen):
-                      ex.append(f"^{re.escape(d)}/")
+                  if d in chosen:
+                      continue
+                  for p in go_dirs:
+                      if d.startswith(p + "/"):
+                          for pat in (f"^{re.escape(d)}/", f"^{re.escape(os.path.relpath(d, p))}/"):
+                              if pat not in ex_seen:
+                                  ex.append(pat)
+                                  ex_seen.add(pat)
 
+              cdir = os.path.join(cache_root, "gremlins")
+              mdir = os.path.join(cache_root, "testmap")
+              os.makedirs(cdir, exist_ok=True)
+              os.makedirs(mdir, exist_ok=True)
               go_json = os.path.join(temp, "mutation-diff-go.json")
               cmd = [
                   grem, "unleash", "--schemata", "--diff", diff_base,
-                  "--timeout-max", "2s", "--workers", str(workers), "-o", go_json,
+                  "--timeout-max", "2s", "--workers", "4", "--test-map-workers", "4",
+                  "--cache-dir", cdir, "--test-map-dir", mdir, "-o", go_json,
               ]
               for pat in ex:
                   cmd += ["-E", pat]
@@ -531,19 +638,52 @@ jobs:
                                   "file": fn, "line": m.get("line", 0),
                                   "mutator": m.get("type", ""), "detail": m.get("function", ""),
                               })
-              return rec
+              results.append(rec)
 
-          def run_web(workers):
+          # 2. Mini App diff mutation (Stryker 10.2.0)
+          web_diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "web/src"], text=True
+          ) if part == "web" else ""
+          web_ranges, cur_web, span_budget = [], None, 120
+          for line in web_diff.splitlines():
+              if line.startswith("+++ b/"):
+                  cand = line[6:]
+                  if (
+                      (cand.endswith(".ts") or cand.endswith(".tsx"))
+                      and not cand.endswith(".test.ts")
+                      and not cand.endswith(".test.tsx")
+                      and not cand.startswith("web/src/gen/")
+                      and cand != "web/src/main.tsx"
+                      and os.path.isfile(cand)
+                  ):
+                      cur_web = cand.removeprefix("web/")
+                  else:
+                      cur_web = None
+              elif cur_web and line.startswith("@@ ") and span_budget > 0:
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  if m:
+                      s = int(m.group(1))
+                      c = int(m.group(2)) if m.group(2) is not None else 1
+                      if c > 0:
+                          take = min(c, span_budget)
+                          web_ranges.append(f"{cur_web}:{s}-{s + take - 1}")
+                          span_budget -= take
+          if web_ranges:
               web_dir = os.path.join(temp, "web-mut")
               shutil.copytree(
                   "web", web_dir,
                   ignore=shutil.ignore_patterns("node_modules", "coverage", ".stryker-tmp"),
               )
-              subprocess.check_call(["npm", "ci", "--ignore-scripts"], cwd=web_dir)
+              if os.path.isdir("web/node_modules"):
+                  subprocess.check_call(["cp", "-al", "web/node_modules", os.path.join(web_dir, "node_modules")])
+              else:
+                  subprocess.check_call(["npm", "ci", "--no-audit", "--no-fund", "--ignore-scripts"], cwd=web_dir)
               subprocess.check_call([
-                  "npm", "install", "--no-save", "--ignore-scripts",
+                  "npm", "install", "--no-save", "--no-audit", "--no-fund", "--ignore-scripts",
                   "@stryker-mutator/core@10.2.0", "@stryker-mutator/vitest-runner@10.2.0", "happy-dom@21.0.4",
               ], cwd=web_dir)
+              inc_dir = os.path.join(cache_root, "stryker")
+              os.makedirs(inc_dir, exist_ok=True)
               with open(os.path.join(web_dir, "stryker.vitest.ts"), "w", encoding="utf-8") as vf:
                   vf.write(
                       "import { defineConfig, mergeConfig } from 'vitest/config';\n"
@@ -558,7 +698,9 @@ jobs:
                       "vitest": {"configFile": "stryker.vitest.ts", "pool": "threads"},
                       "reporters": ["clear-text", "json"],
                       "allowEmpty": True,
-                      "concurrency": workers,
+                      "incremental": True,
+                      "incrementalFile": os.path.join(inc_dir, "web-diff.json"),
+                      "concurrency": 4,
                       "timeoutMS": 1500,
                       "ignoreStatic": True,
                       "mutate": web_ranges,
@@ -595,9 +737,34 @@ jobs:
                               rec["timed_out"] += 1
                           elif st == "NoCoverage":
                               rec["not_covered"] += 1
-              return rec
+              results.append(rec)
 
-          def run_voice(workers):
+          # 3. Speech service diff mutation (mutmut 3.10.0)
+          voice_diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"{diff_base}...HEAD", "--", "voice/src/duq_voice"], text=True
+          ) if part == "voice" else ""
+          voice_lines, cur_v = {}, None
+          for line in voice_diff.splitlines():
+              if line.startswith("+++ b/"):
+                  cand = line[6:]
+                  base_fn = os.path.basename(cand)
+                  if (
+                      cand.endswith(".py")
+                      and not cand.startswith("voice/src/duq_voice/gen/")
+                      and base_fn not in ("__init__.py", "__main__.py")
+                      and os.path.isfile(cand)
+                  ):
+                      cur_v = cand.removeprefix("voice/")
+                  else:
+                      cur_v = None
+              elif cur_v and line.startswith("@@ "):
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  if m:
+                      s = int(m.group(1))
+                      c = int(m.group(2)) if m.group(2) is not None else 1
+                      if c > 0:
+                          voice_lines.setdefault(cur_v, set()).update(range(s, s + c))
+          if voice_lines:
               patterns = set()
               for rel_v, lns in voice_lines.items():
                   mod = os.path.splitext(os.path.basename(rel_v))[0]
@@ -621,12 +788,12 @@ jobs:
 
               uv_cache = os.environ["UV_CACHE_DIR"]
               uv_py = os.environ["UV_PYTHON_INSTALL_DIR"]
-              home_img = os.path.expanduser("~/image")
+              home_vc = os.path.expanduser("~/voice-cache")
               os.makedirs(uv_cache, exist_ok=True)
               os.makedirs(uv_py, exist_ok=True)
-              subprocess.run(["bash", "-c", f'cp -a "{home_img}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
-              subprocess.run(["bash", "-c", f'cp -a "{home_img}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
-              cached_uv = os.path.join(home_img, "uv-bin", "uv")
+              subprocess.run(["bash", "-c", f'cp -al "{home_vc}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
+              subprocess.run(["bash", "-c", f'cp -al "{home_vc}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
+              cached_uv = os.path.join(home_vc, "uv-bin", "uv")
               if os.path.isfile(cached_uv) and os.access(cached_uv, os.X_OK):
                   shutil.copy2(cached_uv, "/tmp/uv")
               else:
@@ -636,7 +803,7 @@ jobs:
                   ], text=True).strip()
                   subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
                   subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
-              debs = glob.glob(os.path.join(home_img, "debs", "*.deb"))
+              debs = glob.glob(os.path.join(home_vc, "debs", "*.deb"))
               if debs:
                   subprocess.check_call(["sudo", "dpkg", "-i", *debs])
               else:
@@ -662,7 +829,7 @@ jobs:
                   )
               proc = subprocess.run(
                   ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
-                   "mutmut", "run", "--max-children", str(workers), *sorted(patterns)],
+                   "mutmut", "run", "--max-children", "4", *sorted(patterns)],
                   cwd=v_dir, text=True, capture_output=True,
               )
               rec = {
@@ -697,24 +864,10 @@ jobs:
                               rec["survived"].append({
                                   "file": src_rel, "line": ln, "mutator": "mutmut", "detail": k,
                               })
-              return rec
-
-          tasks = []
-          if go_dirs:
-              tasks.append(run_go)
-          if web_ranges:
-              tasks.append(run_web)
-          if voice_lines:
-              tasks.append(run_voice)
-          workers = 2 if len(tasks) > 1 else 4
-          if tasks:
-              with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
-                  results = [fut.result() for fut in [pool.submit(fn, workers) for fn in tasks]]
-          else:
-              results = []
+              results.append(rec)
 
           # Write summary and check gates
-          lines = ["## Diff Mutation Testing\n"]
+          lines = [f"## Diff Mutation Testing ({part})\n"]
           failures = []
           if not results:
               lines.append("No mutatable production Go, Mini App, or speech service code changed against base.\n")
@@ -757,6 +910,13 @@ jobs:
               raise SystemExit(1)
           PY
 
+      - name: Save verdict cache
+        if: success() && matrix.part != 'voice' && steps.changed.outputs.active == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mutation
+          key: mutation-diff-${{ matrix.part }}-${{ github.run_id }}
+
       - name: Three minutes
         if: always()
         run: bash -eo pipefail <<< "$CHECK_DEADLINE"
@@ -785,7 +945,7 @@ jobs:
       - name: Images
         if: "!startsWith(matrix.part, 'unit')"
         run: |
-          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" deploy/compose.yaml ${{ matrix.part == 'compose' && 'Dockerfile' || '' }} | grep -v '/golang:'); do
+          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" deploy/compose.yaml ${{ matrix.part == 'compose' && 'Dockerfile' || '' }} | grep -v '/golang:' | sort -u); do
             nohup docker pull --quiet "$image" > /dev/null 2>&1 &
           done
 
@@ -794,6 +954,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      - name: Web dependencies
+        if: matrix.part == 'compose'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
 
       - name: Compiled before
         if: matrix.part != 'compose'
@@ -824,33 +991,31 @@ jobs:
       - name: Build the image of the commit
         if: matrix.part == 'compose'
         run: |
-          if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
-            export GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw
-          fi
-          (npm --prefix web ci --ignore-scripts && npm --prefix web run build) &
+          (
+            [ -x web/node_modules/.bin/vite ] || npm --prefix web ci --no-audit --no-fund --ignore-scripts
+            npm --prefix web run build
+          ) &
           web_pid=$!
-          mkdir -p ~/prebuild/out/bin ~/prebuild/out/duq/engine ~/prebuild/out/duq/packages ~/prebuild/out/duq/certs ~/prebuild/out/duq/voice ~/prebuild/etc/ssl/certs ~/icache
+          mkdir -p ~/prebuild/out/bin ~/prebuild/out/duq/engine ~/prebuild/out/duq/packages ~/prebuild/out/duq/certs ~/prebuild/out/duq/voice ~/prebuild/etc/ssl/certs
           cp /etc/ssl/certs/ca-certificates.crt ~/prebuild/etc/ssl/certs/ca-certificates.crt
           CGO_ENABLED=1 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq-node &
           node_pid=$!
-          for d in python voice-venv uv debs; do
-            if [ -d ~/image/$d ]; then cp -al ~/image/$d ~/icache/$d; else mkdir -p ~/icache/$d; fi
-          done
-          wait $web_pid
-          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq
-          wait $node_pid
           go test -race -c -coverpkg=./... -o ~/compose.test ./test/compose &
           test_compile_pid=$!
-          docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF
+          wait "$web_pid"
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq
+          wait "$node_pid"
+          docker buildx bake --allow "fs.read=$HOME/prebuild" -f - image <<EOF
           target "image" {
             context = "."
-            contexts = { build = "$HOME/prebuild", image-cache = "$HOME/icache" }
+            contexts = { build = "$HOME/prebuild" }
             args = { REVISION = "$GITHUB_SHA" }
+            cache-from = ["type=registry,ref=$PRODUCT:edge", "type=registry,ref=$PRODUCT:latest"]
             tags = ["$PRODUCT:$GITHUB_SHA"]
             output = ["type=docker,compression=uncompressed"]
           }
           EOF
-          wait $test_compile_pid
+          wait "$test_compile_pid"
 
       # Pipeline: The unit tests need only the Go toolchain
       # Pipeline: The package deploy has no test
@@ -858,19 +1023,44 @@ jobs:
       # Pipeline: The tests pass in any order and in parallel as before
       # Pipeline: Every scenario of logic has a unit test
       - name: Tests
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          case "${{ matrix.part }}" in
-            unit-1) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==1') ;;
-            unit-2) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==2') ;;
-            unit-3) packages=$(go list ./... | grep -v -e /test/integration -e /test/compose | awk 'NR%3==0') ;;
+          case "$PART" in
+            unit-*)
+              packages=$(PART="$PART" python3 - <<'PY'
+          import os, subprocess
+          idx = int(os.environ["PART"].split("-")[1]) - 1
+          raw = subprocess.check_output([
+              "go", "list", "-f",
+              "{{if or .TestGoFiles .XTestGoFiles}}{{len .TestGoFiles}} {{len .XTestGoFiles}} {{.ImportPath}}{{end}}",
+              "./...",
+          ], text=True).splitlines()
+          items = []
+          for line in raw:
+              if not line.strip():
+                  continue
+              a, b, pkg = line.split()
+              if pkg.endswith("/test/integration") or pkg.endswith("/test/compose") or "/test/integration/" in pkg or "/test/compose/" in pkg:
+                  continue
+              items.append((int(a) + int(b), pkg))
+          items.sort(key=lambda x: (-x[0], x[1]))
+          bins, loads = [[], [], []], [0, 0, 0]
+          for w, pkg in items:
+              i = min(range(3), key=lambda k: loads[k])
+              bins[i].append(pkg)
+              loads[i] += w
+          print(" ".join(bins[idx]))
+          PY
+              ) ;;
             compose)
               (cd test/compose && ~/compose.test -test.v -test.parallel 8 -test.coverprofile="$OLDPWD/profile")
-              awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > coverage-${{ matrix.part }}.out
+              awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > "coverage-$PART.out"
               exit 0 ;;
-            *) packages=./test/${{ matrix.part }}/... ;;
+            *) packages="./test/$PART/..." ;;
           esac
           go test -p 8 -race -count=1 -coverpkg=./... -coverprofile=profile $packages
-          awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > coverage-${{ matrix.part }}.out
+          awk 'NR == 1 {print; next} {n[$1 " " $2] += $3} END {for (k in n) print k, n[k]}' profile > "coverage-$PART.out"
 
       - name: Coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -909,16 +1099,24 @@ jobs:
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           mirror=ghcr.io/duq-ecosystem/mirror
-          grep -ohE "$mirror/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" \
-            Dockerfile deploy/compose.yaml |
-            sort -u | while read -r copy; do
-            if docker buildx imagetools inspect "$copy" > /dev/null 2>&1; then
-              echo "$copy exists"
-              continue
-            fi
-            docker buildx imagetools create --tag "${copy%@*}" "docker.io/${copy#"$mirror/"}"
-            docker buildx imagetools inspect "$copy" > /dev/null
+          pids=""
+          while read -r copy; do
+            [ -n "$copy" ] || continue
+            (
+              if docker buildx imagetools inspect "$copy" > /dev/null 2>&1; then
+                echo "$copy exists"
+                exit 0
+              fi
+              docker buildx imagetools create --tag "${copy%@*}" "docker.io/${copy#"$mirror/"}"
+              docker buildx imagetools inspect "$copy" > /dev/null
+            ) &
+            pids="$pids $!"
+          done < <(grep -ohE "$mirror/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" Dockerfile deploy/compose.yaml | sort -u)
+          rc=0
+          for pid in $pids; do
+            wait "$pid" || rc=1
           done
+          exit "$rc"
 
       - name: Three minutes
         if: always()
@@ -960,15 +1158,15 @@ jobs:
           path: |
             ~/.sonar
             /opt/hostedtoolcache/sonar-scanner-cli
-          key: sonar-v9-${{ hashFiles('sonar-project.properties') }}
-          restore-keys: sonar-
+          key: sonar-v10-${{ hashFiles('sonar-project.properties') }}
+          restore-keys: sonar-v10-
 
       # Pipeline: Master is analysed with the coverage of its merge group
       # Pipeline: Diff coverage checks Go, Mini App, and speech service changes
       - name: Coverage
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
-          echo "TREE=$tree" >> "$GITHUB_ENV"
+          printf 'TREE=%s\nNODE_BIN=%s\n' "$tree" "$(command -v node)" >> "$GITHUB_ENV"
           case "$GITHUB_EVENT_NAME" in
             push)
               run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-$tree" --jq \
@@ -1077,13 +1275,12 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_SCANNER_JAVA_OPTS: ${{ github.event_name != 'push' && '-XX:TieredStopAtLevel=1' || '' }}
         with:
-          args: -Dsonar.qualitygate.wait=true -Dsonar.scanner.skipJreProvisioning=true
+          args: -Dsonar.qualitygate.wait=true -Dsonar.scanner.skipJreProvisioning=true -Dsonar.nodejs.executable=${{ env.NODE_BIN }}
 
       - name: Prune scanner cache
         if: github.event_name == 'push' && steps.scanner_cache.outputs.cache-hit != 'true'
-        run: rm -rf ~/.sonar/cache/*/jre* 2>/dev/null || true
+        run: rm -rf ~/.sonar/js ~/.sonar/cache/*/jre* /opt/hostedtoolcache/sonar-scanner-cli/*/*.zip 2>/dev/null || true
 
       - name: Keep the scanner
         if: github.event_name == 'push' && steps.scanner_cache.outputs.cache-hit != 'true'
@@ -1092,7 +1289,7 @@ jobs:
           path: |
             ~/.sonar
             /opt/hostedtoolcache/sonar-scanner-cli
-          key: sonar-v9-${{ hashFiles('sonar-project.properties') }}
+          key: sonar-v10-${{ hashFiles('sonar-project.properties') }}
 
       - name: The tests of compose
         if: github.event_name != 'push'
@@ -1215,7 +1412,7 @@ jobs:
       - name: Images
         if: github.event_name == 'push' || env.RELEASE != ''
         run: |
-          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" Dockerfile | grep -v '/golang:'); do
+          for image in $(grep -ohE "ghcr.io/duq-ecosystem/mirror/[^ ]+" Dockerfile | grep -v '/golang:' | sort -u); do
             nohup docker pull --quiet "$image" > /dev/null 2>&1 &
           done
 
@@ -1225,6 +1422,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      - name: Web dependencies
+        if: github.event_name == 'push' || env.RELEASE != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
 
       - name: Image compiled before
         if: github.event_name == 'push' || env.RELEASE != ''
@@ -1242,12 +1446,12 @@ jobs:
       - name: Programs
         if: github.event_name == 'push' || env.RELEASE != ''
         run: |
-          if [ -d ~/image/build ] && [ -d ~/image/mod ]; then
-            export GOCACHE=~/image/build GOMODCACHE=~/image/mod GOFLAGS=-modcacherw
-          fi
-          (npm --prefix web ci --ignore-scripts && npm --prefix web run build) &
+          (
+            [ -x web/node_modules/.bin/vite ] || npm --prefix web ci --no-audit --no-fund --ignore-scripts
+            npm --prefix web run build
+          ) &
           web_pid=$!
-          mkdir -p ~/prebuild/out/bin ~/prebuild/out/duq/engine ~/prebuild/out/duq/packages ~/prebuild/out/duq/certs ~/prebuild/out/duq/voice ~/prebuild/etc/ssl/certs ~/icache
+          mkdir -p ~/prebuild/out/bin ~/prebuild/out/duq/engine ~/prebuild/out/duq/packages ~/prebuild/out/duq/certs ~/prebuild/out/duq/voice ~/prebuild/etc/ssl/certs
           cp /etc/ssl/certs/ca-certificates.crt ~/prebuild/etc/ssl/certs/ca-certificates.crt
           CGO_ENABLED=1 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/ ./cmd/duq-node &
           node_pid=$!
@@ -1255,15 +1459,9 @@ jobs:
           node_arm64_pid=$!
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA" -o ~/prebuild/out/bin/duq-node-windows-amd64.exe ./cmd/duq-node &
           node_win_pid=$!
-          for d in python voice-venv uv debs; do
-            if [ -d ~/image/$d ]; then cp -al ~/image/$d ~/icache/$d; else mkdir -p ~/icache/$d; fi
-          done
-          find ~/icache -exec touch -h -d @0 {} +
-          wait $web_pid
+          wait "$web_pid"
           CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=$GITHUB_SHA -X github.com/duq-ecosystem/duq/internal/version.Edge=${EDGE:-}" -o ~/prebuild/out/bin/ ./cmd/duq
-          wait $node_pid
-          wait $node_arm64_pid
-          wait $node_win_pid
+          wait "$node_pid" "$node_arm64_pid" "$node_win_pid"
 
       # Pipeline: A published image holds the signature of its programs
       # The text signed is release.Statement; the key is in the environment production alone.
@@ -1289,12 +1487,12 @@ jobs:
           if [ -n "${EDGE:-}" ]; then
             extra_tag=", \"$PRODUCT:edge\""
           fi
-          docker buildx bake --allow "fs.read=$HOME/prebuild" --allow "fs.read=$HOME/icache" -f - image <<EOF
+          docker buildx bake --allow "fs.read=$HOME/prebuild" -f - image <<EOF
           target "image" {
             context = "."
-            contexts = { build = "$HOME/prebuild", image-cache = "$HOME/icache" }
+            contexts = { build = "$HOME/prebuild" }
             args = { REVISION = "$GITHUB_SHA" }
-            cache-from = ["type=registry,ref=$PRODUCT:$prev", "type=registry,ref=$PRODUCT:latest"]
+            cache-from = ["type=registry,ref=$PRODUCT:$prev", "type=registry,ref=$PRODUCT:edge", "type=registry,ref=$PRODUCT:latest"]
             cache-to = ["type=inline"]
             tags = ["$PRODUCT:$GITHUB_SHA"$extra_tag]
             output = ["type=registry"]
@@ -1360,7 +1558,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [check, unit, integration, compose, image]
+        part: [check, unit, integration, image, deps]
     steps:
       - name: Deadline
         run: bash -eo pipefail -s -- "$PPID" <<< "$ARM_DEADLINE"
@@ -1369,12 +1567,30 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Go
+        if: matrix.part != 'deps'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
 
+      - name: Web dependencies
+        if: matrix.part == 'deps' || matrix.part == 'image'
+        id: web_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
+
+      - name: Voice dependencies
+        if: matrix.part == 'deps'
+        id: voice_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/voice-cache
+          key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
+
       - name: Compiled before
+        if: matrix.part != 'deps'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1383,61 +1599,123 @@ jobs:
             ~/.cache/golangci-lint
             ~/image
           key: go-${{ matrix.part }}-${{ github.sha }}
-          restore-keys: go-${{ startsWith(matrix.part, 'unit') && 'unit' || matrix.part }}-
+          restore-keys: go-${{ matrix.part }}-
 
       - name: Compile
+        env:
+          PART: ${{ matrix.part }}
+          WEB_HIT: ${{ steps.web_cache.outputs.cache-hit }}
+          VOICE_HIT: ${{ steps.voice_cache.outputs.cache-hit }}
         run: |
-          case "${{ matrix.part }}" in
-            check)
-              rm -rf ~/.cache/golangci-lint
-              go tool -modfile=tools/deps/go.mod buf --version & p1=$!
-              go tool -modfile=tools/gitleaks/go.mod gitleaks version & p2=$!
-              go tool -modfile=tools/deps/go.mod govulncheck -version & p3=$!
-              go tool protoc-gen-go --version & p4=$!
-              wait "$p1" "$p2" "$p3" "$p4"
-              go tool -modfile=tools/deps/go.mod golangci-lint run ;;
-            unit) go test -race -exec /bin/true -coverpkg=./... $(go list ./... | grep -v -e /test/integration -e /test/compose) ;;
-            image)
-              rm -rf ~/image/build ~/image/mod
-              mkdir -p ~/image/python ~/image/voice-venv ~/image/debs ~/image/uv-bin
-              CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/duq & p_duq=$!
-              CGO_ENABLED=1 go build -trimpath -o /dev/null ./cmd/duq-node & p_node=$!
-              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/duq-node & p_node_arm64=$!
-              CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/duq-node & p_node_win=$!
-              go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null
-              wait "$p_duq" "$p_node" "$p_node_arm64" "$p_node_win"
-              if [ ! -x ~/image/uv-bin/uv ]; then
-                cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
-                docker cp "$cid:/uv" ~/image/uv-bin/uv
-                docker rm "$cid" > /dev/null
-                chmod +x ~/image/uv-bin/uv
-              fi
-              lockhash=$(cd voice && sha256sum pyproject.toml uv.lock | sha256sum | cut -d' ' -f1)
-              if [ ! -f ~/image/voice-venv/.lockhash ] || [ "$(cat ~/image/voice-venv/.lockhash)" != "$lockhash" ] || [ -z "$(ls -A ~/image/debs 2>/dev/null)" ]; then
-                rm -rf ~/image/python/* ~/image/voice-venv/.venv ~/image/debs/*.deb
-                docker run --rm -v "$HOME/image/uv-bin/uv:/usr/local/bin/uv:ro" -v "$PWD/voice:/opt/duq-voice:ro" -v "$HOME/image/python:/opt/python" -v "$HOME/image/voice-venv:/out" -v "$HOME/image/debs:/debs" -e UV_PYTHON_INSTALL_DIR=/opt/python -e UV_LINK_MODE=copy -e UV_COMPILE_BYTECODE=0 ghcr.io/duq-ecosystem/mirror/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 bash -c '
-                  mkdir -p /tmp/work && cp /opt/duq-voice/pyproject.toml /opt/duq-voice/uv.lock /tmp/work/ && cd /tmp/work &&
-                  uv python install 3.12 &&
-                  uv sync --frozen --no-dev --no-install-project --no-build --python 3.12 &&
-                  rm -rf /opt/python/*/lib/python3.12/test /opt/python/*/lib/python3.12/tkinter /opt/python/*/lib/python3.12/idlelib /opt/python/*/lib/python3.12/ensurepip &&
-                  cp -a .venv /out/.venv &&
-                  apt-get update && apt-get install -y --download-only --no-install-recommends libopus0 && cp /var/cache/apt/archives/*.deb /debs/ &&
-                  chown -R '"$(id -u):$(id -g)"' /opt/python /out /debs
-                '
-                printf '%s\n' "$lockhash" > ~/image/voice-venv/.lockhash
-              fi ;;
-            integration)
-              go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
-              go build -race -buildvcs=false -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=integration" -o "$RUNNER_TEMP/" ./cmd/duq ;;
-            compose) go test -race -exec /bin/true -coverpkg=./... ./test/compose/... ;;
-          esac
-          find ~/go/pkg/mod/cache/download -name '*.zip' -delete 2>/dev/null || true
-          if [ "${{ matrix.part }}" != image ]; then
-            find ~/.cache/go-build -type f -mtime +0 -delete 2>/dev/null || true
+          if [ "$PART" = deps ]; then
+            if [ "$WEB_HIT" != true ]; then
+              npm --prefix web ci --no-audit --no-fund --ignore-scripts
+            fi
+            if [ "$VOICE_HIT" != true ]; then
+              rm -rf ~/voice-cache
+              mkdir -p ~/voice-cache/uv-bin ~/voice-cache/uv ~/voice-cache/python ~/voice-cache/debs
+              cid=$(docker create ghcr.io/duq-ecosystem/mirror/astral/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f)
+              docker cp "$cid:/uv" ~/voice-cache/uv-bin/uv
+              docker rm "$cid" > /dev/null
+              chmod +x ~/voice-cache/uv-bin/uv
+              sudo apt-get update
+              sudo apt-get install -y --download-only --no-install-recommends libopus0
+              sudo cp /var/cache/apt/archives/*.deb ~/voice-cache/debs/
+              sudo chown -R "$(id -u):$(id -g)" ~/voice-cache/debs
+              UV_CACHE_DIR=~/voice-cache/uv UV_PYTHON_INSTALL_DIR=~/voice-cache/python \
+                ~/voice-cache/uv-bin/uv --directory voice python install 3.12
+              UV_CACHE_DIR=~/voice-cache/uv UV_PYTHON_INSTALL_DIR=~/voice-cache/python \
+                ~/voice-cache/uv-bin/uv --directory voice sync --frozen --python 3.12
+              UV_CACHE_DIR=~/voice-cache/uv UV_PYTHON_INSTALL_DIR=~/voice-cache/python \
+                ~/voice-cache/uv-bin/uv --directory voice run --no-build --python 3.12 --with pytest-cov==6.0.0 --with mutmut==3.10.0 python -c "import pytest_cov, mutmut"
+              UV_CACHE_DIR=~/voice-cache/uv ~/voice-cache/uv-bin/uv cache prune --ci
+              rm -rf voice/.venv
+            fi
+            exit 0
           fi
 
+          rm -rf ~/image/build ~/image/mod ~/image/python ~/image/voice-venv ~/image/uv ~/image/debs ~/image/uv-bin
+          find ~/.cache/go-build -type f -exec touch -d '2 hours ago' {} + 2>/dev/null || true
+
+          case "$PART" in
+            check)
+              rm -rf ~/.cache/golangci-lint
+              modhash=$(sha256sum go.mod go.sum tools/deps/go.mod tools/deps/go.sum tools/gitleaks/go.mod tools/gitleaks/go.sum | sha256sum | cut -d' ' -f1)
+              if [ "$(cat ~/image/tools/.modhash 2>/dev/null)" != "$modhash" ] ||
+                 [ ! -x ~/image/tools/bin/golangci-lint ] ||
+                 [ ! -x ~/image/tools/npm/node_modules/.bin/openspec ]; then
+                rm -rf ~/image/tools
+                mkdir -p ~/image/tools/bin ~/image/tools/npm "$RUNNER_TEMP/tbuild" "$RUNNER_TEMP/tmod"
+                GOCACHE="$RUNNER_TEMP/tbuild" GOMODCACHE="$RUNNER_TEMP/tmod" GOFLAGS=-modcacherw \
+                  go build -modfile=tools/deps/go.mod -trimpath -o ~/image/tools/bin/ \
+                    github.com/bufbuild/buf/cmd/buf \
+                    github.com/golangci/golangci-lint/v2/cmd/golangci-lint \
+                    golang.org/x/vuln/cmd/govulncheck &
+                p_deps=$!
+                GOCACHE="$RUNNER_TEMP/tbuild2" GOMODCACHE="$RUNNER_TEMP/tmod2" GOFLAGS=-modcacherw \
+                  go build -modfile=tools/gitleaks/go.mod -trimpath -o ~/image/tools/bin/ \
+                    github.com/zricethezav/gitleaks/v8 &
+                p_leak=$!
+                npm install --prefix ~/image/tools/npm --no-audit --no-fund --ignore-scripts \
+                  @fission-ai/openspec@2.4.1 @commitlint/cli@21.3.0 &
+                p_npm=$!
+                wait "$p_deps" "$p_leak" "$p_npm"
+                rm -rf "$RUNNER_TEMP/tbuild" "$RUNNER_TEMP/tmod" "$RUNNER_TEMP/tbuild2" "$RUNNER_TEMP/tmod2"
+                printf '%s\n' "$modhash" > ~/image/tools/.modhash
+              fi
+              go tool protoc-gen-go --version > /dev/null & p1=$!
+              go tool protoc-gen-go-grpc --version > /dev/null & p2=$!
+              go tool protoc-gen-connect-go --version > /dev/null & p3=$!
+              ~/image/tools/bin/govulncheck ./... > /dev/null & p4=$!
+              ~/image/tools/bin/golangci-lint run
+              wait "$p1" "$p2" "$p3" "$p4" ;;
+            unit)
+              rm -rf ~/.cache/golangci-lint
+              if [ ! -x ~/image/tools/bin/gremlins ]; then
+                mkdir -p ~/image/tools/bin
+                curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz" -o "$RUNNER_TEMP/gremlins.tgz"
+                echo "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69  $RUNNER_TEMP/gremlins.tgz" | sha256sum -c -
+                tar -xzf "$RUNNER_TEMP/gremlins.tgz" -C ~/image/tools/bin gremlins
+                chmod +x ~/image/tools/bin/gremlins
+              fi
+              pkgs=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... | grep -v -e /test/integration -e /test/compose)
+              go test -race -exec /bin/true -coverpkg=./... $pkgs
+              go test -exec /bin/true -cover $pkgs ;;
+            integration)
+              rm -rf ~/.cache/golangci-lint ~/image
+              go test -race -exec /bin/true -coverpkg=./... ./test/integration/...
+              go build -race -buildvcs=false -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=integration" -o "$RUNNER_TEMP/" ./cmd/duq ;;
+            image)
+              rm -rf ~/.cache/golangci-lint ~/image
+              [ -x web/node_modules/.bin/vite ] || npm --prefix web ci --no-audit --no-fund --ignore-scripts
+              npm --prefix web run build & p_web=$!
+              CGO_ENABLED=1 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=warm" -o /dev/null ./cmd/duq-node & p_node=$!
+              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=warm" -o /dev/null ./cmd/duq-node & p_node_arm64=$!
+              CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -X github.com/duq-ecosystem/duq/internal/version.Revision=warm" -o /dev/null ./cmd/duq-node & p_node_win=$!
+              go test -race -exec /bin/true -coverpkg=./... ./test/compose/... > /dev/null & p_comp=$!
+              wait "$p_web"
+              CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/duq-ecosystem/duq/internal/version.Revision=warm" -o /dev/null ./cmd/duq
+              wait "$p_node" "$p_node_arm64" "$p_node_win" "$p_comp" ;;
+          esac
+          find ~/go/pkg/mod/cache/download -name '*.zip' -delete 2>/dev/null || true
+          find ~/.cache/go-build -type f -mmin +60 -delete 2>/dev/null || true
+
+      - name: Keep web dependencies
+        if: success() && matrix.part == 'deps' && steps.web_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
+
+      - name: Keep voice dependencies
+        if: success() && matrix.part == 'deps' && steps.voice_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/voice-cache
+          key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
+
       - name: Keep
-        if: always()
+        if: always() && matrix.part != 'deps'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1476,7 +1754,7 @@ jobs:
           cache: false
 
       - name: Compiled before
-        if: startsWith(matrix.part, 'go-') || startsWith(matrix.part, 'voice-')
+        if: startsWith(matrix.part, 'go-')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1484,8 +1762,23 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/image
-          key: go-${{ startsWith(matrix.part, 'voice-') && 'image' || 'unit' }}-${{ github.sha }}
-          restore-keys: go-${{ startsWith(matrix.part, 'voice-') && 'image' || 'unit' }}-
+          key: go-unit-${{ github.sha }}
+          restore-keys: go-unit-
+
+      - name: Web dependencies
+        if: startsWith(matrix.part, 'web-')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/node_modules
+          key: web-deps-${{ hashFiles('web/package-lock.json') }}
+
+      - name: Voice dependencies
+        if: startsWith(matrix.part, 'voice-')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/voice-cache
+          key: voice-deps-v1-${{ hashFiles('voice/pyproject.toml', 'voice/uv.lock') }}
+          restore-keys: voice-deps-v1-
 
       - name: Verdict cache
         if: "!startsWith(matrix.part, 'voice-')"
@@ -1498,8 +1791,8 @@ jobs:
       - name: Mutate
         env:
           PART: ${{ matrix.part }}
-          UV_CACHE_DIR: ${{ github.workspace }}/../uv-cache
-          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/../uv-python
+          UV_CACHE_DIR: ${{ runner.temp }}/../voice-uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/../voice-uv-python
         run: |
           python3 - <<'PY'
           import glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile, time, urllib.request
@@ -1521,18 +1814,22 @@ jobs:
           }
 
           if kind == "go":
-              tgz = os.path.join(temp, "gremlins.tgz")
-              urllib.request.urlretrieve(
-                  "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
-                  tgz,
-              )
-              digest = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
-              if digest != "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69":
-                  raise SystemExit(f"gremlins sha256 mismatch: {digest}")
-              with tarfile.open(tgz, "r:gz") as tf:
-                  tf.extract("gremlins", path=temp, filter="data")
-              grem = os.path.join(temp, "gremlins")
-              os.chmod(grem, 0o755)
+              cached_grem = os.path.expanduser("~/image/tools/bin/gremlins")
+              if os.path.isfile(cached_grem) and os.access(cached_grem, os.X_OK):
+                  grem = cached_grem
+              else:
+                  tgz = os.path.join(temp, "gremlins.tgz")
+                  urllib.request.urlretrieve(
+                      "https://github.com/go-gremlins/gremlins/releases/download/v0.10.2/gremlins_0.10.2_linux_amd64.tar.gz",
+                      tgz,
+                  )
+                  digest = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
+                  if digest != "b026d1e147253575f2b61c9a17f19e358dab0d74c194680c67fc6803702a5f69":
+                      raise SystemExit(f"gremlins sha256 mismatch: {digest}")
+                  with tarfile.open(tgz, "r:gz") as tf:
+                      tf.extract("gremlins", path=temp, filter="data")
+                  grem = os.path.join(temp, "gremlins")
+                  os.chmod(grem, 0o755)
 
               root = os.getcwd()
               tested_out = subprocess.check_output(
@@ -1577,14 +1874,14 @@ jobs:
 
               dirs = bins[shard_idx]
               if dirs:
-                  ex = ["^internal/gen/", r"(^|/)[^/]+test/", r"^cmd/[^/]+/(main|outside)\.go$"]
+                  ex = [r"(^|/)gen/", r"(^|/)[^/]+test/", r"(^|/)(main|outside)\.go$"]
                   cdir = os.path.join(cache_root, "gremlins")
                   mdir = os.path.join(cache_root, "testmap")
                   os.makedirs(cdir, exist_ok=True)
                   os.makedirs(mdir, exist_ok=True)
                   go_json = os.path.join(temp, f"raw-{part}.json")
                   cmd = [
-                      grem, "unleash", "--schemata", "--timeout-max", "2s", "--workers", "4",
+                      grem, "unleash", "--schemata", "--timeout-max", "2s", "--workers", "4", "--test-map-workers", "4",
                       "--cache-dir", cdir, "--test-map-dir", mdir, "-o", go_json,
                   ]
                   for pat in ex:
@@ -1642,9 +1939,12 @@ jobs:
                       "web", web_dir,
                       ignore=shutil.ignore_patterns("node_modules", "coverage", ".stryker-tmp"),
                   )
-                  subprocess.check_call(["npm", "ci", "--ignore-scripts"], cwd=web_dir)
+                  if os.path.isdir("web/node_modules"):
+                      subprocess.check_call(["cp", "-al", "web/node_modules", os.path.join(web_dir, "node_modules")])
+                  else:
+                      subprocess.check_call(["npm", "ci", "--no-audit", "--no-fund", "--ignore-scripts"], cwd=web_dir)
                   subprocess.check_call([
-                      "npm", "install", "--no-save", "--ignore-scripts",
+                      "npm", "install", "--no-save", "--no-audit", "--no-fund", "--ignore-scripts",
                       "@stryker-mutator/core@10.2.0", "@stryker-mutator/vitest-runner@10.2.0", "happy-dom@21.0.4",
                   ], cwd=web_dir)
                   inc_dir = os.path.join(cache_root, "stryker")
@@ -1720,12 +2020,12 @@ jobs:
               if assigned:
                   uv_cache = os.environ["UV_CACHE_DIR"]
                   uv_py = os.environ["UV_PYTHON_INSTALL_DIR"]
-                  home_img = os.path.expanduser("~/image")
+                  home_vc = os.path.expanduser("~/voice-cache")
                   os.makedirs(uv_cache, exist_ok=True)
                   os.makedirs(uv_py, exist_ok=True)
-                  subprocess.run(["bash", "-c", f'cp -a "{home_img}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
-                  subprocess.run(["bash", "-c", f'cp -a "{home_img}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
-                  cached_uv = os.path.join(home_img, "uv-bin", "uv")
+                  subprocess.run(["bash", "-c", f'cp -al "{home_vc}/uv/." "{uv_cache}/" 2>/dev/null || true'], check=False)
+                  subprocess.run(["bash", "-c", f'cp -al "{home_vc}/python/." "{uv_py}/" 2>/dev/null || true'], check=False)
+                  cached_uv = os.path.join(home_vc, "uv-bin", "uv")
                   if os.path.isfile(cached_uv) and os.access(cached_uv, os.X_OK):
                       shutil.copy2(cached_uv, "/tmp/uv")
                   else:
@@ -1735,7 +2035,7 @@ jobs:
                       ], text=True).strip()
                       subprocess.check_call(["docker", "cp", f"{cid}:/uv", "/tmp/uv"])
                       subprocess.check_call(["docker", "rm", cid], stdout=subprocess.DEVNULL)
-                  debs = glob.glob(os.path.join(home_img, "debs", "*.deb"))
+                  debs = glob.glob(os.path.join(home_vc, "debs", "*.deb"))
                   if debs:
                       subprocess.check_call(["sudo", "dpkg", "-i", *debs])
                   else:
