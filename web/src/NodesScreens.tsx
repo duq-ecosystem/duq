@@ -69,6 +69,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
   const [description, setDescription] = useState('');
   const [command, setCommand] = useState('');
   const [windowsCommand, setWindowsCommand] = useState('');
+  const [androidUrl, setAndroidUrl] = useState('');
   const [nodeName, setNodeName] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -79,6 +80,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
       .then((res) => {
         setCommand(res.installCommand);
         setWindowsCommand(res.windowsInstallCommand);
+        setAndroidUrl(res.androidInstallUrl);
         setNodeName(res.name);
       })
       .catch(showError)
@@ -133,7 +135,7 @@ export function AddNodeScreen({ client }: { client: Client }) {
         </div>
       </div>
 
-      {(command || windowsCommand) && (
+      {(command || windowsCommand || androidUrl) && (
         <div class="section">
           {command && (
             <div class="row">
@@ -164,6 +166,24 @@ export function AddNodeScreen({ client }: { client: Client }) {
                 aria-label="Copy Windows command"
                 onClick={() => {
                   void navigator.clipboard?.writeText(windowsCommand);
+                }}
+              >
+                Copy
+              </button>
+            </div>
+          )}
+          {androidUrl && (
+            <div class="row">
+              <div class="row-main">
+                <div class="title">Install on Android ({nodeName})</div>
+                <div class="subtitle mono">{androidUrl}</div>
+              </div>
+              <button
+                type="button"
+                class="btn-ghost"
+                aria-label="Copy Android link"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(androidUrl);
                 }}
               >
                 Copy

@@ -131,6 +131,10 @@ function dotTone(state: string, error?: string): string {
 
 export function formatNodeVersion(version: string): string {
   if (!version) return '';
+  if (version.startsWith('android-')) {
+    const rest = version.slice('android-'.length);
+    return /^[0-9a-f]{12,40}$/i.test(rest) ? `android-${rest.slice(0, 8)}` : version;
+  }
   if (/^[0-9a-f]{12,40}$/i.test(version)) return version.slice(0, 8);
   return version.startsWith('v') ? version : `v${version}`;
 }

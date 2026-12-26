@@ -128,6 +128,11 @@ func TestTheCoreCreatesNodeInviteAndRemovesNode(t *testing.T) {
 		t.Fatalf("duq node --invite = %+v", r)
 	}
 
+	r = runCoreOn(t, out, "", "rev", env, "node", "--invite", "--android", "--title", "Телефон")
+	if r.code != 0 || !strings.Contains(r.stdout, "/android") {
+		t.Fatalf("duq node --invite --android = %+v", r)
+	}
+
 	r = runCoreOn(t, out, "", "rev", env, "node", "--remove", "--name", "kukhnya")
 	if r.code != 0 {
 		t.Fatalf("duq node --remove = %+v", r)

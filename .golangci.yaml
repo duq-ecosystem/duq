@@ -907,6 +907,24 @@ linters:
             - C$
             - github.com/duq-ecosystem/duq/internal/node$
             - github.com/yalue/onnxruntime_go$
+        nodemobile:
+          list-mode: strict
+          files:
+            - "**/pkg/nodemobile/*.go"
+          allow:
+            - $gostd
+            - google.golang.org/grpc
+            - github.com/duq-ecosystem/duq/internal/node$
+            - github.com/duq-ecosystem/duq/internal/node/host$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/tunnel/tls$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/pkg/nodemobile$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
+            - github.com/duq-ecosystem/duq/internal/nodes/link$
+            - github.com/duq-ecosystem/duq/internal/secrets$
+            - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         node:
           list-mode: strict
           files:
@@ -1159,6 +1177,8 @@ linters:
           files:
             - "**/internal/**"
             - "**/cmd/**"
+            - "**/pkg/**"
+            - "!**/pkg/nodemobile/*.go"
             - "!**/internal/gen/**"
             - "!**/internal/channel/channeltest/*.go"
             - "!**/internal/command/commandtest/*.go"
@@ -1380,14 +1400,14 @@ linters:
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/nesttest$, desc: *only}]
         # Pipeline: The link is imported by the core's composition root alone
         only-nodes-link:
-          files: ["!**/internal/nodes/link/*", "!**/cmd/duq/*", "!**/internal/node/*", "!**/test/**"]
+          files: ["!**/internal/nodes/link/*", "!**/cmd/duq/*", "!**/internal/node/*", "!**/pkg/nodemobile/*_test.go", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/nodes/link$, desc: *only}]
         only-node:
-          files: ["!**/internal/node/*", "!**/internal/node/voice/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          files: ["!**/internal/node/*", "!**/internal/node/voice/*", "!**/pkg/nodemobile/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/node$, desc: *only}]
         # Pipeline: The node's application cannot import its side of the machine
         only-node-host:
-          files: ["!**/internal/node/host/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          files: ["!**/internal/node/host/*", "!**/pkg/nodemobile/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/node/host$, desc: *only}]
         only-node-voice:
           files: ["!**/internal/node/voice/*", "!**/cmd/duq-node/*", "!**/test/**"]
@@ -1433,7 +1453,7 @@ linters:
           files: ["!**/internal/tunnel/*", "!**/internal/nest/link/*", "!**/internal/nest/daemon/*", "!**/internal/nodes/link/*", "!**/internal/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel$, desc: *only}]
         only-tunnel-tls:
-          files: ["!**/internal/tunnel/tls/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
+          files: ["!**/internal/tunnel/tls/*", "!**/pkg/nodemobile/*", "!**/cmd/duq/*", "!**/cmd/duq-node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/tunnel/tls$, desc: *only}]
         only-nodes-postgres:
           files: ["!**/internal/nodes/postgres/*", "!**/cmd/duq/*", "!**/test/**"]

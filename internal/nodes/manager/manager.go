@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -94,7 +95,7 @@ func (m *Manager) statusFromRecord(r nodes.Record, conn bool) nodes.Status {
 		Connected:   conn,
 		Voice:       r.AudioIn || r.AudioOut,
 		Version:     r.Version,
-		Upgradable:  conn && r.Version != "" && m.deps.Revision != "" && r.Version != m.deps.Revision,
+		Upgradable:  conn && r.Version != "" && !strings.HasPrefix(r.Version, nodes.AndroidRevisionPrefix) && m.deps.Revision != "" && r.Version != m.deps.Revision,
 	}
 }
 
@@ -148,6 +149,8 @@ func (m *Manager) Invite(ctx context.Context, rawName, rawTitle, rawDescription 
 		Description:           desc,
 		InstallCommand:        fmt.Sprintf("curl -fsSL %s/node-install/%s | sh", origin, token),
 		WindowsInstallCommand: fmt.Sprintf("irm %s/node-install/%s/install.ps1 | iex", origin, token),
+		AndroidInstallURL:     fmt.Sprintf("%s/node-install/%s/android", origin, token),
+		AndroidPairURL:        fmt.Sprintf("duq://pair?origin=%s&token=%s", url.QueryEscape(origin), url.QueryEscape(token)),
 		ExpiresAt:             exp,
 	}, nil
 }

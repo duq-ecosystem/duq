@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, waitFor, cleanup } from '@testing-library/preact';
 import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
 import { ClientService } from './gen/duq/client/v1/client_pb';
-import { App } from './App';
+import { App, formatNodeVersion } from './App';
 import { authInterceptor } from './api';
 import type { TelegramWebApp } from './telegram';
 
@@ -874,6 +874,8 @@ describe('Mini App', () => {
             description: req.description,
             installCommand: 'curl -fsSL https://duq.example/node-install/tok | sh',
             windowsInstallCommand: 'irm https://duq.example/node-install/tok/install.ps1 | iex',
+            androidInstallUrl: 'https://duq.example/node-install/tok/android',
+            androidPairUrl: 'duq://pair?origin=https%3A%2F%2Fduq.example&token=tok',
             expiresAt: '2026-12-25T23:00:00Z',
           };
         },
@@ -911,8 +913,17 @@ describe('Mini App', () => {
       value: { writeText: (text: string) => Promise.resolve(copied.push(text)) },
       configurable: true,
     });
+    // Pipeline: AddNodeScreen renders and copies Android install link
     await waitFor(() => expect(getByText('irm https://duq.example/node-install/tok/install.ps1 | iex')).toBeTruthy());
     fireEvent.click(getByLabelText('Copy Windows command'));
     expect(copied).toEqual(['irm https://duq.example/node-install/tok/install.ps1 | iex']);
+    await waitFor(() => expect(getByText('https://duq.example/node-install/tok/android')).toBeTruthy());
+    fireEvent.click(getByLabelText('Copy Android link'));
+    expect(copied).toEqual([
+      'irm https://duq.example/node-install/tok/install.ps1 | iex',
+      'https://duq.example/node-install/tok/android',
+    ]);
+    expect(formatNodeVersion('android-1234567890abcdef')).toBe('android-12345678');
+    expect(formatNodeVersion('android-0.1.0')).toBe('android-0.1.0');
   });
 });

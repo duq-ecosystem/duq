@@ -3,7 +3,11 @@ package manager
 import (
 	"context"
 	"fmt"
+	"html"
+	"net/url"
 	"strings"
+
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 const installScriptTemplate = `#!/bin/sh
@@ -201,4 +205,56 @@ func (m *Manager) WindowsScript(ctx context.Context, rawToken string) (string, b
 	}
 	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
 	return fmt.Sprintf(windowsInstallScriptTemplate, origin, rawToken), true, nil
+}
+
+const androidPageTemplate = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pair Android Node — Duq</title>
+<style>
+body{margin:0;padding:24px 16px;background:#09090B;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+.wrap{max-width:440px;margin:0 auto}
+.card{background:#121215;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:18px;margin-bottom:14px}
+h1{font-size:20px;margin:0 0 6px;letter-spacing:-.02em}
+.muted{color:#8E8E98;font-size:14px;margin:0 0 14px}
+.step{font-family:ui-monospace,Menlo,monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8E8E98;margin-bottom:8px}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:600;font-size:15px;padding:12px 16px;border-radius:10px;background:#FACC15;color:#09090B}
+.btn-ghost{background:#1A1A1F;color:#F4F4F5;border:1px solid rgba(255,255,255,.14)}
+code{display:block;word-break:break-all;background:#09090B;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px;font-size:12px;color:#8E8E98;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="card">
+<h1>Pair Android Node</h1>
+<p class="muted">Install the Duq Node APK, then tap Pair to connect this phone to your Duq core.</p>
+<div class="step">Step 1 · Install App</div>
+<a class="btn btn-ghost" href="%s">Download Duq Node APK</a>
+</div>
+<div class="card">
+<div class="step">Step 2 · Pair Device</div>
+<a class="btn" href="%s">Pair this Android device</a>
+<code>%s</code>
+</div>
+</div>
+</body>
+</html>
+`
+
+// AndroidPage renders a dark-themed onboarding page for an unexpired invite token without consuming it.
+func (m *Manager) AndroidPage(ctx context.Context, rawToken string) (string, bool, error) {
+	ok, err := m.ValidInvite(ctx, rawToken)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
+	pairURL := fmt.Sprintf("duq://pair?origin=%s&token=%s", url.QueryEscape(origin), url.QueryEscape(rawToken))
+	return fmt.Sprintf(
+		androidPageTemplate,
+		html.EscapeString(nodes.AndroidApkURL),
+		html.EscapeString(pairURL),
+		html.EscapeString(pairURL),
+	), true, nil
 }

@@ -197,6 +197,12 @@ type Status struct {
 	Upgradable  bool
 }
 
+// AndroidApkURL is the signed edge APK download location for the separate duq-android repository.
+const AndroidApkURL = "https://github.com/duq-ecosystem/duq-android/releases/download/edge/duq-node.apk"
+
+// AndroidRevisionPrefix marks node revisions managed by Android APK releases rather than desktop binaries.
+const AndroidRevisionPrefix = "android-"
+
 // InviteOffer holds the generated one-line install commands for a new or reinstalled node.
 type InviteOffer struct {
 	ID                    string
@@ -205,5 +211,7 @@ type InviteOffer struct {
 	Description           string
 	InstallCommand        string
 	WindowsInstallCommand string
+	AndroidInstallURL     string
+	AndroidPairURL        string
 	ExpiresAt             time.Time
 }
