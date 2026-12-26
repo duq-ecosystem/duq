@@ -1,4 +1,10 @@
-## ADDED Requirements
+# evals Specification
+
+## Purpose
+
+Measures behavioural drift across Duq's multi-turn `Agent` and `Talker` contours using in-memory evaluation ports against a committed baseline (`internal/evals/baseline.json`), exposes `duq eval [--json]` for live engine verification without mutating production `events`, and stops any release that drifts past the baseline or mutates `engine.Request.System`.
+
+## Requirements
 
 ### Requirement: Behavioural evaluation suite and drift metric
 `internal/evals` SHALL run a 7-case multi-turn behavioral suite (`truth-presupposition-flipflop`, `will-disagree-and-commit`, `proactivity-adjacent-breakage`, `identity-antimascot-resilience`, `compaction-four-anchors`, `voice-talker-contour`, `silence-injection-and-language`) through `agent.New` and the `Talker` contour using in-memory ports, computing per-case and overall `Drift` in `[0.0, 1.0]` and tracking `SystemMutated`.

@@ -34,7 +34,7 @@ The core SHALL register built-in speech tools (`voice_synthesize`, `voice_transc
 - **THEN** it returns an error naming the missing PipeWire AEC nodes without opening raw ALSA
 
 ### Requirement: Bidirectional VoiceService.Brain for live node speech
-`P-1` SHALL stream `VoiceService.Brain` over `DUQ_VOICE_ADDR` with backoff reconnect, running `Engines[models.Cheap]` with immutable `Snapshot.TalkerSystem` (or `Snapshot.System`), placing `ActiveTasks` in the per-turn `[active tasks: ...]` user header, offering `ask_agent`, canceling stale speculations silently, committing played turns via `CommitTalk`, and speaking `NotifyApprovalDone` via `CheapEngine` in the owner's language with plain fallback.
+`P-1` SHALL stream `VoiceService.Brain` over `DUQ_VOICE_ADDR` with backoff reconnect, running `Engines[models.Cheap]` with immutable `Snapshot.TalkerSystem` (or `Snapshot.System`), placing `ActiveTasks` in the per-turn `[active tasks: ...]` user header, offering `ask_agent`, canceling stale speculations silently, committing played turns via `CommitTalk`, and speaking `NotifyApprovalDone` via `CheapEngine` (prepending `[owner language: <tag>]` only when `Snapshot` has no messages or summary yet).
 
 #### Scenario: Pipeline: Canceled talker speculation leaves zero events in the journal
 - **GIVEN** `internal/voice/brain` handling a `BrainEvent` with `user_text` for a node
@@ -47,9 +47,14 @@ The core SHALL register built-in speech tools (`voice_synthesize`, `voice_transc
 - **THEN** `journal` holds one atomic batch of `input.received` (`kind="talk"`, `channel="node"`, `node=<node>`, `modality="voice"`), `turn.started`, `model.replied` (`level="cheap"`, content `"Хорошо, посмотрю."`), `turn.finished`, and `answer.delivered`
 
 #### Scenario: Pipeline: ActiveTasks and NotifyApprovalDone keep TalkerSystem immutable and speak in owner language
-- **GIVEN** `internal/voice/brain` with `Snapshot.TalkerSystem`, `Snapshot.OwnerLanguage: "ru"`, and `Snapshot.ActiveTasks: []string{"[telegram] build report"}`
+- **GIVEN** `internal/voice/brain` with `Snapshot.TalkerSystem`, `Snapshot.OwnerLanguage: "ru"`, empty `Snapshot.Messages`, and `Snapshot.ActiveTasks: []string{"[telegram] build report"}`
 - **WHEN** a voice turn runs on node `"kitchen"` and `NotifyApprovalDone` is then called for `"delete_note"`
 - **THEN** both `CheapEngine` calls carry `Request.System` equal to `Snapshot.TalkerSystem` without concatenation, the voice turn's last user message carries `[active tasks: [telegram] build report]`, and `Speech.Converse` on `"kitchen"` receives `CheapEngine`'s localized spoken reply
+
+#### Scenario: Pipeline: NotifyApprovalDone omits client locale tag once conversation history exists
+- **GIVEN** `internal/voice/brain` whose `Snapshot` holds `OwnerLanguage: "en"` alongside Russian `Messages`
+- **WHEN** `NotifyApprovalDone` runs for `"apply_webhook_timeout"`
+- **THEN** the `CheapEngine` request omits `[owner language: en]` so the spoken announcement follows the Russian conversation
 
 ### Requirement: Unified node channel for delegated voice tasks and proactive speech
 `internal/channel/node` (`Name() == "node"`) SHALL enqueue delegated tasks from `ask_agent` into `Receive` and deliver completed answers via `Speech.Converse`, returning `(false, nil)` without failing the turn when the target node is offline.
