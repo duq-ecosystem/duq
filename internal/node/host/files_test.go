@@ -165,7 +165,19 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if n, err := w3.HashPrefix(io.Discard); err != nil || n != 0 {
+		t.Fatalf("HashPrefix(offset=0) = (%d, %v), want (0, nil)", n, err)
+	}
 	if err := w3.Commit(); err != nil {
 		t.Fatal(err)
+	}
+
+	// Non-regular .duqpart directory rejected by StatPartial.
+	badPartTarget := filepath.Join(dir, "badpart.bin")
+	if err := os.Mkdir(partialFilePath(badPartTarget), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := lf.StatPartial(badPartTarget); err == nil {
+		t.Fatal("StatPartial(dir partial) expected error")
 	}
 }
