@@ -255,4 +255,61 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	if d := OpenWindowsDesktop(nil, hudURL, HudActions{}, nil); d != nil {
 		t.Fatalf("OpenWindowsDesktop on non-windows = %v, want nil", d)
 	}
+
+	// 8. Publish updates AgentText, StatusText, and clears StatusText on idle.
+	srv.Publish(HudUpdate{Phase: "speaking", AgentText: "Готово!", StatusText: "В работе"})
+	st2Rec := httptest.NewRecorder()
+	h.ServeHTTP(st2Rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/state", nil))
+	if !strings.Contains(st2Rec.Body.String(), `"agentText":"Готово!"`) || !strings.Contains(st2Rec.Body.String(), `"statusText":"В работе"`) {
+		t.Fatalf("state after Publish speaking = %s", st2Rec.Body.String())
+	}
+	srv.Publish(HudUpdate{Phase: "idle"})
+	st3Rec := httptest.NewRecorder()
+	h.ServeHTTP(st3Rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/state", nil))
+	if strings.Contains(st3Rec.Body.String(), `"В работе"`) {
+		t.Fatalf("expected StatusText cleared on idle, got %s", st3Rec.Body.String())
+	}
+
+	// 9. Method / payload validation on /action.
+	getAct := httptest.NewRecorder()
+	h.ServeHTTP(getAct, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/action", nil))
+	if getAct.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /action = %d, want 405", getAct.Code)
+	}
+	badJSON := httptest.NewRecorder()
+	h.ServeHTTP(badJSON, httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+token+"/action", strings.NewReader("{")))
+	if badJSON.Code != http.StatusBadRequest {
+		t.Fatalf("POST bad JSON /action = %d, want 400", badJSON.Code)
+	}
+	unkAct := httptest.NewRecorder()
+	h.ServeHTTP(unkAct, httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+token+"/action", strings.NewReader(`{"action":"bogus"}`)))
+	if unkAct.Code != http.StatusOK {
+		t.Fatalf("POST unknown /action = %d, want 200", unkAct.Code)
+	}
+
+	// 10. Upstream error on /history falls back cleanly to empty items, and Close before Start is safe.
+	errOriginSrv, err := NewHudServer(HudConfig{
+		NodeName:     "laptop",
+		NodeKey:      "k",
+		ClientOrigin: "https://duq.example",
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusInternalServerError,
+				Body:       io.NopCloser(strings.NewReader("boom")),
+			}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errTok := strings.Trim(errOriginSrv.PathPrefix(), "/")
+	errRec := httptest.NewRecorder()
+	errOriginSrv.Handler().ServeHTTP(errRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+errTok+"/history", nil))
+	if errRec.Code != http.StatusOK || !strings.Contains(errRec.Body.String(), `"items":[]`) {
+		t.Fatalf("upstream 500 /history = %d, body=%q", errRec.Code, errRec.Body.String())
+	}
+	errOriginSrv.Publish(HudUpdate{Phase: "listening"})
+	if cErr := errOriginSrv.Close(); cErr != nil {
+		t.Fatalf("Close before Start: %v", cErr)
+	}
 }
