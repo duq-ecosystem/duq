@@ -271,10 +271,10 @@ async def test_brain_stream_barge_in() -> None:
             )
             await asyncio.wait_for(got_10.wait(), timeout=2.0)
 
-            # Switch VAD to speech and send 12+ speech frames with ack_down_seq=10
+            # Switch VAD to speech and send 18+ speech frames with ack_down_seq=10
             vad.default_speech = True
             speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-            for i in range(1, 14):
+            for i in range(1, 20):
                 await up_q.put(
                     voice_pb2.AudioUp(
                         node="desk",
