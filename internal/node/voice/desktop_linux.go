@@ -22,6 +22,7 @@ typedef void (*fn_widget_set_visual)(void*, void*);
 typedef int (*fn_screen_dim)(void*);
 typedef void (*fn_win_move)(void*, int, int);
 typedef void (*fn_win_pos)(void*, int*, int*);
+typedef void (*fn_dev_pos)(void*, void*, int*, int*);
 typedef void (*fn_wv_load_uri)(void*, const char*);
 typedef void (*fn_wv_set_bg)(void*, const double*);
 typedef unsigned long (*fn_g_sig_connect)(void*, const char*, void*, void*, void*, int);
@@ -83,6 +84,10 @@ typedef struct {
 	fn_screen_get_rgba gdk_screen_get_rgba_visual;
 	fn_screen_dim gdk_screen_get_width;
 	fn_screen_dim gdk_screen_get_height;
+	fn_ptr0 gdk_display_get_default;
+	fn_widget_get_screen gdk_display_get_default_seat;
+	fn_widget_get_screen gdk_seat_get_pointer;
+	fn_dev_pos gdk_device_get_position;
 	fn_ptr0 webkit_web_view_new;
 	fn_wv_load_uri webkit_web_view_load_uri;
 	fn_wv_set_bg webkit_web_view_set_background_color;
@@ -114,6 +119,20 @@ static void duq_sync_pos(duq_hud_syms* s) {
 	if (s && s->win && s->gtk_window_get_position) {
 		s->gtk_window_get_position(s->win, &s->win_x, &s->win_y);
 	}
+}
+
+static int duq_root_pointer(duq_hud_syms* s, int* rx, int* ry) {
+	if (!s || !s->gdk_display_get_default || !s->gdk_display_get_default_seat || !s->gdk_seat_get_pointer || !s->gdk_device_get_position) {
+		return 0;
+	}
+	void* dpy = s->gdk_display_get_default();
+	if (!dpy) return 0;
+	void* seat = s->gdk_display_get_default_seat(dpy);
+	if (!seat) return 0;
+	void* ptr = s->gdk_seat_get_pointer(seat);
+	if (!ptr) return 0;
+	s->gdk_device_get_position(ptr, NULL, rx, ry);
+	return 1;
 }
 
 static void duq_set_expanded(duq_hud_syms* s, int exp) {
@@ -181,18 +200,23 @@ static int duq_idle_dispatch(void* data) {
 		if (s->win) ((void(*)(void*))s->gtk_widget_destroy)(s->win);
 		if (s->gtk_main_quit) s->gtk_main_quit();
 		break;
-	case 8:
+	case 8: {
+		int px = r->x, py = r->y;
+		duq_root_pointer(s, &px, &py);
 		duq_sync_pos(s);
-		s->drag_sx = r->x;
-		s->drag_sy = r->y;
+		s->drag_sx = px;
+		s->drag_sy = py;
 		s->drag_wx = s->win_x;
 		s->drag_wy = s->win_y;
 		break;
+	}
 	case 9:
 		if (s->win && s->gtk_window_move) {
+			int px = r->x, py = r->y;
+			duq_root_pointer(s, &px, &py);
 			int cur_h = s->expanded ? 460 : 58;
-			int nx = s->drag_wx + (r->x - s->drag_sx);
-			int ny = s->drag_wy + (r->y - s->drag_sy);
+			int nx = s->drag_wx + (px - s->drag_sx);
+			int ny = s->drag_wy + (py - s->drag_sy);
 			if (nx < 0) nx = 0;
 			if (ny < 0) ny = 0;
 			if (s->screen_w > 380 && nx > s->screen_w - 380) nx = s->screen_w - 380;
@@ -269,6 +293,10 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gdk_screen_get_rgba_visual = (fn_screen_get_rgba)duq_sym(s->h_gdk, s->h_gtk, "gdk_screen_get_rgba_visual");
 	s->gdk_screen_get_width = (fn_screen_dim)duq_sym(s->h_gdk, s->h_gtk, "gdk_screen_get_width");
 	s->gdk_screen_get_height = (fn_screen_dim)duq_sym(s->h_gdk, s->h_gtk, "gdk_screen_get_height");
+	s->gdk_display_get_default = (fn_ptr0)duq_sym(s->h_gdk, s->h_gtk, "gdk_display_get_default");
+	s->gdk_display_get_default_seat = (fn_widget_get_screen)duq_sym(s->h_gdk, s->h_gtk, "gdk_display_get_default_seat");
+	s->gdk_seat_get_pointer = (fn_widget_get_screen)duq_sym(s->h_gdk, s->h_gtk, "gdk_seat_get_pointer");
+	s->gdk_device_get_position = (fn_dev_pos)duq_sym(s->h_gdk, s->h_gtk, "gdk_device_get_position");
 	s->webkit_web_view_new = (fn_ptr0)duq_sym(s->h_wk, s->h_gtk, "webkit_web_view_new");
 	s->webkit_web_view_load_uri = (fn_wv_load_uri)duq_sym(s->h_wk, s->h_gtk, "webkit_web_view_load_uri");
 	s->webkit_web_view_set_background_color = (fn_wv_set_bg)duq_sym(s->h_wk, s->h_gtk, "webkit_web_view_set_background_color");

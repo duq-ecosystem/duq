@@ -311,47 +311,51 @@
       });
   }
 
-  hudBar.addEventListener('pointerdown', (e) => {
+  hudBar.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || e.target.closest('.hud-actions')) return;
     dragState = {
-      id: e.pointerId,
+      cx: e.clientX,
+      cy: e.clientY,
       sx: e.screenX,
       sy: e.screenY,
       active: false,
     };
   });
 
-  hudBar.addEventListener('pointermove', (e) => {
-    if (!dragState || e.pointerId !== dragState.id) return;
-    const dx = e.screenX - dragState.sx;
-    const dy = e.screenY - dragState.sy;
+  window.addEventListener('mousemove', (e) => {
+    if (!dragState) return;
+    const dx = e.clientX - dragState.cx;
+    const dy = e.clientY - dragState.cy;
     if (!dragState.active) {
       if (Math.hypot(dx, dy) < 4) return;
       dragState.active = true;
       suppressClick = true;
       pill.dataset.dragging = 'true';
-      hudBar.setPointerCapture(e.pointerId);
-      void sendDrag('drag_start', dragState.sx, dragState.sy).catch(() => {});
+      dragInFlight = true;
+      void sendDrag('drag_start', dragState.sx, dragState.sy)
+        .catch(() => {})
+        .finally(() => {
+          dragInFlight = false;
+          if (pendingDrag && !dragRAF) {
+            dragRAF = window.requestAnimationFrame(flushDrag);
+          }
+        });
     }
     pendingDrag = { x: e.screenX, y: e.screenY };
-    if (!dragRAF) {
+    if (!dragInFlight && !dragRAF) {
       dragRAF = window.requestAnimationFrame(flushDrag);
     }
   });
 
-  function endDrag(e) {
-    if (!dragState || e.pointerId !== dragState.id) return;
-    const wasActive = dragState.active;
+  function endDrag() {
+    if (!dragState) return;
     dragState = null;
     pendingDrag = null;
     pill.dataset.dragging = 'false';
-    if (wasActive && hudBar.hasPointerCapture(e.pointerId)) {
-      hudBar.releasePointerCapture(e.pointerId);
-    }
   }
 
-  hudBar.addEventListener('pointerup', endDrag);
-  hudBar.addEventListener('pointercancel', endDrag);
+  window.addEventListener('mouseup', endDrag);
+  window.addEventListener('blur', endDrag);
 
   document.getElementById('duckBtn').addEventListener('click', () => {
     if (suppressClick) {
