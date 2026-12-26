@@ -23,7 +23,7 @@ type outside struct {
 	// startHud starts the loopback HUD server.
 	startHud func(context.Context, host.HudConfig) (*host.HudServer, string, error)
 	// openDesktop opens the native desktop HUD overlay and tray.
-	openDesktop func(func(string) (string, bool), string, host.HudActions, func()) host.HudDesktop
+	openDesktop func(func(string) (string, bool), string, func(string)) host.HudDesktop
 }
 
 func defaultOutside() outside {
@@ -44,15 +44,15 @@ func defaultOutside() outside {
 			}
 			return srv, url, nil
 		},
-		openDesktop: func(env func(string) (string, bool), url string, actions host.HudActions, onToggle func()) host.HudDesktop {
+		openDesktop: func(env func(string) (string, bool), url string, onAction func(string)) host.HudDesktop {
 			if d := nodevoice.OpenDesktop(env, url, nodevoice.DesktopCallbacks{
-				OnToggleVisible: onToggle,
-				OnPushToTalk:    actions.OnPushToTalk,
-				OnToggleMute:    func() { actions.OnToggleMute() },
+				OnToggleVisible: func() { onAction("toggle_visible") },
+				OnPushToTalk:    func() { onAction("push_to_talk") },
+				OnToggleMute:    func() { onAction("toggle_mute") },
 			}); d != nil {
 				return d
 			}
-			return host.OpenWindowsDesktop(env, url, actions, onToggle)
+			return host.OpenWindowsDesktop(env, url, onAction)
 		},
 	}
 }

@@ -8,7 +8,7 @@ Rules are numbered; cite the ID.
 |---|---|---|---|
 | P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, the nest loopback gRPC listener, and Duq's own keys, sealed in P-2 |
 | P-2 | Postgres | server, compose | The only store of state |
-| P-4 | `duq-node` | client devices; a host service, not a container | Acts on paired devices (laptop, phone, speaker) and drives native Linux device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`) |
+| P-4 | `duq-node` | client devices; a host service, not a container | Acts on paired devices (laptop, phone, speaker), drives native device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`), and renders the local loopback Duck HUD and system tray |
 | P-8 | `duq nest` | server; a host service, not a container | Server-side host daemon ("hands" on the machine Duq is deployed on): executes host operations such as `SwitchEngine` (`duq switch`) over loopback gRPC (`DUQ_NEST_ADDR`) |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child on the `runtime` network, apart from every other process |
 | P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, on the `packages` network, apart from every other process |
@@ -80,7 +80,8 @@ multiplexing the `grpctunnel.v1` reverse tunnel (`NodeService`) and full-duplex 
 bridges to P-7). P-1 serves the embedded Telegram Mini App (`internal/webapp`) and `ClientService`
 (`proto/duq/client/v1`, ConnectRPC) directly over HTTPS on `DUQ_CLIENT_PORT` using `certmagic` Let's Encrypt
 TLS-ALPN-01 (`shortlived` ACME profile for IP origins, default profile for domain names), answering only requests
-carrying valid owner Telegram launch data (`Authorization: tma <initData>`). P-1's operational HTTP port
+carrying valid owner Telegram launch data (`Authorization: tma <initData>`) or a paired node's bearer credentials
+(`Authorization: node <id-or-name>:<DUQ_NODE_KEY>`). P-1's operational HTTP port
 (`DUQ_HTTP_PORT`: `GET /health` and `GET /nodes/{name}`) binds to `127.0.0.1` only.
 
 P-1 connects outward to the MCP servers the owner connected (including `subscriptions/listen` resource streams), to

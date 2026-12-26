@@ -307,13 +307,21 @@ func (s *HudServer) handleAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	s.applyAction(req.Action)
+	s.ApplyAction(req.Action)
 	s.handleState(w)
 }
 
-func (s *HudServer) applyAction(action string) {
+// ApplyAction executes a HUD control action and broadcasts the updated state.
+func (s *HudServer) ApplyAction(action string) {
 	switch action {
 	case "push_to_talk":
+		s.mu.Lock()
+		listening := s.view.Phase == "listening"
+		s.mu.Unlock()
+		if listening && s.cfg.Actions.OnStopListen != nil {
+			s.cfg.Actions.OnStopListen()
+			return
+		}
 		if s.cfg.Actions.OnPushToTalk != nil {
 			s.cfg.Actions.OnPushToTalk()
 		}
@@ -325,6 +333,8 @@ func (s *HudServer) applyAction(action string) {
 		s.toggleMuteAction()
 	case "toggle_expand":
 		s.toggleExpandAction()
+	case "toggle_visible":
+		s.toggleVisibleAction()
 	case "hide":
 		s.setVisibleAction(false)
 	case "show":
@@ -357,6 +367,18 @@ func (s *HudServer) toggleExpandAction() {
 	s.mu.Unlock()
 	if desk != nil {
 		desk.SetExpanded(exp)
+	}
+}
+
+func (s *HudServer) toggleVisibleAction() {
+	s.mu.Lock()
+	s.view.Visible = !s.view.Visible
+	vis := s.view.Visible
+	desk := s.desktop
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
+	if desk != nil {
+		desk.SetVisible(vis)
 	}
 }
 

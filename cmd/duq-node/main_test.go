@@ -236,7 +236,7 @@ func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 	if def.dial == nil || def.transport == nil || def.startHud == nil || def.openDesktop == nil {
 		t.Fatalf("defaultOutside() incomplete: %+v", def)
 	}
-	if d := def.openDesktop(func(string) (string, bool) { return "", false }, "http://127.0.0.1:1/", host.HudActions{}, nil); d != nil {
+	if d := def.openDesktop(func(string) (string, bool) { return "", false }, "http://127.0.0.1:1/", func(string) {}); d != nil {
 		t.Fatalf("defaultOutside().openDesktop(headless) = %v, want nil", d)
 	}
 
@@ -246,6 +246,7 @@ func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 	}
 	var hudStarted bool
 	var deskAttached bool
+	var actionFn func(string)
 	open := closedOutside(t)
 	open.executable = func() (string, error) { return exe, nil }
 	open.dial = func(string, string) (*grpc.ClientConn, error) { return nil, errors.New("dial stopped") }
@@ -257,12 +258,15 @@ func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 		}
 		return s, "http://127.0.0.1:45123" + s.PathPrefix(), nil
 	}
-	open.openDesktop = func(_ func(string) (string, bool), _ string, _ host.HudActions, _ func()) host.HudDesktop {
+	open.openDesktop = func(_ func(string) (string, bool), _ string, onAction func(string)) host.HudDesktop {
 		deskAttached = true
+		actionFn = onAction
 		return nil
 	}
 	code, _ := runNodeWith(t, open, "rev", nodeEnvironment())
-	if code != 1 || !hudStarted || !deskAttached {
+	if code != 1 || !hudStarted || !deskAttached || actionFn == nil {
 		t.Fatalf("runNodeWith = code:%d hudStarted:%v deskAttached:%v, want (1, true, true)", code, hudStarted, deskAttached)
 	}
+	actionFn("toggle_visible")
+	actionFn("toggle_mute")
 }

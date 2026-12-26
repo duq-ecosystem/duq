@@ -118,7 +118,7 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"items":[{"channel":"telegram","text":"hi"}]}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"items":[{"turn":"42","at":"2026-12-25T21:00:00Z","kind":"voice","input":"Сколько времени?","answer":"Сейчас девять вечера.","outcome":"delivered"}]}`)),
 			}, nil
 		}),
 		Actions: HudActions{
@@ -211,6 +211,7 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	<-sseDone
 
 	// 5. Actions drive VoiceController + Desktop callbacks.
+	srv.Publish(HudUpdate{Phase: "idle"})
 	for _, tc := range []string{"push_to_talk", "stop_listen", "toggle_mute", "toggle_expand", "hide", "show"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+token+"/action", bytes.NewBufferString(`{"action":"`+tc+`"}`))
@@ -232,7 +233,7 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	// 6. History proxy to ClientService/ListActivity.
 	histRec := httptest.NewRecorder()
 	h.ServeHTTP(histRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/history", nil))
-	if histRec.Code != http.StatusOK || !strings.Contains(histRec.Body.String(), `"telegram"`) {
+	if histRec.Code != http.StatusOK || !strings.Contains(histRec.Body.String(), `"Сколько времени?"`) {
 		t.Fatalf("GET /history = %d, body=%q", histRec.Code, histRec.Body.String())
 	}
 	if gotPath != "https://duq.example/duq.client.v1.ClientService/ListActivity" ||
@@ -252,8 +253,19 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	if noRec.Code != http.StatusOK || !strings.Contains(noRec.Body.String(), `"items":[]`) {
 		t.Fatalf("empty ClientOrigin /history = %d, body=%q", noRec.Code, noRec.Body.String())
 	}
-	if d := OpenWindowsDesktop(nil, hudURL, HudActions{}, nil); d != nil {
+	if d := OpenWindowsDesktop(nil, hudURL, nil); d != nil {
 		t.Fatalf("OpenWindowsDesktop on non-windows = %v, want nil", d)
+	}
+
+	// 7b. ApplyAction("toggle_visible") toggles visibility cleanly for tray callbacks.
+	srv.ApplyAction("toggle_visible")
+	srv.ApplyAction("toggle_visible")
+	desk.mu.Lock()
+	visLen := len(desk.visible)
+	lastVis := visLen > 0 && desk.visible[visLen-1]
+	desk.mu.Unlock()
+	if visLen < 5 || !lastVis {
+		t.Fatalf("expected toggle_visible to toggle false->true, visible=%v", desk.visible)
 	}
 
 	// 8. Publish updates AgentText, StatusText, and clears StatusText on idle.

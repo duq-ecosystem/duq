@@ -226,10 +226,28 @@ html, body {
 }
 
 .history-meta {
+  font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
   font-size: 10px;
   color: var(--accent);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
   text-transform: uppercase;
+}
+
+.history-input {
+  color: var(--text);
+  word-break: break-word;
+}
+
+.history-answer {
+  margin-top: 3px;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.history-error {
+  margin-top: 3px;
+  color: var(--danger);
+  word-break: break-word;
 }
 
 @keyframes bob {
