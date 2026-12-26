@@ -1,4 +1,5 @@
 .git
+.github
 .env
 openspec
 docs
@@ -7,6 +8,10 @@ docs
 test
 tools
 voice/.venv
+voice/.pytest_cache
+voice/mutants
 voice/tests
+web/node_modules
 web/coverage
+web/.stryker-tmp
 **/__pycache__
