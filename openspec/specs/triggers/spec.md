@@ -1,4 +1,10 @@
-## ADDED Requirements
+# triggers Specification
+
+## Purpose
+
+Persistent time (`at`, `every`, `cron` with IANA `timezone`) and connector `event` triggers scheduled via `context.WithDeadline` without polling (`A-18`), managed by `Consequences: false` core tools and delivered into the conversation as `kind: "trigger"` turns.
+
+## Requirements
 
 ### Requirement: One-shot and recurring time triggers
 Duq SHALL support persistent time triggers of kinds `at` (RFC 3339, `once: true`), `every` (Go duration `>= 1s`), and `cron` (5-field POSIX cron in a required IANA `timezone` via `time/tzdata`). Claiming a due trigger SHALL append one `kind: "trigger"` input (`origin` `trigger:<id>:<due_unix>`), disable `at`/`once` triggers, and advance recurring schedules past `now` so missed downtime runs coalesce into one turn without cadence drift.
