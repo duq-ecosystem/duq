@@ -511,15 +511,20 @@ Every paired node and invite SHALL carry an immutable UUID `id`, optional `title
 
 ### Requirement: Cross-platform ambient Duck HUD and system tray in duq-node
 
-`internal/node/host` and `internal/node/voice` SHALL serve a token-authenticated loopback HUD over HTTP and SSE (`127.0.0.1:0`), proxy `ClientService.ListActivity` with `Authorization: node <id-or-name>:<key>`, expose mute and Push-to-Talk via `node.VoiceController`, and render a non-focus-stealing Duck overlay and tray on Linux and Windows, falling back to headless mode without a display.
+`internal/node/host` and `internal/node/voice` SHALL serve a token-authenticated loopback HUD over HTTP and WebSocket (`/<token>/ws` on `127.0.0.1:0`), stream `ClientService.WatchActivity` (`conversationOnly: true`) with `Authorization: node <id-or-name>:<key>`, expose mute, Push-to-Talk, and pointer dragging via `node.VoiceController`, and render an English, draggable, translucent Duck chat overlay and monochrome tray on Linux and Windows, falling back cleanly without a display.
 
 #### Scenario: Pipeline: HUD loopback server enforces token auth, streams SSE state, and proxies unified history
-- **WHEN** requests hit the loopback HUD server with an invalid token, then valid token for `/`, `/events`, `/action`, and `/history`
-- **THEN** unauthenticated paths return 404/403, `/events` streams live `HudSnapshot` updates, `/action` triggers Push-to-Talk and Mute on `VoiceController`, and `/history` sends `Authorization: node <id-or-name>:<key>` to `ClientService/ListActivity`
+- **WHEN** requests hit the loopback HUD server with an invalid token, then valid token for `/`, `/events`, `/ws`, `/action`, and `/history`
+- **THEN** unauthenticated paths return 404/403, `/events` and `/ws` stream live state and `WatchActivity` history updates, `/action` and `/ws` trigger Push-to-Talk, Mute, and `Drag`, and `/history` sends `Authorization: node <id-or-name>:<key>` and `conversationOnly: true` to `ClientService/ListActivity`
 
 #### Scenario: Pipeline: Node HUD falls back cleanly in headless environments
 - **WHEN** `duq-node` HUD desktop driver starts with empty `DISPLAY` and `WAYLAND_DISPLAY`
 - **THEN** it runs headless without returning an error or panicking
+
+#### Scenario: Pipeline: ListActivity filters conversation turns and resolves channel titles
+- **GIVEN** journal turns containing silent `signal` feed polls, `turn.joined` turns, a delivered proactive `signal` turn, a `telegram` text turn, and a `node` (`laptop`, title `"Ноутбук"`) voice turn
+- **WHEN** `clientStatus.Activity(ctx, limit, true)` is called
+- **THEN** silent `signal` and `joined` turns are excluded across pages, the `telegram` and `Ноутбук` turns retain `Channel` and `Modality`, and the proactive `signal` turn includes only Duq's delivered answer
 
 ### Requirement: Multi-target node binary distribution and signed updates
 `duq` SHALL build, sign (with `program duq-node`), and serve `duq-node` binaries for `linux/amd64`, `linux/arm64`, and `windows/amd64` over `GET /node-install/{token}/duq-node?os=<os>&arch=<arch>` and `NodeUpdateService.DownloadBinary(DownloadBinaryRequest{os, arch})`, defaulting empty OS/arch to the server's platform and returning not-found for unsupported targets.
