@@ -140,7 +140,7 @@ $bin = Join-Path $binDir 'duq-node.exe'
 $tmpBin = Join-Path $binDir 'duq-node.exe.new'
 $oldBin = Join-Path $binDir 'duq-node.exe.old'
 Invoke-WebRequest -UseBasicParsing -Uri "$Origin/node-install/$Token/duq-node?os=windows&arch=amd64" -OutFile $tmpBin
-schtasks.exe /End /TN '\Duq\duq-node' *>$null
+cmd.exe /c "schtasks.exe /End /TN \Duq\duq-node >nul 2>nul"
 Start-Sleep -Milliseconds 300
 Remove-Item -Force -ErrorAction SilentlyContinue $oldBin
 if (Test-Path $bin) {
