@@ -1,4 +1,10 @@
-## ADDED Requirements
+# images-and-files Specification
+
+## Purpose
+
+Allows Duq's owner to send photos and files (with or without captions) and ask about them across all engine adapters, and allows Duq to send files and images back to the owner's active chat via `send_file`.
+
+## Requirements
 
 ### Requirement: Inbound photos and files
 `channel.Inbound` SHALL carry inbound photos and files as `Attachments []channel.Attachment` (`Name`, `MimeType`, `Data`) and an optional `AttachmentError` when an attachment cannot be accepted (such as exceeding `DUQ_MEDIA_MAX_BYTES`). `telegram.Receive` SHALL download private `m.Photo` (largest resolution, `image/jpeg`) and `m.Document` bounded by `DUQ_MEDIA_MAX_BYTES` (default 10 MiB) without stopping the polling loop on oversized files.
