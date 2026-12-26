@@ -443,3 +443,56 @@ func TestPipelineActiveTasksAndNotifyApprovalDoneKeepTalkerSystemImmutableAndSpe
 		t.Fatalf("Run err = %v", err)
 	}
 }
+
+// Pipeline: NotifyApprovalDone omits client locale tag once conversation history exists.
+func TestPipelineNotifyApprovalDoneOmitsClientLocaleTagOnceConversationHistoryExists(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	sp := speechtest.New()
+	eng := enginetest.New(func(_ context.Context, _ engine.Request) (engine.Reply, error) {
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Таймаут вебхука применён.")}, nil
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		Snapshot: func() *agent.Snapshot {
+			return &agent.Snapshot{
+				System:        "Full agent system",
+				TalkerSystem:  "Compact talker system",
+				OwnerLanguage: "en",
+				Messages: []dialog.Message{
+					dialog.TextMessage(dialog.User, "[channel: telegram, modality: text]\nПоставь таймаут 40 мс."),
+					dialog.TextMessage(dialog.Assistant, "Подтвердите карточку."),
+				},
+			}
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "pc", UserText: "привет"}
+	<-s.cmds
+
+	b.NotifyApprovalDone(ctx, "apply_webhook_timeout", true, "approved")
+
+	reqs := eng.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("len(reqs) = %d; want 2", len(reqs))
+	}
+	last := reqs[1].Messages[len(reqs[1].Messages)-1].Text()
+	if strings.Contains(last, "[owner language:") {
+		t.Errorf("NotifyApprovalDone message = %q; want no [owner language: ...] once conversation history exists", last)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}

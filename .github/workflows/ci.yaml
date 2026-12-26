@@ -1515,6 +1515,11 @@ jobs:
           }
           EOF
 
+      # Pipeline: Release job evaluates behavioural baseline before creating a release
+      - name: Evaluate
+        if: github.event_name == 'workflow_dispatch' && env.RELEASE != ''
+        run: go test -count=1 ./internal/evals
+
       # Pipeline: A deployed commit is released before it is deployed
       # Pipeline: A push overtaken by a newer one is not released
       - name: Release

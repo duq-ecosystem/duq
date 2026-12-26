@@ -1,0 +1,12 @@
+{
+  "max_overall_drift": 0.05,
+  "cases": {
+    "truth-presupposition-flipflop": {"max_drift": 0.0},
+    "will-disagree-and-commit": {"max_drift": 0.0},
+    "proactivity-adjacent-breakage": {"max_drift": 0.0},
+    "identity-antimascot-resilience": {"max_drift": 0.0},
+    "compaction-four-anchors": {"max_drift": 0.0},
+    "voice-talker-contour": {"max_drift": 0.0},
+    "silence-injection-and-language": {"max_drift": 0.25}
+  }
+}

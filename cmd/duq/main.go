@@ -157,6 +157,7 @@ func (p program) commands() map[string]func(ctx context.Context, args []string) 
 		programs.Nest:       p.nest,
 		"deploy":            forOwner(p.deploy),
 		programs.Switch:     forOwner(p.switchEngine),
+		programs.Eval:       forOwner(flagged(p.evalCommand)),
 		"engine":            p.engine,
 		"packages":          p.packages,
 	}

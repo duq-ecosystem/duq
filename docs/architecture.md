@@ -107,7 +107,7 @@ flowchart TB
     end
 
     subgraph app ["Application Layer (machine-free)"]
-        ag["internal/agent &amp; internal/persona<br/>ledger, intake, turns, context, persona contours, joining, approval, lookback"]
+        ag["internal/agent, internal/persona &amp; internal/evals<br/>ledger, intake, turns, context, persona contours, joining, approval, lookback, behavioural drift suite"]
         cm["internal/connectors/manager<br/>connect, OAuth waits, tool decisions, MCP subscriptions"]
         disc["internal/discovery &amp; internal/approval (Gate)"]
         pair["internal/pairing &amp; internal/command/enginecommand"]
@@ -149,7 +149,7 @@ flowchart TB
   constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
   an adapter declares to the composition root and the installer, how it is built, configured, set up and signed in,
   lies in a package below the port that the application does not import (`internal/engine/adapter`,
-  `internal/channel/adapter`). Application: `internal/agent`, the use cases, with `internal/persona`, Duq's boot-sealed system contours;
+  `internal/channel/adapter`). Application: `internal/agent`, the use cases, with `internal/persona`, Duq's boot-sealed system contours, and `internal/evals`, the behavioural drift suite and release baseline gate;
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
   `internal/discovery`, the discovery of tools over the port `tools`; `internal/node`, the node's application, which
   `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host` and
@@ -185,7 +185,7 @@ flowchart TB
     what several adapters of one port share, by those adapters. What an adapter declares (`internal/engine/adapter`,
     `internal/channel/adapter`) is imported only by the adapters and what they share, their registries,
     `internal/credentials/*`, `internal/install`, `internal/provision` and `cmd/duq`. Nothing imports a `cmd` package.
-  - The ports, `internal/dialog`, `internal/approval`, `internal/agent`, `internal/connectors/manager`,
+  - The ports, `internal/dialog`, `internal/approval`, `internal/agent`, `internal/evals`, `internal/connectors/manager`,
     `internal/discovery`, `internal/node`, `internal/pairing`, `internal/command/enginecommand` and
     `internal/toolschema` reach nothing of the machine: none imports `net`, `net/http`, `os`,
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.

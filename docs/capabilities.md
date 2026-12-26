@@ -111,7 +111,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `journal-read` | Duq reads its own journal of past turns to see what happened and why | done |
 | `connector-hardening` | Connected servers survive outages, body/timeout bounds, and untrusted payloads without stalling Duq | done |
 | `telemetry` | The owner and Duq see what Duq does and where it fails | planned |
-| `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | planned |
+| `evals` | A suite of behaviour tests measures how far Duq's answers drift from the expected ones, and a release that drifts further than the baseline is stopped | done |
 | `engine-levels` | Nothing changes in the chat; the core and `duq engine` run `default`, `cheap`, and `strong` of the active engine concurrently behind the `engine` port | done |
 
 ## Self-development
