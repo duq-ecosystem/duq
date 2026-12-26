@@ -59,7 +59,7 @@ func streamFileChunks(stream grpc.ServerStreamingServer[nodev1.FileChunk], r io.
 	for {
 		n, readErr := r.Read(buf)
 		if n > 0 {
-			_, _ = hasher.Write(buf[:n]) //nolint:errcheck // sha256.Hash.Write never returns an error.
+			_, _ = hasher.Write(buf[:n])
 			chunk := &nodev1.FileChunk{Data: buf[:n]}
 			if first {
 				chunk.TotalSize, chunk.Mode, first = size, mode, false
@@ -122,7 +122,7 @@ func (s *service) receiveAndCommit(
 			if err != nil {
 				return 0, "", status.Errorf(codes.Internal, "write chunk: %v", err)
 			}
-			_, _ = hasher.Write(data[:n]) //nolint:errcheck // sha256.Hash.Write never returns an error.
+			_, _ = hasher.Write(data[:n])
 			written += int64(n)
 		}
 		if msg.GetEof() {
