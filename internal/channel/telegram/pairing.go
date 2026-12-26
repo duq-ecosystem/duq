@@ -45,6 +45,7 @@ func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error)
 					ExternalID: strconv.FormatInt(m.From.ID, 10),
 					Address:    strconv.FormatInt(m.Chat.ID, 10),
 					Name:       m.From.FirstName,
+					Language:   m.From.LanguageCode,
 				}, nil
 			}
 		}

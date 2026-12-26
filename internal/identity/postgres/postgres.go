@@ -4,6 +4,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,8 +27,8 @@ func New(pool *pgxpool.Pool) *Identity {
 // Resolve returns the user of the account, and whether there is one.
 func (i *Identity) Resolve(ctx context.Context, channel, externalID string) (identity.User, bool, error) {
 	var user identity.User
-	err := i.pool.QueryRow(ctx, `SELECT u.id::text, u.owner FROM channel_accounts a JOIN users u ON u.id = a.user_id
-		WHERE a.channel = $1 AND a.external_id = $2`, channel, externalID).Scan(&user.ID, &user.Owner)
+	err := i.pool.QueryRow(ctx, `SELECT u.id::text, u.owner, u.language FROM channel_accounts a JOIN users u ON u.id = a.user_id
+		WHERE a.channel = $1 AND a.external_id = $2`, channel, externalID).Scan(&user.ID, &user.Owner, &user.Language)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return identity.User{}, false, nil
@@ -40,7 +41,7 @@ func (i *Identity) Resolve(ctx context.Context, channel, externalID string) (ide
 // Owner returns the owner, its accounts ordered by channel, and whether there is an owner, in one query: an owner
 // without accounts is one row whose account columns are null.
 func (i *Identity) Owner(ctx context.Context) (identity.User, []identity.Account, bool, error) {
-	rows, err := i.pool.Query(ctx, `SELECT u.id::text, a.channel, a.external_id, a.address FROM users u
+	rows, err := i.pool.Query(ctx, `SELECT u.id::text, u.language, a.channel, a.external_id, a.address FROM users u
 		LEFT JOIN channel_accounts a ON a.user_id = u.id WHERE u.owner ORDER BY a.channel`)
 	if err != nil {
 		return identity.User{}, nil, false, err
@@ -48,7 +49,7 @@ func (i *Identity) Owner(ctx context.Context) (identity.User, []identity.Account
 	owner := identity.User{Owner: true}
 	var accounts []identity.Account
 	var channel, externalID, address *string
-	_, err = pgx.ForEachRow(rows, []any{&owner.ID, &channel, &externalID, &address}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&owner.ID, &owner.Language, &channel, &externalID, &address}, func() error {
 		if channel != nil {
 			accounts = append(accounts, identity.Account{Channel: *channel, ExternalID: *externalID, Address: *address})
 		}
@@ -82,4 +83,14 @@ func (i *Identity) PairOwner(ctx context.Context, account identity.Account) erro
 			account.Channel, account.ExternalID, account.Address, ownerID)
 		return err
 	})
+}
+
+// SetLanguage sets the stored language tag of userID when trimmed language is non-empty.
+func (i *Identity) SetLanguage(ctx context.Context, userID, language string) error {
+	lang := strings.TrimSpace(language)
+	if lang == "" {
+		return nil
+	}
+	_, err := i.pool.Exec(ctx, `UPDATE users SET language = $2 WHERE id = $1::uuid`, userID, lang)
+	return err
 }

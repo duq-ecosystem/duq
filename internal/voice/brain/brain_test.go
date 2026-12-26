@@ -102,7 +102,7 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 
 	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
-		if last == "[channel: node/kitchen, modality: voice]\ncheck calendar" && req.Tools != nil {
+		if last == "[channel: node/kitchen, modality: voice]\n[active tasks: [telegram] build report]\ncheck calendar" && req.Tools != nil {
 			res, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"check my calendar"}`))
 			if err != nil || res.IsError {
 				t.Fatalf("ask_agent = (%+v, %v)", res, err)
@@ -168,10 +168,10 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 		t.Fatalf("BrainCommand = %+v", cmd)
 	}
 
-	// Verify ActiveTasks was included in system prompt.
+	// Verify ActiveTasks was included in the turn header without mutating System.
 	reqs := eng.Requests()
-	if len(reqs) != 1 || !slices.ContainsFunc(reqs[0].Messages, func(m dialog.Message) bool {
-		return m.Text() == "[channel: node/kitchen, modality: voice]\ncheck calendar"
+	if len(reqs) != 1 || reqs[0].System != "You are Duq." || !slices.ContainsFunc(reqs[0].Messages, func(m dialog.Message) bool {
+		return m.Text() == "[channel: node/kitchen, modality: voice]\n[active tasks: [telegram] build report]\ncheck calendar"
 	}) {
 		t.Fatalf("unexpected requests: %+v", reqs)
 	}
@@ -349,6 +349,93 @@ func TestPipelineSilentTalkerReplySendsStopMicWithoutTTSOrJournal(t *testing.T) 
 	mu.Unlock()
 	if !slices.Equal(got, []string{"первый вопрос:Слушаю."}) {
 		t.Fatalf("committed turns = %v, want [первый вопрос:Слушаю.]", got)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}
+
+// Pipeline: ActiveTasks and NotifyApprovalDone keep TalkerSystem immutable and speak in owner language
+func TestPipelineActiveTasksAndNotifyApprovalDoneKeepTalkerSystemImmutableAndSpeakInOwnerLanguage(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	sp := speechtest.New()
+	var failApproval atomic.Bool
+	var silentApproval atomic.Bool
+	eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		last := req.Messages[len(req.Messages)-1].Text()
+		if strings.Contains(last, "[notice]") {
+			if failApproval.Load() {
+				return engine.Reply{}, errors.New("engine busy")
+			}
+			if silentApproval.Load() {
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+			}
+			if strings.Contains(last, "[owner language: ru]") {
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Удаление заметки подтверждено и выполнено.")}, nil
+			}
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Сейчас проверю.")}, nil
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		Snapshot: func() *agent.Snapshot {
+			return &agent.Snapshot{
+				System:        "Full agent system",
+				TalkerSystem:  "Compact talker system",
+				OwnerLanguage: "ru",
+				ActiveTasks:   []string{"[telegram] build report"},
+			}
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "kitchen", UserText: "что в работе?"}
+	cmd := <-s.cmds
+	if cmd.GetText() != "Сейчас проверю." {
+		t.Fatalf("BrainCommand = %+v; want Сейчас проверю.", cmd)
+	}
+
+	b.NotifyApprovalDone(ctx, "delete_note", true, "approved")
+
+	reqs := eng.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("len(reqs) = %d; want 2 (speculation + NotifyApprovalDone)", len(reqs))
+	}
+	for i, r := range reqs {
+		if r.System != "Compact talker system" {
+			t.Errorf("req[%d].System = %q; want exact TalkerSystem without concatenation", i, r.System)
+		}
+	}
+	if last0 := reqs[0].Messages[len(reqs[0].Messages)-1].Text(); !strings.Contains(last0, "[active tasks: [telegram] build report]") {
+		t.Errorf("speculation user message = %q; want [active tasks: ...] header", last0)
+	}
+	if len(sp.Conversed) != 1 || sp.Conversed[0].Node != "kitchen" || sp.Conversed[0].Prompt != "Удаление заметки подтверждено и выполнено." {
+		t.Errorf("Conversed = %+v; want localized CheapEngine reply on kitchen", sp.Conversed)
+	}
+
+	failApproval.Store(true)
+	b.NotifyApprovalDone(ctx, "delete_note", false, "rejected")
+	if len(sp.Conversed) != 2 || sp.Conversed[1].Prompt != "Approval for delete_note was rejected (rejected)." {
+		t.Errorf("fallback on engine error Conversed = %+v; want deterministic rejected string", sp.Conversed)
+	}
+
+	failApproval.Store(false)
+	silentApproval.Store(true)
+	b.NotifyApprovalDone(ctx, "delete_note", true, "approved")
+	if len(sp.Conversed) != 3 || sp.Conversed[2].Prompt != "Approval for delete_note was approved (approved)." {
+		t.Errorf("fallback on NO_REPLY Conversed = %+v; want deterministic approved string", sp.Conversed)
 	}
 
 	cancel()

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -16,10 +17,12 @@ import (
 
 // Snapshot is an immutable, lock-free view of the conversation context for the fast talker (cheap tier).
 type Snapshot struct {
-	System      string
-	Summary     string
-	Messages    []dialog.Message
-	ActiveTasks []string
+	System        string
+	TalkerSystem  string
+	OwnerLanguage string
+	Summary       string
+	Messages      []dialog.Message
+	ActiveTasks   []string
 }
 
 type pendingTalk struct {
@@ -38,8 +41,10 @@ type ledger struct {
 	// new on each.
 	wake chan struct{}
 	// answers reports whether the default channel has answered since the last failed send or unshown card.
-	answers  atomic.Bool
-	snapshot atomic.Pointer[Snapshot]
+	answers      atomic.Bool
+	snapshot     atomic.Pointer[Snapshot]
+	ownerLang    atomic.Pointer[string]
+	talkerSystem string
 
 	snapMu        sync.Mutex
 	foldedSystem  string
@@ -49,6 +54,26 @@ type ledger struct {
 	pendingTalks  []pendingTalk
 
 	state
+}
+
+func (l *ledger) setOwnerLanguage(language string) {
+	lang := strings.TrimSpace(language)
+	if lang == "" {
+		return
+	}
+	l.ownerLang.Store(&lang)
+	l.snapMu.Lock()
+	defer l.snapMu.Unlock()
+	if l.foldedSystem != "" {
+		l.storeSnapshotLocked()
+	}
+}
+
+func (l *ledger) currentOwnerLanguage() string {
+	if p := l.ownerLang.Load(); p != nil {
+		return *p
+	}
+	return ""
 }
 
 // load reads the journal at the start of the core and has check take every open turn, whose error is its own.
@@ -154,6 +179,7 @@ func (l *ledger) await(ctx context.Context) error {
 
 // refresh folds the events appended since the last read into the state and publishes an updated Snapshot.
 func (l *ledger) refresh(ctx context.Context) error {
+	l.ownerLanguage = l.currentOwnerLanguage()
 	events, err := l.journal.Read(ctx, l.last)
 	if err != nil {
 		return err
@@ -199,7 +225,7 @@ func (l *ledger) publishSnapshot(foldedOrigins []string) {
 	}
 	l.snapMu.Lock()
 	defer l.snapMu.Unlock()
-	l.foldedSystem = system()
+	l.foldedSystem = l.system
 	l.foldedSummary = summary(l.summary)
 	l.foldedMsgs = slices.Clip(msgs)
 	l.foldedActive = slices.Clip(active)
@@ -214,7 +240,7 @@ func (l *ledger) publishSnapshot(foldedOrigins []string) {
 func (l *ledger) storeSnapshotLocked() {
 	sys := l.foldedSystem
 	if sys == "" {
-		sys = system()
+		sys = l.system
 	}
 	msgs := make([]dialog.Message, 0, len(l.foldedMsgs)+len(l.pendingTalks)*2)
 	msgs = append(msgs, l.foldedMsgs...)
@@ -222,9 +248,11 @@ func (l *ledger) storeSnapshotLocked() {
 		msgs = append(msgs, pt.messages[0], pt.messages[1])
 	}
 	l.snapshot.Store(&Snapshot{
-		System:      sys,
-		Summary:     l.foldedSummary,
-		Messages:    slices.Clip(msgs),
-		ActiveTasks: slices.Clip(l.foldedActive),
+		System:        sys,
+		TalkerSystem:  l.talkerSystem,
+		OwnerLanguage: l.currentOwnerLanguage(),
+		Summary:       l.foldedSummary,
+		Messages:      slices.Clip(msgs),
+		ActiveTasks:   slices.Clip(l.foldedActive),
 	})
 }

@@ -50,6 +50,9 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		return err
 	}
 	byOwner := known && user.Owner
+	if err := in.noteOwnerLanguage(ctx, user, byOwner, m.Language); err != nil {
+		return err
+	}
 	if m.Press != nil {
 		return in.acceptPress(ctx, ch, m, user, byOwner)
 	}
@@ -193,4 +196,19 @@ func (in *intake) command(ctx context.Context, ch channel.Channel, m channel.Inb
 // origin returns the origin of the inbound message id of the channel ch: <channel>:<message id>.
 func origin(ch channel.Channel, id string) string {
 	return ch.Name() + ":" + id
+}
+
+func (in *intake) noteOwnerLanguage(ctx context.Context, user identity.User, byOwner bool, raw string) error {
+	if !byOwner {
+		return nil
+	}
+	lang := strings.TrimSpace(raw)
+	if lang == "" || lang == user.Language {
+		return nil
+	}
+	if err := in.identity.SetLanguage(ctx, user.ID, lang); err != nil {
+		return err
+	}
+	in.ledger.setOwnerLanguage(lang)
+	return nil
 }

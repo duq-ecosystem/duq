@@ -288,6 +288,10 @@ func (t *turn) text() (string, bool) {
 type state struct {
 	// engine is the name of the engine the core runs.
 	engine string
+	// system is the boot-sealed compiled system text for Default and compaction calls.
+	system string
+	// ownerLanguage is the owner's stored IETF language tag folded for core-initiated turns.
+	ownerLanguage string
 	// last is the seq of the last event read.
 	last int64
 	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
@@ -446,7 +450,7 @@ func (s *state) start(t *turn, _ noData) error {
 	t.talkGenAtStart = s.talkGen
 	switch t.input.Kind {
 	case kindMessage, kindVersion, kindNotice, kindSignal, kindTalk:
-		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel)}
+		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.ownerLanguage)}
 		s.untold, s.again = 0, false
 	case kindApproval:
 		if t.decided != nil {
@@ -465,7 +469,7 @@ func (s *state) joined(t *turn, d joinedData) error {
 	if target == nil {
 		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
 	}
-	target.messages = append(target.messages, t.messageSeen(s.nodeLabel))
+	target.messages = append(target.messages, t.messageSeen(s.nodeLabel, s.ownerLanguage))
 	return s.answered(t, noData{})
 }
 

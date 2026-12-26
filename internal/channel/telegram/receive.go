@@ -97,12 +97,13 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		text = m.Caption
 	}
 	in := channel.Inbound{
-		ID:      strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
-		Sender:  strconv.FormatInt(m.From.ID, 10),
-		Address: strconv.FormatInt(m.Chat.ID, 10),
-		Text:    text,
-		Command: name,
-		Words:   words,
+		ID:       strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
+		Sender:   strconv.FormatInt(m.From.ID, 10),
+		Address:  strconv.FormatInt(m.Chat.ID, 10),
+		Text:     text,
+		Command:  name,
+		Words:    words,
+		Language: m.From.LanguageCode,
 	}
 	if m.Voice != nil {
 		voice, err := c.downloadVoice(ctx, m.Voice)
@@ -247,9 +248,10 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		return nil
 	}
 	in := channel.Inbound{
-		ID:      "press/" + cq.ID,
-		Sender:  strconv.FormatInt(cq.From.ID, 10),
-		Address: strconv.FormatInt(cq.Message.GetChat().ID, 10),
+		ID:       "press/" + cq.ID,
+		Sender:   strconv.FormatInt(cq.From.ID, 10),
+		Address:  strconv.FormatInt(cq.Message.GetChat().ID, 10),
+		Language: cq.From.LanguageCode,
 	}
 	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
 		in.Press = channel.ChoicePress{ID: choice}

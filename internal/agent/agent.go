@@ -126,9 +126,16 @@ func New(p Parts) (*Agent, error) {
 			return nil, fmt.Errorf("agent: no %s", part.name)
 		}
 	}
+	compiled := compilePersona(p)
 	a := &Agent{
-		parts:  p,
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{engine: p.EngineName, nodeLabel: p.NodeLabel}},
+		parts: p,
+		ledger: &ledger{
+			log:          p.Log,
+			journal:      p.Journal,
+			wake:         make(chan struct{}, 1),
+			talkerSystem: compiled.Talker,
+			state:        state{engine: p.EngineName, system: compiled.Agent, nodeLabel: p.NodeLabel},
+		},
 	}
 	var err error
 	if a.channels, err = byName("channels", p.Channels); err != nil {
@@ -178,6 +185,7 @@ func (a *Agent) Start(ctx context.Context) error {
 	if i < 0 {
 		return fmt.Errorf("the owner has no account in the default channel %s", a.parts.DefaultChannel)
 	}
+	a.ledger.setOwnerLanguage(user.Language)
 	if err := a.ledger.load(ctx, a.runnable); err != nil {
 		return err
 	}
@@ -331,7 +339,7 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 		}
 		events = append(events, ev)
 	}
-	userMsg := (&turn{input: in}).messageSeen(a.parts.NodeLabel)
+	userMsg := (&turn{input: in}).messageSeen(a.parts.NodeLabel, "")
 	replyMsg := dialog.TextMessage(dialog.Assistant, playedText)
 	if err := a.parts.Journal.Append(ctx, events...); err != nil {
 		if errors.Is(err, journal.ErrDuplicate) {

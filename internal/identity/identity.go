@@ -11,6 +11,8 @@ type User struct {
 	ID string
 	// Owner reports whether the person is the owner.
 	Owner bool
+	// Language is the person's stored IETF language tag; empty when unknown.
+	Language string
 }
 
 // Account is how a person is known in a channel.
@@ -33,4 +35,6 @@ type Identity interface {
 	// PairOwner makes the account the owner's, in one transaction: it creates the owner when there is none, and
 	// replaces the owner's account of the same channel when there is one.
 	PairOwner(ctx context.Context, account Account) error
+	// SetLanguage sets the stored IETF language tag of userID when trimmed language is non-empty.
+	SetLanguage(ctx context.Context, userID, language string) error
 }

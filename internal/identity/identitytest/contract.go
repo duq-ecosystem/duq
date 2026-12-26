@@ -94,6 +94,31 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				t.Errorf("Owner() returned the accounts %+v; want %+v ordered by channel", accounts, want)
 			}
 		}},
+		{name: "pairing_and_set_language_persist_and_update_the_owners_language", run: func(t *testing.T, ids identity.Identity) {
+			user := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
+			if err := ids.SetLanguage(t.Context(), user.ID, " ru "); err != nil {
+				t.Fatalf("SetLanguage(ru) = %v; want nil", err)
+			}
+			gotOwner, _ := owner(t, ids)
+			gotResolved, ok := resolve(t, ids, "one", "42")
+			if !ok || gotOwner.Language != "ru" || gotResolved.Language != "ru" {
+				t.Fatalf("after SetLanguage(ru): Owner=%+v, Resolve=%+v; want Language=ru", gotOwner, gotResolved)
+			}
+			if err := ids.SetLanguage(t.Context(), user.ID, "   "); err != nil {
+				t.Fatalf("SetLanguage(empty) = %v; want nil", err)
+			}
+			if gotOwner, _ = owner(t, ids); gotOwner.Language != "ru" {
+				t.Errorf("after empty SetLanguage: Owner.Language = %q; want ru", gotOwner.Language)
+			}
+			if err := ids.SetLanguage(t.Context(), user.ID, "en"); err != nil {
+				t.Fatalf("SetLanguage(en) = %v; want nil", err)
+			}
+			gotOwner, _ = owner(t, ids)
+			gotResolved, _ = resolve(t, ids, "one", "42")
+			if gotOwner.Language != "en" || gotResolved.Language != "en" {
+				t.Errorf("after SetLanguage(en): Owner=%+v, Resolve=%+v; want Language=en", gotOwner, gotResolved)
+			}
+		}},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t, open(t)) })
