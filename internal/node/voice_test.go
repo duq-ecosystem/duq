@@ -640,12 +640,18 @@ func (m *memNodeStore) Upsert(_ context.Context, rec nodes.Record) error {
 	return nil
 }
 
-func (m *memNodeStore) SetTitle(_ context.Context, name nodes.Name, title string) error {
+func (m *memNodeStore) SetMeta(_ context.Context, name nodes.Name, id, title string, description *string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := m.records[name.String()]
 	rec.Name = name
+	if rec.ID == "" {
+		rec.ID = id
+	}
 	rec.Title = title
+	if description != nil {
+		rec.Description = *description
+	}
 	m.records[name.String()] = rec
 	return nil
 }

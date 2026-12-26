@@ -807,3 +807,50 @@ func TestCommitTalkSkipsEmptyTextWithoutPlaceholders(t *testing.T) {
 		t.Fatalf("journal events = (%d, %v), want 0 events", len(evs), err)
 	}
 }
+
+// Pipeline: Agent turn metadata includes node title and description
+func TestPipelineAgentTurnMetadataIncludesNodeTitleAndDescription(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.New(enginetest.Answer("ok")),
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram")},
+		NodeLabel: func(name string) string {
+			if name == "laptop" {
+				return "Ноутбук — Рабочий ноутбук"
+			}
+			return ""
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CommitTalk(t.Context(), "voice:label-1", "laptop", "Привет", "Привет!", false, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	snap := a.Snapshot()
+	if snap == nil || !slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool {
+		return strings.Contains(m.Text(), "[channel: node/laptop (Ноутбук — Рабочий ноутбук), modality: voice]")
+	}) {
+		t.Fatalf("Snapshot() = %+v, want enriched node label", snap)
+	}
+}

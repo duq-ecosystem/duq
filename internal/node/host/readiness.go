@@ -22,3 +22,8 @@ func (socket Readiness) Ready(ctx context.Context) error {
 	_, err = conn.Write([]byte("READY=1"))
 	return errors.Join(err, conn.Close())
 }
+
+// listenLoopback binds a random loopback TCP port on 127.0.0.1 for the node HUD server.
+func listenLoopback(ctx context.Context) (net.Listener, error) {
+	return (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+}

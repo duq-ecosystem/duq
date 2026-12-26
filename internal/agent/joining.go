@@ -108,7 +108,7 @@ func (j *joining) offered(ctx context.Context, in *turn) bool {
 	if in.input.Kind != kindMessage || in.input.Channel != j.turn.input.Channel || in.input.Address != j.turn.input.Address {
 		return false
 	}
-	seen := in.messageSeen()
+	seen := in.messageSeen(j.ledger.nodeLabel)
 	with := j.request
 	with.Messages = append(slices.Clip(with.Messages), seen)
 	if !j.fits(with) {

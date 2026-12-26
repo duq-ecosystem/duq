@@ -86,6 +86,23 @@ class StreamHub:
                         node=cmd.node,
                         epoch=conn.session.epoch,
                         control=voice_pb2.CONTROL_STOP_MIC,
+                        hud=voice_pb2.HudState(
+                            phase=voice_pb2.HUD_PHASE_IDLE,
+                            status_text=cmd.status_text,
+                        ),
+                    )
+                )
+            return
+        if cmd.status_text and not cmd.text.strip():
+            if conn is not None:
+                conn.down_queue.put_nowait(
+                    voice_pb2.AudioDown(
+                        node=cmd.node,
+                        epoch=conn.session.epoch,
+                        hud=voice_pb2.HudState(
+                            phase=voice_pb2.HUD_PHASE_THINKING,
+                            status_text=cmd.status_text,
+                        ),
                     )
                 )
             return

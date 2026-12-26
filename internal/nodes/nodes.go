@@ -3,6 +3,7 @@ package nodes
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,8 +16,33 @@ import (
 // namePattern is the pattern of a node name.
 var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+var idPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // ErrInvalidName is the error of a name outside the node name pattern.
 var ErrInvalidName = errors.New("invalid node name")
+
+// ErrInvalidID is the error of a node identifier outside canonical lowercase UUID form.
+var ErrInvalidID = errors.New("invalid node id")
+
+// NewID generates a random lowercase RFC 4122/9562 UUIDv4 string.
+func NewID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+// ParseID validates a canonical lowercase UUID string.
+func ParseID(text string) (string, error) {
+	if !idPattern.MatchString(text) {
+		return "", ErrInvalidID
+	}
+	return text, nil
+}
 
 // Name is the name of a node. Only ParseName builds one.
 type Name struct{ text string }
@@ -104,20 +130,22 @@ type Nodes interface {
 
 // Record holds the persisted metadata and audio capabilities of a paired node.
 type Record struct {
-	Name       Name
-	Title      string
-	AudioIn    bool
-	AudioOut   bool
-	WakeWord   bool
-	Version    string
-	PairedAt   time.Time
-	LastSeenAt time.Time
+	ID          string
+	Name        Name
+	Title       string
+	Description string
+	AudioIn     bool
+	AudioOut    bool
+	WakeWord    bool
+	Version     string
+	PairedAt    time.Time
+	LastSeenAt  time.Time
 }
 
 // Store persists paired node capabilities and last-seen timestamps.
 type Store interface {
 	Upsert(ctx context.Context, r Record) error
-	SetTitle(ctx context.Context, name Name, title string) error
+	SetMeta(ctx context.Context, name Name, id, title string, description *string) error
 	Touch(ctx context.Context, name Name, at time.Time) error
 	List(ctx context.Context) ([]Record, error)
 	Delete(ctx context.Context, name Name) error
@@ -125,10 +153,12 @@ type Store interface {
 
 // Invite holds a one-time hashed installation token for a node.
 type Invite struct {
-	TokenHash string
-	Name      Name
-	Title     string
-	ExpiresAt time.Time
+	TokenHash   string
+	ID          string
+	Name        Name
+	Title       string
+	Description string
+	ExpiresAt   time.Time
 }
 
 // InviteStore persists single-use node installation invites.
@@ -146,18 +176,22 @@ type Control interface {
 
 // Status describes a paired or currently connected node for management APIs and tools.
 type Status struct {
-	Name       string
-	Title      string
-	Connected  bool
-	Voice      bool
-	Version    string
-	Upgradable bool
+	ID          string
+	Name        string
+	Title       string
+	Description string
+	Connected   bool
+	Voice       bool
+	Version     string
+	Upgradable  bool
 }
 
 // InviteOffer holds the generated one-line install command for a new or reinstalled node.
 type InviteOffer struct {
+	ID             string
 	Name           string
 	Title          string
+	Description    string
 	InstallCommand string
 	ExpiresAt      time.Time
 }

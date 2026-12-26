@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Duq HUD</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="hud-body">
+  <div id="pill" class="hud-pill" data-phase="idle" data-muted="false" data-expanded="false">
+    <div class="hud-bar">
+      <button id="duckBtn" class="duck-btn" type="button" title="Развернуть / свернуть">
+        <span class="duck-ring"></span>
+        <img class="duck-img" src="duck.svg" alt="Duq" />
+        <span class="mute-slash" aria-hidden="true">×</span>
+      </button>
+      <div class="hud-mid">
+        <div class="hud-top">
+          <span id="nodeTitle" class="node-title">Duq</span>
+          <span id="phaseLabel" class="phase-label">Готов</span>
+          <div id="wave" class="wave" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+        <div id="subtitle" class="subtitle">Скажите «Эй, Дак» или нажмите микрофон</div>
+      </div>
+      <div class="hud-actions">
+        <button id="pttBtn" class="icon-btn ptt-btn" type="button" title="Сказать Даку">●</button>
+        <button id="muteBtn" class="icon-btn" type="button" title="Микрофон вкл/выкл">🎙</button>
+        <button id="expandBtn" class="icon-btn" type="button" title="История">▾</button>
+        <button id="hideBtn" class="icon-btn" type="button" title="Свернуть в трей">✕</button>
+      </div>
+    </div>
+    <div id="drawer" class="drawer">
+      <div class="drawer-head">
+        <span>Единая история</span>
+        <button id="refreshBtn" class="refresh-btn" type="button">↻</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/voice/v1/voice.proto.
  */
 export const file_duq_voice_v1_voice: GenFile = /*@__PURE__*/
-  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJInEKB0F1ZGlvVXASDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBIUCgxhY2tfZG93bl9zZXEYBSABKAQSEgoKd2FrZV9zY29yZRgGIAEoAiJxCglBdWRpb0Rvd24SDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBImCgdjb250cm9sGAUgASgOMhUuZHVxLnZvaWNlLnYxLkNvbnRyb2wigwEKCkJyYWluRXZlbnQSDwoHdHVybl9pZBgBIAEoCRIMCgRub2RlGAIgASgJEhEKCXVzZXJfdGV4dBgDIAEoCRIZChFwbGF5YmFja19maW5pc2hlZBgEIAEoCBITCgtpbnRlcnJ1cHRlZBgFIAEoCBITCgtwbGF5ZWRfdGV4dBgGIAEoCSJNCgxCcmFpbkNvbW1hbmQSDwoHdHVybl9pZBgBIAEoCRIMCgRub2RlGAIgASgJEgwKBHRleHQYAyABKAkSEAoIc3RvcF9taWMYBCABKAgqiAEKB0NvbnRyb2wSFwoTQ09OVFJPTF9VTlNQRUNJRklFRBAAEhUKEUNPTlRST0xfU1RBUlRfTUlDEAESEAoMQ09OVFJPTF9IT0xEEAISEgoOQ09OVFJPTF9SRVNVTUUQAxIRCg1DT05UUk9MX0NMRUFSEAQSFAoQQ09OVFJPTF9TVE9QX01JQxAFMvsCCgxWb2ljZVNlcnZpY2USTwoKVHJhbnNjcmliZRIfLmR1cS52b2ljZS52MS5UcmFuc2NyaWJlUmVxdWVzdBogLmR1cS52b2ljZS52MS5UcmFuc2NyaWJlUmVzcG9uc2USTgoKU3ludGhlc2l6ZRIfLmR1cS52b2ljZS52MS5TeW50aGVzaXplUmVxdWVzdBodLmR1cS52b2ljZS52MS5TeW50aGVzaXplQ2h1bmswARJJCghDb252ZXJzZRIdLmR1cS52b2ljZS52MS5Db252ZXJzZVJlcXVlc3QaHi5kdXEudm9pY2UudjEuQ29udmVyc2VSZXNwb25zZRI8CgZTdHJlYW0SFS5kdXEudm9pY2UudjEuQXVkaW9VcBoXLmR1cS52b2ljZS52MS5BdWRpb0Rvd24oATABEkEKBUJyYWluEhouZHVxLnZvaWNlLnYxLkJyYWluQ29tbWFuZBoYLmR1cS52b2ljZS52MS5CcmFpbkV2ZW50KAEwAUJAWj5naXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvdm9pY2UvdjE7dm9pY2V2MWIGcHJvdG8z");
+  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJInEKB0F1ZGlvVXASDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBIUCgxhY2tfZG93bl9zZXEYBSABKAQSEgoKd2FrZV9zY29yZRgGIAEoAiJxCghIdWRTdGF0ZRIlCgVwaGFzZRgBIAEoDjIWLmR1cS52b2ljZS52MS5IdWRQaGFzZRIRCgl1c2VyX3RleHQYAiABKAkSFgoOYXNzaXN0YW50X3RleHQYAyABKAkSEwoLc3RhdHVzX3RleHQYBCABKAkilgEKCUF1ZGlvRG93bhIMCgRub2RlGAEgASgJEg0KBWVwb2NoGAIgASgEEgsKA3NlcRgDIAEoBBISCgpvcHVzX2ZyYW1lGAQgASgMEiYKB2NvbnRyb2wYBSABKA4yFS5kdXEudm9pY2UudjEuQ29udHJvbBIjCgNodWQYBiABKAsyFi5kdXEudm9pY2UudjEuSHVkU3RhdGUigwEKCkJyYWluRXZlbnQSDwoHdHVybl9pZBgBIAEoCRIMCgRub2RlGAIgASgJEhEKCXVzZXJfdGV4dBgDIAEoCRIZChFwbGF5YmFja19maW5pc2hlZBgEIAEoCBITCgtpbnRlcnJ1cHRlZBgFIAEoCBITCgtwbGF5ZWRfdGV4dBgGIAEoCSJiCgxCcmFpbkNvbW1hbmQSDwoHdHVybl9pZBgBIAEoCRIMCgRub2RlGAIgASgJEgwKBHRleHQYAyABKAkSEAoIc3RvcF9taWMYBCABKAgSEwoLc3RhdHVzX3RleHQYBSABKAkqiAEKB0NvbnRyb2wSFwoTQ09OVFJPTF9VTlNQRUNJRklFRBAAEhUKEUNPTlRST0xfU1RBUlRfTUlDEAESEAoMQ09OVFJPTF9IT0xEEAISEgoOQ09OVFJPTF9SRVNVTUUQAxIRCg1DT05UUk9MX0NMRUFSEAQSFAoQQ09OVFJPTF9TVE9QX01JQxAFKoIBCghIdWRQaGFzZRIZChVIVURfUEhBU0VfVU5TUEVDSUZJRUQQABISCg5IVURfUEhBU0VfSURMRRABEhcKE0hVRF9QSEFTRV9MSVNURU5JTkcQAhIWChJIVURfUEhBU0VfVEhJTktJTkcQAxIWChJIVURfUEhBU0VfU1BFQUtJTkcQBDL7AgoMVm9pY2VTZXJ2aWNlEk8KClRyYW5zY3JpYmUSHy5kdXEudm9pY2UudjEuVHJhbnNjcmliZVJlcXVlc3QaIC5kdXEudm9pY2UudjEuVHJhbnNjcmliZVJlc3BvbnNlEk4KClN5bnRoZXNpemUSHy5kdXEudm9pY2UudjEuU3ludGhlc2l6ZVJlcXVlc3QaHS5kdXEudm9pY2UudjEuU3ludGhlc2l6ZUNodW5rMAESSQoIQ29udmVyc2USHS5kdXEudm9pY2UudjEuQ29udmVyc2VSZXF1ZXN0Gh4uZHVxLnZvaWNlLnYxLkNvbnZlcnNlUmVzcG9uc2USPAoGU3RyZWFtEhUuZHVxLnZvaWNlLnYxLkF1ZGlvVXAaFy5kdXEudm9pY2UudjEuQXVkaW9Eb3duKAEwARJBCgVCcmFpbhIaLmR1cS52b2ljZS52MS5CcmFpbkNvbW1hbmQaGC5kdXEudm9pY2UudjEuQnJhaW5FdmVudCgBMAFCQFo+Z2l0aHViLmNvbS9kdXEtZWNvc3lzdGVtL2R1cS9pbnRlcm5hbC9nZW4vZHVxL3ZvaWNlL3YxO3ZvaWNldjFiBnByb3RvMw");
 
 /**
  * TranscribeRequest carries raw audio bytes and their MIME type.
@@ -221,6 +221,40 @@ export const AudioUpSchema: GenMessage<AudioUp> = /*@__PURE__*/
   messageDesc(file_duq_voice_v1_voice, 6);
 
 /**
+ * HudState carries live phase and subtitle updates from duq-voice to a node's HUD.
+ *
+ * @generated from message duq.voice.v1.HudState
+ */
+export type HudState = Message<"duq.voice.v1.HudState"> & {
+  /**
+   * @generated from field: duq.voice.v1.HudPhase phase = 1;
+   */
+  phase: HudPhase;
+
+  /**
+   * @generated from field: string user_text = 2;
+   */
+  userText: string;
+
+  /**
+   * @generated from field: string assistant_text = 3;
+   */
+  assistantText: string;
+
+  /**
+   * @generated from field: string status_text = 4;
+   */
+  statusText: string;
+};
+
+/**
+ * Describes the message duq.voice.v1.HudState.
+ * Use `create(HudStateSchema)` to create a new message.
+ */
+export const HudStateSchema: GenMessage<HudState> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 7);
+
+/**
  * AudioDown is a downlink audio or control frame from duq-voice to a node.
  *
  * @generated from message duq.voice.v1.AudioDown
@@ -250,6 +284,11 @@ export type AudioDown = Message<"duq.voice.v1.AudioDown"> & {
    * @generated from field: duq.voice.v1.Control control = 5;
    */
   control: Control;
+
+  /**
+   * @generated from field: duq.voice.v1.HudState hud = 6;
+   */
+  hud?: HudState | undefined;
 };
 
 /**
@@ -257,7 +296,7 @@ export type AudioDown = Message<"duq.voice.v1.AudioDown"> & {
  * Use `create(AudioDownSchema)` to create a new message.
  */
 export const AudioDownSchema: GenMessage<AudioDown> = /*@__PURE__*/
-  messageDesc(file_duq_voice_v1_voice, 7);
+  messageDesc(file_duq_voice_v1_voice, 8);
 
 /**
  * BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
@@ -301,7 +340,7 @@ export type BrainEvent = Message<"duq.voice.v1.BrainEvent"> & {
  * Use `create(BrainEventSchema)` to create a new message.
  */
 export const BrainEventSchema: GenMessage<BrainEvent> = /*@__PURE__*/
-  messageDesc(file_duq_voice_v1_voice, 8);
+  messageDesc(file_duq_voice_v1_voice, 9);
 
 /**
  * BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
@@ -328,6 +367,11 @@ export type BrainCommand = Message<"duq.voice.v1.BrainCommand"> & {
    * @generated from field: bool stop_mic = 4;
    */
   stopMic: boolean;
+
+  /**
+   * @generated from field: string status_text = 5;
+   */
+  statusText: string;
 };
 
 /**
@@ -335,7 +379,7 @@ export type BrainCommand = Message<"duq.voice.v1.BrainCommand"> & {
  * Use `create(BrainCommandSchema)` to create a new message.
  */
 export const BrainCommandSchema: GenMessage<BrainCommand> = /*@__PURE__*/
-  messageDesc(file_duq_voice_v1_voice, 9);
+  messageDesc(file_duq_voice_v1_voice, 10);
 
 /**
  * Control instructs the node audio pipeline during playback or arbitration.
@@ -379,6 +423,44 @@ export enum Control {
  */
 export const ControlSchema: GenEnum<Control> = /*@__PURE__*/
   enumDesc(file_duq_voice_v1_voice, 0);
+
+/**
+ * HudPhase describes the live visual state of the node's voice assistant HUD.
+ *
+ * @generated from enum duq.voice.v1.HudPhase
+ */
+export enum HudPhase {
+  /**
+   * @generated from enum value: HUD_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HUD_PHASE_IDLE = 1;
+   */
+  IDLE = 1,
+
+  /**
+   * @generated from enum value: HUD_PHASE_LISTENING = 2;
+   */
+  LISTENING = 2,
+
+  /**
+   * @generated from enum value: HUD_PHASE_THINKING = 3;
+   */
+  THINKING = 3,
+
+  /**
+   * @generated from enum value: HUD_PHASE_SPEAKING = 4;
+   */
+  SPEAKING = 4,
+}
+
+/**
+ * Describes the enum duq.voice.v1.HudPhase.
+ */
+export const HudPhaseSchema: GenEnum<HudPhase> = /*@__PURE__*/
+  enumDesc(file_duq_voice_v1_voice, 1);
 
 /**
  * VoiceService is the gRPC contract served by duq-voice (P-7) to the core (P-1).

@@ -20,7 +20,7 @@ type stubNodesStore struct {
 }
 
 func (s stubNodesStore) Upsert(context.Context, nodes.Record) error { return nil }
-func (s stubNodesStore) SetTitle(_ context.Context, name nodes.Name, title string) error {
+func (s stubNodesStore) SetMeta(_ context.Context, name nodes.Name, _ string, title string, _ *string) error {
 	if s.titles != nil {
 		s.titles[name.String()] = title
 	}
@@ -52,6 +52,12 @@ func TestClientStatusAndActivity(t *testing.T) {
 		table:        table,
 		channels:     []string{"telegram", "voice"},
 		voiceEnabled: true,
+		nodesStore: stubNodesStore{records: []nodes.Record{{
+			ID:          "11111111-1111-4111-8111-111111111111",
+			Name:        mustNodeName(t, "laptop"),
+			Title:       "Ноутбук",
+			Description: "В кабинете",
+		}}},
 		records: stubRecords{turns: []journal.Turn{{
 			Events: []journal.Recorded{
 				{
@@ -82,6 +88,9 @@ func TestClientStatusAndActivity(t *testing.T) {
 	if st.Version != "0.3.7.0" || st.Engine != "native" || !st.VoiceEnabled || len(st.Models) != 3 || len(st.Channels) != 2 {
 		t.Fatalf("Status = %+v", st)
 	}
+	if len(st.Nodes) != 1 || st.Nodes[0].ID != "11111111-1111-4111-8111-111111111111" || st.Nodes[0].Description != "В кабинете" {
+		t.Fatalf("Status.Nodes = %+v, want ID and Description", st.Nodes)
+	}
 
 	items, err := cs.Activity(t.Context(), 10)
 	if err != nil {
@@ -96,6 +105,15 @@ func TestClientStatusAndActivity(t *testing.T) {
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("nil records Activity = (%+v, %v)", empty, err)
 	}
+}
+
+func mustNodeName(t *testing.T, s string) nodes.Name {
+	t.Helper()
+	n, err := nodes.ParseName(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 // Pipeline: GetStatus reports live voice health and paired nodes

@@ -66,6 +66,8 @@ type downFrame struct {
 type voiceSession struct {
 	nodeName    string
 	voice       *Voice
+	ctrl        *VoiceController
+	hud         *hudState
 	now         func() time.Time
 	mu          sync.Mutex
 	epoch       uint64
@@ -79,7 +81,7 @@ type voiceSession struct {
 	sendMu      sync.Mutex
 }
 
-func newVoiceSession(nodeName string, v *Voice) *voiceSession {
+func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudState) *voiceSession {
 	now := v.Now
 	if now == nil {
 		now = time.Now
@@ -87,6 +89,8 @@ func newVoiceSession(nodeName string, v *Voice) *voiceSession {
 	return &voiceSession{
 		nodeName:   nodeName,
 		voice:      v,
+		ctrl:       ctrl,
+		hud:        hud,
 		now:        now,
 		epoch:      1,
 		notifyPlay: make(chan struct{}, 1),
@@ -185,6 +189,9 @@ func (s *voiceSession) recvLoop(stream grpc.BidiStreamingClient[voicev1.AudioUp,
 }
 
 func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
+	if s.hud != nil && down.GetHud() != nil {
+		s.hud.applyProto(down.GetHud())
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if down.GetEpoch() > 0 && down.GetEpoch() < s.epoch {
@@ -310,13 +317,37 @@ func (s *voiceSession) captureLoop(stream grpc.BidiStreamingClient[voicev1.Audio
 	}
 }
 
-func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
+func (s *voiceSession) triggerListen() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.activateLocked()
+	s.mu.Unlock()
+}
+
+func (s *voiceSession) stopListen() {
+	s.mu.Lock()
+	s.activeUntil = time.Time{}
+	s.preroll = nil
+	if s.voice.Wake != nil {
+		s.voice.Wake.Reset()
+	}
+	s.mu.Unlock()
+}
+
+func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
+	if s.ctrl.Muted() {
+		return nil, 0
+	}
+	s.mu.Lock()
 	active := s.voice.Wake == nil || s.now().Before(s.activeUntil) || len(s.queue) > 0
+	now := s.now()
 	if active {
+		s.mu.Unlock()
+		if s.hud != nil {
+			s.hud.updateMicLevel(now, pcmRMS(pcm))
+		}
 		return [][]byte{bytes.Clone(pcm)}, 0
 	}
+	defer s.mu.Unlock()
 	s.preroll = append(s.preroll, bytes.Clone(pcm))
 	if len(s.preroll) > voicePrerollFrames {
 		s.preroll = s.preroll[len(s.preroll)-voicePrerollFrames:]
@@ -329,5 +360,8 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 	s.voice.Wake.Reset()
 	out := s.preroll
 	s.preroll = nil
+	if s.hud != nil {
+		s.hud.setPhase(HudListening)
+	}
 	return out, score
 }

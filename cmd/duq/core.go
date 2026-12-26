@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -40,6 +41,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
 	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	"github.com/duq-ecosystem/duq/internal/provision"
@@ -535,7 +537,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 		Journal: db.journal, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
-		Speech: cfg.speech,
+		Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr),
 		OnApprovalDone: func(ctx context.Context, tool string, approved bool, outcome string) {
 			if s.brain != nil {
 				s.brain.NotifyApprovalDone(ctx, tool, approved, outcome)
@@ -637,12 +639,15 @@ func launchValidator(ctx context.Context, cfg setup, db database) (func(context.
 	validate := cfg.channels[cfg.channel].ValidateLaunch
 	maxAge := cfg.ClientLaunchAge.Duration()
 	return func(ctx context.Context, authHeader string) error {
+		if nodeAuth, ok := strings.CutPrefix(authHeader, "node "); ok {
+			return validateNodeAuth(ctx, db, nodeAuth)
+		}
 		if !kept || validate == nil {
 			return errors.New("client launch validation unavailable")
 		}
 		raw, ok := strings.CutPrefix(authHeader, "tma ")
 		if !ok {
-			return errors.New("missing tma authorization")
+			return errors.New("missing authorization")
 		}
 		uid, err := validate(raw, cred, maxAge)
 		if err != nil {
@@ -659,6 +664,70 @@ func launchValidator(ctx context.Context, cfg setup, db database) (func(context.
 		}
 		return nil
 	}, nil
+}
+
+func validateNodeAuth(ctx context.Context, db database, token string) error {
+	ref, rawKey, ok := strings.Cut(token, ":")
+	if !ok || db.secrets == nil {
+		return errors.New("invalid node authorization")
+	}
+	key, err := nodes.ParseKey(strings.TrimSpace(rawKey))
+	if err != nil {
+		return err
+	}
+	name, err := resolveNodeAuthName(ctx, db.nodes, strings.TrimSpace(ref))
+	if err != nil {
+		return err
+	}
+	kept, err := db.secrets.Get(ctx, secrets.Node(name.String()))
+	if err != nil {
+		return errors.New("unknown node key")
+	}
+	if subtle.ConstantTimeCompare([]byte(key.Hash()), []byte(kept)) != 1 {
+		return errors.New("invalid node key")
+	}
+	return nil
+}
+
+func resolveNodeAuthName(ctx context.Context, store nodes.Store, ref string) (nodes.Name, error) {
+	if store != nil {
+		if records, err := store.List(ctx); err == nil {
+			for _, r := range records {
+				if r.ID == ref || r.Name.String() == ref {
+					return r.Name, nil
+				}
+			}
+		}
+	}
+	return nodes.ParseName(ref)
+}
+
+func nodeLabeler(baseCtx context.Context, mgr *nodesmanager.Manager) func(string) string {
+	if mgr == nil {
+		return nil
+	}
+	return func(name string) string {
+		ctx, cancel := context.WithTimeout(baseCtx, 2*time.Second)
+		defer cancel()
+		list, err := mgr.List(ctx)
+		if err != nil {
+			return ""
+		}
+		for _, n := range list {
+			if n.Name != name {
+				continue
+			}
+			switch {
+			case n.Title != "" && n.Description != "":
+				return n.Title + " — " + n.Description
+			case n.Title != "":
+				return n.Title
+			default:
+				return n.Description
+			}
+		}
+		return ""
+	}
 }
 
 // server is the core that runs.

@@ -38,12 +38,18 @@ func (m *memNodes) Upsert(_ context.Context, r nodes.Record) error {
 	return nil
 }
 
-func (m *memNodes) SetTitle(_ context.Context, name nodes.Name, title string) error {
+func (m *memNodes) SetMeta(_ context.Context, name nodes.Name, id, title string, description *string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := m.records[name.String()]
 	rec.Name = name
+	if rec.ID == "" {
+		rec.ID = id
+	}
 	rec.Title = title
+	if description != nil {
+		rec.Description = *description
+	}
 	m.records[name.String()] = rec
 	return nil
 }
@@ -136,7 +142,7 @@ func TestPipelineNodeInviteScriptDoesNotBurnTokenOnGETAndClaimsOnceOnPOST(t *tes
 		Now:          func() time.Time { return now },
 	})
 
-	offer, err := mgr.Invite(t.Context(), "", "ПК в гостиной")
+	offer, err := mgr.Invite(t.Context(), "", "ПК в гостиной", "")
 	if err != nil {
 		t.Fatalf("Invite() error = %v", err)
 	}
@@ -157,7 +163,7 @@ func TestPipelineNodeInviteScriptDoesNotBurnTokenOnGETAndClaimsOnceOnPOST(t *tes
 		t.Fatalf("first Claim() = (%v, %v), want ok", ok, err)
 	}
 	lines := strings.Split(strings.TrimSpace(payload), "\n")
-	if len(lines) != 5 || lines[0] != "pk-v-gostinoy" || lines[1] != "duq.example:9090" || lines[3] != "pin==" || lines[4] != "ПК в гостиной" {
+	if len(lines) != 7 || lines[0] != "pk-v-gostinoy" || lines[1] != "duq.example:9090" || lines[3] != "pin==" || lines[4] != "ПК в гостиной" || lines[5] != "https://duq.example" || lines[6] != offer.ID {
 		t.Fatalf("Claim payload lines = %q", lines)
 	}
 
@@ -202,7 +208,7 @@ func TestLifecycleRenameUpgradeRemoveAndTools(t *testing.T) {
 	if err != nil || len(list) != 1 || !list[0].Upgradable {
 		t.Fatalf("List() = (%+v, %v), want upgradable laptop", list, err)
 	}
-	if _, err := mgr.Rename(t.Context(), "laptop", "Гостиная"); err != nil {
+	if _, err := mgr.Rename(t.Context(), "laptop", "Гостиная", nil); err != nil {
 		t.Fatalf("Rename() error = %v", err)
 	}
 	// Empty Upsert on reconnect preserves the renamed title.
@@ -322,7 +328,7 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	})
 
 	// Slug collision and fallback to "node".
-	o1, err := mgr.Invite(t.Context(), "", "Кухня")
+	o1, err := mgr.Invite(t.Context(), "", "Кухня", "")
 	if err != nil || o1.Name != "kukhnya" {
 		t.Fatalf("Invite 1 = (%+v, %v)", o1, err)
 	}
@@ -333,15 +339,15 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	if err := db.Upsert(t.Context(), nodes.Record{Name: kukhnya, Title: "Кухня"}); err != nil {
 		t.Fatal(err)
 	}
-	o2, err := mgr.Invite(t.Context(), "", "Кухня")
+	o2, err := mgr.Invite(t.Context(), "", "Кухня", "")
 	if err != nil || o2.Name != "kukhnya-2" {
 		t.Fatalf("Invite 2 = (%+v, %v)", o2, err)
 	}
-	o3, err := mgr.Invite(t.Context(), "", "!!!")
+	o3, err := mgr.Invite(t.Context(), "", "!!!", "")
 	if err != nil || o3.Name != "node" {
 		t.Fatalf("Invite 3 = (%+v, %v)", o3, err)
 	}
-	if _, err := mgr.Invite(t.Context(), "Bad Name", "X"); err == nil {
+	if _, err := mgr.Invite(t.Context(), "Bad Name", "X", ""); err == nil {
 		t.Fatal("expected invalid explicit name error")
 	}
 	if _, ok, err := mgr.Script(t.Context(), "missing"); err != nil || ok {
@@ -353,7 +359,7 @@ func TestManagerEdgeCasesAndErrors(t *testing.T) {
 	if _, ok, err := mgr.Claim(t.Context(), "missing"); err != nil || ok {
 		t.Fatalf("Claim(missing) = (%v, %v)", ok, err)
 	}
-	if _, err := mgr.Rename(t.Context(), "Bad Name", "X"); err == nil {
+	if _, err := mgr.Rename(t.Context(), "Bad Name", "X", nil); err == nil {
 		t.Fatal("expected invalid rename node name error")
 	}
 	if _, err := mgr.Upgrade(t.Context(), "Bad Name", "r1"); err == nil {
@@ -451,3 +457,102 @@ type failKeys struct {
 
 func (f failKeys) Put(context.Context, secrets.Name, string) error { return f.err }
 func (f failKeys) Delete(context.Context, secrets.Name) error      { return f.err }
+
+// Pipeline: Node invite generates immutable UUID, persists description, and resolves by ID or name
+func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesByIDOrName(t *testing.T) {
+	t.Parallel()
+	db := newMemNodes()
+	keys := secretstest.New()
+	ctrl := &fakeControl{}
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	mgr := manager.New(manager.Dependencies{
+		Store:        db,
+		Invites:      db,
+		Keys:         keys,
+		Control:      ctrl,
+		Connected:    func() map[string]bool { return map[string]bool{} },
+		TLSPin:       func(context.Context) (string, error) { return "pin==", nil },
+		Revision:     "rev-new",
+		ClientOrigin: "https://duq.example",
+		CoreAddr:     "duq.example:9090",
+		Now:          func() time.Time { return now },
+	})
+
+	offer, err := mgr.Invite(t.Context(), "", "Кабинет", "Рабочий ноутбук Дениса на Ubuntu X11")
+	if err != nil {
+		t.Fatalf("Invite() error = %v", err)
+	}
+	if _, err := nodes.ParseID(offer.ID); err != nil {
+		t.Fatalf("Invite().ID = %q, err = %v; want valid UUID", offer.ID, err)
+	}
+	if offer.Description != "Рабочий ноутбук Дениса на Ubuntu X11" {
+		t.Fatalf("Invite().Description = %q", offer.Description)
+	}
+	_, tok, _ := strings.Cut(offer.InstallCommand, "/node-install/")
+	tok, _, _ = strings.Cut(tok, " ")
+
+	script, ok, err := mgr.Script(t.Context(), tok)
+	if err != nil || !ok || !strings.Contains(script, "DUQ_CLIENT_ORIGIN") || !strings.Contains(script, "DUQ_NODE_ID") {
+		t.Fatalf("Script() missing DUQ_CLIENT_ORIGIN or DUQ_NODE_ID")
+	}
+
+	payload, ok, err := mgr.Claim(t.Context(), tok)
+	if err != nil || !ok {
+		t.Fatalf("Claim() = (%v, %v)", ok, err)
+	}
+	lines := strings.Split(strings.TrimSpace(payload), "\n")
+	if len(lines) < 7 || lines[5] != "https://duq.example" || lines[6] != offer.ID {
+		t.Fatalf("Claim() lines = %q, want clientOrigin and node ID on lines 6-7", lines)
+	}
+
+	// Reinstall invite preserves the existing node UUID.
+	reinstall, err := mgr.Invite(t.Context(), offer.ID, "Кабинет 2", "")
+	if err != nil {
+		t.Fatalf("Invite(by UUID) error = %v", err)
+	}
+	if reinstall.ID != offer.ID || reinstall.Name != offer.Name {
+		t.Fatalf("reinstall preserved ID/Name = (%q, %q), want (%q, %q)", reinstall.ID, reinstall.Name, offer.ID, offer.Name)
+	}
+
+	// Rename by UUID updates title & description.
+	newDesc := "Перенесли в гостиную"
+	st, err := mgr.Rename(t.Context(), offer.ID, "Гостиная", &newDesc)
+	if err != nil || st.ID != offer.ID || st.Title != "Гостиная" || st.Description != newDesc {
+		t.Fatalf("Rename(by UUID) = (%+v, %v)", st, err)
+	}
+
+	// Upgrade by UUID resolves to node name.
+	if ver, err := mgr.Upgrade(t.Context(), offer.ID, "req-uuid"); err != nil || ver != "rev-new" {
+		t.Fatalf("Upgrade(by UUID) = (%q, %v)", ver, err)
+	}
+	if len(ctrl.upgraded) != 1 || ctrl.upgraded[0] != offer.Name {
+		t.Fatalf("upgraded = %v, want [%s]", ctrl.upgraded, offer.Name)
+	}
+
+	// nodes_list includes id, title, and description.
+	toolList, err := mgr.Tools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := toolList[0].Call(t.Context(), json.RawMessage(`{}`))
+	if err != nil || !strings.Contains(res.Content, offer.ID) || !strings.Contains(res.Content, newDesc) {
+		t.Fatalf("nodes_list = %q, want ID and description", res.Content)
+	}
+
+	// nodes_invite accepts description and outputs id=.
+	invRes, err := toolList[1].Call(t.Context(), json.RawMessage(`{"title":"Тест","description":"Описание для Дака"}`))
+	if err != nil || invRes.IsError || !strings.Contains(invRes.Content, "id=") {
+		t.Fatalf("nodes_invite = (%+v, %v)", invRes, err)
+	}
+
+	// nodes_rename accepts UUID and description.
+	renRes, err := toolList[2].Call(t.Context(), json.RawMessage(`{"name":"`+offer.ID+`","title":"Новое","description":"Обновлено"}`))
+	if err != nil || renRes.IsError || !strings.Contains(renRes.Content, "Новое") {
+		t.Fatalf("nodes_rename = (%+v, %v)", renRes, err)
+	}
+
+	// Remove by UUID deletes the node.
+	if err := mgr.Remove(t.Context(), offer.ID); err != nil {
+		t.Fatalf("Remove(by UUID) error = %v", err)
+	}
+}

@@ -1397,8 +1397,10 @@ type NodeStatus struct {
 	Version   string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
 	Title     string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	// Deprecated: Marked as deprecated in duq/client/v1/client.proto.
-	Local         bool `protobuf:"varint,6,opt,name=local,proto3" json:"local,omitempty"`
-	Upgradable    bool `protobuf:"varint,7,opt,name=upgradable,proto3" json:"upgradable,omitempty"`
+	Local         bool   `protobuf:"varint,6,opt,name=local,proto3" json:"local,omitempty"`
+	Upgradable    bool   `protobuf:"varint,7,opt,name=upgradable,proto3" json:"upgradable,omitempty"`
+	Id            string `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
+	Description   string `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1483,10 +1485,25 @@ func (x *NodeStatus) GetUpgradable() bool {
 	return false
 }
 
+func (x *NodeStatus) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *NodeStatus) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 type CreateNodeInviteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1535,12 +1552,21 @@ func (x *CreateNodeInviteRequest) GetTitle() string {
 	return ""
 }
 
+func (x *CreateNodeInviteRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 type CreateNodeInviteResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Title          string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	InstallCommand string                 `protobuf:"bytes,3,opt,name=install_command,json=installCommand,proto3" json:"install_command,omitempty"`
 	ExpiresAt      string                 `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	Id             string                 `protobuf:"bytes,5,opt,name=id,proto3" json:"id,omitempty"`
+	Description    string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1603,10 +1629,25 @@ func (x *CreateNodeInviteResponse) GetExpiresAt() string {
 	return ""
 }
 
+func (x *CreateNodeInviteResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CreateNodeInviteResponse) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 type RenameNodeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description   *string                `protobuf:"bytes,3,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1651,6 +1692,13 @@ func (x *RenameNodeRequest) GetName() string {
 func (x *RenameNodeRequest) GetTitle() string {
 	if x != nil {
 		return x.Title
+	}
+	return ""
+}
+
+func (x *RenameNodeRequest) GetDescription() string {
+	if x != nil && x.Description != nil {
+		return *x.Description
 	}
 	return ""
 }
@@ -2186,7 +2234,7 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\n" +
 	"NestStatus\x12\x1c\n" +
 	"\tconnected\x18\x01 \x01(\bR\tconnected\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\"\xbe\x01\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\"\xf0\x01\n" +
 	"\n" +
 	"NodeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
@@ -2197,19 +2245,26 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x05local\x18\x06 \x01(\bB\x02\x18\x01R\x05local\x12\x1e\n" +
 	"\n" +
 	"upgradable\x18\a \x01(\bR\n" +
-	"upgradable\"C\n" +
+	"upgradable\x12\x0e\n" +
+	"\x02id\x18\b \x01(\tR\x02id\x12 \n" +
+	"\vdescription\x18\t \x01(\tR\vdescription\"e\n" +
 	"\x17CreateNodeInviteRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"\x8c\x01\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xbe\x01\n" +
 	"\x18CreateNodeInviteResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12'\n" +
 	"\x0finstall_command\x18\x03 \x01(\tR\x0einstallCommand\x12\x1d\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\tR\texpiresAt\"=\n" +
+	"expires_at\x18\x04 \x01(\tR\texpiresAt\x12\x0e\n" +
+	"\x02id\x18\x05 \x01(\tR\x02id\x12 \n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\"t\n" +
 	"\x11RenameNodeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"C\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12%\n" +
+	"\vdescription\x18\x03 \x01(\tH\x00R\vdescription\x88\x01\x01B\x0e\n" +
+	"\f_description\"C\n" +
 	"\x12RenameNodeResponse\x12-\n" +
 	"\x04node\x18\x01 \x01(\v2\x19.duq.client.v1.NodeStatusR\x04node\"(\n" +
 	"\x12UpgradeNodeRequest\x12\x12\n" +
@@ -2366,6 +2421,7 @@ func file_duq_client_v1_client_proto_init() {
 	if File_duq_client_v1_client_proto != nil {
 		return
 	}
+	file_duq_client_v1_client_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

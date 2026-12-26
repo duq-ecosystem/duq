@@ -15,17 +15,19 @@ import (
 type emptyArgs struct{}
 
 type inviteArgs struct {
-	Name  string `json:"name,omitempty" jsonschema:"Optional node slug (lowercase letters, digits, hyphens)"`
-	Title string `json:"title,omitempty" jsonschema:"Human-readable display name, e.g. ПК в гостиной"`
+	Name        string `json:"name,omitempty" jsonschema:"Optional node slug (lowercase letters, digits, hyphens)"`
+	Title       string `json:"title,omitempty" jsonschema:"Human-readable display name, e.g. ПК в гостиной"`
+	Description string `json:"description,omitempty" jsonschema:"Optional description of what the device is and where it sits for Duq"`
 }
 
 type renameArgs struct {
-	Name  string `json:"name" jsonschema:"Technical node slug"`
-	Title string `json:"title" jsonschema:"New human-readable display name"`
+	Name        string  `json:"name" jsonschema:"Technical node slug or UUID"`
+	Title       string  `json:"title" jsonschema:"New human-readable display name"`
+	Description *string `json:"description,omitempty" jsonschema:"Optional updated device description for Duq"`
 }
 
 type nodeNameArgs struct {
-	Name string `json:"name" jsonschema:"Technical node slug"`
+	Name string `json:"name" jsonschema:"Technical node slug or UUID"`
 }
 
 // Tools returns the built-in node management tools for the model, with Consequences: true on mutating actions.
@@ -93,12 +95,12 @@ func (m *Manager) inviteTool(schema json.RawMessage) tools.Tool {
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return failResult(err.Error()), nil
 			}
-			offer, err := m.Invite(ctx, args.Name, args.Title)
+			offer, err := m.Invite(ctx, args.Name, args.Title, args.Description)
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
-			return tools.Result{Content: fmt.Sprintf("node=%s title=%q expires=%s\ncommand: %s",
-				offer.Name, offer.Title, offer.ExpiresAt.Format("15:04 UTC"), offer.InstallCommand)}, nil
+			return tools.Result{Content: fmt.Sprintf("node=%s id=%s title=%q expires=%s\ncommand: %s",
+				offer.Name, offer.ID, offer.Title, offer.ExpiresAt.Format("15:04 UTC"), offer.InstallCommand)}, nil
 		},
 	}
 }
@@ -113,7 +115,7 @@ func (m *Manager) renameTool(schema json.RawMessage) tools.Tool {
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			st, err := m.Rename(ctx, args.Name, args.Title)
+			st, err := m.Rename(ctx, args.Name, args.Title, args.Description)
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
@@ -199,6 +201,9 @@ func formatStatuses(list []nodes.Status) string {
 			state = "online"
 		}
 		fmt.Fprintf(&b, "- %s", n.Name)
+		if n.ID != "" {
+			fmt.Fprintf(&b, " (id=%s)", n.ID)
+		}
 		if n.Title != "" {
 			fmt.Fprintf(&b, " (%s)", n.Title)
 		}
@@ -211,6 +216,9 @@ func formatStatuses(list []nodes.Status) string {
 		}
 		if n.Version != "" {
 			fmt.Fprintf(&b, " [%s]", n.Version)
+		}
+		if n.Description != "" {
+			fmt.Fprintf(&b, " — %s", n.Description)
 		}
 		b.WriteByte('\n')
 	}

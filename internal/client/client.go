@@ -42,12 +42,14 @@ type ModelTier struct {
 
 // NodeStatus describes one paired or connected node and its voice capability.
 type NodeStatus struct {
-	Name       string
-	Title      string
-	Connected  bool
-	Voice      bool
-	Version    string
-	Upgradable bool
+	ID          string
+	Name        string
+	Title       string
+	Description string
+	Connected   bool
+	Voice       bool
+	Version     string
+	Upgradable  bool
 }
 
 // NestStatus describes the connection state of the server's nest daemon.
@@ -58,16 +60,18 @@ type NestStatus struct {
 
 // NodeInvite describes a generated single-use install command for a node.
 type NodeInvite struct {
+	ID             string
 	Name           string
 	Title          string
+	Description    string
 	InstallCommand string
 	ExpiresAt      string
 }
 
 // NodeActions are the lifecycle actions over paired nodes.
 type NodeActions interface {
-	Invite(ctx context.Context, name, title string) (NodeInvite, error)
-	Rename(ctx context.Context, name, title string) (NodeStatus, error)
+	Invite(ctx context.Context, name, title, description string) (NodeInvite, error)
+	Rename(ctx context.Context, name, title string, description *string) (NodeStatus, error)
 	Upgrade(ctx context.Context, name, requestID string) (string, error)
 	Remove(ctx context.Context, name string) error
 }
@@ -269,13 +273,15 @@ func (s *service) CreateNodeInvite(ctx context.Context, req *connect.Request[cli
 	if s.nodes == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node actions not configured"))
 	}
-	inv, err := s.nodes.Invite(ctx, req.Msg.GetName(), req.Msg.GetTitle())
+	inv, err := s.nodes.Invite(ctx, req.Msg.GetName(), req.Msg.GetTitle(), req.Msg.GetDescription())
 	if err != nil {
 		return nil, toError(err)
 	}
 	return connect.NewResponse(&clientv1.CreateNodeInviteResponse{
+		Id:             inv.ID,
 		Name:           inv.Name,
 		Title:          inv.Title,
+		Description:    inv.Description,
 		InstallCommand: inv.InstallCommand,
 		ExpiresAt:      inv.ExpiresAt,
 	}), nil
@@ -285,7 +291,7 @@ func (s *service) RenameNode(ctx context.Context, req *connect.Request[clientv1.
 	if s.nodes == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node actions not configured"))
 	}
-	st, err := s.nodes.Rename(ctx, req.Msg.GetName(), req.Msg.GetTitle())
+	st, err := s.nodes.Rename(ctx, req.Msg.GetName(), req.Msg.GetTitle(), req.Msg.Description)
 	if err != nil {
 		return nil, toError(err)
 	}
@@ -315,12 +321,14 @@ func (s *service) RemoveNode(ctx context.Context, req *connect.Request[clientv1.
 
 func toProtoNode(n NodeStatus) *clientv1.NodeStatus {
 	return &clientv1.NodeStatus{
-		Name:       n.Name,
-		Title:      n.Title,
-		Connected:  n.Connected,
-		Voice:      n.Voice,
-		Version:    n.Version,
-		Upgradable: n.Upgradable,
+		Id:          n.ID,
+		Name:        n.Name,
+		Title:       n.Title,
+		Description: n.Description,
+		Connected:   n.Connected,
+		Voice:       n.Voice,
+		Version:     n.Version,
+		Upgradable:  n.Upgradable,
 	}
 }
 

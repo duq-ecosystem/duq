@@ -206,7 +206,7 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		System:   sys,
 		Summary:  snap.Summary,
 		Messages: msgs,
-		Tools:    b.askAgentTools(ev, &delegated),
+		Tools:    b.askAgentTools(ev, &delegated, sendCmd),
 	}
 	reply, err := b.cfg.CheapEngine.Step(ctx, req)
 	if ctx.Err() != nil {
@@ -265,7 +265,7 @@ func (b *Brain) sendBrainCmd(ctx context.Context, sendCmd func(*voicev1.BrainCom
 	}
 }
 
-func (b *Brain) askAgentTools(ev *voicev1.BrainEvent, delegated *atomic.Bool) tools.Provider {
+func (b *Brain) askAgentTools(ev *voicev1.BrainEvent, delegated *atomic.Bool, sendCmd func(*voicev1.BrainCommand) error) tools.Provider {
 	if b.cfg.EnqueueTask == nil {
 		return nil
 	}
@@ -288,6 +288,11 @@ func (b *Brain) askAgentTools(ev *voicev1.BrainEvent, delegated *atomic.Bool) to
 				return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
 			}
 			delegated.Store(true)
+			b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+				TurnId:     id,
+				Node:       ev.GetNode(),
+				StatusText: args.Task,
+			})
 			return tools.Result{Content: "Task queued for the main agent."}, nil
 		},
 	}

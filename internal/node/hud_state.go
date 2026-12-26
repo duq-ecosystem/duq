@@ -1,0 +1,260 @@
+package node
+
+import (
+	"sync"
+	"sync/atomic"
+	"time"
+
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+)
+
+// HudPhase describes the live visual state of the node's Duck HUD.
+type HudPhase string
+
+// Known HUD phases reported by duq-voice and rendered by the desktop Duck HUD.
+const (
+	HudIdle      HudPhase = "idle"
+	HudListening HudPhase = "listening"
+	HudThinking  HudPhase = "thinking"
+	HudSpeaking  HudPhase = "speaking"
+)
+
+const rmsThrottle = 40 * time.Millisecond
+
+// HudSnapshot is an immutable snapshot of the node's connection, mute, audio level, and voice turn state.
+type HudSnapshot struct {
+	Node          string   `json:"node"`
+	Title         string   `json:"title"`
+	Connected     bool     `json:"connected"`
+	Muted         bool     `json:"muted"`
+	Phase         HudPhase `json:"phase"`
+	MicLevel      float32  `json:"micLevel"`
+	UserText      string   `json:"userText,omitempty"`
+	AssistantText string   `json:"assistantText,omitempty"`
+	StatusText    string   `json:"statusText,omitempty"`
+}
+
+// VoiceController coordinates local mute and Push-to-Talk actions between the HUD and voiceSession.
+type VoiceController struct {
+	muted   atomic.Bool
+	mu      sync.Mutex
+	session *voiceSession
+	onHud   *hudState
+}
+
+// NewVoiceController returns a controller for local mic mute and Push-to-Talk.
+func NewVoiceController() *VoiceController {
+	return &VoiceController{}
+}
+
+// Muted reports whether local microphone capture is muted.
+func (c *VoiceController) Muted() bool {
+	return c != nil && c.muted.Load()
+}
+
+// SetMuted sets the local microphone mute state.
+func (c *VoiceController) SetMuted(muted bool) {
+	if c == nil {
+		return
+	}
+	c.muted.Store(muted)
+	c.mu.Lock()
+	h := c.onHud
+	c.mu.Unlock()
+	if h != nil {
+		h.setMuted(muted)
+	}
+}
+
+// ToggleMute flips the local microphone mute state and returns the new value.
+func (c *VoiceController) ToggleMute() bool {
+	if c == nil {
+		return false
+	}
+	next := !c.muted.Load()
+	c.SetMuted(next)
+	return next
+}
+
+// TriggerListen unmutes if needed and opens an active mic window immediately (Push-to-Talk).
+func (c *VoiceController) TriggerListen() {
+	if c == nil {
+		return
+	}
+	c.SetMuted(false)
+	c.mu.Lock()
+	s := c.session
+	h := c.onHud
+	c.mu.Unlock()
+	if s != nil {
+		s.triggerListen()
+	}
+	if h != nil {
+		h.setPhase(HudListening)
+	}
+}
+
+// StopListen closes any active mic window back to idle/wake standby.
+func (c *VoiceController) StopListen() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	s := c.session
+	h := c.onHud
+	c.mu.Unlock()
+	if s != nil {
+		s.stopListen()
+	}
+	if h != nil {
+		h.setPhase(HudIdle)
+	}
+}
+
+func (c *VoiceController) attach(s *voiceSession, h *hudState) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.session = s
+	c.onHud = h
+	c.mu.Unlock()
+}
+
+type hudState struct {
+	mu       sync.Mutex
+	snap     HudSnapshot
+	lastRMS  time.Time
+	emitFunc func(HudSnapshot)
+}
+
+func newHudState(nodeName, title string, muted bool, emit func(HudSnapshot)) *hudState {
+	return &hudState{
+		snap: HudSnapshot{
+			Node:  nodeName,
+			Title: title,
+			Muted: muted,
+			Phase: HudIdle,
+		},
+		emitFunc: emit,
+	}
+}
+
+func (h *hudState) emitLocked() {
+	if h.emitFunc != nil {
+		h.emitFunc(h.snap)
+	}
+}
+
+func (h *hudState) setConnected(connected bool) {
+	h.mu.Lock()
+	h.snap.Connected = connected
+	h.emitLocked()
+	h.mu.Unlock()
+}
+
+func (h *hudState) setMuted(muted bool) {
+	h.mu.Lock()
+	h.snap.Muted = muted
+	if muted {
+		h.snap.MicLevel = 0
+	}
+	h.emitLocked()
+	h.mu.Unlock()
+}
+
+func (h *hudState) setPhase(phase HudPhase) {
+	h.mu.Lock()
+	h.snap.Phase = phase
+	if phase == HudIdle {
+		h.snap.MicLevel = 0
+	}
+	h.emitLocked()
+	h.mu.Unlock()
+}
+
+func (h *hudState) updateMicLevel(now time.Time, level float32) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.lastRMS.IsZero() && now.Sub(h.lastRMS) < rmsThrottle {
+		return
+	}
+	h.lastRMS = now
+	h.snap.MicLevel = level
+	h.emitLocked()
+}
+
+func (h *hudState) applyProto(hud *voicev1.HudState) {
+	if hud == nil {
+		return
+	}
+	h.mu.Lock()
+	if hud.GetPhase() != voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
+		h.snap.Phase = hudPhaseFromProto(hud.GetPhase())
+	}
+	if u := hud.GetUserText(); u != "" {
+		h.snap.UserText = u
+	}
+	if a := hud.GetAssistantText(); a != "" {
+		h.snap.AssistantText = a
+	}
+	if st := hud.GetStatusText(); st != "" {
+		h.snap.StatusText = st
+	}
+	if h.snap.Phase == HudIdle {
+		h.snap.MicLevel = 0
+	}
+	h.emitLocked()
+	h.mu.Unlock()
+}
+
+func hudPhaseFromProto(p voicev1.HudPhase) HudPhase {
+	switch p {
+	case voicev1.HudPhase_HUD_PHASE_LISTENING:
+		return HudListening
+	case voicev1.HudPhase_HUD_PHASE_THINKING:
+		return HudThinking
+	case voicev1.HudPhase_HUD_PHASE_SPEAKING:
+		return HudSpeaking
+	case voicev1.HudPhase_HUD_PHASE_UNSPECIFIED, voicev1.HudPhase_HUD_PHASE_IDLE:
+		return HudIdle
+	default:
+		return HudIdle
+	}
+}
+
+func pcmRMS(pcm []byte) float32 {
+	n := len(pcm) / 2
+	if n == 0 {
+		return 0
+	}
+	var sum uint64
+	for i := 0; i+1 < len(pcm); i += 2 {
+		u := int32(pcm[i]) | int32(pcm[i+1])<<8
+		if u >= 0x8000 {
+			u -= 0x10000
+		}
+		s := int64(u)
+		sum += uint64(s * s) //nolint:gosec // s*s is always non-negative.
+	}
+	rms := isqrt(sum / uint64(n))
+	v := float32(rms) / 32768.0
+	if v > 1.0 {
+		return 1.0
+	}
+	return v
+}
+
+func isqrt(x uint64) uint64 {
+	if x == 0 {
+		return 0
+	}
+	r := x
+	for {
+		next := (r + x/r) / 2
+		if next >= r {
+			return r
+		}
+		r = next
+	}
+}

@@ -107,12 +107,14 @@ func (s clientStatus) nodeStatuses(ctx context.Context) ([]client.NodeStatus, er
 func (s clientStatus) recordToNodeStatus(r nodes.Record, conn bool) client.NodeStatus {
 	name := r.Name.String()
 	return client.NodeStatus{
-		Name:       name,
-		Title:      r.Title,
-		Connected:  conn,
-		Voice:      r.AudioIn || r.AudioOut,
-		Version:    r.Version,
-		Upgradable: conn && r.Version != "" && s.revision != "" && r.Version != s.revision,
+		ID:          r.ID,
+		Name:        name,
+		Title:       r.Title,
+		Description: r.Description,
+		Connected:   conn,
+		Voice:       r.AudioIn || r.AudioOut,
+		Version:     r.Version,
+		Upgradable:  conn && r.Version != "" && s.revision != "" && r.Version != s.revision,
 	}
 }
 

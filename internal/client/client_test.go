@@ -489,8 +489,8 @@ func (stubStatus) Status(context.Context) (client.SystemStatus, error) {
 		VoiceEnabled: true,
 		VoiceHealthy: true,
 		Nodes: []client.NodeStatus{
-			{Name: "laptop", Connected: true, Voice: true, Version: "0.3.7.0"},
-			{Name: "server", Connected: true, Voice: false, Version: "0.3.7.0"},
+			{ID: "uuid-laptop", Name: "laptop", Description: "Ноутбук в кабинете", Connected: true, Voice: true, Version: "0.3.7.0"},
+			{ID: "uuid-server", Name: "server", Connected: true, Voice: false, Version: "0.3.7.0"},
 		},
 	}, nil
 }
@@ -523,6 +523,9 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 	if err != nil || st.Msg.GetVersion() != "0.3.7.0" || !st.Msg.GetVoiceEnabled() || !st.Msg.GetVoiceHealthy() || len(st.Msg.GetModels()) != 1 || len(st.Msg.GetNodes()) != 2 {
 		t.Fatalf("GetStatus = (%+v, %v)", st, err)
 	}
+	if st.Msg.GetNodes()[0].GetId() != "uuid-laptop" || st.Msg.GetNodes()[0].GetDescription() != "Ноутбук в кабинете" {
+		t.Fatalf("GetStatus node[0] = %+v, want id & description", st.Msg.GetNodes()[0])
+	}
 	act, err := f.client.ListActivity(t.Context(), connect.NewRequest(&clientv1.ListActivityRequest{Limit: 0}))
 	if err != nil || len(act.Msg.GetItems()) != 1 || act.Msg.GetItems()[0].GetOutcome() != "delivered" {
 		t.Fatalf("ListActivity = (%+v, %v)", act, err)
@@ -542,12 +545,16 @@ func TestClientServiceStatusAndActivity(t *testing.T) {
 
 type stubNodeActions struct{}
 
-func (stubNodeActions) Invite(_ context.Context, name, title string) (client.NodeInvite, error) {
-	return client.NodeInvite{Name: name, Title: title, InstallCommand: "curl -fsSL https://duq.example/node-install/tok | sh"}, nil
+func (stubNodeActions) Invite(_ context.Context, name, title, description string) (client.NodeInvite, error) {
+	return client.NodeInvite{ID: "uuid-" + name, Name: name, Title: title, Description: description, InstallCommand: "curl -fsSL https://duq.example/node-install/tok | sh"}, nil
 }
 
-func (stubNodeActions) Rename(_ context.Context, name, title string) (client.NodeStatus, error) {
-	return client.NodeStatus{Name: name, Title: title}, nil
+func (stubNodeActions) Rename(_ context.Context, name, title string, description *string) (client.NodeStatus, error) {
+	var desc string
+	if description != nil {
+		desc = *description
+	}
+	return client.NodeStatus{ID: "uuid-" + name, Name: name, Title: title, Description: desc}, nil
 }
 
 func (stubNodeActions) Upgrade(context.Context, string, string) (string, error) { return "rev-2", nil }
@@ -557,12 +564,13 @@ func (stubNodeActions) Remove(context.Context, string) error                    
 func TestPipelineClientServiceManagesNodeInviteRenameUpgradeAndRemoval(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	inv, err := f.client.CreateNodeInvite(t.Context(), connect.NewRequest(&clientv1.CreateNodeInviteRequest{Name: "pc", Title: "ПК"}))
-	if err != nil || inv.Msg.GetName() != "pc" || inv.Msg.GetInstallCommand() == "" {
+	inv, err := f.client.CreateNodeInvite(t.Context(), connect.NewRequest(&clientv1.CreateNodeInviteRequest{Name: "pc", Title: "ПК", Description: "В кабинете"}))
+	if err != nil || inv.Msg.GetName() != "pc" || inv.Msg.GetId() != "uuid-pc" || inv.Msg.GetDescription() != "В кабинете" || inv.Msg.GetInstallCommand() == "" {
 		t.Fatalf("CreateNodeInvite = (%+v, %v)", inv, err)
 	}
-	ren, err := f.client.RenameNode(t.Context(), connect.NewRequest(&clientv1.RenameNodeRequest{Name: "pc", Title: "Гостиная"}))
-	if err != nil || ren.Msg.GetNode().GetTitle() != "Гостиная" {
+	desc := "На столе"
+	ren, err := f.client.RenameNode(t.Context(), connect.NewRequest(&clientv1.RenameNodeRequest{Name: "pc", Title: "Гостиная", Description: &desc}))
+	if err != nil || ren.Msg.GetNode().GetTitle() != "Гостиная" || ren.Msg.GetNode().GetDescription() != desc {
 		t.Fatalf("RenameNode = (%+v, %v)", ren, err)
 	}
 	upg, err := f.client.UpgradeNode(t.Context(), connect.NewRequest(&clientv1.UpgradeNodeRequest{Name: "pc"}))
@@ -611,10 +619,10 @@ func TestPipelineClientServiceManagesNodeInviteRenameUpgradeAndRemoval(t *testin
 
 type errNodeActions struct{}
 
-func (errNodeActions) Invite(context.Context, string, string) (client.NodeInvite, error) {
+func (errNodeActions) Invite(context.Context, string, string, string) (client.NodeInvite, error) {
 	return client.NodeInvite{}, errors.New("bad invite")
 }
-func (errNodeActions) Rename(context.Context, string, string) (client.NodeStatus, error) {
+func (errNodeActions) Rename(context.Context, string, string, *string) (client.NodeStatus, error) {
 	return client.NodeStatus{}, errors.New("bad rename")
 }
 func (errNodeActions) Upgrade(context.Context, string, string) (string, error) {

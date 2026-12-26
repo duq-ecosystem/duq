@@ -37,10 +37,16 @@ func (s *stubInstallNodes) Upsert(_ context.Context, r nodes.Record) error {
 	return nil
 }
 
-func (s *stubInstallNodes) SetTitle(_ context.Context, name nodes.Name, title string) error {
+func (s *stubInstallNodes) SetMeta(_ context.Context, name nodes.Name, id, title string, description *string) error {
 	r := s.records[name.String()]
 	r.Name = name
+	if r.ID == "" {
+		r.ID = id
+	}
 	r.Title = title
+	if description != nil {
+		r.Description = *description
+	}
 	s.records[name.String()] = r
 	return nil
 }
@@ -119,18 +125,19 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 	})
 	adapter := nodeActionsAdapter{mgr: mgr}
 
-	offer, err := adapter.Invite(t.Context(), "living", "Гостиная")
-	if err != nil || offer.Name != "living" || !strings.Contains(offer.InstallCommand, "https://duq.example/node-install/") {
+	offer, err := adapter.Invite(t.Context(), "living", "Гостиная", "ПК в гостиной")
+	if err != nil || offer.Name != "living" || offer.ID == "" || offer.Description != "ПК в гостиной" || !strings.Contains(offer.InstallCommand, "https://duq.example/node-install/") {
 		t.Fatalf("adapter.Invite = (%+v, %v)", offer, err)
 	}
-	if _, err := adapter.Invite(t.Context(), "Bad Name", "X"); err == nil {
+	if _, err := adapter.Invite(t.Context(), "Bad Name", "X", ""); err == nil {
 		t.Fatal("expected error for invalid invite name")
 	}
-	st, err := adapter.Rename(t.Context(), "living", "Кухня")
-	if err != nil || st.Title != "Кухня" {
+	desc := "На кухне"
+	st, err := adapter.Rename(t.Context(), "living", "Кухня", &desc)
+	if err != nil || st.Title != "Кухня" || st.Description != desc {
 		t.Fatalf("adapter.Rename = (%+v, %v)", st, err)
 	}
-	if _, err := adapter.Rename(t.Context(), "Bad Name", "X"); err == nil {
+	if _, err := adapter.Rename(t.Context(), "Bad Name", "X", nil); err == nil {
 		t.Fatal("expected error for invalid rename node name")
 	}
 	if ver, err := adapter.Upgrade(t.Context(), "living", "req-1"); err != nil || ver != "rev-1" {
@@ -157,7 +164,7 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	offer2, err := mgr.Invite(t.Context(), "bedroom", "Спальня")
+	offer2, err := mgr.Invite(t.Context(), "bedroom", "Спальня", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +253,7 @@ func TestNodeActionsAdapterAndInstallHandler(t *testing.T) {
 	if err := writeVoiceAssetsTarGzFrom(&errBuf, wakeDir, filepath.Join(tmp, "missing-capi")); err == nil {
 		t.Fatal("expected error for missing capi dir")
 	}
-	offer3, err := mgr.Invite(t.Context(), "hall", "Коридор")
+	offer3, err := mgr.Invite(t.Context(), "hall", "Коридор", "")
 	if err != nil {
 		t.Fatal(err)
 	}

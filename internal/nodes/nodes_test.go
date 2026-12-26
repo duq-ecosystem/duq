@@ -69,3 +69,20 @@ func TestAKeyIsNeitherFormattedNorLogged(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeIDGenerationAndValidation(t *testing.T) {
+	t.Parallel()
+	id, err := NewID()
+	if err != nil {
+		t.Fatalf("NewID() error = %v", err)
+	}
+	parsed, err := ParseID(id)
+	if err != nil || parsed != id {
+		t.Fatalf("ParseID(%q) = %q, %v; want %q, nil", id, parsed, err, id)
+	}
+	for _, bad := range []string{"", "laptop", "not-a-uuid", strings.ToUpper(id), id + "0"} {
+		if _, err := ParseID(bad); !errors.Is(err, ErrInvalidID) {
+			t.Errorf("ParseID(%q) error = %v, want ErrInvalidID", bad, err)
+		}
+	}
+}

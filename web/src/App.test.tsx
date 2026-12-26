@@ -825,4 +825,85 @@ describe('Mini App', () => {
     mock.pressBack();
     await waitFor(() => expect(window.location.hash).toBe('#/connectors'));
   });
+
+  // Pipeline: Mini App displays node UUID and edits node description
+  it('Pipeline_Mini_App_displays_node_UUID_and_edits_node_description', async () => {
+    setupTelegram();
+    const renameCalls: Array<{ name: string; title: string; description?: string }> = [];
+    const inviteCalls: Array<{ name: string; title: string; description: string }> = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        listActivity: () => ({ items: [] }),
+        getStatus: () => ({
+          version: '0.5.0.2',
+          engine: 'native',
+          engines: ['native'],
+          nodes: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              name: 'laptop',
+              title: 'Ноутбук',
+              description: 'В кабинете',
+              connected: true,
+              voice: true,
+              version: '0.5.0.2',
+            },
+          ],
+        }),
+        renameNode: (req) => {
+          renameCalls.push({ name: req.name, title: req.title, description: req.description });
+          return {
+            node: {
+              id: '11111111-1111-4111-8111-111111111111',
+              name: req.name,
+              title: req.title,
+              description: req.description ?? '',
+              connected: true,
+              voice: true,
+              version: '0.5.0.2',
+            },
+          };
+        },
+        createNodeInvite: (req) => {
+          inviteCalls.push({ name: req.name, title: req.title, description: req.description });
+          return {
+            id: '22222222-2222-4222-8222-222222222222',
+            name: 'pc',
+            title: req.title,
+            description: req.description,
+            installCommand: 'curl -fsSL https://duq.example/node-install/tok | sh',
+            expiresAt: '2026-12-25T23:00:00Z',
+          };
+        },
+      });
+    });
+
+    const { getByLabelText, getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Nodes')).toBeTruthy());
+    fireEvent.click(getByText('Nodes'));
+    await waitFor(() => expect(getByText('В кабинете')).toBeTruthy());
+
+    // Open node detail: UUID is displayed and description is editable.
+    fireEvent.click(getByText('Ноутбук'));
+    await waitFor(() => expect(getByText(/11111111-1111-4111-8111-111111111111/)).toBeTruthy());
+    const descInput = getByLabelText('Description for Duq') as HTMLInputElement;
+    expect(descInput.value).toBe('В кабинете');
+    fireEvent.input(descInput, { target: { value: 'На рабочем столе' } });
+    fireEvent.click(getByText('Save'));
+    await waitFor(() =>
+      expect(renameCalls).toEqual([{ name: 'laptop', title: 'Ноутбук', description: 'На рабочем столе' }]),
+    );
+
+    // Add node screen accepts description.
+    window.location.hash = '#/nodes/add';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(getByLabelText('Description for Duq')).toBeTruthy());
+    fireEvent.input(getByLabelText('Display name'), { target: { value: 'ПК' } });
+    fireEvent.input(getByLabelText('Description for Duq'), { target: { value: 'В гостиной у ТВ' } });
+    fireEvent.click(getByText('Create invite'));
+    await waitFor(() =>
+      expect(inviteCalls).toEqual([{ name: '', title: 'ПК', description: 'В гостиной у ТВ' }]),
+    );
+  });
 });
