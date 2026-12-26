@@ -71,23 +71,23 @@
   }
 
   document.getElementById('duckBtn').addEventListener('click', () => {
-    postAction('toggle_expand').then(() => {
-      if (pill.dataset.expanded === 'true') loadHistory();
-    });
+    void postAction('toggle_expand').then(() => {
+      if (pill.dataset.expanded === 'true') void loadHistory();
+    }).catch(() => {});
   });
   document.getElementById('expandBtn').addEventListener('click', () => {
-    postAction('toggle_expand').then(() => {
-      if (pill.dataset.expanded === 'true') loadHistory();
-    });
+    void postAction('toggle_expand').then(() => {
+      if (pill.dataset.expanded === 'true') void loadHistory();
+    }).catch(() => {});
   });
   document.getElementById('pttBtn').addEventListener('click', () => {
-    postAction(curPhase === 'listening' ? 'stop_listen' : 'push_to_talk');
+    void postAction(curPhase === 'listening' ? 'stop_listen' : 'push_to_talk').catch(() => {});
   });
-  document.getElementById('muteBtn').addEventListener('click', () => postAction('toggle_mute'));
-  document.getElementById('hideBtn').addEventListener('click', () => postAction('hide'));
-  document.getElementById('refreshBtn').addEventListener('click', loadHistory);
+  document.getElementById('muteBtn').addEventListener('click', () => { void postAction('toggle_mute').catch(() => {}); });
+  document.getElementById('hideBtn').addEventListener('click', () => { void postAction('hide').catch(() => {}); });
+  document.getElementById('refreshBtn').addEventListener('click', () => { void loadHistory(); });
 
-  fetch('state').then((r) => r.json()).then(renderState).catch(() => {});
+  void fetch('state').then((r) => r.json()).then(renderState).catch(() => {});
   const es = new EventSource('events');
   es.onmessage = (ev) => {
     try { renderState(JSON.parse(ev.data)); } catch (_) {}
