@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,17 @@ func closedOutside(t *testing.T) outside {
 			return nil, errors.New("no core")
 		},
 		executable: func() (string, error) { return "/opt/duq/duq-node", nil },
+		uninstallUnit: func(_ context.Context, _ bool, unitDir, envFile string, _ io.Writer) error {
+			if err := os.Remove(filepath.Join(unitDir, "duq-node.service")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if envFile != "" {
+				if err := os.Remove(envFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			}
+			return nil
+		},
 	}
 }
 

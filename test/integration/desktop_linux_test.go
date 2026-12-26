@@ -57,6 +57,7 @@ void gtk_window_set_focus_on_map(void* w, int v) { (void)w; (void)v; }
 void gtk_window_set_default_size(void* w, int x, int y) { (void)w; (void)x; (void)y; }
 void gtk_window_resize(void* w, int x, int y) { (void)w; log_line("resize:%s%dx%d\n", "", x, y); }
 void gtk_window_move(void* w, int x, int y) { (void)w; (void)x; (void)y; }
+void gtk_window_stick(void* w) { (void)w; log_line("stick%s\n", "", 0, 0); }
 void gtk_container_add(void* a, void* b) { (void)a; (void)b; }
 void gtk_widget_set_app_paintable(void* w, int v) { (void)w; (void)v; }
 void* gtk_widget_get_screen(void* w) { (void)w; return (void*)0x2; }
@@ -76,6 +77,7 @@ void* app_indicator_new(const char* id, const char* ic, int cat) {
 	return (void*)0x5;
 }
 void app_indicator_set_status(void* i, int s) { (void)i; (void)s; }
+void app_indicator_set_icon_theme_path(void* i, const char* p) { (void)i; log_line("icon_theme:%s\n", p, 0, 0); }
 void app_indicator_set_icon_full(void* i, const char* ic, const char* d) { (void)i; (void)d; log_line("icon:%s\n", ic, 0, 0); }
 void* gtk_menu_new(void) { return (void*)0x6; }
 void* gtk_menu_item_new_with_label(const char* l) { (void)l; return (void*)0x7; }
@@ -194,13 +196,15 @@ func TestLinuxDesktopOpenWindowWebViewTrayAndResize(t *testing.T) {
 	for _, want := range []string{
 		"title:Duq HUD",
 		"keep_above:1",
+		"stick",
 		"accept_focus:0",
 		"uri:http://127.0.0.1:45123/tok/",
 		"indicator:duq-node-hud",
+		"icon_theme:",
 		"resize:360x420",
 		"resize:360x76",
-		"icon:microphone-sensitivity-muted",
-		"icon:audio-input-microphone",
+		"icon:duq-tray-muted",
+		"icon:duq-tray-active",
 		"destroy",
 		"quit",
 	} {

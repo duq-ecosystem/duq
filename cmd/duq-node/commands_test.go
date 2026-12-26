@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,36 @@ func TestUpgradeFlagsAndEnvFile(t *testing.T) {
 	code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "upgrade", "--env-file", envFile)
 	if code != 1 || !strings.Contains(stderr, "dial stopped in unit test") {
 		t.Fatalf("upgrade = (%d, %q), want dial error", code, stderr)
+	}
+}
+
+func TestInstallUsesOutsideHooks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "duq-node")
+	if err := os.WriteFile(exe, []byte("ELF"), 0o700); err != nil { //nolint:gosec // test executable placeholder.
+		t.Fatal(err)
+	}
+	envFile := filepath.Join(dir, "node.env")
+	if err := os.WriteFile(envFile, []byte("DUQ_NODE_NAME=alpha\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sysCalled, userCalled bool
+	open := closedOutside(t)
+	open.executable = func() (string, error) { return exe, nil }
+	open.installUnit = func(_ context.Context, _, _, _ string, _ io.Writer) error {
+		sysCalled = true
+		return nil
+	}
+	open.installUserUnit = func(_ context.Context, _, _, _ string, _ io.Writer) error {
+		userCalled = true
+		return nil
+	}
+	if code, stderr := runNodeWith(t, open, "rev", nil, "install", "--env-file", envFile); code != 0 || !sysCalled {
+		t.Fatalf("install system = (%d, %q, sys=%v)", code, stderr, sysCalled)
+	}
+	if code, stderr := runNodeWith(t, open, "rev", nil, "install", "--user", "--env-file", envFile); code != 0 || !userCalled {
+		t.Fatalf("install user = (%d, %q, user=%v)", code, stderr, userCalled)
 	}
 }
 
