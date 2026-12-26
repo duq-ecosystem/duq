@@ -76,7 +76,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `group-chats` | Duq takes part in a group chat when its owner addresses it | planned |
 | `channels-one-path` | Duq answers in every channel its owner has added, each through the one path: the channel the message came from gets the answer, the default channel the approval cards and the greeting | done |
 | `rich-replies` | Buttons, polls, reactions, edits, pinned messages | planned |
-| `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention; the greeting of a new version comes from the signal that Duq came up on it, not from a request in the owner's voice | planned |
+| `proactive-messages` | Duq writes first: reminders, a morning summary, things that need attention; the greeting of a new version comes from the signal that Duq came up on it, not from a request in the owner's voice | done |
 
 ## Tools
 
