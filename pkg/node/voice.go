@@ -270,7 +270,7 @@ func (s *voiceSession) isWaitingServerLocked() bool {
 }
 
 func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
-	if hud == nil || hud.GetPhase() == voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
+	if hud.GetPhase() == voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
 		return
 	}
 	s.serverPhase = hud.GetPhase()

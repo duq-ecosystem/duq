@@ -1400,7 +1400,7 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	rec.frames <- pcm
 	<-wake.fed
 
-	// Push-to-Talk activates listening, then server enters HUD_PHASE_THINKING.
+	// Push-to-Talk activates listening, then server enters HUD_PHASE_THINKING and HUD_PHASE_SPEAKING.
 	ctrl.TriggerListen()
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
@@ -1418,6 +1418,33 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	if !bytes.Equal(up.GetOpusFrame(), pcm) {
 		t.Fatalf("expected uplink frame during >15s thinking")
 	}
+
+	// HUD_PHASE_SPEAKING also keeps mic alive for >15s without AudioDown frames.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_SPEAKING, AssistantText: "Говорю"},
+	}
+	nowMu.Lock()
+	curTime = curTime.Add(25 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-p7.gotUp
+
+	// HUD_PHASE_LISTENING refreshes active window while streaming.
+	nowMu.Lock()
+	curTime = curTime.Add(10 * time.Second)
+	nowMu.Unlock()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_LISTENING},
+	}
+	nowMu.Lock()
+	curTime = curTime.Add(10 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-p7.gotUp
 
 	// Server plays reply and finishes with HUD_PHASE_IDLE.
 	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: pcm}
@@ -1498,6 +1525,99 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	close(p7.closeNow)
 	<-p7.gotUp
 	<-idleCh
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+func TestVoiceOnDemandCallRealClockWatchdog(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-realclock",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p7Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-realclock",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p1Conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	ctrl := node.NewVoiceController()
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-real",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	<-p7.gotUp
+	ctrl.TriggerListen()
+	<-rec.opened
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Control: voicev1.Control_CONTROL_STOP_MIC}
+	<-rec.closedCh
 
 	cancel()
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
