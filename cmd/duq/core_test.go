@@ -24,6 +24,9 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/triggers"
+	triggersrunner "github.com/duq-ecosystem/duq/internal/triggers/runner"
+	"github.com/duq-ecosystem/duq/internal/triggers/triggerstest"
 )
 
 // idle is a listener in memory nobody connects to: Accept waits until the test breaks it or it is closed.
@@ -420,5 +423,33 @@ func TestProgressStarter(t *testing.T) {
 	}
 	if got := ch.Posted(); got != 1 {
 		t.Fatalf("posted = %d, want 1", got)
+	}
+}
+
+func TestServerOnSignalRoutesThroughTriggersRunner(t *testing.T) {
+	t.Parallel()
+	store := triggerstest.New()
+	if _, err := store.Create(t.Context(), triggers.Trigger{
+		Name: "watch", Prompt: "act", Kind: triggers.KindEvent, Connector: "hub", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var fired, fellBack int
+	s := &server{log: slog.New(slog.DiscardHandler)}
+	s.triggers = triggersrunner.New(triggersrunner.Config{
+		Store: store,
+		Fire: func(context.Context, string, string, string, string, string) error {
+			fired++
+			return nil
+		},
+		FallbackSignal: func(context.Context, string, string, string) error {
+			fellBack++
+			return nil
+		},
+	})
+	s.onSignal(t.Context(), "hub", "board://feed", "update")
+	s.onSignal(t.Context(), "other", "repo://1", "update")
+	if fired != 1 || fellBack != 1 {
+		t.Fatalf("fired=%d fellBack=%d, want 1 and 1", fired, fellBack)
 	}
 }

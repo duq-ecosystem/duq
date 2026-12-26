@@ -35,6 +35,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
+	"github.com/duq-ecosystem/duq/internal/triggers"
+	triggerspg "github.com/duq-ecosystem/duq/internal/triggers/postgres"
 )
 
 // nodePath is the path of the duq-node executable in the image of the core.
@@ -91,6 +93,7 @@ type database struct {
 	nodes     nodes.Store
 	invites   nodes.InviteStore
 	secrets   secrets.Store
+	triggers  triggers.Store
 	// migrate applies the migrations the database does not have yet.
 	migrate func(ctx context.Context) error
 	// ping checks that the database answers.
@@ -252,6 +255,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		nodes:      nodesStore,
 		invites:    nodesStore,
 		secrets:    secretspg.New(pool, sealer),
+		triggers:   triggerspg.New(pool),
 		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
 		ping:       pool.Ping,
 		close:      pool.Close,

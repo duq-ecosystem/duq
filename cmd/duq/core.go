@@ -50,6 +50,8 @@ import (
 	speechgrpc "github.com/duq-ecosystem/duq/internal/speech/grpc"
 	speechtools "github.com/duq-ecosystem/duq/internal/speech/tools"
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/triggers"
+	triggersrunner "github.com/duq-ecosystem/duq/internal/triggers/runner"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 	"github.com/duq-ecosystem/duq/internal/version"
 	voicebrain "github.com/duq-ecosystem/duq/internal/voice/brain"
@@ -477,7 +479,7 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.Manager) ([]tools.Tool, error) {
+func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner) ([]tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
@@ -493,6 +495,13 @@ func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.
 		return nil, err
 	}
 	extra := append([]tools.Tool{lookback, sendFile}, nodeTools...)
+	if trigRunner != nil {
+		trigTools, err := trigRunner.Tools()
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, trigTools...)
+	}
 	if cfg.speech != nil {
 		extra = append(extra, speechtools.List(cfg.speech)...)
 	}
@@ -547,13 +556,26 @@ func clientButtonSender(ch channel.Channel, channelName string, id interface {
 	}
 }
 
+func (s *server) initTriggers(store triggers.Store) {
+	if store == nil {
+		return
+	}
+	s.triggers = triggersrunner.New(triggersrunner.Config{
+		Store:          store,
+		Fire:           s.fireTrigger,
+		FallbackSignal: s.fallbackSignal,
+		Log:            s.log,
+	})
+}
+
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
 // and commands and the engine command. It opens nothing.
 func (s *server) build(ctx context.Context, cfg setup, db database, open outside, revision string, channels []channel.Channel, nodeCh *nodechannel.Channel, nodesMgr *nodesmanager.Manager, eng, cheapEng engine.Engine, clientOrigin string) (err error) {
+	s.initTriggers(db.triggers)
 	sendClient := clientButtonSender(channels[0], cfg.channel, db.identity, clientOrigin, s.log)
 	s.connectors = manager.New(manager.Dependencies{
 		Store: db.connectors, Decisions: db.decisions, Servers: cfg.servers, Registry: cfg.catalogue,
-		Catalog: cfg.hub.Catalog, Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Signal: s.signal, Return: cfg.hub, SendClient: sendClient,
+		Catalog: cfg.hub.Catalog, Keys: db.secrets, SignIns: s.signIns, Notify: s.notify, Signal: s.onSignal, Return: cfg.hub, SendClient: sendClient,
 	}, manager.Config{
 		HubURL: string(cfg.HubURL), SignInStart: cfg.Timeout.Duration(), SignInTimeout: cfg.SignInTimeout.Duration(),
 		Text: int(cfg.TextLimit),
@@ -562,7 +584,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, err := buildExtraTools(cfg, db.records, nodesMgr)
+	extra, err := buildExtraTools(cfg, db.records, nodesMgr, s.triggers)
 	if err != nil {
 		return err
 	}
@@ -793,6 +815,7 @@ type server struct {
 	signIns    *manager.SignIns
 	connectors *manager.Manager
 	nodesMgr   *nodesmanager.Manager
+	triggers   *triggersrunner.Runner
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
 	brain *voicebrain.Brain
@@ -806,6 +829,9 @@ type server struct {
 func (s *server) run(work context.Context, open outside, cfg setup) error {
 	if err := s.agent.Start(work); err != nil {
 		return err
+	}
+	if s.triggers != nil {
+		go func() { s.end(s.triggers.Run(work)) }()
 	}
 	if err := s.connectors.Start(work); err != nil {
 		return err
@@ -839,6 +865,22 @@ func (s *server) notify(ctx context.Context, text string) {
 	if err := s.agent.Notify(ctx, text); err != nil {
 		s.end(fmt.Errorf("notify Duq: %w", err))
 	}
+}
+
+func (s *server) onSignal(ctx context.Context, connector, uri, content string) {
+	if s.triggers != nil {
+		s.triggers.OnSignal(ctx, connector, uri, content)
+		return
+	}
+	s.signal(ctx, connector, uri, content)
+}
+
+func (s *server) fireTrigger(ctx context.Context, origin, id, name, prompt, payload string) error {
+	return s.agent.Trigger(ctx, origin, id, name, prompt, payload)
+}
+
+func (s *server) fallbackSignal(ctx context.Context, connector, uri, content string) error {
+	return s.agent.Signal(ctx, connector, uri, content)
 }
 
 func (s *server) signal(ctx context.Context, connector, uri, content string) {
