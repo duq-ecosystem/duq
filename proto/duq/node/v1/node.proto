@@ -24,6 +24,8 @@ service NodeService {
   rpc ReadFile(ReadFileRequest) returns (stream FileChunk);
   // WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
   rpc WriteFile(stream WriteFileRequest) returns (WriteFileResponse);
+  // StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+  rpc StatPartial(StatPartialRequest) returns (StatPartialResponse);
 }
 
 // NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
@@ -92,10 +94,11 @@ message SwitchEngineRequest {
 // SwitchEngineResponse is a node's answer to a SwitchEngineRequest whose switch succeeded.
 message SwitchEngineResponse {}
 
-// ReadFileRequest asks a node to stream the file at path.
+// ReadFileRequest asks a node to stream the file at path starting from offset.
 message ReadFileRequest {
   string request_id = 1;
   string path = 2;
+  int64 offset = 3;
 }
 
 // FileChunk carries one chunk of a streamed file; the final chunk sets eof=true and sha256.
@@ -107,7 +110,7 @@ message FileChunk {
   bool eof = 5;
 }
 
-// WriteFileRequest streams a file to a node; the first message sets path, mode, and overwrite,
+// WriteFileRequest streams a file to a node; the first message sets path, mode, overwrite, and resume offset,
 // and the final message sets eof=true and sha256.
 message WriteFileRequest {
   string request_id = 1;
@@ -117,10 +120,23 @@ message WriteFileRequest {
   bytes data = 5;
   string sha256 = 6;
   bool eof = 7;
+  int64 offset = 8;
 }
 
 // WriteFileResponse reports the committed byte count and verified SHA-256 digest.
 message WriteFileResponse {
   int64 bytes_written = 1;
   string sha256 = 2;
+}
+
+// StatPartialRequest queries whether a partial transfer exists on disk for target path.
+message StatPartialRequest {
+  string request_id = 1;
+  string path = 2;
+}
+
+// StatPartialResponse reports the persisted partial byte count for resuming WriteFile.
+message StatPartialResponse {
+  int64 bytes_written = 1;
+  bool exists = 2;
 }

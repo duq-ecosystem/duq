@@ -535,11 +535,12 @@ func (*SwitchEngineResponse) Descriptor() ([]byte, []int) {
 	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{9}
 }
 
-// ReadFileRequest asks a node to stream the file at path.
+// ReadFileRequest asks a node to stream the file at path starting from offset.
 type ReadFileRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Offset        int64                  `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -586,6 +587,13 @@ func (x *ReadFileRequest) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *ReadFileRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
 }
 
 // FileChunk carries one chunk of a streamed file; the final chunk sets eof=true and sha256.
@@ -665,7 +673,7 @@ func (x *FileChunk) GetEof() bool {
 	return false
 }
 
-// WriteFileRequest streams a file to a node; the first message sets path, mode, and overwrite,
+// WriteFileRequest streams a file to a node; the first message sets path, mode, overwrite, and resume offset,
 // and the final message sets eof=true and sha256.
 type WriteFileRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -676,6 +684,7 @@ type WriteFileRequest struct {
 	Data          []byte                 `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`
 	Sha256        string                 `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	Eof           bool                   `protobuf:"varint,7,opt,name=eof,proto3" json:"eof,omitempty"`
+	Offset        int64                  `protobuf:"varint,8,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -759,6 +768,13 @@ func (x *WriteFileRequest) GetEof() bool {
 	return false
 }
 
+func (x *WriteFileRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
 // WriteFileResponse reports the committed byte count and verified SHA-256 digest.
 type WriteFileResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -812,6 +828,112 @@ func (x *WriteFileResponse) GetSha256() string {
 	return ""
 }
 
+// StatPartialRequest queries whether a partial transfer exists on disk for target path.
+type StatPartialRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatPartialRequest) Reset() {
+	*x = StatPartialRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatPartialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatPartialRequest) ProtoMessage() {}
+
+func (x *StatPartialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatPartialRequest.ProtoReflect.Descriptor instead.
+func (*StatPartialRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *StatPartialRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *StatPartialRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// StatPartialResponse reports the persisted partial byte count for resuming WriteFile.
+type StatPartialResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BytesWritten  int64                  `protobuf:"varint,1,opt,name=bytes_written,json=bytesWritten,proto3" json:"bytes_written,omitempty"`
+	Exists        bool                   `protobuf:"varint,2,opt,name=exists,proto3" json:"exists,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatPartialResponse) Reset() {
+	*x = StatPartialResponse{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatPartialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatPartialResponse) ProtoMessage() {}
+
+func (x *StatPartialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatPartialResponse.ProtoReflect.Descriptor instead.
+func (*StatPartialResponse) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StatPartialResponse) GetBytesWritten() int64 {
+	if x != nil {
+		return x.BytesWritten
+	}
+	return 0
+}
+
+func (x *StatPartialResponse) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
 var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
@@ -847,18 +969,19 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
 	"\x06engine\x18\x02 \x01(\tR\x06engine\"\x16\n" +
-	"\x14SwitchEngineResponse\"D\n" +
+	"\x14SwitchEngineResponse\"\\\n" +
 	"\x0fReadFileRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"|\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x03R\x06offset\"|\n" +
 	"\tFileChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1d\n" +
 	"\n" +
 	"total_size\x18\x02 \x01(\x03R\ttotalSize\x12\x12\n" +
 	"\x04mode\x18\x03 \x01(\rR\x04mode\x12\x16\n" +
 	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12\x10\n" +
-	"\x03eof\x18\x05 \x01(\bR\x03eof\"\xb5\x01\n" +
+	"\x03eof\x18\x05 \x01(\bR\x03eof\"\xcd\x01\n" +
 	"\x10WriteFileRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
@@ -867,17 +990,26 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\toverwrite\x18\x04 \x01(\bR\toverwrite\x12\x12\n" +
 	"\x04data\x18\x05 \x01(\fR\x04data\x12\x16\n" +
 	"\x06sha256\x18\x06 \x01(\tR\x06sha256\x12\x10\n" +
-	"\x03eof\x18\a \x01(\bR\x03eof\"P\n" +
+	"\x03eof\x18\a \x01(\bR\x03eof\x12\x16\n" +
+	"\x06offset\x18\b \x01(\x03R\x06offset\"P\n" +
 	"\x11WriteFileResponse\x12#\n" +
 	"\rbytes_written\x18\x01 \x01(\x03R\fbytesWritten\x12\x16\n" +
-	"\x06sha256\x18\x02 \x01(\tR\x06sha2562\xc5\x03\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"G\n" +
+	"\x12StatPartialRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"R\n" +
+	"\x13StatPartialResponse\x12#\n" +
+	"\rbytes_written\x18\x01 \x01(\x03R\fbytesWritten\x12\x16\n" +
+	"\x06exists\x18\x02 \x01(\bR\x06exists2\x97\x04\n" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12X\n" +
 	"\fSwitchEngine\x12 .duq.node.v1.SwitchEngineRequest\x1a!.duq.node.v1.SwitchEngineResponse\"\x03\x88\x02\x01\x12D\n" +
 	"\aUpgrade\x12\x1b.duq.node.v1.UpgradeRequest\x1a\x1c.duq.node.v1.UpgradeResponse\x12B\n" +
 	"\bReadFile\x12\x1c.duq.node.v1.ReadFileRequest\x1a\x16.duq.node.v1.FileChunk0\x01\x12L\n" +
-	"\tWriteFile\x12\x1d.duq.node.v1.WriteFileRequest\x1a\x1e.duq.node.v1.WriteFileResponse(\x012e\n" +
+	"\tWriteFile\x12\x1d.duq.node.v1.WriteFileRequest\x1a\x1e.duq.node.v1.WriteFileResponse(\x01\x12P\n" +
+	"\vStatPartial\x12\x1f.duq.node.v1.StatPartialRequest\x1a .duq.node.v1.StatPartialResponse2e\n" +
 	"\x11NodeUpdateService\x12P\n" +
 	"\x0eDownloadBinary\x12\".duq.node.v1.DownloadBinaryRequest\x1a\x18.duq.node.v1.BinaryChunk0\x012P\n" +
 	"\x10NodeVoiceService\x12<\n" +
@@ -895,7 +1027,7 @@ func file_duq_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_duq_node_v1_node_proto_rawDescData
 }
 
-var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_duq_node_v1_node_proto_goTypes = []any{
 	(*DownloadBinaryRequest)(nil), // 0: duq.node.v1.DownloadBinaryRequest
 	(*BinaryChunk)(nil),           // 1: duq.node.v1.BinaryChunk
@@ -911,8 +1043,10 @@ var file_duq_node_v1_node_proto_goTypes = []any{
 	(*FileChunk)(nil),             // 11: duq.node.v1.FileChunk
 	(*WriteFileRequest)(nil),      // 12: duq.node.v1.WriteFileRequest
 	(*WriteFileResponse)(nil),     // 13: duq.node.v1.WriteFileResponse
-	(*v1.AudioUp)(nil),            // 14: duq.voice.v1.AudioUp
-	(*v1.AudioDown)(nil),          // 15: duq.voice.v1.AudioDown
+	(*StatPartialRequest)(nil),    // 14: duq.node.v1.StatPartialRequest
+	(*StatPartialResponse)(nil),   // 15: duq.node.v1.StatPartialResponse
+	(*v1.AudioUp)(nil),            // 16: duq.voice.v1.AudioUp
+	(*v1.AudioDown)(nil),          // 17: duq.voice.v1.AudioDown
 }
 var file_duq_node_v1_node_proto_depIdxs = []int32{
 	4,  // 0: duq.node.v1.NodeService.Accepted:input_type -> duq.node.v1.AcceptedRequest
@@ -921,18 +1055,20 @@ var file_duq_node_v1_node_proto_depIdxs = []int32{
 	2,  // 3: duq.node.v1.NodeService.Upgrade:input_type -> duq.node.v1.UpgradeRequest
 	10, // 4: duq.node.v1.NodeService.ReadFile:input_type -> duq.node.v1.ReadFileRequest
 	12, // 5: duq.node.v1.NodeService.WriteFile:input_type -> duq.node.v1.WriteFileRequest
-	0,  // 6: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
-	14, // 7: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	5,  // 8: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
-	7,  // 9: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
-	9,  // 10: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
-	3,  // 11: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
-	11, // 12: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
-	13, // 13: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
-	1,  // 14: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
-	15, // 15: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	8,  // [8:16] is the sub-list for method output_type
-	0,  // [0:8] is the sub-list for method input_type
+	14, // 6: duq.node.v1.NodeService.StatPartial:input_type -> duq.node.v1.StatPartialRequest
+	0,  // 7: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
+	16, // 8: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	5,  // 9: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
+	7,  // 10: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
+	9,  // 11: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
+	3,  // 12: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
+	11, // 13: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
+	13, // 14: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
+	15, // 15: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
+	1,  // 16: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
+	17, // 17: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	9,  // [9:18] is the sub-list for method output_type
+	0,  // [0:9] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name
@@ -949,7 +1085,7 @@ func file_duq_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_node_v1_node_proto_rawDesc), len(file_duq_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

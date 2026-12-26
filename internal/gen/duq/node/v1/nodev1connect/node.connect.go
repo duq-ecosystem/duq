@@ -51,6 +51,8 @@ const (
 	NodeServiceReadFileProcedure = "/duq.node.v1.NodeService/ReadFile"
 	// NodeServiceWriteFileProcedure is the fully-qualified name of the NodeService's WriteFile RPC.
 	NodeServiceWriteFileProcedure = "/duq.node.v1.NodeService/WriteFile"
+	// NodeServiceStatPartialProcedure is the fully-qualified name of the NodeService's StatPartial RPC.
+	NodeServiceStatPartialProcedure = "/duq.node.v1.NodeService/StatPartial"
 	// NodeUpdateServiceDownloadBinaryProcedure is the fully-qualified name of the NodeUpdateService's
 	// DownloadBinary RPC.
 	NodeUpdateServiceDownloadBinaryProcedure = "/duq.node.v1.NodeUpdateService/DownloadBinary"
@@ -74,6 +76,8 @@ type NodeServiceClient interface {
 	ReadFile(context.Context, *connect.Request[v1.ReadFileRequest]) (*connect.ServerStreamForClient[v1.FileChunk], error)
 	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
 	WriteFile(context.Context) *connect.ClientStreamForClient[v1.WriteFileRequest, v1.WriteFileResponse]
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(context.Context, *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error)
 }
 
 // NewNodeServiceClient constructs a client for the duq.node.v1.NodeService service. By default, it
@@ -123,6 +127,12 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("WriteFile")),
 			connect.WithClientOptions(opts...),
 		),
+		statPartial: connect.NewClient[v1.StatPartialRequest, v1.StatPartialResponse](
+			httpClient,
+			baseURL+NodeServiceStatPartialProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("StatPartial")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -134,6 +144,7 @@ type nodeServiceClient struct {
 	upgrade      *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
 	readFile     *connect.Client[v1.ReadFileRequest, v1.FileChunk]
 	writeFile    *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
+	statPartial  *connect.Client[v1.StatPartialRequest, v1.StatPartialResponse]
 }
 
 // Accepted calls duq.node.v1.NodeService.Accepted.
@@ -168,6 +179,11 @@ func (c *nodeServiceClient) WriteFile(ctx context.Context) *connect.ClientStream
 	return c.writeFile.CallClientStream(ctx)
 }
 
+// StatPartial calls duq.node.v1.NodeService.StatPartial.
+func (c *nodeServiceClient) StatPartial(ctx context.Context, req *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error) {
+	return c.statPartial.CallUnary(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the duq.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Accepted tells the node that the core accepted its tunnel.
@@ -184,6 +200,8 @@ type NodeServiceHandler interface {
 	ReadFile(context.Context, *connect.Request[v1.ReadFileRequest], *connect.ServerStream[v1.FileChunk]) error
 	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
 	WriteFile(context.Context, *connect.ClientStream[v1.WriteFileRequest]) (*connect.Response[v1.WriteFileResponse], error)
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(context.Context, *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -229,6 +247,12 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("WriteFile")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceStatPartialHandler := connect.NewUnaryHandler(
+		NodeServiceStatPartialProcedure,
+		svc.StatPartial,
+		connect.WithSchema(nodeServiceMethods.ByName("StatPartial")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceAcceptedProcedure:
@@ -243,6 +267,8 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceReadFileHandler.ServeHTTP(w, r)
 		case NodeServiceWriteFileProcedure:
 			nodeServiceWriteFileHandler.ServeHTTP(w, r)
+		case NodeServiceStatPartialProcedure:
+			nodeServiceStatPartialHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -274,6 +300,10 @@ func (UnimplementedNodeServiceHandler) ReadFile(context.Context, *connect.Reques
 
 func (UnimplementedNodeServiceHandler) WriteFile(context.Context, *connect.ClientStream[v1.WriteFileRequest]) (*connect.Response[v1.WriteFileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.WriteFile is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) StatPartial(context.Context, *connect.Request[v1.StatPartialRequest]) (*connect.Response[v1.StatPartialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.StatPartial is not implemented"))
 }
 
 // NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.

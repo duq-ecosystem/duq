@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jhump/grpctunnel"
 	"google.golang.org/grpc"
@@ -19,57 +21,107 @@ import (
 
 type fakeFileNode struct {
 	nodev1.UnimplementedNodeServiceServer
-	chunks  []*nodev1.FileChunk
-	readErr error
-	gotData []byte
-	gotHash string
+	mu             sync.Mutex
+	payload        []byte
+	hash           string
+	dropFirstAfter int // simulate mid-stream disconnect on first ReadFile after sending this many bytes
+	readCalls      int
+	readErr        error
+	partial        []byte
+	committed      []byte
+	gotHash        string
+	lastReadOffset int64
 }
 
 func (f *fakeFileNode) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
 	return &nodev1.AcceptedResponse{}, nil
 }
 
-func (f *fakeFileNode) ReadFile(_ *nodev1.ReadFileRequest, stream grpc.ServerStreamingServer[nodev1.FileChunk]) error {
-	if f.readErr != nil {
-		return f.readErr
+func (f *fakeFileNode) StatPartial(_ context.Context, _ *nodev1.StatPartialRequest) (*nodev1.StatPartialResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.partial) == 0 {
+		return &nodev1.StatPartialResponse{}, nil
 	}
-	for _, ch := range f.chunks {
-		if err := stream.Send(ch); err != nil {
+	return &nodev1.StatPartialResponse{BytesWritten: int64(len(f.partial)), Exists: true}, nil
+}
+
+func (f *fakeFileNode) ReadFile(req *nodev1.ReadFileRequest, stream grpc.ServerStreamingServer[nodev1.FileChunk]) error {
+	f.mu.Lock()
+	f.readCalls++
+	call := f.readCalls
+	readErr := f.readErr
+	payload := f.payload
+	hash := f.hash
+	dropAfter := f.dropFirstAfter
+	f.lastReadOffset = req.GetOffset()
+	f.mu.Unlock()
+
+	if readErr != nil {
+		return readErr
+	}
+	off := int(req.GetOffset())
+	rem := payload[off:]
+	if call == 1 && dropAfter > 0 && dropAfter < len(rem) {
+		if err := stream.Send(&nodev1.FileChunk{Data: rem[:dropAfter], TotalSize: int64(len(payload)), Mode: 0o644}); err != nil {
 			return err
 		}
+		return status.Error(codes.Unavailable, "simulated network drop")
+	}
+	if err := stream.Send(&nodev1.FileChunk{Data: rem, TotalSize: int64(len(payload)), Mode: 0o644, Eof: true, Sha256: hash}); err != nil {
+		return err
 	}
 	return nil
 }
 
 func (f *fakeFileNode) WriteFile(stream grpc.ClientStreamingServer[nodev1.WriteFileRequest, nodev1.WriteFileResponse]) error {
+	var buf []byte
+	first := true
 	for {
 		req, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return status.Error(codes.InvalidArgument, "missing eof")
+			f.mu.Lock()
+			f.partial = append([]byte(nil), buf...)
+			f.mu.Unlock()
+			return status.Error(codes.Unavailable, "stream dropped before eof")
 		}
 		if err != nil {
+			f.mu.Lock()
+			f.partial = append([]byte(nil), buf...)
+			f.mu.Unlock()
 			return err
 		}
-		f.gotData = append(f.gotData, req.GetData()...)
+		if first {
+			first = false
+			if req.GetOffset() > 0 {
+				f.mu.Lock()
+				buf = append([]byte(nil), f.partial[:req.GetOffset()]...)
+				f.mu.Unlock()
+			}
+		}
+		buf = append(buf, req.GetData()...)
 		if req.GetEof() {
+			f.mu.Lock()
+			f.committed = append([]byte(nil), buf...)
+			f.partial = nil
 			f.gotHash = req.GetSha256()
+			f.mu.Unlock()
 			return stream.SendAndClose(&nodev1.WriteFileResponse{
-				BytesWritten: int64(len(f.gotData)),
-				Sha256:       f.gotHash,
+				BytesWritten: int64(len(buf)),
+				Sha256:       req.GetSha256(),
 			})
 		}
 	}
 }
 
-func TestLinkTransferStreamsChunks(t *testing.T) {
+func TestLinkTransferStreamsAndResumesOnDisconnect(t *testing.T) {
 	t.Parallel()
 
 	c := newCore(t, nil)
 	svc := &fakeFileNode{
-		chunks: []*nodev1.FileChunk{
-			{Data: []byte("hello "), TotalSize: 11, Mode: 0o644},
-			{Data: []byte("world"), Eof: true, Sha256: "deadbeef"},
-		},
+		payload:        []byte("hello resumable streaming world"),
+		hash:           "deadbeef",
+		dropFirstAfter: 12,
 	}
 
 	ctx, cancel := context.WithCancel(metadata.NewOutgoingContext(t.Context(), metadata.Pairs(
@@ -90,7 +142,6 @@ func TestLinkTransferStreamsChunks(t *testing.T) {
 		}
 	})
 
-	// Wait until tunnel is connected.
 	for !c.link.Connected()["alpha"] {
 		if t.Context().Err() != nil {
 			t.Fatal("timeout waiting for alpha tunnel")
@@ -98,18 +149,27 @@ func TestLinkTransferStreamsChunks(t *testing.T) {
 	}
 
 	alpha := nodestest.Name(t, "alpha")
-	res, err := c.link.Transfer(t.Context(), alpha, "/in.bin", alpha, "/out.bin", true, "r1")
+	res, err := c.link.transferWithBackoff(t.Context(), alpha, "/in.bin", alpha, "/out.bin", true, "r1", 5*time.Millisecond, 20*time.Millisecond)
 	if err != nil {
 		t.Fatalf("Transfer() error = %v", err)
 	}
-	if res.BytesWritten != 11 || res.SHA256 != "deadbeef" || string(svc.gotData) != "hello world" {
-		t.Fatalf("Transfer() = %+v, gotData=%q", res, svc.gotData)
+	if res.BytesWritten != int64(len(svc.payload)) || res.SHA256 != "deadbeef" || string(svc.committed) != string(svc.payload) {
+		t.Fatalf("Transfer() = %+v, committed=%q", res, svc.committed)
+	}
+	if svc.readCalls != 2 || svc.lastReadOffset != 12 {
+		t.Fatalf("expected 2 reads with resume offset 12, got calls=%d lastOffset=%d", svc.readCalls, svc.lastReadOffset)
 	}
 
-	// Read error propagation.
+	// Non-retriable read error fails immediately without retrying.
+	svc.mu.Lock()
+	svc.readCalls = 0
 	svc.readErr = status.Error(codes.NotFound, "missing")
-	if _, err := c.link.Transfer(t.Context(), alpha, "/none", alpha, "/out", false, "r2"); err == nil {
+	svc.mu.Unlock()
+	if _, err := c.link.transferWithBackoff(t.Context(), alpha, "/none", alpha, "/out", false, "r2", 5*time.Millisecond, 20*time.Millisecond); err == nil {
 		t.Fatal("Transfer(readErr) expected error")
+	}
+	if svc.readCalls != 1 {
+		t.Fatalf("non-retriable error retried %d times, want 1", svc.readCalls)
 	}
 
 	// Canceled context fails fast.
@@ -117,5 +177,16 @@ func TestLinkTransferStreamsChunks(t *testing.T) {
 	cancelNow()
 	if _, err := c.link.Transfer(canceled, alpha, "/a", alpha, "/b", false, "r3"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Transfer(canceled) error = %v, want context.Canceled", err)
+	}
+
+	// Verify exponential backoff cap and sleep cancellation.
+	if got := retryDelay(1, 10*time.Millisecond, 50*time.Millisecond); got != 10*time.Millisecond {
+		t.Fatalf("retryDelay(1) = %v, want 10ms", got)
+	}
+	if got := retryDelay(5, 10*time.Millisecond, 50*time.Millisecond); got != 50*time.Millisecond {
+		t.Fatalf("retryDelay(5) = %v, want 50ms", got)
+	}
+	if err := sleepBackoff(canceled, time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("sleepBackoff(canceled) = %v, want context.Canceled", err)
 	}
 }
