@@ -47,6 +47,10 @@ const (
 	NodeServiceSwitchEngineProcedure = "/duq.node.v1.NodeService/SwitchEngine"
 	// NodeServiceUpgradeProcedure is the fully-qualified name of the NodeService's Upgrade RPC.
 	NodeServiceUpgradeProcedure = "/duq.node.v1.NodeService/Upgrade"
+	// NodeServiceReadFileProcedure is the fully-qualified name of the NodeService's ReadFile RPC.
+	NodeServiceReadFileProcedure = "/duq.node.v1.NodeService/ReadFile"
+	// NodeServiceWriteFileProcedure is the fully-qualified name of the NodeService's WriteFile RPC.
+	NodeServiceWriteFileProcedure = "/duq.node.v1.NodeService/WriteFile"
 	// NodeUpdateServiceDownloadBinaryProcedure is the fully-qualified name of the NodeUpdateService's
 	// DownloadBinary RPC.
 	NodeUpdateServiceDownloadBinaryProcedure = "/duq.node.v1.NodeUpdateService/DownloadBinary"
@@ -66,6 +70,10 @@ type NodeServiceClient interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
 	Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error)
+	// ReadFile streams a local file from the node in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(context.Context, *connect.Request[v1.ReadFileRequest]) (*connect.ServerStreamForClient[v1.FileChunk], error)
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(context.Context) *connect.ClientStreamForClient[v1.WriteFileRequest, v1.WriteFileResponse]
 }
 
 // NewNodeServiceClient constructs a client for the duq.node.v1.NodeService service. By default, it
@@ -103,6 +111,18 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("Upgrade")),
 			connect.WithClientOptions(opts...),
 		),
+		readFile: connect.NewClient[v1.ReadFileRequest, v1.FileChunk](
+			httpClient,
+			baseURL+NodeServiceReadFileProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ReadFile")),
+			connect.WithClientOptions(opts...),
+		),
+		writeFile: connect.NewClient[v1.WriteFileRequest, v1.WriteFileResponse](
+			httpClient,
+			baseURL+NodeServiceWriteFileProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("WriteFile")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -112,6 +132,8 @@ type nodeServiceClient struct {
 	info         *connect.Client[v1.InfoRequest, v1.InfoResponse]
 	switchEngine *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
 	upgrade      *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
+	readFile     *connect.Client[v1.ReadFileRequest, v1.FileChunk]
+	writeFile    *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
 }
 
 // Accepted calls duq.node.v1.NodeService.Accepted.
@@ -136,6 +158,16 @@ func (c *nodeServiceClient) Upgrade(ctx context.Context, req *connect.Request[v1
 	return c.upgrade.CallUnary(ctx, req)
 }
 
+// ReadFile calls duq.node.v1.NodeService.ReadFile.
+func (c *nodeServiceClient) ReadFile(ctx context.Context, req *connect.Request[v1.ReadFileRequest]) (*connect.ServerStreamForClient[v1.FileChunk], error) {
+	return c.readFile.CallServerStream(ctx, req)
+}
+
+// WriteFile calls duq.node.v1.NodeService.WriteFile.
+func (c *nodeServiceClient) WriteFile(ctx context.Context) *connect.ClientStreamForClient[v1.WriteFileRequest, v1.WriteFileResponse] {
+	return c.writeFile.CallClientStream(ctx)
+}
+
 // NodeServiceHandler is an implementation of the duq.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Accepted tells the node that the core accepted its tunnel.
@@ -148,6 +180,10 @@ type NodeServiceHandler interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
 	Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error)
+	// ReadFile streams a local file from the node in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(context.Context, *connect.Request[v1.ReadFileRequest], *connect.ServerStream[v1.FileChunk]) error
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(context.Context, *connect.ClientStream[v1.WriteFileRequest]) (*connect.Response[v1.WriteFileResponse], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -181,6 +217,18 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("Upgrade")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceReadFileHandler := connect.NewServerStreamHandler(
+		NodeServiceReadFileProcedure,
+		svc.ReadFile,
+		connect.WithSchema(nodeServiceMethods.ByName("ReadFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceWriteFileHandler := connect.NewClientStreamHandler(
+		NodeServiceWriteFileProcedure,
+		svc.WriteFile,
+		connect.WithSchema(nodeServiceMethods.ByName("WriteFile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceAcceptedProcedure:
@@ -191,6 +239,10 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceSwitchEngineHandler.ServeHTTP(w, r)
 		case NodeServiceUpgradeProcedure:
 			nodeServiceUpgradeHandler.ServeHTTP(w, r)
+		case NodeServiceReadFileProcedure:
+			nodeServiceReadFileHandler.ServeHTTP(w, r)
+		case NodeServiceWriteFileProcedure:
+			nodeServiceWriteFileHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -214,6 +266,14 @@ func (UnimplementedNodeServiceHandler) SwitchEngine(context.Context, *connect.Re
 
 func (UnimplementedNodeServiceHandler) Upgrade(context.Context, *connect.Request[v1.UpgradeRequest]) (*connect.Response[v1.UpgradeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.Upgrade is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) ReadFile(context.Context, *connect.Request[v1.ReadFileRequest], *connect.ServerStream[v1.FileChunk]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ReadFile is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) WriteFile(context.Context, *connect.ClientStream[v1.WriteFileRequest]) (*connect.Response[v1.WriteFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.WriteFile is not implemented"))
 }
 
 // NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.
