@@ -218,6 +218,8 @@ func TestPipelineCoreServesTargetNodeBinaryAndSignatureForWindowsAndLinux(t *tes
 			return winBin, ed25519.Sign(signer, release.Statement(release.Node, "rev-win", winBin)), nil
 		case "/":
 			return linuxBin, ed25519.Sign(signer, release.Statement(release.Node, "rev-win", linuxBin)), nil
+		case "ioerr/amd64":
+			return nil, nil, errors.New("disk io")
 		default:
 			return nil, nil, link.ErrTargetNotFound
 		}
@@ -262,5 +264,8 @@ func TestPipelineCoreServesTargetNodeBinaryAndSignatureForWindowsAndLinux(t *tes
 	}
 	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "plan9", "amd64"); status.Code(err) != codes.NotFound {
 		t.Fatalf("DownloadAndVerifyTarget(plan9) code = %v, want NotFound (%v)", status.Code(err), err)
+	}
+	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "ioerr", "amd64"); status.Code(err) != codes.Internal {
+		t.Fatalf("DownloadAndVerifyTarget(ioerr) code = %v, want Internal (%v)", status.Code(err), err)
 	}
 }

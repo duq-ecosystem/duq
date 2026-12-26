@@ -106,6 +106,18 @@ func TestEnvFileFlagsSuperviseAndRealHudKey(t *testing.T) {
 	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--supervise"); code != 1 || !strings.Contains(stderr, "--env-file is required") {
 		t.Fatalf("--supervise without env-file = (%d, %q)", code, stderr)
 	}
+	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--bogus"); code != 1 || !strings.Contains(stderr, "flag provided but not defined") {
+		t.Fatalf("--bogus = (%d, %q)", code, stderr)
+	}
+	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--supervise", "extra"); code != 1 || !strings.Contains(stderr, "unexpected argument") {
+		t.Fatalf("--supervise extra = (%d, %q)", code, stderr)
+	}
+	if code, stderr := runNodeWith(t, outside{executable: func() (string, error) { return exe, nil }}, "rev-1", map[string]string{}, "--supervise", "--env-file", envFile); code != 1 || !strings.Contains(stderr, "supervise is not configured") {
+		t.Fatalf("--supervise nil = (%d, %q)", code, stderr)
+	}
+	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--env-file", filepath.Join(dir, "missing.env")); code != 1 {
+		t.Fatalf("--env-file missing = (%d, %q)", code, stderr)
+	}
 	if code, stderr := runNodeWith(t, open, "rev-1", map[string]string{}, "--supervise", "--env-file", envFile); code != 0 || supervisedExe != exe || supervisedEnv != envFile {
 		t.Fatalf("--supervise = (%d, %q, %q, %q)", code, stderr, supervisedExe, supervisedEnv)
 	}

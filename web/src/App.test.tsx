@@ -907,7 +907,10 @@ describe('Mini App', () => {
       expect(inviteCalls).toEqual([{ name: '', title: 'ПК', description: 'В гостиной у ТВ' }]),
     );
     const copied: string[] = [];
-    Object.assign(navigator, { clipboard: { writeText: (text: string) => Promise.resolve(copied.push(text)) } });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text: string) => Promise.resolve(copied.push(text)) },
+      configurable: true,
+    });
     await waitFor(() => expect(getByText('irm https://duq.example/node-install/tok/install.ps1 | iex')).toBeTruthy());
     fireEvent.click(getByLabelText('Copy Windows command'));
     expect(copied).toEqual(['irm https://duq.example/node-install/tok/install.ps1 | iex']);
