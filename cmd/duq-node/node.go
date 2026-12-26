@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"runtime"
@@ -115,6 +116,16 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 		Log:               slog.New(slog.NewJSONHandler(p.out, nil)),
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
-		VoiceControl: vc, OnHud: onHud,
+		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{},
 	}, cfg.Key)
+}
+
+type hostFileStore struct{}
+
+func (hostFileStore) OpenRead(path string) (io.ReadCloser, int64, uint32, error) {
+	return host.LocalFiles{}.OpenRead(path)
+}
+
+func (hostFileStore) OpenWrite(path string, mode uint32, overwrite bool) (node.AtomicWriter, error) {
+	return host.LocalFiles{}.OpenWrite(path, mode, overwrite)
 }

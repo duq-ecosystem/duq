@@ -24,6 +24,8 @@ const (
 	NodeService_Info_FullMethodName         = "/duq.node.v1.NodeService/Info"
 	NodeService_SwitchEngine_FullMethodName = "/duq.node.v1.NodeService/SwitchEngine"
 	NodeService_Upgrade_FullMethodName      = "/duq.node.v1.NodeService/Upgrade"
+	NodeService_ReadFile_FullMethodName     = "/duq.node.v1.NodeService/ReadFile"
+	NodeService_WriteFile_FullMethodName    = "/duq.node.v1.NodeService/WriteFile"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -43,6 +45,10 @@ type NodeServiceClient interface {
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
 	Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error)
+	// ReadFile streams a local file from the node in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FileChunk], error)
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteFileRequest, WriteFileResponse], error)
 }
 
 type nodeServiceClient struct {
@@ -94,6 +100,38 @@ func (c *nodeServiceClient) Upgrade(ctx context.Context, in *UpgradeRequest, opt
 	return out, nil
 }
 
+func (c *nodeServiceClient) ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FileChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeService_ServiceDesc.Streams[0], NodeService_ReadFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ReadFileRequest, FileChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeService_ReadFileClient = grpc.ServerStreamingClient[FileChunk]
+
+func (c *nodeServiceClient) WriteFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteFileRequest, WriteFileResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeService_ServiceDesc.Streams[1], NodeService_WriteFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WriteFileRequest, WriteFileResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeService_WriteFileClient = grpc.ClientStreamingClient[WriteFileRequest, WriteFileResponse]
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -111,6 +149,10 @@ type NodeServiceServer interface {
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
 	// Upgrade instructs the node to download the latest binary over NodeUpdateService and restart.
 	Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error)
+	// ReadFile streams a local file from the node in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(*ReadFileRequest, grpc.ServerStreamingServer[FileChunk]) error
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]) error
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -132,6 +174,12 @@ func (UnimplementedNodeServiceServer) SwitchEngine(context.Context, *SwitchEngin
 }
 func (UnimplementedNodeServiceServer) Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Upgrade not implemented")
+}
+func (UnimplementedNodeServiceServer) ReadFile(*ReadFileRequest, grpc.ServerStreamingServer[FileChunk]) error {
+	return status.Error(codes.Unimplemented, "method ReadFile not implemented")
+}
+func (UnimplementedNodeServiceServer) WriteFile(grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]) error {
+	return status.Error(codes.Unimplemented, "method WriteFile not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -226,6 +274,24 @@ func _NodeService_Upgrade_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_ReadFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ReadFileRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NodeServiceServer).ReadFile(m, &grpc.GenericServerStream[ReadFileRequest, FileChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeService_ReadFileServer = grpc.ServerStreamingServer[FileChunk]
+
+func _NodeService_WriteFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(NodeServiceServer).WriteFile(&grpc.GenericServerStream[WriteFileRequest, WriteFileResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeService_WriteFileServer = grpc.ClientStreamingServer[WriteFileRequest, WriteFileResponse]
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -250,7 +316,18 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _NodeService_Upgrade_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ReadFile",
+			Handler:       _NodeService_ReadFile_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WriteFile",
+			Handler:       _NodeService_WriteFile_Handler,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "duq/node/v1/node.proto",
 }
 

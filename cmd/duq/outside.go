@@ -153,8 +153,8 @@ func realOutside() outside {
 	}
 }
 
-// maxGRPCMessageBytes bounds internal gRPC messages between core and services (e.g. attachments up to 10 MiB+).
-const maxGRPCMessageBytes = 32 << 20
+// maxGRPCMessageBytes bounds internal gRPC messages between core and services (e.g. 20 MiB attachments + overhead).
+const maxGRPCMessageBytes = 64 << 20
 
 // dialService returns the connection to the service of the stack served at addr, without TLS: the Compose network is the
 // boundary. It connects on the first call.

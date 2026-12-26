@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/node/v1/node.proto.
  */
 export const file_duq_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChZkdXEvbm9kZS92MS9ub2RlLnByb3RvEgtkdXEubm9kZS52MSIxChVEb3dubG9hZEJpbmFyeVJlcXVlc3QSCgoCb3MYASABKAkSDAoEYXJjaBgCIAEoCSJPCgtCaW5hcnlDaHVuaxIMCgRkYXRhGAEgASgMEg8KB3ZlcnNpb24YAiABKAkSDgoGc2hhMjU2GAMgASgJEhEKCXNpZ25hdHVyZRgEIAEoDCI8Cg5VcGdyYWRlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJIiIKD1VwZ3JhZGVSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIhEKD0FjY2VwdGVkUmVxdWVzdCISChBBY2NlcHRlZFJlc3BvbnNlIiEKC0luZm9SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkidAoMSW5mb1Jlc3BvbnNlEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIQCghhdWRpb19pbhgDIAEoCBIRCglhdWRpb19vdXQYBCABKAgSEQoJd2FrZV93b3JkGAUgASgIEg0KBXRpdGxlGAYgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UyswIKC05vZGVTZXJ2aWNlEkcKCEFjY2VwdGVkEhwuZHVxLm5vZGUudjEuQWNjZXB0ZWRSZXF1ZXN0Gh0uZHVxLm5vZGUudjEuQWNjZXB0ZWRSZXNwb25zZRI7CgRJbmZvEhguZHVxLm5vZGUudjEuSW5mb1JlcXVlc3QaGS5kdXEubm9kZS52MS5JbmZvUmVzcG9uc2USWAoMU3dpdGNoRW5naW5lEiAuZHVxLm5vZGUudjEuU3dpdGNoRW5naW5lUmVxdWVzdBohLmR1cS5ub2RlLnYxLlN3aXRjaEVuZ2luZVJlc3BvbnNlIgOIAgESRAoHVXBncmFkZRIbLmR1cS5ub2RlLnYxLlVwZ3JhZGVSZXF1ZXN0GhwuZHVxLm5vZGUudjEuVXBncmFkZVJlc3BvbnNlMmUKEU5vZGVVcGRhdGVTZXJ2aWNlElAKDkRvd25sb2FkQmluYXJ5EiIuZHVxLm5vZGUudjEuRG93bmxvYWRCaW5hcnlSZXF1ZXN0GhguZHVxLm5vZGUudjEuQmluYXJ5Q2h1bmswATJQChBOb2RlVm9pY2VTZXJ2aWNlEjwKBlN0cmVhbRIVLmR1cS52b2ljZS52MS5BdWRpb1VwGhcuZHVxLnZvaWNlLnYxLkF1ZGlvRG93bigBMAFCPlo8Z2l0aHViLmNvbS9kdXEtZWNvc3lzdGVtL2R1cS9pbnRlcm5hbC9nZW4vZHVxL25vZGUvdjE7bm9kZXYxYgZwcm90bzM", [file_duq_voice_v1_voice]);
+  fileDesc("ChZkdXEvbm9kZS92MS9ub2RlLnByb3RvEgtkdXEubm9kZS52MSIxChVEb3dubG9hZEJpbmFyeVJlcXVlc3QSCgoCb3MYASABKAkSDAoEYXJjaBgCIAEoCSJPCgtCaW5hcnlDaHVuaxIMCgRkYXRhGAEgASgMEg8KB3ZlcnNpb24YAiABKAkSDgoGc2hhMjU2GAMgASgJEhEKCXNpZ25hdHVyZRgEIAEoDCI8Cg5VcGdyYWRlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJIiIKD1VwZ3JhZGVSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIhEKD0FjY2VwdGVkUmVxdWVzdCISChBBY2NlcHRlZFJlc3BvbnNlIiEKC0luZm9SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkidAoMSW5mb1Jlc3BvbnNlEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIQCghhdWRpb19pbhgDIAEoCBIRCglhdWRpb19vdXQYBCABKAgSEQoJd2FrZV93b3JkGAUgASgIEg0KBXRpdGxlGAYgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UiMwoPUmVhZEZpbGVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCSJYCglGaWxlQ2h1bmsSDAoEZGF0YRgBIAEoDBISCgp0b3RhbF9zaXplGAIgASgDEgwKBG1vZGUYAyABKA0SDgoGc2hhMjU2GAQgASgJEgsKA2VvZhgFIAEoCCKAAQoQV3JpdGVGaWxlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEgwKBHBhdGgYAiABKAkSDAoEbW9kZRgDIAEoDRIRCglvdmVyd3JpdGUYBCABKAgSDAoEZGF0YRgFIAEoDBIOCgZzaGEyNTYYBiABKAkSCwoDZW9mGAcgASgIIjoKEVdyaXRlRmlsZVJlc3BvbnNlEhUKDWJ5dGVzX3dyaXR0ZW4YASABKAMSDgoGc2hhMjU2GAIgASgJMsUDCgtOb2RlU2VydmljZRJHCghBY2NlcHRlZBIcLmR1cS5ub2RlLnYxLkFjY2VwdGVkUmVxdWVzdBodLmR1cS5ub2RlLnYxLkFjY2VwdGVkUmVzcG9uc2USOwoESW5mbxIYLmR1cS5ub2RlLnYxLkluZm9SZXF1ZXN0GhkuZHVxLm5vZGUudjEuSW5mb1Jlc3BvbnNlElgKDFN3aXRjaEVuZ2luZRIgLmR1cS5ub2RlLnYxLlN3aXRjaEVuZ2luZVJlcXVlc3QaIS5kdXEubm9kZS52MS5Td2l0Y2hFbmdpbmVSZXNwb25zZSIDiAIBEkQKB1VwZ3JhZGUSGy5kdXEubm9kZS52MS5VcGdyYWRlUmVxdWVzdBocLmR1cS5ub2RlLnYxLlVwZ3JhZGVSZXNwb25zZRJCCghSZWFkRmlsZRIcLmR1cS5ub2RlLnYxLlJlYWRGaWxlUmVxdWVzdBoWLmR1cS5ub2RlLnYxLkZpbGVDaHVuazABEkwKCVdyaXRlRmlsZRIdLmR1cS5ub2RlLnYxLldyaXRlRmlsZVJlcXVlc3QaHi5kdXEubm9kZS52MS5Xcml0ZUZpbGVSZXNwb25zZSgBMmUKEU5vZGVVcGRhdGVTZXJ2aWNlElAKDkRvd25sb2FkQmluYXJ5EiIuZHVxLm5vZGUudjEuRG93bmxvYWRCaW5hcnlSZXF1ZXN0GhguZHVxLm5vZGUudjEuQmluYXJ5Q2h1bmswATJQChBOb2RlVm9pY2VTZXJ2aWNlEjwKBlN0cmVhbRIVLmR1cS52b2ljZS52MS5BdWRpb1VwGhcuZHVxLnZvaWNlLnYxLkF1ZGlvRG93bigBMAFCPlo8Z2l0aHViLmNvbS9kdXEtZWNvc3lzdGVtL2R1cS9pbnRlcm5hbC9nZW4vZHVxL25vZGUvdjE7bm9kZXYxYgZwcm90bzM", [file_duq_voice_v1_voice]);
 
 /**
  * @generated from message duq.node.v1.DownloadBinaryRequest
@@ -244,6 +244,143 @@ export const SwitchEngineResponseSchema: GenMessage<SwitchEngineResponse> = /*@_
   messageDesc(file_duq_node_v1_node, 9);
 
 /**
+ * ReadFileRequest asks a node to stream the file at path.
+ *
+ * @generated from message duq.node.v1.ReadFileRequest
+ */
+export type ReadFileRequest = Message<"duq.node.v1.ReadFileRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message duq.node.v1.ReadFileRequest.
+ * Use `create(ReadFileRequestSchema)` to create a new message.
+ */
+export const ReadFileRequestSchema: GenMessage<ReadFileRequest> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 10);
+
+/**
+ * FileChunk carries one chunk of a streamed file; the final chunk sets eof=true and sha256.
+ *
+ * @generated from message duq.node.v1.FileChunk
+ */
+export type FileChunk = Message<"duq.node.v1.FileChunk"> & {
+  /**
+   * @generated from field: bytes data = 1;
+   */
+  data: Uint8Array;
+
+  /**
+   * @generated from field: int64 total_size = 2;
+   */
+  totalSize: bigint;
+
+  /**
+   * @generated from field: uint32 mode = 3;
+   */
+  mode: number;
+
+  /**
+   * @generated from field: string sha256 = 4;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: bool eof = 5;
+   */
+  eof: boolean;
+};
+
+/**
+ * Describes the message duq.node.v1.FileChunk.
+ * Use `create(FileChunkSchema)` to create a new message.
+ */
+export const FileChunkSchema: GenMessage<FileChunk> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 11);
+
+/**
+ * WriteFileRequest streams a file to a node; the first message sets path, mode, and overwrite,
+ * and the final message sets eof=true and sha256.
+ *
+ * @generated from message duq.node.v1.WriteFileRequest
+ */
+export type WriteFileRequest = Message<"duq.node.v1.WriteFileRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * @generated from field: uint32 mode = 3;
+   */
+  mode: number;
+
+  /**
+   * @generated from field: bool overwrite = 4;
+   */
+  overwrite: boolean;
+
+  /**
+   * @generated from field: bytes data = 5;
+   */
+  data: Uint8Array;
+
+  /**
+   * @generated from field: string sha256 = 6;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: bool eof = 7;
+   */
+  eof: boolean;
+};
+
+/**
+ * Describes the message duq.node.v1.WriteFileRequest.
+ * Use `create(WriteFileRequestSchema)` to create a new message.
+ */
+export const WriteFileRequestSchema: GenMessage<WriteFileRequest> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 12);
+
+/**
+ * WriteFileResponse reports the committed byte count and verified SHA-256 digest.
+ *
+ * @generated from message duq.node.v1.WriteFileResponse
+ */
+export type WriteFileResponse = Message<"duq.node.v1.WriteFileResponse"> & {
+  /**
+   * @generated from field: int64 bytes_written = 1;
+   */
+  bytesWritten: bigint;
+
+  /**
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message duq.node.v1.WriteFileResponse.
+ * Use `create(WriteFileResponseSchema)` to create a new message.
+ */
+export const WriteFileResponseSchema: GenMessage<WriteFileResponse> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 13);
+
+/**
  * NodeService is what the core asks of a node. The node serves it over a reverse tunnel of grpctunnel that it opens
  * to the core with the metadata duq-node-name and authorization; the core calls it as a client of that tunnel. A
  * call's failure is its gRPC status.
@@ -291,6 +428,26 @@ export const NodeService: GenService<{
     methodKind: "unary";
     input: typeof UpgradeRequestSchema;
     output: typeof UpgradeResponseSchema;
+  },
+  /**
+   * ReadFile streams a local file from the node in chunks with its size, mode, and final SHA-256 digest.
+   *
+   * @generated from rpc duq.node.v1.NodeService.ReadFile
+   */
+  readFile: {
+    methodKind: "server_streaming";
+    input: typeof ReadFileRequestSchema;
+    output: typeof FileChunkSchema;
+  },
+  /**
+   * WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+   *
+   * @generated from rpc duq.node.v1.NodeService.WriteFile
+   */
+  writeFile: {
+    methodKind: "client_streaming";
+    input: typeof WriteFileRequestSchema;
+    output: typeof WriteFileResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_node_v1_node, 0);

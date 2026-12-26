@@ -97,11 +97,12 @@ type config struct {
 	ConnectorsConfig
 	PackagesConfig
 	VoiceConfig
-	MediaMaxBytes   environment.Positive     `env:"DUQ_MEDIA_MAX_BYTES" envDefault:"10485760"`
-	ClientOrigin    environment.Origin       `env:"DUQ_CLIENT_ORIGIN,required,notEmpty"`
-	ClientAddr      string                   `env:"DUQ_CLIENT_ADDR,required,notEmpty"`
-	ClientCertDir   environment.AbsolutePath `env:"DUQ_CLIENT_CERT_DIR,required,notEmpty"`
-	ClientLaunchAge environment.Seconds      `env:"DUQ_CLIENT_LAUNCH_AGE,required,notEmpty"`
+	MediaMaxBytes     environment.Positive     `env:"DUQ_MEDIA_MAX_BYTES" envDefault:"20971520"`
+	MediaSendMaxBytes environment.Positive     `env:"DUQ_MEDIA_SEND_MAX_BYTES" envDefault:"52428800"`
+	ClientOrigin      environment.Origin       `env:"DUQ_CLIENT_ORIGIN,required,notEmpty"`
+	ClientAddr        string                   `env:"DUQ_CLIENT_ADDR,required,notEmpty"`
+	ClientCertDir     environment.AbsolutePath `env:"DUQ_CLIENT_CERT_DIR,required,notEmpty"`
+	ClientLaunchAge   environment.Seconds      `env:"DUQ_CLIENT_LAUNCH_AGE,required,notEmpty"`
 }
 
 // VoiceConfig holds the address and bounds for the internal voice service (P-7).
@@ -363,7 +364,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	nodesMgr := p.newNodesManager(cfg, db, s.nodes, s.nodes.Connected)
+	nodesMgr := p.newNodesManager(cfg, db, s.nodes, s.nodes, s.nodes.Connected)
 	if err := s.build(ctx, cfg, db, p.open, p.revision, channels, nodeCh, nodesMgr, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
 	}
@@ -471,7 +472,7 @@ func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.
 	if err != nil {
 		return nil, err
 	}
-	sendFile, err := agent.NewSendFile(int(cfg.MediaMaxBytes))
+	sendFile, err := agent.NewSendFile(int(cfg.MediaSendMaxBytes))
 	if err != nil {
 		return nil, err
 	}

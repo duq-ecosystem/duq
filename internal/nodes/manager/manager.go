@@ -26,6 +26,7 @@ type Dependencies struct {
 	Invites      nodes.InviteStore
 	Keys         secrets.Store
 	Control      nodes.Control
+	Files        nodes.FileTransfer
 	Connected    func() map[string]bool
 	TLSPin       func(context.Context) (string, error)
 	Revision     string
@@ -350,6 +351,25 @@ func (m *Manager) Remove(ctx context.Context, rawName string) error {
 		m.deps.Control.Disconnect(name)
 	}
 	return nil
+}
+
+// Transfer streams a file from srcRef:srcPath to dstRef:dstPath between two connected nodes.
+func (m *Manager) Transfer(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite bool, requestID string) (nodes.TransferResult, error) {
+	if m.deps.Files == nil {
+		return nodes.TransferResult{}, errors.New("node file transfer is not configured")
+	}
+	srcName, err := m.resolveName(ctx, srcRef)
+	if err != nil {
+		return nodes.TransferResult{}, fmt.Errorf("source node: %w", err)
+	}
+	dstName, err := m.resolveName(ctx, dstRef)
+	if err != nil {
+		return nodes.TransferResult{}, fmt.Errorf("destination node: %w", err)
+	}
+	if strings.TrimSpace(srcPath) == "" || strings.TrimSpace(dstPath) == "" {
+		return nodes.TransferResult{}, errors.New("source_path and dest_path are required")
+	}
+	return m.deps.Files.Transfer(ctx, srcName, srcPath, dstName, dstPath, overwrite, requestID)
 }
 
 // HashToken returns the lowercase hex SHA-256 hash of a raw invite token.

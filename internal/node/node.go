@@ -55,6 +55,8 @@ type Node struct {
 	VoiceControl *VoiceController
 	// OnHud optionally receives live HUD state snapshots on connection, audio, and voice phase changes.
 	OnHud func(HudSnapshot)
+	// Files provides streaming local file read/write operations for node-to-node transfers.
+	Files FileStore
 }
 
 // service is what the node answers and does at the core's request, for as long as the node runs.

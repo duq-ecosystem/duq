@@ -30,13 +30,22 @@ type nodeNameArgs struct {
 	Name string `json:"name" jsonschema:"Technical node slug or UUID"`
 }
 
+type transferArgs struct {
+	SourceNode string `json:"source_node" jsonschema:"Source node slug or UUID"`
+	SourcePath string `json:"source_path" jsonschema:"Absolute file path on the source node"`
+	DestNode   string `json:"dest_node" jsonschema:"Destination node slug or UUID"`
+	DestPath   string `json:"dest_path" jsonschema:"Absolute file path on the destination node"`
+	Overwrite  bool   `json:"overwrite,omitempty" jsonschema:"Allow replacing an existing file at dest_path"`
+}
+
 // Tools returns the built-in node management tools for the model, with Consequences: true on mutating actions.
 func (m *Manager) Tools() ([]tools.Tool, error) {
 	emptySchema, e1 := toolschema.For[emptyArgs]()
 	inviteSchema, e2 := toolschema.For[inviteArgs]()
 	renameSchema, e3 := toolschema.For[renameArgs]()
 	nameSchema, e4 := toolschema.For[nodeNameArgs]()
-	if err := errors.Join(e1, e2, e3, e4); err != nil {
+	transferSchema, e5 := toolschema.For[transferArgs]()
+	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
 		return nil, err
 	}
 	return []tools.Tool{
@@ -45,6 +54,7 @@ func (m *Manager) Tools() ([]tools.Tool, error) {
 		m.renameTool(renameSchema),
 		m.upgradeTool(nameSchema),
 		m.removeTool(nameSchema),
+		m.transferTool(transferSchema),
 	}, nil
 }
 
@@ -161,6 +171,41 @@ func (m *Manager) removeTool(schema json.RawMessage) tools.Tool {
 				return failResult(err.Error()), nil
 			}
 			return tools.Result{Content: "removed node " + args.Name}, nil
+		},
+	}
+}
+
+func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
+	return tools.Tool{
+		Name:         "node_transfer",
+		Description:  "Stream a file of any size (including multi-gigabyte files) directly from one paired node to another with end-to-end SHA-256 verification and atomic write. Owner confirms first.",
+		InputSchema:  schema,
+		Consequences: true,
+		Card: func(_ context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
+			args, wrong, err := decodeArgs[transferArgs](schema, raw)
+			if err != nil || wrong != "" {
+				return "", nil, wrong, err
+			}
+			if strings.TrimSpace(args.SourcePath) == "" || strings.TrimSpace(args.DestPath) == "" {
+				return "", nil, "source_path and dest_path are required", nil
+			}
+			desc := fmt.Sprintf("Transfer %q from node %q to %q on node %q", args.SourcePath, args.SourceNode, args.DestPath, args.DestNode)
+			if args.Overwrite {
+				desc += " (overwrite)"
+			}
+			return desc, raw, "", nil
+		},
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			var args transferArgs
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return failResult(err.Error()), nil
+			}
+			res, err := m.Transfer(ctx, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, args.Overwrite, "tool:transfer:"+args.SourceNode+"->"+args.DestNode)
+			if err != nil {
+				return failResult(err.Error()), nil
+			}
+			return tools.Result{Content: fmt.Sprintf("transferred %d bytes from %s:%s to %s:%s (sha256=%s)",
+				res.BytesWritten, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, res.SHA256)}, nil
 		},
 	}
 }
