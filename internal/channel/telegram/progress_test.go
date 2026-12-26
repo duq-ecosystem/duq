@@ -262,9 +262,9 @@ func TestReceiveIgnoresBotAndPinnedServiceMessages(t *testing.T) {
 			PinnedMessage: &telego.Message{MessageID: 9, Date: 1, Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate}},
 		},
 	}
-	real := privateMessage(3, 4242, "hello", nil)
+	userMsg := privateMessage(3, 4242, "hello", nil)
 
-	ch, _ := recording(t, updatesOf(t, pinned, userPinned, real))
+	ch, _ := recording(t, updatesOf(t, pinned, userPinned, userMsg))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var got []channel.Inbound
