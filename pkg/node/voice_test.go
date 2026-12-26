@@ -1244,8 +1244,9 @@ func TestVoiceControlClearSameEpochDoesNotDropSubsequentAudio(t *testing.T) {
 		p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: seq, OpusFrame: bytes.Repeat([]byte{byte(seq)}, 640)}
 		<-player.played
 	}
-	// Two CONTROL_CLEAR messages at epoch=2 (e.g. barge-in + duplicate clear) must keep node at epoch=2.
-	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
+	// Two CONTROL_CLEAR messages at epoch=2 (e.g. barge-in + duplicate clear) must keep node at epoch=2,
+	// and CONTROL_CLEAR with queued seq=5 advances ack_down_seq cleanly.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Seq: 5, Control: voicev1.Control_CONTROL_CLEAR}
 	<-player.flushed
 	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
 	<-player.flushed
@@ -1432,11 +1433,15 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	<-p7.gotUp
 
 	// Another 10s (20s total > 15s after playback) -> returns to wake preroll and emits HudIdle.
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
 	nowMu.Lock()
 	curTime = curTime.Add(10 * time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
 	<-wake.fed
+	<-idleCh
 
 	cancel()
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {

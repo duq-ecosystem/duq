@@ -273,19 +273,14 @@ func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
 	if hud == nil || hud.GetPhase() == voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
 		return
 	}
-	wasWaiting := s.isWaitingServerLocked()
 	s.serverPhase = hud.GetPhase()
 	if s.isWaitingServerLocked() {
 		s.thinkingUntil = s.now().Add(voiceThinkingWindow)
 	} else {
 		s.thinkingUntil = time.Time{}
 	}
-	if s.isConversationActiveLocked() || (s.serverPhase == voicev1.HudPhase_HUD_PHASE_IDLE && wasWaiting && (s.callActive || s.streaming)) {
+	if s.callActive || s.streaming {
 		s.extendActiveWindowLocked()
-	}
-	select {
-	case s.notifyDeadline <- struct{}{}:
-	default:
 	}
 }
 
@@ -309,19 +304,13 @@ func (s *voiceSession) applyDownControlLocked(down *voicev1.AudioDown) (bool, *b
 
 func (s *voiceSession) clearQueueLocked(down *voicev1.AudioDown) {
 	for _, qf := range s.queue {
-		if qf.seq > s.ackDownSeq {
-			s.ackDownSeq = qf.seq
-		}
+		s.ackDownSeq = max(s.ackDownSeq, qf.seq)
 	}
-	if down.GetSeq() > s.ackDownSeq {
-		s.ackDownSeq = down.GetSeq()
-	}
+	s.ackDownSeq = max(s.ackDownSeq, down.GetSeq())
 	s.queue = nil
 	s.held = false
 	s.thinkingUntil = time.Time{}
-	if down.GetEpoch() > s.epoch {
-		s.epoch = down.GetEpoch()
-	}
+	s.epoch = max(s.epoch, down.GetEpoch())
 	if s.callActive || s.streaming {
 		s.extendActiveWindowLocked()
 	}
@@ -546,14 +535,8 @@ func (s *voiceSession) callExpiryDeadline(id uint64) time.Time {
 		return time.Time{}
 	}
 	deadline := s.activeUntil
-	if s.isWaitingServerLocked() && s.thinkingUntil.After(deadline) {
+	if s.thinkingUntil.After(deadline) {
 		deadline = s.thinkingUntil
-	}
-	if len(s.queue) > 0 {
-		qDeadline := s.now().Add(voiceIdleWindow)
-		if qDeadline.After(deadline) {
-			deadline = qDeadline
-		}
 	}
 	return deadline
 }
