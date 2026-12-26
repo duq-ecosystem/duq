@@ -224,8 +224,8 @@ func TestLifecycleRenameUpgradeRemoveAndTools(t *testing.T) {
 	}
 
 	toolList, err := mgr.Tools()
-	if err != nil || len(toolList) != 5 {
-		t.Fatalf("Tools() = (%d, %v), want 5 tools", len(toolList), err)
+	if err != nil || len(toolList) != 6 {
+		t.Fatalf("Tools() = (%d, %v), want 6 tools", len(toolList), err)
 	}
 	if _, err := toolList[3].Call(t.Context(), json.RawMessage(`{"name":"laptop"}`)); err != nil {
 		t.Fatalf("nodes_upgrade tool error = %v", err)
@@ -262,7 +262,7 @@ func TestManagerToolsAndCards(t *testing.T) {
 		CoreAddr:     "duq.example:9090",
 	})
 	toolList, err := mgr.Tools()
-	if err != nil || len(toolList) != 5 {
+	if err != nil || len(toolList) != 6 {
 		t.Fatalf("Tools() = (%d, %v)", len(toolList), err)
 	}
 

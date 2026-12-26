@@ -174,6 +174,17 @@ type Control interface {
 	Disconnect(name Name)
 }
 
+// TransferResult reports the outcome of a streaming file transfer between two connected nodes.
+type TransferResult struct {
+	BytesWritten int64
+	SHA256       string
+}
+
+// FileTransfer streams files directly between connected nodes without buffering the file in memory.
+type FileTransfer interface {
+	Transfer(ctx context.Context, src Name, srcPath string, dst Name, dstPath string, overwrite bool, requestID string) (TransferResult, error)
+}
+
 // Status describes a paired or currently connected node for management APIs and tools.
 type Status struct {
 	ID          string

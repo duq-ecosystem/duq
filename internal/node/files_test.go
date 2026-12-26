@@ -1,0 +1,249 @@
+package node_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/node"
+	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
+	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
+	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+)
+
+type memFileStore struct {
+	mu      sync.Mutex
+	files   map[string][]byte
+	aborted int
+}
+
+func newMemFileStore(initial map[string][]byte) *memFileStore {
+	cp := make(map[string][]byte, len(initial))
+	for k, v := range initial {
+		cp[k] = append([]byte(nil), v...)
+	}
+	return &memFileStore{files: cp}
+}
+
+func (m *memFileStore) OpenRead(path string) (io.ReadCloser, int64, uint32, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.files[path]
+	if !ok {
+		return nil, 0, 0, errors.New("file not found")
+	}
+	return io.NopCloser(bytes.NewReader(data)), int64(len(data)), 0o644, nil
+}
+
+func (m *memFileStore) OpenWrite(path string, _ uint32, overwrite bool) (node.AtomicWriter, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !overwrite {
+		if _, exists := m.files[path]; exists {
+			return nil, errors.New("destination already exists")
+		}
+	}
+	return &memAtomicWriter{store: m, path: path}, nil
+}
+
+type memAtomicWriter struct {
+	store *memFileStore
+	path  string
+	buf   bytes.Buffer
+}
+
+func (w *memAtomicWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
+
+func (w *memAtomicWriter) Commit() error {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	w.store.files[w.path] = append([]byte(nil), w.buf.Bytes()...)
+	return nil
+}
+
+func (w *memAtomicWriter) Abort() error {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	w.store.aborted++
+	return nil
+}
+
+func mustKey(t *testing.T, raw string) nodes.Key {
+	t.Helper()
+	k, err := nodes.ParseKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func dialCoreConn(t *testing.T, c *core) *grpc.ClientConn {
+	t.Helper()
+	conn, err := grpc.NewClient("passthrough:///core",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return c.listener.Load().DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("conn.Close: %v", err)
+		}
+	})
+	return conn
+}
+
+func startTestNode(t *testing.T, c *core, name string, key nodes.Key, store node.FileStore) {
+	t.Helper()
+	ready := make(chan struct{}, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	conn := dialCoreConn(t, c)
+	go func() {
+		done <- node.Run(ctx, conn, node.Node{
+			Name:      nodestest.Name(t, name),
+			Revision:  "test",
+			Log:       slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error { ready <- struct{}{}; return nil },
+			Files:     store,
+		}, key)
+	}()
+	<-ready
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("node %s Run: %v", name, err)
+		}
+	})
+}
+
+// Pipeline: Node streams file read and atomic write with SHA-256 verification
+// Pipeline: Core relays streaming file transfer between two nodes
+func TestPipelineCoreRelaysStreamingFileTransferBetweenTwoNodes(t *testing.T) {
+	t.Parallel()
+
+	keys := secretstest.New()
+	keyA := mustKey(t, strings.Repeat("a1", 32))
+	keyB := mustKey(t, strings.Repeat("b2", 32))
+	if err := keys.Put(t.Context(), secrets.Node("alpha"), keyA.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Put(t.Context(), secrets.Node("beta"), keyB.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a multi-chunk payload (> 600 KiB so it spans 3 x 256 KiB chunks).
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 40_000)
+	wantSum := sha256.Sum256(payload)
+	wantHex := hex.EncodeToString(wantSum[:])
+
+	srcStore := newMemFileStore(map[string][]byte{"/data/big.bin": payload})
+	dstStore := newMemFileStore(nil)
+
+	c := newIdleCore()
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	desc, impl := l.Service()
+	c.serve(t, l.Authenticate, desc, impl)
+
+	startTestNode(t, c, "alpha", keyA, srcStore)
+	startTestNode(t, c, "beta", keyB, dstStore)
+
+	res, err := l.Transfer(t.Context(), nodestest.Name(t, "alpha"), "/data/big.bin", nodestest.Name(t, "beta"), "/out/big.bin", false, "req-1")
+	if err != nil {
+		t.Fatalf("Transfer() error = %v", err)
+	}
+	if res.BytesWritten != int64(len(payload)) || res.SHA256 != wantHex {
+		t.Fatalf("Transfer() = %+v, want bytes=%d sha256=%s", res, len(payload), wantHex)
+	}
+	dstStore.mu.Lock()
+	got := dstStore.files["/out/big.bin"]
+	dstStore.mu.Unlock()
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("destination file mismatch: len=%d, want %d", len(got), len(payload))
+	}
+
+	// Overwrite=false should refuse replacing an existing destination.
+	if _, err := l.Transfer(t.Context(), nodestest.Name(t, "alpha"), "/data/big.bin", nodestest.Name(t, "beta"), "/out/big.bin", false, "req-2"); err == nil {
+		t.Fatal("Transfer(overwrite=false) expected error on existing file")
+	}
+	// Overwrite=true should succeed.
+	if _, err := l.Transfer(t.Context(), nodestest.Name(t, "alpha"), "/data/big.bin", nodestest.Name(t, "beta"), "/out/big.bin", true, "req-3"); err != nil {
+		t.Fatalf("Transfer(overwrite=true) error = %v", err)
+	}
+}
+
+// Pipeline: WriteFile rejects digest mismatch and cleans temporary file
+func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing.T) {
+	t.Parallel()
+
+	keys := secretstest.New()
+	keyB := mustKey(t, strings.Repeat("c3", 32))
+	if err := keys.Put(t.Context(), secrets.Node("gamma"), keyB.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	dstStore := newMemFileStore(nil)
+	c := newIdleCore()
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	desc, impl := l.Service()
+	c.serve(t, l.Authenticate, desc, impl)
+
+	startTestNode(t, c, "gamma", keyB, dstStore)
+
+	if _, err := l.Transfer(t.Context(), nodestest.Name(t, "gamma"), "/missing.bin", nodestest.Name(t, "gamma"), "/out.bin", false, "req-miss"); err == nil {
+		t.Fatal("Transfer(missing) expected error")
+	}
+
+	srv := grpc.NewServer()
+	svc := node.NewFileServiceForTest(dstStore, slog.New(slog.DiscardHandler))
+	nodev1.RegisterNodeServiceServer(srv, svc)
+	c2 := newIdleCore()
+	go func() {
+		if err := srv.Serve(c2.listener.Load()); err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	}()
+	t.Cleanup(srv.Stop)
+
+	client := nodev1.NewNodeServiceClient(dialCoreConn(t, c2))
+	stream, err := client.WriteFile(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(&nodev1.WriteFileRequest{
+		Path:      "/bad.bin",
+		Overwrite: true,
+		Data:      []byte("corrupted-data"),
+		Sha256:    strings.Repeat("0", 64),
+		Eof:       true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.CloseAndRecv(); err == nil {
+		t.Fatal("WriteFile(bad sha256) expected error")
+	}
+	dstStore.mu.Lock()
+	_, exists := dstStore.files["/bad.bin"]
+	aborted := dstStore.aborted
+	dstStore.mu.Unlock()
+	if exists {
+		t.Fatal("corrupted file must not be committed")
+	}
+	if aborted != 1 {
+		t.Fatalf("aborted = %d, want 1", aborted)
+	}
+}
