@@ -339,4 +339,37 @@ func TestWindowsAndMultiTargetNodeInstallHandler(t *testing.T) {
 	if res := req(http.MethodGet, "/node-install/"+tok+"/duq-node?os=plan9&arch=amd64"); res.Code != http.StatusNotFound {
 		t.Fatalf("GET plan9 binary = %d, want 404", res.Code)
 	}
+
+	// Cover outside target binary helpers.
+	if _, _, err := (outside{}).readNodeTargetBinary("", ""); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty outside.readNodeTargetBinary = %v, want ErrNotExist", err)
+	}
+	if _, err := (outside{}).readNodeBinaryOnly("", ""); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty outside.readNodeBinaryOnly = %v, want ErrNotExist", err)
+	}
+	oTarget := outside{nodeTargetBinary: func(goos, goarch string) ([]byte, []byte, error) {
+		return []byte(goos), []byte(goarch), nil
+	}}
+	if b, s, err := oTarget.readNodeTargetBinary("windows", "amd64"); err != nil || string(b) != "windows" || string(s) != "amd64" {
+		t.Fatalf("oTarget.readNodeTargetBinary = (%q, %q, %v)", b, s, err)
+	}
+	if b, err := oTarget.readNodeBinaryOnly("linux", "arm64"); err != nil || string(b) != "linux" {
+		t.Fatalf("oTarget.readNodeBinaryOnly = (%q, %v)", b, err)
+	}
+	oLegacy := outside{
+		nodeBinary:    func() ([]byte, error) { return []byte("bin"), nil },
+		nodeSignature: func() ([]byte, error) { return []byte("sig"), nil },
+	}
+	if b, s, err := oLegacy.readNodeTargetBinary("", ""); err != nil || string(b) != "bin" || string(s) != "sig" {
+		t.Fatalf("oLegacy.readNodeTargetBinary = (%q, %q, %v)", b, s, err)
+	}
+	if _, _, err := oLegacy.readNodeTargetBinary("plan9", "amd64"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("oLegacy.readNodeTargetBinary(plan9) = %v, want ErrNotExist", err)
+	}
+	if b, err := oLegacy.readNodeBinaryOnly("", ""); err != nil || string(b) != "bin" {
+		t.Fatalf("oLegacy.readNodeBinaryOnly = (%q, %v)", b, err)
+	}
+	if _, err := oLegacy.readNodeBinaryOnly("plan9", "amd64"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("oLegacy.readNodeBinaryOnly(plan9) = %v, want ErrNotExist", err)
+	}
 }

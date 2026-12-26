@@ -149,4 +149,29 @@ func TestSuperviseLoopAndUnixStub(t *testing.T) {
 		t.Fatal("expected Supervise on non-Windows to return error")
 	}
 	AttachParentConsole()
+
+	// Exercise unit_unix validation and ReplaceExecutable error paths.
+	if err := InstallUnit(t.Context(), "", t.TempDir(), "duq-node", os.Stderr); err == nil {
+		t.Fatal("expected InstallUnit error for empty envFile")
+	}
+	if err := InstallUserUnit(t.Context(), "", filepath.Join(t.TempDir(), "u"), "duq-node", os.Stderr); err == nil {
+		t.Fatal("expected InstallUserUnit error for empty envFile")
+	}
+	badParent := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(badParent, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceExecutable(filepath.Join(badParent, "duq-node"))([]byte("v2")); err == nil {
+		t.Fatal("expected ReplaceExecutable error on non-directory parent")
+	}
+	lockedExe := filepath.Join(t.TempDir(), "locked-exe")
+	if err := os.WriteFile(lockedExe, []byte("v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(lockedExe+".old", "sub"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceExecutable(lockedExe)([]byte("v2")); err == nil {
+		t.Fatal("expected ReplaceExecutable error when .old is non-empty directory")
+	}
 }
