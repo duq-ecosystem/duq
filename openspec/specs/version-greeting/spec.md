@@ -8,7 +8,7 @@ naming the version and telling what came with it since the last greeted version.
 ## Requirements
 
 ### Requirement: Duq greets its owner on a new version
-At start, the core SHALL append an `input.received` of kind `version` (`origin` `version:<version>`) asking the model to greet the owner and tell what came with `VERSION`; starts on an already greeted version send nothing. Non-empty owner `Language` SHALL prepend `[owner language: <tag>]` on `version` and `notice` turns without mutating `Request.System`, and changed non-empty inbound `Language` SHALL update the owner's stored tag.
+At start, the core SHALL append an `input.received` of kind `version` (`origin` `version:<version>`) asking the model to greet the owner and tell what came with `VERSION`; starts on an already greeted version send nothing. Non-empty owner `Language` SHALL prepend `[owner language: <tag>]` on `version` and `notice` turns only before any owner message, talk turn, or compacted summary exists in the conversation, without mutating `Request.System`.
 
 #### Scenario: Duq greets its owner when it comes up on a new version
 - **GIVEN** the production installation, whose journal holds no input with the origin `version:0.0.0.0`
@@ -48,6 +48,11 @@ At start, the core SHALL append an `input.received` of kind `version` (`origin` 
 - **WHEN** the agent starts and greets on its version, and then runs a `notice` turn
 - **THEN** both model calls receive `[owner language: ru]` at the top of the turn's user message while
   `engine.Request.System` remains byte-identical to an agent whose owner has `Language: ""`
+
+#### Scenario: Pipeline: Owner conversation history suppresses client UI language tag on later notices
+- **GIVEN** an agent whose owner has client locale `Language: "en"` and has sent a Russian message in the conversation
+- **WHEN** a subsequent `notice` turn runs
+- **THEN** the `notice` model call omits `[owner language: en]` so the model follows the Russian conversation history while `engine.Request.System` remains byte-identical
 
 ### Requirement: The greeting tells what came since the last greeted version
 The text of the input of the version SHALL hold the notes of every version after the last version greeted, up to and

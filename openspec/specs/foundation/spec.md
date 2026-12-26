@@ -468,11 +468,7 @@ published on `127.0.0.1` only, at `DUQ_HTTP_PORT` and `DUQ_NODES_PORT`; the stac
 - **AND** no container of the project exists
 
 ### Requirement: A program runs only the commands it has
-
-`duq` SHALL run the core without arguments, and otherwise the command its first argument names: `healthcheck`,
-`login`, `install`, `pair`, `credential`, `node`, `engine`, `packages`, `switch` or `deploy`. `duq-node` SHALL run
-the node, or `install`. Another first argument SHALL end the program with `<program>: unknown command: <argument>`,
-and an argument a command does not take with `<program>: unexpected argument: <argument>`, both with the exit code 1.
+`duq` SHALL run the core without arguments, and otherwise the command its first argument names: `healthcheck`, `login`, `install`, `pair`, `credential`, `node`, `nest`, `engine`, `packages`, `switch`, `deploy`, or `eval`. `duq-node` SHALL run the node, or `install`, `upgrade`, or `uninstall`. Another first argument SHALL end the program with `<program>: unknown command: <argument>`, and an argument a command does not take with `<program>: unexpected argument: <argument>`, both with exit code 1.
 
 #### Scenario: Unknown core subcommand
 - **WHEN** `duq frobnicate` is run
