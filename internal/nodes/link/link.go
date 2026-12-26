@@ -56,9 +56,14 @@ type Link struct {
 	readSignature    func() ([]byte, error)
 	readTargetBinary func(goos, goarch string) ([]byte, []byte, error)
 	revision         string
+	autoUpgrade      bool
 
 	streamsMu sync.Mutex
 	streams   map[string][]context.CancelFunc
+
+	upgradeMu       sync.Mutex
+	upgradeInFlight map[string]bool
+	autoAttempts    map[string]int
 }
 
 var (
@@ -75,7 +80,12 @@ func New(keys secrets.Store, log *slog.Logger, opts ...Option) *Link {
 // newLink returns the link of New whose handler calls closed, the option OnReverseTunnelClose of grpctunnel, once a
 // tunnel has ended and the handler no longer holds it; the tests of the package wait on it.
 func newLink(keys secrets.Store, log *slog.Logger, closed func(grpctunnel.TunnelChannel), opts ...Option) *Link {
-	l := &Link{keys: keys, log: log}
+	l := &Link{
+		keys:            keys,
+		log:             log,
+		upgradeInFlight: make(map[string]bool),
+		autoAttempts:    make(map[string]int),
+	}
 	for _, opt := range opts {
 		opt(l)
 	}
@@ -121,7 +131,7 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 		ch.Close()
 		return
 	}
-	if l.store == nil {
+	if l.store == nil && !l.autoUpgrade {
 		return
 	}
 	name, err := nodes.ParseName(n)
@@ -133,17 +143,20 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 		l.log.Warn("node info failed on accept", "node", n, "error", err)
 		return
 	}
-	if err := l.store.Upsert(ch.Context(), nodes.Record{
-		Name:       name,
-		Title:      strings.TrimSpace(info.GetTitle()),
-		AudioIn:    info.GetAudioIn(),
-		AudioOut:   info.GetAudioOut(),
-		WakeWord:   info.GetWakeWord(),
-		Version:    info.GetVersion(),
-		LastSeenAt: time.Now().UTC(),
-	}); err != nil {
-		l.log.Warn("persist node info failed", "node", n, "error", err)
+	if l.store != nil {
+		if err := l.store.Upsert(ch.Context(), nodes.Record{
+			Name:       name,
+			Title:      strings.TrimSpace(info.GetTitle()),
+			AudioIn:    info.GetAudioIn(),
+			AudioOut:   info.GetAudioOut(),
+			WakeWord:   info.GetWakeWord(),
+			Version:    info.GetVersion(),
+			LastSeenAt: time.Now().UTC(),
+		}); err != nil {
+			l.log.Warn("persist node info failed", "node", n, "error", err)
+		}
 	}
+	l.maybeAutoUpgrade(ch, name, strings.TrimSpace(info.GetVersion()))
 }
 
 // Version asks the node name for the version it runs over its tunnel.

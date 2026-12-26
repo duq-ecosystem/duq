@@ -91,34 +91,38 @@ func windowsExec() TaskRunner {
 	}
 }
 
-// Supervise runs duq-node as a supervised child process inside a Windows Job Object until ctx is canceled.
+// Supervise runs duq-node as a supervised child process inside a per-run Windows Job Object until ctx is canceled.
 func Supervise(ctx context.Context, executable, envFile string) error {
-	job := createKillOnCloseJob()
-	if job != 0 {
-		defer closeHandleBestEffort(job)
-	}
 	logFile, logErr := os.OpenFile(envFile+".log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // user envFile path.
 	if logErr == nil {
 		defer closeFileBestEffort(logFile)
 	}
 	SuperviseLoop(ctx, SuperviseUpgradeDelay, SuperviseFailureDelay, func(childCtx context.Context) error {
-		cmd := exec.CommandContext(childCtx, executable, "--env-file", envFile) //nolint:gosec // G204: self executable.
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
-		if logFile != nil {
-			cmd.Stdout, cmd.Stderr = logFile, logFile
-		}
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		if job != 0 && cmd.Process != nil {
-			if h, err := syscall.OpenProcess(processSetQuota|processTerminate, false, uint32(cmd.Process.Pid)); err == nil { //nolint:gosec // Pid is positive.
-				_, _, _ = procAssignJob.Call(uintptr(job), uintptr(h))
-				closeHandleBestEffort(h)
-			}
-		}
-		return cmd.Wait()
+		return runSupervisedChild(childCtx, executable, envFile, logFile)
 	})
 	return nil
+}
+
+func runSupervisedChild(ctx context.Context, executable, envFile string, logFile *os.File) error {
+	job := createKillOnCloseJob()
+	if job != 0 {
+		defer closeHandleBestEffort(job)
+	}
+	cmd := exec.CommandContext(ctx, executable, "--env-file", envFile) //nolint:gosec // G204: self executable.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
+	if logFile != nil {
+		cmd.Stdout, cmd.Stderr = logFile, logFile
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if job != 0 && cmd.Process != nil {
+		if h, err := syscall.OpenProcess(processSetQuota|processTerminate, false, uint32(cmd.Process.Pid)); err == nil { //nolint:gosec // Pid is positive.
+			_, _, _ = procAssignJob.Call(uintptr(job), uintptr(h))
+			closeHandleBestEffort(h)
+		}
+	}
+	return cmd.Wait()
 }
 
 func closeHandleBestEffort(h syscall.Handle) {
