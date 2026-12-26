@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -895,4 +896,331 @@ func TestHUDHistoryAndWebSocketFramingBoundaries(t *testing.T) {
 	}
 	noTransportSrv.Publish(HudUpdate{Phase: "speaking", AgentText: "bye"})
 	<-serve2Done
+}
+
+func TestHUDSendAndMediaBinaryProxy(t *testing.T) {
+	t.Parallel()
+	var gotSendProto, gotMediaProto []byte
+	var gotSendAuth, gotSendCT string
+	sendStatus := http.StatusOK
+	sendBody := "{}"
+	var mediaResp []byte
+
+	srv, err := NewHudServer(HudConfig{
+		NodeID:       "11111111-1111-4111-8111-111111111111",
+		NodeName:     "laptop",
+		NodeKey:      "secret-key",
+		ClientOrigin: "https://duq.example",
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			raw, rErr := io.ReadAll(req.Body)
+			if rErr != nil {
+				return nil, rErr
+			}
+			switch {
+			case strings.HasSuffix(req.URL.Path, "/SendMessage"):
+				gotSendProto = raw
+				gotSendAuth = req.Header.Get("Authorization")
+				gotSendCT = req.Header.Get("Content-Type")
+				return &http.Response{
+					StatusCode: sendStatus,
+					Status:     http.StatusText(sendStatus),
+					Body:       io.NopCloser(strings.NewReader(sendBody)),
+				}, nil
+			case strings.HasSuffix(req.URL.Path, "/GetTurnMedia"):
+				gotMediaProto = raw
+				if len(mediaResp) == 0 {
+					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/proto"}},
+					Body:       io.NopCloser(bytes.NewReader(mediaResp)),
+				}, nil
+			default:
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+			}
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	h := srv.Handler()
+
+	// UI HTML exposes multimodal composer controls.
+	idxRec := httptest.NewRecorder()
+	h.ServeHTTP(idxRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/", nil))
+	if idxRec.Code != http.StatusOK || !strings.Contains(idxRec.Body.String(), "composeForm") || !strings.Contains(idxRec.Body.String(), "chatInput") {
+		t.Fatalf("GET / = (%d), missing composer controls", idxRec.Code)
+	}
+
+	// Build multipart/form-data request with text + PNG + MP4.
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if err := mw.WriteField("id", "msg-42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.WriteField("text", "look at these"); err != nil {
+		t.Fatal(err)
+	}
+	fw1, err := mw.CreateFormFile("file", "shot.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw1.Write([]byte("png-raw")); err != nil {
+		t.Fatal(err)
+	}
+	fw2, err := mw.CreateFormFile("file", "clip.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw2.Write([]byte("mp4-raw")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/send", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("POST /send = (%d, %s)", rec.Code, rec.Body.String())
+	}
+	if gotSendCT != "application/proto" || gotSendAuth != "node 11111111-1111-4111-8111-111111111111:secret-key" {
+		t.Fatalf("upstream SendMessage headers ct=%q auth=%q", gotSendCT, gotSendAuth)
+	}
+	if !bytes.Contains(gotSendProto, []byte("look at these")) || !bytes.Contains(gotSendProto, []byte("png-raw")) || !bytes.Contains(gotSendProto, []byte("mp4-raw")) {
+		t.Fatalf("encoded SendMessageRequest missing expected fields: %q", gotSendProto)
+	}
+
+	// Send validation & upstream error paths.
+	getSend := httptest.NewRecorder()
+	h.ServeHTTP(getSend, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/send", nil))
+	if getSend.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /send = %d, want 405", getSend.Code)
+	}
+	var emptyBody bytes.Buffer
+	emw := multipart.NewWriter(&emptyBody)
+	if err := emw.WriteField("text", "   "); err != nil {
+		t.Fatal(err)
+	}
+	if err := emw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	emptyReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/send", &emptyBody)
+	emptyReq.Header.Set("Content-Type", emw.FormDataContentType())
+	emptyRec := httptest.NewRecorder()
+	h.ServeHTTP(emptyRec, emptyReq)
+	if emptyRec.Code != http.StatusBadRequest {
+		t.Fatalf("empty POST /send = %d, want 400", emptyRec.Code)
+	}
+
+	sendStatus = http.StatusPreconditionFailed
+	sendBody = `{"message":"attachments exceed limit"}`
+	var errBody bytes.Buffer
+	emw2 := multipart.NewWriter(&errBody)
+	if err := emw2.WriteField("text", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if err := emw2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	errReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/send", &errBody)
+	errReq.Header.Set("Content-Type", emw2.FormDataContentType())
+	errRec := httptest.NewRecorder()
+	h.ServeHTTP(errRec, errReq)
+	if errRec.Code != http.StatusPreconditionFailed || !strings.Contains(errRec.Body.String(), "attachments exceed limit") {
+		t.Fatalf("upstream 412 /send = (%d, %s)", errRec.Code, errRec.Body.String())
+	}
+
+	// GET /media success + validation + 404.
+	var protoResp []byte
+	protoResp = appendProtoBytes(protoResp, 1, []byte("clip.mp4"))
+	protoResp = appendProtoBytes(protoResp, 2, []byte("video/mp4"))
+	protoResp = appendProtoBytes(protoResp, 3, []byte("mp4-raw"))
+	mediaResp = protoResp
+
+	mRec := httptest.NewRecorder()
+	h.ServeHTTP(mRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=42&index=1", nil))
+	if mRec.Code != http.StatusOK || mRec.Header().Get("Content-Type") != "video/mp4" || mRec.Body.String() != "mp4-raw" || len(gotMediaProto) == 0 {
+		t.Fatalf("GET /media = (%d, ct=%q, body=%q)", mRec.Code, mRec.Header().Get("Content-Type"), mRec.Body.String())
+	}
+
+	mediaResp = nil
+	m404 := httptest.NewRecorder()
+	h.ServeHTTP(m404, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=42&index=9", nil))
+	if m404.Code != http.StatusNotFound {
+		t.Fatalf("GET /media missing = %d, want 404", m404.Code)
+	}
+	for _, bad := range []string{"?turn=0&index=0", "?turn=42&index=-1"} {
+		bRec := httptest.NewRecorder()
+		h.ServeHTTP(bRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media"+bad, nil))
+		if bRec.Code != http.StatusBadRequest {
+			t.Fatalf("GET /media%s = %d, want 400", bad, bRec.Code)
+		}
+	}
+}
+
+func TestHUDSendValidationAndErrors(t *testing.T) {
+	t.Parallel()
+	tok := "hud-tok-val"
+	unconfigured := &HudServer{cfg: HudConfig{}}
+	uRec := httptest.NewRecorder()
+	unconfigured.handleSend(uRec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/send", nil))
+	if uRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured /send = %d, want 503", uRec.Code)
+	}
+	gRec := httptest.NewRecorder()
+	unconfigured.handleSend(gRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/send", nil))
+	if gRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /send = %d, want 405", gRec.Code)
+	}
+
+	var rt roundTripFunc = func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
+	srv := &HudServer{cfg: HudConfig{ClientOrigin: "https://core.example", Transport: rt}}
+
+	// Non-multipart, empty message, empty file, 10 files ok, 11 files fail.
+	badRec := httptest.NewRecorder()
+	srv.handleSend(badRec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/send", strings.NewReader("plain")))
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("non-multipart = %d, want 400", badRec.Code)
+	}
+
+	postMultipart := func(build func(*multipart.Writer)) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		build(mw)
+		if err := mw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/send", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		rec := httptest.NewRecorder()
+		srv.handleSend(rec, req)
+		return rec
+	}
+
+	mustField := func(mw *multipart.Writer, k, v string) {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustFile := func(mw *multipart.Writer, name, body string) {
+		pw, err := mw.CreateFormFile("file", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != "" {
+			if _, err := pw.Write([]byte(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if rec := postMultipart(func(mw *multipart.Writer) { mustField(mw, "ignored", "x") }); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty multipart = %d, want 400", rec.Code)
+	}
+	if rec := postMultipart(func(mw *multipart.Writer) { mustFile(mw, "empty.txt", "") }); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty file = %d, want 400", rec.Code)
+	}
+	if rec := postMultipart(func(mw *multipart.Writer) {
+		for range hudSendMaxFiles {
+			mustFile(mw, ".", "a")
+		}
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("10 files = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if rec := postMultipart(func(mw *multipart.Writer) {
+		for range hudSendMaxFiles + 1 {
+			mustFile(mw, "f.bin", "a")
+		}
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("11 files = %d, want 400", rec.Code)
+	}
+
+	// Upstream 500 -> 502; transport error -> 502; upstreamStatus boundaries.
+	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusInternalServerError, Status: "500 Internal", Body: io.NopCloser(strings.NewReader("fail"))}, nil
+	})
+	if rec := postMultipart(func(mw *multipart.Writer) { mustField(mw, "text", "hi") }); rec.Code != http.StatusBadGateway {
+		t.Fatalf("upstream 500 = %d, want 502", rec.Code)
+	}
+	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("dial failed")
+	})
+	if rec := postMultipart(func(mw *multipart.Writer) { mustField(mw, "text", "hi") }); rec.Code != http.StatusBadGateway {
+		t.Fatalf("transport err = %d, want 502", rec.Code)
+	}
+	for _, tc := range [][2]int{{399, 502}, {400, 400}, {499, 499}, {500, 502}} {
+		if got := upstreamStatus(tc[0]); got != tc[1] {
+			t.Fatalf("upstreamStatus(%d) = %d, want %d", tc[0], got, tc[1])
+		}
+	}
+}
+
+func TestHUDMediaAndProtoCodec(t *testing.T) {
+	t.Parallel()
+	tok := "hud-tok-med"
+	unconfigured := &HudServer{cfg: HudConfig{}}
+	pRec := httptest.NewRecorder()
+	unconfigured.handleMedia(pRec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/media", nil))
+	if pRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /media = %d, want 405", pRec.Code)
+	}
+	nRec := httptest.NewRecorder()
+	unconfigured.handleMedia(nRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=1&index=0", nil))
+	if nRec.Code != http.StatusNotFound {
+		t.Fatalf("unconfigured /media = %d, want 404", nRec.Code)
+	}
+
+	srv := &HudServer{cfg: HudConfig{ClientOrigin: "https://core.example"}}
+	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("net down")
+	})
+	eRec := httptest.NewRecorder()
+	srv.handleMedia(eRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=1&index=0", nil))
+	if eRec.Code != http.StatusBadGateway {
+		t.Fatalf("transport err /media = %d, want 502", eRec.Code)
+	}
+	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader([]byte{0xff}))}, nil
+	})
+	cRec := httptest.NewRecorder()
+	srv.handleMedia(cRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=1&index=0", nil))
+	if cRec.Code != http.StatusBadGateway {
+		t.Fatalf("corrupt proto /media = %d, want 502", cRec.Code)
+	}
+	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(appendProtoBytes(nil, 3, []byte("ok"))))}, nil
+	})
+	okRec := httptest.NewRecorder()
+	srv.handleMedia(okRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=1&index=0", nil))
+	if okRec.Code != http.StatusOK || okRec.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("default mime /media = (%d, %q)", okRec.Code, okRec.Header().Get("Content-Type"))
+	}
+
+	if got := encodeProtoGetTurnMedia(0, 0); len(got) != 0 {
+		t.Fatalf("encodeProtoGetTurnMedia(0,0) = %x", got)
+	}
+	withVarint := appendProtoVarint(appendProtoBytes(nil, 1, []byte("f")), 9, 42)
+	if n, _, _, err := decodeProtoTurnMedia(withVarint); err != nil || n != "f" {
+		t.Fatalf("decodeProtoTurnMedia varint = (%q, %v)", n, err)
+	}
+	if _, _, _, err := decodeProtoTurnMedia([]byte{1<<3 | 5}); err == nil {
+		t.Fatal("expected unsupported wire type error")
+	}
+	if _, _, err := readProtoBytes([]byte{2, 'a'}); err == nil {
+		t.Fatal("expected length overflow error")
+	}
+	if b, end, err := readProtoBytes([]byte{1, 'a'}); err != nil || end != 2 || string(b) != "a" {
+		t.Fatalf("readProtoBytes exact boundary = (%q, %d, %v)", b, end, err)
+	}
+	if resolveHudMime("a.png", "application/octet-stream", nil) != "image/png" ||
+		resolveHudMime("x.bin", "audio/ogg; codecs=opus", nil) != "audio/ogg" {
+		t.Fatal("resolveHudMime mismatch")
+	}
 }

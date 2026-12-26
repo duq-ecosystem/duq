@@ -68,6 +68,25 @@
     </div>
     <div id="drawer" class="chat-drawer">
       <div id="historyList" class="chat-list" role="log" aria-live="polite"></div>
+      <div id="composeErr" class="compose-err" hidden></div>
+      <div id="composeFiles" class="compose-files" hidden></div>
+      <form id="composeForm" class="chat-compose">
+        <label for="fileInput" class="sr-only">Attach files</label>
+        <input id="fileInput" type="file" multiple hidden aria-label="Attach files" />
+        <button id="attachBtn" class="icon-btn attach-btn" type="button" title="Attach image, video, audio, or file" aria-label="Attach file">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+          </svg>
+        </button>
+        <label for="chatInput" class="sr-only">Message Duq</label>
+        <textarea id="chatInput" class="chat-input" rows="1" placeholder="Message Duq…" aria-label="Message Duq"></textarea>
+        <button id="sendBtn" class="icon-btn send-btn" type="submit" title="Send message" aria-label="Send message" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="19" x2="12" y2="5"/>
+            <polyline points="5 12 12 5 19 12"/>
+          </svg>
+        </button>
+      </form>
     </div>
   </div>
   <script src="app.js"></script>

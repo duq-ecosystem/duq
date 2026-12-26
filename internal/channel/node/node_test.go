@@ -128,3 +128,45 @@ func TestNodeChannelEnqueueCanceled(t *testing.T) {
 		t.Fatalf("Enqueue canceled err = %v, want context.Canceled", err)
 	}
 }
+
+func TestNodeChannelEnqueueInboundAndMediaSender(t *testing.T) {
+	t.Parallel()
+	ch := node.New(nil, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	got := make(chan channel.Inbound, 1)
+	go func() {
+		if rErr := ch.Receive(ctx, func(_ context.Context, in channel.Inbound) error {
+			got <- in
+			return nil
+		}); rErr != nil && !errors.Is(rErr, context.Canceled) {
+			t.Error(rErr)
+		}
+	}()
+
+	err := ch.EnqueueInbound(ctx, channel.Inbound{
+		ID:       "hud-1",
+		Address:  "laptop",
+		Modality: "text",
+		Text:     "see photo",
+		Attachments: []channel.Attachment{{
+			Name:     "shot.png",
+			MimeType: "image/png",
+			Data:     []byte("png"),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("EnqueueInbound: %v", err)
+	}
+	in := <-got
+	if in.Sender != "owner" || in.Modality != "text" || len(in.Attachments) != 1 || in.Attachments[0].Name != "shot.png" {
+		t.Fatalf("got inbound = %+v", in)
+	}
+	if err := ch.SendPhoto(ctx, "laptop", channel.Attachment{Name: "a.png"}, "cap"); err != nil {
+		t.Fatalf("SendPhoto: %v", err)
+	}
+	if err := ch.SendDocument(ctx, "laptop", channel.Attachment{Name: "a.pdf"}, "cap"); err != nil {
+		t.Fatalf("SendDocument: %v", err)
+	}
+}

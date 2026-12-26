@@ -323,31 +323,46 @@ func (tr *turns) spoken(t *turn) bool {
 // journal appends nothing, so its turn stays as it was for the next start; what the journal refused is returned.
 func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	ch := tr.channels[t.input.Channel]
-	outcome, logged := answerWithheld, "answer withheld"
-	if text, sent := t.text(); sent {
-		if vs, ok := ch.(channel.VoiceSender); ok && tr.spoken(t) {
-			return tr.deliverVoice(ctx, t, vs, text)
+	text, sent := t.text()
+	if !sent {
+		delete(tr.replyModes, t.seq)
+		if err := tr.ledger.append(ctx, t.seq, answerWithheld.of(noData{})); err != nil {
+			return err
 		}
-		for part := t.parts; ; part++ {
-			more, err := ch.Send(ctx, t.input.Address, text, part)
-			if err != nil {
-				return tr.sendFailed(ctx, t, err)
-			}
-			if !more {
-				break
-			}
-			if err := tr.ledger.append(ctx, t.seq, answerPart.of(noData{})); err != nil {
-				return err
-			}
-		}
-		outcome, logged = answerDelivered, "answer delivered"
+		tr.log.Info("answer withheld", "request_id", t.origin)
+		return nil
 	}
+	if vs, ok := ch.(channel.VoiceSender); ok && tr.spoken(t) {
+		return tr.deliverVoice(ctx, t, vs, text)
+	}
+	if t.input.Channel == "node" && tr.replyModality(t) == "text" {
+		return tr.markDelivered(ctx, t)
+	}
+	return tr.deliverChannelParts(ctx, ch, t, text)
+}
+
+func (tr *turns) markDelivered(ctx context.Context, t *turn) error {
 	delete(tr.replyModes, t.seq)
-	if err := tr.ledger.append(ctx, t.seq, outcome.of(noData{})); err != nil {
+	if err := tr.ledger.append(ctx, t.seq, answerDelivered.of(noData{})); err != nil {
 		return err
 	}
-	tr.log.Info(logged, "request_id", t.origin)
+	tr.log.Info("answer delivered", "request_id", t.origin)
 	return nil
+}
+
+func (tr *turns) deliverChannelParts(ctx context.Context, ch channel.Channel, t *turn, text string) error {
+	for part := t.parts; ; part++ {
+		more, err := ch.Send(ctx, t.input.Address, text, part)
+		if err != nil {
+			return tr.sendFailed(ctx, t, err)
+		}
+		if !more {
+			return tr.markDelivered(ctx, t)
+		}
+		if err := tr.ledger.append(ctx, t.seq, answerPart.of(noData{})); err != nil {
+			return err
+		}
+	}
 }
 
 func (tr *turns) deliverVoice(ctx context.Context, t *turn, vs channel.VoiceSender, text string) error {

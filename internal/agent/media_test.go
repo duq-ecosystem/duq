@@ -16,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
@@ -215,5 +216,220 @@ func TestWithinStripsBlobsAndLookbackSummarizesBlobs(t *testing.T) {
 	}
 	if !strings.Contains(string(cleaned), "[base64 omitted:") {
 		t.Fatalf("cleanEventData() = %s, want base64 omitted marker", cleaned)
+	}
+}
+
+func TestNodeTextTurnMediaAndExtractTurnMedia(t *testing.T) {
+	t.Parallel()
+
+	tg := channeltest.New("telegram")
+	rawNode := channeltest.New("node")
+	nodeCh := rawNode.Media()
+	sendTool, err := NewSendFile(1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := toolstest.New()
+	src.Add(sendTool, sendTool.Call)
+
+	var seenPrompt string
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		seenPrompt = req.Messages[len(req.Messages)-1].Text()
+		res, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"out.txt","content":"reply-file"}`))
+		if callErr != nil || res.IsError {
+			t.Errorf("send_file on node = (%+v, %v)", res, callErr)
+		}
+		replyMsg := dialog.Message{
+			Role: dialog.Assistant,
+			Parts: append(
+				dialog.ToolCalled("c1", "send_file", json.RawMessage(`{"filename":"out.txt","content":"reply-file"}`), res.Content, false),
+				dialog.Part{Type: dialog.Text, Content: "Done!"},
+			),
+		}
+		return engine.Reply{Message: replyMsg}, nil
+	})
+
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     eng,
+		EngineName: "native",
+		Gate:       approval.NewGate(src),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      4,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{tg, nodeCh},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.intake.accept(t.Context(), nodeCh, channel.Inbound{
+		ID:       "hud-1",
+		Sender:   "owner",
+		Address:  "laptop",
+		Modality: "text",
+		Text:     "see clip",
+		Attachments: []channel.Attachment{{
+			Name:     "clip.mp4",
+			MimeType: "video/mp4",
+			Data:     []byte("mp4-raw"),
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.turns.advance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.HasPrefix(seenPrompt, "[channel: node/laptop, modality: text, reply_modes: text,voice]\nsee clip") {
+		t.Fatalf("seenPrompt = %q", seenPrompt)
+	}
+	// Silent text turn on node must not trigger ch.Send (no unprompted TTS).
+	for _, call := range rawNode.Calls() {
+		if strings.HasPrefix(call, "send ") {
+			t.Fatalf("unexpected node ch.Send on text turn: %q", call)
+		}
+	}
+
+	turns, err := j.Turns(t.Context(), journal.Query{Limit: 1})
+	if err != nil || len(turns) != 1 {
+		t.Fatalf("Turns = (%d, %v)", len(turns), err)
+	}
+	sum := SummarizeTurn(turns[0])
+	if len(sum.Media) != 2 ||
+		sum.Media[0].Name != "clip.mp4" || sum.Media[0].MimeType != "video/mp4" || sum.Media[0].Role != "user" ||
+		sum.Media[1].Name != "out.txt" || sum.Media[1].MimeType != "text/plain" || sum.Media[1].Role != "assistant" {
+		t.Fatalf("SummarizeTurn.Media = %+v", sum.Media)
+	}
+
+	b0, ok0 := ExtractTurnMedia(turns[0], 0)
+	b1, ok1 := ExtractTurnMedia(turns[0], 1)
+	_, okBad := ExtractTurnMedia(turns[0], 2)
+	_, okNeg := ExtractTurnMedia(turns[0], -1)
+	if !ok0 || string(b0.Data) != "mp4-raw" || !ok1 || string(b1.Data) != "reply-file" || okBad || okNeg {
+		t.Fatalf("ExtractTurnMedia = (%+v,%v) (%+v,%v) bad=%v neg=%v", b0, ok0, b1, ok1, okBad, okNeg)
+	}
+}
+
+type stubAgentSpeech struct {
+	text string
+	err  error
+}
+
+func (s stubAgentSpeech) Transcribe(context.Context, []byte, string) (string, error) {
+	return s.text, s.err
+}
+func (s stubAgentSpeech) Synthesize(context.Context, string, string) ([]byte, error) {
+	return nil, nil
+}
+func (s stubAgentSpeech) Converse(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func TestAcceptNodeVoiceAndModality(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	ch := channeltest.New("node")
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.Scripted(enginetest.Script{}),
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      4,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram"), ch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	in := a.started.intake
+
+	if err := in.acceptNode(t.Context(), ch, channel.Inbound{ID: "n1", Address: "lap", Voice: &channel.VoiceAttachment{}}); err != nil {
+		t.Fatal(err)
+	}
+	in.speech = stubAgentSpeech{err: context.DeadlineExceeded}
+	if err := in.acceptNode(t.Context(), ch, channel.Inbound{ID: "n2", Address: "lap", Voice: &channel.VoiceAttachment{}}); err == nil {
+		t.Fatal("expected transcribe error")
+	}
+	in.speech = stubAgentSpeech{text: "   "}
+	if err := in.acceptNode(t.Context(), ch, channel.Inbound{ID: "n3", Address: "lap", Voice: &channel.VoiceAttachment{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.acceptNode(t.Context(), ch, channel.Inbound{ID: "n4", Address: "lap"}); err != nil {
+		t.Fatal(err)
+	}
+	in.speech = stubAgentSpeech{text: "spoken hello"}
+	if err := in.acceptNode(t.Context(), ch, channel.Inbound{ID: "n5", Address: "lap", Voice: &channel.VoiceAttachment{Audio: []byte("ogg"), MimeType: "audio/ogg"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.acceptNode(t.Context(), ch, channel.Inbound{ID: "n6", Address: "lap", Text: "def"}); err != nil {
+		t.Fatal(err)
+	}
+	turns, err := j.Turns(t.Context(), journal.Query{Limit: 10})
+	if err != nil || len(turns) != 2 {
+		t.Fatalf("recorded turns = (%d, %v), want 2", len(turns), err)
+	}
+}
+
+func TestMediaHelpersEdgeCases(t *testing.T) {
+	t.Parallel()
+	if _, err := NewSendFile(0); err == nil {
+		t.Fatal("expected NewSendFile(0) error")
+	}
+	for _, args := range []sendFileArgs{
+		{Filename: "a.txt"},
+		{Filename: "a.txt", Content: "x", DataBase64: "eA=="},
+		{Filename: "a.txt", DataBase64: "!!!"},
+		{Filename: "a.txt", Content: "12345"},
+		{Filename: ".", Content: "ok"},
+	} {
+		if _, _, _, msg := decodeSendFilePayload(args, 3); msg == "" {
+			t.Fatalf("expected error for %+v", args)
+		}
+	}
+	if defaultBlobName("", "image/jpeg") != "photo.jpg" || defaultBlobName("", "audio/mpeg") != "attachment" || defaultBlobName("a", "") != "a" {
+		t.Fatal("defaultBlobName mismatch")
+	}
+	if defaultBlobMime("") != "application/octet-stream" || defaultBlobMime("audio/ogg") != "audio/ogg" {
+		t.Fatal("defaultBlobMime mismatch")
+	}
+	if resolveMime("a.unknown", "", true) != "text/plain" || resolveMime("a.unknown", "", false) != "application/octet-stream" {
+		t.Fatal("resolveMime fallback mismatch")
+	}
+	if _, ok := ExtractTurnMedia(journal.Turn{}, 0); ok {
+		t.Fatal("expected false for empty turn")
+	}
+	if _, ok := ExtractTurnMedia(journal.Turn{Events: []journal.Recorded{{Data: []byte("{bad")}}}, 0); ok {
+		t.Fatal("expected false for invalid json")
 	}
 }

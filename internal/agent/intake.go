@@ -39,11 +39,7 @@ type intake struct {
 // <command>:<argument>, is the command of the core with the argument as its one word; any other press is ignored.
 func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	if ch.Name() == "node" {
-		user := identity.User{ID: in.place.owner, Owner: true}
-		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-			Kind: kindMessage, Channel: "node", Address: m.Address, Node: m.Address, User: user.ID, Modality: "voice",
-			Message: dialog.TextMessage(dialog.User, m.Text),
-		})
+		return in.acceptNode(ctx, ch, m)
 	}
 	user, known, err := in.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
@@ -64,6 +60,41 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 		return nil
 	}
 	return in.acceptOwner(ctx, ch, m, user)
+}
+
+func (in *intake) acceptNode(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	user := identity.User{ID: in.place.owner, Owner: true}
+	if m.Voice != nil {
+		if in.speech == nil {
+			return nil
+		}
+		text, err := in.speech.Transcribe(ctx, m.Voice.Audio, m.Voice.MimeType)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(text) == "" {
+			return nil
+		}
+		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+			Kind: kindMessage, Channel: "node", Address: m.Address, Node: m.Address, User: user.ID, Modality: "voice",
+			Message: dialog.TextMessage(dialog.User, text),
+		})
+	}
+	if m.Text == "" && len(m.Attachments) == 0 {
+		return nil
+	}
+	text, err := in.redacted(ctx, m.Text)
+	if err != nil {
+		return err
+	}
+	mod := m.Modality
+	if mod == "" {
+		mod = "voice"
+	}
+	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+		Kind: kindMessage, Channel: "node", Address: m.Address, Node: m.Address, User: user.ID, Modality: mod,
+		Message: inboundMessage(text, m.Attachments),
+	})
 }
 
 func (in *intake) acceptOwner(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {

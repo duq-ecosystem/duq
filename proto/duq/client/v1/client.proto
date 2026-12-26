@@ -18,6 +18,8 @@ service ClientService {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
   rpc WatchActivity(WatchActivityRequest) returns (stream WatchActivityResponse);
+  rpc GetTurnMedia(GetTurnMediaRequest) returns (GetTurnMediaResponse);
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   rpc CreateNodeInvite(CreateNodeInviteRequest) returns (CreateNodeInviteResponse);
   rpc RenameNode(RenameNodeRequest) returns (RenameNodeResponse);
   rpc UpgradeNode(UpgradeNodeRequest) returns (UpgradeNodeResponse);
@@ -239,4 +241,38 @@ message ActivityItem {
   string error = 7;
   string channel = 8;
   string modality = 9;
+  repeated MediaRef media = 10;
 }
+
+message MediaRef {
+  int32 index = 1;
+  string name = 2;
+  string mime_type = 3;
+  int64 size_bytes = 4;
+  string role = 5;
+}
+
+message GetTurnMediaRequest {
+  int64 turn = 1;
+  int32 index = 2;
+}
+
+message GetTurnMediaResponse {
+  string name = 1;
+  string mime_type = 2;
+  bytes data = 3;
+}
+
+message MessageAttachment {
+  string name = 1;
+  string mime_type = 2;
+  bytes data = 3;
+}
+
+message SendMessageRequest {
+  string id = 1;
+  string text = 2;
+  repeated MessageAttachment attachments = 3;
+}
+
+message SendMessageResponse {}

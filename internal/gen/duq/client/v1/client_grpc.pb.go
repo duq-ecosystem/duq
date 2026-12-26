@@ -31,6 +31,8 @@ const (
 	ClientService_GetStatus_FullMethodName        = "/duq.client.v1.ClientService/GetStatus"
 	ClientService_ListActivity_FullMethodName     = "/duq.client.v1.ClientService/ListActivity"
 	ClientService_WatchActivity_FullMethodName    = "/duq.client.v1.ClientService/WatchActivity"
+	ClientService_GetTurnMedia_FullMethodName     = "/duq.client.v1.ClientService/GetTurnMedia"
+	ClientService_SendMessage_FullMethodName      = "/duq.client.v1.ClientService/SendMessage"
 	ClientService_CreateNodeInvite_FullMethodName = "/duq.client.v1.ClientService/CreateNodeInvite"
 	ClientService_RenameNode_FullMethodName       = "/duq.client.v1.ClientService/RenameNode"
 	ClientService_UpgradeNode_FullMethodName      = "/duq.client.v1.ClientService/UpgradeNode"
@@ -55,6 +57,8 @@ type ClientServiceClient interface {
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	ListActivity(ctx context.Context, in *ListActivityRequest, opts ...grpc.CallOption) (*ListActivityResponse, error)
 	WatchActivity(ctx context.Context, in *WatchActivityRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchActivityResponse], error)
+	GetTurnMedia(ctx context.Context, in *GetTurnMediaRequest, opts ...grpc.CallOption) (*GetTurnMediaResponse, error)
+	SendMessage(ctx context.Context, in *SendMessageRequest, opts ...grpc.CallOption) (*SendMessageResponse, error)
 	CreateNodeInvite(ctx context.Context, in *CreateNodeInviteRequest, opts ...grpc.CallOption) (*CreateNodeInviteResponse, error)
 	RenameNode(ctx context.Context, in *RenameNodeRequest, opts ...grpc.CallOption) (*RenameNodeResponse, error)
 	UpgradeNode(ctx context.Context, in *UpgradeNodeRequest, opts ...grpc.CallOption) (*UpgradeNodeResponse, error)
@@ -198,6 +202,26 @@ func (c *clientServiceClient) WatchActivity(ctx context.Context, in *WatchActivi
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ClientService_WatchActivityClient = grpc.ServerStreamingClient[WatchActivityResponse]
 
+func (c *clientServiceClient) GetTurnMedia(ctx context.Context, in *GetTurnMediaRequest, opts ...grpc.CallOption) (*GetTurnMediaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetTurnMediaResponse)
+	err := c.cc.Invoke(ctx, ClientService_GetTurnMedia_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clientServiceClient) SendMessage(ctx context.Context, in *SendMessageRequest, opts ...grpc.CallOption) (*SendMessageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SendMessageResponse)
+	err := c.cc.Invoke(ctx, ClientService_SendMessage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clientServiceClient) CreateNodeInvite(ctx context.Context, in *CreateNodeInviteRequest, opts ...grpc.CallOption) (*CreateNodeInviteResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateNodeInviteResponse)
@@ -256,6 +280,8 @@ type ClientServiceServer interface {
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	ListActivity(context.Context, *ListActivityRequest) (*ListActivityResponse, error)
 	WatchActivity(*WatchActivityRequest, grpc.ServerStreamingServer[WatchActivityResponse]) error
+	GetTurnMedia(context.Context, *GetTurnMediaRequest) (*GetTurnMediaResponse, error)
+	SendMessage(context.Context, *SendMessageRequest) (*SendMessageResponse, error)
 	CreateNodeInvite(context.Context, *CreateNodeInviteRequest) (*CreateNodeInviteResponse, error)
 	RenameNode(context.Context, *RenameNodeRequest) (*RenameNodeResponse, error)
 	UpgradeNode(context.Context, *UpgradeNodeRequest) (*UpgradeNodeResponse, error)
@@ -305,6 +331,12 @@ func (UnimplementedClientServiceServer) ListActivity(context.Context, *ListActiv
 }
 func (UnimplementedClientServiceServer) WatchActivity(*WatchActivityRequest, grpc.ServerStreamingServer[WatchActivityResponse]) error {
 	return status.Error(codes.Unimplemented, "method WatchActivity not implemented")
+}
+func (UnimplementedClientServiceServer) GetTurnMedia(context.Context, *GetTurnMediaRequest) (*GetTurnMediaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTurnMedia not implemented")
+}
+func (UnimplementedClientServiceServer) SendMessage(context.Context, *SendMessageRequest) (*SendMessageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SendMessage not implemented")
 }
 func (UnimplementedClientServiceServer) CreateNodeInvite(context.Context, *CreateNodeInviteRequest) (*CreateNodeInviteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateNodeInvite not implemented")
@@ -548,6 +580,42 @@ func _ClientService_WatchActivity_Handler(srv interface{}, stream grpc.ServerStr
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ClientService_WatchActivityServer = grpc.ServerStreamingServer[WatchActivityResponse]
 
+func _ClientService_GetTurnMedia_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTurnMediaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).GetTurnMedia(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_GetTurnMedia_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).GetTurnMedia(ctx, req.(*GetTurnMediaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClientService_SendMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SendMessageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).SendMessage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_SendMessage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).SendMessage(ctx, req.(*SendMessageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClientService_CreateNodeInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CreateNodeInviteRequest)
 	if err := dec(in); err != nil {
@@ -670,6 +738,14 @@ var ClientService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListActivity",
 			Handler:    _ClientService_ListActivity_Handler,
+		},
+		{
+			MethodName: "GetTurnMedia",
+			Handler:    _ClientService_GetTurnMedia_Handler,
+		},
+		{
+			MethodName: "SendMessage",
+			Handler:    _ClientService_SendMessage_Handler,
 		},
 		{
 			MethodName: "CreateNodeInvite",

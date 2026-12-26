@@ -64,6 +64,12 @@ const (
 	// ClientServiceWatchActivityProcedure is the fully-qualified name of the ClientService's
 	// WatchActivity RPC.
 	ClientServiceWatchActivityProcedure = "/duq.client.v1.ClientService/WatchActivity"
+	// ClientServiceGetTurnMediaProcedure is the fully-qualified name of the ClientService's
+	// GetTurnMedia RPC.
+	ClientServiceGetTurnMediaProcedure = "/duq.client.v1.ClientService/GetTurnMedia"
+	// ClientServiceSendMessageProcedure is the fully-qualified name of the ClientService's SendMessage
+	// RPC.
+	ClientServiceSendMessageProcedure = "/duq.client.v1.ClientService/SendMessage"
 	// ClientServiceCreateNodeInviteProcedure is the fully-qualified name of the ClientService's
 	// CreateNodeInvite RPC.
 	ClientServiceCreateNodeInviteProcedure = "/duq.client.v1.ClientService/CreateNodeInvite"
@@ -92,6 +98,8 @@ type ClientServiceClient interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
 	WatchActivity(context.Context, *connect.Request[v1.WatchActivityRequest]) (*connect.ServerStreamForClient[v1.WatchActivityResponse], error)
+	GetTurnMedia(context.Context, *connect.Request[v1.GetTurnMediaRequest]) (*connect.Response[v1.GetTurnMediaResponse], error)
+	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error)
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
@@ -181,6 +189,18 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("WatchActivity")),
 			connect.WithClientOptions(opts...),
 		),
+		getTurnMedia: connect.NewClient[v1.GetTurnMediaRequest, v1.GetTurnMediaResponse](
+			httpClient,
+			baseURL+ClientServiceGetTurnMediaProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("GetTurnMedia")),
+			connect.WithClientOptions(opts...),
+		),
+		sendMessage: connect.NewClient[v1.SendMessageRequest, v1.SendMessageResponse](
+			httpClient,
+			baseURL+ClientServiceSendMessageProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("SendMessage")),
+			connect.WithClientOptions(opts...),
+		),
 		createNodeInvite: connect.NewClient[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse](
 			httpClient,
 			baseURL+ClientServiceCreateNodeInviteProcedure,
@@ -222,6 +242,8 @@ type clientServiceClient struct {
 	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
 	listActivity     *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
 	watchActivity    *connect.Client[v1.WatchActivityRequest, v1.WatchActivityResponse]
+	getTurnMedia     *connect.Client[v1.GetTurnMediaRequest, v1.GetTurnMediaResponse]
+	sendMessage      *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
 	createNodeInvite *connect.Client[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse]
 	renameNode       *connect.Client[v1.RenameNodeRequest, v1.RenameNodeResponse]
 	upgradeNode      *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
@@ -288,6 +310,16 @@ func (c *clientServiceClient) WatchActivity(ctx context.Context, req *connect.Re
 	return c.watchActivity.CallServerStream(ctx, req)
 }
 
+// GetTurnMedia calls duq.client.v1.ClientService.GetTurnMedia.
+func (c *clientServiceClient) GetTurnMedia(ctx context.Context, req *connect.Request[v1.GetTurnMediaRequest]) (*connect.Response[v1.GetTurnMediaResponse], error) {
+	return c.getTurnMedia.CallUnary(ctx, req)
+}
+
+// SendMessage calls duq.client.v1.ClientService.SendMessage.
+func (c *clientServiceClient) SendMessage(ctx context.Context, req *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error) {
+	return c.sendMessage.CallUnary(ctx, req)
+}
+
 // CreateNodeInvite calls duq.client.v1.ClientService.CreateNodeInvite.
 func (c *clientServiceClient) CreateNodeInvite(ctx context.Context, req *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error) {
 	return c.createNodeInvite.CallUnary(ctx, req)
@@ -322,6 +354,8 @@ type ClientServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
 	WatchActivity(context.Context, *connect.Request[v1.WatchActivityRequest], *connect.ServerStream[v1.WatchActivityResponse]) error
+	GetTurnMedia(context.Context, *connect.Request[v1.GetTurnMediaRequest]) (*connect.Response[v1.GetTurnMediaResponse], error)
+	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
 	CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error)
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
@@ -407,6 +441,18 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("WatchActivity")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceGetTurnMediaHandler := connect.NewUnaryHandler(
+		ClientServiceGetTurnMediaProcedure,
+		svc.GetTurnMedia,
+		connect.WithSchema(clientServiceMethods.ByName("GetTurnMedia")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceSendMessageHandler := connect.NewUnaryHandler(
+		ClientServiceSendMessageProcedure,
+		svc.SendMessage,
+		connect.WithSchema(clientServiceMethods.ByName("SendMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	clientServiceCreateNodeInviteHandler := connect.NewUnaryHandler(
 		ClientServiceCreateNodeInviteProcedure,
 		svc.CreateNodeInvite,
@@ -457,6 +503,10 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceListActivityHandler.ServeHTTP(w, r)
 		case ClientServiceWatchActivityProcedure:
 			clientServiceWatchActivityHandler.ServeHTTP(w, r)
+		case ClientServiceGetTurnMediaProcedure:
+			clientServiceGetTurnMediaHandler.ServeHTTP(w, r)
+		case ClientServiceSendMessageProcedure:
+			clientServiceSendMessageHandler.ServeHTTP(w, r)
 		case ClientServiceCreateNodeInviteProcedure:
 			clientServiceCreateNodeInviteHandler.ServeHTTP(w, r)
 		case ClientServiceRenameNodeProcedure:
@@ -520,6 +570,14 @@ func (UnimplementedClientServiceHandler) ListActivity(context.Context, *connect.
 
 func (UnimplementedClientServiceHandler) WatchActivity(context.Context, *connect.Request[v1.WatchActivityRequest], *connect.ServerStream[v1.WatchActivityResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.WatchActivity is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) GetTurnMedia(context.Context, *connect.Request[v1.GetTurnMediaRequest]) (*connect.Response[v1.GetTurnMediaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetTurnMedia is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.SendMessage is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) CreateNodeInvite(context.Context, *connect.Request[v1.CreateNodeInviteRequest]) (*connect.Response[v1.CreateNodeInviteResponse], error) {

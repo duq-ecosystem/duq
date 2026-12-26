@@ -342,11 +342,8 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
-	var nodeCh *nodechannel.Channel
-	if cfg.voiceClient != nil {
-		nodeCh = nodechannel.New(cfg.speech, log)
-		channels = append(channels, nodeCh)
-	}
+	nodeCh := nodechannel.New(cfg.speech, log)
+	channels = append(channels, nodeCh)
 	engines, err := openEngines(cfg.engines, db.secrets)
 	if err != nil {
 		return err
@@ -575,7 +572,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	})
 	engineCommand := enginecommand.New(engines)
 	actSig := newActivitySignal()
-	if err := s.buildClient(ctx, cfg, db, open, revision, engines, channels, nodesMgr, actSig); err != nil {
+	if err := s.buildClient(ctx, cfg, db, open, revision, engines, channels, nodeCh, nodesMgr, actSig); err != nil {
 		return err
 	}
 
@@ -631,7 +628,7 @@ func channelNames(channels []channel.Channel) []string {
 	return out
 }
 
-func (s *server) buildClient(ctx context.Context, cfg setup, db database, open outside, revision string, engines *enginecommand.Engines, channels []channel.Channel, nodesMgr *nodesmanager.Manager, actSig *activitySignal) error {
+func (s *server) buildClient(ctx context.Context, cfg setup, db database, open outside, revision string, engines *enginecommand.Engines, channels []channel.Channel, nodeCh *nodechannel.Channel, nodesMgr *nodesmanager.Manager, actSig *activitySignal) error {
 	webHandler, err := webapp.Handler()
 	if err != nil {
 		return err
@@ -658,7 +655,8 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		records:      db.records,
 		watch:        actSig,
 	}
-	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch)
+	msgr := clientMessenger{nodeCh: nodeCh, nodesStore: db.nodes, maxBytes: int(cfg.MediaMaxBytes)}
+	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch, client.WithMessenger(msgr))
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
 	clientMux.Handle("/node-install/", nodeTargetInstallHandler(nodesMgr, open.readNodeBinaryOnly, open.voiceAssets))

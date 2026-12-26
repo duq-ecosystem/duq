@@ -92,6 +92,49 @@ type SystemStatus struct {
 	Nest         NestStatus
 }
 
+// ErrMediaNotFound is returned when a requested turn or media attachment index does not exist.
+var ErrMediaNotFound = errors.New("turn media not found")
+
+type authHeaderKey struct{}
+
+// AuthHeader returns the verified Authorization header of the current ClientService request.
+func AuthHeader(ctx context.Context) string {
+	if v, ok := ctx.Value(authHeaderKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// MediaRef describes one media attachment stored in a journal turn without carrying raw bytes.
+type MediaRef struct {
+	Index     int32
+	Name      string
+	MimeType  string
+	SizeBytes int64
+	Role      string
+}
+
+// MediaBlob holds the binary payload and metadata of one turn attachment.
+type MediaBlob struct {
+	Name     string
+	MimeType string
+	Data     []byte
+}
+
+// MessageAttachment carries one inbound binary attachment from a client.
+type MessageAttachment struct {
+	Name     string
+	MimeType string
+	Data     []byte
+}
+
+// InboundMessage carries a client-submitted message with optional text and binary attachments.
+type InboundMessage struct {
+	ID          string
+	Text        string
+	Attachments []MessageAttachment
+}
+
 // ActivityItem is a concise summary of one recorded turn in Duq's journal.
 type ActivityItem struct {
 	Turn     int64
@@ -103,6 +146,7 @@ type ActivityItem struct {
 	Error    string
 	Channel  string
 	Modality string
+	Media    []MediaRef
 }
 
 // StatusReader reads Duq's system status and recent journal activity for clients.
@@ -110,6 +154,20 @@ type StatusReader interface {
 	Status(ctx context.Context) (SystemStatus, error)
 	Activity(ctx context.Context, limit int, conversationOnly bool) ([]ActivityItem, error)
 	WatchActivity(ctx context.Context, limit int, conversationOnly bool, send func([]ActivityItem) error) error
+	TurnMedia(ctx context.Context, turn int64, index int) (MediaBlob, error)
+}
+
+// Messenger delivers multimodal owner messages from an authenticated client into the conversation.
+type Messenger interface {
+	SendMessage(ctx context.Context, msg InboundMessage) error
+}
+
+// Option configures optional ClientService handlers.
+type Option func(*service)
+
+// WithMessenger wires the Messenger handler for ClientService.SendMessage.
+func WithMessenger(m Messenger) Option {
+	return func(s *service) { s.messenger = m }
 }
 
 type authInterceptor struct {
@@ -118,10 +176,11 @@ type authInterceptor struct {
 
 func (a authInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if err := a.check(ctx, req.Header().Get("Authorization")); err != nil {
+		auth := req.Header().Get("Authorization")
+		if err := a.check(ctx, auth); err != nil {
 			return nil, connect.NewError(connect.CodeUnauthenticated, err)
 		}
-		return next(ctx, req)
+		return next(context.WithValue(ctx, authHeaderKey{}, auth), req)
 	}
 }
 
@@ -131,27 +190,36 @@ func (a authInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) c
 
 func (a authInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if err := a.check(ctx, conn.RequestHeader().Get("Authorization")); err != nil {
+		auth := conn.RequestHeader().Get("Authorization")
+		if err := a.check(ctx, auth); err != nil {
 			return connect.NewError(connect.CodeUnauthenticated, err)
 		}
-		return next(ctx, conn)
+		return next(context.WithValue(ctx, authHeaderKey{}, auth), conn)
 	}
 }
 
 // Handler returns the ConnectRPC path prefix and HTTP handler for ClientService, authenticating every call with check.
-func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status StatusReader, n NodeActions, check func(ctx context.Context, authHeader string) error) (string, http.Handler) {
+func Handler(q ConnectorQueries, c ConnectorCommands, e EngineActions, status StatusReader, n NodeActions, check func(ctx context.Context, authHeader string) error, opts ...Option) (string, http.Handler) {
+	svc := &service{queries: q, commands: c, engines: e, status: status, nodes: n}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(svc)
+		}
+	}
 	return clientv1connect.NewClientServiceHandler(
-		&service{queries: q, commands: c, engines: e, status: status, nodes: n},
+		svc,
 		connect.WithInterceptors(authInterceptor{check: check}),
+		connect.WithReadMaxBytes(32<<20),
 	)
 }
 
 type service struct {
-	queries  ConnectorQueries
-	commands ConnectorCommands
-	engines  EngineActions
-	status   StatusReader
-	nodes    NodeActions
+	queries   ConnectorQueries
+	commands  ConnectorCommands
+	engines   EngineActions
+	status    StatusReader
+	nodes     NodeActions
+	messenger Messenger
 }
 
 func (s *service) ListConnectors(ctx context.Context, _ *connect.Request[clientv1.ListConnectorsRequest]) (*connect.Response[clientv1.ListConnectorsResponse], error) {
@@ -298,6 +366,43 @@ func (s *service) WatchActivity(ctx context.Context, req *connect.Request[client
 	return nil
 }
 
+func (s *service) GetTurnMedia(ctx context.Context, req *connect.Request[clientv1.GetTurnMediaRequest]) (*connect.Response[clientv1.GetTurnMediaResponse], error) {
+	if s.status == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("status reader not configured"))
+	}
+	blob, err := s.status.TurnMedia(ctx, req.Msg.GetTurn(), int(req.Msg.GetIndex()))
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.GetTurnMediaResponse{
+		Name:     blob.Name,
+		MimeType: blob.MimeType,
+		Data:     blob.Data,
+	}), nil
+}
+
+func (s *service) SendMessage(ctx context.Context, req *connect.Request[clientv1.SendMessageRequest]) (*connect.Response[clientv1.SendMessageResponse], error) {
+	if s.messenger == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("messenger not configured"))
+	}
+	atts := make([]MessageAttachment, 0, len(req.Msg.GetAttachments()))
+	for _, a := range req.Msg.GetAttachments() {
+		atts = append(atts, MessageAttachment{
+			Name:     a.GetName(),
+			MimeType: a.GetMimeType(),
+			Data:     a.GetData(),
+		})
+	}
+	if err := s.messenger.SendMessage(ctx, InboundMessage{
+		ID:          req.Msg.GetId(),
+		Text:        req.Msg.GetText(),
+		Attachments: atts,
+	}); err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.SendMessageResponse{}), nil
+}
+
 func clampActivityLimit(raw int32) int {
 	limit := int(raw)
 	if limit <= 0 || limit > 50 {
@@ -309,6 +414,16 @@ func clampActivityLimit(raw int32) int {
 func toProtoActivityItems(items []ActivityItem) []*clientv1.ActivityItem {
 	out := make([]*clientv1.ActivityItem, 0, len(items))
 	for _, item := range items {
+		media := make([]*clientv1.MediaRef, 0, len(item.Media))
+		for _, m := range item.Media {
+			media = append(media, &clientv1.MediaRef{
+				Index:     m.Index,
+				Name:      m.Name,
+				MimeType:  m.MimeType,
+				SizeBytes: m.SizeBytes,
+				Role:      m.Role,
+			})
+		}
 		out = append(out, &clientv1.ActivityItem{
 			Turn:     item.Turn,
 			At:       item.At,
@@ -319,6 +434,7 @@ func toProtoActivityItems(items []ActivityItem) []*clientv1.ActivityItem {
 			Error:    item.Error,
 			Channel:  item.Channel,
 			Modality: item.Modality,
+			Media:    media,
 		})
 	}
 	return out
@@ -394,6 +510,9 @@ func toError(err error) error {
 	var refusal connectors.ActionRefusalError
 	if errors.As(err, &refusal) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	if errors.Is(err, ErrMediaNotFound) {
+		return connect.NewError(connect.CodeNotFound, err)
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }

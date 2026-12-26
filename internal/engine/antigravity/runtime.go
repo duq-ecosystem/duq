@@ -217,6 +217,23 @@ func newCall(session string, written *step.Written) *call {
 	return &call{session: acp.SessionId(session), written: written, work: make(chan struct{}, 1)}
 }
 
+func mediaBlobs(req engine.Request) []dialog.Part {
+	messages := req.Messages
+	tail := len(messages)
+	for tail > 0 && messages[tail-1].Role != dialog.Assistant {
+		tail--
+	}
+	var blobs []dialog.Part
+	for _, m := range messages[tail:] {
+		for _, p := range m.Parts {
+			if p.IsImage() || p.IsPDF() || p.IsAudio() || p.IsVideo() {
+				blobs = append(blobs, p)
+			}
+		}
+	}
+	return blobs
+}
+
 // promptBlocks builds ACP content blocks for prompt text and native binary blobs.
 func promptBlocks(text string, blobs []dialog.Part) []acp.ContentBlock {
 	blocks := make([]acp.ContentBlock, 0, len(blobs)+1)
@@ -227,22 +244,32 @@ func promptBlocks(text string, blobs []dialog.Part) []acp.ContentBlock {
 		switch {
 		case b.IsImage():
 			blocks = append(blocks, acp.ImageBlock(base64.StdEncoding.EncodeToString(b.Data), b.MimeType))
-		case b.IsPDF():
-			name := b.Name
-			if name == "" {
-				name = "document.pdf"
-			}
-			mime := "application/pdf"
-			blocks = append(blocks, acp.ResourceBlock(acp.EmbeddedResourceResource{
-				BlobResourceContents: &acp.BlobResourceContents{
-					Uri:      "attachment://" + name,
-					MimeType: &mime,
-					Blob:     base64.StdEncoding.EncodeToString(b.Data),
-				},
-			}))
+		case b.IsPDF() || b.IsAudio() || b.IsVideo():
+			blocks = append(blocks, resourceBlobBlock(b))
 		}
 	}
 	return blocks
+}
+
+func resourceBlobBlock(b dialog.Part) acp.ContentBlock {
+	name := b.Name
+	if name == "" {
+		name = "attachment"
+		if b.IsPDF() {
+			name = "document.pdf"
+		}
+	}
+	mimeType := b.MimeType
+	if mimeType == "" && b.IsPDF() {
+		mimeType = "application/pdf"
+	}
+	return acp.ResourceBlock(acp.EmbeddedResourceResource{
+		BlobResourceContents: &acp.BlobResourceContents{
+			Uri:      "attachment://" + name,
+			MimeType: &mimeType,
+			Blob:     base64.StdEncoding.EncodeToString(b.Data),
+		},
+	})
 }
 
 // messageBlocks builds ACP content blocks for one joining dialog.Message.
@@ -256,7 +283,7 @@ func messageBlocks(m dialog.Message) []acp.ContentBlock {
 		if p.Type != dialog.Blob {
 			continue
 		}
-		if p.IsImage() || p.IsPDF() {
+		if p.IsImage() || p.IsPDF() || p.IsAudio() || p.IsVideo() {
 			blobs = append(blobs, p)
 		} else {
 			texts = append(texts, p.InlineText())
