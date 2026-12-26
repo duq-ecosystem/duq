@@ -251,10 +251,10 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	if len(p) > remaining {
-		_, _ = b.buf.Write(p[:remaining]) //nolint:errcheck // bytes.Buffer.Write never fails in memory.
+		_, _ = b.buf.Write(p[:remaining])
 		b.truncated = true
 		return len(p), nil
 	}
-	_, _ = b.buf.Write(p) //nolint:errcheck // bytes.Buffer.Write never fails in memory.
+	_, _ = b.buf.Write(p)
 	return len(p), nil
 }
