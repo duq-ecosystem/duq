@@ -170,12 +170,20 @@ func TestPipelineNodeTransferReturnsImmediatelyUpdatesProgressAndNotifies(t *tes
 	if !strings.Contains(handle.doneMsg, "1000 bytes") || !strings.Contains(handle.doneMsg, "0123456789ab") {
 		t.Fatalf("doneMsg = %q", handle.doneMsg)
 	}
+	if handle.updates[0].Total != 0 || handle.updates[1].Total != 1000 {
+		t.Fatalf("totals = (%d, %d), want (0, 1000)", handle.updates[0].Total, handle.updates[1].Total)
+	}
+	if st, err := mgr.TransferStatus(id); err != nil || st[0].TotalBytes != 1000 || st[0].BytesTransferred != 1000 {
+		t.Fatalf("final status = %+v, %v", st, err)
+	}
 
 	// StartProgress error must not prevent the transfer from completing and notifying.
+	var noProgTitle string
 	mgrNoProg := manager.New(manager.Dependencies{
 		Files:   &fakeTransfer{res: nodes.TransferResult{BytesWritten: 42, SHA256: "short"}},
 		WorkCtx: t.Context(),
-		StartProgress: func(context.Context, string) (channel.ProgressHandle, error) {
+		StartProgress: func(_ context.Context, title string) (channel.ProgressHandle, error) {
+			noProgTitle = title
 			return nil, errors.New("telegram down")
 		},
 		Notify: func(_ context.Context, text string) {
@@ -188,11 +196,14 @@ func TestPipelineNodeTransferReturnsImmediatelyUpdatesProgressAndNotifies(t *tes
 	}
 	select {
 	case msg := <-notified:
-		if !strings.Contains(msg, "42 bytes") {
+		if !strings.Contains(msg, "42 bytes") || !strings.Contains(msg, "via=relay") {
 			t.Fatalf("notice(no progress) = %q", msg)
 		}
 	case <-t.Context().Done():
 		t.Fatal("timeout waiting for no-progress notice")
+	}
+	if noProgTitle != "📦 pc → nas: clip.mp4" {
+		t.Fatalf("noProgTitle = %q", noProgTitle)
 	}
 }
 
@@ -348,18 +359,28 @@ func TestPipelineNodeTransferStatusListsActiveAndRecentTransfers(t *testing.T) {
 		t.Fatalf("empty status = %+v, %v", emptyRes, err)
 	}
 
-	// Start 52 finished transfers (triggers bounded retention of 50 finished entries).
+	// Start 50 finished transfers: none should be pruned yet.
 	close(block)
-	var firstID string
+	var firstID, secondID, thirdID string
 	for i := range 52 {
 		j, err := mgr.StartTransfer(t.Context(), "laptop", fmt.Sprintf("/f%d", i), "nas", fmt.Sprintf("/d%d", i), false)
 		if err != nil {
 			t.Fatalf("StartTransfer(%d) = %v", i, err)
 		}
-		if i == 0 {
+		switch i {
+		case 0:
 			firstID = j.ID
+		case 1:
+			secondID = j.ID
+		case 2:
+			thirdID = j.ID
 		}
 		<-done
+		if i == 49 {
+			if _, err := mgr.TransferStatus(firstID); err != nil {
+				t.Fatalf("50th transfer should keep firstID %s: %v", firstID, err)
+			}
+		}
 	}
 
 	// Start one active transfer.
@@ -392,6 +413,12 @@ func TestPipelineNodeTransferStatusListsActiveAndRecentTransfers(t *testing.T) {
 	}
 	if _, err := mgr.TransferStatus(firstID); err == nil {
 		t.Fatalf("oldest finished transfer %s should have been pruned", firstID)
+	}
+	if _, err := mgr.TransferStatus(secondID); err == nil {
+		t.Fatalf("second oldest finished transfer %s should have been pruned", secondID)
+	}
+	if _, err := mgr.TransferStatus(thirdID); err != nil {
+		t.Fatalf("third finished transfer %s should still be retained: %v", thirdID, err)
 	}
 
 	singleRes, err := statusTool.Call(t.Context(), json.RawMessage(fmt.Sprintf(`{"transfer_id":%q}`, activeJob.ID)))
