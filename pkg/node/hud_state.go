@@ -27,6 +27,7 @@ type HudSnapshot struct {
 	Title         string   `json:"title"`
 	Connected     bool     `json:"connected"`
 	Muted         bool     `json:"muted"`
+	CallActive    bool     `json:"callActive"`
 	Phase         HudPhase `json:"phase"`
 	MicLevel      float32  `json:"micLevel"`
 	UserText      string   `json:"userText,omitempty"`
@@ -50,6 +51,17 @@ func NewVoiceController() *VoiceController {
 // Muted reports whether local microphone capture is muted.
 func (c *VoiceController) Muted() bool {
 	return c != nil && c.muted.Load()
+}
+
+// Active reports whether an on-demand voice call is currently active on the session.
+func (c *VoiceController) Active() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	return s != nil && s.isCallActive()
 }
 
 // SetMuted sets the local microphone mute state.
@@ -157,6 +169,16 @@ func (h *hudState) setMuted(muted bool) {
 	h.mu.Lock()
 	h.snap.Muted = muted
 	if muted {
+		h.snap.MicLevel = 0
+	}
+	h.emitLocked()
+	h.mu.Unlock()
+}
+
+func (h *hudState) setCallActive(active bool) {
+	h.mu.Lock()
+	h.snap.CallActive = active
+	if !active {
 		h.snap.MicLevel = 0
 	}
 	h.emitLocked()

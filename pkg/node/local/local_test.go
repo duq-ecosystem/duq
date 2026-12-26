@@ -1,0 +1,128 @@
+package local_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
+	"github.com/duq-ecosystem/duq/pkg/node"
+	"github.com/duq-ecosystem/duq/pkg/node/local"
+)
+
+// Pipeline: Shared node library parses invites, claims credentials, and provides scoped local files and actions
+func TestPipelineSharedNodeLibraryAndLocalHelpers(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		raw        string
+		wantOrigin string
+		wantToken  string
+		wantErr    bool
+	}{
+		{
+			raw:        "duq://pair?origin=https%3A%2F%2Fduq.example.com%2F&token=tok123",
+			wantOrigin: "https://duq.example.com",
+			wantToken:  "tok123",
+		},
+		{
+			raw:        "https://duq.example.com/node-install/tok456/android",
+			wantOrigin: "https://duq.example.com",
+			wantToken:  "tok456",
+		},
+		{raw: "", wantErr: true},
+		{raw: "not-a-link", wantErr: true},
+	} {
+		got, err := node.ParseInvite(tc.raw)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("ParseInvite(%q) = %+v, want error", tc.raw, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("ParseInvite(%q) = %v", tc.raw, err)
+		}
+		if got.Origin != tc.wantOrigin || got.Token != tc.wantToken {
+			t.Errorf("ParseInvite(%q) = %+v, want origin=%q token=%q", tc.raw, got, tc.wantOrigin, tc.wantToken)
+		}
+	}
+
+	validKey := strings.Repeat("ab", 32)
+	claimBody := strings.Join([]string{
+		"phone-1",
+		"duq.example.com:9090",
+		validKey,
+		"pin-value",
+		"My Phone",
+		"https://duq.example.com",
+		"11111111-1111-4111-8111-111111111111",
+	}, "\n") + "\n"
+	claimed, err := node.Claim(t.Context(), func(_ context.Context, claimURL string) (int, io.ReadCloser, error) {
+		if !strings.HasSuffix(claimURL, "/node-install/tok1/claim") {
+			t.Errorf("unexpected claim URL: %s", claimURL)
+		}
+		return http.StatusOK, io.NopCloser(strings.NewReader(claimBody)), nil
+	}, "https://duq.example.com/", "tok1")
+	if err != nil {
+		t.Fatalf("Claim() = %v", err)
+	}
+	if claimed.Name != "phone-1" || claimed.Key != validKey || claimed.ID != "11111111-1111-4111-8111-111111111111" {
+		t.Errorf("Claim() = %+v", claimed)
+	}
+
+	root := t.TempDir()
+	files := local.NewFiles(root)
+	if _, err := files.OpenWrite("../escape.txt", 0o600, true, 0); err == nil {
+		t.Errorf("OpenWrite(../escape.txt) = nil, want error")
+	}
+	wh, err := files.OpenWrite("sub/hello.txt", 0o600, true, 0)
+	if err != nil {
+		t.Fatalf("OpenWrite(sub/hello.txt) = %v", err)
+	}
+	if _, err := wh.Write([]byte("hello local")); err != nil {
+		t.Fatalf("Write() = %v", err)
+	}
+	if err := wh.Commit(); err != nil {
+		t.Fatalf("Commit() = %v", err)
+	}
+	rc, size, _, err := files.OpenRead(filepath.Join(root, "sub", "hello.txt"))
+	if err != nil {
+		t.Fatalf("OpenRead() = %v", err)
+	}
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("ReadAll() = %v", err)
+	}
+	if err := rc.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
+	}
+	if size != 11 || string(data) != "hello local" {
+		t.Errorf("OpenRead() = %q (%d), want hello local", string(data), size)
+	}
+
+	actions := local.NewActions(root)
+	dirRes, err := actions.ListDir(t.Context(), "", true, 100)
+	if err != nil {
+		t.Fatalf("ListDir() = %v", err)
+	}
+	if dirRes.RootPath != root || len(dirRes.Entries) == 0 {
+		t.Errorf("ListDir() = %+v, want root=%q with entries", dirRes, root)
+	}
+
+	secStore := secretstest.New()
+	_, pin, err := tunneltls.EnsureCert(t.Context(), secStore)
+	if err != nil {
+		t.Fatalf("EnsureCert() = %v", err)
+	}
+	if _, err := local.ClientCredentials(pin); err != nil {
+		t.Errorf("ClientCredentials(valid) = %v", err)
+	}
+	if _, err := local.ClientCredentials("bad-pin"); err == nil {
+		t.Errorf("ClientCredentials(bad-pin) = nil, want error")
+	}
+}

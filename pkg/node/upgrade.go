@@ -15,7 +15,6 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
@@ -26,13 +25,13 @@ var errUpgraded = errors.New("node upgraded")
 
 // DownloadAndVerify downloads the latest duq-node binary over NodeUpdateService and verifies its SHA-256 digest
 // and that the holder of releaseKey signed it for the version it comes with.
-func DownloadAndVerify(ctx context.Context, conn grpc.ClientConnInterface, name nodes.Name, key nodes.Key, releaseKey ed25519.PublicKey) ([]byte, string, error) {
+func DownloadAndVerify(ctx context.Context, conn grpc.ClientConnInterface, name Name, key Key, releaseKey ed25519.PublicKey) ([]byte, string, error) {
 	return DownloadAndVerifyTarget(ctx, conn, name, key, releaseKey, "", "")
 }
 
 // DownloadAndVerifyTarget downloads the duq-node binary for (goos, goarch) over NodeUpdateService and verifies its
 // SHA-256 digest and signature.
-func DownloadAndVerifyTarget(ctx context.Context, conn grpc.ClientConnInterface, name nodes.Name, key nodes.Key, releaseKey ed25519.PublicKey, goos, goarch string) ([]byte, string, error) {
+func DownloadAndVerifyTarget(ctx context.Context, conn grpc.ClientConnInterface, name Name, key Key, releaseKey ed25519.PublicKey, goos, goarch string) ([]byte, string, error) {
 	authCtx := metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text())
 	stream, err := nodev1.NewNodeUpdateServiceClient(conn).DownloadBinary(authCtx, &nodev1.DownloadBinaryRequest{Os: goos, Arch: goarch})
 	if err != nil {

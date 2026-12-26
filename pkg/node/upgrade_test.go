@@ -21,12 +21,12 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 // Pipeline: Remote node upgrades binary over tunnel with SHA-256 verification
@@ -92,7 +92,7 @@ func TestPipelineRemoteNodeUpgradesBinaryOverTunnelWithSHA256Verification(t *tes
 	defer cancel()
 	go func() {
 		runDone <- node.Run(ctx, conn, node.Node{
-			Name:     alpha,
+			Name:     node.FromNodesName(alpha),
 			Revision: "rev-v1",
 			Log:      slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error {
@@ -104,7 +104,7 @@ func TestPipelineRemoteNodeUpgradesBinaryOverTunnelWithSHA256Verification(t *tes
 				gotBin = bytes.Clone(data)
 				return nil
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-ready
 
@@ -173,7 +173,7 @@ func TestDownloadAndVerifyErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+	if _, _, err := node.DownloadAndVerify(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
 		t.Fatalf("expected sha256 mismatch, got %v", err)
 	}
 	// Pipeline: A node refuses a program the project did not sign
@@ -184,13 +184,13 @@ func TestDownloadAndVerifyErrors(t *testing.T) {
 		"another version": ed25519.Sign(signer, release.Statement(release.Node, "v1", up.data)),
 	} {
 		up.signature = signature
-		if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "is not signed") {
+		if _, _, err := node.DownloadAndVerify(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey); err == nil || !strings.Contains(err.Error(), "is not signed") {
 			t.Fatalf("signature of %s: got %v, want a refusal", name, err)
 		}
 	}
 	up.data = nil
 	up.hash = ""
-	if _, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey); err == nil || !strings.Contains(err.Error(), "incomplete") {
+	if _, _, err := node.DownloadAndVerify(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey); err == nil || !strings.Contains(err.Error(), "incomplete") {
 		t.Fatalf("expected incomplete download error, got %v", err)
 	}
 }
@@ -254,18 +254,18 @@ func TestPipelineCoreServesTargetNodeBinaryAndSignatureForWindowsAndLinux(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotWin, ver, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "windows", "amd64")
+	gotWin, ver, err := node.DownloadAndVerifyTarget(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey, "windows", "amd64")
 	if err != nil || !bytes.Equal(gotWin, winBin) || ver != "rev-win" {
 		t.Fatalf("DownloadAndVerifyTarget(windows/amd64) = (%q, %q, %v)", gotWin, ver, err)
 	}
-	gotDef, _, err := node.DownloadAndVerify(t.Context(), conn, alpha, key, releaseKey)
+	gotDef, _, err := node.DownloadAndVerify(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey)
 	if err != nil || !bytes.Equal(gotDef, linuxBin) {
 		t.Fatalf("DownloadAndVerify(default) = (%q, %v)", gotDef, err)
 	}
-	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "plan9", "amd64"); status.Code(err) != codes.NotFound {
+	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey, "plan9", "amd64"); status.Code(err) != codes.NotFound {
 		t.Fatalf("DownloadAndVerifyTarget(plan9) code = %v, want NotFound (%v)", status.Code(err), err)
 	}
-	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, alpha, key, releaseKey, "ioerr", "amd64"); status.Code(err) != codes.Internal {
+	if _, _, err := node.DownloadAndVerifyTarget(t.Context(), conn, node.FromNodesName(alpha), node.FromNodesKey(key), releaseKey, "ioerr", "amd64"); status.Code(err) != codes.Internal {
 		t.Fatalf("DownloadAndVerifyTarget(ioerr) code = %v, want Internal (%v)", status.Code(err), err)
 	}
 }
@@ -330,7 +330,7 @@ func TestPipelineOutdatedNodeUpgradesAutomaticallyOnTunnelAcceptance(t *testing.
 	run1Err := make(chan error, 1)
 	go func() {
 		run1Err <- node.Run(t.Context(), conn, node.Node{
-			Name:       alpha,
+			Name:       node.FromNodesName(alpha),
 			Revision:   "rev-v1",
 			OS:         "windows",
 			Arch:       "amd64",
@@ -341,7 +341,7 @@ func TestPipelineOutdatedNodeUpgradesAutomaticallyOnTunnelAcceptance(t *testing.
 				gotBin = bytes.Clone(data)
 				return nil
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	if err := <-run1Err; err != nil {
 		t.Fatalf("outdated node.Run exited with error = %v, want nil clean upgrade exit", err)
@@ -357,7 +357,7 @@ func TestPipelineOutdatedNodeUpgradesAutomaticallyOnTunnelAcceptance(t *testing.
 	run2Err := make(chan error, 1)
 	go func() {
 		run2Err <- node.Run(ctx2, conn, node.Node{
-			Name:     alpha,
+			Name:     node.FromNodesName(alpha),
 			Revision: "rev-v2",
 			OS:       "windows",
 			Arch:     "amd64",
@@ -370,7 +370,7 @@ func TestPipelineOutdatedNodeUpgradesAutomaticallyOnTunnelAcceptance(t *testing.
 			ReplaceExecutable: func([]byte) error {
 				return errors.New("unexpected upgrade when already on rev-v2")
 			},
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-readyV2
 	<-memStore.upserted

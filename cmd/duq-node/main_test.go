@@ -15,9 +15,8 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
-	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 // nodeEnvironment is a valid configuration of the node named alpha.
@@ -167,11 +166,11 @@ func TestANodeWhoseProgramHasNoPathDoesNotStart(t *testing.T) {
 func TestBuildHudWiresVoiceControllerAndPublishesSnapshots(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	name, err := nodes.ParseName("alpha")
+	name, err := node.ParseName("alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := nodes.ParseKey(strings.Repeat("a1", 32))
+	key, err := node.ParseKey(strings.Repeat("a1", 32))
 	if err != nil {
 		t.Fatal(err)
 	}

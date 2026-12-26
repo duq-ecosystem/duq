@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 type hostDirectTransfer struct {

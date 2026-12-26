@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/release"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 func (p program) runFlags(ctx context.Context, executable string, args []string) error {

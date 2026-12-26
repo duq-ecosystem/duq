@@ -12,26 +12,26 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 type fakeActionRunner struct {
-	listRes nodes.ListDirResult
+	listRes node.ListDirResult
 	listErr error
-	execRes nodes.ExecResult
+	execRes node.ExecResult
 	execErr error
 }
 
-func (f *fakeActionRunner) ListDir(_ context.Context, _ string, _ bool, _ int32) (nodes.ListDirResult, error) {
+func (f *fakeActionRunner) ListDir(_ context.Context, _ string, _ bool, _ int32) (node.ListDirResult, error) {
 	return f.listRes, f.listErr
 }
 
-func (f *fakeActionRunner) ExecCommand(_ context.Context, _, _ string, _ int32) (nodes.ExecResult, error) {
+func (f *fakeActionRunner) ExecCommand(_ context.Context, _, _ string, _ int32) (node.ExecResult, error) {
 	return f.execRes, f.execErr
 }
 
@@ -43,12 +43,12 @@ func startActionTestNode(t *testing.T, c *core, name string, key nodes.Key, acti
 	conn := dialCoreConn(t, c)
 	go func() {
 		done <- node.Run(ctx, conn, node.Node{
-			Name:      nodestest.Name(t, name),
+			Name:      node.FromNodesName(nodestest.Name(t, name)),
 			Revision:  "test",
 			Log:       slog.New(slog.DiscardHandler),
 			TellReady: func(context.Context) error { ready <- struct{}{}; return nil },
 			Actions:   actions,
-		}, key)
+		}, node.FromNodesKey(key))
 	}()
 	<-ready
 	t.Cleanup(func() {
@@ -70,14 +70,14 @@ func TestPipelineCoreExecutesListDirAndExecCommandOverReverseTunnel(t *testing.T
 	}
 
 	runner := &fakeActionRunner{
-		listRes: nodes.ListDirResult{
+		listRes: node.ListDirResult{
 			RootPath:  "/home/u",
 			Truncated: true,
-			Entries: []nodes.DirEntry{
+			Entries: []node.DirEntry{
 				{Path: "/home/u/Games", Name: "Games", IsDir: true, Size: 4096, ModTimeUnix: 1700000000},
 			},
 		},
-		execRes: nodes.ExecResult{
+		execRes: node.ExecResult{
 			ExitCode:  0,
 			Stdout:    "ok\n",
 			Stderr:    "",

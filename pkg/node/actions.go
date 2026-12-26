@@ -8,13 +8,36 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
-// ActionRunner performs directory listings and shell command execution without exposing os or os/exec to internal/node (A-3).
+// DirEntry describes one file or directory entry on a paired node.
+type DirEntry struct {
+	Path        string
+	Name        string
+	IsDir       bool
+	Size        int64
+	ModTimeUnix int64
+}
+
+// ListDirResult reports the resolved root directory and bounded entries listed on a paired node.
+type ListDirResult struct {
+	RootPath  string
+	Entries   []DirEntry
+	Truncated bool
+}
+
+// ExecResult reports the exit code and bounded stdout/stderr from a shell command on a paired node.
+type ExecResult struct {
+	ExitCode  int32
+	Stdout    string
+	Stderr    string
+	Truncated bool
+}
+
+// ActionRunner performs directory listings and shell command execution without exposing os or os/exec to pkg/node (A-3).
 type ActionRunner interface {
-	ListDir(ctx context.Context, path string, recursive bool, maxEntries int32) (nodes.ListDirResult, error)
-	ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (nodes.ExecResult, error)
+	ListDir(ctx context.Context, path string, recursive bool, maxEntries int32) (ListDirResult, error)
+	ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (ExecResult, error)
 }
 
 // ListDir returns bounded directory entries for req.Path (or the user's home directory when empty).

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/duq-ecosystem/duq/internal/node"
 	"github.com/duq-ecosystem/duq/internal/node/host"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 func TestMapHostDirectErr(t *testing.T) {
