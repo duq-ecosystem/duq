@@ -536,3 +536,11 @@ Every paired node and invite SHALL carry an immutable UUID `id`, optional `title
 - **GIVEN** an unexpired node invite, a temporary executable and `.env` file, and a stubbed command runner
 - **WHEN** `WindowsScript` renders `install.ps1`, `installWindowsTask` registers `\Duq\duq-node`, `superviseLoop` restarts after a clean upgrade exit, and `ReplaceExecutable` replaces an existing binary
 - **THEN** `install.ps1` targets `os=windows&arch=amd64`, the Task Scheduler XML launches `--supervise --env-file` in `InteractiveToken` mode, `superviseLoop` restarts until `ctx` is canceled, and `ReplaceExecutable` atomically swaps the binary via `.old`
+
+### Requirement: Connected nodes upgrade automatically to the core's signed revision
+When `link.WithAutoUpgrade()` is enabled and a binary source and non-empty core revision are configured, `Link` SHALL check the node's `Info.version` on tunnel acceptance and asynchronously request a signed `Upgrade` whenever `version != revision`, limiting concurrent and failing attempts per node without blocking or closing the tunnel on error.
+
+#### Scenario: Pipeline: Outdated node upgrades automatically on tunnel acceptance
+- **GIVEN** a `link.Link` configured with `WithStore`, `WithNodeTargetBinary(..., "rev-v2")`, and `WithAutoUpgrade()`, and a connected node running `node.Run` at `"rev-v1"`
+- **WHEN** the node opens its tunnel and is accepted
+- **THEN** `Link` triggers `Upgrade` automatically, the node downloads and verifies the signed binary for its `OS`/`Arch`, calls `ReplaceExecutable`, exits cleanly, and upon reconnecting at `"rev-v2"` stays connected with `"rev-v2"` stored
