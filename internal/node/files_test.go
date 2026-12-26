@@ -377,7 +377,7 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 		t.Fatalf("StatPartial(paused) = %+v, %v", st, err)
 	}
 
-	// Empty 0-byte file transfer round-trip.
+	// Empty 0-byte file transfer round-trip and OutOfRange offset.
 	dstStore.mu.Lock()
 	dstStore.files["/empty.bin"] = nil
 	dstStore.mu.Unlock()
@@ -388,5 +388,37 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 	chunk, err := readZero.Recv()
 	if err != nil || !chunk.GetEof() || chunk.GetSha256() == "" {
 		t.Fatalf("ReadFile(empty) = %+v, %v", chunk, err)
+	}
+	readOOR, err := client.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: "/empty.bin", Offset: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOOR.Recv(); err == nil {
+		t.Fatal("ReadFile(offset > size) expected error")
+	}
+
+	// Nil FileStore returns Unimplemented for ReadFile, WriteFile, and StatPartial.
+	nilSrv := grpc.NewServer()
+	nodev1.RegisterNodeServiceServer(nilSrv, node.NewFileServiceForTest(nil, slog.New(slog.DiscardHandler)))
+	c3 := newIdleCore()
+	go func() {
+		if err := nilSrv.Serve(c3.listener.Load()); err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	}()
+	t.Cleanup(nilSrv.Stop)
+	nilClient := nodev1.NewNodeServiceClient(dialCoreConn(t, c3))
+	if _, err := nilClient.StatPartial(t.Context(), &nodev1.StatPartialRequest{Path: "/a"}); err == nil {
+		t.Fatal("StatPartial(nil store) expected error")
+	}
+	if rNil, err := nilClient.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: "/a"}); err == nil {
+		if _, err := rNil.Recv(); err == nil {
+			t.Fatal("ReadFile(nil store) expected error")
+		}
+	}
+	if wNil, err := nilClient.WriteFile(t.Context()); err == nil {
+		if _, err := wNil.CloseAndRecv(); err == nil {
+			t.Fatal("WriteFile(nil store) expected error")
+		}
 	}
 }
