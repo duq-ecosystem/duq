@@ -46,6 +46,7 @@ typedef struct {
 	void* h_wk;
 	void* h_ind;
 	void* win;
+	void* wv;
 	void* ind;
 	int screen_w;
 	int screen_h;
@@ -74,10 +75,12 @@ typedef struct {
 	fn_win_move gtk_window_move;
 	fn_win_pos gtk_window_get_position;
 	fn_win_one gtk_window_stick;
+	fn_win_one gtk_window_present;
 	fn_container_add gtk_container_add;
 	fn_set_bool gtk_widget_set_app_paintable;
 	fn_widget_get_screen gtk_widget_get_screen;
 	fn_widget_set_visual gtk_widget_set_visual;
+	fn_win_one gtk_widget_grab_focus;
 	fn_void gtk_widget_show_all;
 	fn_void gtk_widget_hide;
 	fn_void gtk_widget_destroy;
@@ -151,6 +154,9 @@ static void duq_set_expanded(duq_hud_syms* s, int exp) {
 		}
 		s->gtk_window_resize(s->win, 380, 460);
 		if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
+		if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 1);
+		if (s->gtk_window_present) s->gtk_window_present(s->win);
+		if (s->wv && s->gtk_widget_grab_focus) s->gtk_widget_grab_focus(s->wv);
 		return;
 	}
 	if (s->expanded) {
@@ -160,6 +166,7 @@ static void duq_set_expanded(duq_hud_syms* s, int exp) {
 		}
 		s->expanded = 0;
 	}
+	if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 0);
 	s->gtk_window_resize(s->win, 380, 58);
 	if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
 }
@@ -283,10 +290,12 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gtk_window_move = (fn_win_move)dlsym(s->h_gtk, "gtk_window_move");
 	s->gtk_window_get_position = (fn_win_pos)dlsym(s->h_gtk, "gtk_window_get_position");
 	s->gtk_window_stick = (fn_win_one)dlsym(s->h_gtk, "gtk_window_stick");
+	s->gtk_window_present = (fn_win_one)dlsym(s->h_gtk, "gtk_window_present");
 	s->gtk_container_add = (fn_container_add)dlsym(s->h_gtk, "gtk_container_add");
 	s->gtk_widget_set_app_paintable = (fn_set_bool)dlsym(s->h_gtk, "gtk_widget_set_app_paintable");
 	s->gtk_widget_get_screen = (fn_widget_get_screen)dlsym(s->h_gtk, "gtk_widget_get_screen");
 	s->gtk_widget_set_visual = (fn_widget_set_visual)dlsym(s->h_gtk, "gtk_widget_set_visual");
+	s->gtk_widget_grab_focus = (fn_win_one)dlsym(s->h_gtk, "gtk_widget_grab_focus");
 	s->gtk_widget_show_all = (fn_void)dlsym(s->h_gtk, "gtk_widget_show_all");
 	s->gtk_widget_hide = (fn_void)dlsym(s->h_gtk, "gtk_widget_hide");
 	s->gtk_widget_destroy = (fn_void)dlsym(s->h_gtk, "gtk_widget_destroy");
@@ -407,6 +416,7 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 		}
 	}
 	s->win = win;
+	s->wv = wv;
 	s->ind = ind;
 	return 1;
 }

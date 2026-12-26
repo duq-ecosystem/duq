@@ -132,6 +132,7 @@ type TurnSummary struct {
 	Answer   string
 	Outcome  string
 	Failures []string
+	Media    []TurnMediaRef
 }
 
 // SummarizeTurn returns a concise summary of a recorded journal turn.
@@ -151,6 +152,7 @@ func SummarizeTurn(t journal.Turn) TurnSummary {
 		Answer:   s.Answer,
 		Outcome:  s.Outcome,
 		Failures: s.Failures,
+		Media:    summarizeTurnMedia(t, in),
 	}
 }
 

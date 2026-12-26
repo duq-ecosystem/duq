@@ -24,7 +24,10 @@ type Channel struct {
 	inbox  chan inboundReq
 }
 
-var _ channel.Channel = (*Channel)(nil)
+var (
+	_ channel.Channel     = (*Channel)(nil)
+	_ channel.MediaSender = (*Channel)(nil)
+)
 
 // New returns a new node Channel backed by sp for proactive node speech delivery.
 func New(sp speech.Speech, log *slog.Logger) *Channel {
@@ -54,17 +57,23 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	}
 }
 
-// Enqueue submits a delegated task for nodeName into Receive and waits until accept handles it.
+// Enqueue submits a delegated voice task for nodeName into Receive and waits until accept handles it.
 func (c *Channel) Enqueue(ctx context.Context, id, nodeName, text string) error {
-	req := inboundReq{
-		in: channel.Inbound{
-			ID:      id,
-			Sender:  "owner",
-			Address: nodeName,
-			Text:    text,
-		},
-		done: make(chan error, 1),
+	return c.EnqueueInbound(ctx, channel.Inbound{
+		ID:       id,
+		Sender:   "owner",
+		Address:  nodeName,
+		Text:     text,
+		Modality: "voice",
+	})
+}
+
+// EnqueueInbound submits an inbound message (text, voice, or attachments) for a paired node into Receive.
+func (c *Channel) EnqueueInbound(ctx context.Context, in channel.Inbound) error {
+	if in.Sender == "" {
+		in.Sender = "owner"
 	}
+	req := inboundReq{in: in, done: make(chan error, 1)}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -76,6 +85,14 @@ func (c *Channel) Enqueue(ctx context.Context, id, nodeName, text string) error 
 	case err := <-req.done:
 		return err
 	}
+}
+
+// SendPhoto satisfies channel.MediaSender; HUD clients render turn media directly from ClientService.
+func (*Channel) SendPhoto(context.Context, string, channel.Attachment, string) error { return nil }
+
+// SendDocument satisfies channel.MediaSender; HUD clients render turn media directly from ClientService.
+func (*Channel) SendDocument(context.Context, string, channel.Attachment, string) error {
+	return nil
 }
 
 // Send delivers text to the paired node address via Speech.Converse.

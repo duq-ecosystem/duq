@@ -256,6 +256,16 @@ func toActivityItem(sum agent.TurnSummary, titles map[string]string, conversatio
 	if conversationOnly && sum.Kind != "message" && sum.Kind != "talk" && sum.Kind != "command" {
 		input = ""
 	}
+	media := make([]client.MediaRef, 0, len(sum.Media))
+	for _, m := range sum.Media {
+		media = append(media, client.MediaRef{
+			Index:     int32(m.Index), //nolint:gosec // turn attachment count is bounded by request size.
+			Name:      m.Name,
+			MimeType:  m.MimeType,
+			SizeBytes: m.SizeBytes,
+			Role:      m.Role,
+		})
+	}
 	return client.ActivityItem{
 		Turn:     sum.Turn,
 		At:       sum.At,
@@ -266,7 +276,26 @@ func toActivityItem(sum agent.TurnSummary, titles map[string]string, conversatio
 		Error:    strings.Join(sum.Failures, "; "),
 		Channel:  resolveActivityChannel(sum, titles),
 		Modality: sum.Modality,
+		Media:    media,
 	}
+}
+
+func (s clientStatus) TurnMedia(ctx context.Context, turn int64, index int) (client.MediaBlob, error) {
+	if s.records == nil || turn <= 0 || index < 0 {
+		return client.MediaBlob{}, client.ErrMediaNotFound
+	}
+	turns, err := s.records.Turns(ctx, journal.Query{Turn: turn})
+	if err != nil {
+		return client.MediaBlob{}, err
+	}
+	if len(turns) == 0 {
+		return client.MediaBlob{}, client.ErrMediaNotFound
+	}
+	blob, ok := agent.ExtractTurnMedia(turns[0], index)
+	if !ok {
+		return client.MediaBlob{}, client.ErrMediaNotFound
+	}
+	return client.MediaBlob{Name: blob.Name, MimeType: blob.MimeType, Data: blob.Data}, nil
 }
 
 func (s clientStatus) WatchActivity(ctx context.Context, limit int, conversationOnly bool, send func([]client.ActivityItem) error) error {
@@ -283,7 +312,7 @@ func (s clientStatus) WatchActivity(ctx context.Context, limit int, conversation
 		if err != nil {
 			return err
 		}
-		if !sent || !slices.Equal(items, prev) {
+		if !sent || !slices.EqualFunc(items, prev, equalActivityItem) {
 			if err := send(items); err != nil {
 				return err
 			}
@@ -300,6 +329,13 @@ func (s clientStatus) WatchActivity(ctx context.Context, limit int, conversation
 		case <-wait:
 		}
 	}
+}
+
+func equalActivityItem(a, b client.ActivityItem) bool {
+	return a.Turn == b.Turn && a.At == b.At && a.Kind == b.Kind &&
+		a.Input == b.Input && a.Answer == b.Answer && a.Outcome == b.Outcome &&
+		a.Error == b.Error && a.Channel == b.Channel && a.Modality == b.Modality &&
+		slices.Equal(a.Media, b.Media)
 }
 
 func resolveActivityChannel(sum agent.TurnSummary, titles map[string]string) string {

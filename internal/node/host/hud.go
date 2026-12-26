@@ -228,6 +228,10 @@ func (s *HudServer) Handler() http.Handler {
 			s.handleAction(w, r)
 		case "history":
 			s.handleHistory(w, r)
+		case "send":
+			s.handleSend(w, r)
+		case "media":
+			s.handleMedia(w, r)
 		default:
 			r2 := r.Clone(r.Context())
 			r2.URL.Path = "/" + rest

@@ -33,6 +33,8 @@ type Inbound struct {
 	AttachmentError string
 	// Language is the platform's IETF language tag of the sender, when the platform provides one.
 	Language string
+	// Modality is the optional input modality ("text" or "voice") when the channel carries both.
+	Modality string
 }
 
 // Attachment is an inbound or outbound photo or file.

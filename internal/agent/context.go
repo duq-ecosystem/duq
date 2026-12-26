@@ -32,14 +32,14 @@ func compilePersona(p Parts) persona.Compiled {
 	channels := make([]string, 0, len(p.Channels))
 	var nodes, media bool
 	for _, ch := range p.Channels {
+		if _, ok := ch.(channel.MediaSender); ok {
+			media = true
+		}
 		if ch.Name() == "node" {
 			nodes = true
 			continue
 		}
 		channels = append(channels, ch.Name())
-		if _, ok := ch.(channel.MediaSender); ok {
-			media = true
-		}
 	}
 	return persona.Compile(persona.Capabilities{
 		Channels: channels,
@@ -114,7 +114,7 @@ func (t *turn) writeSource(b *strings.Builder, nodeLabel func(string) string) {
 	}
 	switch {
 	case t.input.Node != "" || t.input.Channel == "node":
-		b.WriteString(voiceChannelTag(t.input.Node, t.input.Address, nodeLabel))
+		b.WriteString(nodeChannelTag(t.input.Node, t.input.Address, t.input.Modality, nodeLabel))
 	case t.input.Modality == "voice":
 		fmt.Fprintf(b, "[channel: %s, modality: voice, reply_modes: text,voice]\n", t.input.Channel)
 	case t.input.Channel != "":
@@ -306,7 +306,7 @@ func summary(text string) string {
 	return "<conversation_summary>\n" + html.EscapeString(text) + "\n</conversation_summary>"
 }
 
-func voiceChannelTag(node, address string, nodeLabel func(string) string) string {
+func nodeChannelTag(node, address, modality string, nodeLabel func(string) string) string {
 	nodeName := node
 	if nodeName == "" {
 		nodeName = address
@@ -315,8 +315,12 @@ func voiceChannelTag(node, address string, nodeLabel func(string) string) string
 	if nodeLabel != nil {
 		label = strings.TrimSpace(nodeLabel(nodeName))
 	}
-	if label != "" {
-		return fmt.Sprintf("[channel: node/%s (%s), modality: voice]\n", nodeName, label)
+	suffix := "modality: voice"
+	if modality == "text" {
+		suffix = "modality: text, reply_modes: text,voice"
 	}
-	return fmt.Sprintf("[channel: node/%s, modality: voice]\n", nodeName)
+	if label != "" {
+		return fmt.Sprintf("[channel: node/%s (%s), %s]\n", nodeName, label, suffix)
+	}
+	return fmt.Sprintf("[channel: node/%s, %s]\n", nodeName, suffix)
 }

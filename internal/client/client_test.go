@@ -45,6 +45,8 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"GetStatus":        "StatusReader.Status",
 		"ListActivity":     "StatusReader.Activity",
 		"WatchActivity":    "StatusReader.WatchActivity",
+		"GetTurnMedia":     "StatusReader.TurnMedia",
+		"SendMessage":      "Messenger.SendMessage",
 		"CreateNodeInvite": "NodeActions.Invite",
 		"RenameNode":       "NodeActions.Rename",
 		"UpgradeNode":      "NodeActions.Upgrade",
@@ -82,6 +84,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	statusType := reflect.TypeFor[client.StatusReader]()
 	for m := range statusType.Methods() {
 		mgrActions = append(mgrActions, "StatusReader."+m.Name)
+	}
+	msgType := reflect.TypeFor[client.Messenger]()
+	for m := range msgType.Methods() {
+		mgrActions = append(mgrActions, "Messenger."+m.Name)
 	}
 	nodeType := reflect.TypeFor[client.NodeActions]()
 	for m := range nodeType.Methods() {
@@ -536,6 +542,13 @@ func (s stubStatus) WatchActivity(ctx context.Context, limit int, convOnly bool,
 	return send(items)
 }
 
+func (stubStatus) TurnMedia(_ context.Context, turn int64, index int) (client.MediaBlob, error) {
+	if turn != 12 || index != 0 {
+		return client.MediaBlob{}, client.ErrMediaNotFound
+	}
+	return client.MediaBlob{Name: "pic.png", MimeType: "image/png", Data: []byte("png-bytes")}, nil
+}
+
 type failingStatus struct{ err error }
 
 func (f failingStatus) Status(context.Context) (client.SystemStatus, error) {
@@ -548,6 +561,10 @@ func (f failingStatus) Activity(context.Context, int, bool) ([]client.ActivityIt
 
 func (f failingStatus) WatchActivity(context.Context, int, bool, func([]client.ActivityItem) error) error {
 	return f.err
+}
+
+func (f failingStatus) TurnMedia(context.Context, int64, int) (client.MediaBlob, error) {
+	return client.MediaBlob{}, f.err
 }
 
 func TestClientServiceStatusAndActivity(t *testing.T) {
@@ -739,3 +756,66 @@ func (errNodeActions) Upgrade(context.Context, string, string) (string, error) {
 	return "", errors.New("bad upgrade")
 }
 func (errNodeActions) Remove(context.Context, string) error { return errors.New("bad remove") }
+
+type stubMessenger struct {
+	auth string
+	got  client.InboundMessage
+	err  error
+}
+
+func (s *stubMessenger) SendMessage(ctx context.Context, msg client.InboundMessage) error {
+	s.auth = client.AuthHeader(ctx)
+	s.got = msg
+	return s.err
+}
+
+func TestClientServiceMediaAndSendMessage(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+
+	// GetTurnMedia success + NotFound + Unimplemented + Internal.
+	gm, err := f.client.GetTurnMedia(t.Context(), connect.NewRequest(&clientv1.GetTurnMediaRequest{Turn: 12, Index: 0}))
+	if err != nil || gm.Msg.GetName() != "pic.png" || gm.Msg.GetMimeType() != "image/png" || string(gm.Msg.GetData()) != "png-bytes" {
+		t.Fatalf("GetTurnMedia = (%+v, %v)", gm, err)
+	}
+	if _, err := f.client.GetTurnMedia(t.Context(), connect.NewRequest(&clientv1.GetTurnMediaRequest{Turn: 99, Index: 0})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("GetTurnMedia(missing) code = %v, want not_found", connect.CodeOf(err))
+	}
+
+	// SendMessage without Messenger returns Unimplemented.
+	if _, err := f.client.SendMessage(t.Context(), connect.NewRequest(&clientv1.SendMessageRequest{Text: "hi"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil messenger SendMessage code = %v, want unimplemented", connect.CodeOf(err))
+	}
+
+	msgr := &stubMessenger{}
+	p, h := client.Handler(f.mgr, f.mgr, f.engines, failingStatus{err: errors.New("db fail")}, stubNodeActions{}, func(context.Context, string) error { return nil }, client.WithMessenger(msgr))
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	mc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+
+	if _, err := mc.GetTurnMedia(t.Context(), connect.NewRequest(&clientv1.GetTurnMediaRequest{Turn: 1, Index: 0})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("failing GetTurnMedia code = %v, want internal", connect.CodeOf(err))
+	}
+
+	req := connect.NewRequest(&clientv1.SendMessageRequest{
+		Id:   "msg-1",
+		Text: "check video",
+		Attachments: []*clientv1.MessageAttachment{{
+			Name:     "clip.mp4",
+			MimeType: "video/mp4",
+			Data:     []byte("mp4data"),
+		}},
+	})
+	req.Header().Set("Authorization", "node laptop:abc")
+	if _, err := mc.SendMessage(t.Context(), req); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if msgr.auth != "node laptop:abc" || msgr.got.ID != "msg-1" || msgr.got.Text != "check video" || len(msgr.got.Attachments) != 1 || string(msgr.got.Attachments[0].Data) != "mp4data" {
+		t.Fatalf("messenger got auth=%q msg=%+v", msgr.auth, msgr.got)
+	}
+
+	msgr.err = connectors.ActionRefusalError{Text: "too big"}
+	if _, err := mc.SendMessage(t.Context(), connect.NewRequest(&clientv1.SendMessageRequest{Text: "x"})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("refused SendMessage code = %v, want failed_precondition", connect.CodeOf(err))
+	}
+}

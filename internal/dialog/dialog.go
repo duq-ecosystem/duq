@@ -65,6 +65,16 @@ func (p Part) IsPDF() bool {
 	return p.Type == Blob && baseMime(p.MimeType) == "application/pdf"
 }
 
+// IsAudio reports whether the blob part holds an audio clip.
+func (p Part) IsAudio() bool {
+	return p.Type == Blob && strings.HasPrefix(baseMime(p.MimeType), "audio/")
+}
+
+// IsVideo reports whether the blob part holds a video clip.
+func (p Part) IsVideo() bool {
+	return p.Type == Blob && strings.HasPrefix(baseMime(p.MimeType), "video/")
+}
+
 // IsTextFile reports whether the blob part holds UTF-8 text suitable for inline display to the model.
 func (p Part) IsTextFile() bool {
 	if p.Type != Blob || len(p.Data) == 0 || len(p.Data) > maxInlineTextBytes {

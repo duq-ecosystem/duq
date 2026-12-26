@@ -5,6 +5,14 @@
   const subtitle = document.getElementById('subtitle');
   const bars = Array.from(document.querySelectorAll('#wave span'));
   const historyList = document.getElementById('historyList');
+  const drawer = document.getElementById('drawer');
+  const composeForm = document.getElementById('composeForm');
+  const chatInput = document.getElementById('chatInput');
+  const attachBtn = document.getElementById('attachBtn');
+  const fileInput = document.getElementById('fileInput');
+  const sendBtn = document.getElementById('sendBtn');
+  const composeFiles = document.getElementById('composeFiles');
+  const composeErr = document.getElementById('composeErr');
   const phaseNames = {
     idle: 'Ready',
     listening: 'Listening',
@@ -17,6 +25,8 @@
   let historyItems = [];
   let ws = null;
   let wsConnected = false;
+  let stagedFiles = [];
+  let sending = false;
 
   function shortTime(at) {
     if (!at) return '';
@@ -29,20 +39,37 @@
     if (!item) return false;
     if (item.outcome === 'joined') return false;
     if (item.kind === 'message' || item.kind === 'talk' || item.kind === 'command') {
-      return Boolean(item.input || item.answer || item.error);
+      return Boolean(item.input || item.answer || item.error || (Array.isArray(item.media) && item.media.length > 0));
     }
-    return item.outcome === 'answered' && Boolean(item.answer);
+    return item.outcome === 'answered' && Boolean(item.answer || (Array.isArray(item.media) && item.media.length > 0));
   }
 
-  function extractAttachments(raw) {
+  const MEDIA_TAG_KINDS = new Set(['file', 'audio', 'image', 'document', 'video']);
+
+  function parseLeadingMediaTag(text) {
+    if (!text.startsWith('[')) return null;
+    const end = text.indexOf(']');
+    if (end < 0) return null;
+    const inner = text.slice(1, end).trim();
+    if (inner.toLowerCase() === 'photo') {
+      return { kind: 'photo', name: 'photo.jpg', rest: text.slice(end + 1).trimStart() };
+    }
+    const colon = inner.indexOf(':');
+    if (colon <= 0) return null;
+    const kind = inner.slice(0, colon).trim().toLowerCase();
+    const name = inner.slice(colon + 1).trim();
+    if (!MEDIA_TAG_KINDS.has(kind) || !name) return null;
+    return { kind, name, rest: text.slice(end + 1).trimStart() };
+  }
+
+  function extractAttachments(raw, hasMedia) {
     let text = (raw || '').trim();
     const files = [];
-    const tagRe = /^\[(file|audio|image|document|video):\s*([^\]]+)\]\s*/i;
     while (true) {
-      const m = text.match(tagRe);
-      if (!m) break;
-      files.push({ kind: m[1].toLowerCase(), name: m[2].trim() });
-      text = text.slice(m[0].length);
+      const parsed = parseLeadingMediaTag(text);
+      if (!parsed) break;
+      if (!hasMedia) files.push({ kind: parsed.kind, name: parsed.name });
+      text = parsed.rest;
     }
     return { files, text };
   }
@@ -135,6 +162,46 @@
       bubble.appendChild(chips);
     }
 
+    if (opts.media && opts.media.length > 0) {
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-media-list';
+      opts.media.forEach((m) => {
+        const src = `media?turn=${encodeURIComponent(opts.turn)}&index=${encodeURIComponent(m.index)}`;
+        const mime = (m.mimeType || '').toLowerCase();
+        if (mime.startsWith('image/')) {
+          const img = document.createElement('img');
+          img.className = 'chat-media-img';
+          img.src = src;
+          img.alt = m.name || 'image';
+          img.loading = 'lazy';
+          img.addEventListener('click', () => window.open(src, '_blank', 'noopener'));
+          wrap.appendChild(img);
+        } else if (mime.startsWith('video/')) {
+          const vid = document.createElement('video');
+          vid.className = 'chat-media-video';
+          vid.src = src;
+          vid.controls = true;
+          vid.preload = 'metadata';
+          wrap.appendChild(vid);
+        } else if (mime.startsWith('audio/')) {
+          const aud = document.createElement('audio');
+          aud.className = 'chat-media-audio';
+          aud.src = src;
+          aud.controls = true;
+          aud.preload = 'metadata';
+          wrap.appendChild(aud);
+        } else {
+          const link = document.createElement('a');
+          link.className = 'file-chip';
+          link.href = src;
+          link.download = m.name || 'attachment';
+          link.textContent = m.name || 'attachment';
+          wrap.appendChild(link);
+        }
+      });
+      bubble.appendChild(wrap);
+    }
+
     if (opts.thinking) {
       const wrap = document.createElement('div');
       wrap.className = 'typing-row';
@@ -187,22 +254,31 @@
     chrono.forEach((item) => {
       const time = shortTime(item.at);
       const isVoice = item.modality === 'voice' || item.kind === 'talk';
+      const allMedia = Array.isArray(item.media) ? item.media : [];
+      const userMedia = allMedia.filter((m) => m.role !== 'assistant');
+      const duqMedia = allMedia.filter((m) => m.role === 'assistant');
       const rawInput = (item.kind === 'message' || item.kind === 'talk' || item.kind === 'command') ? (item.input || '') : '';
-      if (rawInput) {
-        const parsed = extractAttachments(rawInput);
+      if (rawInput || userMedia.length > 0) {
+        const parsed = extractAttachments(rawInput, userMedia.length > 0);
         const channel = item.channel || (isVoice ? 'Voice' : '');
         const meta = [channel, time].filter(Boolean).join(' · ');
-        historyList.appendChild(makeBubbleRow('user', parsed.text, meta, { files: parsed.files, isVoice }));
+        historyList.appendChild(makeBubbleRow('user', parsed.text, meta, {
+          turn: item.turn,
+          files: parsed.files,
+          media: userMedia,
+          isVoice,
+        }));
       }
-      if (item.answer) {
+      if (item.answer || duqMedia.length > 0) {
         const meta = ['Duq', time].filter(Boolean).join(' · ');
-        historyList.appendChild(makeBubbleRow('duq', item.answer, meta));
+        historyList.appendChild(makeBubbleRow('duq', item.answer || '', meta, { turn: item.turn, media: duqMedia }));
       } else if (item.error) {
         const meta = ['Duq', time].filter(Boolean).join(' · ');
         historyList.appendChild(makeBubbleRow('duq', item.error, meta, { isError: true }));
       }
     });
 
+    const lastItem = chrono[chrono.length - 1];
     if (hasLive) {
       if (curState.userText) {
         const liveMeta = [curState.nodeTitle || curState.nodeName || 'Voice', 'now'].filter(Boolean).join(' · ');
@@ -213,6 +289,8 @@
       } else if (curPhase === 'speaking' && curState.agentText) {
         historyList.appendChild(makeBubbleRow('duq', curState.agentText, 'Duq · speaking', { isLive: true }));
       }
+    } else if (lastItem && lastItem.outcome === 'open' && !lastItem.answer && !lastItem.error) {
+      historyList.appendChild(makeBubbleRow('duq', '', 'Duq', { thinking: true, isLive: true }));
     }
 
     historyList.scrollTop = historyList.scrollHeight;
@@ -229,6 +307,7 @@
 
   function renderState(s) {
     if (!s) return;
+    const wasExpanded = curExpanded;
     curState = s;
     curPhase = s.phase || 'idle';
     curExpanded = Boolean(s.expanded);
@@ -251,6 +330,9 @@
 
     if (curExpanded) {
       renderChat();
+      if (!wasExpanded) {
+        window.requestAnimationFrame(() => chatInput.focus());
+      }
     }
   }
 
@@ -366,6 +448,153 @@
   document.getElementById('muteBtn').addEventListener('click', () => {
     sendCommand({ action: 'toggle_mute' });
   });
+  function setComposeError(msg) {
+    composeErr.textContent = msg || '';
+    composeErr.hidden = !msg;
+  }
+
+  function updateSendState() {
+    const hasContent = Boolean(chatInput.value.trim() || stagedFiles.length > 0);
+    sendBtn.disabled = sending || !hasContent;
+  }
+
+  function resizeInput() {
+    chatInput.style.height = 'auto';
+    chatInput.style.height = Math.min(76, Math.max(27, chatInput.scrollHeight)) + 'px';
+  }
+
+  function renderStagedFiles() {
+    composeFiles.innerHTML = '';
+    composeFiles.hidden = stagedFiles.length === 0;
+    stagedFiles.forEach((file, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'compose-chip';
+      if (file.type && file.type.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.className = 'compose-thumb';
+        const url = URL.createObjectURL(file);
+        img.src = url;
+        img.onload = () => URL.revokeObjectURL(url);
+        chip.appendChild(img);
+      }
+      const name = document.createElement('span');
+      name.className = 'compose-name';
+      name.textContent = file.name || 'attachment';
+      chip.appendChild(name);
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'compose-rm';
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', 'Remove attachment');
+      rm.addEventListener('click', () => {
+        stagedFiles.splice(idx, 1);
+        renderStagedFiles();
+        updateSendState();
+      });
+      chip.appendChild(rm);
+      composeFiles.appendChild(chip);
+    });
+    updateSendState();
+  }
+
+  function addFiles(list) {
+    if (!list || list.length === 0) return;
+    setComposeError('');
+    for (const f of list) {
+      if (stagedFiles.length >= 10) break;
+      stagedFiles.push(f);
+    }
+    renderStagedFiles();
+  }
+
+  async function submitCompose(e) {
+    if (e) e.preventDefault();
+    const text = chatInput.value.trim();
+    if (sending || (!text && stagedFiles.length === 0)) return;
+    sending = true;
+    setComposeError('');
+    updateSendState();
+    const fd = new FormData();
+    fd.append('text', text);
+    stagedFiles.forEach((f) => fd.append('file', f, f.name || 'attachment'));
+    try {
+      const resp = await fetch('send', { method: 'POST', body: fd });
+      if (!resp.ok) {
+        let msg = `Send failed (${resp.status})`;
+        try {
+          const data = await resp.json();
+          if (data && data.error) msg = data.error;
+        } catch (_) {}
+        setComposeError(msg);
+        return;
+      }
+      chatInput.value = '';
+      resizeInput();
+      stagedFiles = [];
+      renderStagedFiles();
+      chatInput.focus();
+    } catch (_) {
+      setComposeError('Unable to reach Duq');
+    } finally {
+      sending = false;
+      updateSendState();
+    }
+  }
+
+  attachBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    addFiles(fileInput.files);
+    fileInput.value = '';
+  });
+  chatInput.addEventListener('input', () => {
+    setComposeError('');
+    resizeInput();
+    updateSendState();
+  });
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void submitCompose();
+    } else if (e.key === 'Escape') {
+      setComposeError('');
+      chatInput.blur();
+    }
+  });
+  composeForm.addEventListener('submit', (e) => {
+    void submitCompose(e);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (!curExpanded || !e.clipboardData) return;
+    const files = [];
+    for (const item of e.clipboardData.items || []) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+
+  drawer.addEventListener('dragover', (e) => {
+    if (!curExpanded) return;
+    e.preventDefault();
+    pill.dataset.drop = 'true';
+  });
+  drawer.addEventListener('dragleave', (e) => {
+    if (e.relatedTarget && drawer.contains(e.relatedTarget)) return;
+    pill.dataset.drop = 'false';
+  });
+  drawer.addEventListener('drop', (e) => {
+    pill.dataset.drop = 'false';
+    if (!curExpanded || !e.dataTransfer) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
+  });
+
   document.getElementById('hideBtn').addEventListener('click', () => {
     sendCommand({ action: 'hide' });
   });
