@@ -1758,8 +1758,14 @@ jobs:
             jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")
             artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
             next=""
+            pids=""
+            ready_parts=""
             for part in $remaining; do
-              if grep -qx "mutation-$part" <<< "$artifacts" && gh run download "$GITHUB_RUN_ID" --name "mutation-$part" --dir "$RUNNER_TEMP/shards" 2>/dev/null; then
+              if grep -qx "mutation-$part" <<< "$artifacts"; then
+                mkdir -p "$RUNNER_TEMP/dl-$part"
+                (gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "mutation-$part" --dir "$RUNNER_TEMP/dl-$part" 2> /dev/null && mv "$RUNNER_TEMP/dl-$part"/* "$RUNNER_TEMP/shards/") &
+                pids="$pids $!"
+                ready_parts="$ready_parts $part"
                 continue
               fi
               conclusion=$(jq -r --arg name "mutation ($part)" '.jobs[] | select(.name == $name and .status == "completed") | .conclusion // empty' <<< "$jobs" | head -n 1)
@@ -1769,8 +1775,15 @@ jobs:
               fi
               next="$next $part"
             done
+            set -- $ready_parts
+            for pid in $pids; do
+              if ! wait "$pid"; then
+                next="$next $1"
+              fi
+              shift
+            done
             remaining=${next# }
-            [ -n "$remaining" ] && sleep 1
+            [ -n "$remaining" ] && sleep 0.5
           done
           FAILED_SHARDS="$failed_shards" python3 - <<'PY'
           import glob, json, os, sys
