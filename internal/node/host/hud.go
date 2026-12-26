@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -145,11 +146,11 @@ func (s *HudServer) Start(ctx context.Context) (string, error) {
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	url := "http://" + lis.Addr().String() + s.PathPrefix()
+	hudURL := (&url.URL{Scheme: "http", Host: lis.Addr().String(), Path: s.PathPrefix()}).String()
 	s.mu.Lock()
 	s.lis = lis
 	s.srv = srv
-	s.url = url
+	s.url = hudURL
 	s.mu.Unlock()
 
 	go func() {
@@ -161,7 +162,7 @@ func (s *HudServer) Start(ctx context.Context) (string, error) {
 		}
 	}()
 	go s.waitShutdown(ctx, srv)
-	return url, nil
+	return hudURL, nil
 }
 
 // Close shuts down the loopback server and attached desktop driver.
