@@ -30,7 +30,7 @@ const (
 	maxRateSamples     = 64
 )
 
-// TransferJob is a read-only snapshot of an active or recent background file transfer.
+// TransferJob is a read-only snapshot of an active or recent background file or directory transfer.
 type TransferJob struct {
 	ID               string
 	SourceNode       string
@@ -38,6 +38,10 @@ type TransferJob struct {
 	DestNode         string
 	DestPath         string
 	Overwrite        bool
+	IsDir            bool
+	FilesDone        int
+	FilesTotal       int
+	CurrentFile      string
 	State            string
 	BytesTransferred int64
 	TotalBytes       int64
@@ -66,13 +70,21 @@ type trackedTransfer struct {
 	dstNode   string
 	dstPath   string
 	overwrite bool
+	recursive bool
 	cancel    context.CancelFunc
 
 	mu               sync.Mutex
+	isDir            bool
+	filesDone        int
+	filesTotal       int
+	currentFile      string
 	state            string
 	bytesTransferred int64
 	totalBytes       int64
 	via              string
+	usedLAN          bool
+	usedRelay        bool
+	lastVia          string
 	sha256           string
 	errMsg           string
 	rateBPS          float64
@@ -179,9 +191,7 @@ func (j *trackedTransfer) currentState() string {
 	return j.state
 }
 
-func (j *trackedTransfer) snapshot() TransferJob {
-	j.mu.Lock()
-	defer j.mu.Unlock()
+func (j *trackedTransfer) snapshotLocked(state string) TransferJob {
 	return TransferJob{
 		ID:               j.id,
 		SourceNode:       j.srcNode,
@@ -189,7 +199,11 @@ func (j *trackedTransfer) snapshot() TransferJob {
 		DestNode:         j.dstNode,
 		DestPath:         j.dstPath,
 		Overwrite:        j.overwrite,
-		State:            j.state,
+		IsDir:            j.isDir,
+		FilesDone:        j.filesDone,
+		FilesTotal:       j.filesTotal,
+		CurrentFile:      j.currentFile,
+		State:            state,
 		BytesTransferred: j.bytesTransferred,
 		TotalBytes:       j.totalBytes,
 		Via:              j.via,
@@ -202,11 +216,26 @@ func (j *trackedTransfer) snapshot() TransferJob {
 	}
 }
 
+func (j *trackedTransfer) snapshot() TransferJob {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.snapshotLocked(j.state)
+}
+
 // StartTransfer validates arguments, registers a background transfer derived from WorkCtx, and returns its snapshot immediately.
-func (m *Manager) StartTransfer(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite bool) (TransferJob, error) { //nolint:contextcheck // background transfer intentionally outlives the single model step.
+// Directories are detected automatically when Dependencies.Actions is configured.
+func (m *Manager) StartTransfer(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite bool) (TransferJob, error) {
+	return m.StartTransferWithOptions(ctx, srcRef, srcPath, dstRef, dstPath, overwrite, false)
+}
+
+// StartTransferWithOptions behaves like StartTransfer, requiring directory mode when recursive is true.
+func (m *Manager) StartTransferWithOptions(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite, recursive bool) (TransferJob, error) { //nolint:contextcheck // background transfer intentionally outlives the single model step.
 	srcName, dstName, err := m.validateTransfer(ctx, srcRef, srcPath, dstRef, dstPath)
 	if err != nil {
 		return TransferJob{}, err
+	}
+	if recursive && m.deps.Actions == nil {
+		return TransferJob{}, errors.New("directory transfer requires node device actions")
 	}
 	suffix, err := randomHex(4)
 	if err != nil {
@@ -220,7 +249,9 @@ func (m *Manager) StartTransfer(ctx context.Context, srcRef, srcPath, dstRef, ds
 		dstNode:   dstName.String(),
 		dstPath:   dstPath,
 		overwrite: overwrite,
+		recursive: recursive,
 		cancel:    cancel,
+		isDir:     recursive,
 		state:     TransferRunning,
 		startedAt: m.deps.Now().UTC(),
 	}
@@ -284,21 +315,7 @@ func (m *Manager) CancelTransfer(id string) (TransferJob, error) {
 	}
 	job.cancelRequested = true
 	cancel := job.cancel
-	snap := TransferJob{
-		ID:               job.id,
-		SourceNode:       job.srcNode,
-		SourcePath:       job.srcPath,
-		DestNode:         job.dstNode,
-		DestPath:         job.dstPath,
-		Overwrite:        job.overwrite,
-		State:            TransferCanceled,
-		BytesTransferred: job.bytesTransferred,
-		TotalBytes:       job.totalBytes,
-		Via:              job.via,
-		RateBytesPerSec:  job.rateBPS,
-		ETA:              job.eta,
-		StartedAt:        job.startedAt,
-	}
+	snap := job.snapshotLocked(TransferCanceled)
 	job.mu.Unlock()
 	cancel()
 	return snap, nil
@@ -306,6 +323,19 @@ func (m *Manager) CancelTransfer(id string) (TransferJob, error) {
 
 func (m *Manager) runTransfer(ctx context.Context, job *trackedTransfer, srcName, dstName nodes.Name) {
 	defer job.cancel()
+	if m.deps.Actions != nil {
+		if files, isDir, err := m.probeDirTransfer(ctx, job, srcName); err != nil {
+			m.finalizeDirFailure(job, nil, srcName, dstName, 0, 0, err)
+			return
+		} else if isDir {
+			m.runDirTransfer(ctx, job, srcName, dstName, files)
+			return
+		}
+	}
+	m.runFileTransfer(ctx, job, srcName, dstName)
+}
+
+func (m *Manager) runFileTransfer(ctx context.Context, job *trackedTransfer, srcName, dstName nodes.Name) {
 	handle := m.openProgress(ctx, srcName, dstName, job.srcPath)
 	pctx := nodes.WithTransferProgress(ctx, func(p nodes.TransferProgress) {
 		m.onTransferProgress(ctx, job, handle, p)
@@ -482,6 +512,12 @@ func formatTransferJob(job TransferJob) string {
 		fmt.Fprintf(&b, ": %d%% (%d/%d bytes", pct, job.BytesTransferred, job.TotalBytes)
 	} else {
 		fmt.Fprintf(&b, ": %d bytes", job.BytesTransferred)
+	}
+	if job.IsDir {
+		fmt.Fprintf(&b, ", %d/%d files", job.FilesDone, job.FilesTotal)
+		if job.CurrentFile != "" && job.State == TransferRunning {
+			fmt.Fprintf(&b, ", file=%s", job.CurrentFile)
+		}
 	}
 	if job.Via != "" {
 		fmt.Fprintf(&b, ", via=%s", job.Via)

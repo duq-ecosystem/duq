@@ -32,10 +32,11 @@ type nodeNameArgs struct {
 
 type transferArgs struct {
 	SourceNode string `json:"source_node" jsonschema:"Source node slug or UUID"`
-	SourcePath string `json:"source_path" jsonschema:"Absolute file path on the source node"`
+	SourcePath string `json:"source_path" jsonschema:"Absolute file or directory path on the source node"`
 	DestNode   string `json:"dest_node" jsonschema:"Destination node slug or UUID"`
-	DestPath   string `json:"dest_path" jsonschema:"Absolute file path on the destination node"`
-	Overwrite  bool   `json:"overwrite,omitempty" jsonschema:"Allow replacing an existing file at dest_path"`
+	DestPath   string `json:"dest_path" jsonschema:"Absolute destination file or directory path on the destination node"`
+	Overwrite  bool   `json:"overwrite,omitempty" jsonschema:"Allow replacing existing files at dest_path"`
+	Recursive  bool   `json:"recursive,omitempty" jsonschema:"Transfer source_path recursively as a directory (directories are also detected automatically)"`
 }
 
 type transferStatusArgs struct {
@@ -206,14 +207,14 @@ func (m *Manager) removeTool(schema json.RawMessage) tools.Tool {
 func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "node_transfer",
-		Description: "Start a background streaming file transfer of any size between two paired nodes with end-to-end SHA-256 verification and atomic write. Returns transfer_id immediately and notifies you on completion.",
+		Description: "Start a background streaming file or directory transfer of any size between two paired nodes with end-to-end SHA-256 verification, atomic writes, and direct LAN/relay transport. Directories are detected automatically (or enforced with recursive=true). Returns transfer_id immediately and notifies you on completion.",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, wrong, err := decodeArgs[transferArgs](schema, raw)
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			job, err := m.StartTransfer(ctx, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, args.Overwrite)
+			job, err := m.StartTransferWithOptions(ctx, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, args.Overwrite, args.Recursive)
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
