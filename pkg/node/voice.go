@@ -67,29 +67,26 @@ type downFrame struct {
 }
 
 type voiceSession struct {
-	nodeName       string
-	voice          *Voice
-	ctrl           *VoiceController
-	hud            *hudState
-	now            func() time.Time
-	mu             sync.Mutex
-	epoch          uint64
-	seq            uint64
-	ackDownSeq     uint64
-	held           bool
-	streaming      bool
-	serverPhase    voicev1.HudPhase
-	activeUntil    time.Time
-	thinkingUntil  time.Time
-	callActive     bool
-	callID         uint64
-	callCancel     context.CancelFunc
-	preroll        [][]byte
-	queue          []downFrame
-	notifyPlay     chan struct{}
-	notifyCapture  chan struct{}
-	notifyDeadline chan struct{}
-	sendMu         sync.Mutex
+	nodeName      string
+	voice         *Voice
+	ctrl          *VoiceController
+	hud           *hudState
+	now           func() time.Time
+	mu            sync.Mutex
+	epoch         uint64
+	seq           uint64
+	ackDownSeq    uint64
+	held          bool
+	streaming     bool
+	activeUntil   time.Time
+	callActive    bool
+	callID        uint64
+	callCancel    context.CancelFunc
+	preroll       [][]byte
+	queue         []downFrame
+	notifyPlay    chan struct{}
+	notifyCapture chan struct{}
+	sendMu        sync.Mutex
 }
 
 func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudState) *voiceSession {
@@ -98,15 +95,14 @@ func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudS
 		now = time.Now
 	}
 	return &voiceSession{
-		nodeName:       nodeName,
-		voice:          v,
-		ctrl:           ctrl,
-		hud:            hud,
-		now:            now,
-		epoch:          1,
-		notifyPlay:     make(chan struct{}, 1),
-		notifyCapture:  make(chan struct{}, 1),
-		notifyDeadline: make(chan struct{}, 1),
+		nodeName:      nodeName,
+		voice:         v,
+		ctrl:          ctrl,
+		hud:           hud,
+		now:           now,
+		epoch:         1,
+		notifyPlay:    make(chan struct{}, 1),
+		notifyCapture: make(chan struct{}, 1),
 	}
 }
 
@@ -189,11 +185,9 @@ func (s *voiceSession) resetStreamState() {
 	s.ackDownSeq = 0
 	s.held = false
 	s.streaming = false
-	s.serverPhase = voicev1.HudPhase_HUD_PHASE_UNSPECIFIED
 	s.queue = nil
 	s.preroll = nil
 	s.activeUntil = time.Time{}
-	s.thinkingUntil = time.Time{}
 	s.callActive = false
 	s.callID = 0
 	if s.callCancel != nil {
@@ -264,23 +258,16 @@ func (s *voiceSession) applyDownLocked(down *voicev1.AudioDown) (bool, *bool) {
 	return flushed, notifyActive
 }
 
-func (s *voiceSession) isWaitingServerLocked() bool {
-	return s.serverPhase == voicev1.HudPhase_HUD_PHASE_THINKING ||
-		s.serverPhase == voicev1.HudPhase_HUD_PHASE_SPEAKING
-}
-
 func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
-	if hud.GetPhase() == voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
+	if !s.streaming {
 		return
 	}
-	s.serverPhase = hud.GetPhase()
-	if s.isWaitingServerLocked() {
-		s.thinkingUntil = s.now().Add(voiceThinkingWindow)
-	} else {
-		s.thinkingUntil = time.Time{}
-	}
-	if s.callActive || s.streaming {
-		s.extendActiveWindowLocked()
+	switch hud.GetPhase() {
+	case voicev1.HudPhase_HUD_PHASE_THINKING, voicev1.HudPhase_HUD_PHASE_SPEAKING:
+		s.setWindowLocked(voiceThinkingWindow)
+	case voicev1.HudPhase_HUD_PHASE_LISTENING, voicev1.HudPhase_HUD_PHASE_IDLE:
+		s.setWindowLocked(voiceIdleWindow)
+	case voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
 	}
 }
 
@@ -309,11 +296,15 @@ func (s *voiceSession) clearQueueLocked(down *voicev1.AudioDown) {
 	s.ackDownSeq = max(s.ackDownSeq, down.GetSeq())
 	s.queue = nil
 	s.held = false
-	s.thinkingUntil = time.Time{}
 	s.epoch = max(s.epoch, down.GetEpoch())
-	if s.callActive || s.streaming {
-		s.extendActiveWindowLocked()
+	if s.streaming {
+		s.setWindowLocked(voiceIdleWindow)
 	}
+}
+
+func (s *voiceSession) setWindowLocked(d time.Duration) {
+	s.streaming = true
+	s.activeUntil = s.now().Add(d)
 }
 
 func (s *voiceSession) extendActiveWindowLocked() {
@@ -321,22 +312,7 @@ func (s *voiceSession) extendActiveWindowLocked() {
 	until := s.now().Add(voiceIdleWindow)
 	if until.After(s.activeUntil) {
 		s.activeUntil = until
-		select {
-		case s.notifyDeadline <- struct{}{}:
-		default:
-		}
 	}
-}
-
-func (s *voiceSession) isConversationActiveLocked() bool {
-	if s.voice.Wake == nil && !s.callActive {
-		return false
-	}
-	now := s.now()
-	if now.Before(s.activeUntil) || len(s.queue) > 0 {
-		return true
-	}
-	return s.isWaitingServerLocked() && now.Before(s.thinkingUntil)
 }
 
 func (s *voiceSession) activateLocked() *bool {
@@ -356,9 +332,7 @@ func (s *voiceSession) activateLocked() *bool {
 
 func (s *voiceSession) deactivateLocked() *bool {
 	s.activeUntil = time.Time{}
-	s.thinkingUntil = time.Time{}
 	s.streaming = false
-	s.serverPhase = voicev1.HudPhase_HUD_PHASE_IDLE
 	s.preroll = nil
 	if s.voice.Wake != nil {
 		s.voice.Wake.Reset()
@@ -447,7 +421,7 @@ func (s *voiceSession) playLoop(ctx context.Context, stream grpc.BidiStreamingCl
 			return err
 		}
 		s.mu.Lock()
-		if s.callActive || s.streaming {
+		if s.streaming {
 			s.extendActiveWindowLocked()
 		}
 		ep, ack := s.epoch, s.ackDownSeq
@@ -507,10 +481,6 @@ func (s *voiceSession) runCallCapture(ctx context.Context, stream grpc.BidiStrea
 		return err
 	}
 
-	if s.voice.Now == nil {
-		go s.watchCallExpiry(callCtx, callCancel, myCallID)
-	}
-
 	readErr := s.readCallFrames(callCtx, myCallID, stream, capReader)
 	callCancel()
 	closeErr := errors.Join(capReader.Close(), s.voice.Player.Close())
@@ -526,43 +496,6 @@ func (s *voiceSession) runCallCapture(ctx context.Context, stream grpc.BidiStrea
 
 func (s *voiceSession) newCallContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithCancel(ctx)
-}
-
-func (s *voiceSession) callExpiryDeadline(id uint64) time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.callActive || s.callID != id {
-		return time.Time{}
-	}
-	deadline := s.activeUntil
-	if s.thinkingUntil.After(deadline) {
-		deadline = s.thinkingUntil
-	}
-	return deadline
-}
-
-func (s *voiceSession) watchCallExpiry(callCtx context.Context, callCancel context.CancelFunc, id uint64) {
-	for {
-		deadline := s.callExpiryDeadline(id)
-		if deadline.IsZero() {
-			callCancel()
-			return
-		}
-		waitCtx, waitCancel := context.WithDeadline(callCtx, deadline)
-		select {
-		case <-callCtx.Done():
-			waitCancel()
-			return
-		case <-s.notifyDeadline:
-			waitCancel()
-		case <-waitCtx.Done():
-			waitCancel()
-			if s.callExpired(id) {
-				callCancel()
-				return
-			}
-		}
-	}
 }
 
 func (s *voiceSession) readCallFrames(
@@ -600,7 +533,7 @@ func (s *voiceSession) readCallFrames(
 func (s *voiceSession) callExpired(id uint64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.callActive || s.callID != id || !s.isConversationActiveLocked()
+	return !s.callActive || s.callID != id || (!s.now().Before(s.activeUntil) && len(s.queue) == 0)
 }
 
 func (s *voiceSession) captureLoop(stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown], r io.Reader) error {
@@ -660,7 +593,7 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 		return nil, 0
 	}
 	s.mu.Lock()
-	active := s.isConversationActiveLocked()
+	active := s.now().Before(s.activeUntil) || len(s.queue) > 0
 	now := s.now()
 	if active {
 		s.mu.Unlock()
