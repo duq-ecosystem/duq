@@ -29,31 +29,42 @@ func New(pool *pgxpool.Pool) *Store {
 }
 
 // Upsert inserts or updates a node's capabilities, version, and last_seen_at.
-// It sets title from EXCLUDED.title only when nodes.title is currently empty, preserving owner renames.
+// It sets title from EXCLUDED.title only when nodes.title is currently empty, preserving owner renames,
+// and never overwrites an existing nodes.id or non-empty nodes.description.
 func (s *Store) Upsert(ctx context.Context, r nodes.Record) error {
 	var seen *time.Time
 	if !r.LastSeenAt.IsZero() {
 		t := r.LastSeenAt.UTC()
 		seen = &t
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (name, title, audio_in, audio_out, wake_word, version, last_seen_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (id, name, title, description, audio_in, audio_out, wake_word, version, last_seen_at)
+		VALUES (COALESCE(NULLIF($1, '')::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (name) DO UPDATE SET
 			title = CASE WHEN nodes.title = '' THEN EXCLUDED.title ELSE nodes.title END,
+			description = CASE WHEN nodes.description = '' THEN EXCLUDED.description ELSE nodes.description END,
 			audio_in = EXCLUDED.audio_in,
 			audio_out = EXCLUDED.audio_out,
 			wake_word = EXCLUDED.wake_word,
 			version = EXCLUDED.version,
 			last_seen_at = COALESCE(EXCLUDED.last_seen_at, nodes.last_seen_at)`,
-		r.Name.String(), strings.TrimSpace(r.Title), r.AudioIn, r.AudioOut, r.WakeWord, r.Version, seen)
+		strings.TrimSpace(r.ID), r.Name.String(), strings.TrimSpace(r.Title), strings.TrimSpace(r.Description),
+		r.AudioIn, r.AudioOut, r.WakeWord, r.Version, seen)
 	return err
 }
 
-// SetTitle sets or updates the user-defined display title for a paired node.
-func (s *Store) SetTitle(ctx context.Context, name nodes.Name, title string) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (name, title) VALUES ($1, $2)
-		ON CONFLICT (name) DO UPDATE SET title = EXCLUDED.title`,
-		name.String(), strings.TrimSpace(title))
+// SetMeta sets or updates the UUID (on insert), display title, and optional description for a paired node.
+func (s *Store) SetMeta(ctx context.Context, name nodes.Name, id, title string, description *string) error {
+	var desc string
+	setDesc := description != nil
+	if description != nil {
+		desc = strings.TrimSpace(*description)
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO nodes (id, name, title, description)
+		VALUES (COALESCE(NULLIF($1, '')::uuid, gen_random_uuid()), $2, $3, $4)
+		ON CONFLICT (name) DO UPDATE SET
+			title = EXCLUDED.title,
+			description = CASE WHEN $5 THEN EXCLUDED.description ELSE nodes.description END`,
+		strings.TrimSpace(id), name.String(), strings.TrimSpace(title), desc, setDesc)
 	return err
 }
 
@@ -65,16 +76,16 @@ func (s *Store) Touch(ctx context.Context, name nodes.Name, at time.Time) error 
 
 // List returns all paired nodes ordered by name.
 func (s *Store) List(ctx context.Context) ([]nodes.Record, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, title, audio_in, audio_out, wake_word, version, paired_at, last_seen_at FROM nodes ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `SELECT id::text, name, title, description, audio_in, audio_out, wake_word, version, paired_at, last_seen_at FROM nodes ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
 	var out []nodes.Record
-	var rawName, title, version string
+	var rawID, rawName, title, description, version string
 	var audioIn, audioOut, wakeWord bool
 	var pairedAt time.Time
 	var lastSeen *time.Time
-	_, err = pgx.ForEachRow(rows, []any{&rawName, &title, &audioIn, &audioOut, &wakeWord, &version, &pairedAt, &lastSeen}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&rawID, &rawName, &title, &description, &audioIn, &audioOut, &wakeWord, &version, &pairedAt, &lastSeen}, func() error {
 		name, err := nodes.ParseName(rawName)
 		if err != nil {
 			return err
@@ -84,14 +95,16 @@ func (s *Store) List(ctx context.Context) ([]nodes.Record, error) {
 			seen = *lastSeen
 		}
 		out = append(out, nodes.Record{
-			Name:       name,
-			Title:      title,
-			AudioIn:    audioIn,
-			AudioOut:   audioOut,
-			WakeWord:   wakeWord,
-			Version:    version,
-			PairedAt:   pairedAt,
-			LastSeenAt: seen,
+			ID:          rawID,
+			Name:        name,
+			Title:       title,
+			Description: description,
+			AudioIn:     audioIn,
+			AudioOut:    audioOut,
+			WakeWord:    wakeWord,
+			Version:     version,
+			PairedAt:    pairedAt,
+			LastSeenAt:  seen,
 		})
 		return nil
 	})
@@ -117,8 +130,8 @@ func (s *Store) PutInvite(ctx context.Context, inv nodes.Invite) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM node_invites WHERE expires_at <= now() OR name = $1`, inv.Name.String()); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO node_invites (token_hash, name, title, expires_at) VALUES ($1, $2, $3, $4)`,
-		inv.TokenHash, inv.Name.String(), strings.TrimSpace(inv.Title), inv.ExpiresAt.UTC()); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO node_invites (token_hash, id, name, title, description, expires_at) VALUES ($1, COALESCE(NULLIF($2, '')::uuid, gen_random_uuid()), $3, $4, $5, $6)`,
+		inv.TokenHash, strings.TrimSpace(inv.ID), inv.Name.String(), strings.TrimSpace(inv.Title), strings.TrimSpace(inv.Description), inv.ExpiresAt.UTC()); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -126,12 +139,12 @@ func (s *Store) PutInvite(ctx context.Context, inv nodes.Invite) error {
 
 // GetInvite reads an unexpired invite by its token hash without consuming it.
 func (s *Store) GetInvite(ctx context.Context, tokenHash string, now time.Time) (nodes.Invite, bool, error) {
-	var rawName, title string
+	var rawID, rawName, title, description string
 	var exp time.Time
 	err := s.pool.QueryRow(ctx,
-		`SELECT name, title, expires_at FROM node_invites WHERE token_hash = $1 AND expires_at > $2`,
+		`SELECT id::text, name, title, description, expires_at FROM node_invites WHERE token_hash = $1 AND expires_at > $2`,
 		tokenHash, now.UTC(),
-	).Scan(&rawName, &title, &exp)
+	).Scan(&rawID, &rawName, &title, &description, &exp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nodes.Invite{}, false, nil
 	}
@@ -142,17 +155,17 @@ func (s *Store) GetInvite(ctx context.Context, tokenHash string, now time.Time) 
 	if err != nil {
 		return nodes.Invite{}, false, err
 	}
-	return nodes.Invite{TokenHash: tokenHash, Name: name, Title: title, ExpiresAt: exp}, true, nil
+	return nodes.Invite{TokenHash: tokenHash, ID: rawID, Name: name, Title: title, Description: description, ExpiresAt: exp}, true, nil
 }
 
 // ClaimInvite atomically deletes and returns an unexpired invite by its token hash.
 func (s *Store) ClaimInvite(ctx context.Context, tokenHash string, now time.Time) (nodes.Invite, bool, error) {
-	var rawName, title string
+	var rawID, rawName, title, description string
 	var exp time.Time
 	err := s.pool.QueryRow(ctx,
-		`DELETE FROM node_invites WHERE token_hash = $1 AND expires_at > $2 RETURNING name, title, expires_at`,
+		`DELETE FROM node_invites WHERE token_hash = $1 AND expires_at > $2 RETURNING id::text, name, title, description, expires_at`,
 		tokenHash, now.UTC(),
-	).Scan(&rawName, &title, &exp)
+	).Scan(&rawID, &rawName, &title, &description, &exp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nodes.Invite{}, false, nil
 	}
@@ -163,5 +176,5 @@ func (s *Store) ClaimInvite(ctx context.Context, tokenHash string, now time.Time
 	if err != nil {
 		return nodes.Invite{}, false, err
 	}
-	return nodes.Invite{TokenHash: tokenHash, Name: name, Title: title, ExpiresAt: exp}, true, nil
+	return nodes.Invite{TokenHash: tokenHash, ID: rawID, Name: name, Title: title, Description: description, ExpiresAt: exp}, true, nil
 }

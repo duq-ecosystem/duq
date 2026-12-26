@@ -106,6 +106,28 @@ class BareVoiceSession:
         self._resume_event.set()
         self._ack_event.set()
 
+    def _emit_hud(
+        self,
+        phase: voice_pb2.HudPhase,
+        *,
+        user_text: str = "",
+        assistant_text: str = "",
+        status_text: str = "",
+    ) -> None:
+        if self._emit_fn is not None:
+            self._emit_fn(
+                voice_pb2.AudioDown(
+                    node=self.node,
+                    epoch=self.epoch,
+                    hud=voice_pb2.HudState(
+                        phase=phase,
+                        user_text=user_text,
+                        assistant_text=assistant_text,
+                        status_text=status_text,
+                    ),
+                )
+            )
+
     def reset_utterance(self) -> None:
         """Clear any in-progress user utterance buffer when mic closes."""
         self._utt_active = False
@@ -174,6 +196,17 @@ class BareVoiceSession:
                 if not c_frames:
                     continue
 
+                emit(
+                    voice_pb2.AudioDown(
+                        node=self.node,
+                        epoch=play_epoch,
+                        hud=voice_pb2.HudState(
+                            phase=voice_pb2.HUD_PHASE_SPEAKING,
+                            assistant_text=clause,
+                        ),
+                    )
+                )
+
                 start_seq = seq_cursor + 1
                 end_seq = seq_cursor + len(c_frames)
                 self._clause_spans.append(
@@ -230,7 +263,19 @@ class BareVoiceSession:
                 self._playing = False
                 self._held = False
 
-        return self.played_text_for_ack()
+        played = self.played_text_for_ack()
+        if not self.last_interrupted and self.epoch == play_epoch:
+            emit(
+                voice_pb2.AudioDown(
+                    node=self.node,
+                    epoch=play_epoch,
+                    hud=voice_pb2.HudState(
+                        phase=voice_pb2.HUD_PHASE_IDLE,
+                        assistant_text=played or text,
+                    ),
+                )
+            )
+        return played
 
     async def on_audio_up(self, msg: voice_pb2.AudioUp) -> None:
         """Process incoming AudioUp frame, ack pacing, and two-phase barge-in."""
@@ -250,6 +295,7 @@ class BareVoiceSession:
                 if not self._utt_active:
                     self._utt_active = True
                     self._utt_pcm.clear()
+                    self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
                 self._utt_pcm.extend(pcm)
                 self._utt_silence_ms = 0.0
             elif self._utt_active:
@@ -268,10 +314,14 @@ class BareVoiceSession:
                     user_text = (
                         await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)
                     ).strip()
-                    if user_text and self._on_user_utterance is not None:
-                        if self._reply_task is not None and not self._reply_task.done():
-                            self._reply_task.cancel()
-                        self._reply_task = asyncio.create_task(self._run_turn(user_text))
+                    if user_text:
+                        self._emit_hud(voice_pb2.HUD_PHASE_THINKING, user_text=user_text)
+                        if self._on_user_utterance is not None:
+                            if self._reply_task is not None and not self._reply_task.done():
+                                self._reply_task.cancel()
+                            self._reply_task = asyncio.create_task(self._run_turn(user_text))
+                    else:
+                        self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
             return
 
         if is_speech:
@@ -357,6 +407,7 @@ class BareVoiceSession:
                     node=self.node,
                     epoch=self.epoch,
                     control=voice_pb2.CONTROL_CLEAR,
+                    hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_LISTENING),
                 )
             )
         if self._on_barge_in_cancel is not None:

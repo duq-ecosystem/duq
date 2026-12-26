@@ -17,7 +17,9 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, open: outside{dial: dialCore, executable: os.Executable}}, os.Args[1:])
+	open := defaultOutside()
+	open.executable = os.Executable
+	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, open: open}, os.Args[1:])
 	stop()
 	os.Exit(code)
 }

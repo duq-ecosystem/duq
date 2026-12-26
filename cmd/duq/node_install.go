@@ -65,31 +65,35 @@ type nodeActionsAdapter struct {
 	mgr *nodesmanager.Manager
 }
 
-func (a nodeActionsAdapter) Invite(ctx context.Context, name, title string) (client.NodeInvite, error) {
-	offer, err := a.mgr.Invite(ctx, name, title)
+func (a nodeActionsAdapter) Invite(ctx context.Context, name, title, description string) (client.NodeInvite, error) {
+	offer, err := a.mgr.Invite(ctx, name, title, description)
 	if err != nil {
 		return client.NodeInvite{}, err
 	}
 	return client.NodeInvite{
+		ID:             offer.ID,
 		Name:           offer.Name,
 		Title:          offer.Title,
+		Description:    offer.Description,
 		InstallCommand: offer.InstallCommand,
 		ExpiresAt:      offer.ExpiresAt.UTC().Format(time.RFC3339),
 	}, nil
 }
 
-func (a nodeActionsAdapter) Rename(ctx context.Context, name, title string) (client.NodeStatus, error) {
-	st, err := a.mgr.Rename(ctx, name, title)
+func (a nodeActionsAdapter) Rename(ctx context.Context, name, title string, description *string) (client.NodeStatus, error) {
+	st, err := a.mgr.Rename(ctx, name, title, description)
 	if err != nil {
 		return client.NodeStatus{}, err
 	}
 	return client.NodeStatus{
-		Name:       st.Name,
-		Title:      st.Title,
-		Connected:  st.Connected,
-		Voice:      st.Voice,
-		Version:    st.Version,
-		Upgradable: st.Upgradable,
+		ID:          st.ID,
+		Name:        st.Name,
+		Title:       st.Title,
+		Description: st.Description,
+		Connected:   st.Connected,
+		Voice:       st.Voice,
+		Version:     st.Version,
+		Upgradable:  st.Upgradable,
 	}, nil
 }
 

@@ -75,6 +75,8 @@ PWEOF
 	NODE_KEY=$(printf '%%s\n' "$CLAIM" | sed -n '3p')
 	TLS_PIN=$(printf '%%s\n' "$CLAIM" | sed -n '4p')
 	NODE_TITLE=$(printf '%%s\n' "$CLAIM" | sed -n '5p')
+	CLIENT_ORIGIN=$(printf '%%s\n' "$CLAIM" | sed -n '6p')
+	NODE_ID=$(printf '%%s\n' "$CLAIM" | sed -n '7p')
 
 	ENV_FILE="${CFG_DIR}/${NODE_NAME}.env"
 	TMP_ENV="${ENV_FILE}.tmp.$$"
@@ -86,6 +88,12 @@ PWEOF
 		printf 'DUQ_NODE_TLS_PIN=%%s\n' "$TLS_PIN"
 		if [ -n "$NODE_TITLE" ]; then
 			printf 'DUQ_NODE_TITLE=%%s\n' "$NODE_TITLE"
+		fi
+		if [ -n "$CLIENT_ORIGIN" ]; then
+			printf 'DUQ_CLIENT_ORIGIN=%%s\n' "$CLIENT_ORIGIN"
+		fi
+		if [ -n "$NODE_ID" ]; then
+			printf 'DUQ_NODE_ID=%%s\n' "$NODE_ID"
 		fi
 		if [ "$VOICE_READY" = "1" ]; then
 			printf 'DUQ_NODE_WAKE_DIR=%%s/wake\n' "$DATA_DIR"

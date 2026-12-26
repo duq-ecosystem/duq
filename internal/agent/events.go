@@ -312,7 +312,8 @@ type state struct {
 	// untold is the seq of the latest turn with a failure after which no model call was started; zero for none.
 	untold int64
 	// again is whether that turn was itself started by a failure.
-	again bool
+	again     bool
+	nodeLabel func(string) string
 }
 
 // next returns the first open turn; nil for none.
@@ -445,7 +446,7 @@ func (s *state) start(t *turn, _ noData) error {
 	t.talkGenAtStart = s.talkGen
 	switch t.input.Kind {
 	case kindMessage, kindVersion, kindNotice, kindSignal, kindTalk:
-		t.messages = []dialog.Message{t.messageSeen()}
+		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel)}
 		s.untold, s.again = 0, false
 	case kindApproval:
 		if t.decided != nil {
@@ -464,7 +465,7 @@ func (s *state) joined(t *turn, d joinedData) error {
 	if target == nil {
 		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
 	}
-	target.messages = append(target.messages, t.messageSeen())
+	target.messages = append(target.messages, t.messageSeen(s.nodeLabel))
 	return s.answered(t, noData{})
 }
 

@@ -159,6 +159,10 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 		UserText: "check calendar",
 	}
 
+	statusCmd := <-stream.cmds
+	if statusCmd.GetTurnId() != "t1" || statusCmd.GetNode() != "kitchen" || statusCmd.GetStatusText() == "" || statusCmd.GetText() != "" {
+		t.Fatalf("status BrainCommand = %+v, want StatusText set and empty Text", statusCmd)
+	}
 	cmd := <-stream.cmds
 	if cmd.GetTurnId() != "t1" || cmd.GetNode() != "kitchen" || cmd.GetText() != "Checking now." {
 		t.Fatalf("BrainCommand = %+v", cmd)

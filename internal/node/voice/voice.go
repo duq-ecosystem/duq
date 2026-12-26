@@ -1,3 +1,5 @@
+//go:build linux && cgo
+
 // Package voice provides native PipeWire echo-cancel audio, CGO libopus framing, and ONNX openWakeWord detection for duq-node.
 package voice
 

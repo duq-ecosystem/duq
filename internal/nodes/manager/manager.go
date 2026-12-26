@@ -86,12 +86,14 @@ func (m *Manager) List(ctx context.Context) ([]nodes.Status, error) {
 func (m *Manager) statusFromRecord(r nodes.Record, conn bool) nodes.Status {
 	name := r.Name.String()
 	return nodes.Status{
-		Name:       name,
-		Title:      r.Title,
-		Connected:  conn,
-		Voice:      r.AudioIn || r.AudioOut,
-		Version:    r.Version,
-		Upgradable: conn && r.Version != "" && m.deps.Revision != "" && r.Version != m.deps.Revision,
+		ID:          r.ID,
+		Name:        name,
+		Title:       r.Title,
+		Description: r.Description,
+		Connected:   conn,
+		Voice:       r.AudioIn || r.AudioOut,
+		Version:     r.Version,
+		Upgradable:  conn && r.Version != "" && m.deps.Revision != "" && r.Version != m.deps.Revision,
 	}
 }
 
@@ -112,12 +114,13 @@ func compareStatus(a, b nodes.Status) int {
 }
 
 // Invite creates a 15-minute single-use installation invite for a remote node.
-func (m *Manager) Invite(ctx context.Context, rawName, rawTitle string) (nodes.InviteOffer, error) {
+func (m *Manager) Invite(ctx context.Context, rawName, rawTitle, rawDescription string) (nodes.InviteOffer, error) {
 	if m.deps.Invites == nil {
 		return nodes.InviteOffer{}, errors.New("node invites store is not configured")
 	}
 	title := strings.TrimSpace(rawTitle)
-	name, err := m.resolveInviteName(ctx, strings.TrimSpace(rawName), title)
+	desc := strings.TrimSpace(rawDescription)
+	id, name, err := m.resolveInviteTarget(ctx, strings.TrimSpace(rawName), title)
 	if err != nil {
 		return nodes.InviteOffer{}, err
 	}
@@ -127,37 +130,101 @@ func (m *Manager) Invite(ctx context.Context, rawName, rawTitle string) (nodes.I
 	}
 	exp := m.deps.Now().UTC().Add(inviteTTL)
 	if err := m.deps.Invites.PutInvite(ctx, nodes.Invite{
-		TokenHash: HashToken(token),
-		Name:      name,
-		Title:     title,
-		ExpiresAt: exp,
+		TokenHash:   HashToken(token),
+		ID:          id,
+		Name:        name,
+		Title:       title,
+		Description: desc,
+		ExpiresAt:   exp,
 	}); err != nil {
 		return nodes.InviteOffer{}, err
 	}
 	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
 	return nodes.InviteOffer{
+		ID:             id,
 		Name:           name.String(),
 		Title:          title,
+		Description:    desc,
 		InstallCommand: fmt.Sprintf("curl -fsSL %s/node-install/%s | sh", origin, token),
 		ExpiresAt:      exp,
 	}, nil
 }
 
-func (m *Manager) resolveInviteName(ctx context.Context, rawName, title string) (nodes.Name, error) {
-	if rawName != "" {
-		return nodes.ParseName(rawName)
+func (m *Manager) resolveInviteTarget(ctx context.Context, rawRef, title string) (string, nodes.Name, error) {
+	if rawRef != "" {
+		return m.resolveExplicitInviteTarget(ctx, rawRef)
 	}
 	used := make(map[string]bool)
 	if m.deps.Store != nil {
 		records, err := m.deps.Store.List(ctx)
 		if err != nil {
-			return nodes.Name{}, err
+			return "", nodes.Name{}, err
 		}
 		for _, r := range records {
 			used[r.Name.String()] = true
 		}
 	}
-	return deriveUniqueSlug(title, used)
+	name, err := deriveUniqueSlug(title, used)
+	if err != nil {
+		return "", nodes.Name{}, err
+	}
+	id, err := nodes.NewID()
+	if err != nil {
+		return "", nodes.Name{}, err
+	}
+	return id, name, nil
+}
+
+func (m *Manager) resolveExplicitInviteTarget(ctx context.Context, rawRef string) (string, nodes.Name, error) {
+	existing, ok, err := m.findRecord(ctx, rawRef)
+	if err != nil {
+		return "", nodes.Name{}, err
+	}
+	if ok {
+		id := existing.ID
+		if id == "" {
+			id, err = nodes.NewID()
+			if err != nil {
+				return "", nodes.Name{}, err
+			}
+		}
+		return id, existing.Name, nil
+	}
+	name, err := nodes.ParseName(rawRef)
+	if err != nil {
+		return "", nodes.Name{}, err
+	}
+	id, err := nodes.NewID()
+	if err != nil {
+		return "", nodes.Name{}, err
+	}
+	return id, name, nil
+}
+
+func (m *Manager) findRecord(ctx context.Context, ref string) (nodes.Record, bool, error) {
+	if m.deps.Store == nil {
+		return nodes.Record{}, false, nil
+	}
+	records, err := m.deps.Store.List(ctx)
+	if err != nil {
+		return nodes.Record{}, false, err
+	}
+	for _, r := range records {
+		if r.ID == ref || r.Name.String() == ref {
+			return r, true, nil
+		}
+	}
+	return nodes.Record{}, false, nil
+}
+
+func (m *Manager) resolveName(ctx context.Context, rawRef string) (nodes.Name, error) {
+	ref := strings.TrimSpace(rawRef)
+	if rec, ok, err := m.findRecord(ctx, ref); err != nil {
+		return nodes.Name{}, err
+	} else if ok {
+		return rec.Name, nil
+	}
+	return nodes.ParseName(ref)
 }
 
 // ValidInvite reports whether rawToken names an unexpired invite without consuming it.
@@ -189,7 +256,8 @@ func (m *Manager) Claim(ctx context.Context, rawToken string) (string, bool, err
 	if m.deps.Control != nil {
 		m.deps.Control.Disconnect(inv.Name)
 	}
-	payload := strings.Join([]string{inv.Name.String(), m.deps.CoreAddr, key.Text(), pin, sanitizeLine(inv.Title)}, "\n") + "\n"
+	origin := strings.TrimRight(m.deps.ClientOrigin, "/")
+	payload := strings.Join([]string{inv.Name.String(), m.deps.CoreAddr, key.Text(), pin, sanitizeLine(inv.Title), origin, inv.ID}, "\n") + "\n"
 	return payload, true, nil
 }
 
@@ -205,23 +273,28 @@ func (m *Manager) issueNodeKey(ctx context.Context, inv nodes.Invite) (nodes.Key
 	if err := m.deps.Keys.Put(ctx, secrets.Node(inv.Name.String()), key.Hash()); err != nil {
 		return nodes.Key{}, err
 	}
-	if inv.Title != "" && m.deps.Store != nil {
-		if err := m.deps.Store.SetTitle(ctx, inv.Name, inv.Title); err != nil {
+	if m.deps.Store != nil && (inv.ID != "" || inv.Title != "" || inv.Description != "") {
+		var desc *string
+		if inv.Description != "" {
+			d := inv.Description
+			desc = &d
+		}
+		if err := m.deps.Store.SetMeta(ctx, inv.Name, inv.ID, inv.Title, desc); err != nil {
 			return nodes.Key{}, err
 		}
 	}
 	return key, nil
 }
 
-// Rename updates the human-readable title for node rawName and returns its updated status.
-func (m *Manager) Rename(ctx context.Context, rawName, rawTitle string) (nodes.Status, error) {
-	name, err := nodes.ParseName(strings.TrimSpace(rawName))
+// Rename updates the human-readable title and optional description for node rawName (slug or UUID) and returns its updated status.
+func (m *Manager) Rename(ctx context.Context, rawName, rawTitle string, description *string) (nodes.Status, error) {
+	name, err := m.resolveName(ctx, rawName)
 	if err != nil {
 		return nodes.Status{}, err
 	}
 	title := strings.TrimSpace(rawTitle)
 	if m.deps.Store != nil {
-		if err := m.deps.Store.SetTitle(ctx, name, title); err != nil {
+		if err := m.deps.Store.SetMeta(ctx, name, "", title, description); err != nil {
 			return nodes.Status{}, err
 		}
 	}
@@ -234,12 +307,16 @@ func (m *Manager) Rename(ctx context.Context, rawName, rawTitle string) (nodes.S
 			return item, nil
 		}
 	}
-	return nodes.Status{Name: name.String(), Title: title}, nil
+	var desc string
+	if description != nil {
+		desc = strings.TrimSpace(*description)
+	}
+	return nodes.Status{Name: name.String(), Title: title, Description: desc}, nil
 }
 
-// Upgrade triggers a remote binary upgrade on connected node rawName and returns the target core revision.
+// Upgrade triggers a remote binary upgrade on connected node rawName (slug or UUID) and returns the target core revision.
 func (m *Manager) Upgrade(ctx context.Context, rawName, requestID string) (string, error) {
-	name, err := nodes.ParseName(strings.TrimSpace(rawName))
+	name, err := m.resolveName(ctx, rawName)
 	if err != nil {
 		return "", err
 	}
@@ -254,7 +331,7 @@ func (m *Manager) Upgrade(ctx context.Context, rawName, requestID string) (strin
 
 // Remove revokes the node's secret key, deletes its database record, and disconnects active tunnels/streams.
 func (m *Manager) Remove(ctx context.Context, rawName string) error {
-	name, err := nodes.ParseName(strings.TrimSpace(rawName))
+	name, err := m.resolveName(ctx, rawName)
 	if err != nil {
 		return err
 	}

@@ -76,6 +76,23 @@ message AudioUp {
   float wake_score = 6;    // >0 when openWakeWord triggered
 }
 
+// HudPhase describes the live visual state of the node's voice assistant HUD.
+enum HudPhase {
+  HUD_PHASE_UNSPECIFIED = 0;
+  HUD_PHASE_IDLE = 1;
+  HUD_PHASE_LISTENING = 2;
+  HUD_PHASE_THINKING = 3;
+  HUD_PHASE_SPEAKING = 4;
+}
+
+// HudState carries live phase and subtitle updates from duq-voice to a node's HUD.
+message HudState {
+  HudPhase phase = 1;
+  string user_text = 2;
+  string assistant_text = 3;
+  string status_text = 4;
+}
+
 // AudioDown is a downlink audio or control frame from duq-voice to a node.
 message AudioDown {
   string node = 1;
@@ -83,6 +100,7 @@ message AudioDown {
   uint64 seq = 3;
   bytes opus_frame = 4;
   Control control = 5;
+  HudState hud = 6;
 }
 
 // BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
@@ -101,4 +119,5 @@ message BrainCommand {
   string node = 2;
   string text = 3;
   bool stop_mic = 4;
+  string status_text = 5;
 }

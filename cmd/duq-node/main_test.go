@@ -1,13 +1,22 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
+
+	"github.com/duq-ecosystem/duq/internal/node"
+	"github.com/duq-ecosystem/duq/internal/node/host"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 )
 
 // nodeEnvironment is a valid configuration of the node named alpha.
@@ -140,5 +149,120 @@ func TestANodeWhoseProgramHasNoPathDoesNotStart(t *testing.T) {
 				t.Errorf("duq-node = %d, stderr %q; want 1 and %q", code, stderr, c.stderr)
 			}
 		})
+	}
+}
+
+func TestBuildHudWiresVoiceControllerAndPublishesSnapshots(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	name, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := nodes.ParseKey(strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vc := node.NewVoiceController()
+	offCfg := config{Name: name, Key: key, HUD: "off"}
+	srv, onHud := startNodeHud(ctx, offCfg, func(string) (string, bool) { return "", false }, outside{}, vc)
+	if srv != nil || onHud != nil {
+		t.Fatalf("startNodeHud(off) = (%v, %v), want (nil, nil)", srv, onHud != nil)
+	}
+
+	cfg := config{
+		ID:           "11111111-1111-4111-8111-111111111111",
+		Name:         name,
+		Title:        "Ноутбук",
+		Key:          key,
+		ClientOrigin: "https://duq.example",
+	}
+	open := outside{
+		startHud: func(_ context.Context, hc host.HudConfig) (*host.HudServer, string, error) {
+			s, err := host.NewHudServer(hc)
+			if err != nil {
+				return nil, "", err
+			}
+			return s, "http://127.0.0.1:45123" + s.PathPrefix(), nil
+		},
+	}
+	srv, onHud = startNodeHud(ctx, cfg, func(string) (string, bool) { return "", false }, open, vc)
+	if srv == nil || onHud == nil {
+		t.Fatalf("startNodeHud(on) = (%v, %v), want non-nil", srv, onHud != nil)
+	}
+	defer func() {
+		if err := srv.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	h := srv.Handler()
+	pttReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+tok+"/action", bytes.NewBufferString(`{"action":"push_to_talk"}`))
+	pttRec := httptest.NewRecorder()
+	h.ServeHTTP(pttRec, pttReq)
+	if pttRec.Code != http.StatusOK {
+		t.Fatalf("push_to_talk failed: code=%d", pttRec.Code)
+	}
+	stopReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+tok+"/action", bytes.NewBufferString(`{"action":"stop_listen"}`))
+	stopRec := httptest.NewRecorder()
+	h.ServeHTTP(stopRec, stopReq)
+	if stopRec.Code != http.StatusOK {
+		t.Fatalf("stop_listen failed: code=%d", stopRec.Code)
+	}
+
+	muteReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+tok+"/action", bytes.NewBufferString(`{"action":"toggle_mute"}`))
+	muteRec := httptest.NewRecorder()
+	h.ServeHTTP(muteRec, muteReq)
+	if muteRec.Code != http.StatusOK || !vc.Muted() {
+		t.Fatalf("toggle_mute failed: code=%d muted=%v", muteRec.Code, vc.Muted())
+	}
+
+	onHud(node.HudSnapshot{Phase: node.HudSpeaking, MicLevel: 0.5, UserText: "привет", AssistantText: "пока"})
+	stRec := httptest.NewRecorder()
+	h.ServeHTTP(stRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+tok+"/state", nil))
+	var view map[string]any
+	if err := json.Unmarshal(stRec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view["phase"] != "speaking" || view["userText"] != "привет" || view["agentText"] != "пока" {
+		t.Fatalf("unexpected HUD state: %+v", view)
+	}
+}
+
+func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
+	t.Parallel()
+	def := defaultOutside()
+	if def.dial == nil || def.transport == nil || def.startHud == nil || def.openDesktop == nil {
+		t.Fatalf("defaultOutside() incomplete: %+v", def)
+	}
+	if d := def.openDesktop(func(string) (string, bool) { return "", false }, "http://127.0.0.1:1/", host.HudActions{}, nil); d != nil {
+		t.Fatalf("defaultOutside().openDesktop(headless) = %v, want nil", d)
+	}
+
+	exe := filepath.Join(t.TempDir(), "duq-node")
+	if err := os.WriteFile(exe, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var hudStarted bool
+	var deskAttached bool
+	open := closedOutside(t)
+	open.executable = func() (string, error) { return exe, nil }
+	open.dial = func(string, string) (*grpc.ClientConn, error) { return nil, errors.New("dial stopped") }
+	open.startHud = func(_ context.Context, hc host.HudConfig) (*host.HudServer, string, error) {
+		hudStarted = true
+		s, err := host.NewHudServer(hc)
+		if err != nil {
+			return nil, "", err
+		}
+		return s, "http://127.0.0.1:45123" + s.PathPrefix(), nil
+	}
+	open.openDesktop = func(_ func(string) (string, bool), _ string, _ host.HudActions, _ func()) host.HudDesktop {
+		deskAttached = true
+		return nil
+	}
+	code, _ := runNodeWith(t, open, "rev", nodeEnvironment())
+	if code != 1 || !hudStarted || !deskAttached {
+		t.Fatalf("runNodeWith = code:%d hudStarted:%v deskAttached:%v, want (1, true, true)", code, hudStarted, deskAttached)
 	}
 }

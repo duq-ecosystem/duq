@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"net/http"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/duq-ecosystem/duq/internal/node/host"
+	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 )
 
@@ -13,6 +18,43 @@ type outside struct {
 	dial func(addr, tlsPin string) (*grpc.ClientConn, error)
 	// executable returns the path of the running program.
 	executable func() (string, error)
+	// transport is the HTTP transport used by the HUD history proxy.
+	transport http.RoundTripper
+	// startHud starts the loopback HUD server.
+	startHud func(context.Context, host.HudConfig) (*host.HudServer, string, error)
+	// openDesktop opens the native desktop HUD overlay and tray.
+	openDesktop func(func(string) (string, bool), string, host.HudActions, func()) host.HudDesktop
+}
+
+func defaultOutside() outside {
+	return outside{
+		dial:      dialCore,
+		transport: &http.Transport{},
+		startHud: func(ctx context.Context, cfg host.HudConfig) (*host.HudServer, string, error) {
+			srv, err := host.NewHudServer(cfg)
+			if err != nil {
+				return nil, "", err
+			}
+			url, err := srv.Start(ctx)
+			if err != nil {
+				if cErr := srv.Close(); cErr != nil {
+					return nil, "", cErr
+				}
+				return nil, "", err
+			}
+			return srv, url, nil
+		},
+		openDesktop: func(env func(string) (string, bool), url string, actions host.HudActions, onToggle func()) host.HudDesktop {
+			if d := nodevoice.OpenDesktop(env, url, nodevoice.DesktopCallbacks{
+				OnToggleVisible: onToggle,
+				OnPushToTalk:    actions.OnPushToTalk,
+				OnToggleMute:    func() { actions.OnToggleMute() },
+			}); d != nil {
+				return d
+			}
+			return host.OpenWindowsDesktop(env, url, actions, onToggle)
+		},
+	}
 }
 
 // dialCore returns the connection to the core at addr, with SPKI pinning when tlsPin is set.

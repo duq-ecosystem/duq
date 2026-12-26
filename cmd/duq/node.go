@@ -57,7 +57,7 @@ func (p program) inviteNode(ctx context.Context, name, title string) error {
 			ClientOrigin: string(envCfg.ClientOrigin),
 			CoreAddr:     coreNodesAddr(string(envCfg.ClientOrigin), envCfg.NodesPort, ""),
 		})
-		offer, err := mgr.Invite(ctx, name, title)
+		offer, err := mgr.Invite(ctx, name, title, "")
 		if err != nil {
 			return err
 		}
@@ -98,7 +98,7 @@ func (p program) keepNodeKey(ctx context.Context, text, title string, tlsPin boo
 			return err
 		}
 		if trimmed := strings.TrimSpace(title); trimmed != "" && db.nodes != nil {
-			if err := db.nodes.SetTitle(ctx, name, trimmed); err != nil {
+			if err := db.nodes.SetMeta(ctx, name, "", trimmed, nil); err != nil {
 				return err
 			}
 		}

@@ -159,11 +159,14 @@ message NodeStatus {
   string title = 5;
   bool local = 6 [deprecated = true];
   bool upgradable = 7;
+  string id = 8;
+  string description = 9;
 }
 
 message CreateNodeInviteRequest {
   string name = 1;
   string title = 2;
+  string description = 3;
 }
 
 message CreateNodeInviteResponse {
@@ -171,11 +174,14 @@ message CreateNodeInviteResponse {
   string title = 2;
   string install_command = 3;
   string expires_at = 4;
+  string id = 5;
+  string description = 6;
 }
 
 message RenameNodeRequest {
   string name = 1;
   string title = 2;
+  optional string description = 3;
 }
 
 message RenameNodeResponse {

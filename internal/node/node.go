@@ -48,6 +48,10 @@ type Node struct {
 	ReleaseKey ed25519.PublicKey
 	// Voice configures native device audio and wake-word streaming when non-nil.
 	Voice *Voice
+	// VoiceControl optionally controls local mute and Push-to-Talk on the active voice session.
+	VoiceControl *VoiceController
+	// OnHud optionally receives live HUD state snapshots on connection, audio, and voice phase changes.
+	OnHud func(HudSnapshot)
 }
 
 // service is what the node answers and does at the core's request, for as long as the node runs.
@@ -57,6 +61,7 @@ type service struct {
 	node Node
 	conn grpc.ClientConnInterface
 	key  nodes.Key
+	hud  *hudState
 	// stop ends the context of the node's Run with its cause.
 	stop context.CancelCauseFunc
 	// ready sends the readiness once, at the first accepted tunnel.
@@ -77,6 +82,9 @@ func (s *service) Accepted(ctx context.Context, _ *nodev1.AcceptedRequest) (*nod
 		return nil, err
 	}
 	s.accepted.Store(true)
+	if s.hud != nil {
+		s.hud.setConnected(true)
+	}
 	s.node.Log.Info("ready", "name", s.node.Name.String())
 	return &nodev1.AcceptedResponse{}, nil
 }
@@ -101,19 +109,23 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 	ctx, stop := context.WithCancelCause(
 		metadata.AppendToOutgoingContext(ctx, tunnel.NameHeader, n.Name.String(), tunnel.KeyHeader, tunnel.KeyScheme+key.Text()))
 	defer stop(nil)
+	hud := newHudState(n.Name.String(), n.Title, n.VoiceControl.Muted(), n.OnHud)
 	served := &service{
-		node: n, conn: conn, key: key,
+		node: n, conn: conn, key: key, hud: hud,
 		stop: stop,
 	}
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
 	nodev1.RegisterNodeServiceServer(server, served)
 	if n.Voice != nil {
-		vs := newVoiceSession(n.Name.String(), n.Voice)
+		vs := newVoiceSession(n.Name.String(), n.Voice, n.VoiceControl, hud)
+		n.VoiceControl.attach(vs, hud)
 		go func() {
 			if err := vs.run(ctx, conn); err != nil {
 				stop(err)
 			}
 		}()
+	} else {
+		n.VoiceControl.attach(nil, hud)
 	}
 	cfg := grpcbackoff.DefaultConfig
 	pauses := &backoff.ExponentialBackOff{
@@ -133,6 +145,7 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, n Node, key nodes.K
 		}
 		if served.accepted.Swap(false) {
 			pauses.Reset()
+			hud.setConnected(false)
 		}
 		if err == nil {
 			return started, errClosed

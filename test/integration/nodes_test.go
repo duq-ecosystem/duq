@@ -18,8 +18,8 @@ func TestNodesPostgresStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseName() error = %v", err)
 	}
-	if err := store.SetTitle(ctx, name, "Умная колонка в ванной"); err != nil {
-		t.Fatalf("SetTitle() error = %v", err)
+	if err := store.SetMeta(ctx, name, "", "Умная колонка в ванной", nil); err != nil {
+		t.Fatalf("SetMeta() error = %v", err)
 	}
 	seen1 := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	rec := nodes.Record{
@@ -55,29 +55,40 @@ func TestNodesPostgresStore(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("len(List()) = %d, want 1", len(list))
 	}
+	if list[0].ID == "" {
+		t.Fatalf("List()[0].ID = %q, want generated UUID", list[0].ID)
+	}
 	if list[0].Name != name || list[0].Title != "Умная колонка в ванной" || !list[0].AudioIn || list[0].AudioOut || list[0].WakeWord || list[0].Version != "0.1.0" {
 		t.Fatalf("List()[0] = %+v, unexpected fields", list[0])
 	}
+	origID := list[0].ID
 
-	// SetTitle updates Title explicitly.
-	if err := store.SetTitle(ctx, name, "Кухня"); err != nil {
-		t.Fatalf("SetTitle(Кухня) error = %v", err)
+	// SetMeta updates Title and Description explicitly while preserving ID.
+	desc := "На столе в кухне"
+	if err := store.SetMeta(ctx, name, "", "Кухня", &desc); err != nil {
+		t.Fatalf("SetMeta(Кухня) error = %v", err)
 	}
 	list, err = store.List(ctx)
 	if err != nil {
 		t.Fatalf("List(after title) error = %v", err)
 	}
-	if len(list) != 1 || list[0].Title != "Кухня" {
-		t.Fatalf("List(after title) = %+v, want Title %q", list, "Кухня")
+	if len(list) != 1 || list[0].Title != "Кухня" || list[0].Description != desc || list[0].ID != origID {
+		t.Fatalf("List(after title) = %+v, want Title %q Desc %q ID %q", list, "Кухня", desc, origID)
 	}
 
 	// PutInvite, GetInvite (valid + expired), ClaimInvite (single-use).
 	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	invID, err := nodes.NewID()
+	if err != nil {
+		t.Fatalf("NewID() error = %v", err)
+	}
 	inv := nodes.Invite{
-		TokenHash: "hash-invite-1",
-		Name:      name,
-		Title:     "Кухня",
-		ExpiresAt: now.Add(15 * time.Minute),
+		TokenHash:   "hash-invite-1",
+		ID:          invID,
+		Name:        name,
+		Title:       "Кухня",
+		Description: desc,
+		ExpiresAt:   now.Add(15 * time.Minute),
 	}
 	if err := store.PutInvite(ctx, inv); err != nil {
 		t.Fatalf("PutInvite() error = %v", err)
@@ -85,10 +96,10 @@ func TestNodesPostgresStore(t *testing.T) {
 	if got, ok, err := store.GetInvite(ctx, "hash-invite-1", now.Add(20*time.Minute)); err != nil || ok {
 		t.Fatalf("GetInvite(expired) = (%+v, %v, %v), want false", got, ok, err)
 	}
-	if got, ok, err := store.GetInvite(ctx, "hash-invite-1", now); err != nil || !ok || got.Name != name {
+	if got, ok, err := store.GetInvite(ctx, "hash-invite-1", now); err != nil || !ok || got.Name != name || got.ID != invID || got.Description != desc {
 		t.Fatalf("GetInvite(valid) = (%+v, %v, %v), want ok", got, ok, err)
 	}
-	if got, ok, err := store.ClaimInvite(ctx, "hash-invite-1", now); err != nil || !ok || got.Title != "Кухня" {
+	if got, ok, err := store.ClaimInvite(ctx, "hash-invite-1", now); err != nil || !ok || got.Title != "Кухня" || got.ID != invID || got.Description != desc {
 		t.Fatalf("ClaimInvite(1st) = (%+v, %v, %v), want ok", got, ok, err)
 	}
 	if _, ok, err := store.ClaimInvite(ctx, "hash-invite-1", now); err != nil || ok {

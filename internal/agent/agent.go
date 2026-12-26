@@ -75,6 +75,8 @@ type Parts struct {
 	Speech speech.Speech
 	// OnApprovalDone is optionally called when a kindApproval turn finishes and is delivered.
 	OnApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
+	// NodeLabel optionally resolves a node's technical name to a human-readable "title — description" label.
+	NodeLabel func(name string) string
 }
 
 // Agent is Duq: it builds its parts, starts them and runs them.
@@ -126,7 +128,7 @@ func New(p Parts) (*Agent, error) {
 	}
 	a := &Agent{
 		parts:  p,
-		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{engine: p.EngineName}},
+		ledger: &ledger{log: p.Log, journal: p.Journal, wake: make(chan struct{}, 1), state: state{engine: p.EngineName, nodeLabel: p.NodeLabel}},
 	}
 	var err error
 	if a.channels, err = byName("channels", p.Channels); err != nil {
@@ -329,7 +331,7 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 		}
 		events = append(events, ev)
 	}
-	userMsg := (&turn{input: in}).messageSeen()
+	userMsg := (&turn{input: in}).messageSeen(a.parts.NodeLabel)
 	replyMsg := dialog.TextMessage(dialog.Assistant, playedText)
 	if err := a.parts.Journal.Append(ctx, events...); err != nil {
 		if errors.Is(err, journal.ErrDuplicate) {

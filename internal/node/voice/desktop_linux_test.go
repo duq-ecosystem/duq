@@ -1,0 +1,166 @@
+//go:build linux && cgo
+
+package voice
+
+import (
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+type fakeGTKRunner struct {
+	mu         sync.Mutex
+	failStart  bool
+	startedLib string
+	startedURL string
+	cmds       []int
+	unloaded   bool
+	quit       chan struct{}
+	quitOnce   sync.Once
+}
+
+func (f *fakeGTKRunner) Start(gtkLib, url string) bool {
+	f.mu.Lock()
+	f.startedLib = gtkLib
+	f.startedURL = url
+	f.quit = make(chan struct{})
+	f.mu.Unlock()
+	return !f.failStart
+}
+
+func (f *fakeGTKRunner) RunMain() {
+	<-f.quit
+}
+
+func (f *fakeGTKRunner) PostCmd(cmd int) {
+	f.mu.Lock()
+	f.cmds = append(f.cmds, cmd)
+	f.mu.Unlock()
+	if cmd == cmdQuit {
+		f.quitOnce.Do(func() { close(f.quit) })
+	}
+}
+
+func (f *fakeGTKRunner) Unload() {
+	f.mu.Lock()
+	f.unloaded = true
+	f.mu.Unlock()
+}
+
+func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
+	t.Parallel()
+	var vis, ptt, mute atomic.Int32
+	cb := DesktopCallbacks{
+		OnToggleVisible: func() { vis.Add(1) },
+		OnPushToTalk:    func() { ptt.Add(1) },
+		OnToggleMute:    func() { mute.Add(1) },
+	}
+	setDesktopCallbacks(cb)
+	goDuqHudToggleVisible()
+	goDuqHudPushToTalk()
+	goDuqHudToggleMute()
+	if vis.Load() != 1 || ptt.Load() != 1 || mute.Load() != 1 {
+		t.Fatalf("callbacks = (%d,%d,%d), want (1,1,1)", vis.Load(), ptt.Load(), mute.Load())
+	}
+
+	displayEnv := func(k string) (string, bool) {
+		if k == "DISPLAY" {
+			return ":0", true
+		}
+		return "", false
+	}
+
+	failFake := &fakeGTKRunner{failStart: true}
+	if d := openDesktopWith(displayEnv, "http://127.0.0.1:45123/tok/", cb, func() gtkRunner { return failFake }); d != nil {
+		t.Fatalf("openDesktopWith(failStart) = %v, want nil", d)
+	}
+	if !failFake.unloaded {
+		t.Fatal("failed Start did not call Unload")
+	}
+
+	fake := &fakeGTKRunner{}
+	d := openDesktopWith(displayEnv, "http://127.0.0.1:45123/tok/", cb, func() gtkRunner { return fake })
+	if d == nil {
+		t.Fatal("openDesktopWith(ok) = nil")
+	}
+	if fake.startedLib != "libgtk-3.so.0" || fake.startedURL != "http://127.0.0.1:45123/tok/" {
+		t.Fatalf("started = (%q, %q)", fake.startedLib, fake.startedURL)
+	}
+	d.SetExpanded(true)
+	d.SetExpanded(false)
+	d.SetVisible(false)
+	d.SetVisible(true)
+	d.SetStatus("listening", true)
+	d.SetStatus("idle", false)
+	if err := d.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if !fake.unloaded || !slices.Equal(fake.cmds, []int{cmdExpand, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdQuit}) {
+		t.Fatalf("unloaded=%v cmds=%v", fake.unloaded, fake.cmds)
+	}
+
+	realRunner := newCGTKRunner()
+	if realRunner.Start("libc.so.6", "http://127.0.0.1:1/") {
+		realRunner.Unload()
+		t.Fatal("newCGTKRunner().Start(libc.so.6) = true, want false")
+	}
+	realRunner.Unload()
+}
+
+func TestCGTKRunnerSafeOnZeroAndHeadlessGTK(t *testing.T) {
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	r := newCGTKRunner()
+	r.PostCmd(cmdShow)
+	r.RunMain()
+	if r.Start("libgtk-3.so.0", "http://127.0.0.1:1/") {
+		r.Unload()
+		t.Fatal("Start(libgtk-3.so.0) with empty DISPLAY = true, want false")
+	}
+	r.Unload()
+}
+
+func TestCGTKRunnerLoadSymsAndIdleDispatch(t *testing.T) {
+	t.Parallel()
+	r, ok := newCGTKRunner().(*cGTKRunner)
+	if !ok {
+		t.Fatal("newCGTKRunner() is not *cGTKRunner")
+	}
+	for _, cmd := range []int{cmdShow, cmdHide, cmdExpand, cmdCollapse, cmdStatusOpen, cmdStatusMuted} {
+		r.dispatchIdle(cmd)
+	}
+	if r.loadSyms("libc.so.6") {
+		t.Fatal("loadSyms(libc.so.6) = true, want false")
+	}
+	r.Unload()
+
+	r2, ok := newCGTKRunner().(*cGTKRunner)
+	if !ok {
+		t.Fatal("newCGTKRunner() is not *cGTKRunner")
+	}
+	if r2.loadSyms("libgtk-3.so.0") && !r2.hasWebKit() {
+		r2.Unload()
+		t.Fatal("loadSyms(libgtk-3.so.0) loaded GTK3 without WebKit2GTK")
+	}
+	r2.Unload()
+}
+
+func TestCGTKRunnerCreateUIFailsWithoutDisplay(t *testing.T) {
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	r, ok := newCGTKRunner().(*cGTKRunner)
+	if !ok {
+		t.Fatal("newCGTKRunner() is not *cGTKRunner")
+	}
+	defer r.Unload()
+	_ = r.loadSyms("libgtk-3.so.0")
+	if r.createUI("http://127.0.0.1:45123/tok/") {
+		t.Fatal("createUI without DISPLAY = true, want false")
+	}
+}

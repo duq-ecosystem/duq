@@ -1,6 +1,7 @@
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
+from collections.abc import Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
@@ -13,12 +14,25 @@ class Control(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CONTROL_RESUME: _ClassVar[Control]
     CONTROL_CLEAR: _ClassVar[Control]
     CONTROL_STOP_MIC: _ClassVar[Control]
+
+class HudPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    HUD_PHASE_UNSPECIFIED: _ClassVar[HudPhase]
+    HUD_PHASE_IDLE: _ClassVar[HudPhase]
+    HUD_PHASE_LISTENING: _ClassVar[HudPhase]
+    HUD_PHASE_THINKING: _ClassVar[HudPhase]
+    HUD_PHASE_SPEAKING: _ClassVar[HudPhase]
 CONTROL_UNSPECIFIED: Control
 CONTROL_START_MIC: Control
 CONTROL_HOLD: Control
 CONTROL_RESUME: Control
 CONTROL_CLEAR: Control
 CONTROL_STOP_MIC: Control
+HUD_PHASE_UNSPECIFIED: HudPhase
+HUD_PHASE_IDLE: HudPhase
+HUD_PHASE_LISTENING: HudPhase
+HUD_PHASE_THINKING: HudPhase
+HUD_PHASE_SPEAKING: HudPhase
 
 class TranscribeRequest(_message.Message):
     __slots__ = ("audio", "mime_type")
@@ -88,19 +102,33 @@ class AudioUp(_message.Message):
     wake_score: float
     def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., ack_down_seq: _Optional[int] = ..., wake_score: _Optional[float] = ...) -> None: ...
 
+class HudState(_message.Message):
+    __slots__ = ("phase", "user_text", "assistant_text", "status_text")
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    USER_TEXT_FIELD_NUMBER: _ClassVar[int]
+    ASSISTANT_TEXT_FIELD_NUMBER: _ClassVar[int]
+    STATUS_TEXT_FIELD_NUMBER: _ClassVar[int]
+    phase: HudPhase
+    user_text: str
+    assistant_text: str
+    status_text: str
+    def __init__(self, phase: _Optional[_Union[HudPhase, str]] = ..., user_text: _Optional[str] = ..., assistant_text: _Optional[str] = ..., status_text: _Optional[str] = ...) -> None: ...
+
 class AudioDown(_message.Message):
-    __slots__ = ("node", "epoch", "seq", "opus_frame", "control")
+    __slots__ = ("node", "epoch", "seq", "opus_frame", "control", "hud")
     NODE_FIELD_NUMBER: _ClassVar[int]
     EPOCH_FIELD_NUMBER: _ClassVar[int]
     SEQ_FIELD_NUMBER: _ClassVar[int]
     OPUS_FRAME_FIELD_NUMBER: _ClassVar[int]
     CONTROL_FIELD_NUMBER: _ClassVar[int]
+    HUD_FIELD_NUMBER: _ClassVar[int]
     node: str
     epoch: int
     seq: int
     opus_frame: bytes
     control: Control
-    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., control: _Optional[_Union[Control, str]] = ...) -> None: ...
+    hud: HudState
+    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., control: _Optional[_Union[Control, str]] = ..., hud: _Optional[_Union[HudState, _Mapping]] = ...) -> None: ...
 
 class BrainEvent(_message.Message):
     __slots__ = ("turn_id", "node", "user_text", "playback_finished", "interrupted", "played_text")
@@ -119,13 +147,15 @@ class BrainEvent(_message.Message):
     def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ...) -> None: ...
 
 class BrainCommand(_message.Message):
-    __slots__ = ("turn_id", "node", "text", "stop_mic")
+    __slots__ = ("turn_id", "node", "text", "stop_mic", "status_text")
     TURN_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     STOP_MIC_FIELD_NUMBER: _ClassVar[int]
+    STATUS_TEXT_FIELD_NUMBER: _ClassVar[int]
     turn_id: str
     node: str
     text: str
     stop_mic: bool
-    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ...) -> None: ...
+    status_text: str
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ..., status_text: _Optional[str] = ...) -> None: ...

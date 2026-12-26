@@ -17,15 +17,56 @@ import (
 )
 
 type config struct {
+	ID            string     `env:"DUQ_NODE_ID"`
 	Name          nodes.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
 	Title         string     `env:"DUQ_NODE_TITLE"`
 	CoreAddr      string     `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
 	Key           nodes.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
+	ClientOrigin  string     `env:"DUQ_CLIENT_ORIGIN"`
+	HUD           string     `env:"DUQ_NODE_HUD"`
 	TLSPin        string     `env:"DUQ_NODE_TLS_PIN"`
 	NotifySocket  string     `env:"NOTIFY_SOCKET"`
 	WakeDir       string     `env:"DUQ_NODE_WAKE_DIR"`
 	WakeThreshold float32    `env:"DUQ_NODE_WAKE_THRESHOLD"`
 	OnnxLib       string     `env:"DUQ_NODE_ONNX_LIB"`
+}
+
+func startNodeHud(ctx context.Context, cfg config, env func(string) (string, bool), open outside, vc *node.VoiceController) (*host.HudServer, func(node.HudSnapshot)) {
+	if strings.EqualFold(strings.TrimSpace(cfg.HUD), "off") || open.startHud == nil {
+		return nil, nil
+	}
+	actions := host.HudActions{
+		OnPushToTalk: vc.TriggerListen,
+		OnStopListen: vc.StopListen,
+		OnToggleMute: vc.ToggleMute,
+	}
+	srv, url, err := open.startHud(ctx, host.HudConfig{
+		NodeID:       strings.TrimSpace(cfg.ID),
+		NodeName:     cfg.Name.String(),
+		NodeTitle:    strings.TrimSpace(cfg.Title),
+		NodeKey:      cfg.Key.String(),
+		ClientOrigin: strings.TrimSpace(cfg.ClientOrigin),
+		Transport:    open.transport,
+		Actions:      actions,
+	})
+	if err != nil {
+		return nil, nil
+	}
+	if open.openDesktop != nil {
+		if desk := open.openDesktop(env, url, actions, func() { srv.Publish(host.HudUpdate{}) }); desk != nil {
+			srv.AttachDesktop(desk)
+		}
+	}
+	return srv, func(snap node.HudSnapshot) {
+		srv.Publish(host.HudUpdate{
+			Phase:      string(snap.Phase),
+			Level:      snap.MicLevel,
+			Muted:      snap.Muted,
+			UserText:   snap.UserText,
+			AgentText:  snap.AssistantText,
+			StatusText: snap.StatusText,
+		})
+	}
 }
 
 // node reads the configuration from the environment and runs the node over its tunnel to the core until ctx ends,
@@ -52,6 +93,11 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 		}
 		defer func() { err = errors.Join(err, closeVoice()) }()
 	}
+	vc := node.NewVoiceController()
+	hudSrv, onHud := startNodeHud(ctx, cfg, p.env, p.open, vc)
+	if hudSrv != nil {
+		defer func() { err = errors.Join(err, hudSrv.Close()) }()
+	}
 	conn, err := p.open.dial(cfg.CoreAddr, cfg.TLSPin)
 	if err != nil {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.CoreAddr }), err)
@@ -61,5 +107,6 @@ func (p program) node(ctx context.Context, executable string) (err error) {
 		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision, Log: slog.New(slog.NewJSONHandler(p.out, nil)),
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
+		VoiceControl: vc, OnHud: onHud,
 	}, cfg.Key)
 }
