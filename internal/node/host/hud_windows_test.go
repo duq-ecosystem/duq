@@ -3,7 +3,8 @@
 package host
 
 import (
-	"slices"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -21,17 +22,18 @@ func TestWindowsHudHelpers(t *testing.T) {
 	if OpenWindowsDesktop(offEnv, "http://127.0.0.1:1/", nil) != nil {
 		t.Fatal("OpenWindowsDesktop(off) must return nil")
 	}
-	args := edgeArgs("http://127.0.0.1:9999/tok/", "C:\\duq\\hud", 1920, 1080)
-	if !slices.Contains(args, "--app=http://127.0.0.1:9999/tok/") || !slices.Contains(args, "--window-position=1516,974") || !slices.Contains(args, "--window-size=380,58") {
-		t.Fatalf("unexpected edgeArgs: %v", args)
+	tmp := t.TempDir()
+	prof := webview2ProfileDir(func(k string) (string, bool) {
+		if k == "LocalAppData" {
+			return tmp, true
+		}
+		return "", false
+	})
+	wantProf := filepath.Join(tmp, "duq-node", "webview2")
+	if prof != wantProf {
+		t.Fatalf("webview2ProfileDir = %q, want %q", prof, wantProf)
 	}
-	if got := statusTooltip("speaking", false); got != "Duq — Speaking" {
-		t.Fatalf("statusTooltip(speaking) = %q", got)
-	}
-	if got := statusTooltip("idle", false); got != "Duq — Ready" {
-		t.Fatalf("statusTooltip(idle) = %q", got)
-	}
-	if got := statusTooltip("speaking", true); got != "Duq — Muted" {
-		t.Fatalf("statusTooltip(muted) = %q", got)
+	if _, err := os.Stat(prof); err != nil {
+		t.Fatalf("profile dir stat = %v", err)
 	}
 }
