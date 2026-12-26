@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -54,16 +55,74 @@ func (l *pipeListener) Close() error {
 func (l *pipeListener) Addr() net.Addr                { return l.addr }
 func (l *pipeListener) SetDeadline(_ time.Time) error { return nil }
 
-type fastCloseConn struct{ net.Conn }
+type memQueue struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    bytes.Buffer
+	closed bool
+}
 
-func (c fastCloseConn) Close() error {
-	_ = c.SetDeadline(time.Now()) //nolint:errcheck // unblock net.Pipe TLS close_notify immediately in unit tests.
-	return c.Conn.Close()
+func newMemQueue() *memQueue {
+	q := &memQueue{}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
+
+func (q *memQueue) write(p []byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return 0, net.ErrClosed
+	}
+	n, err := q.buf.Write(p)
+	q.cond.Broadcast()
+	return n, err
+}
+
+func (q *memQueue) read(p []byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for q.buf.Len() == 0 && !q.closed {
+		q.cond.Wait()
+	}
+	if q.buf.Len() > 0 {
+		return q.buf.Read(p)
+	}
+	return 0, io.EOF
+}
+
+func (q *memQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.cond.Broadcast()
+	q.mu.Unlock()
+}
+
+type memConn struct {
+	r *memQueue
+	w *memQueue
+}
+
+func memPipe() (net.Conn, net.Conn) {
+	a, b := newMemQueue(), newMemQueue()
+	return &memConn{r: a, w: b}, &memConn{r: b, w: a}
+}
+
+func (c *memConn) Read(p []byte) (int, error)         { return c.r.read(p) }
+func (c *memConn) Write(p []byte) (int, error)        { return c.w.write(p) }
+func (c *memConn) LocalAddr() net.Addr                { return pipeAddr("mem") }
+func (c *memConn) RemoteAddr() net.Addr               { return pipeAddr("mem") }
+func (c *memConn) SetDeadline(_ time.Time) error      { return nil }
+func (c *memConn) SetReadDeadline(_ time.Time) error  { return nil }
+func (c *memConn) SetWriteDeadline(_ time.Time) error { return nil }
+func (c *memConn) Close() error {
+	c.w.close()
+	c.r.close()
+	return nil
 }
 
 func (l *pipeListener) dial(ctx context.Context, _ string, cfg *tls.Config) (net.Conn, error) {
-	rawSrv, rawCli := net.Pipe()
-	srvEnd, cliEnd := fastCloseConn{rawSrv}, fastCloseConn{rawCli}
+	srvEnd, cliEnd := memPipe()
 	select {
 	case l.ch <- srvEnd:
 	case <-l.closed:
@@ -114,7 +173,10 @@ func TestPipelineSourceNodeOpensEphemeralTLSListenerWithSPKIPinAndLocalAddresses
 				&net.IPNet{IP: net.IPv4(127, 0, 0, 1)},
 				&net.IPNet{IP: net.IPv4(169, 254, 1, 2)},
 				&net.IPNet{IP: net.IPv4(100, 64, 1, 5)},
+				&net.IPNet{IP: net.IPv4(100, 127, 255, 254)},
 				&net.IPNet{IP: net.IPv4(192, 168, 1, 42)},
+				&net.IPAddr{IP: net.IPv4(100, 63, 1, 1)},
+				&net.IPAddr{IP: net.IPv4(100, 128, 1, 1)},
 				&net.IPAddr{IP: net.IPv4(203, 0, 113, 9)},
 			}, nil
 		},
@@ -124,7 +186,7 @@ func TestPipelineSourceNodeOpensEphemeralTLSListenerWithSPKIPinAndLocalAddresses
 	if err != nil {
 		t.Fatalf("OpenDirectRead() error = %v", err)
 	}
-	wantAddrs := []string{"100.64.1.5:45123", "192.168.1.42:45123", "203.0.113.9:45123", "127.0.0.1:45123"}
+	wantAddrs := []string{"100.64.1.5:45123", "100.127.255.254:45123", "192.168.1.42:45123", "100.63.1.1:45123", "100.128.1.1:45123", "203.0.113.9:45123", "127.0.0.1:45123"}
 	if strings.Join(sess.Addresses, ",") != strings.Join(wantAddrs, ",") {
 		t.Fatalf("Addresses = %v, want %v", sess.Addresses, wantAddrs)
 	}
@@ -166,7 +228,7 @@ func TestPipelineReceiverPullsFileDirectlyOverTLS13WithResumeAndProgress(t *test
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "src.bin")
 	dstPath := filepath.Join(dir, "dst.bin")
-	payload := bytes.Repeat([]byte("0123456789abcdef"), 400_000) // ~6.4 MiB (> 4 MiB remaining after 700 KiB resume)
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 310_000) // ~4.96 MiB (> 4 MiB remaining after 700 KiB resume)
 	sum := sha256.Sum256(payload)
 	wantHash := hex.EncodeToString(sum[:])
 	if err := os.WriteFile(srcPath, payload, 0o600); err != nil {
@@ -285,8 +347,7 @@ func TestPipelineReceiverRejectsInvalidPinTokenAndDigestMismatch(t *testing.T) {
 	}
 
 	// Corrupted trailer digest triggers ErrDirectDigestMismatch and removes .duqpart.
-	rawSrv, rawCli := net.Pipe()
-	srvEnd, cliEnd := fastCloseConn{rawSrv}, fastCloseConn{rawCli}
+	srvEnd, cliEnd := memPipe()
 	go func() {
 		defer func() {
 			if cErr := srvEnd.Close(); cErr != nil {
@@ -327,8 +388,7 @@ func TestPipelineReceiverRejectsInvalidPinTokenAndDigestMismatch(t *testing.T) {
 		t.Fatal("PullDirect(empty addrs) expected error")
 	}
 	// Verify helper guards on mid-stream EOF and oversized frame.
-	rawSrvBad, rawCliBad := net.Pipe()
-	srvBad, cliBad := fastCloseConn{rawSrvBad}, fastCloseConn{rawCliBad}
+	srvBad, cliBad := memPipe()
 	go func() {
 		defer func() {
 			if cErr := srvBad.Close(); cErr != nil {
