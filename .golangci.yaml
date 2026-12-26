@@ -1468,10 +1468,12 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/channel$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/duq-ecosystem/duq/internal/channel/channeltest$
             - github.com/duq-ecosystem/duq/internal/nodes/manager$
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$

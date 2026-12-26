@@ -375,7 +375,8 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	nodesMgr := p.newNodesManager(cfg, db, s.nodes, s.nodes, s.nodes, s.nodes.Connected)
+	nodesMgr := p.newNodesManager(work, cfg, db, s.nodes, s.nodes, s.nodes, s.nodes.Connected, s.notify, progressStarter(channels[0], cfg.channel, db.identity))
+	s.nodesMgr = nodesMgr
 	if err := s.build(ctx, cfg, db, p.open, p.revision, channels, nodeCh, nodesMgr, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
 	}
@@ -464,6 +465,9 @@ func (s *server) shutdown(work context.Context, err error) error {
 	if s.connectors != nil {
 		s.connectors.Close()
 	}
+	if s.nodesMgr != nil {
+		s.nodesMgr.Close()
+	}
 	return errors.Join(ended(work), shut, clientShut)
 }
 
@@ -498,6 +502,36 @@ func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.
 	return extra, nil
 }
 
+func ownerAddress(ctx context.Context, id interface {
+	Owner(context.Context) (identity.User, []identity.Account, bool, error)
+}, channelName string) (string, bool) {
+	_, accounts, ok, err := id.Owner(ctx)
+	if err != nil || !ok {
+		return "", false
+	}
+	i := slices.IndexFunc(accounts, func(a identity.Account) bool { return a.Channel == channelName })
+	if i < 0 {
+		return "", false
+	}
+	return accounts[i].Address, true
+}
+
+func progressStarter(ch channel.Channel, channelName string, id interface {
+	Owner(context.Context) (identity.User, []identity.Account, bool, error)
+}) func(context.Context, string) (channel.ProgressHandle, error) {
+	reporter, ok := ch.(channel.ProgressReporter)
+	if !ok {
+		return nil
+	}
+	return func(ctx context.Context, title string) (channel.ProgressHandle, error) {
+		addr, ok := ownerAddress(ctx, id, channelName)
+		if !ok {
+			return nil, errors.New("owner address not found for channel " + channelName)
+		}
+		return reporter.StartProgress(ctx, addr, title)
+	}
+}
+
 func clientButtonSender(ch channel.Channel, channelName string, id interface {
 	Owner(context.Context) (identity.User, []identity.Account, bool, error)
 }, clientOrigin string, log *slog.Logger) func(context.Context, string, string, string) {
@@ -506,15 +540,11 @@ func clientButtonSender(ch channel.Channel, channelName string, id interface {
 		return nil
 	}
 	return func(ctx context.Context, text, label, path string) {
-		_, accounts, ok, err := id.Owner(ctx)
-		if err != nil || !ok {
+		addr, ok := ownerAddress(ctx, id, channelName)
+		if !ok {
 			return
 		}
-		i := slices.IndexFunc(accounts, func(a identity.Account) bool { return a.Channel == channelName })
-		if i < 0 {
-			return
-		}
-		if err := clients.SendClient(ctx, accounts[i].Address, text, label, clientOrigin+path); err != nil {
+		if err := clients.SendClient(ctx, addr, text, label, clientOrigin+path); err != nil {
 			log.Error("send client button failed", "error", err)
 		}
 	}
@@ -764,6 +794,7 @@ type server struct {
 	// signIns are the sign-ins to the servers of the connectors, and connectors their manager, which run starts.
 	signIns    *manager.SignIns
 	connectors *manager.Manager
+	nodesMgr   *nodesmanager.Manager
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
 	brain *voicebrain.Brain

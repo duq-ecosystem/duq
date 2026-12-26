@@ -38,6 +38,14 @@ type transferArgs struct {
 	Overwrite  bool   `json:"overwrite,omitempty" jsonschema:"Allow replacing an existing file at dest_path"`
 }
 
+type transferStatusArgs struct {
+	TransferID string `json:"transfer_id,omitempty" jsonschema:"Optional transfer ID (omit to list active and recent transfers)"`
+}
+
+type transferCancelArgs struct {
+	TransferID string `json:"transfer_id" jsonschema:"Active transfer ID to cancel"`
+}
+
 type listDirArgs struct {
 	Node       string `json:"node" jsonschema:"Node slug or UUID"`
 	Path       string `json:"path,omitempty" jsonschema:"Directory path on the node (defaults to the user's home directory when omitted)"`
@@ -59,9 +67,11 @@ func (m *Manager) Tools() ([]tools.Tool, error) {
 	renameSchema, e3 := toolschema.For[renameArgs]()
 	nameSchema, e4 := toolschema.For[nodeNameArgs]()
 	transferSchema, e5 := toolschema.For[transferArgs]()
-	listDirSchema, e6 := toolschema.For[listDirArgs]()
-	execSchema, e7 := toolschema.For[execArgs]()
-	if err := errors.Join(e1, e2, e3, e4, e5, e6, e7); err != nil {
+	transferStatusSchema, e6 := toolschema.For[transferStatusArgs]()
+	transferCancelSchema, e7 := toolschema.For[transferCancelArgs]()
+	listDirSchema, e8 := toolschema.For[listDirArgs]()
+	execSchema, e9 := toolschema.For[execArgs]()
+	if err := errors.Join(e1, e2, e3, e4, e5, e6, e7, e8, e9); err != nil {
 		return nil, err
 	}
 	return []tools.Tool{
@@ -71,6 +81,8 @@ func (m *Manager) Tools() ([]tools.Tool, error) {
 		m.upgradeTool(nameSchema),
 		m.removeTool(nameSchema),
 		m.transferTool(transferSchema),
+		m.transferStatusTool(transferStatusSchema),
+		m.transferCancelTool(transferCancelSchema),
 		m.listDirTool(listDirSchema),
 		m.execTool(execSchema),
 	}, nil
@@ -194,19 +206,19 @@ func (m *Manager) removeTool(schema json.RawMessage) tools.Tool {
 func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "node_transfer",
-		Description: "Stream a file of any size (including multi-gigabyte files) directly from one paired node to another with end-to-end SHA-256 verification and atomic write.",
+		Description: "Start a background streaming file transfer of any size between two paired nodes with end-to-end SHA-256 verification and atomic write. Returns transfer_id immediately and notifies you on completion.",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, wrong, err := decodeArgs[transferArgs](schema, raw)
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			res, err := m.Transfer(ctx, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, args.Overwrite, "tool:transfer:"+args.SourceNode+"->"+args.DestNode)
+			job, err := m.StartTransfer(ctx, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, args.Overwrite)
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
-			return tools.Result{Content: fmt.Sprintf("transferred %d bytes from %s:%s to %s:%s (sha256=%s)",
-				res.BytesWritten, args.SourceNode, args.SourcePath, args.DestNode, args.DestPath, res.SHA256)}, nil
+			return tools.Result{Content: fmt.Sprintf("started transfer %s: %s:%s -> %s:%s (running in background; you will be notified on completion)",
+				job.ID, job.SourceNode, job.SourcePath, job.DestNode, job.DestPath)}, nil
 		},
 	}
 }

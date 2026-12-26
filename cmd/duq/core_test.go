@@ -396,3 +396,29 @@ func TestClientButtonSender(t *testing.T) {
 	ch.err = errors.New("send failed")
 	fn2(t.Context(), "hi2", "Open", "/#/add")
 }
+
+func TestProgressStarter(t *testing.T) {
+	t.Parallel()
+	ch := channeltest.New("tg")
+	id := identitytest.New()
+	if fn := progressStarter(ch.Plain(), "tg", id); fn != nil {
+		t.Fatal("expected nil starter for channel without ProgressReporter")
+	}
+	fn := progressStarter(ch.Progress(), "tg", id)
+	if fn == nil {
+		t.Fatal("expected non-nil starter")
+	}
+	if _, err := fn(t.Context(), "job"); err == nil {
+		t.Fatal("expected error when owner address is missing")
+	}
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "tg", ExternalID: "7", Address: "chat-7"}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := fn(t.Context(), "job")
+	if err != nil || h == nil {
+		t.Fatalf("StartProgress() = (%v, %v)", h, err)
+	}
+	if got := ch.Posted(); got != 1 {
+		t.Fatalf("posted = %d, want 1", got)
+	}
+}

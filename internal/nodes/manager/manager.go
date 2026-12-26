@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 )
@@ -23,24 +24,28 @@ const inviteTTL = 15 * time.Minute
 
 // Dependencies configures a Manager with its ports and core metadata.
 type Dependencies struct {
-	Store        nodes.Store
-	Invites      nodes.InviteStore
-	Keys         secrets.Store
-	Control      nodes.Control
-	Files        nodes.FileTransfer
-	Actions      nodes.DeviceActions
-	Connected    func() map[string]bool
-	TLSPin       func(context.Context) (string, error)
-	Revision     string
-	Arch         string
-	ClientOrigin string
-	CoreAddr     string
-	Now          func() time.Time
+	Store         nodes.Store
+	Invites       nodes.InviteStore
+	Keys          secrets.Store
+	Control       nodes.Control
+	Files         nodes.FileTransfer
+	Actions       nodes.DeviceActions
+	Connected     func() map[string]bool
+	TLSPin        func(context.Context) (string, error)
+	WorkCtx       context.Context //nolint:containedctx // core run context outlives individual model tool steps.
+	Notify        func(ctx context.Context, text string)
+	StartProgress func(ctx context.Context, title string) (channel.ProgressHandle, error)
+	Revision      string
+	Arch          string
+	ClientOrigin  string
+	CoreAddr      string
+	Now           func() time.Time
 }
 
 // Manager coordinates the full lifecycle of paired nodes.
 type Manager struct {
-	deps Dependencies
+	deps      Dependencies
+	transfers *transferTracker
 }
 
 // New returns a Manager backed by deps.
@@ -51,7 +56,13 @@ func New(deps Dependencies) *Manager {
 	if deps.Arch == "" {
 		deps.Arch = "amd64"
 	}
-	return &Manager{deps: deps}
+	if deps.WorkCtx == nil {
+		deps.WorkCtx = context.Background()
+	}
+	return &Manager{
+		deps:      deps,
+		transfers: newTransferTracker(deps.WorkCtx),
+	}
 }
 
 // List returns all paired and connected nodes sorted online-first, voice-first, then by name.
@@ -359,21 +370,29 @@ func (m *Manager) Remove(ctx context.Context, rawName string) error {
 
 // Transfer streams a file from srcRef:srcPath to dstRef:dstPath between two connected nodes.
 func (m *Manager) Transfer(ctx context.Context, srcRef, srcPath, dstRef, dstPath string, overwrite bool, requestID string) (nodes.TransferResult, error) {
+	srcName, dstName, err := m.validateTransfer(ctx, srcRef, srcPath, dstRef, dstPath)
+	if err != nil {
+		return nodes.TransferResult{}, err
+	}
+	return m.deps.Files.Transfer(ctx, srcName, srcPath, dstName, dstPath, overwrite, requestID)
+}
+
+func (m *Manager) validateTransfer(ctx context.Context, srcRef, srcPath, dstRef, dstPath string) (nodes.Name, nodes.Name, error) {
 	if m.deps.Files == nil {
-		return nodes.TransferResult{}, errors.New("node file transfer is not configured")
+		return nodes.Name{}, nodes.Name{}, errors.New("node file transfer is not configured")
 	}
 	srcName, err := m.resolveName(ctx, srcRef)
 	if err != nil {
-		return nodes.TransferResult{}, fmt.Errorf("source node: %w", err)
+		return nodes.Name{}, nodes.Name{}, fmt.Errorf("source node: %w", err)
 	}
 	dstName, err := m.resolveName(ctx, dstRef)
 	if err != nil {
-		return nodes.TransferResult{}, fmt.Errorf("destination node: %w", err)
+		return nodes.Name{}, nodes.Name{}, fmt.Errorf("destination node: %w", err)
 	}
 	if strings.TrimSpace(srcPath) == "" || strings.TrimSpace(dstPath) == "" {
-		return nodes.TransferResult{}, errors.New("source_path and dest_path are required")
+		return nodes.Name{}, nodes.Name{}, errors.New("source_path and dest_path are required")
 	}
-	return m.deps.Files.Transfer(ctx, srcName, srcPath, dstName, dstPath, overwrite, requestID)
+	return srcName, dstName, nil
 }
 
 // ListDir lists entries inside path (or the node user's home directory when empty) on connected node ref.

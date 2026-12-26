@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
 )
@@ -213,5 +214,76 @@ func TestLinkTransferStreamsAndResumesOnDisconnect(t *testing.T) {
 	}
 	if err := sleepBackoff(canceled, time.Second); !errors.Is(err, context.Canceled) {
 		t.Fatalf("sleepBackoff(canceled) = %v, want context.Canceled", err)
+	}
+}
+
+// Pipeline: Link relay emits progress from StatPartial offset and streamed chunks
+func TestPipelineLinkRelayEmitsProgressFromStatPartialOffsetAndStreamedChunks(t *testing.T) {
+	t.Parallel()
+
+	c := newCore(t, nil)
+	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	svc := &fakeFileNode{
+		payload: payload,
+		hash:    "cafebabe",
+		partial: append([]byte(nil), payload[:10]...),
+	}
+
+	ctx, cancel := context.WithCancel(metadata.NewOutgoingContext(t.Context(), metadata.Pairs(
+		tunnel.NameHeader, "alpha",
+		tunnel.KeyHeader, tunnel.KeyScheme+alphaKey,
+	)))
+	rev := grpctunnel.NewReverseTunnelServer(c.stub)
+	nodev1.RegisterNodeServiceServer(rev, svc)
+	done := make(chan error, 1)
+	go func() {
+		_, err := rev.Serve(ctx)
+		done <- err
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
+			t.Errorf("rev.Serve: %v", err)
+		}
+	})
+
+	for !c.link.Connected()["alpha"] {
+		if t.Context().Err() != nil {
+			t.Fatal("timeout waiting for alpha tunnel")
+		}
+	}
+
+	var (
+		mu     sync.Mutex
+		events []nodes.TransferProgress
+	)
+	pctx := nodes.WithTransferProgress(t.Context(), func(p nodes.TransferProgress) {
+		mu.Lock()
+		events = append(events, p)
+		mu.Unlock()
+	})
+	if same := nodes.WithTransferProgress(pctx, nil); same != pctx {
+		t.Fatal("WithTransferProgress(nil) must return original context")
+	}
+
+	alpha := nodestest.Name(t, "alpha")
+	res, err := c.link.Transfer(pctx, alpha, "/in.bin", alpha, "/out.bin", true, "r-prog")
+	if err != nil {
+		t.Fatalf("Transfer() error = %v", err)
+	}
+	if res.BytesWritten != int64(len(payload)) {
+		t.Fatalf("BytesWritten = %d, want %d", res.BytesWritten, len(payload))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 2 {
+		t.Fatalf("events = %+v, want 2 events (initial offset + chunk)", events)
+	}
+	if events[0].BytesTransferred != 10 || events[0].TotalBytes != 0 || events[0].Via != "relay" {
+		t.Fatalf("events[0] = %+v, want bytes=10 total=0 via=relay", events[0])
+	}
+	if events[1].BytesTransferred != int64(len(payload)) || events[1].TotalBytes != int64(len(payload)) || events[1].Via != "relay" {
+		t.Fatalf("events[1] = %+v, want bytes=%d total=%d via=relay", events[1], len(payload), len(payload))
 	}
 }

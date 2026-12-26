@@ -180,6 +180,30 @@ type TransferResult struct {
 	SHA256       string
 }
 
+// TransferProgress describes the current byte count and transport path of an active file transfer.
+type TransferProgress struct {
+	BytesTransferred int64
+	TotalBytes       int64
+	Via              string
+}
+
+type transferProgressKey struct{}
+
+// WithTransferProgress attaches an optional progress callback to ctx for FileTransfer implementations.
+func WithTransferProgress(ctx context.Context, fn func(TransferProgress)) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, transferProgressKey{}, fn)
+}
+
+// ReportTransferProgress invokes any progress callback attached to ctx.
+func ReportTransferProgress(ctx context.Context, p TransferProgress) {
+	if fn, ok := ctx.Value(transferProgressKey{}).(func(TransferProgress)); ok && fn != nil {
+		fn(p)
+	}
+}
+
 // FileTransfer streams files directly between connected nodes without buffering the file in memory.
 type FileTransfer interface {
 	Transfer(ctx context.Context, src Name, srcPath string, dst Name, dstPath string, overwrite bool, requestID string) (TransferResult, error)
