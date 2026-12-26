@@ -63,4 +63,19 @@ func TestPipelineManagerExposesOwnerApprovedNodeTransferTool(t *testing.T) {
 	if ft.src.String() != "laptop" || ft.dst.String() != "nas" || ft.srcPath != "/a.iso" || ft.dstPath != "/b.iso" || !ft.overwrite {
 		t.Fatalf("Transfer args = %+v", ft)
 	}
+
+	// Error paths: missing Files dependency, invalid node names, empty paths, transfer failure.
+	noFiles := manager.New(manager.Dependencies{})
+	if _, err := noFiles.Transfer(t.Context(), "laptop", "/a", "nas", "/b", false, "r1"); err == nil {
+		t.Fatal("Transfer(no files) expected error")
+	}
+	if _, err := mgr.Transfer(t.Context(), "BAD!", "/a", "nas", "/b", false, "r2"); err == nil {
+		t.Fatal("Transfer(bad src) expected error")
+	}
+	if _, err := mgr.Transfer(t.Context(), "laptop", "/a", "BAD!", "/b", false, "r3"); err == nil {
+		t.Fatal("Transfer(bad dst) expected error")
+	}
+	if _, err := mgr.Transfer(t.Context(), "laptop", "", "nas", "/b", false, "r4"); err == nil {
+		t.Fatal("Transfer(empty path) expected error")
+	}
 }

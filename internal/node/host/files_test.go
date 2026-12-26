@@ -14,7 +14,7 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "src.bin")
 	want := []byte("streaming payload")
-	if err := os.WriteFile(srcPath, want, 0o640); err != nil {
+	if err := os.WriteFile(srcPath, want, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,7 +55,7 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 	if err := w.Commit(); err != nil {
 		t.Fatalf("Commit() error = %v", err)
 	}
-	readBack, err := os.ReadFile(dstPath)
+	readBack, err := os.ReadFile(filepath.Clean(dstPath))
 	if err != nil {
 		t.Fatal(err)
 	}

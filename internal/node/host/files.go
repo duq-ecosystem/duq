@@ -27,7 +27,7 @@ func (LocalFiles) OpenRead(path string) (io.ReadCloser, int64, uint32, error) {
 	if !filepath.IsAbs(clean) {
 		return nil, 0, 0, fmt.Errorf("path %q must be absolute", path)
 	}
-	f, err := os.Open(clean) //nolint:gosec // G304: owner-approved absolute path on host node.
+	f, err := os.Open(clean)
 	if err != nil {
 		return nil, 0, 0, err
 	}
