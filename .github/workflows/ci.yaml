@@ -1553,7 +1553,7 @@ jobs:
                   os.makedirs(mdir, exist_ok=True)
                   go_json = os.path.join(temp, f"raw-{part}.json")
                   cmd = [
-                      grem, "unleash", "--schemata", "--timeout-max", "1s", "--workers", "4",
+                      grem, "unleash", "--schemata", "--timeout-max", "2s", "--workers", "4",
                       "--cache-dir", cdir, "--test-map-dir", mdir, "-o", go_json,
                   ]
                   for pat in ex:
