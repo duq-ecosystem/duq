@@ -25,11 +25,35 @@ type evalCoreConfig struct {
 	ToolsListing    environment.Positive `env:"DUQ_TOOLS_LISTING_LIMIT,required,notEmpty"`
 }
 
+type singleSecretStore struct {
+	name  secrets.Name
+	value string
+}
+
+func (s singleSecretStore) Get(_ context.Context, name secrets.Name) (string, error) {
+	if name == s.name {
+		return s.value, nil
+	}
+	return "", secrets.ErrNotFound
+}
+
+func (singleSecretStore) Put(context.Context, secrets.Name, string) error {
+	return secrets.ErrNoConnector
+}
+
+func (singleSecretStore) Delete(context.Context, secrets.Name) error { return nil }
+
+func (p program) hasNonEmptyEnv(key string) bool {
+	val, ok := p.env(key)
+	return ok && strings.TrimSpace(val) != ""
+}
+
 func (p program) evalCommand(flags *flag.FlagSet) func(context.Context) error {
 	asJSON := flags.Bool(programs.JSONFlag, false, "write the behavioural evaluation verdict as JSON")
 	return func(ctx context.Context) error {
-		if dsn, ok := p.env("DUQ_POSTGRES_DSN"); ok && strings.TrimSpace(dsn) != "" {
-			return p.evalInCore(ctx, *asJSON)
+		hasDSN := p.hasNonEmptyEnv("DUQ_POSTGRES_DSN")
+		if hasDSN || p.hasNonEmptyEnv("DUQ_ENGINE") {
+			return p.evalInCore(ctx, *asJSON, hasDSN)
 		}
 		return p.evalViaStack(ctx, *asJSON)
 	}
@@ -53,7 +77,7 @@ func (p program) evalViaStack(ctx context.Context, asJSON bool) error {
 	return err
 }
 
-func (p program) evalInCore(ctx context.Context, asJSON bool) (err error) {
+func (p program) evalInCore(ctx context.Context, asJSON, useStore bool) (err error) {
 	var cfg evalCoreConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
@@ -75,7 +99,26 @@ func (p program) evalInCore(ctx context.Context, asJSON bool) (err error) {
 	if err != nil {
 		return err
 	}
-	return p.runEvalEngines(ctx, named, builders, measure, discover, asJSON)
+	return p.runEvalEngines(ctx, named, builders, measure, discover, asJSON, useStore)
+}
+
+func (p program) evalSecretStore(ctx context.Context, engineName string, useStore bool) (secrets.Store, func(), error) {
+	if useStore {
+		db, err := p.openStore(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return db.secrets, db.close, nil
+	}
+	raw, err := p.line()
+	if err != nil {
+		return nil, nil, err
+	}
+	key := strings.TrimSpace(raw)
+	if key == "" {
+		return nil, nil, errors.New("missing engine credential on standard input")
+	}
+	return singleSecretStore{name: secrets.Engine(engineName), value: key}, func() {}, nil
 }
 
 func (p program) runEvalEngines(
@@ -84,16 +127,16 @@ func (p program) runEvalEngines(
 	builders map[models.Level]func(secrets.Store) (engine.Engine, error),
 	measure func(engine.Request) bool,
 	discover discovery.Discovery,
-	asJSON bool,
+	asJSON, useStore bool,
 ) (err error) {
 	var store secrets.Store
 	if !named.adapter.Runtime {
-		db, dbErr := p.openStore(ctx)
-		if dbErr != nil {
-			return dbErr
+		var closeStore func()
+		store, closeStore, err = p.evalSecretStore(ctx, named.name, useStore)
+		if err != nil {
+			return err
 		}
-		defer db.close()
-		store = db.secrets
+		defer closeStore()
 	}
 	engines, err := openEngines(builders, store)
 	if err != nil {
@@ -106,6 +149,7 @@ func (p program) runEvalEngines(
 		Cheap:      engines[models.Cheap],
 		Fits:       measure,
 		Tools:      discover.Of,
+		Parallel:   !named.adapter.Runtime,
 	})
 	if err != nil {
 		return err

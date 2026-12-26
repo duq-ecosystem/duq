@@ -254,8 +254,8 @@ flowchart TB
 - **A-14** The working code holds no stub: nothing a program of Duq is built from imitates a system outside this
   repository (Telegram, an engine runtime, a model provider, systemd, Docker or any other). The rule is about the
   working code, not about tests: a test answers for an outside system with what the test prepares, through the
-  `http.RoundTripper` or the in-memory port it gives the code. CI never calls a
-  real model or a real platform. Its tests are unit tests (one process; no database, broker, container, other
+  `http.RoundTripper` or the in-memory port it gives the code. Pull-request, merge-group, push, and release CI runs never call a
+  real model or a real platform (live model behavioural evaluation runs only in the separate on-demand `workflow_dispatch` `target=evals` job). Its tests are unit tests (one process; no database, broker, container, other
   program, network or sleep), except the integration tests of `test/integration` and `test/compose`, which start
   the Postgres and Docker Compose they need, once.
 - **A-15** Go is the language of the core and node, alongside the Mini App (`web/`) and the built-in speech service (`voice/`), all built and tested in this repository.
