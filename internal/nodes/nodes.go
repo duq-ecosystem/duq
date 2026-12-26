@@ -178,6 +178,7 @@ type Control interface {
 type TransferResult struct {
 	BytesWritten int64
 	SHA256       string
+	Via          string
 }
 
 // TransferProgress describes the current byte count and transport path of an active file transfer.

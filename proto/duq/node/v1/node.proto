@@ -30,6 +30,10 @@ service NodeService {
   rpc ListDir(ListDirRequest) returns (ListDirResponse);
   // ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
   rpc ExecCommand(ExecCommandRequest) returns (ExecCommandResponse);
+  // OpenDirectRead opens a one-shot ephemeral TLS 1.3 LAN listener for streaming path from offset.
+  rpc OpenDirectRead(OpenDirectReadRequest) returns (OpenDirectReadResponse);
+  // PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
+  rpc PullDirect(PullDirectRequest) returns (stream PullDirectProgress);
 }
 
 // NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.
@@ -183,4 +187,42 @@ message ExecCommandResponse {
   string stdout = 2;
   string stderr = 3;
   bool truncated = 4;
+}
+
+// OpenDirectReadRequest asks a source node to expose path starting at offset over a one-shot TLS 1.3 LAN listener.
+message OpenDirectReadRequest {
+  string request_id = 1;
+  string path = 2;
+  int64 offset = 3;
+  string token = 4;
+  int32 ttl_seconds = 5;
+}
+
+// OpenDirectReadResponse reports the source node's reachable ip:port candidates, ephemeral SPKI pin, size, and mode.
+message OpenDirectReadResponse {
+  repeated string addresses = 1;
+  string tls_pin = 2;
+  int64 total_size = 3;
+  uint32 mode = 4;
+}
+
+// PullDirectRequest asks a destination node to pull a file directly from a source node's ephemeral TLS 1.3 listener.
+message PullDirectRequest {
+  string request_id = 1;
+  repeated string addresses = 2;
+  string tls_pin = 3;
+  string token = 4;
+  string dest_path = 5;
+  uint32 mode = 6;
+  bool overwrite = 7;
+  int64 offset = 8;
+  int32 dial_timeout_ms = 9;
+}
+
+// PullDirectProgress reports incremental bytes written during a direct LAN transfer; the final message sets done=true.
+message PullDirectProgress {
+  int64 bytes_written = 1;
+  int64 total_size = 2;
+  bool done = 3;
+  string sha256 = 4;
 }

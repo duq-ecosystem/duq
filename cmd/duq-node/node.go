@@ -116,7 +116,7 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 		Log:               slog.New(slog.NewJSONHandler(p.out, nil)),
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
-		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{}, Actions: hostActionRunner{},
+		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{}, Direct: hostDirectTransfer{}, Actions: hostActionRunner{},
 	}, cfg.Key)
 }
 

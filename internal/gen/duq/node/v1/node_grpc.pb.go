@@ -20,15 +20,17 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	NodeService_Accepted_FullMethodName     = "/duq.node.v1.NodeService/Accepted"
-	NodeService_Info_FullMethodName         = "/duq.node.v1.NodeService/Info"
-	NodeService_SwitchEngine_FullMethodName = "/duq.node.v1.NodeService/SwitchEngine"
-	NodeService_Upgrade_FullMethodName      = "/duq.node.v1.NodeService/Upgrade"
-	NodeService_ReadFile_FullMethodName     = "/duq.node.v1.NodeService/ReadFile"
-	NodeService_WriteFile_FullMethodName    = "/duq.node.v1.NodeService/WriteFile"
-	NodeService_StatPartial_FullMethodName  = "/duq.node.v1.NodeService/StatPartial"
-	NodeService_ListDir_FullMethodName      = "/duq.node.v1.NodeService/ListDir"
-	NodeService_ExecCommand_FullMethodName  = "/duq.node.v1.NodeService/ExecCommand"
+	NodeService_Accepted_FullMethodName       = "/duq.node.v1.NodeService/Accepted"
+	NodeService_Info_FullMethodName           = "/duq.node.v1.NodeService/Info"
+	NodeService_SwitchEngine_FullMethodName   = "/duq.node.v1.NodeService/SwitchEngine"
+	NodeService_Upgrade_FullMethodName        = "/duq.node.v1.NodeService/Upgrade"
+	NodeService_ReadFile_FullMethodName       = "/duq.node.v1.NodeService/ReadFile"
+	NodeService_WriteFile_FullMethodName      = "/duq.node.v1.NodeService/WriteFile"
+	NodeService_StatPartial_FullMethodName    = "/duq.node.v1.NodeService/StatPartial"
+	NodeService_ListDir_FullMethodName        = "/duq.node.v1.NodeService/ListDir"
+	NodeService_ExecCommand_FullMethodName    = "/duq.node.v1.NodeService/ExecCommand"
+	NodeService_OpenDirectRead_FullMethodName = "/duq.node.v1.NodeService/OpenDirectRead"
+	NodeService_PullDirect_FullMethodName     = "/duq.node.v1.NodeService/PullDirect"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -58,6 +60,10 @@ type NodeServiceClient interface {
 	ListDir(ctx context.Context, in *ListDirRequest, opts ...grpc.CallOption) (*ListDirResponse, error)
 	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
 	ExecCommand(ctx context.Context, in *ExecCommandRequest, opts ...grpc.CallOption) (*ExecCommandResponse, error)
+	// OpenDirectRead opens a one-shot ephemeral TLS 1.3 LAN listener for streaming path from offset.
+	OpenDirectRead(ctx context.Context, in *OpenDirectReadRequest, opts ...grpc.CallOption) (*OpenDirectReadResponse, error)
+	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
+	PullDirect(ctx context.Context, in *PullDirectRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PullDirectProgress], error)
 }
 
 type nodeServiceClient struct {
@@ -171,6 +177,35 @@ func (c *nodeServiceClient) ExecCommand(ctx context.Context, in *ExecCommandRequ
 	return out, nil
 }
 
+func (c *nodeServiceClient) OpenDirectRead(ctx context.Context, in *OpenDirectReadRequest, opts ...grpc.CallOption) (*OpenDirectReadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OpenDirectReadResponse)
+	err := c.cc.Invoke(ctx, NodeService_OpenDirectRead_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) PullDirect(ctx context.Context, in *PullDirectRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PullDirectProgress], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeService_ServiceDesc.Streams[2], NodeService_PullDirect_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PullDirectRequest, PullDirectProgress]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeService_PullDirectClient = grpc.ServerStreamingClient[PullDirectProgress]
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -198,6 +233,10 @@ type NodeServiceServer interface {
 	ListDir(context.Context, *ListDirRequest) (*ListDirResponse, error)
 	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
 	ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error)
+	// OpenDirectRead opens a one-shot ephemeral TLS 1.3 LAN listener for streaming path from offset.
+	OpenDirectRead(context.Context, *OpenDirectReadRequest) (*OpenDirectReadResponse, error)
+	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
+	PullDirect(*PullDirectRequest, grpc.ServerStreamingServer[PullDirectProgress]) error
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -234,6 +273,12 @@ func (UnimplementedNodeServiceServer) ListDir(context.Context, *ListDirRequest) 
 }
 func (UnimplementedNodeServiceServer) ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExecCommand not implemented")
+}
+func (UnimplementedNodeServiceServer) OpenDirectRead(context.Context, *OpenDirectReadRequest) (*OpenDirectReadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OpenDirectRead not implemented")
+}
+func (UnimplementedNodeServiceServer) PullDirect(*PullDirectRequest, grpc.ServerStreamingServer[PullDirectProgress]) error {
+	return status.Error(codes.Unimplemented, "method PullDirect not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -400,6 +445,35 @@ func _NodeService_ExecCommand_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_OpenDirectRead_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OpenDirectReadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).OpenDirectRead(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_OpenDirectRead_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).OpenDirectRead(ctx, req.(*OpenDirectReadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_PullDirect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(PullDirectRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NodeServiceServer).PullDirect(m, &grpc.GenericServerStream[PullDirectRequest, PullDirectProgress]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeService_PullDirectServer = grpc.ServerStreamingServer[PullDirectProgress]
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -435,6 +509,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ExecCommand",
 			Handler:    _NodeService_ExecCommand_Handler,
 		},
+		{
+			MethodName: "OpenDirectRead",
+			Handler:    _NodeService_OpenDirectRead_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -446,6 +524,11 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "WriteFile",
 			Handler:       _NodeService_WriteFile_Handler,
 			ClientStreams: true,
+		},
+		{
+			StreamName:    "PullDirect",
+			Handler:       _NodeService_PullDirect_Handler,
+			ServerStreams: true,
 		},
 	},
 	Metadata: "duq/node/v1/node.proto",

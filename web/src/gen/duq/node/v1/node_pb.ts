@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/node/v1/node.proto.
  */
 export const file_duq_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChZkdXEvbm9kZS92MS9ub2RlLnByb3RvEgtkdXEubm9kZS52MSIxChVEb3dubG9hZEJpbmFyeVJlcXVlc3QSCgoCb3MYASABKAkSDAoEYXJjaBgCIAEoCSJPCgtCaW5hcnlDaHVuaxIMCgRkYXRhGAEgASgMEg8KB3ZlcnNpb24YAiABKAkSDgoGc2hhMjU2GAMgASgJEhEKCXNpZ25hdHVyZRgEIAEoDCI8Cg5VcGdyYWRlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJIiIKD1VwZ3JhZGVSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIhEKD0FjY2VwdGVkUmVxdWVzdCISChBBY2NlcHRlZFJlc3BvbnNlIiEKC0luZm9SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkidAoMSW5mb1Jlc3BvbnNlEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIQCghhdWRpb19pbhgDIAEoCBIRCglhdWRpb19vdXQYBCABKAgSEQoJd2FrZV93b3JkGAUgASgIEg0KBXRpdGxlGAYgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UiQwoPUmVhZEZpbGVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZvZmZzZXQYAyABKAMiWAoJRmlsZUNodW5rEgwKBGRhdGEYASABKAwSEgoKdG90YWxfc2l6ZRgCIAEoAxIMCgRtb2RlGAMgASgNEg4KBnNoYTI1NhgEIAEoCRILCgNlb2YYBSABKAgikAEKEFdyaXRlRmlsZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIMCgRwYXRoGAIgASgJEgwKBG1vZGUYAyABKA0SEQoJb3ZlcndyaXRlGAQgASgIEgwKBGRhdGEYBSABKAwSDgoGc2hhMjU2GAYgASgJEgsKA2VvZhgHIAEoCBIOCgZvZmZzZXQYCCABKAMiOgoRV3JpdGVGaWxlUmVzcG9uc2USFQoNYnl0ZXNfd3JpdHRlbhgBIAEoAxIOCgZzaGEyNTYYAiABKAkiNgoSU3RhdFBhcnRpYWxSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCSI8ChNTdGF0UGFydGlhbFJlc3BvbnNlEhUKDWJ5dGVzX3dyaXR0ZW4YASABKAMSDgoGZXhpc3RzGAIgASgIIlsKCERpckVudHJ5EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZpc19kaXIYAyABKAgSDAoEc2l6ZRgEIAEoAxIVCg1tb2RfdGltZV91bml4GAUgASgDIloKDkxpc3REaXJSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIRCglyZWN1cnNpdmUYAyABKAgSEwoLbWF4X2VudHJpZXMYBCABKAUiXwoPTGlzdERpclJlc3BvbnNlEhEKCXJvb3RfcGF0aBgBIAEoCRImCgdlbnRyaWVzGAIgAygLMhUuZHVxLm5vZGUudjEuRGlyRW50cnkSEQoJdHJ1bmNhdGVkGAMgASgIImMKEkV4ZWNDb21tYW5kUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSDwoHd29ya2RpchgDIAEoCRIXCg90aW1lb3V0X3NlY29uZHMYBCABKAUiWwoTRXhlY0NvbW1hbmRSZXNwb25zZRIRCglleGl0X2NvZGUYASABKAUSDgoGc3Rkb3V0GAIgASgJEg4KBnN0ZGVychgDIAEoCRIRCgl0cnVuY2F0ZWQYBCABKAgyrwUKC05vZGVTZXJ2aWNlEkcKCEFjY2VwdGVkEhwuZHVxLm5vZGUudjEuQWNjZXB0ZWRSZXF1ZXN0Gh0uZHVxLm5vZGUudjEuQWNjZXB0ZWRSZXNwb25zZRI7CgRJbmZvEhguZHVxLm5vZGUudjEuSW5mb1JlcXVlc3QaGS5kdXEubm9kZS52MS5JbmZvUmVzcG9uc2USWAoMU3dpdGNoRW5naW5lEiAuZHVxLm5vZGUudjEuU3dpdGNoRW5naW5lUmVxdWVzdBohLmR1cS5ub2RlLnYxLlN3aXRjaEVuZ2luZVJlc3BvbnNlIgOIAgESRAoHVXBncmFkZRIbLmR1cS5ub2RlLnYxLlVwZ3JhZGVSZXF1ZXN0GhwuZHVxLm5vZGUudjEuVXBncmFkZVJlc3BvbnNlEkIKCFJlYWRGaWxlEhwuZHVxLm5vZGUudjEuUmVhZEZpbGVSZXF1ZXN0GhYuZHVxLm5vZGUudjEuRmlsZUNodW5rMAESTAoJV3JpdGVGaWxlEh0uZHVxLm5vZGUudjEuV3JpdGVGaWxlUmVxdWVzdBoeLmR1cS5ub2RlLnYxLldyaXRlRmlsZVJlc3BvbnNlKAESUAoLU3RhdFBhcnRpYWwSHy5kdXEubm9kZS52MS5TdGF0UGFydGlhbFJlcXVlc3QaIC5kdXEubm9kZS52MS5TdGF0UGFydGlhbFJlc3BvbnNlEkQKB0xpc3REaXISGy5kdXEubm9kZS52MS5MaXN0RGlyUmVxdWVzdBocLmR1cS5ub2RlLnYxLkxpc3REaXJSZXNwb25zZRJQCgtFeGVjQ29tbWFuZBIfLmR1cS5ub2RlLnYxLkV4ZWNDb21tYW5kUmVxdWVzdBogLmR1cS5ub2RlLnYxLkV4ZWNDb21tYW5kUmVzcG9uc2UyZQoRTm9kZVVwZGF0ZVNlcnZpY2USUAoORG93bmxvYWRCaW5hcnkSIi5kdXEubm9kZS52MS5Eb3dubG9hZEJpbmFyeVJlcXVlc3QaGC5kdXEubm9kZS52MS5CaW5hcnlDaHVuazABMlAKEE5vZGVWb2ljZVNlcnZpY2USPAoGU3RyZWFtEhUuZHVxLnZvaWNlLnYxLkF1ZGlvVXAaFy5kdXEudm9pY2UudjEuQXVkaW9Eb3duKAEwAUI+WjxnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvbm9kZS92MTtub2RldjFiBnByb3RvMw", [file_duq_voice_v1_voice]);
+  fileDesc("ChZkdXEvbm9kZS92MS9ub2RlLnByb3RvEgtkdXEubm9kZS52MSIxChVEb3dubG9hZEJpbmFyeVJlcXVlc3QSCgoCb3MYASABKAkSDAoEYXJjaBgCIAEoCSJPCgtCaW5hcnlDaHVuaxIMCgRkYXRhGAEgASgMEg8KB3ZlcnNpb24YAiABKAkSDgoGc2hhMjU2GAMgASgJEhEKCXNpZ25hdHVyZRgEIAEoDCI8Cg5VcGdyYWRlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJIiIKD1VwZ3JhZGVSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIhEKD0FjY2VwdGVkUmVxdWVzdCISChBBY2NlcHRlZFJlc3BvbnNlIiEKC0luZm9SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkidAoMSW5mb1Jlc3BvbnNlEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIQCghhdWRpb19pbhgDIAEoCBIRCglhdWRpb19vdXQYBCABKAgSEQoJd2FrZV93b3JkGAUgASgIEg0KBXRpdGxlGAYgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UiQwoPUmVhZEZpbGVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZvZmZzZXQYAyABKAMiWAoJRmlsZUNodW5rEgwKBGRhdGEYASABKAwSEgoKdG90YWxfc2l6ZRgCIAEoAxIMCgRtb2RlGAMgASgNEg4KBnNoYTI1NhgEIAEoCRILCgNlb2YYBSABKAgikAEKEFdyaXRlRmlsZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIMCgRwYXRoGAIgASgJEgwKBG1vZGUYAyABKA0SEQoJb3ZlcndyaXRlGAQgASgIEgwKBGRhdGEYBSABKAwSDgoGc2hhMjU2GAYgASgJEgsKA2VvZhgHIAEoCBIOCgZvZmZzZXQYCCABKAMiOgoRV3JpdGVGaWxlUmVzcG9uc2USFQoNYnl0ZXNfd3JpdHRlbhgBIAEoAxIOCgZzaGEyNTYYAiABKAkiNgoSU3RhdFBhcnRpYWxSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCSI8ChNTdGF0UGFydGlhbFJlc3BvbnNlEhUKDWJ5dGVzX3dyaXR0ZW4YASABKAMSDgoGZXhpc3RzGAIgASgIIlsKCERpckVudHJ5EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZpc19kaXIYAyABKAgSDAoEc2l6ZRgEIAEoAxIVCg1tb2RfdGltZV91bml4GAUgASgDIloKDkxpc3REaXJSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIRCglyZWN1cnNpdmUYAyABKAgSEwoLbWF4X2VudHJpZXMYBCABKAUiXwoPTGlzdERpclJlc3BvbnNlEhEKCXJvb3RfcGF0aBgBIAEoCRImCgdlbnRyaWVzGAIgAygLMhUuZHVxLm5vZGUudjEuRGlyRW50cnkSEQoJdHJ1bmNhdGVkGAMgASgIImMKEkV4ZWNDb21tYW5kUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSDwoHd29ya2RpchgDIAEoCRIXCg90aW1lb3V0X3NlY29uZHMYBCABKAUiWwoTRXhlY0NvbW1hbmRSZXNwb25zZRIRCglleGl0X2NvZGUYASABKAUSDgoGc3Rkb3V0GAIgASgJEg4KBnN0ZGVychgDIAEoCRIRCgl0cnVuY2F0ZWQYBCABKAgibQoVT3BlbkRpcmVjdFJlYWRSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZvZmZzZXQYAyABKAMSDQoFdG9rZW4YBCABKAkSEwoLdHRsX3NlY29uZHMYBSABKAUiXgoWT3BlbkRpcmVjdFJlYWRSZXNwb25zZRIRCglhZGRyZXNzZXMYASADKAkSDwoHdGxzX3BpbhgCIAEoCRISCgp0b3RhbF9zaXplGAMgASgDEgwKBG1vZGUYBCABKA0itwEKEVB1bGxEaXJlY3RSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEQoJYWRkcmVzc2VzGAIgAygJEg8KB3Rsc19waW4YAyABKAkSDQoFdG9rZW4YBCABKAkSEQoJZGVzdF9wYXRoGAUgASgJEgwKBG1vZGUYBiABKA0SEQoJb3ZlcndyaXRlGAcgASgIEg4KBm9mZnNldBgIIAEoAxIXCg9kaWFsX3RpbWVvdXRfbXMYCSABKAUiXQoSUHVsbERpcmVjdFByb2dyZXNzEhUKDWJ5dGVzX3dyaXR0ZW4YASABKAMSEgoKdG90YWxfc2l6ZRgCIAEoAxIMCgRkb25lGAMgASgIEg4KBnNoYTI1NhgEIAEoCTLbBgoLTm9kZVNlcnZpY2USRwoIQWNjZXB0ZWQSHC5kdXEubm9kZS52MS5BY2NlcHRlZFJlcXVlc3QaHS5kdXEubm9kZS52MS5BY2NlcHRlZFJlc3BvbnNlEjsKBEluZm8SGC5kdXEubm9kZS52MS5JbmZvUmVxdWVzdBoZLmR1cS5ub2RlLnYxLkluZm9SZXNwb25zZRJYCgxTd2l0Y2hFbmdpbmUSIC5kdXEubm9kZS52MS5Td2l0Y2hFbmdpbmVSZXF1ZXN0GiEuZHVxLm5vZGUudjEuU3dpdGNoRW5naW5lUmVzcG9uc2UiA4gCARJECgdVcGdyYWRlEhsuZHVxLm5vZGUudjEuVXBncmFkZVJlcXVlc3QaHC5kdXEubm9kZS52MS5VcGdyYWRlUmVzcG9uc2USQgoIUmVhZEZpbGUSHC5kdXEubm9kZS52MS5SZWFkRmlsZVJlcXVlc3QaFi5kdXEubm9kZS52MS5GaWxlQ2h1bmswARJMCglXcml0ZUZpbGUSHS5kdXEubm9kZS52MS5Xcml0ZUZpbGVSZXF1ZXN0Gh4uZHVxLm5vZGUudjEuV3JpdGVGaWxlUmVzcG9uc2UoARJQCgtTdGF0UGFydGlhbBIfLmR1cS5ub2RlLnYxLlN0YXRQYXJ0aWFsUmVxdWVzdBogLmR1cS5ub2RlLnYxLlN0YXRQYXJ0aWFsUmVzcG9uc2USRAoHTGlzdERpchIbLmR1cS5ub2RlLnYxLkxpc3REaXJSZXF1ZXN0GhwuZHVxLm5vZGUudjEuTGlzdERpclJlc3BvbnNlElAKC0V4ZWNDb21tYW5kEh8uZHVxLm5vZGUudjEuRXhlY0NvbW1hbmRSZXF1ZXN0GiAuZHVxLm5vZGUudjEuRXhlY0NvbW1hbmRSZXNwb25zZRJZCg5PcGVuRGlyZWN0UmVhZBIiLmR1cS5ub2RlLnYxLk9wZW5EaXJlY3RSZWFkUmVxdWVzdBojLmR1cS5ub2RlLnYxLk9wZW5EaXJlY3RSZWFkUmVzcG9uc2USTwoKUHVsbERpcmVjdBIeLmR1cS5ub2RlLnYxLlB1bGxEaXJlY3RSZXF1ZXN0Gh8uZHVxLm5vZGUudjEuUHVsbERpcmVjdFByb2dyZXNzMAEyZQoRTm9kZVVwZGF0ZVNlcnZpY2USUAoORG93bmxvYWRCaW5hcnkSIi5kdXEubm9kZS52MS5Eb3dubG9hZEJpbmFyeVJlcXVlc3QaGC5kdXEubm9kZS52MS5CaW5hcnlDaHVuazABMlAKEE5vZGVWb2ljZVNlcnZpY2USPAoGU3RyZWFtEhUuZHVxLnZvaWNlLnYxLkF1ZGlvVXAaFy5kdXEudm9pY2UudjEuQXVkaW9Eb3duKAEwAUI+WjxnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvbm9kZS92MTtub2RldjFiBnByb3RvMw", [file_duq_voice_v1_voice]);
 
 /**
  * @generated from message duq.node.v1.DownloadBinaryRequest
@@ -609,6 +609,172 @@ export const ExecCommandResponseSchema: GenMessage<ExecCommandResponse> = /*@__P
   messageDesc(file_duq_node_v1_node, 20);
 
 /**
+ * OpenDirectReadRequest asks a source node to expose path starting at offset over a one-shot TLS 1.3 LAN listener.
+ *
+ * @generated from message duq.node.v1.OpenDirectReadRequest
+ */
+export type OpenDirectReadRequest = Message<"duq.node.v1.OpenDirectReadRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 offset = 3;
+   */
+  offset: bigint;
+
+  /**
+   * @generated from field: string token = 4;
+   */
+  token: string;
+
+  /**
+   * @generated from field: int32 ttl_seconds = 5;
+   */
+  ttlSeconds: number;
+};
+
+/**
+ * Describes the message duq.node.v1.OpenDirectReadRequest.
+ * Use `create(OpenDirectReadRequestSchema)` to create a new message.
+ */
+export const OpenDirectReadRequestSchema: GenMessage<OpenDirectReadRequest> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 21);
+
+/**
+ * OpenDirectReadResponse reports the source node's reachable ip:port candidates, ephemeral SPKI pin, size, and mode.
+ *
+ * @generated from message duq.node.v1.OpenDirectReadResponse
+ */
+export type OpenDirectReadResponse = Message<"duq.node.v1.OpenDirectReadResponse"> & {
+  /**
+   * @generated from field: repeated string addresses = 1;
+   */
+  addresses: string[];
+
+  /**
+   * @generated from field: string tls_pin = 2;
+   */
+  tlsPin: string;
+
+  /**
+   * @generated from field: int64 total_size = 3;
+   */
+  totalSize: bigint;
+
+  /**
+   * @generated from field: uint32 mode = 4;
+   */
+  mode: number;
+};
+
+/**
+ * Describes the message duq.node.v1.OpenDirectReadResponse.
+ * Use `create(OpenDirectReadResponseSchema)` to create a new message.
+ */
+export const OpenDirectReadResponseSchema: GenMessage<OpenDirectReadResponse> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 22);
+
+/**
+ * PullDirectRequest asks a destination node to pull a file directly from a source node's ephemeral TLS 1.3 listener.
+ *
+ * @generated from message duq.node.v1.PullDirectRequest
+ */
+export type PullDirectRequest = Message<"duq.node.v1.PullDirectRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: repeated string addresses = 2;
+   */
+  addresses: string[];
+
+  /**
+   * @generated from field: string tls_pin = 3;
+   */
+  tlsPin: string;
+
+  /**
+   * @generated from field: string token = 4;
+   */
+  token: string;
+
+  /**
+   * @generated from field: string dest_path = 5;
+   */
+  destPath: string;
+
+  /**
+   * @generated from field: uint32 mode = 6;
+   */
+  mode: number;
+
+  /**
+   * @generated from field: bool overwrite = 7;
+   */
+  overwrite: boolean;
+
+  /**
+   * @generated from field: int64 offset = 8;
+   */
+  offset: bigint;
+
+  /**
+   * @generated from field: int32 dial_timeout_ms = 9;
+   */
+  dialTimeoutMs: number;
+};
+
+/**
+ * Describes the message duq.node.v1.PullDirectRequest.
+ * Use `create(PullDirectRequestSchema)` to create a new message.
+ */
+export const PullDirectRequestSchema: GenMessage<PullDirectRequest> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 23);
+
+/**
+ * PullDirectProgress reports incremental bytes written during a direct LAN transfer; the final message sets done=true.
+ *
+ * @generated from message duq.node.v1.PullDirectProgress
+ */
+export type PullDirectProgress = Message<"duq.node.v1.PullDirectProgress"> & {
+  /**
+   * @generated from field: int64 bytes_written = 1;
+   */
+  bytesWritten: bigint;
+
+  /**
+   * @generated from field: int64 total_size = 2;
+   */
+  totalSize: bigint;
+
+  /**
+   * @generated from field: bool done = 3;
+   */
+  done: boolean;
+
+  /**
+   * @generated from field: string sha256 = 4;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message duq.node.v1.PullDirectProgress.
+ * Use `create(PullDirectProgressSchema)` to create a new message.
+ */
+export const PullDirectProgressSchema: GenMessage<PullDirectProgress> = /*@__PURE__*/
+  messageDesc(file_duq_node_v1_node, 24);
+
+/**
  * NodeService is what the core asks of a node. The node serves it over a reverse tunnel of grpctunnel that it opens
  * to the core with the metadata duq-node-name and authorization; the core calls it as a client of that tunnel. A
  * call's failure is its gRPC status.
@@ -706,6 +872,26 @@ export const NodeService: GenService<{
     methodKind: "unary";
     input: typeof ExecCommandRequestSchema;
     output: typeof ExecCommandResponseSchema;
+  },
+  /**
+   * OpenDirectRead opens a one-shot ephemeral TLS 1.3 LAN listener for streaming path from offset.
+   *
+   * @generated from rpc duq.node.v1.NodeService.OpenDirectRead
+   */
+  openDirectRead: {
+    methodKind: "unary";
+    input: typeof OpenDirectReadRequestSchema;
+    output: typeof OpenDirectReadResponseSchema;
+  },
+  /**
+   * PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
+   *
+   * @generated from rpc duq.node.v1.NodeService.PullDirect
+   */
+  pullDirect: {
+    methodKind: "server_streaming";
+    input: typeof PullDirectRequestSchema;
+    output: typeof PullDirectProgressSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_node_v1_node, 0);

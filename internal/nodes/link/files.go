@@ -94,8 +94,11 @@ func (l *Link) transferOnce(
 	if err != nil {
 		return nodes.TransferResult{}, 0, err
 	}
+	if res, advanced, handled, err := l.tryDirectTransfer(streamCtx, srcClient, dstClient, src, srcPath, dst, dstPath, overwrite, offset, requestID); handled {
+		return res, offset + advanced, err
+	}
 	if offset > 0 {
-		nodes.ReportTransferProgress(streamCtx, nodes.TransferProgress{BytesTransferred: offset, Via: "relay"})
+		nodes.ReportTransferProgress(streamCtx, nodes.TransferProgress{BytesTransferred: offset, Via: transferRouteRelay})
 	}
 	readStream, err := srcClient.ReadFile(streamCtx, &nodev1.ReadFileRequest{
 		RequestId: requestID,
@@ -231,6 +234,7 @@ func finishWriteStream(ctx context.Context, dst nodes.Name, relayed int64, write
 	return nodes.TransferResult{
 		BytesWritten: resp.GetBytesWritten(),
 		SHA256:       resp.GetSha256(),
+		Via:          transferRouteRelay,
 	}, relayed, nil
 }
 

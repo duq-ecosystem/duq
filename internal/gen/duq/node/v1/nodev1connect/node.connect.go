@@ -57,6 +57,11 @@ const (
 	NodeServiceListDirProcedure = "/duq.node.v1.NodeService/ListDir"
 	// NodeServiceExecCommandProcedure is the fully-qualified name of the NodeService's ExecCommand RPC.
 	NodeServiceExecCommandProcedure = "/duq.node.v1.NodeService/ExecCommand"
+	// NodeServiceOpenDirectReadProcedure is the fully-qualified name of the NodeService's
+	// OpenDirectRead RPC.
+	NodeServiceOpenDirectReadProcedure = "/duq.node.v1.NodeService/OpenDirectRead"
+	// NodeServicePullDirectProcedure is the fully-qualified name of the NodeService's PullDirect RPC.
+	NodeServicePullDirectProcedure = "/duq.node.v1.NodeService/PullDirect"
 	// NodeUpdateServiceDownloadBinaryProcedure is the fully-qualified name of the NodeUpdateService's
 	// DownloadBinary RPC.
 	NodeUpdateServiceDownloadBinaryProcedure = "/duq.node.v1.NodeUpdateService/DownloadBinary"
@@ -86,6 +91,10 @@ type NodeServiceClient interface {
 	ListDir(context.Context, *connect.Request[v1.ListDirRequest]) (*connect.Response[v1.ListDirResponse], error)
 	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
 	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
+	// OpenDirectRead opens a one-shot ephemeral TLS 1.3 LAN listener for streaming path from offset.
+	OpenDirectRead(context.Context, *connect.Request[v1.OpenDirectReadRequest]) (*connect.Response[v1.OpenDirectReadResponse], error)
+	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
+	PullDirect(context.Context, *connect.Request[v1.PullDirectRequest]) (*connect.ServerStreamForClient[v1.PullDirectProgress], error)
 }
 
 // NewNodeServiceClient constructs a client for the duq.node.v1.NodeService service. By default, it
@@ -153,20 +162,34 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("ExecCommand")),
 			connect.WithClientOptions(opts...),
 		),
+		openDirectRead: connect.NewClient[v1.OpenDirectReadRequest, v1.OpenDirectReadResponse](
+			httpClient,
+			baseURL+NodeServiceOpenDirectReadProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("OpenDirectRead")),
+			connect.WithClientOptions(opts...),
+		),
+		pullDirect: connect.NewClient[v1.PullDirectRequest, v1.PullDirectProgress](
+			httpClient,
+			baseURL+NodeServicePullDirectProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("PullDirect")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // nodeServiceClient implements NodeServiceClient.
 type nodeServiceClient struct {
-	accepted     *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
-	info         *connect.Client[v1.InfoRequest, v1.InfoResponse]
-	switchEngine *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
-	upgrade      *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
-	readFile     *connect.Client[v1.ReadFileRequest, v1.FileChunk]
-	writeFile    *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
-	statPartial  *connect.Client[v1.StatPartialRequest, v1.StatPartialResponse]
-	listDir      *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
-	execCommand  *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
+	accepted       *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
+	info           *connect.Client[v1.InfoRequest, v1.InfoResponse]
+	switchEngine   *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	upgrade        *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
+	readFile       *connect.Client[v1.ReadFileRequest, v1.FileChunk]
+	writeFile      *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
+	statPartial    *connect.Client[v1.StatPartialRequest, v1.StatPartialResponse]
+	listDir        *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
+	execCommand    *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
+	openDirectRead *connect.Client[v1.OpenDirectReadRequest, v1.OpenDirectReadResponse]
+	pullDirect     *connect.Client[v1.PullDirectRequest, v1.PullDirectProgress]
 }
 
 // Accepted calls duq.node.v1.NodeService.Accepted.
@@ -216,6 +239,16 @@ func (c *nodeServiceClient) ExecCommand(ctx context.Context, req *connect.Reques
 	return c.execCommand.CallUnary(ctx, req)
 }
 
+// OpenDirectRead calls duq.node.v1.NodeService.OpenDirectRead.
+func (c *nodeServiceClient) OpenDirectRead(ctx context.Context, req *connect.Request[v1.OpenDirectReadRequest]) (*connect.Response[v1.OpenDirectReadResponse], error) {
+	return c.openDirectRead.CallUnary(ctx, req)
+}
+
+// PullDirect calls duq.node.v1.NodeService.PullDirect.
+func (c *nodeServiceClient) PullDirect(ctx context.Context, req *connect.Request[v1.PullDirectRequest]) (*connect.ServerStreamForClient[v1.PullDirectProgress], error) {
+	return c.pullDirect.CallServerStream(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the duq.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Accepted tells the node that the core accepted its tunnel.
@@ -238,6 +271,10 @@ type NodeServiceHandler interface {
 	ListDir(context.Context, *connect.Request[v1.ListDirRequest]) (*connect.Response[v1.ListDirResponse], error)
 	// ExecCommand executes a shell command on the node and returns its exit code and bounded stdout/stderr.
 	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
+	// OpenDirectRead opens a one-shot ephemeral TLS 1.3 LAN listener for streaming path from offset.
+	OpenDirectRead(context.Context, *connect.Request[v1.OpenDirectReadRequest]) (*connect.Response[v1.OpenDirectReadResponse], error)
+	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
+	PullDirect(context.Context, *connect.Request[v1.PullDirectRequest], *connect.ServerStream[v1.PullDirectProgress]) error
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -301,6 +338,18 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("ExecCommand")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceOpenDirectReadHandler := connect.NewUnaryHandler(
+		NodeServiceOpenDirectReadProcedure,
+		svc.OpenDirectRead,
+		connect.WithSchema(nodeServiceMethods.ByName("OpenDirectRead")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServicePullDirectHandler := connect.NewServerStreamHandler(
+		NodeServicePullDirectProcedure,
+		svc.PullDirect,
+		connect.WithSchema(nodeServiceMethods.ByName("PullDirect")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceAcceptedProcedure:
@@ -321,6 +370,10 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceListDirHandler.ServeHTTP(w, r)
 		case NodeServiceExecCommandProcedure:
 			nodeServiceExecCommandHandler.ServeHTTP(w, r)
+		case NodeServiceOpenDirectReadProcedure:
+			nodeServiceOpenDirectReadHandler.ServeHTTP(w, r)
+		case NodeServicePullDirectProcedure:
+			nodeServicePullDirectHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -364,6 +417,14 @@ func (UnimplementedNodeServiceHandler) ListDir(context.Context, *connect.Request
 
 func (UnimplementedNodeServiceHandler) ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ExecCommand is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) OpenDirectRead(context.Context, *connect.Request[v1.OpenDirectReadRequest]) (*connect.Response[v1.OpenDirectReadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.OpenDirectRead is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) PullDirect(context.Context, *connect.Request[v1.PullDirectRequest], *connect.ServerStream[v1.PullDirectProgress]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.PullDirect is not implemented"))
 }
 
 // NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.

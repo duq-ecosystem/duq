@@ -33,12 +33,13 @@ func (f *fakeTransfer) Transfer(ctx context.Context, src nodes.Name, srcPath str
 }
 
 // Pipeline: Manager exposes node_transfer tool without approval
+// Pipeline: Manager node_transfer output reports transfer route via=lan or via=relay
 func TestPipelineManagerExposesNodeTransferToolWithoutApproval(t *testing.T) {
 	t.Parallel()
 
 	notified := make(chan string, 1)
 	ft := &fakeTransfer{
-		res: nodes.TransferResult{BytesWritten: 4_294_967_296, SHA256: "abc123"},
+		res: nodes.TransferResult{BytesWritten: 4_294_967_296, SHA256: "abc123", Via: "lan"},
 	}
 	mgr := manager.New(manager.Dependencies{
 		Files:   ft,
@@ -78,11 +79,25 @@ func TestPipelineManagerExposesNodeTransferToolWithoutApproval(t *testing.T) {
 	}
 	select {
 	case msg := <-notified:
-		if !strings.Contains(msg, "4294967296") || !strings.Contains(msg, "abc123") {
-			t.Fatalf("Notify() = %q", msg)
+		if !strings.Contains(msg, "4294967296") || !strings.Contains(msg, "abc123") || !strings.Contains(msg, "via=lan") {
+			t.Fatalf("Notify(lan) = %q", msg)
 		}
 	case <-t.Context().Done():
 		t.Fatal("timeout waiting for transfer completion notice")
+	}
+	ft.mu.Lock()
+	ft.res.Via = "relay"
+	ft.mu.Unlock()
+	if _, err := mgr.StartTransfer(t.Context(), "laptop", "/a.iso", "nas", "/b.iso", true); err != nil {
+		t.Fatalf("StartTransfer(relay) error = %v", err)
+	}
+	select {
+	case msg := <-notified:
+		if !strings.Contains(msg, "via=relay") {
+			t.Fatalf("Notify(relay) = %q", msg)
+		}
+	case <-t.Context().Done():
+		t.Fatal("timeout waiting for relay transfer completion notice")
 	}
 	ft.mu.Lock()
 	if ft.src.String() != "laptop" || ft.dst.String() != "nas" || ft.srcPath != "/a.iso" || ft.dstPath != "/b.iso" || !ft.overwrite {

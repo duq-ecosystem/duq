@@ -1279,6 +1279,330 @@ func (x *ExecCommandResponse) GetTruncated() bool {
 	return false
 }
 
+// OpenDirectReadRequest asks a source node to expose path starting at offset over a one-shot TLS 1.3 LAN listener.
+type OpenDirectReadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Offset        int64                  `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	Token         string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	TtlSeconds    int32                  `protobuf:"varint,5,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenDirectReadRequest) Reset() {
+	*x = OpenDirectReadRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenDirectReadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenDirectReadRequest) ProtoMessage() {}
+
+func (x *OpenDirectReadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenDirectReadRequest.ProtoReflect.Descriptor instead.
+func (*OpenDirectReadRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *OpenDirectReadRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *OpenDirectReadRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *OpenDirectReadRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *OpenDirectReadRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *OpenDirectReadRequest) GetTtlSeconds() int32 {
+	if x != nil {
+		return x.TtlSeconds
+	}
+	return 0
+}
+
+// OpenDirectReadResponse reports the source node's reachable ip:port candidates, ephemeral SPKI pin, size, and mode.
+type OpenDirectReadResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Addresses     []string               `protobuf:"bytes,1,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	TlsPin        string                 `protobuf:"bytes,2,opt,name=tls_pin,json=tlsPin,proto3" json:"tls_pin,omitempty"`
+	TotalSize     int64                  `protobuf:"varint,3,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
+	Mode          uint32                 `protobuf:"varint,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenDirectReadResponse) Reset() {
+	*x = OpenDirectReadResponse{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenDirectReadResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenDirectReadResponse) ProtoMessage() {}
+
+func (x *OpenDirectReadResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenDirectReadResponse.ProtoReflect.Descriptor instead.
+func (*OpenDirectReadResponse) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *OpenDirectReadResponse) GetAddresses() []string {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
+func (x *OpenDirectReadResponse) GetTlsPin() string {
+	if x != nil {
+		return x.TlsPin
+	}
+	return ""
+}
+
+func (x *OpenDirectReadResponse) GetTotalSize() int64 {
+	if x != nil {
+		return x.TotalSize
+	}
+	return 0
+}
+
+func (x *OpenDirectReadResponse) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+// PullDirectRequest asks a destination node to pull a file directly from a source node's ephemeral TLS 1.3 listener.
+type PullDirectRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Addresses     []string               `protobuf:"bytes,2,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	TlsPin        string                 `protobuf:"bytes,3,opt,name=tls_pin,json=tlsPin,proto3" json:"tls_pin,omitempty"`
+	Token         string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	DestPath      string                 `protobuf:"bytes,5,opt,name=dest_path,json=destPath,proto3" json:"dest_path,omitempty"`
+	Mode          uint32                 `protobuf:"varint,6,opt,name=mode,proto3" json:"mode,omitempty"`
+	Overwrite     bool                   `protobuf:"varint,7,opt,name=overwrite,proto3" json:"overwrite,omitempty"`
+	Offset        int64                  `protobuf:"varint,8,opt,name=offset,proto3" json:"offset,omitempty"`
+	DialTimeoutMs int32                  `protobuf:"varint,9,opt,name=dial_timeout_ms,json=dialTimeoutMs,proto3" json:"dial_timeout_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullDirectRequest) Reset() {
+	*x = PullDirectRequest{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullDirectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullDirectRequest) ProtoMessage() {}
+
+func (x *PullDirectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullDirectRequest.ProtoReflect.Descriptor instead.
+func (*PullDirectRequest) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *PullDirectRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *PullDirectRequest) GetAddresses() []string {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
+func (x *PullDirectRequest) GetTlsPin() string {
+	if x != nil {
+		return x.TlsPin
+	}
+	return ""
+}
+
+func (x *PullDirectRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *PullDirectRequest) GetDestPath() string {
+	if x != nil {
+		return x.DestPath
+	}
+	return ""
+}
+
+func (x *PullDirectRequest) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *PullDirectRequest) GetOverwrite() bool {
+	if x != nil {
+		return x.Overwrite
+	}
+	return false
+}
+
+func (x *PullDirectRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *PullDirectRequest) GetDialTimeoutMs() int32 {
+	if x != nil {
+		return x.DialTimeoutMs
+	}
+	return 0
+}
+
+// PullDirectProgress reports incremental bytes written during a direct LAN transfer; the final message sets done=true.
+type PullDirectProgress struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BytesWritten  int64                  `protobuf:"varint,1,opt,name=bytes_written,json=bytesWritten,proto3" json:"bytes_written,omitempty"`
+	TotalSize     int64                  `protobuf:"varint,2,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
+	Done          bool                   `protobuf:"varint,3,opt,name=done,proto3" json:"done,omitempty"`
+	Sha256        string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullDirectProgress) Reset() {
+	*x = PullDirectProgress{}
+	mi := &file_duq_node_v1_node_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullDirectProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullDirectProgress) ProtoMessage() {}
+
+func (x *PullDirectProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_node_v1_node_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullDirectProgress.ProtoReflect.Descriptor instead.
+func (*PullDirectProgress) Descriptor() ([]byte, []int) {
+	return file_duq_node_v1_node_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *PullDirectProgress) GetBytesWritten() int64 {
+	if x != nil {
+		return x.BytesWritten
+	}
+	return 0
+}
+
+func (x *PullDirectProgress) GetTotalSize() int64 {
+	if x != nil {
+		return x.TotalSize
+	}
+	return 0
+}
+
+func (x *PullDirectProgress) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
+func (x *PullDirectProgress) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
 var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
@@ -1374,7 +1698,38 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
 	"\x06stderr\x18\x03 \x01(\tR\x06stderr\x12\x1c\n" +
-	"\ttruncated\x18\x04 \x01(\bR\ttruncated2\xaf\x05\n" +
+	"\ttruncated\x18\x04 \x01(\bR\ttruncated\"\x99\x01\n" +
+	"\x15OpenDirectReadRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x03R\x06offset\x12\x14\n" +
+	"\x05token\x18\x04 \x01(\tR\x05token\x12\x1f\n" +
+	"\vttl_seconds\x18\x05 \x01(\x05R\n" +
+	"ttlSeconds\"\x82\x01\n" +
+	"\x16OpenDirectReadResponse\x12\x1c\n" +
+	"\taddresses\x18\x01 \x03(\tR\taddresses\x12\x17\n" +
+	"\atls_pin\x18\x02 \x01(\tR\x06tlsPin\x12\x1d\n" +
+	"\n" +
+	"total_size\x18\x03 \x01(\x03R\ttotalSize\x12\x12\n" +
+	"\x04mode\x18\x04 \x01(\rR\x04mode\"\x8e\x02\n" +
+	"\x11PullDirectRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1c\n" +
+	"\taddresses\x18\x02 \x03(\tR\taddresses\x12\x17\n" +
+	"\atls_pin\x18\x03 \x01(\tR\x06tlsPin\x12\x14\n" +
+	"\x05token\x18\x04 \x01(\tR\x05token\x12\x1b\n" +
+	"\tdest_path\x18\x05 \x01(\tR\bdestPath\x12\x12\n" +
+	"\x04mode\x18\x06 \x01(\rR\x04mode\x12\x1c\n" +
+	"\toverwrite\x18\a \x01(\bR\toverwrite\x12\x16\n" +
+	"\x06offset\x18\b \x01(\x03R\x06offset\x12&\n" +
+	"\x0fdial_timeout_ms\x18\t \x01(\x05R\rdialTimeoutMs\"\x84\x01\n" +
+	"\x12PullDirectProgress\x12#\n" +
+	"\rbytes_written\x18\x01 \x01(\x03R\fbytesWritten\x12\x1d\n" +
+	"\n" +
+	"total_size\x18\x02 \x01(\x03R\ttotalSize\x12\x12\n" +
+	"\x04done\x18\x03 \x01(\bR\x04done\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha2562\xdb\x06\n" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12X\n" +
@@ -1384,7 +1739,10 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\tWriteFile\x12\x1d.duq.node.v1.WriteFileRequest\x1a\x1e.duq.node.v1.WriteFileResponse(\x01\x12P\n" +
 	"\vStatPartial\x12\x1f.duq.node.v1.StatPartialRequest\x1a .duq.node.v1.StatPartialResponse\x12D\n" +
 	"\aListDir\x12\x1b.duq.node.v1.ListDirRequest\x1a\x1c.duq.node.v1.ListDirResponse\x12P\n" +
-	"\vExecCommand\x12\x1f.duq.node.v1.ExecCommandRequest\x1a .duq.node.v1.ExecCommandResponse2e\n" +
+	"\vExecCommand\x12\x1f.duq.node.v1.ExecCommandRequest\x1a .duq.node.v1.ExecCommandResponse\x12Y\n" +
+	"\x0eOpenDirectRead\x12\".duq.node.v1.OpenDirectReadRequest\x1a#.duq.node.v1.OpenDirectReadResponse\x12O\n" +
+	"\n" +
+	"PullDirect\x12\x1e.duq.node.v1.PullDirectRequest\x1a\x1f.duq.node.v1.PullDirectProgress0\x012e\n" +
 	"\x11NodeUpdateService\x12P\n" +
 	"\x0eDownloadBinary\x12\".duq.node.v1.DownloadBinaryRequest\x1a\x18.duq.node.v1.BinaryChunk0\x012P\n" +
 	"\x10NodeVoiceService\x12<\n" +
@@ -1402,31 +1760,35 @@ func file_duq_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_duq_node_v1_node_proto_rawDescData
 }
 
-var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_duq_node_v1_node_proto_goTypes = []any{
-	(*DownloadBinaryRequest)(nil), // 0: duq.node.v1.DownloadBinaryRequest
-	(*BinaryChunk)(nil),           // 1: duq.node.v1.BinaryChunk
-	(*UpgradeRequest)(nil),        // 2: duq.node.v1.UpgradeRequest
-	(*UpgradeResponse)(nil),       // 3: duq.node.v1.UpgradeResponse
-	(*AcceptedRequest)(nil),       // 4: duq.node.v1.AcceptedRequest
-	(*AcceptedResponse)(nil),      // 5: duq.node.v1.AcceptedResponse
-	(*InfoRequest)(nil),           // 6: duq.node.v1.InfoRequest
-	(*InfoResponse)(nil),          // 7: duq.node.v1.InfoResponse
-	(*SwitchEngineRequest)(nil),   // 8: duq.node.v1.SwitchEngineRequest
-	(*SwitchEngineResponse)(nil),  // 9: duq.node.v1.SwitchEngineResponse
-	(*ReadFileRequest)(nil),       // 10: duq.node.v1.ReadFileRequest
-	(*FileChunk)(nil),             // 11: duq.node.v1.FileChunk
-	(*WriteFileRequest)(nil),      // 12: duq.node.v1.WriteFileRequest
-	(*WriteFileResponse)(nil),     // 13: duq.node.v1.WriteFileResponse
-	(*StatPartialRequest)(nil),    // 14: duq.node.v1.StatPartialRequest
-	(*StatPartialResponse)(nil),   // 15: duq.node.v1.StatPartialResponse
-	(*DirEntry)(nil),              // 16: duq.node.v1.DirEntry
-	(*ListDirRequest)(nil),        // 17: duq.node.v1.ListDirRequest
-	(*ListDirResponse)(nil),       // 18: duq.node.v1.ListDirResponse
-	(*ExecCommandRequest)(nil),    // 19: duq.node.v1.ExecCommandRequest
-	(*ExecCommandResponse)(nil),   // 20: duq.node.v1.ExecCommandResponse
-	(*v1.AudioUp)(nil),            // 21: duq.voice.v1.AudioUp
-	(*v1.AudioDown)(nil),          // 22: duq.voice.v1.AudioDown
+	(*DownloadBinaryRequest)(nil),  // 0: duq.node.v1.DownloadBinaryRequest
+	(*BinaryChunk)(nil),            // 1: duq.node.v1.BinaryChunk
+	(*UpgradeRequest)(nil),         // 2: duq.node.v1.UpgradeRequest
+	(*UpgradeResponse)(nil),        // 3: duq.node.v1.UpgradeResponse
+	(*AcceptedRequest)(nil),        // 4: duq.node.v1.AcceptedRequest
+	(*AcceptedResponse)(nil),       // 5: duq.node.v1.AcceptedResponse
+	(*InfoRequest)(nil),            // 6: duq.node.v1.InfoRequest
+	(*InfoResponse)(nil),           // 7: duq.node.v1.InfoResponse
+	(*SwitchEngineRequest)(nil),    // 8: duq.node.v1.SwitchEngineRequest
+	(*SwitchEngineResponse)(nil),   // 9: duq.node.v1.SwitchEngineResponse
+	(*ReadFileRequest)(nil),        // 10: duq.node.v1.ReadFileRequest
+	(*FileChunk)(nil),              // 11: duq.node.v1.FileChunk
+	(*WriteFileRequest)(nil),       // 12: duq.node.v1.WriteFileRequest
+	(*WriteFileResponse)(nil),      // 13: duq.node.v1.WriteFileResponse
+	(*StatPartialRequest)(nil),     // 14: duq.node.v1.StatPartialRequest
+	(*StatPartialResponse)(nil),    // 15: duq.node.v1.StatPartialResponse
+	(*DirEntry)(nil),               // 16: duq.node.v1.DirEntry
+	(*ListDirRequest)(nil),         // 17: duq.node.v1.ListDirRequest
+	(*ListDirResponse)(nil),        // 18: duq.node.v1.ListDirResponse
+	(*ExecCommandRequest)(nil),     // 19: duq.node.v1.ExecCommandRequest
+	(*ExecCommandResponse)(nil),    // 20: duq.node.v1.ExecCommandResponse
+	(*OpenDirectReadRequest)(nil),  // 21: duq.node.v1.OpenDirectReadRequest
+	(*OpenDirectReadResponse)(nil), // 22: duq.node.v1.OpenDirectReadResponse
+	(*PullDirectRequest)(nil),      // 23: duq.node.v1.PullDirectRequest
+	(*PullDirectProgress)(nil),     // 24: duq.node.v1.PullDirectProgress
+	(*v1.AudioUp)(nil),             // 25: duq.voice.v1.AudioUp
+	(*v1.AudioDown)(nil),           // 26: duq.voice.v1.AudioDown
 }
 var file_duq_node_v1_node_proto_depIdxs = []int32{
 	16, // 0: duq.node.v1.ListDirResponse.entries:type_name -> duq.node.v1.DirEntry
@@ -1439,21 +1801,25 @@ var file_duq_node_v1_node_proto_depIdxs = []int32{
 	14, // 7: duq.node.v1.NodeService.StatPartial:input_type -> duq.node.v1.StatPartialRequest
 	17, // 8: duq.node.v1.NodeService.ListDir:input_type -> duq.node.v1.ListDirRequest
 	19, // 9: duq.node.v1.NodeService.ExecCommand:input_type -> duq.node.v1.ExecCommandRequest
-	0,  // 10: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
-	21, // 11: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	5,  // 12: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
-	7,  // 13: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
-	9,  // 14: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
-	3,  // 15: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
-	11, // 16: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
-	13, // 17: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
-	15, // 18: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
-	18, // 19: duq.node.v1.NodeService.ListDir:output_type -> duq.node.v1.ListDirResponse
-	20, // 20: duq.node.v1.NodeService.ExecCommand:output_type -> duq.node.v1.ExecCommandResponse
-	1,  // 21: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
-	22, // 22: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	12, // [12:23] is the sub-list for method output_type
-	1,  // [1:12] is the sub-list for method input_type
+	21, // 10: duq.node.v1.NodeService.OpenDirectRead:input_type -> duq.node.v1.OpenDirectReadRequest
+	23, // 11: duq.node.v1.NodeService.PullDirect:input_type -> duq.node.v1.PullDirectRequest
+	0,  // 12: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
+	25, // 13: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	5,  // 14: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
+	7,  // 15: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
+	9,  // 16: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
+	3,  // 17: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
+	11, // 18: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
+	13, // 19: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
+	15, // 20: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
+	18, // 21: duq.node.v1.NodeService.ListDir:output_type -> duq.node.v1.ListDirResponse
+	20, // 22: duq.node.v1.NodeService.ExecCommand:output_type -> duq.node.v1.ExecCommandResponse
+	22, // 23: duq.node.v1.NodeService.OpenDirectRead:output_type -> duq.node.v1.OpenDirectReadResponse
+	24, // 24: duq.node.v1.NodeService.PullDirect:output_type -> duq.node.v1.PullDirectProgress
+	1,  // 25: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
+	26, // 26: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	14, // [14:27] is the sub-list for method output_type
+	1,  // [1:14] is the sub-list for method input_type
 	1,  // [1:1] is the sub-list for extension type_name
 	1,  // [1:1] is the sub-list for extension extendee
 	0,  // [0:1] is the sub-list for field type_name
@@ -1470,7 +1836,7 @@ func file_duq_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_node_v1_node_proto_rawDesc), len(file_duq_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
