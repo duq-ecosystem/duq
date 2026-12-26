@@ -21,16 +21,19 @@ import (
 
 type fakeFileNode struct {
 	nodev1.UnimplementedNodeServiceServer
-	mu             sync.Mutex
-	payload        []byte
-	hash           string
-	dropFirstAfter int // simulate mid-stream disconnect on first ReadFile after sending this many bytes
-	readCalls      int
-	readErr        error
-	partial        []byte
-	committed      []byte
-	gotHash        string
-	lastReadOffset int64
+	mu              sync.Mutex
+	payload         []byte
+	hash            string
+	dropFirstAfter  int // simulate mid-stream disconnect on first ReadFile after sending this many bytes
+	failFirstDigest bool
+	statUnimpl      bool
+	readCalls       int
+	writeCalls      int
+	readErr         error
+	partial         []byte
+	committed       []byte
+	gotHash         string
+	lastReadOffset  int64
 }
 
 func (f *fakeFileNode) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
@@ -40,6 +43,9 @@ func (f *fakeFileNode) Accepted(context.Context, *nodev1.AcceptedRequest) (*node
 func (f *fakeFileNode) StatPartial(_ context.Context, _ *nodev1.StatPartialRequest) (*nodev1.StatPartialResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.statUnimpl {
+		return nil, status.Error(codes.Unimplemented, "old node")
+	}
 	if len(f.partial) == 0 {
 		return &nodev1.StatPartialResponse{}, nil
 	}
@@ -102,6 +108,12 @@ func (f *fakeFileNode) WriteFile(stream grpc.ClientStreamingServer[nodev1.WriteF
 		buf = append(buf, req.GetData()...)
 		if req.GetEof() {
 			f.mu.Lock()
+			f.writeCalls++
+			if f.failFirstDigest && f.writeCalls == 1 {
+				f.partial = nil
+				f.mu.Unlock()
+				return status.Error(codes.DataLoss, "sha256 mismatch")
+			}
 			f.committed = append([]byte(nil), buf...)
 			f.partial = nil
 			f.gotHash = req.GetSha256()
@@ -170,6 +182,19 @@ func TestLinkTransferStreamsAndResumesOnDisconnect(t *testing.T) {
 	}
 	if svc.readCalls != 1 {
 		t.Fatalf("non-retriable error retried %d times, want 1", svc.readCalls)
+	}
+
+	// Digest mismatch triggers one clean restart from offset 0, and Unimplemented StatPartial falls back to 0.
+	svc.mu.Lock()
+	svc.readCalls = 0
+	svc.writeCalls = 0
+	svc.dropFirstAfter = 0
+	svc.failFirstDigest = true
+	svc.statUnimpl = true
+	svc.readErr = nil
+	svc.mu.Unlock()
+	if res, err := c.link.transferWithBackoff(t.Context(), alpha, "/in.bin", alpha, "/out2.bin", true, "r-digest", 5*time.Millisecond, 20*time.Millisecond); err != nil || res.BytesWritten != int64(len(svc.payload)) {
+		t.Fatalf("Transfer(digest retry) = (%+v, %v)", res, err)
 	}
 
 	// Canceled context fails fast.

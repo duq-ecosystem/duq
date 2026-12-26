@@ -17,10 +17,10 @@ import (
 var _ nodes.FileTransfer = (*Link)(nil)
 
 const (
-	relayPipelineDepth    = 8
-	maxZeroProgressRetry  = 15
-	initialRetryBackoff   = 500 * time.Millisecond
-	maxRetryBackoff       = 5 * time.Second
+	relayPipelineDepth   = 8
+	maxZeroProgressRetry = 15
+	initialRetryBackoff  = 500 * time.Millisecond
+	maxRetryBackoff      = 5 * time.Second
 )
 
 // Transfer streams a file chunk by chunk from src:srcPath to dst:dstPath over their reverse tunnels using a bounded
@@ -132,21 +132,16 @@ type chunkMsg struct {
 	err   error
 }
 
-func relayChunksPipelined(
-	ctx context.Context,
-	src, dst nodes.Name,
-	dstPath string,
-	overwrite bool,
-	offset int64,
-	requestID string,
-	readStream interface {
-		Recv() (*nodev1.FileChunk, error)
-	},
-	writeStream interface {
-		Send(*nodev1.WriteFileRequest) error
-		CloseAndRecv() (*nodev1.WriteFileResponse, error)
-	},
-) (nodes.TransferResult, int64, error) {
+type chunkReader interface {
+	Recv() (*nodev1.FileChunk, error)
+}
+
+type chunkWriter interface {
+	Send(*nodev1.WriteFileRequest) error
+	CloseAndRecv() (*nodev1.WriteFileResponse, error)
+}
+
+func startChunkReader(ctx context.Context, readStream chunkReader) <-chan chunkMsg {
 	ch := make(chan chunkMsg, relayPipelineDepth)
 	go func() {
 		defer close(ch)
@@ -162,35 +157,58 @@ func relayChunksPipelined(
 			}
 		}
 	}()
+	return ch
+}
 
+func relayChunksPipelined(
+	ctx context.Context,
+	src, dst nodes.Name,
+	dstPath string,
+	overwrite bool,
+	offset int64,
+	requestID string,
+	readStream chunkReader,
+	writeStream chunkWriter,
+) (nodes.TransferResult, int64, error) {
 	var (
 		first   = true
 		relayed int64
 	)
-	for msg := range ch {
+	for msg := range startChunkReader(ctx, readStream) {
 		if errors.Is(msg.err, io.EOF) {
 			break
 		}
 		if msg.err != nil {
+			// Half-close the write stream so the destination flushes and pauses already-sent chunks to .duqpart.
+			_, _ = writeStream.CloseAndRecv()
 			return nodes.TransferResult{}, relayed, fmt.Errorf("read from %s: %w", src, answered(ctx, msg.err))
 		}
-		chunk := msg.chunk
-		req := &nodev1.WriteFileRequest{
-			Data:   chunk.GetData(),
-			Sha256: chunk.GetSha256(),
-			Eof:    chunk.GetEof(),
-		}
-		if first {
-			req.RequestId, req.Path, req.Mode, req.Overwrite, req.Offset, first = requestID, dstPath, chunk.GetMode(), overwrite, offset, false
-		}
+		req := buildWriteReq(msg.chunk, first, requestID, dstPath, overwrite, offset)
+		first = false
 		if err := writeStream.Send(req); err != nil {
 			return nodes.TransferResult{}, relayed, fmt.Errorf("write to %s: %w", dst, answered(ctx, err))
 		}
-		relayed += int64(len(chunk.GetData()))
-		if chunk.GetEof() {
+		relayed += int64(len(msg.chunk.GetData()))
+		if msg.chunk.GetEof() {
 			break
 		}
 	}
+	return finishWriteStream(ctx, dst, relayed, writeStream)
+}
+
+func buildWriteReq(chunk *nodev1.FileChunk, first bool, requestID, dstPath string, overwrite bool, offset int64) *nodev1.WriteFileRequest {
+	req := &nodev1.WriteFileRequest{
+		Data:   chunk.GetData(),
+		Sha256: chunk.GetSha256(),
+		Eof:    chunk.GetEof(),
+	}
+	if first {
+		req.RequestId, req.Path, req.Mode, req.Overwrite, req.Offset = requestID, dstPath, chunk.GetMode(), overwrite, offset
+	}
+	return req
+}
+
+func finishWriteStream(ctx context.Context, dst nodes.Name, relayed int64, writeStream chunkWriter) (nodes.TransferResult, int64, error) {
 	resp, err := writeStream.CloseAndRecv()
 	if err != nil {
 		if status.Code(err) == codes.DataLoss {
@@ -229,12 +247,8 @@ func retryDelay(attempt int, base, capDelay time.Duration) time.Duration {
 }
 
 func sleepBackoff(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	waitCtx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	<-waitCtx.Done()
+	return ctx.Err()
 }

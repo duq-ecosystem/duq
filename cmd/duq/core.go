@@ -313,6 +313,23 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 	}, errors.Join(serversErr, catalogueErr, discoverErr, voiceErr)
 }
 
+func newLinkGRPCServer(creds grpc.ServerOption, lnk *link.Link) *grpc.Server {
+	srv := grpc.NewServer(
+		creds,
+		grpc.StreamInterceptor(lnk.Authenticate),
+		grpc.InitialWindowSize(16<<20),
+		grpc.InitialConnWindowSize(32<<20),
+		grpc.ReadBufferSize(1<<20),
+		grpc.WriteBufferSize(1<<20),
+		grpc.MaxRecvMsgSize(8<<20),
+		grpc.MaxSendMsgSize(8<<20),
+	)
+	srv.RegisterService(lnk.Service())
+	nodev1.RegisterNodeVoiceServiceServer(srv, lnk)
+	nodev1.RegisterNodeUpdateServiceServer(srv, lnk)
+	return srv
+}
+
 // serve owns what the core of cfg runs on its database db. It builds every added channel from its kept credential
 // and has its platform accept it; then it opens the engine, the context of the run and, in it, the sign-ins, the
 // HTTP server and the link of the nodes, and from there every return passes the one closing: the end of the
@@ -352,19 +369,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	}
 	s.nestGRPC = grpc.NewServer(grpc.StreamInterceptor(s.nest.Authenticate))
 	s.nestGRPC.RegisterService(s.nest.Service())
-	s.link = grpc.NewServer(
-		grpc.Creds(tunneltls.ServerCredentials(tlsCert)),
-		grpc.StreamInterceptor(s.nodes.Authenticate),
-		grpc.InitialWindowSize(16<<20),
-		grpc.InitialConnWindowSize(32<<20),
-		grpc.ReadBufferSize(1<<20),
-		grpc.WriteBufferSize(1<<20),
-		grpc.MaxRecvMsgSize(8<<20),
-		grpc.MaxSendMsgSize(8<<20),
-	)
-	s.link.RegisterService(s.nodes.Service())
-	nodev1.RegisterNodeVoiceServiceServer(s.link, s.nodes)
-	nodev1.RegisterNodeUpdateServiceServer(s.link, s.nodes)
+	s.link = newLinkGRPCServer(grpc.Creds(tunneltls.ServerCredentials(tlsCert)), s.nodes)
 	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
 		Handler:     api.Core(log, db.ping, p.revision, s.nest, s.nodes),
 		BaseContext: func(net.Listener) context.Context { return work },

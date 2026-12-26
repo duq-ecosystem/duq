@@ -96,6 +96,17 @@ func TestLocalFilesReadWriteCommitAndAbort(t *testing.T) {
 	if _, err := lf.OpenWrite(resumePath, 0o600, false, partBytes+5); err == nil {
 		t.Fatal("OpenWrite(offset > partial size) expected error")
 	}
+	// Truncate partial when resuming at an earlier offset than disk size.
+	wrTrunc, err := lf.OpenWrite(resumePath, 0o600, false, partBytes-2)
+	if err != nil {
+		t.Fatalf("OpenWrite(truncate resume) error = %v", err)
+	}
+	if _, err := wrTrunc.Write([]byte("f-")); err != nil {
+		t.Fatal(err)
+	}
+	if err := wrTrunc.Pause(); err != nil {
+		t.Fatal(err)
+	}
 	wr, err := lf.OpenWrite(resumePath, 0o600, false, partBytes)
 	if err != nil {
 		t.Fatalf("OpenWrite(resume) error = %v", err)
