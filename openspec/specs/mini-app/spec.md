@@ -142,3 +142,11 @@ The core SHALL report live `duq-voice` gRPC health and paired node connection/vo
 - **GIVEN** `GetStatus` returning a paired node with `id`, `name`, `title`, and `description`
 - **WHEN** the owner opens the node detail screen, edits the description, and saves
 - **THEN** the screen displays the node's `id` and calls `RenameNode` with `{ name, title, description }`
+
+### Requirement: Mini App displays Linux and Windows install commands for new nodes
+`AddNodeScreen` SHALL display both the Linux (`sh`) and Windows (`PowerShell`) one-command install snippets returned by `CreateNodeInviteResponse` with copy actions.
+
+#### Scenario: Pipeline: AddNodeScreen renders and copies Windows PowerShell install command
+- **GIVEN** `CreateNodeInviteResponse` with both `install_command` and `windows_install_command`
+- **WHEN** the user creates a node invite in `AddNodeScreen` and clicks the Windows copy button
+- **THEN** both commands are shown and `navigator.clipboard.writeText` receives `windows_install_command`
