@@ -341,8 +341,25 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 	if _, err := readEmpty.Recv(); err == nil {
 		t.Fatal("ReadFile(empty path) expected error")
 	}
+	readNeg, err := client.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: "/empty.bin", Offset: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readNeg.Recv(); err == nil {
+		t.Fatal("ReadFile(negative offset) expected error")
+	}
 	if _, err := client.StatPartial(t.Context(), &nodev1.StatPartialRequest{Path: ""}); err == nil {
 		t.Fatal("StatPartial(empty path) expected error")
+	}
+	writeNeg, err := client.WriteFile(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNeg.Send(&nodev1.WriteFileRequest{Path: "/neg.bin", Offset: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeNeg.CloseAndRecv(); err == nil {
+		t.Fatal("WriteFile(negative offset) expected error")
 	}
 
 	writeNoEOF, err := client.WriteFile(t.Context())
