@@ -107,7 +107,7 @@ flowchart TB
     end
 
     subgraph app ["Application Layer (machine-free)"]
-        ag["internal/agent<br/>ledger, intake, turns, context, joining, approval, lookback"]
+        ag["internal/agent &amp; internal/persona<br/>ledger, intake, turns, context, persona contours, joining, approval, lookback"]
         cm["internal/connectors/manager<br/>connect, OAuth waits, tool decisions, MCP subscriptions"]
         disc["internal/discovery &amp; internal/approval (Gate)"]
         pair["internal/pairing &amp; internal/command/enginecommand"]
@@ -149,7 +149,7 @@ flowchart TB
   constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
   an adapter declares to the composition root and the installer, how it is built, configured, set up and signed in,
   lies in a package below the port that the application does not import (`internal/engine/adapter`,
-  `internal/channel/adapter`). Application: `internal/agent`, the use cases;
+  `internal/channel/adapter`). Application: `internal/agent`, the use cases, with `internal/persona`, Duq's boot-sealed system contours;
   `internal/connectors/manager`, the application of the connectors; `internal/pairing`, the pairing of the owner;
   `internal/discovery`, the discovery of tools over the port `tools`; `internal/node`, the node's application, which
   `cmd/duq-node` runs; what the node's application asks of the machine is implemented in `internal/node/host` and

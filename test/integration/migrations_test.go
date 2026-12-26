@@ -207,3 +207,31 @@ func TestPipelineTheMigrationKeepsNoConnectionAndNoSecretOfOne(t *testing.T) {
 		t.Errorf("the owners after the migration are %v; want the one kept before", users)
 	}
 }
+
+func TestPipelineMigration19AddsLanguageToUsersWithoutLosingExistingOwners(t *testing.T) {
+	t.Parallel()
+	pool := migratedPool(t)
+	if _, err := pool.Exec(t.Context(), `DELETE FROM goose_db_version WHERE version_id >= 19;
+		ALTER TABLE users DROP COLUMN language;
+		INSERT INTO users (owner) VALUES (true)`); err != nil {
+		t.Fatalf("the database before migration 19 = %v; want nil", err)
+	}
+
+	if err := migrations.Up(t.Context(), pool, sealer(t).Reseal); err != nil {
+		t.Fatalf("migrations.Up over existing owner = %v; want nil", err)
+	}
+
+	var id, lang string
+	if err := pool.QueryRow(t.Context(), `SELECT id::text, language FROM users WHERE owner`).Scan(&id, &lang); err != nil {
+		t.Fatalf("query owner after migration 19 = %v; want nil", err)
+	}
+	if lang != "" {
+		t.Errorf("owner language immediately after migration 19 = %q; want empty", lang)
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE users SET language = 'ru' WHERE id = $1::uuid`, id); err != nil {
+		t.Fatalf("update language = %v; want nil", err)
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT language FROM users WHERE id = $1::uuid`, id).Scan(&lang); err != nil || lang != "ru" {
+		t.Errorf("persisted language = %q, %v; want ru, nil", lang, err)
+	}
+}

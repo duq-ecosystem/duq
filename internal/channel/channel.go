@@ -31,6 +31,8 @@ type Inbound struct {
 	Attachments []Attachment
 	// AttachmentError describes why an inbound attachment could not be accepted (e.g. size limit exceeded).
 	AttachmentError string
+	// Language is the platform's IETF language tag of the sender, when the platform provides one.
+	Language string
 }
 
 // Attachment is an inbound or outbound photo or file.
@@ -179,6 +181,8 @@ type Peer struct {
 	Address string
 	// Name is the name the person shows on the platform.
 	Name string
+	// Language is the platform's IETF language tag of the person, when provided.
+	Language string
 }
 
 // Pairing finds the person who holds a pairing code.

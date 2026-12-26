@@ -863,3 +863,64 @@ func TestPipelineTwoMessagesThatArriveUnderOneUpdateIdentifierAreTwoInputs(t *te
 		t.Errorf("Receive = %v and handed over the identifiers %q; want the error of its context and %q", err, ids, []string{"5/41", "5/42"})
 	}
 }
+
+func TestTelegramCarriesSenderLanguageCodeOnPairingMessagesAndPresses(t *testing.T) {
+	t.Parallel()
+	const code = "K7PQ2MXA"
+	pairUpd := telego.Update{UpdateID: 1, Message: &telego.Message{
+		MessageID: 10, Date: 1, Text: code,
+		From: &telego.User{ID: 4242, FirstName: "Owner", LanguageCode: "ru"},
+		Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+	}}
+	cPair, _ := recording(t, updatesOf(t, pairUpd))
+	peer, err := cPair.Paired(t.Context(), code)
+	if err != nil || peer.Language != "ru" {
+		t.Fatalf("Paired() = %+v, %v; want Language=ru", peer, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	msgUpd := telego.Update{UpdateID: 2, Message: &telego.Message{
+		MessageID: 11, Date: 1, Text: "привет",
+		From: &telego.User{ID: 4242, FirstName: "Owner", LanguageCode: "ru"},
+		Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+	}}
+	pressUpd := telego.Update{UpdateID: 3, CallbackQuery: &telego.CallbackQuery{
+		ID:   "q1",
+		From: telego.User{ID: 4242, FirstName: "Owner", LanguageCode: "en"},
+		Data: "ap:a1:1",
+		Message: &telego.Message{
+			MessageID: 12,
+			Chat:      telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+		},
+	}}
+	var mu sync.Mutex
+	polls := [][]telego.Update{{msgUpd, pressUpd}}
+	cRecv, _ := recording(t, func(method string) (int, string) {
+		if method == "answerCallbackQuery" {
+			return http.StatusOK, `{"ok":true,"result":true}`
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(polls) == 0 {
+			cancel()
+			return http.StatusOK, `{"ok":true,"result":[]}`
+		}
+		raw, marshalErr := json.Marshal(polls[0])
+		if marshalErr != nil {
+			t.Errorf("json.Marshal(%+v) = %v; want nil", polls[0], marshalErr)
+		}
+		polls = polls[1:]
+		return http.StatusOK, `{"ok":true,"result":` + string(raw) + `}`
+	})
+	var langs []string
+	if recvErr := cRecv.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+		langs = append(langs, m.Language)
+		return nil
+	}); !errors.Is(recvErr, context.Canceled) {
+		t.Errorf("Receive = %v; want %v", recvErr, context.Canceled)
+	}
+	if !slices.Equal(langs, []string{"ru", "en"}) {
+		t.Errorf("Receive handed over Language tags %q; want [ru en]", langs)
+	}
+}

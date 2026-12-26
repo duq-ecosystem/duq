@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/identity"
@@ -34,6 +35,17 @@ func Owner(ctx context.Context, ids identity.Identity, ch channel.Pairing, name,
 	account := identity.Account{Channel: name, ExternalID: peer.ExternalID, Address: peer.Address}
 	if err := ids.PairOwner(ctx, account); err != nil {
 		return channel.Peer{}, err
+	}
+	if lang := strings.TrimSpace(peer.Language); lang != "" {
+		owner, _, ok, err := ids.Owner(ctx)
+		if err != nil {
+			return channel.Peer{}, err
+		}
+		if ok {
+			if err := ids.SetLanguage(ctx, owner.ID, lang); err != nil {
+				return channel.Peer{}, err
+			}
+		}
 	}
 	return peer, nil
 }

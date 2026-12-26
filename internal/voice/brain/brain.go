@@ -194,11 +194,8 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		userText = carried + " " + userText
 	}
 	snap := b.loadSnapshot()
-	sys := snap.System
-	if len(snap.ActiveTasks) > 0 {
-		sys += "\n\nActive background tasks:\n- " + strings.Join(snap.ActiveTasks, "\n- ")
-	}
-	tagged := fmt.Sprintf("[channel: node/%s, modality: voice]\n%s", ev.GetNode(), userText)
+	sys := cmpOr(snap.TalkerSystem, snap.System)
+	tagged := formatVoiceTurn(ev.GetNode(), snap.ActiveTasks, userText)
 	msgs := append(slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, tagged))
 
 	var delegated atomic.Bool
@@ -360,6 +357,16 @@ func (b *Brain) takeCarry(node string) string {
 	return c.text
 }
 
+func formatVoiceTurn(node string, activeTasks []string, userText string) string {
+	var hdr strings.Builder
+	fmt.Fprintf(&hdr, "[channel: node/%s, modality: voice]\n", node)
+	if len(activeTasks) > 0 {
+		fmt.Fprintf(&hdr, "[active tasks: %s]\n", strings.Join(activeTasks, "; "))
+	}
+	hdr.WriteString(userText)
+	return hdr.String()
+}
+
 // NotifyApprovalDone announces a completed approval decision aloud on the last active voice node.
 func (b *Brain) NotifyApprovalDone(ctx context.Context, tool string, approved bool, outcome string) {
 	if b.cfg.Speech == nil {
@@ -371,14 +378,41 @@ func (b *Brain) NotifyApprovalDone(ctx context.Context, tool string, approved bo
 	if node == "" {
 		return
 	}
+	prompt := b.approvalAnnouncement(ctx, node, tool, approved, outcome)
+	if _, err := b.cfg.Speech.Converse(ctx, node, prompt); err != nil && b.cfg.Log != nil {
+		b.cfg.Log.Warn("voice brain notifyApproval", "node", node, "error", err)
+	}
+}
+
+func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, approved bool, outcome string) string {
 	status := "rejected"
 	if approved {
 		status = "approved"
 	}
-	prompt := fmt.Sprintf("Approval for %s was %s (%s).", tool, status, outcome)
-	if _, err := b.cfg.Speech.Converse(ctx, node, prompt); err != nil && b.cfg.Log != nil {
-		b.cfg.Log.Warn("voice brain notifyApproval", "node", node, "error", err)
+	fallback := fmt.Sprintf("Approval for %s was %s (%s).", tool, status, outcome)
+	if b.cfg.CheapEngine == nil {
+		return fallback
 	}
+	snap := b.loadSnapshot()
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "[channel: node/%s, modality: voice]\n", node)
+	if snap.OwnerLanguage != "" {
+		fmt.Fprintf(&msg, "[owner language: %s]\n", snap.OwnerLanguage)
+	}
+	fmt.Fprintf(&msg, "[notice]\n%s", fallback)
+	reply, err := b.cfg.CheapEngine.Step(ctx, engine.Request{
+		System:   cmpOr(snap.TalkerSystem, snap.System),
+		Summary:  snap.Summary,
+		Messages: append(slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, msg.String())),
+	})
+	if err != nil {
+		return fallback
+	}
+	spoken, ok := agent.Visible(reply.Message.Text())
+	if !ok {
+		return fallback
+	}
+	return spoken
 }
 
 func (b *Brain) loadSnapshot() agent.Snapshot {

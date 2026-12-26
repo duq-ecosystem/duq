@@ -63,7 +63,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | `local-connectors` | An MCP server published as a package runs on the server in a container of its own and is connected like any other | done |
 | `message-joins-turn` | A message sent while Duq works is taken into that work: a correction is followed, and one answer covers everything sent | done |
 | `long-term-memory` | A fact from one conversation is available in another; a fact is removed on request | planned |
-| `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | planned |
+| `persona` | Duq speaks with a character of its own: it knows who it is, what it can do and what it is for, and says so in its own tone and in its owner's language | done |
 | `task-tracker` | Large tasks live on a board the owner and Duq both see; Duq leads them to the end | done |
 
 ## Conversation
