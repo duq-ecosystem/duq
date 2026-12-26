@@ -32,6 +32,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/triggers/triggerstest"
 )
 
 // channelName is the name of the channel the tests configure, whose adapter channels returns.
@@ -201,6 +202,7 @@ func inMemory(ids identity.Identity, store secrets.Store) outside {
 				connectors: connected,
 				decisions:  connected,
 				secrets:    store,
+				triggers:   triggerstest.New(),
 				migrate:    func(context.Context) error { return nil },
 				ping:       func(context.Context) error { return nil },
 				close:      func() {},

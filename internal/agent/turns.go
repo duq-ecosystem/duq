@@ -87,7 +87,7 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		err = tr.approvals.closeUnanswered(ctx, t)
 	case kindApproval:
 		err = tr.approvals.prepare(ctx, t)
-	case kindVersion, kindNotice, kindSignal, kindCommand, kindTalk:
+	case kindVersion, kindNotice, kindSignal, kindTrigger, kindCommand, kindTalk:
 	}
 	if err != nil || t.finished {
 		return err

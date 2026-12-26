@@ -60,6 +60,7 @@ const (
 	versionOrigin = "version:"
 	noticeOrigin  = "notice:"
 	signalOrigin  = "connector:"
+	triggerOrigin = "trigger:"
 	failureOrigin = "failure:"
 )
 
@@ -68,27 +69,31 @@ type kind string
 
 // The kinds of input: a person's message through a channel, the core's own notice that it came up on a version, the
 // owner's press on an approval card, the core's notice of what happened outside a turn, an external MCP connector signal,
-// and the owner's command of the core, sent as a message or as a press on a choice.
+// a fired time or event trigger, and the owner's command of the core, sent as a message or as a press on a choice.
 const (
 	kindMessage  kind = "message"
 	kindVersion  kind = "version"
 	kindApproval kind = "approval"
 	kindNotice   kind = "notice"
 	kindSignal   kind = "signal"
+	kindTrigger  kind = "trigger"
 	kindCommand  kind = "command"
 	kindTalk     kind = "talk"
 )
 
 // inputData is the data of an input.received.
 type inputData struct {
-	Kind      kind   `json:"kind"`
-	Channel   string `json:"channel"`
-	Address   string `json:"address"`
-	User      string `json:"user"`
-	Modality  string `json:"modality,omitempty"`
-	Node      string `json:"node,omitempty"`
-	Connector string `json:"connector,omitempty"`
-	URI       string `json:"uri,omitempty"`
+	Kind        kind   `json:"kind"`
+	Channel     string `json:"channel"`
+	Address     string `json:"address"`
+	User        string `json:"user"`
+	Modality    string `json:"modality,omitempty"`
+	Node        string `json:"node,omitempty"`
+	Connector   string `json:"connector,omitempty"`
+	URI         string `json:"uri,omitempty"`
+	TriggerID   string `json:"trigger_id,omitempty"`
+	TriggerName string `json:"trigger_name,omitempty"`
+	Payload     string `json:"payload,omitempty"`
 	// Command is the name of the command of the messenger the message begins with, or of the command of the core an
 	// input of the kind command calls; empty for none, and for an input of a journal written before inputs kept it.
 	Command string `json:"command,omitempty"`
@@ -424,7 +429,7 @@ func opened(e journal.Event) (*turn, error) {
 		return nil, err
 	}
 	switch t.input.Kind {
-	case kindMessage, kindVersion, kindApproval, kindNotice, kindSignal, kindCommand, kindTalk:
+	case kindMessage, kindVersion, kindApproval, kindNotice, kindSignal, kindTrigger, kindCommand, kindTalk:
 		return t, nil
 	default:
 		return nil, fmt.Errorf("unknown input kind %q", t.input.Kind)
@@ -461,7 +466,7 @@ func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	t.talkGenAtStart = s.talkGen
 	switch t.input.Kind {
-	case kindMessage, kindVersion, kindNotice, kindSignal, kindTalk:
+	case kindMessage, kindVersion, kindNotice, kindSignal, kindTrigger, kindTalk:
 		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.fallbackLanguage())}
 		s.untold, s.again = 0, false
 	case kindApproval:
