@@ -144,7 +144,11 @@ class BareVoiceSession:
             )
 
     def _cancel_utt_flush(self) -> None:
-        if self._utt_flush_task is not None and not self._utt_flush_task.done():
+        if (
+            self._utt_flush_task is not None
+            and not self._utt_flush_task.done()
+            and self._utt_flush_task is not asyncio.current_task()
+        ):
             self._utt_flush_task.cancel()
         self._utt_flush_task = None
 
