@@ -207,13 +207,14 @@ class StreamHub:
 
         async with conn.play_lock:
             await conn.session.play_text(prompt, emit)
-            conn.down_queue.put_nowait(
-                voice_pb2.AudioDown(
-                    node=node,
-                    epoch=conn.session.epoch,
-                    control=voice_pb2.CONTROL_START_MIC,
+            if not conn.session.last_interrupted:
+                conn.down_queue.put_nowait(
+                    voice_pb2.AudioDown(
+                        node=node,
+                        epoch=conn.session.epoch,
+                        control=voice_pb2.CONTROL_START_MIC,
+                    )
                 )
-            )
         return True
 
     async def handle_audio_up(

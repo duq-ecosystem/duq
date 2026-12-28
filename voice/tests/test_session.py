@@ -235,7 +235,7 @@ async def test_barge_in_immediately_clears_playing_for_subsequent_audio_up() -> 
     assert session._playing is False
     assert session._utt_active is True
 
-    for i in range(10):
+    for i in range(30):
         vad.speech_flags.append(False)
         await session.on_audio_up(
             voice_pb2.AudioUp(node="desk", epoch=2, seq=20 + i, opus_frame=speech_frame)
@@ -740,9 +740,9 @@ async def test_echo_filter_and_utterance_boundaries() -> None:
     )
     assert listening_at_50 == 2
 
-    # Trigger _finalize_utterance via 1000 ms silence (50 silence frames)
+    # Trigger _finalize_utterance via 2200 ms silence (110 silence frames)
     vad.default_speech = False
-    for i in range(50):
+    for i in range(110):
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=100 + i, opus_frame=speech_frame)
         )
@@ -828,3 +828,123 @@ async def test_play_text_credit_pacing_empty_and_cancel() -> None:
     assert session.last_interrupted is True
     assert session._playing is False
     assert not any(e.hud.phase == voice_pb2.HUD_PHASE_IDLE for e in down2 if e.HasField("hud"))
+
+
+async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(responses=["первая пауза", "стоп, сколько будет"])
+    syn = FakeSynthesizer(frames_per_call=20)
+    vad = FakeVad(default_speech=True)
+
+    class _CountingTurnDetector:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_complete(self, pcm: bytes) -> bool:
+            self.calls += 1
+            return self.calls >= 2
+
+    turn = _CountingTurnDetector()
+    utterances: list[str] = []
+
+    async def on_utt(text: str) -> None:
+        utterances.append(text)
+
+    down: list[voice_pb2.AudioDown] = []
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        on_user_utterance=on_utt,
+        emit_fn=down.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        barge_in_min_rms=850.0,
+    )
+
+    loud_wave = (
+        (1500).to_bytes(2, "little", signed=True) * 8
+        + (-1500).to_bytes(2, "little", signed=True) * 8
+    ) * 20
+    quiet_wave = (
+        (200).to_bytes(2, "little", signed=True) * 8 + (-200).to_bytes(2, "little", signed=True) * 8
+    ) * 20
+    speech_frame = encode_opus_frame(loud_wave)
+    quiet_frame = encode_opus_frame(quiet_wave)
+
+    # 1. Start speaking, then 580 ms silence -> SmartTurnDetector not even called yet (< 600 ms).
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=1, opus_frame=speech_frame)
+    )
+    vad.default_speech = False
+    for i in range(29):  # 580 ms
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=2 + i, opus_frame=quiet_frame)
+        )
+    assert turn.calls == 0
+    assert session._utt_active is True
+
+    # Frame 30 (600 ms) -> first check returns False; frames 31..41 (up to 820 ms) -> still 1 call.
+    for i in range(12):  # +240 ms -> 820 ms
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=40 + i, opus_frame=quiet_frame)
+        )
+    assert turn.calls == 1
+    assert session._utt_active is True
+
+    # Frame 42 (840 ms = 600 + 240) -> second check returns True -> finalizes.
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=60, opus_frame=quiet_frame)
+    )
+    await asyncio.sleep(0.01)
+    assert turn.calls == 2
+    assert session._utt_active is False
+    assert utterances == ["первая пауза"]
+
+    # 2. Consonant-safe barge-in: quiet preroll -> loud onset -> quiet consonant middle.
+    play_task = asyncio.create_task(
+        session.play_text("Длинный ответ системы для теста.", down.append)
+    )
+    for _ in range(50):
+        if session._playing:
+            break
+        await asyncio.sleep(0.001)
+    assert session._playing is True
+
+    vad.default_speech = False
+    for i in range(3):  # 3 quiet preroll frames (60 ms)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=70 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=quiet_frame,
+            )
+        )
+    vad.default_speech = True
+    # 1 loud vowel onset frame -> 3 preroll frames + 1 onset = 4 frames in _speech_pcm
+    await session.on_audio_up(
+        voice_pb2.AudioUp(
+            node="laptop", epoch=1, seq=80, ack_down_seq=session.sent_seq, opus_frame=speech_frame
+        )
+    )
+    assert len(session._speech_pcm) == 4 * 640
+    # Next 17 frames are quiet consonants (< 850 RMS) but VAD is speech -> must NOT reset probe!
+    for i in range(17):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=81 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=quiet_frame,
+            )
+        )
+    await asyncio.sleep(0.01)
+    await play_task
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
+    assert session._utt_active is True
+    assert session._utt_flush_task is not None

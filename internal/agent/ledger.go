@@ -217,7 +217,7 @@ func (l *ledger) publishSnapshot(foldedOrigins []string) {
 	}
 	var active []string
 	for _, t := range l.open {
-		if t.started && !t.finished && t.input.Kind != kindCommand && t.input.Kind != kindTalk {
+		if !t.finished && !t.answered && t.input.Kind != kindCommand && t.input.Kind != kindTalk {
 			if txt := t.input.Message.Text(); txt != "" {
 				active = append(active, fmt.Sprintf("[%s] %s", t.input.Channel, txt))
 			}

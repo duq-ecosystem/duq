@@ -454,3 +454,29 @@ async def test_stream_hub_defaults_barge_in_rms_and_unregister_cleanup() -> None
     hub.unregister("nonexistent")
     hub.unregister("alpha")
     assert hub.last_active_node is None
+
+
+async def test_start_converse_skips_start_mic_when_interrupted() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=10),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    conn = hub.register("desk")
+    converse_task = asyncio.create_task(hub.start_converse("desk", "Длинная фраза для прерывания."))
+    for _ in range(50):
+        if conn.session._playing:
+            break
+        await asyncio.sleep(0.002)
+    assert conn.session._playing is True
+
+    conn.session.cancel_playback()
+    assert await converse_task is True
+
+    down: list[voice_pb2.AudioDown] = []
+    while not conn.down_queue.empty():
+        msg = conn.down_queue.get_nowait()
+        if msg is not None:
+            down.append(msg)
+    assert not any(m.control == voice_pb2.CONTROL_START_MIC for m in down)
