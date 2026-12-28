@@ -124,6 +124,8 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 	for _, wantTalker := range []string{
 		"ask_agent",
 		"Markdown",
+		"first person",
+		"undivided Duq",
 	} {
 		if !strings.Contains(c.Talker, wantTalker) {
 			t.Errorf("Compiled.Talker missing %q:\n%s", wantTalker, c.Talker)

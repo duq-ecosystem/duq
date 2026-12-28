@@ -60,11 +60,12 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 // Enqueue submits a delegated voice task for nodeName into Receive and waits until accept handles it.
 func (c *Channel) Enqueue(ctx context.Context, id, nodeName, text string) error {
 	return c.EnqueueInbound(ctx, channel.Inbound{
-		ID:       id,
-		Sender:   "owner",
-		Address:  nodeName,
-		Text:     text,
-		Modality: "voice",
+		ID:        id,
+		Sender:    "owner",
+		Address:   nodeName,
+		Text:      text,
+		Modality:  "voice",
+		Delegated: true,
 	})
 }
 

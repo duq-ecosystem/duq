@@ -296,29 +296,34 @@ func (b *Brain) askAgentTools(ev *voicev1.BrainEvent, delegated *atomic.Bool, se
 	}
 	tl := tools.Tool{
 		Name:        "ask_agent",
-		Description: "Delegate a complex, multi-step, or tool-requiring task to the main Duq agent.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"task":{"type":"string"}},"required":["task"],"additionalProperties":false}`),
+		Description: "Start your own background tool/connector lookup or action for this request. Pass your owner's exact request without adding unasked sub-tasks.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"task":{"type":"string","description":"Exact request to look up or execute, without extra sub-tasks."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Проверяю GitHub')."}},"required":["task"],"additionalProperties":false}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {
-				Task string `json:"task"`
+				Task   string `json:"task"`
+				Status string `json:"status"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
 			}
-			id := ev.GetTurnId()
-			if id == "" {
-				id = fmt.Sprintf("%s-%d", b.bootID, b.seq.Add(1))
+			turnID := ev.GetTurnId()
+			seq := b.seq.Add(1)
+			taskID := fmt.Sprintf("ask-%s-%d", b.bootID, seq)
+			if turnID != "" {
+				taskID = fmt.Sprintf("ask-%s-%s-%d", b.bootID, turnID, seq)
 			}
-			if err := b.cfg.EnqueueTask(ctx, id, ev.GetNode(), args.Task); err != nil {
+			if err := b.cfg.EnqueueTask(ctx, taskID, ev.GetNode(), args.Task); err != nil {
 				return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
 			}
 			delegated.Store(true)
-			b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
-				TurnId:     id,
-				Node:       ev.GetNode(),
-				StatusText: args.Task,
-			})
-			return tools.Result{Content: "Task queued for the main agent."}, nil
+			if st := strings.TrimSpace(args.Status); st != "" {
+				b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+					TurnId:     cmpOr(turnID, taskID),
+					Node:       ev.GetNode(),
+					StatusText: st,
+				})
+			}
+			return tools.Result{Content: "Background lookup started."}, nil
 		},
 	}
 	return tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {

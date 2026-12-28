@@ -35,6 +35,8 @@ type Inbound struct {
 	Language string
 	// Modality is the optional input modality ("text" or "voice") when the channel carries both.
 	Modality string
+	// Delegated marks an internal background lookup queued on behalf of a live voice turn rather than a direct user message.
+	Delegated bool
 }
 
 // Attachment is an inbound or outbound photo or file.

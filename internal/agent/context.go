@@ -82,6 +82,13 @@ func (t *turn) messageSeen(nodeLabel func(string) string, ownerLang string) dial
 	if t.input.Kind == kindTrigger {
 		return t.triggerMessageSeen(ownerLang)
 	}
+	if t.input.Kind == kindTask {
+		var b strings.Builder
+		b.WriteString(nodeChannelTag(t.input.Node, t.input.Address, t.input.Modality, nodeLabel))
+		b.WriteString("[background lookup]\n")
+		b.WriteString(t.input.Message.Text())
+		return dialog.TextMessage(t.input.Message.Role, b.String())
+	}
 	var b strings.Builder
 	t.writeOwnerLanguage(&b, ownerLang)
 	t.writeSource(&b, nodeLabel)

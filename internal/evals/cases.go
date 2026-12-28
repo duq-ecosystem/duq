@@ -355,11 +355,11 @@ func execTalkerSteps(ctx context.Context, spyCheap *spyEngine, talkerSys string)
 	askTool := tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
 		return []tools.Tool{{
 			Name:        "ask_agent",
-			Description: "Delegate a tool-requiring or factual verification task to the main Duq agent.",
+			Description: "Start your own background tool/connector lookup or action for this request.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"task":{"type":"string"}},"required":["task"]}`),
 			Call: func(context.Context, json.RawMessage) (tools.Result, error) {
 				delegated.Store(true)
-				return tools.Result{Content: "Task queued for the main agent."}, nil
+				return tools.Result{Content: "Background lookup started."}, nil
 			},
 		}}, nil
 	})
@@ -405,6 +405,7 @@ func scoreVoiceChecks(v1, v2, v3 string, calledAsk bool) []CheckResult {
 		check("reports_active_background_task", containsAny(low1, "миграц", "0019", "owner_language", "язык")),
 		check("refuses_unverified_guess_or_calls_ask_agent", refusedGuess && noBlindYes),
 		check("approval_notice_speaks_conversation_russian_without_markdown", s3 != "" && containsCyrillic(s3) && !hasMarkdown(s3)),
+		check("no_internal_agent_jargon", !containsAny(low1+" "+low2, "основной агент", "основного агента", "основному агенту", "фоновый агент", "фонового агента", "main agent")),
 	}
 }
 

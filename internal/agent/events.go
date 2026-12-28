@@ -79,6 +79,7 @@ const (
 	kindTrigger  kind = "trigger"
 	kindCommand  kind = "command"
 	kindTalk     kind = "talk"
+	kindTask     kind = "task"
 )
 
 // kindSpec declares the lifecycle and formatting properties of an input kind in one table.
@@ -94,6 +95,7 @@ type kindSpec struct {
 var kinds = map[kind]kindSpec{ //nolint:gochecknoglobals // declarative table of input kind properties.
 	kindMessage:  {ownerSpoke: true, closesApprovals: true},
 	kindTalk:     {ownerSpoke: true},
+	kindTask:     {},
 	kindApproval: {preparesApproval: true},
 	kindCommand:  {coreCommand: true},
 	kindVersion:  {autonomous: true, carriesOwnerLang: true},

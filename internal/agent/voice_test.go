@@ -922,3 +922,87 @@ func TestCommitTalkPreservesToolPartsAndQueuedActiveTasks(t *testing.T) {
 		t.Fatalf("Snapshot().Messages missing ToolCall part: %+v", snap.Messages)
 	}
 }
+
+func TestDelegatedNodeTaskUsesKindTaskPreservesApprovalsAndFormatsBackgroundLookup(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	nodeCh := channeltest.New("node")
+	var (
+		mu       sync.Mutex
+		seenUser string
+	)
+	eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		mu.Lock()
+		seenUser = req.Messages[len(req.Messages)-1].Text()
+		mu.Unlock()
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Репозиторий в порядке.")}, nil
+	})
+
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     eng,
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram"), nodeCh},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an open approval that must NOT be closed by a delegated voice lookup.
+	a.ledger.approvals = append(a.ledger.approvals, &openApproval{
+		approvalRequestedData: approvalRequestedData{ID: "4-1", Tool: "run", Channel: "telegram", Address: "42"},
+	})
+
+	if err := a.started.intake.accept(t.Context(), nodeCh, channel.Inbound{
+		ID:        "ask-boot-t1-1",
+		Sender:    "owner",
+		Address:   "laptop",
+		Text:      "check Cipher Sync on GitHub",
+		Modality:  "voice",
+		Delegated: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.turns.advance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(a.ledger.pending()) != 1 || a.ledger.pending()[0].ID != "4-1" {
+		t.Fatalf("pending approvals = %+v, want 4-1 preserved", a.ledger.pending())
+	}
+	mu.Lock()
+	gotUser := seenUser
+	mu.Unlock()
+	wantUser := "[channel: node/laptop, modality: voice]\n[background lookup]\ncheck Cipher Sync on GitHub"
+	if gotUser != wantUser {
+		t.Fatalf("seen user = %q, want %q", gotUser, wantUser)
+	}
+	turns, err := j.Turns(t.Context(), journal.Query{Limit: 5})
+	if err != nil || len(turns) == 0 {
+		t.Fatalf("Turns() = (%v, %v)", turns, err)
+	}
+	sum := SummarizeTurn(turns[0])
+	if sum.Kind != "task" || sum.Outcome != "answered" {
+		t.Fatalf("SummarizeTurn = %+v, want Kind=task Outcome=answered", sum)
+	}
+}
