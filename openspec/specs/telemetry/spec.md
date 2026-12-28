@@ -4,7 +4,7 @@
 
 The `telemetry` capability instruments Duq with standard OpenTelemetry traces, metrics, and log correlation (`A-19`) and exposes a dual-horizon operational snapshot (durable journal history plus live in-process spans and latencies) to both the owner and Duq itself (`A-6`, `A-24`, `A-26`).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: OpenTelemetry spans, metrics, and log correlation across core boundaries
 
