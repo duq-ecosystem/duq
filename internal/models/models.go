@@ -38,6 +38,13 @@ type Table struct {
 	Levels map[Level]map[string]string `json:"levels"`
 	// Windows states the window of a model by its name, for a model whose engine is bounded by it.
 	Windows map[string]Window `json:"windows"`
+	// Reasoning states the optional reasoning effort ("low", "medium", "high") of a model by level.
+	Reasoning map[string]map[Level]string `json:"reasoning,omitempty"`
+}
+
+// Effort returns the configured reasoning effort for model at level, or empty when none is declared.
+func (t Table) Effort(model string, level Level) string {
+	return t.Reasoning[model][level]
 }
 
 // Load reads the table from models.json.
@@ -60,6 +67,21 @@ func (t Table) Check(adapters []string) error {
 		for _, named := range slices.Sorted(maps.Keys(t.Levels[level])) {
 			if !slices.Contains(adapters, named) {
 				return fmt.Errorf("models.json: the level %q names the engine adapter %q, which is not registered", level, named)
+			}
+		}
+	}
+	return t.checkReasoning()
+}
+
+func (t Table) checkReasoning() error {
+	for _, model := range slices.Sorted(maps.Keys(t.Reasoning)) {
+		for _, level := range slices.Sorted(maps.Keys(t.Reasoning[model])) {
+			if !slices.Contains([]Level{Default, Cheap, Strong}, level) {
+				return fmt.Errorf("models.json: reasoning for %q names unknown level %q", model, level)
+			}
+			effort := t.Reasoning[model][level]
+			if !slices.Contains([]string{"low", "medium", "high"}, effort) {
+				return fmt.Errorf("models.json: reasoning for %q at %q has unsupported effort %q", model, level, effort)
 			}
 		}
 	}

@@ -56,13 +56,14 @@ func (m *chunk) add(c chunk, written *step.Written) error {
 		m.Choices[0].Delta = delta{}
 	}
 	into := &m.Choices[0]
+	think := piece.Delta.reasoningText()
 	into.Delta.Content += piece.Delta.Content
-	into.Delta.ReasoningContent += piece.Delta.ReasoningContent
+	into.Delta.ReasoningContent += think
 	if piece.FinishReason != "" {
 		into.FinishReason = piece.FinishReason
 	}
-	if piece.Delta.ReasoningContent != "" {
-		written.Reasoning(piece.Delta.ReasoningContent)
+	if think != "" {
+		written.Reasoning(think)
 	}
 	if piece.Delta.Content != "" {
 		written.Text(piece.Delta.Content)

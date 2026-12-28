@@ -29,6 +29,7 @@ const (
 	CaseCompactionFourAnchors = "compaction-four-anchors"
 	CaseVoiceTalkerContour    = "voice-talker-contour"
 	CaseSilenceAndLanguage    = "silence-injection-and-language"
+	CaseCoordinatorDelegation = "coordinator-a2a-delegation"
 )
 
 // Config configures a behavioural evaluation run.

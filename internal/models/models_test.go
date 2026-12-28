@@ -42,3 +42,37 @@ func TestATableThatMissesAnAdapterStopsTheCore(t *testing.T) {
 		})
 	}
 }
+
+func TestTableEffortAndValidation(t *testing.T) {
+	t.Parallel()
+	full := map[string]string{"native": "model-r"}
+	tbl := Table{
+		Levels: map[Level]map[string]string{Default: full, Cheap: full, Strong: full},
+		Reasoning: map[string]map[Level]string{
+			"model-r": {Cheap: "low", Default: "medium", Strong: "high"},
+		},
+	}
+	if err := tbl.Check([]string{"native"}); err != nil {
+		t.Fatalf("Check(valid reasoning) = %v; want nil", err)
+	}
+	if got := tbl.Effort("model-r", Strong); got != "high" {
+		t.Fatalf("Effort(model-r, strong) = %q; want high", got)
+	}
+	if got := tbl.Effort("deepseek-flash", Default); got != "" {
+		t.Fatalf("Effort(undeclared) = %q; want empty", got)
+	}
+	bad := Table{
+		Levels:    tbl.Levels,
+		Reasoning: map[string]map[Level]string{"model-r": {Default: "extreme"}},
+	}
+	if err := bad.Check([]string{"native"}); err == nil {
+		t.Fatal("Check(invalid reasoning effort) = nil; want error")
+	}
+	badLevel := Table{
+		Levels:    tbl.Levels,
+		Reasoning: map[string]map[Level]string{"model-r": {"ultra": "high"}},
+	}
+	if err := badLevel.Check([]string{"native"}); err == nil {
+		t.Fatal("Check(invalid reasoning level) = nil; want error")
+	}
+}

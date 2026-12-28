@@ -71,6 +71,7 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 	for _, level := range levels {
 		cfgLevel := engineCfg
 		cfgLevel.Model = table.Levels[level][e.name]
+		cfgLevel.ReasoningEffort = table.Effort(cfgLevel.Model, level)
 		cfgLevel.Slot = levelSlot(level)
 		cfgLevel.Credentials = creds
 		engines[level] = e.adapter.New(cfgLevel)
@@ -175,6 +176,7 @@ func (p program) readCoreEngines(log *slog.Logger, downAfter time.Duration) (nam
 	for _, level := range levels {
 		cfgLevel := engineCfg
 		cfgLevel.Model = table.Levels[level][e.name]
+		cfgLevel.ReasoningEffort = table.Effort(cfgLevel.Model, level)
 		cfgLevel.Slot = levelSlot(level)
 		builders[level] = func(store secrets.Store) (engine.Engine, error) {
 			cfgLevel.Credentials = credentials(e.adapter, e.name, cfgLevel.Place.Dir, store)

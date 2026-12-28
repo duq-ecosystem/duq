@@ -261,6 +261,45 @@ func TestTheModelsThinkingReachesTheWatcher(t *testing.T) {
 	}
 }
 
+func TestNativeEngineStreamsReasoningDeltaFieldAndSendsConfiguredReasoningEffort(t *testing.T) {
+	t.Parallel()
+	p := &provider{bodies: []string{
+		stream(
+			`{"choices":[{"delta":{"role":"assistant","reasoning":"Plan first."},"finish_reason":null}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_r1","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+			used,
+		),
+		stream(
+			`{"choices":[{"delta":{"reasoning":"Synthesize."},"finish_reason":null}]}`,
+			answered("Ready.", "stop"),
+			used,
+		),
+	}}
+	cfg := config(p, enginetest.Kept("sk-test"))
+	cfg.ReasoningEffort = "high"
+	eng := native.New(cfg)
+
+	var watched []dialog.Message
+	req := asked("audit", reading())
+	req.Watch = func(m dialog.Message) { watched = append(watched, m) }
+	rep, err := eng.Step(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Step(audit) = %v; want nil", err)
+	}
+	if !strings.Contains(string(p.requests[0]), `"reasoning_effort":"high"`) {
+		t.Fatalf("first request missing reasoning_effort=high: %s", p.requests[0])
+	}
+	if !strings.Contains(string(p.requests[1]), `"reasoning_content":"Plan first."`) {
+		t.Fatalf("second request did not replay reasoning delta as reasoning_content: %s", p.requests[1])
+	}
+	if len(watched) == 0 || watched[0].Parts[0].Type != dialog.Reasoning || watched[0].Parts[0].Content != "Plan first." {
+		t.Fatalf("watched[0] = %+v; want Plan first. reasoning", watched)
+	}
+	if rep.Message.Parts[0].Type != dialog.Reasoning || !strings.Contains(rep.Message.Parts[0].Content, "Synthesize.") {
+		t.Fatalf("final reply reasoning = %+v; want Synthesize.", rep.Message.Parts)
+	}
+}
+
 // Pipeline: the provider's cached tokens become the cache count.
 func TestTheProvidersCachedTokensBecomeTheCacheCount(t *testing.T) {
 	t.Parallel()

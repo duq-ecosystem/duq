@@ -94,10 +94,11 @@ type toolCallDelta struct {
 }
 
 type completionRequest struct {
-	Model    string           `json:"model"`
-	Messages []message        `json:"messages"`
-	Tools    []toolDefinition `json:"tools,omitempty"`
-	Stream   bool             `json:"stream"`
+	Model           string           `json:"model"`
+	ReasoningEffort string           `json:"reasoning_effort,omitempty"`
+	Messages        []message        `json:"messages"`
+	Tools           []toolDefinition `json:"tools,omitempty"`
+	Stream          bool             `json:"stream"`
 	// StreamOptions asks for the usage of the call in the last chunk of the stream.
 	StreamOptions struct {
 		IncludeUsage bool `json:"include_usage"`
@@ -119,7 +120,15 @@ type chunk struct {
 type delta struct {
 	Content          string          `json:"content"`
 	ReasoningContent string          `json:"reasoning_content"`
+	Reasoning        string          `json:"reasoning"`
 	ToolCalls        []toolCallDelta `json:"tool_calls"`
+}
+
+func (d delta) reasoningText() string {
+	if d.ReasoningContent != "" {
+		return d.ReasoningContent
+	}
+	return d.Reasoning
 }
 
 // usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its

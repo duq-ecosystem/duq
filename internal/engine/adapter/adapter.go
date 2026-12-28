@@ -33,6 +33,8 @@ type Credentials interface {
 type Config struct {
 	// Model is the runtime's identifier of the model.
 	Model string
+	// ReasoningEffort is the optional provider reasoning effort ("low", "medium", "high") for this level.
+	ReasoningEffort string
 	// Slot is the level slot ("", "cheap", "strong") for isolating per-slot runtime files.
 	Slot string
 	// Timeout is the longest a call may take.
