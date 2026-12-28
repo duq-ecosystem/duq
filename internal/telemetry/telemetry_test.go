@@ -54,6 +54,12 @@ func (r stubRecords) Turns(_ context.Context, q journal.Query) ([]journal.Turn, 
 	}
 	var out []journal.Turn
 	for _, t := range r.turns {
+		if q.Turn > 0 {
+			if len(t.Events) > 0 && t.Events[0].Seq == q.Turn {
+				return []journal.Turn{t}, nil
+			}
+			continue
+		}
 		if q.Before > 0 && len(t.Events) > 0 && t.Events[0].Seq >= q.Before {
 			continue
 		}
@@ -536,5 +542,101 @@ func TestTelemetryEdgeCasesAndBoundaries(t *testing.T) {
 	}()
 	if _, err := errCol.Snapshot(t.Context(), telemetry.Query{}); err == nil {
 		t.Fatal("expected Snapshot error on db down")
+	}
+}
+
+func TestCrossTurnApprovalResolutionAndWindowScopedLiveStats(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 6, 0, 0, 0, time.UTC)
+
+	// 1. Cross-turn approval lookup: turn 10 (outside 1h) holds approval.requested for node_exec,
+	// turn 15 (inside 1h) holds tool.executed referencing "10-1" with an error.
+	recs := stubRecords{
+		turns: []journal.Turn{
+			{Events: []journal.Recorded{{Event: journal.Event{Seq: 15}, At: now.Add(-10 * time.Minute)}}},
+			{Events: []journal.Recorded{{Event: journal.Event{Seq: 10}, At: now.Add(-3 * time.Hour)}}},
+		},
+	}
+	col, err := telemetry.New(telemetry.Config{
+		Records: recs,
+		Now:     func() time.Time { return now },
+		Inspect: func(jt journal.Turn) telemetry.TurnRecord {
+			if jt.Events[0].Seq == 10 {
+				return telemetry.TurnRecord{
+					Turn:      10,
+					At:        now.Add(-3 * time.Hour),
+					Kind:      "message",
+					Outcome:   "answered",
+					Approvals: []telemetry.ApprovalTool{{ID: "10-1", Tool: "node_exec"}},
+				}
+			}
+			return telemetry.TurnRecord{
+				Turn:     15,
+				At:       now.Add(-10 * time.Minute),
+				Kind:     "approval",
+				Outcome:  "answered",
+				Tools:    []telemetry.TurnToolCall{{Name: "approved_tool", IsError: true, ApprovalID: "10-1"}},
+				Failures: []telemetry.TurnFailure{{Category: "tool", ApprovalID: "10-1", Message: "exit 1"}},
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("telemetry.New: %v", err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	snap1h, err := col.Snapshot(t.Context(), telemetry.Query{Window: "1h"})
+	if err != nil {
+		t.Fatalf("Snapshot(1h): %v", err)
+	}
+	if len(snap1h.Tools) != 1 || snap1h.Tools[0].Name != "node_exec" || snap1h.Tools[0].Calls != 1 || snap1h.Tools[0].Errors != 1 {
+		t.Fatalf("snap1h.Tools = %+v, want [node_exec calls=1 errors=1]", snap1h.Tools)
+	}
+	if len(snap1h.Failures) != 1 || snap1h.Failures[0].Message != "node_exec: exit 1" {
+		t.Fatalf("snap1h.Failures = %+v", snap1h.Failures)
+	}
+
+	// 2. Window-scoped live stats: 2 calls at now-2h, 1 call at now-5m.
+	cur := now.Add(-2 * time.Hour)
+	liveCol, err := telemetry.New(telemetry.Config{Now: func() time.Time { return cur }})
+	if err != nil {
+		t.Fatalf("liveCol: %v", err)
+	}
+	defer func() {
+		if shutErr := liveCol.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("liveCol Shutdown: %v", shutErr)
+		}
+	}()
+	src := liveCol.WrapSource(fakeSource{
+		list: []tools.Tool{{
+			Name: "ping",
+			Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+				return tools.Result{Content: "ok"}, nil
+			},
+		}},
+	})
+	listed, err := src.List(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, offset := range []time.Duration{-2 * time.Hour, -2 * time.Hour, -5 * time.Minute} {
+		cur = now.Add(offset)
+		if _, err := listed[0].Call(t.Context(), json.RawMessage(`{}`)); err != nil {
+			t.Fatalf("Call: %v", err)
+		}
+	}
+	cur = now
+
+	s1h, err := liveCol.Snapshot(t.Context(), telemetry.Query{Window: "1h"})
+	if err != nil || len(s1h.Tools) != 1 || s1h.Tools[0].Calls != 1 {
+		t.Fatalf("1h live Tools = %+v (err=%v), want 1 call", s1h.Tools, err)
+	}
+	s24h, err := liveCol.Snapshot(t.Context(), telemetry.Query{Window: "24h"})
+	if err != nil || len(s24h.Tools) != 1 || s24h.Tools[0].Calls != 3 {
+		t.Fatalf("24h live Tools = %+v (err=%v), want 3 calls", s24h.Tools, err)
 	}
 }

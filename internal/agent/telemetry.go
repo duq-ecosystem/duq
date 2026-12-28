@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -11,14 +12,22 @@ import (
 
 // TurnToolCall records one tool invocation observed inside a journal turn.
 type TurnToolCall struct {
-	Name    string
-	IsError bool
+	Name       string
+	IsError    bool
+	ApprovalID string
 }
 
 // TurnFailure records one categorized failure observed inside a journal turn.
 type TurnFailure struct {
-	Category string
-	Message  string
+	Category   string
+	Message    string
+	ApprovalID string
+}
+
+// ApprovalTool maps an approval.requested ID to its tool name within a turn.
+type ApprovalTool struct {
+	ID   string
+	Tool string
 }
 
 // TurnTelemetry summarizes metrics and failures decoded from one recorded journal turn.
@@ -36,21 +45,29 @@ type TurnTelemetry struct {
 	Compactions     int64
 	Tools           []TurnToolCall
 	Failures        []TurnFailure
+	Approvals       []ApprovalTool
+}
+
+type pendingReplyTool struct {
+	name    string
+	isError bool
+	content string
 }
 
 type turnFoldState struct {
-	telemetry     TurnTelemetry
-	in            inputData
-	approvalTools map[string]string
-	startedAt     time.Time
-	finishedAt    time.Time
-	repliedAt     time.Time
-	hasReplied    bool
-	hasDelivered  bool
-	hasWithheld   bool
-	hasSendFailed bool
-	finishedErr   string
-	joined        bool
+	telemetry         TurnTelemetry
+	in                inputData
+	approvalTools     map[string]string
+	pendingReplyTools []pendingReplyTool
+	startedAt         time.Time
+	finishedAt        time.Time
+	repliedAt         time.Time
+	hasReplied        bool
+	hasDelivered      bool
+	hasWithheld       bool
+	hasSendFailed     bool
+	finishedErr       string
+	joined            bool
 }
 
 // InspectTurnTelemetry extracts structured telemetry metrics and categorized failures from a recorded journal turn.
@@ -134,16 +151,36 @@ func (s *turnFoldState) applyReplied(raw json.RawMessage) {
 	s.telemetry.InputTokens += d.Usage.InputTokens
 	s.telemetry.OutputTokens += d.Usage.OutputTokens
 	s.telemetry.CacheReadTokens += d.Usage.CacheReadInputTokens
+
+	callNames := make(map[string]string)
+	for _, p := range d.Message.Parts {
+		if p.Type == dialog.ToolCall && p.ID != "" {
+			callNames[p.ID] = resolvedToolCallName(p)
+		}
+	}
 	for _, p := range d.Message.Parts {
 		if p.Type != dialog.ToolResponse {
 			continue
 		}
-		name := cmp.Or(p.Name, "unknown")
-		s.telemetry.Tools = append(s.telemetry.Tools, TurnToolCall{Name: name, IsError: p.IsError})
-		if p.IsError {
-			s.addFailure("tool", labeledText(cmp.Or(p.Name, "tool error"), p.Content))
+		name := cmp.Or(callNames[p.ID], p.Name, "unknown")
+		s.pendingReplyTools = append(s.pendingReplyTools, pendingReplyTool{
+			name:    name,
+			isError: p.IsError,
+			content: p.Content,
+		})
+	}
+}
+
+func resolvedToolCallName(p dialog.Part) string {
+	if p.Name == "tool_call" && len(p.Arguments) > 0 {
+		var wrapped struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(p.Arguments, &wrapped) == nil && strings.TrimSpace(wrapped.Name) != "" {
+			return strings.TrimSpace(wrapped.Name)
 		}
 	}
+	return p.Name
 }
 
 func (s *turnFoldState) applyCompacted(raw json.RawMessage) {
@@ -161,6 +198,7 @@ func (s *turnFoldState) applyApprovalRequested(raw json.RawMessage) {
 	var d approvalRequestedData
 	if json.Unmarshal(raw, &d) == nil && d.ID != "" && d.Tool != "" {
 		s.approvalTools[d.ID] = d.Tool
+		s.telemetry.Approvals = append(s.telemetry.Approvals, ApprovalTool{ID: d.ID, Tool: d.Tool})
 	}
 }
 
@@ -169,10 +207,24 @@ func (s *turnFoldState) applyToolExecuted(raw json.RawMessage) {
 	if json.Unmarshal(raw, &d) != nil {
 		return
 	}
-	name := cmp.Or(s.approvalTools[d.ID], "approved_tool")
-	s.telemetry.Tools = append(s.telemetry.Tools, TurnToolCall{Name: name, IsError: d.IsError})
+	if toolName := s.approvalTools[d.ID]; toolName != "" {
+		s.telemetry.Tools = append(s.telemetry.Tools, TurnToolCall{Name: toolName, IsError: d.IsError})
+		if d.IsError {
+			s.addFailure("tool", labeledText(toolName, d.Content))
+		}
+		return
+	}
+	s.telemetry.Tools = append(s.telemetry.Tools, TurnToolCall{
+		Name:       "approved_tool",
+		IsError:    d.IsError,
+		ApprovalID: d.ID,
+	})
 	if d.IsError {
-		s.addFailure("tool", labeledText(name, d.Content))
+		s.telemetry.Failures = append(s.telemetry.Failures, TurnFailure{
+			Category:   "tool",
+			Message:    cutEllipsis(d.Content, summaryCut),
+			ApprovalID: d.ID,
+		})
 	}
 }
 
@@ -219,7 +271,25 @@ func (s *turnFoldState) addFailure(category, msg string) {
 	})
 }
 
+func (s *turnFoldState) flushReplyTools() {
+	skip := make(map[string]int, len(s.telemetry.Approvals))
+	for _, ap := range s.telemetry.Approvals {
+		skip[ap.Tool]++
+	}
+	for _, pt := range s.pendingReplyTools {
+		if !pt.isError && skip[pt.name] > 0 {
+			skip[pt.name]--
+			continue
+		}
+		s.telemetry.Tools = append(s.telemetry.Tools, TurnToolCall{Name: pt.name, IsError: pt.isError})
+		if pt.isError {
+			s.addFailure("tool", labeledText(cmp.Or(pt.name, "tool error"), pt.content))
+		}
+	}
+}
+
 func (s *turnFoldState) finish(rootAt time.Time) TurnTelemetry {
+	s.flushReplyTools()
 	switch {
 	case !s.startedAt.IsZero() && !s.finishedAt.IsZero():
 		s.telemetry.Duration = max(s.finishedAt.Sub(s.startedAt), 0)

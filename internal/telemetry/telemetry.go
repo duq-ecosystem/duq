@@ -20,6 +20,7 @@ import (
 const (
 	defaultSpanCapacity = 200
 	defaultResultLimit  = 16384
+	maxLiveSamples      = 2048
 )
 
 // Config configures a telemetry Collector.
@@ -61,14 +62,32 @@ type Collector struct {
 	clientErrors   metric.Int64Counter
 	clientDuration metric.Int64Histogram
 
-	mu      sync.Mutex
-	engines map[engineKey]*liveEngineStat
-	tools   map[string]*liveToolStat
+	mu            sync.Mutex
+	engineSamples []engineSample
+	engineHead    int
+	engineCount   int
+	toolSamples   []toolSample
+	toolHead      int
+	toolCount     int
 }
 
 type engineKey struct {
 	engine string
 	level  string
+}
+
+type engineSample struct {
+	at    time.Time
+	key   engineKey
+	durMs int64
+	isErr bool
+}
+
+type toolSample struct {
+	at    time.Time
+	name  string
+	durMs int64
+	isErr bool
 }
 
 type liveEngineStat struct {
@@ -104,18 +123,18 @@ func New(cfg Config) (*Collector, error) {
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 
 	c := &Collector{
-		records:     cfg.Records,
-		inspect:     cfg.Inspect,
-		now:         nowFn,
-		startedAt:   nowFn().UTC(),
-		resultLimit: resultLimit,
-		tp:          tp,
-		mp:          mp,
-		reader:      reader,
-		ring:        ring,
-		tracer:      tp.Tracer("duq"),
-		engines:     make(map[engineKey]*liveEngineStat),
-		tools:       make(map[string]*liveToolStat),
+		records:       cfg.Records,
+		inspect:       cfg.Inspect,
+		now:           nowFn,
+		startedAt:     nowFn().UTC(),
+		resultLimit:   resultLimit,
+		tp:            tp,
+		mp:            mp,
+		reader:        reader,
+		ring:          ring,
+		tracer:        tp.Tracer("duq"),
+		engineSamples: make([]engineSample, maxLiveSamples),
+		toolSamples:   make([]toolSample, maxLiveSamples),
 	}
 	if err := c.initMetrics(mp.Meter("duq")); err != nil {
 		return nil, err
@@ -167,37 +186,78 @@ func (c *Collector) Shutdown(ctx context.Context) error {
 }
 
 func (c *Collector) recordEngineLive(engineName, level string, durMs int64, isErr bool) {
+	s := engineSample{
+		at:    c.now().UTC(),
+		key:   engineKey{engine: engineName, level: level},
+		durMs: durMs,
+		isErr: isErr,
+	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	k := engineKey{engine: engineName, level: level}
-	st := c.engines[k]
-	if st == nil {
-		st = &liveEngineStat{}
-		c.engines[k] = st
+	c.engineSamples[c.engineHead] = s
+	c.engineHead = (c.engineHead + 1) % maxLiveSamples
+	if c.engineCount < maxLiveSamples {
+		c.engineCount++
 	}
-	st.calls++
-	st.totalDurationMs += durMs
-	if isErr {
-		st.errors++
-	}
+	c.mu.Unlock()
 }
 
 func (c *Collector) recordToolLive(name string, durMs int64, isErr bool) {
+	s := toolSample{
+		at:    c.now().UTC(),
+		name:  name,
+		durMs: durMs,
+		isErr: isErr,
+	}
+	c.mu.Lock()
+	c.toolSamples[c.toolHead] = s
+	c.toolHead = (c.toolHead + 1) % maxLiveSamples
+	if c.toolCount < maxLiveSamples {
+		c.toolCount++
+	}
+	c.mu.Unlock()
+}
+
+func (c *Collector) liveWindowStats(since time.Time) (map[engineKey]*liveEngineStat, map[string]*liveToolStat) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := c.tools[name]
-	if st == nil {
-		st = &liveToolStat{}
-		c.tools[name] = st
+	engStats := make(map[engineKey]*liveEngineStat)
+	for i := range c.engineCount {
+		s := c.engineSamples[i]
+		if s.at.Before(since) {
+			continue
+		}
+		st := engStats[s.key]
+		if st == nil {
+			st = &liveEngineStat{}
+			engStats[s.key] = st
+		}
+		st.calls++
+		st.totalDurationMs += s.durMs
+		if s.isErr {
+			st.errors++
+		}
 	}
-	st.calls++
-	st.totalDurationMs += durMs
-	if durMs > st.maxDurationMs {
-		st.maxDurationMs = durMs
+	toolStats := make(map[string]*liveToolStat)
+	for i := range c.toolCount {
+		s := c.toolSamples[i]
+		if s.at.Before(since) {
+			continue
+		}
+		st := toolStats[s.name]
+		if st == nil {
+			st = &liveToolStat{}
+			toolStats[s.name] = st
+		}
+		st.calls++
+		st.totalDurationMs += s.durMs
+		if s.durMs > st.maxDurationMs {
+			st.maxDurationMs = s.durMs
+		}
+		if s.isErr {
+			st.errors++
+		}
 	}
-	if isErr {
-		st.errors++
-	}
+	return engStats, toolStats
 }
 
 func (c *Collector) addTokensMetric(ctx context.Context, engineName, level string, input, output, cache int64) {

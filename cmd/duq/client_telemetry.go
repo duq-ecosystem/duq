@@ -14,11 +14,15 @@ func inspectTurnRecord(t journal.Turn) telemetry.TurnRecord {
 	got := agent.InspectTurnTelemetry(t)
 	toolsOut := make([]telemetry.TurnToolCall, len(got.Tools))
 	for i, tc := range got.Tools {
-		toolsOut[i] = telemetry.TurnToolCall{Name: tc.Name, IsError: tc.IsError}
+		toolsOut[i] = telemetry.TurnToolCall{Name: tc.Name, IsError: tc.IsError, ApprovalID: tc.ApprovalID}
 	}
 	failOut := make([]telemetry.TurnFailure, len(got.Failures))
 	for i, f := range got.Failures {
-		failOut[i] = telemetry.TurnFailure{Category: f.Category, Message: f.Message}
+		failOut[i] = telemetry.TurnFailure{Category: f.Category, Message: f.Message, ApprovalID: f.ApprovalID}
+	}
+	approvalsOut := make([]telemetry.ApprovalTool, len(got.Approvals))
+	for i, a := range got.Approvals {
+		approvalsOut[i] = telemetry.ApprovalTool{ID: a.ID, Tool: a.Tool}
 	}
 	return telemetry.TurnRecord{
 		Turn:            got.Turn,
@@ -34,6 +38,7 @@ func inspectTurnRecord(t journal.Turn) telemetry.TurnRecord {
 		Compactions:     got.Compactions,
 		Tools:           toolsOut,
 		Failures:        failOut,
+		Approvals:       approvalsOut,
 	}
 }
 
