@@ -235,7 +235,7 @@ async def test_barge_in_immediately_clears_playing_for_subsequent_audio_up() -> 
     assert session._playing is False
     assert session._utt_active is True
 
-    for i in range(30):
+    for i in range(35):
         vad.speech_flags.append(False)
         await session.on_audio_up(
             voice_pb2.AudioUp(node="desk", epoch=2, seq=20 + i, opus_frame=speech_frame)
@@ -839,9 +839,11 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
     class _CountingTurnDetector:
         def __init__(self) -> None:
             self.calls = 0
+            self.seen_lens: list[int] = []
 
         def is_complete(self, pcm: bytes) -> bool:
             self.calls += 1
+            self.seen_lens.append(len(pcm))
             return self.calls >= 2
 
     turn = _CountingTurnDetector()
@@ -874,30 +876,37 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
     speech_frame = encode_opus_frame(loud_wave)
     quiet_frame = encode_opus_frame(quiet_wave)
 
-    # 1. Start speaking, then 580 ms silence -> SmartTurnDetector not even called yet (< 600 ms).
+    # 1. Start speaking, then 680 ms silence -> SmartTurnDetector not called yet (< 700 ms).
     await session.on_audio_up(
         voice_pb2.AudioUp(node="laptop", epoch=1, seq=1, opus_frame=speech_frame)
     )
     vad.default_speech = False
-    for i in range(29):  # 580 ms
+    for i in range(34):  # 680 ms
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=2 + i, opus_frame=quiet_frame)
         )
     assert turn.calls == 0
     assert session._utt_active is True
 
-    # Frame 30 (600 ms) -> first check returns False; frames 31..41 (up to 820 ms) -> still 1 call.
-    for i in range(12):  # +240 ms -> 820 ms
+    # Frame 35 (700 ms) -> trims tail to 5 frames; returns False -> holds across 1000 ms.
+    for i in range(16):  # +320 ms -> 1000 ms total silence
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=40 + i, opus_frame=quiet_frame)
         )
     assert turn.calls == 1
+    assert turn.seen_lens == [640 + 5 * 640]
     assert session._utt_active is True
 
-    # Frame 42 (840 ms = 600 + 240) -> second check returns True -> finalizes.
+    # Resume speech, then 700 ms silence -> second check returns True -> 1 combined turn.
+    vad.default_speech = True
     await session.on_audio_up(
-        voice_pb2.AudioUp(node="laptop", epoch=1, seq=60, opus_frame=quiet_frame)
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=59, opus_frame=speech_frame)
     )
+    vad.default_speech = False
+    for i in range(35):  # 700 ms
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=60 + i, opus_frame=quiet_frame)
+        )
     await asyncio.sleep(0.01)
     assert turn.calls == 2
     assert session._utt_active is False
