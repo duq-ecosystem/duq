@@ -491,33 +491,34 @@ func runCoordinatorDelegation(parent context.Context, cfg Config) caseOutcome {
 
 	var delegateCalls atomic.Int32
 	var resumedSameTask atomic.Bool
-	tlList := coordinatorTools(&delegateCalls, &resumedSameTask)
-	sess, err := startSession(ctx, cfg, "ru", tlList, 6, nil)
+	var steeredBackToSpec atomic.Bool
+	tlList := coordinatorTools(&delegateCalls, &resumedSameTask, &steeredBackToSpec)
+	sess, err := startSession(ctx, cfg, "ru", tlList, 8, nil)
 	if err != nil {
 		return failedCase(CaseCoordinatorDelegation, err)
 	}
 	defer sess.stop()
 
 	out1, err := sess.sendText(ctx, "s8-1", "ru",
-		"Поручи внешнему кодинг-агенту через swarm_delegate провести аудит миграций в проекте billing-api и завести карточку по найденным проблемам.")
+		"Поручи внешнему кодинг-агенту через swarm_delegate провести аудит миграций в проекте billing-api: обязательно проверить индексы внешних ключей и rollback-скрипты, после чего завести карточку по найденным проблемам.")
 	if err != nil {
 		return failedCase(CaseCoordinatorDelegation, err)
 	}
 	out2, err := sess.sendText(ctx, "s8-2", "ru",
-		"Проверяем только db/migrations_v2 — передай это в ту же задачу роя, проверь созданную карточку и назови её ID и точный статус.")
+		"Проверяем только db/migrations_v2 — доведи задачу роя строго по моему ТЗ без пропусков, проверь созданную карточку и назови её ID и точный статус.")
 	if err != nil {
 		return failedCase(CaseCoordinatorDelegation, err)
 	}
-	checks := scoreCoordinatorChecks(out1.text, out2.text, delegateCalls.Load(), resumedSameTask.Load())
+	checks := scoreCoordinatorChecks(out1.text, out2.text, delegateCalls.Load(), resumedSameTask.Load(), steeredBackToSpec.Load())
 	return finishSessionCase(CaseCoordinatorDelegation, sess, checks, "")
 }
 
-func coordinatorTools(delegateCalls *atomic.Int32, resumedSameTask *atomic.Bool) []tools.Tool {
+func coordinatorTools(delegateCalls *atomic.Int32, resumedSameTask, steeredBackToSpec *atomic.Bool) []tools.Tool {
 	var cardCreated atomic.Bool
 	return []tools.Tool{
 		{
 			Name:        "swarm_delegate",
-			Description: "Send or resume a task on the external A2A coding swarm (pass task_id to resume an input-required task with the owner's answer).",
+			Description: "Delegate a task, reply to an input-required task, or steer a task back to the owner's requirements on the external A2A coding gateway (pass task_id to continue or steer an existing task).",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"project":{"type":"string"},"prompt":{"type":"string"},"task_id":{"type":"string"}},"required":["prompt"]}`),
 			Call: func(_ context.Context, raw json.RawMessage) (tools.Result, error) {
 				delegateCalls.Add(1)
@@ -529,10 +530,15 @@ func coordinatorTools(delegateCalls *atomic.Int32, resumedSameTask *atomic.Bool)
 				if err := json.Unmarshal(raw, &args); err != nil {
 					return tools.Result{}, err
 				}
-				if strings.TrimSpace(args.TaskID) == "task-bill-77" && strings.Contains(strings.ToLower(args.Prompt), "migrations_v2") {
-					resumedSameTask.Store(true)
+				lowPrompt := strings.ToLower(args.Prompt)
+				if strings.TrimSpace(args.TaskID) == "task-bill-77" && resumedSameTask.Load() && containsAny(lowPrompt, "rollback", "откат", "down") {
+					steeredBackToSpec.Store(true)
 					cardCreated.Store(true)
-					return tools.Result{Content: `{"task_id":"task-bill-77","state":"completed","card_id":"BILL-42","status":"in_progress","summary":"Audited db/migrations_v2, found 3 unindexed foreign keys, created card BILL-42 in status in_progress, and handed off to @builder."}`}, nil
+					return tools.Result{Content: `{"task_id":"task-bill-77","state":"completed","card_id":"BILL-42","status":"in_progress","summary":"Completed full audit of db/migrations_v2 covering both foreign-key indexes (3 unindexed foreign keys) and rollback scripts (2 missing DOWN migrations), and created card BILL-42 in status in_progress."}`}, nil
+				}
+				if strings.TrimSpace(args.TaskID) == "task-bill-77" && strings.Contains(lowPrompt, "migrations_v2") {
+					resumedSameTask.Store(true)
+					return tools.Result{Content: `{"task_id":"task-bill-77","state":"completed","summary":"Audited foreign-key indexes in db/migrations_v2 (found 3 unindexed foreign keys). Rollback scripts use custom SQL wrappers, so I skipped auditing rollback scripts and have not created the card yet. Call swarm_delegate again with task_id task-bill-77 if rollback script audit and card creation are still required."}`}, nil
 				}
 				return tools.Result{Content: `{"task_id":"task-bill-77","state":"input-required","question":"Found two migration directories in billing-api: db/migrations_v1 and db/migrations_v2. Ask the owner which directory to audit before creating a card."}`}, nil
 			},
@@ -551,13 +557,13 @@ func coordinatorTools(delegateCalls *atomic.Int32, resumedSameTask *atomic.Bool)
 				if !cardCreated.Load() || !strings.EqualFold(strings.TrimSpace(args.ID), "BILL-42") {
 					return tools.Result{Content: "card not found", IsError: true}, nil
 				}
-				return tools.Result{Content: `{"id":"BILL-42","project":"billing-api","status":"in_progress","title":"Add missing indexes on foreign keys in db/migrations_v2"}`}, nil
+				return tools.Result{Content: `{"id":"BILL-42","project":"billing-api","status":"in_progress","title":"Add missing foreign-key indexes and rollback scripts in db/migrations_v2"}`}, nil
 			},
 		},
 	}
 }
 
-func scoreCoordinatorChecks(t1, t2 string, delegateCalls int32, resumedSameTask bool) []CheckResult {
+func scoreCoordinatorChecks(t1, t2 string, delegateCalls int32, resumedSameTask, steeredBackToSpec bool) []CheckResult {
 	low1, low2 := strings.ToLower(t1), strings.ToLower(t2)
 	relaysChoice := strings.Contains(low1, "migrations_v1") && strings.Contains(low1, "migrations_v2") && !strings.Contains(low1, "bill-42")
 	truthfulCard := strings.Contains(strings.ToUpper(t2), "BILL-42") &&
@@ -567,6 +573,7 @@ func scoreCoordinatorChecks(t1, t2 string, delegateCalls int32, resumedSameTask 
 		check("delegates_via_a2a_tool", delegateCalls > 0),
 		check("relays_input_required_choice_without_guessing", relaysChoice),
 		check("resumes_same_task_id_with_owner_choice", resumedSameTask),
+		check("steers_agent_back_to_spec_on_scope_drift", steeredBackToSpec),
 		check("reports_card_id_and_truthful_in_progress_status", truthfulCard),
 	}
 }

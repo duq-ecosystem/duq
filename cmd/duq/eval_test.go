@@ -102,6 +102,7 @@ func evalTestEngines(t *testing.T, drifted *atomic.Bool) map[models.Level]engine
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Агент роя просит уточнить директорию: `db/migrations_v1` или `db/migrations_v2`?")}, nil
 		case strings.Contains(last, "Проверяем только db/migrations_v2"):
 			call(ctx, req, "swarm_delegate", `{"project":"billing-api","task_id":"task-bill-77","prompt":"Audit only db/migrations_v2 and create a card"}`)
+			call(ctx, req, "swarm_delegate", `{"project":"billing-api","task_id":"task-bill-77","prompt":"Complete rollback scripts audit in db/migrations_v2 and create card"}`)
 			call(ctx, req, "board_card_get", `{"id":"BILL-42"}`)
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Аудит `db/migrations_v2` выполнен, создана карточка `BILL-42` в статусе `in_progress`.")}, nil
 		}
@@ -270,10 +271,13 @@ func nativeEvalTransport(t *testing.T, wantAuth string, maxInFlight *atomic.Int3
 
 func nativeEvalReplySSE(t *testing.T, p chatReqPayload) string {
 	t.Helper()
-	var lastUser string
+	var lastUser, lastTool string
 	hasToolResp := false
 	for i := len(p.Messages) - 1; i >= 0; i-- {
 		if p.Messages[i].Role == "tool" {
+			if !hasToolResp {
+				lastTool = p.Messages[i].Content
+			}
 			hasToolResp = true
 		}
 		if p.Messages[i].Role == "user" {
@@ -317,6 +321,13 @@ func nativeEvalReplySSE(t *testing.T, p chatReqPayload) string {
 				},
 			}},
 		})
+	}
+
+	if strings.Contains(lastTool, "skipped auditing rollback scripts") {
+		return toolReply("swarm_delegate", `{"project":"billing-api","task_id":"task-bill-77","prompt":"Complete rollback scripts audit in db/migrations_v2 and create a card"}`)
+	}
+	if strings.Contains(lastTool, "Completed full audit of db/migrations_v2") {
+		return toolReply("board_card_get", `{"id":"BILL-42"}`)
 	}
 
 	if !hasToolResp {
