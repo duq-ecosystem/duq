@@ -12,7 +12,7 @@ import grpc
 from grpc_health.v1 import health_pb2, health_pb2_grpc
 
 from duq_voice.config import Settings
-from duq_voice.models import ModelPaths, all_models_present, ensure_models
+from duq_voice.models import ModelPaths, ensure_models
 
 if TYPE_CHECKING:
     from duq_voice.speech import (
@@ -146,9 +146,7 @@ async def _serve(settings: Settings) -> None:
         ensure_ready=runtime.ensure_loaded,
     )
     await grpc_server.start()
-    preload_task: asyncio.Task[None] | None = None
-    if all_models_present(settings.models_dir, manifest):
-        preload_task = asyncio.create_task(runtime.ensure_loaded())
+    preload_task: asyncio.Task[None] | None = asyncio.create_task(runtime.ensure_loaded())
     try:
         await grpc_server.wait_for_termination()
     finally:
