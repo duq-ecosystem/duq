@@ -220,3 +220,64 @@ func TestPipelineSSEAndStdioWithListChangedAreHeard(t *testing.T) {
 		}
 	})
 }
+
+// Pipeline: MCP session exposes UTF-8 bounded InitializeResult instructions and ReadOnlyHint definitions
+func TestPipelineMCPSessionExposesUTF8BoundedInitializeResultInstructionsAndReadOnlyHintDefinitions(t *testing.T) {
+	t.Parallel()
+	longInstructions := strings.Repeat("П", 1200) // 2400 UTF-8 bytes (> 2048)
+	srv := sdk.NewServer(&sdk.Implementation{Name: "hub", Version: "1.0.0"}, &sdk.ServerOptions{
+		Instructions: "  " + longInstructions + "  ",
+	})
+	srv.AddTool(&sdk.Tool{
+		Name:        "card_get",
+		Description: "Read card",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+	}, answer)
+	srv.AddTool(&sdk.Tool{
+		Name:        "card_create",
+		Description: "Create card",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+	}, answer)
+
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{Stateless: true})
+	client := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
+	session, failed, err := client.Open(t.Context(), connectors.Server{URL: "http://hub.test/mcp", Transport: connectors.StreamableHTTP})
+	if failed.Occurred() || err != nil {
+		t.Fatalf("Open() = %+v, %v; want a session", failed, err)
+	}
+	defer session.Close()
+
+	instructed, ok := session.(connectors.Instructed)
+	if !ok {
+		t.Fatal("session does not implement connectors.Instructed")
+	}
+	gotInst := instructed.Instructions()
+	if len(gotInst) == 0 || len(gotInst) > 2048 || !strings.HasPrefix(longInstructions, gotInst) {
+		t.Errorf("Instructions() len=%d; want non-empty valid UTF-8 prefix <= 2048 bytes", len(gotInst))
+	}
+
+	defs, listFailed, listErr := session.Tools(t.Context())
+	if listFailed.Occurred() || listErr != nil || len(defs) != 2 {
+		t.Fatalf("Tools() = %+v, %+v, %v; want 2 definitions", defs, listFailed, listErr)
+	}
+	if defs[0].Name != "card_create" || defs[0].ReadOnly || defs[1].Name != "card_get" || !defs[1].ReadOnly {
+		t.Errorf("defs ReadOnly = (%s:%v, %s:%v); want card_create=false, card_get=true",
+			defs[0].Name, defs[0].ReadOnly, defs[1].Name, defs[1].ReadOnly)
+	}
+
+	shortSrv := sdk.NewServer(&sdk.Implementation{Name: "short", Version: "1.0.0"}, &sdk.ServerOptions{
+		Instructions: "  Coordinator rules  ",
+	})
+	shortClient := newClient(t, handlerTransport{
+		t: t, handler: sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return shortSrv }, &sdk.StreamableHTTPOptions{Stateless: true}),
+	}, resultLimit, bodyLimit, discard)
+	shortSess, shortFailed, shortErr := shortClient.Open(t.Context(), connectors.Server{URL: "http://short.test/mcp", Transport: connectors.StreamableHTTP})
+	if shortFailed.Occurred() || shortErr != nil {
+		t.Fatalf("Open(short) = %+v, %v", shortFailed, shortErr)
+	}
+	defer shortSess.Close()
+	if shortInst, ok := shortSess.(connectors.Instructed); !ok || shortInst.Instructions() != "Coordinator rules" {
+		t.Errorf("short Instructions() = (%v, %+v); want Coordinator rules", ok, shortInst)
+	}
+}

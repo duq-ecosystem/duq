@@ -67,6 +67,12 @@ type Transported interface {
 	Transport() string
 }
 
+// Instructed is an optional capability of a Session whose server gives usage or workflow instructions.
+type Instructed interface {
+	// Instructions returns the usage or workflow instructions the server gave, or empty.
+	Instructions() string
+}
+
 // Resource is a resource as an MCP server lists it.
 type Resource struct {
 	URI         string
@@ -196,6 +202,7 @@ type Definition struct {
 	Name        string
 	Description string
 	InputSchema json.RawMessage
+	ReadOnly    bool
 }
 
 // ClientMetadata is the client Duq is known as to an authorization server: the Client ID Metadata Document served at

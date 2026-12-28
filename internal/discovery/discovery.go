@@ -83,7 +83,9 @@ func (d Discovery) Of(inner tools.Source) tools.Provider {
 				Name:        toolDescribe,
 				Description: "Return the whole description and input schema of a tool tool_search found.",
 				InputSchema: d.describeSchema,
-				Call:        named(toolDescribe, groups, describe),
+				Call: named(toolDescribe, groups, func(_ context.Context, t tools.Tool, _ json.RawMessage) (tools.Result, error) {
+					return describe(groups, t)
+				}),
 			},
 			tools.Tool{
 				Name:        toolCall,
@@ -170,14 +172,26 @@ func named(
 	}
 }
 
-// describe returns the whole description and input schema of t.
-func describe(_ context.Context, t tools.Tool, _ json.RawMessage) (tools.Result, error) {
+// describe returns the whole description, input schema, and optional group instructions of t.
+func describe(groups []tools.Group, t tools.Tool) (tools.Result, error) {
 	text, err := json.Marshal(struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		InputSchema json.RawMessage `json:"input_schema"`
-	}{Name: t.Name, Description: t.Description, InputSchema: t.Schema()})
+		Name         string          `json:"name"`
+		Description  string          `json:"description"`
+		InputSchema  json.RawMessage `json:"input_schema"`
+		Instructions string          `json:"instructions,omitempty"`
+	}{Name: t.Name, Description: t.Description, InputSchema: t.Schema(), Instructions: instructionsOf(groups, t.Name)})
 	return tools.Result{Content: string(text)}, err
+}
+
+// instructionsOf returns the trimmed instructions of the group of toolName, or empty.
+func instructionsOf(groups []tools.Group, toolName string) string {
+	groupName, _ := tools.GroupOf(toolName)
+	for _, g := range groups {
+		if g.Name == groupName && g.Instructions != nil {
+			return strings.TrimSpace(g.Instructions())
+		}
+	}
+	return ""
 }
 
 // call calls t with the arguments after it checked them against the input schema of t: arguments that do not fit it
@@ -321,9 +335,27 @@ func (d Discovery) search(ctx context.Context, groups []tools.Group, arguments j
 	}
 	shown := min(len(matches), d.limits.Search)
 	text, err := json.Marshal(struct {
-		Tools  []found        `json:"tools"`
-		More   int            `json:"more"`
-		Failed []failedServer `json:"failed,omitempty"`
-	}{Tools: matches[:shown], More: len(matches) - shown, Failed: failed})
+		Tools        []found           `json:"tools"`
+		More         int               `json:"more"`
+		Instructions map[string]string `json:"instructions,omitempty"`
+		Failed       []failedServer    `json:"failed,omitempty"`
+	}{Tools: matches[:shown], More: len(matches) - shown, Instructions: groupInstructions(targets, results), Failed: failed})
 	return tools.Result{Content: string(text), IsError: readOK == 0 && len(failed) > 0}, err
+}
+
+// groupInstructions returns the non-empty instructions of each target group that answered without refusal.
+func groupInstructions(targets []tools.Group, results []groupRead) map[string]string {
+	var out map[string]string
+	for i, r := range results {
+		if r.refused != "" || targets[i].Instructions == nil {
+			continue
+		}
+		if text := strings.TrimSpace(targets[i].Instructions()); text != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[targets[i].Name] = text
+		}
+	}
+	return out
 }

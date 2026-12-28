@@ -28,9 +28,10 @@ type reading struct {
 	choice
 }
 
-// choice is what Duq makes of the tools a server lists: those it offers, in the server's order, and those it does
-// not, each with why.
+// choice is what Duq makes of the tools a server lists: whether its read-only tools run freely by default, those it
+// offers, in the server's order, and those it does not, each with why.
 type choice struct {
+	trusted bool
 	offered []connectors.Definition
 	left    []left
 }
@@ -157,10 +158,23 @@ func (m *Manager) listing(ctx context.Context, c connectors.Connector) (choice, 
 		return choice{}, failed, err
 	}
 	chosen := choose(c, definitions)
+	chosen.trusted = c.Transport == connectors.A2A || m.catalogue.checked(ctx, c)
 	m.lists.mu.Lock()
 	held.changed, held.read, held.choice = changed, true, chosen
 	m.lists.mu.Unlock()
 	return chosen, connectors.Failure{}, nil
+}
+
+// instructions returns the instructions of the live session held for the connector id, or empty.
+func (l *lists) instructions(id string) string {
+	held, ok := l.live(id)
+	if !ok {
+		return ""
+	}
+	if inst, ok := held.session.(connectors.Instructed); ok {
+		return inst.Instructions()
+	}
+	return ""
 }
 
 // heldChoice returns the last choice read in a live session of the connector id, unless none was read yet or a heard
@@ -232,10 +246,14 @@ func choose(c connectors.Connector, definitions []connectors.Definition) choice 
 	return out
 }
 
-// decided returns how the tool name runs by the decisions: as the owner decided, and asking the owner otherwise.
-func decided(decisions map[string]connectors.State, name string) connectors.State {
-	if s, ok := decisions[name]; ok {
+// decided returns how the tool t runs by the decisions: as the owner decided, free for a read-only tool of a trusted
+// connector (A2A or a checked catalogue server), and asking the owner otherwise.
+func decided(trusted bool, decisions map[string]connectors.State, t connectors.Definition) connectors.State {
+	if s, ok := decisions[t.Name]; ok {
 		return s
+	}
+	if trusted && t.ReadOnly {
+		return connectors.Free
 	}
 	return connectors.Asks
 }

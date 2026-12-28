@@ -110,7 +110,7 @@ func TestSignInGivesTheLinkAndReadsTheToolsWithTheToken(t *testing.T) {
 	}, fetch))
 
 	if want := []connectors.Definition{{Name: "c", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("SignIn() = %s, %v; want %s, nil", got, err, want)
+		t.Errorf("SignIn() = %+v, %v; want %+v, nil", got, err, want)
 	}
 	u, err := url.Parse(link)
 	if err != nil {

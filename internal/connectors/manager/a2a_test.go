@@ -186,6 +186,12 @@ func TestManagerPersistsDiscoveredA2ATransportAndEmitsTaskSignals(t *testing.T) 
 	if kept.Transport != connectors.A2A || kept.Title != "Duq Swarm" || !kept.Connected {
 		t.Errorf("kept connector = %+v; want Transport=a2a, Title=Duq Swarm, Connected=true", kept)
 	}
+	if _, _, listErr := m.listing(ctx, kept); listErr != nil {
+		t.Fatalf("m.listing(duq-swarm): %v", listErr)
+	}
+	if gotInst := m.lists.instructions(kept.ID); gotInst != "" {
+		t.Errorf("instructions for non-Instructed session = %q; want empty", gotInst)
+	}
 
 	// 3. Subsequent openings carry Transport == "a2a" from Postgres/store!
 	srvs.mu.Lock()
