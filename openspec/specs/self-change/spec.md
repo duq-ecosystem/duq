@@ -1,4 +1,10 @@
-## ADDED Requirements
+# self-change Specification
+
+## Purpose
+
+Duq coordinates tasks across connected task boards and external Agent2Agent (A2A) coding swarms without embedding board-specific or coding-agent logic in the core (`A-1`, `A-12`, `A-17`, `A-21`): connected servers share bounded usage and workflow instructions through tool discovery without mutating `engine.Request.System`, and read-only tools of A2A and verified catalogue servers run freely by default unless the owner overrides them.
+
+## Requirements
 
 ### Requirement: Server protocol instructions and read-only defaults for coordinator workflows
 

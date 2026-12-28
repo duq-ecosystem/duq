@@ -8,10 +8,7 @@ the three tools of the discovery: the search, the description and the call, and 
 ## Requirements
 
 ### Requirement: The model finds a server's tools by a search
-While a server is connected, the model SHALL be given `tool_search` without asking any server at list time. It SHALL
-accept an optional `server` argument; without it, every group is read side-by-side. It SHALL score tools (3 in name,
-1 in description or argument name), return at most `DUQ_TOOLS_SEARCH_LIMIT` records, `more`, and `failed` (omitted
-when empty). If no group can be read, it SHALL return an error result.
+While a server is connected, the model SHALL be given `tool_search` without asking any server at list time. It SHALL accept an optional `server` argument; without it, every group is read side-by-side. It SHALL score tools (3 in name, 1 in description or argument name) and return at most `DUQ_TOOLS_SEARCH_LIMIT` records, `more`, non-empty `instructions` by server name, and `failed` (omitted when empty). If no group can be read, it SHALL return an error result.
 
 #### Scenario: Duq finds a tool of a connected server and uses it
 - **GIVEN** the production installation with a server of many tools connected
@@ -72,6 +69,11 @@ when empty). If no group can be read, it SHALL return an error result.
 - **WHEN** `tool_search` searches all groups
 - **THEN** the result includes `"failed":[{"server":"a","error":"..."}]` alongside `b_x`
 
+#### Scenario: Pipeline: Search and describe surface non-empty group instructions without mutating groups without them
+- **GIVEN** group `hub` exposing `Instructions()` `"Coordinator protocol"` with tool `hub_card` and group `plain` without `Instructions()` with tool `plain_note`
+- **WHEN** `tool_search` and `tool_describe` are called on `hub_card` and `plain_note`
+- **THEN** `tool_search` includes `"instructions":{"hub":"Coordinator protocol"}` omitting `plain`, `tool_describe` on `hub_card` includes `"instructions":"Coordinator protocol"`, and `tool_describe` on `plain_note` omits `"instructions"`
+
 ### Requirement: The model is told what there is to search
 The description of `tool_search` SHALL list every connected server: `<group>: <names>` when its tools are held, and
 `<group>: not read yet, a search reads it` when not. When those lines exceed `DUQ_TOOLS_LISTING_LIMIT` bytes, held
@@ -94,8 +96,7 @@ groups SHALL show `<n> tools` (`1 tool` for one) instead.
 
 ### Requirement: The model reads a found tool's definition
 
-The model SHALL be given `tool_describe`, which takes the name of a tool `tool_search` finds and returns its whole
-description and input schema.
+The model SHALL be given `tool_describe`, which takes the name of a tool `tool_search` finds and returns its whole description, its input schema, and its group's `instructions` when non-empty.
 
 #### Scenario: Pipeline: A description is the kept definition
 - **GIVEN** the deferred tool `a_x` with a description of 600 characters and a schema
