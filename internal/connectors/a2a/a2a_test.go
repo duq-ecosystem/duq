@@ -847,6 +847,7 @@ func TestPipelineBackgroundStreamDeliversInputRequiredAndFinalArtifactsThroughA2
 			t.Errorf("Unsubscribe = %+v, %v", unsubFailed, unsubErr)
 		}
 		sess.Close()
+		synctest.Wait()
 	})
 }
 
@@ -955,6 +956,7 @@ func TestPipelineSubscribeReattachesToActiveRemoteTasksAfterACoreRestart(t *test
 		if subFailed, subErr := res2.Subscribe(t.Context(), connectorsa2a.UpdatesURI); subFailed.Occurred() || subErr != nil {
 			t.Fatalf("Subscribe(persist.test): %+v %v", subFailed, subErr)
 		}
+		synctest.Wait()
 
 		// Complete the remote task -> sess2 receives the final outcome!
 		releaseInFlight()
@@ -985,6 +987,7 @@ func TestPipelineSubscribeReattachesToActiveRemoteTasksAfterACoreRestart(t *test
 			}
 			s.Close()
 		}
+		synctest.Wait()
 	})
 }
 
