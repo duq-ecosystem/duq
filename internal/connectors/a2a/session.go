@@ -2,6 +2,7 @@ package a2a
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,7 +36,7 @@ const sendTaskSchema = `{
     },
     "task_id": {
       "type": "string",
-      "description": "Existing task ID when replying to an input-required or auth-required task."
+      "description": "Existing task ID when replying to an input-required/auth-required task or steering a task back to the owner's requirements."
     },
     "context_id": {
       "type": "string",
@@ -174,7 +175,7 @@ func (s *session) Tools(context.Context) ([]connectors.Definition, connectors.Fa
 }
 
 func sendTaskDescription(card *a2a.AgentCard) string {
-	return "Delegate a task or reply to an input-required task on " + cardSummary(card)
+	return "Delegate a task, reply to an input-required task, or steer a task back to the owner's requirements on " + cardSummary(card)
 }
 
 func cardSummary(card *a2a.AgentCard) string {
@@ -264,6 +265,12 @@ func (s *session) callSendTask(ctx context.Context, raw json.RawMessage) (tools.
 	callCtx, note := withNote(callCtx)
 
 	res, err := s.a2aClient.SendMessage(callCtx, req)
+	if errors.Is(err, a2a.ErrUnsupportedOperation) {
+		if nextReq, ok := s.continueTerminalRequest(ctx, req); ok {
+			req = nextReq
+			res, err = s.a2aClient.SendMessage(callCtx, req)
+		}
+	}
 	if err != nil {
 		return s.handleCallError(note, err)
 	}
@@ -315,8 +322,31 @@ func (s *session) callCancelTask(ctx context.Context, raw json.RawMessage) (tool
 	return s.formatTaskResult(task)
 }
 
+func isAppCallErr(err error) bool {
+	return errors.Is(err, a2a.ErrTaskNotFound) ||
+		errors.Is(err, a2a.ErrTaskNotCancelable) ||
+		errors.Is(err, a2a.ErrInvalidParams) ||
+		errors.Is(err, a2a.ErrUnsupportedOperation)
+}
+
+func (s *session) continueTerminalRequest(ctx context.Context, req *a2a.SendMessageRequest) (*a2a.SendMessageRequest, bool) {
+	if req.Message.TaskID == "" {
+		return nil, false
+	}
+	callCtx, cancel := s.client.withTimeout(ctx)
+	defer cancel()
+	task, err := s.a2aClient.GetTask(callCtx, &a2a.GetTaskRequest{ID: req.Message.TaskID})
+	if err != nil || !task.Status.State.Terminal() {
+		return nil, false
+	}
+	msg := a2a.NewMessage(req.Message.Role, req.Message.Parts...)
+	msg.ContextID = cmp.Or(req.Message.ContextID, task.ContextID)
+	msg.Metadata = req.Message.Metadata
+	return &a2a.SendMessageRequest{Message: msg, Metadata: req.Metadata}, true
+}
+
 func (s *session) handleCallError(note *exchangeNote, err error) (tools.Result, connectors.Failure, error) {
-	if errors.Is(err, a2a.ErrTaskNotFound) || errors.Is(err, a2a.ErrTaskNotCancelable) || errors.Is(err, a2a.ErrInvalidParams) {
+	if isAppCallErr(err) {
 		return tools.Result{Content: err.Error(), IsError: true}, connectors.Failure{}, nil
 	}
 	failed := classifyError(note, err)

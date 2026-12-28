@@ -38,9 +38,11 @@ type artifactSummary struct {
 }
 
 type streamFirst struct {
-	item   taskUpdateItem
-	failed connectors.Failure
-	err    error
+	item        taskUpdateItem
+	appErrText  string
+	unsupported bool
+	failed      connectors.Failure
+	err         error
 }
 
 // Resources lists the task updates resource of the A2A session.
@@ -223,6 +225,25 @@ func (s *session) clearStream(id a2a.TaskID, stream *activeStream) {
 }
 
 func (s *session) sendStreaming(ctx context.Context, req *a2a.SendMessageRequest) (tools.Result, connectors.Failure, error) {
+	first := s.sendStreamingOnce(ctx, req)
+	if first.unsupported {
+		if nextReq, ok := s.continueTerminalRequest(ctx, req); ok {
+			first = s.sendStreamingOnce(ctx, nextReq)
+		}
+	}
+	if first.appErrText != "" {
+		return tools.Result{Content: first.appErrText, IsError: true}, connectors.Failure{}, nil
+	}
+	if first.err != nil || first.failed.Occurred() {
+		if first.failed.Refused {
+			s.end()
+		}
+		return tools.Result{}, first.failed, first.err
+	}
+	return s.formatItemResult(first.item)
+}
+
+func (s *session) sendStreamingOnce(ctx context.Context, req *a2a.SendMessageRequest) streamFirst {
 	if req.Message.TaskID != "" {
 		s.stopStream(req.Message.TaskID)
 	}
@@ -231,7 +252,7 @@ func (s *session) sendStreaming(ctx context.Context, req *a2a.SendMessageRequest
 	handle := &activeStream{cancel: cancelStream}
 	if !s.trackStream(handle) {
 		cancelStream()
-		return tools.Result{}, connectors.Failure{Cause: errSessionEnded}, nil
+		return streamFirst{failed: connectors.Failure{Cause: errSessionEnded}}
 	}
 	if req.Message.TaskID != "" {
 		s.replaceStream(req.Message.TaskID, handle)
@@ -247,16 +268,10 @@ func (s *session) sendStreaming(ctx context.Context, req *a2a.SendMessageRequest
 
 	select {
 	case first := <-firstCh:
-		if first.err != nil || first.failed.Occurred() {
-			if first.failed.Refused {
-				s.end()
-			}
-			return tools.Result{}, first.failed, first.err
-		}
-		return s.formatItemResult(first.item)
+		return first
 	case <-callCtx.Done():
 		cancelStream()
-		return tools.Result{}, connectors.Failure{Cause: callCtx.Err()}, nil
+		return streamFirst{failed: connectors.Failure{Cause: callCtx.Err()}}
 	}
 }
 
@@ -309,8 +324,11 @@ func (s *session) handleSendStreamError(
 	firstCh chan<- streamFirst,
 ) {
 	if !delivered {
-		if errors.Is(err, a2a.ErrTaskNotFound) || errors.Is(err, a2a.ErrInvalidParams) {
-			firstCh <- streamFirst{failed: connectors.Failure{Cause: err}}
+		if isAppCallErr(err) {
+			firstCh <- streamFirst{
+				appErrText:  err.Error(),
+				unsupported: errors.Is(err, a2a.ErrUnsupportedOperation),
+			}
 			return
 		}
 		firstCh <- streamFirst{failed: classifyError(note, err)}
