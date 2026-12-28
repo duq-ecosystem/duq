@@ -179,7 +179,7 @@ async def test_hud_telemetry_pipeline() -> None:
     # 9. Default init fields, _default_now_ms, reset_utterance, two-clause spans, and barge-in state
     assert abs(_default_now_ms() - time.monotonic() * 1000.0) < 500.0
     s_def = BareVoiceSession(node="n", recognizer=rec, synthesizer=syn, vad=vad, turn_detector=turn)
-    assert s_def.rtt_margin_ms == 400
+    assert s_def.rtt_margin_ms == 1200
     assert s_def.rtt_ms == 0.0
     assert s_def.ack_down_seq == 0
     assert s_def.last_interrupted is False

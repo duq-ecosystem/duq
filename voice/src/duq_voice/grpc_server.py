@@ -42,7 +42,7 @@ class StreamHub:
         vad_factory: Callable[[], VadDetector],
         turn_factory: Callable[[], TurnDetector],
         arbitration_ms: int = 150,
-        rtt_margin_ms: int = 400,
+        rtt_margin_ms: int = 1200,
         barge_in_min_rms: float = 0.0,
     ) -> None:
         self._recognizer = recognizer

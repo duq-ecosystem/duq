@@ -28,7 +28,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert defaults.grpc_addr == ":9094"
     assert defaults.models_dir == Path("/var/lib/duq/voice")
     assert defaults.arbitration_ms == 150
-    assert defaults.rtt_margin_ms == 400
+    assert defaults.rtt_margin_ms == 1200
 
 
 @pytest.mark.parametrize(

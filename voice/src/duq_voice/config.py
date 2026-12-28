@@ -38,7 +38,7 @@ class Settings:
             min_value=1,
         )
         rtt_margin_ms = _parse_int(
-            source.get("DUQ_VOICE_RTT_MARGIN_MS", "400"),
+            source.get("DUQ_VOICE_RTT_MARGIN_MS", "1200"),
             "DUQ_VOICE_RTT_MARGIN_MS",
             min_value=0,
         )

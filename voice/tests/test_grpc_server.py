@@ -202,6 +202,10 @@ async def test_brain_stream_full_roundtrip() -> None:
             assert ev2.playback_finished is True
             assert ev2.interrupted is False
             assert ev2.played_text == "Привет! Чем помочь?"
+            for _ in range(50):
+                if any(m.opus_frame for m in down_frames):
+                    break
+                await asyncio.sleep(0.005)
             assert any(m.opus_frame for m in down_frames)
 
             await cmd_q.put(None)
@@ -416,7 +420,7 @@ async def test_stream_hub_defaults_barge_in_rms_and_unregister_cleanup() -> None
         vad_factory=lambda: FakeVad(),
         turn_factory=lambda: FakeTurnDetector(),
     )
-    assert default_hub._rtt_margin_ms == 400
+    assert default_hub._rtt_margin_ms == 1200
     assert default_hub._barge_in_min_rms == 0.0
     assert default_hub._arbiter._arbitration_ms == 150
 
