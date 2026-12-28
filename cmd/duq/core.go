@@ -352,8 +352,6 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
-	nodeCh := nodechannel.New(cfg.speech, log)
-	channels = append(channels, nodeCh)
 	engines, err := openEngines(cfg.engines, db.secrets)
 	if err != nil {
 		return err
@@ -362,6 +360,8 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return closeServeResources(err, cfg.voiceConn, engines)
 	}
+	nodeCh := nodechannel.New(cfg.speech, log)
+	channels = append(channels, nodeCh)
 	defer func() { err = closeServeResources(err, cfg.voiceConn, engines) }()
 	tlsCert, _, err := tunneltls.EnsureCert(ctx, db.secrets)
 	if err != nil {
@@ -672,18 +672,33 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	if cfg.voiceClient != nil && nodeCh != nil {
-		s.brain = voicebrain.New(voicebrain.Config{
-			Voice:       cfg.voiceClient,
-			Speech:      cfg.speech,
-			CheapEngine: cheapEng,
-			Snapshot:    s.agent.Snapshot,
-			CommitTalk:  s.agent.CommitTalk,
-			EnqueueTask: nodeCh.Enqueue,
-			Log:         s.log,
-		})
-	}
+	s.initVoiceBrain(cfg, nodeCh, cheapEng)
 	return nil
+}
+
+func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng engine.Engine) {
+	if cfg.voiceClient == nil || nodeCh == nil {
+		return
+	}
+	s.brain = voicebrain.New(voicebrain.Config{
+		Voice:       cfg.voiceClient,
+		Speech:      cfg.speech,
+		CheapEngine: cheapEng,
+		Snapshot:    s.agent.Snapshot,
+		CommitTalk:  s.agent.CommitTalk,
+		EnqueueTask: nodeCh.Enqueue,
+		OnHangUp:    nodeCh.SuppressVoice,
+		OnResume:    nodeCh.ResumeVoice,
+		OnNodeError: s.recordNodeError,
+		Log:         s.log,
+	})
+}
+
+func (s *server) recordNodeError(ctx context.Context, node, errMsg string) {
+	spanCtx := s.telemetry.RecordNodeError(ctx, node, errMsg)
+	if s.log != nil {
+		s.log.WarnContext(spanCtx, "node client error", "node", node, "error", errMsg)
+	}
 }
 
 // extraTools adds core tools to a tools.Source without changing its deferred groups.

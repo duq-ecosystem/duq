@@ -4,6 +4,7 @@ package node
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/speech"
@@ -19,9 +20,11 @@ type inboundReq struct {
 
 // Channel routes delegated voice tasks into agent.intake and delivers completed answers to paired nodes via Speech.Converse.
 type Channel struct {
-	speech speech.Speech
-	log    *slog.Logger
-	inbox  chan inboundReq
+	speech     speech.Speech
+	log        *slog.Logger
+	inbox      chan inboundReq
+	mu         sync.Mutex
+	suppressed map[string]bool
 }
 
 var (
@@ -32,10 +35,37 @@ var (
 // New returns a new node Channel backed by sp for proactive node speech delivery.
 func New(sp speech.Speech, log *slog.Logger) *Channel {
 	return &Channel{
-		speech: sp,
-		log:    log,
-		inbox:  make(chan inboundReq, 16),
+		speech:     sp,
+		log:        log,
+		inbox:      make(chan inboundReq, 16),
+		suppressed: make(map[string]bool),
 	}
+}
+
+// SuppressVoice suppresses proactive Speech.Converse delivery to nodeName after the user hangs up an active call.
+func (c *Channel) SuppressVoice(nodeName string) {
+	if c == nil || nodeName == "" {
+		return
+	}
+	c.mu.Lock()
+	c.suppressed[nodeName] = true
+	c.mu.Unlock()
+}
+
+// ResumeVoice clears post-hang-up Speech.Converse suppression on nodeName when a new voice call begins.
+func (c *Channel) ResumeVoice(nodeName string) {
+	if c == nil || nodeName == "" {
+		return
+	}
+	c.mu.Lock()
+	delete(c.suppressed, nodeName)
+	c.mu.Unlock()
+}
+
+func (c *Channel) isVoiceSuppressed(nodeName string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.suppressed[nodeName]
 }
 
 // Name returns "node".
@@ -101,6 +131,12 @@ func (*Channel) SendDocument(context.Context, string, channel.Attachment, string
 // so an offline node never causes sendFailed.
 func (c *Channel) Send(ctx context.Context, address, text string, part int) (bool, error) {
 	if part > 0 {
+		return false, nil
+	}
+	if c.isVoiceSuppressed(address) {
+		if c.log != nil {
+			c.log.Info("node send speech suppressed after hang up", "node", address)
+		}
 		return false, nil
 	}
 	if c.speech == nil {

@@ -6,6 +6,8 @@
 - [x] Replace manual backoff in `internal/voice/brain` with `github.com/cenkalti/backoff/v5`, clear uncommitted `pending` turns on stream disconnect, and bound `approvalAnnouncement` with `talkerStepTimeout`
 - [x] Replace slice-shifting preroll and custom `isqrt` in `pkg/node` with a fixed-capacity ring buffer, `encoding/binary`, and `math.Sqrt`
 - [x] Harden `voice/src/duq_voice` (`StreamHub` connection-scoped `unregister`, `asyncio.Event` stream registration without polling, `collections.deque(maxlen=...)` prerolls, `Settings.barge_in_min_rms`, table-driven Ogg CRC-32, and multi-rate/stereo WAV normalization)
+- [x] Propagate `AudioUp.hang_up` -> `BrainEvent.hang_up` across `pkg/node`, `duq-voice`, `internal/voice/brain`, and `internal/channel/node` to immediately stop speaker playback and suppress post-hang-up `Speech.Converse`
+- [x] Propagate `AudioUp.client_error` -> `BrainEvent.client_error` -> `telemetry.Collector.RecordNodeError` so mobile and desktop node runtime errors appear in OpenTelemetry `Snapshot` spans and correlated `slog` logs
 
 ## Production verification
 

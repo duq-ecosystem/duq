@@ -15,8 +15,10 @@ An end-to-end engineering audit of the `voice` and `duq-node` HUD stack surfaced
 - Replace the manual reconnect loop in `internal/voice/brain` with `github.com/cenkalti/backoff/v5`, clear uncommitted stream-local `pending` turns and `nodeCancels` when a `Brain` stream ends, and bound `approvalAnnouncement` with `talkerStepTimeout`.
 - Replace unbounded `preroll` slice shifting and custom `isqrt` in `pkg/node` with a fixed-capacity ring buffer, zeroed queue pops, `encoding/binary`, and `math.Sqrt`.
 - Make `StreamHub.register`/`unregister` connection-instance-safe across overlapping reconnects, replace the 5 ms `Stream` registration poll with `asyncio.Event`, use `collections.deque(maxlen=...)` in `BareVoiceSession`, configurable `barge_in_min_rms` in `Settings`, table-driven Ogg CRC-32, and stereo/sample-rate normalization in `decode_wav_pcm`.
+- Propagate explicit call hang-up (`AudioUp.hang_up` -> `BrainEvent.hang_up`) end-to-end so `StopListen` immediately flushes local speaker playback, aborts server `play_text` and in-flight `CheapEngine` speculation, and suppresses stale background `ask_agent` `Speech.Converse` wakeups until the next call.
+- Forward paired node client errors (`AudioUp.client_error` -> `BrainEvent.client_error` -> `telemetry.Collector.RecordNodeError`) into OpenTelemetry `duq.node.error` spans and correlated `slog` records.
 
 ## Impact
 
-- Modified specs: `openspec/specs/voice/spec.md`, `openspec/specs/node-link/spec.md`
-- Touched packages: `internal/node/host`, `internal/voice/brain`, `pkg/node`, `voice/src/duq_voice`, `go.mod`, `.golangci.yaml`, `AGENTS.md`, `docs/architecture.md`
+- Modified specs: `openspec/specs/voice/spec.md`, `openspec/specs/node-link/spec.md`, `openspec/specs/telemetry/spec.md`
+- Touched packages: `proto/duq/voice/v1`, `internal/node/host`, `internal/voice/brain`, `internal/channel/node`, `internal/telemetry`, `pkg/node`, `voice/src/duq_voice`, `cmd/duq`, `go.mod`, `.golangci.yaml`, `AGENTS.md`, `docs/architecture.md`

@@ -1,12 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/agent"
+	nodechannel "github.com/duq-ecosystem/duq/internal/channel/node"
 	"github.com/duq-ecosystem/duq/internal/client"
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/telemetry"
 )
@@ -68,5 +74,45 @@ func TestClientTelemetryParityWithTool(t *testing.T) {
 	}
 	if len(rpcSnap.Tools) != 1 || rpcSnap.Tools[0].Name != "duq-hub_card_list" {
 		t.Fatalf("rpcSnap.Tools = %+v, want [duq-hub_card_list]", rpcSnap.Tools)
+	}
+}
+
+func TestServerRecordNodeErrorAndInitVoiceBrain(t *testing.T) {
+	t.Parallel()
+	col, err := telemetry.New(telemetry.Config{})
+	if err != nil {
+		t.Fatalf("telemetry.New: %v", err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	var logBuf bytes.Buffer
+	srv := &server{
+		telemetry: col,
+		log:       slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(&logBuf, nil))),
+		agent:     &agent.Agent{},
+	}
+	srv.recordNodeError(t.Context(), "phone", "AudioRecord read failed (-3)")
+
+	snap, err := col.Snapshot(t.Context(), telemetry.Query{Window: "1h", ErrorsOnly: true})
+	if err != nil || len(snap.Spans) != 1 || snap.Spans[0].Name != "duq.node.error" || snap.Spans[0].Error != "AudioRecord read failed (-3)" {
+		t.Fatalf("snap = %+v (err=%v)", snap, err)
+	}
+	if !strings.Contains(logBuf.String(), snap.Spans[0].TraceID) {
+		t.Fatalf("log missing trace_id %q: %s", snap.Spans[0].TraceID, logBuf.String())
+	}
+
+	var stubVoice struct{ voicev1.VoiceServiceClient }
+	nodeCh := nodechannel.New(nil, srv.log)
+	srv.initVoiceBrain(setup{}, nodeCh, nil)
+	if srv.brain != nil {
+		t.Fatal("expected nil brain when voiceClient is nil")
+	}
+	srv.initVoiceBrain(setup{voiceClient: stubVoice}, nodeCh, nil)
+	if srv.brain == nil {
+		t.Fatal("expected non-nil brain when voiceClient and nodeCh are provided")
 	}
 }

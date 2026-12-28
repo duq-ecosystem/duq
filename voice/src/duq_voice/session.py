@@ -135,6 +135,20 @@ class BareVoiceSession:
         self._resume_event.set()
         self._ack_event.set()
 
+    def hang_up(self) -> None:
+        """Immediately abort active playback, reply task, and utterance capture on user hang-up."""
+        self.ack_down_seq = self.sent_seq
+        self._current_play_text = ""
+        self.epoch += 1
+        self.last_interrupted = True
+        self._playing = False
+        self._held = False
+        self.cancel_playback()
+        self.reset_utterance()
+        if self._reply_task is not None and not self._reply_task.done():
+            self._reply_task.cancel()
+        self._reply_task = None
+
     def _emit_hud(
         self,
         phase: voice_pb2.HudPhase,

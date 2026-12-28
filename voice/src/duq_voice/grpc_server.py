@@ -229,6 +229,33 @@ class StreamHub:
         self, node: str, conn: _ConnectedNode, msg: voice_pb2.AudioUp
     ) -> None:
         self.last_active_node = node
+        if msg.client_error:
+            self._emit_brain_event(
+                voice_pb2.BrainEvent(
+                    node=node,
+                    client_error=msg.client_error[:512],
+                )
+            )
+        if msg.hang_up:
+            prev = self._play_tasks.pop(node, None)
+            conn.session.hang_up()
+            if prev is not None and not prev.done():
+                prev.cancel()
+            conn.down_queue.put_nowait(
+                voice_pb2.AudioDown(
+                    node=node,
+                    epoch=conn.session.epoch,
+                    control=voice_pb2.CONTROL_STOP_MIC,
+                    hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                )
+            )
+            self._emit_brain_event(
+                voice_pb2.BrainEvent(
+                    node=node,
+                    hang_up=True,
+                )
+            )
+            return
         if msg.wake_score > 0:
             conn.arbitration_lost = False
             if len(self._nodes) > 1:

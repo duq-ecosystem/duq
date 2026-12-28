@@ -61,6 +61,7 @@ type Collector struct {
 	clientRPCs     metric.Int64Counter
 	clientErrors   metric.Int64Counter
 	clientDuration metric.Int64Histogram
+	nodeErrors     metric.Int64Counter
 
 	mu            sync.Mutex
 	engineSamples []engineSample
@@ -158,6 +159,7 @@ func (c *Collector) initMetrics(m metric.Meter) error {
 	c.clientRPCs = counter(m, "duq.client.rpcs", &errs)
 	c.clientErrors = counter(m, "duq.client.errors", &errs)
 	c.clientDuration = histogram(m, "duq.client.rpc.duration_ms", &errs)
+	c.nodeErrors = counter(m, "duq.node.errors", &errs)
 	return errors.Join(errs...)
 }
 

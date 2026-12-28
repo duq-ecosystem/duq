@@ -206,10 +206,10 @@ func TestVoiceHudTelemetryMuteAndPushToTalk(t *testing.T) {
 		return s.Phase == node.HudIdle && s.UserText == "" && s.StatusText == ""
 	})
 
-	// 5. Downstream HUD_PHASE_IDLE proto clears StatusText when empty.
+	// 5. Downstream HUD_PHASE_IDLE proto in next epoch clears StatusText when empty.
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
-		Epoch: 1,
+		Epoch: 2,
 		Hud: &voicev1.HudState{
 			Phase:      voicev1.HudPhase_HUD_PHASE_THINKING,
 			StatusText: "Проверяю GitHub",
@@ -220,7 +220,7 @@ func TestVoiceHudTelemetryMuteAndPushToTalk(t *testing.T) {
 	})
 	p7.downCh <- &voicev1.AudioDown{
 		Node:  "alpha",
-		Epoch: 1,
+		Epoch: 2,
 		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
 	}
 	waitSnap("HudIdle clears StatusText", func(s node.HudSnapshot) bool {

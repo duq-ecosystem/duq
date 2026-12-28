@@ -43,3 +43,12 @@
 - **GIVEN** a 48 kHz stereo 16-bit WAV byte buffer
 - **WHEN** `decode_wav_pcm` decodes the buffer
 - **THEN** it returns 16 kHz mono s16le PCM with matching millisecond duration
+
+### Requirement: End-to-end voice call hang-up cancellation and post-hang-up Converse suppression
+
+`StopListen` on `pkg/node` SHALL flush and close playback, block stale-epoch downlink reactivation, and emit `AudioUp.hang_up=true`. `StreamHub` SHALL cancel active playback and emit `BrainEvent.hang_up=true` and `CONTROL_STOP_MIC`. `Brain` SHALL cancel node speculation and suppress `node` channel `Speech.Converse` until the node's next user utterance.
+
+#### Scenario: Pipeline: Hang up silences active playback, cancels server synthesis, and suppresses background Converse
+- **GIVEN** an active voice call on node `"phone"` with queued `AudioDown` frames and an in-flight `ask_agent` background turn
+- **WHEN** `VoiceController.StopListen()` runs on `"phone"` and the background turn subsequently calls `node.Channel.Send`
+- **THEN** `"phone"` flushes `Player`, rejects stale-epoch `AudioDown` frames, sends `AudioUp{hang_up: true}`, `StreamHub` cancels `play_text` and emits `BrainEvent{hang_up: true}`, and `node.Channel.Send` skips `Speech.Converse` until a new user utterance arrives on `"phone"`

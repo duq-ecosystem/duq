@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -924,8 +925,8 @@ func TestPipelineVoiceNodeWithoutWakeWordKeepsMicrophoneClosedInIdleAndOpensCapt
 	}
 	<-rec.closedCh
 
-	// Downlink AudioDown (Duq calls the phone) opens Call #3 and idle window expiry closes it.
-	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 1, Seq: 1, OpusFrame: pcm}
+	// Downlink AudioDown in fresh epoch (Duq calls the phone after hang-up epoch increment) opens Call #3 and idle window expiry closes it.
+	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Seq: 1, OpusFrame: pcm}
 	if !<-activeCh {
 		t.Fatal("OnActive = false, want true on downlink AudioDown")
 	}
@@ -1630,6 +1631,190 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	close(p7.closeNow)
 	<-p7.gotUp
 	<-idleCh
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+func TestVoiceOnDemandHangUpBlocksStaleFramesAndForwardsClientErrors(t *testing.T) {
+	t.Parallel()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if srvErr := p7Srv.Serve(p7Lis); srvErr != nil && !errors.Is(srvErr, grpc.ErrServerStopped) {
+			t.Error(srvErr)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-hangup",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p7Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if srvErr := p1.Serve(p1Lis); srvErr != nil && !errors.Is(srvErr, grpc.ErrServerStopped) {
+			t.Error(srvErr)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-hangup",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p1Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	var nilCtrl *node.VoiceController
+	nilCtrl.ReportError("ignored")
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	ctrl := node.NewVoiceController()
+	ctrl.ReportError("   ")
+	ctrl.ReportError("pre-1")
+	ctrl.ReportError("pre-2")
+	ctrl.ReportError("pre-3")
+	ctrl.ReportError("pre-4")
+	ctrl.ReportError("pre-connect error")
+
+	activeCh := make(chan bool, 8)
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-hangup",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				OnActive: func(act bool) { activeCh <- act },
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	// Initial handshake frame + 4 retained pre-connect errors (oldest "pre-1" evicted).
+	var preErrs []string
+	for len(preErrs) < 4 {
+		up := <-p7.gotUp
+		if up.GetClientError() != "" {
+			preErrs = append(preErrs, up.GetClientError())
+		}
+	}
+	if preErrs[0] != "pre-2" || preErrs[3] != "pre-connect error" {
+		t.Fatalf("preErrs = %v", preErrs)
+	}
+
+	// Report a long UTF-8 client error and verify truncation + uplink delivery.
+	longErr := "Ошибка микрофона: " + strings.Repeat("я", 300)
+	ctrl.ReportError(longErr)
+	errUp := <-p7.gotUp
+	if !strings.HasPrefix(errUp.GetClientError(), "Ошибка микрофона: ") || len(errUp.GetClientError()) > 512 {
+		t.Fatalf("client_error = %q (len=%d)", errUp.GetClientError(), len(errUp.GetClientError()))
+	}
+
+	// Start active call and begin streaming downlink audio in epoch 1.
+	ctrl.TriggerListen()
+	if act := <-activeCh; !act {
+		t.Fatal("expected call active after TriggerListen")
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:      "alpha",
+		Epoch:     1,
+		Seq:       1,
+		OpusFrame: []byte{1, 2, 3},
+		Hud:       &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_SPEAKING},
+	}
+	<-player.played
+	<-p7.gotUp // ack for seq 1
+
+	// User presses Hang up: Player is flushed and closed, HangUp=true is sent, and stale epoch=1 frames do NOT reactivate call.
+	ctrl.StopListen()
+	if act := <-activeCh; act {
+		t.Fatal("expected call inactive after StopListen")
+	}
+	<-player.flushed
+
+	var sawHangUp bool
+	for range 5 {
+		up := <-p7.gotUp
+		if up.GetHangUp() {
+			sawHangUp = true
+			break
+		}
+	}
+	if !sawHangUp {
+		t.Fatal("expected AudioUp{HangUp: true} on StopListen")
+	}
+
+	// Send stale in-flight epoch=1 opus frame and CONTROL_START_MIC: must be dropped without reactivating call.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:      "alpha",
+		Epoch:     1,
+		Seq:       2,
+		OpusFrame: []byte{4, 5, 6},
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   1,
+		Control: voicev1.Control_CONTROL_START_MIC,
+	}
+
+	// Advance to epoch 2 (server hang-up ack + fresh proactive call): must activate normally.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   2,
+		Control: voicev1.Control_CONTROL_STOP_MIC,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:      "alpha",
+		Epoch:     2,
+		Seq:       3,
+		OpusFrame: []byte{7, 8, 9},
+	}
+	if act := <-activeCh; !act {
+		t.Fatal("expected fresh epoch=2 downlink audio to activate new call")
+	}
+	<-player.played
 
 	cancel()
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {

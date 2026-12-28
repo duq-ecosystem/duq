@@ -74,6 +74,8 @@ message AudioUp {
   bytes opus_frame = 4;    // 20 ms Opus @ 16 kHz mono
   uint64 ack_down_seq = 5; // last AudioDown.seq actually played by device speaker
   float wake_score = 6;    // >0 when openWakeWord triggered
+  bool hang_up = 7;        // user hung up / dismissed the active voice call
+  string client_error = 8; // bounded client-side audio/runtime error forwarded to core telemetry
 }
 
 // HudPhase describes the live visual state of the node's voice assistant HUD.
@@ -111,6 +113,8 @@ message BrainEvent {
   bool playback_finished = 4;
   bool interrupted = 5;
   string played_text = 6;
+  bool hang_up = 7;
+  string client_error = 8;
 }
 
 // BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
