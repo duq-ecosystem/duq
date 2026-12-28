@@ -457,6 +457,9 @@ func closeServeResources(err error, voiceConn *grpc.ClientConn, engines map[mode
 
 func (s *server) shutdown(work context.Context, err error) error {
 	s.end(err)
+	if s.triggersDone != nil {
+		<-s.triggersDone
+	}
 	if s.nestGRPC != nil {
 		s.nestGRPC.Stop()
 	}
@@ -818,10 +821,11 @@ type server struct {
 	clientHTTP    *http.Server
 	clientHandler http.Handler
 	// signIns are the sign-ins to the servers of the connectors, and connectors their manager, which run starts.
-	signIns    *manager.SignIns
-	connectors *manager.Manager
-	nodesMgr   *nodesmanager.Manager
-	triggers   *triggersrunner.Runner
+	signIns      *manager.SignIns
+	connectors   *manager.Manager
+	nodesMgr     *nodesmanager.Manager
+	triggers     *triggersrunner.Runner
+	triggersDone chan struct{}
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
 	agent *agent.Agent
 	brain *voicebrain.Brain
@@ -837,7 +841,11 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 		return err
 	}
 	if s.triggers != nil {
-		go func() { s.end(s.triggers.Run(work)) }()
+		s.triggersDone = make(chan struct{})
+		go func() {
+			defer close(s.triggersDone)
+			s.end(s.triggers.Run(work))
+		}()
 	}
 	if err := s.connectors.Start(work); err != nil {
 		return err

@@ -1,9 +1,12 @@
 package runner_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -447,6 +450,126 @@ func TestPipelineCoreTriggerToolsCreateListUpdateAndDeleteTriggersWithoutApprova
 		}
 		if _, nilErr := (*runner.Runner)(nil).Tools(); nilErr == nil {
 			t.Fatal("nil runner Tools() should return error")
+		}
+	})
+}
+
+func TestEventTriggerRecordsLastRunAtAndLogsErrors(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		store := triggerstest.New()
+		var logBuf bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&logBuf, nil))
+		r := runner.New(runner.Config{
+			Store: store,
+			Log:   log,
+			Fire: func(context.Context, string, string, string, string, string) error {
+				return errors.New("fire boom")
+			},
+			FallbackSignal: func(context.Context, string, string, string) error {
+				return errors.New("fallback boom")
+			},
+		})
+		provider := tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return r.Tools() })
+		res, err := provider.Call(t.Context(), "trigger_create", mustJSON(t, map[string]any{
+			"name": "watch", "prompt": "check", "kind": "event", "connector": "hub",
+		}))
+		if err != nil || res.IsError {
+			t.Fatalf("trigger_create = (%+v, %v)", res, err)
+		}
+
+		r.OnSignal(t.Context(), "other", "u://1", "noise")
+		r.OnSignal(t.Context(), "hub", "u://2", "alert")
+
+		list, err := store.List(t.Context())
+		if err != nil || len(list) != 1 || list[0].LastRunAt == nil || !list[0].Enabled {
+			t.Fatalf("after event fire, stored = (%+v, %v); want Enabled=true and LastRunAt set", list, err)
+		}
+		logs := logBuf.String()
+		if !strings.Contains(logs, "fallback boom") || !strings.Contains(logs, "fire boom") {
+			t.Fatalf("expected warning logs for fallback/fire errors, got:\n%s", logs)
+		}
+	})
+}
+
+func TestWindowSyncOnUpdateAndExactMaxWindowItemsBoundary(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		store := triggerstest.New()
+		rec := &recorder{}
+		r := runner.New(runner.Config{Store: store, Fire: rec.fire})
+		provider := tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return r.Tools() })
+
+		cancel, done := startRunner(t, r)
+		res, err := provider.Call(t.Context(), "trigger_create", mustJSON(t, map[string]any{
+			"name": "burst", "prompt": "old prompt", "connector": "hub", "match": "err", "window_seconds": 30,
+		}))
+		if err != nil || res.IsError {
+			t.Fatalf("trigger_create = (%+v, %v)", res, err)
+		}
+		var created triggers.Trigger
+		if err := json.Unmarshal([]byte(res.Content), &created); err != nil {
+			t.Fatal(err)
+		}
+
+		// Emit exactly 32 unique matching signals: zero overflow line expected.
+		for i := range 32 {
+			r.OnSignal(t.Context(), "hub", "feed://1", fmt.Sprintf("err-%02d", i))
+		}
+
+		// Update prompt and shorten window_seconds from 30 to 20 while filter stays unchanged: keeps buffer and fires at +20s.
+		updRes, err := provider.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": created.ID, "prompt": "new prompt", "window_seconds": 20,
+		}))
+		if err != nil || updRes.IsError {
+			t.Fatalf("trigger_update(window=20) = (%+v, %v)", updRes, err)
+		}
+
+		advanceClock(t.Context(), 21*time.Second)
+		synctest.Wait()
+		fired, _ := rec.snapshot()
+		if len(fired) != 1 || fired[0].prompt != "new prompt" || strings.Contains(fired[0].payload, "more coalesced events") {
+			t.Fatalf("fired after window sync = %+v; want 1 fire with 'new prompt' and zero overflow line at 32 items", fired)
+		}
+
+		// Filter change clears buffered window events so old unmatched signals do not fire.
+		r.OnSignal(t.Context(), "hub", "feed://1", "err-stale")
+		updMatch, err := provider.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": created.ID, "match": "panic",
+		}))
+		if err != nil || updMatch.IsError {
+			t.Fatalf("trigger_update(match=panic) = (%+v, %v)", updMatch, err)
+		}
+		advanceClock(t.Context(), 25*time.Second)
+		synctest.Wait()
+		if firedAfter, _ := rec.snapshot(); len(firedAfter) != 1 {
+			t.Fatalf("stale buffer should have been cleared on match update: %+v", firedAfter)
+		}
+
+		// Shorthand + explicit schedule conflict and re-enabling past `at` trigger are rejected.
+		past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+		pastCreated, err := store.Create(t.Context(), triggers.Trigger{
+			Name: "old", Prompt: "p", Kind: triggers.KindAt, Schedule: past, Once: true, Enabled: false,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reEnablePast, err := provider.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": pastCreated.ID, "enabled": true,
+		}))
+		if err != nil || !reEnablePast.IsError {
+			t.Fatalf("re-enable past at = (%+v, %v), want tool error", reEnablePast, err)
+		}
+		ambig, err := provider.Call(t.Context(), "trigger_create", mustJSON(t, map[string]any{
+			"name": "ambig", "prompt": "p", "every": "5m", "schedule": "10m",
+		}))
+		if err != nil || !ambig.IsError {
+			t.Fatalf("ambiguous every+schedule = (%+v, %v), want tool error", ambig, err)
+		}
+
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Run: %v", err)
 		}
 	})
 }

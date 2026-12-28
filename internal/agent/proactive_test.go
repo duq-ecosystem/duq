@@ -259,4 +259,23 @@ func TestStateFoldTracksSilentAutonomousTurnsOnlyAndPrunesOnCompaction(t *testin
 	if s.silent[3] || !s.silent[5] {
 		t.Fatalf("after compact through=3, silent = %+v; want 3 pruned and 5 kept", s.silent)
 	}
+
+	// Owner message joining a running autonomous turn disqualifies it from silent compaction eviction.
+	joinedTurn := []journal.Event{
+		mustEvent(t, 0, inputReceived, inputData{Kind: kindTrigger, Channel: "example", Address: owner, User: "owner", Message: dialog.TextMessage(dialog.User, "check")}),
+		mustEvent(t, 7, turnStarted, noData{}),
+		mustEvent(t, 0, inputReceived, inputData{Kind: kindMessage, Channel: "example", Address: owner, User: "owner", Message: dialog.TextMessage(dialog.User, "still there?")}),
+		mustEvent(t, 8, turnJoined, joinedData{Into: 7}),
+		mustEvent(t, 7, modelReplied, repliedData{Message: dialog.TextMessage(dialog.Assistant, silence)}),
+		mustEvent(t, 7, turnFinished, finishedData{}),
+		mustEvent(t, 7, answerWithheld, noData{}),
+	}
+	joinedTurn[0].Seq = 7
+	joinedTurn[2].Seq = 8
+	if err := s.fold(joinedTurn); err != nil {
+		t.Fatalf("joinedTurn fold: %v", err)
+	}
+	if s.silent[7] {
+		t.Fatalf("autonomous turn 7 with joined owner message must not be marked silent: %+v", s.silent)
+	}
 }

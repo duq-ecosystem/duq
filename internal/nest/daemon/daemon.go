@@ -72,6 +72,9 @@ func (s *service) SwitchEngine(_ context.Context, r *nestv1.SwitchEngineRequest)
 	s.cfg.Log.Info("engine switch request", "request_id", r.GetRequestId(), "engine", r.GetEngine())
 	if err := s.switchEngine(r.GetEngine()); err != nil {
 		s.cfg.Log.Error("engine not switched", "request_id", r.GetRequestId(), "engine", r.GetEngine(), "error", err)
+		if st := status.FromContextError(err); st.Code() != codes.Unknown {
+			return nil, st.Err()
+		}
 		return nil, err
 	}
 	s.cfg.Log.Info("engine switched", "request_id", r.GetRequestId(), "engine", r.GetEngine())

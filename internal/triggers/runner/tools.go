@@ -166,29 +166,39 @@ func prepareCreated(args createArguments, now time.Time) (triggers.Trigger, stri
 	return prepared, ""
 }
 
-func resolveCreateKind(args createArguments) (triggers.Kind, string, string) {
+func inferCreateShorthand(args createArguments) (triggers.Kind, string, string) {
 	at := strings.TrimSpace(args.At)
 	every := strings.TrimSpace(args.Every)
 	cron := strings.TrimSpace(args.Cron)
 	conn := strings.TrimSpace(args.Connector)
-	sched := strings.TrimSpace(args.Schedule)
-	rawKind := strings.TrimSpace(args.Kind)
 
 	count := nonEmptyCount(at, every, cron, conn)
 	if count > 1 {
 		return "", "", "specify only one of at, every, cron, or connector"
 	}
-	var inferred triggers.Kind
+	if count == 1 && strings.TrimSpace(args.Schedule) != "" {
+		return "", "", "schedule cannot be combined with at, every, cron, or connector"
+	}
 	switch {
 	case at != "":
-		inferred, sched = triggers.KindAt, at
+		return triggers.KindAt, at, ""
 	case every != "":
-		inferred, sched = triggers.KindEvery, every
+		return triggers.KindEvery, every, ""
 	case cron != "":
-		inferred, sched = triggers.KindCron, cron
+		return triggers.KindCron, cron, ""
 	case conn != "":
-		inferred = triggers.KindEvent
+		return triggers.KindEvent, "", ""
+	default:
+		return "", strings.TrimSpace(args.Schedule), ""
 	}
+}
+
+func resolveCreateKind(args createArguments) (triggers.Kind, string, string) {
+	inferred, sched, wrong := inferCreateShorthand(args)
+	if wrong != "" {
+		return "", "", wrong
+	}
+	rawKind := strings.TrimSpace(args.Kind)
 	if rawKind == "" {
 		if inferred == "" {
 			return "", "", "specify kind or one of at, every, cron, or connector"
@@ -240,8 +250,10 @@ func (r *Runner) callUpdate(schema json.RawMessage) func(context.Context, json.R
 			return toolError(updateTool, "id is required"), nil
 		}
 		now := r.now().UTC()
+		var before triggers.Trigger
 		var userErr error
 		updated, err := r.store.Update(ctx, id, func(cur triggers.Trigger) (triggers.Trigger, error) {
+			before = cur
 			next, vErr := applyUpdateFields(cur, args, now)
 			if vErr != nil {
 				userErr = vErr
@@ -258,9 +270,7 @@ func (r *Runner) callUpdate(schema json.RawMessage) func(context.Context, json.R
 		if err != nil {
 			return tools.Result{}, err
 		}
-		if !updated.Enabled || updated.Kind != triggers.KindEvent || updated.WindowSeconds == 0 {
-			r.clearWindow(updated.ID)
-		}
+		r.syncWindow(before, updated)
 		r.nudge()
 		return encodeJSON(updated)
 	}

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	nestv1 "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1"
@@ -141,7 +142,7 @@ func TestSwitchThatWaitsWhenStreamEndsFailsAsDisconnected(t *testing.T) {
 		switched: func(ctx context.Context) error {
 			close(switching)
 			<-ctx.Done()
-			return ctx.Err()
+			return status.FromContextError(ctx.Err()).Err()
 		},
 	})
 	ctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(t.Context(), tunnel.KeyHeader, tunnel.KeyScheme+key.String()))
