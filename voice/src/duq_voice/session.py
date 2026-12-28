@@ -44,6 +44,11 @@ class _ClauseSpan:
 class BareVoiceSession:
     """Full-duplex voice session with 20 ms Opus pacing and two-phase cough-safe barge-in."""
 
+    _MIN_TURN_SILENCE_MS: float = 600.0
+    _TURN_CHECK_STEP_MS: float = 240.0
+    _MAX_TURN_SILENCE_MS: float = 2200.0
+    _BARGE_PREROLL_FRAMES: int = 5
+
     def __init__(
         self,
         *,
@@ -93,6 +98,7 @@ class BareVoiceSession:
         self._speech_windows: int = 0
         self._speech_started_ms: float | None = None
         self._speech_pcm = bytearray()
+        self._barge_preroll: list[bytes] = []
         self._barge_in_min_rms = barge_in_min_rms
 
         # User utterance collection state when not playing
@@ -100,6 +106,7 @@ class BareVoiceSession:
         self._utt_active = False
         self._utt_pcm = bytearray()
         self._utt_silence_ms: float = 0.0
+        self._next_turn_check_ms: float = self._MIN_TURN_SILENCE_MS
         self._last_utt_frame_ms: float = 0.0
         self._utt_flush_task: asyncio.Task[None] | None = None
         self._reply_task: asyncio.Task[None] | None = None
@@ -158,6 +165,8 @@ class BareVoiceSession:
         self._utt_active = False
         self._utt_pcm.clear()
         self._utt_silence_ms = 0.0
+        self._next_turn_check_ms = self._MIN_TURN_SILENCE_MS
+        self._barge_preroll.clear()
         self._opus_decoder.reset()
 
     async def _synth_clause_frames(self, clause: str) -> list[bytes]:
@@ -389,6 +398,7 @@ class BareVoiceSession:
                     self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
                 self._utt_pcm.extend(pcm)
                 self._utt_silence_ms = 0.0
+                self._next_turn_check_ms = self._MIN_TURN_SILENCE_MS
                 self._last_utt_frame_ms = now
                 if len(self._utt_pcm) % (SAMPLE_RATE * 2) == 0:
                     self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
@@ -400,25 +410,33 @@ class BareVoiceSession:
                 self._utt_pcm.extend(pcm)
                 self._utt_silence_ms += 20.0
                 self._last_utt_frame_ms = now
+                turn_done = False
                 if (
-                    (
-                        self._utt_silence_ms >= 200.0
-                        and await asyncio.to_thread(
-                            self._turn_detector.is_complete, bytes(self._utt_pcm)
-                        )
-                    )
-                    or self._utt_silence_ms >= 1000.0
+                    self._utt_silence_ms >= self._MAX_TURN_SILENCE_MS
                     or len(self._utt_pcm) >= _MAX_UTT_BYTES
                 ):
+                    turn_done = True
+                elif self._utt_silence_ms >= self._next_turn_check_ms:
+                    self._next_turn_check_ms += self._TURN_CHECK_STEP_MS
+                    turn_done = await asyncio.to_thread(
+                        self._turn_detector.is_complete, bytes(self._utt_pcm)
+                    )
+                if turn_done:
                     await self._finalize_utterance()
             return
 
-        barge_speech = is_speech and (
-            self._barge_in_min_rms <= 0.0 or pcm_rms(pcm) >= self._barge_in_min_rms
+        onset_ok = (
+            self._speech_windows > 0
+            or self._barge_in_min_rms <= 0.0
+            or pcm_rms(pcm) >= self._barge_in_min_rms
         )
+        barge_speech = is_speech and onset_ok
         if barge_speech:
             if self._speech_started_ms is None:
                 self._speech_started_ms = now
+                if self._barge_preroll:
+                    self._speech_pcm.extend(b"".join(self._barge_preroll))
+                    self._barge_preroll.clear()
             self._speech_windows += 1
             self._speech_pcm.extend(pcm)
 
@@ -460,6 +478,9 @@ class BareVoiceSession:
                     await self._commit_barge_in()
             else:
                 self._reset_barge_probe()
+                self._barge_preroll.append(pcm)
+                if len(self._barge_preroll) > self._BARGE_PREROLL_FRAMES:
+                    del self._barge_preroll[: -self._BARGE_PREROLL_FRAMES]
 
     async def _run_turn(self, user_text: str) -> None:
         if self._on_user_utterance is None:
@@ -481,6 +502,11 @@ class BareVoiceSession:
             self._utt_active = True
             self._utt_pcm = bytearray(self._speech_pcm)
             self._utt_silence_ms = 0.0
+            self._next_turn_check_ms = self._MIN_TURN_SILENCE_MS
+            self._last_utt_frame_ms = self._now_ms()
+            if self._utt_flush_task is None or self._utt_flush_task.done():
+                self._utt_flush_task = asyncio.create_task(self._utt_idle_loop())
+        self._barge_preroll.clear()
         self._reset_barge_probe()
 
         if self._emit_fn is not None:

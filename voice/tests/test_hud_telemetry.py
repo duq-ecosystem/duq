@@ -44,9 +44,9 @@ async def test_hud_telemetry_pipeline() -> None:
         e.HasField("hud") and e.hud.phase == voice_pb2.HUD_PHASE_LISTENING for e in down_events
     )
 
-    # 2. Silence >= 200ms -> transcribed -> HUD_PHASE_THINKING with user_text
+    # 2. Silence >= 600ms -> transcribed -> HUD_PHASE_THINKING with user_text
     down_events.clear()
-    for seq in range(2, 14):
+    for seq in range(2, 32):
         vad.speech_flags.append(False)
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=seq, opus_frame=frame)
@@ -65,7 +65,7 @@ async def test_hud_telemetry_pipeline() -> None:
     rec.default_text = ""
     vad.speech_flags.append(True)
     await session.on_audio_up(voice_pb2.AudioUp(node="laptop", epoch=1, seq=20, opus_frame=frame))
-    for seq in range(21, 33):
+    for seq in range(21, 51):
         vad.speech_flags.append(False)
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=seq, opus_frame=frame)

@@ -8,6 +8,7 @@ from duq_voice.speech import (
     OggOpusWriter,
     Recognizer,
     SileroVad,
+    SmartTurnDetector,
     Synthesizer,
     _ogg_crc,
     clean_tts_text,
@@ -144,3 +145,28 @@ def test_silero_vad_drains_internal_queue() -> None:
     assert len(stub.waveforms) == 1
     assert stub.waveforms[0].dtype == np.float32
     assert np.allclose(stub.waveforms[0], np.array([0.5, -0.5], dtype=np.float32))
+
+
+def test_smart_turn_detector_uses_072_threshold(monkeypatch) -> None:
+    import math
+
+    class _StubOrtSession:
+        def __init__(self, logit: float) -> None:
+            self._logit = logit
+
+        def get_inputs(self) -> list[object]:
+            return [type("_Inp", (), {"name": "input_features"})()]
+
+        def run(self, _names: object, _feed: dict[str, object]) -> list[np.ndarray]:
+            return [np.array([[self._logit]], dtype=np.float32)]
+
+    monkeypatch.setattr(
+        "duq_voice.speech._whisper_log_mel", lambda s: np.zeros((1, 80, 10), dtype=np.float32)
+    )
+    det = object.__new__(SmartTurnDetector)
+    det._input_name = "input_features"
+    det._threshold = 0.72
+    det._session = _StubOrtSession(math.log(0.60 / 0.40))
+    assert det.is_complete(b"\x01\x00" * 320) is False
+    det._session = _StubOrtSession(math.log(0.75 / 0.25))
+    assert det.is_complete(b"\x01\x00" * 320) is True

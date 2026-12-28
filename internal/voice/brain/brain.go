@@ -2,6 +2,7 @@
 package brain
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -30,7 +31,7 @@ type Config struct {
 	Speech      speech.Speech
 	CheapEngine engine.Engine
 	Snapshot    func() *agent.Snapshot
-	CommitTalk  func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error
+	CommitTalk  func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error
 	EnqueueTask func(ctx context.Context, id, node, text string) error
 	Now         func() time.Time
 	Log         *slog.Logger
@@ -42,10 +43,12 @@ const (
 )
 
 type pendingTurn struct {
-	node     string
-	userText string
-	fullText string
-	usage    dialog.Usage
+	seq       uint64
+	node      string
+	userText  string
+	fullText  string
+	usage     dialog.Usage
+	toolParts []dialog.Part
 }
 
 type carryTurn struct {
@@ -55,10 +58,11 @@ type carryTurn struct {
 
 // Brain maintains the VoiceService.Brain stream to duq-voice (P-7).
 type Brain struct {
-	cfg    Config
-	bootID string
-	now    func() time.Time
-	seq    atomic.Uint64
+	cfg        Config
+	bootID     string
+	now        func() time.Time
+	seq        atomic.Uint64
+	pendingSeq atomic.Uint64
 
 	mu             sync.Mutex
 	nodeCancels    map[string]context.CancelFunc
@@ -199,7 +203,8 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 	snap := b.loadSnapshot()
 	sys := cmpOr(snap.TalkerSystem, snap.System)
 	tagged := formatVoiceTurn(ev.GetNode(), snap.ActiveTasks, userText)
-	msgs := append(slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, tagged))
+	msgs := append(slices.Clone(snap.Messages), b.pendingMessages(ev.GetNode())...)
+	msgs = append(msgs, dialog.TextMessage(dialog.User, tagged))
 
 	var delegated atomic.Bool
 	req := engine.Request{
@@ -225,25 +230,36 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 		return
 	}
 
+	toolParts := extractToolParts(reply.Message)
 	spokenText, hasSpeech := agent.Visible(reply.Message.Text())
 	if !hasSpeech {
-		if !delegated.Load() {
-			b.sendStopMic(ctx, sendCmd, ev)
-		}
+		b.handleSilentReply(ctx, ev, delegated.Load(), userText, reply.Usage, toolParts, sendCmd)
 		return
 	}
 
 	b.storePending(ev.GetTurnId(), pendingTurn{
-		node:     ev.GetNode(),
-		userText: userText,
-		fullText: spokenText,
-		usage:    reply.Usage,
+		seq:       b.pendingSeq.Add(1),
+		node:      ev.GetNode(),
+		userText:  userText,
+		fullText:  spokenText,
+		usage:     reply.Usage,
+		toolParts: toolParts,
 	})
 	b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
 		TurnId: ev.GetTurnId(),
 		Node:   ev.GetNode(),
 		Text:   spokenText,
 	})
+}
+
+func (b *Brain) handleSilentReply(ctx context.Context, ev *voicev1.BrainEvent, delegated bool, userText string, usage dialog.Usage, toolParts []dialog.Part, sendCmd func(*voicev1.BrainCommand) error) {
+	if delegated && len(toolParts) > 0 && b.cfg.CommitTalk != nil {
+		b.commitTalkTurn(ctx, ev.GetTurnId(), ev.GetNode(), userText, "", false, usage, toolParts)
+		return
+	}
+	if !delegated {
+		b.sendStopMic(ctx, sendCmd, ev)
+	}
 }
 
 func (b *Brain) storePending(turnID string, pt pendingTurn) {
@@ -310,6 +326,39 @@ func (b *Brain) askAgentTools(ev *voicev1.BrainEvent, delegated *atomic.Bool, se
 	})
 }
 
+func extractToolParts(msg dialog.Message) []dialog.Part {
+	var out []dialog.Part
+	for _, p := range msg.Parts {
+		if p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (b *Brain) pendingMessages(node string) []dialog.Message {
+	b.mu.Lock()
+	var items []pendingTurn
+	for _, pt := range b.pending {
+		if pt.node == node {
+			items = append(items, pt)
+		}
+	}
+	b.mu.Unlock()
+	if len(items) == 0 {
+		return nil
+	}
+	slices.SortFunc(items, func(a, b pendingTurn) int { return cmp.Compare(a.seq, b.seq) })
+	msgs := make([]dialog.Message, 0, len(items)*2)
+	for _, pt := range items {
+		msgs = append(msgs,
+			dialog.TextMessage(dialog.User, formatVoiceTurn(pt.node, nil, pt.userText)),
+			engine.Message(false, "", pt.fullText, pt.toolParts...),
+		)
+	}
+	return msgs
+}
+
 func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent) {
 	if b.cfg.CommitTalk == nil {
 		return
@@ -320,24 +369,30 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent) {
 	if strings.TrimSpace(userText) == "" {
 		return
 	}
-	if ev.GetInterrupted() && strings.TrimSpace(ev.GetPlayedText()) == "" {
-		b.putCarry(node, userText)
-		return
-	}
 	playedText := ev.GetPlayedText()
 	if playedText == "" && !ev.GetInterrupted() {
 		playedText = pt.fullText
 	}
 	playedText, visible := agent.Visible(playedText)
 	if !visible {
+		if len(pt.toolParts) > 0 {
+			b.commitTalkTurn(ctx, ev.GetTurnId(), node, userText, "", ev.GetInterrupted(), pt.usage, pt.toolParts)
+			return
+		}
+		if ev.GetInterrupted() {
+			b.putCarry(node, userText)
+		}
 		return
 	}
-	turnID := ev.GetTurnId()
+	b.commitTalkTurn(ctx, ev.GetTurnId(), node, userText, playedText, ev.GetInterrupted(), pt.usage, pt.toolParts)
+}
+
+func (b *Brain) commitTalkTurn(ctx context.Context, turnID, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts []dialog.Part) {
 	if turnID == "" {
 		turnID = strconv.FormatUint(b.seq.Add(1), 10)
 	}
 	origin := fmt.Sprintf("voice:%s-%s", b.bootID, turnID)
-	if err := b.cfg.CommitTalk(ctx, origin, node, userText, playedText, ev.GetInterrupted(), pt.usage); err != nil && b.cfg.Log != nil {
+	if err := b.cfg.CommitTalk(ctx, origin, node, userText, playedText, interrupted, usage, toolParts...); err != nil && b.cfg.Log != nil {
 		b.cfg.Log.Warn("voice brain commit talk failed", "node", node, "turn_id", turnID, "error", err)
 	}
 }

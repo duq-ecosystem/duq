@@ -854,3 +854,71 @@ func TestPipelineAgentTurnMetadataIncludesNodeTitleAndDescription(t *testing.T) 
 		t.Fatalf("Snapshot() = %+v, want enriched node label", snap)
 	}
 }
+
+func TestCommitTalkPreservesToolPartsAndQueuedActiveTasks(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.New(enginetest.Answer("ok")),
+		EngineName: "native",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unstarted queued task (started=false, finished=false, answered=false) must appear in ActiveTasks.
+	if err := a.ledger.put(t.Context(), "node:laptop-q1", inputData{
+		Kind:    kindMessage,
+		Channel: "node",
+		Address: "laptop",
+		User:    "owner",
+		Message: dialog.TextMessage(dialog.User, "check vault notes"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a.ledger.publishSnapshot(nil)
+	snap := a.Snapshot()
+	if snap == nil || !slices.ContainsFunc(snap.ActiveTasks, func(s string) bool {
+		return strings.Contains(s, "check vault notes")
+	}) {
+		t.Fatalf("ActiveTasks = %+v, want queued unstarted task", snap)
+	}
+
+	// CommitTalk with toolParts (even with empty playedText) persists ToolCall + ToolResponse in Snapshot.
+	callPart := dialog.Part{Type: dialog.ToolCall, ID: "c1", Name: "ask_agent", Arguments: json.RawMessage(`{"task":"check vault notes"}`)}
+	respPart := dialog.Part{Type: dialog.ToolResponse, ID: "c1", Name: "ask_agent", Content: "Task queued."}
+	if err := a.CommitTalk(t.Context(), "voice:tool-only-1", "laptop", "Проверь заметки", "", false, dialog.Usage{}, callPart, respPart); err != nil {
+		t.Fatal(err)
+	}
+	snap = a.Snapshot()
+	hasToolCall := slices.ContainsFunc(snap.Messages, func(m dialog.Message) bool {
+		return slices.ContainsFunc(m.Parts, func(p dialog.Part) bool {
+			return p.Type == dialog.ToolCall && p.Name == "ask_agent"
+		})
+	})
+	if !hasToolCall {
+		t.Fatalf("Snapshot().Messages missing ToolCall part: %+v", snap.Messages)
+	}
+}

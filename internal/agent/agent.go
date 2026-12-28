@@ -295,15 +295,16 @@ func (a *Agent) Snapshot() *Snapshot {
 }
 
 // CommitTalk appends one atomic kind="talk" turn batch to the journal without touching pending approvals.
-// Empty userText or playedText (e.g. silent NO_REPLY or 0-ms barge-in) leaves zero journal events.
-func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error {
-	if strings.TrimSpace(userText) == "" || strings.TrimSpace(playedText) == "" {
+// Empty userText, or empty playedText without toolParts, leaves zero journal events.
+func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error {
+	if strings.TrimSpace(userText) == "" || (strings.TrimSpace(playedText) == "" && len(toolParts) == 0) {
 		return nil
 	}
 	user := "owner"
 	if a.started != nil {
 		user = a.started.place.owner
 	}
+	replyMsg := engine.Message(false, "", playedText, toolParts...)
 	in := inputData{
 		Kind:     kindTalk,
 		Channel:  "node",
@@ -317,7 +318,7 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 		inputReceived.of(in),
 		turnStarted.of(noData{}),
 		modelReplied.of(repliedData{
-			Message:     dialog.TextMessage(dialog.Assistant, playedText),
+			Message:     replyMsg,
 			Usage:       usage,
 			Engine:      a.parts.EngineName,
 			Level:       "cheap",
@@ -340,7 +341,6 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 		events = append(events, ev)
 	}
 	userMsg := (&turn{input: in}).messageSeen(a.parts.NodeLabel, "")
-	replyMsg := dialog.TextMessage(dialog.Assistant, playedText)
 	if err := a.parts.Journal.Append(ctx, events...); err != nil {
 		if errors.Is(err, journal.ErrDuplicate) {
 			return nil

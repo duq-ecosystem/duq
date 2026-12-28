@@ -145,7 +145,7 @@ func (p *PipeWirePlayer) ensureStartedLocked(ctx context.Context) error {
 	}
 	args := p.Args
 	if len(args) == 0 {
-		args = []string{"--rate", strconv.Itoa(sampleRate), "--channels", "1", "--format", "s16"}
+		args = []string{"--rate", strconv.Itoa(sampleRate), "--channels", "1", "--format", "s16", "--latency", "40ms"}
 		if p.Target != "" {
 			args = append(args, "--target", p.Target)
 		}

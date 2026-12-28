@@ -124,7 +124,7 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 				ActiveTasks: []string{"[telegram] build report"},
 			}
 		},
-		CommitTalk: func(_ context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage) error {
+		CommitTalk: func(_ context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, _ ...dialog.Part) error {
 			mu.Lock()
 			defer mu.Unlock()
 			commits = append(commits, struct {
@@ -235,7 +235,7 @@ func TestBrainCanceledSpeculationLeavesZeroCommitsAndReconnects(t *testing.T) {
 	b := brain.New(brain.Config{
 		Voice:       vc,
 		CheapEngine: eng,
-		CommitTalk: func(context.Context, string, string, string, string, bool, dialog.Usage) error {
+		CommitTalk: func(context.Context, string, string, string, string, bool, dialog.Usage, ...dialog.Part) error {
 			commits.Add(1)
 			return nil
 		},
@@ -299,7 +299,7 @@ func TestPipelineSilentTalkerReplySendsStopMicWithoutTTSOrJournal(t *testing.T) 
 	b := brain.New(brain.Config{
 		Voice:       vc,
 		CheapEngine: eng,
-		CommitTalk: func(_ context.Context, _, _, userText, playedText string, _ bool, _ dialog.Usage) error {
+		CommitTalk: func(_ context.Context, _, _, userText, playedText string, _ bool, _ dialog.Usage, _ ...dialog.Part) error {
 			mu.Lock()
 			seenUsers = append(seenUsers, userText+":"+playedText)
 			mu.Unlock()
@@ -520,6 +520,152 @@ func TestBrainStepErrorSendsStopMicToClearHud(t *testing.T) {
 	cmd := <-s.cmds
 	if !cmd.GetStopMic() || cmd.GetTurnId() != "t-err" || cmd.GetNode() != "laptop" {
 		t.Fatalf("cmd on CheapEngine error = %+v, want StopMic=true on laptop/t-err", cmd)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}
+
+func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+
+	var (
+		mu        sync.Mutex
+		thirdMsgs []dialog.Message
+		commitLog []struct {
+			played string
+			parts  []dialog.Part
+		}
+		stopMicCount atomic.Int32
+	)
+	committed := make(chan struct{}, 4)
+
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		last := req.Messages[len(req.Messages)-1].Text()
+		switch {
+		case strings.Contains(last, "Проверь заметки") && req.Tools != nil:
+			res, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"check notes"}`))
+			if err != nil || res.IsError {
+				t.Fatalf("ask_agent = (%+v, %v)", res, err)
+			}
+			callPart := dialog.Part{
+				Type:      dialog.ToolCall,
+				ID:        "call-1",
+				Name:      "ask_agent",
+				Arguments: json.RawMessage(`{"task":"check notes"}`),
+			}
+			respPart := dialog.Part{
+				Type:    dialog.ToolResponse,
+				ID:      "call-1",
+				Name:    "ask_agent",
+				Content: res.Content,
+			}
+			return engine.Reply{
+				Message: engine.Message(false, "", "Запустил проверку.", callPart, respPart),
+				Usage:   dialog.Usage{InputTokens: 12, OutputTokens: 8},
+			}, nil
+		case strings.Contains(last, "Тихо проверь") && req.Tools != nil:
+			res, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"silent check"}`))
+			if err != nil || res.IsError {
+				t.Fatalf("ask_agent = (%+v, %v)", res, err)
+			}
+			callPart := dialog.Part{
+				Type:      dialog.ToolCall,
+				ID:        "call-silent",
+				Name:      "ask_agent",
+				Arguments: json.RawMessage(`{"task":"silent check"}`),
+			}
+			respPart := dialog.Part{
+				Type:    dialog.ToolResponse,
+				ID:      "call-silent",
+				Name:    "ask_agent",
+				Content: res.Content,
+			}
+			return engine.Reply{
+				Message: engine.Message(false, "", "NO_REPLY", callPart, respPart),
+				Usage:   dialog.Usage{InputTokens: 5, OutputTokens: 3},
+			}, nil
+		case strings.Contains(last, "Давай, я жду."):
+			mu.Lock()
+			thirdMsgs = slices.Clone(req.Messages)
+			mu.Unlock()
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Ждём результата.")}, nil
+		default:
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Хорошо.")}, nil
+		}
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		CheapEngine: eng,
+		Snapshot: func() *agent.Snapshot {
+			return &agent.Snapshot{System: "You are Duq."}
+		},
+		EnqueueTask: func(context.Context, string, string, string) error { return nil },
+		CommitTalk: func(_ context.Context, _, _, _, playedText string, _ bool, _ dialog.Usage, toolParts ...dialog.Part) error {
+			mu.Lock()
+			commitLog = append(commitLog, struct {
+				played string
+				parts  []dialog.Part
+			}{played: playedText, parts: slices.Clone(toolParts)})
+			mu.Unlock()
+			committed <- struct{}{}
+			return nil
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	// Two in-flight pending turns (t1 with ask_agent, t2 regular) before t3.
+	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "laptop", UserText: "Проверь заметки"}
+	<-s.cmds
+	<-s.cmds
+	s.events <- &voicev1.BrainEvent{TurnId: "t2", Node: "laptop", UserText: "Ещё секунду"}
+	<-s.cmds
+
+	// Third utterance must see both t1 and t2 in order, including t1's ask_agent ToolCall.
+	s.events <- &voicev1.BrainEvent{TurnId: "t3", Node: "laptop", UserText: "Давай, я жду."}
+	<-s.cmds
+
+	mu.Lock()
+	sawToolInPending := slices.ContainsFunc(thirdMsgs, func(m dialog.Message) bool {
+		return slices.ContainsFunc(m.Parts, func(p dialog.Part) bool {
+			return p.Type == dialog.ToolCall && p.Name == "ask_agent"
+		})
+	})
+	mu.Unlock()
+	if !sawToolInPending {
+		t.Fatalf("third turn did not see in-flight pending ask_agent ToolCall: %+v", thirdMsgs)
+	}
+
+	// 0-ms interrupted ask_agent turn (PlayedText=="") still commits toolParts instead of carry.
+	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "laptop", PlaybackFinished: true, Interrupted: true, PlayedText: ""}
+	<-committed
+
+	// Silent NO_REPLY ask_agent turn commits toolParts immediately without StopMic.
+	s.events <- &voicev1.BrainEvent{TurnId: "t4", Node: "laptop", UserText: "Тихо проверь"}
+	cmd := <-s.cmds
+	if cmd.GetStopMic() {
+		stopMicCount.Add(1)
+	}
+	<-committed
+
+	mu.Lock()
+	gotCommits := slices.Clone(commitLog)
+	mu.Unlock()
+	if stopMicCount.Load() != 0 {
+		t.Fatalf("silent ask_agent sent StopMic unexpectedly")
+	}
+	if len(gotCommits) != 2 || gotCommits[0].played != "" || len(gotCommits[0].parts) != 2 || len(gotCommits[1].parts) != 2 {
+		t.Fatalf("commitLog = %+v, want 2 tool-part commits", gotCommits)
 	}
 
 	cancel()

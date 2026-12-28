@@ -564,11 +564,12 @@ def _whisper_log_mel(samples: np.ndarray) -> np.ndarray:
 class SmartTurnDetector:
     """Smart Turn v3.2 semantic end-of-turn detector via ONNX Runtime."""
 
-    def __init__(self, model_path: Path) -> None:
+    def __init__(self, model_path: Path, threshold: float = 0.72) -> None:
         import onnxruntime as ort
 
         self._session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
         self._input_name: str = self._session.get_inputs()[0].name
+        self._threshold = threshold
 
     def is_complete(self, pcm: bytes) -> bool:
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
@@ -578,7 +579,7 @@ class SmartTurnDetector:
         outputs = self._session.run(None, {self._input_name: features})
         logit = float(np.asarray(outputs[0]).flat[0])
         prob = 1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, logit))))
-        return prob >= 0.5
+        return prob >= self._threshold
 
 
 class GigaAmRecognizer:
