@@ -1,5 +1,5 @@
 // Package daemon is the machine-free application of duq nest: it connects to the core over loopback gRPC,
-// signals readiness, answers Info, and executes engine switches in its own run context.
+// signals readiness, answers Info, and executes engine switches and host commands resiliently across tunnel drops.
 package daemon
 
 import (
@@ -29,6 +29,8 @@ var ErrRefused = errors.New("the core refused the nest's key")
 
 var errClosed = errors.New("the core closed the tunnel")
 
+const tunnelDropGrace = 150 * time.Millisecond
+
 // Config configures a nest daemon run.
 type Config struct {
 	Revision     string
@@ -38,10 +40,31 @@ type Config struct {
 	TellReady    func(ctx context.Context) error
 }
 
+type tunnelSession struct {
+	mu     sync.Mutex
+	closed chan struct{}
+}
+
+func (t *tunnelSession) open() chan struct{} {
+	ch := make(chan struct{})
+	t.mu.Lock()
+	t.closed = ch
+	t.mu.Unlock()
+	return ch
+}
+
+func (t *tunnelSession) current() <-chan struct{} {
+	t.mu.Lock()
+	ch := t.closed
+	t.mu.Unlock()
+	return ch
+}
+
 type service struct {
 	nestv1.UnimplementedNestServiceServer
 	cfg          Config
 	switchEngine func(engine string) error
+	execCommand  func(rpcCtx context.Context, req nest.ExecRequest) (nest.ExecResult, error)
 	stop         context.CancelCauseFunc
 	ready        sync.Once
 	accepted     atomic.Bool
@@ -86,12 +109,18 @@ func (s *service) ExecCommand(ctx context.Context, r *nestv1.ExecCommandRequest)
 	if s.cfg.ExecCommand == nil {
 		return nil, status.Error(codes.Unimplemented, "exec command is not configured")
 	}
-	s.cfg.Log.Info("exec command request", "request_id", r.GetRequestId(), "workdir", r.GetWorkdir(), "timeout_seconds", r.GetTimeoutSeconds())
-	res, err := s.cfg.ExecCommand(ctx, nest.ExecRequest{
+	s.cfg.Log.Info("exec command request",
+		"request_id", r.GetRequestId(),
+		"workdir", r.GetWorkdir(),
+		"timeout_seconds", r.GetTimeoutSeconds(),
+		"background", r.GetBackground(),
+	)
+	res, err := s.execCommand(ctx, nest.ExecRequest{
 		RequestID:      r.GetRequestId(),
 		Command:        r.GetCommand(),
 		Workdir:        r.GetWorkdir(),
 		TimeoutSeconds: r.GetTimeoutSeconds(),
+		Background:     r.GetBackground(),
 	})
 	if err != nil {
 		s.cfg.Log.Error("exec command failed", "request_id", r.GetRequestId(), "error", err)
@@ -109,14 +138,57 @@ func (s *service) ExecCommand(ctx context.Context, r *nestv1.ExecCommandRequest)
 	}, nil
 }
 
+func runTunnelExec(
+	runCtx, rpcCtx context.Context,
+	tunnelClosed <-chan struct{},
+	fn func(context.Context, nest.ExecRequest) (nest.ExecResult, error),
+	req nest.ExecRequest,
+) (nest.ExecResult, error) {
+	execCtx, cancel := context.WithCancel(runCtx)
+	defer cancel()
+	done := make(chan struct{})
+	defer close(done)
+	go watchExecCancel(runCtx, rpcCtx, tunnelClosed, done, cancel)
+	return fn(execCtx, req)
+}
+
+func watchExecCancel(
+	runCtx, rpcCtx context.Context,
+	tunnelClosed, done <-chan struct{},
+	cancel context.CancelFunc,
+) {
+	select {
+	case <-done:
+		return
+	case <-runCtx.Done():
+		cancel()
+		return
+	case <-rpcCtx.Done():
+	}
+	graceCtx, graceCancel := context.WithTimeout(runCtx, tunnelDropGrace)
+	defer graceCancel()
+	select {
+	case <-done:
+	case <-tunnelClosed:
+	case <-runCtx.Done():
+		cancel()
+	case <-graceCtx.Done():
+		cancel()
+	}
+}
+
 // Run serves NestService over a reverse tunnel to the core on conn until ctx ends or the core refuses the key.
 func Run(ctx context.Context, conn grpc.ClientConnInterface, cfg Config, key nest.Key) error {
 	ctx, stop := context.WithCancelCause(metadata.AppendToOutgoingContext(ctx, tunnel.KeyHeader, tunnel.KeyScheme+key.String()))
 	defer stop(nil)
+	var session tunnelSession
 	served := &service{
 		cfg:          cfg,
 		switchEngine: func(engine string) error { return cfg.SwitchEngine(ctx, engine) },
-		stop:         stop,
+		execCommand: func(rpcCtx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+			return runTunnelExec(ctx, rpcCtx, session.current(), cfg.ExecCommand, req)
+		},
+		stop: stop,
 	}
 	server := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
 	nestv1.RegisterNestServiceServer(server, served)
@@ -125,7 +197,9 @@ func Run(ctx context.Context, conn grpc.ClientConnInterface, cfg Config, key nes
 		InitialInterval: bcfg.BaseDelay, RandomizationFactor: bcfg.Jitter, Multiplier: bcfg.Multiplier, MaxInterval: bcfg.MaxDelay,
 	}
 	_, err := backoff.Retry(ctx, func() (bool, error) {
+		closed := session.open()
 		started, err := server.Serve(ctx, grpc.WaitForReady(true))
+		close(closed)
 		if status.Code(err) == codes.Unauthenticated {
 			return started, backoff.Permanent(ErrRefused)
 		}

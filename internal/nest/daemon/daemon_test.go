@@ -204,8 +204,12 @@ func TestPipelineNestDaemonExecutesCommandOverReverseTunnel(t *testing.T) {
 	}
 
 	l := link.New(keys, slog.New(slog.DiscardHandler))
-	conn, _ := dialLink(t, l)
+	conn, stopCore := dialLink(t, l)
 	ready := make(chan struct{})
+	execStarted := make(chan struct{}, 2)
+	releaseDrop := make(chan struct{})
+	dropDone := make(chan error, 1)
+	cancelObs := make(chan error, 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
@@ -218,18 +222,28 @@ func TestPipelineNestDaemonExecutesCommandOverReverseTunnel(t *testing.T) {
 				return nil
 			},
 			SwitchEngine: func(context.Context, string) error { return nil },
-			ExecCommand: func(_ context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+			ExecCommand: func(ectx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
 				switch req.Command {
 				case "fail":
 					return nest.ExecResult{}, errors.New("exec boom")
 				case "timeout":
 					return nest.ExecResult{}, context.DeadlineExceeded
+				case "wait-cancel":
+					execStarted <- struct{}{}
+					<-ectx.Done()
+					cancelObs <- ectx.Err()
+					return nest.ExecResult{}, ectx.Err()
+				case "wait-drop":
+					execStarted <- struct{}{}
+					<-releaseDrop
+					dropDone <- ectx.Err()
+					return nest.ExecResult{ExitCode: 0, Stdout: "survived"}, ectx.Err()
 				}
 				return nest.ExecResult{
 					ExitCode:  2,
 					Stdout:    req.RequestID + ":" + req.Command + "@" + req.Workdir,
 					Stderr:    "warn",
-					Truncated: req.TimeoutSeconds == 42,
+					Truncated: req.TimeoutSeconds == 42 && req.Background,
 				}, nil
 			},
 		}, key)
@@ -237,7 +251,7 @@ func TestPipelineNestDaemonExecutesCommandOverReverseTunnel(t *testing.T) {
 	<-ready
 
 	got, err := l.ExecCommand(t.Context(), nest.ExecRequest{
-		RequestID: "e1", Command: "uptime", Workdir: "/opt/duq", TimeoutSeconds: 42,
+		RequestID: "e1", Command: "uptime", Workdir: "/opt/duq", TimeoutSeconds: 42, Background: true,
 	})
 	if err != nil {
 		t.Fatalf("ExecCommand() = %v, want nil", err)
@@ -252,6 +266,39 @@ func TestPipelineNestDaemonExecutesCommandOverReverseTunnel(t *testing.T) {
 	if _, err := l.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "e3", Command: "timeout"}); err == nil || !strings.Contains(err.Error(), "deadline") {
 		t.Fatalf("ExecCommand(timeout) = %v, want deadline error", err)
 	}
+
+	// Explicit caller RPC cancel while tunnel stays open MUST cancel exec context.
+	rpcCtx, rpcCancel := context.WithCancel(t.Context())
+	callErrCh := make(chan error, 1)
+	go func() {
+		_, cErr := l.ExecCommand(rpcCtx, nest.ExecRequest{RequestID: "e4", Command: "wait-cancel"})
+		callErrCh <- cErr
+	}()
+	<-execStarted
+	rpcCancel()
+	if err := <-callErrCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("ExecCommand(wait-cancel) = %v, want context.Canceled", err)
+	}
+	if obsErr := <-cancelObs; !errors.Is(obsErr, context.Canceled) {
+		t.Fatalf("handler ctx on open-tunnel cancel = %v, want context.Canceled", obsErr)
+	}
+
+	// Reverse-tunnel drop (core restart) MUST NOT cancel the running command context!
+	dropCallCh := make(chan error, 1)
+	go func() {
+		_, cErr := l.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "e5", Command: "wait-drop"})
+		dropCallCh <- cErr
+	}()
+	<-execStarted
+	stopCore()
+	if err := <-dropCallCh; !errors.Is(err, nest.ErrNotConnected) {
+		t.Fatalf("ExecCommand(wait-drop) after core stop = %v, want ErrNotConnected", err)
+	}
+	close(releaseDrop)
+	if dropCtxErr := <-dropDone; dropCtxErr != nil {
+		t.Fatalf("ExecCommand context canceled on tunnel drop: %v, want nil (survive core restart)", dropCtxErr)
+	}
+
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("daemon.Run exited with %v", err)

@@ -133,6 +133,7 @@ func (l *Link) ExecCommand(ctx context.Context, req nest.ExecRequest) (nest.Exec
 		Command:        req.Command,
 		Workdir:        req.Workdir,
 		TimeoutSeconds: req.TimeoutSeconds,
+		Background:     req.Background,
 	})
 	if err != nil {
 		return nest.ExecResult{}, answered(ctx, err)

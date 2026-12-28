@@ -64,7 +64,7 @@ func TestPipelineBuiltInBashToolRunsOnConnectedNestWithoutApprovalAndReportsDisc
 		Version:    "rev-1",
 		ExecResult: nest.ExecResult{ExitCode: 0, Stdout: "up 5 days\n", Stderr: "note\n", Truncated: true},
 	})
-	okRes, err := gated.Call(t.Context(), json.RawMessage(`{"command":"uptime","workdir":"/opt/duq","timeout_seconds":30}`))
+	okRes, err := gated.Call(t.Context(), json.RawMessage(`{"command":"uptime","workdir":"/opt/duq","timeout_seconds":30,"background":true}`))
 	if err != nil || okRes.IsError {
 		t.Fatalf("connected Call() = (%+v, %v), want ok", okRes, err)
 	}
@@ -77,7 +77,7 @@ func TestPipelineBuiltInBashToolRunsOnConnectedNestWithoutApprovalAndReportsDisc
 		}
 	}
 	executed := mem.Executed()
-	if len(executed) != 1 || executed[0].Command != "uptime" || executed[0].Workdir != "/opt/duq" || executed[0].TimeoutSeconds != 30 {
+	if len(executed) != 1 || executed[0].Command != "uptime" || executed[0].Workdir != "/opt/duq" || executed[0].TimeoutSeconds != 30 || !executed[0].Background {
 		t.Fatalf("Executed() = %+v", executed)
 	}
 }

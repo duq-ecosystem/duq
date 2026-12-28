@@ -57,6 +57,7 @@ type ExecRequest struct {
 	Command        string
 	Workdir        string
 	TimeoutSeconds int32
+	Background     bool
 }
 
 // ExecResult reports the exit code and bounded stdout/stderr from a host shell command.

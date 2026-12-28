@@ -79,8 +79,8 @@ type outside struct {
 	installNestUnit func(ctx context.Context, envFile, executable string, stderr io.Writer) error
 	// nestSwitch returns the SwitchEngine handler for an installation directory.
 	nestSwitch func(dir string) func(ctx context.Context, engine string) error
-	// nestExec returns the ExecCommand handler for an installation directory.
-	nestExec func(dir string) func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error)
+	// nestExec returns the ExecCommand handler for an installation directory and host environment.
+	nestExec func(dir string, environ []string) func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error)
 	// nestReady signals systemd readiness for duq nest.
 	nestReady func(socket string) func(ctx context.Context) error
 }
@@ -154,8 +154,10 @@ func realOutside() outside {
 		nestSwitch: func(dir string) func(ctx context.Context, engine string) error {
 			return nesthost.Installation(dir).Switch
 		},
-		nestExec: func(dir string) func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
-			return nesthost.Installation(dir).Exec
+		nestExec: func(dir string, environ []string) func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+			return func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+				return nesthost.Installation(dir).ExecWithEnv(ctx, environ, req)
+			}
 		},
 		nestReady: func(socket string) func(ctx context.Context) error {
 			return nesthost.Readiness(socket).Ready

@@ -29,6 +29,7 @@ type peerService struct {
 	peer      nesttest.Peer
 	accepted  chan struct{}
 	switched  func(ctx context.Context) error
+	lastExec  *nestv1.ExecCommandRequest
 	acceptErr error
 }
 
@@ -63,9 +64,13 @@ func (p *peerService) SwitchEngine(ctx context.Context, _ *nestv1.SwitchEngineRe
 	return &nestv1.SwitchEngineResponse{}, nil
 }
 
-func (p *peerService) ExecCommand(_ context.Context, _ *nestv1.ExecCommandRequest) (*nestv1.ExecCommandResponse, error) {
+func (p *peerService) ExecCommand(_ context.Context, r *nestv1.ExecCommandRequest) (*nestv1.ExecCommandResponse, error) {
+	p.lastExec = r
 	if p.peer.Cause != "" {
 		return nil, errors.New(p.peer.Cause)
+	}
+	if !r.GetBackground() && p.peer.ExecResult.ExitCode == 3 {
+		return nil, errors.New("background field was not forwarded over link")
 	}
 	return &nestv1.ExecCommandResponse{
 		ExitCode:  p.peer.ExecResult.ExitCode,

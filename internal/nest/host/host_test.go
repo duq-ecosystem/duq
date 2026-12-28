@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -105,13 +106,67 @@ func TestPipelineNestHostExecutesBashCommandWithTimeoutBoundedOutputAndProcessGr
 		t.Fatalf("Exec(exit 9) = %+v", nonzero)
 	}
 
-	// Output > 64 KiB sets Truncated=true and caps stream at MaxExecOutputBytes.
-	large, err := inst.Exec(t.Context(), nest.ExecRequest{Command: "head -c 70000 /dev/zero | tr '\\0' 'x'"})
+	// Output > 64 KiB sets Truncated=true, caps stream at MaxExecOutputBytes, and preserves BOTH head and tail!
+	large, err := inst.Exec(t.Context(), nest.ExecRequest{
+		Command: "printf 'HEAD-MARKER-START\\n'; head -c 70000 /dev/zero | tr '\\0' 'x'; printf '\\nTAIL-MARKER-END\\n'",
+	})
 	if err != nil {
 		t.Fatalf("Exec(large) error = %v", err)
 	}
 	if !large.Truncated || len(large.Stdout) != MaxExecOutputBytes {
 		t.Fatalf("Exec(large) truncated=%t len=%d, want true and %d", large.Truncated, len(large.Stdout), MaxExecOutputBytes)
+	}
+	if !strings.HasPrefix(large.Stdout, "HEAD-MARKER-START\n") || !strings.HasSuffix(large.Stdout, "\nTAIL-MARKER-END\n") || !strings.Contains(large.Stdout, "... [truncated ") {
+		t.Fatalf("Exec(large) did not preserve head + marker + tail")
+	}
+
+	// Sanitized environment strips DUQ_* and COMPOSE_* while preserving host variables and non-interactive defaults.
+	envRes, err := inst.ExecWithEnv(t.Context(), []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME=" + installDir,
+		"CUSTOM_HOST_VAR=kept-value",
+		"DUQ_STORE_KEY=top-secret-store-key",
+		"DUQ_NEST_KEY=top-secret-nest-key",
+		"DUQ_POSTGRES_PASSWORD=top-secret-pg",
+		"COMPOSE_PROJECT_NAME=duq",
+		"COMPOSE_PROFILES=runtime",
+	}, nest.ExecRequest{Command: "env"})
+	if err != nil {
+		t.Fatalf("ExecWithEnv(env) error = %v", err)
+	}
+	for _, secret := range []string{"DUQ_STORE_KEY", "DUQ_NEST_KEY", "DUQ_POSTGRES_PASSWORD", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES", "top-secret"} {
+		if strings.Contains(envRes.Stdout, secret) {
+			t.Fatalf("ExecWithEnv leaked %q in child env:\n%s", secret, envRes.Stdout)
+		}
+	}
+	for _, expected := range []string{"CUSTOM_HOST_VAR=kept-value", "HOME=" + installDir, "TERM=dumb", "GIT_TERMINAL_PROMPT=0", "SYSTEMD_PAGER=", "PAGER=cat"} {
+		if !strings.Contains(envRes.Stdout, expected) {
+			t.Fatalf("ExecWithEnv missing %q in child env:\n%s", expected, envRes.Stdout)
+		}
+	}
+
+	// Detached background mode returns immediately with PID while background job finishes asynchronously after caller ctx ends.
+	bgDoneFile := filepath.Join(t.TempDir(), "bg.done")
+	bgCtx, bgCancel := context.WithCancel(t.Context())
+	bgRes, err := inst.ExecWithEnv(bgCtx, nil, nest.ExecRequest{
+		Command:    "printf 'detached-ok' > " + strconv.Quote(bgDoneFile),
+		Background: true,
+	})
+	bgCancel()
+	if err != nil || bgRes.ExitCode != 0 || !strings.HasPrefix(bgRes.Stdout, "started background pid=") {
+		t.Fatalf("ExecWithEnv(background) = (%+v, %v), want started background pid=...", bgRes, err)
+	}
+	bgDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(bgDeadline) {
+		if raw, rErr := os.ReadFile(bgDoneFile); rErr == nil && string(raw) == "detached-ok" { //nolint:gosec // test temp file
+			break
+		}
+		waitCtx, waitCancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		<-waitCtx.Done()
+		waitCancel()
+	}
+	if raw, rErr := os.ReadFile(bgDoneFile); rErr != nil || string(raw) != "detached-ok" { //nolint:gosec // test temp file
+		t.Fatalf("detached background job did not complete: (%q, %v)", raw, rErr)
 	}
 
 	// Timeout returns context.DeadlineExceeded and kills child processes in the process group.
@@ -173,22 +228,43 @@ func TestPipelineNestHostExecutesBashCommandWithTimeoutBoundedOutputAndProcessGr
 	}
 
 	var exact boundedStream
-	chunk := make([]byte, MaxExecOutputBytes)
-	if n, wErr := exact.Write(chunk); wErr != nil || n != MaxExecOutputBytes || exact.cut || exact.buf.Len() != MaxExecOutputBytes {
-		t.Fatalf("boundedStream exact = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, exact.cut, exact.buf.Len())
+	chunk := bytes.Repeat([]byte("a"), MaxExecOutputBytes)
+	if n, wErr := exact.Write(chunk); wErr != nil || n != MaxExecOutputBytes || exact.cut || len(exact.String()) != MaxExecOutputBytes {
+		t.Fatalf("boundedStream exact = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, exact.cut, len(exact.String()))
 	}
 	if n, wErr := exact.Write(nil); wErr != nil || n != 0 || exact.cut {
 		t.Fatalf("boundedStream empty after exact = (n=%d, err=%v, cut=%t)", n, wErr, exact.cut)
 	}
-	if n, wErr := exact.Write([]byte("!")); wErr != nil || n != 1 || !exact.cut || exact.buf.Len() != MaxExecOutputBytes {
-		t.Fatalf("boundedStream overflow = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, exact.cut, exact.buf.Len())
+	if n, wErr := exact.Write([]byte("!")); wErr != nil || n != 1 || !exact.cut || len(exact.String()) != MaxExecOutputBytes || !strings.HasSuffix(exact.String(), "!") {
+		t.Fatalf("boundedStream overflow = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, exact.cut, len(exact.String()))
 	}
 
 	var partial boundedStream
-	if _, wErr := partial.Write(make([]byte, MaxExecOutputBytes-2)); wErr != nil {
+	if _, wErr := partial.Write(bytes.Repeat([]byte("h"), MaxExecOutputBytes-2)); wErr != nil {
 		t.Fatal(wErr)
 	}
-	if n, wErr := partial.Write([]byte("abcd")); wErr != nil || n != 4 || !partial.cut || partial.buf.Len() != MaxExecOutputBytes || !strings.HasSuffix(partial.buf.String(), "ab") {
-		t.Fatalf("boundedStream partial overflow = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, partial.cut, partial.buf.Len())
+	if n, wErr := partial.Write([]byte("abcd")); wErr != nil || n != 4 || !partial.cut || len(partial.String()) != MaxExecOutputBytes || !strings.HasPrefix(partial.String(), "hhhh") || !strings.HasSuffix(partial.String(), "abcd") {
+		t.Fatalf("boundedStream partial overflow = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, partial.cut, len(partial.String()))
+	}
+
+	var hugeWrite boundedStream
+	hugeChunk := append(bytes.Repeat([]byte("A"), 40000), bytes.Repeat([]byte("Z"), 60000)...)
+	if n, wErr := hugeWrite.Write(hugeChunk); wErr != nil || n != len(hugeChunk) || !hugeWrite.cut || len(hugeWrite.String()) != MaxExecOutputBytes || !strings.HasPrefix(hugeWrite.String(), "AAAA") || !strings.HasSuffix(hugeWrite.String(), "ZZZZ") {
+		t.Fatalf("boundedStream huge single write = (n=%d, err=%v, cut=%t, len=%d)", n, wErr, hugeWrite.cut, len(hugeWrite.String()))
+	}
+
+	cleaned := CleanEnviron([]string{"BADLINE", "=emptykey", "PATH=   ", "HOME=", "DUQ_X=1", "COMPOSE_Y=2", "FOO=bar"})
+	joined := strings.Join(cleaned, "\n")
+	if strings.Contains(joined, "DUQ_") || strings.Contains(joined, "COMPOSE_") || strings.Contains(joined, "BADLINE") || !strings.Contains(joined, "FOO=bar") || !strings.Contains(joined, "PATH="+defaultHostPath) || !strings.Contains(joined, "HOME=/root") {
+		t.Fatalf("CleanEnviron edge cases = %v", cleaned)
+	}
+
+	canceledCtx, cancelNow := context.WithCancel(t.Context())
+	cancelNow()
+	if _, err := inst.Exec(canceledCtx, nest.ExecRequest{Command: "true"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Exec(canceled) = %v, want context.Canceled", err)
+	}
+	if _, err := inst.Exec(t.Context(), nest.ExecRequest{Command: "true", Workdir: filepath.Join(installDir, "missing"), Background: true}); err == nil {
+		t.Fatal("Exec(background missing workdir) expected error")
 	}
 }

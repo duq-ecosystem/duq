@@ -39,6 +39,7 @@ message ExecCommandRequest {
   string command = 2;
   string workdir = 3;
   int32 timeout_seconds = 4;
+  bool background = 5;
 }
 
 message ExecCommandResponse {

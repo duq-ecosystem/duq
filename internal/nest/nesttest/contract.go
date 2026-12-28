@@ -34,7 +34,7 @@ func Contract(t *testing.T, connected func(t *testing.T, p Peer) nest.Nest, disc
 			t.Fatalf("SwitchEngine() = %v, want nil", err)
 		}
 		gotExec, err := n.ExecCommand(t.Context(), nest.ExecRequest{
-			RequestID: "req-4b", Command: "uptime", Workdir: "/opt/duq", TimeoutSeconds: 15,
+			RequestID: "req-4b", Command: "uptime", Workdir: "/opt/duq", TimeoutSeconds: 15, Background: true,
 		})
 		if err != nil || gotExec != wantExec {
 			t.Fatalf("ExecCommand() = (%+v, %v), want %+v", gotExec, err, wantExec)
