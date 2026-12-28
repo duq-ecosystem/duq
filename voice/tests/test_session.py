@@ -463,7 +463,7 @@ async def test_sustained_noise_with_empty_transcription_resumes_playback() -> No
 async def test_barge_in_min_rms_ignores_low_energy_post_aec_echo_and_accepts_loud_human() -> None:
     clock = FakeClock()
     rec = FakeRecognizer(default_text="Спасибо.")
-    syn = FakeSynthesizer(frames_per_call=20)
+    syn = FakeSynthesizer(frames_per_call=40)
     vad = FakeVad(default_speech=True)
     turn = FakeTurnDetector(complete=True)
 
@@ -876,7 +876,13 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
     speech_frame = encode_opus_frame(loud_wave)
     quiet_frame = encode_opus_frame(quiet_wave)
 
-    # 1. Start speaking, then 680 ms silence -> SmartTurnDetector not called yet (< 700 ms).
+    # 1. Idle _utt_preroll (2 quiet frames) is prepended on speech onset; 680 ms silence -> 0 calls.
+    vad.default_speech = False
+    for i in range(2):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=900 + i, opus_frame=quiet_frame)
+        )
+    vad.default_speech = True
     await session.on_audio_up(
         voice_pb2.AudioUp(node="laptop", epoch=1, seq=1, opus_frame=speech_frame)
     )
@@ -894,7 +900,7 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=40 + i, opus_frame=quiet_frame)
         )
     assert turn.calls == 1
-    assert turn.seen_lens == [640 + 5 * 640]
+    assert turn.seen_lens == [3 * 640 + 5 * 640]
     assert session._utt_active is True
 
     # Resume speech, then 700 ms silence -> second check returns True -> 1 combined turn.
@@ -922,34 +928,56 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
         await asyncio.sleep(0.001)
     assert session._playing is True
 
+    # 2. 1 loud echo spike + 8 quiet echo frames must reset at frame 6 with ZERO CONTROL_HOLD.
+    vad.default_speech = True
+    await session.on_audio_up(
+        voice_pb2.AudioUp(
+            node="laptop", epoch=1, seq=68, ack_down_seq=session.sent_seq, opus_frame=speech_frame
+        )
+    )
+    for i in range(8):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=69 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=quiet_frame,
+            )
+        )
+    assert not any(e.control == voice_pb2.CONTROL_HOLD for e in down)
+    assert session._speech_windows == 0
+
+    # 3. Human consonant-safe barge-in: quiet preroll -> loud onset -> <=4-frame consonant gaps.
     vad.default_speech = False
     for i in range(3):  # 3 quiet preroll frames (60 ms)
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
                 epoch=1,
-                seq=70 + i,
+                seq=77 + i,
                 ack_down_seq=session.sent_seq,
                 opus_frame=quiet_frame,
             )
         )
     vad.default_speech = True
-    # 1 loud vowel onset frame -> 3 preroll frames + 1 onset = 4 frames in _speech_pcm
+    # 1 loud vowel onset frame -> 5 capped preroll frames (2 from echo reset + 3 quiet) + 1 onset
     await session.on_audio_up(
         voice_pb2.AudioUp(
             node="laptop", epoch=1, seq=80, ack_down_seq=session.sent_seq, opus_frame=speech_frame
         )
     )
-    assert len(session._speech_pcm) == 4 * 640
-    # Next 17 frames are quiet consonants (< 850 RMS) but VAD is speech -> must NOT reset probe!
+    assert len(session._speech_pcm) == 6 * 640
+    # Next 17 frames have quiet consonant gaps <= 4 frames between loud vowel frames.
     for i in range(17):
+        frame = speech_frame if i % 4 == 3 else quiet_frame
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
                 epoch=1,
                 seq=81 + i,
                 ack_down_seq=session.sent_seq,
-                opus_frame=quiet_frame,
+                opus_frame=frame,
             )
         )
     await asyncio.sleep(0.01)
@@ -957,3 +985,39 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
     assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
     assert session._utt_active is True
     assert session._utt_flush_task is not None
+
+
+async def test_play_text_prebuffer_burst_and_monotonic_pacing() -> None:
+    clock = FakeClock()
+    sleep_calls: list[float] = []
+
+    async def tracking_sleep(sec: float) -> None:
+        sleep_calls.append(sec)
+        # Simulate 5 ms timer overshoot on every sleep; monotonic deadline must compensate.
+        await clock.advance(sec * 1000.0 + 5.0)
+
+    syn = FakeSynthesizer(frames_per_call=12)
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=FakeRecognizer(),
+        synthesizer=syn,
+        vad=FakeVad(),
+        turn_detector=FakeTurnDetector(),
+        sleep_fn=tracking_sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=1200,
+    )
+    down: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(session.play_text("Длинная фраза для теста.", down.append))
+    for _ in range(50):
+        if len(sleep_calls) >= 1:
+            break
+        await asyncio.sleep(0.001)
+    # First 8 frames (prebuffer) emitted before any sleep.
+    assert sum(1 for e in down if e.opus_frame) >= 8
+    await play_task
+    assert sum(1 for e in down if e.opus_frame) == 12
+    # 5 paced sleeps (frames 8..12): first is 0.020, then 0.015 (compensated for 5ms overshoot).
+    assert len(sleep_calls) == 5
+    assert abs(sleep_calls[0] - 0.020) < 1e-6
+    assert abs(sleep_calls[1] - 0.015) < 1e-6
