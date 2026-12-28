@@ -184,3 +184,42 @@ func TestMatchesEvent(t *testing.T) {
 		t.Fatal("exact URI matching failed")
 	}
 }
+
+func TestTriggerEveryAndEventBoundaries(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+
+	oneSec, err := triggers.ValidateAndPrepare(triggers.Trigger{
+		Name: "sec", Prompt: "tick", Kind: triggers.KindEvery, Schedule: "1s", Enabled: true,
+	}, now)
+	if err != nil || oneSec.NextRunAt == nil || !oneSec.NextRunAt.Equal(now.Add(time.Second)) {
+		t.Fatalf("ValidateAndPrepare(every=1s) = (%+v, %v)", oneSec, err)
+	}
+	if _, err := triggers.ValidateAndPrepare(triggers.Trigger{
+		Name: "subsec", Prompt: "tick", Kind: triggers.KindEvery, Schedule: "999ms", Enabled: true,
+	}, now); err == nil {
+		t.Fatal("ValidateAndPrepare(every=999ms): expected error")
+	}
+
+	evZero, err := triggers.ValidateAndPrepare(triggers.Trigger{
+		Name: "ev0", Prompt: "p", Kind: triggers.KindEvent, Connector: "hub", WindowSeconds: 0, Enabled: true,
+	}, now)
+	if err != nil || evZero.WindowSeconds != 0 {
+		t.Fatalf("ValidateAndPrepare(window=0) = (%+v, %v)", evZero, err)
+	}
+	if _, err := triggers.ValidateAndPrepare(triggers.Trigger{
+		Name: "evneg", Prompt: "p", Kind: triggers.KindEvent, Connector: "hub", WindowSeconds: -1, Enabled: true,
+	}, now); err == nil {
+		t.Fatal("ValidateAndPrepare(window=-1): expected error")
+	}
+
+	if next, ok := triggers.Advance(triggers.Trigger{Kind: triggers.KindEvery, Schedule: "bad"}, now); ok || next != nil {
+		t.Fatalf("Advance(bad duration) = (%v, %t), want (nil, false)", next, ok)
+	}
+	if next, ok := triggers.Advance(triggers.Trigger{Kind: triggers.KindEvery, Schedule: "999ms"}, now); ok || next != nil {
+		t.Fatalf("Advance(999ms) = (%v, %t), want (nil, false)", next, ok)
+	}
+	if next, ok := triggers.Advance(triggers.Trigger{Kind: triggers.KindEvery, Schedule: "1s"}, now); !ok || next == nil || !next.Equal(now.Add(time.Second)) {
+		t.Fatalf("Advance(1s, nil anchor) = (%v, %t), want +1s", next, ok)
+	}
+}

@@ -2,6 +2,8 @@ package triggerstest
 
 import (
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,11 +159,13 @@ func Contract(t *testing.T, newStore func(*testing.T) triggers.Store) {
 			t.Fatalf("claimed[0] = %+v, want recurring due at %v", claimed[0], dueEvery)
 		}
 		wantNextEvery := t0.Add(5 * time.Minute)
-		if !claimed[0].Trigger.Enabled || claimed[0].Trigger.NextRunAt == nil || !claimed[0].Trigger.NextRunAt.Equal(wantNextEvery) {
-			t.Fatalf("claimed[0] advanced = %+v, want NextRunAt=%v", claimed[0].Trigger, wantNextEvery)
+		if !claimed[0].Trigger.Enabled || claimed[0].Trigger.NextRunAt == nil || !claimed[0].Trigger.NextRunAt.Equal(wantNextEvery) ||
+			claimed[0].Trigger.LastRunAt == nil || !claimed[0].Trigger.LastRunAt.Equal(t0) {
+			t.Fatalf("claimed[0] advanced = %+v, want NextRunAt=%v LastRunAt=%v", claimed[0].Trigger, wantNextEvery, t0)
 		}
-		if claimed[1].Trigger.ID != oneShot.ID || !claimed[1].DueAt.Equal(dueOneShot) || claimed[1].Trigger.Enabled || claimed[1].Trigger.NextRunAt != nil {
-			t.Fatalf("claimed[1] = %+v, want disabled one-shot", claimed[1])
+		if claimed[1].Trigger.ID != oneShot.ID || !claimed[1].DueAt.Equal(dueOneShot) || claimed[1].Trigger.Enabled || claimed[1].Trigger.NextRunAt != nil ||
+			claimed[1].Trigger.LastRunAt == nil || !claimed[1].Trigger.LastRunAt.Equal(t0) {
+			t.Fatalf("claimed[1] = %+v, want disabled one-shot with LastRunAt=%v", claimed[1], t0)
 		}
 
 		// Calling ClaimDue again at t0 claims nothing.
@@ -183,6 +187,62 @@ func Contract(t *testing.T, newStore func(*testing.T) triggers.Store) {
 		}
 		if !foundFuture {
 			t.Fatalf("future trigger mutated: %+v", all)
+		}
+	})
+
+	t.Run("claim_due_concurrent_workers_no_duplicates", func(t *testing.T) {
+		t.Parallel()
+		store := newStore(t)
+		ctx := t.Context()
+		t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+		for i := range 6 {
+			due := t0.Add(-time.Duration(i+1) * time.Minute)
+			kind := triggers.KindAt
+			sched := due.Format(time.RFC3339)
+			once := true
+			if i%2 == 1 {
+				kind, sched, once = triggers.KindEvery, "5m", false
+			}
+			if _, err := store.Create(ctx, triggers.Trigger{
+				Name: fmt.Sprintf("worker-%d", i), Prompt: "p", Kind: kind, Schedule: sched,
+				Once: once, Enabled: true, NextRunAt: &due, CreatedAt: t0,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		var mu sync.Mutex
+		seen := make(map[string]int)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				got, err := store.ClaimDue(ctx, t0, triggers.Advance)
+				if err != nil {
+					t.Errorf("ClaimDue: %v", err)
+					return
+				}
+				mu.Lock()
+				for _, c := range got {
+					if c.Trigger.LastRunAt == nil || !c.Trigger.LastRunAt.Equal(t0) {
+						t.Errorf("claimed %s missing LastRunAt=%v: %+v", c.Trigger.ID, t0, c.Trigger.LastRunAt)
+					}
+					seen[c.Trigger.ID]++
+				}
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+
+		if len(seen) != 6 {
+			t.Fatalf("claimed unique IDs = %d, want 6 (%+v)", len(seen), seen)
+		}
+		for id, count := range seen {
+			if count != 1 {
+				t.Fatalf("trigger %s claimed %d times, want 1", id, count)
+			}
 		}
 	})
 }

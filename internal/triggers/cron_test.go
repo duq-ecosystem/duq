@@ -116,4 +116,37 @@ func TestCronSyntaxAndPOSIXDaySemantics(t *testing.T) {
 	if _, err := triggers.NextCron("* * * * *", nil, after); err == nil {
 		t.Error("NextCron(nil loc): expected error")
 	}
+
+	// Non-leap century year 2100 skips Feb 29 and resolves to 2104-02-29 within the 8-year horizon.
+	gotCenturyLeap, err := triggers.NextCron("0 0 29 2 *", time.UTC, time.Date(2096, 3, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("NextCron(2100 century leap skip): %v", err)
+	}
+	if want := time.Date(2104, 2, 29, 0, 0, 0, 0, time.UTC); !gotCenturyLeap.Equal(want) {
+		t.Fatalf("NextCron(2100 century leap skip) = %v, want %v", gotCenturyLeap, want)
+	}
+
+	// Exact min/max boundary acceptance (0..59, 0..23, 1..31, 1..12, 0..7) and comma list ordering.
+	gotBounds, err := triggers.NextCron("0,59 0,23 1,31 1,12 0,7", time.UTC, time.Date(2026, 12, 31, 23, 58, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("NextCron(exact bounds): %v", err)
+	}
+	if want := time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC); !gotBounds.Equal(want) {
+		t.Fatalf("NextCron(exact bounds) = %v, want %v", gotBounds, want)
+	}
+
+	for _, bad := range []string{
+		"*/ * * * *",
+		"-1 * * * *",
+		"* * 32 * *",
+		"* * * 0 *",
+		"0-60 * * * *",
+		"* * 1-32 * *",
+		"* * * 0-12 *",
+		"* * * * 0-8",
+	} {
+		if _, err := triggers.NextCron(bad, time.UTC, after); err == nil {
+			t.Errorf("NextCron(%q): expected bounds error", bad)
+		}
+	}
 }

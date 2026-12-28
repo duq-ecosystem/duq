@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,15 +18,23 @@ import (
 
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/duq-ecosystem/duq/internal/agent"
+	"github.com/duq-ecosystem/duq/internal/approval"
+	"github.com/duq-ecosystem/duq/internal/channel"
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
+	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/triggers"
 	triggersrunner "github.com/duq-ecosystem/duq/internal/triggers/runner"
 	"github.com/duq-ecosystem/duq/internal/triggers/triggerstest"
@@ -452,4 +463,150 @@ func TestServerOnSignalRoutesThroughTriggersRunner(t *testing.T) {
 	if fired != 1 || fellBack != 1 {
 		t.Fatalf("fired=%d fellBack=%d, want 1 and 1", fired, fellBack)
 	}
+}
+
+type staticToolSource struct {
+	list []tools.Tool
+}
+
+func (s staticToolSource) List(context.Context) ([]tools.Tool, error)  { return s.list, nil }
+func (staticToolSource) Groups(context.Context) ([]tools.Group, error) { return nil, nil }
+
+func TestEndToEndTriggersAndProactiveApprovalFlow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("telegram")
+		id := identitytest.New()
+		if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		j := journaltest.New()
+		store := triggerstest.New()
+
+		var a *agent.Agent
+		trigRunner := triggersrunner.New(triggersrunner.Config{
+			Store: store,
+			Fire: func(ctx context.Context, origin, id, name, prompt, payload string) error {
+				return a.Trigger(ctx, origin, id, name, prompt, payload)
+			},
+		})
+		trigTools, err := trigRunner.Tools()
+		if err != nil {
+			t.Fatal(err)
+		}
+		allTools := append(slices.Clone(trigTools), tools.Tool{
+			Name:         "reboot_node",
+			Description:  "Reboot node",
+			Consequences: true,
+			InputSchema:  json.RawMessage(`{"type":"object"}`),
+			Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+				return tools.Result{Content: "rebooted"}, nil
+			},
+		})
+
+		var step int
+		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			step++
+			switch step {
+			case 1:
+				// Greet version startup signal silently.
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+			case 2:
+				due := time.Now().UTC().Add(10 * time.Second).Format(time.RFC3339)
+				res, callErr := req.Tools.Call(ctx, "trigger_create", json.RawMessage(fmt.Sprintf(`{"name":"silent-check","prompt":"check health","at":%q}`, due)))
+				if callErr != nil || res.IsError {
+					return engine.Reply{}, fmt.Errorf("trigger_create failed (%v): %w", res, callErr)
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Reminder set.")}, nil
+			case 3:
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+			default:
+				if _, callErr := req.Tools.Call(ctx, "reboot_node", json.RawMessage(`{}`)); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Approval needed.")}, nil
+			}
+		})
+
+		a, err = agent.New(agent.Parts{
+			Log:        slog.New(slog.DiscardHandler),
+			Engine:     eng,
+			EngineName: "native",
+			Gate:       approval.NewGate(staticToolSource{list: allTools}),
+			Tools: func(src tools.Source) tools.Provider {
+				return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return src.List(ctx) })
+			},
+			Journal:        j,
+			Identity:       id,
+			Fits:           func(engine.Request) bool { return true },
+			KeepTurns:      2,
+			Version:        agent.Version{Name: "1.0.0", Notes: func(string) ([]agent.Note, error) { return nil, nil }},
+			DefaultChannel: "telegram",
+			Channels:       []channel.Channel{ch.Approvals()},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if err := a.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		runnerDone := make(chan error, 1)
+		agentDone := make(chan error, 1)
+		go func() { runnerDone <- trigRunner.Run(ctx) }()
+		go func() { agentDone <- a.Run(ctx) }()
+		synctest.Wait()
+
+		// 1. Owner asks to create a 10s trigger.
+		ch.Deliver(channel.Inbound{ID: "m1", Sender: "42", Address: "42", Text: "set 10s reminder"})
+		synctest.Wait()
+
+		// 2. Advance 11s -> trigger fires -> model replies NO_REPLY -> disabled + LastRunAt set.
+		waitCtx, waitCancel := context.WithDeadline(ctx, time.Now().Add(11*time.Second))
+		<-waitCtx.Done()
+		waitCancel()
+		synctest.Wait()
+
+		// 3. Create immediate event trigger and emit signal that asks for an approval card.
+		evTrig, err := store.Create(ctx, triggers.Trigger{
+			Name: "alert", Prompt: "act", Kind: triggers.KindEvent, Connector: "hub", Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		trigRunner.OnSignal(ctx, "hub", "u://1", "critical")
+		synctest.Wait()
+
+		cancel()
+		if err := <-agentDone; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-runnerDone; err != nil {
+			t.Fatal(err)
+		}
+
+		list, err := store.List(t.Context())
+		if err != nil || len(list) != 2 {
+			t.Fatalf("triggers after run = (%+v, %v), want 2", list, err)
+		}
+		for _, tr := range list {
+			if tr.ID == evTrig.ID && (tr.LastRunAt == nil || !tr.Enabled) {
+				t.Fatalf("event trigger after fire = %+v; want Enabled=true and LastRunAt set", tr)
+			}
+			if tr.Name == "silent-check" && (tr.Enabled || tr.LastRunAt == nil) {
+				t.Fatalf("one-shot trigger after fire = %+v; want Enabled=false and LastRunAt set", tr)
+			}
+		}
+
+		calls := ch.Calls()
+		if !slices.Contains(calls, "send 42: Reminder set.") {
+			t.Fatalf("calls = %q; want Reminder set.", calls)
+		}
+		if !slices.ContainsFunc(calls, func(c string) bool {
+			return strings.HasPrefix(c, "card 42:") && strings.Contains(c, "reboot_node") && strings.Contains(c, "Approval needed.")
+		}) {
+			t.Fatalf("calls = %q; want approval card on event trigger turn", calls)
+		}
+	})
 }

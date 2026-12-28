@@ -286,6 +286,8 @@ type turn struct {
 	owed []*openApproval
 	// requestedApproval records whether this turn requested at least one approval card.
 	requestedApproval bool
+	// ownerJoined records whether a live owner message joined this turn while it was running.
+	ownerJoined bool
 	// decided is the approval the press of a turn of an approval decided, as status; nil before.
 	decided *openApproval
 	status  decision
@@ -509,6 +511,9 @@ func (s *state) joined(t *turn, d joinedData) error {
 	if target == nil {
 		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
 	}
+	if kinds[t.input.Kind].ownerSpoke {
+		target.ownerJoined = true
+	}
 	target.messages = append(target.messages, t.messageSeen(s.nodeLabel, s.fallbackLanguage()))
 	return s.answered(t, noData{})
 }
@@ -572,7 +577,7 @@ func (s *state) answered(t *turn, _ noData) error {
 
 // withheld records the answer.withheld of the turn t and marks silent autonomous turns for keepTurns hygiene.
 func (s *state) withheld(t *turn, _ noData) error {
-	if kinds[t.input.Kind].autonomous && !t.requestedApproval {
+	if kinds[t.input.Kind].autonomous && !t.requestedApproval && !t.ownerJoined {
 		if s.silent == nil {
 			s.silent = make(map[int64]bool)
 		}

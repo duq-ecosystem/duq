@@ -85,6 +85,29 @@ func (r *Runner) clearWindow(id string) {
 	r.mu.Unlock()
 }
 
+func windowInvalidated(before, updated triggers.Trigger) bool {
+	return !updated.Enabled || updated.Kind != triggers.KindEvent || updated.WindowSeconds <= 0 ||
+		updated.Connector != before.Connector || updated.URI != before.URI || updated.Match != before.Match
+}
+
+func (r *Runner) syncWindow(before, updated triggers.Trigger) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	win, ok := r.windows[updated.ID]
+	if !ok {
+		return
+	}
+	if windowInvalidated(before, updated) {
+		delete(r.windows, updated.ID)
+		return
+	}
+	if updated.WindowSeconds != before.WindowSeconds {
+		delta := time.Duration(updated.WindowSeconds-before.WindowSeconds) * time.Second
+		win.deadline = win.deadline.Add(delta)
+	}
+	win.trigger = updated
+}
+
 // Run claims due triggers and coalescing windows and parks until the earliest deadline or nudge without polling.
 func (r *Runner) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
@@ -154,22 +177,17 @@ func (r *Runner) fireDueTime(ctx context.Context, now time.Time) error {
 func (r *Runner) fireDueWindows(ctx context.Context, now time.Time) error {
 	due := r.popDueWindows(now)
 	for _, win := range due {
-		if win.trigger.Once {
-			ok, err := r.disableOnce(ctx, win.trigger.ID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				continue
-			}
+		saved, ok, err := r.claimEventFire(ctx, win.trigger.ID, now)
+		if err != nil {
+			return err
 		}
-		if r.fire == nil {
+		if !ok || r.fire == nil {
 			continue
 		}
-		origin := fmt.Sprintf("trigger:%s:window:%d", win.trigger.ID, win.deadline.UTC().UnixNano())
+		origin := fmt.Sprintf("trigger:%s:window:%d", saved.ID, win.deadline.UTC().UnixNano())
 		payload := formatWindowPayload(win)
-		if err := r.fire(ctx, origin, win.trigger.ID, win.trigger.Name, win.trigger.Prompt, payload); err != nil {
-			r.log.Warn("windowed event trigger fire failed", "id", win.trigger.ID, "name", win.trigger.Name, "error", err)
+		if err := r.fire(ctx, origin, saved.ID, saved.Name, saved.Prompt, payload); err != nil {
+			r.log.Warn("windowed event trigger fire failed", "id", saved.ID, "name", saved.Name, "error", err)
 		}
 	}
 	return nil
@@ -258,22 +276,17 @@ func (r *Runner) dispatchMatchedEvent(ctx context.Context, t triggers.Trigger, n
 		}
 		return
 	}
-	if t.Once {
-		ok, err := r.disableOnce(ctx, t.ID)
-		if err != nil {
-			r.log.Warn("disable once event trigger failed", "id", t.ID, "error", err)
-			return
-		}
-		if !ok {
-			return
-		}
-	}
-	if r.fire == nil {
+	saved, ok, err := r.claimEventFire(ctx, t.ID, now)
+	if err != nil {
+		r.log.Warn("claim event trigger fire failed", "id", t.ID, "error", err)
 		return
 	}
-	origin := fmt.Sprintf("trigger:%s:event:%s", t.ID, hex.EncodeToString(sum[:8]))
-	if err := r.fire(ctx, origin, t.ID, t.Name, t.Prompt, item); err != nil {
-		r.log.Warn("event trigger fire failed", "id", t.ID, "name", t.Name, "error", err)
+	if !ok || r.fire == nil {
+		return
+	}
+	origin := fmt.Sprintf("trigger:%s:event:%s", saved.ID, hex.EncodeToString(sum[:8]))
+	if err := r.fire(ctx, origin, saved.ID, saved.Name, saved.Prompt, item); err != nil {
+		r.log.Warn("event trigger fire failed", "id", saved.ID, "name", saved.Name, "error", err)
 	}
 }
 
@@ -303,22 +316,26 @@ func (r *Runner) bufferWindowEvent(t triggers.Trigger, now time.Time, sum [32]by
 	return !exists
 }
 
-func (r *Runner) disableOnce(ctx context.Context, id string) (bool, error) {
-	_, err := r.store.Update(ctx, id, func(cur triggers.Trigger) (triggers.Trigger, error) {
-		if !cur.Enabled {
+func (r *Runner) claimEventFire(ctx context.Context, id string, now time.Time) (triggers.Trigger, bool, error) {
+	nowUTC := now.UTC()
+	saved, err := r.store.Update(ctx, id, func(cur triggers.Trigger) (triggers.Trigger, error) {
+		if !cur.Enabled || cur.Kind != triggers.KindEvent {
 			return cur, errAlreadyDisabled
 		}
-		cur.Enabled = false
-		cur.NextRunAt = nil
+		cur.LastRunAt = &nowUTC
+		if cur.Once {
+			cur.Enabled = false
+			cur.NextRunAt = nil
+		}
 		return cur, nil
 	})
 	if errors.Is(err, triggers.ErrNotFound) || errors.Is(err, errAlreadyDisabled) {
-		return false, nil
+		return triggers.Trigger{}, false, nil
 	}
 	if err != nil {
-		return false, err
+		return triggers.Trigger{}, false, err
 	}
-	return true, nil
+	return saved, true, nil
 }
 
 func formatWindowPayload(win *eventWindow) string {
