@@ -19,7 +19,7 @@ func TestClientTelemetryParityWithTool(t *testing.T) {
 			Events: []journal.Recorded{
 				{Event: journal.Event{Seq: 1, Type: "input.received", Data: json.RawMessage(`{"kind":"message","message":{"role":"user","parts":[{"type":"text","content":"hi"}]}}`)}, At: now.Add(-5 * time.Minute)},
 				{Event: journal.Event{Seq: 2, Turn: 1, Type: "turn.started", Data: json.RawMessage(`{}`)}, At: now.Add(-5 * time.Minute)},
-				{Event: journal.Event{Seq: 3, Turn: 1, Type: "model.replied", Data: json.RawMessage(`{"engine":"native","level":"default","usage":{"input_tokens":400,"output_tokens":60,"cache_read_input_tokens":120},"message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]}}`)}, At: now.Add(-5*time.Minute + 200*time.Millisecond)},
+				{Event: journal.Event{Seq: 3, Turn: 1, Type: "model.replied", Data: json.RawMessage(`{"engine":"native","level":"default","usage":{"input_tokens":400,"output_tokens":60,"cache_read_input_tokens":120},"message":{"role":"assistant","parts":[{"type":"tool_call","id":"c1","name":"tool_call","arguments":{"name":"duq-hub_card_list","arguments":{}}},{"type":"tool_call_response","id":"c1","name":"tool_call","content":"ok"},{"type":"text","content":"ok"}]}}`)}, At: now.Add(-5*time.Minute + 200*time.Millisecond)},
 				{Event: journal.Event{Seq: 4, Turn: 1, Type: "turn.finished", Data: json.RawMessage(`{}`)}, At: now.Add(-5*time.Minute + 250*time.Millisecond)},
 				{Event: journal.Event{Seq: 5, Turn: 1, Type: "answer.delivered", Data: json.RawMessage(`{}`)}, At: now.Add(-5*time.Minute + 260*time.Millisecond)},
 			},
@@ -65,5 +65,8 @@ func TestClientTelemetryParityWithTool(t *testing.T) {
 		rpcSnap.Tokens.InputTokens != toolSnap.Tokens.InputTokens ||
 		rpcSnap.Tokens.CacheReadTokens != toolSnap.Tokens.CacheReadTokens {
 		t.Fatalf("RPC vs tool mismatch: rpc=%+v tool=%+v", rpcSnap, toolSnap)
+	}
+	if len(rpcSnap.Tools) != 1 || rpcSnap.Tools[0].Name != "duq-hub_card_list" {
+		t.Fatalf("rpcSnap.Tools = %+v, want [duq-hub_card_list]", rpcSnap.Tools)
 	}
 }

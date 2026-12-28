@@ -34,9 +34,9 @@ func TestInspectTurnTelemetry_AnsweredWithCompactionAndTools(t *testing.T) {
 	if got.InputTokens != 800 || got.OutputTokens != 90 || got.CacheReadTokens != 250 || got.Compactions != 1 {
 		t.Fatalf("tokens/compactions = %+v", got)
 	}
-	if len(got.Tools) != 3 || got.Tools[0].Name != "telemetry" || got.Tools[0].IsError ||
-		got.Tools[1].Name != "journal" || !got.Tools[1].IsError ||
-		got.Tools[2].Name != "srv_act" || !got.Tools[2].IsError {
+	if len(got.Tools) != 3 || got.Tools[0].Name != "srv_act" || !got.Tools[0].IsError ||
+		got.Tools[1].Name != "telemetry" || got.Tools[1].IsError ||
+		got.Tools[2].Name != "journal" || !got.Tools[2].IsError {
 		t.Fatalf("Tools = %+v", got.Tools)
 	}
 	if len(got.Failures) != 2 || got.Failures[0].Category != "tool" || got.Failures[1].Category != "tool" {
@@ -95,6 +95,36 @@ func TestInspectTurnTelemetry_FailureCategoriesAndOutcomes(t *testing.T) {
 		})
 		if joined.Outcome != "joined" {
 			t.Fatalf("joined = %+v", joined)
+		}
+	})
+
+	t.Run("tool_call unwrapping and cross-turn approval", func(t *testing.T) {
+		t.Parallel()
+		reqTurn := InspectTurnTelemetry(journal.Turn{
+			Events: []journal.Recorded{
+				{Event: journal.Event{Seq: 50, Type: "input.received", Data: json.RawMessage(`{"kind":"message"}`)}, At: base},
+				{Event: journal.Event{Seq: 51, Turn: 50, Type: "model.replied", Data: json.RawMessage(`{"engine":"native","usage":{"input_tokens":10,"output_tokens":5},"message":{"role":"assistant","parts":[{"type":"tool_call","id":"c1","name":"tool_call","arguments":{"name":"duq-hub_card_list","arguments":{}}},{"type":"tool_call_response","id":"c1","name":"tool_call","content":"ok"},{"type":"tool_call","id":"c2","name":"node_exec","arguments":{"command":"ls"}},{"type":"tool_call_response","id":"c2","name":"node_exec","content":"Confirmation requested"}]}}`)}, At: base},
+				{Event: journal.Event{Seq: 52, Turn: 50, Type: "approval.requested", Data: json.RawMessage(`{"id":"50-1","tool":"node_exec","description":"run","arguments":{}}`)}, At: base},
+			},
+		})
+		if len(reqTurn.Tools) != 1 || reqTurn.Tools[0].Name != "duq-hub_card_list" {
+			t.Fatalf("reqTurn.Tools = %+v, want [duq-hub_card_list]", reqTurn.Tools)
+		}
+		if len(reqTurn.Approvals) != 1 || reqTurn.Approvals[0].ID != "50-1" || reqTurn.Approvals[0].Tool != "node_exec" {
+			t.Fatalf("reqTurn.Approvals = %+v", reqTurn.Approvals)
+		}
+
+		execTurn := InspectTurnTelemetry(journal.Turn{
+			Events: []journal.Recorded{
+				{Event: journal.Event{Seq: 55, Type: "input.received", Data: json.RawMessage(`{"kind":"approval","approval_id":"50-1","approved":true}`)}, At: base},
+				{Event: journal.Event{Seq: 56, Turn: 55, Type: "tool.executed", Data: json.RawMessage(`{"id":"50-1","content":"exit 1","is_error":true}`)}, At: base},
+			},
+		})
+		if len(execTurn.Tools) != 1 || execTurn.Tools[0].Name != "approved_tool" || execTurn.Tools[0].ApprovalID != "50-1" || !execTurn.Tools[0].IsError {
+			t.Fatalf("execTurn.Tools = %+v", execTurn.Tools)
+		}
+		if len(execTurn.Failures) != 1 || execTurn.Failures[0].ApprovalID != "50-1" || execTurn.Failures[0].Message != "exit 1" {
+			t.Fatalf("execTurn.Failures = %+v", execTurn.Failures)
 		}
 	})
 }

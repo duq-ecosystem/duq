@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	sdkmetricdata "go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -13,27 +15,36 @@ import (
 )
 
 const (
-	maxScanTurns     = 2000
-	scanPageSize     = 100
-	defaultSpanLimit = 30
-	defaultFailLimit = 20
-	maxSpanLimit     = 200
-	maxFailLimit     = 100
+	maxScanTurns          = 2000
+	scanPageSize          = 100
+	defaultSpanLimit      = 30
+	defaultFailLimit      = 20
+	maxSpanLimit          = 200
+	maxFailLimit          = 100
+	maxBoundaryTurnLookup = 32
 )
 
 // ErrInvalidWindow is returned when a telemetry window is not one of 1h, 24h, or 7d.
-var ErrInvalidWindow = errors.New("telemetry: window must be one of 1h, 24h, 7d")
+var ErrInvalidWindow = errors.New("telemetry: window must be one of 1h, 24h, or 7d")
 
 // TurnToolCall describes one tool invocation inside a journal turn.
 type TurnToolCall struct {
-	Name    string
-	IsError bool
+	Name       string
+	IsError    bool
+	ApprovalID string
 }
 
 // TurnFailure describes one categorized failure inside a journal turn.
 type TurnFailure struct {
-	Category string
-	Message  string
+	Category   string
+	Message    string
+	ApprovalID string
+}
+
+// ApprovalTool maps an approval.requested ID to its tool name within a turn.
+type ApprovalTool struct {
+	ID   string
+	Tool string
 }
 
 // TurnRecord is the journal-derived telemetry record of one turn.
@@ -51,6 +62,7 @@ type TurnRecord struct {
 	Compactions     int64
 	Tools           []TurnToolCall
 	Failures        []TurnFailure
+	Approvals       []ApprovalTool
 }
 
 // Query bounds a telemetry Snapshot request.
@@ -103,11 +115,12 @@ type ToolStats struct {
 
 // FailureItem describes one recent categorized failure from the journal.
 type FailureItem struct {
-	Turn     int64  `json:"turn"`
-	At       string `json:"at"`
-	Kind     string `json:"kind"`
-	Category string `json:"category"`
-	Message  string `json:"message"`
+	Turn       int64  `json:"turn"`
+	At         string `json:"at"`
+	Kind       string `json:"kind"`
+	Category   string `json:"category"`
+	Message    string `json:"message"`
+	approvalID string
 }
 
 // Snapshot is the dual-horizon operational telemetry payload shared by the telemetry tool and ClientService.
@@ -155,11 +168,12 @@ func (c *Collector) Snapshot(ctx context.Context, q Query) (Snapshot, error) {
 	if err := c.foldJournal(ctx, since, agg); err != nil {
 		return Snapshot{}, err
 	}
+	c.resolveBoundaryApprovals(ctx, agg)
+	agg.finalizeToolsAndFailures()
+
+	hasJournal := c.records != nil && c.inspect != nil
+	liveEngines, liveTools := c.liveWindowStats(since)
 	spanLimit := normalizeLimit(q.SpanLimit, defaultSpanLimit, maxSpanLimit)
-	c.mu.Lock()
-	engines := agg.buildEngines(c.engines)
-	tools := agg.buildTools(c.tools)
-	c.mu.Unlock()
 
 	return Snapshot{
 		Window:        window,
@@ -167,8 +181,8 @@ func (c *Collector) Snapshot(ctx context.Context, q Query) (Snapshot, error) {
 		UptimeSeconds: max(int64(now.Sub(c.startedAt).Seconds()), 0),
 		Turns:         agg.turnStats(),
 		Tokens:        agg.tokens,
-		Engines:       engines,
-		Tools:         tools,
+		Engines:       agg.buildEngines(liveEngines, hasJournal),
+		Tools:         agg.buildTools(liveTools, hasJournal),
 		Failures:      agg.failures,
 		Spans:         c.ring.Recent(spanLimit, q.ErrorsOnly),
 	}, nil
@@ -204,22 +218,45 @@ func (c *Collector) foldJournal(ctx context.Context, since time.Time, agg *snaps
 	return nil
 }
 
+func (c *Collector) resolveBoundaryApprovals(ctx context.Context, agg *snapshotAggregator) {
+	if c.records == nil || c.inspect == nil {
+		return
+	}
+	missing := agg.missingApprovalTurns()
+	if len(missing) > maxBoundaryTurnLookup {
+		missing = missing[:maxBoundaryTurnLookup]
+	}
+	for _, turnSeq := range missing {
+		turns, err := c.records.Turns(ctx, journal.Query{Turn: turnSeq})
+		if err != nil || len(turns) == 0 {
+			continue
+		}
+		rec := c.inspect(turns[0])
+		for _, ap := range rec.Approvals {
+			agg.approvalNames[ap.ID] = ap.Tool
+		}
+	}
+}
+
 type snapshotAggregator struct {
-	turns        TurnStats
-	tokens       TokenStats
-	durationsMs  []int64
-	engines      map[engineKey]*EngineStats
-	tools        map[string]*ToolStats
-	failures     []FailureItem
-	failureLimit int
+	turns         TurnStats
+	tokens        TokenStats
+	durationsMs   []int64
+	engines       map[engineKey]*EngineStats
+	tools         map[string]*ToolStats
+	approvalNames map[string]string
+	rawTools      []TurnToolCall
+	failures      []FailureItem
+	failureLimit  int
 }
 
 func newSnapshotAggregator(failureLimit int) *snapshotAggregator {
 	return &snapshotAggregator{
-		engines:      make(map[engineKey]*EngineStats),
-		tools:        make(map[string]*ToolStats),
-		failures:     make([]FailureItem, 0),
-		failureLimit: failureLimit,
+		engines:       make(map[engineKey]*EngineStats),
+		tools:         make(map[string]*ToolStats),
+		approvalNames: make(map[string]string),
+		failures:      make([]FailureItem, 0),
+		failureLimit:  failureLimit,
 	}
 }
 
@@ -241,8 +278,11 @@ func (a *snapshotAggregator) add(rec TurnRecord) {
 	a.tokens.InputTokens += rec.InputTokens
 	a.tokens.OutputTokens += rec.OutputTokens
 	a.tokens.CacheReadTokens += rec.CacheReadTokens
+	for _, ap := range rec.Approvals {
+		a.approvalNames[ap.ID] = ap.Tool
+	}
 	a.addEngine(rec)
-	a.addTools(rec.Tools)
+	a.rawTools = append(a.rawTools, rec.Tools...)
 	a.addFailures(rec)
 }
 
@@ -260,18 +300,10 @@ func (a *snapshotAggregator) addEngine(rec TurnRecord) {
 	st.InputTokens += rec.InputTokens
 	st.OutputTokens += rec.OutputTokens
 	st.CacheReadTokens += rec.CacheReadTokens
-}
-
-func (a *snapshotAggregator) addTools(calls []TurnToolCall) {
-	for _, tc := range calls {
-		st := a.tools[tc.Name]
-		if st == nil {
-			st = &ToolStats{Name: tc.Name}
-			a.tools[tc.Name] = st
-		}
-		st.Calls++
-		if tc.IsError {
+	for _, f := range rec.Failures {
+		if f.Category == "engine" {
 			st.Errors++
+			break
 		}
 	}
 }
@@ -282,12 +314,69 @@ func (a *snapshotAggregator) addFailures(rec TurnRecord) {
 			return
 		}
 		a.failures = append(a.failures, FailureItem{
-			Turn:     rec.Turn,
-			At:       rec.At.UTC().Format(time.RFC3339),
-			Kind:     rec.Kind,
-			Category: f.Category,
-			Message:  f.Message,
+			Turn:       rec.Turn,
+			At:         rec.At.UTC().Format(time.RFC3339),
+			Kind:       rec.Kind,
+			Category:   f.Category,
+			Message:    f.Message,
+			approvalID: f.ApprovalID,
 		})
+	}
+}
+
+func (a *snapshotAggregator) missingApprovalTurns() []int64 {
+	seen := make(map[int64]struct{})
+	var out []int64
+	collect := func(id string) {
+		if id == "" || a.approvalNames[id] != "" {
+			return
+		}
+		prefix, _, _ := strings.Cut(id, "-")
+		seq, err := strconv.ParseInt(prefix, 10, 64)
+		if err != nil || seq <= 0 {
+			return
+		}
+		if _, ok := seen[seq]; !ok {
+			seen[seq] = struct{}{}
+			out = append(out, seq)
+		}
+	}
+	for _, tc := range a.rawTools {
+		collect(tc.ApprovalID)
+	}
+	for _, f := range a.failures {
+		collect(f.approvalID)
+	}
+	return out
+}
+
+func (a *snapshotAggregator) finalizeToolsAndFailures() {
+	for _, tc := range a.rawTools {
+		name := tc.Name
+		if tc.ApprovalID != "" {
+			name = cmp.Or(a.approvalNames[tc.ApprovalID], tc.Name, "approved_tool")
+		}
+		st := a.tools[name]
+		if st == nil {
+			st = &ToolStats{Name: name}
+			a.tools[name] = st
+		}
+		st.Calls++
+		if tc.IsError {
+			st.Errors++
+		}
+	}
+	for i := range a.failures {
+		if a.failures[i].approvalID == "" {
+			continue
+		}
+		if name := a.approvalNames[a.failures[i].approvalID]; name != "" {
+			if a.failures[i].Message != "" {
+				a.failures[i].Message = name + ": " + a.failures[i].Message
+			} else {
+				a.failures[i].Message = name
+			}
+		}
 	}
 }
 
@@ -311,17 +400,16 @@ func (a *snapshotAggregator) turnStats() TurnStats {
 	return out
 }
 
-func (a *snapshotAggregator) buildEngines(live map[engineKey]*liveEngineStat) []EngineStats {
+func (a *snapshotAggregator) buildEngines(live map[engineKey]*liveEngineStat, hasJournal bool) []EngineStats {
 	for k, lv := range live {
 		st := a.engines[k]
 		if st == nil {
-			st = &EngineStats{Engine: k.engine, Level: k.level, Calls: lv.calls}
+			if hasJournal {
+				continue
+			}
+			st = &EngineStats{Engine: k.engine, Level: k.level, Calls: lv.calls, Errors: lv.errors}
 			a.engines[k] = st
 		}
-		if lv.calls > st.Calls {
-			st.Calls = lv.calls
-		}
-		st.Errors += lv.errors
 		if lv.calls > 0 {
 			st.AvgDurationMs = lv.totalDurationMs / lv.calls
 		}
@@ -336,18 +424,15 @@ func (a *snapshotAggregator) buildEngines(live map[engineKey]*liveEngineStat) []
 	return out
 }
 
-func (a *snapshotAggregator) buildTools(live map[string]*liveToolStat) []ToolStats {
+func (a *snapshotAggregator) buildTools(live map[string]*liveToolStat, hasJournal bool) []ToolStats {
 	for name, lv := range live {
 		st := a.tools[name]
 		if st == nil {
+			if hasJournal {
+				continue
+			}
 			st = &ToolStats{Name: name, Calls: lv.calls, Errors: lv.errors}
 			a.tools[name] = st
-		}
-		if lv.calls > st.Calls {
-			st.Calls = lv.calls
-		}
-		if lv.errors > st.Errors {
-			st.Errors = lv.errors
 		}
 		if lv.calls > 0 {
 			st.AvgDurationMs = lv.totalDurationMs / lv.calls
