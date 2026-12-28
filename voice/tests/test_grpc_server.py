@@ -484,3 +484,27 @@ async def test_start_converse_skips_start_mic_when_interrupted() -> None:
         if msg is not None:
             down.append(msg)
     assert not any(m.control == voice_pb2.CONTROL_START_MIC for m in down)
+
+
+async def test_pipeline_reconnecting_node_stream_is_not_evicted_by_stale_stream_cleanup() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=2),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    old_conn = hub.register("laptop")
+    new_conn = hub.register("laptop")
+
+    # Displaced old_conn receives EOF sentinel immediately.
+    assert old_conn.down_queue.get_nowait() is None
+
+    # Stale cleanup from old stream must NOT evict new_conn or clear readiness event.
+    hub.unregister("laptop", old_conn)
+    assert await hub.wait_for_node("laptop", timeout=0.05) is True
+    assert await hub.start_converse("laptop", "Проверка связи.") is True
+    assert not new_conn.down_queue.empty()
+
+    # Actual cleanup of new_conn unregisters cleanly.
+    hub.unregister("laptop", new_conn)
+    assert await hub.start_converse("laptop", "Проверка связи.") is False

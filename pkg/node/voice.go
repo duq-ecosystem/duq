@@ -82,7 +82,9 @@ type voiceSession struct {
 	callActive    bool
 	callID        uint64
 	callCancel    context.CancelFunc
-	preroll       [][]byte
+	prerollRing   [voicePrerollFrames][]byte
+	prerollStart  int
+	prerollLen    int
 	queue         []downFrame
 	notifyPlay    chan struct{}
 	notifyCapture chan struct{}
@@ -186,7 +188,7 @@ func (s *voiceSession) resetStreamState() {
 	s.held = false
 	s.streaming = false
 	s.queue = nil
-	s.preroll = nil
+	s.clearPrerollLocked()
 	s.activeUntil = time.Time{}
 	s.callActive = false
 	s.callID = 0
@@ -333,7 +335,7 @@ func (s *voiceSession) activateLocked() *bool {
 func (s *voiceSession) deactivateLocked() *bool {
 	s.activeUntil = time.Time{}
 	s.streaming = false
-	s.preroll = nil
+	s.clearPrerollLocked()
 	if s.voice.Wake != nil {
 		s.voice.Wake.Reset()
 		return nil
@@ -395,7 +397,11 @@ func (s *voiceSession) popPlayFrame() (downFrame, bool) {
 		return downFrame{}, false
 	}
 	f := s.queue[0]
+	s.queue[0] = downFrame{}
 	s.queue = s.queue[1:]
+	if len(s.queue) == 0 {
+		s.queue = nil
+	}
 	if f.seq > s.ackDownSeq {
 		s.ackDownSeq = f.seq
 	}
@@ -613,10 +619,7 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 	}
 	expired := s.streaming
 	s.streaming = false
-	s.preroll = append(s.preroll, bytes.Clone(pcm))
-	if len(s.preroll) > voicePrerollFrames {
-		s.preroll = s.preroll[len(s.preroll)-voicePrerollFrames:]
-	}
+	s.pushPrerollLocked(pcm)
 	score := s.voice.Wake.Feed(pcm)
 	if score <= 0 {
 		s.mu.Unlock()
@@ -627,11 +630,40 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 	}
 	s.activateLocked()
 	s.voice.Wake.Reset()
-	out := s.preroll
-	s.preroll = nil
+	out := s.drainPrerollLocked()
 	s.mu.Unlock()
 	if s.hud != nil {
 		s.hud.setPhase(HudListening)
 	}
 	return out, score
+}
+
+func (s *voiceSession) clearPrerollLocked() {
+	s.prerollStart = 0
+	s.prerollLen = 0
+}
+
+func (s *voiceSession) pushPrerollLocked(pcm []byte) {
+	if s.prerollLen < voicePrerollFrames {
+		idx := (s.prerollStart + s.prerollLen) % voicePrerollFrames
+		s.prerollRing[idx] = append(s.prerollRing[idx][:0], pcm...)
+		s.prerollLen++
+		return
+	}
+	idx := s.prerollStart
+	s.prerollRing[idx] = append(s.prerollRing[idx][:0], pcm...)
+	s.prerollStart = (s.prerollStart + 1) % voicePrerollFrames
+}
+
+func (s *voiceSession) drainPrerollLocked() [][]byte {
+	if s.prerollLen == 0 {
+		return nil
+	}
+	out := make([][]byte, s.prerollLen)
+	for i := range s.prerollLen {
+		idx := (s.prerollStart + i) % voicePrerollFrames
+		out[i] = bytes.Clone(s.prerollRing[idx])
+	}
+	s.clearPrerollLocked()
+	return out
 }

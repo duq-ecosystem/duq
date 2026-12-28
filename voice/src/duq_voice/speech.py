@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import functools
 import io
 import math
 import re
@@ -383,25 +384,68 @@ def decode_ogg_opus(ogg_bytes: bytes) -> tuple[bytes, int]:
     return bytes(pcm_out), duration_ms
 
 
+def resample_pcm_s16le(pcm: bytes, src_rate: int, dst_rate: int = SAMPLE_RATE) -> bytes:
+    """Band-limited Fourier resampler for finite 16-bit signed LE mono PCM buffers."""
+    if src_rate <= 0 or dst_rate <= 0 or src_rate == dst_rate or len(pcm) < 2:
+        return pcm
+    arr = np.frombuffer(pcm[: len(pcm) - (len(pcm) % 2)], dtype=np.int16).astype(np.float32)
+    out_len = max(1, round(len(arr) * dst_rate / src_rate))
+    spec = np.fft.rfft(arr)
+    out_bins = out_len // 2 + 1
+    if out_bins < len(spec):
+        spec = spec[:out_bins]
+    elif out_bins > len(spec):
+        spec = np.pad(spec, (0, out_bins - len(spec)))
+    resampled = np.fft.irfft(spec, n=out_len) * (out_len / len(arr))
+    return bytes(np.clip(np.round(resampled), -32768, 32767).astype(np.int16).tobytes())
+
+
 def decode_wav_pcm(wav_bytes: bytes) -> tuple[bytes, int]:
-    """Decode WAV bytes into (pcm_s16le, duration_ms)."""
+    """Decode WAV bytes and normalize channels/sample-width/rate into 16 kHz mono s16le PCM."""
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-        frames = wf.readframes(wf.getnframes())
+        n_frames = wf.getnframes()
+        raw = wf.readframes(n_frames)
         rate = wf.getframerate() or SAMPLE_RATE
-        duration_ms = int((wf.getnframes() * 1000) / rate)
-        return frames, duration_ms
+        channels = max(1, wf.getnchannels())
+        width = wf.getsampwidth()
+
+    duration_ms = int((n_frames * 1000) / rate)
+    if not raw or n_frames == 0:
+        return b"", duration_ms
+
+    if width == 1:
+        samples = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) * 256.0
+    elif width == 4:
+        samples = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 65536.0
+    else:
+        samples = np.frombuffer(raw[: len(raw) - (len(raw) % 2)], dtype=np.int16).astype(np.float32)
+
+    if channels > 1 and samples.size >= channels:
+        usable = (samples.size // channels) * channels
+        samples = samples[:usable].reshape(-1, channels).mean(axis=1)
+
+    mono_pcm = np.clip(np.round(samples), -32768, 32767).astype(np.int16).tobytes()
+    if rate != SAMPLE_RATE:
+        mono_pcm = resample_pcm_s16le(mono_pcm, rate, SAMPLE_RATE)
+    return mono_pcm, duration_ms
+
+
+@functools.lru_cache(maxsize=1)
+def _ogg_crc_table() -> tuple[int, ...]:
+    table: list[int] = []
+    for idx in range(256):
+        crc = idx << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1)
+        table.append(crc & 0xFFFFFFFF)
+    return tuple(table)
 
 
 def _ogg_crc(data: bytes) -> int:
+    table = _ogg_crc_table()
     crc = 0
     for byte in data:
-        crc ^= byte << 24
-        for _ in range(8):
-            crc = (
-                ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF
-                if crc & 0x80000000
-                else (crc << 1) & 0xFFFFFFFF
-            )
+        crc = ((crc << 8) & 0xFFFFFFFF) ^ table[((crc >> 24) ^ byte) & 0xFF]
     return crc
 
 
@@ -626,10 +670,5 @@ class PiperSynthesizer:
             buf.extend(chunk.audio_int16_bytes)
         src_rate = int(getattr(self._voice.config, "sample_rate", SAMPLE_RATE))
         if src_rate != SAMPLE_RATE and len(buf) > 0:
-            arr = np.frombuffer(bytes(buf), dtype=np.int16).astype(np.float32)
-            out_len = max(1, int(len(arr) * SAMPLE_RATE / src_rate))
-            spec = np.fft.rfft(arr)
-            out_bins = out_len // 2 + 1
-            resampled = np.fft.irfft(spec[:out_bins], n=out_len) * (out_len / len(arr))
-            return bytes(np.clip(resampled, -32768, 32767).astype(np.int16).tobytes())
+            return resample_pcm_s16le(bytes(buf), src_rate, SAMPLE_RATE)
         return bytes(buf)

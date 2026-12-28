@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import struct
+import wave
 
 import numpy as np
 
@@ -14,10 +16,12 @@ from duq_voice.speech import (
     clean_tts_text,
     decode_ogg_opus,
     decode_opus_frame,
+    decode_wav_pcm,
     encode_ogg_opus,
     encode_opus_frame,
     pcm_rms,
     pcm_to_opus_frames,
+    resample_pcm_s16le,
     split_clauses,
     split_sentences,
 )
@@ -168,3 +172,38 @@ def test_smart_turn_detector_uses_raw_probability_threshold(monkeypatch) -> None
     assert det.is_complete(b"\x01\x00" * 320) is False
     det._session = _StubOrtSession(0.75)
     assert det.is_complete(b"\x01\x00" * 320) is True
+
+
+def _build_wav(pcm_bytes: bytes, *, rate: int, channels: int, sampwidth: int = 2) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(channels)
+        wf.setsampwidth(sampwidth)
+        wf.setframerate(rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def test_pipeline_wav_decoder_normalizes_stereo_and_non_16khz_audio_to_16khz_mono() -> None:
+    # 100 ms of 48 kHz stereo 16-bit 400 Hz tone (4800 stereo frames).
+    t = np.arange(4800, dtype=np.float32) / 48000.0
+    left = np.round(12000.0 * np.sin(2.0 * np.pi * 400.0 * t)).astype(np.int16)
+    right = np.round(6000.0 * np.sin(2.0 * np.pi * 400.0 * t)).astype(np.int16)
+    stereo_48k = np.column_stack((left, right)).reshape(-1).tobytes()
+
+    pcm_16k, dur_ms = decode_wav_pcm(_build_wav(stereo_48k, rate=48000, channels=2))
+    assert dur_ms == 100
+    assert len(pcm_16k) == 1600 * 2  # 100 ms @ 16 kHz mono s16le
+    assert 5800.0 < pcm_rms(pcm_16k) < 6900.0  # mean of 12000 and 6000 peak sine -> ~6364 RMS
+
+    # Empty, 8-bit unsigned, 32-bit signed, and upsample 8 kHz -> 16 kHz paths.
+    assert decode_wav_pcm(_build_wav(b"", rate=16000, channels=1)) == (b"", 0)
+    pcm_u8, dur_u8 = decode_wav_pcm(
+        _build_wav(bytes([200] * 1600), rate=16000, channels=1, sampwidth=1)
+    )
+    assert dur_u8 == 100 and len(pcm_u8) == 3200 and pcm_rms(pcm_u8) > 10000.0
+    s32 = (np.ones(800, dtype=np.int32) * (4000 * 65536)).tobytes()
+    pcm_s32, dur_s32 = decode_wav_pcm(_build_wav(s32, rate=8000, channels=1, sampwidth=4))
+    assert dur_s32 == 100 and len(pcm_s32) == 3200 and abs(pcm_rms(pcm_s32) - 4000.0) < 50.0
+    assert resample_pcm_s16le(b"\x01", 8000, 16000) == b"\x01"
+    assert resample_pcm_s16le(b"\x00\x00" * 10, 16000, 16000) == b"\x00\x00" * 10

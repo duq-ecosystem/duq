@@ -22,6 +22,7 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/coder/acp-go-sdk v0.20.0
+	github.com/coder/websocket v1.8.17
 	github.com/creack/pty v1.1.24
 	github.com/distribution/reference v0.6.0
 	github.com/felixge/httpsnoop v1.1.0

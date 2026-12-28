@@ -1,6 +1,8 @@
 package node
 
 import (
+	"encoding/binary"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -272,33 +274,14 @@ func pcmRMS(pcm []byte) float32 {
 	if n == 0 {
 		return 0
 	}
-	var sum uint64
+	var sum float64
 	for i := 0; i+1 < len(pcm); i += 2 {
-		u := int32(pcm[i]) | int32(pcm[i+1])<<8
-		if u >= 0x8000 {
-			u -= 0x10000
-		}
-		s := int64(u)
-		sum += uint64(s * s) //nolint:gosec // s*s is always non-negative.
+		s := float64(int16(binary.LittleEndian.Uint16(pcm[i : i+2]))) //nolint:gosec // intentional s16le two's-complement cast.
+		sum += s * s
 	}
-	rms := isqrt(sum / uint64(n))
-	v := float32(rms) / 32768.0
+	v := float32(math.Sqrt(sum/float64(n)) / 32768.0)
 	if v > 1.0 {
 		return 1.0
 	}
 	return v
-}
-
-func isqrt(x uint64) uint64 {
-	if x == 0 {
-		return 0
-	}
-	r := x
-	for {
-		next := (r + x/r) / 2
-		if next >= r {
-			return r
-		}
-		r = next
-	}
 }

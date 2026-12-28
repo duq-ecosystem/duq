@@ -1,0 +1,22 @@
+# Proposal: voice-industrial-hardening
+
+## Why
+
+An end-to-end engineering audit of the `voice` and `duq-node` HUD stack surfaced several hand-rolled protocol/algorithm implementations ("reinvented wheels") and reconnect edge cases:
+
+1. `internal/node/host` (`hud_chat.go`, `hud_history.go`, `hud_ws.go`) hand-rolled binary Protobuf wire encoding/decoding, ConnectRPC 5-byte streaming envelopes, and an RFC 6455 WebSocket server instead of using the generated `clientv1connect.ClientServiceClient` (`connectrpc.com/connect`, `google.golang.org/protobuf`) and `github.com/coder/websocket`.
+2. `internal/voice/brain` hand-rolled an exponential backoff loop without jitter instead of `github.com/cenkalti/backoff/v5`, left uncommitted `pending` turns in memory if the `VoiceService.Brain` stream dropped mid-playback, and called `CheapEngine.Step` in `approvalAnnouncement` without `talkerStepTimeout`.
+3. `pkg/node` allocated new slice backing arrays on every 20 ms idle wake-word preroll frame and hand-rolled little-endian `int16` decoding and Newton-Raphson `isqrt` instead of a fixed-size ring buffer and `encoding/binary` + `math.Sqrt`.
+4. `voice/src/duq_voice` (`grpc_server.py`, `session.py`, `speech.py`) evicted a newly reconnected node stream if the displaced stream's `finally` block ran afterward, polled `while conn is None: await asyncio.sleep(0.005)` instead of awaiting an `asyncio.Event` (`A-18`), trimmed preroll lists manually instead of `collections.deque(maxlen=...)`, used a bit-by-bit Python loop for Ogg CRC-32, and passed stereo or non-16-kHz WAV inputs to GigaAM without downmixing/resampling.
+
+## What Changes
+
+- Replace hand-rolled Protobuf wire and ConnectRPC envelope code in `internal/node/host` (`hud_chat.go`, `hud_history.go`) with the generated `clientv1connect.NewClientServiceClient` + `google.golang.org/protobuf/encoding/protojson`, and replace the custom WebSocket framing in `hud_ws.go` with `github.com/coder/websocket`.
+- Replace the manual reconnect loop in `internal/voice/brain` with `github.com/cenkalti/backoff/v5`, clear uncommitted stream-local `pending` turns and `nodeCancels` when a `Brain` stream ends, and bound `approvalAnnouncement` with `talkerStepTimeout`.
+- Replace unbounded `preroll` slice shifting and custom `isqrt` in `pkg/node` with a fixed-capacity ring buffer, zeroed queue pops, `encoding/binary`, and `math.Sqrt`.
+- Make `StreamHub.register`/`unregister` connection-instance-safe across overlapping reconnects, replace the 5 ms `Stream` registration poll with `asyncio.Event`, use `collections.deque(maxlen=...)` in `BareVoiceSession`, configurable `barge_in_min_rms` in `Settings`, table-driven Ogg CRC-32, and stereo/sample-rate normalization in `decode_wav_pcm`.
+
+## Impact
+
+- Modified specs: `openspec/specs/voice/spec.md`, `openspec/specs/node-link/spec.md`
+- Touched packages: `internal/node/host`, `internal/voice/brain`, `pkg/node`, `voice/src/duq_voice`, `go.mod`, `.golangci.yaml`, `AGENTS.md`, `docs/architecture.md`

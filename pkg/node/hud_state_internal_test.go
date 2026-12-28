@@ -10,23 +10,26 @@ import (
 func TestHudStateInternalPrimitives(t *testing.T) {
 	t.Parallel()
 
-	if got := isqrt(0); got != 0 {
-		t.Fatalf("isqrt(0) = %d, want 0", got)
+	// Verify preroll ring buffer wraparound preserves exact FIFO order across > voicePrerollFrames.
+	var vs voiceSession
+	if got := vs.drainPrerollLocked(); got != nil {
+		t.Fatalf("empty drainPrerollLocked = %v, want nil", got)
 	}
-	for _, tc := range []struct {
-		in   uint64
-		want uint64
-	}{
-		{1, 1},
-		{3, 1},
-		{4, 2},
-		{15, 3},
-		{16, 4},
-		{1073741824, 32768},
-	} {
-		if got := isqrt(tc.in); got != tc.want {
-			t.Fatalf("isqrt(%d) = %d, want %d", tc.in, got, tc.want)
+	for i := range voicePrerollFrames + 12 {
+		vs.pushPrerollLocked([]byte{byte(i), byte(i + 1)})
+	}
+	drained := vs.drainPrerollLocked()
+	if len(drained) != voicePrerollFrames {
+		t.Fatalf("len(drained) = %d, want %d", len(drained), voicePrerollFrames)
+	}
+	for i, frame := range drained {
+		want := byte(i + 12)
+		if len(frame) != 2 || frame[0] != want {
+			t.Fatalf("drained[%d] = %v, want [%d %d]", i, frame, want, want+1)
 		}
+	}
+	if vs.prerollLen != 0 || vs.prerollStart != 0 {
+		t.Fatalf("expected ring reset after drain, got len=%d start=%d", vs.prerollLen, vs.prerollStart)
 	}
 
 	if got := pcmRMS(nil); got != 0 {

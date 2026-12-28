@@ -167,16 +167,24 @@ class StreamHub:
             barge_in_min_rms=self._barge_in_min_rms,
         )
         conn = _ConnectedNode(session=session, down_queue=down_queue)
+        displaced = self._nodes.get(node)
         self._nodes[node] = conn
+        if displaced is not None:
+            displaced.session.cancel_playback()
+            displaced.session.reset_utterance()
+            displaced.down_queue.put_nowait(None)
         self.last_active_node = node
         ev = self._node_events.setdefault(node, asyncio.Event())
         ev.set()
         return conn
 
-    def unregister(self, node: str) -> None:
-        conn = self._nodes.pop(node, None)
-        if conn is not None:
-            conn.session.reset_utterance()
+    def unregister(self, node: str, expected: _ConnectedNode | None = None) -> None:
+        current = self._nodes.get(node)
+        if current is None or (expected is not None and current is not expected):
+            return
+        self._nodes.pop(node, None)
+        current.session.cancel_playback()
+        current.session.reset_utterance()
         task = self._play_tasks.pop(node, None)
         if task is not None and not task.done():
             task.cancel()
@@ -332,25 +340,29 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
             await self._ensure_ready()
         registered_node: str | None = None
         conn: _ConnectedNode | None = None
+        ready_ev = asyncio.Event()
 
         async def consume_up() -> None:
             nonlocal registered_node, conn
-            async for msg in request_iterator:
-                if registered_node is None and msg.node:
-                    registered_node = msg.node
-                    conn = self._hub.register(msg.node)
+            try:
+                async for msg in request_iterator:
+                    if registered_node is None and msg.node:
+                        registered_node = msg.node
+                        conn = self._hub.register(msg.node)
+                        ready_ev.set()
+                    if conn is not None:
+                        assert registered_node is not None
+                        await self._hub.handle_audio_up(registered_node, conn, msg)
                 if conn is not None:
-                    assert registered_node is not None
-                    await self._hub.handle_audio_up(registered_node, conn, msg)
-            if conn is not None:
-                await conn.down_queue.put(None)
+                    await conn.down_queue.put(None)
+            finally:
+                ready_ev.set()
 
         up_task = asyncio.create_task(consume_up())
         try:
-            while conn is None:
-                if up_task.done():
-                    return
-                await asyncio.sleep(0.005)
+            await ready_ev.wait()
+            if conn is None:
+                return
             while True:
                 item = await conn.down_queue.get()
                 if item is None:
@@ -358,8 +370,10 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
                 yield item
         finally:
             up_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await up_task
             if registered_node is not None:
-                self._hub.unregister(registered_node)
+                self._hub.unregister(registered_node, conn)
 
     async def Brain(
         self,
@@ -382,6 +396,8 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
                 yield item
         finally:
             cmd_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await cmd_task
             self._hub.detach_brain(brain_queue)
 
 

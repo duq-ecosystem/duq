@@ -693,3 +693,63 @@ func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
 		t.Fatalf("Run err = %v", err)
 	}
 }
+
+// Pipeline: Disconnected Brain stream clears uncommitted pending turns
+func TestPipelineDisconnectedBrainStreamClearsUncommittedPendingTurns(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+
+	var (
+		mu          sync.Mutex
+		secondTurnM []dialog.Message
+	)
+	eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		last := req.Messages[len(req.Messages)-1].Text()
+		if strings.HasSuffix(last, "после реконнекта") {
+			mu.Lock()
+			secondTurnM = slices.Clone(req.Messages)
+			mu.Unlock()
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Принято.")}, nil
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		CheapEngine: eng,
+		CommitTalk: func(context.Context, string, string, string, string, bool, dialog.Usage, ...dialog.Part) error {
+			return nil
+		},
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	// Stream 1: turn t-stale produces a BrainCommand, then stream drops before playback_finished.
+	s1 := <-vc.connect
+	s1.events <- &voicev1.BrainEvent{TurnId: "t-stale", Node: "laptop", UserText: "призрачный ход"}
+	if cmd := <-s1.cmds; cmd.GetText() != "Принято." {
+		t.Fatalf("s1 cmd = %+v", cmd)
+	}
+	close(s1.events)
+
+	// Stream 2: Brain reconnects via cenkalti/backoff/v5; stale turn must not appear in request messages.
+	s2 := <-vc.connect
+	s2.events <- &voicev1.BrainEvent{TurnId: "t-fresh", Node: "laptop", UserText: "после реконнекта"}
+	if cmd := <-s2.cmds; cmd.GetText() != "Принято." {
+		t.Fatalf("s2 cmd = %+v", cmd)
+	}
+
+	mu.Lock()
+	gotMsgs := slices.Clone(secondTurnM)
+	mu.Unlock()
+	if len(gotMsgs) != 1 || strings.Contains(gotMsgs[0].Text(), "призрачный ход") {
+		t.Fatalf("expected stale pending turn cleared on stream disconnect, got messages: %+v", gotMsgs)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}
