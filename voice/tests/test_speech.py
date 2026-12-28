@@ -147,26 +147,24 @@ def test_silero_vad_drains_internal_queue() -> None:
     assert np.allclose(stub.waveforms[0], np.array([0.5, -0.5], dtype=np.float32))
 
 
-def test_smart_turn_detector_uses_072_threshold(monkeypatch) -> None:
-    import math
-
+def test_smart_turn_detector_uses_raw_probability_threshold(monkeypatch) -> None:
     class _StubOrtSession:
-        def __init__(self, logit: float) -> None:
-            self._logit = logit
+        def __init__(self, prob: float) -> None:
+            self._prob = prob
 
         def get_inputs(self) -> list[object]:
             return [type("_Inp", (), {"name": "input_features"})()]
 
         def run(self, _names: object, _feed: dict[str, object]) -> list[np.ndarray]:
-            return [np.array([[self._logit]], dtype=np.float32)]
+            return [np.array([[self._prob]], dtype=np.float32)]
 
     monkeypatch.setattr(
         "duq_voice.speech._whisper_log_mel", lambda s: np.zeros((1, 80, 10), dtype=np.float32)
     )
     det = object.__new__(SmartTurnDetector)
     det._input_name = "input_features"
-    det._threshold = 0.72
-    det._session = _StubOrtSession(math.log(0.60 / 0.40))
+    det._threshold = 0.65
+    det._session = _StubOrtSession(0.40)
     assert det.is_complete(b"\x01\x00" * 320) is False
-    det._session = _StubOrtSession(math.log(0.75 / 0.25))
+    det._session = _StubOrtSession(0.75)
     assert det.is_complete(b"\x01\x00" * 320) is True
