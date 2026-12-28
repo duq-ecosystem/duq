@@ -51,6 +51,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/speech"
 	speechgrpc "github.com/duq-ecosystem/duq/internal/speech/grpc"
 	speechtools "github.com/duq-ecosystem/duq/internal/speech/tools"
+	"github.com/duq-ecosystem/duq/internal/telemetry"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/triggers"
 	triggersrunner "github.com/duq-ecosystem/duq/internal/triggers/runner"
@@ -237,7 +238,7 @@ func (p program) engineConfig(e namedEngine, log *slog.Logger) (engineadapter.Co
 // core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
 // standard output.
 func (p program) core(ctx context.Context) error {
-	log := slog.New(slog.NewJSONHandler(p.out, nil))
+	log := slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(p.out, nil)))
 	cfg, err := p.coreSetup(log)
 	if err != nil {
 		return err
@@ -356,15 +357,20 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
+	collector, err := initCoreTelemetry(ctx, cfg.engineName, engines, &cfg, db.records)
+	if err != nil {
+		return closeServeResources(err, cfg.voiceConn, engines)
+	}
 	defer func() { err = closeServeResources(err, cfg.voiceConn, engines) }()
 	tlsCert, _, err := tunneltls.EnsureCert(ctx, db.secrets)
 	if err != nil {
-		return err
+		return errors.Join(err, collector.Shutdown(context.WithoutCancel(ctx)))
 	}
 	work, end := context.WithCancelCause(ctx)
 	s := &server{
-		log:  log,
-		nest: nestlink.New(db.secrets, log),
+		log:       log,
+		telemetry: collector,
+		nest:      nestlink.New(db.secrets, log),
 		nodes: link.New(db.secrets, log,
 			link.WithStore(db.nodes),
 			link.WithVoiceClient(cfg.voiceClient),
@@ -476,7 +482,31 @@ func (s *server) shutdown(work context.Context, err error) error {
 	if s.nodesMgr != nil {
 		s.nodesMgr.Close()
 	}
-	return errors.Join(ended(work), shut, clientShut)
+	var telShut error
+	if s.telemetry != nil {
+		telShut = s.telemetry.Shutdown(context.WithoutCancel(work))
+	}
+	return errors.Join(ended(work), shut, clientShut, telShut)
+}
+
+func initCoreTelemetry(ctx context.Context, engineName string, engines map[models.Level]engine.Engine, cfg *setup, records journal.Records) (*telemetry.Collector, error) {
+	col, err := telemetry.New(telemetry.Config{
+		Records:     records,
+		Inspect:     inspectTurnRecord,
+		ResultLimit: int(cfg.JournalResult),
+	})
+	if err != nil {
+		return nil, err
+	}
+	table, err := modelsTable()
+	if err != nil {
+		return nil, errors.Join(err, col.Shutdown(context.WithoutCancel(ctx)))
+	}
+	for lvl, eng := range engines {
+		engines[lvl] = col.WrapEngine(engineName, table.Levels[lvl][engineName], string(lvl), eng)
+	}
+	cfg.speech = col.WrapSpeech(cfg.speech)
+	return col, nil
 }
 
 // ended returns what ended ctx, its cause, and nil when the cause is the stop: the error context.Canceled, by what
@@ -488,7 +518,7 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner) ([]tools.Tool, error) {
+func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
@@ -504,6 +534,13 @@ func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.
 		return nil, err
 	}
 	extra := append([]tools.Tool{lookback, sendFile}, nodeTools...)
+	if col != nil {
+		telTool, err := col.Tool()
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, telTool)
+	}
 	if trigRunner != nil {
 		trigTools, err := trigRunner.Tools()
 		if err != nil {
@@ -593,11 +630,14 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, err := buildExtraTools(cfg, db.records, nodesMgr, s.triggers)
+	extra, err := buildExtraTools(cfg, db.records, nodesMgr, s.triggers, s.telemetry)
 	if err != nil {
 		return err
 	}
-	allTools := extraTools{Source: provider, extra: extra}
+	var allTools tools.Source = extraTools{Source: provider, extra: extra}
+	if s.telemetry != nil {
+		allTools = s.telemetry.WrapSource(allTools)
+	}
 	engines := enginecommand.NewEngines(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nest.SwitchEngine(ctx, requestID, engine)
 	})
@@ -687,7 +727,14 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		watch:        actSig,
 	}
 	msgr := clientMessenger{nodeCh: nodeCh, nodesStore: db.nodes, maxBytes: int(cfg.MediaMaxBytes)}
-	clientPath, clientHandler := client.Handler(s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch, client.WithMessenger(msgr))
+	clientPath, clientHandler := client.Handler(
+		s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch,
+		client.WithMessenger(msgr),
+		client.WithTelemetry(clientTelemetry{collector: s.telemetry}),
+	)
+	if s.telemetry != nil {
+		clientHandler = s.telemetry.WrapHTTP(clientHandler)
+	}
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
 	clientMux.Handle("/node-install/", nodeTargetInstallHandler(nodesMgr, open.readNodeBinaryOnly, open.voiceAssets))
@@ -810,7 +857,8 @@ func nodeLabeler(baseCtx context.Context, mgr *nodesmanager.Manager) func(string
 
 // server is the core that runs.
 type server struct {
-	log *slog.Logger
+	log       *slog.Logger
+	telemetry *telemetry.Collector
 	// nodes serves the streams of the nodes and asks the nodes through them, on the server link; http is the server of
 	// the health check and of the lookup of a node. Both are built without serving, and run has them serve.
 	nest          *nestlink.Link
@@ -894,11 +942,21 @@ func (s *server) onSignal(ctx context.Context, connector, uri, content string) {
 	s.signal(ctx, connector, uri, content)
 }
 
-func (s *server) fireTrigger(ctx context.Context, origin, id, name, prompt, payload string) error {
+func (s *server) fireTrigger(ctx context.Context, origin, id, name, prompt, payload string) (err error) {
+	if s.telemetry != nil {
+		var done func(error)
+		ctx, done = s.telemetry.RecordTriggerFire(ctx, "trigger", id, name)
+		defer func() { done(err) }()
+	}
 	return s.agent.Trigger(ctx, origin, id, name, prompt, payload)
 }
 
-func (s *server) fallbackSignal(ctx context.Context, connector, uri, content string) error {
+func (s *server) fallbackSignal(ctx context.Context, connector, uri, content string) (err error) {
+	if s.telemetry != nil {
+		var done func(error)
+		ctx, done = s.telemetry.RecordTriggerFire(ctx, "signal", connector, uri)
+		defer func() { done(err) }()
+	}
 	return s.agent.Signal(ctx, connector, uri, content)
 }
 

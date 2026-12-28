@@ -1113,6 +1113,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/speech$
             - github.com/duq-ecosystem/duq/internal/speech/grpc$
             - github.com/duq-ecosystem/duq/internal/speech/tools$
+            - github.com/duq-ecosystem/duq/internal/telemetry$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/triggers$
             - github.com/duq-ecosystem/duq/internal/triggers/postgres$
@@ -1316,6 +1317,7 @@ linters:
             - "!**/internal/speech/grpc/*.go"
             - "!**/internal/speech/speechtest/*.go"
             - "!**/internal/speech/tools/*.go"
+            - "!**/internal/telemetry/*.go"
             - "!**/internal/tools/*.go"
             - "!**/internal/toolschema/*.go"
             - "!**/internal/triggers/*.go"
@@ -1560,6 +1562,30 @@ linters:
         only-voice-brain:
           files: ["!**/internal/voice/brain/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/voice/brain$, desc: *only}]
+        telemetry:
+          list-mode: strict
+          files:
+            - "**/internal/telemetry/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
+            - github.com/duq-ecosystem/duq/internal/journal$
+            - github.com/duq-ecosystem/duq/internal/speech$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/felixge/httpsnoop$
+            - github.com/google/jsonschema-go/jsonschema$
+            - go.opentelemetry.io/otel
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/telemetry$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
+            - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/speech/speechtest$
+            - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        only-telemetry:
+          files: ["!**/internal/telemetry/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/telemetry$, desc: *only}]
         only-persona:
           files: ["!**/internal/persona/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/persona$, desc: *only}]
@@ -1579,7 +1605,7 @@ linters:
           files: ["!**/internal/triggers/runner/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/triggers/runner$, desc: *only}]
         only-toolschema:
-          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/test/**"]
+          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
         # Pipeline: Only the registry imports the Telegram adapter
         only-channel-telegram:

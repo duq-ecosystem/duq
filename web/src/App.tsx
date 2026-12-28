@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { makeClient } from './api';
-import type { ActivityItem, Connector, GetStatusResponse, Offer } from './gen/duq/client/v1/client_pb';
+import type { ActivityItem, Connector, GetStatusResponse, GetTelemetryResponse, Offer } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 import { AddNodeScreen, NodeDetailScreen, NodesScreen } from './NodesScreens';
+import { TelemetryScreen, formatCompactCount } from './TelemetryScreen';
 
 export type Route =
   | { kind: 'home' }
   | { kind: 'connectors' }
   | { kind: 'activity' }
+  | { kind: 'telemetry' }
   | { kind: 'engine' }
   | { kind: 'nodes' }
   | { kind: 'add-node' }
@@ -32,6 +34,8 @@ function routeHash(r: Route): string {
       return '#/connectors';
     case 'activity':
       return '#/activity';
+    case 'telemetry':
+      return '#/telemetry';
     case 'engine':
       return '#/engine';
     case 'nodes':
@@ -59,6 +63,8 @@ function routeLabel(r: Route): string {
       return 'Connectors';
     case 'activity':
       return 'Activity';
+    case 'telemetry':
+      return 'Telemetry';
     case 'engine':
       return 'Engine';
     case 'nodes':
@@ -90,7 +96,7 @@ function defaultStackFor(r: Route): Route[] {
   if (r.kind === 'add-node' || r.kind === 'node') {
     return [{ kind: 'home' }, { kind: 'nodes' }, r];
   }
-  if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'voice') {
+  if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'voice' || r.kind === 'telemetry') {
     return [{ kind: 'home' }, r];
   }
   return [{ kind: 'connectors' }, r];
@@ -99,6 +105,7 @@ function defaultStackFor(r: Route): Route[] {
 function parseRoute(hash: string): Route {
   if (hash === '#/connectors') return { kind: 'connectors' };
   if (hash === '#/activity') return { kind: 'activity' };
+  if (hash === '#/telemetry') return { kind: 'telemetry' };
   if (hash === '#/engine') return { kind: 'engine' };
   if (hash === '#/nodes') return { kind: 'nodes' };
   if (hash === '#/nodes/add') return { kind: 'add-node' };
@@ -414,6 +421,7 @@ export function App({ transport }: { transport: Transport }) {
           {route.kind === 'node' && <NodeDetailScreen client={client} name={route.name} onRemoved={() => pop()} />}
           {route.kind === 'channels' && <ChannelsScreen client={client} />}
           {route.kind === 'voice' && <VoiceScreen client={client} />}
+          {route.kind === 'telemetry' && <TelemetryScreen client={client} />}
         </div>
       )}
       {isTopTab && (
@@ -527,6 +535,7 @@ function HomeScreen({
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [recent, setRecent] = useState<ActivityItem[]>([]);
+  const [telemetry, setTelemetry] = useState<GetTelemetryResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -535,12 +544,14 @@ function HomeScreen({
       client.listConnectors({}),
       client.getStatus({}),
       client.listActivity({ limit: 3 }),
+      client.getTelemetry({ window: '24h' }),
     ])
-      .then(([connRes, statRes, actRes]) => {
+      .then(([connRes, statRes, actRes, telRes]) => {
         if (!active) return;
         if (connRes.status === 'fulfilled') setConnectors(connRes.value.connectors);
         if (statRes.status === 'fulfilled') setStatus(statRes.value);
         if (actRes.status === 'fulfilled') setRecent(actRes.value.items);
+        if (telRes.status === 'fulfilled') setTelemetry(telRes.value);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -660,6 +671,28 @@ function HomeScreen({
             </span>
           </span>
           <span class="bento-sub">{status ? (!status.voiceEnabled ? 'off' : status.voiceHealthy ? 'ready' : 'error') : '…'}</span>
+        </button>
+      </div>
+
+      <div class="section" style={{ marginTop: '12px' }}>
+        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'telemetry' })}>
+          <div class="row-main">
+            <div class="title">Telemetry</div>
+            <div class="subtitle mono">
+              {telemetry
+                ? `${telemetry.turns?.total ?? 0n} turns · ${formatCompactCount((telemetry.tokens?.inputTokens ?? 0n) + (telemetry.tokens?.outputTokens ?? 0n))} tok (24h)`
+                : 'View metrics & traces'}
+            </div>
+          </div>
+          <div class="row-end">
+            {telemetry && (
+              <span class={(telemetry.turns?.failed ?? 0n) > 0n ? 'status-pill status-err' : 'status-pill'}>
+                <span class="status-dot" aria-hidden="true" />
+                {(telemetry.turns?.failed ?? 0n) > 0n ? `${telemetry.turns?.failed} failed` : 'ok'}
+              </span>
+            )}
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
         </button>
       </div>
 

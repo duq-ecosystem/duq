@@ -82,6 +82,9 @@ const (
 	// ClientServiceRemoveNodeProcedure is the fully-qualified name of the ClientService's RemoveNode
 	// RPC.
 	ClientServiceRemoveNodeProcedure = "/duq.client.v1.ClientService/RemoveNode"
+	// ClientServiceGetTelemetryProcedure is the fully-qualified name of the ClientService's
+	// GetTelemetry RPC.
+	ClientServiceGetTelemetryProcedure = "/duq.client.v1.ClientService/GetTelemetry"
 )
 
 // ClientServiceClient is a client for the duq.client.v1.ClientService service.
@@ -104,6 +107,7 @@ type ClientServiceClient interface {
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
 	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
+	GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error)
 }
 
 // NewClientServiceClient constructs a client for the duq.client.v1.ClientService service. By
@@ -225,6 +229,12 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("RemoveNode")),
 			connect.WithClientOptions(opts...),
 		),
+		getTelemetry: connect.NewClient[v1.GetTelemetryRequest, v1.GetTelemetryResponse](
+			httpClient,
+			baseURL+ClientServiceGetTelemetryProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("GetTelemetry")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -248,6 +258,7 @@ type clientServiceClient struct {
 	renameNode       *connect.Client[v1.RenameNodeRequest, v1.RenameNodeResponse]
 	upgradeNode      *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
 	removeNode       *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
+	getTelemetry     *connect.Client[v1.GetTelemetryRequest, v1.GetTelemetryResponse]
 }
 
 // ListConnectors calls duq.client.v1.ClientService.ListConnectors.
@@ -340,6 +351,11 @@ func (c *clientServiceClient) RemoveNode(ctx context.Context, req *connect.Reque
 	return c.removeNode.CallUnary(ctx, req)
 }
 
+// GetTelemetry calls duq.client.v1.ClientService.GetTelemetry.
+func (c *clientServiceClient) GetTelemetry(ctx context.Context, req *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error) {
+	return c.getTelemetry.CallUnary(ctx, req)
+}
+
 // ClientServiceHandler is an implementation of the duq.client.v1.ClientService service.
 type ClientServiceHandler interface {
 	ListConnectors(context.Context, *connect.Request[v1.ListConnectorsRequest]) (*connect.Response[v1.ListConnectorsResponse], error)
@@ -360,6 +376,7 @@ type ClientServiceHandler interface {
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
 	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
+	GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error)
 }
 
 // NewClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -477,6 +494,12 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("RemoveNode")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceGetTelemetryHandler := connect.NewUnaryHandler(
+		ClientServiceGetTelemetryProcedure,
+		svc.GetTelemetry,
+		connect.WithSchema(clientServiceMethods.ByName("GetTelemetry")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.client.v1.ClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ClientServiceListConnectorsProcedure:
@@ -515,6 +538,8 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceUpgradeNodeHandler.ServeHTTP(w, r)
 		case ClientServiceRemoveNodeProcedure:
 			clientServiceRemoveNodeHandler.ServeHTTP(w, r)
+		case ClientServiceGetTelemetryProcedure:
+			clientServiceGetTelemetryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -594,4 +619,8 @@ func (UnimplementedClientServiceHandler) UpgradeNode(context.Context, *connect.R
 
 func (UnimplementedClientServiceHandler) RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.RemoveNode is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetTelemetry is not implemented"))
 }

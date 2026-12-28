@@ -188,7 +188,7 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 		return nil, err
 	}
 	if reply.Joined > 0 {
-		tr.log.Info("messages joined the turn", "request_id", t.origin, "count", reply.Joined)
+		tr.log.InfoContext(call, "messages joined the turn", "request_id", t.origin, "count", reply.Joined)
 	}
 	var level string
 	if t.input.Modality != "" {

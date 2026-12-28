@@ -926,4 +926,90 @@ describe('Mini App', () => {
     expect(formatNodeVersion('android-1234567890abcdef')).toBe('android-12345678');
     expect(formatNodeVersion('android-0.1.0')).toBe('android-0.1.0');
   });
+
+  // Pipeline: Mini App renders TelemetryScreen metrics, failures, spans, and switches windows
+  it('renders TelemetryScreen metrics, failures, spans, and switches windows', async () => {
+    setupTelegram();
+    const windowsRequested: string[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        getStatus: () => ({ version: '0.3.8.0', engine: 'native', engines: ['native'], models: [], channels: ['telegram'], nodes: [] }),
+        listActivity: () => ({ items: [] }),
+        getTelemetry: (req) => {
+          windowsRequested.push(req.window);
+          return {
+            window: req.window || '24h',
+            generatedAt: '2026-12-28T03:00:00Z',
+            uptimeSeconds: 3660n,
+            turns: {
+              total: req.window === '1h' ? 2n : 8n,
+              answered: 7n,
+              silent: 0n,
+              failed: 1n,
+              compactions: 1n,
+              avgDurationMs: 240n,
+              p95DurationMs: 900n,
+              maxDurationMs: 900n,
+            },
+            tokens: { inputTokens: 2000n, outputTokens: 500n, cacheReadTokens: 1000n },
+            engines: [
+              {
+                engine: 'native',
+                level: 'default',
+                calls: 8n,
+                errors: 1n,
+                inputTokens: 2000n,
+                outputTokens: 500n,
+                cacheReadTokens: 1000n,
+                avgDurationMs: 210n,
+              },
+            ],
+            tools: [{ name: 'telemetry', calls: 3n, errors: 0n, avgDurationMs: 14n, maxDurationMs: 22n }],
+            failures: [
+              { turn: 42n, at: '2026-12-28T02:55:00Z', kind: 'message', category: 'engine', message: 'provider timeout' },
+            ],
+            spans: [
+              {
+                traceId: 'aaaa1111bbbb2222cccc3333dddd4444',
+                spanId: '1111222233334444',
+                name: 'duq.engine.step',
+                startedAt: '2026-12-28T02:55:00Z',
+                durationMs: 900n,
+                status: 'error',
+                error: 'provider timeout',
+                attributes: { 'gen_ai.system': 'native' },
+              },
+              {
+                traceId: 'eeee1111ffff2222aaaa3333bbbb4444',
+                spanId: '5555666677778888',
+                name: 'duq.tool.call',
+                startedAt: '2026-12-28T02:56:00Z',
+                durationMs: 14n,
+                status: 'ok',
+                attributes: { 'gen_ai.tool.name': 'telemetry' },
+              },
+            ],
+          };
+        },
+      });
+    });
+
+    const { getByText, queryByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('8 turns · 2.5k tok (24h)')).toBeTruthy());
+    fireEvent.click(getByText('Telemetry'));
+
+    await waitFor(() => expect(getByText('provider timeout')).toBeTruthy());
+    expect(getByText('50% cached')).toBeTruthy();
+    expect(getByText('1h 1m')).toBeTruthy();
+    expect(getByText('duq.engine.step')).toBeTruthy();
+    expect(getByText('duq.tool.call')).toBeTruthy();
+
+    fireEvent.click(getByText('1h'));
+    await waitFor(() => expect(windowsRequested).toContain('1h'));
+
+    fireEvent.click(getByText('Errors'));
+    await waitFor(() => expect(queryByText('duq.tool.call')).toBeNull());
+    expect(getByText('duq.engine.step')).toBeTruthy();
+  });
 });
