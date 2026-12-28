@@ -34,6 +34,7 @@ type Config struct {
 	Revision     string
 	Log          *slog.Logger
 	SwitchEngine func(ctx context.Context, engine string) error
+	ExecCommand  func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error)
 	TellReady    func(ctx context.Context) error
 }
 
@@ -79,6 +80,33 @@ func (s *service) SwitchEngine(_ context.Context, r *nestv1.SwitchEngineRequest)
 	}
 	s.cfg.Log.Info("engine switched", "request_id", r.GetRequestId(), "engine", r.GetEngine())
 	return &nestv1.SwitchEngineResponse{}, nil
+}
+
+func (s *service) ExecCommand(ctx context.Context, r *nestv1.ExecCommandRequest) (*nestv1.ExecCommandResponse, error) {
+	if s.cfg.ExecCommand == nil {
+		return nil, status.Error(codes.Unimplemented, "exec command is not configured")
+	}
+	s.cfg.Log.Info("exec command request", "request_id", r.GetRequestId(), "workdir", r.GetWorkdir(), "timeout_seconds", r.GetTimeoutSeconds())
+	res, err := s.cfg.ExecCommand(ctx, nest.ExecRequest{
+		RequestID:      r.GetRequestId(),
+		Command:        r.GetCommand(),
+		Workdir:        r.GetWorkdir(),
+		TimeoutSeconds: r.GetTimeoutSeconds(),
+	})
+	if err != nil {
+		s.cfg.Log.Error("exec command failed", "request_id", r.GetRequestId(), "error", err)
+		if st := status.FromContextError(err); st.Code() != codes.Unknown {
+			return nil, st.Err()
+		}
+		return nil, err
+	}
+	s.cfg.Log.Info("exec command finished", "request_id", r.GetRequestId(), "exit_code", res.ExitCode, "truncated", res.Truncated)
+	return &nestv1.ExecCommandResponse{
+		ExitCode:  res.ExitCode,
+		Stdout:    res.Stdout,
+		Stderr:    res.Stderr,
+		Truncated: res.Truncated,
+	}, nil
 }
 
 // Run serves NestService over a reverse tunnel to the core on conn until ctx ends or the core refuses the key.

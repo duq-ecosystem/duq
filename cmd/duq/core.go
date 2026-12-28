@@ -43,6 +43,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/models"
 	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
+	nesttools "github.com/duq-ecosystem/duq/internal/nest/tools"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
@@ -518,7 +519,7 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
+func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
@@ -533,7 +534,15 @@ func buildExtraTools(cfg setup, records journal.Records, nodesMgr *nodesmanager.
 	if err != nil {
 		return nil, err
 	}
-	extra := append([]tools.Tool{lookback, sendFile}, nodeTools...)
+	extra := []tools.Tool{lookback, sendFile}
+	if nestLink != nil {
+		bashTool, err := nesttools.Bash(nestLink)
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, bashTool)
+	}
+	extra = append(extra, nodeTools...)
 	if col != nil {
 		telTool, err := col.Tool()
 		if err != nil {
@@ -630,7 +639,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, err := buildExtraTools(cfg, db.records, nodesMgr, s.triggers, s.telemetry)
+	extra, err := buildExtraTools(cfg, db.records, s.nest, nodesMgr, s.triggers, s.telemetry)
 	if err != nil {
 		return err
 	}

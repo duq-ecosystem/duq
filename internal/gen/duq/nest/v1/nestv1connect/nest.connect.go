@@ -40,6 +40,8 @@ const (
 	// NestServiceSwitchEngineProcedure is the fully-qualified name of the NestService's SwitchEngine
 	// RPC.
 	NestServiceSwitchEngineProcedure = "/duq.nest.v1.NestService/SwitchEngine"
+	// NestServiceExecCommandProcedure is the fully-qualified name of the NestService's ExecCommand RPC.
+	NestServiceExecCommandProcedure = "/duq.nest.v1.NestService/ExecCommand"
 )
 
 // NestServiceClient is a client for the duq.nest.v1.NestService service.
@@ -50,6 +52,8 @@ type NestServiceClient interface {
 	Info(context.Context, *connect.Request[v1.InfoRequest]) (*connect.Response[v1.InfoResponse], error)
 	// SwitchEngine asks the nest daemon to switch the engine of the server installation.
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
+	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
+	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
 }
 
 // NewNestServiceClient constructs a client for the duq.nest.v1.NestService service. By default, it
@@ -81,6 +85,12 @@ func NewNestServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nestServiceMethods.ByName("SwitchEngine")),
 			connect.WithClientOptions(opts...),
 		),
+		execCommand: connect.NewClient[v1.ExecCommandRequest, v1.ExecCommandResponse](
+			httpClient,
+			baseURL+NestServiceExecCommandProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("ExecCommand")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -89,6 +99,7 @@ type nestServiceClient struct {
 	accepted     *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
 	info         *connect.Client[v1.InfoRequest, v1.InfoResponse]
 	switchEngine *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	execCommand  *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
 }
 
 // Accepted calls duq.nest.v1.NestService.Accepted.
@@ -106,6 +117,11 @@ func (c *nestServiceClient) SwitchEngine(ctx context.Context, req *connect.Reque
 	return c.switchEngine.CallUnary(ctx, req)
 }
 
+// ExecCommand calls duq.nest.v1.NestService.ExecCommand.
+func (c *nestServiceClient) ExecCommand(ctx context.Context, req *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error) {
+	return c.execCommand.CallUnary(ctx, req)
+}
+
 // NestServiceHandler is an implementation of the duq.nest.v1.NestService service.
 type NestServiceHandler interface {
 	// Accepted tells the nest daemon that the core accepted its tunnel.
@@ -114,6 +130,8 @@ type NestServiceHandler interface {
 	Info(context.Context, *connect.Request[v1.InfoRequest]) (*connect.Response[v1.InfoResponse], error)
 	// SwitchEngine asks the nest daemon to switch the engine of the server installation.
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
+	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
+	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
 }
 
 // NewNestServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -141,6 +159,12 @@ func NewNestServiceHandler(svc NestServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nestServiceMethods.ByName("SwitchEngine")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nestServiceExecCommandHandler := connect.NewUnaryHandler(
+		NestServiceExecCommandProcedure,
+		svc.ExecCommand,
+		connect.WithSchema(nestServiceMethods.ByName("ExecCommand")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.nest.v1.NestService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NestServiceAcceptedProcedure:
@@ -149,6 +173,8 @@ func NewNestServiceHandler(svc NestServiceHandler, opts ...connect.HandlerOption
 			nestServiceInfoHandler.ServeHTTP(w, r)
 		case NestServiceSwitchEngineProcedure:
 			nestServiceSwitchEngineHandler.ServeHTTP(w, r)
+		case NestServiceExecCommandProcedure:
+			nestServiceExecCommandHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -168,4 +194,8 @@ func (UnimplementedNestServiceHandler) Info(context.Context, *connect.Request[v1
 
 func (UnimplementedNestServiceHandler) SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.SwitchEngine is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ExecCommand is not implemented"))
 }

@@ -190,3 +190,105 @@ func TestDaemonRefusedKeyEndsWithErrRefused(t *testing.T) {
 		t.Fatalf("daemon.Run with wrong key = %v, want ErrRefused", err)
 	}
 }
+
+// Pipeline: Nest daemon executes command over reverse tunnel
+func TestPipelineNestDaemonExecutesCommandOverReverseTunnel(t *testing.T) {
+	t.Parallel()
+	key, err := nest.ParseKey(strings.Repeat("ef", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := secretstest.New()
+	if err := keys.Put(t.Context(), secrets.Nest(), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	conn, _ := dialLink(t, l)
+	ready := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- daemon.Run(ctx, conn, daemon.Config{
+			Revision: "rev-exec",
+			Log:      slog.New(slog.DiscardHandler),
+			TellReady: func(context.Context) error {
+				close(ready)
+				return nil
+			},
+			SwitchEngine: func(context.Context, string) error { return nil },
+			ExecCommand: func(_ context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+				switch req.Command {
+				case "fail":
+					return nest.ExecResult{}, errors.New("exec boom")
+				case "timeout":
+					return nest.ExecResult{}, context.DeadlineExceeded
+				}
+				return nest.ExecResult{
+					ExitCode:  2,
+					Stdout:    req.RequestID + ":" + req.Command + "@" + req.Workdir,
+					Stderr:    "warn",
+					Truncated: req.TimeoutSeconds == 42,
+				}, nil
+			},
+		}, key)
+	}()
+	<-ready
+
+	got, err := l.ExecCommand(t.Context(), nest.ExecRequest{
+		RequestID: "e1", Command: "uptime", Workdir: "/opt/duq", TimeoutSeconds: 42,
+	})
+	if err != nil {
+		t.Fatalf("ExecCommand() = %v, want nil", err)
+	}
+	want := nest.ExecResult{ExitCode: 2, Stdout: "e1:uptime@/opt/duq", Stderr: "warn", Truncated: true}
+	if got != want {
+		t.Fatalf("ExecCommand() = %+v, want %+v", got, want)
+	}
+	if _, err := l.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "e2", Command: "fail"}); err == nil || !strings.Contains(err.Error(), "exec boom") {
+		t.Fatalf("ExecCommand(fail) = %v, want exec boom", err)
+	}
+	if _, err := l.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "e3", Command: "timeout"}); err == nil || !strings.Contains(err.Error(), "deadline") {
+		t.Fatalf("ExecCommand(timeout) = %v, want deadline error", err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon.Run exited with %v", err)
+	}
+}
+
+func TestDaemonExecUnconfiguredReturnsRemoteError(t *testing.T) {
+	t.Parallel()
+	key, err := nest.ParseKey(strings.Repeat("12", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := secretstest.New()
+	if err := keys.Put(t.Context(), secrets.Nest(), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	conn, _ := dialLink(t, l)
+	ready := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- daemon.Run(ctx, conn, daemon.Config{
+			Revision:     "rev-unconf",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { close(ready); return nil },
+			SwitchEngine: func(context.Context, string) error { return nil },
+		}, key)
+	}()
+	<-ready
+
+	if _, err := l.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "u1", Command: "ls"}); err == nil || !strings.Contains(err.Error(), "not configured") {
+		t.Fatalf("ExecCommand(unconfigured) = %v, want not configured", err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon.Run exited with %v", err)
+	}
+}

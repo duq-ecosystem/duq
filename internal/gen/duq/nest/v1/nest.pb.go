@@ -269,6 +269,142 @@ func (*SwitchEngineResponse) Descriptor() ([]byte, []int) {
 	return file_duq_nest_v1_nest_proto_rawDescGZIP(), []int{5}
 }
 
+type ExecCommandRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RequestId      string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Command        string                 `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	Workdir        string                 `protobuf:"bytes,3,opt,name=workdir,proto3" json:"workdir,omitempty"`
+	TimeoutSeconds int32                  `protobuf:"varint,4,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ExecCommandRequest) Reset() {
+	*x = ExecCommandRequest{}
+	mi := &file_duq_nest_v1_nest_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecCommandRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecCommandRequest) ProtoMessage() {}
+
+func (x *ExecCommandRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_nest_v1_nest_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecCommandRequest.ProtoReflect.Descriptor instead.
+func (*ExecCommandRequest) Descriptor() ([]byte, []int) {
+	return file_duq_nest_v1_nest_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ExecCommandRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ExecCommandRequest) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *ExecCommandRequest) GetWorkdir() string {
+	if x != nil {
+		return x.Workdir
+	}
+	return ""
+}
+
+func (x *ExecCommandRequest) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+type ExecCommandResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExitCode      int32                  `protobuf:"varint,1,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Stdout        string                 `protobuf:"bytes,2,opt,name=stdout,proto3" json:"stdout,omitempty"`
+	Stderr        string                 `protobuf:"bytes,3,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	Truncated     bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecCommandResponse) Reset() {
+	*x = ExecCommandResponse{}
+	mi := &file_duq_nest_v1_nest_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecCommandResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecCommandResponse) ProtoMessage() {}
+
+func (x *ExecCommandResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_nest_v1_nest_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecCommandResponse.ProtoReflect.Descriptor instead.
+func (*ExecCommandResponse) Descriptor() ([]byte, []int) {
+	return file_duq_nest_v1_nest_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ExecCommandResponse) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *ExecCommandResponse) GetStdout() string {
+	if x != nil {
+		return x.Stdout
+	}
+	return ""
+}
+
+func (x *ExecCommandResponse) GetStderr() string {
+	if x != nil {
+		return x.Stderr
+	}
+	return ""
+}
+
+func (x *ExecCommandResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
 var File_duq_nest_v1_nest_proto protoreflect.FileDescriptor
 
 const file_duq_nest_v1_nest_proto_rawDesc = "" +
@@ -285,11 +421,23 @@ const file_duq_nest_v1_nest_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
 	"\x06engine\x18\x02 \x01(\tR\x06engine\"\x16\n" +
-	"\x14SwitchEngineResponse2\xe8\x01\n" +
+	"\x14SwitchEngineResponse\"\x90\x01\n" +
+	"\x12ExecCommandRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x18\n" +
+	"\acommand\x18\x02 \x01(\tR\acommand\x12\x18\n" +
+	"\aworkdir\x18\x03 \x01(\tR\aworkdir\x12'\n" +
+	"\x0ftimeout_seconds\x18\x04 \x01(\x05R\x0etimeoutSeconds\"\x80\x01\n" +
+	"\x13ExecCommandResponse\x12\x1b\n" +
+	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
+	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
+	"\x06stderr\x18\x03 \x01(\tR\x06stderr\x12\x1c\n" +
+	"\ttruncated\x18\x04 \x01(\bR\ttruncated2\xba\x02\n" +
 	"\vNestService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.nest.v1.AcceptedRequest\x1a\x1d.duq.nest.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.nest.v1.InfoRequest\x1a\x19.duq.nest.v1.InfoResponse\x12S\n" +
-	"\fSwitchEngine\x12 .duq.nest.v1.SwitchEngineRequest\x1a!.duq.nest.v1.SwitchEngineResponseB>Z<github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1b\x06proto3"
+	"\fSwitchEngine\x12 .duq.nest.v1.SwitchEngineRequest\x1a!.duq.nest.v1.SwitchEngineResponse\x12P\n" +
+	"\vExecCommand\x12\x1f.duq.nest.v1.ExecCommandRequest\x1a .duq.nest.v1.ExecCommandResponseB>Z<github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1b\x06proto3"
 
 var (
 	file_duq_nest_v1_nest_proto_rawDescOnce sync.Once
@@ -303,7 +451,7 @@ func file_duq_nest_v1_nest_proto_rawDescGZIP() []byte {
 	return file_duq_nest_v1_nest_proto_rawDescData
 }
 
-var file_duq_nest_v1_nest_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_duq_nest_v1_nest_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_duq_nest_v1_nest_proto_goTypes = []any{
 	(*AcceptedRequest)(nil),      // 0: duq.nest.v1.AcceptedRequest
 	(*AcceptedResponse)(nil),     // 1: duq.nest.v1.AcceptedResponse
@@ -311,16 +459,20 @@ var file_duq_nest_v1_nest_proto_goTypes = []any{
 	(*InfoResponse)(nil),         // 3: duq.nest.v1.InfoResponse
 	(*SwitchEngineRequest)(nil),  // 4: duq.nest.v1.SwitchEngineRequest
 	(*SwitchEngineResponse)(nil), // 5: duq.nest.v1.SwitchEngineResponse
+	(*ExecCommandRequest)(nil),   // 6: duq.nest.v1.ExecCommandRequest
+	(*ExecCommandResponse)(nil),  // 7: duq.nest.v1.ExecCommandResponse
 }
 var file_duq_nest_v1_nest_proto_depIdxs = []int32{
 	0, // 0: duq.nest.v1.NestService.Accepted:input_type -> duq.nest.v1.AcceptedRequest
 	2, // 1: duq.nest.v1.NestService.Info:input_type -> duq.nest.v1.InfoRequest
 	4, // 2: duq.nest.v1.NestService.SwitchEngine:input_type -> duq.nest.v1.SwitchEngineRequest
-	1, // 3: duq.nest.v1.NestService.Accepted:output_type -> duq.nest.v1.AcceptedResponse
-	3, // 4: duq.nest.v1.NestService.Info:output_type -> duq.nest.v1.InfoResponse
-	5, // 5: duq.nest.v1.NestService.SwitchEngine:output_type -> duq.nest.v1.SwitchEngineResponse
-	3, // [3:6] is the sub-list for method output_type
-	0, // [0:3] is the sub-list for method input_type
+	6, // 3: duq.nest.v1.NestService.ExecCommand:input_type -> duq.nest.v1.ExecCommandRequest
+	1, // 4: duq.nest.v1.NestService.Accepted:output_type -> duq.nest.v1.AcceptedResponse
+	3, // 5: duq.nest.v1.NestService.Info:output_type -> duq.nest.v1.InfoResponse
+	5, // 6: duq.nest.v1.NestService.SwitchEngine:output_type -> duq.nest.v1.SwitchEngineResponse
+	7, // 7: duq.nest.v1.NestService.ExecCommand:output_type -> duq.nest.v1.ExecCommandResponse
+	4, // [4:8] is the sub-list for method output_type
+	0, // [0:4] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -337,7 +489,7 @@ func file_duq_nest_v1_nest_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_nest_v1_nest_proto_rawDesc), len(file_duq_nest_v1_nest_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

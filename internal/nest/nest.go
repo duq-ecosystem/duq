@@ -51,10 +51,28 @@ func (k Key) Hash() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// ExecRequest describes a bounded shell command asked of the server's host daemon.
+type ExecRequest struct {
+	RequestID      string
+	Command        string
+	Workdir        string
+	TimeoutSeconds int32
+}
+
+// ExecResult reports the exit code and bounded stdout/stderr from a host shell command.
+type ExecResult struct {
+	ExitCode  int32
+	Stdout    string
+	Stderr    string
+	Truncated bool
+}
+
 // Nest is what the core asks of the server's host daemon.
 type Nest interface {
 	// Version asks the connected nest for its build revision under requestID.
 	Version(ctx context.Context, requestID string) (string, error)
 	// SwitchEngine asks the connected nest to switch the server's engine under requestID.
 	SwitchEngine(ctx context.Context, requestID, engine string) error
+	// ExecCommand asks the connected nest to run a bounded shell command on the server host.
+	ExecCommand(ctx context.Context, req ExecRequest) (ExecResult, error)
 }

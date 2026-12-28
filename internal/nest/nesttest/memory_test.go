@@ -28,6 +28,12 @@ func TestMemoryAndContract(t *testing.T) { //nolint:paralleltest // Contract sub
 	if sw := m.Switched(); len(sw) != 1 || sw[0] != [2]string{"r1", "claude"} {
 		t.Fatalf("Switched() = %v, want [[r1 claude]]", sw)
 	}
+	if _, err := m.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "r1e", Command: "df -h"}); err != nil {
+		t.Fatalf("ExecCommand = %v, want nil", err)
+	}
+	if ex := m.Executed(); len(ex) != 1 || ex[0].Command != "df -h" {
+		t.Fatalf("Executed() = %+v, want [df -h]", ex)
+	}
 	m.Disconnect()
 	if err := m.SwitchEngine(t.Context(), "r2", "native"); !errors.Is(err, nest.ErrNotConnected) {
 		t.Fatalf("SwitchEngine disconnected = %v, want ErrNotConnected", err)

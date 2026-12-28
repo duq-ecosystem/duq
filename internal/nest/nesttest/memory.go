@@ -10,8 +10,9 @@ import (
 
 // Peer is the nest in memory behind Connect.
 type Peer struct {
-	Version string
-	Cause   string
+	Version    string
+	Cause      string
+	ExecResult nest.ExecResult
 }
 
 // Memory is an in-memory implementation of nest.Nest for tests.
@@ -21,6 +22,7 @@ type Memory struct {
 	peer      Peer
 	asked     []string
 	switched  [][2]string
+	executed  []nest.ExecRequest
 }
 
 // New returns an empty, disconnected Memory nest.
@@ -76,6 +78,23 @@ func (m *Memory) SwitchEngine(ctx context.Context, requestID, engine string) err
 	return nil
 }
 
+// ExecCommand records an exec request on m and returns the connected peer's ExecResult or error.
+func (m *Memory) ExecCommand(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nest.ExecResult{}, err
+	}
+	if !m.connected {
+		return nest.ExecResult{}, nest.ErrNotConnected
+	}
+	m.executed = append(m.executed, req)
+	if m.peer.Cause != "" {
+		return nest.ExecResult{}, &nest.RemoteError{Cause: m.peer.Cause}
+	}
+	return m.peer.ExecResult, nil
+}
+
 // Asked returns the request IDs passed to Version.
 func (m *Memory) Asked() []string {
 	m.mu.Lock()
@@ -88,4 +107,11 @@ func (m *Memory) Switched() [][2]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([][2]string(nil), m.switched...)
+}
+
+// Executed returns the requests passed to ExecCommand.
+func (m *Memory) Executed() []nest.ExecRequest {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]nest.ExecRequest(nil), m.executed...)
 }
