@@ -18,6 +18,7 @@ type bashArgs struct {
 	Command        string `json:"command" jsonschema:"Bash command to execute on Duq's own server host (bash -c)"`
 	Workdir        string `json:"workdir,omitempty" jsonschema:"Optional working directory on the server host (defaults to the installation directory)"`
 	TimeoutSeconds int32  `json:"timeout_seconds,omitempty" jsonschema:"Command timeout in seconds (default 60, max 600)"`
+	Background     bool   `json:"background,omitempty" jsonschema:"Detach command in a new host session and return its PID immediately"`
 }
 
 func failResult(msg string) (tools.Result, error) {
@@ -35,7 +36,7 @@ func Bash(n nest.Nest) (tools.Tool, error) {
 	}
 	return tools.Tool{
 		Name:        "bash",
-		Description: "Execute a bash command on Duq's own server host (via duq nest) to inspect server state, containers, services, logs, files, or run host operations with bounded timeout and output.",
+		Description: "Execute a bash command on Duq's own server host (via duq nest) in a sanitized environment to inspect server state, containers, services, logs, files, or run synchronous or detached background host operations (surviving core restarts and preserving head+tail output within 64 KiB).",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			reason, err := toolschema.Check(schema, raw)
@@ -57,6 +58,7 @@ func Bash(n nest.Nest) (tools.Tool, error) {
 				Command:        args.Command,
 				Workdir:        args.Workdir,
 				TimeoutSeconds: args.TimeoutSeconds,
+				Background:     args.Background,
 			})
 			if err != nil {
 				return failResult(err.Error())

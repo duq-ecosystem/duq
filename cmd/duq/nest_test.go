@@ -122,8 +122,11 @@ func TestNestCommandDaemon(t *testing.T) {
 			return nil
 		}
 	}
-	open.nestExec = func(d string) func(context.Context, nest.ExecRequest) (nest.ExecResult, error) {
+	open.nestExec = func(d string, environ []string) func(context.Context, nest.ExecRequest) (nest.ExecResult, error) {
 		return func(_ context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+			if len(environ) == 0 {
+				t.Error("expected non-empty environ forwarded to nestExec")
+			}
 			return nest.ExecResult{ExitCode: 0, Stdout: d + ":" + req.Command}, nil
 		}
 	}

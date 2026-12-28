@@ -106,7 +106,7 @@ func (p program) runNest(ctx context.Context) error {
 	defer conn.Close() //nolint:errcheck // best-effort close on shutdown
 	var execCmd func(context.Context, nest.ExecRequest) (nest.ExecResult, error)
 	if p.open.nestExec != nil {
-		execCmd = p.open.nestExec(dir)
+		execCmd = p.open.nestExec(dir, p.environ)
 	}
 	return nestdaemon.Run(ctx, conn, nestdaemon.Config{
 		Revision:     p.revision,
