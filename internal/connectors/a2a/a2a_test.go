@@ -224,7 +224,7 @@ func TestPipelineAnHTTPSAddressServingAnA2AAgentCardConnectsAsTransportA2AAndInt
 		t.Errorf("Introduction() = (%q, %q), want Duq Swarm", name, title)
 	}
 	defs, failed, err := sess.Tools(t.Context())
-	if failed.Occurred() || err != nil || len(defs) != 3 {
+	if failed.Occurred() || err != nil || len(defs) != 4 {
 		t.Fatalf("Tools() = %+v, failed=%+v, err=%v", defs, failed, err)
 	}
 	if !strings.Contains(defs[0].Description, "Deep Research (Investigates repositories)") || !strings.Contains(defs[0].Description, "review") {
@@ -486,7 +486,9 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		streamExec := &funcExecutor{
 			execute: func(ctx context.Context, execCtx *a2asrv.ExecutorContext) iter.Seq2[a2a.Event, error] {
 				return func(yield func(a2a.Event, error) bool) {
-					if !yield(a2a.NewSubmittedTask(execCtx, execCtx.Message), nil) {
+					sub := a2a.NewSubmittedTask(execCtx, execCtx.Message)
+					sub.Metadata = execCtx.Metadata
+					if !yield(sub, nil) {
 						return
 					}
 					msg := a2a.NewMessageForTask(a2a.MessageRoleAgent, execCtx, a2a.NewTextPart("analyzing repo"))
@@ -523,7 +525,7 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		}
 		streamMux := http.NewServeMux()
 		streamMux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(streamCard))
-		streamMux.Handle("/rpc", a2asrv.NewJSONRPCHandler(a2asrv.NewHandler(streamExec)))
+		streamMux.Handle("/rpc", a2asrv.NewJSONRPCHandler(a2asrv.NewHandler(streamExec, a2asrv.WithCallInterceptors(&userContextInterceptor{user: "duq"}))))
 
 		unaryExec := &funcExecutor{
 			execute: func(_ context.Context, execCtx *a2asrv.ExecutorContext) iter.Seq2[a2a.Event, error] {
@@ -571,12 +573,12 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 			t.Errorf("sess Instructed = (%v, %q); want summary naming Stream Swarm", ok, instructed.Instructions())
 		}
 		defs, defsFailed, defsErr := sess.Tools(t.Context())
-		if defsFailed.Occurred() || defsErr != nil || len(defs) != 3 {
-			t.Fatalf("sess.Tools() = %+v, %+v, %v; want 3 definitions", defs, defsFailed, defsErr)
+		if defsFailed.Occurred() || defsErr != nil || len(defs) != 4 {
+			t.Fatalf("sess.Tools() = %+v, %+v, %v; want 4 definitions", defs, defsFailed, defsErr)
 		}
-		if defs[0].ReadOnly || !defs[1].ReadOnly || defs[2].ReadOnly {
-			t.Errorf("defs ReadOnly = (%s:%v, %s:%v, %s:%v); want only get_task ReadOnly=true",
-				defs[0].Name, defs[0].ReadOnly, defs[1].Name, defs[1].ReadOnly, defs[2].Name, defs[2].ReadOnly)
+		if defs[0].ReadOnly || !defs[1].ReadOnly || !defs[2].ReadOnly || defs[3].ReadOnly {
+			t.Errorf("defs ReadOnly = (%s:%v, %s:%v, %s:%v, %s:%v); want get_task and list_tasks ReadOnly=true",
+				defs[0].Name, defs[0].ReadOnly, defs[1].Name, defs[1].ReadOnly, defs[2].Name, defs[2].ReadOnly, defs[3].Name, defs[3].ReadOnly)
 		}
 
 		// Invalid tool arguments return IsError tool results without breaking session.
@@ -589,6 +591,11 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 			{"send_task", `{"prompt":"   "}`},
 			{"send_task", `{"prompt":"hi","extra":1}`},
 			{"get_task", `{"task_id":""}`},
+			{"list_tasks", `[]`},
+			{"list_tasks", `{"extra":1}`},
+			{"list_tasks", `{"status":"bogus"}`},
+			{"list_tasks", `{"limit":-1}`},
+			{"list_tasks", `{"limit":101}`},
 			{"cancel_task", `{"task_id":" "}`},
 		} {
 			res, callFailed, callErr := sess.Call(t.Context(), bad.tool, json.RawMessage(bad.args))
@@ -598,7 +605,7 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		}
 
 		// Streaming send_task returns immediately on submitted/working while release is still blocked!
-		sendRes, failed, err := sess.Call(t.Context(), "send_task", json.RawMessage(`{"prompt":"Audit repo","metadata":{"priority":"high"}}`))
+		sendRes, failed, err := sess.Call(t.Context(), "send_task", json.RawMessage(`{"prompt":"Audit repo","metadata":{"priority":"high","card_id":"DUQ-53"}}`))
 		if failed.Occurred() || err != nil || sendRes.IsError {
 			t.Fatalf("send_task: res=%+v failed=%+v err=%v", sendRes, failed, err)
 		}
@@ -616,13 +623,34 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 
 		synctest.Wait()
 
-		// get_task inspects the running task.
+		// list_tasks lists active tasks (including empty raw arguments and status/context_id/limit filters) with metadata.
+		for _, listArgs := range []string{
+			``,
+			`{}`,
+			`{"status":"working","context_id":"` + ack.ContextID + `","limit":10}`,
+		} {
+			listRes, listFailed, listErr := sess.Call(t.Context(), "list_tasks", json.RawMessage(listArgs))
+			if listFailed.Occurred() || listErr != nil || listRes.IsError {
+				t.Fatalf("list_tasks(%s): res=%+v failed=%+v err=%v", listArgs, listRes, listFailed, listErr)
+			}
+			if !strings.Contains(listRes.Content, ack.TaskID) || !strings.Contains(listRes.Content, `"state":"working"`) || !strings.Contains(listRes.Content, `"card_id":"DUQ-53"`) || !strings.Contains(listRes.Content, `"total":1`) {
+				t.Errorf("list_tasks(%s) content = %q, want task %s working with card_id=DUQ-53 and total=1", listArgs, listRes.Content, ack.TaskID)
+			}
+		}
+		for _, stName := range []string{"submitted", "input-required", "auth-required", "completed", "failed", "canceled", "rejected"} {
+			emptyListRes, emptyFailed, emptyErr := sess.Call(t.Context(), "list_tasks", json.RawMessage(`{"status":"`+stName+`"}`))
+			if emptyFailed.Occurred() || emptyErr != nil || emptyListRes.IsError || !strings.Contains(emptyListRes.Content, `"tasks":[]`) {
+				t.Errorf("list_tasks(%s) = (%+v, %+v, %v), want empty tasks array", stName, emptyListRes, emptyFailed, emptyErr)
+			}
+		}
+
+		// get_task inspects the running task and includes metadata.
 		getRes, failed, err := sess.Call(t.Context(), "get_task", json.RawMessage(`{"task_id":"`+ack.TaskID+`"}`))
 		if failed.Occurred() || err != nil || getRes.IsError {
 			t.Fatalf("get_task: res=%+v failed=%+v err=%v", getRes, failed, err)
 		}
-		if !strings.Contains(getRes.Content, `"state":"working"`) || !strings.Contains(getRes.Content, "analyzing repo") {
-			t.Errorf("get_task content = %q, want working state and analyzing repo", getRes.Content)
+		if !strings.Contains(getRes.Content, `"state":"working"`) || !strings.Contains(getRes.Content, "analyzing repo") || !strings.Contains(getRes.Content, `"card_id":"DUQ-53"`) {
+			t.Errorf("get_task content = %q, want working state, analyzing repo, and card_id=DUQ-53", getRes.Content)
 		}
 
 		// Missing task_id returns IsError tool result (not server Failure).
@@ -665,6 +693,10 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		}
 		if !utf8.ValidString(unaryRes.Content) || !strings.Contains(unaryRes.Content, "(cut: the result was") {
 			t.Errorf("cut unary result = %q, want valid UTF-8 with cut notice", unaryRes.Content)
+		}
+		anonListRes, anonFailed, anonErr := unarySess.Call(t.Context(), "list_tasks", json.RawMessage(`{}`))
+		if !anonListRes.IsError || anonFailed.Occurred() || anonErr != nil {
+			t.Errorf("anonymous server list_tasks = (%+v, %+v, %v), want IsError=true without session Failure", anonListRes, anonFailed, anonErr)
 		}
 		unarySess.Close()
 	})

@@ -56,7 +56,8 @@ func (f *fakeA2ASession) Close() {
 func (f *fakeA2ASession) Tools(context.Context) ([]connectors.Definition, connectors.Failure, error) {
 	return []connectors.Definition{
 		{Name: "send_task", Description: "Delegate a task", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}`)},
-		{Name: "get_task", Description: "Inspect a task", InputSchema: json.RawMessage(`{"type":"object","properties":{"task_id":{"type":"string"}},"required":["task_id"]}`)},
+		{Name: "get_task", Description: "Inspect a task", InputSchema: json.RawMessage(`{"type":"object","properties":{"task_id":{"type":"string"}},"required":["task_id"]}`), ReadOnly: true},
+		{Name: "list_tasks", Description: "List tasks", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
 		{Name: "cancel_task", Description: "Cancel a task", InputSchema: json.RawMessage(`{"type":"object","properties":{"task_id":{"type":"string"}},"required":["task_id"]}`)},
 	}, connectors.Failure{}, nil
 }
