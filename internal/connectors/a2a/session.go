@@ -21,6 +21,7 @@ import (
 const (
 	toolSendTask   = "send_task"
 	toolGetTask    = "get_task"
+	toolListTasks  = "list_tasks"
 	toolCancelTask = "cancel_task"
 )
 
@@ -57,10 +58,32 @@ const taskIDSchema = `{
     "task_id": {
       "type": "string",
       "minLength": 1,
-      "description": "ID of the delegated A2A task."
+      "description": "ID of the delegated A2A task (for board-backed gateways such as duq-swarm, this equals the board card ID)."
     }
   },
   "required": ["task_id"],
+  "additionalProperties": false
+}`
+
+const listTasksSchema = `{
+  "type": "object",
+  "properties": {
+    "context_id": {
+      "type": "string",
+      "description": "Optional context ID filter."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["submitted", "working", "input-required", "auth-required", "completed", "failed", "canceled", "rejected"],
+      "description": "Optional task state filter."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum number of tasks to return (1-100, default 50)."
+    }
+  },
   "additionalProperties": false
 }`
 
@@ -73,6 +96,17 @@ type sendTaskArgs struct {
 
 type taskIDArgs struct {
 	TaskID string `json:"task_id"`
+}
+
+type listTasksArgs struct {
+	ContextID string `json:"context_id,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+}
+
+type listTasksOutput struct {
+	Tasks []taskUpdateItem `json:"tasks"`
+	Total int              `json:"total"`
 }
 
 type activeStream struct {
@@ -162,20 +196,26 @@ func (s *session) Tools(context.Context) ([]connectors.Definition, connectors.Fa
 		},
 		{
 			Name:        toolGetTask,
-			Description: fmt.Sprintf("Read the current state, message, and artifacts of a delegated task on %s.", s.card.Name),
+			Description: fmt.Sprintf("Read the live runtime state, latest message, metadata, and artifacts of a task by task_id on %s.", s.card.Name),
 			InputSchema: json.RawMessage(taskIDSchema),
 			ReadOnly:    true,
 		},
 		{
+			Name:        toolListTasks,
+			Description: fmt.Sprintf("List active and recent tasks (with task_id, state, context_id, and metadata) on %s for live runtime inspection.", s.card.Name),
+			InputSchema: json.RawMessage(listTasksSchema),
+			ReadOnly:    true,
+		},
+		{
 			Name:        toolCancelTask,
-			Description: fmt.Sprintf("Cancel an active delegated task on %s.", s.card.Name),
+			Description: fmt.Sprintf("Force-cancel and stop an active or stuck task by task_id on %s.", s.card.Name),
 			InputSchema: json.RawMessage(taskIDSchema),
 		},
 	}, connectors.Failure{}, nil
 }
 
 func sendTaskDescription(card *a2a.AgentCard) string {
-	return "Delegate a task, reply to an input-required task, or steer a task back to the owner's requirements on " + cardSummary(card)
+	return "Directly start a standalone task, reply to an input-required task, or steer an active/existing task by task_id back to the owner's requirements on " + cardSummary(card)
 }
 
 func cardSummary(card *a2a.AgentCard) string {
@@ -220,6 +260,8 @@ func (s *session) Call(ctx context.Context, tool string, arguments json.RawMessa
 		return s.callSendTask(ctx, arguments)
 	case toolGetTask:
 		return s.callGetTask(ctx, arguments)
+	case toolListTasks:
+		return s.callListTasks(ctx, arguments)
 	case toolCancelTask:
 		return s.callCancelTask(ctx, arguments)
 	default:
@@ -300,6 +342,77 @@ func (s *session) callGetTask(ctx context.Context, raw json.RawMessage) (tools.R
 	return s.formatTaskResult(task)
 }
 
+func (s *session) callListTasks(ctx context.Context, raw json.RawMessage) (tools.Result, connectors.Failure, error) {
+	var args listTasksArgs
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if wrong := decodeStrict(toolListTasks, raw, &args); wrong != "" {
+			return tools.Result{Content: wrong, IsError: true}, connectors.Failure{}, nil
+		}
+	}
+	if args.Limit < 0 || args.Limit > 100 {
+		return tools.Result{Content: toolListTasks + ": limit must be between 1 and 100", IsError: true}, connectors.Failure{}, nil
+	}
+	st, ok := parseTaskState(args.Status)
+	if !ok {
+		return tools.Result{Content: fmt.Sprintf("%s: unsupported status %q", toolListTasks, args.Status), IsError: true}, connectors.Failure{}, nil
+	}
+	callCtx, cancel := s.client.withTimeout(ctx)
+	defer cancel()
+	callCtx, note := withNote(callCtx)
+
+	resp, err := s.a2aClient.ListTasks(callCtx, &a2a.ListTasksRequest{
+		ContextID: strings.TrimSpace(args.ContextID),
+		Status:    st,
+		PageSize:  args.Limit,
+	})
+	if err != nil {
+		if isIgnorableListErr(err, s.card, note) {
+			return tools.Result{Content: err.Error(), IsError: true}, connectors.Failure{}, nil
+		}
+		return s.handleCallError(note, err)
+	}
+	items := make([]taskUpdateItem, 0, len(resp.Tasks))
+	for _, task := range resp.Tasks {
+		if task == nil {
+			continue
+		}
+		acc := newTaskAccumulator("", "")
+		item, _, _ := acc.apply(task)
+		item.Seq = 0
+		items = append(items, item)
+	}
+	data, err := marshalCompact(listTasksOutput{Tasks: items, Total: resp.TotalSize})
+	if err != nil {
+		return tools.Result{}, connectors.Failure{}, err
+	}
+	return tools.Result{Content: s.cutResult(data)}, connectors.Failure{}, nil
+}
+
+func parseTaskState(raw string) (a2a.TaskState, bool) {
+	switch strings.TrimSpace(raw) {
+	case "":
+		return a2a.TaskStateUnspecified, true
+	case "submitted":
+		return a2a.TaskStateSubmitted, true
+	case "working":
+		return a2a.TaskStateWorking, true
+	case "input-required":
+		return a2a.TaskStateInputRequired, true
+	case "auth-required":
+		return a2a.TaskStateAuthRequired, true
+	case "completed":
+		return a2a.TaskStateCompleted, true
+	case "failed":
+		return a2a.TaskStateFailed, true
+	case "canceled":
+		return a2a.TaskStateCanceled, true
+	case "rejected":
+		return a2a.TaskStateRejected, true
+	default:
+		return a2a.TaskStateUnspecified, false
+	}
+}
+
 func (s *session) callCancelTask(ctx context.Context, raw json.RawMessage) (tools.Result, connectors.Failure, error) {
 	var args taskIDArgs
 	if wrong := decodeStrict(toolCancelTask, raw, &args); wrong != "" {
@@ -326,6 +439,8 @@ func isAppCallErr(err error) bool {
 	return errors.Is(err, a2a.ErrTaskNotFound) ||
 		errors.Is(err, a2a.ErrTaskNotCancelable) ||
 		errors.Is(err, a2a.ErrInvalidParams) ||
+		errors.Is(err, a2a.ErrInvalidRequest) ||
+		errors.Is(err, a2a.ErrMethodNotFound) ||
 		errors.Is(err, a2a.ErrUnsupportedOperation)
 }
 

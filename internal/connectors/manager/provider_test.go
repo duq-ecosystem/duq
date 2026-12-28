@@ -546,7 +546,7 @@ func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServers
 		},
 	})
 
-	// 3. A2A connector with get_task (ReadOnly: true) and send_task / cancel_task (ReadOnly: false).
+	// 3. A2A connector with get_task and list_tasks (ReadOnly: true) and send_task / cancel_task (ReadOnly: false).
 	a2aConn, err := f.store.Add(ctx, connectors.Connector{
 		Name: "swarm", Title: "Swarm", URL: "https://swarm.test", Transport: connectors.A2A,
 	})
@@ -557,10 +557,11 @@ func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServers
 		t.Fatalf("SetConnected(swarm): %v", err)
 	}
 	f.servers.Serve("https://swarm.test", connectorstest.Server{
-		Instructions: "Swarm roles: architect, builder, qa",
+		Instructions: "Swarm coding gateway",
 		Tools: []connectors.Definition{
 			{Name: "send_task", Description: "Send task", InputSchema: schema},
 			{Name: "get_task", Description: "Get task", InputSchema: schema, ReadOnly: true},
+			{Name: "list_tasks", Description: "List tasks", InputSchema: schema, ReadOnly: true},
 			{Name: "cancel_task", Description: "Cancel task", InputSchema: schema},
 		},
 	})
@@ -594,16 +595,17 @@ func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServers
 		"untrusted_peek":      true,
 		"swarm_send_task":     true,
 		"swarm_get_task":      false,
+		"swarm_list_tasks":    false,
 		"swarm_cancel_task":   true,
 	}
 	if !reflect.DeepEqual(consequences, wantInitial) {
 		t.Errorf("initial Consequences = %+v; want %+v", consequences, wantInitial)
 	}
-	if instByGroup["context7"] != "Context7 coordinator rules" || instByGroup["swarm"] != "Swarm roles: architect, builder, qa" {
+	if instByGroup["context7"] != "Context7 coordinator rules" || instByGroup["swarm"] != "Swarm coding gateway" {
 		t.Errorf("group instructions = %+v; want context7 and swarm instructions", instByGroup)
 	}
 
-	// Verify Manager.List() reports matching tool states ("free" for read_card & get_task, "asks" for others).
+	// Verify Manager.List() reports matching tool states ("free" for read_card, get_task, & list_tasks, "asks" for others).
 	statuses, err := f.manager.List(ctx)
 	if err != nil {
 		t.Fatalf("Manager.List: %v", err)
@@ -614,15 +616,15 @@ func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServers
 			stateByTool[st.Connector.Name+"_"+ts.Name] = ts.State
 		}
 	}
-	if stateByTool["context7_read_card"] != connectors.Free || stateByTool["swarm_get_task"] != connectors.Free || stateByTool["untrusted_peek"] != connectors.Asks {
-		t.Errorf("Manager.List states = %+v; want context7_read_card=free, swarm_get_task=free, untrusted_peek=asks", stateByTool)
+	if stateByTool["context7_read_card"] != connectors.Free || stateByTool["swarm_get_task"] != connectors.Free || stateByTool["swarm_list_tasks"] != connectors.Free || stateByTool["untrusted_peek"] != connectors.Asks {
+		t.Errorf("Manager.List states = %+v; want context7_read_card=free, swarm_get_task=free, swarm_list_tasks=free, untrusted_peek=asks", stateByTool)
 	}
 
 	// Explicit owner override to "asks" must take precedence over ReadOnly default.
 	if _, _, err := f.manager.SetTools(ctx, "context7", []string{"read_card"}, "asks"); err != nil {
 		t.Fatalf("SetTools(context7): %v", err)
 	}
-	if _, _, err := f.manager.SetTools(ctx, "swarm", []string{"get_task"}, "asks"); err != nil {
+	if _, _, err := f.manager.SetTools(ctx, "swarm", []string{"get_task", "list_tasks"}, "asks"); err != nil {
 		t.Fatalf("SetTools(swarm): %v", err)
 	}
 	afterList, err := provider(t, f.manager).List(ctx)
@@ -630,7 +632,7 @@ func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServers
 		t.Fatalf("provider.List after override: %v", err)
 	}
 	for _, tool := range afterList {
-		if (tool.Name == "context7_read_card" || tool.Name == "swarm_get_task") && !tool.Consequences {
+		if (tool.Name == "context7_read_card" || tool.Name == "swarm_get_task" || tool.Name == "swarm_list_tasks") && !tool.Consequences {
 			t.Errorf("after explicit owner override to asks, %s Consequences = false; want true", tool.Name)
 		}
 	}

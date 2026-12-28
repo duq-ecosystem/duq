@@ -26,6 +26,7 @@ type taskUpdateItem struct {
 	ContextID string            `json:"context_id,omitempty"`
 	State     string            `json:"state,omitempty"`
 	Text      string            `json:"text,omitempty"`
+	Metadata  map[string]any    `json:"metadata,omitempty"`
 	Artifacts []artifactSummary `json:"artifacts,omitempty"`
 	Timestamp string            `json:"timestamp,omitempty"`
 }
@@ -401,6 +402,7 @@ type taskAccumulator struct {
 	state     string
 	text      string
 	timestamp string
+	metadata  map[string]any
 	order     []a2a.ArtifactID
 	artifacts map[a2a.ArtifactID]artifactSummary
 }
@@ -425,6 +427,9 @@ func (a *taskAccumulator) apply(ev a2a.Event) (item taskUpdateItem, actionable, 
 		a.state = stateName(v.Status.State)
 		if txt := taskText(v); txt != "" {
 			a.text = txt
+		}
+		if len(v.Metadata) > 0 {
+			a.metadata = v.Metadata
 		}
 		a.timestamp = formatTime(v.Status.Timestamp)
 		a.setArtifacts(v.Artifacts)
@@ -504,6 +509,7 @@ func (a *taskAccumulator) snapshot() taskUpdateItem {
 		ContextID: a.contextID,
 		State:     a.state,
 		Text:      a.text,
+		Metadata:  a.metadata,
 		Artifacts: arts,
 		Timestamp: a.timestamp,
 	}
