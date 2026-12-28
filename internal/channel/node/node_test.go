@@ -39,7 +39,7 @@ func TestNodeChannelEnqueueReceiveAndSend(t *testing.T) {
 	}
 
 	in := <-got
-	if in.ID != "turn-1" || in.Sender != "owner" || in.Address != "laptop" || in.Text != "check disk space" {
+	if in.ID != "turn-1" || in.Sender != "owner" || in.Address != "laptop" || in.Text != "check disk space" || !in.Delegated {
 		t.Fatalf("Inbound = %+v", in)
 	}
 

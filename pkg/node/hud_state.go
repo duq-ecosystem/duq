@@ -190,6 +190,9 @@ func (h *hudState) setPhase(phase HudPhase) {
 	h.snap.Phase = phase
 	if phase == HudIdle {
 		h.snap.MicLevel = 0
+		h.snap.UserText = ""
+		h.snap.AssistantText = ""
+		h.snap.StatusText = ""
 	}
 	h.emitLocked()
 	h.mu.Unlock()
@@ -211,20 +214,39 @@ func (h *hudState) applyProto(hud *voicev1.HudState) {
 		return
 	}
 	h.mu.Lock()
-	if hud.GetPhase() != voicev1.HudPhase_HUD_PHASE_UNSPECIFIED {
-		h.snap.Phase = hudPhaseFromProto(hud.GetPhase())
-	}
-	if u := hud.GetUserText(); u != "" {
-		h.snap.UserText = u
-	}
-	if a := hud.GetAssistantText(); a != "" {
-		h.snap.AssistantText = a
-	}
-	if st := hud.GetStatusText(); st != "" {
-		h.snap.StatusText = st
-	}
-	if h.snap.Phase == HudIdle {
+	switch hud.GetPhase() {
+	case voicev1.HudPhase_HUD_PHASE_LISTENING:
+		h.snap.Phase = HudListening
+		h.snap.UserText = hud.GetUserText()
+		h.snap.AssistantText = hud.GetAssistantText()
+		h.snap.StatusText = hud.GetStatusText()
+	case voicev1.HudPhase_HUD_PHASE_IDLE:
+		h.snap.Phase = HudIdle
 		h.snap.MicLevel = 0
+		h.snap.UserText = hud.GetUserText()
+		h.snap.AssistantText = hud.GetAssistantText()
+		h.snap.StatusText = hud.GetStatusText()
+	case voicev1.HudPhase_HUD_PHASE_THINKING, voicev1.HudPhase_HUD_PHASE_SPEAKING:
+		h.snap.Phase = hudPhaseFromProto(hud.GetPhase())
+		if u := hud.GetUserText(); u != "" {
+			h.snap.UserText = u
+		}
+		if a := hud.GetAssistantText(); a != "" {
+			h.snap.AssistantText = a
+		}
+		if st := hud.GetStatusText(); st != "" {
+			h.snap.StatusText = st
+		}
+	case voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
+		if u := hud.GetUserText(); u != "" {
+			h.snap.UserText = u
+		}
+		if a := hud.GetAssistantText(); a != "" {
+			h.snap.AssistantText = a
+		}
+		if st := hud.GetStatusText(); st != "" {
+			h.snap.StatusText = st
+		}
 	}
 	h.emitLocked()
 	h.mu.Unlock()

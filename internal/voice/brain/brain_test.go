@@ -103,7 +103,7 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		last := req.Messages[len(req.Messages)-1].Text()
 		if last == "[channel: node/kitchen, modality: voice]\n[active tasks: [telegram] build report]\ncheck calendar" && req.Tools != nil {
-			res, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"check my calendar"}`))
+			res, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"check my calendar","status":"Checking calendar"}`))
 			if err != nil || res.IsError {
 				t.Fatalf("ask_agent = (%+v, %v)", res, err)
 			}
@@ -160,8 +160,8 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 	}
 
 	statusCmd := <-stream.cmds
-	if statusCmd.GetTurnId() != "t1" || statusCmd.GetNode() != "kitchen" || statusCmd.GetStatusText() == "" || statusCmd.GetText() != "" {
-		t.Fatalf("status BrainCommand = %+v, want StatusText set and empty Text", statusCmd)
+	if statusCmd.GetTurnId() != "t1" || statusCmd.GetNode() != "kitchen" || statusCmd.GetStatusText() != "Checking calendar" || statusCmd.GetText() != "" {
+		t.Fatalf("status BrainCommand = %+v, want StatusText=\"Checking calendar\" and empty Text", statusCmd)
 	}
 	cmd := <-stream.cmds
 	if cmd.GetTurnId() != "t1" || cmd.GetNode() != "kitchen" || cmd.GetText() != "Checking now." {
@@ -188,8 +188,8 @@ func TestBrainRoundtripAskAgentBargeInAndNotify(t *testing.T) {
 	<-committed
 
 	mu.Lock()
-	if len(enqueued) != 1 || enqueued[0] != "t1:kitchen:check my calendar" {
-		t.Fatalf("enqueued = %v", enqueued)
+	if len(enqueued) != 1 || !strings.HasPrefix(enqueued[0], "ask-") || !strings.HasSuffix(enqueued[0], "-t1-1:kitchen:check my calendar") {
+		t.Fatalf("enqueued = %v, want ask-<bootID>-t1-1:kitchen:check my calendar", enqueued)
 	}
 	if len(commits) != 1 || commits[0].node != "kitchen" || commits[0].userText != "check calendar" ||
 		commits[0].playedText != "Checking" || !commits[0].interrupted || commits[0].usage.InputTokens != 10 {
@@ -533,9 +533,10 @@ func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
 	vc := newFakeVoiceClient()
 
 	var (
-		mu        sync.Mutex
-		thirdMsgs []dialog.Message
-		commitLog []struct {
+		mu          sync.Mutex
+		thirdMsgs   []dialog.Message
+		enqueuedIDs []string
+		commitLog   []struct {
 			played string
 			parts  []dialog.Part
 		}
@@ -550,6 +551,10 @@ func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
 			res, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"check notes"}`))
 			if err != nil || res.IsError {
 				t.Fatalf("ask_agent = (%+v, %v)", res, err)
+			}
+			// Calling ask_agent twice with the same TurnId must yield distinct EnqueueTask IDs.
+			if res2, err := req.Tools.Call(ctx, "ask_agent", json.RawMessage(`{"task":"check notes 2"}`)); err != nil || res2.IsError {
+				t.Fatalf("ask_agent 2 = (%+v, %v)", res2, err)
 			}
 			callPart := dialog.Part{
 				Type:      dialog.ToolCall,
@@ -604,7 +609,12 @@ func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
 		Snapshot: func() *agent.Snapshot {
 			return &agent.Snapshot{System: "You are Duq."}
 		},
-		EnqueueTask: func(context.Context, string, string, string) error { return nil },
+		EnqueueTask: func(_ context.Context, id, _, _ string) error {
+			mu.Lock()
+			enqueuedIDs = append(enqueuedIDs, id)
+			mu.Unlock()
+			return nil
+		},
 		CommitTalk: func(_ context.Context, _, _, _, playedText string, _ bool, _ dialog.Usage, toolParts ...dialog.Part) error {
 			mu.Lock()
 			commitLog = append(commitLog, struct {
@@ -624,10 +634,12 @@ func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
 	go func() { runDone <- b.Run(ctx) }()
 
 	s := <-vc.connect
-	// Two in-flight pending turns (t1 with ask_agent, t2 regular) before t3.
+	// Two in-flight pending turns (t1 with ask_agent without status, t2 regular) before t3.
 	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "laptop", UserText: "Проверь заметки"}
-	<-s.cmds
-	<-s.cmds
+	cmdT1 := <-s.cmds
+	if cmdT1.GetStatusText() != "" || cmdT1.GetText() != "Запустил проверку." {
+		t.Fatalf("t1 cmd = %+v, want spoken text without raw-task StatusText", cmdT1)
+	}
 	s.events <- &voicev1.BrainEvent{TurnId: "t2", Node: "laptop", UserText: "Ещё секунду"}
 	<-s.cmds
 
@@ -641,22 +653,30 @@ func TestBrainPreservesAskAgentToolPartsInPendingAndCommitTalk(t *testing.T) {
 			return p.Type == dialog.ToolCall && p.Name == "ask_agent"
 		})
 	})
+	distinctIDs := len(enqueuedIDs) >= 2 && enqueuedIDs[0] != enqueuedIDs[1]
 	mu.Unlock()
 	if !sawToolInPending {
 		t.Fatalf("third turn did not see in-flight pending ask_agent ToolCall: %+v", thirdMsgs)
+	}
+	if !distinctIDs {
+		t.Fatalf("expected distinct EnqueueTask IDs for repeated calls on same turn: %v", enqueuedIDs)
 	}
 
 	// 0-ms interrupted ask_agent turn (PlayedText=="") still commits toolParts instead of carry.
 	s.events <- &voicev1.BrainEvent{TurnId: "t1", Node: "laptop", PlaybackFinished: true, Interrupted: true, PlayedText: ""}
 	<-committed
 
-	// Silent NO_REPLY ask_agent turn commits toolParts immediately without StopMic.
+	// Silent NO_REPLY ask_agent turn without status emits 0 BrainCommands and commits toolParts immediately.
 	s.events <- &voicev1.BrainEvent{TurnId: "t4", Node: "laptop", UserText: "Тихо проверь"}
-	cmd := <-s.cmds
-	if cmd.GetStopMic() {
-		stopMicCount.Add(1)
-	}
 	<-committed
+	select {
+	case unexpected := <-s.cmds:
+		if unexpected.GetStopMic() {
+			stopMicCount.Add(1)
+		}
+		t.Fatalf("silent ask_agent without status sent unexpected BrainCommand: %+v", unexpected)
+	default:
+	}
 
 	mu.Lock()
 	gotCommits := slices.Clone(commitLog)

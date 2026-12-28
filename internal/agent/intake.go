@@ -91,8 +91,12 @@ func (in *intake) acceptNode(ctx context.Context, ch channel.Channel, m channel.
 	if mod == "" {
 		mod = "voice"
 	}
+	k := kindMessage
+	if m.Delegated {
+		k = kindTask
+	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind: kindMessage, Channel: "node", Address: m.Address, Node: m.Address, User: user.ID, Modality: mod,
+		Kind: k, Channel: "node", Address: m.Address, Node: m.Address, User: user.ID, Modality: mod,
 		Message: inboundMessage(text, m.Attachments),
 	})
 }

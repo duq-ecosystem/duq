@@ -200,7 +200,30 @@ func TestVoiceHudTelemetryMuteAndPushToTalk(t *testing.T) {
 	rec.frames <- loud
 	waitSnap("Muted=true", func(s node.HudSnapshot) bool { return s.Muted && s.MicLevel == 0 })
 
-	// 4. StopListen resets phase to HudIdle.
+	// 4. StopListen resets phase to HudIdle and clears stale UserText/StatusText.
 	ctrl.StopListen()
-	waitSnap("HudIdle after StopListen", func(s node.HudSnapshot) bool { return s.Phase == node.HudIdle })
+	waitSnap("HudIdle after StopListen", func(s node.HudSnapshot) bool {
+		return s.Phase == node.HudIdle && s.UserText == "" && s.StatusText == ""
+	})
+
+	// 5. Downstream HUD_PHASE_IDLE proto clears StatusText when empty.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud: &voicev1.HudState{
+			Phase:      voicev1.HudPhase_HUD_PHASE_THINKING,
+			StatusText: "Проверяю GitHub",
+		},
+	}
+	waitSnap("HudThinking status", func(s node.HudSnapshot) bool {
+		return s.Phase == node.HudThinking && s.StatusText == "Проверяю GitHub"
+	})
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	waitSnap("HudIdle clears StatusText", func(s node.HudSnapshot) bool {
+		return s.Phase == node.HudIdle && s.StatusText == ""
+	})
 }
