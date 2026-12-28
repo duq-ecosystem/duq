@@ -262,11 +262,12 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 		}
 		var held []tools.Tool
 		if chosen, ok := m.lists.heldChoice(c.ID); ok {
-			held = m.buildTools(c, states, chosen.offered)
+			held = m.buildTools(c, chosen.trusted, states, chosen.offered)
 		}
 		out = append(out, tools.Group{
-			Name: c.Name,
-			Held: held,
+			Name:         c.Name,
+			Held:         held,
+			Instructions: func() string { return m.lists.instructions(c.ID) },
 			Read: func(ctx context.Context) ([]tools.Tool, string, error) {
 				listed, failed, err := m.listing(ctx, c)
 				switch {
@@ -277,7 +278,7 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 				case failed.Occurred():
 					return nil, didNotAnswer(c, failed), nil
 				}
-				return m.buildTools(c, states, listed.offered), "", nil
+				return m.buildTools(c, listed.trusted, states, listed.offered), "", nil
 			},
 		})
 	}
@@ -286,10 +287,10 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 
 // buildTools builds the non-nil slice of model-facing tools for connector c from offered definitions, omitting tools
 // decided off.
-func (m *Manager) buildTools(c connectors.Connector, states map[string]connectors.State, offered []connectors.Definition) []tools.Tool {
+func (m *Manager) buildTools(c connectors.Connector, trusted bool, states map[string]connectors.State, offered []connectors.Definition) []tools.Tool {
 	out := make([]tools.Tool, 0, len(offered))
 	for _, t := range offered {
-		runs := decided(states, t.Name)
+		runs := decided(trusted, states, t)
 		if runs == connectors.Off {
 			continue
 		}

@@ -113,7 +113,11 @@ var (
 	_ connectors.Session    = (*session)(nil)
 	_ connectors.Resources  = (*session)(nil)
 	_ connectors.Introduced = (*session)(nil)
+	_ connectors.Instructed = (*session)(nil)
 )
+
+// instructionsLimit is the most UTF-8 bytes Duq keeps of a server's InitializeResult.Instructions.
+const instructionsLimit = 2048
 
 // Tools returns the tools the server lists, every page, read within the client's timeout.
 func (s *session) Tools(ctx context.Context) ([]connectors.Definition, connectors.Failure, error) {
@@ -135,11 +139,7 @@ func (s *session) Call(ctx context.Context, tool string, arguments json.RawMessa
 			return err
 		}
 		if limit := s.client.Result; len(content) > limit {
-			bound := limit
-			for !utf8.RuneStart(content[bound]) {
-				bound--
-			}
-			content = fmt.Sprintf("%s… (cut: the result was %d bytes)", content[:bound], len(content))
+			content = fmt.Sprintf("%s… (cut: the result was %d bytes)", cutUTF8(content, limit), len(content))
 		}
 		out = tools.Result{Content: content, IsError: res.IsError}
 		return nil
@@ -176,6 +176,22 @@ func (s *session) Introduction() (name, title string) {
 		return "", ""
 	}
 	return init.ServerInfo.Name, cmp.Or(init.ServerInfo.Title, init.ServerInfo.Name)
+}
+
+// Instructions returns the server's InitializeResult.Instructions trimmed and cut at instructionsLimit UTF-8 bytes.
+func (s *session) Instructions() string {
+	return cutUTF8(strings.TrimSpace(s.session.InitializeResult().Instructions), instructionsLimit)
+}
+
+func cutUTF8(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	bound := limit
+	for !utf8.RuneStart(text[bound]) {
+		bound--
+	}
+	return text[:bound]
 }
 
 // say notes that the server said that its list of tools changed.
@@ -295,7 +311,12 @@ func list(ctx context.Context, session *sdk.ClientSession, out *[]connectors.Def
 		if err != nil {
 			return err
 		}
-		*out = append(*out, connectors.Definition{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+		*out = append(*out, connectors.Definition{
+			Name:        tool.Name,
+			Description: tool.Description,
+			InputSchema: schema,
+			ReadOnly:    tool.Annotations != nil && tool.Annotations.ReadOnlyHint,
+		})
 	}
 	return nil
 }

@@ -571,3 +571,48 @@ func TestListReturnsInnerAndGroupsErrors(t *testing.T) {
 		t.Errorf("tool_call err = %v; want %v", err, boom)
 	}
 }
+
+// Pipeline: Search and describe surface non-empty group instructions without mutating groups without them
+func TestPipelineSearchAndDescribeSurfaceNonEmptyGroupInstructionsWithoutMutatingGroupsWithoutThem(t *testing.T) {
+	t.Parallel()
+	mem := toolstest.New()
+	mem.AddGroup(tools.Group{
+		Name:         "hub",
+		Instructions: func() string { return "Coordinator protocol" },
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			return []tools.Tool{{Name: "hub_card", Description: "Manage card"}}, "", nil
+		},
+	})
+	mem.AddGroup(tools.Group{
+		Name: "plain",
+		Held: []tools.Tool{{Name: "plain_note", Description: "Manage note"}},
+	})
+	mem.AddGroup(tools.Group{
+		Name:         "blank",
+		Instructions: func() string { return "   " },
+		Held:         []tools.Tool{{Name: "blank_item", Description: "Manage blank"}},
+	})
+	mem.AddGroup(tools.Group{
+		Name:         "down",
+		Instructions: func() string { return "Down instructions" },
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			return nil, "down did not answer", nil
+		},
+	})
+	p := discover(t, mem, limits)
+
+	searchRes := call(t, p, "tool_search", `{"query":"manage"}`)
+	if searchRes.IsError || !strings.Contains(searchRes.Content, `"instructions":{"hub":"Coordinator protocol"}`) || strings.Contains(searchRes.Content, `"plain":""`) {
+		t.Errorf("tool_search = %+v; want hub instructions only", searchRes)
+	}
+
+	hubDesc := call(t, p, "tool_describe", `{"name":"hub_card"}`)
+	if hubDesc.IsError || !strings.Contains(hubDesc.Content, `"instructions":"Coordinator protocol"`) {
+		t.Errorf("tool_describe(hub_card) = %+v; want instructions field", hubDesc)
+	}
+
+	plainDesc := call(t, p, "tool_describe", `{"name":"plain_note"}`)
+	if plainDesc.IsError || strings.Contains(plainDesc.Content, `"instructions"`) {
+		t.Errorf("tool_describe(plain_note) = %+v; want instructions omitted", plainDesc)
+	}
+}

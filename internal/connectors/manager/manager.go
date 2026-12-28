@@ -617,7 +617,7 @@ func (m *Manager) connectorStatus(l connectors.Listed, e listEntry) connectors.C
 	}
 	toolsOut := make([]connectors.ToolStatus, 0, len(e.listed.offered))
 	for _, t := range e.listed.offered {
-		toolsOut = append(toolsOut, connectors.ToolStatus{Name: t.Name, State: decided(l.States, t.Name)})
+		toolsOut = append(toolsOut, connectors.ToolStatus{Name: t.Name, State: decided(e.listed.trusted, l.States, t)})
 	}
 	leftOut := make([]connectors.LeftTool, 0, len(e.listed.left))
 	for _, t := range e.listed.left {

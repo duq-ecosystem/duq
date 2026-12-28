@@ -102,7 +102,10 @@ var (
 	_ connectors.Introduced  = (*session)(nil)
 	_ connectors.Transported = (*session)(nil)
 	_ connectors.Resources   = (*session)(nil)
+	_ connectors.Instructed  = (*session)(nil)
 )
+
+const instructionsLimit = 2048
 
 func newSession(client *Client, card *a2a.AgentCard, a2aCli *a2aclient.Client) *session {
 	return &session{
@@ -122,6 +125,10 @@ func (s *session) Transport() string { return connectors.A2A }
 func (s *session) Introduction() (name, title string) {
 	trimmed := strings.TrimSpace(s.card.Name)
 	return trimmed, trimmed
+}
+
+func (s *session) Instructions() string {
+	return cutUTF8(strings.TrimSpace(cardSummary(s.card)), instructionsLimit)
 }
 
 func (s *session) Changed() <-chan struct{} { return s.changed }
@@ -156,6 +163,7 @@ func (s *session) Tools(context.Context) ([]connectors.Definition, connectors.Fa
 			Name:        toolGetTask,
 			Description: fmt.Sprintf("Read the current state, message, and artifacts of a delegated task on %s.", s.card.Name),
 			InputSchema: json.RawMessage(taskIDSchema),
+			ReadOnly:    true,
 		},
 		{
 			Name:        toolCancelTask,
@@ -166,8 +174,11 @@ func (s *session) Tools(context.Context) ([]connectors.Definition, connectors.Fa
 }
 
 func sendTaskDescription(card *a2a.AgentCard) string {
+	return "Delegate a task or reply to an input-required task on " + cardSummary(card)
+}
+
+func cardSummary(card *a2a.AgentCard) string {
 	var b strings.Builder
-	b.WriteString("Delegate a task or reply to an input-required task on ")
 	b.WriteString(card.Name)
 	if desc := strings.TrimSpace(card.Description); desc != "" {
 		b.WriteString(": ")
@@ -335,9 +346,16 @@ func (s *session) cutResult(content string) string {
 	if limit <= 0 || len(content) <= limit {
 		return content
 	}
+	return fmt.Sprintf("%s… (cut: the result was %d bytes)", cutUTF8(content, limit), len(content))
+}
+
+func cutUTF8(content string, limit int) string {
+	if len(content) <= limit {
+		return content
+	}
 	bound := limit
 	for bound > 0 && !utf8.RuneStart(content[bound]) {
 		bound--
 	}
-	return fmt.Sprintf("%s… (cut: the result was %d bytes)", content[:bound], len(content))
+	return content[:bound]
 }

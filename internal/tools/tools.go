@@ -42,12 +42,14 @@ func GroupOf(name string) (string, bool) {
 }
 
 // Group is a named group of deferred tools, such as one connected MCP server: Held is the list already in memory
-// (nil when not read yet), and Read reads the group's tools, returning the list, a refusal message for the model
-// when the server did not answer, or an error of the core.
+// (nil when not read yet), Read reads the group's tools, returning the list, a refusal message for the model
+// when the server did not answer, or an error of the core, and Instructions returns any usage or workflow instructions
+// the group's server gave.
 type Group struct {
-	Name string
-	Held []Tool
-	Read func(ctx context.Context) (list []Tool, refused string, err error)
+	Name         string
+	Held         []Tool
+	Read         func(ctx context.Context) (list []Tool, refused string, err error)
+	Instructions func() string
 }
 
 // Source offers the core's own tools and the named groups of deferred tools.

@@ -20,6 +20,8 @@ type Server struct {
 	Tools []connectors.Definition
 	// Name and Title are who the server says it is.
 	Name, Title string
+	// Instructions are the usage or workflow instructions the server gives at initialization.
+	Instructions string
 	// Result is the result of every call of a tool.
 	Result tools.Result
 	// Failure is what the server does instead of answering every request but a sign-in.
@@ -161,7 +163,10 @@ type session struct {
 	once    sync.Once
 }
 
-var _ connectors.Session = (*session)(nil)
+var (
+	_ connectors.Session    = (*session)(nil)
+	_ connectors.Instructed = (*session)(nil)
+)
 
 // Introduction returns who the server says it is.
 func (o *session) Introduction() (name, title string) {
@@ -169,6 +174,13 @@ func (o *session) Introduction() (name, title string) {
 	defer o.servers.mu.Unlock()
 	server := o.servers.servers[o.server.URL]
 	return server.Name, cmp.Or(server.Title, server.Name)
+}
+
+// Instructions returns the usage or workflow instructions the server gives, or empty.
+func (o *session) Instructions() string {
+	o.servers.mu.Lock()
+	defer o.servers.mu.Unlock()
+	return strings.TrimSpace(o.servers.servers[o.server.URL].Instructions)
 }
 
 // errEnded is the cause of the failure of a request in a session that ended.

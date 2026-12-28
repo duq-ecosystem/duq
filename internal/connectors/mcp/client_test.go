@@ -135,7 +135,7 @@ func TestToolsReadsEveryPageWithTheHeaders(t *testing.T) {
 		{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("Tools() = %s, %v; want %s, nil", got, err, want)
+		t.Errorf("Tools() = %+v, %v; want %+v, nil", got, err, want)
 	}
 	for _, h := range rec.all() {
 		if h.Get("X-Key") != "k" {
@@ -154,7 +154,7 @@ func TestToolsSpeaksTheSSETransport(t *testing.T) {
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("Tools() over SSE = %s, %v; want %s, nil", got, err, want)
+		t.Errorf("Tools() over SSE = %+v, %v; want %+v, nil", got, err, want)
 	}
 }
 
@@ -199,7 +199,7 @@ func TestPipelineAnSSEServerThatNamesAnEndpointOfItsOwnOriginIsSentTheKey(t *tes
 
 	want := []connectors.Definition{{Name: "c", Description: "Does c", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("Tools() over SSE = %s, %v; want %s, nil", got, err, want)
+		t.Errorf("Tools() over SSE = %+v, %v; want %+v, nil", got, err, want)
 	}
 	if len(messages.all()) == 0 {
 		t.Errorf("srv.test/messages was sent no request; want the session's messages")
@@ -536,7 +536,7 @@ func TestTheWorkOfASessionWhoseCloseFailsIsItsResult(t *testing.T) {
 	got, err := either(listOnce(t.Context(), client, connectors.Server{URL: "http://server.test/mcp", Transport: "streamable-http"}))
 
 	if want := []connectors.Definition{{Name: "a", InputSchema: json.RawMessage(`{"type":"object"}`)}}; err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("Tools() = %s, %v; want %s, nil", got, err, want)
+		t.Errorf("Tools() = %+v, %v; want %+v, nil", got, err, want)
 	}
 	if line := logged.String(); !strings.Contains(line, `"level":"ERROR"`) || !strings.Contains(line, "server.test") ||
 		!strings.Contains(line, "the close was refused") {

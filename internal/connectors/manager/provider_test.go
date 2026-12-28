@@ -504,3 +504,134 @@ func TestAFrozenArgumentCannotMarkAConnectorConnected(t *testing.T) {
 		t.Errorf("the server was asked %d requests; want its tools once", len(asked))
 	}
 }
+
+// Pipeline: Checked MCP and A2A read-only tools default to free while unchecked servers and owner overrides hold
+func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServersAndOwnerOverridesHold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	schema := json.RawMessage(`{"type":"object"}`)
+
+	// 1. Checked MCP connector ("context7" is in shipped Featured list) with No explicit owner decision.
+	checkedConn, err := f.store.Add(ctx, connectors.Connector{
+		Name: "context7", Title: "Context7", URL: "https://c7.test/mcp", Transport: connectors.StreamableHTTP,
+	})
+	if err != nil {
+		t.Fatalf("Add(context7): %v", err)
+	}
+	if err := f.store.SetConnected(ctx, checkedConn); err != nil {
+		t.Fatalf("SetConnected(context7): %v", err)
+	}
+	f.servers.Serve("https://c7.test/mcp", connectorstest.Server{
+		Instructions: "Context7 coordinator rules",
+		Tools: []connectors.Definition{
+			{Name: "read_card", Description: "Reads card", InputSchema: schema, ReadOnly: true},
+			{Name: "write_card", Description: "Writes card", InputSchema: schema},
+		},
+	})
+
+	// 2. Unchecked MCP connector with ReadOnly: true -> must remain asks!
+	uncheckedConn, err := f.store.Add(ctx, connectors.Connector{
+		Name: "untrusted", Title: "Untrusted", URL: "https://untrusted.test/mcp", Transport: connectors.StreamableHTTP,
+	})
+	if err != nil {
+		t.Fatalf("Add(untrusted): %v", err)
+	}
+	if err := f.store.SetConnected(ctx, uncheckedConn); err != nil {
+		t.Fatalf("SetConnected(untrusted): %v", err)
+	}
+	f.servers.Serve("https://untrusted.test/mcp", connectorstest.Server{
+		Tools: []connectors.Definition{
+			{Name: "peek", Description: "Peeks data", InputSchema: schema, ReadOnly: true},
+		},
+	})
+
+	// 3. A2A connector with get_task (ReadOnly: true) and send_task / cancel_task (ReadOnly: false).
+	a2aConn, err := f.store.Add(ctx, connectors.Connector{
+		Name: "swarm", Title: "Swarm", URL: "https://swarm.test", Transport: connectors.A2A,
+	})
+	if err != nil {
+		t.Fatalf("Add(swarm): %v", err)
+	}
+	if err := f.store.SetConnected(ctx, a2aConn); err != nil {
+		t.Fatalf("SetConnected(swarm): %v", err)
+	}
+	f.servers.Serve("https://swarm.test", connectorstest.Server{
+		Instructions: "Swarm roles: architect, builder, qa",
+		Tools: []connectors.Definition{
+			{Name: "send_task", Description: "Send task", InputSchema: schema},
+			{Name: "get_task", Description: "Get task", InputSchema: schema, ReadOnly: true},
+			{Name: "cancel_task", Description: "Cancel task", InputSchema: schema},
+		},
+	})
+
+	src := source(t, f.manager)
+	groups, err := src.Groups(ctx)
+	if err != nil {
+		t.Fatalf("Groups: %v", err)
+	}
+	consequences := map[string]bool{}
+	instByGroup := map[string]string{}
+	for _, g := range groups {
+		if g.Instructions != nil && g.Instructions() != "" {
+			t.Errorf("before Read(%s), Instructions() = %q; want empty before session opens", g.Name, g.Instructions())
+		}
+		list, refused, readErr := g.Read(ctx)
+		if readErr != nil || refused != "" {
+			t.Fatalf("Read(%s) = %q, %v", g.Name, refused, readErr)
+		}
+		for _, tool := range list {
+			consequences[tool.Name] = tool.Consequences
+		}
+		if g.Instructions != nil {
+			instByGroup[g.Name] = g.Instructions()
+		}
+	}
+
+	wantInitial := map[string]bool{
+		"context7_read_card":  false,
+		"context7_write_card": true,
+		"untrusted_peek":      true,
+		"swarm_send_task":     true,
+		"swarm_get_task":      false,
+		"swarm_cancel_task":   true,
+	}
+	if !reflect.DeepEqual(consequences, wantInitial) {
+		t.Errorf("initial Consequences = %+v; want %+v", consequences, wantInitial)
+	}
+	if instByGroup["context7"] != "Context7 coordinator rules" || instByGroup["swarm"] != "Swarm roles: architect, builder, qa" {
+		t.Errorf("group instructions = %+v; want context7 and swarm instructions", instByGroup)
+	}
+
+	// Verify Manager.List() reports matching tool states ("free" for read_card & get_task, "asks" for others).
+	statuses, err := f.manager.List(ctx)
+	if err != nil {
+		t.Fatalf("Manager.List: %v", err)
+	}
+	stateByTool := map[string]connectors.State{}
+	for _, st := range statuses {
+		for _, ts := range st.Tools {
+			stateByTool[st.Connector.Name+"_"+ts.Name] = ts.State
+		}
+	}
+	if stateByTool["context7_read_card"] != connectors.Free || stateByTool["swarm_get_task"] != connectors.Free || stateByTool["untrusted_peek"] != connectors.Asks {
+		t.Errorf("Manager.List states = %+v; want context7_read_card=free, swarm_get_task=free, untrusted_peek=asks", stateByTool)
+	}
+
+	// Explicit owner override to "asks" must take precedence over ReadOnly default.
+	if _, _, err := f.manager.SetTools(ctx, "context7", []string{"read_card"}, "asks"); err != nil {
+		t.Fatalf("SetTools(context7): %v", err)
+	}
+	if _, _, err := f.manager.SetTools(ctx, "swarm", []string{"get_task"}, "asks"); err != nil {
+		t.Fatalf("SetTools(swarm): %v", err)
+	}
+	afterList, err := provider(t, f.manager).List(ctx)
+	if err != nil {
+		t.Fatalf("provider.List after override: %v", err)
+	}
+	for _, tool := range afterList {
+		if (tool.Name == "context7_read_card" || tool.Name == "swarm_get_task") && !tool.Consequences {
+			t.Errorf("after explicit owner override to asks, %s Consequences = false; want true", tool.Name)
+		}
+	}
+}

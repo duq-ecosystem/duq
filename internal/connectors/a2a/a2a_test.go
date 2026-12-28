@@ -539,6 +539,7 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		}
 		unaryCard := &a2a.AgentCard{
 			Name:         "Unary Swarm",
+			Description:  strings.Repeat("Б", 1200),
 			Version:      "1.0.0",
 			Capabilities: a2a.AgentCapabilities{Streaming: false},
 			SupportedInterfaces: []*a2a.AgentInterface{
@@ -563,6 +564,19 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		sess, failed, err := client.Open(t.Context(), connectors.Server{URL: "https://stream.test", Transport: connectors.A2A})
 		if failed.Occurred() || err != nil {
 			t.Fatalf("Open(stream.test): failed=%+v err=%v", failed, err)
+		}
+
+		instructed, ok := sess.(connectors.Instructed)
+		if !ok || !strings.Contains(instructed.Instructions(), "Stream Swarm") {
+			t.Errorf("sess Instructed = (%v, %q); want summary naming Stream Swarm", ok, instructed.Instructions())
+		}
+		defs, defsFailed, defsErr := sess.Tools(t.Context())
+		if defsFailed.Occurred() || defsErr != nil || len(defs) != 3 {
+			t.Fatalf("sess.Tools() = %+v, %+v, %v; want 3 definitions", defs, defsFailed, defsErr)
+		}
+		if defs[0].ReadOnly || !defs[1].ReadOnly || defs[2].ReadOnly {
+			t.Errorf("defs ReadOnly = (%s:%v, %s:%v, %s:%v); want only get_task ReadOnly=true",
+				defs[0].Name, defs[0].ReadOnly, defs[1].Name, defs[1].ReadOnly, defs[2].Name, defs[2].ReadOnly)
 		}
 
 		// Invalid tool arguments return IsError tool results without breaking session.
@@ -639,6 +653,11 @@ func TestPipelineStreamingSendTaskReturnsOnAcknowledgementAndGetTaskAndCancelTas
 		unarySess, failed, err := shortClient.Open(t.Context(), connectors.Server{URL: "https://unary.test", Transport: connectors.A2A})
 		if failed.Occurred() || err != nil {
 			t.Fatalf("Open(unary.test): failed=%+v err=%v", failed, err)
+		}
+		if inst, ok := unarySess.(connectors.Instructed); !ok {
+			t.Fatal("unarySess missing connectors.Instructed")
+		} else if unaryInst := inst.Instructions(); len(unaryInst) == 0 || len(unaryInst) > 2048 || !utf8.ValidString(unaryInst) {
+			t.Errorf("unary Instructions() len=%d valid=%v; want valid UTF-8 <= 2048 bytes", len(unaryInst), utf8.ValidString(unaryInst))
 		}
 		unaryRes, failed, err := unarySess.Call(t.Context(), "send_task", json.RawMessage(`{"prompt":"Run report"}`))
 		if failed.Occurred() || err != nil || unaryRes.IsError {
