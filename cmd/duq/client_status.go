@@ -152,7 +152,7 @@ func (s clientStatus) recordToNodeStatus(r nodes.Record, conn bool) client.NodeS
 		Connected:   conn,
 		Voice:       r.AudioIn || r.AudioOut,
 		Version:     r.Version,
-		Upgradable:  conn && r.Version != "" && s.revision != "" && r.Version != s.revision,
+		Upgradable:  conn && r.Version != "" && !strings.HasPrefix(r.Version, nodes.AndroidRevisionPrefix) && s.revision != "" && r.Version != s.revision,
 	}
 }
 

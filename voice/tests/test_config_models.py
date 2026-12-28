@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from duq_voice.__main__ import _health_target, _healthcheck
+from duq_voice.__main__ import _health_target, _healthcheck, _LazySpeechRuntime
 from duq_voice.config import ConfigError, Settings
-from duq_voice.models import ModelVerificationError, all_models_present, verify_models
+from duq_voice.models import ModelPaths, ModelVerificationError, all_models_present, verify_models
 
 
 def test_settings_from_env_valid(tmp_path: Path) -> None:
@@ -18,6 +18,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         "DUQ_VOICE_ARBITRATION_MS": "150",
         "DUQ_VOICE_RTT_MARGIN_MS": "400",
         "DUQ_VOICE_BARGE_IN_MIN_RMS": "650.5",
+        "DUQ_VOICE_SPEECH_MIN_RMS": "410.25",
     }
     settings = Settings.from_env(env)
     assert settings.grpc_addr == ":9094"
@@ -25,6 +26,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert settings.arbitration_ms == 150
     assert settings.rtt_margin_ms == 400
     assert settings.barge_in_min_rms == 650.5
+    assert settings.speech_min_rms == 410.25
 
     defaults = Settings.from_env({})
     assert defaults.grpc_addr == ":9094"
@@ -32,6 +34,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert defaults.arbitration_ms == 150
     assert defaults.rtt_margin_ms == 1200
     assert defaults.barge_in_min_rms == 850.0
+    assert defaults.speech_min_rms == 320.0
 
 
 @pytest.mark.parametrize(
@@ -45,6 +48,9 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         ({"DUQ_VOICE_BARGE_IN_MIN_RMS": "-0.1"}, "DUQ_VOICE_BARGE_IN_MIN_RMS"),
         ({"DUQ_VOICE_BARGE_IN_MIN_RMS": "nan"}, "DUQ_VOICE_BARGE_IN_MIN_RMS"),
         ({"DUQ_VOICE_BARGE_IN_MIN_RMS": "bad"}, "DUQ_VOICE_BARGE_IN_MIN_RMS"),
+        ({"DUQ_VOICE_SPEECH_MIN_RMS": "-0.1"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
+        ({"DUQ_VOICE_SPEECH_MIN_RMS": "nan"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
+        ({"DUQ_VOICE_SPEECH_MIN_RMS": "bad"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
     ],
 )
 def test_settings_from_env_fail_fast(tmp_path: Path, override: dict[str, str], match: str) -> None:
@@ -125,3 +131,13 @@ def test_all_models_present_and_healthcheck(tmp_path: Path) -> None:
     assert _health_target(":9094") == "127.0.0.1:9094"
     assert _health_target("0.0.0.0:9094") == "127.0.0.1:9094"
     assert _healthcheck("127.0.0.1:1", timeout=0.2) == 1
+
+    runtime = _LazySpeechRuntime(tmp_path, manifest)
+    with pytest.raises(RuntimeError, match="not loaded"):
+        runtime.create_denoiser()
+    seen_paths: list[Path] = []
+    runtime._paths = ModelPaths({"gtcrn_denoiser": tmp_path / "gtcrn_simple.onnx"})
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("duq_voice.speech.GtcrnDenoiser", lambda p: seen_paths.append(p) or "ok")
+        assert runtime.create_denoiser() == "ok"
+    assert seen_paths == [tmp_path / "gtcrn_simple.onnx"]

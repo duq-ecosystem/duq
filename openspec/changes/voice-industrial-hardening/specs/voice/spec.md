@@ -52,3 +52,12 @@
 - **GIVEN** an active voice call on node `"phone"` with queued `AudioDown` frames and an in-flight `ask_agent` background turn
 - **WHEN** `VoiceController.StopListen()` runs on `"phone"` and the background turn subsequently calls `node.Channel.Send`
 - **THEN** `"phone"` flushes `Player`, rejects stale-epoch `AudioDown` frames, sends `AudioUp{hang_up: true}`, `StreamHub` cancels `play_text` and emits `BrainEvent{hang_up: true}`, and `node.Channel.Send` skips `Speech.Converse` until a new user utterance arrives on `"phone"`
+
+### Requirement: Streaming neural speech denoising and adaptive near-field ambient gate
+
+`duq-voice` SHALL run incoming 20 ms node PCM frames through a streaming neural speech denoiser (`GtcrnDenoiser`, `gtcrn_simple.onnx`) before VAD and ASR, and `BareVoiceSession` SHALL track an asymmetric ambient noise-floor envelope when `speech_min_rms > 0` so continuous background music neither opens/locks utterances nor triggers false barge-in while near-field user speech commits normally.
+
+#### Scenario: Pipeline: Denoiser and SNR gate reject music and commit speech
+- **GIVEN** a `BareVoiceSession` configured with a `SpeechDenoiser` and `speech_min_rms > 0` receiving continuous background music frames
+- **WHEN** near-field user speech occurs over the background music and then returns to background music, followed by assistant playback over the same background music
+- **THEN** background music alone opens zero utterances, the near-field utterance commits promptly once user speech ends despite continuing music, and background music during playback triggers zero `CONTROL_HOLD` or `CONTROL_CLEAR` interruptions
