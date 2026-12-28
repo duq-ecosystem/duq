@@ -8,6 +8,7 @@
 - [x] Harden `voice/src/duq_voice` (`StreamHub` connection-scoped `unregister`, `asyncio.Event` stream registration without polling, `collections.deque(maxlen=...)` prerolls, `Settings.barge_in_min_rms`, table-driven Ogg CRC-32, and multi-rate/stereo WAV normalization)
 - [x] Propagate `AudioUp.hang_up` -> `BrainEvent.hang_up` across `pkg/node`, `duq-voice`, `internal/voice/brain`, and `internal/channel/node` to immediately stop speaker playback and suppress post-hang-up `Speech.Converse`
 - [x] Propagate `AudioUp.client_error` -> `BrainEvent.client_error` -> `telemetry.Collector.RecordNodeError` so mobile and desktop node runtime errors appear in OpenTelemetry `Snapshot` spans and correlated `slog` logs
+- [x] Add streaming `GtcrnDenoiser` (`gtcrn_simple.onnx`) and adaptive near-field ambient SNR hysteresis in `duq-voice` so continuous background music does not lock utterance capture or falsely interrupt playback
 
 ## Production verification
 

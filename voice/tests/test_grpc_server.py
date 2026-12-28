@@ -422,25 +422,43 @@ async def test_stream_hub_defaults_barge_in_rms_and_unregister_cleanup() -> None
     )
     assert default_hub._rtt_margin_ms == 1200
     assert default_hub._barge_in_min_rms == 0.0
+    assert default_hub._speech_min_rms == 0.0
+    assert default_hub._denoiser_factory is None
     assert default_hub._arbiter._arbitration_ms == 150
+
+    class _StubDenoiser:
+        def denoise_frame(self, pcm_frame: bytes) -> bytes:
+            return pcm_frame
+
+        def reset(self) -> None:
+            return None
 
     hub = StreamHub(
         recognizer=FakeRecognizer(),
         synthesizer=FakeSynthesizer(),
         vad_factory=lambda: FakeVad(default_speech=True),
         turn_factory=lambda: FakeTurnDetector(complete=False),
+        denoiser_factory=_StubDenoiser,
         barge_in_min_rms=850.0,
+        speech_min_rms=320.0,
     )
     alpha = hub.register("alpha")
     beta = hub.register("beta")
     assert alpha.session._barge_in_min_rms == 850.0
+    assert alpha.session._speech_min_rms == 320.0
+    assert isinstance(alpha.session._denoiser, _StubDenoiser)
     assert hub.last_active_node == "beta"
     assert await hub.wait_for_node("beta", timeout=0.05) is True
 
-    speech_frame = encode_opus_frame(b"\x01\x00" * 320)
-    await beta.session.on_audio_up(
-        voice_pb2.AudioUp(node="beta", epoch=1, seq=1, opus_frame=speech_frame)
-    )
+    loud_pcm = (
+        (1500).to_bytes(2, "little", signed=True) * 16
+        + (-1500).to_bytes(2, "little", signed=True) * 16
+    ) * 10
+    speech_frame = encode_opus_frame(loud_pcm)
+    for seq in range(1, 6):
+        await beta.session.on_audio_up(
+            voice_pb2.AudioUp(node="beta", epoch=1, seq=seq, opus_frame=speech_frame)
+        )
     assert beta.session._utt_active is True
     assert beta.session._utt_flush_task is not None
 

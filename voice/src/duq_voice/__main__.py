@@ -17,6 +17,7 @@ from duq_voice.models import ModelPaths, all_models_present, ensure_models
 if TYPE_CHECKING:
     from duq_voice.speech import (
         GigaAmRecognizer,
+        GtcrnDenoiser,
         PiperSynthesizer,
         SileroVad,
         SmartTurnDetector,
@@ -91,6 +92,13 @@ class _LazySpeechRuntime:
             raise RuntimeError("speech runtime is not loaded")
         return SmartTurnDetector(self._paths.get("smart_turn"))
 
+    def create_denoiser(self) -> GtcrnDenoiser:
+        from duq_voice.speech import GtcrnDenoiser
+
+        if self._paths is None:
+            raise RuntimeError("speech runtime is not loaded")
+        return GtcrnDenoiser(self._paths.get("gtcrn_denoiser"))
+
 
 def _health_target(grpc_addr: str) -> str:
     addr = grpc_addr.strip()
@@ -123,9 +131,11 @@ async def _serve(settings: Settings) -> None:
         synthesizer=runtime,
         vad_factory=runtime.create_vad,
         turn_factory=runtime.create_turn_detector,
+        denoiser_factory=runtime.create_denoiser,
         arbitration_ms=settings.arbitration_ms,
         rtt_margin_ms=settings.rtt_margin_ms,
         barge_in_min_rms=settings.barge_in_min_rms,
+        speech_min_rms=settings.speech_min_rms,
     )
 
     grpc_server, _ = await create_grpc_server(

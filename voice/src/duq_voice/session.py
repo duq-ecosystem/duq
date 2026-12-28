@@ -12,6 +12,7 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OpusFrameDecoder,
     Recognizer,
+    SpeechDenoiser,
     Synthesizer,
     TurnDetector,
     VadDetector,
@@ -51,7 +52,12 @@ class BareVoiceSession:
     _BARGE_PREROLL_FRAMES: int = 5
     _PREBUFFER_FRAMES: int = 8
     _MAX_CONSONANT_GAP_FRAMES: int = 4
-    _UTT_PREROLL_FRAMES: int = 8
+    _UTT_PREROLL_FRAMES: int = 10
+    _ONSET_CONFIRM_FRAMES: int = 5
+    _ONSET_SNR_RATIO: float = 2.1
+    _SUSTAIN_SNR_RATIO: float = 1.6
+    _BARGE_SNR_RATIO: float = 2.3
+    _AMBIENT_MAX_RMS: float = 2200.0
 
     def __init__(
         self,
@@ -61,6 +67,7 @@ class BareVoiceSession:
         synthesizer: Synthesizer,
         vad: VadDetector,
         turn_detector: TurnDetector,
+        denoiser: SpeechDenoiser | None = None,
         on_user_utterance: Callable[[str], Awaitable[None]] | None = None,
         on_barge_in_cancel: Callable[[str], Awaitable[None]] | None = None,
         emit_fn: Callable[[voice_pb2.AudioDown], None] | None = None,
@@ -69,6 +76,7 @@ class BareVoiceSession:
         rtt_margin_ms: int = 1200,
         rtt_ms: float = 0.0,
         barge_in_min_rms: float = 0.0,
+        speech_min_rms: float = 0.0,
     ) -> None:
         self.node = node
         self.epoch: int = 1
@@ -82,6 +90,7 @@ class BareVoiceSession:
         self._synthesizer = synthesizer
         self._vad = vad
         self._turn_detector = turn_detector
+        self._denoiser = denoiser
         self._on_user_utterance = on_user_utterance
         self._on_barge_in_cancel = on_barge_in_cancel
         self._sleep = sleep_fn
@@ -105,6 +114,10 @@ class BareVoiceSession:
         self._barge_preroll: deque[bytes] = deque(maxlen=self._BARGE_PREROLL_FRAMES)
         self._low_rms_frames: int = 0
         self._barge_in_min_rms = barge_in_min_rms
+        self._speech_min_rms = speech_min_rms
+        self._ambient_rms: float = speech_min_rms * 0.5
+        self._onset_frames: int = 0
+        self._utt_gap_frames: int = 0
 
         # User utterance collection state when not playing
         self._opus_decoder = OpusFrameDecoder()
@@ -188,9 +201,13 @@ class BareVoiceSession:
         self._utt_speech_bytes = 0
         self._utt_silence_ms = 0.0
         self._turn_checked = False
+        self._onset_frames = 0
+        self._utt_gap_frames = 0
         self._barge_preroll.clear()
         self._utt_preroll.clear()
         self._opus_decoder.reset()
+        if self._denoiser is not None:
+            self._denoiser.reset()
 
     async def _synth_clause_frames(self, clause: str) -> list[bytes]:
         pcm = await asyncio.to_thread(self._synthesizer.synthesize_pcm, clause)
@@ -388,6 +405,8 @@ class BareVoiceSession:
         self._utt_active = False
         self._utt_pcm.clear()
         self._utt_silence_ms = 0.0
+        self._onset_frames = 0
+        self._utt_gap_frames = 0
         user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)).strip()
         if user_text:
             self._emit_hud(voice_pb2.HUD_PHASE_THINKING, user_text=user_text)
@@ -427,6 +446,13 @@ class BareVoiceSession:
             )
         self._resume_event.set()
 
+    def _update_ambient_rms(self, frame_rms: float) -> None:
+        capped = min(frame_rms, self._AMBIENT_MAX_RMS)
+        if capped > self._ambient_rms:
+            self._ambient_rms = 0.85 * self._ambient_rms + 0.15 * capped
+        else:
+            self._ambient_rms = 0.992 * self._ambient_rms + 0.008 * capped
+
     async def on_audio_up(self, msg: voice_pb2.AudioUp) -> None:
         """Process incoming AudioUp frame, ack pacing, and two-phase barge-in."""
         if msg.ack_down_seq > self.ack_down_seq:
@@ -436,12 +462,42 @@ class BareVoiceSession:
         if not msg.opus_frame:
             return
 
-        pcm = self._opus_decoder.decode(msg.opus_frame)
+        raw_pcm = self._opus_decoder.decode(msg.opus_frame)
+        pcm = self._denoiser.denoise_frame(raw_pcm) if self._denoiser is not None else raw_pcm
         is_speech = self._vad.is_speech(pcm)
+        frame_rms = pcm_rms(pcm)
         now = self._now_ms()
 
         if not self._playing:
-            if is_speech:
+            if self._speech_min_rms <= 0.0:
+                near_speech = is_speech
+            elif not self._utt_active:
+                onset_thr = max(self._speech_min_rms, self._ambient_rms * self._ONSET_SNR_RATIO)
+                if is_speech and frame_rms >= onset_thr:
+                    self._onset_frames += 1
+                else:
+                    self._onset_frames = 0
+                    self._update_ambient_rms(frame_rms)
+                near_speech = self._onset_frames >= self._ONSET_CONFIRM_FRAMES
+                if near_speech:
+                    self._utt_gap_frames = 0
+            else:
+                sustain_thr = max(
+                    self._speech_min_rms * 0.75,
+                    self._ambient_rms * self._SUSTAIN_SNR_RATIO,
+                )
+                if is_speech and frame_rms >= sustain_thr:
+                    self._utt_gap_frames = 0
+                    near_speech = True
+                else:
+                    self._utt_gap_frames += 1
+                    if is_speech and self._utt_gap_frames <= self._MAX_CONSONANT_GAP_FRAMES:
+                        near_speech = True
+                    else:
+                        self._update_ambient_rms(frame_rms)
+                        near_speech = False
+
+            if near_speech:
                 if not self._utt_active:
                     self._utt_active = True
                     self._utt_pcm.clear()
@@ -485,7 +541,10 @@ class BareVoiceSession:
                 self._utt_preroll.append(pcm)
             return
 
-        if self._barge_in_min_rms <= 0.0 or pcm_rms(pcm) >= self._barge_in_min_rms:
+        barge_min_rms = self._barge_in_min_rms
+        if self._speech_min_rms > 0.0 and barge_min_rms > 0.0:
+            barge_min_rms = max(barge_min_rms, self._ambient_rms * self._BARGE_SNR_RATIO)
+        if barge_min_rms <= 0.0 or frame_rms >= barge_min_rms:
             if is_speech:
                 self._low_rms_frames = 0
             rms_ok = True

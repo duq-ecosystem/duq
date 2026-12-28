@@ -17,6 +17,7 @@ An end-to-end engineering audit of the `voice` and `duq-node` HUD stack surfaced
 - Make `StreamHub.register`/`unregister` connection-instance-safe across overlapping reconnects, replace the 5 ms `Stream` registration poll with `asyncio.Event`, use `collections.deque(maxlen=...)` in `BareVoiceSession`, configurable `barge_in_min_rms` in `Settings`, table-driven Ogg CRC-32, and stereo/sample-rate normalization in `decode_wav_pcm`.
 - Propagate explicit call hang-up (`AudioUp.hang_up` -> `BrainEvent.hang_up`) end-to-end so `StopListen` immediately flushes local speaker playback, aborts server `play_text` and in-flight `CheapEngine` speculation, and suppresses stale background `ask_agent` `Speech.Converse` wakeups until the next call.
 - Forward paired node client errors (`AudioUp.client_error` -> `BrainEvent.client_error` -> `telemetry.Collector.RecordNodeError`) into OpenTelemetry `duq.node.error` spans and correlated `slog` records.
+- Add streaming neural speech denoising (`GtcrnDenoiser` via `sherpa_onnx.OnlineSpeechDenoiser` on `gtcrn_simple.onnx`) and an asymmetric near-field ambient SNR gate in `BareVoiceSession` so background music and distant chatter do not hold utterances open or falsely trigger barge-in.
 
 ## Impact
 

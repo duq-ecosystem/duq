@@ -14,6 +14,7 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OggOpusWriter,
     Recognizer,
+    SpeechDenoiser,
     Synthesizer,
     TurnDetector,
     VadDetector,
@@ -41,16 +42,20 @@ class StreamHub:
         synthesizer: Synthesizer,
         vad_factory: Callable[[], VadDetector],
         turn_factory: Callable[[], TurnDetector],
+        denoiser_factory: Callable[[], SpeechDenoiser] | None = None,
         arbitration_ms: int = 150,
         rtt_margin_ms: int = 1200,
         barge_in_min_rms: float = 0.0,
+        speech_min_rms: float = 0.0,
     ) -> None:
         self._recognizer = recognizer
         self._synthesizer = synthesizer
         self._vad_factory = vad_factory
         self._turn_factory = turn_factory
+        self._denoiser_factory = denoiser_factory
         self._rtt_margin_ms = rtt_margin_ms
         self._barge_in_min_rms = barge_in_min_rms
+        self._speech_min_rms = speech_min_rms
         self._arbiter = WakeArbiter(arbitration_ms=arbitration_ms)
         self._nodes: dict[str, _ConnectedNode] = {}
         self._node_events: dict[str, asyncio.Event] = {}
@@ -161,10 +166,12 @@ class StreamHub:
             synthesizer=self._synthesizer,
             vad=self._vad_factory(),
             turn_detector=self._turn_factory(),
+            denoiser=self._denoiser_factory() if self._denoiser_factory is not None else None,
             on_user_utterance=on_utterance,
             emit_fn=down_queue.put_nowait,
             rtt_margin_ms=self._rtt_margin_ms,
             barge_in_min_rms=self._barge_in_min_rms,
+            speech_min_rms=self._speech_min_rms,
         )
         conn = _ConnectedNode(session=session, down_queue=down_queue)
         displaced = self._nodes.get(node)

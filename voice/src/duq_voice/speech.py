@@ -158,6 +158,15 @@ class TurnDetector(Protocol):
     def is_complete(self, pcm: bytes) -> bool: ...
 
 
+@runtime_checkable
+class SpeechDenoiser(Protocol):
+    """20 ms streaming neural speech enhancement interface."""
+
+    def denoise_frame(self, pcm_frame: bytes) -> bytes: ...
+
+    def reset(self) -> None: ...
+
+
 def split_clauses(text: str, min_chars: int = 12) -> list[str]:
     """Split text into speakable clauses at punctuation once length >= min_chars."""
     stripped = text.strip()
@@ -512,17 +521,50 @@ def pcm_rms(pcm: bytes) -> float:
     return float(np.sqrt(np.mean(samples * samples)))
 
 
+class GtcrnDenoiser:
+    """Streaming GTCRN neural speech denoiser over sherpa-onnx (20 ms frame-aligned)."""
+
+    _PRIME_BYTES: int = 448 * 2
+
+    def __init__(self, model_path: Path) -> None:
+        import sherpa_onnx
+
+        cfg = sherpa_onnx.OnlineSpeechDenoiserConfig(
+            model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
+                gtcrn=sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig(model=str(model_path)),
+                num_threads=1,
+            )
+        )
+        self._denoiser = sherpa_onnx.OnlineSpeechDenoiser(cfg)
+        self._fifo = bytearray(self._PRIME_BYTES)
+
+    def denoise_frame(self, pcm_frame: bytes) -> bytes:
+        padded = pcm_frame.ljust(FRAME_BYTES, b"\x00")[:FRAME_BYTES]
+        samples = np.frombuffer(padded, dtype=np.int16).astype(np.float32) / 32768.0
+        denoised = self._denoiser(samples, SAMPLE_RATE)
+        out_arr = np.asarray(denoised.samples, dtype=np.float32)
+        out_i16 = np.clip(out_arr * 32768.0, -32768.0, 32767.0).astype(np.int16)
+        self._fifo.extend(out_i16.tobytes())
+        frame = bytes(self._fifo[:FRAME_BYTES])
+        del self._fifo[:FRAME_BYTES]
+        return frame
+
+    def reset(self) -> None:
+        self._denoiser.reset()
+        self._fifo = bytearray(self._PRIME_BYTES)
+
+
 class SileroVad:
     """Silero VAD wrapper over sherpa-onnx (32 ms / 512 samples @ 16 kHz)."""
 
-    def __init__(self, model_path: Path, threshold: float = 0.5) -> None:
+    def __init__(self, model_path: Path, threshold: float = 0.65) -> None:
         import sherpa_onnx
 
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = str(model_path)
         config.silero_vad.threshold = threshold
         config.silero_vad.min_silence_duration = 0.25
-        config.silero_vad.min_speech_duration = 0.064
+        config.silero_vad.min_speech_duration = 0.128
         config.sample_rate = SAMPLE_RATE
         self._vad = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=10)
 

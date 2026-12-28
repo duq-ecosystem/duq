@@ -7,10 +7,13 @@ import wave
 import numpy as np
 
 from duq_voice.speech import (
+    FRAME_BYTES,
+    GtcrnDenoiser,
     OggOpusWriter,
     Recognizer,
     SileroVad,
     SmartTurnDetector,
+    SpeechDenoiser,
     Synthesizer,
     _ogg_crc,
     clean_tts_text,
@@ -207,3 +210,83 @@ def test_pipeline_wav_decoder_normalizes_stereo_and_non_16khz_audio_to_16khz_mon
     assert dur_s32 == 100 and len(pcm_s32) == 3200 and abs(pcm_rms(pcm_s32) - 4000.0) < 50.0
     assert resample_pcm_s16le(b"\x01", 8000, 16000) == b"\x01"
     assert resample_pcm_s16le(b"\x00\x00" * 10, 16000, 16000) == b"\x00\x00" * 10
+
+
+def test_gtcrn_denoiser_stft_hop_framing_and_silero_config(monkeypatch, tmp_path) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    created_configs: list[object] = []
+    vad_configs: list[object] = []
+
+    class _FakeOnlineDenoiser:
+        def __init__(self, cfg: object) -> None:
+            created_configs.append(cfg)
+            self._buf = 0
+            self.resets = 0
+
+        def __call__(self, samples: np.ndarray, sr: int) -> object:
+            assert sr == 16000
+            assert samples.shape == (320,)
+            # Emulate GTCRN 512-sample STFT window with 256-sample hop ([0, 256, 256, 512, ...]).
+            self._buf += samples.size
+            hops = 0
+            while self._buf >= 512:
+                self._buf -= 256
+                hops += 1
+            out = np.full(hops * 256, float(samples[0]) * 0.5, dtype=np.float32)
+            return SimpleNamespace(samples=out)
+
+        def reset(self) -> None:
+            self.resets += 1
+            self._buf = 0
+
+    class _FakeVadConfig:
+        def __init__(self) -> None:
+            self.silero_vad = SimpleNamespace(
+                model="",
+                threshold=0.0,
+                min_silence_duration=0.0,
+                min_speech_duration=0.0,
+            )
+            self.sample_rate = 0
+
+    def _fake_vad(cfg: object, buffer_size_in_seconds: int = 10) -> object:
+        assert buffer_size_in_seconds == 10
+        vad_configs.append(cfg)
+        return SimpleNamespace()
+
+    fake_sherpa = SimpleNamespace(
+        OfflineSpeechDenoiserGtcrnModelConfig=lambda model: SimpleNamespace(model=model),
+        OfflineSpeechDenoiserModelConfig=lambda gtcrn, num_threads: SimpleNamespace(
+            gtcrn=gtcrn, num_threads=num_threads
+        ),
+        OnlineSpeechDenoiserConfig=lambda model: SimpleNamespace(model=model),
+        OnlineSpeechDenoiser=_FakeOnlineDenoiser,
+        VadModelConfig=_FakeVadConfig,
+        VoiceActivityDetector=_fake_vad,
+    )
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa)
+
+    model_file = tmp_path / "gtcrn_simple.onnx"
+    denoiser = GtcrnDenoiser(model_file)
+    assert isinstance(denoiser, SpeechDenoiser)
+    assert len(created_configs) == 1
+
+    # Feed 10 consecutive 20 ms frames (including short frame padding): every output is 640 bytes.
+    tone_frame = struct.pack("<320h", *([8000] * 320))
+    outputs = [denoiser.denoise_frame(tone_frame) for _ in range(10)]
+    assert all(len(f) == FRAME_BYTES for f in outputs)
+    # After priming 512 bytes (16 ms), steady-state frames carry attenuated 4000 amplitude.
+    assert abs(pcm_rms(outputs[-1]) - 4000.0) < 5.0
+    assert len(denoiser.denoise_frame(b"\x10\x00" * 10)) == FRAME_BYTES
+
+    denoiser.reset()
+    assert len(denoiser._fifo) == GtcrnDenoiser._PRIME_BYTES
+
+    SileroVad(tmp_path / "silero_vad.onnx")
+    assert len(vad_configs) == 1
+    vcfg = vad_configs[0]
+    assert vcfg.silero_vad.threshold == 0.65
+    assert vcfg.silero_vad.min_speech_duration == 0.128
+    assert vcfg.sample_rate == 16000

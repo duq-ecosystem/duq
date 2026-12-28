@@ -63,16 +63,27 @@ func TestClientStatusAndActivity(t *testing.T) {
 	engines := enginecommand.NewEngines("native", []string{"native", "claude"}, nil)
 	cs := clientStatus{
 		version:      "0.3.7.0",
+		revision:     "2f0b9694",
 		engines:      engines,
 		table:        table,
 		channels:     []string{"telegram", "voice"},
 		voiceEnabled: true,
-		nodesStore: stubNodesStore{records: []nodes.Record{{
-			ID:          "11111111-1111-4111-8111-111111111111",
-			Name:        mustLaptopName(t),
-			Title:       "Ноутбук",
-			Description: "В кабинете",
-		}}},
+		connected:    func() map[string]bool { return map[string]bool{"laptop": true, "phone": true} },
+		nodesStore: stubNodesStore{records: []nodes.Record{
+			{
+				ID:          "11111111-1111-4111-8111-111111111111",
+				Name:        mustLaptopName(t),
+				Title:       "Ноутбук",
+				Description: "В кабинете",
+				Version:     "old-rev",
+			},
+			{
+				ID:      "22222222-2222-4222-8222-222222222222",
+				Name:    mustNodeName(t, "phone"),
+				Title:   "Xiaomi 17",
+				Version: "android-375421ba",
+			},
+		}},
 		records: stubRecords{turns: []journal.Turn{{
 			Events: []journal.Recorded{
 				{
@@ -103,8 +114,8 @@ func TestClientStatusAndActivity(t *testing.T) {
 	if st.Version != "0.3.7.0" || st.Engine != "native" || !st.VoiceEnabled || len(st.Models) != 3 || len(st.Channels) != 2 {
 		t.Fatalf("Status = %+v", st)
 	}
-	if len(st.Nodes) != 1 || st.Nodes[0].ID != "11111111-1111-4111-8111-111111111111" || st.Nodes[0].Description != "В кабинете" {
-		t.Fatalf("Status.Nodes = %+v, want ID and Description", st.Nodes)
+	if len(st.Nodes) != 2 || st.Nodes[0].ID != "11111111-1111-4111-8111-111111111111" || st.Nodes[0].Description != "В кабинете" || !st.Nodes[0].Upgradable || st.Nodes[1].Upgradable {
+		t.Fatalf("Status.Nodes = %+v, want laptop upgradable=true and android phone upgradable=false", st.Nodes)
 	}
 
 	items, err := cs.Activity(t.Context(), 10, false)
@@ -420,4 +431,13 @@ func TestWatchActivityPushesOnConversationAppend(t *testing.T) {
 	if err := cs.WatchActivity(t.Context(), 5, true, func([]client.ActivityItem) error { return nil }); err == nil {
 		t.Fatal("expected WatchActivity error when records fail")
 	}
+}
+
+func mustNodeName(t *testing.T, raw string) nodes.Name {
+	t.Helper()
+	n, err := nodes.ParseName(raw)
+	if err != nil {
+		t.Fatalf("ParseName(%q): %v", raw, err)
+	}
+	return n
 }
