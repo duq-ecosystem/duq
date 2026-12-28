@@ -373,3 +373,168 @@ func TestWrappersSpeechHTTPAndParseWindow(t *testing.T) {
 		t.Fatalf("Spans = %+v", snap.Spans)
 	}
 }
+
+func TestTelemetryEdgeCasesAndBoundaries(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 4, 0, 0, 0, time.UTC)
+	col, err := telemetry.New(telemetry.Config{
+		SpanCapacity: 5,
+		ResultLimit:  260,
+		Now:          func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("telemetry.New: %v", err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	// Nil wrappers return nil/inner cleanly.
+	if col.WrapEngine("native", "m", "default", nil) != nil {
+		t.Fatal("WrapEngine(nil) != nil")
+	}
+	if col.WrapSource(nil) != nil {
+		t.Fatal("WrapSource(nil) != nil")
+	}
+	if col.WrapSpeech(nil) != nil {
+		t.Fatal("WrapSpeech(nil) != nil")
+	}
+	if col.WrapHTTP(nil) != nil {
+		t.Fatal("WrapHTTP(nil) != nil")
+	}
+
+	// Operational engine error records error status and error count.
+	errEng := col.WrapEngine("native", "m", "default", fakeEngine(func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{}, errors.New("provider failed")
+	}))
+	if _, err := errEng.Step(t.Context(), engine.Request{}); err == nil {
+		t.Fatal("expected engine error")
+	}
+
+	// WrapSource.Groups covers Held tools, Read tools, Read error, and core tool error/IsError/cancel.
+	src := col.WrapSource(fakeSource{
+		groups: []tools.Group{
+			{
+				Name: "held",
+				Held: []tools.Tool{{
+					Name: "held_ok",
+					Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+						return tools.Result{Content: "held"}, nil
+					},
+				}},
+			},
+			{
+				Name: "dyn",
+				Read: func(context.Context) ([]tools.Tool, string, error) {
+					return []tools.Tool{
+						{
+							Name: "corefail",
+							Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+								return tools.Result{Content: "tool err", IsError: true}, nil
+							},
+						},
+						{
+							Name: "corecrash",
+							Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+								return tools.Result{}, errors.New("core boom")
+							},
+						},
+					}, "", nil
+				},
+			},
+			{
+				Name: "refused",
+				Read: func(context.Context) ([]tools.Tool, string, error) {
+					return nil, "offline", nil
+				},
+			},
+		},
+	})
+	groups, err := src.Groups(t.Context())
+	if err != nil || len(groups) != 3 {
+		t.Fatalf("Groups = (%d, %v)", len(groups), err)
+	}
+	if res, err := groups[0].Held[0].Call(t.Context(), json.RawMessage(`{}`)); err != nil || res.Content != "held" {
+		t.Fatalf("held tool = (%+v, %v)", res, err)
+	}
+	dynTools, _, err := groups[1].Read(t.Context())
+	if err != nil || len(dynTools) != 2 {
+		t.Fatalf("dyn Read = (%d, %v)", len(dynTools), err)
+	}
+	if res, err := dynTools[0].Call(t.Context(), json.RawMessage(`{}`)); err != nil || !res.IsError {
+		t.Fatalf("corefail = (%+v, %v)", res, err)
+	}
+	if _, err := dynTools[1].Call(t.Context(), json.RawMessage(`{}`)); err == nil {
+		t.Fatal("expected corecrash error")
+	}
+	if _, refused, err := groups[2].Read(t.Context()); err != nil || refused != "offline" {
+		t.Fatalf("refused Read = (%q, %v)", refused, err)
+	}
+
+	// WrapHTTP skips WatchActivity and records 200 OK for normal paths.
+	httpH := col.WrapHTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	httpH.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/duq.client.v1.ClientService/WatchActivity", nil))
+	httpH.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/duq.client.v1.ClientService/GetStatus", nil))
+
+	// Ring limit < count and exact ResultLimit non-truncation.
+	snap, err := col.Snapshot(t.Context(), telemetry.Query{Window: "24h", SpanLimit: 2})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if len(snap.Spans) != 2 || snap.Spans[0].Name != "duq.client.rpc" || snap.Spans[0].Status != "ok" {
+		t.Fatalf("Spans(limit=2) = %+v", snap.Spans)
+	}
+	tl, err := col.Tool()
+	if err != nil {
+		t.Fatalf("Tool: %v", err)
+	}
+	res, err := tl.Call(t.Context(), json.RawMessage(`{"window":"24h","span_limit":1}`))
+	if err != nil || res.IsError {
+		t.Fatalf("Tool.Call = (%+v, %v)", res, err)
+	}
+
+	// Multi-page foldJournal (> 100 turns) and error propagation.
+	many := make([]journal.Turn, 105)
+	for i := range many {
+		many[i] = journal.Turn{Events: []journal.Recorded{{Event: journal.Event{Seq: int64(200 - i)}, At: now.Add(-time.Minute)}}}
+	}
+	multiCol, err := telemetry.New(telemetry.Config{
+		Records: stubRecords{turns: many},
+		Inspect: func(jt journal.Turn) telemetry.TurnRecord {
+			return telemetry.TurnRecord{Turn: jt.Events[0].Seq, At: now.Add(-time.Minute), Kind: "message", Outcome: "answered"}
+		},
+		Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("multiCol: %v", err)
+	}
+	defer func() {
+		if shutErr := multiCol.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("multiCol Shutdown: %v", shutErr)
+		}
+	}()
+	multiSnap, err := multiCol.Snapshot(t.Context(), telemetry.Query{Window: "1h"})
+	if err != nil || multiSnap.Turns.Total != 105 {
+		t.Fatalf("multiSnap.Turns.Total = %d, err = %v", multiSnap.Turns.Total, err)
+	}
+
+	errCol, err := telemetry.New(telemetry.Config{
+		Records: stubRecords{err: errors.New("db down")},
+		Inspect: func(journal.Turn) telemetry.TurnRecord { return telemetry.TurnRecord{} },
+	})
+	if err != nil {
+		t.Fatalf("errCol: %v", err)
+	}
+	defer func() {
+		if shutErr := errCol.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("errCol Shutdown: %v", shutErr)
+		}
+	}()
+	if _, err := errCol.Snapshot(t.Context(), telemetry.Query{}); err == nil {
+		t.Fatal("expected Snapshot error on db down")
+	}
+}
