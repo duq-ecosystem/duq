@@ -95,6 +95,9 @@ type SystemStatus struct {
 // ErrMediaNotFound is returned when a requested turn or media attachment index does not exist.
 var ErrMediaNotFound = errors.New("turn media not found")
 
+// ErrInvalidTelemetryWindow is returned when a requested telemetry window is not one of the supported values.
+var ErrInvalidTelemetryWindow = errors.New("invalid telemetry window")
+
 type authHeaderKey struct{}
 
 // AuthHeader returns the verified Authorization header of the current ClientService request.
@@ -162,12 +165,97 @@ type Messenger interface {
 	SendMessage(ctx context.Context, msg InboundMessage) error
 }
 
+// TurnTelemetry summarizes turn outcomes and latencies in a telemetry window.
+type TurnTelemetry struct {
+	Total         int64
+	Answered      int64
+	Silent        int64
+	Failed        int64
+	Compactions   int64
+	AvgDurationMs int64
+	P95DurationMs int64
+	MaxDurationMs int64
+}
+
+// TokenTelemetry holds token totals in a telemetry window.
+type TokenTelemetry struct {
+	InputTokens     int64
+	OutputTokens    int64
+	CacheReadTokens int64
+}
+
+// EngineTelemetry holds call counts, tokens, errors, and average step latency for one engine and level.
+type EngineTelemetry struct {
+	Engine          string
+	Level           string
+	Calls           int64
+	Errors          int64
+	InputTokens     int64
+	OutputTokens    int64
+	CacheReadTokens int64
+	AvgDurationMs   int64
+}
+
+// ToolTelemetry holds call counts, error counts, and execution latencies for one tool.
+type ToolTelemetry struct {
+	Name          string
+	Calls         int64
+	Errors        int64
+	AvgDurationMs int64
+	MaxDurationMs int64
+}
+
+// TelemetryFailure holds one categorized failure recorded in the journal.
+type TelemetryFailure struct {
+	Turn     int64
+	At       string
+	Kind     string
+	Category string
+	Message  string
+}
+
+// TelemetrySpan holds one recorded OpenTelemetry span.
+type TelemetrySpan struct {
+	TraceID      string
+	SpanID       string
+	ParentSpanID string
+	Name         string
+	StartedAt    string
+	DurationMs   int64
+	Status       string
+	Error        string
+	Attributes   map[string]string
+}
+
+// TelemetrySnapshot holds the dual-horizon operational telemetry snapshot for a time window.
+type TelemetrySnapshot struct {
+	Window        string
+	GeneratedAt   string
+	UptimeSeconds int64
+	Turns         TurnTelemetry
+	Tokens        TokenTelemetry
+	Engines       []EngineTelemetry
+	Tools         []ToolTelemetry
+	Failures      []TelemetryFailure
+	Spans         []TelemetrySpan
+}
+
+// TelemetryReader reads operational telemetry snapshots for clients.
+type TelemetryReader interface {
+	Telemetry(ctx context.Context, window string) (TelemetrySnapshot, error)
+}
+
 // Option configures optional ClientService handlers.
 type Option func(*service)
 
 // WithMessenger wires the Messenger handler for ClientService.SendMessage.
 func WithMessenger(m Messenger) Option {
 	return func(s *service) { s.messenger = m }
+}
+
+// WithTelemetry wires the TelemetryReader handler for ClientService.GetTelemetry.
+func WithTelemetry(t TelemetryReader) Option {
+	return func(s *service) { s.telemetry = t }
 }
 
 type authInterceptor struct {
@@ -220,6 +308,7 @@ type service struct {
 	status    StatusReader
 	nodes     NodeActions
 	messenger Messenger
+	telemetry TelemetryReader
 }
 
 func (s *service) ListConnectors(ctx context.Context, _ *connect.Request[clientv1.ListConnectorsRequest]) (*connect.Response[clientv1.ListConnectorsResponse], error) {
@@ -403,6 +492,107 @@ func (s *service) SendMessage(ctx context.Context, req *connect.Request[clientv1
 	return connect.NewResponse(&clientv1.SendMessageResponse{}), nil
 }
 
+func (s *service) GetTelemetry(ctx context.Context, req *connect.Request[clientv1.GetTelemetryRequest]) (*connect.Response[clientv1.GetTelemetryResponse], error) {
+	if s.telemetry == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("telemetry reader not configured"))
+	}
+	snap, err := s.telemetry.Telemetry(ctx, req.Msg.GetWindow())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(toProtoTelemetry(snap)), nil
+}
+
+func toProtoTelemetry(snap TelemetrySnapshot) *clientv1.GetTelemetryResponse {
+	return &clientv1.GetTelemetryResponse{
+		Window:        snap.Window,
+		GeneratedAt:   snap.GeneratedAt,
+		UptimeSeconds: snap.UptimeSeconds,
+		Turns: &clientv1.TurnTelemetry{
+			Total:         snap.Turns.Total,
+			Answered:      snap.Turns.Answered,
+			Silent:        snap.Turns.Silent,
+			Failed:        snap.Turns.Failed,
+			Compactions:   snap.Turns.Compactions,
+			AvgDurationMs: snap.Turns.AvgDurationMs,
+			P95DurationMs: snap.Turns.P95DurationMs,
+			MaxDurationMs: snap.Turns.MaxDurationMs,
+		},
+		Tokens: &clientv1.TokenTelemetry{
+			InputTokens:     snap.Tokens.InputTokens,
+			OutputTokens:    snap.Tokens.OutputTokens,
+			CacheReadTokens: snap.Tokens.CacheReadTokens,
+		},
+		Engines:  toProtoEngines(snap.Engines),
+		Tools:    toProtoTools(snap.Tools),
+		Failures: toProtoFailures(snap.Failures),
+		Spans:    toProtoSpans(snap.Spans),
+	}
+}
+
+func toProtoEngines(in []EngineTelemetry) []*clientv1.EngineTelemetry {
+	out := make([]*clientv1.EngineTelemetry, 0, len(in))
+	for _, e := range in {
+		out = append(out, &clientv1.EngineTelemetry{
+			Engine:          e.Engine,
+			Level:           e.Level,
+			Calls:           e.Calls,
+			Errors:          e.Errors,
+			InputTokens:     e.InputTokens,
+			OutputTokens:    e.OutputTokens,
+			CacheReadTokens: e.CacheReadTokens,
+			AvgDurationMs:   e.AvgDurationMs,
+		})
+	}
+	return out
+}
+
+func toProtoTools(in []ToolTelemetry) []*clientv1.ToolTelemetry {
+	out := make([]*clientv1.ToolTelemetry, 0, len(in))
+	for _, t := range in {
+		out = append(out, &clientv1.ToolTelemetry{
+			Name:          t.Name,
+			Calls:         t.Calls,
+			Errors:        t.Errors,
+			AvgDurationMs: t.AvgDurationMs,
+			MaxDurationMs: t.MaxDurationMs,
+		})
+	}
+	return out
+}
+
+func toProtoFailures(in []TelemetryFailure) []*clientv1.TelemetryFailure {
+	out := make([]*clientv1.TelemetryFailure, 0, len(in))
+	for _, f := range in {
+		out = append(out, &clientv1.TelemetryFailure{
+			Turn:     f.Turn,
+			At:       f.At,
+			Kind:     f.Kind,
+			Category: f.Category,
+			Message:  f.Message,
+		})
+	}
+	return out
+}
+
+func toProtoSpans(in []TelemetrySpan) []*clientv1.TelemetrySpan {
+	out := make([]*clientv1.TelemetrySpan, 0, len(in))
+	for _, sp := range in {
+		out = append(out, &clientv1.TelemetrySpan{
+			TraceId:      sp.TraceID,
+			SpanId:       sp.SpanID,
+			ParentSpanId: sp.ParentSpanID,
+			Name:         sp.Name,
+			StartedAt:    sp.StartedAt,
+			DurationMs:   sp.DurationMs,
+			Status:       sp.Status,
+			Error:        sp.Error,
+			Attributes:   sp.Attributes,
+		})
+	}
+	return out
+}
+
 func clampActivityLimit(raw int32) int {
 	limit := int(raw)
 	if limit <= 0 || limit > 50 {
@@ -513,6 +703,9 @@ func toError(err error) error {
 	}
 	if errors.Is(err, ErrMediaNotFound) {
 		return connect.NewError(connect.CodeNotFound, err)
+	}
+	if errors.Is(err, ErrInvalidTelemetryWindow) {
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }

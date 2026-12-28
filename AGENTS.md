@@ -95,6 +95,7 @@ it.
 | `internal/journal` | The journal port (`A-6`) | Changing how facts of the conversation are kept |
 | `internal/journal/journaltest` | The contract of the journal port as one suite of tests, and the journal in memory that passes it; imported by tests only | Testing code that uses the journal, or changing the port |
 | `internal/journal/postgres` | The journal in the table `events`; imported only by `cmd/duq` | Changing the table `events` |
+| `internal/telemetry` | Built-in OpenTelemetry instrumentation (`TracerProvider` span ring buffer, `MeterProvider`, `slog` correlation, boundary wrappers, dual-horizon `Snapshot`, and `telemetry` tool); imported only by `cmd/duq` | Changing telemetry metrics, traces, or snapshots |
 | `internal/nest` | The nest port (`P-8`): server-side host daemon contract (`Nest` interface: `Version`, `SwitchEngine`), `Key` parser (`ParseKey`), `ErrNotConnected`, `RemoteError` | Changing what the core asks of the server's nest daemon |
 | `internal/nest/nesttest` | In-memory `Memory` and `Contract` suite for `nest.Nest`; imported by tests only | Testing code that uses `nest.Nest` |
 | `internal/nest/link` | The core's side of the reverse tunnel opened by `duq nest` (`NestService`), authenticating against `secrets.Nest()`; imported only by `cmd/duq` and `internal/nest/daemon` tests | Changing how the core reaches `duq nest` |

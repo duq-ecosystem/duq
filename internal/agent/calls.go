@@ -15,7 +15,7 @@ func runCall(ctx context.Context, log *slog.Logger, name string, run func() (too
 	if err == nil || ctx.Err() != nil {
 		return res, err
 	}
-	log.Error("tool call failed", "tool", name, "error", err)
+	log.ErrorContext(ctx, "tool call failed", "tool", name, "error", err)
 	return tools.Result{Content: err.Error(), IsError: true}, nil
 }
 

@@ -51,6 +51,7 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"RenameNode":       "NodeActions.Rename",
 		"UpgradeNode":      "NodeActions.Upgrade",
 		"RemoveNode":       "NodeActions.Remove",
+		"GetTelemetry":     "TelemetryReader.Telemetry",
 	}
 
 	svc := clientv1.File_duq_client_v1_client_proto.Services().ByName("ClientService")
@@ -92,6 +93,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	nodeType := reflect.TypeFor[client.NodeActions]()
 	for m := range nodeType.Methods() {
 		mgrActions = append(mgrActions, "NodeActions."+m.Name)
+	}
+	telType := reflect.TypeFor[client.TelemetryReader]()
+	for m := range telType.Methods() {
+		mgrActions = append(mgrActions, "TelemetryReader."+m.Name)
 	}
 
 	pairedActions := make(map[string]bool, len(want))
@@ -817,5 +822,96 @@ func TestClientServiceMediaAndSendMessage(t *testing.T) {
 	msgr.err = connectors.ActionRefusalError{Text: "too big"}
 	if _, err := mc.SendMessage(t.Context(), connect.NewRequest(&clientv1.SendMessageRequest{Text: "x"})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("refused SendMessage code = %v, want failed_precondition", connect.CodeOf(err))
+	}
+}
+
+type stubTelemetryReader struct {
+	snap client.TelemetrySnapshot
+	err  error
+}
+
+func (s stubTelemetryReader) Telemetry(_ context.Context, window string) (client.TelemetrySnapshot, error) {
+	if window == "bad" {
+		return client.TelemetrySnapshot{}, client.ErrInvalidTelemetryWindow
+	}
+	if s.err != nil {
+		return client.TelemetrySnapshot{}, s.err
+	}
+	snap := s.snap
+	if window != "" {
+		snap.Window = window
+	}
+	return snap, nil
+}
+
+// Pipeline: ClientService GetTelemetry delegates to TelemetryReader and rejects invalid windows
+func TestPipelineClientServiceGetTelemetry(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	if _, err := f.client.GetTelemetry(t.Context(), connect.NewRequest(&clientv1.GetTelemetryRequest{Window: "24h"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil telemetry GetTelemetry code = %v, want unimplemented", connect.CodeOf(err))
+	}
+
+	stub := stubTelemetryReader{
+		snap: client.TelemetrySnapshot{
+			Window:        "24h",
+			GeneratedAt:   "2026-12-28T00:00:00Z",
+			UptimeSeconds: 120,
+			Turns: client.TurnTelemetry{
+				Total: 5, Answered: 4, Silent: 0, Failed: 1, Compactions: 1,
+				AvgDurationMs: 250, P95DurationMs: 500, MaxDurationMs: 500,
+			},
+			Tokens: client.TokenTelemetry{InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 400},
+			Engines: []client.EngineTelemetry{{
+				Engine: "native", Level: "default", Calls: 5, Errors: 1,
+				InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 400, AvgDurationMs: 200,
+			}},
+			Tools: []client.ToolTelemetry{{
+				Name: "journal", Calls: 2, Errors: 0, AvgDurationMs: 12, MaxDurationMs: 18,
+			}},
+			Failures: []client.TelemetryFailure{{
+				Turn: 42, At: "2026-12-28T00:00:00Z", Kind: "message", Category: "engine", Message: "boom",
+			}},
+			Spans: []client.TelemetrySpan{{
+				TraceID: "0123456789abcdef0123456789abcdef", SpanID: "0123456789abcdef",
+				Name: "duq.engine.step", StartedAt: "2026-12-28T00:00:00Z", DurationMs: 200,
+				Status: "ok", Attributes: map[string]string{"gen_ai.system": "native"},
+			}},
+		},
+	}
+	p, h := client.Handler(
+		f.mgr, f.mgr, f.engines, stubStatus{}, stubNodeActions{},
+		func(_ context.Context, auth string) error {
+			if auth != "tma ok" {
+				return errors.New("unauthorized")
+			}
+			return nil
+		},
+		client.WithTelemetry(stub),
+	)
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	tc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+
+	if _, err := tc.GetTelemetry(t.Context(), connect.NewRequest(&clientv1.GetTelemetryRequest{Window: "24h"})); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("unauthenticated GetTelemetry code = %v, want unauthenticated", connect.CodeOf(err))
+	}
+
+	req := connect.NewRequest(&clientv1.GetTelemetryRequest{Window: "24h"})
+	req.Header().Set("Authorization", "tma ok")
+	resp, err := tc.GetTelemetry(t.Context(), req)
+	if err != nil {
+		t.Fatalf("GetTelemetry(24h): %v", err)
+	}
+	msg := resp.Msg
+	if msg.GetWindow() != "24h" || msg.GetUptimeSeconds() != 120 || msg.GetTurns().GetTotal() != 5 || msg.GetTokens().GetCacheReadTokens() != 400 ||
+		len(msg.GetEngines()) != 1 || len(msg.GetTools()) != 1 || len(msg.GetFailures()) != 1 || len(msg.GetSpans()) != 1 {
+		t.Fatalf("GetTelemetry(24h) = %+v", msg)
+	}
+
+	badReq := connect.NewRequest(&clientv1.GetTelemetryRequest{Window: "bad"})
+	badReq.Header().Set("Authorization", "tma ok")
+	if _, err := tc.GetTelemetry(t.Context(), badReq); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("GetTelemetry(bad) code = %v, want invalid_argument", connect.CodeOf(err))
 	}
 }

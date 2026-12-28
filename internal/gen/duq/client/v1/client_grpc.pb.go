@@ -37,6 +37,7 @@ const (
 	ClientService_RenameNode_FullMethodName       = "/duq.client.v1.ClientService/RenameNode"
 	ClientService_UpgradeNode_FullMethodName      = "/duq.client.v1.ClientService/UpgradeNode"
 	ClientService_RemoveNode_FullMethodName       = "/duq.client.v1.ClientService/RemoveNode"
+	ClientService_GetTelemetry_FullMethodName     = "/duq.client.v1.ClientService/GetTelemetry"
 )
 
 // ClientServiceClient is the client API for ClientService service.
@@ -63,6 +64,7 @@ type ClientServiceClient interface {
 	RenameNode(ctx context.Context, in *RenameNodeRequest, opts ...grpc.CallOption) (*RenameNodeResponse, error)
 	UpgradeNode(ctx context.Context, in *UpgradeNodeRequest, opts ...grpc.CallOption) (*UpgradeNodeResponse, error)
 	RemoveNode(ctx context.Context, in *RemoveNodeRequest, opts ...grpc.CallOption) (*RemoveNodeResponse, error)
+	GetTelemetry(ctx context.Context, in *GetTelemetryRequest, opts ...grpc.CallOption) (*GetTelemetryResponse, error)
 }
 
 type clientServiceClient struct {
@@ -262,6 +264,16 @@ func (c *clientServiceClient) RemoveNode(ctx context.Context, in *RemoveNodeRequ
 	return out, nil
 }
 
+func (c *clientServiceClient) GetTelemetry(ctx context.Context, in *GetTelemetryRequest, opts ...grpc.CallOption) (*GetTelemetryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetTelemetryResponse)
+	err := c.cc.Invoke(ctx, ClientService_GetTelemetry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ClientServiceServer is the server API for ClientService service.
 // All implementations must embed UnimplementedClientServiceServer
 // for forward compatibility.
@@ -286,6 +298,7 @@ type ClientServiceServer interface {
 	RenameNode(context.Context, *RenameNodeRequest) (*RenameNodeResponse, error)
 	UpgradeNode(context.Context, *UpgradeNodeRequest) (*UpgradeNodeResponse, error)
 	RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error)
+	GetTelemetry(context.Context, *GetTelemetryRequest) (*GetTelemetryResponse, error)
 	mustEmbedUnimplementedClientServiceServer()
 }
 
@@ -349,6 +362,9 @@ func (UnimplementedClientServiceServer) UpgradeNode(context.Context, *UpgradeNod
 }
 func (UnimplementedClientServiceServer) RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveNode not implemented")
+}
+func (UnimplementedClientServiceServer) GetTelemetry(context.Context, *GetTelemetryRequest) (*GetTelemetryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTelemetry not implemented")
 }
 func (UnimplementedClientServiceServer) mustEmbedUnimplementedClientServiceServer() {}
 func (UnimplementedClientServiceServer) testEmbeddedByValue()                       {}
@@ -688,6 +704,24 @@ func _ClientService_RemoveNode_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClientService_GetTelemetry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTelemetryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).GetTelemetry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_GetTelemetry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).GetTelemetry(ctx, req.(*GetTelemetryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ClientService_ServiceDesc is the grpc.ServiceDesc for ClientService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -762,6 +796,10 @@ var ClientService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveNode",
 			Handler:    _ClientService_RemoveNode_Handler,
+		},
+		{
+			MethodName: "GetTelemetry",
+			Handler:    _ClientService_GetTelemetry_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
