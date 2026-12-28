@@ -79,4 +79,33 @@ func TestHudStateInternalPrimitives(t *testing.T) {
 	if len(emitted) < 4 {
 		t.Fatalf("expected >= 4 emissions, got %d", len(emitted))
 	}
+
+	// Verify ctrlCh retention on stream reset and HangUp eviction when ctrlCh is full.
+	ctrlSess := &voiceSession{
+		nodeName: "phone",
+		epoch:    3,
+		ctrlCh:   make(chan *voicev1.AudioUp, 2),
+	}
+	ctrlSess.reportError("   ")
+	ctrlSess.reportError("err-1")
+	ctrlSess.enqueueCtrl(&voicev1.AudioUp{Node: "phone", Epoch: 3, HangUp: true})
+	// Channel is now full (cap=2); non-HangUp drops, HangUp evicts oldest so hang-up is never lost.
+	ctrlSess.reportError("dropped")
+	ctrlSess.enqueueCtrl(&voicev1.AudioUp{Node: "phone", Epoch: 3, HangUp: true})
+	if len(ctrlSess.ctrlCh) != 2 {
+		t.Fatalf("len(ctrlCh) = %d, want 2", len(ctrlSess.ctrlCh))
+	}
+	// Add a ClientError + HangUp and verify retainClientErrors keeps ClientError (re-stamped Epoch=1) and drops stale HangUp.
+	<-ctrlSess.ctrlCh
+	<-ctrlSess.ctrlCh
+	ctrlSess.reportError("err-kept")
+	ctrlSess.enqueueCtrl(&voicev1.AudioUp{Node: "phone", Epoch: 3, HangUp: true})
+	ctrlSess.retainClientErrors()
+	if len(ctrlSess.ctrlCh) != 1 {
+		t.Fatalf("retained len(ctrlCh) = %d, want 1", len(ctrlSess.ctrlCh))
+	}
+	kept := <-ctrlSess.ctrlCh
+	if kept.GetClientError() != "err-kept" || kept.GetEpoch() != 1 {
+		t.Fatalf("retained msg = %+v", kept)
+	}
 }

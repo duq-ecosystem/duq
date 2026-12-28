@@ -87,20 +87,24 @@ class ConverseResponse(_message.Message):
     def __init__(self, started: _Optional[bool] = ..., node: _Optional[str] = ...) -> None: ...
 
 class AudioUp(_message.Message):
-    __slots__ = ("node", "epoch", "seq", "opus_frame", "ack_down_seq", "wake_score")
+    __slots__ = ("node", "epoch", "seq", "opus_frame", "ack_down_seq", "wake_score", "hang_up", "client_error")
     NODE_FIELD_NUMBER: _ClassVar[int]
     EPOCH_FIELD_NUMBER: _ClassVar[int]
     SEQ_FIELD_NUMBER: _ClassVar[int]
     OPUS_FRAME_FIELD_NUMBER: _ClassVar[int]
     ACK_DOWN_SEQ_FIELD_NUMBER: _ClassVar[int]
     WAKE_SCORE_FIELD_NUMBER: _ClassVar[int]
+    HANG_UP_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_ERROR_FIELD_NUMBER: _ClassVar[int]
     node: str
     epoch: int
     seq: int
     opus_frame: bytes
     ack_down_seq: int
     wake_score: float
-    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., ack_down_seq: _Optional[int] = ..., wake_score: _Optional[float] = ...) -> None: ...
+    hang_up: bool
+    client_error: str
+    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., ack_down_seq: _Optional[int] = ..., wake_score: _Optional[float] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ...) -> None: ...
 
 class HudState(_message.Message):
     __slots__ = ("phase", "user_text", "assistant_text", "status_text")
@@ -131,20 +135,24 @@ class AudioDown(_message.Message):
     def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., control: _Optional[_Union[Control, str]] = ..., hud: _Optional[_Union[HudState, _Mapping]] = ...) -> None: ...
 
 class BrainEvent(_message.Message):
-    __slots__ = ("turn_id", "node", "user_text", "playback_finished", "interrupted", "played_text")
+    __slots__ = ("turn_id", "node", "user_text", "playback_finished", "interrupted", "played_text", "hang_up", "client_error")
     TURN_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     USER_TEXT_FIELD_NUMBER: _ClassVar[int]
     PLAYBACK_FINISHED_FIELD_NUMBER: _ClassVar[int]
     INTERRUPTED_FIELD_NUMBER: _ClassVar[int]
     PLAYED_TEXT_FIELD_NUMBER: _ClassVar[int]
+    HANG_UP_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_ERROR_FIELD_NUMBER: _ClassVar[int]
     turn_id: str
     node: str
     user_text: str
     playback_finished: bool
     interrupted: bool
     played_text: str
-    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ...) -> None: ...
+    hang_up: bool
+    client_error: str
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ...) -> None: ...
 
 class BrainCommand(_message.Message):
     __slots__ = ("turn_id", "node", "text", "stop_mic", "status_text")

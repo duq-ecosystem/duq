@@ -74,6 +74,7 @@ type voiceSession struct {
 	now           func() time.Time
 	mu            sync.Mutex
 	epoch         uint64
+	hungUpEpoch   uint64
 	seq           uint64
 	ackDownSeq    uint64
 	held          bool
@@ -86,6 +87,7 @@ type voiceSession struct {
 	prerollStart  int
 	prerollLen    int
 	queue         []downFrame
+	ctrlCh        chan *voicev1.AudioUp
 	notifyPlay    chan struct{}
 	notifyCapture chan struct{}
 	sendMu        sync.Mutex
@@ -103,6 +105,7 @@ func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudS
 		hud:           hud,
 		now:           now,
 		epoch:         1,
+		ctrlCh:        make(chan *voicev1.AudioUp, 8),
 		notifyPlay:    make(chan struct{}, 1),
 		notifyCapture: make(chan struct{}, 1),
 	}
@@ -153,6 +156,9 @@ func (s *voiceSession) runOnce(ctx context.Context, client nodev1.NodeVoiceServi
 	if s.voice.Wake != nil {
 		capReader, err = s.voice.Recorder.Capture(streamCtx)
 		if err != nil {
+			if streamCtx.Err() == nil {
+				s.reportAudioError("recorder capture", err)
+			}
 			return false, err
 		}
 	}
@@ -183,6 +189,7 @@ func (s *voiceSession) runOnce(ctx context.Context, client nodev1.NodeVoiceServi
 func (s *voiceSession) resetStreamState() {
 	s.mu.Lock()
 	s.epoch = 1
+	s.hungUpEpoch = 0
 	s.seq = 0
 	s.ackDownSeq = 0
 	s.held = false
@@ -197,8 +204,23 @@ func (s *voiceSession) resetStreamState() {
 		s.callCancel = nil
 	}
 	s.mu.Unlock()
+	s.retainClientErrors()
 	if s.hud != nil {
 		s.hud.setPhase(HudIdle)
+	}
+}
+
+func (s *voiceSession) retainClientErrors() {
+	var kept []*voicev1.AudioUp
+	for len(s.ctrlCh) > 0 {
+		msg := <-s.ctrlCh
+		if msg.GetClientError() != "" {
+			msg.Epoch = 1
+			kept = append(kept, msg)
+		}
+	}
+	for _, msg := range kept {
+		s.enqueueCtrl(msg)
 	}
 }
 
@@ -216,6 +238,7 @@ func (s *voiceSession) recvLoop(stream grpc.BidiStreamingClient[voicev1.AudioUp,
 		}
 		if s.handleDown(down) {
 			if err := s.voice.Player.Flush(); err != nil {
+				s.reportAudioError("player flush", err)
 				return err
 			}
 		}
@@ -232,6 +255,11 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 		s.mu.Unlock()
 		return false
 	}
+	if s.isStaleHungUpDownLocked(down) {
+		s.ackDownSeq = max(s.ackDownSeq, down.GetSeq())
+		s.mu.Unlock()
+		return false
+	}
 	flushed, notifyActive := s.applyDownLocked(down)
 	s.mu.Unlock()
 	if s.hud != nil {
@@ -239,6 +267,18 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 	}
 	s.notifyCallState(notifyActive)
 	return flushed
+}
+
+func (s *voiceSession) isStaleHungUpDownLocked(down *voicev1.AudioDown) bool {
+	if s.hungUpEpoch == 0 {
+		return false
+	}
+	if down.GetEpoch() > s.hungUpEpoch {
+		s.hungUpEpoch = 0
+		return false
+	}
+	ctrl := down.GetControl()
+	return ctrl != voicev1.Control_CONTROL_STOP_MIC && ctrl != voicev1.Control_CONTROL_CLEAR
 }
 
 func (s *voiceSession) applyDownLocked(down *voicev1.AudioDown) (bool, *bool) {
@@ -410,30 +450,78 @@ func (s *voiceSession) popPlayFrame() (downFrame, bool) {
 
 func (s *voiceSession) playLoop(ctx context.Context, stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown]) error {
 	for {
+		if err := s.flushCtrl(stream); err != nil {
+			return err
+		}
 		f, ok := s.popPlayFrame()
 		if !ok {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
+			case msg := <-s.ctrlCh:
+				if err := s.send(stream, msg); err != nil {
+					return err
+				}
 			case <-s.notifyPlay:
-				continue
 			}
+			continue
 		}
-		pcm, err := s.voice.Codec.Decode(f.opus)
-		if err != nil {
+		if err := s.playOneFrame(ctx, stream, f); err != nil {
 			return err
 		}
-		if err := s.voice.Player.WritePCM(ctx, pcm); err != nil {
-			return err
+	}
+}
+
+func (s *voiceSession) playOneFrame(ctx context.Context, stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown], f downFrame) error {
+	pcm, err := s.voice.Codec.Decode(f.opus)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.reportAudioError("codec decode", err)
 		}
-		s.mu.Lock()
-		if s.streaming {
-			s.extendActiveWindowLocked()
+		return err
+	}
+	if err := s.voice.Player.WritePCM(ctx, pcm); err != nil {
+		if ctx.Err() == nil {
+			s.reportAudioError("player write", err)
 		}
-		ep, ack := s.epoch, s.ackDownSeq
-		s.mu.Unlock()
-		if err := s.send(stream, &voicev1.AudioUp{Node: s.nodeName, Epoch: ep, AckDownSeq: ack}); err != nil {
-			return err
+		return err
+	}
+	s.mu.Lock()
+	if s.streaming {
+		s.extendActiveWindowLocked()
+	}
+	ep, ack := s.epoch, s.ackDownSeq
+	s.mu.Unlock()
+	return s.send(stream, &voicev1.AudioUp{Node: s.nodeName, Epoch: ep, AckDownSeq: ack})
+}
+
+func (s *voiceSession) flushCtrl(stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown]) error {
+	for {
+		select {
+		case msg := <-s.ctrlCh:
+			if err := s.send(stream, msg); err != nil {
+				return err
+			}
+		default:
+			return nil
+		}
+	}
+}
+
+func (s *voiceSession) enqueueCtrl(msg *voicev1.AudioUp) {
+	select {
+	case s.ctrlCh <- msg:
+		return
+	default:
+	}
+	if msg.GetHangUp() {
+		select {
+		case <-s.ctrlCh:
+		default:
+		}
+		select {
+		case s.ctrlCh <- msg:
+		default:
 		}
 	}
 }
@@ -484,6 +572,7 @@ func (s *voiceSession) runCallCapture(ctx context.Context, stream grpc.BidiStrea
 		if callCtx.Err() != nil {
 			return nil //nolint:nilerr // call ended before capture started; return to idle standby.
 		}
+		s.reportAudioError("recorder capture", err)
 		return err
 	}
 
@@ -497,6 +586,7 @@ func (s *voiceSession) runCallCapture(ctx context.Context, stream grpc.BidiStrea
 	if callCtx.Err() != nil || errors.Is(readErr, io.EOF) {
 		return closeErr
 	}
+	s.reportAudioError("recorder read", readErr)
 	return errors.Join(readErr, closeErr)
 }
 
@@ -564,6 +654,7 @@ func (s *voiceSession) captureLoop(stream grpc.BidiStreamingClient[voicev1.Audio
 func (s *voiceSession) sendFrame(stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown], pcm []byte, score float32) error {
 	opus, err := s.voice.Codec.Encode(pcm)
 	if err != nil {
+		s.reportAudioError("codec encode", err)
 		return err
 	}
 	s.mu.Lock()
@@ -585,6 +676,7 @@ func (s *voiceSession) sendFrame(stream grpc.BidiStreamingClient[voicev1.AudioUp
 
 func (s *voiceSession) triggerListen() {
 	s.mu.Lock()
+	s.hungUpEpoch = 0
 	notifyActive := s.activateLocked()
 	s.setWindowLocked(voiceIdleWindow)
 	hadPlayback := len(s.queue) > 0 || s.held
@@ -592,15 +684,70 @@ func (s *voiceSession) triggerListen() {
 	s.held = false
 	s.mu.Unlock()
 	if hadPlayback {
-		if err := s.voice.Player.Flush(); err != nil && s.hud != nil {
-			s.hud.setPhase(HudIdle)
+		if err := s.voice.Player.Flush(); err != nil {
+			s.reportAudioError("player flush", err)
+			if s.hud != nil {
+				s.hud.setPhase(HudIdle)
+			}
 		}
 	}
 	s.notifyCallState(notifyActive)
 }
 
 func (s *voiceSession) stopListen() {
-	s.endCall()
+	s.mu.Lock()
+	wasActive := s.callActive || s.streaming || len(s.queue) > 0 || s.held
+	for _, qf := range s.queue {
+		s.ackDownSeq = max(s.ackDownSeq, qf.seq)
+	}
+	s.queue = nil
+	s.held = false
+	if wasActive {
+		s.hungUpEpoch = s.epoch
+	}
+	ep, ack := s.epoch, s.ackDownSeq
+	notifyActive := s.deactivateLocked()
+	s.mu.Unlock()
+
+	if wasActive {
+		s.flushAndCloseOnHangUp()
+		s.enqueueCtrl(&voicev1.AudioUp{
+			Node:       s.nodeName,
+			Epoch:      ep,
+			AckDownSeq: ack,
+			HangUp:     true,
+		})
+	}
+	s.notifyCallState(notifyActive)
+}
+
+func (s *voiceSession) flushAndCloseOnHangUp() {
+	s.reportAudioError("player flush", s.voice.Player.Flush())
+	if s.voice.Wake == nil {
+		s.reportAudioError("player close", s.voice.Player.Close())
+	}
+}
+
+func (s *voiceSession) reportAudioError(prefix string, err error) {
+	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+		return
+	}
+	s.reportError(prefix + ": " + err.Error())
+}
+
+func (s *voiceSession) reportError(msg string) {
+	clean := cleanClientError(msg)
+	if clean == "" {
+		return
+	}
+	s.mu.Lock()
+	ep := s.epoch
+	s.mu.Unlock()
+	s.enqueueCtrl(&voicev1.AudioUp{
+		Node:        s.nodeName,
+		Epoch:       ep,
+		ClientError: clean,
+	})
 }
 
 func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {

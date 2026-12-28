@@ -3,6 +3,7 @@ package node
 import (
 	"encoding/binary"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,10 +40,11 @@ type HudSnapshot struct {
 
 // VoiceController coordinates local mute and Push-to-Talk actions between the HUD and voiceSession.
 type VoiceController struct {
-	muted   atomic.Bool
-	mu      sync.Mutex
-	session *voiceSession
-	onHud   *hudState
+	muted         atomic.Bool
+	mu            sync.Mutex
+	session       *voiceSession
+	onHud         *hudState
+	pendingErrors []string
 }
 
 // NewVoiceController returns a controller for local mic mute and Push-to-Talk.
@@ -125,6 +127,45 @@ func (c *VoiceController) StopListen() {
 	}
 }
 
+// ReportError forwards a bounded client-side audio or runtime error to core telemetry over the active voice stream.
+func (c *VoiceController) ReportError(msg string) {
+	if c == nil {
+		return
+	}
+	clean := cleanClientError(msg)
+	if clean == "" {
+		return
+	}
+	c.mu.Lock()
+	s := c.session
+	if s == nil {
+		if len(c.pendingErrors) == 4 {
+			copy(c.pendingErrors, c.pendingErrors[1:])
+			c.pendingErrors[3] = clean
+		} else {
+			c.pendingErrors = append(c.pendingErrors, clean)
+		}
+	}
+	c.mu.Unlock()
+	if s != nil {
+		s.reportError(clean)
+	}
+}
+
+func cleanClientError(msg string) string {
+	return truncateUTF8(strings.TrimSpace(strings.ToValidUTF8(msg, "")), 512)
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	for maxBytes > 0 && (s[maxBytes]&0xc0) == 0x80 {
+		maxBytes--
+	}
+	return s[:maxBytes]
+}
+
 func (c *VoiceController) attach(s *voiceSession, h *hudState) {
 	if c == nil {
 		return
@@ -132,7 +173,15 @@ func (c *VoiceController) attach(s *voiceSession, h *hudState) {
 	c.mu.Lock()
 	c.session = s
 	c.onHud = h
+	var pending []string
+	if s != nil && len(c.pendingErrors) > 0 {
+		pending = c.pendingErrors
+		c.pendingErrors = nil
+	}
 	c.mu.Unlock()
+	for _, msg := range pending {
+		s.reportError(msg)
+	}
 }
 
 type hudState struct {

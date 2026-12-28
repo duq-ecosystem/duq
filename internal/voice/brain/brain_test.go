@@ -753,3 +753,88 @@ func TestPipelineDisconnectedBrainStreamClearsUncommittedPendingTurns(t *testing
 		t.Fatalf("Run err = %v", err)
 	}
 }
+
+// Pipeline: Hang up silences active playback, cancels server synthesis, and suppresses background Converse.
+func TestPipelineHangUpSilencesPlaybackCancelsSpeculationAndSuppressesBackgroundConverse(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	sp := speechtest.New()
+	inStep := make(chan struct{}, 1)
+	stepCanceled := make(chan struct{}, 1)
+	var allowReply atomic.Bool
+
+	eng := enginetest.New(func(ctx context.Context, _ engine.Request) (engine.Reply, error) {
+		if allowReply.Load() {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Готов.")}, nil
+		}
+		select {
+		case inStep <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		select {
+		case stepCanceled <- struct{}{}:
+		default:
+		}
+		return engine.Reply{}, ctx.Err()
+	})
+
+	hungUpCh := make(chan string, 2)
+	resumedCh := make(chan string, 2)
+	errCh := make(chan string, 2)
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		OnHangUp:    func(n string) { hungUpCh <- n },
+		OnResume:    func(n string) { resumedCh <- n },
+		OnNodeError: func(_ context.Context, n, msg string) { errCh <- n + ":" + msg },
+		Log:         slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	s.events <- &voicev1.BrainEvent{Node: "phone", ClientError: "AudioTrack underrun"}
+	if got := <-errCh; got != "phone:AudioTrack underrun" {
+		t.Fatalf("OnNodeError = %q", got)
+	}
+
+	s.events <- &voicev1.BrainEvent{TurnId: "t-hang", Node: "phone", UserText: "длинный запрос"}
+	if got := <-resumedCh; got != "phone" {
+		t.Fatalf("OnResume = %q, want phone", got)
+	}
+	<-inStep
+
+	s.events <- &voicev1.BrainEvent{HangUp: true}
+	s.events <- &voicev1.BrainEvent{Node: "phone", HangUp: true}
+	<-stepCanceled
+	if got := <-hungUpCh; got != "phone" {
+		t.Fatalf("OnHangUp = %q, want phone", got)
+	}
+
+	b.NotifyApprovalDone(ctx, "bash", true, "ok")
+	if len(sp.Conversed) != 0 {
+		t.Fatalf("expected zero Converse on hung-up node, got %+v", sp.Conversed)
+	}
+
+	allowReply.Store(true)
+	s.events <- &voicev1.BrainEvent{TurnId: "t-next", Node: "phone", UserText: "новый звонок"}
+	if got := <-resumedCh; got != "phone" {
+		t.Fatalf("second OnResume = %q", got)
+	}
+	if cmd := <-s.cmds; cmd.GetText() != "Готов." {
+		t.Fatalf("cmd = %+v", cmd)
+	}
+	s.events <- &voicev1.BrainEvent{Node: "phone", HangUp: true}
+	<-hungUpCh
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}

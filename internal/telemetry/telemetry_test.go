@@ -640,3 +640,44 @@ func TestCrossTurnApprovalResolutionAndWindowScopedLiveStats(t *testing.T) {
 		t.Fatalf("24h live Tools = %+v (err=%v), want 3 calls", s24h.Tools, err)
 	}
 }
+
+// Pipeline: Client error reported by a paired node appears in telemetry error spans.
+func TestPipelineClientErrorReportedByPairedNodeAppearsInTelemetryErrorSpans(t *testing.T) {
+	t.Parallel()
+	col, err := telemetry.New(telemetry.Config{})
+	if err != nil {
+		t.Fatalf("telemetry.New: %v", err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	var nilCol *telemetry.Collector
+	_ = nilCol.RecordNodeError(t.Context(), "phone", "ignored")
+	_ = col.RecordNodeError(t.Context(), "phone", "   ")
+
+	var logBuf bytes.Buffer
+	log := slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(&logBuf, nil)))
+	spanCtx := col.RecordNodeError(t.Context(), "phone", "AudioRecord failed to initialize")
+	log.WarnContext(spanCtx, "node client error", "node", "phone")
+
+	snap, err := col.Snapshot(t.Context(), telemetry.Query{Window: "1h", ErrorsOnly: true})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if len(snap.Spans) != 1 {
+		t.Fatalf("len(snap.Spans) = %d, want 1", len(snap.Spans))
+	}
+	got := snap.Spans[0]
+	if got.Name != "duq.node.error" || got.Status != "error" || got.Error != "AudioRecord failed to initialize" {
+		t.Fatalf("span = %+v", got)
+	}
+	if got.Attributes["duq.node.name"] != "phone" {
+		t.Fatalf("span attributes = %+v", got.Attributes)
+	}
+	if !strings.Contains(logBuf.String(), got.TraceID) || !strings.Contains(logBuf.String(), got.SpanID) {
+		t.Fatalf("correlated log = %q, missing trace_id=%q or span_id=%q", logBuf.String(), got.TraceID, got.SpanID)
+	}
+}

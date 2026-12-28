@@ -170,3 +170,40 @@ func TestNodeChannelEnqueueInboundAndMediaSender(t *testing.T) {
 		t.Fatalf("SendDocument: %v", err)
 	}
 }
+
+func TestNodeChannelSuppressAndResumeVoiceOnHangUp(t *testing.T) {
+	t.Parallel()
+	mem := speechtest.New()
+	mem.ConverseStarted = true
+	ch := node.New(mem, slog.New(slog.DiscardHandler))
+
+	var nilCh *node.Channel
+	nilCh.SuppressVoice("phone")
+	nilCh.ResumeVoice("phone")
+	ch.SuppressVoice("")
+	ch.ResumeVoice("")
+
+	ch.SuppressVoice("phone")
+	if more, err := ch.Send(t.Context(), "phone", "Background task finished after hang up.", 0); err != nil || more {
+		t.Fatalf("Send while suppressed = (%v, %v)", more, err)
+	}
+	if len(mem.Conversed) != 0 {
+		t.Fatalf("expected Speech.Converse suppressed after hang up, got %+v", mem.Conversed)
+	}
+
+	// Other nodes remain unaffected.
+	if _, err := ch.Send(t.Context(), "laptop", "Laptop reply.", 0); err != nil {
+		t.Fatalf("Send laptop: %v", err)
+	}
+	if len(mem.Conversed) != 1 || mem.Conversed[0].Node != "laptop" {
+		t.Fatalf("Conversed = %+v", mem.Conversed)
+	}
+
+	ch.ResumeVoice("phone")
+	if _, err := ch.Send(t.Context(), "phone", "New call reply.", 0); err != nil {
+		t.Fatalf("Send after ResumeVoice: %v", err)
+	}
+	if len(mem.Conversed) != 2 || mem.Conversed[1].Node != "phone" {
+		t.Fatalf("Conversed after ResumeVoice = %+v", mem.Conversed)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -244,6 +245,26 @@ func (c *Collector) RecordTriggerFire(ctx context.Context, kind, id, name string
 		}
 		span.End()
 	}
+}
+
+// RecordNodeError records a client-side error reported by a paired node as an OpenTelemetry error span
+// and returns the span's context for correlated slog logging.
+func (c *Collector) RecordNodeError(ctx context.Context, nodeName, message string) context.Context {
+	msg := strings.TrimSpace(message)
+	if c == nil || msg == "" {
+		return ctx
+	}
+	node := cmp.Or(strings.TrimSpace(nodeName), "unknown")
+	attrs := []attribute.KeyValue{
+		attribute.String("duq.node.name", node),
+		attribute.String("duq.error.message", msg),
+	}
+	spanCtx, span := c.tracer.Start(ctx, "duq.node.error", trace.WithAttributes(attrs...))
+	span.RecordError(errors.New(msg))
+	span.SetStatus(codes.Error, msg)
+	c.nodeErrors.Add(spanCtx, 1, metric.WithAttributes(attribute.String("duq.node.name", node)))
+	span.End()
+	return spanCtx
 }
 
 // WrapHTTP wraps next so unary ClientService RPCs record OpenTelemetry spans and metrics.

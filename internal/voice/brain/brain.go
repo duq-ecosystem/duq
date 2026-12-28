@@ -35,6 +35,9 @@ type Config struct {
 	Snapshot    func() *agent.Snapshot
 	CommitTalk  func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error
 	EnqueueTask func(ctx context.Context, id, node, text string) error
+	OnHangUp    func(node string)
+	OnResume    func(node string)
+	OnNodeError func(ctx context.Context, node, errMsg string)
 	Now         func() time.Time
 	Log         *slog.Logger
 }
@@ -168,17 +171,51 @@ func (b *Brain) clearStreamState() {
 }
 
 func (b *Brain) handleEvent(ctx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error, wg *sync.WaitGroup) {
+	if errMsg := strings.TrimSpace(ev.GetClientError()); errMsg != "" && b.cfg.OnNodeError != nil {
+		b.cfg.OnNodeError(ctx, ev.GetNode(), errMsg)
+	}
+	if ev.GetHangUp() {
+		b.handleHangUp(ev.GetNode())
+		return
+	}
 	if ev.GetNode() != "" {
 		b.mu.Lock()
 		b.lastActiveNode = ev.GetNode()
 		b.mu.Unlock()
 	}
 	if ev.GetUserText() != "" {
+		if b.cfg.OnResume != nil && ev.GetNode() != "" {
+			b.cfg.OnResume(ev.GetNode())
+		}
 		b.startSpeculation(ctx, ev, sendCmd, wg)
 		return
 	}
 	if ev.GetPlaybackFinished() {
 		b.commitPlayback(ctx, ev)
+	}
+}
+
+func (b *Brain) handleHangUp(node string) {
+	if node == "" {
+		return
+	}
+	b.mu.Lock()
+	if cancel := b.nodeCancels[node]; cancel != nil {
+		cancel()
+		delete(b.nodeCancels, node)
+	}
+	delete(b.carry, node)
+	for id, pt := range b.pending {
+		if pt.node == node {
+			delete(b.pending, id)
+		}
+	}
+	if b.lastActiveNode == node {
+		b.lastActiveNode = ""
+	}
+	b.mu.Unlock()
+	if b.cfg.OnHangUp != nil {
+		b.cfg.OnHangUp(node)
 	}
 }
 

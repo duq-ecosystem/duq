@@ -508,3 +508,63 @@ async def test_pipeline_reconnecting_node_stream_is_not_evicted_by_stale_stream_
     # Actual cleanup of new_conn unregisters cleanly.
     hub.unregister("laptop", new_conn)
     assert await hub.start_converse("laptop", "Проверка связи.") is False
+
+
+async def test_hang_up_aborts_playback_and_forwards_client_error() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=30),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    brain_q = hub.attach_brain()
+    conn = hub.register("phone")
+
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(
+            turn_id="t-long",
+            node="phone",
+            text="Очень длинный ответ, который пользователь сбрасывает кнопкой Hang up.",
+        )
+    )
+    for _ in range(50):
+        if conn.session._playing:
+            break
+        await asyncio.sleep(0.002)
+    assert conn.session._playing is True
+
+    await hub.handle_audio_up(
+        "phone",
+        conn,
+        voice_pb2.AudioUp(
+            node="phone",
+            epoch=1,
+            client_error="AudioRecord read failed (-3)",
+            hang_up=True,
+        ),
+    )
+
+    assert conn.session._playing is False
+    assert conn.session.epoch == 2
+
+    events: list[voice_pb2.BrainEvent] = []
+    while not brain_q.empty():
+        ev = brain_q.get_nowait()
+        if ev is not None:
+            events.append(ev)
+    assert any(
+        e.node == "phone" and e.client_error == "AudioRecord read failed (-3)" for e in events
+    )
+    assert any(e.node == "phone" and e.hang_up is True for e in events)
+
+    downs: list[voice_pb2.AudioDown] = []
+    while not conn.down_queue.empty():
+        d = conn.down_queue.get_nowait()
+        if d is not None:
+            downs.append(d)
+    assert any(
+        d.control == voice_pb2.CONTROL_STOP_MIC
+        and d.epoch == 2
+        and d.hud.phase == voice_pb2.HUD_PHASE_IDLE
+        for d in downs
+    )

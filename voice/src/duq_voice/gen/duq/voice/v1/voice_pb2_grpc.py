@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-from . import voice_pb2 as duq_dot_voice_dot_v1_dot_voice__pb2
+from duq_voice.gen.duq.voice.v1 import voice_pb2 as duq_dot_voice_dot_v1_dot_voice__pb2
 
 GRPC_GENERATED_VERSION = '1.86.1'
 GRPC_VERSION = grpc.__version__

@@ -479,6 +479,8 @@ type AudioUp struct {
 	OpusFrame     []byte                 `protobuf:"bytes,4,opt,name=opus_frame,json=opusFrame,proto3" json:"opus_frame,omitempty"`       // 20 ms Opus @ 16 kHz mono
 	AckDownSeq    uint64                 `protobuf:"varint,5,opt,name=ack_down_seq,json=ackDownSeq,proto3" json:"ack_down_seq,omitempty"` // last AudioDown.seq actually played by device speaker
 	WakeScore     float32                `protobuf:"fixed32,6,opt,name=wake_score,json=wakeScore,proto3" json:"wake_score,omitempty"`     // >0 when openWakeWord triggered
+	HangUp        bool                   `protobuf:"varint,7,opt,name=hang_up,json=hangUp,proto3" json:"hang_up,omitempty"`               // user hung up / dismissed the active voice call
+	ClientError   string                 `protobuf:"bytes,8,opt,name=client_error,json=clientError,proto3" json:"client_error,omitempty"` // bounded client-side audio/runtime error forwarded to core telemetry
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -553,6 +555,20 @@ func (x *AudioUp) GetWakeScore() float32 {
 		return x.WakeScore
 	}
 	return 0
+}
+
+func (x *AudioUp) GetHangUp() bool {
+	if x != nil {
+		return x.HangUp
+	}
+	return false
+}
+
+func (x *AudioUp) GetClientError() string {
+	if x != nil {
+		return x.ClientError
+	}
+	return ""
 }
 
 // HudState carries live phase and subtitle updates from duq-voice to a node's HUD.
@@ -718,6 +734,8 @@ type BrainEvent struct {
 	PlaybackFinished bool                   `protobuf:"varint,4,opt,name=playback_finished,json=playbackFinished,proto3" json:"playback_finished,omitempty"`
 	Interrupted      bool                   `protobuf:"varint,5,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
 	PlayedText       string                 `protobuf:"bytes,6,opt,name=played_text,json=playedText,proto3" json:"played_text,omitempty"`
+	HangUp           bool                   `protobuf:"varint,7,opt,name=hang_up,json=hangUp,proto3" json:"hang_up,omitempty"`
+	ClientError      string                 `protobuf:"bytes,8,opt,name=client_error,json=clientError,proto3" json:"client_error,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -790,6 +808,20 @@ func (x *BrainEvent) GetInterrupted() bool {
 func (x *BrainEvent) GetPlayedText() string {
 	if x != nil {
 		return x.PlayedText
+	}
+	return ""
+}
+
+func (x *BrainEvent) GetHangUp() bool {
+	if x != nil {
+		return x.HangUp
+	}
+	return false
+}
+
+func (x *BrainEvent) GetClientError() string {
+	if x != nil {
+		return x.ClientError
 	}
 	return ""
 }
@@ -897,7 +929,7 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\"@\n" +
 	"\x10ConverseResponse\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\"\xa5\x01\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\"\xe1\x01\n" +
 	"\aAudioUp\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12\x10\n" +
@@ -907,7 +939,9 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\fack_down_seq\x18\x05 \x01(\x04R\n" +
 	"ackDownSeq\x12\x1d\n" +
 	"\n" +
-	"wake_score\x18\x06 \x01(\x02R\twakeScore\"\x9d\x01\n" +
+	"wake_score\x18\x06 \x01(\x02R\twakeScore\x12\x17\n" +
+	"\ahang_up\x18\a \x01(\bR\x06hangUp\x12!\n" +
+	"\fclient_error\x18\b \x01(\tR\vclientError\"\x9d\x01\n" +
 	"\bHudState\x12,\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x16.duq.voice.v1.HudPhaseR\x05phase\x12\x1b\n" +
 	"\tuser_text\x18\x02 \x01(\tR\buserText\x12%\n" +
@@ -921,7 +955,7 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\n" +
 	"opus_frame\x18\x04 \x01(\fR\topusFrame\x12/\n" +
 	"\acontrol\x18\x05 \x01(\x0e2\x15.duq.voice.v1.ControlR\acontrol\x12(\n" +
-	"\x03hud\x18\x06 \x01(\v2\x16.duq.voice.v1.HudStateR\x03hud\"\xc6\x01\n" +
+	"\x03hud\x18\x06 \x01(\v2\x16.duq.voice.v1.HudStateR\x03hud\"\x82\x02\n" +
 	"\n" +
 	"BrainEvent\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
@@ -930,7 +964,9 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\x11playback_finished\x18\x04 \x01(\bR\x10playbackFinished\x12 \n" +
 	"\vinterrupted\x18\x05 \x01(\bR\vinterrupted\x12\x1f\n" +
 	"\vplayed_text\x18\x06 \x01(\tR\n" +
-	"playedText\"\x8b\x01\n" +
+	"playedText\x12\x17\n" +
+	"\ahang_up\x18\a \x01(\bR\x06hangUp\x12!\n" +
+	"\fclient_error\x18\b \x01(\tR\vclientError\"\x8b\x01\n" +
 	"\fBrainCommand\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x12\n" +
