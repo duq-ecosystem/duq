@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
+
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -93,33 +95,32 @@ func (b *Brain) Run(ctx context.Context) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	const (
-		minBackoff = 100 * time.Millisecond
-		maxBackoff = 5 * time.Second
-	)
-	backoff := minBackoff
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	pauses := &backoff.ExponentialBackOff{
+		InitialInterval:     100 * time.Millisecond,
+		RandomizationFactor: 0.2,
+		Multiplier:          2.0,
+		MaxInterval:         5 * time.Second,
+	}
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
 		receivedEvent, err := b.runStream(ctx)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return struct{}{}, backoff.Permanent(ctx.Err())
 		}
 		if receivedEvent {
-			backoff = minBackoff
+			pauses.Reset()
 		}
-		if b.cfg.Log != nil && err != nil {
-			b.cfg.Log.Warn("voice brain stream disconnected, reconnecting", "error", err, "backoff", backoff)
+		if err == nil {
+			err = io.EOF
 		}
-		waitCtx, cancelWait := context.WithTimeout(ctx, backoff)
-		<-waitCtx.Done()
-		cancelWait()
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if b.cfg.Log != nil {
+			b.cfg.Log.Warn("voice brain stream disconnected, reconnecting", "error", err)
 		}
-		backoff = min(backoff*2, maxBackoff)
+		return struct{}{}, err
+	}, backoff.WithBackOff(pauses), backoff.WithMaxElapsedTime(0))
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
+	return err
 }
 
 func (b *Brain) runStream(ctx context.Context) (bool, error) {
@@ -131,6 +132,7 @@ func (b *Brain) runStream(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
+	defer b.clearStreamState()
 	var (
 		sendMu        sync.Mutex
 		wg            sync.WaitGroup
@@ -156,6 +158,13 @@ func (b *Brain) runStream(ctx context.Context) (bool, error) {
 		receivedEvent = true
 		b.handleEvent(streamCtx, ev, sendCmd, &wg)
 	}
+}
+
+func (b *Brain) clearStreamState() {
+	b.mu.Lock()
+	clear(b.pending)
+	clear(b.nodeCancels)
+	b.mu.Unlock()
 }
 
 func (b *Brain) handleEvent(ctx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error, wg *sync.WaitGroup) {
@@ -472,7 +481,9 @@ func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, app
 		fmt.Fprintf(&msg, "[owner language: %s]\n", snap.OwnerLanguage)
 	}
 	fmt.Fprintf(&msg, "[notice]\n%s", fallback)
-	reply, err := b.cfg.CheapEngine.Step(ctx, engine.Request{
+	stepCtx, cancelStep := context.WithTimeout(ctx, talkerStepTimeout)
+	defer cancelStep()
+	reply, err := b.cfg.CheapEngine.Step(stepCtx, engine.Request{
 		System:   cmpOr(snap.TalkerSystem, snap.System),
 		Summary:  snap.Summary,
 		Messages: append(slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, msg.String())),

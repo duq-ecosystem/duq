@@ -1,0 +1,45 @@
+## MODIFIED Requirements
+
+### Requirement: Bidirectional VoiceService.Brain for live node speech
+`P-1` SHALL stream `VoiceService.Brain` over `DUQ_VOICE_ADDR` with `cenkalti/backoff/v5` backoff, clearing uncommitted `pending` turns on disconnect, running `Engines[models.Cheap]` with immutable `Snapshot.TalkerSystem` (or `Snapshot.System`), placing `ActiveTasks` in the per-turn user header, offering `ask_agent` (`kind="task"`), canceling stale speculations silently, committing played turns via `CommitTalk`, and speaking `NotifyApprovalDone` via bounded `CheapEngine`.
+
+#### Scenario: Pipeline: Canceled talker speculation leaves zero events in the journal
+- **GIVEN** `internal/voice/brain` handling a `BrainEvent` with `user_text` for a node
+- **WHEN** a newer `BrainEvent` with `user_text` for the same node cancels the in-flight `CheapEngine` speculation
+- **THEN** zero events are appended to the journal for the canceled speculation
+
+#### Scenario: Pipeline: Committed talker reply appends atomic kind=talk batch with played_text
+- **GIVEN** a completed `CheapEngine` speculation followed by `BrainEvent` with `playback_finished=true` and `played_text="Хорошо, посмотрю."`
+- **WHEN** `brain` commits the turn
+- **THEN** `journal` holds one atomic batch of `input.received` (`kind="talk"`, `channel="node"`, `node=<node>`, `modality="voice"`), `turn.started`, `model.replied` (`level="cheap"`, content `"Хорошо, посмотрю."`), `turn.finished`, and `answer.delivered`
+
+#### Scenario: Pipeline: ActiveTasks and NotifyApprovalDone keep TalkerSystem immutable and speak in owner language
+- **GIVEN** `internal/voice/brain` with `Snapshot.TalkerSystem`, `Snapshot.OwnerLanguage: "ru"`, empty `Snapshot.Messages`, and `Snapshot.ActiveTasks: []string{"[telegram] build report"}`
+- **WHEN** a voice turn runs on node `"kitchen"` and `NotifyApprovalDone` is then called for `"delete_note"`
+- **THEN** both `CheapEngine` calls carry `Request.System` equal to `Snapshot.TalkerSystem` without concatenation, the voice turn's last user message carries `[active tasks: [telegram] build report]`, and `Speech.Converse` on `"kitchen"` receives `CheapEngine`'s localized spoken reply
+
+#### Scenario: Pipeline: NotifyApprovalDone omits client locale tag once conversation history exists
+- **GIVEN** `internal/voice/brain` whose `Snapshot` holds `OwnerLanguage: "en"` alongside Russian `Messages`
+- **WHEN** `NotifyApprovalDone` runs for `"apply_webhook_timeout"`
+- **THEN** the `CheapEngine` request omits `[owner language: en]` so the spoken announcement follows the Russian conversation
+
+#### Scenario: Pipeline: Disconnected Brain stream clears uncommitted pending turns
+- **GIVEN** `internal/voice/brain` that sent a `BrainCommand` for a turn whose `playback_finished` never arrived before the `Brain` stream disconnected
+- **WHEN** `Brain` reconnects on a fresh stream and handles the next `BrainEvent` for the same node
+- **THEN** the stale uncommitted turn from the dead stream is absent from `CheapEngine`'s request messages
+
+## ADDED Requirements
+
+### Requirement: Connection-scoped StreamHub lifecycle and multi-rate WAV normalization
+
+`StreamHub.register` SHALL close any displaced connection for the same node and `StreamHub.unregister` SHALL only evict the disconnecting connection instance so overlapping node reconnects never drop the active session. `VoiceServiceServicer.Stream` SHALL await initial node registration via `asyncio.Event` without polling. `decode_wav_pcm` SHALL normalize multi-channel and non-16-kHz WAV audio to 16 kHz mono s16le PCM.
+
+#### Scenario: Pipeline: Reconnecting node stream is not evicted by stale stream cleanup
+- **GIVEN** a node registered on `StreamHub` whose new connection registers before the displaced connection calls `unregister`
+- **WHEN** the displaced connection calls `unregister`
+- **THEN** the displaced `down_queue` receives `None`, the new connection remains active in `StreamHub`, and `start_converse` succeeds on the new connection
+
+#### Scenario: Pipeline: WAV decoder normalizes stereo and non-16kHz audio to 16kHz mono
+- **GIVEN** a 48 kHz stereo 16-bit WAV byte buffer
+- **WHEN** `decode_wav_pcm` decodes the buffer
+- **THEN** it returns 16 kHz mono s16le PCM with matching millisecond duration

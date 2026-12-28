@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net"
@@ -19,7 +20,22 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	clientv1 "github.com/duq-ecosystem/duq/internal/gen/duq/client/v1"
 )
+
+const testWSGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+func testConnectFrame(flags byte, payload []byte) []byte {
+	frame := make([]byte, 5+len(payload))
+	frame[0] = flags
+	binary.BigEndian.PutUint32(frame[1:5], uint32(len(payload))) //nolint:gosec // small test frame payload.
+	copy(frame[5:], payload)
+	return frame
+}
 
 type fakeHUDListener struct {
 	addr   net.Addr
@@ -363,8 +379,21 @@ type hijackRecorder struct {
 }
 
 func (h *hijackRecorder) Header() http.Header         { return h.header }
-func (h *hijackRecorder) Write(p []byte) (int, error) { return len(p), nil }
-func (h *hijackRecorder) WriteHeader(int)             {}
+func (h *hijackRecorder) Write(p []byte) (int, error) { return h.rw.Write(p) }
+func (h *hijackRecorder) WriteHeader(code int) {
+	if _, err := fmt.Fprintf(h.rw, "HTTP/1.1 %d %s\r\n", code, http.StatusText(code)); err != nil {
+		return
+	}
+	if err := h.header.Write(h.rw); err != nil {
+		return
+	}
+	if _, err := h.rw.WriteString("\r\n"); err != nil {
+		return
+	}
+	if err := h.rw.Flush(); err != nil {
+		return
+	}
+}
 func (h *hijackRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return h.conn, h.rw, nil
 }
@@ -426,7 +455,7 @@ func TestHUDWebSocketStreamsStateWatchActivityAndCommands(t *testing.T) {
 				pr, pw := io.Pipe()
 				go func() {
 					msg := []byte(`{"items":[{"turn":"7","at":"2026-12-26T00:00:00Z","kind":"message","channel":"Telegram","input":"ping","answer":"pong","outcome":"answered"}]}`)
-					if _, wErr := pw.Write(encodeConnectFrame(msg)); wErr != nil {
+					if _, wErr := pw.Write(testConnectFrame(0, msg)); wErr != nil {
 						return
 					}
 					<-req.Context().Done()
@@ -470,12 +499,13 @@ func TestHUDWebSocketStreamsStateWatchActivityAndCommands(t *testing.T) {
 	defer cancel()
 
 	wsKey := base64.StdEncoding.EncodeToString([]byte("duq-hud-ws-nonce"))
-	sum := sha1.Sum([]byte(wsKey + wsGUID)) //nolint:gosec // Test verifies RFC 6455 handshake.
+	sum := sha1.Sum([]byte(wsKey + testWSGUID)) //nolint:gosec // Test verifies RFC 6455 handshake.
 	wantAccept := base64.StdEncoding.EncodeToString(sum[:])
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+tok+"/ws", nil)
 	req.Header.Set("Upgrade", "websocket")
 	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Sec-WebSocket-Version", "13")
 	req.Header.Set("Sec-WebSocket-Key", wsKey)
 	rec := &hijackRecorder{
 		header: make(http.Header),
@@ -547,27 +577,6 @@ func TestHUDWebSocketStreamsStateWatchActivityAndCommands(t *testing.T) {
 		t.Fatal(cErr)
 	}
 	<-done
-
-	// Test wsConn 16-bit frame length (>= 126 bytes) and fallback when WatchActivity returns 500.
-	c1, c2 := net.Pipe()
-	t.Cleanup(func() {
-		if cErr := c1.Close(); cErr != nil && !strings.Contains(cErr.Error(), "closed") {
-			t.Error(cErr)
-		}
-		if cErr := c2.Close(); cErr != nil && !strings.Contains(cErr.Error(), "closed") {
-			t.Error(cErr)
-		}
-	})
-	wc := &wsConn{netConn: c1, br: bufio.NewReader(c1)}
-	longMsg := strings.Repeat("x", 200)
-	go func() {
-		if wErr := wc.writeJSON(map[string]string{"msg": longMsg}); wErr != nil {
-			return
-		}
-	}()
-	if got := readServerWSFrame(t, bufio.NewReader(c2)); !strings.Contains(got, longMsg) {
-		t.Fatalf("long WS frame mismatch: len=%d", len(got))
-	}
 }
 
 func TestHUDWebSocketEdgeCasesAndFallback(t *testing.T) {
@@ -580,11 +589,13 @@ func TestHUDWebSocketEdgeCasesAndFallback(t *testing.T) {
 			if strings.HasSuffix(req.URL.Path, "/WatchActivity") {
 				return &http.Response{
 					StatusCode: http.StatusInternalServerError,
-					Body:       io.NopCloser(strings.NewReader("err")),
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"code":"internal","message":"err"}`)),
 				}, nil
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
 				Body:       io.NopCloser(strings.NewReader(`{"items":[{"turn":"9","kind":"message","input":"fb","answer":"ok"}]}`)),
 			}, nil
 		}),
@@ -604,6 +615,8 @@ func TestHUDWebSocketEdgeCasesAndFallback(t *testing.T) {
 	noKey := httptest.NewRecorder()
 	reqNoKey := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/ws", nil)
 	reqNoKey.Header.Set("Upgrade", "websocket")
+	reqNoKey.Header.Set("Connection", "Upgrade")
+	reqNoKey.Header.Set("Sec-WebSocket-Version", "13")
 	h.ServeHTTP(noKey, reqNoKey)
 	if noKey.Code != http.StatusBadRequest {
 		t.Fatalf("GET /ws without key = %d, want 400", noKey.Code)
@@ -611,10 +624,12 @@ func TestHUDWebSocketEdgeCasesAndFallback(t *testing.T) {
 	noHijack := httptest.NewRecorder()
 	reqNoHijack := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/ws", nil)
 	reqNoHijack.Header.Set("Upgrade", "websocket")
-	reqNoHijack.Header.Set("Sec-WebSocket-Key", "abc")
+	reqNoHijack.Header.Set("Connection", "Upgrade")
+	reqNoHijack.Header.Set("Sec-WebSocket-Version", "13")
+	reqNoHijack.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString([]byte("16-byte-ws-nonce")))
 	h.ServeHTTP(noHijack, reqNoHijack)
-	if noHijack.Code != http.StatusInternalServerError {
-		t.Fatalf("GET /ws without Hijacker = %d, want 500", noHijack.Code)
+	if noHijack.Code < 400 {
+		t.Fatalf("GET /ws without Hijacker = %d, want error status", noHijack.Code)
 	}
 
 	// WatchActivity 500 falls back to ListActivity and streams fallback history over WS.
@@ -626,7 +641,9 @@ func TestHUDWebSocketEdgeCasesAndFallback(t *testing.T) {
 	})
 	wsReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/ws", nil)
 	wsReq.Header.Set("Upgrade", "websocket")
-	wsReq.Header.Set("Sec-WebSocket-Key", "xyz")
+	wsReq.Header.Set("Connection", "Upgrade")
+	wsReq.Header.Set("Sec-WebSocket-Version", "13")
+	wsReq.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString([]byte("16-byte-ws-nonce")))
 	rec := &hijackRecorder{
 		header: make(http.Header),
 		conn:   sConn,
@@ -703,136 +720,26 @@ func TestHUDHistoryAndWebSocketFramingBoundaries(t *testing.T) {
 		t.Fatalf("nil transport streamWatchActivity = (%v, %v), want (false, nil)", conn, sErr)
 	}
 
-	// 2. readConnectStream handles malformed JSON, empty {}, valid items, 0x02 trailer, and 1<<20 size boundary.
-	var streamBuf bytes.Buffer
-	streamBuf.Write(encodeConnectFrame([]byte(`{bad-json`)))
-	streamBuf.Write(encodeConnectFrame([]byte(`{}`)))
-	streamBuf.Write(encodeConnectFrame([]byte(`{"items":[{"turn":"1"}]}`)))
-	trailer := encodeConnectFrame([]byte(`{}`))
-	trailer[0] = 0x02
-	streamBuf.Write(trailer)
-	var seen []string
-	if err := readConnectStream(&streamBuf, func(items json.RawMessage) error {
-		seen = append(seen, string(items))
-		return nil
-	}); err != nil {
-		t.Fatalf("readConnectStream: %v", err)
+	// 2. marshalActivityItems handles empty slice and populated ActivityItems via protojson.
+	if got := string(marshalActivityItems(nil)); got != "[]" {
+		t.Fatalf("marshalActivityItems(nil) = %q, want []", got)
 	}
-	if !slices.Equal(seen, []string{`[]`, `[{"turn":"1"}]`}) {
-		t.Fatalf("readConnectStream seen = %v", seen)
+	itemsJSON := string(marshalActivityItems([]*clientv1.ActivityItem{{Turn: 7, Kind: "talk", Input: "hi", Answer: "yo"}}))
+	if !strings.Contains(itemsJSON, `"turn"`) || !strings.Contains(itemsJSON, `"hi"`) {
+		t.Fatalf("marshalActivityItems = %s", itemsJSON)
 	}
 
-	var hugeHdr [5]byte
-	binary.BigEndian.PutUint32(hugeHdr[1:5], (1<<20)+1)
-	if err := readConnectStream(bytes.NewReader(hugeHdr[:]), func(json.RawMessage) error { return nil }); err == nil || !strings.Contains(err.Error(), "too large") {
-		t.Fatalf("oversized connect frame err = %v", err)
-	}
-	binary.BigEndian.PutUint32(hugeHdr[1:5], 1<<20)
-	if err := readConnectStream(bytes.NewReader(hugeHdr[:]), func(json.RawMessage) error { return nil }); !errors.Is(err, io.EOF) {
-		t.Fatalf("exact 1MiB connect frame with EOF err = %v, want EOF", err)
-	}
-
-	// 3. wsConn writeFrame boundaries (0, 125, 126, 65536) and closed-conn error.
-	for _, size := range []int{0, 125, 126, 65536} {
-		c1, c2 := net.Pipe()
-		wc := &wsConn{netConn: c1, br: bufio.NewReader(c1)}
-		payload := bytes.Repeat([]byte("z"), size)
-		go func() {
-			if wErr := wc.writeFrame(0x81, payload); wErr != nil {
-				t.Error(wErr)
-			}
-			if cErr := c1.Close(); cErr != nil {
-				t.Error(cErr)
-			}
-		}()
-		var hdr [2]byte
-		if _, err := io.ReadFull(c2, hdr[:]); err != nil {
-			t.Fatalf("size %d read hdr: %v", size, err)
-		}
-		var n uint64
-		switch hdr[1] & 0x7f {
-		case 126:
-			var ext [2]byte
-			if _, err := io.ReadFull(c2, ext[:]); err != nil {
-				t.Fatal(err)
-			}
-			n = uint64(binary.BigEndian.Uint16(ext[:]))
-		case 127:
-			var ext [8]byte
-			if _, err := io.ReadFull(c2, ext[:]); err != nil {
-				t.Fatal(err)
-			}
-			n = binary.BigEndian.Uint64(ext[:])
-		default:
-			n = uint64(hdr[1] & 0x7f)
-		}
-		got := make([]byte, n)
-		if _, err := io.ReadFull(c2, got); err != nil {
-			t.Fatalf("size %d read payload: %v", size, err)
-		}
-		if int(n) != size || !bytes.Equal(got, payload) {
-			t.Fatalf("size %d mismatch: got %d", size, len(got))
-		}
-		if cErr := c2.Close(); cErr != nil {
-			t.Fatal(cErr)
-		}
-	}
-	closed1, closed2 := net.Pipe()
-	if cErr := closed1.Close(); cErr != nil {
-		t.Fatal(cErr)
-	}
-	if cErr := closed2.Close(); cErr != nil {
-		t.Fatal(cErr)
-	}
-	if err := (&wsConn{netConn: closed1, br: bufio.NewReader(closed1)}).writeFrame(0x81, []byte("x")); err == nil {
-		t.Fatal("expected writeFrame error on closed conn")
-	}
-
-	// 4. wsConn readFrameLen(127) exact 64KiB vs >64KiB boundary.
-	for _, tc := range []struct {
-		size    uint64
-		wantErr bool
-	}{{20, false}, {64 * 1024, false}, {64*1024 + 1, true}} {
-		c1, c2 := net.Pipe()
-		wc := &wsConn{netConn: c1, br: bufio.NewReader(c1)}
-		go func() {
-			var hdr [14]byte
-			hdr[0] = 0x81
-			hdr[1] = 0x80 | 127
-			binary.BigEndian.PutUint64(hdr[2:10], tc.size)
-			hdr[10], hdr[11], hdr[12], hdr[13] = 1, 2, 3, 4
-			if _, wErr := c2.Write(hdr[:]); wErr != nil {
-				return
-			}
-			if !tc.wantErr {
-				if _, wErr := c2.Write(make([]byte, tc.size)); wErr != nil {
-					return
-				}
-			}
-			if cErr := c2.Close(); cErr != nil {
-				return
-			}
-		}()
-		_, got, rErr := wc.readFrame()
-		if cErr := c1.Close(); cErr != nil {
-			t.Fatal(cErr)
-		}
-		if tc.wantErr {
-			if rErr == nil || !strings.Contains(rErr.Error(), "too large") {
-				t.Fatalf("size %d readFrame err = %v, want too large", tc.size, rErr)
-			}
-		} else if rErr != nil || uint64(len(got)) != tc.size {
-			t.Fatalf("size %d readFrame = (%d, %v)", tc.size, len(got), rErr)
-		}
-	}
-
-	// 5. sendFallbackHistory invalid JSON, null items, and sendItems error.
+	// 3. sendFallbackHistory invalid JSON, null items, and sendItems error.
 	badJSONSrv, err := NewHudServer(HudConfig{
 		NodeName:     "laptop",
 		NodeKey:      "k",
 		ClientOrigin: "https://duq.example",
 		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("not-json"))}, nil
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader("not-json")),
+			}, nil
 		}),
 	})
 	if err != nil {
@@ -847,7 +754,7 @@ func TestHUDHistoryAndWebSocketFramingBoundaries(t *testing.T) {
 		t.Fatalf("invalid json fallback = %q, want []", fbOut)
 	}
 
-	// 6. WatchActivity ends via 0x02 trailer (connected == true -> conn.close()) and pumpWSState closes on write failure.
+	// 4. WatchActivity ends via 0x02 trailer (connected == true -> closes WS) and pumpWSState closes on write failure.
 	streamEndSrv, err := NewHudServer(HudConfig{
 		NodeName:     "laptop",
 		NodeKey:      "k",
@@ -855,42 +762,82 @@ func TestHUDHistoryAndWebSocketFramingBoundaries(t *testing.T) {
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(req.URL.Path, "/WatchActivity") {
 				var body bytes.Buffer
-				body.Write(encodeConnectFrame([]byte(`{"items":[]}`)))
-				tr := encodeConnectFrame([]byte(`{}`))
-				tr[0] = 0x02
-				body.Write(tr)
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(&body)}, nil
+				body.Write(testConnectFrame(0, []byte(`{"items":[{"turn":"1","kind":"talk","input":"a","answer":"b"}]}`)))
+				body.Write(testConnectFrame(0x02, []byte(`{}`)))
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/connect+json"}},
+					Body:       io.NopCloser(&body),
+				}, nil
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"items":[]}`))}, nil
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"items":[]}`)),
+			}, nil
 		}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	endTok := strings.Trim(streamEndSrv.PathPrefix(), "/")
 	sConn, cConn := net.Pipe()
-	wc := &wsConn{netConn: sConn, br: bufio.NewReader(sConn)}
+	endReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+endTok+"/ws", nil)
+	endReq.Header.Set("Upgrade", "websocket")
+	endReq.Header.Set("Connection", "Upgrade")
+	endReq.Header.Set("Sec-WebSocket-Version", "13")
+	endReq.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString([]byte("16-byte-ws-end!!")))
+	endRec := &hijackRecorder{
+		header: make(http.Header),
+		conn:   sConn,
+		rw:     bufio.NewReadWriter(bufio.NewReader(sConn), bufio.NewWriter(sConn)),
+	}
 	serveDone := make(chan struct{})
 	go func() {
 		defer close(serveDone)
-		streamEndSrv.serveWS(t.Context(), wc)
+		streamEndSrv.Handler().ServeHTTP(endRec, endReq)
 	}()
-	// Drain initial frames until server closes WS after WatchActivity trailer.
-	_ = readServerWSFrame(t, cConn)
-	_ = readServerWSFrame(t, cConn)
+	endBR := bufio.NewReader(cConn)
+	endResp, err := http.ReadResponse(endBR, endReq)
+	if err != nil || endResp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("endResp = (%+v, %v)", endResp, err)
+	}
+	if err := endResp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = readServerWSFrame(t, endBR)
+	_ = readServerWSFrame(t, endBR)
 	<-serveDone
-	if cErr := cConn.Close(); cErr != nil {
+	if cErr := cConn.Close(); cErr != nil && !strings.Contains(cErr.Error(), "closed") {
 		t.Fatal(cErr)
 	}
 
 	// pumpWSState write error cancels serveWS cleanly.
 	s2, c2 := net.Pipe()
-	wc2 := &wsConn{netConn: s2, br: bufio.NewReader(s2)}
+	ws2Req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/ws", nil)
+	ws2Req.Header.Set("Upgrade", "websocket")
+	ws2Req.Header.Set("Connection", "Upgrade")
+	ws2Req.Header.Set("Sec-WebSocket-Version", "13")
+	ws2Req.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString([]byte("16-byte-ws-err!!")))
+	ws2Rec := &hijackRecorder{
+		header: make(http.Header),
+		conn:   s2,
+		rw:     bufio.NewReadWriter(bufio.NewReader(s2), bufio.NewWriter(s2)),
+	}
 	serve2Done := make(chan struct{})
 	go func() {
 		defer close(serve2Done)
-		noTransportSrv.serveWS(t.Context(), wc2)
+		noTransportSrv.Handler().ServeHTTP(ws2Rec, ws2Req)
 	}()
-	_ = readServerWSFrame(t, c2)
+	ws2BR := bufio.NewReader(c2)
+	ws2Resp, err := http.ReadResponse(ws2BR, ws2Req)
+	if err != nil || ws2Resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("ws2Resp = (%+v, %v)", ws2Resp, err)
+	}
+	if err := ws2Resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = readServerWSFrame(t, ws2BR)
 	if cErr := c2.Close(); cErr != nil {
 		t.Fatal(cErr)
 	}
@@ -903,7 +850,7 @@ func TestHUDSendAndMediaBinaryProxy(t *testing.T) {
 	var gotSendProto, gotMediaProto []byte
 	var gotSendAuth, gotSendCT string
 	sendStatus := http.StatusOK
-	sendBody := "{}"
+	sendBody := ""
 	var mediaResp []byte
 
 	srv, err := NewHudServer(HudConfig{
@@ -921,15 +868,24 @@ func TestHUDSendAndMediaBinaryProxy(t *testing.T) {
 				gotSendProto = raw
 				gotSendAuth = req.Header.Get("Authorization")
 				gotSendCT = req.Header.Get("Content-Type")
+				ct := "application/proto"
+				if sendStatus != http.StatusOK {
+					ct = "application/json"
+				}
 				return &http.Response{
 					StatusCode: sendStatus,
 					Status:     http.StatusText(sendStatus),
+					Header:     http.Header{"Content-Type": []string{ct}},
 					Body:       io.NopCloser(strings.NewReader(sendBody)),
 				}, nil
 			case strings.HasSuffix(req.URL.Path, "/GetTurnMedia"):
 				gotMediaProto = raw
 				if len(mediaResp) == 0 {
-					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+					return &http.Response{
+						StatusCode: http.StatusNotFound,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(`{"code":"not_found","message":"not found"}`)),
+					}, nil
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -1017,8 +973,8 @@ func TestHUDSendAndMediaBinaryProxy(t *testing.T) {
 		t.Fatalf("empty POST /send = %d, want 400", emptyRec.Code)
 	}
 
-	sendStatus = http.StatusPreconditionFailed
-	sendBody = `{"message":"attachments exceed limit"}`
+	sendStatus = http.StatusBadRequest
+	sendBody = `{"code":"failed_precondition","message":"attachments exceed limit"}`
 	var errBody bytes.Buffer
 	emw2 := multipart.NewWriter(&errBody)
 	if err := emw2.WriteField("text", "hi"); err != nil {
@@ -1036,10 +992,14 @@ func TestHUDSendAndMediaBinaryProxy(t *testing.T) {
 	}
 
 	// GET /media success + validation + 404.
-	var protoResp []byte
-	protoResp = appendProtoBytes(protoResp, 1, []byte("clip.mp4"))
-	protoResp = appendProtoBytes(protoResp, 2, []byte("video/mp4"))
-	protoResp = appendProtoBytes(protoResp, 3, []byte("mp4-raw"))
+	protoResp, err := proto.Marshal(&clientv1.GetTurnMediaResponse{
+		Name:     "clip.mp4",
+		MimeType: "video/mp4",
+		Data:     []byte("mp4-raw"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mediaResp = protoResp
 
 	mRec := httptest.NewRecorder()
@@ -1079,7 +1039,12 @@ func TestHUDSendValidationAndErrors(t *testing.T) {
 	}
 
 	var rt roundTripFunc = func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(""))}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": []string{"application/proto"}},
+			Body:       io.NopCloser(strings.NewReader("")),
+		}, nil
 	}
 	srv := &HudServer{cfg: HudConfig{ClientOrigin: "https://core.example", Transport: rt}}
 
@@ -1142,9 +1107,14 @@ func TestHUDSendValidationAndErrors(t *testing.T) {
 		t.Fatalf("11 files = %d, want 400", rec.Code)
 	}
 
-	// Upstream 500 -> 502; transport error -> 502; upstreamStatus boundaries.
+	// Upstream 500 -> 502; transport error -> 502; connectCodeToHTTP mapping.
 	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusInternalServerError, Status: "500 Internal", Body: io.NopCloser(strings.NewReader("fail"))}, nil
+		return &http.Response{
+			StatusCode: http.StatusInternalServerError,
+			Status:     "500 Internal",
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"code":"internal","message":"fail"}`)),
+		}, nil
 	})
 	if rec := postMultipart(func(mw *multipart.Writer) { mustField(mw, "text", "hi") }); rec.Code != http.StatusBadGateway {
 		t.Fatalf("upstream 500 = %d, want 502", rec.Code)
@@ -1155,9 +1125,23 @@ func TestHUDSendValidationAndErrors(t *testing.T) {
 	if rec := postMultipart(func(mw *multipart.Writer) { mustField(mw, "text", "hi") }); rec.Code != http.StatusBadGateway {
 		t.Fatalf("transport err = %d, want 502", rec.Code)
 	}
-	for _, tc := range [][2]int{{399, 502}, {400, 400}, {499, 499}, {500, 502}} {
-		if got := upstreamStatus(tc[0]); got != tc[1] {
-			t.Fatalf("upstreamStatus(%d) = %d, want %d", tc[0], got, tc[1])
+	for _, tc := range []struct {
+		code connect.Code
+		want int
+	}{
+		{connect.CodeInvalidArgument, http.StatusBadRequest},
+		{connect.CodeOutOfRange, http.StatusBadRequest},
+		{connect.CodeUnauthenticated, http.StatusUnauthorized},
+		{connect.CodePermissionDenied, http.StatusForbidden},
+		{connect.CodeNotFound, http.StatusNotFound},
+		{connect.CodeAlreadyExists, http.StatusConflict},
+		{connect.CodeAborted, http.StatusConflict},
+		{connect.CodeFailedPrecondition, http.StatusPreconditionFailed},
+		{connect.CodeResourceExhausted, http.StatusTooManyRequests},
+		{connect.CodeInternal, http.StatusBadGateway},
+	} {
+		if got := connectCodeToHTTP(tc.code); got != tc.want {
+			t.Fatalf("connectCodeToHTTP(%v) = %d, want %d", tc.code, got, tc.want)
 		}
 	}
 }
@@ -1187,15 +1171,27 @@ func TestHUDMediaAndProtoCodec(t *testing.T) {
 		t.Fatalf("transport err /media = %d, want 502", eRec.Code)
 	}
 	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader([]byte{0xff}))}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/proto"}},
+			Body:       io.NopCloser(bytes.NewReader([]byte{0xff})),
+		}, nil
 	})
 	cRec := httptest.NewRecorder()
 	srv.handleMedia(cRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=1&index=0", nil))
 	if cRec.Code != http.StatusBadGateway {
 		t.Fatalf("corrupt proto /media = %d, want 502", cRec.Code)
 	}
+	defaultMimeBytes, err := proto.Marshal(&clientv1.GetTurnMediaResponse{Data: []byte("ok")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv.cfg.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(appendProtoBytes(nil, 3, []byte("ok"))))}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/proto"}},
+			Body:       io.NopCloser(bytes.NewReader(defaultMimeBytes)),
+		}, nil
 	})
 	okRec := httptest.NewRecorder()
 	srv.handleMedia(okRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/media?turn=1&index=0", nil))
@@ -1203,22 +1199,6 @@ func TestHUDMediaAndProtoCodec(t *testing.T) {
 		t.Fatalf("default mime /media = (%d, %q)", okRec.Code, okRec.Header().Get("Content-Type"))
 	}
 
-	if got := encodeProtoGetTurnMedia(0, 0); len(got) != 0 {
-		t.Fatalf("encodeProtoGetTurnMedia(0,0) = %x", got)
-	}
-	withVarint := appendProtoVarint(appendProtoBytes(nil, 1, []byte("f")), 9, 42)
-	if n, _, _, err := decodeProtoTurnMedia(withVarint); err != nil || n != "f" {
-		t.Fatalf("decodeProtoTurnMedia varint = (%q, %v)", n, err)
-	}
-	if _, _, _, err := decodeProtoTurnMedia([]byte{1<<3 | 5}); err == nil {
-		t.Fatal("expected unsupported wire type error")
-	}
-	if _, _, err := readProtoBytes([]byte{2, 'a'}); err == nil {
-		t.Fatal("expected length overflow error")
-	}
-	if b, end, err := readProtoBytes([]byte{1, 'a'}); err != nil || end != 2 || string(b) != "a" {
-		t.Fatalf("readProtoBytes exact boundary = (%q, %d, %v)", b, end, err)
-	}
 	if resolveHudMime("a.png", "application/octet-stream", nil) != "image/png" ||
 		resolveHudMime("x.bin", "audio/ogg; codecs=opus", nil) != "audio/ogg" {
 		t.Fatal("resolveHudMime mismatch")

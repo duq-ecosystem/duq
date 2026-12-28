@@ -17,18 +17,21 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         "DUQ_VOICE_MODELS_DIR": str(tmp_path),
         "DUQ_VOICE_ARBITRATION_MS": "150",
         "DUQ_VOICE_RTT_MARGIN_MS": "400",
+        "DUQ_VOICE_BARGE_IN_MIN_RMS": "650.5",
     }
     settings = Settings.from_env(env)
     assert settings.grpc_addr == ":9094"
     assert settings.models_dir == tmp_path
     assert settings.arbitration_ms == 150
     assert settings.rtt_margin_ms == 400
+    assert settings.barge_in_min_rms == 650.5
 
     defaults = Settings.from_env({})
     assert defaults.grpc_addr == ":9094"
     assert defaults.models_dir == Path("/var/lib/duq/voice")
     assert defaults.arbitration_ms == 150
     assert defaults.rtt_margin_ms == 1200
+    assert defaults.barge_in_min_rms == 850.0
 
 
 @pytest.mark.parametrize(
@@ -39,6 +42,9 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         ({"DUQ_VOICE_ARBITRATION_MS": "0"}, "DUQ_VOICE_ARBITRATION_MS"),
         ({"DUQ_VOICE_ARBITRATION_MS": "abc"}, "DUQ_VOICE_ARBITRATION_MS"),
         ({"DUQ_VOICE_RTT_MARGIN_MS": "-1"}, "DUQ_VOICE_RTT_MARGIN_MS"),
+        ({"DUQ_VOICE_BARGE_IN_MIN_RMS": "-0.1"}, "DUQ_VOICE_BARGE_IN_MIN_RMS"),
+        ({"DUQ_VOICE_BARGE_IN_MIN_RMS": "nan"}, "DUQ_VOICE_BARGE_IN_MIN_RMS"),
+        ({"DUQ_VOICE_BARGE_IN_MIN_RMS": "bad"}, "DUQ_VOICE_BARGE_IN_MIN_RMS"),
     ],
 )
 def test_settings_from_env_fail_fast(tmp_path: Path, override: dict[str, str], match: str) -> None:

@@ -166,7 +166,7 @@
       const wrap = document.createElement('div');
       wrap.className = 'chat-media-list';
       opts.media.forEach((m) => {
-        const src = `media?turn=${encodeURIComponent(opts.turn)}&index=${encodeURIComponent(m.index)}`;
+        const src = `media?turn=${encodeURIComponent(opts.turn)}&index=${encodeURIComponent(m.index ?? 0)}`;
         const mime = (m.mimeType || '').toLowerCase();
         if (mime.startsWith('image/')) {
           const img = document.createElement('img');

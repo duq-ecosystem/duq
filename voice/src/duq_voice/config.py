@@ -18,6 +18,7 @@ class Settings:
     models_dir: Path
     arbitration_ms: int
     rtt_margin_ms: int
+    barge_in_min_rms: float = 850.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -42,12 +43,18 @@ class Settings:
             "DUQ_VOICE_RTT_MARGIN_MS",
             min_value=0,
         )
+        barge_in_min_rms = _parse_float(
+            source.get("DUQ_VOICE_BARGE_IN_MIN_RMS", "850"),
+            "DUQ_VOICE_BARGE_IN_MIN_RMS",
+            min_value=0.0,
+        )
 
         return cls(
             grpc_addr=grpc_addr,
             models_dir=models_dir,
             arbitration_ms=arbitration_ms,
             rtt_margin_ms=rtt_margin_ms,
+            barge_in_min_rms=barge_in_min_rms,
         )
 
 
@@ -57,5 +64,15 @@ def _parse_int(raw: str, name: str, *, min_value: int) -> int:
     except ValueError as exc:
         raise ConfigError(f"{name} must be an integer, got {raw!r}") from exc
     if value < min_value:
+        raise ConfigError(f"{name} must be >= {min_value}, got {value}")
+    return value
+
+
+def _parse_float(raw: str, name: str, *, min_value: float) -> float:
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a number, got {raw!r}") from exc
+    if not (value >= min_value):
         raise ConfigError(f"{name} must be >= {min_value}, got {value}")
     return value

@@ -690,6 +690,7 @@ linters:
             - "**/internal/voice/brain/*.go"
           allow:
             - $gostd
+            - github.com/cenkalti/backoff/v5$
             - github.com/duq-ecosystem/duq/internal/agent$
             - github.com/duq-ecosystem/duq/internal/dialog$
             - github.com/duq-ecosystem/duq/internal/engine$
@@ -970,7 +971,14 @@ linters:
             - "**/internal/node/host/*.go"
           allow:
             - $gostd
+            - connectrpc.com/connect$
+            - github.com/coder/websocket$
+            - github.com/coder/websocket/wsjson$
+            - google.golang.org/protobuf/encoding/protojson$
+            - google.golang.org/protobuf/proto$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/client/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/client/v1/clientv1connect$
             - github.com/duq-ecosystem/duq/internal/programs$
         node-voice:
           list-mode: strict
@@ -1006,11 +1014,13 @@ linters:
             - context$
             - crypto/ed25519$
             - crypto/sha256$
+            - encoding/binary$
             - encoding/hex$
             - errors$
             - fmt$
             - io$
             - log/slog$
+            - math$
             - net/url$
             - regexp$
             - strings$
@@ -1037,12 +1047,14 @@ linters:
             - context$
             - crypto/ed25519$
             - crypto/sha256$
+            - encoding/binary$
             - encoding/hex$
             - encoding/json$
             - errors$
             - fmt$
             - io$
             - log/slog$
+            - math$
             - net$
             - strings$
             - sync$

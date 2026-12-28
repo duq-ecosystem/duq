@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -101,7 +102,7 @@ class BareVoiceSession:
         self._speech_windows: int = 0
         self._speech_started_ms: float | None = None
         self._speech_pcm = bytearray()
-        self._barge_preroll: list[bytes] = []
+        self._barge_preroll: deque[bytes] = deque(maxlen=self._BARGE_PREROLL_FRAMES)
         self._low_rms_frames: int = 0
         self._barge_in_min_rms = barge_in_min_rms
 
@@ -109,7 +110,7 @@ class BareVoiceSession:
         self._opus_decoder = OpusFrameDecoder()
         self._utt_active = False
         self._utt_pcm = bytearray()
-        self._utt_preroll: list[bytes] = []
+        self._utt_preroll: deque[bytes] = deque(maxlen=self._UTT_PREROLL_FRAMES)
         self._utt_speech_bytes: int = 0
         self._utt_silence_ms: float = 0.0
         self._turn_checked: bool = False
@@ -468,8 +469,6 @@ class BareVoiceSession:
                     await self._finalize_utterance()
             else:
                 self._utt_preroll.append(pcm)
-                if len(self._utt_preroll) > self._UTT_PREROLL_FRAMES:
-                    del self._utt_preroll[: -self._UTT_PREROLL_FRAMES]
             return
 
         if self._barge_in_min_rms <= 0.0 or pcm_rms(pcm) >= self._barge_in_min_rms:
@@ -534,8 +533,6 @@ class BareVoiceSession:
             else:
                 self._reset_barge_probe()
                 self._barge_preroll.append(pcm)
-                if len(self._barge_preroll) > self._BARGE_PREROLL_FRAMES:
-                    del self._barge_preroll[: -self._BARGE_PREROLL_FRAMES]
 
     async def _run_turn(self, user_text: str) -> None:
         if self._on_user_utterance is None:

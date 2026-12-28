@@ -1,0 +1,12 @@
+# Tasks: voice-industrial-hardening
+
+## Implementation
+
+- [x] Replace hand-rolled Protobuf wire and ConnectRPC streaming framing in `internal/node/host` (`hud_chat.go`, `hud_history.go`) with `clientv1connect.NewClientServiceClient` and `protojson`, and replace custom WebSocket framing in `hud_ws.go` with `github.com/coder/websocket`
+- [x] Replace manual backoff in `internal/voice/brain` with `github.com/cenkalti/backoff/v5`, clear uncommitted `pending` turns on stream disconnect, and bound `approvalAnnouncement` with `talkerStepTimeout`
+- [x] Replace slice-shifting preroll and custom `isqrt` in `pkg/node` with a fixed-capacity ring buffer, `encoding/binary`, and `math.Sqrt`
+- [x] Harden `voice/src/duq_voice` (`StreamHub` connection-scoped `unregister`, `asyncio.Event` stream registration without polling, `collections.deque(maxlen=...)` prerolls, `Settings.barge_in_min_rms`, table-driven Ogg CRC-32, and multi-rate/stereo WAV normalization)
+
+## Production verification
+
+- [ ] Deploy to production, confirm `laptop` auto-upgrades and `Duq HUD` reconnects cleanly, and verify live voice + `ClientService` HUD streaming end-to-end

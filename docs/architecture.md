@@ -192,7 +192,7 @@ flowchart TB
   - `internal/gen` and gRPC/ConnectRPC are imported only by the adapters of a gRPC or ConnectRPC service
     (`internal/engine/remote`, `internal/nest/link`, `internal/nodes/link`, `internal/connectors/packages`,
     `internal/speech/remote`, `internal/voice/brain`, `internal/client`), by the nest and node daemons
-    (`internal/nest/daemon`, `pkg/node`, `pkg/node/local`, `internal/node/voice`) and by the composition roots.
+    (`internal/nest/daemon`, `pkg/node`, `pkg/node/local`, `internal/node/host`, `internal/node/voice`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Outside tests, no file but a program's `outside.go` and the node's notification of readiness to systemd's socket
