@@ -104,10 +104,15 @@ func (p program) runNest(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close() //nolint:errcheck // best-effort close on shutdown
+	var execCmd func(context.Context, nest.ExecRequest) (nest.ExecResult, error)
+	if p.open.nestExec != nil {
+		execCmd = p.open.nestExec(dir)
+	}
 	return nestdaemon.Run(ctx, conn, nestdaemon.Config{
 		Revision:     p.revision,
 		Log:          slog.New(slog.NewJSONHandler(p.err, nil)),
 		SwitchEngine: p.open.nestSwitch(dir),
+		ExecCommand:  execCmd,
 		TellReady:    p.open.nestReady(cfg.NotifySocket),
 	}, key)
 }

@@ -122,6 +122,29 @@ func (l *Link) SwitchEngine(ctx context.Context, requestID, engine string) error
 	return nil
 }
 
+// ExecCommand asks the connected nest daemon to run a bounded shell command on the server host.
+func (l *Link) ExecCommand(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
+	client, err := l.client(ctx)
+	if err != nil {
+		return nest.ExecResult{}, err
+	}
+	resp, err := client.ExecCommand(ctx, &nestv1.ExecCommandRequest{
+		RequestId:      req.RequestID,
+		Command:        req.Command,
+		Workdir:        req.Workdir,
+		TimeoutSeconds: req.TimeoutSeconds,
+	})
+	if err != nil {
+		return nest.ExecResult{}, answered(ctx, err)
+	}
+	return nest.ExecResult{
+		ExitCode:  resp.GetExitCode(),
+		Stdout:    resp.GetStdout(),
+		Stderr:    resp.GetStderr(),
+		Truncated: resp.GetTruncated(),
+	}, nil
+}
+
 func (l *Link) client(ctx context.Context) (nestv1.NestServiceClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

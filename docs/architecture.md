@@ -9,7 +9,7 @@ Rules are numbered; cite the ID.
 | P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, the nest loopback gRPC listener, and Duq's own keys, sealed in P-2 |
 | P-2 | Postgres | server, compose | The only store of state |
 | P-4 | `duq-node` | client devices; a host service, not a container | Acts on paired devices (laptop, phone, speaker), drives native device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`), and renders the local loopback Duck HUD and system tray |
-| P-8 | `duq nest` | server; a host service, not a container | Server-side host daemon ("hands" on the machine Duq is deployed on): executes host operations such as `SwitchEngine` (`duq switch`) over loopback gRPC (`DUQ_NEST_ADDR`) |
+| P-8 | `duq nest` | server; a host service, not a container | Server-side host daemon ("hands" on the machine Duq is deployed on): executes host operations such as `SwitchEngine` (`duq switch`) and bounded server `bash` (`ExecCommand`) over loopback gRPC (`DUQ_NEST_ADDR`) |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child on the `runtime` network, apart from every other process |
 | P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, on the `packages` network, apart from every other process |
 | P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (Silero VAD, Smart Turn v3.2, GigaAM v4 ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |

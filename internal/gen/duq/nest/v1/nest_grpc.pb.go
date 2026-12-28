@@ -22,6 +22,7 @@ const (
 	NestService_Accepted_FullMethodName     = "/duq.nest.v1.NestService/Accepted"
 	NestService_Info_FullMethodName         = "/duq.nest.v1.NestService/Info"
 	NestService_SwitchEngine_FullMethodName = "/duq.nest.v1.NestService/SwitchEngine"
+	NestService_ExecCommand_FullMethodName  = "/duq.nest.v1.NestService/ExecCommand"
 )
 
 // NestServiceClient is the client API for NestService service.
@@ -36,6 +37,8 @@ type NestServiceClient interface {
 	Info(ctx context.Context, in *InfoRequest, opts ...grpc.CallOption) (*InfoResponse, error)
 	// SwitchEngine asks the nest daemon to switch the engine of the server installation.
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
+	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
+	ExecCommand(ctx context.Context, in *ExecCommandRequest, opts ...grpc.CallOption) (*ExecCommandResponse, error)
 }
 
 type nestServiceClient struct {
@@ -76,6 +79,16 @@ func (c *nestServiceClient) SwitchEngine(ctx context.Context, in *SwitchEngineRe
 	return out, nil
 }
 
+func (c *nestServiceClient) ExecCommand(ctx context.Context, in *ExecCommandRequest, opts ...grpc.CallOption) (*ExecCommandResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecCommandResponse)
+	err := c.cc.Invoke(ctx, NestService_ExecCommand_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NestServiceServer is the server API for NestService service.
 // All implementations must embed UnimplementedNestServiceServer
 // for forward compatibility.
@@ -88,6 +101,8 @@ type NestServiceServer interface {
 	Info(context.Context, *InfoRequest) (*InfoResponse, error)
 	// SwitchEngine asks the nest daemon to switch the engine of the server installation.
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
+	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
+	ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error)
 	mustEmbedUnimplementedNestServiceServer()
 }
 
@@ -106,6 +121,9 @@ func (UnimplementedNestServiceServer) Info(context.Context, *InfoRequest) (*Info
 }
 func (UnimplementedNestServiceServer) SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SwitchEngine not implemented")
+}
+func (UnimplementedNestServiceServer) ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecCommand not implemented")
 }
 func (UnimplementedNestServiceServer) mustEmbedUnimplementedNestServiceServer() {}
 func (UnimplementedNestServiceServer) testEmbeddedByValue()                     {}
@@ -182,6 +200,24 @@ func _NestService_SwitchEngine_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NestService_ExecCommand_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecCommandRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).ExecCommand(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_ExecCommand_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).ExecCommand(ctx, req.(*ExecCommandRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NestService_ServiceDesc is the grpc.ServiceDesc for NestService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -200,6 +236,10 @@ var NestService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SwitchEngine",
 			Handler:    _NestService_SwitchEngine_Handler,
+		},
+		{
+			MethodName: "ExecCommand",
+			Handler:    _NestService_ExecCommand_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

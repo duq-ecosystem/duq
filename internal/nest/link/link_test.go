@@ -63,6 +63,18 @@ func (p *peerService) SwitchEngine(ctx context.Context, _ *nestv1.SwitchEngineRe
 	return &nestv1.SwitchEngineResponse{}, nil
 }
 
+func (p *peerService) ExecCommand(_ context.Context, _ *nestv1.ExecCommandRequest) (*nestv1.ExecCommandResponse, error) {
+	if p.peer.Cause != "" {
+		return nil, errors.New(p.peer.Cause)
+	}
+	return &nestv1.ExecCommandResponse{
+		ExitCode:  p.peer.ExecResult.ExitCode,
+		Stdout:    p.peer.ExecResult.Stdout,
+		Stderr:    p.peer.ExecResult.Stderr,
+		Truncated: p.peer.ExecResult.Truncated,
+	}, nil
+}
+
 func startServer(t *testing.T, keys secrets.Store, closed func(grpctunnel.TunnelChannel)) (*Link, *grpc.ClientConn) {
 	t.Helper()
 	l := newLink(keys, slog.New(slog.DiscardHandler), closed)

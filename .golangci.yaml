@@ -557,9 +557,24 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/atomicfile$
+            - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/programs$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/nest/host$
+        nest-tools:
+          list-mode: strict
+          files:
+            - "**/internal/nest/tools/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/toolschema$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
+            - github.com/duq-ecosystem/duq/internal/nest/tools$
+          deny: *machine
         nest-daemon:
           list-mode: strict
           files:
@@ -1101,6 +1116,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nest/daemon$
             - github.com/duq-ecosystem/duq/internal/nest/host$
             - github.com/duq-ecosystem/duq/internal/nest/link$
+            - github.com/duq-ecosystem/duq/internal/nest/tools$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/nodes/link$
             - github.com/duq-ecosystem/duq/internal/nodes/manager$
@@ -1303,6 +1319,7 @@ linters:
             - "!**/internal/nest/link/*.go"
             - "!**/internal/nest/daemon/*.go"
             - "!**/internal/nest/host/*.go"
+            - "!**/internal/nest/tools/*.go"
             - "!**/internal/nodes/*.go"
             - "!**/internal/nodes/link/*.go"
             - "!**/internal/nodes/manager/*.go"
@@ -1452,7 +1469,7 @@ linters:
         # Pipeline: The tests named in a row still import what the row names
         # Pipeline: The import rules of the gate hold
         only-approval:
-          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/internal/discovery/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/test/**"]
+          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/internal/discovery/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
         # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
@@ -1467,6 +1484,9 @@ linters:
         only-nest-host:
           files: ["!**/internal/nest/host/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/host$, desc: *only}]
+        only-nest-tools:
+          files: ["!**/internal/nest/tools/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/tools$, desc: *only}]
         only-nest-nesttest:
           files: ["!$test", "!**/test/**", "!**/internal/nest/nesttest/*"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/nest/nesttest$, desc: *only}]
@@ -1605,7 +1625,7 @@ linters:
           files: ["!**/internal/triggers/runner/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/triggers/runner$, desc: *only}]
         only-toolschema:
-          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/test/**"]
+          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
         # Pipeline: Only the registry imports the Telegram adapter
         only-channel-telegram:

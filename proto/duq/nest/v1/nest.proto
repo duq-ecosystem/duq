@@ -12,6 +12,8 @@ service NestService {
   rpc Info(InfoRequest) returns (InfoResponse);
   // SwitchEngine asks the nest daemon to switch the engine of the server installation.
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
+  // ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
+  rpc ExecCommand(ExecCommandRequest) returns (ExecCommandResponse);
 }
 
 message AcceptedRequest {}
@@ -31,3 +33,17 @@ message SwitchEngineRequest {
 }
 
 message SwitchEngineResponse {}
+
+message ExecCommandRequest {
+  string request_id = 1;
+  string command = 2;
+  string workdir = 3;
+  int32 timeout_seconds = 4;
+}
+
+message ExecCommandResponse {
+  int32 exit_code = 1;
+  string stdout = 2;
+  string stderr = 3;
+  bool truncated = 4;
+}

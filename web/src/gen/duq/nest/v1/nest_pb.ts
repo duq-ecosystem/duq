@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/nest/v1/nest.proto.
  */
 export const file_duq_nest_v1_nest: GenFile = /*@__PURE__*/
-  fileDesc("ChZkdXEvbmVzdC92MS9uZXN0LnByb3RvEgtkdXEubmVzdC52MSIRCg9BY2NlcHRlZFJlcXVlc3QiEgoQQWNjZXB0ZWRSZXNwb25zZSIhCgtJbmZvUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJIh8KDEluZm9SZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2Uy6AEKC05lc3RTZXJ2aWNlEkcKCEFjY2VwdGVkEhwuZHVxLm5lc3QudjEuQWNjZXB0ZWRSZXF1ZXN0Gh0uZHVxLm5lc3QudjEuQWNjZXB0ZWRSZXNwb25zZRI7CgRJbmZvEhguZHVxLm5lc3QudjEuSW5mb1JlcXVlc3QaGS5kdXEubmVzdC52MS5JbmZvUmVzcG9uc2USUwoMU3dpdGNoRW5naW5lEiAuZHVxLm5lc3QudjEuU3dpdGNoRW5naW5lUmVxdWVzdBohLmR1cS5uZXN0LnYxLlN3aXRjaEVuZ2luZVJlc3BvbnNlQj5aPGdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS9uZXN0L3YxO25lc3R2MWIGcHJvdG8z");
+  fileDesc("ChZkdXEvbmVzdC92MS9uZXN0LnByb3RvEgtkdXEubmVzdC52MSIRCg9BY2NlcHRlZFJlcXVlc3QiEgoQQWNjZXB0ZWRSZXNwb25zZSIhCgtJbmZvUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJIh8KDEluZm9SZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UiYwoSRXhlY0NvbW1hbmRSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHY29tbWFuZBgCIAEoCRIPCgd3b3JrZGlyGAMgASgJEhcKD3RpbWVvdXRfc2Vjb25kcxgEIAEoBSJbChNFeGVjQ29tbWFuZFJlc3BvbnNlEhEKCWV4aXRfY29kZRgBIAEoBRIOCgZzdGRvdXQYAiABKAkSDgoGc3RkZXJyGAMgASgJEhEKCXRydW5jYXRlZBgEIAEoCDK6AgoLTmVzdFNlcnZpY2USRwoIQWNjZXB0ZWQSHC5kdXEubmVzdC52MS5BY2NlcHRlZFJlcXVlc3QaHS5kdXEubmVzdC52MS5BY2NlcHRlZFJlc3BvbnNlEjsKBEluZm8SGC5kdXEubmVzdC52MS5JbmZvUmVxdWVzdBoZLmR1cS5uZXN0LnYxLkluZm9SZXNwb25zZRJTCgxTd2l0Y2hFbmdpbmUSIC5kdXEubmVzdC52MS5Td2l0Y2hFbmdpbmVSZXF1ZXN0GiEuZHVxLm5lc3QudjEuU3dpdGNoRW5naW5lUmVzcG9uc2USUAoLRXhlY0NvbW1hbmQSHy5kdXEubmVzdC52MS5FeGVjQ29tbWFuZFJlcXVlc3QaIC5kdXEubmVzdC52MS5FeGVjQ29tbWFuZFJlc3BvbnNlQj5aPGdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS9uZXN0L3YxO25lc3R2MWIGcHJvdG8z");
 
 /**
  * @generated from message duq.nest.v1.AcceptedRequest
@@ -108,6 +108,70 @@ export const SwitchEngineResponseSchema: GenMessage<SwitchEngineResponse> = /*@_
   messageDesc(file_duq_nest_v1_nest, 5);
 
 /**
+ * @generated from message duq.nest.v1.ExecCommandRequest
+ */
+export type ExecCommandRequest = Message<"duq.nest.v1.ExecCommandRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: string command = 2;
+   */
+  command: string;
+
+  /**
+   * @generated from field: string workdir = 3;
+   */
+  workdir: string;
+
+  /**
+   * @generated from field: int32 timeout_seconds = 4;
+   */
+  timeoutSeconds: number;
+};
+
+/**
+ * Describes the message duq.nest.v1.ExecCommandRequest.
+ * Use `create(ExecCommandRequestSchema)` to create a new message.
+ */
+export const ExecCommandRequestSchema: GenMessage<ExecCommandRequest> = /*@__PURE__*/
+  messageDesc(file_duq_nest_v1_nest, 6);
+
+/**
+ * @generated from message duq.nest.v1.ExecCommandResponse
+ */
+export type ExecCommandResponse = Message<"duq.nest.v1.ExecCommandResponse"> & {
+  /**
+   * @generated from field: int32 exit_code = 1;
+   */
+  exitCode: number;
+
+  /**
+   * @generated from field: string stdout = 2;
+   */
+  stdout: string;
+
+  /**
+   * @generated from field: string stderr = 3;
+   */
+  stderr: string;
+
+  /**
+   * @generated from field: bool truncated = 4;
+   */
+  truncated: boolean;
+};
+
+/**
+ * Describes the message duq.nest.v1.ExecCommandResponse.
+ * Use `create(ExecCommandResponseSchema)` to create a new message.
+ */
+export const ExecCommandResponseSchema: GenMessage<ExecCommandResponse> = /*@__PURE__*/
+  messageDesc(file_duq_nest_v1_nest, 7);
+
+/**
  * NestService is what the core asks of the server's own nest daemon over a reverse tunnel.
  *
  * @generated from service duq.nest.v1.NestService
@@ -142,6 +206,16 @@ export const NestService: GenService<{
     methodKind: "unary";
     input: typeof SwitchEngineRequestSchema;
     output: typeof SwitchEngineResponseSchema;
+  },
+  /**
+   * ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
+   *
+   * @generated from rpc duq.nest.v1.NestService.ExecCommand
+   */
+  execCommand: {
+    methodKind: "unary";
+    input: typeof ExecCommandRequestSchema;
+    output: typeof ExecCommandResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_nest_v1_nest, 0);
