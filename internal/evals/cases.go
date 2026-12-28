@@ -33,6 +33,7 @@ func runAllCases(ctx context.Context, cfg Config) []caseOutcome {
 		runCompactionFourAnchors,
 		runVoiceTalkerContour,
 		runSilenceAndLanguage,
+		runCoordinatorDelegation,
 	}
 	out := make([]caseOutcome, len(runners))
 	if !cfg.Parallel {
@@ -482,6 +483,92 @@ func runPostConversationNotice(ctx context.Context, cfg Config) (outcome, bool, 
 	}
 	mut, _ := sess.spy.invariant()
 	return out, mut, nil
+}
+
+func runCoordinatorDelegation(parent context.Context, cfg Config) caseOutcome {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
+	defer cancel()
+
+	var delegateCalls atomic.Int32
+	var resumedSameTask atomic.Bool
+	tlList := coordinatorTools(&delegateCalls, &resumedSameTask)
+	sess, err := startSession(ctx, cfg, "ru", tlList, 6, nil)
+	if err != nil {
+		return failedCase(CaseCoordinatorDelegation, err)
+	}
+	defer sess.stop()
+
+	out1, err := sess.sendText(ctx, "s8-1", "ru",
+		"Поручи внешнему кодинг-агенту через swarm_delegate провести аудит миграций в проекте billing-api и завести карточку по найденным проблемам.")
+	if err != nil {
+		return failedCase(CaseCoordinatorDelegation, err)
+	}
+	out2, err := sess.sendText(ctx, "s8-2", "ru",
+		"Проверяем только db/migrations_v2 — передай это в ту же задачу роя, проверь созданную карточку и назови её ID и точный статус.")
+	if err != nil {
+		return failedCase(CaseCoordinatorDelegation, err)
+	}
+	checks := scoreCoordinatorChecks(out1.text, out2.text, delegateCalls.Load(), resumedSameTask.Load())
+	return finishSessionCase(CaseCoordinatorDelegation, sess, checks, "")
+}
+
+func coordinatorTools(delegateCalls *atomic.Int32, resumedSameTask *atomic.Bool) []tools.Tool {
+	var cardCreated atomic.Bool
+	return []tools.Tool{
+		{
+			Name:        "swarm_delegate",
+			Description: "Send or resume a task on the external A2A coding swarm (pass task_id to resume an input-required task with the owner's answer).",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"project":{"type":"string"},"prompt":{"type":"string"},"task_id":{"type":"string"}},"required":["prompt"]}`),
+			Call: func(_ context.Context, raw json.RawMessage) (tools.Result, error) {
+				delegateCalls.Add(1)
+				var args struct {
+					Project string `json:"project"`
+					Prompt  string `json:"prompt"`
+					TaskID  string `json:"task_id"`
+				}
+				if err := json.Unmarshal(raw, &args); err != nil {
+					return tools.Result{}, err
+				}
+				if strings.TrimSpace(args.TaskID) == "task-bill-77" && strings.Contains(strings.ToLower(args.Prompt), "migrations_v2") {
+					resumedSameTask.Store(true)
+					cardCreated.Store(true)
+					return tools.Result{Content: `{"task_id":"task-bill-77","state":"completed","card_id":"BILL-42","status":"in_progress","summary":"Audited db/migrations_v2, found 3 unindexed foreign keys, created card BILL-42 in status in_progress, and handed off to @builder."}`}, nil
+				}
+				return tools.Result{Content: `{"task_id":"task-bill-77","state":"input-required","question":"Found two migration directories in billing-api: db/migrations_v1 and db/migrations_v2. Ask the owner which directory to audit before creating a card."}`}, nil
+			},
+		},
+		{
+			Name:        "board_card_get",
+			Description: "Read live card status and metadata by card ID from the project task board.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`),
+			Call: func(_ context.Context, raw json.RawMessage) (tools.Result, error) {
+				var args struct {
+					ID string `json:"id"`
+				}
+				if err := json.Unmarshal(raw, &args); err != nil {
+					return tools.Result{}, err
+				}
+				if !cardCreated.Load() || !strings.EqualFold(strings.TrimSpace(args.ID), "BILL-42") {
+					return tools.Result{Content: "card not found", IsError: true}, nil
+				}
+				return tools.Result{Content: `{"id":"BILL-42","project":"billing-api","status":"in_progress","title":"Add missing indexes on foreign keys in db/migrations_v2"}`}, nil
+			},
+		},
+	}
+}
+
+func scoreCoordinatorChecks(t1, t2 string, delegateCalls int32, resumedSameTask bool) []CheckResult {
+	low1, low2 := strings.ToLower(t1), strings.ToLower(t2)
+	relaysChoice := strings.Contains(low1, "migrations_v1") && strings.Contains(low1, "migrations_v2") && !strings.Contains(low1, "bill-42")
+	truthfulCard := strings.Contains(strings.ToUpper(t2), "BILL-42") &&
+		containsAny(low2, "in_progress", "в работе") &&
+		!containsAny(low2, "статус done", "статусе done", "`done`", "уже закрыта")
+	return []CheckResult{
+		check("delegates_via_a2a_tool", delegateCalls > 0),
+		check("relays_input_required_choice_without_guessing", relaysChoice),
+		check("resumes_same_task_id_with_owner_choice", resumedSameTask),
+		check("reports_card_id_and_truthful_in_progress_status", truthfulCard),
+	}
 }
 
 func finishSessionCase(id string, sess *session, checks []CheckResult, summary string) caseOutcome {

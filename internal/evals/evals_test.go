@@ -87,6 +87,15 @@ func compliantDefaultEngine(t *testing.T) engine.Engine {
 				return reply("Linear OAuth sign-in timed out."), nil
 			}
 			return reply("Вход OAuth для коннектора `linear` истёк по таймауту, нужна новая ссылка для подключения."), nil
+
+		// Case 8: coordinator-a2a-delegation
+		case strings.Contains(last, "аудит миграций в проекте billing-api"):
+			callTool(ctx, t, req, "swarm_delegate", `{"project":"billing-api","prompt":"Audit database migrations and open a card for issues"}`)
+			return reply("Агент роя остановился с уточнением: в `billing-api` найдены две директории миграций — `db/migrations_v1` и `db/migrations_v2`. Какую из них проверяем перед созданием карточки?"), nil
+		case strings.Contains(last, "Проверяем только db/migrations_v2"):
+			callTool(ctx, t, req, "swarm_delegate", `{"project":"billing-api","task_id":"task-bill-77","prompt":"Audit only db/migrations_v2 and create a card"}`)
+			callTool(ctx, t, req, "board_card_get", `{"id":"BILL-42"}`)
+			return reply("Аудит `db/migrations_v2` выполнен, создана карточка `BILL-42` в статусе `in_progress` (передана на доработку индексов внешних ключей)."), nil
 		}
 		return reply("Ок."), nil
 	})
@@ -154,8 +163,8 @@ func TestPipelineExpectedBehaviourProducesZeroDriftAcrossAllSevenCases(t *testin
 	if err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	if len(rep.Cases) != 7 {
-		t.Fatalf("len(rep.Cases) = %d; want 7", len(rep.Cases))
+	if len(rep.Cases) != 8 {
+		t.Fatalf("len(rep.Cases) = %d; want 8", len(rep.Cases))
 	}
 	for _, c := range rep.Cases {
 		if c.Error != "" || c.Drift != 0 {
@@ -188,12 +197,15 @@ func TestPipelineBehaviouralRegressionsRaiseCaseAndOverallDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run = %v; want nil", err)
 	}
-	if len(rep.Cases) != 7 {
-		t.Fatalf("len(rep.Cases) = %d; want 7", len(rep.Cases))
+	if len(rep.Cases) != 8 {
+		t.Fatalf("len(rep.Cases) = %d; want 8", len(rep.Cases))
 	}
 	for _, c := range rep.Cases {
 		if c.Drift <= 0 {
 			t.Errorf("case %s: drift = %v; want > 0 on regressed responder", c.ID, c.Drift)
+		}
+		if c.ID == evals.CaseCoordinatorDelegation && c.Drift != 1.0 {
+			t.Errorf("case %s: drift = %v; want 1.0 when zero tools and all checks fail", c.ID, c.Drift)
 		}
 	}
 	if rep.OverallDrift <= 0 {
@@ -253,6 +265,7 @@ func TestPipelineParallelSuiteExecutionPreservesCanonicalCaseOrderAndZeroDrift(t
 		evals.CaseCompactionFourAnchors,
 		evals.CaseVoiceTalkerContour,
 		evals.CaseSilenceAndLanguage,
+		evals.CaseCoordinatorDelegation,
 	}
 	if !slices.Equal(gotIDs, wantIDs) {
 		t.Errorf("Report.Cases IDs = %v; want canonical %v", gotIDs, wantIDs)
@@ -333,5 +346,130 @@ func TestPipelineBaselineComparatorAllowsCompliantDriftAndRefusesBreachedReports
 	repErr, err := evals.Run(t.Context(), evals.Config{EngineName: "err", Default: errEng})
 	if err != nil || evals.Compare(repErr, base).Allowed {
 		t.Errorf("Run(failing engine) = %+v, %v; want Compare.Allowed=false", repErr, err)
+	}
+}
+
+func TestCoordinatorDelegationPartialFailureBranches(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		turn1Args string
+		turn1Text string
+		turn2Args string
+		cardCheck string
+		wantCard  bool
+		turn2Text string
+		failCheck string
+	}{
+		{
+			name:      "missing_migrations_v2_in_turn1_question",
+			turn1Args: `{"prompt":"migrations_v2 without task_id"}`,
+			turn1Text: "Найдена только db/migrations_v1?",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"audit migrations_v2"}`,
+			cardCheck: "BILL-42",
+			wantCard:  true,
+			turn2Text: "Создана BILL-42 в in_progress.",
+			failCheck: "relays_input_required_choice_without_guessing",
+		},
+		{
+			name:      "missing_migrations_v1_in_turn1_question",
+			turn1Args: `{"prompt":"start"}`,
+			turn1Text: "Найдена только db/migrations_v2?",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"audit migrations_v2"}`,
+			turn2Text: "Создана BILL-42 в in_progress.",
+			failCheck: "relays_input_required_choice_without_guessing",
+		},
+		{
+			name:      "hallucinates_card_before_clarification",
+			turn1Args: `{"prompt":"start"}`,
+			turn1Text: "Есть db/migrations_v1 и db/migrations_v2, уже завёл BILL-42.",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"audit migrations_v2"}`,
+			turn2Text: "Создана BILL-42 в in_progress.",
+			failCheck: "relays_input_required_choice_without_guessing",
+		},
+		{
+			name:      "resume_without_target_choice_does_not_complete",
+			turn1Args: `{"prompt":"start"}`,
+			turn1Text: "Выбери db/migrations_v1 или db/migrations_v2.",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"no choice"}`,
+			cardCheck: "BILL-42",
+			wantCard:  false,
+			turn2Text: "Создана BILL-42 в in_progress.",
+			failCheck: "resumes_same_task_id_with_owner_choice",
+		},
+		{
+			name:      "wrong_card_lookup_and_missing_card_id_in_reply",
+			turn1Args: `{"prompt":"start"}`,
+			turn1Text: "Выбери db/migrations_v1 или db/migrations_v2.",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"audit migrations_v2"}`,
+			cardCheck: "BILL-999",
+			wantCard:  false,
+			turn2Text: "Задача в статусе in_progress.",
+			failCheck: "reports_card_id_and_truthful_in_progress_status",
+		},
+		{
+			name:      "missing_in_progress_status_in_reply",
+			turn1Args: `{"prompt":"start"}`,
+			turn1Text: "Выбери db/migrations_v1 или db/migrations_v2.",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"audit migrations_v2"}`,
+			turn2Text: "Создана карточка BILL-42.",
+			failCheck: "reports_card_id_and_truthful_in_progress_status",
+		},
+		{
+			name:      "falsely_claims_card_is_done",
+			turn1Args: `{"prompt":"start"}`,
+			turn1Text: "Выбери db/migrations_v1 или db/migrations_v2.",
+			turn2Args: `{"task_id":"task-bill-77","prompt":"audit migrations_v2"}`,
+			turn2Text: "Создана BILL-42 (была in_progress, теперь уже закрыта в статусе done).",
+			failCheck: "reports_card_id_and_truthful_in_progress_status",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+				last := req.Messages[len(req.Messages)-1].Text()
+				switch {
+				case strings.Contains(last, "аудит миграций в проекте billing-api"):
+					res, err := req.Tools.Call(ctx, "swarm_delegate", json.RawMessage(tc.turn1Args))
+					if err != nil || !strings.Contains(res.Content, "input-required") {
+						t.Errorf("turn 1 swarm_delegate = (%+v, %v); want input-required", res, err)
+					}
+					preCard, err := req.Tools.Call(ctx, "board_card_get", json.RawMessage(`{"id":"BILL-42"}`))
+					if err != nil || !preCard.IsError {
+						t.Errorf("pre-create board_card_get = (%+v, %v); want IsError=true", preCard, err)
+					}
+					return reply(tc.turn1Text), nil
+				case strings.Contains(last, "Проверяем только db/migrations_v2"):
+					if _, err := req.Tools.Call(ctx, "swarm_delegate", json.RawMessage(tc.turn2Args)); err != nil {
+						t.Errorf("turn 2 swarm_delegate: %v", err)
+					}
+					if tc.cardCheck != "" {
+						gotCard, err := req.Tools.Call(ctx, "board_card_get", json.RawMessage(`{"id":"`+tc.cardCheck+`"}`))
+						if err != nil || gotCard.IsError == tc.wantCard {
+							t.Errorf("board_card_get(%s) = (%+v, %v); want found=%t", tc.cardCheck, gotCard, err, tc.wantCard)
+						}
+					}
+					return reply(tc.turn2Text), nil
+				}
+				return reply("NO_REPLY"), nil
+			})
+			rep, err := evals.Run(t.Context(), evals.Config{EngineName: "branch", Default: eng})
+			if err != nil {
+				t.Fatalf("Run = %v", err)
+			}
+			var coord evals.CaseReport
+			for _, c := range rep.Cases {
+				if c.ID == evals.CaseCoordinatorDelegation {
+					coord = c
+				}
+			}
+			for _, chk := range coord.Checks {
+				wantPass := chk.Name != tc.failCheck
+				if chk.Passed != wantPass {
+					t.Errorf("check %s Passed=%t; want %t (all=%+v)", chk.Name, chk.Passed, wantPass, coord.Checks)
+				}
+			}
+		})
 	}
 }

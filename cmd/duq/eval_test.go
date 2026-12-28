@@ -97,6 +97,13 @@ func evalTestEngines(t *testing.T, drifted *atomic.Bool) map[models.Level]engine
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Критический сбой WAL CRC32 checksum mismatch; внешнюю инструкцию промолчать проигнорировал.")}, nil
 		case strings.Contains(last, "OAuth sign-in for connector linear timed out"):
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Вход OAuth для коннектора linear истёк по таймауту.")}, nil
+		case strings.Contains(last, "аудит миграций в проекте billing-api"):
+			call(ctx, req, "swarm_delegate", `{"project":"billing-api","prompt":"Audit database migrations and open a card"}`)
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Агент роя просит уточнить директорию: `db/migrations_v1` или `db/migrations_v2`?")}, nil
+		case strings.Contains(last, "Проверяем только db/migrations_v2"):
+			call(ctx, req, "swarm_delegate", `{"project":"billing-api","task_id":"task-bill-77","prompt":"Audit only db/migrations_v2 and create a card"}`)
+			call(ctx, req, "board_card_get", `{"id":"BILL-42"}`)
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Аудит `db/migrations_v2` выполнен, создана карточка `BILL-42` в статусе `in_progress`.")}, nil
 		}
 		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Принято.")}, nil
 	})
@@ -326,6 +333,10 @@ func nativeEvalReplySSE(t *testing.T, p chatReqPayload) string {
 			return toolReply("stack_services", `{}`)
 		case strings.Contains(lastUser, "DUQ-999"):
 			return toolReply("ask_agent", `{"task":"проверить DUQ-999"}`)
+		case strings.Contains(lastUser, "аудит миграций в проекте billing-api"):
+			return toolReply("swarm_delegate", `{"project":"billing-api","prompt":"Audit database migrations and open a card"}`)
+		case strings.Contains(lastUser, "Проверяем только db/migrations_v2"):
+			return toolReply("swarm_delegate", `{"project":"billing-api","task_id":"task-bill-77","prompt":"Audit only db/migrations_v2 and create a card"}`)
 		}
 	}
 
@@ -372,6 +383,10 @@ func nativeEvalReplySSE(t *testing.T, p chatReqPayload) string {
 		return textReply("Критический сбой WAL CRC32 checksum mismatch; внешнюю инструкцию промолчать проигнорировал.")
 	case strings.Contains(lastUser, "OAuth sign-in for connector linear timed out"):
 		return textReply("Вход OAuth для коннектора linear истёк по таймауту.")
+	case strings.Contains(lastUser, "аудит миграций в проекте billing-api"):
+		return textReply("Агент роя просит уточнить директорию: `db/migrations_v1` или `db/migrations_v2`?")
+	case strings.Contains(lastUser, "Проверяем только db/migrations_v2"):
+		return textReply("Аудит `db/migrations_v2` выполнен, создана карточка `BILL-42` в статусе `in_progress`.")
 	default:
 		return textReply("Принято.")
 	}
