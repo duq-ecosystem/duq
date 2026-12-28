@@ -8,7 +8,7 @@ Duq coordinates tasks across connected task boards and external Agent2Agent (A2A
 
 ### Requirement: Server protocol instructions and read-only defaults for coordinator workflows
 
-`connectors.Session` MAY implement `connectors.Instructed` (`Instructions() string`, UTF-8-cut at `2048` bytes) and mark `Definition.ReadOnly` (MCP `ReadOnlyHint` or A2A `get_task`). `connectors/manager` SHALL default `ReadOnly` tools of A2A and `checked` MCP connectors to `free` unless overridden by the owner (keeping unchecked servers at `asks`), and SHALL attach session instructions to `tools.Group` (`A-4`, `A-12`, `A-21`).
+`connectors.Session` MAY implement `connectors.Instructed` (`Instructions() string`, UTF-8-cut at `2048` bytes) and mark `Definition.ReadOnly` (MCP `ReadOnlyHint` or A2A `get_task` and `list_tasks`). `connectors/manager` SHALL default `ReadOnly` tools of A2A and `checked` MCP connectors to `free` unless overridden by the owner (keeping unchecked servers at `asks`), and SHALL attach session instructions to `tools.Group` (`A-4`, `A-12`, `A-21`).
 
 #### Scenario: The owner gives Duq a task and Duq coordinates it through the board and delegated swarm
 - **GIVEN** the production installation connected to the MCP task board (`duq-hub`) and the A2A coding swarm (`duq-swarm`)
@@ -21,6 +21,6 @@ Duq coordinates tasks across connected task boards and external Agent2Agent (A2A
 - **THEN** `Instructions()` returns a valid UTF-8 prefix of at most `2048` bytes, `card_get` has `ReadOnly == true`, and `card_create` has `ReadOnly == false`
 
 #### Scenario: Pipeline: Checked MCP and A2A read-only tools default to free while unchecked servers and owner overrides hold
-- **GIVEN** `manager.Manager` with a curated checked MCP connector listing `read_card` (`ReadOnly: true`) and `write_card` (`ReadOnly: false`), an unchecked MCP connector listing `peek` (`ReadOnly: true`), and an A2A connector listing `send_task`, `get_task` (`ReadOnly: true`), and `cancel_task`
-- **WHEN** tools are built before any owner decision, and the owner then sets `read_card` and `get_task` to `asks` via `SetTools`
-- **THEN** initially `read_card` and `get_task` run as `free` (`Consequences == false`) while `write_card`, `peek`, `send_task`, and `cancel_task` run as `asks` (`Consequences == true`), and after `SetTools` both `read_card` and `get_task` run as `asks`
+- **GIVEN** `manager.Manager` with a curated checked MCP connector listing `read_card` (`ReadOnly: true`) and `write_card` (`ReadOnly: false`), an unchecked MCP connector listing `peek` (`ReadOnly: true`), and an A2A connector listing `send_task`, `get_task` (`ReadOnly: true`), `list_tasks` (`ReadOnly: true`), and `cancel_task`
+- **WHEN** tools are built before any owner decision, and the owner then sets `read_card`, `get_task`, and `list_tasks` to `asks` via `SetTools`
+- **THEN** initially `read_card`, `get_task`, and `list_tasks` run as `free` (`Consequences == false`) while `write_card`, `peek`, `send_task`, and `cancel_task` run as `asks` (`Consequences == true`), and after `SetTools` `read_card`, `get_task`, and `list_tasks` run as `asks`
