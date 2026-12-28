@@ -8,7 +8,14 @@ import pytest
 
 from duq_voice.__main__ import _health_target, _healthcheck, _LazySpeechRuntime
 from duq_voice.config import ConfigError, Settings
-from duq_voice.models import ModelPaths, ModelVerificationError, all_models_present, verify_models
+from duq_voice.models import (
+    ModelPaths,
+    ModelVerificationError,
+    _ssl_context,
+    all_models_present,
+    ensure_models,
+    verify_models,
+)
 
 
 def test_settings_from_env_valid(tmp_path: Path) -> None:
@@ -141,3 +148,51 @@ def test_all_models_present_and_healthcheck(tmp_path: Path) -> None:
         mp.setattr("duq_voice.speech.GtcrnDenoiser", lambda p: seen_paths.append(p) or "ok")
         assert runtime.create_denoiser() == "ok"
     assert seen_paths == [tmp_path / "gtcrn_simple.onnx"]
+
+
+def test_ensure_models_downloads_with_debian_ca_fallback(monkeypatch, tmp_path: Path) -> None:
+    import io
+
+    payload = b"gtcrn-weights-payload"
+    digest = hashlib.sha256(payload).hexdigest()
+    fake_ca = tmp_path / "ca-bundle.crt"
+    fake_ca.write_text("dummy")
+
+    captured_cafiles: list[str | None] = []
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.setattr(
+        "duq_voice.models.ssl.create_default_context",
+        lambda cafile=None: captured_cafiles.append(cafile) or "fake-ctx",
+    )
+    assert _ssl_context(fake_ca) == "fake-ctx"
+    assert captured_cafiles == [str(fake_ca)]
+
+    captured_urls: list[tuple[str, object]] = []
+
+    def _fake_urlopen(url: str, *, context: object = None, timeout: float = 60.0):
+        assert timeout == 60
+        captured_urls.append((url, context))
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr("duq_voice.models.urllib.request.urlopen", _fake_urlopen)
+    monkeypatch.setattr("duq_voice.models._DEBIAN_CA_BUNDLE", fake_ca)
+
+    models_dir = tmp_path / "models"
+    manifest = tmp_path / "models.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "models": {
+                    "gtcrn_denoiser": {
+                        "filename": "gtcrn_simple.onnx",
+                        "url": "https://example.com/gtcrn_simple.onnx",
+                        "sha256": digest,
+                    }
+                },
+            }
+        )
+    )
+    paths = ensure_models(models_dir, manifest)
+    assert paths.get("gtcrn_denoiser").read_bytes() == payload
+    assert captured_urls == [("https://example.com/gtcrn_simple.onnx", "fake-ctx")]

@@ -55,7 +55,8 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 # The volumes mounted in these directories are created from them, so they are writable by the user nonroot.
 COPY --from=build --chown=65532:65532 /out/duq /var/lib/duq
 COPY --from=build /out/bin/ /usr/local/bin/
-ENV PYTHONPATH=/opt/duq-voice/src
+ENV PYTHONPATH=/opt/duq-voice/src \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 USER 65532:65532
 WORKDIR /home/nonroot
 ENTRYPOINT ["/usr/local/bin/duq"]

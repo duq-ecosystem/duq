@@ -2,10 +2,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import ssl
 import tarfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+_DEBIAN_CA_BUNDLE = Path("/etc/ssl/certs/ca-certificates.crt")
+
+
+def _ssl_context(ca_bundle: Path = _DEBIAN_CA_BUNDLE) -> ssl.SSLContext:
+    cafile = os.environ.get("SSL_CERT_FILE")
+    if not cafile and ca_bundle.is_file():
+        cafile = str(ca_bundle)
+    return ssl.create_default_context(cafile=cafile or None)
+
+
+def _download_url(url: str, dest: Path, *, ca_bundle: Path = _DEBIAN_CA_BUNDLE) -> None:
+    ctx = _ssl_context(ca_bundle)
+    with urllib.request.urlopen(url, context=ctx, timeout=60) as resp, dest.open("wb") as out:
+        shutil.copyfileobj(resp, out)
 
 
 class ModelVerificationError(RuntimeError):
@@ -53,7 +71,7 @@ def ensure_models(models_dir: Path, manifest_path: Path) -> ModelPaths:
         if isinstance(archive_url, str) and archive_url:
             if archive_url not in downloaded_archives:
                 tmp_arc = models_dir / ".download.tar.bz2.tmp"
-                urllib.request.urlretrieve(archive_url, tmp_arc)
+                _download_url(archive_url, tmp_arc)
                 with tarfile.open(tmp_arc, mode="r:bz2") as tf:
                     tf.extractall(models_dir, filter="data")
                 tmp_arc.unlink(missing_ok=True)
@@ -61,7 +79,7 @@ def ensure_models(models_dir: Path, manifest_path: Path) -> ModelPaths:
         elif isinstance(url, str) and url:
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_suffix(target.suffix + ".tmp")
-            urllib.request.urlretrieve(url, tmp)
+            _download_url(url, tmp)
             tmp.replace(target)
 
     return verify_models(models_dir, manifest_path)
