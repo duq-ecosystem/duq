@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -63,17 +64,25 @@ func (c *Client) Open(ctx context.Context, s connectors.Server) (connectors.Sess
 	}
 	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	out := &session{client: c, changed: make(chan struct{}), updated: make(chan string, 32), ended: make(chan struct{}), streams: map[string]*stream{}}
+	out := &session{
+		client: c, changed: make(chan struct{}), resourcesChanged: make(chan struct{}),
+		updated: make(chan string, 32), ended: make(chan struct{}), streams: map[string]*stream{},
+	}
 	ctx, said := noting(ctx)
 	o, err := c.connect(ctx, life, s, nil, out)
 	if failed, err := said.ended(err); failed.Occurred() || err != nil {
 		return nil, failed, err
 	}
-	if !hears(s, o.session.InitializeResult()) {
-		out.mu.Lock()
+	init := o.session.InitializeResult()
+	hearTools, hearRes := out.settleLists(ctx, s, init)
+	out.mu.Lock()
+	if !hearTools {
 		out.changed = nil
-		out.mu.Unlock()
 	}
+	if !hearRes {
+		out.resourcesChanged = nil
+	}
+	out.mu.Unlock()
 	out.opened = o
 	go out.wait()
 	return out, connectors.Failure{}, nil
@@ -86,9 +95,16 @@ const listChangedRevision = "2026-07-28"
 // tools.listChanged, and either speaks a revision with subscriptions/listen or uses a transport whose stream stays
 // open (stdio or SSE). Over streamable HTTP of an older revision the SDK's GET stream stays off.
 func hears(s connectors.Server, init *sdk.InitializeResult) bool {
-	if init == nil || init.Capabilities == nil || init.Capabilities.Tools == nil || !init.Capabilities.Tools.ListChanged {
-		return false
-	}
+	return init != nil && init.Capabilities != nil && init.Capabilities.Tools != nil && init.Capabilities.Tools.ListChanged &&
+		hearsListChanged(s, init)
+}
+
+func hearsResourcesList(s connectors.Server, init *sdk.InitializeResult) bool {
+	return init != nil && init.Capabilities != nil && init.Capabilities.Resources != nil && init.Capabilities.Resources.ListChanged &&
+		hearsListChanged(s, init)
+}
+
+func hearsListChanged(s connectors.Server, init *sdk.InitializeResult) bool {
 	return init.ProtocolVersion >= listChangedRevision || s.Package != nil || s.Transport == connectors.SSE
 }
 
@@ -96,24 +112,26 @@ func hearsResources(init *sdk.InitializeResult) bool {
 	return init != nil && init.Capabilities != nil && init.Capabilities.Resources != nil && init.Capabilities.Resources.Subscribe
 }
 
-// session is an open session of the SDK with a server. Its mu guards changed and streams.
+// session is an open session of the SDK with a server. Its mu guards changed, resourcesChanged and streams.
 type session struct {
 	opened
-	client  *Client
-	mu      sync.Mutex
-	changed chan struct{}
-	updated chan string
-	ended   chan struct{}
-	endOnce sync.Once
+	client           *Client
+	mu               sync.Mutex
+	changed          chan struct{}
+	resourcesChanged chan struct{}
+	updated          chan string
+	ended            chan struct{}
+	endOnce          sync.Once
 	// streams are the subscriptions/listen streams of the session, by the URI each is of.
 	streams map[string]*stream
 }
 
 var (
-	_ connectors.Session    = (*session)(nil)
-	_ connectors.Resources  = (*session)(nil)
-	_ connectors.Introduced = (*session)(nil)
-	_ connectors.Instructed = (*session)(nil)
+	_ connectors.Session          = (*session)(nil)
+	_ connectors.Resources        = (*session)(nil)
+	_ connectors.ResourcesChanged = (*session)(nil)
+	_ connectors.Introduced       = (*session)(nil)
+	_ connectors.Instructed       = (*session)(nil)
 )
 
 // instructionsLimit is the most UTF-8 bytes Duq keeps of a server's InitializeResult.Instructions.
@@ -169,6 +187,13 @@ func (s *session) Changed() <-chan struct{} {
 	return s.changed
 }
 
+// ResourcesChanged returns the channel the server's next word that its list of resources changed closes.
+func (s *session) ResourcesChanged() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resourcesChanged
+}
+
 // Introduction returns the name the server gave at the opening of the session, and its title.
 func (s *session) Introduction() (name, title string) {
 	init := s.session.InitializeResult()
@@ -203,6 +228,17 @@ func (s *session) say() {
 	}
 	close(s.changed)
 	s.changed = make(chan struct{})
+}
+
+// sayResources notes that the server said that its list of resources changed.
+func (s *session) sayResources() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resourcesChanged == nil {
+		return
+	}
+	close(s.resourcesChanged)
+	s.resourcesChanged = make(chan struct{})
 }
 
 // Ended returns the channel the end of the session closes.
@@ -514,7 +550,13 @@ func (h *headers) RoundTrip(req *http.Request) (*http.Response, error) {
 	if resp.StatusCode == http.StatusUnauthorized && !h.signs {
 		said.note(true, errSignIn)
 	}
-	resp.Body = bounded{ReadCloser: connectors.Bounded(resp.Body, h.body), said: said}
+	var mediaType string
+	if parsed, _, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Type")); parseErr == nil {
+		mediaType = parsed
+	}
+	if h.body > 0 && mediaType != "text/event-stream" {
+		resp.Body = bounded{ReadCloser: connectors.Bounded(resp.Body, h.body), said: said}
+	}
 	return resp, nil
 }
 

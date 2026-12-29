@@ -55,6 +55,14 @@ type Resources interface {
 	Updated() <-chan string
 }
 
+// ResourcesChanged is an optional capability of a Session whose server tells when its list of resources changed.
+type ResourcesChanged interface {
+	// ResourcesChanged returns a channel closed once the server next says that its list of resources changed: a list
+	// read after the channel was taken is the server's list until then. It returns nil for a server whose changes
+	// cannot be heard.
+	ResourcesChanged() <-chan struct{}
+}
+
 // Introduced is an optional capability of a Session whose server says who it is.
 type Introduced interface {
 	// Introduction returns the name the server gives itself, and its title, which is the name when it gives none.

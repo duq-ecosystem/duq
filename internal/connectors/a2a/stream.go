@@ -135,6 +135,9 @@ func (s *session) Unsubscribe(_ context.Context, uri string) (connectors.Failure
 func (s *session) Updated() <-chan string { return s.updated }
 
 func (s *session) enqueueUpdate(item taskUpdateItem) {
+	if item.Timestamp == "" {
+		item.Timestamp = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	}
 	s.mu.Lock()
 	s.seq++
 	item.Seq = s.seq
