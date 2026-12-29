@@ -33,7 +33,8 @@ Every connected A2A session SHALL list `send_task` (`prompt` required; optional 
 - **THEN** streaming `send_task` returns immediately upon `submitted`/`working` with `task_id` and `context_id` while `get_task` and `list_tasks` advertise `ReadOnly == true` and `Instructions()` summarizes the Agent Card, `list_tasks` and `get_task` return live state and task metadata, `cancel_task` transitions the remote task to `canceled`, and non-streaming `send_task` returns the `SendMessage` result
 
 ### Requirement: Streamed task outcomes and input-required requests arrive as journal signals without polling
-An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`. Background streams (`SendStreamingMessage` and `SubscribeToTask`) SHALL accumulate artifact chunks and, on `input-required`, `auth-required`, `completed`, `failed`, `canceled`, or `rejected`, enqueue JSON items and notify `Updated()` without polling (`A-18`, `A-7`). On `Subscribe`, `ListTasks` (`submitted`, `working`, ignoring `ErrUnsupportedOperation`) SHALL launch background `SubscribeToTask` recovery.
+
+An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`. Background streams (`SendStreamingMessage`, `SubscribeToTask`) SHALL accumulate artifacts and, on `input-required`, `auth-required`, or terminal states, enqueue JSON items (stamping UTC `timestamp` when absent) and notify `Updated()` without polling (`A-18`, `A-7`). `Subscribe` SHALL recover `submitted` and `working` tasks via `ListTasks` (ignoring `ErrUnsupportedOperation`).
 
 #### Scenario: Pipeline: Background stream delivers input-required and final artifacts through a2a://tasks/updates without polling
 - **GIVEN** a connected streaming A2A agent managed by `connectors/manager` with a `Signal` receiver
@@ -44,6 +45,11 @@ An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`.
 - **GIVEN** a remote A2A server holding an in-flight `working` task before `Manager.Start` runs on a fresh core instance, and another server that returns `a2a.ErrUnsupportedOperation` for `ListTasks`
 - **WHEN** `Manager.Start` subscribes to `a2a://tasks/updates` on both connected A2A connectors and the `working` task completes
 - **THEN** the session calls `ListTasks` and `SubscribeToTask` to deliver the `completed` signal on the first connector and ignores `ErrUnsupportedOperation` without failing subscription on the second
+
+#### Scenario: Pipeline: Queued task updates without a server timestamp stamp UTC time across restarts
+- **GIVEN** two A2A sessions opened at different wall-clock times (as before and after a core restart where `seq` starts at `1`) receiving identical status updates with no server timestamp
+- **WHEN** each session enqueues the update and `ReadResource` drains `a2a://tasks/updates`
+- **THEN** each item carries a non-empty UTC millisecond `timestamp` (`2006-01-02T15:04:05.000Z`) and the resulting signal payloads produce distinct content hashes
 
 ### Requirement: delegated-tasks respects package and machine boundaries
 `internal/connectors/a2a` SHALL import only the Go standard library, `internal/connectors`, `internal/tools`, and `github.com/a2aproject/a2a-go/v2` (`a2a`, `a2aclient`, `a2aclient/agentcard`, plus `a2asrv` and `connectorstest` in tests), SHALL accept its `http.RoundTripper` as a value without `http.DefaultClient` or `http.DefaultTransport`, and SHALL be imported only by `cmd/duq` (`A-2`, `A-3`, `A-4`).
