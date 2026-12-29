@@ -32,6 +32,7 @@ html, body {
 }
 
 .hud-pill {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -56,6 +57,7 @@ html, body {
 .hud-pill[data-phase="listening"] { border-color: rgba(52, 211, 153, 0.45); }
 .hud-pill[data-phase="thinking"],
 .hud-pill[data-phase="speaking"] { border-color: rgba(250, 204, 21, 0.45); }
+.hud-pill[data-acting="true"] { border-color: rgba(250, 204, 21, 0.52); }
 
 .hud-bar {
   height: 56px;
@@ -72,7 +74,8 @@ html, body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.hud-pill[data-dragging="true"] .hud-bar {
+.hud-pill[data-dragging="true"] .hud-bar,
+.hud-pill[data-dragging="true"] .act-bar {
   cursor: grabbing;
 }
 
@@ -124,6 +127,7 @@ html, body {
 
 .hud-pill[data-phase="thinking"] .status-pip,
 .hud-pill[data-phase="speaking"] .status-pip { background: var(--duq-yellow); }
+.hud-pill[data-acting="true"] .status-pip { background: var(--duq-yellow); }
 .hud-pill[data-muted="true"] .status-pip { background: var(--duq-danger); }
 .hud-pill[data-ws="offline"] .status-pip { background: rgba(244, 244, 245, 0.45); }
 
@@ -320,6 +324,150 @@ html, body {
 .hud-pill[data-expanded="true"] .ic-chevron {
   transform: rotate(180deg);
   color: var(--duq-yellow);
+}
+
+.act-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  flex-shrink: 0;
+  padding: 0 10px;
+  background: rgba(250, 204, 21, 0.07);
+  border-bottom: 1px solid rgba(250, 204, 21, 0.18);
+  cursor: grab;
+}
+
+.act-bar[hidden],
+.act-target[hidden] {
+  display: none !important;
+}
+
+.hud-pill[data-acting="true"][data-expanded="false"] .hud-mid,
+.hud-pill[data-acting="true"][data-expanded="false"] .hud-actions {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.hud-pill[data-acting="true"][data-expanded="false"] .act-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 52px;
+  height: auto;
+  padding: 0 10px 0 4px;
+  background: transparent;
+  border-bottom: none;
+}
+
+.act-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.act-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.act-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--duq-yellow);
+  flex-shrink: 0;
+  animation: dotPulse 1.1s ease-in-out infinite;
+}
+
+.act-tag {
+  font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--duq-yellow);
+}
+
+.act-target {
+  font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--duq-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.act-step {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--duq-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.stop-act-btn {
+  border-radius: 999px;
+  height: 26px;
+  padding: 0 8px 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  cursor: pointer;
+  background: var(--duq-danger-soft);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: var(--duq-danger);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+
+.stop-act-btn:hover {
+  background: rgba(248, 113, 113, 0.28);
+  border-color: rgba(248, 113, 113, 0.62);
+}
+
+.stop-act-btn:active {
+  transform: scale(0.96);
+}
+
+.stop-act-btn:focus-visible {
+  outline: none;
+  border-color: var(--duq-yellow);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.25);
+}
+
+.stop-act-ic {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.8px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.stop-act-kbd {
+  font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(9, 9, 11, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.32);
+  color: #FECACA;
 }
 
 .chat-drawer {

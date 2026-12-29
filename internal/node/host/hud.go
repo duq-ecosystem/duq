@@ -36,32 +36,46 @@ type HudActions struct {
 	OnToggleMute  func() bool
 	OnAcceptCall  func()
 	OnDeclineCall func()
+	OnStopAct     func()
 }
 
-// HudUpdate carries live voice telemetry to the HUD UI.
+// HudRect is a screen bounding box highlighted during an active screen action batch.
+type HudRect struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// HudUpdate carries live voice telemetry or screen action state to the HUD UI.
 type HudUpdate struct {
-	Connected  *bool   `json:"connected,omitempty"`
-	Phase      string  `json:"phase"`
-	Level      float32 `json:"level"`
-	Muted      bool    `json:"muted"`
-	UserText   string  `json:"userText"`
-	AgentText  string  `json:"agentText"`
-	StatusText string  `json:"statusText"`
+	Connected  *bool    `json:"connected,omitempty"`
+	Phase      string   `json:"phase"`
+	Level      float32  `json:"level"`
+	Muted      bool     `json:"muted"`
+	UserText   string   `json:"userText"`
+	AgentText  string   `json:"agentText"`
+	StatusText string   `json:"statusText"`
+	ActStep    string   `json:"actStep,omitempty"`
+	ActTarget  *HudRect `json:"actTarget,omitempty"`
+	ClearAct   bool     `json:"-"`
 }
 
 // HudView is the JSON state rendered by the loopback HUD UI.
 type HudView struct {
-	Connected  bool    `json:"connected"`
-	Phase      string  `json:"phase"`
-	Level      float32 `json:"level"`
-	Muted      bool    `json:"muted"`
-	Expanded   bool    `json:"expanded"`
-	Visible    bool    `json:"visible"`
-	NodeName   string  `json:"nodeName"`
-	NodeTitle  string  `json:"nodeTitle"`
-	UserText   string  `json:"userText"`
-	AgentText  string  `json:"agentText"`
-	StatusText string  `json:"statusText"`
+	Connected  bool     `json:"connected"`
+	Phase      string   `json:"phase"`
+	Level      float32  `json:"level"`
+	Muted      bool     `json:"muted"`
+	Expanded   bool     `json:"expanded"`
+	Visible    bool     `json:"visible"`
+	NodeName   string   `json:"nodeName"`
+	NodeTitle  string   `json:"nodeTitle"`
+	UserText   string   `json:"userText"`
+	AgentText  string   `json:"agentText"`
+	StatusText string   `json:"statusText"`
+	ActStep    string   `json:"actStep,omitempty"`
+	ActTarget  *HudRect `json:"actTarget,omitempty"`
 }
 
 // HudConfig configures the loopback HUD server and history proxy.
@@ -76,6 +90,17 @@ type HudConfig struct {
 	Actions      HudActions
 }
 
+const hudMouseTakeoverThresholdPx = 12
+
+type hudActState struct {
+	seq       uint64
+	active    bool
+	stopped   bool
+	hasRefPos bool
+	refX      int
+	refY      int
+}
+
 // HudServer serves the token-authenticated loopback HUD over HTTP and SSE.
 type HudServer struct {
 	cfg     HudConfig
@@ -83,6 +108,7 @@ type HudServer struct {
 	uiFS    http.Handler
 	mu      sync.Mutex
 	view    HudView
+	act     hudActState
 	desktop HudDesktop
 	subs    map[chan []byte]struct{}
 	srv     *http.Server
@@ -187,7 +213,7 @@ func (s *HudServer) Close() error {
 	return err
 }
 
-// Publish broadcasts a voice telemetry update to connected SSE clients.
+// Publish broadcasts a voice telemetry or action highlight update to connected SSE clients.
 func (s *HudServer) Publish(up HudUpdate) {
 	s.mu.Lock()
 	reveal := s.applyUpdateLocked(up)
@@ -200,19 +226,44 @@ func (s *HudServer) Publish(up HudUpdate) {
 		if reveal {
 			desk.SetVisible(true)
 		}
-		desk.SetStatus(v.Phase, v.Muted)
+		if up.Phase != "" {
+			desk.SetStatus(v.Phase, v.Muted)
+		}
 	}
+}
+
+func cloneHudRect(r *HudRect) *HudRect {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	return &cp
 }
 
 func (s *HudServer) applyUpdateLocked(up HudUpdate) bool {
 	if up.Connected != nil {
 		s.view.Connected = *up.Connected
 	}
+	revealVoice := s.applyVoiceUpdateLocked(up)
+	revealAct := s.applyActUpdateLocked(up)
+	return revealVoice || revealAct
+}
+
+func (s *HudServer) applyVoiceUpdateLocked(up HudUpdate) bool {
 	if up.Phase != "" {
 		s.view.Phase = up.Phase
+		s.view.Level = up.Level
+		s.view.Muted = up.Muted
 	}
-	s.view.Level = up.Level
-	s.view.Muted = up.Muted
+	s.applyTextUpdateLocked(up)
+	if up.Phase == "ringing" && !s.view.Visible {
+		s.view.Visible = true
+		return true
+	}
+	return false
+}
+
+func (s *HudServer) applyTextUpdateLocked(up HudUpdate) {
 	clearText := up.Phase == "idle" || up.Phase == "ringing"
 	if up.UserText != "" || clearText {
 		s.view.UserText = up.UserText
@@ -223,11 +274,30 @@ func (s *HudServer) applyUpdateLocked(up HudUpdate) bool {
 	if up.StatusText != "" || clearText {
 		s.view.StatusText = up.StatusText
 	}
-	if up.Phase == "ringing" && !s.view.Visible {
+}
+
+func (s *HudServer) setActStateLocked(step string, target *HudRect) bool {
+	s.view.ActStep = step
+	s.view.ActTarget = cloneHudRect(target)
+	if (step != "" || target != nil) && !s.view.Visible {
 		s.view.Visible = true
 		return true
 	}
 	return false
+}
+
+func (s *HudServer) applyActUpdateLocked(up HudUpdate) bool {
+	if up.ClearAct {
+		return s.setActStateLocked("", nil)
+	}
+	if up.ActStep == "" && up.ActTarget == nil {
+		return false
+	}
+	step := s.view.ActStep
+	if up.ActStep != "" {
+		step = up.ActStep
+	}
+	return s.setActStateLocked(step, up.ActTarget)
 }
 
 // Handler returns the HTTP handler enforcing token auth and serving assets, SSE, actions, and history.
@@ -384,7 +454,117 @@ func (s *HudServer) ApplyAction(action string) {
 		s.setVisibleAction(false)
 	case "show":
 		s.setVisibleAction(true)
+	case "stop_act":
+		s.stopActAction()
 	}
+}
+
+func (s *HudServer) stopActAction() {
+	s.mu.Lock()
+	if s.act.active {
+		s.act.stopped = true
+	} else if s.view.ActStep != "" || s.view.ActTarget != nil {
+		s.setActStateLocked("", nil)
+		s.broadcastLocked(s.snapshotLocked())
+	}
+	s.mu.Unlock()
+	callAction(s.cfg.Actions.OnStopAct)
+}
+
+// BeginScreenAct starts a tracked screen action batch with HUD step highlights and takeover detection.
+func (s *HudServer) BeginScreenAct(
+	cursorPos func() (x, y int, ok bool),
+) (
+	onStep func(step string, target *HudRect),
+	setAgentCursor func(x, y int),
+	shouldInterrupt func() (reason string, stop bool),
+	end func(),
+) {
+	var refX, refY int
+	var hasRef bool
+	if cursorPos != nil {
+		refX, refY, hasRef = cursorPos()
+	}
+	s.mu.Lock()
+	s.act.seq++
+	seq := s.act.seq
+	s.act.active = true
+	s.act.stopped = false
+	s.act.hasRefPos = hasRef
+	s.act.refX = refX
+	s.act.refY = refY
+	s.mu.Unlock()
+
+	onStep = func(step string, target *HudRect) { s.actStep(seq, step, target) }
+	setAgentCursor = func(x, y int) { s.actSetCursor(seq, x, y) }
+	shouldInterrupt = func() (string, bool) { return s.actShouldInterrupt(seq, cursorPos) }
+	end = func() { s.actEnd(seq) }
+	return onStep, setAgentCursor, shouldInterrupt, end
+}
+
+func (s *HudServer) actStep(seq uint64, step string, target *HudRect) {
+	s.mu.Lock()
+	if !s.act.active || s.act.seq != seq {
+		s.mu.Unlock()
+		return
+	}
+	reveal := s.setActStateLocked(step, target)
+	desk := s.desktop
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
+	if reveal && desk != nil {
+		desk.SetVisible(true)
+	}
+}
+
+func (s *HudServer) actSetCursor(seq uint64, x, y int) {
+	s.mu.Lock()
+	if s.act.active && s.act.seq == seq {
+		s.act.hasRefPos = true
+		s.act.refX = x
+		s.act.refY = y
+	}
+	s.mu.Unlock()
+}
+
+func (s *HudServer) actShouldInterrupt(seq uint64, cursorPos func() (x, y int, ok bool)) (string, bool) {
+	s.mu.Lock()
+	if !s.act.active || s.act.seq != seq {
+		s.mu.Unlock()
+		return "", false
+	}
+	if s.act.stopped {
+		s.mu.Unlock()
+		return "stopped from Duck HUD", true
+	}
+	hasRef, refX, refY := s.act.hasRefPos, s.act.refX, s.act.refY
+	s.mu.Unlock()
+
+	if cursorPos == nil || !hasRef {
+		return "", false
+	}
+	cx, cy, ok := cursorPos()
+	if !ok {
+		return "", false
+	}
+	if max(cx-refX, refX-cx) > hudMouseTakeoverThresholdPx || max(cy-refY, refY-cy) > hudMouseTakeoverThresholdPx {
+		return "owner moved mouse", true
+	}
+	return "", false
+}
+
+func (s *HudServer) actEnd(seq uint64) {
+	s.mu.Lock()
+	if !s.act.active || s.act.seq != seq {
+		s.mu.Unlock()
+		return
+	}
+	s.act.active = false
+	s.act.stopped = false
+	s.act.hasRefPos = false
+	s.setActStateLocked("", nil)
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
 }
 
 func (s *HudServer) pushToTalkAction() {

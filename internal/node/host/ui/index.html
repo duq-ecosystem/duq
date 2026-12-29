@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="hud-body">
-  <div id="pill" class="hud-pill" data-phase="idle" data-muted="false" data-expanded="false">
+  <div id="pill" class="hud-pill" data-phase="idle" data-muted="false" data-expanded="false" data-acting="false">
     <div class="hud-bar">
       <button id="duckBtn" class="duck-btn" type="button" title="Toggle conversation">
         <img class="duck-img" src="duck.svg" alt="Duq" />
@@ -67,6 +67,21 @@
           </svg>
         </button>
       </div>
+    </div>
+    <div id="actBar" class="act-bar" role="status" aria-live="polite" hidden>
+      <div class="act-copy">
+        <div class="act-head">
+          <span class="act-dot" aria-hidden="true"></span>
+          <span class="act-tag">SCREEN</span>
+          <span id="actTargetBadge" class="act-target" hidden></span>
+        </div>
+        <div id="actStepLabel" class="act-step"></div>
+      </div>
+      <button id="stopActBtn" class="stop-act-btn" type="button" title="Stop screen action (Esc×2)" aria-label="Stop screen action">
+        <span class="stop-act-ic" aria-hidden="true"></span>
+        <span>Stop</span>
+        <kbd class="stop-act-kbd">Esc×2</kbd>
+      </button>
     </div>
     <div id="drawer" class="chat-drawer">
       <div id="historyList" class="chat-list" role="log" aria-live="polite"></div>
