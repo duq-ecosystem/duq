@@ -7,17 +7,52 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
+const (
+	nodeKeepaliveTime    = 15 * time.Second
+	nodeKeepaliveTimeout = 5 * time.Second
+)
+
 // ClientCredentials returns gRPC TLS credentials that verify the core's SPKI SHA-256 pin without system CAs.
 func ClientCredentials(tlsPin string) (credentials.TransportCredentials, error) {
 	return tunneltls.ClientCredentials(tlsPin)
+}
+
+// KeepaliveParams returns the HTTP/2 PING keepalive client parameters used by DialOptions so idle streams
+// stay alive across desktop Wi-Fi NAT and mobile 5G/LTE CGNAT timeouts.
+func KeepaliveParams() keepalive.ClientParameters {
+	return keepalive.ClientParameters{
+		Time:                nodeKeepaliveTime,
+		Timeout:             nodeKeepaliveTimeout,
+		PermitWithoutStream: true,
+	}
+}
+
+// DialOptions returns the standard gRPC transport, flow-control, message-size, and HTTP/2 PING keepalive
+// options for dialing the core's node link across desktop Wi-Fi and mobile 5G/LTE CGNAT networks.
+func DialOptions(creds credentials.TransportCredentials) []grpc.DialOption {
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(creds),
+		grpc.WithInitialWindowSize(16 << 20),
+		grpc.WithInitialConnWindowSize(32 << 20),
+		grpc.WithReadBufferSize(1 << 20),
+		grpc.WithWriteBufferSize(1 << 20),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(8<<20),
+			grpc.MaxCallSendMsgSize(8<<20),
+		),
+		grpc.WithKeepaliveParams(KeepaliveParams()),
+	}
 }
 
 type scopedFiles struct {

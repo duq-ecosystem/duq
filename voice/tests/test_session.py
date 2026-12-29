@@ -1028,7 +1028,15 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
 
     caplog.set_level(logging.INFO, logger="duq_voice")
     clock = FakeClock()
-    rec = FakeRecognizer(responses=["тихий голос телефона", "сколько времени", "стой хватит"])
+    rec = FakeRecognizer(
+        responses=[
+            "тихий голос телефона",
+            "да",
+            "сколько времени",
+            "Oh.",
+            "стой хватит",
+        ]
+    )
     syn = FakeSynthesizer(frames_per_call=30)
 
     class _ResettableVad(FakeVad):
@@ -1072,29 +1080,27 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
         emit_fn=down.append,
         sleep_fn=clock.sleep,
         now_ms_fn=clock.now_ms,
-        barge_in_min_rms=850.0,
-        speech_min_rms=140.0,
+        barge_in_min_rms=180.0,
+        speech_min_rms=90.0,
     )
-    assert session._window_rms() == 0.0
 
     def _square_pcm(amp: int, frames: int = 1) -> bytes:
         half = amp.to_bytes(2, "little", signed=True) * 16
         neg = (-amp).to_bytes(2, "little", signed=True) * 16
         return (half + neg) * (10 * frames)
 
-    # 0. Regression for real phone VOICE_COMMUNICATION (~260 RMS): 7 initial speech frames arrive
-    # while SileroVad is still False (min_speech_duration lag) — step-capped slow-rise ambient MUST
-    # NOT self-poison onset_thr, and the 12-frame utterance commits cleanly!
+    # 1. Real phone VOICE_COMMUNICATION (~220 RMS): 6 onset lag frames (vad=False) must NOT
+    # self-poison _noise_rms, and the utterance commits cleanly.
     phone_frames = pcm_to_opus_frames(
-        _square_pcm(20, 10) + _square_pcm(260, 7) + _square_pcm(260, 12) + _square_pcm(20, 40)
+        _square_pcm(20, 10) + _square_pcm(220, 6) + _square_pcm(220, 12) + _square_pcm(20, 40)
     )
     p_idx = 0
-    for _ in range(17):
+    for _ in range(16):
         await session.on_audio_up(
             voice_pb2.AudioUp(node="phone", epoch=1, seq=p_idx + 1, opus_frame=phone_frames[p_idx])
         )
         p_idx += 1
-    assert session._ambient_rms < 100.0
+    assert session._noise_rms < 90.0
     vad.default_speech = True
     for _ in range(12):
         await session.on_audio_up(
@@ -1113,94 +1119,68 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
     assert session._utt_active is False
     assert utterances == ["тихий голос телефона"]
 
-    # Sub-180ms vocal crest (< 9 active speech frames) is discarded without invoking ASR.
-    short_frames = pcm_to_opus_frames(_square_pcm(500, 5) + _square_pcm(20, 40))
-    vad.default_speech = True
-    for i in range(5):
+    # 2. Short 1-word reply ("да") whose vowel peak (~180 RMS) occurred in the 100 ms preroll
+    # before VAD flipped True on a trailing 45 RMS syllable decay still triggers onset.
+    short_word_frames = pcm_to_opus_frames(
+        _square_pcm(180, 3) + _square_pcm(45, 4) + _square_pcm(20, 40)
+    )
+    vad.default_speech = False
+    for i in range(3):
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_frames[i])
+            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_word_frames[i])
+        )
+    vad.default_speech = True
+    for i in range(3, 7):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_word_frames[i])
         )
     assert session._utt_active is True
     vad.default_speech = False
-    for i in range(5, 45):
+    for i in range(7, 47):
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_frames[i])
+            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_word_frames[i])
         )
         await clock.advance(20)
+    await asyncio.sleep(0.01)
     assert session._utt_active is False
-    assert utterances == ["тихий голос телефона"]
+    assert utterances == ["тихий голос телефона", "да"]
 
-    # 1. Continuous background music (160 warmup frames -> ambient settles ~500..600) + 1 beat
-    # spike + 80 music frames with vocals (vad=True): opens ZERO utterances (also crosses 250-frame
-    # diagnostic window cleanly).
+    # 3. Continuous background music (140 warmup frames @ 500 RMS) + music with vocals (vad=True):
+    # opens ZERO utterances and crosses 250-frame diagnostic window cleanly.
     listen_frames = pcm_to_opus_frames(
-        _square_pcm(600, 160)
-        + _square_pcm(2400, 1)
-        + _square_pcm(600, 80)
-        + _square_pcm(2400, 6)
-        + _square_pcm(450, 3)
-        + _square_pcm(2400, 6)
-        + _square_pcm(600, 46)
+        _square_pcm(500, 140)
+        + _square_pcm(500, 60)
+        + _square_pcm(1800, 8)
+        + _square_pcm(350, 3)
+        + _square_pcm(1800, 8)
+        + _square_pcm(500, 46)
     )
-    barge_frames = pcm_to_opus_frames(_square_pcm(950, 20) + _square_pcm(2400, 18))
     idx = 0
-    for _ in range(160):
+    for _ in range(140):
         await session.on_audio_up(
             voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
         )
         idx += 1
     vad.default_speech = True
-    await session.on_audio_up(
-        voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
-    )
-    idx += 1
-    assert session._utt_active is False
-    for _ in range(80):
+    for _ in range(60):
         await session.on_audio_up(
             voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
         )
         idx += 1
         await clock.advance(20)
-    assert session._onset_frames == 0
     assert session._utt_active is False
-    assert utterances == ["тихий голос телефона"]
-    assert 480.0 < session._ambient_rms < 700.0
+    assert utterances == ["тихий голос телефона", "да"]
+    assert 420.0 < session._noise_rms < 550.0
 
-    # Ambient cap check: extreme noise cannot push _ambient_rms past _AMBIENT_MAX_RMS (1600.0).
-    saved_ambient = session._ambient_rms
-    for _ in range(250):
-        session._update_ambient_rms(15000.0)
-    assert session._ambient_rms <= BareVoiceSession._AMBIENT_MAX_RMS
-    prev_amb = session._ambient_rms
-    session._update_ambient_rms(50.0)
-    assert session._ambient_rms < prev_amb
-    session._ambient_rms = saved_ambient
-
-    # 2. User speaks near-field over the playing music (6 vowel + 3 consonant + 6 vowel frames),
-    # then stops speaking while music+vocals KEEP playing -> commits cleanly!
-    for _ in range(6):
+    # 4. User speaks near-field (1800 RMS) over playing music, then stops while music continues.
+    for _ in range(19):
         await session.on_audio_up(
             voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
         )
         idx += 1
     assert session._utt_active is True
-
-    for _ in range(3):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
-        )
-        idx += 1
-    assert session._utt_silence_ms == 0.0
-
-    for _ in range(6):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
-        )
-        idx += 1
-    assert session._utt_gap_frames == 0
-
     for i in range(46):
-        vad.default_speech = i % 5 != 2
+        vad.default_speech = i % 4 != 1
         await session.on_audio_up(
             voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
         )
@@ -1208,11 +1188,15 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
         await clock.advance(20)
     await asyncio.sleep(0.01)
     assert session._utt_active is False
-    assert utterances == ["тихий голос телефона", "сколько времени"]
+    assert utterances == ["тихий голос телефона", "да", "сколько времени"]
 
-    # 3. During assistant playback, background music swells at 950 RMS (> static 850.0
-    # barge_in_min_rms, but < ambient * 2.3) MUST NOT hold or interrupt playback,
-    # whereas near-field user barge-in (2400 RMS) interrupts cleanly!
+    # 5. During assistant playback over music:
+    # (a) music swells at 600 RMS (< noise_rms * 2.0) -> ZERO CONTROL_HOLD/CLEAR;
+    # (b) breath/thump filler "Oh." at 1800 RMS -> holds then resumes (CONTROL_RESUME, no CLEAR);
+    # (c) real user barge-in "стой хватит" at 1800 RMS -> interrupts cleanly (CONTROL_CLEAR)!
+    barge_frames = pcm_to_opus_frames(
+        _square_pcm(600, 15) + _square_pcm(1800, 18) + _square_pcm(1800, 18)
+    )
     vad.default_speech = True
     play_task = asyncio.create_task(
         session.play_text("Сейчас ровно восемь часов вечера, Денис.", down.append)
@@ -1224,7 +1208,7 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
     assert session._playing is True
 
     b_idx = 0
-    for _ in range(20):
+    for _ in range(15):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="phone",
@@ -1238,6 +1222,24 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
         await clock.advance(20)
     assert not any(e.control in (voice_pb2.CONTROL_HOLD, voice_pb2.CONTROL_CLEAR) for e in down)
 
+    # Breath filler "Oh." -> HOLD then RESUME without interrupting playback.
+    for _ in range(18):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="phone",
+                epoch=1,
+                seq=500 + b_idx,
+                ack_down_seq=session.sent_seq,
+                opus_frame=barge_frames[b_idx],
+            )
+        )
+        b_idx += 1
+        await clock.advance(20)
+    assert session._playing is True
+    assert any(e.control == voice_pb2.CONTROL_RESUME for e in down)
+    assert not any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
+
+    # Real user barge-in "стой хватит" -> CLEAR!
     for _ in range(18):
         await session.on_audio_up(
             voice_pb2.AudioUp(
@@ -1257,6 +1259,4 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
     session.reset_utterance()
     assert denoiser.resets == 1
     assert vad.resets == 1
-    assert session._onset_frames == 0
-    assert session._utt_gap_frames == 0
-    assert len(session._rms_window) == 0
+    assert len(session._utt_preroll_rms) == 0

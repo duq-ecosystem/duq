@@ -441,6 +441,15 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
             self._hub.detach_brain(brain_queue)
 
 
+_GRPC_SERVER_OPTIONS: tuple[tuple[str, int], ...] = (
+    ("grpc.keepalive_time_ms", 20_000),
+    ("grpc.keepalive_timeout_ms", 5_000),
+    ("grpc.keepalive_permit_without_calls", 1),
+    ("grpc.http2.min_ping_interval_without_data_ms", 5_000),
+    ("grpc.http2.max_pings_without_data", 0),
+)
+
+
 async def create_grpc_server(
     *,
     addr: str,
@@ -450,7 +459,7 @@ async def create_grpc_server(
     ensure_ready: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[grpc.aio.Server, int]:
     """Create and bind an async gRPC server with VoiceService and Health."""
-    server = grpc.aio.server()
+    server = grpc.aio.server(options=_GRPC_SERVER_OPTIONS)
     servicer = VoiceServiceServicer(
         recognizer=recognizer,
         synthesizer=synthesizer,

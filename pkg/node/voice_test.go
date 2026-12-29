@@ -1508,7 +1508,7 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	rec.frames <- pcm
 	<-p7.gotUp
 
-	// CONTROL_CLEAR extends the active window by another 15s from now.
+	// Empty-AssistantText HUD_PHASE_IDLE (discarded noise utterance) must NOT extend activeUntil.
 	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Control: voicev1.Control_CONTROL_CLEAR}
 	<-player.flushed
 	nowMu.Lock()
@@ -1517,12 +1517,22 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	rec.frames <- pcm
 	<-p7.gotUp
 
-	// Another 20s (>15s after CONTROL_CLEAR) -> returns to wake preroll and emits HudIdle once.
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 2,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	<-idleCh
+
+	// Only 6s later (16s total > 15s since CONTROL_CLEAR, < 15s since empty HUD_PHASE_IDLE) -> expired back to wake!
 	for len(idleCh) > 0 {
 		<-idleCh
 	}
 	nowMu.Lock()
-	curTime = curTime.Add(20 * time.Second)
+	curTime = curTime.Add(6 * time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
 	<-wake.fed

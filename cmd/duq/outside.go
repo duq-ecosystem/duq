@@ -10,18 +10,21 @@ import (
 	"os"
 	"runtime"
 	"syscall"
+	"time"
 
 	"code.dny.dev/ssrf"
 	"github.com/caddyserver/certmagic"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 
 	channeladapter "github.com/duq-ecosystem/duq/internal/channel/adapter"
 	"github.com/duq-ecosystem/duq/internal/channel/registry"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	connectorspg "github.com/duq-ecosystem/duq/internal/connectors/postgres"
 	"github.com/duq-ecosystem/duq/internal/environment"
+	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	identitypg "github.com/duq-ecosystem/duq/internal/identity/postgres"
 	"github.com/duq-ecosystem/duq/internal/install"
@@ -32,6 +35,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nest"
 	nesthost "github.com/duq-ecosystem/duq/internal/nest/host"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodespg "github.com/duq-ecosystem/duq/internal/nodes/postgres"
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/secrets"
@@ -178,7 +182,37 @@ func (p program) dialService(addr string) (*grpc.ClientConn, error) {
 			grpc.MaxCallRecvMsgSize(maxGRPCMessageBytes),
 			grpc.MaxCallSendMsgSize(maxGRPCMessageBytes),
 		),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                20 * time.Second,
+			Timeout:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
 	)
+}
+
+func newLinkGRPCServer(creds grpc.ServerOption, lnk *link.Link) *grpc.Server {
+	srv := grpc.NewServer(
+		creds,
+		grpc.StreamInterceptor(lnk.Authenticate),
+		grpc.InitialWindowSize(16<<20),
+		grpc.InitialConnWindowSize(32<<20),
+		grpc.ReadBufferSize(1<<20),
+		grpc.WriteBufferSize(1<<20),
+		grpc.MaxRecvMsgSize(8<<20),
+		grpc.MaxSendMsgSize(8<<20),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
+		grpc.KeepaliveParams(keepalive.ServerParameters{
+			Time:    15 * time.Second,
+			Timeout: 5 * time.Second,
+		}),
+	)
+	srv.RegisterService(lnk.Service())
+	nodev1.RegisterNodeVoiceServiceServer(srv, lnk)
+	nodev1.RegisterNodeUpdateServiceServer(srv, lnk)
+	return srv
 }
 
 // public returns the control of a dialer that refuses, on any port, an address of the IANA special-purpose
