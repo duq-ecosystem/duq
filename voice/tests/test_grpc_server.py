@@ -1202,5 +1202,81 @@ async def test_pipeline_owner_voiceprint_rejects_foreign_and_accepts_owner() -> 
             async for _ in stream_call:
                 pass
             assert "desk" not in hub._last_utterance_pcm
+            assert "desk" not in hub._last_utterance_ts
+    finally:
+        await server.stop(grace=0)
+
+
+async def test_transcribe_caches_pcm_for_voiceprint_extraction() -> None:
+    import struct
+
+    import numpy as np
+
+    class _FakeVerifier:
+        def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
+            if len(pcm_s16le) < 16000:
+                return []
+            samples = np.frombuffer(pcm_s16le, dtype=np.int16)
+            return [1.0, 0.0] if float(np.mean(samples)) >= 0 else [0.0, 1.0]
+
+        def set_owner_embedding(
+            self, embedding: list[float], threshold: float | None = None
+        ) -> tuple[bool, int]:
+            return bool(embedding), len(embedding)
+
+        def has_owner(self) -> bool:
+            return False
+
+        def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
+            return True, 1.0
+
+    rec = FakeRecognizer(default_text="тест")
+    syn = FakeSynthesizer(frames_per_call=1)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(complete=True),
+        speaker_verifier=_FakeVerifier(),
+    )
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+
+            neg_pcm = struct.pack("<9000h", *([-4000] * 9000))
+            ogg = encode_ogg_opus(neg_pcm)
+            t_resp = await stub.Transcribe(
+                voice_pb2.TranscribeRequest(audio=ogg, mime_type="audio/ogg")
+            )
+            assert t_resp.text == "тест"
+
+            vp_tg = await stub.ExtractVoiceprint(
+                voice_pb2.ExtractVoiceprintRequest(audio=b"", node="")
+            )
+            assert list(vp_tg.embedding) == [0.0, 1.0]
+            assert vp_tg.duration_ms >= 550
+
+            await asyncio.sleep(0.01)
+            pos_pcm = struct.pack("<9000h", *([4000] * 9000))
+            hub.register("desk")
+            hub._record_utterance_pcm("desk", pos_pcm)
+
+            vp_node = await stub.ExtractVoiceprint(
+                voice_pb2.ExtractVoiceprintRequest(audio=b"", node="")
+            )
+            assert list(vp_node.embedding) == [1.0, 0.0]
+
+            hub.unregister("desk")
+            assert "desk" not in hub._last_utterance_ts
     finally:
         await server.stop(grace=0)
