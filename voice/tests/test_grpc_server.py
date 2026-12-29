@@ -962,3 +962,20 @@ async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_tran
     assert phone.in_call is False
     assert laptop.arbitration_lost is False
     assert hub.last_active_node == "laptop"
+
+    # 6. Thinking status_text holds lease; stop_mic and unregister clear state
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(turn_id="t-think", node="laptop", status_text="Working...")
+    )
+    assert hub._active_until["laptop"] > hub._now() + 20.0
+    assert hub._other_live_node("phone", hub._now()) == "laptop"
+    assert hub._other_live_node("laptop", hub._now()) is None
+
+    hub.play_brain_command(voice_pb2.BrainCommand(turn_id="t-stop", node="laptop", stop_mic=True))
+    assert "laptop" not in hub._active_until
+    assert hub._drop_until["laptop"] > hub._now()
+
+    hub._deactivate_node("laptop", laptop, now=hub._now(), notify_brain=True)
+    hub.unregister("laptop")
+    assert "laptop" not in hub._active_until
+    assert "laptop" not in hub._drop_until
