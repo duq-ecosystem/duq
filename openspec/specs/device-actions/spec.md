@@ -4,7 +4,7 @@
 
 Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@e1..@eN`) paired with on-demand Set-of-Marks screenshots, and execute fast batched GUI actions across paired Linux and Windows `duq-node` devices and virtual server displays (`duq nest`), with Duck HUD visual overlays and instant physical mouse/keyboard takeover.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Cross-platform desktop window listing, UI-tree + Set-of-Marks snapshots, and batched actions
 `proto/duq/ui/v1/ui.proto`, `duq.node.v1.NodeService`, and `duq.nest.v1.NestService` SHALL define `ScreenWindows`, `ScreenSnapshot`, and `ScreenAct` behind 3-method `nodes.Screen` and `nest.Screen` ports (`A-4`) using `internal/ui` types. Only `pkg/node/local` and `internal/nest/host` (`A-3`) SHALL import `github.com/duq-ecosystem/cua/desktop` (`CGO_ENABLED=0`), returning `@e1..@eN` elements, optional JPEG frames, or `codes.FailedPrecondition` when displayless (`A-14`).
