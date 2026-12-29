@@ -280,14 +280,28 @@ func (h *hudState) phase() HudPhase {
 	return p
 }
 
+func (h *hudState) setIdleLocked() {
+	h.snap.Phase = HudIdle
+	h.snap.MicLevel = 0
+	h.snap.UserText = ""
+	h.snap.AssistantText = ""
+	h.snap.StatusText = ""
+}
+
+func (h *hudState) clearCallAndIdle() {
+	h.mu.Lock()
+	h.snap.CallActive = false
+	h.setIdleLocked()
+	h.emitLocked()
+	h.mu.Unlock()
+}
+
 func (h *hudState) setPhase(phase HudPhase) {
 	h.mu.Lock()
-	h.snap.Phase = phase
 	if phase == HudIdle {
-		h.snap.MicLevel = 0
-		h.snap.UserText = ""
-		h.snap.AssistantText = ""
-		h.snap.StatusText = ""
+		h.setIdleLocked()
+	} else {
+		h.snap.Phase = phase
 	}
 	h.emitLocked()
 	h.mu.Unlock()

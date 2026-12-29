@@ -209,7 +209,7 @@ func (s *voiceSession) resetStreamState() {
 	s.mu.Unlock()
 	s.retainClientErrors()
 	if s.hud != nil {
-		s.hud.setPhase(HudIdle)
+		s.hud.clearCallAndIdle()
 	}
 }
 
@@ -392,9 +392,17 @@ func (s *voiceSession) extendActiveWindowLocked() {
 }
 
 func (s *voiceSession) activateLocked() *bool {
+	wasStreaming := s.streaming
 	s.ringing = false
 	s.extendActiveWindowLocked()
-	if s.voice.Wake != nil || s.callActive {
+	if s.voice.Wake != nil {
+		if !wasStreaming {
+			active := true
+			return &active
+		}
+		return nil
+	}
+	if s.callActive {
 		return nil
 	}
 	s.callActive = true
@@ -408,12 +416,17 @@ func (s *voiceSession) activateLocked() *bool {
 }
 
 func (s *voiceSession) deactivateLocked() *bool {
+	wasStreaming := s.streaming
 	s.activeUntil = time.Time{}
 	s.streaming = false
 	s.ringing = false
 	s.clearPrerollLocked()
 	if s.voice.Wake != nil {
 		s.voice.Wake.Reset()
+		if wasStreaming {
+			active := false
+			return &active
+		}
 		return nil
 	}
 	if s.callCancel != nil {
@@ -433,12 +446,13 @@ func (s *voiceSession) notifyCallState(active *bool) {
 		return
 	}
 	if s.hud != nil {
-		s.hud.setCallActive(*active)
-		if !*active {
-			s.hud.setPhase(HudIdle)
+		if *active {
+			s.hud.setCallActive(true)
+		} else {
+			s.hud.clearCallAndIdle()
 		}
 	}
-	if s.voice.OnActive != nil {
+	if s.voice.Wake == nil && s.voice.OnActive != nil {
 		s.voice.OnActive(*active)
 	}
 }
@@ -878,14 +892,15 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 	if score <= 0 {
 		s.mu.Unlock()
 		if expired && s.hud != nil {
-			s.hud.setPhase(HudIdle)
+			s.hud.clearCallAndIdle()
 		}
 		return nil, 0
 	}
-	s.activateLocked()
+	notifyActive := s.activateLocked()
 	s.voice.Wake.Reset()
 	out := s.drainPrerollLocked()
 	s.mu.Unlock()
+	s.notifyCallState(notifyActive)
 	if s.hud != nil {
 		s.hud.setPhase(HudListening)
 	}
