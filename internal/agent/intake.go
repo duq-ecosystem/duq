@@ -19,6 +19,9 @@ const stranger = "This is a private assistant. It does not talk to strangers."
 // onlyText is the reply to a message of the owner that has no text.
 const onlyText = "Only text messages are supported."
 
+// minAutoEnrollVoiceprintMs is the minimum speech duration (1.5s) required to auto-enroll the owner's voiceprint.
+const minAutoEnrollVoiceprintMs uint32 = 1500
+
 // intake takes what arrives from the channels: it keeps the inputs of the owner, the commands of the core among
 // them, in the journal and answers a stranger. It runs nothing.
 type intake struct {
@@ -166,10 +169,32 @@ func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel
 	if strings.TrimSpace(text) == "" {
 		return in.tellOnlyText(ctx, ch, m)
 	}
+	in.maybeAutoEnrollVoiceprint(ctx, m.Voice.Audio, m.Voice.MimeType, user)
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "voice",
 		Message: dialog.TextMessage(dialog.User, text),
 	})
+}
+
+func (in *intake) maybeAutoEnrollVoiceprint(ctx context.Context, audio []byte, mimeType string, user identity.User) {
+	if len(user.Voiceprint) > 0 || in.speech == nil {
+		return
+	}
+	emb, durMs, err := in.speech.ExtractVoiceprint(ctx, audio, mimeType, "")
+	if err != nil {
+		in.log.Warn("auto-enroll owner voiceprint extract failed", "error", err)
+		return
+	}
+	if len(emb) == 0 || durMs < minAutoEnrollVoiceprintMs {
+		return
+	}
+	if err := in.identity.SetVoiceprint(ctx, user.ID, speech.EncodeVoiceprint(emb)); err != nil {
+		in.log.Warn("auto-enroll owner voiceprint save failed", "error", err)
+		return
+	}
+	if _, err := in.speech.SetOwnerVoiceprint(ctx, emb, 0); err != nil {
+		in.log.Warn("auto-enroll owner voiceprint sync failed", "error", err)
+	}
 }
 
 func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, byOwner bool) error {
