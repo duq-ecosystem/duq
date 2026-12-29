@@ -3,7 +3,10 @@ package speech
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"math"
+	"slices"
 	"time"
 )
 
@@ -25,7 +28,7 @@ type CallResult struct {
 }
 
 // Speech provides speech recognition, synthesis, and proactive node conversations backed by duq-voice (P-7).
-type Speech interface {
+type Speech interface { //nolint:interfacebloat // VoiceService port covers STT, TTS, converse, call, and owner voiceprint.
 	// Transcribe converts audio bytes of mimeType into recognized text.
 	Transcribe(ctx context.Context, audio []byte, mimeType string) (string, error)
 	// Synthesize converts text into audio bytes in the requested format ("ogg_opus" or "pcm_s16le").
@@ -34,6 +37,58 @@ type Speech interface {
 	Converse(ctx context.Context, node, prompt string) (bool, error)
 	// Call rings target voice node(s) and plays prompt once accepted.
 	Call(ctx context.Context, node, prompt, reason string, timeout time.Duration) (CallResult, error)
+	// ExtractVoiceprint extracts a normalized speaker embedding from audio bytes or the node's latest utterance.
+	ExtractVoiceprint(ctx context.Context, audio []byte, mimeType, node string) ([]float32, uint32, error)
+	// SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint in duq-voice.
+	SetOwnerVoiceprint(ctx context.Context, embedding []float32, threshold float32) (bool, error)
+}
+
+// EncodeVoiceprint encodes a float32 speaker embedding as little-endian IEEE-754 bytes.
+func EncodeVoiceprint(embedding []float32) []byte {
+	if len(embedding) == 0 {
+		return nil
+	}
+	buf := make([]byte, len(embedding)*4)
+	for i, v := range embedding {
+		binary.LittleEndian.PutUint32(buf[i*4:], math.Float32bits(v))
+	}
+	return buf
+}
+
+// DecodeVoiceprint decodes little-endian IEEE-754 bytes into a float32 speaker embedding.
+func DecodeVoiceprint(raw []byte) []float32 {
+	if len(raw) == 0 || len(raw)%4 != 0 {
+		return nil
+	}
+	out := make([]float32, len(raw)/4)
+	for i := range out {
+		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+	}
+	return out
+}
+
+// BlendVoiceprints averages existing and incoming embeddings when lengths match and L2-normalizes the result.
+func BlendVoiceprints(existing, incoming []float32) []float32 {
+	if len(incoming) == 0 {
+		return nil
+	}
+	out := slices.Clone(incoming)
+	if len(existing) == len(incoming) {
+		for i := range out {
+			out[i] = (existing[i] + incoming[i]) / 2
+		}
+	}
+	var sumSq float64
+	for _, v := range out {
+		sumSq += float64(v) * float64(v)
+	}
+	if sumSq > 0 {
+		invNorm := float32(1.0 / math.Sqrt(sumSq))
+		for i := range out {
+			out[i] *= invNorm
+		}
+	}
+	return out
 }
 
 type replyModeKey struct{}

@@ -240,3 +240,121 @@ func setReplyTool() tools.Tool {
 		},
 	}
 }
+
+// VoiceprintStore persists the owner's encoded speaker voiceprint.
+type VoiceprintStore interface {
+	OwnerVoiceprint(ctx context.Context) ([]byte, error)
+	SaveOwnerVoiceprint(ctx context.Context, voiceprint []byte) error
+}
+
+type profileArgs struct {
+	Action    string  `json:"action"`
+	Node      string  `json:"node"`
+	FilePath  string  `json:"file_path"`
+	MimeType  string  `json:"mime_type"`
+	Replace   bool    `json:"replace"`
+	Threshold float64 `json:"threshold"`
+}
+
+// ProfileTool returns the built-in voice_profile tool (Consequences: false) for enrolling, inspecting, and clearing
+// the single-owner speaker voiceprint.
+func ProfileTool(s speech.Speech, store VoiceprintStore) tools.Tool {
+	return tools.Tool{
+		Name:        "voice_profile",
+		Description: "Enroll, inspect, or clear the owner's speaker voiceprint for voice speaker verification.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["enroll_last","enroll_file","status","clear"]},"node":{"type":"string"},"file_path":{"type":"string"},"mime_type":{"type":"string"},"replace":{"type":"boolean"},"threshold":{"type":"number"}},"required":["action"],"additionalProperties":false}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			return runProfile(ctx, s, store, raw)
+		},
+	}
+}
+
+func runProfile(ctx context.Context, s speech.Speech, store VoiceprintStore, raw json.RawMessage) (tools.Result, error) {
+	if store == nil {
+		return failResult("voiceprint store is not configured")
+	}
+	var args profileArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return failResult(err.Error())
+	}
+	switch args.Action {
+	case "enroll_last":
+		return enrollFromAudio(ctx, s, store, nil, "", args.Node, args.Replace, float32(args.Threshold))
+	case "enroll_file":
+		return enrollFromFile(ctx, s, store, args)
+	case "status":
+		return profileStatus(ctx, store)
+	case "clear":
+		return clearProfile(ctx, s, store)
+	default:
+		return failResult(fmt.Sprintf("unsupported action %q", args.Action))
+	}
+}
+
+func enrollFromFile(ctx context.Context, s speech.Speech, store VoiceprintStore, args profileArgs) (tools.Result, error) {
+	if strings.TrimSpace(args.FilePath) == "" {
+		return failResult("file_path is required for enroll_file")
+	}
+	audio, err := os.ReadFile(args.FilePath)
+	if err != nil {
+		return failResult(err.Error())
+	}
+	mimeType := args.MimeType
+	if mimeType == "" {
+		mimeType = mimeFromExt(args.FilePath)
+	}
+	return enrollFromAudio(ctx, s, store, audio, mimeType, "", args.Replace, float32(args.Threshold))
+}
+
+func enrollFromAudio(ctx context.Context, s speech.Speech, store VoiceprintStore, audio []byte, mimeType, node string, replace bool, threshold float32) (tools.Result, error) {
+	emb, durMs, err := s.ExtractVoiceprint(ctx, audio, mimeType, node)
+	if err != nil {
+		return failResult(err.Error())
+	}
+	if len(emb) == 0 {
+		return failResult("extracted voiceprint is empty")
+	}
+	blended := false
+	if !replace {
+		existingRaw, err := store.OwnerVoiceprint(ctx)
+		if err != nil {
+			return failResult(err.Error())
+		}
+		if existing := speech.DecodeVoiceprint(existingRaw); len(existing) > 0 && len(existing) == len(emb) {
+			emb = speech.BlendVoiceprints(existing, emb)
+			blended = true
+		}
+	}
+	if err := store.SaveOwnerVoiceprint(ctx, speech.EncodeVoiceprint(emb)); err != nil {
+		return failResult(err.Error())
+	}
+	active, err := s.SetOwnerVoiceprint(ctx, emb, threshold)
+	if err != nil {
+		return failResult(err.Error())
+	}
+	return tools.Result{
+		Content: fmt.Sprintf("enrolled owner voiceprint (dim=%d, duration_ms=%d, blended=%t, active=%t)", len(emb), durMs, blended, active),
+	}, nil
+}
+
+func profileStatus(ctx context.Context, store VoiceprintStore) (tools.Result, error) {
+	raw, err := store.OwnerVoiceprint(ctx)
+	if err != nil {
+		return failResult(err.Error())
+	}
+	emb := speech.DecodeVoiceprint(raw)
+	if len(emb) == 0 {
+		return tools.Result{Content: "enrolled=false dim=0"}, nil
+	}
+	return tools.Result{Content: fmt.Sprintf("enrolled=true dim=%d", len(emb))}, nil
+}
+
+func clearProfile(ctx context.Context, s speech.Speech, store VoiceprintStore) (tools.Result, error) {
+	if err := store.SaveOwnerVoiceprint(ctx, nil); err != nil {
+		return failResult(err.Error())
+	}
+	if _, err := s.SetOwnerVoiceprint(ctx, nil, 0); err != nil {
+		return failResult(err.Error())
+	}
+	return tools.Result{Content: "cleared owner voiceprint"}, nil
+}

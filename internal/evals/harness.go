@@ -104,6 +104,15 @@ func (m *memIdentity) SetLanguage(_ context.Context, userID, lang string) error 
 	return nil
 }
 
+func (m *memIdentity) SetVoiceprint(_ context.Context, userID string, vp []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.user.ID == userID {
+		m.user.Voiceprint = slices.Clone(vp)
+	}
+	return nil
+}
+
 type memJournal struct {
 	mu       sync.Mutex
 	events   []journal.Event
@@ -225,6 +234,12 @@ func (memSpeech) Synthesize(context.Context, string, string) ([]byte, error) { r
 func (memSpeech) Converse(context.Context, string, string) (bool, error)     { return true, nil }
 func (memSpeech) Call(context.Context, string, string, string, time.Duration) (speech.CallResult, error) {
 	return speech.CallResult{Outcome: speech.CallAccepted, Node: "kitchen"}, nil
+}
+func (memSpeech) ExtractVoiceprint(context.Context, []byte, string, string) ([]float32, uint32, error) {
+	return nil, 0, nil
+}
+func (memSpeech) SetOwnerVoiceprint(context.Context, []float32, float32) (bool, error) {
+	return false, nil
 }
 
 type staticTools struct {

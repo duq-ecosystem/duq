@@ -45,6 +45,12 @@ const (
 	VoiceServiceBrainProcedure = "/duq.voice.v1.VoiceService/Brain"
 	// VoiceServiceCallProcedure is the fully-qualified name of the VoiceService's Call RPC.
 	VoiceServiceCallProcedure = "/duq.voice.v1.VoiceService/Call"
+	// VoiceServiceExtractVoiceprintProcedure is the fully-qualified name of the VoiceService's
+	// ExtractVoiceprint RPC.
+	VoiceServiceExtractVoiceprintProcedure = "/duq.voice.v1.VoiceService/ExtractVoiceprint"
+	// VoiceServiceSetOwnerVoiceprintProcedure is the fully-qualified name of the VoiceService's
+	// SetOwnerVoiceprint RPC.
+	VoiceServiceSetOwnerVoiceprintProcedure = "/duq.voice.v1.VoiceService/SetOwnerVoiceprint"
 )
 
 // VoiceServiceClient is a client for the duq.voice.v1.VoiceService service.
@@ -61,6 +67,10 @@ type VoiceServiceClient interface {
 	Brain(context.Context) *connect.BidiStreamForClient[v1.BrainCommand, v1.BrainEvent]
 	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
 	Call(context.Context, *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error)
+	// ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+	ExtractVoiceprint(context.Context, *connect.Request[v1.ExtractVoiceprintRequest]) (*connect.Response[v1.ExtractVoiceprintResponse], error)
+	// SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+	SetOwnerVoiceprint(context.Context, *connect.Request[v1.SetOwnerVoiceprintRequest]) (*connect.Response[v1.SetOwnerVoiceprintResponse], error)
 }
 
 // NewVoiceServiceClient constructs a client for the duq.voice.v1.VoiceService service. By default,
@@ -110,17 +120,31 @@ func NewVoiceServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(voiceServiceMethods.ByName("Call")),
 			connect.WithClientOptions(opts...),
 		),
+		extractVoiceprint: connect.NewClient[v1.ExtractVoiceprintRequest, v1.ExtractVoiceprintResponse](
+			httpClient,
+			baseURL+VoiceServiceExtractVoiceprintProcedure,
+			connect.WithSchema(voiceServiceMethods.ByName("ExtractVoiceprint")),
+			connect.WithClientOptions(opts...),
+		),
+		setOwnerVoiceprint: connect.NewClient[v1.SetOwnerVoiceprintRequest, v1.SetOwnerVoiceprintResponse](
+			httpClient,
+			baseURL+VoiceServiceSetOwnerVoiceprintProcedure,
+			connect.WithSchema(voiceServiceMethods.ByName("SetOwnerVoiceprint")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // voiceServiceClient implements VoiceServiceClient.
 type voiceServiceClient struct {
-	transcribe *connect.Client[v1.TranscribeRequest, v1.TranscribeResponse]
-	synthesize *connect.Client[v1.SynthesizeRequest, v1.SynthesizeChunk]
-	converse   *connect.Client[v1.ConverseRequest, v1.ConverseResponse]
-	stream     *connect.Client[v1.AudioUp, v1.AudioDown]
-	brain      *connect.Client[v1.BrainCommand, v1.BrainEvent]
-	call       *connect.Client[v1.CallRequest, v1.CallResponse]
+	transcribe         *connect.Client[v1.TranscribeRequest, v1.TranscribeResponse]
+	synthesize         *connect.Client[v1.SynthesizeRequest, v1.SynthesizeChunk]
+	converse           *connect.Client[v1.ConverseRequest, v1.ConverseResponse]
+	stream             *connect.Client[v1.AudioUp, v1.AudioDown]
+	brain              *connect.Client[v1.BrainCommand, v1.BrainEvent]
+	call               *connect.Client[v1.CallRequest, v1.CallResponse]
+	extractVoiceprint  *connect.Client[v1.ExtractVoiceprintRequest, v1.ExtractVoiceprintResponse]
+	setOwnerVoiceprint *connect.Client[v1.SetOwnerVoiceprintRequest, v1.SetOwnerVoiceprintResponse]
 }
 
 // Transcribe calls duq.voice.v1.VoiceService.Transcribe.
@@ -153,6 +177,16 @@ func (c *voiceServiceClient) Call(ctx context.Context, req *connect.Request[v1.C
 	return c.call.CallUnary(ctx, req)
 }
 
+// ExtractVoiceprint calls duq.voice.v1.VoiceService.ExtractVoiceprint.
+func (c *voiceServiceClient) ExtractVoiceprint(ctx context.Context, req *connect.Request[v1.ExtractVoiceprintRequest]) (*connect.Response[v1.ExtractVoiceprintResponse], error) {
+	return c.extractVoiceprint.CallUnary(ctx, req)
+}
+
+// SetOwnerVoiceprint calls duq.voice.v1.VoiceService.SetOwnerVoiceprint.
+func (c *voiceServiceClient) SetOwnerVoiceprint(ctx context.Context, req *connect.Request[v1.SetOwnerVoiceprintRequest]) (*connect.Response[v1.SetOwnerVoiceprintResponse], error) {
+	return c.setOwnerVoiceprint.CallUnary(ctx, req)
+}
+
 // VoiceServiceHandler is an implementation of the duq.voice.v1.VoiceService service.
 type VoiceServiceHandler interface {
 	// Transcribe converts an audio clip into text.
@@ -167,6 +201,10 @@ type VoiceServiceHandler interface {
 	Brain(context.Context, *connect.BidiStream[v1.BrainCommand, v1.BrainEvent]) error
 	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
 	Call(context.Context, *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error)
+	// ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+	ExtractVoiceprint(context.Context, *connect.Request[v1.ExtractVoiceprintRequest]) (*connect.Response[v1.ExtractVoiceprintResponse], error)
+	// SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+	SetOwnerVoiceprint(context.Context, *connect.Request[v1.SetOwnerVoiceprintRequest]) (*connect.Response[v1.SetOwnerVoiceprintResponse], error)
 }
 
 // NewVoiceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -212,6 +250,18 @@ func NewVoiceServiceHandler(svc VoiceServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(voiceServiceMethods.ByName("Call")),
 		connect.WithHandlerOptions(opts...),
 	)
+	voiceServiceExtractVoiceprintHandler := connect.NewUnaryHandler(
+		VoiceServiceExtractVoiceprintProcedure,
+		svc.ExtractVoiceprint,
+		connect.WithSchema(voiceServiceMethods.ByName("ExtractVoiceprint")),
+		connect.WithHandlerOptions(opts...),
+	)
+	voiceServiceSetOwnerVoiceprintHandler := connect.NewUnaryHandler(
+		VoiceServiceSetOwnerVoiceprintProcedure,
+		svc.SetOwnerVoiceprint,
+		connect.WithSchema(voiceServiceMethods.ByName("SetOwnerVoiceprint")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.voice.v1.VoiceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VoiceServiceTranscribeProcedure:
@@ -226,6 +276,10 @@ func NewVoiceServiceHandler(svc VoiceServiceHandler, opts ...connect.HandlerOpti
 			voiceServiceBrainHandler.ServeHTTP(w, r)
 		case VoiceServiceCallProcedure:
 			voiceServiceCallHandler.ServeHTTP(w, r)
+		case VoiceServiceExtractVoiceprintProcedure:
+			voiceServiceExtractVoiceprintHandler.ServeHTTP(w, r)
+		case VoiceServiceSetOwnerVoiceprintProcedure:
+			voiceServiceSetOwnerVoiceprintHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -257,4 +311,12 @@ func (UnimplementedVoiceServiceHandler) Brain(context.Context, *connect.BidiStre
 
 func (UnimplementedVoiceServiceHandler) Call(context.Context, *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.voice.v1.VoiceService.Call is not implemented"))
+}
+
+func (UnimplementedVoiceServiceHandler) ExtractVoiceprint(context.Context, *connect.Request[v1.ExtractVoiceprintRequest]) (*connect.Response[v1.ExtractVoiceprintResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.voice.v1.VoiceService.ExtractVoiceprint is not implemented"))
+}
+
+func (UnimplementedVoiceServiceHandler) SetOwnerVoiceprint(context.Context, *connect.Request[v1.SetOwnerVoiceprintRequest]) (*connect.Response[v1.SetOwnerVoiceprintResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.voice.v1.VoiceService.SetOwnerVoiceprint is not implemented"))
 }

@@ -19,12 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	VoiceService_Transcribe_FullMethodName = "/duq.voice.v1.VoiceService/Transcribe"
-	VoiceService_Synthesize_FullMethodName = "/duq.voice.v1.VoiceService/Synthesize"
-	VoiceService_Converse_FullMethodName   = "/duq.voice.v1.VoiceService/Converse"
-	VoiceService_Stream_FullMethodName     = "/duq.voice.v1.VoiceService/Stream"
-	VoiceService_Brain_FullMethodName      = "/duq.voice.v1.VoiceService/Brain"
-	VoiceService_Call_FullMethodName       = "/duq.voice.v1.VoiceService/Call"
+	VoiceService_Transcribe_FullMethodName         = "/duq.voice.v1.VoiceService/Transcribe"
+	VoiceService_Synthesize_FullMethodName         = "/duq.voice.v1.VoiceService/Synthesize"
+	VoiceService_Converse_FullMethodName           = "/duq.voice.v1.VoiceService/Converse"
+	VoiceService_Stream_FullMethodName             = "/duq.voice.v1.VoiceService/Stream"
+	VoiceService_Brain_FullMethodName              = "/duq.voice.v1.VoiceService/Brain"
+	VoiceService_Call_FullMethodName               = "/duq.voice.v1.VoiceService/Call"
+	VoiceService_ExtractVoiceprint_FullMethodName  = "/duq.voice.v1.VoiceService/ExtractVoiceprint"
+	VoiceService_SetOwnerVoiceprint_FullMethodName = "/duq.voice.v1.VoiceService/SetOwnerVoiceprint"
 )
 
 // VoiceServiceClient is the client API for VoiceService service.
@@ -45,6 +47,10 @@ type VoiceServiceClient interface {
 	Brain(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[BrainCommand, BrainEvent], error)
 	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
 	Call(ctx context.Context, in *CallRequest, opts ...grpc.CallOption) (*CallResponse, error)
+	// ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+	ExtractVoiceprint(ctx context.Context, in *ExtractVoiceprintRequest, opts ...grpc.CallOption) (*ExtractVoiceprintResponse, error)
+	// SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+	SetOwnerVoiceprint(ctx context.Context, in *SetOwnerVoiceprintRequest, opts ...grpc.CallOption) (*SetOwnerVoiceprintResponse, error)
 }
 
 type voiceServiceClient struct {
@@ -130,6 +136,26 @@ func (c *voiceServiceClient) Call(ctx context.Context, in *CallRequest, opts ...
 	return out, nil
 }
 
+func (c *voiceServiceClient) ExtractVoiceprint(ctx context.Context, in *ExtractVoiceprintRequest, opts ...grpc.CallOption) (*ExtractVoiceprintResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExtractVoiceprintResponse)
+	err := c.cc.Invoke(ctx, VoiceService_ExtractVoiceprint_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *voiceServiceClient) SetOwnerVoiceprint(ctx context.Context, in *SetOwnerVoiceprintRequest, opts ...grpc.CallOption) (*SetOwnerVoiceprintResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetOwnerVoiceprintResponse)
+	err := c.cc.Invoke(ctx, VoiceService_SetOwnerVoiceprint_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // VoiceServiceServer is the server API for VoiceService service.
 // All implementations must embed UnimplementedVoiceServiceServer
 // for forward compatibility.
@@ -148,6 +174,10 @@ type VoiceServiceServer interface {
 	Brain(grpc.BidiStreamingServer[BrainCommand, BrainEvent]) error
 	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
 	Call(context.Context, *CallRequest) (*CallResponse, error)
+	// ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+	ExtractVoiceprint(context.Context, *ExtractVoiceprintRequest) (*ExtractVoiceprintResponse, error)
+	// SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+	SetOwnerVoiceprint(context.Context, *SetOwnerVoiceprintRequest) (*SetOwnerVoiceprintResponse, error)
 	mustEmbedUnimplementedVoiceServiceServer()
 }
 
@@ -175,6 +205,12 @@ func (UnimplementedVoiceServiceServer) Brain(grpc.BidiStreamingServer[BrainComma
 }
 func (UnimplementedVoiceServiceServer) Call(context.Context, *CallRequest) (*CallResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Call not implemented")
+}
+func (UnimplementedVoiceServiceServer) ExtractVoiceprint(context.Context, *ExtractVoiceprintRequest) (*ExtractVoiceprintResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExtractVoiceprint not implemented")
+}
+func (UnimplementedVoiceServiceServer) SetOwnerVoiceprint(context.Context, *SetOwnerVoiceprintRequest) (*SetOwnerVoiceprintResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetOwnerVoiceprint not implemented")
 }
 func (UnimplementedVoiceServiceServer) mustEmbedUnimplementedVoiceServiceServer() {}
 func (UnimplementedVoiceServiceServer) testEmbeddedByValue()                      {}
@@ -276,6 +312,42 @@ func _VoiceService_Call_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _VoiceService_ExtractVoiceprint_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExtractVoiceprintRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(VoiceServiceServer).ExtractVoiceprint(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: VoiceService_ExtractVoiceprint_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(VoiceServiceServer).ExtractVoiceprint(ctx, req.(*ExtractVoiceprintRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _VoiceService_SetOwnerVoiceprint_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetOwnerVoiceprintRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(VoiceServiceServer).SetOwnerVoiceprint(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: VoiceService_SetOwnerVoiceprint_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(VoiceServiceServer).SetOwnerVoiceprint(ctx, req.(*SetOwnerVoiceprintRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // VoiceService_ServiceDesc is the grpc.ServiceDesc for VoiceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -294,6 +366,14 @@ var VoiceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Call",
 			Handler:    _VoiceService_Call_Handler,
+		},
+		{
+			MethodName: "ExtractVoiceprint",
+			Handler:    _VoiceService_ExtractVoiceprint_Handler,
+		},
+		{
+			MethodName: "SetOwnerVoiceprint",
+			Handler:    _VoiceService_SetOwnerVoiceprint_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

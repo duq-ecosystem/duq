@@ -96,6 +96,31 @@ func (c *Client) Call(ctx context.Context, node, prompt, reason string, timeout 
 	}, nil
 }
 
+// ExtractVoiceprint extracts a speaker embedding from audio bytes or the node's latest utterance.
+func (c *Client) ExtractVoiceprint(ctx context.Context, audio []byte, mimeType, node string) ([]float32, uint32, error) {
+	resp, err := c.client.ExtractVoiceprint(ctx, &voicev1.ExtractVoiceprintRequest{
+		Audio:    audio,
+		MimeType: mimeType,
+		Node:     node,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return resp.GetEmbedding(), resp.GetDurationMs(), nil
+}
+
+// SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+func (c *Client) SetOwnerVoiceprint(ctx context.Context, embedding []float32, threshold float32) (bool, error) {
+	resp, err := c.client.SetOwnerVoiceprint(ctx, &voicev1.SetOwnerVoiceprintRequest{
+		Embedding: embedding,
+		Threshold: threshold,
+	})
+	if err != nil {
+		return false, err
+	}
+	return resp.GetActive(), nil
+}
+
 func callOutcomeFromProto(o voicev1.CallOutcome) speech.CallOutcome {
 	switch o {
 	case voicev1.CallOutcome_CALL_OUTCOME_ACCEPTED:

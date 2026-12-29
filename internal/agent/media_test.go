@@ -346,6 +346,12 @@ func (s stubAgentSpeech) Converse(context.Context, string, string) (bool, error)
 func (s stubAgentSpeech) Call(context.Context, string, string, string, time.Duration) (speech.CallResult, error) {
 	return speech.CallResult{Outcome: speech.CallOffline}, nil
 }
+func (s stubAgentSpeech) ExtractVoiceprint(context.Context, []byte, string, string) ([]float32, uint32, error) {
+	return nil, 0, nil
+}
+func (s stubAgentSpeech) SetOwnerVoiceprint(context.Context, []float32, float32) (bool, error) {
+	return false, nil
+}
 
 func TestAcceptNodeVoiceAndModality(t *testing.T) {
 	t.Parallel()

@@ -14,6 +14,7 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OpusFrameDecoder,
     Recognizer,
+    SpeakerVerifier,
     SpeechDenoiser,
     Synthesizer,
     TurnDetector,
@@ -88,6 +89,8 @@ class BareVoiceSession:
         vad: VadDetector,
         turn_detector: TurnDetector,
         denoiser: SpeechDenoiser | None = None,
+        speaker_verifier: SpeakerVerifier | None = None,
+        on_utterance_pcm: Callable[[bytes], None] | None = None,
         on_user_utterance: Callable[[str], Awaitable[None]] | None = None,
         on_barge_in_cancel: Callable[[str], Awaitable[None]] | None = None,
         emit_fn: Callable[[voice_pb2.AudioDown], None] | None = None,
@@ -111,6 +114,8 @@ class BareVoiceSession:
         self._vad = vad
         self._turn_detector = turn_detector
         self._denoiser = denoiser
+        self._speaker_verifier = speaker_verifier
+        self._on_utterance_pcm = on_utterance_pcm
         self._on_user_utterance = on_user_utterance
         self._on_barge_in_cancel = on_barge_in_cancel
         self._sleep = sleep_fn
@@ -444,6 +449,23 @@ class BareVoiceSession:
         self._utt_active = False
         self._utt_pcm.clear()
         self._utt_silence_ms = 0.0
+        if self._on_utterance_pcm is not None and len(utt) >= 16000:
+            self._on_utterance_pcm(utt)
+        if (
+            self._speaker_verifier is not None
+            and self._speaker_verifier.has_owner()
+            and len(utt) >= 17600
+        ):
+            matched, score = await asyncio.to_thread(self._speaker_verifier.verify, utt)
+            self._log_event(
+                "speaker_verified",
+                matched=matched,
+                score=round(score, 3),
+                pcm_bytes=len(utt),
+            )
+            if not matched:
+                self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
+                return
         user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)).strip()
         self._log_event(
             "utterance_finalized",

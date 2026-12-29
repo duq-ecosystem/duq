@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/voice/v1/voice.proto.
  */
 export const file_duq_voice_v1_voice: GenFile = /*@__PURE__*/
-  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJIsYBCgdBdWRpb1VwEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSFAoMYWNrX2Rvd25fc2VxGAUgASgEEhIKCndha2Vfc2NvcmUYBiABKAISDwoHaGFuZ191cBgHIAEoCBIUCgxjbGllbnRfZXJyb3IYCCABKAkSFQoNY2FsbF9hY2NlcHRlZBgJIAEoCBIVCg1jYWxsX2RlY2xpbmVkGAogASgIInEKCEh1ZFN0YXRlEiUKBXBoYXNlGAEgASgOMhYuZHVxLnZvaWNlLnYxLkh1ZFBoYXNlEhEKCXVzZXJfdGV4dBgCIAEoCRIWCg5hc3Npc3RhbnRfdGV4dBgDIAEoCRITCgtzdGF0dXNfdGV4dBgEIAEoCSKWAQoJQXVkaW9Eb3duEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSJgoHY29udHJvbBgFIAEoDjIVLmR1cS52b2ljZS52MS5Db250cm9sEiMKA2h1ZBgGIAEoCzIWLmR1cS52b2ljZS52MS5IdWRTdGF0ZSKqAQoKQnJhaW5FdmVudBIPCgd0dXJuX2lkGAEgASgJEgwKBG5vZGUYAiABKAkSEQoJdXNlcl90ZXh0GAMgASgJEhkKEXBsYXliYWNrX2ZpbmlzaGVkGAQgASgIEhMKC2ludGVycnVwdGVkGAUgASgIEhMKC3BsYXllZF90ZXh0GAYgASgJEg8KB2hhbmdfdXAYByABKAgSFAoMY2xpZW50X2Vycm9yGAggASgJInQKDEJyYWluQ29tbWFuZBIPCgd0dXJuX2lkGAEgASgJEgwKBG5vZGUYAiABKAkSDAoEdGV4dBgDIAEoCRIQCghzdG9wX21pYxgEIAEoCBITCgtzdGF0dXNfdGV4dBgFIAEoCRIQCghlbmRfY2FsbBgGIAEoCCJPCgtDYWxsUmVxdWVzdBIMCgRub2RlGAEgASgJEg4KBnByb21wdBgCIAEoCRIOCgZyZWFzb24YAyABKAkSEgoKdGltZW91dF9tcxgEIAEoDSJICgxDYWxsUmVzcG9uc2USKgoHb3V0Y29tZRgBIAEoDjIZLmR1cS52b2ljZS52MS5DYWxsT3V0Y29tZRIMCgRub2RlGAIgASgJKpoBCgdDb250cm9sEhcKE0NPTlRST0xfVU5TUEVDSUZJRUQQABIVChFDT05UUk9MX1NUQVJUX01JQxABEhAKDENPTlRST0xfSE9MRBACEhIKDkNPTlRST0xfUkVTVU1FEAMSEQoNQ09OVFJPTF9DTEVBUhAEEhQKEENPTlRST0xfU1RPUF9NSUMQBRIQCgxDT05UUk9MX1JJTkcQBiqZAQoISHVkUGhhc2USGQoVSFVEX1BIQVNFX1VOU1BFQ0lGSUVEEAASEgoOSFVEX1BIQVNFX0lETEUQARIXChNIVURfUEhBU0VfTElTVEVOSU5HEAISFgoSSFVEX1BIQVNFX1RISU5LSU5HEAMSFgoSSFVEX1BIQVNFX1NQRUFLSU5HEAQSFQoRSFVEX1BIQVNFX1JJTkdJTkcQBSqXAQoLQ2FsbE91dGNvbWUSHAoYQ0FMTF9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGQoVQ0FMTF9PVVRDT01FX0FDQ0VQVEVEEAESGQoVQ0FMTF9PVVRDT01FX0RFQ0xJTkVEEAISGgoWQ0FMTF9PVVRDT01FX05PX0FOU1dFUhADEhgKFENBTExfT1VUQ09NRV9PRkZMSU5FEAQyugMKDFZvaWNlU2VydmljZRJPCgpUcmFuc2NyaWJlEh8uZHVxLnZvaWNlLnYxLlRyYW5zY3JpYmVSZXF1ZXN0GiAuZHVxLnZvaWNlLnYxLlRyYW5zY3JpYmVSZXNwb25zZRJOCgpTeW50aGVzaXplEh8uZHVxLnZvaWNlLnYxLlN5bnRoZXNpemVSZXF1ZXN0Gh0uZHVxLnZvaWNlLnYxLlN5bnRoZXNpemVDaHVuazABEkkKCENvbnZlcnNlEh0uZHVxLnZvaWNlLnYxLkNvbnZlcnNlUmVxdWVzdBoeLmR1cS52b2ljZS52MS5Db252ZXJzZVJlc3BvbnNlEjwKBlN0cmVhbRIVLmR1cS52b2ljZS52MS5BdWRpb1VwGhcuZHVxLnZvaWNlLnYxLkF1ZGlvRG93bigBMAESQQoFQnJhaW4SGi5kdXEudm9pY2UudjEuQnJhaW5Db21tYW5kGhguZHVxLnZvaWNlLnYxLkJyYWluRXZlbnQoATABEj0KBENhbGwSGS5kdXEudm9pY2UudjEuQ2FsbFJlcXVlc3QaGi5kdXEudm9pY2UudjEuQ2FsbFJlc3BvbnNlQkBaPmdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS92b2ljZS92MTt2b2ljZXYxYgZwcm90bzM");
+  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJIsYBCgdBdWRpb1VwEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSFAoMYWNrX2Rvd25fc2VxGAUgASgEEhIKCndha2Vfc2NvcmUYBiABKAISDwoHaGFuZ191cBgHIAEoCBIUCgxjbGllbnRfZXJyb3IYCCABKAkSFQoNY2FsbF9hY2NlcHRlZBgJIAEoCBIVCg1jYWxsX2RlY2xpbmVkGAogASgIInEKCEh1ZFN0YXRlEiUKBXBoYXNlGAEgASgOMhYuZHVxLnZvaWNlLnYxLkh1ZFBoYXNlEhEKCXVzZXJfdGV4dBgCIAEoCRIWCg5hc3Npc3RhbnRfdGV4dBgDIAEoCRITCgtzdGF0dXNfdGV4dBgEIAEoCSKWAQoJQXVkaW9Eb3duEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSJgoHY29udHJvbBgFIAEoDjIVLmR1cS52b2ljZS52MS5Db250cm9sEiMKA2h1ZBgGIAEoCzIWLmR1cS52b2ljZS52MS5IdWRTdGF0ZSKqAQoKQnJhaW5FdmVudBIPCgd0dXJuX2lkGAEgASgJEgwKBG5vZGUYAiABKAkSEQoJdXNlcl90ZXh0GAMgASgJEhkKEXBsYXliYWNrX2ZpbmlzaGVkGAQgASgIEhMKC2ludGVycnVwdGVkGAUgASgIEhMKC3BsYXllZF90ZXh0GAYgASgJEg8KB2hhbmdfdXAYByABKAgSFAoMY2xpZW50X2Vycm9yGAggASgJInQKDEJyYWluQ29tbWFuZBIPCgd0dXJuX2lkGAEgASgJEgwKBG5vZGUYAiABKAkSDAoEdGV4dBgDIAEoCRIQCghzdG9wX21pYxgEIAEoCBITCgtzdGF0dXNfdGV4dBgFIAEoCRIQCghlbmRfY2FsbBgGIAEoCCJPCgtDYWxsUmVxdWVzdBIMCgRub2RlGAEgASgJEg4KBnByb21wdBgCIAEoCRIOCgZyZWFzb24YAyABKAkSEgoKdGltZW91dF9tcxgEIAEoDSJICgxDYWxsUmVzcG9uc2USKgoHb3V0Y29tZRgBIAEoDjIZLmR1cS52b2ljZS52MS5DYWxsT3V0Y29tZRIMCgRub2RlGAIgASgJIkoKGEV4dHJhY3RWb2ljZXByaW50UmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkSDAoEbm9kZRgDIAEoCSJDChlFeHRyYWN0Vm9pY2VwcmludFJlc3BvbnNlEhEKCWVtYmVkZGluZxgBIAMoAhITCgtkdXJhdGlvbl9tcxgCIAEoDSJBChlTZXRPd25lclZvaWNlcHJpbnRSZXF1ZXN0EhEKCWVtYmVkZGluZxgBIAMoAhIRCgl0aHJlc2hvbGQYAiABKAIiOQoaU2V0T3duZXJWb2ljZXByaW50UmVzcG9uc2USDgoGYWN0aXZlGAEgASgIEgsKA2RpbRgCIAEoDSqaAQoHQ29udHJvbBIXChNDT05UUk9MX1VOU1BFQ0lGSUVEEAASFQoRQ09OVFJPTF9TVEFSVF9NSUMQARIQCgxDT05UUk9MX0hPTEQQAhISCg5DT05UUk9MX1JFU1VNRRADEhEKDUNPTlRST0xfQ0xFQVIQBBIUChBDT05UUk9MX1NUT1BfTUlDEAUSEAoMQ09OVFJPTF9SSU5HEAYqmQEKCEh1ZFBoYXNlEhkKFUhVRF9QSEFTRV9VTlNQRUNJRklFRBAAEhIKDkhVRF9QSEFTRV9JRExFEAESFwoTSFVEX1BIQVNFX0xJU1RFTklORxACEhYKEkhVRF9QSEFTRV9USElOS0lORxADEhYKEkhVRF9QSEFTRV9TUEVBS0lORxAEEhUKEUhVRF9QSEFTRV9SSU5HSU5HEAUqlwEKC0NhbGxPdXRjb21lEhwKGENBTExfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhkKFUNBTExfT1VUQ09NRV9BQ0NFUFRFRBABEhkKFUNBTExfT1VUQ09NRV9ERUNMSU5FRBACEhoKFkNBTExfT1VUQ09NRV9OT19BTlNXRVIQAxIYChRDQUxMX09VVENPTUVfT0ZGTElORRAEMokFCgxWb2ljZVNlcnZpY2USTwoKVHJhbnNjcmliZRIfLmR1cS52b2ljZS52MS5UcmFuc2NyaWJlUmVxdWVzdBogLmR1cS52b2ljZS52MS5UcmFuc2NyaWJlUmVzcG9uc2USTgoKU3ludGhlc2l6ZRIfLmR1cS52b2ljZS52MS5TeW50aGVzaXplUmVxdWVzdBodLmR1cS52b2ljZS52MS5TeW50aGVzaXplQ2h1bmswARJJCghDb252ZXJzZRIdLmR1cS52b2ljZS52MS5Db252ZXJzZVJlcXVlc3QaHi5kdXEudm9pY2UudjEuQ29udmVyc2VSZXNwb25zZRI8CgZTdHJlYW0SFS5kdXEudm9pY2UudjEuQXVkaW9VcBoXLmR1cS52b2ljZS52MS5BdWRpb0Rvd24oATABEkEKBUJyYWluEhouZHVxLnZvaWNlLnYxLkJyYWluQ29tbWFuZBoYLmR1cS52b2ljZS52MS5CcmFpbkV2ZW50KAEwARI9CgRDYWxsEhkuZHVxLnZvaWNlLnYxLkNhbGxSZXF1ZXN0GhouZHVxLnZvaWNlLnYxLkNhbGxSZXNwb25zZRJkChFFeHRyYWN0Vm9pY2VwcmludBImLmR1cS52b2ljZS52MS5FeHRyYWN0Vm9pY2VwcmludFJlcXVlc3QaJy5kdXEudm9pY2UudjEuRXh0cmFjdFZvaWNlcHJpbnRSZXNwb25zZRJnChJTZXRPd25lclZvaWNlcHJpbnQSJy5kdXEudm9pY2UudjEuU2V0T3duZXJWb2ljZXByaW50UmVxdWVzdBooLmR1cS52b2ljZS52MS5TZXRPd25lclZvaWNlcHJpbnRSZXNwb25zZUJAWj5naXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvdm9pY2UvdjE7dm9pY2V2MWIGcHJvdG8z");
 
 /**
  * TranscribeRequest carries raw audio bytes and their MIME type.
@@ -485,6 +485,107 @@ export const CallResponseSchema: GenMessage<CallResponse> = /*@__PURE__*/
   messageDesc(file_duq_voice_v1_voice, 12);
 
 /**
+ * ExtractVoiceprintRequest asks duq-voice to extract a speaker embedding from audio or a node's latest utterance.
+ *
+ * @generated from message duq.voice.v1.ExtractVoiceprintRequest
+ */
+export type ExtractVoiceprintRequest = Message<"duq.voice.v1.ExtractVoiceprintRequest"> & {
+  /**
+   * @generated from field: bytes audio = 1;
+   */
+  audio: Uint8Array;
+
+  /**
+   * @generated from field: string mime_type = 2;
+   */
+  mimeType: string;
+
+  /**
+   * @generated from field: string node = 3;
+   */
+  node: string;
+};
+
+/**
+ * Describes the message duq.voice.v1.ExtractVoiceprintRequest.
+ * Use `create(ExtractVoiceprintRequestSchema)` to create a new message.
+ */
+export const ExtractVoiceprintRequestSchema: GenMessage<ExtractVoiceprintRequest> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 13);
+
+/**
+ * ExtractVoiceprintResponse returns the normalized speaker embedding vector and audio duration.
+ *
+ * @generated from message duq.voice.v1.ExtractVoiceprintResponse
+ */
+export type ExtractVoiceprintResponse = Message<"duq.voice.v1.ExtractVoiceprintResponse"> & {
+  /**
+   * @generated from field: repeated float embedding = 1;
+   */
+  embedding: number[];
+
+  /**
+   * @generated from field: uint32 duration_ms = 2;
+   */
+  durationMs: number;
+};
+
+/**
+ * Describes the message duq.voice.v1.ExtractVoiceprintResponse.
+ * Use `create(ExtractVoiceprintResponseSchema)` to create a new message.
+ */
+export const ExtractVoiceprintResponseSchema: GenMessage<ExtractVoiceprintResponse> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 14);
+
+/**
+ * SetOwnerVoiceprintRequest configures the active owner speaker embedding (empty clears verification).
+ *
+ * @generated from message duq.voice.v1.SetOwnerVoiceprintRequest
+ */
+export type SetOwnerVoiceprintRequest = Message<"duq.voice.v1.SetOwnerVoiceprintRequest"> & {
+  /**
+   * @generated from field: repeated float embedding = 1;
+   */
+  embedding: number[];
+
+  /**
+   * @generated from field: float threshold = 2;
+   */
+  threshold: number;
+};
+
+/**
+ * Describes the message duq.voice.v1.SetOwnerVoiceprintRequest.
+ * Use `create(SetOwnerVoiceprintRequestSchema)` to create a new message.
+ */
+export const SetOwnerVoiceprintRequestSchema: GenMessage<SetOwnerVoiceprintRequest> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 15);
+
+/**
+ * SetOwnerVoiceprintResponse reports whether speaker verification is active and the embedding dimension.
+ *
+ * @generated from message duq.voice.v1.SetOwnerVoiceprintResponse
+ */
+export type SetOwnerVoiceprintResponse = Message<"duq.voice.v1.SetOwnerVoiceprintResponse"> & {
+  /**
+   * @generated from field: bool active = 1;
+   */
+  active: boolean;
+
+  /**
+   * @generated from field: uint32 dim = 2;
+   */
+  dim: number;
+};
+
+/**
+ * Describes the message duq.voice.v1.SetOwnerVoiceprintResponse.
+ * Use `create(SetOwnerVoiceprintResponseSchema)` to create a new message.
+ */
+export const SetOwnerVoiceprintResponseSchema: GenMessage<SetOwnerVoiceprintResponse> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 16);
+
+/**
  * Control instructs the node audio pipeline during playback or arbitration.
  *
  * @generated from enum duq.voice.v1.Control
@@ -678,6 +779,26 @@ export const VoiceService: GenService<{
     methodKind: "unary";
     input: typeof CallRequestSchema;
     output: typeof CallResponseSchema;
+  },
+  /**
+   * ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+   *
+   * @generated from rpc duq.voice.v1.VoiceService.ExtractVoiceprint
+   */
+  extractVoiceprint: {
+    methodKind: "unary";
+    input: typeof ExtractVoiceprintRequestSchema;
+    output: typeof ExtractVoiceprintResponseSchema;
+  },
+  /**
+   * SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+   *
+   * @generated from rpc duq.voice.v1.VoiceService.SetOwnerVoiceprint
+   */
+  setOwnerVoiceprint: {
+    methodKind: "unary";
+    input: typeof SetOwnerVoiceprintRequestSchema;
+    output: typeof SetOwnerVoiceprintResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_voice_v1_voice, 0);

@@ -1,7 +1,8 @@
+from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
-from collections.abc import Mapping as _Mapping
+from collections.abc import Iterable as _Iterable, Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
@@ -210,3 +211,37 @@ class CallResponse(_message.Message):
     outcome: CallOutcome
     node: str
     def __init__(self, outcome: _Optional[_Union[CallOutcome, str]] = ..., node: _Optional[str] = ...) -> None: ...
+
+class ExtractVoiceprintRequest(_message.Message):
+    __slots__ = ("audio", "mime_type", "node")
+    AUDIO_FIELD_NUMBER: _ClassVar[int]
+    MIME_TYPE_FIELD_NUMBER: _ClassVar[int]
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    audio: bytes
+    mime_type: str
+    node: str
+    def __init__(self, audio: _Optional[bytes] = ..., mime_type: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
+
+class ExtractVoiceprintResponse(_message.Message):
+    __slots__ = ("embedding", "duration_ms")
+    EMBEDDING_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    embedding: _containers.RepeatedScalarFieldContainer[float]
+    duration_ms: int
+    def __init__(self, embedding: _Optional[_Iterable[float]] = ..., duration_ms: _Optional[int] = ...) -> None: ...
+
+class SetOwnerVoiceprintRequest(_message.Message):
+    __slots__ = ("embedding", "threshold")
+    EMBEDDING_FIELD_NUMBER: _ClassVar[int]
+    THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    embedding: _containers.RepeatedScalarFieldContainer[float]
+    threshold: float
+    def __init__(self, embedding: _Optional[_Iterable[float]] = ..., threshold: _Optional[float] = ...) -> None: ...
+
+class SetOwnerVoiceprintResponse(_message.Message):
+    __slots__ = ("active", "dim")
+    ACTIVE_FIELD_NUMBER: _ClassVar[int]
+    DIM_FIELD_NUMBER: _ClassVar[int]
+    active: bool
+    dim: int
+    def __init__(self, active: _Optional[bool] = ..., dim: _Optional[int] = ...) -> None: ...

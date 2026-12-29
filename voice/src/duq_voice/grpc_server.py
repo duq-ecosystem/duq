@@ -16,6 +16,7 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OggOpusWriter,
     Recognizer,
+    SpeakerVerifier,
     SpeechDenoiser,
     Synthesizer,
     TurnDetector,
@@ -48,6 +49,7 @@ class StreamHub:
         vad_factory: Callable[[], VadDetector],
         turn_factory: Callable[[], TurnDetector],
         denoiser_factory: Callable[[], SpeechDenoiser] | None = None,
+        speaker_verifier: SpeakerVerifier | None = None,
         arbitration_ms: int = 150,
         rtt_margin_ms: int = 1200,
         barge_in_min_rms: float = 0.0,
@@ -58,6 +60,7 @@ class StreamHub:
         self._vad_factory = vad_factory
         self._turn_factory = turn_factory
         self._denoiser_factory = denoiser_factory
+        self._speaker_verifier = speaker_verifier
         self._rtt_margin_ms = rtt_margin_ms
         self._barge_in_min_rms = barge_in_min_rms
         self._speech_min_rms = speech_min_rms
@@ -70,6 +73,7 @@ class StreamHub:
         self._turn_seq: int = 0
         self._play_tasks: dict[str, asyncio.Task[None]] = {}
         self._ring_waiters: dict[str, asyncio.Future[tuple[str, str]]] = {}
+        self._last_utterance_pcm: dict[str, bytes] = {}
         self.last_active_node: str | None = None
 
     def _now(self) -> float:
@@ -263,6 +267,8 @@ class StreamHub:
             vad=self._vad_factory(),
             turn_detector=self._turn_factory(),
             denoiser=self._denoiser_factory() if self._denoiser_factory is not None else None,
+            speaker_verifier=self._speaker_verifier,
+            on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
             on_user_utterance=on_utterance,
             emit_fn=down_queue.put_nowait,
             rtt_margin_ms=self._rtt_margin_ms,
@@ -289,6 +295,7 @@ class StreamHub:
         self._nodes.pop(node, None)
         self._active_until.pop(node, None)
         self._drop_until.pop(node, None)
+        self._last_utterance_pcm.pop(node, None)
         _LOG.info(json.dumps({"event": "node_stream_unregistered", "node": node}))
         current.session.cancel_playback()
         current.session.reset_utterance()
@@ -592,6 +599,40 @@ class StreamHub:
             self.last_active_node = node
         await conn.session.on_audio_up(msg)
 
+    def _record_utterance_pcm(self, node: str, pcm: bytes) -> None:
+        self._last_utterance_pcm[node] = pcm
+
+    async def extract_voiceprint(
+        self, audio: bytes, mime_type: str, node: str
+    ) -> tuple[list[float], int]:
+        if self._speaker_verifier is None:
+            raise RuntimeError("speaker verifier is not configured")
+        if audio:
+            mime = mime_type or "audio/ogg"
+            if mime.startswith("audio/wav"):
+                pcm, duration_ms = decode_wav_pcm(audio)
+            elif mime.startswith("audio/pcm"):
+                pcm = audio
+                duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
+            else:
+                pcm, duration_ms = decode_ogg_opus(audio)
+        else:
+            target_node = node or self.last_active_node or ""
+            pcm = self._last_utterance_pcm.get(target_node, b"")
+            duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
+        if not pcm or len(pcm) < 16000:
+            raise ValueError("audio sample is too short (need >= 0.5s)")
+        emb = await asyncio.to_thread(self._speaker_verifier.extract_embedding, pcm)
+        return emb, duration_ms
+
+    def set_owner_voiceprint(self, embedding: list[float], threshold: float) -> tuple[bool, int]:
+        if self._speaker_verifier is None:
+            raise RuntimeError("speaker verifier is not configured")
+        return self._speaker_verifier.set_owner_embedding(
+            embedding,
+            threshold=threshold if threshold > 0.0 else None,
+        )
+
     async def clear_node(self, node: str) -> None:
         conn = self._nodes.get(node)
         if conn is not None:
@@ -765,6 +806,46 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
             with contextlib.suppress(asyncio.CancelledError):
                 await cmd_task
             self._hub.detach_brain(brain_queue)
+
+    async def ExtractVoiceprint(
+        self,
+        request: voice_pb2.ExtractVoiceprintRequest,
+        context: grpc.aio.ServicerContext[
+            voice_pb2.ExtractVoiceprintRequest, voice_pb2.ExtractVoiceprintResponse
+        ],
+    ) -> voice_pb2.ExtractVoiceprintResponse:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        try:
+            embedding, duration_ms = await self._hub.extract_voiceprint(
+                request.audio, request.mime_type, request.node
+            )
+        except ValueError as exc:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            raise AssertionError("unreachable") from exc
+        except RuntimeError as exc:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(exc))
+            raise AssertionError("unreachable") from exc
+        return voice_pb2.ExtractVoiceprintResponse(embedding=embedding, duration_ms=duration_ms)
+
+    async def SetOwnerVoiceprint(
+        self,
+        request: voice_pb2.SetOwnerVoiceprintRequest,
+        context: grpc.aio.ServicerContext[
+            voice_pb2.SetOwnerVoiceprintRequest, voice_pb2.SetOwnerVoiceprintResponse
+        ],
+    ) -> voice_pb2.SetOwnerVoiceprintResponse:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        try:
+            active, dim = self._hub.set_owner_voiceprint(list(request.embedding), request.threshold)
+        except ValueError as exc:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            raise AssertionError("unreachable") from exc
+        except RuntimeError as exc:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(exc))
+            raise AssertionError("unreachable") from exc
+        return voice_pb2.SetOwnerVoiceprintResponse(active=active, dim=dim)
 
 
 _GRPC_SERVER_OPTIONS: tuple[tuple[str, int], ...] = (

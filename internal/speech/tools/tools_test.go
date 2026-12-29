@@ -6,9 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,6 +210,111 @@ func TestSpeechToolsErrors(t *testing.T) {
 		res, err := callTool(t.Context(), t, turnTools, tc.name, json.RawMessage(tc.raw))
 		if err != nil || !res.IsError {
 			t.Fatalf("%s(%s) = (%+v, %v), want IsError=true", tc.name, tc.raw, res, err)
+		}
+	}
+}
+
+type memVoiceprintStore struct {
+	raw     []byte
+	loadErr error
+	saveErr error
+}
+
+func (m *memVoiceprintStore) OwnerVoiceprint(context.Context) ([]byte, error) {
+	if m.loadErr != nil {
+		return nil, m.loadErr
+	}
+	return slices.Clone(m.raw), nil
+}
+
+func (m *memVoiceprintStore) SaveOwnerVoiceprint(_ context.Context, vp []byte) error {
+	if m.saveErr != nil {
+		return m.saveErr
+	}
+	m.raw = slices.Clone(vp)
+	return nil
+}
+
+// Pipeline: Voice profile tool enrolls, blends, reports status, and clears owner voiceprint
+func TestVoiceProfileTool(t *testing.T) {
+	t.Parallel()
+	mem := speechtest.New()
+	store := &memVoiceprintStore{}
+	gate := approval.NewGate(sourceStub{list: []tools.Tool{speechtools.ProfileTool(mem, store)}})
+	var pending []approval.Pending
+	turnTools := gate.ForTurn(func(p approval.Pending) { pending = append(pending, p) })
+
+	// Initial status reports unenrolled.
+	res, err := callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"status"}`))
+	if err != nil || res.IsError || res.Content != "enrolled=false dim=0" {
+		t.Fatalf("status(initial) = (%+v, %v)", res, err)
+	}
+
+	// enroll_last extracts from node's last utterance, stores, and syncs to duq-voice.
+	mem.ExtractEmbedding = []float32{1, 0, 0, 0}
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"enroll_last","node":"kitchen","threshold":0.75}`))
+	if err != nil || res.IsError || !strings.Contains(res.Content, "dim=4") || !strings.Contains(res.Content, "blended=false") {
+		t.Fatalf("enroll_last = (%+v, %v)", res, err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("unexpected pending approval: %+v", pending)
+	}
+	if got := len(mem.Extracted); got != 1 || mem.Extracted[0].Node != "kitchen" {
+		t.Fatalf("mem.Extracted = %+v", mem.Extracted)
+	}
+	if len(mem.OwnerVoiceprint) != 4 || mem.OwnerThreshold != 0.75 {
+		t.Fatalf("mem.OwnerVoiceprint = %v, threshold = %v", mem.OwnerVoiceprint, mem.OwnerThreshold)
+	}
+
+	// enroll_file blends with existing voiceprint when replace is false.
+	wavPath := filepath.Join(t.TempDir(), "sample.wav")
+	if err := os.WriteFile(wavPath, []byte("wav-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mem.ExtractEmbedding = []float32{0, 1, 0, 0}
+	rawFile, err := json.Marshal(map[string]any{"action": "enroll_file", "file_path": wavPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", rawFile)
+	if err != nil || res.IsError || !strings.Contains(res.Content, "blended=true") {
+		t.Fatalf("enroll_file(blend) = (%+v, %v)", res, err)
+	}
+	wantBlended := float32(1 / math.Sqrt2)
+	if math.Abs(float64(mem.OwnerVoiceprint[0]-wantBlended)) > 1e-5 || math.Abs(float64(mem.OwnerVoiceprint[1]-wantBlended)) > 1e-5 {
+		t.Fatalf("blended OwnerVoiceprint = %v, want [%v %v 0 0]", mem.OwnerVoiceprint, wantBlended, wantBlended)
+	}
+
+	// enroll_last with replace=true overwrites without blending.
+	mem.ExtractEmbedding = []float32{0, 0, 1, 0}
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"enroll_last","replace":true}`))
+	if err != nil || res.IsError || !strings.Contains(res.Content, "blended=false") {
+		t.Fatalf("enroll_last(replace) = (%+v, %v)", res, err)
+	}
+	if !slices.Equal(mem.OwnerVoiceprint, []float32{0, 0, 1, 0}) {
+		t.Fatalf("replaced OwnerVoiceprint = %v, want [0 0 1 0]", mem.OwnerVoiceprint)
+	}
+
+	// status reports enrolled=true dim=4.
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"status"}`))
+	if err != nil || res.IsError || res.Content != "enrolled=true dim=4" {
+		t.Fatalf("status(enrolled) = (%+v, %v)", res, err)
+	}
+
+	// clear wipes store and clears active voiceprint in duq-voice.
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"clear"}`))
+	if err != nil || res.IsError {
+		t.Fatalf("clear = (%+v, %v)", res, err)
+	}
+	if len(store.raw) != 0 || len(mem.OwnerVoiceprint) != 0 {
+		t.Fatalf("after clear: store=%v mem=%v; want empty", store.raw, mem.OwnerVoiceprint)
+	}
+
+	// Error cases.
+	for _, raw := range []string{`{bad`, `{"action":"unknown"}`, `{"action":"enroll_file"}`, `{"action":"enroll_file","file_path":"/nonexistent.wav"}`} {
+		res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(raw))
+		if err != nil || !res.IsError {
+			t.Fatalf("voice_profile(%s) = (%+v, %v), want IsError=true", raw, res, err)
 		}
 	}
 }

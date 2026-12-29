@@ -20,6 +20,7 @@ if TYPE_CHECKING:
         GigaAmRecognizer,
         GtcrnDenoiser,
         PiperSynthesizer,
+        SherpaSpeakerVerifier,
         SileroVad,
         SmartTurnDetector,
     )
@@ -35,16 +36,20 @@ def _find_manifest() -> Path:
 class _LazySpeechRuntime:
     """Loads speech ONNX models on demand (or in background when already cached)."""
 
-    def __init__(self, models_dir: Path, manifest_path: Path) -> None:
+    def __init__(
+        self, models_dir: Path, manifest_path: Path, speaker_threshold: float = 0.42
+    ) -> None:
         self._models_dir = models_dir
         self._manifest_path = manifest_path
+        self._speaker_threshold = speaker_threshold
         self._lock = asyncio.Lock()
         self._paths: ModelPaths | None = None
         self._recognizer: GigaAmRecognizer | None = None
         self._synthesizer: PiperSynthesizer | None = None
+        self._speaker_verifier: SherpaSpeakerVerifier | None = None
 
     def _load_sync(self) -> None:
-        from duq_voice.speech import GigaAmRecognizer, PiperSynthesizer
+        from duq_voice.speech import GigaAmRecognizer, PiperSynthesizer, SherpaSpeakerVerifier
 
         paths = ensure_models(self._models_dir, self._manifest_path)
         recognizer = GigaAmRecognizer(
@@ -57,15 +62,28 @@ class _LazySpeechRuntime:
             model_path=paths.get("piper_model"),
             config_path=paths.get("piper_config"),
         )
+        speaker_verifier = SherpaSpeakerVerifier(
+            paths.get("speaker_embedding"),
+            default_threshold=self._speaker_threshold,
+        )
         self._paths = paths
         self._recognizer = recognizer
         self._synthesizer = synthesizer
+        self._speaker_verifier = speaker_verifier
 
     async def ensure_loaded(self) -> None:
-        if self._recognizer is not None and self._synthesizer is not None:
+        if (
+            self._recognizer is not None
+            and self._synthesizer is not None
+            and self._speaker_verifier is not None
+        ):
             return
         async with self._lock:
-            if self._recognizer is not None and self._synthesizer is not None:
+            if (
+                self._recognizer is not None
+                and self._synthesizer is not None
+                and self._speaker_verifier is not None
+            ):
                 return
             await asyncio.to_thread(self._load_sync)
 
@@ -78,6 +96,28 @@ class _LazySpeechRuntime:
         if self._synthesizer is None:
             raise RuntimeError("speech runtime is not loaded")
         return self._synthesizer.synthesize_pcm(text)
+
+    def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
+        if self._speaker_verifier is None:
+            raise RuntimeError("speech runtime is not loaded")
+        return self._speaker_verifier.extract_embedding(pcm_s16le)
+
+    def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
+        if self._speaker_verifier is None:
+            return True, 1.0
+        return self._speaker_verifier.verify(pcm_s16le)
+
+    def set_owner_embedding(
+        self, embedding: list[float], threshold: float | None = None
+    ) -> tuple[bool, int]:
+        if self._speaker_verifier is None:
+            raise RuntimeError("speech runtime is not loaded")
+        return self._speaker_verifier.set_owner_embedding(embedding, threshold)
+
+    def has_owner(self) -> bool:
+        if self._speaker_verifier is None:
+            return False
+        return self._speaker_verifier.has_owner()
 
     def create_vad(self) -> SileroVad:
         from duq_voice.speech import SileroVad
@@ -125,7 +165,11 @@ async def _serve(settings: Settings) -> None:
     from duq_voice.grpc_server import StreamHub, create_grpc_server
 
     manifest = _find_manifest()
-    runtime = _LazySpeechRuntime(settings.models_dir, manifest)
+    runtime = _LazySpeechRuntime(
+        settings.models_dir,
+        manifest,
+        speaker_threshold=settings.speaker_threshold,
+    )
 
     hub = StreamHub(
         recognizer=runtime,
@@ -133,6 +177,7 @@ async def _serve(settings: Settings) -> None:
         vad_factory=runtime.create_vad,
         turn_factory=runtime.create_turn_detector,
         denoiser_factory=runtime.create_denoiser,
+        speaker_verifier=runtime,
         arbitration_ms=settings.arbitration_ms,
         rtt_margin_ms=settings.rtt_margin_ms,
         barge_in_min_rms=settings.barge_in_min_rms,

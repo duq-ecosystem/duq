@@ -1084,3 +1084,43 @@ func TestBrainEndCallToolSetsEndCallOnBrainCommand(t *testing.T) {
 		t.Fatalf("Run err = %v", err)
 	}
 }
+
+func TestBrainOnConnectRunsOnInitialAndReconnect(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	var connects atomic.Int32
+	connected := make(chan struct{}, 4)
+
+	b := brain.New(brain.Config{
+		Voice: vc,
+		OnConnect: func(context.Context) {
+			connects.Add(1)
+			connected <- struct{}{}
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s1 := <-vc.connect
+	<-connected
+	if got := connects.Load(); got != 1 {
+		t.Fatalf("connects after initial stream = %d, want 1", got)
+	}
+
+	// Simulate stream disconnect / duq-voice restart.
+	close(s1.events)
+	<-vc.connect
+	<-connected
+	if got := connects.Load(); got != 2 {
+		t.Fatalf("connects after reconnect = %d, want 2", got)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}
