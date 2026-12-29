@@ -14,6 +14,7 @@ class Control(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CONTROL_RESUME: _ClassVar[Control]
     CONTROL_CLEAR: _ClassVar[Control]
     CONTROL_STOP_MIC: _ClassVar[Control]
+    CONTROL_RING: _ClassVar[Control]
 
 class HudPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -22,17 +23,33 @@ class HudPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     HUD_PHASE_LISTENING: _ClassVar[HudPhase]
     HUD_PHASE_THINKING: _ClassVar[HudPhase]
     HUD_PHASE_SPEAKING: _ClassVar[HudPhase]
+    HUD_PHASE_RINGING: _ClassVar[HudPhase]
+
+class CallOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    CALL_OUTCOME_UNSPECIFIED: _ClassVar[CallOutcome]
+    CALL_OUTCOME_ACCEPTED: _ClassVar[CallOutcome]
+    CALL_OUTCOME_DECLINED: _ClassVar[CallOutcome]
+    CALL_OUTCOME_NO_ANSWER: _ClassVar[CallOutcome]
+    CALL_OUTCOME_OFFLINE: _ClassVar[CallOutcome]
 CONTROL_UNSPECIFIED: Control
 CONTROL_START_MIC: Control
 CONTROL_HOLD: Control
 CONTROL_RESUME: Control
 CONTROL_CLEAR: Control
 CONTROL_STOP_MIC: Control
+CONTROL_RING: Control
 HUD_PHASE_UNSPECIFIED: HudPhase
 HUD_PHASE_IDLE: HudPhase
 HUD_PHASE_LISTENING: HudPhase
 HUD_PHASE_THINKING: HudPhase
 HUD_PHASE_SPEAKING: HudPhase
+HUD_PHASE_RINGING: HudPhase
+CALL_OUTCOME_UNSPECIFIED: CallOutcome
+CALL_OUTCOME_ACCEPTED: CallOutcome
+CALL_OUTCOME_DECLINED: CallOutcome
+CALL_OUTCOME_NO_ANSWER: CallOutcome
+CALL_OUTCOME_OFFLINE: CallOutcome
 
 class TranscribeRequest(_message.Message):
     __slots__ = ("audio", "mime_type")
@@ -87,7 +104,7 @@ class ConverseResponse(_message.Message):
     def __init__(self, started: _Optional[bool] = ..., node: _Optional[str] = ...) -> None: ...
 
 class AudioUp(_message.Message):
-    __slots__ = ("node", "epoch", "seq", "opus_frame", "ack_down_seq", "wake_score", "hang_up", "client_error")
+    __slots__ = ("node", "epoch", "seq", "opus_frame", "ack_down_seq", "wake_score", "hang_up", "client_error", "call_accepted", "call_declined")
     NODE_FIELD_NUMBER: _ClassVar[int]
     EPOCH_FIELD_NUMBER: _ClassVar[int]
     SEQ_FIELD_NUMBER: _ClassVar[int]
@@ -96,6 +113,8 @@ class AudioUp(_message.Message):
     WAKE_SCORE_FIELD_NUMBER: _ClassVar[int]
     HANG_UP_FIELD_NUMBER: _ClassVar[int]
     CLIENT_ERROR_FIELD_NUMBER: _ClassVar[int]
+    CALL_ACCEPTED_FIELD_NUMBER: _ClassVar[int]
+    CALL_DECLINED_FIELD_NUMBER: _ClassVar[int]
     node: str
     epoch: int
     seq: int
@@ -104,7 +123,9 @@ class AudioUp(_message.Message):
     wake_score: float
     hang_up: bool
     client_error: str
-    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., ack_down_seq: _Optional[int] = ..., wake_score: _Optional[float] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ...) -> None: ...
+    call_accepted: bool
+    call_declined: bool
+    def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., ack_down_seq: _Optional[int] = ..., wake_score: _Optional[float] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ..., call_accepted: _Optional[bool] = ..., call_declined: _Optional[bool] = ...) -> None: ...
 
 class HudState(_message.Message):
     __slots__ = ("phase", "user_text", "assistant_text", "status_text")
@@ -155,15 +176,37 @@ class BrainEvent(_message.Message):
     def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ...) -> None: ...
 
 class BrainCommand(_message.Message):
-    __slots__ = ("turn_id", "node", "text", "stop_mic", "status_text")
+    __slots__ = ("turn_id", "node", "text", "stop_mic", "status_text", "end_call")
     TURN_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     STOP_MIC_FIELD_NUMBER: _ClassVar[int]
     STATUS_TEXT_FIELD_NUMBER: _ClassVar[int]
+    END_CALL_FIELD_NUMBER: _ClassVar[int]
     turn_id: str
     node: str
     text: str
     stop_mic: bool
     status_text: str
-    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ..., status_text: _Optional[str] = ...) -> None: ...
+    end_call: bool
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ..., status_text: _Optional[str] = ..., end_call: _Optional[bool] = ...) -> None: ...
+
+class CallRequest(_message.Message):
+    __slots__ = ("node", "prompt", "reason", "timeout_ms")
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    PROMPT_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    TIMEOUT_MS_FIELD_NUMBER: _ClassVar[int]
+    node: str
+    prompt: str
+    reason: str
+    timeout_ms: int
+    def __init__(self, node: _Optional[str] = ..., prompt: _Optional[str] = ..., reason: _Optional[str] = ..., timeout_ms: _Optional[int] = ...) -> None: ...
+
+class CallResponse(_message.Message):
+    __slots__ = ("outcome", "node")
+    OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    outcome: CallOutcome
+    node: str
+    def __init__(self, outcome: _Optional[_Union[CallOutcome, str]] = ..., node: _Optional[str] = ...) -> None: ...
