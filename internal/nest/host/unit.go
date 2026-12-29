@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,12 @@ func unitText(envFile, executable string) []byte {
 // InstallUnit writes duq-nest.service into unitDir, running executable nest with envFile, and enables/restarts it
 // when installing into /etc/systemd/system (also retiring any legacy server duq-node.service and duq-node binary).
 func InstallUnit(ctx context.Context, envFile, unitDir, executable string, stderr io.Writer) error {
+	return InstallUnitWithBrowser(ctx, envFile, unitDir, executable, nil, stderr)
+}
+
+// InstallUnitWithBrowser writes duq-nest.service into unitDir and, on a real /etc/systemd/system host, provisions a
+// headless browser via transport when none is present before enabling and restarting duq-nest.service.
+func InstallUnitWithBrowser(ctx context.Context, envFile, unitDir, executable string, transport http.RoundTripper, stderr io.Writer) error {
 	if envFile == "" {
 		return errors.New("--env-file is required")
 	}
@@ -61,6 +68,7 @@ func InstallUnit(ctx context.Context, envFile, unitDir, executable string, stder
 	if unitDir != "/etc/systemd/system" {
 		return nil
 	}
+	EnsureBrowser(ctx, transport, stderr)
 	retireLegacyServerNode(ctx, filepath.Dir(executable))
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", unit}, {"restart", unit}} {
 		if err := runSystemctl(ctx, stderr, args...); err != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -266,5 +267,217 @@ func TestPipelineNestHostExecutesBashCommandWithTimeoutBoundedOutputAndProcessGr
 	}
 	if _, err := inst.Exec(t.Context(), nest.ExecRequest{Command: "true", Workdir: filepath.Join(installDir, "missing"), Background: true}); err == nil {
 		t.Fatal("Exec(background missing workdir) expected error")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBrowserProvisioning(t *testing.T) {
+	t.Parallel()
+
+	if got := findHostBrowserPath(nil); got != "" {
+		t.Fatalf("findHostBrowserPath(nil) = %q, want empty", got)
+	}
+	if got := findHostBrowserPath(func(name string) (string, error) {
+		if name == "chromium" {
+			return "/usr/bin/chromium", nil
+		}
+		if name == "google-chrome" {
+			return "   ", nil
+		}
+		return "", errors.New("not found")
+	}); got != "/usr/bin/chromium" {
+		t.Fatalf("findHostBrowserPath = %q, want /usr/bin/chromium", got)
+	}
+
+	// Fast path on non-Linux or when already installed or without apt-get.
+	aptCalls := 0
+	countApt := func(context.Context, io.Writer, ...string) error {
+		aptCalls++
+		return nil
+	}
+	if err := (browserProvisioner{goos: "darwin", runApt: countApt, lookPath: func(string) (string, error) {
+		return "/usr/bin/apt-get", nil
+	}}).ensure(t.Context(), io.Discard); err != nil || aptCalls != 0 {
+		t.Fatalf("non-linux ensure = %v, aptCalls = %d", err, aptCalls)
+	}
+	if err := (browserProvisioner{goos: "linux", runApt: countApt, lookPath: func(name string) (string, error) {
+		if name == "google-chrome" {
+			return "/usr/bin/google-chrome", nil
+		}
+		return "", errors.New("missing")
+	}}).ensure(t.Context(), io.Discard); err != nil || aptCalls != 0 {
+		t.Fatalf("already-installed ensure = %v, aptCalls = %d", err, aptCalls)
+	}
+	if err := (browserProvisioner{goos: "linux", runApt: countApt, lookPath: func(string) (string, error) {
+		return "", errors.New("no apt-get")
+	}}).ensure(t.Context(), io.Discard); err != nil || aptCalls != 0 {
+		t.Fatalf("non-apt ensure = %v, aptCalls = %d", err, aptCalls)
+	}
+	if err := (browserProvisioner{goos: "linux"}).ensure(t.Context(), io.Discard); err == nil {
+		t.Fatal("nil lookPath/runApt expected error")
+	}
+
+	// Linux amd64 native .deb installation with _apt-readable permissions (0755 dir, 0644 file) and cleanup.
+	var installedChrome bool
+	var debDirChecked string
+	var aptLog []string
+	pAmd64 := browserProvisioner{
+		goos:   "linux",
+		goarch: "amd64",
+		debURL: "https://example.invalid/chrome.deb",
+		lookPath: func(name string) (string, error) {
+			if name == "apt-get" {
+				return "/usr/bin/apt-get", nil
+			}
+			if installedChrome && name == "google-chrome" {
+				return "/usr/bin/google-chrome", nil
+			}
+			return "", errors.New("missing")
+		},
+		transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader("FAKE-DEB-PAYLOAD")),
+			}, nil
+		}),
+		runApt: func(_ context.Context, _ io.Writer, args ...string) error {
+			aptLog = append(aptLog, strings.Join(args, " "))
+			if len(args) == 5 && args[0] == "install" && strings.HasSuffix(args[4], ".deb") {
+				debPath := args[4]
+				debDirChecked = filepath.Dir(debPath)
+				dirInfo, err := os.Stat(debDirChecked)
+				if err != nil || dirInfo.Mode().Perm()&0o005 != 0o005 {
+					t.Fatalf("deb temp dir must be world-traversable for _apt: info=%v err=%v", dirInfo, err)
+				}
+				fileInfo, err := os.Stat(debPath)
+				if err != nil || fileInfo.Mode().Perm()&0o004 != 0o004 {
+					t.Fatalf("deb file must be world-readable for _apt: info=%v err=%v", fileInfo, err)
+				}
+				data, err := os.ReadFile(debPath) //nolint:gosec // test verifies temp file written by provisioner
+				if err != nil || string(data) != "FAKE-DEB-PAYLOAD" {
+					t.Fatalf("deb file contents = %q, err = %v", data, err)
+				}
+				installedChrome = true
+			}
+			return nil
+		},
+	}
+	if err := pAmd64.ensure(t.Context(), io.Discard); err != nil {
+		t.Fatalf("amd64 ensure error = %v", err)
+	}
+	if len(aptLog) != 2 || aptLog[0] != "update -qq" {
+		t.Fatalf("unexpected amd64 apt calls: %v", aptLog)
+	}
+	if _, err := os.Stat(debDirChecked); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected temp deb dir %q removed, stat err = %v", debDirChecked, err)
+	}
+
+	// Fallback to chromium package when .deb returns non-200 or empty payload or on arm64.
+	for _, statusAndBody := range []struct {
+		status int
+		body   string
+	}{
+		{status: http.StatusInternalServerError, body: "boom"},
+		{status: http.StatusOK, body: ""},
+	} {
+		var hasChromium bool
+		pFallback := browserProvisioner{
+			goos:   "linux",
+			goarch: "amd64",
+			debURL: "https://example.invalid/chrome.deb",
+			lookPath: func(name string) (string, error) {
+				if name == "apt-get" {
+					return "/usr/bin/apt-get", nil
+				}
+				if hasChromium && name == "chromium" {
+					return "/usr/bin/chromium", nil
+				}
+				return "", errors.New("missing")
+			},
+			transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: statusAndBody.status,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(statusAndBody.body)),
+				}, nil
+			}),
+			runApt: func(_ context.Context, _ io.Writer, args ...string) error {
+				if len(args) == 5 && args[4] == "chromium" {
+					hasChromium = true
+				}
+				return nil
+			},
+		}
+		if err := pFallback.ensure(t.Context(), io.Discard); err != nil {
+			t.Fatalf("fallback ensure (status=%d) error = %v", statusAndBody.status, err)
+		}
+		if !hasChromium {
+			t.Fatalf("fallback ensure (status=%d) did not install chromium", statusAndBody.status)
+		}
+	}
+
+	// Error propagation when apt-get update fails or when binary remains absent after install.
+	if err := (browserProvisioner{
+		goos:   "linux",
+		goarch: "arm64",
+		lookPath: func(name string) (string, error) {
+			if name == "apt-get" {
+				return "/usr/bin/apt-get", nil
+			}
+			return "", errors.New("missing")
+		},
+		runApt: func(context.Context, io.Writer, ...string) error { return errors.New("apt lock held") },
+	}).ensure(t.Context(), io.Discard); err == nil {
+		t.Fatal("expected apt update error")
+	}
+	if err := (browserProvisioner{
+		goos:   "linux",
+		goarch: "arm64",
+		lookPath: func(name string) (string, error) {
+			if name == "apt-get" {
+				return "/usr/bin/apt-get", nil
+			}
+			return "", errors.New("missing")
+		},
+		runApt: func(context.Context, io.Writer, ...string) error { return nil },
+	}).ensure(t.Context(), io.Discard); err == nil {
+		t.Fatal("expected error when binary still missing after apt install")
+	}
+
+	var stderrBuf bytes.Buffer
+	EnsureBrowser(t.Context(), nil, &stderrBuf)
+
+	// Cover runEnsureBrowser warning formatting, hasProgram(nil), downloadDebFile errors, and execAptBinary execution.
+	if hasProgram(nil, "apt-get") {
+		t.Fatal("hasProgram(nil) = true, want false")
+	}
+	runEnsureBrowser(t.Context(), browserProvisioner{goos: "linux"}, &stderrBuf)
+	if !strings.Contains(stderrBuf.String(), "headless browser setup skipped") {
+		t.Fatalf("expected skip warning in stderr, got %q", stderrBuf.String())
+	}
+	if err := downloadDebFile(t.Context(), nil, "://bad-url", filepath.Join(t.TempDir(), "x.deb")); err == nil {
+		t.Fatal("expected error for invalid URL")
+	}
+	if err := downloadDebFile(t.Context(), roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("network unreachable")
+	}), "https://example.invalid/chrome.deb", filepath.Join(t.TempDir(), "x.deb")); err == nil {
+		t.Fatal("expected error for transport failure")
+	}
+
+	fakeApt := filepath.Join(t.TempDir(), "fake-apt.sh")
+	aptScript := "#!/bin/sh\nif [ \"$DEBIAN_FRONTEND\" != \"noninteractive\" ]; then exit 2; fi\nif [ \"$1\" = \"fail\" ]; then echo 'apt failed' >&2; exit 1; fi\nexit 0\n"
+	if err := os.WriteFile(fakeApt, []byte(aptScript), 0o700); err != nil { //nolint:gosec // test executable script
+		t.Fatal(err)
+	}
+	var aptErr bytes.Buffer
+	if err := execAptBinary(t.Context(), fakeApt, &aptErr, "update", "-qq"); err != nil {
+		t.Fatalf("execAptBinary(ok) = %v", err)
+	}
+	if err := execAptBinary(t.Context(), fakeApt, &aptErr, "fail"); err == nil || !strings.Contains(aptErr.String(), "apt failed") {
+		t.Fatalf("execAptBinary(fail) = %v, stderr = %q", err, aptErr.String())
 	}
 }
