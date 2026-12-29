@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -18,6 +19,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
@@ -340,6 +342,9 @@ func (s stubAgentSpeech) Synthesize(context.Context, string, string) ([]byte, er
 }
 func (s stubAgentSpeech) Converse(context.Context, string, string) (bool, error) {
 	return false, nil
+}
+func (s stubAgentSpeech) Call(context.Context, string, string, string, time.Duration) (speech.CallResult, error) {
+	return speech.CallResult{Outcome: speech.CallOffline}, nil
 }
 
 func TestAcceptNodeVoiceAndModality(t *testing.T) {

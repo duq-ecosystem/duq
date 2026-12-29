@@ -2,6 +2,7 @@ package speechtest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/speech"
 )
@@ -31,6 +32,13 @@ func Contract(t *testing.T, makeSpeech func(t *testing.T) speech.Speech) {
 		}
 		if !started {
 			t.Fatal("Converse() = false, want true")
+		}
+		res, err := s.Call(t.Context(), "kitchen", "Dinner is ready.", "alert", 5*time.Second)
+		if err != nil {
+			t.Fatalf("Call() error = %v", err)
+		}
+		if res.Outcome == "" {
+			t.Fatal("Call() returned empty outcome")
 		}
 	})
 }

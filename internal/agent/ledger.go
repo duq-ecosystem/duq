@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -17,12 +18,14 @@ import (
 
 // Snapshot is an immutable, lock-free view of the conversation context for the fast talker (cheap tier).
 type Snapshot struct {
-	System        string
-	TalkerSystem  string
-	OwnerLanguage string
-	Summary       string
-	Messages      []dialog.Message
-	ActiveTasks   []string
+	System          string
+	TalkerSystem    string
+	OwnerLanguage   string
+	Summary         string
+	Messages        []dialog.Message
+	TalkerMessages  []dialog.Message
+	ActiveTasks     []string
+	ActiveNodeTasks map[string]int
 }
 
 type pendingTalk struct {
@@ -46,12 +49,15 @@ type ledger struct {
 	ownerLang    atomic.Pointer[string]
 	talkerSystem string
 
-	snapMu        sync.Mutex
-	foldedSystem  string
-	foldedSummary string
-	foldedMsgs    []dialog.Message
-	foldedActive  []string
-	pendingTalks  []pendingTalk
+	snapMu           sync.Mutex
+	foldedSystem     string
+	foldedSummary    string
+	foldedMsgs       []dialog.Message
+	foldedTalkerMsgs []dialog.Message
+	foldedActive     []string
+	foldedNodeTasks  map[string]int
+	pendingTalks     []pendingTalk
+	foldedTalks      map[string]struct{}
 
 	state
 }
@@ -201,6 +207,9 @@ func (l *ledger) refresh(ctx context.Context) error {
 func (l *ledger) recordTalk(origin string, userMsg, replyMsg dialog.Message) {
 	l.snapMu.Lock()
 	defer l.snapMu.Unlock()
+	if _, ok := l.foldedTalks[origin]; ok {
+		return
+	}
 	if !slices.ContainsFunc(l.pendingTalks, func(pt pendingTalk) bool { return pt.origin == origin }) {
 		l.pendingTalks = append(l.pendingTalks, pendingTalk{
 			origin:   origin,
@@ -210,31 +219,62 @@ func (l *ledger) recordTalk(origin string, userMsg, replyMsg dialog.Message) {
 	l.storeSnapshotLocked()
 }
 
+func activeTasksSnapshot(open []*turn) ([]string, map[string]int) {
+	var active []string
+	var activeByNode map[string]int
+	for _, t := range open {
+		if t.finished || t.answered || t.input.Kind == kindCommand || t.input.Kind == kindTalk {
+			continue
+		}
+		if txt := t.input.Message.Text(); txt != "" {
+			active = append(active, fmt.Sprintf("[%s] %s", t.input.Channel, txt))
+		}
+		if t.input.Node != "" {
+			if activeByNode == nil {
+				activeByNode = make(map[string]int)
+			}
+			activeByNode[t.input.Node]++
+		}
+	}
+	return active, activeByNode
+}
+
 func (l *ledger) publishSnapshot(foldedOrigins []string) {
 	msgs := make([]dialog.Message, len(l.context))
 	for i, e := range l.context {
 		msgs[i] = e.message
 	}
-	var active []string
-	for _, t := range l.open {
-		if !t.finished && !t.answered && t.input.Kind != kindCommand && t.input.Kind != kindTalk {
-			if txt := t.input.Message.Text(); txt != "" {
-				active = append(active, fmt.Sprintf("[%s] %s", t.input.Channel, txt))
-			}
-		}
+	var talkerMsgs []dialog.Message
+	for _, tt := range l.talkerTurns {
+		talkerMsgs = append(talkerMsgs, tt.messages...)
 	}
+	active, activeByNode := activeTasksSnapshot(l.open)
 	l.snapMu.Lock()
 	defer l.snapMu.Unlock()
 	l.foldedSystem = l.system
 	l.foldedSummary = summary(l.summary)
 	l.foldedMsgs = slices.Clip(msgs)
+	l.foldedTalkerMsgs = slices.Clip(talkerMsgs)
 	l.foldedActive = slices.Clip(active)
+	l.foldedNodeTasks = activeByNode
+	l.reconcileFoldedOriginsLocked(foldedOrigins)
+	l.storeSnapshotLocked()
+}
+
+func (l *ledger) reconcileFoldedOriginsLocked(foldedOrigins []string) {
+	for _, o := range foldedOrigins {
+		if strings.HasPrefix(o, "voice:") {
+			if l.foldedTalks == nil {
+				l.foldedTalks = make(map[string]struct{})
+			}
+			l.foldedTalks[o] = struct{}{}
+		}
+	}
 	if len(foldedOrigins) > 0 && len(l.pendingTalks) > 0 {
 		l.pendingTalks = slices.DeleteFunc(l.pendingTalks, func(pt pendingTalk) bool {
 			return slices.Contains(foldedOrigins, pt.origin)
 		})
 	}
-	l.storeSnapshotLocked()
 }
 
 func (l *ledger) storeSnapshotLocked() {
@@ -244,15 +284,20 @@ func (l *ledger) storeSnapshotLocked() {
 	}
 	msgs := make([]dialog.Message, 0, len(l.foldedMsgs)+len(l.pendingTalks)*2)
 	msgs = append(msgs, l.foldedMsgs...)
+	talkerMsgs := make([]dialog.Message, 0, len(l.foldedTalkerMsgs)+len(l.pendingTalks)*2)
+	talkerMsgs = append(talkerMsgs, l.foldedTalkerMsgs...)
 	for _, pt := range l.pendingTalks {
 		msgs = append(msgs, pt.messages[0], pt.messages[1])
+		talkerMsgs = append(talkerMsgs, buildTurnTalkerMsgs(pt.messages[:1], pt.messages[1])...)
 	}
 	l.snapshot.Store(&Snapshot{
-		System:        sys,
-		TalkerSystem:  l.talkerSystem,
-		OwnerLanguage: l.currentOwnerLanguage(),
-		Summary:       l.foldedSummary,
-		Messages:      slices.Clip(msgs),
-		ActiveTasks:   slices.Clip(l.foldedActive),
+		System:          sys,
+		TalkerSystem:    l.talkerSystem,
+		OwnerLanguage:   l.currentOwnerLanguage(),
+		Summary:         l.foldedSummary,
+		Messages:        slices.Clip(msgs),
+		TalkerMessages:  slices.Clip(talkerMsgs),
+		ActiveTasks:     slices.Clip(l.foldedActive),
+		ActiveNodeTasks: maps.Clone(l.foldedNodeTasks),
 	})
 }

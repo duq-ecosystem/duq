@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -32,6 +33,10 @@ func (f *fakeVoiceService) Synthesize(req *voicev1.SynthesizeRequest, stream grp
 
 func (f *fakeVoiceService) Converse(_ context.Context, req *voicev1.ConverseRequest) (*voicev1.ConverseResponse, error) {
 	return &voicev1.ConverseResponse{Started: true, Node: req.GetNode()}, nil
+}
+
+func (f *fakeVoiceService) Call(_ context.Context, req *voicev1.CallRequest) (*voicev1.CallResponse, error) {
+	return &voicev1.CallResponse{Outcome: voicev1.CallOutcome_CALL_OUTCOME_ACCEPTED, Node: req.GetNode()}, nil
 }
 
 // Pipeline: Core connects to Speech over internal dialService
@@ -101,5 +106,8 @@ func TestClientServerErrors(t *testing.T) {
 	}
 	if _, err := c.Converse(t.Context(), "kitchen", "hi"); err == nil {
 		t.Fatal("Converse() expected error")
+	}
+	if _, err := c.Call(t.Context(), "kitchen", "hi", "urgent", 5*time.Second); err == nil {
+		t.Fatal("Call() expected error")
 	}
 }

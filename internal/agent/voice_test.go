@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"runtime"
@@ -1004,5 +1005,120 @@ func TestDelegatedNodeTaskUsesKindTaskPreservesApprovalsAndFormatsBackgroundLook
 	sum := SummarizeTurn(turns[0])
 	if sum.Kind != "task" || sum.Outcome != "answered" {
 		t.Fatalf("SummarizeTurn = %+v, want Kind=task Outcome=answered", sum)
+	}
+}
+
+func TestTalkerMessagesCapAndFoldedTalksRaceAndActiveNodeTasks(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.Scripted(enginetest.Script{}),
+		EngineName: "stub",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Add 32 talk turns, a signal turn, and a withheld trigger turn, then compact.
+	var lastSeq int64
+	for i := range 32 {
+		origin := fmt.Sprintf("voice:talk-%02d", i)
+		callPart := dialog.Part{Type: dialog.ToolCall, ID: "c", Name: "ask_agent", Arguments: json.RawMessage(`{}`)}
+		if err := a.CommitTalk(t.Context(), origin, "kitchen", fmt.Sprintf("u-%02d", i), fmt.Sprintf("a-%02d", i), false, dialog.Usage{}, callPart); err != nil {
+			t.Fatal(err)
+		}
+		if i == 10 {
+			if err := a.ledger.refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			lastSeq = a.ledger.last
+		}
+	}
+	if err := a.ledger.put(t.Context(), "sig-1", inputData{Kind: kindSignal, Channel: "telegram", Connector: "gh", URI: "u", Message: dialog.TextMessage(dialog.User, "noise")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sigTurn := a.ledger.open[len(a.ledger.open)-1]
+	if err := a.ledger.start(t.Context(), sigTurn); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.append(t.Context(), sigTurn.seq, modelReplied.of(repliedData{Message: dialog.TextMessage(dialog.Assistant, "sig-reply")}), turnFinished.of(finishedData{}), answerWithheld.of(noData{})); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.ledger.put(t.Context(), "trig-1", inputData{Kind: kindTrigger, TriggerName: "t", TriggerID: "1", Message: dialog.TextMessage(dialog.User, "check")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	trigTurn := a.ledger.open[len(a.ledger.open)-1]
+	if err := a.ledger.start(t.Context(), trigTurn); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.append(t.Context(), trigTurn.seq, modelReplied.of(repliedData{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}), turnFinished.of(finishedData{}), answerWithheld.of(noData{})); err != nil {
+		t.Fatal(err)
+	}
+
+	// Compact through turn 10: TalkerMessages must survive compaction and stay capped at 30 turns (60 messages).
+	if err := a.ledger.compact(nil, compactedData{Summary: "sum", Through: lastSeq}); err != nil {
+		t.Fatal(err)
+	}
+	a.ledger.publishSnapshot(nil)
+	snap := a.Snapshot()
+	if len(snap.TalkerMessages) != 60 {
+		t.Fatalf("len(TalkerMessages) = %d, want 60 (30 turns)", len(snap.TalkerMessages))
+	}
+	if !strings.Contains(snap.TalkerMessages[0].Text(), "u-02") {
+		t.Fatalf("oldest TalkerMessages[0] = %q, want u-02", snap.TalkerMessages[0].Text())
+	}
+	for _, m := range snap.TalkerMessages {
+		if strings.Contains(m.Text(), "sig-reply") || strings.Contains(m.Text(), "NO_REPLY") {
+			t.Fatalf("TalkerMessages leaked signal/withheld trigger: %q", m.Text())
+		}
+		for _, p := range m.Parts {
+			if p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse {
+				t.Fatalf("TalkerMessages leaked tool part: %+v", p)
+			}
+		}
+	}
+
+	// 2. foldedTalks race fix: recordTalk with already-folded voice: origin must NOT re-add to pendingTalks.
+	a.ledger.recordTalk("voice:talk-31", dialog.TextMessage(dialog.User, "dup"), dialog.TextMessage(dialog.Assistant, "dup"))
+	if len(a.ledger.pendingTalks) != 0 {
+		t.Fatalf("pendingTalks = %+v, want empty when origin already in foldedTalks", a.ledger.pendingTalks)
+	}
+
+	// 3. ActiveNodeTasks tracks open non-talk tasks per node.
+	if err := a.ledger.put(t.Context(), "node:task-1", inputData{Kind: kindTask, Channel: "node", Address: "kitchen", Node: "kitchen", Message: dialog.TextMessage(dialog.User, "check stove")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	snap = a.Snapshot()
+	if snap.ActiveNodeTasks["kitchen"] != 1 {
+		t.Fatalf("ActiveNodeTasks[kitchen] = %d, want 1", snap.ActiveNodeTasks["kitchen"])
 	}
 }

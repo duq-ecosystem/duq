@@ -12,6 +12,8 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -361,5 +363,43 @@ func TestPipelineAStopWaitsForTheStep(t *testing.T) {
 	}
 	if !closedAfterStep.Load() {
 		t.Error("the engine was closed before the running step returned; want close after the step")
+	}
+}
+
+func TestServeUntilPermitsKeepaliveWithoutStream(t *testing.T) {
+	t.Parallel()
+	lis := bufconn.Listen(1 << 20)
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() {
+		served <- serveUntil(ctx, lis, func(*grpc.Server) {})
+	}()
+	conn, err := grpc.NewClient("passthrough:///engine",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                10 * time.Second,
+			Timeout:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("conn.Close() = %v; want nil", err)
+		}
+	})
+	resp, err := grpc_health_v1.NewHealthClient(conn).Check(t.Context(), &grpc_health_v1.HealthCheckRequest{})
+	if err != nil {
+		t.Fatalf("Health.Check() = %v; want nil", err)
+	}
+	if resp.GetStatus() != grpc_health_v1.HealthCheckResponse_SERVING {
+		t.Fatalf("Health.Check() status = %v; want SERVING", resp.GetStatus())
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Errorf("serveUntil = %v; want nil", err)
 	}
 }

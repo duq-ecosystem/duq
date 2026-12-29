@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/speech"
@@ -62,6 +63,15 @@ func TestSpeechToolsThroughApprovalGate(t *testing.T) {
 	}
 	if len(mem.Conversed) != 1 || mem.Conversed[0].Node != "kitchen" || mem.Conversed[0].Prompt != "Dinner is ready." {
 		t.Fatalf("mem.Conversed = %+v, want [{kitchen Dinner is ready.}]", mem.Conversed)
+	}
+
+	// voice_call succeeds without an approval card and returns the call outcome.
+	res, err = callTool(t.Context(), t, turnTools, "voice_call", json.RawMessage(`{"prompt":"Server alert"}`))
+	if err != nil || res.IsError || res.Content != "accepted" {
+		t.Fatalf("voice_call = (%+v, %v), want Content=\"accepted\"", res, err)
+	}
+	if len(mem.Called) != 1 || mem.Called[0].Prompt != "Server alert" || mem.Called[0].Timeout != 30*time.Second {
+		t.Fatalf("mem.Called = %+v", mem.Called)
 	}
 
 	// voice_synthesize and voice_transcribe.

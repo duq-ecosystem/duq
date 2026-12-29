@@ -413,3 +413,29 @@ func TestPipelineALateErrorOfAToolDoesNotFailTheNextStep(t *testing.T) {
 		t.Errorf("Taken() after a new offer = %+v, %v and the log holds %q; want nil, nil and the late error logged", parts, cause, logged.String())
 	}
 }
+
+func TestOfferOmitsResultPartWhenAllToolsBounded(t *testing.T) {
+	t.Parallel()
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "ask_agent", Bounded: true}, answering("delegated", false))
+	provider.Add(tools.Tool{Name: "end_call", Bounded: true}, answering("bye", false))
+
+	s := serve(slog.New(slog.DiscardHandler))
+	offer, err := s.Offer(t.Context(), provider, unfailed(t))
+	if err != nil {
+		t.Fatalf("Offer() = %v; want nil", err)
+	}
+	if slices.ContainsFunc(offer.Tools, func(tl tools.Tool) bool { return tl.Name == "result_part" }) {
+		t.Fatalf("Offer().Tools unexpectedly contains result_part: %+v", offer.Tools)
+	}
+	session := s.connect(t, offer)
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("ListTools() = %v; want nil", err)
+	}
+	for _, tl := range listed.Tools {
+		if tl.Name == "result_part" {
+			t.Fatalf("MCP ListTools unexpectedly contains result_part: %+v", listed.Tools)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -20,12 +21,13 @@ func WithReplyMode(ctx context.Context, set func(modality string)) context.Conte
 	return speech.WithReplyMode(ctx, set)
 }
 
-// List returns the four built-in speech tools (Consequences: false).
+// List returns the built-in speech tools (Consequences: false).
 func List(s speech.Speech) []tools.Tool {
 	return []tools.Tool{
 		synthesizeTool(s),
 		transcribeTool(s),
 		converseTool(s),
+		callTool(s),
 		setReplyTool(),
 	}
 }
@@ -183,6 +185,37 @@ func converseTool(s speech.Speech) tools.Tool {
 				return failResult(err.Error())
 			}
 			return tools.Result{Content: fmt.Sprintf("started=%t node=%s", started, args.Node)}, nil
+		},
+	}
+}
+
+func callTool(s speech.Speech) tools.Tool {
+	return tools.Tool{
+		Name:        "voice_call",
+		Description: "Ring paired voice node(s) and speak prompt once the owner accepts the call.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"node":{"type":"string"},"reason":{"type":"string"},"timeout_seconds":{"type":"number","minimum":1}},"required":["prompt"],"additionalProperties":false}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			var args struct {
+				Prompt         string  `json:"prompt"`
+				Node           string  `json:"node"`
+				Reason         string  `json:"reason"`
+				TimeoutSeconds float64 `json:"timeout_seconds"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return failResult(err.Error())
+			}
+			if strings.TrimSpace(args.Prompt) == "" {
+				return failResult("prompt is required")
+			}
+			if args.TimeoutSeconds <= 0 {
+				args.TimeoutSeconds = 30
+			}
+			timeout := time.Duration(args.TimeoutSeconds * float64(time.Second))
+			res, err := s.Call(ctx, args.Node, args.Prompt, args.Reason, timeout)
+			if err != nil {
+				return failResult(err.Error())
+			}
+			return tools.Result{Content: string(res.Outcome)}, nil
 		},
 	}
 }

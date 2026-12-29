@@ -4,7 +4,25 @@ package speech
 import (
 	"context"
 	"errors"
+	"time"
 )
+
+// CallOutcome reports the terminal result of an outgoing VoiceService.Call attempt.
+type CallOutcome string
+
+// CallAccepted and the other CallOutcome constants represent the terminal result of an outgoing call.
+const (
+	CallAccepted CallOutcome = "accepted"
+	CallDeclined CallOutcome = "declined"
+	CallNoAnswer CallOutcome = "no_answer"
+	CallOffline  CallOutcome = "offline"
+)
+
+// CallResult reports the outcome of an outgoing Call and which node answered (if any).
+type CallResult struct {
+	Outcome CallOutcome
+	Node    string
+}
 
 // Speech provides speech recognition, synthesis, and proactive node conversations backed by duq-voice (P-7).
 type Speech interface {
@@ -14,6 +32,8 @@ type Speech interface {
 	Synthesize(ctx context.Context, text, format string) ([]byte, error)
 	// Converse initiates a proactive voice conversation on the named paired node with prompt.
 	Converse(ctx context.Context, node, prompt string) (bool, error)
+	// Call rings target voice node(s) and plays prompt once accepted.
+	Call(ctx context.Context, node, prompt, reason string, timeout time.Duration) (CallResult, error)
 }
 
 type replyModeKey struct{}
