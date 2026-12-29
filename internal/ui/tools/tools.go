@@ -132,7 +132,6 @@ func routeCall[Res any](
 	ctx context.Context,
 	cfg Config,
 	target, capability string,
-	hasNest, hasNodes bool,
 	onNest func() (Res, error),
 	onNode func(nodes.Name) (Res, error),
 ) (Res, string) {
@@ -142,7 +141,7 @@ func routeCall[Res any](
 		return zero, failReason
 	}
 	if route.isNest {
-		if !hasNest {
+		if onNest == nil {
 			return zero, capability + " is not configured on nest"
 		}
 		res, err := onNest()
@@ -151,7 +150,7 @@ func routeCall[Res any](
 		}
 		return res, ""
 	}
-	if !hasNodes {
+	if onNode == nil {
 		return zero, capability + " is not configured for nodes"
 	}
 	res, err := onNode(route.node)
@@ -168,12 +167,15 @@ func callBrowser[Res any](
 	onNest func(nest.Browser) (Res, error),
 	onNode func(nodes.Browser, nodes.Name) (Res, error),
 ) (Res, string) {
-	return routeCall(
-		ctx, cfg, target, "browser",
-		cfg.NestBrowser != nil, cfg.NodesBrowser != nil,
-		func() (Res, error) { return onNest(cfg.NestBrowser) },
-		func(name nodes.Name) (Res, error) { return onNode(cfg.NodesBrowser, name) },
-	)
+	var nestFn func() (Res, error)
+	if cfg.NestBrowser != nil {
+		nestFn = func() (Res, error) { return onNest(cfg.NestBrowser) }
+	}
+	var nodeFn func(nodes.Name) (Res, error)
+	if cfg.NodesBrowser != nil {
+		nodeFn = func(name nodes.Name) (Res, error) { return onNode(cfg.NodesBrowser, name) }
+	}
+	return routeCall(ctx, cfg, target, "browser", nestFn, nodeFn)
 }
 
 func callScreen[Res any](
@@ -183,12 +185,15 @@ func callScreen[Res any](
 	onNest func(nest.Screen) (Res, error),
 	onNode func(nodes.Screen, nodes.Name) (Res, error),
 ) (Res, string) {
-	return routeCall(
-		ctx, cfg, target, "screen",
-		cfg.NestScreen != nil, cfg.NodesScreen != nil,
-		func() (Res, error) { return onNest(cfg.NestScreen) },
-		func(name nodes.Name) (Res, error) { return onNode(cfg.NodesScreen, name) },
-	)
+	var nestFn func() (Res, error)
+	if cfg.NestScreen != nil {
+		nestFn = func() (Res, error) { return onNest(cfg.NestScreen) }
+	}
+	var nodeFn func(nodes.Name) (Res, error)
+	if cfg.NodesScreen != nil {
+		nodeFn = func(name nodes.Name) (Res, error) { return onNode(cfg.NodesScreen, name) }
+	}
+	return routeCall(ctx, cfg, target, "screen", nestFn, nodeFn)
 }
 
 func resolveMarks(vision bool, marks *bool) bool {

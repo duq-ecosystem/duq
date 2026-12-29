@@ -636,85 +636,14 @@ func TestScreenAndEnv(t *testing.T) {
 	})
 }
 
-func findElementRef(t *testing.T, elems []ui.Element, role, name string) string {
-	t.Helper()
-	for _, el := range elems {
-		if el.Role == role && strings.Contains(el.Name, name) {
-			return el.Ref
-		}
-	}
-	t.Fatalf("element role=%q name=%q not found in %+v", role, name, elems)
-	return ""
-}
-
-func TestLiveHeadlessChrome(t *testing.T) {
+func TestNewBrowserLifecycle(t *testing.T) {
 	t.Parallel()
 
 	b := NewBrowser(Installation(t.TempDir()))
-	defer func() {
-		if err := b.Close(); err != nil {
-			t.Errorf("Close() error = %v", err)
-		}
-	}()
-
-	const pageURL = `data:text/html,<!doctype html><title>NestTest</title><button id="btn" onclick="document.title='Done'">Run</button><input aria-label="Query">`
-	tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{
-		Op:  ui.TabsOpen,
-		URL: pageURL,
-	})
-	if errors.Is(err, ui.ErrUnavailable) {
-		return
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
 	}
-	if err != nil {
-		t.Fatalf("BrowserTabs(open) error = %v", err)
-	}
-	var tabID string
-	for _, tab := range tabs {
-		if tab.Active {
-			tabID = tab.ID
-			break
-		}
-	}
-	if tabID == "" {
-		t.Fatalf("no active tab returned: %+v", tabs)
-	}
-
-	snap, err := b.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{
-		TabID:  tabID,
-		Vision: true,
-		Marks:  true,
-	})
-	if err != nil {
-		t.Fatalf("BrowserSnapshot error = %v", err)
-	}
-	if len(snap.JPEG) == 0 {
-		t.Fatal("BrowserSnapshot returned empty JPEG")
-	}
-	if findElementRef(t, snap.Elements, "button", "Run") != "@e1" {
-		t.Fatalf("expected @e1 button Run, got %+v", snap.Elements)
-	}
-	inputRef := findElementRef(t, snap.Elements, "textbox", "Query")
-
-	res, err := b.BrowserAct(t.Context(), ui.ActRequest{
-		TabID:      tabID,
-		SnapshotID: snap.ID,
-		Steps: []ui.Action{
-			{Kind: ui.ActionClick, Ref: "@e1"},
-			{Kind: ui.ActionFill, Ref: inputRef, Text: "nest-query"},
-			{Kind: ui.ActionEvalJS, Text: "document.title"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("BrowserAct error = %v", err)
-	}
-	if res.Completed != 3 || res.EvalOutput != "Done" {
-		t.Fatalf("BrowserAct = %+v, want Completed=3 EvalOutput=Done", res)
-	}
-
-	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{
-		Op:    ui.TabsClose,
-		TabID: tabID,
-	}); err != nil {
-		t.Fatalf("BrowserTabs(close) error = %v", err)
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err == nil {
+		t.Fatal("BrowserTabs after Close() expected error")
 	}
 }

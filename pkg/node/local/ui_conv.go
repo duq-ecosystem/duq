@@ -275,14 +275,14 @@ func toCUASteps(steps []ui.Action, snapshotID string, cache *snapshotCache) ([]c
 	return out, nil
 }
 
-func executeTabsOp(ctx context.Context, backend browserTabsBackend, req ui.TabsRequest) ([]ui.Tab, error) {
+func executeTabsOp(ctx context.Context, backend *browserBackend, req ui.TabsRequest) ([]ui.Tab, error) {
 	op := req.Op
 	if op == "" {
 		op = ui.TabsList
 	}
 	switch op {
 	case ui.TabsList:
-		tabs, err := backend.Tabs(ctx)
+		tabs, err := backend.tabs(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -290,19 +290,19 @@ func executeTabsOp(ctx context.Context, backend browserTabsBackend, req ui.TabsR
 	case ui.TabsOpen:
 		return openAndListTabs(ctx, backend, req.URL)
 	case ui.TabsActivate:
-		if err := backend.ActivateTab(ctx, req.TabID); err != nil {
+		if err := backend.activateTab(ctx, req.TabID); err != nil {
 			return nil, err
 		}
-		tabs, err := backend.Tabs(ctx)
+		tabs, err := backend.tabs(ctx)
 		if err != nil {
 			return nil, err
 		}
 		return toUITabs(tabs), nil
 	case ui.TabsClose:
-		if err := backend.CloseTab(ctx, req.TabID); err != nil {
+		if err := backend.closeTab(ctx, req.TabID); err != nil {
 			return nil, err
 		}
-		tabs, err := backend.Tabs(ctx)
+		tabs, err := backend.tabs(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -312,22 +312,25 @@ func executeTabsOp(ctx context.Context, backend browserTabsBackend, req ui.TabsR
 	}
 }
 
-func openAndListTabs(ctx context.Context, backend browserTabsBackend, rawURL string) ([]ui.Tab, error) {
-	opened, err := backend.OpenTab(ctx, rawURL)
-	if err != nil {
-		return nil, err
-	}
-	tabs, err := backend.Tabs(ctx)
+func openAndListTabs(ctx context.Context, backend *browserBackend, rawURL string) ([]ui.Tab, error) {
+	opened, err := backend.openTab(ctx, rawURL)
 	if err != nil {
 		return nil, err
 	}
 	openedUI := toUITab(opened)
 	openedUI.Active = true
+	tabs, err := backend.tabs(ctx)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return []ui.Tab{openedUI}, nil
+	}
 	if len(tabs) == 0 {
 		return []ui.Tab{openedUI}, nil
 	}
 
-	out := make([]ui.Tab, 0, len(tabs))
+	out := make([]ui.Tab, 0, len(tabs)+1)
 	found := false
 	for _, t := range tabs {
 		uiTab := toUITab(t)
@@ -341,8 +344,8 @@ func openAndListTabs(ctx context.Context, backend browserTabsBackend, rawURL str
 		}
 		out = append(out, uiTab)
 	}
-	if !found {
-		return []ui.Tab{openedUI}, nil
+	if !found && openedUI.ID != "" {
+		out = append(out, openedUI)
 	}
 	return out, nil
 }

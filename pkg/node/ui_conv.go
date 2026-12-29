@@ -12,6 +12,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/ui/wire"
 )
 
+const logKeyRequestID = "request_id"
+
 func mapUIRunnerError(action string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return status.Errorf(codes.DeadlineExceeded, "%s: %v", action, err)
@@ -30,10 +32,8 @@ func mapUIRunnerError(action string, err error) error {
 
 func actResponse(action string, res ui.ActResult, err error) (*uiv1.ActResult, error) {
 	if err != nil {
-		if !errors.Is(err, ui.ErrUnavailable) && !errors.Is(err, context.Canceled) &&
-			!errors.Is(err, context.DeadlineExceeded) && res.HasPartial() {
-			res.Error = err.Error()
-			return wire.ToProtoActResult(res), nil
+		if partial, ok := res.AbsorbPartialError(err); ok {
+			return wire.ToProtoActResult(partial), nil
 		}
 		return nil, mapUIRunnerError(action, err)
 	}

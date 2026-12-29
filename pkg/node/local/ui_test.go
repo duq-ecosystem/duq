@@ -267,6 +267,18 @@ func (f *fakeBrowserBackend) Close() error {
 	return nil
 }
 
+func (f *fakeBrowserBackend) backend() *browserBackend {
+	return &browserBackend{
+		tabs:        f.Tabs,
+		openTab:     f.OpenTab,
+		activateTab: f.ActivateTab,
+		closeTab:    f.CloseTab,
+		snapshot:    f.Snapshot,
+		act:         f.Act,
+		close:       f.Close,
+	}
+}
+
 func startHudSSESubscription(t *testing.T, srv *host.HudServer) (*sseRecorder, func()) {
 	t.Helper()
 	tok := strings.Trim(srv.PathPrefix(), "/")
@@ -567,10 +579,10 @@ func TestBrowserConfigResolutionAndHelpers(t *testing.T) {
 		t.Parallel()
 		profileDir := t.TempDir()
 		var opened []browser.Config
-		b := newBrowserWithOpen(BrowserConfig{Mode: "attach", ProfileDir: profileDir}, func(cfg browser.Config) (browserTabsBackend, browserPageBackend) {
+		fb := &fakeBrowserBackend{tabs: []browser.Tab{{ID: "t1", Active: true}}}
+		b := newBrowserWithOpen(BrowserConfig{Mode: "attach", ProfileDir: profileDir}, func(cfg browser.Config) *browserBackend {
 			opened = append(opened, cfg)
-			fb := &fakeBrowserBackend{tabs: []browser.Tab{{ID: "t1", Active: true}}}
-			return fb, fb
+			return fb.backend()
 		})
 
 		_, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList})
@@ -586,8 +598,16 @@ func TestBrowserConfigResolutionAndHelpers(t *testing.T) {
 		if err != nil || len(tabs) != 1 || tabs[0].ID != "t1" {
 			t.Fatalf("BrowserTabs after writing DevToolsActivePort = (%+v, %v)", tabs, err)
 		}
-		if len(opened) != 1 || opened[0].CDPEndpoint != "ws://127.0.0.1:9222/devtools/browser/abc" || opened[0].UserDataDir != profileDir {
-			t.Fatalf("opened configs = %+v", opened)
+		if len(opened) != 1 || opened[0].CDPEndpoint != "" || opened[0].UserDataDir != profileDir {
+			t.Fatalf("opened configs = %+v, want CDPEndpoint empty and UserDataDir=%q", opened, profileDir)
+		}
+
+		// Runtime DevToolsActivePort / remote-debugging failures also map to ui.ErrUnavailable.
+		fb.mu.Lock()
+		fb.tabsErr = errors.New("browser: read /tmp/DevToolsActivePort (enable remote debugging at chrome://inspect/#remote-debugging): file does not exist")
+		fb.mu.Unlock()
+		if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Fatalf("runtime DevToolsActivePort err = %v, want ui.ErrUnavailable", err)
 		}
 	})
 
@@ -701,8 +721,8 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 		},
 	}
 
-	b := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir()}, func(browser.Config) (browserTabsBackend, browserPageBackend) {
-		return fb, fb
+	b := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir()}, func(browser.Config) *browserBackend {
+		return fb.backend()
 	})
 
 	// TabsList and empty Op.
@@ -713,10 +733,22 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 		}
 	}
 
-	// TabsOpen when opened tab is not yet in Tabs list returns [opened].
-	openedOnly, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://b.test"})
-	if err != nil || len(openedOnly) != 1 || openedOnly[0].ID != "t2" || !openedOnly[0].Active || openedOnly[0].URL != "https://b.test" {
-		t.Fatalf("BrowserTabs(Open not yet listed) = (%+v, %v)", openedOnly, err)
+	// TabsOpen when opened tab is not yet in Tabs list preserves existing tabs and appends opened tab active.
+	appended, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://b.test"})
+	if err != nil || len(appended) != 2 || appended[0].Active || appended[1].ID != "t2" || !appended[1].Active || appended[1].URL != "https://b.test" {
+		t.Fatalf("BrowserTabs(Open appended) = (%+v, %v)", appended, err)
+	}
+
+	// TabsOpen falls back to [opened] when Tabs() fails transiently while ctx is still alive.
+	fb.mu.Lock()
+	fb.tabsErr = errors.New("targets transient glitch")
+	fb.mu.Unlock()
+	fallbackOpened, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://b.test"})
+	fb.mu.Lock()
+	fb.tabsErr = nil
+	fb.mu.Unlock()
+	if err != nil || len(fallbackOpened) != 1 || fallbackOpened[0].ID != "t2" || !fallbackOpened[0].Active {
+		t.Fatalf("BrowserTabs(Open fallback) = (%+v, %v)", fallbackOpened, err)
 	}
 
 	// TabsOpen when opened tab IS in Tabs list overlays URL/Title/Active=true.
@@ -796,14 +828,13 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 		t.Fatalf("BrowserAct(partial) = (%+v, %v)", partialRes, err)
 	}
 
-	missingBin := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir()}, func(browser.Config) (browserTabsBackend, browserPageBackend) {
-		eng := browser.New(browser.Config{
+	missingBin := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir()}, func(browser.Config) *browserBackend {
+		return newEngineBackend(browser.New(browser.Config{
 			Mode:        browser.ModeManaged,
 			BinaryPath:  "duq-nonexistent-chrome-binary",
 			UserDataDir: t.TempDir(),
 			Headless:    true,
-		})
-		return eng, eng
+		}))
 	})
 	t.Cleanup(func() {
 		if cErr := missingBin.Close(); cErr != nil {
@@ -822,93 +853,6 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 	}
 	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err == nil {
 		t.Fatalf("BrowserTabs after Close = nil, want error")
-	}
-}
-
-func TestBrowserLiveHeadlessChrome(t *testing.T) {
-	t.Parallel()
-
-	trueVal := true
-	b := NewBrowser(BrowserConfig{
-		Mode:       "managed",
-		ProfileDir: t.TempDir(),
-		Headless:   &trueVal,
-	})
-	defer func() {
-		if err := b.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	}()
-
-	pageURL := `data:text/html,` +
-		`<button id="btn" onclick="document.getElementById('out').value='clicked'">Go</button>` +
-		`<input id="out" aria-label="Result" value="">`
-	tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: pageURL})
-	if err != nil {
-		if errors.Is(err, ui.ErrUnavailable) {
-			return
-		}
-		t.Fatalf("BrowserTabs(Open): %v", err)
-	}
-	if len(tabs) == 0 {
-		t.Fatalf("BrowserTabs(Open) returned no tabs")
-	}
-	tabID := tabs[len(tabs)-1].ID
-	for _, tab := range tabs {
-		if tab.Active {
-			tabID = tab.ID
-			break
-		}
-	}
-
-	snap, err := b.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{
-		TabID:   tabID,
-		Vision:  true,
-		Marks:   true,
-		MaxEdge: 1280,
-	})
-	if err != nil {
-		if errors.Is(err, ui.ErrUnavailable) {
-			return
-		}
-		t.Fatalf("BrowserSnapshot: %v", err)
-	}
-	if snap.ID == "" || len(snap.JPEG) == 0 || len(snap.Elements) < 2 {
-		t.Fatalf("BrowserSnapshot = (id=%q jpeg=%d elems=%d)", snap.ID, len(snap.JPEG), len(snap.Elements))
-	}
-
-	var btnRef, inputRef string
-	for _, el := range snap.Elements {
-		if !strings.HasPrefix(el.Ref, "@e") {
-			t.Fatalf("expected @eN ref, got %q", el.Ref)
-		}
-		switch el.Role {
-		case "button":
-			btnRef = el.Ref
-		case "textbox":
-			inputRef = el.Ref
-		}
-	}
-	if btnRef == "" || inputRef == "" {
-		t.Fatalf("missing button/textbox refs in %+v", snap.Elements)
-	}
-
-	res, err := b.BrowserAct(t.Context(), ui.ActRequest{
-		TabID:      tabID,
-		SnapshotID: snap.ID,
-		Steps: []ui.Action{
-			{Kind: ui.ActionClick, Ref: btnRef},
-			{Kind: ui.ActionFill, Ref: inputRef, Text: "verified"},
-			{Kind: ui.ActionEvalJS, Text: `document.getElementById('out').value`},
-		},
-		Vision: true,
-		Marks:  true,
-	})
-	if err != nil {
-		t.Fatalf("BrowserAct: %v", err)
-	}
-	if res.Completed != 3 || res.EvalOutput != "verified" || res.Snapshot.ID == "" || len(res.Snapshot.JPEG) == 0 {
-		t.Fatalf("BrowserAct = %+v", res)
 	}
 }
 

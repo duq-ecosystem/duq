@@ -11,6 +11,11 @@ import (
 	"github.com/duq-ecosystem/duq/internal/ui/wire"
 )
 
+const (
+	errNodeBrowserUnavailable = "browser capability is not available on this node"
+	logKeyTabID               = "tab_id"
+)
+
 // BrowserRunner executes browser inspection and UI action requests on the node without exposing browser libraries to pkg/node (A-3).
 type BrowserRunner interface {
 	BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab, error)
@@ -21,13 +26,13 @@ type BrowserRunner interface {
 // BrowserTabs lists, opens, activates, or closes browser tabs through the node's BrowserRunner.
 func (s *service) BrowserTabs(ctx context.Context, req *uiv1.BrowserTabsRequest) (*uiv1.BrowserTabsResponse, error) {
 	if s.node.Browser == nil {
-		return nil, status.Error(codes.FailedPrecondition, "browser capability is not available on this node")
+		return nil, status.Error(codes.FailedPrecondition, errNodeBrowserUnavailable)
 	}
 	if s.node.Log != nil {
 		s.node.Log.Info("browser tabs request",
-			"request_id", req.GetRequestId(),
+			logKeyRequestID, req.GetRequestId(),
 			"op", req.GetOp().String(),
-			"tab_id", req.GetTabId(),
+			logKeyTabID, req.GetTabId(),
 		)
 	}
 	domainReq := wire.FromProtoBrowserTabsRequest(req)
@@ -44,12 +49,12 @@ func (s *service) BrowserTabs(ctx context.Context, req *uiv1.BrowserTabsRequest)
 // BrowserSnapshot captures the accessibility tree and optional JPEG frame of a browser tab.
 func (s *service) BrowserSnapshot(ctx context.Context, req *uiv1.BrowserSnapshotRequest) (*uiv1.Snapshot, error) {
 	if s.node.Browser == nil {
-		return nil, status.Error(codes.FailedPrecondition, "browser capability is not available on this node")
+		return nil, status.Error(codes.FailedPrecondition, errNodeBrowserUnavailable)
 	}
 	if s.node.Log != nil {
 		s.node.Log.Info("browser snapshot request",
-			"request_id", req.GetRequestId(),
-			"tab_id", req.GetTabId(),
+			logKeyRequestID, req.GetRequestId(),
+			logKeyTabID, req.GetTabId(),
 			"vision", req.GetVision(),
 			"marks", req.GetMarks(),
 		)
@@ -64,12 +69,12 @@ func (s *service) BrowserSnapshot(ctx context.Context, req *uiv1.BrowserSnapshot
 // BrowserAct runs a batch of browser UI actions locally and returns the updated snapshot.
 func (s *service) BrowserAct(ctx context.Context, req *uiv1.BrowserActRequest) (*uiv1.ActResult, error) {
 	if s.node.Browser == nil {
-		return nil, status.Error(codes.FailedPrecondition, "browser capability is not available on this node")
+		return nil, status.Error(codes.FailedPrecondition, errNodeBrowserUnavailable)
 	}
 	if s.node.Log != nil {
 		s.node.Log.Info("browser act request",
-			"request_id", req.GetRequestId(),
-			"tab_id", req.GetTabId(),
+			logKeyRequestID, req.GetRequestId(),
+			logKeyTabID, req.GetTabId(),
 			"snapshot_id", req.GetSnapshotId(),
 			"steps", len(req.GetSteps()),
 		)

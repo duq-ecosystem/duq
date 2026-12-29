@@ -11,6 +11,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/ui/wire"
 )
 
+const errNodeScreenUnavailable = "screen capability is not available on this node (no graphical display)"
+
 // ScreenRunner executes desktop window inspection and GUI action requests on the node without exposing OS GUI libraries to pkg/node (A-3).
 type ScreenRunner interface {
 	ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui.Window, error)
@@ -21,11 +23,11 @@ type ScreenRunner interface {
 // ScreenWindows lists open desktop windows through the node's ScreenRunner.
 func (s *service) ScreenWindows(ctx context.Context, req *uiv1.ScreenWindowsRequest) (*uiv1.ScreenWindowsResponse, error) {
 	if s.node.Screen == nil {
-		return nil, status.Error(codes.FailedPrecondition, "screen capability is not available on this node (no graphical display)")
+		return nil, status.Error(codes.FailedPrecondition, errNodeScreenUnavailable)
 	}
 	if s.node.Log != nil {
 		s.node.Log.Info("screen windows request",
-			"request_id", req.GetRequestId(),
+			logKeyRequestID, req.GetRequestId(),
 			"focus_window_id", req.GetFocusWindowId(),
 		)
 	}
@@ -39,11 +41,11 @@ func (s *service) ScreenWindows(ctx context.Context, req *uiv1.ScreenWindowsRequ
 // ScreenSnapshot captures the OS accessibility tree and optional JPEG frame of a window or screen region.
 func (s *service) ScreenSnapshot(ctx context.Context, req *uiv1.ScreenSnapshotRequest) (*uiv1.Snapshot, error) {
 	if s.node.Screen == nil {
-		return nil, status.Error(codes.FailedPrecondition, "screen capability is not available on this node (no graphical display)")
+		return nil, status.Error(codes.FailedPrecondition, errNodeScreenUnavailable)
 	}
 	if s.node.Log != nil {
 		s.node.Log.Info("screen snapshot request",
-			"request_id", req.GetRequestId(),
+			logKeyRequestID, req.GetRequestId(),
 			"window_id", req.GetWindowId(),
 			"vision", req.GetVision(),
 			"marks", req.GetMarks(),
@@ -59,11 +61,11 @@ func (s *service) ScreenSnapshot(ctx context.Context, req *uiv1.ScreenSnapshotRe
 // ScreenAct runs a batch of desktop GUI actions locally and returns the updated snapshot.
 func (s *service) ScreenAct(ctx context.Context, req *uiv1.ScreenActRequest) (*uiv1.ActResult, error) {
 	if s.node.Screen == nil {
-		return nil, status.Error(codes.FailedPrecondition, "screen capability is not available on this node (no graphical display)")
+		return nil, status.Error(codes.FailedPrecondition, errNodeScreenUnavailable)
 	}
 	if s.node.Log != nil {
 		s.node.Log.Info("screen act request",
-			"request_id", req.GetRequestId(),
+			logKeyRequestID, req.GetRequestId(),
 			"window_id", req.GetWindowId(),
 			"snapshot_id", req.GetSnapshotId(),
 			"steps", len(req.GetSteps()),
