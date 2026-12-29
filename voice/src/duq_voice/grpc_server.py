@@ -16,7 +16,6 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OggOpusWriter,
     Recognizer,
-    SpeakerVerifier,
     SpeechDenoiser,
     Synthesizer,
     TurnDetector,
@@ -49,7 +48,7 @@ class StreamHub:
         vad_factory: Callable[[], VadDetector],
         turn_factory: Callable[[], TurnDetector],
         denoiser_factory: Callable[[], SpeechDenoiser] | None = None,
-        speaker_verifier: SpeakerVerifier | None = None,
+        speaker_verifier: object | None = None,
         arbitration_ms: int = 150,
         rtt_margin_ms: int = 1200,
         barge_in_min_rms: float = 0.0,
@@ -267,7 +266,7 @@ class StreamHub:
             vad=self._vad_factory(),
             turn_detector=self._turn_factory(),
             denoiser=self._denoiser_factory() if self._denoiser_factory is not None else None,
-            speaker_verifier=self._speaker_verifier,
+            verify_speaker=self._verify_utterance if self._speaker_verifier is not None else None,
             on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
             on_user_utterance=on_utterance,
             emit_fn=down_queue.put_nowait,
@@ -602,10 +601,21 @@ class StreamHub:
     def _record_utterance_pcm(self, node: str, pcm: bytes) -> None:
         self._last_utterance_pcm[node] = pcm
 
+    def _verify_utterance(self, pcm: bytes) -> tuple[bool, float]:
+        from duq_voice.speaker import SpeakerVerifier
+
+        verifier = self._speaker_verifier
+        if not isinstance(verifier, SpeakerVerifier) or not verifier.has_owner():
+            return True, 1.0
+        return verifier.verify(pcm)
+
     async def extract_voiceprint(
         self, audio: bytes, mime_type: str, node: str
     ) -> tuple[list[float], int]:
-        if self._speaker_verifier is None:
+        from duq_voice.speaker import SpeakerVerifier
+
+        verifier = self._speaker_verifier
+        if not isinstance(verifier, SpeakerVerifier):
             raise RuntimeError("speaker verifier is not configured")
         if audio:
             mime = mime_type or "audio/ogg"
@@ -622,13 +632,16 @@ class StreamHub:
             duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
         if not pcm or len(pcm) < 16000:
             raise ValueError("audio sample is too short (need >= 0.5s)")
-        emb = await asyncio.to_thread(self._speaker_verifier.extract_embedding, pcm)
+        emb = await asyncio.to_thread(verifier.extract_embedding, pcm)
         return emb, duration_ms
 
     def set_owner_voiceprint(self, embedding: list[float], threshold: float) -> tuple[bool, int]:
-        if self._speaker_verifier is None:
+        from duq_voice.speaker import SpeakerVerifier
+
+        verifier = self._speaker_verifier
+        if not isinstance(verifier, SpeakerVerifier):
             raise RuntimeError("speaker verifier is not configured")
-        return self._speaker_verifier.set_owner_embedding(
+        return verifier.set_owner_embedding(
             embedding,
             threshold=threshold if threshold > 0.0 else None,
         )

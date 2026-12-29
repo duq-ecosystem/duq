@@ -14,13 +14,14 @@ from grpc_health.v1 import health_pb2, health_pb2_grpc
 
 from duq_voice.config import Settings
 from duq_voice.models import ModelPaths, ensure_models
+from duq_voice.speaker import speaker_threshold_from_env
 
 if TYPE_CHECKING:
+    from duq_voice.speaker import SherpaSpeakerVerifier
     from duq_voice.speech import (
         GigaAmRecognizer,
         GtcrnDenoiser,
         PiperSynthesizer,
-        SherpaSpeakerVerifier,
         SileroVad,
         SmartTurnDetector,
     )
@@ -49,7 +50,8 @@ class _LazySpeechRuntime:
         self._speaker_verifier: SherpaSpeakerVerifier | None = None
 
     def _load_sync(self) -> None:
-        from duq_voice.speech import GigaAmRecognizer, PiperSynthesizer, SherpaSpeakerVerifier
+        from duq_voice.speaker import SherpaSpeakerVerifier
+        from duq_voice.speech import GigaAmRecognizer, PiperSynthesizer
 
         paths = ensure_models(self._models_dir, self._manifest_path)
         recognizer = GigaAmRecognizer(
@@ -161,14 +163,17 @@ def _healthcheck(grpc_addr: str, timeout: float = 2.0) -> int:
         return 1
 
 
-async def _serve(settings: Settings) -> None:
+async def _serve(settings: Settings, speaker_threshold: float | None = None) -> None:
     from duq_voice.grpc_server import StreamHub, create_grpc_server
 
     manifest = _find_manifest()
+    threshold = (
+        speaker_threshold_from_env(os.environ) if speaker_threshold is None else speaker_threshold
+    )
     runtime = _LazySpeechRuntime(
         settings.models_dir,
         manifest,
-        speaker_threshold=settings.speaker_threshold,
+        speaker_threshold=threshold,
     )
 
     hub = StreamHub(
@@ -220,8 +225,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "healthcheck":
         return _healthcheck(settings.grpc_addr)
 
+    speaker_threshold = speaker_threshold_from_env(os.environ)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
-    asyncio.run(_serve(settings))
+    asyncio.run(_serve(settings, speaker_threshold=speaker_threshold))
     return 0
 
 

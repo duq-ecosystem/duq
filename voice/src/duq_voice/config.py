@@ -20,7 +20,6 @@ class Settings:
     rtt_margin_ms: int
     barge_in_min_rms: float = 180.0
     speech_min_rms: float = 90.0
-    speaker_threshold: float = 0.42
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -55,11 +54,6 @@ class Settings:
             "DUQ_VOICE_SPEECH_MIN_RMS",
             min_value=0.0,
         )
-        speaker_threshold = _parse_float(
-            source.get("DUQ_VOICE_SPEAKER_THRESHOLD", "0.42"),
-            "DUQ_VOICE_SPEAKER_THRESHOLD",
-            min_value=0.0,
-        )
 
         return cls(
             grpc_addr=grpc_addr,
@@ -68,7 +62,6 @@ class Settings:
             rtt_margin_ms=rtt_margin_ms,
             barge_in_min_rms=barge_in_min_rms,
             speech_min_rms=speech_min_rms,
-            speaker_threshold=speaker_threshold,
         )
 
 

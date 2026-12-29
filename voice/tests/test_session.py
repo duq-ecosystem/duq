@@ -1354,7 +1354,7 @@ async def test_session_speaker_verification_gates_foreign_and_accepts_owner() ->
         synthesizer=syn,
         vad=vad,
         turn_detector=turn,
-        speaker_verifier=verifier,
+        verify_speaker=verifier.verify,
         on_utterance_pcm=captured_pcm.append,
         on_user_utterance=on_utt,
         emit_fn=down_events.append,

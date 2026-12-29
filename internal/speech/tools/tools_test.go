@@ -318,3 +318,63 @@ func TestVoiceProfileTool(t *testing.T) {
 		}
 	}
 }
+
+func TestVoiceProfileToolErrors(t *testing.T) {
+	t.Parallel()
+	mem := speechtest.New()
+
+	// Nil store returns IsError=true.
+	nilGate := approval.NewGate(sourceStub{list: []tools.Tool{speechtools.ProfileTool(mem, nil)}})
+	nilTurn := nilGate.ForTurn(func(approval.Pending) {})
+	res, err := callTool(t.Context(), t, nilTurn, "voice_profile", json.RawMessage(`{"action":"status"}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("nil store = (%+v, %v), want IsError=true", res, err)
+	}
+
+	boom := errors.New("boom")
+	store := &memVoiceprintStore{loadErr: boom}
+	gate := approval.NewGate(sourceStub{list: []tools.Tool{speechtools.ProfileTool(mem, store)}})
+	turnTools := gate.ForTurn(func(approval.Pending) {})
+
+	// status and enroll_last fail when store.OwnerVoiceprint fails.
+	for _, raw := range []string{`{"action":"status"}`, `{"action":"enroll_last"}`} {
+		res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(raw))
+		if err != nil || !res.IsError {
+			t.Fatalf("loadErr %s = (%+v, %v), want IsError=true", raw, res, err)
+		}
+	}
+
+	// enroll_last fails when save fails, and clear fails when save fails.
+	store.loadErr = nil
+	store.saveErr = boom
+	for _, raw := range []string{`{"action":"enroll_last"}`, `{"action":"clear"}`} {
+		res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(raw))
+		if err != nil || !res.IsError {
+			t.Fatalf("saveErr %s = (%+v, %v), want IsError=true", raw, res, err)
+		}
+	}
+
+	// enroll_last and clear fail when SetOwnerVoiceprint fails.
+	store.saveErr = nil
+	mem.SetVoiceprintErr = boom
+	for _, raw := range []string{`{"action":"enroll_last"}`, `{"action":"clear"}`} {
+		res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(raw))
+		if err != nil || !res.IsError {
+			t.Fatalf("SetVoiceprintErr %s = (%+v, %v), want IsError=true", raw, res, err)
+		}
+	}
+
+	// enroll_last fails when ExtractVoiceprint returns empty embedding or error.
+	mem.SetVoiceprintErr = nil
+	mem.ExtractEmbedding = nil
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"enroll_last"}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("empty embedding = (%+v, %v), want IsError=true", res, err)
+	}
+
+	mem.ExtractErr = boom
+	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"enroll_last"}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("ExtractErr = (%+v, %v), want IsError=true", res, err)
+	}
+}
