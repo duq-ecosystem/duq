@@ -19,7 +19,7 @@ class Settings:
     arbitration_ms: int
     rtt_margin_ms: int
     barge_in_min_rms: float = 850.0
-    speech_min_rms: float = 320.0
+    speech_min_rms: float = 140.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -50,7 +50,7 @@ class Settings:
             min_value=0.0,
         )
         speech_min_rms = _parse_float(
-            source.get("DUQ_VOICE_SPEECH_MIN_RMS", "320"),
+            source.get("DUQ_VOICE_SPEECH_MIN_RMS", "140"),
             "DUQ_VOICE_SPEECH_MIN_RMS",
             min_value=0.0,
         )

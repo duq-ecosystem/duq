@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import logging
+import math
 import re
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -26,6 +29,7 @@ NowMsFn = Callable[[], float]
 
 _MAX_UTT_BYTES = SAMPLE_RATE * 2 * 20
 _UTT_IDLE_FLUSH_MS = 1200.0
+_LOG = logging.getLogger("duq_voice")
 
 
 def _default_now_ms() -> float:
@@ -52,12 +56,15 @@ class BareVoiceSession:
     _BARGE_PREROLL_FRAMES: int = 5
     _PREBUFFER_FRAMES: int = 8
     _MAX_CONSONANT_GAP_FRAMES: int = 4
-    _UTT_PREROLL_FRAMES: int = 10
-    _ONSET_CONFIRM_FRAMES: int = 5
-    _ONSET_SNR_RATIO: float = 2.1
-    _SUSTAIN_SNR_RATIO: float = 1.6
+    _UTT_CONSONANT_GAP_FRAMES: int = 5
+    _UTT_PREROLL_FRAMES: int = 12
+    _RMS_WINDOW_FRAMES: int = 8
+    _ONSET_CONFIRM_FRAMES: int = 3
+    _MIN_SPEECH_FRAMES: int = 9
+    _ONSET_SNR_RATIO: float = 2.2
+    _SUSTAIN_SNR_RATIO: float = 1.55
     _BARGE_SNR_RATIO: float = 2.3
-    _AMBIENT_MAX_RMS: float = 2200.0
+    _AMBIENT_MAX_RMS: float = 1600.0
 
     def __init__(
         self,
@@ -115,9 +122,14 @@ class BareVoiceSession:
         self._low_rms_frames: int = 0
         self._barge_in_min_rms = barge_in_min_rms
         self._speech_min_rms = speech_min_rms
-        self._ambient_rms: float = speech_min_rms * 0.5
+        self._ambient_rms: float = speech_min_rms * 0.45
+        self._rms_window: deque[float] = deque(maxlen=self._RMS_WINDOW_FRAMES)
         self._onset_frames: int = 0
         self._utt_gap_frames: int = 0
+        self._utt_speech_frames: int = 0
+        self._diag_frames: int = 0
+        self._diag_vad_frames: int = 0
+        self._diag_max_rms: float = 0.0
 
         # User utterance collection state when not playing
         self._opus_decoder = OpusFrameDecoder()
@@ -199,15 +211,20 @@ class BareVoiceSession:
         self._utt_active = False
         self._utt_pcm.clear()
         self._utt_speech_bytes = 0
+        self._utt_speech_frames = 0
         self._utt_silence_ms = 0.0
         self._turn_checked = False
         self._onset_frames = 0
         self._utt_gap_frames = 0
+        self._rms_window.clear()
         self._barge_preroll.clear()
         self._utt_preroll.clear()
         self._opus_decoder.reset()
         if self._denoiser is not None:
             self._denoiser.reset()
+        vad_reset = getattr(self._vad, "reset", None)
+        if callable(vad_reset):
+            vad_reset()
 
     async def _synth_clause_frames(self, clause: str) -> list[bytes]:
         pcm = await asyncio.to_thread(self._synthesizer.synthesize_pcm, clause)
@@ -397,17 +414,33 @@ class BareVoiceSession:
             for wt in word_tokens
         )
 
+    def _log_event(self, event: str, **fields: object) -> None:
+        if _LOG.isEnabledFor(logging.INFO):
+            _LOG.info(json.dumps({"event": event, "node": self.node, **fields}))
+
     async def _finalize_utterance(self) -> None:
         self._cancel_utt_flush()
         if not self._utt_active:
             return
         utt = bytes(self._utt_pcm)
+        speech_frames = self._utt_speech_frames
         self._utt_active = False
         self._utt_pcm.clear()
+        self._utt_speech_frames = 0
         self._utt_silence_ms = 0.0
         self._onset_frames = 0
         self._utt_gap_frames = 0
+        if self._speech_min_rms > 0.0 and speech_frames < self._MIN_SPEECH_FRAMES:
+            self._log_event("utterance_discarded_short", speech_frames=speech_frames)
+            self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
+            return
         user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)).strip()
+        self._log_event(
+            "utterance_finalized",
+            speech_frames=speech_frames,
+            pcm_bytes=len(utt),
+            chars=len(user_text),
+        )
         if user_text:
             self._emit_hud(voice_pb2.HUD_PHASE_THINKING, user_text=user_text)
             if self._on_user_utterance is not None:
@@ -446,12 +479,18 @@ class BareVoiceSession:
             )
         self._resume_event.set()
 
-    def _update_ambient_rms(self, frame_rms: float) -> None:
-        capped = min(frame_rms, self._AMBIENT_MAX_RMS)
+    def _window_rms(self) -> float:
+        if not self._rms_window:
+            return 0.0
+        return math.sqrt(sum(r * r for r in self._rms_window) / len(self._rms_window))
+
+    def _update_ambient_rms(self, win_rms: float) -> None:
+        capped = min(win_rms, self._AMBIENT_MAX_RMS)
         if capped > self._ambient_rms:
-            self._ambient_rms = 0.85 * self._ambient_rms + 0.15 * capped
+            step_cap = min(capped, self._ambient_rms * 1.8 + 45.0)
+            self._ambient_rms = 0.985 * self._ambient_rms + 0.015 * step_cap
         else:
-            self._ambient_rms = 0.992 * self._ambient_rms + 0.008 * capped
+            self._ambient_rms = 0.994 * self._ambient_rms + 0.006 * capped
 
     async def on_audio_up(self, msg: voice_pb2.AudioUp) -> None:
         """Process incoming AudioUp frame, ack pacing, and two-phase barge-in."""
@@ -466,6 +505,25 @@ class BareVoiceSession:
         pcm = self._denoiser.denoise_frame(raw_pcm) if self._denoiser is not None else raw_pcm
         is_speech = self._vad.is_speech(pcm)
         frame_rms = pcm_rms(pcm)
+        self._rms_window.append(frame_rms)
+        win_rms = self._window_rms()
+        self._diag_frames += 1
+        if is_speech:
+            self._diag_vad_frames += 1
+        if frame_rms > self._diag_max_rms:
+            self._diag_max_rms = frame_rms
+        if self._diag_frames >= 250:
+            self._log_event(
+                "audio_window",
+                frames=self._diag_frames,
+                vad_frames=self._diag_vad_frames,
+                max_rms=round(self._diag_max_rms, 1),
+                ambient_rms=round(self._ambient_rms, 1),
+                utt_active=self._utt_active,
+            )
+            self._diag_frames = 0
+            self._diag_vad_frames = 0
+            self._diag_max_rms = 0.0
         now = self._now_ms()
 
         if not self._playing:
@@ -473,17 +531,18 @@ class BareVoiceSession:
                 near_speech = is_speech
             elif not self._utt_active:
                 onset_thr = max(self._speech_min_rms, self._ambient_rms * self._ONSET_SNR_RATIO)
-                if is_speech and frame_rms >= onset_thr:
+                if is_speech and win_rms >= onset_thr:
                     self._onset_frames += 1
                 else:
                     self._onset_frames = 0
-                    self._update_ambient_rms(frame_rms)
+                    self._update_ambient_rms(win_rms)
                 near_speech = self._onset_frames >= self._ONSET_CONFIRM_FRAMES
                 if near_speech:
+                    self._onset_frames = 0
                     self._utt_gap_frames = 0
             else:
                 sustain_thr = max(
-                    self._speech_min_rms * 0.75,
+                    self._speech_min_rms * 0.65,
                     self._ambient_rms * self._SUSTAIN_SNR_RATIO,
                 )
                 if is_speech and frame_rms >= sustain_thr:
@@ -491,21 +550,28 @@ class BareVoiceSession:
                     near_speech = True
                 else:
                     self._utt_gap_frames += 1
-                    if is_speech and self._utt_gap_frames <= self._MAX_CONSONANT_GAP_FRAMES:
+                    if is_speech and self._utt_gap_frames <= self._UTT_CONSONANT_GAP_FRAMES:
                         near_speech = True
                     else:
-                        self._update_ambient_rms(frame_rms)
+                        self._update_ambient_rms(win_rms)
                         near_speech = False
 
             if near_speech:
                 if not self._utt_active:
                     self._utt_active = True
+                    self._utt_speech_frames = 0
                     self._utt_pcm.clear()
                     if self._utt_preroll:
                         self._utt_pcm.extend(b"".join(self._utt_preroll))
                         self._utt_preroll.clear()
+                    self._log_event(
+                        "utterance_started",
+                        win_rms=round(win_rms, 1),
+                        ambient_rms=round(self._ambient_rms, 1),
+                    )
                     self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
                 self._utt_pcm.extend(pcm)
+                self._utt_speech_frames += 1
                 self._utt_speech_bytes = len(self._utt_pcm)
                 self._utt_silence_ms = 0.0
                 self._turn_checked = False
@@ -627,6 +693,8 @@ class BareVoiceSession:
             self._utt_active = True
             self._utt_pcm = bytearray(self._speech_pcm)
             self._utt_speech_bytes = len(self._utt_pcm)
+            self._utt_speech_frames = max(self._MIN_SPEECH_FRAMES, len(self._utt_pcm) // 640)
+            self._utt_gap_frames = 0
             self._utt_silence_ms = 0.0
             self._turn_checked = False
             self._last_utt_frame_ms = self._now_ms()
