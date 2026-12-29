@@ -13,6 +13,10 @@
   const sendBtn = document.getElementById('sendBtn');
   const composeFiles = document.getElementById('composeFiles');
   const composeErr = document.getElementById('composeErr');
+  const actBar = document.getElementById('actBar');
+  const actStepLabel = document.getElementById('actStepLabel');
+  const actTargetBadge = document.getElementById('actTargetBadge');
+  const stopActBtn = document.getElementById('stopActBtn');
   const phaseNames = {
     idle: 'Ready',
     ringing: 'Incoming call',
@@ -307,6 +311,15 @@
     phaseLabel.textContent = (curState && curState.muted) ? 'Muted' : (phaseNames[curPhase] || 'Ready');
   }
 
+  function formatActTarget(t) {
+    if (!t || typeof t !== 'object') return '';
+    const x = Math.round(Number(t.x) || 0);
+    const y = Math.round(Number(t.y) || 0);
+    const w = Math.round(Number(t.w) || 0);
+    const h = Math.round(Number(t.h) || 0);
+    return (w > 0 && h > 0) ? `${x},${y} · ${w}×${h}` : `${x},${y}`;
+  }
+
   function renderState(s) {
     if (!s) return;
     const wasExpanded = curExpanded;
@@ -314,9 +327,19 @@
     curPhase = s.phase || 'idle';
     curExpanded = Boolean(s.expanded);
 
+    const actStep = typeof s.actStep === 'string' ? s.actStep.trim() : '';
+    const acting = actStep.length > 0;
+
     pill.dataset.phase = curPhase;
     pill.dataset.muted = String(Boolean(s.muted));
     pill.dataset.expanded = String(curExpanded);
+    pill.dataset.acting = String(acting);
+    actBar.hidden = !acting;
+    actStepLabel.textContent = actStep;
+    const targetText = acting && s.actTarget ? formatActTarget(s.actTarget) : '';
+    actTargetBadge.textContent = targetText;
+    actTargetBadge.hidden = !targetText;
+
     nodeTitle.textContent = 'Duq';
     renderBadge();
 
@@ -350,6 +373,10 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }).catch(() => {});
+  }
+
+  function stopScreenAct() {
+    sendCommand({ action: 'stop_act' });
   }
 
   function connectWS() {
@@ -398,8 +425,8 @@
     sendCommand({ action: 'drag_move', x: Math.round(pt.x), y: Math.round(pt.y) });
   }
 
-  hudBar.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || e.target.closest('.hud-actions')) return;
+  function startDrag(e) {
+    if (e.button !== 0 || e.target.closest('.hud-actions, .stop-act-btn')) return;
     dragState = {
       cx: e.clientX,
       cy: e.clientY,
@@ -407,7 +434,10 @@
       sy: e.screenY,
       active: false,
     };
-  });
+  }
+
+  hudBar.addEventListener('mousedown', startDrag);
+  actBar.addEventListener('mousedown', startDrag);
 
   window.addEventListener('mousemove', (e) => {
     if (!dragState) return;
@@ -607,6 +637,22 @@
 
   document.getElementById('hideBtn').addEventListener('click', () => {
     sendCommand({ action: 'hide' });
+  });
+  stopActBtn.addEventListener('click', stopScreenAct);
+
+  let lastEscAt = 0;
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.repeat) return;
+    const now = performance.now();
+    if (lastEscAt > 0 && now - lastEscAt <= 450) {
+      lastEscAt = 0;
+      if (curState && typeof curState.actStep === 'string' && curState.actStep.trim().length > 0) {
+        e.preventDefault();
+        stopScreenAct();
+      }
+      return;
+    }
+    lastEscAt = now;
   });
 
   connectWS();

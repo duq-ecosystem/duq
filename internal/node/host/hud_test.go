@@ -1244,3 +1244,301 @@ func TestHUDPublishConnectedStatus(t *testing.T) {
 	srv.Publish(HudUpdate{Connected: &trueVal, Phase: "idle"})
 	checkConnected(true)
 }
+
+// Pipeline: Duck HUD broadcasts step highlights and halts ScreenAct on human takeover signal
+func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeoverSignal(t *testing.T) {
+	t.Parallel()
+	var stopActCount atomic.Int32
+	srv, err := NewHudServer(HudConfig{
+		NodeName: "laptop",
+		Actions: HudActions{
+			OnStopAct: func() { stopActCount.Add(1) },
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewHudServer: %v", err)
+	}
+	desk := &recordingDesktop{}
+	srv.AttachDesktop(desk)
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	h := srv.Handler()
+
+	for _, uiCheck := range []struct {
+		path string
+		want []string
+	}{
+		{"", []string{"actBar", "stopActBtn", "Esc×2"}},
+		{"app.js", []string{"stop_act", "450", "Escape"}},
+		{"styles.css", []string{".stop-act-btn", ".act-bar"}},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/"+uiCheck.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /%s = %d", uiCheck.path, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, needle := range uiCheck.want {
+			if !strings.Contains(body, needle) {
+				t.Fatalf("GET /%s missing %q", uiCheck.path, needle)
+			}
+		}
+	}
+
+	sseCtx, sseCancel := context.WithCancel(t.Context())
+	sw := &sseWriter{header: make(http.Header), chunks: make(chan string, 16)}
+	sseDone := make(chan struct{})
+	go func() {
+		defer close(sseDone)
+		h.ServeHTTP(sw, httptest.NewRequestWithContext(sseCtx, http.MethodGet, "/"+tok+"/events", nil))
+	}()
+	defer func() {
+		sseCancel()
+		<-sseDone
+	}()
+
+	initChunk := <-sw.chunks
+	if !strings.Contains(initChunk, `"phase":"idle"`) {
+		t.Fatalf("initial SSE chunk = %q, want idle", initChunk)
+	}
+
+	srv.ApplyAction("hide")
+	hideChunk := <-sw.chunks
+	if !strings.Contains(hideChunk, `"visible":false`) {
+		t.Fatalf("hide SSE chunk = %q, want visible:false", hideChunk)
+	}
+
+	steps := []string{"Click Sign In (@e1)", "Type username (@e2)", "Press Enter"}
+	runBatch := func(
+		cursorPos func() (int, int, bool),
+		afterStep func(stepIdx int, setCursor func(int, int), shouldInterrupt func() (string, bool)),
+	) (completed int, interrupted bool, reason string) {
+		onStep, setAgentCursor, shouldInterrupt, end := srv.BeginScreenAct(cursorPos)
+		defer end()
+		if r, stop := shouldInterrupt(); stop || r != "" {
+			t.Fatalf("initial shouldInterrupt = (%q, %v), want (\"\", false)", r, stop)
+		}
+		for i, label := range steps {
+			onStep(label, &HudRect{X: 200 + i*10, Y: 140, W: 96, H: 32})
+			completed++
+			afterStep(i, setAgentCursor, shouldInterrupt)
+			if r, stop := shouldInterrupt(); stop {
+				return completed, true, r
+			}
+		}
+		return completed, false, ""
+	}
+
+	// Case A: Physical mouse displacement takeover > 12px.
+	cx, cy, cok := 100, 100, true
+	cursorFn := func() (int, int, bool) { return cx, cy, cok }
+	completedA, interruptedA, reasonA := runBatch(cursorFn, func(stepIdx int, setCursor func(int, int), shouldInterrupt func() (string, bool)) {
+		if stepIdx != 0 {
+			return
+		}
+		setCursor(248, 156)
+		stepChunk := <-sw.chunks
+		if !strings.Contains(stepChunk, `"actStep":"Click Sign In (@e1)"`) ||
+			!strings.Contains(stepChunk, `"actTarget":{"x":200,"y":140,"w":96,"h":32}`) ||
+			!strings.Contains(stepChunk, `"visible":true`) {
+			t.Fatalf("step-1 SSE chunk = %q", stepChunk)
+		}
+		desk.mu.Lock()
+		revealed := len(desk.visible) > 0 && desk.visible[len(desk.visible)-1]
+		desk.mu.Unlock()
+		if !revealed {
+			t.Fatalf("expected hidden HUD to be revealed on step 1, visible=%v", desk.visible)
+		}
+
+		srv.Publish(HudUpdate{Phase: "speaking", Level: 0.4, AgentText: "Clicking"})
+		voiceChunk := <-sw.chunks
+		if !strings.Contains(voiceChunk, `"phase":"speaking"`) ||
+			!strings.Contains(voiceChunk, `"agentText":"Clicking"`) ||
+			!strings.Contains(voiceChunk, `"actStep":"Click Sign In (@e1)"`) ||
+			!strings.Contains(voiceChunk, `"actTarget":{"x":200,"y":140,"w":96,"h":32}`) {
+			t.Fatalf("voice SSE chunk clobbered act state: %q", voiceChunk)
+		}
+
+		for _, jitter := range [][2]int{{260, 144}, {236, 168}} {
+			cx, cy = jitter[0], jitter[1]
+			if r, stop := shouldInterrupt(); stop {
+				t.Fatalf("unexpected interrupt on <=12px jitter %v: %q", jitter, r)
+			}
+		}
+		cx, cy = 261, 156
+	})
+	if completedA != 1 || !interruptedA || reasonA != "owner moved mouse" {
+		t.Fatalf("Case A = (completed=%d, interrupted=%v, reason=%q)", completedA, interruptedA, reasonA)
+	}
+	endChunkA := <-sw.chunks
+	if strings.Contains(endChunkA, `"actStep"`) || strings.Contains(endChunkA, `"actTarget"`) {
+		t.Fatalf("Case A end SSE chunk did not clear act state: %q", endChunkA)
+	}
+
+	// Case B: POST /<token>/action {"action":"stop_act"} takeover.
+	cx, cy = 100, 100
+	completedB, interruptedB, reasonB := runBatch(cursorFn, func(stepIdx int, _ func(int, int), _ func() (string, bool)) {
+		if stepIdx != 0 {
+			return
+		}
+		stepChunk := <-sw.chunks
+		if !strings.Contains(stepChunk, `"actStep":"Click Sign In (@e1)"`) ||
+			!strings.Contains(stepChunk, `"actTarget":{"x":200,"y":140,"w":96,"h":32}`) {
+			t.Fatalf("Case B step-1 SSE chunk = %q", stepChunk)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+tok+"/action", strings.NewReader(`{"action":"stop_act"}`))
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST stop_act = %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+	if stopActCount.Load() != 1 || completedB != 1 || !interruptedB || reasonB != "stopped from Duck HUD" {
+		t.Fatalf("Case B = (stopAct=%d, completed=%d, interrupted=%v, reason=%q)", stopActCount.Load(), completedB, interruptedB, reasonB)
+	}
+	endChunkB := <-sw.chunks
+	if strings.Contains(endChunkB, `"actStep"`) || strings.Contains(endChunkB, `"actTarget"`) {
+		t.Fatalf("Case B end SSE chunk did not clear act state: %q", endChunkB)
+	}
+}
+
+func TestHUDScreenActBoundaries(t *testing.T) {
+	t.Parallel()
+	var stopActCount atomic.Int32
+	srv, err := NewHudServer(HudConfig{
+		NodeName: "laptop",
+		Actions: HudActions{
+			OnStopAct: func() { stopActCount.Add(1) },
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk := &recordingDesktop{}
+	srv.AttachDesktop(desk)
+	tok := strings.Trim(srv.PathPrefix(), "/")
+
+	// 1. Exact 12px non-interrupt boundaries and 13px negative X, positive Y, negative Y mouse drift thresholds + ok==false handling.
+	cx, cy, cok := 200, 200, true
+	onStep, setCursor, shouldInterrupt, end := srv.BeginScreenAct(func() (int, int, bool) { return cx, cy, cok })
+	for _, boundary := range [][2]int{{188, 200}, {212, 200}, {200, 188}, {200, 212}} {
+		cx, cy = boundary[0], boundary[1]
+		if reason, stop := shouldInterrupt(); stop || reason != "" {
+			t.Fatalf("12px boundary %v => (%q, %v), want (\"\", false)", boundary, reason, stop)
+		}
+	}
+	for _, drift := range [][2]int{{187, 200}, {200, 213}, {200, 187}} {
+		cx, cy = drift[0], drift[1]
+		if reason, stop := shouldInterrupt(); !stop || reason != "owner moved mouse" {
+			t.Fatalf("drift %v => (%q, %v), want (owner moved mouse, true)", drift, reason, stop)
+		}
+	}
+	cok = false
+	if reason, stop := shouldInterrupt(); stop || reason != "" {
+		t.Fatalf("cursor ok=false => (%q, %v), want (\"\", false)", reason, stop)
+	}
+
+	// 2. Caller mutating *HudRect after onStep must not mutate stored view.
+	rect := &HudRect{X: 10, Y: 20, W: 30, H: 40}
+	onStep("Step 1", rect)
+	rect.X = 999
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+	var view HudView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ActTarget == nil || view.ActTarget.X != 10 {
+		t.Fatalf("mutated caller rect leaked into view: %+v", view.ActTarget)
+	}
+
+	// 3. Stale callbacks after end() and across a new batch are safe no-ops.
+	end()
+	onStep("Stale Step", &HudRect{X: 1, Y: 2, W: 3, H: 4})
+	setCursor(500, 500)
+	if reason, stop := shouldInterrupt(); stop || reason != "" {
+		t.Fatalf("stale shouldInterrupt after end = (%q, %v)", reason, stop)
+	}
+	end()
+
+	onStep2, _, shouldInterrupt2, end2 := srv.BeginScreenAct(nil)
+	if reason, stop := shouldInterrupt2(); stop || reason != "" {
+		t.Fatalf("nil cursorPos shouldInterrupt = (%q, %v)", reason, stop)
+	}
+	// Stale callbacks from batch 1 must not affect active batch 2.
+	onStep("From Batch 1", nil)
+	end()
+	onStep2("Batch 2", nil)
+	srv.mu.Lock()
+	gotStep := srv.view.ActStep
+	srv.mu.Unlock()
+	if gotStep != "Batch 2" {
+		t.Fatalf("stale callback overwrote batch 2 step: %q", gotStep)
+	}
+	end2()
+
+	// 4. Baseline cursor ok==false then becoming true does not trigger without setAgentCursor.
+	cx, cy, cok = 0, 0, false
+	_, setCursor3, shouldInterrupt3, end3 := srv.BeginScreenAct(func() (int, int, bool) { return cx, cy, cok })
+	cx, cy, cok = 500, 500, true
+	if reason, stop := shouldInterrupt3(); stop || reason != "" {
+		t.Fatalf("unavailable baseline should not interrupt: (%q, %v)", reason, stop)
+	}
+	setCursor3(500, 500)
+	cx = 513
+	if reason, stop := shouldInterrupt3(); !stop || reason != "owner moved mouse" {
+		t.Fatalf("after setAgentCursor drift => (%q, %v)", reason, stop)
+	}
+	end3()
+
+	// 5. Publish with ActStep/ActTarget reveals hidden HUD without clobbering voice Phase/Level/Muted or calling SetStatus,
+	// and ClearAct / idle stop_act clear ActStep/ActTarget cleanly.
+	srv.Publish(HudUpdate{Phase: "listening", Level: 0.65, Muted: true})
+	srv.ApplyAction("hide")
+	desk.mu.Lock()
+	statusesBefore := len(desk.statuses)
+	desk.mu.Unlock()
+
+	srv.Publish(HudUpdate{ActStep: "Published step", ActTarget: &HudRect{X: 5, Y: 6, W: 7, H: 8}})
+	desk.mu.Lock()
+	statusesAfter := len(desk.statuses)
+	revealedByPublish := len(desk.visible) > 0 && desk.visible[len(desk.visible)-1]
+	desk.mu.Unlock()
+	if statusesAfter != statusesBefore || !revealedByPublish {
+		t.Fatalf("act-only Publish status calls (%d->%d) or reveal (%v) mismatch", statusesBefore, statusesAfter, revealedByPublish)
+	}
+
+	srv.mu.Lock()
+	v := srv.view
+	srv.mu.Unlock()
+	if v.Phase != "listening" || v.Level != 0.65 || !v.Muted || v.ActStep != "Published step" {
+		t.Fatalf("act-only Publish clobbered voice state: %+v", v)
+	}
+
+	srv.Publish(HudUpdate{ActTarget: &HudRect{X: 9, Y: 9, W: 10, H: 10}})
+	srv.mu.Lock()
+	v = srv.view
+	srv.mu.Unlock()
+	if v.ActStep != "Published step" || v.ActTarget == nil || *v.ActTarget != (HudRect{X: 9, Y: 9, W: 10, H: 10}) {
+		t.Fatalf("target-only Publish did not preserve ActStep or update ActTarget: %+v", v)
+	}
+
+	srv.ApplyAction("stop_act")
+	if stopActCount.Load() != 1 {
+		t.Fatalf("stopActCount = %d, want 1", stopActCount.Load())
+	}
+	srv.mu.Lock()
+	clearedStep, clearedTarget := srv.view.ActStep, srv.view.ActTarget
+	srv.mu.Unlock()
+	if clearedStep != "" || clearedTarget != nil {
+		t.Fatalf("idle stop_act did not clear act state: (%q, %+v)", clearedStep, clearedTarget)
+	}
+
+	srv.Publish(HudUpdate{ActStep: "To Clear", ActTarget: &HudRect{X: 1, Y: 1, W: 2, H: 2}})
+	srv.Publish(HudUpdate{ClearAct: true})
+	srv.mu.Lock()
+	clearedStep, clearedTarget = srv.view.ActStep, srv.view.ActTarget
+	srv.mu.Unlock()
+	if clearedStep != "" || clearedTarget != nil {
+		t.Fatalf("Publish ClearAct did not clear act state: (%q, %+v)", clearedStep, clearedTarget)
+	}
+}
