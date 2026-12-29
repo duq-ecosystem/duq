@@ -73,6 +73,8 @@ class StreamHub:
         self._play_tasks: dict[str, asyncio.Task[None]] = {}
         self._ring_waiters: dict[str, asyncio.Future[tuple[str, str]]] = {}
         self._last_utterance_pcm: dict[str, bytes] = {}
+        self._last_utterance_ts: dict[str, float] = {}
+        self._last_transcribed: tuple[float, bytes] | None = None
         self.last_active_node: str | None = None
 
     def _now(self) -> float:
@@ -295,6 +297,7 @@ class StreamHub:
         self._active_until.pop(node, None)
         self._drop_until.pop(node, None)
         self._last_utterance_pcm.pop(node, None)
+        self._last_utterance_ts.pop(node, None)
         _LOG.info(json.dumps({"event": "node_stream_unregistered", "node": node}))
         current.session.cancel_playback()
         current.session.reset_utterance()
@@ -600,6 +603,11 @@ class StreamHub:
 
     def _record_utterance_pcm(self, node: str, pcm: bytes) -> None:
         self._last_utterance_pcm[node] = pcm
+        self._last_utterance_ts[node] = self._now()
+
+    def record_transcribed_pcm(self, pcm: bytes) -> None:
+        if len(pcm) >= 16000:
+            self._last_transcribed = (self._now(), pcm)
 
     def _verify_utterance(self, pcm: bytes) -> tuple[bool, float]:
         from duq_voice.speaker import SpeakerVerifier
@@ -626,9 +634,19 @@ class StreamHub:
                 duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
             else:
                 pcm, duration_ms = decode_ogg_opus(audio)
+        elif node:
+            pcm = self._last_utterance_pcm.get(node, b"")
+            duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
         else:
-            target_node = node or self.last_active_node or ""
-            pcm = self._last_utterance_pcm.get(target_node, b"")
+            active_node = self.last_active_node or ""
+            node_ts = self._last_utterance_ts.get(active_node, 0.0)
+            node_pcm = self._last_utterance_pcm.get(active_node, b"")
+            if self._last_transcribed is not None and (
+                not node_pcm or self._last_transcribed[0] >= node_ts
+            ):
+                pcm = self._last_transcribed[1]
+            else:
+                pcm = node_pcm
             duration_ms = int((len(pcm) // 2) * 1000 / SAMPLE_RATE)
         if not pcm or len(pcm) < 16000:
             raise ValueError("audio sample is too short (need >= 0.5s)")
@@ -692,6 +710,7 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
         else:
             pcm, duration_ms = decode_ogg_opus(request.audio)
 
+        self._hub.record_transcribed_pcm(pcm)
         text = await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm)
         return voice_pb2.TranscribeResponse(text=text, duration_ms=duration_ms)
 
