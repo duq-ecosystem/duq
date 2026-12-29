@@ -138,10 +138,7 @@ clients. It SHALL declare no port.
 
 ### Requirement: The errors of a bounded answer
 
-`internal/connectors` SHALL name `TooLargeError`, whose text is `the answer is longer than the <n> bytes Duq reads`,
-and the one reader of a bounded body, `Bounded`: a read past the bound is that error. The clients of the servers,
-of the registry and of the hub SHALL read a body through it. The client of the servers SHALL give a response past
-its bound as a failure with that cause, which the manager SHALL tell as every failure of a server.
+`internal/connectors` SHALL name `TooLargeError` (`the answer is longer than the <n> bytes Duq reads`) and `Bounded`, returning that error past the bound. The server, registry, and hub clients SHALL read non-streaming response bodies (`Content-Type` other than `text/event-stream`) through `Bounded` when `Body > 0`, leaving `text/event-stream` SSE streams unbounded. The server client SHALL report a response past its bound as a failure with that cause.
 
 #### Scenario: Pipeline: A response past the bound is too large with the bound
 - **GIVEN** a client of the servers with the bound of 1000 bytes, and a server whose response is longer
@@ -159,6 +156,11 @@ its bound as a failure with that cause, which the manager SHALL tell as every fa
 - **GIVEN** a client of the hub whose bound is the length of the outcome the hub answers
 - **WHEN** `Await` reads it
 - **THEN** it returns the authorization of that outcome and no error
+
+#### Scenario: Pipeline: An event-stream subscription outlives the response body limit
+- **GIVEN** an MCP client configured with a `Body` limit smaller than the cumulative SSE traffic of a `subscriptions/listen` stream
+- **WHEN** the server emits enough `notifications/resources/updated` events over `text/event-stream` to exceed `Limits.Body`
+- **THEN** every notification is delivered without `TooLargeError` and the session stays open
 
 ### Requirement: What connector-hardening stores
 
