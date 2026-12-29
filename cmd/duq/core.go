@@ -513,11 +513,15 @@ func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link
 	if err != nil {
 		return nil, err
 	}
+	chatAction, err := agent.NewChatAction(int(cfg.MediaSendMaxBytes))
+	if err != nil {
+		return nil, err
+	}
 	nodeTools, err := nodesMgr.Tools()
 	if err != nil {
 		return nil, err
 	}
-	extra := []tools.Tool{lookback, sendFile}
+	extra := []tools.Tool{lookback, sendFile, chatAction}
 	if nestLink != nil {
 		bashTool, err := nesttools.Bash(nestLink)
 		if err != nil {
@@ -530,6 +534,10 @@ func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link
 		return nil, err
 	}
 	extra = append(extra, nodeTools...)
+	return appendOptionalCoreTools(extra, cfg, nodesMgr, trigRunner, col)
+}
+
+func appendOptionalCoreTools(extra []tools.Tool, cfg setup, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
 	if col != nil {
 		telTool, err := col.Tool()
 		if err != nil {

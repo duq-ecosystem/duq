@@ -124,7 +124,47 @@ type inputData struct {
 	Words      []string       `json:"words,omitempty"`
 	ApprovalID string         `json:"approval_id,omitempty"`
 	Approved   bool           `json:"approved,omitempty"`
+	MessageID  string         `json:"message_id,omitempty"`
+	Reply      *replyData     `json:"reply,omitempty"`
+	Reaction   *reactionData  `json:"reaction,omitempty"`
+	MediaMeta  string         `json:"media_meta,omitempty"`
 	Message    dialog.Message `json:"message"`
+}
+
+type replyData struct {
+	MessageID     string `json:"message_id,omitempty"`
+	Sender        string `json:"sender,omitempty"`
+	Text          string `json:"text,omitempty"`
+	Quote         string `json:"quote,omitempty"`
+	ForwardedFrom string `json:"forwarded_from,omitempty"`
+}
+
+type reactionData struct {
+	MessageID string `json:"message_id,omitempty"`
+	Emoji     string `json:"emoji,omitempty"`
+}
+
+func toReplyData(r *channel.ReplyInfo) *replyData {
+	if r == nil {
+		return nil
+	}
+	return &replyData{
+		MessageID:     r.MessageID,
+		Sender:        r.Sender,
+		Text:          r.Text,
+		Quote:         r.Quote,
+		ForwardedFrom: r.ForwardedFrom,
+	}
+}
+
+func toReactionData(r *channel.ReactionInfo) *reactionData {
+	if r == nil {
+		return nil
+	}
+	return &reactionData{
+		MessageID: r.MessageID,
+		Emoji:     r.Emoji,
+	}
 }
 
 // joinedData is the data of a turn.joined: the seq of the input.received of the turn that took the message.

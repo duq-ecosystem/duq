@@ -20,12 +20,20 @@ import (
 // Pipeline: The channel Recovery contract signals once after a failed poll.
 func TestPipelineTheChannelKeepsTheContractOfThePort(t *testing.T) {
 	t.Parallel()
-	channeltest.Contract(t, func(t *testing.T) (channel.Channel, channeltest.Platform) {
-		t.Helper()
-		p := &platform{t: t, updates: make(chan string)}
-		p.recorder = &recorder{answer: p.answer}
-		return through(t, p), p
-	})
+	channeltest.Contract(t, openContractPlatform)
+}
+
+// Pipeline: Optional rich interfaces pass channel contract suite
+func TestPipelineOptionalRichInterfacesPassChannelContractSuite(t *testing.T) {
+	t.Parallel()
+	channeltest.RichContract(t, openContractPlatform)
+}
+
+func openContractPlatform(t *testing.T) (channel.Channel, channeltest.Platform) {
+	t.Helper()
+	p := &platform{t: t, updates: make(chan string)}
+	p.recorder = &recorder{answer: p.answer}
+	return through(t, p), p
 }
 
 // platform is Telegram as the contract of the port asks the platform's side of a channel: the transport of the
@@ -87,14 +95,21 @@ func (p *platform) RoundTrip(req *http.Request) (*http.Response, error) {
 func (p *platform) answer(method string) (int, string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	switch {
-	case method == "getUpdates":
+	if method == "getUpdates" {
 		return http.StatusOK, `{"ok":true,"result":[` + p.polled + `]}`
-	case method == "sendRichMessage" && p.refusal != "":
+	}
+	if p.refusal != "" {
 		return http.StatusBadRequest, p.refusal
-	case method == "sendRichMessage":
+	}
+	switch {
+	case method == "sendRichMessage", method == "sendPoll", method == "sendSticker",
+		method == "sendAnimation", method == "sendPhoto", method == "sendDocument":
 		p.sent++
 		return http.StatusOK, `{"ok":true,"result":{"message_id":` + strconv.Itoa(100+p.sent) + `,"date":1,"chat":{"id":42,"type":"private"}}}`
+	case method == "editMessageText":
+		return http.StatusOK, `{"ok":true,"result":{"message_id":101,"date":1,"chat":{"id":42,"type":"private"}}}`
+	case method == "getStickerSet":
+		return http.StatusOK, `{"ok":true,"result":{"name":"duq_pack","title":"Duq","sticker_type":"regular","stickers":[{"file_id":"s1","file_unique_id":"u1","type":"regular","width":512,"height":512,"emoji":"🦆","set_name":"duq_pack"}]}}`
 	case strings.HasSuffix(method, "Draft"):
 		return http.StatusInternalServerError, `{"ok":false,"error_code":500,"description":"Internal Server Error"}`
 	default:
@@ -152,6 +167,8 @@ func (p *platform) Deliver(arrival channel.Inbound) channel.Inbound {
 	arrival.ID = arrival.Address + "/" + strconv.Itoa(n)
 	if update.CallbackQuery != nil {
 		arrival.ID = "press/" + query.ID
+	} else {
+		arrival.MessageID = strconv.Itoa(n)
 	}
 	p.updates <- p.encoded(update)
 	return arrival

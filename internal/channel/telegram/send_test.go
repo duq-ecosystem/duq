@@ -210,9 +210,12 @@ func TestPipelineEveryTextAndEveryCardLeavesTheAdapterBySendRichMessage(t *testi
 	if _, err := c.SendApproval(t.Context(), "4242", channel.ApprovalCard{ID: "1-1", Tool: "x"}); err != nil {
 		t.Fatalf("SendApproval = %v; want nil", err)
 	}
+	if _, err := c.SendReply(t.Context(), "4242", channel.Reply{Text: "Reply", Choices: []channel.Choice{{Label: "Yes"}}}); err != nil {
+		t.Fatalf("SendReply = %v; want nil", err)
+	}
 	calls := r.Calls()
-	if len(calls) != 3 {
-		t.Fatalf("made %d calls; want 3", len(calls))
+	if len(calls) != 4 {
+		t.Fatalf("made %d calls; want 4", len(calls))
 	}
 	for i, call := range calls {
 		if call.method != "sendRichMessage" {

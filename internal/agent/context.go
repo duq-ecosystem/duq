@@ -30,10 +30,13 @@ const (
 // compilePersona builds Duq's boot-sealed Agent and Talker system contours from the wired parts.
 func compilePersona(p Parts) persona.Compiled {
 	channels := make([]string, 0, len(p.Channels))
-	var nodes, media bool
+	var nodes, media, rich bool
 	for _, ch := range p.Channels {
 		if _, ok := ch.(channel.MediaSender); ok {
 			media = true
+		}
+		if isRichChannel(ch) {
+			rich = true
 		}
 		if ch.Name() == "node" {
 			nodes = true
@@ -47,6 +50,7 @@ func compilePersona(p Parts) persona.Compiled {
 		Nodes:    nodes,
 		Client:   p.ClientOrigin != "",
 		Media:    media,
+		Rich:     rich,
 	}, persona.Marks{
 		Silence:       silence,
 		Command:       commandMark,
@@ -54,6 +58,17 @@ func compilePersona(p Parts) persona.Compiled {
 		Notice:        noticeMark,
 		OwnerLanguage: ownerLanguageMark,
 	})
+}
+
+func isRichChannel(ch channel.Channel) bool {
+	if _, ok := ch.(channel.RichActions); ok {
+		return true
+	}
+	if _, ok := ch.(channel.StickerSender); ok {
+		return true
+	}
+	_, ok := ch.(channel.ReplySender)
+	return ok
 }
 
 // compaction is the instruction that has the model summarise the conversation before it.
@@ -144,6 +159,65 @@ func (t *turn) writeSource(b *strings.Builder, nodeLabel func(string) string) {
 		fmt.Fprintf(b, "[channel: %s, modality: voice, reply_modes: text,voice]\n", t.input.Channel)
 	case t.input.Channel != "":
 		fmt.Fprintf(b, "[channel: %s, modality: text]\n", t.input.Channel)
+	}
+	if t.input.MessageID != "" {
+		fmt.Fprintf(b, "[message_id: %s]\n", t.input.MessageID)
+	}
+	if t.input.MediaMeta != "" {
+		b.WriteString(said.Text{
+			said.Ours("[media_meta: "),
+			said.Theirs(t.input.MediaMeta),
+			said.Ours("]\n"),
+		}.Framed())
+	}
+	if r := t.input.Reaction; r != nil {
+		writeReactionContext(b, t.input.MessageID, r)
+	}
+	if r := t.input.Reply; r != nil {
+		writeReplyContext(b, r)
+	}
+}
+
+func writeReactionContext(b *strings.Builder, fallbackMsgID string, r *reactionData) {
+	msgID := r.MessageID
+	if msgID == "" {
+		msgID = fallbackMsgID
+	}
+	emoji := r.Emoji
+	if emoji == "" {
+		emoji = "removed"
+	}
+	fmt.Fprintf(b, "[reaction on message_id=%s: %s]\n", msgID, emoji)
+}
+
+func writeReplyContext(b *strings.Builder, r *replyData) {
+	if r.ForwardedFrom != "" {
+		b.WriteString(said.Text{
+			said.Ours("[forwarded_from: "),
+			said.Theirs(r.ForwardedFrom),
+			said.Ours("]\n"),
+		}.Framed())
+	}
+	if r.MessageID != "" || r.Sender != "" || r.Text != "" {
+		parts := said.Text{said.Ours("[reply_to")}
+		if r.MessageID != "" {
+			parts = append(parts, said.Ours(" message_id="+r.MessageID))
+		}
+		if r.Sender != "" {
+			parts = append(parts, said.Ours(" sender="), said.Theirs(r.Sender))
+		}
+		if r.Text != "" {
+			parts = append(parts, said.Ours(": "), said.Theirs(r.Text))
+		}
+		parts = append(parts, said.Ours("]\n"))
+		b.WriteString(parts.Framed())
+	}
+	if r.Quote != "" {
+		b.WriteString(said.Text{
+			said.Ours("[quoted excerpt: "),
+			said.Theirs(r.Quote),
+			said.Ours("]\n"),
+		}.Framed())
 	}
 }
 

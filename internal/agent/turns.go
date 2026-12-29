@@ -225,6 +225,9 @@ func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) con
 	if ms, ok := tr.channels[t.input.Channel].(channel.MediaSender); ok {
 		call = withMediaSender(call, ms, t.input.Address)
 	}
+	if ch := tr.channels[t.input.Channel]; ch != nil {
+		call = withRichTarget(call, ch, t.input.Address)
+	}
 	return call
 }
 

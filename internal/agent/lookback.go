@@ -298,6 +298,15 @@ func inputSummary(in inputData) string {
 	if blobs != "" {
 		return blobs
 	}
+	if in.Reaction != nil {
+		if in.Reaction.Emoji == "" {
+			return fmt.Sprintf("[reaction removed on message_id=%s]", in.Reaction.MessageID)
+		}
+		return fmt.Sprintf("[reaction on message_id=%s: %s]", in.Reaction.MessageID, in.Reaction.Emoji)
+	}
+	if in.MediaMeta != "" {
+		return in.MediaMeta
+	}
 	if in.Command != "" {
 		if len(in.Words) > 0 {
 			return "/" + in.Command + " " + strings.Join(in.Words, " ")

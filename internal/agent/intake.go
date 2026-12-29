@@ -108,9 +108,20 @@ func (in *intake) acceptOwner(ctx context.Context, ch channel.Channel, m channel
 	switch {
 	case m.Voice != nil:
 		return in.acceptVoice(ctx, ch, m, user)
+	case m.Reaction != nil:
+		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+			Kind:      kindMessage,
+			Channel:   ch.Name(),
+			Address:   m.Address,
+			User:      user.ID,
+			Modality:  "text",
+			MessageID: m.MessageID,
+			Reaction:  toReactionData(m.Reaction),
+			Message:   dialog.TextMessage(dialog.User, ""),
+		})
 	case m.AttachmentError != "":
 		return in.tellReply(ctx, ch, m, m.AttachmentError)
-	case m.Text == "" && len(m.Attachments) == 0:
+	case m.Text == "" && len(m.Attachments) == 0 && m.MediaMeta == "":
 		return in.tellOnlyText(ctx, ch, m)
 	}
 	if c, ok := in.commands[m.Command]; m.Command != "" && ok {
@@ -121,8 +132,16 @@ func (in *intake) acceptOwner(ctx context.Context, ch channel.Channel, m channel
 		return err
 	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "text", Command: m.Command,
-		Message: inboundMessage(text, m.Attachments),
+		Kind:      kindMessage,
+		Channel:   ch.Name(),
+		Address:   m.Address,
+		User:      user.ID,
+		Modality:  "text",
+		Command:   m.Command,
+		MessageID: m.MessageID,
+		Reply:     toReplyData(m.Reply),
+		MediaMeta: m.MediaMeta,
+		Message:   inboundMessage(text, m.Attachments),
 	})
 }
 
@@ -172,6 +191,7 @@ func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel
 	in.maybeAutoEnrollVoiceprint(ctx, m.Voice.Audio, m.Voice.MimeType, user)
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
 		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "voice",
+		MessageID: m.MessageID, Reply: toReplyData(m.Reply),
 		Message: dialog.TextMessage(dialog.User, text),
 	})
 }
@@ -211,6 +231,17 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 		name, argument, found := strings.Cut(p.ID, ":")
 		if c, ok := in.commands[name]; found && ok {
 			return in.command(ctx, ch, m, user, c, []string{argument})
+		}
+		if label, ok := strings.CutPrefix(p.ID, "say:"); ok && strings.TrimSpace(label) != "" {
+			return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+				Kind:      kindMessage,
+				Channel:   ch.Name(),
+				Address:   m.Address,
+				User:      user.ID,
+				Modality:  "text",
+				MessageID: m.MessageID,
+				Message:   dialog.TextMessage(dialog.User, "[button press: "+strings.TrimSpace(label)+"]"),
+			})
 		}
 	}
 	return nil

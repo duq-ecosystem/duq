@@ -38,6 +38,8 @@ type Channel struct {
 	offered []channel.Command
 	// progress holds the active and finished progress messages by ID.
 	progress map[string]*progressState
+	// rich holds configured sticker sets and recorded rich-interface calls.
+	rich richState
 }
 
 type progressState struct {
@@ -426,13 +428,13 @@ func (c *Channel) Media() channel.Channel {
 }
 
 // SendPhoto records "photo <address>: <name> (<mime>, <len> bytes) | <caption>".
-func (c *Channel) SendPhoto(_ context.Context, address string, photo channel.Attachment, caption string) error {
-	return c.post(message{}, "photo %s: %s (%s, %d bytes) | %s", address, photo.Name, photo.MimeType, len(photo.Data), caption)
+func (c *Channel) SendPhoto(ctx context.Context, address string, photo channel.Attachment, caption string) error {
+	return c.SendPhotoOptions(ctx, address, photo, channel.PhotoOptions{Caption: caption})
 }
 
 // SendDocument records "document <address>: <name> (<mime>, <len> bytes) | <caption>".
-func (c *Channel) SendDocument(_ context.Context, address string, doc channel.Attachment, caption string) error {
-	return c.post(message{}, "document %s: %s (%s, %d bytes) | %s", address, doc.Name, doc.MimeType, len(doc.Data), caption)
+func (c *Channel) SendDocument(ctx context.Context, address string, doc channel.Attachment, caption string) error {
+	return c.SendDocumentOptions(ctx, address, doc, channel.DocumentOptions{Caption: caption})
 }
 
 // Progress returns the channel with approval cards and ProgressReporter support.
