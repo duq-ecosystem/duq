@@ -127,3 +127,82 @@ func TestPipelineRollingWindowTokenWatchdogEmitsExponentialAlertsAndResets(t *te
 		t.Fatalf("alerts after window reset at 1000 = %+v, want fresh mult=1 eff=1000 steps=2", alerts)
 	}
 }
+
+func TestTokenWatchdogIsolatesEngineAndLevelBuckets(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 29, 18, 0, 0, 0, time.UTC)
+	col, err := telemetry.New(telemetry.Config{
+		Now:                func() time.Time { return now },
+		TokenWarnThreshold: 1000,
+		TokenWarnWindow:    10 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("telemetry.New: %v", err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	var alerts []telemetry.TokenAlert
+	col.SetTokenAlert(func(_ context.Context, a telemetry.TokenAlert) {
+		alerts = append(alerts, a)
+	})
+
+	wrap := func(engineName, level string) func(in, out, cache int64) {
+		var nextUsage dialog.Usage
+		eng := col.WrapEngine(engineName, "model-x", level, fakeEngine(func(context.Context, engine.Request) (engine.Reply, error) {
+			return engine.Reply{
+				Message: dialog.TextMessage(dialog.Assistant, "ok"),
+				Usage:   nextUsage,
+			}, nil
+		}))
+		return func(in, out, cache int64) {
+			t.Helper()
+			nextUsage = dialog.Usage{InputTokens: in, OutputTokens: out, CacheReadInputTokens: cache}
+			if _, stepErr := eng.Step(t.Context(), engine.Request{}); stepErr != nil {
+				t.Fatalf("Step(%s,%s): %v", engineName, level, stepErr)
+			}
+		}
+	}
+
+	agDefault := wrap("antigravity", "default")
+	agCheap := wrap("antigravity", "cheap")
+	nativeDefault := wrap("native", "default")
+
+	agDefault(900, 0, 0)
+	agCheap(900, 0, 0)
+	nativeDefault(900, 0, 0)
+	if len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts across isolated buckets, got %+v", alerts)
+	}
+
+	agCheap(100, 0, 0)
+	if len(alerts) != 1 {
+		t.Fatalf("expected 1 alert after antigravity/cheap crossed threshold, got %+v", alerts)
+	}
+	a := alerts[0]
+	if a.Engine != "antigravity" || a.Level != "cheap" || a.EffectiveTokens != 1000 || a.Steps != 2 || a.InputTokens != 1000 {
+		t.Fatalf("unexpected antigravity/cheap alert: %+v", a)
+	}
+
+	agDefault(100, 0, 0)
+	if len(alerts) != 2 {
+		t.Fatalf("expected 2nd alert after antigravity/default crossed threshold, got %+v", alerts)
+	}
+	b := alerts[1]
+	if b.Engine != "antigravity" || b.Level != "default" || b.EffectiveTokens != 1000 || b.Steps != 2 || b.InputTokens != 1000 {
+		t.Fatalf("unexpected antigravity/default alert: %+v", b)
+	}
+
+	nativeDefault(100, 0, 0)
+	if len(alerts) != 3 {
+		t.Fatalf("expected 3rd alert after native/default crossed threshold, got %+v", alerts)
+	}
+	c := alerts[2]
+	if c.Engine != "native" || c.Level != "default" || c.EffectiveTokens != 1000 || c.Steps != 2 || c.InputTokens != 1000 {
+		t.Fatalf("unexpected native/default alert: %+v", c)
+	}
+}
