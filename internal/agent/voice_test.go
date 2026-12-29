@@ -1122,3 +1122,191 @@ func TestTalkerMessagesCapAndFoldedTalksRaceAndActiveNodeTasks(t *testing.T) {
 		t.Fatalf("ActiveNodeTasks[kitchen] = %d, want 1", snap.ActiveNodeTasks["kitchen"])
 	}
 }
+
+type errSetVoiceprintIdentity struct {
+	*identitytest.Identity
+	err error
+}
+
+func (e errSetVoiceprintIdentity) SetVoiceprint(ctx context.Context, userID string, voiceprint []byte) error {
+	if e.err != nil {
+		return e.err
+	}
+	return e.Identity.SetVoiceprint(ctx, userID, voiceprint)
+}
+
+func TestAutoEnrollOwnerVoiceprint(t *testing.T) {
+	t.Parallel()
+
+	newHarness := func(t *testing.T, id identity.Identity, sp *speechtest.Memory) (*Agent, *voiceCapableChannel, *journaltest.Journal) {
+		t.Helper()
+		j := journaltest.New()
+		ch := &voiceCapableChannel{Channel: channeltest.New("telegram")}
+		eng := enginetest.New(func(_ context.Context, _ engine.Request) (engine.Reply, error) {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok")}, nil
+		})
+		a, err := New(Parts{
+			Log:        slog.New(slog.DiscardHandler),
+			Engine:     eng,
+			EngineName: "native",
+			Gate:       approval.NewGate(toolstest.New()),
+			Tools: func(s tools.Source) tools.Provider {
+				return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+			},
+			Journal:        j,
+			Identity:       id,
+			Fits:           func(engine.Request) bool { return true },
+			KeepTurns:      2,
+			Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+			DefaultChannel: "telegram",
+			Channels:       []channel.Channel{ch},
+			Speech:         sp,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return a, ch, j
+	}
+
+	t.Run("first owner voice message >= 1500ms enrolls and skips subsequent", func(t *testing.T) {
+		t.Parallel()
+		id := identitytest.New()
+		if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		sp := speechtest.New()
+		sp.TranscribeText = "hello"
+		sp.ExtractEmbedding = []float32{0.25, 0.5, 0.75}
+		sp.ExtractDurationMs = 1800
+
+		a, ch, _ := newHarness(t, id, sp)
+		msg := channel.Inbound{
+			ID:      "v1",
+			Sender:  "42",
+			Address: "42",
+			Voice:   &channel.VoiceAttachment{Audio: []byte("ogg-1"), MimeType: "audio/ogg"},
+		}
+		if err := a.started.intake.accept(t.Context(), ch, msg); err != nil {
+			t.Fatal(err)
+		}
+		if len(sp.Extracted) != 1 || len(sp.SetVoiceprints) != 1 {
+			t.Fatalf("Extracted=%d SetVoiceprints=%d, want 1/1", len(sp.Extracted), len(sp.SetVoiceprints))
+		}
+		owner, _, ok, err := id.Owner(t.Context())
+		if err != nil || !ok {
+			t.Fatalf("Owner() = (%v, %v), want ok", ok, err)
+		}
+		wantVP := speech.EncodeVoiceprint([]float32{0.25, 0.5, 0.75})
+		if string(owner.Voiceprint) != string(wantVP) {
+			t.Fatalf("stored Voiceprint = %x, want %x", owner.Voiceprint, wantVP)
+		}
+		if !slices.Equal(sp.OwnerVoiceprint, []float32{0.25, 0.5, 0.75}) {
+			t.Fatalf("sp.OwnerVoiceprint = %v, want [0.25 0.5 0.75]", sp.OwnerVoiceprint)
+		}
+
+		// Subsequent voice message must NOT re-extract or overwrite.
+		msg.ID = "v2"
+		if err := a.started.intake.accept(t.Context(), ch, msg); err != nil {
+			t.Fatal(err)
+		}
+		if len(sp.Extracted) != 1 || len(sp.SetVoiceprints) != 1 {
+			t.Fatalf("after 2nd message: Extracted=%d SetVoiceprints=%d, want 1/1", len(sp.Extracted), len(sp.SetVoiceprints))
+		}
+	})
+
+	t.Run("short voice message < 1500ms does not enroll and still delivers", func(t *testing.T) {
+		t.Parallel()
+		id := identitytest.New()
+		if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		sp := speechtest.New()
+		sp.TranscribeText = "hi"
+		sp.ExtractDurationMs = 1200
+
+		a, ch, j := newHarness(t, id, sp)
+		if err := a.started.intake.accept(t.Context(), ch, channel.Inbound{
+			ID:      "v-short",
+			Sender:  "42",
+			Address: "42",
+			Voice:   &channel.VoiceAttachment{Audio: []byte("ogg-short"), MimeType: "audio/ogg"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(sp.SetVoiceprints) != 0 {
+			t.Fatalf("SetVoiceprints = %d, want 0", len(sp.SetVoiceprints))
+		}
+		owner, _, ok, err := id.Owner(t.Context())
+		if err != nil || !ok {
+			t.Fatalf("Owner() = (%v, %v), want ok", ok, err)
+		}
+		if len(owner.Voiceprint) != 0 {
+			t.Fatalf("Voiceprint = %x, want empty", owner.Voiceprint)
+		}
+		events, err := j.Read(t.Context(), 0)
+		if err != nil || len(events) == 0 {
+			t.Fatalf("journal events = %d, err = %v; want delivered message", len(events), err)
+		}
+	})
+
+	t.Run("extract, save, and sync errors are non-fatal", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name   string
+			setup  func(*speechtest.Memory)
+			wrapID func(*identitytest.Identity) identity.Identity
+		}{
+			{
+				name:  "extract error",
+				setup: func(sp *speechtest.Memory) { sp.ExtractErr = errors.New("extract boom") },
+			},
+			{
+				name:  "save error",
+				setup: func(sp *speechtest.Memory) { sp.ExtractDurationMs = 2000 },
+				wrapID: func(id *identitytest.Identity) identity.Identity {
+					return errSetVoiceprintIdentity{Identity: id, err: errors.New("save boom")}
+				},
+			},
+			{
+				name: "sync error",
+				setup: func(sp *speechtest.Memory) {
+					sp.ExtractDurationMs = 2000
+					sp.SetVoiceprintErr = errors.New("sync boom")
+				},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				baseID := identitytest.New()
+				if err := baseID.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+					t.Fatal(err)
+				}
+				var id identity.Identity = baseID
+				if tc.wrapID != nil {
+					id = tc.wrapID(baseID)
+				}
+				sp := speechtest.New()
+				sp.TranscribeText = "hello"
+				tc.setup(sp)
+
+				a, ch, j := newHarness(t, id, sp)
+				if err := a.started.intake.accept(t.Context(), ch, channel.Inbound{
+					ID:      "v-err",
+					Sender:  "42",
+					Address: "42",
+					Voice:   &channel.VoiceAttachment{Audio: []byte("ogg-err"), MimeType: "audio/ogg"},
+				}); err != nil {
+					t.Fatalf("accept() = %v, want nil", err)
+				}
+				events, err := j.Read(t.Context(), 0)
+				if err != nil || len(events) == 0 {
+					t.Fatalf("journal events = %d, err = %v; want delivered message", len(events), err)
+				}
+			})
+		}
+	})
+}

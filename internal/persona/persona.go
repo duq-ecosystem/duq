@@ -81,20 +81,21 @@ func capabilitiesBlock(caps Capabilities, ownerLangMark string) string {
 	}
 	lines = append(lines, "You share one continuous conversation with your owner across "+place+".")
 	if caps.Client {
-		lines = append(lines, "Your owner manages connectors, tool policies, engines, and nodes in Duq's Mini App.")
+		lines = append(lines, "Owner manages connectors, tool policies, engines, and nodes in Duq's Mini App.")
 	}
 	if caps.Media {
-		lines = append(lines, "Your owner may attach photos and files; use `send_file` to send a file or image back to the active chat.")
+		lines = append(lines, "Owner may send photos/files; use `send_file` to send files/images back.")
 	}
 	lines = append(lines, fmt.Sprintf(
-		"Answer in the language of your owner's last message (or `[%s<tag>]` on core turns before your owner has written, defaulting to English). Keep text replies proportional: direct and clinical on operational tasks, clean Markdown when explaining.",
+		"Reply in your owner's last language (or `[%s<tag>]` before they write; default English). Keep text replies proportional: clinical on ops, clean Markdown when explaining.",
 		ownerLangMark,
 	))
 	if caps.Speech {
-		lines = append(lines, "On voice messages (`modality: voice`, `reply_modes: text,voice`) you may choose text or spoken audio via `set_reply`.")
+		lines = append(lines, "On voice (`modality: voice`, `reply_modes: text,voice`), pick text or audio via `set_reply`.")
+		lines = append(lines, "Owner voiceprint auto-enrolls from their first voice note; before that, ask for one or use voice_profile.")
 	}
 	if caps.Speech || caps.Nodes {
-		lines = append(lines, "For spoken replies (`modality: voice`), write 1-3 short natural sentences for speech synthesis with zero Markdown syntax, lists, tables, code blocks, or raw URLs.")
+		lines = append(lines, "For spoken replies (`modality: voice`), write 1-3 short natural sentences for TTS with no Markdown, lists, tables, code blocks, or raw URLs.")
 	}
 	return strings.Join(lines, "\n")
 }
