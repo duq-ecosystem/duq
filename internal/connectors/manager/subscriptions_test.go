@@ -17,15 +17,20 @@ import (
 )
 
 type resourceSession struct {
-	resources []connectors.Resource
-	content   map[string]string
-	subCh     chan string
-	updated   chan string
-	ended     chan struct{}
-	mu        sync.Mutex
-	closed    bool
+	resources   []connectors.Resource
+	content     map[string]string
+	subCh       chan string
+	updated     chan string
+	listChanged chan struct{}
+	ended       chan struct{}
+	mu          sync.Mutex
+	closed      bool
 	// unread is how many of the next readings fail.
 	unread int
+	// failList is how many of the next Resources listings fail.
+	failList int
+	// failSubURI fails the next Subscribe call for that URI when non-empty.
+	failSubURI string
 }
 
 func (r *resourceSession) Tools(context.Context) ([]connectors.Definition, connectors.Failure, error) {
@@ -48,7 +53,15 @@ func (r *resourceSession) Close() {
 }
 
 func (r *resourceSession) Resources(context.Context) ([]connectors.Resource, connectors.Failure, error) {
-	return r.resources, connectors.Failure{}, nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failList > 0 {
+		r.failList--
+		return nil, connectors.Failure{Cause: context.DeadlineExceeded}, nil
+	}
+	out := make([]connectors.Resource, len(r.resources))
+	copy(out, r.resources)
+	return out, connectors.Failure{}, nil
 }
 
 func (r *resourceSession) ReadResource(_ context.Context, uri string) (connectors.ResourceContent, connectors.Failure, error) {
@@ -62,6 +75,13 @@ func (r *resourceSession) ReadResource(_ context.Context, uri string) (connector
 }
 
 func (r *resourceSession) Subscribe(_ context.Context, uri string) (connectors.Failure, error) {
+	r.mu.Lock()
+	if r.failSubURI != "" && r.failSubURI == uri {
+		r.failSubURI = ""
+		r.mu.Unlock()
+		return connectors.Failure{Cause: context.DeadlineExceeded}, nil
+	}
+	r.mu.Unlock()
 	r.subCh <- uri
 	return connectors.Failure{}, nil
 }
@@ -71,6 +91,22 @@ func (r *resourceSession) Unsubscribe(context.Context, string) (connectors.Failu
 }
 
 func (r *resourceSession) Updated() <-chan string { return r.updated }
+
+func (r *resourceSession) ResourcesChanged() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.listChanged
+}
+
+func (r *resourceSession) notifyListChanged() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.listChanged == nil {
+		return
+	}
+	close(r.listChanged)
+	r.listChanged = make(chan struct{})
+}
 
 type stubServers struct {
 	openFn func() connectors.Session
@@ -396,5 +432,96 @@ func TestManagerSubscribesToEveryConnectedServer(t *testing.T) {
 			t.Errorf("%d of %d servers were heard", got, servers)
 		}
 		m.Close()
+	})
+}
+
+// Pipeline: Resource list changes subscribe to newly added resources without closing the session
+func TestPipelineResourceListChangesSubscribeToNewlyAddedResourcesWithoutClosingTheSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		st := connectorstest.New()
+		c, err := st.Add(t.Context(), connectors.Connector{Name: "board", Title: "Board", URL: "https://hub.example/mcp"})
+		if err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if err := st.SetConnected(t.Context(), c); err != nil {
+			t.Fatalf("SetConnected: %v", err)
+		}
+
+		rs := &resourceSession{
+			resources:   []connectors.Resource{{URI: "board://projects/duq/feed"}},
+			content:     map[string]string{"board://projects/duq/feed": `{"items":[{"id":1}]}`},
+			subCh:       make(chan string, 8),
+			updated:     make(chan string, 8),
+			listChanged: make(chan struct{}),
+			ended:       make(chan struct{}),
+			failList:    1,
+		}
+		var opens atomic.Int64
+		signals := make(chan string, 8)
+		m := New(Dependencies{
+			Store: st, Decisions: st, Keys: st.Secrets(),
+			Servers: stubServers{openFn: func() connectors.Session {
+				opens.Add(1)
+				return rs
+			}},
+			Notify: func(context.Context, string) {},
+			Signal: func(_ context.Context, conn, uri, content string) {
+				signals <- conn + "|" + uri + "|" + content
+			},
+		}, Config{HubURL: "https://hub.example", Text: 4000})
+		defer m.Close()
+
+		if err := m.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		if got := <-rs.subCh; got != "board://projects/duq/feed" {
+			t.Fatalf("initial subscribed URI = %q", got)
+		}
+		if got := <-signals; got != `board|board://projects/duq/feed|{"items":[{"id":1}]}` {
+			t.Fatalf("initial signal = %q", got)
+		}
+
+		// Add a second project resource and fail its first Subscribe once to verify retry recovery too,
+		// then verify normal dynamic list_changed subscription without closing or reopening the session.
+		rs.mu.Lock()
+		rs.resources = append(rs.resources, connectors.Resource{URI: "board://projects/hub/feed"})
+		rs.content["board://projects/hub/feed"] = `{"items":[{"id":10}]}`
+		rs.mu.Unlock()
+		rs.notifyListChanged()
+
+		if got := <-rs.subCh; got != "board://projects/hub/feed" {
+			t.Fatalf("list_changed subscribed URI = %q; want only newly added URI", got)
+		}
+		if got := <-signals; got != `board|board://projects/hub/feed|{"items":[{"id":10}]}` {
+			t.Fatalf("list_changed initial signal = %q", got)
+		}
+
+		// Subsequent notifications/resources/updated on the dynamically added URI work in the same session.
+		rs.mu.Lock()
+		rs.content["board://projects/hub/feed"] = `{"items":[{"id":11}]}`
+		rs.mu.Unlock()
+		rs.updated <- "board://projects/hub/feed"
+		if got := <-signals; got != `board|board://projects/hub/feed|{"items":[{"id":11}]}` {
+			t.Fatalf("dynamic URI update signal = %q", got)
+		}
+
+		// Add a third resource whose first Subscribe fails transiently; runWatcher retries on the open session.
+		rs.mu.Lock()
+		rs.resources = append(rs.resources, connectors.Resource{URI: "board://projects/ops/feed"})
+		rs.content["board://projects/ops/feed"] = `{"items":[{"id":20}]}`
+		rs.failSubURI = "board://projects/ops/feed"
+		rs.mu.Unlock()
+		rs.notifyListChanged()
+
+		for {
+			got := <-signals
+			if got == `board|board://projects/ops/feed|{"items":[{"id":20}]}` {
+				break
+			}
+		}
+		if got := opens.Load(); got != 1 {
+			t.Errorf("opened %d sessions; want 1 uninterrupted session", got)
+		}
 	})
 }

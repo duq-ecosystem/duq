@@ -1255,3 +1255,88 @@ func TestSessionLifecycleAndEdgeCases(t *testing.T) {
 	<-raceSess.Ended()
 	raceSess.Close()
 }
+
+// Pipeline: Queued task updates without a server timestamp stamp UTC time across restarts
+func TestPipelineQueuedTaskUpdatesWithoutAServerTimestampStampUTCTimeAcrossRestarts(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		completedTask := &a2a.Task{
+			ID:        "card-55",
+			ContextID: "ctx-55",
+			Status: a2a.TaskStatus{
+				State:   a2a.TaskStateCompleted,
+				Message: a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewTextPart("PR merged")),
+			},
+		}
+		card := &a2a.AgentCard{
+			Name:         "Timestamp Swarm",
+			Version:      "1.0.0",
+			Capabilities: a2a.AgentCapabilities{Streaming: true},
+			SupportedInterfaces: []*a2a.AgentInterface{
+				a2a.NewAgentInterface("https://ts.test/rpc", a2a.TransportProtocolJSONRPC),
+			},
+		}
+		handler := a2asrv.NewHandler(&funcExecutor{}, a2asrv.WithCallInterceptors(&terminalRaceInterceptor{task: completedTask}))
+		mux := http.NewServeMux()
+		mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
+		mux.Handle("/rpc", a2asrv.NewJSONRPCHandler(handler))
+
+		client, err := connectorsa2a.New(handlerTransport{
+			t:        t,
+			handlers: map[string]http.Handler{"https://ts.test": mux},
+		}, nil, defaultLimits(), discardLog())
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+
+		readOne := func() (string, string) {
+			t.Helper()
+			sess, failed, openErr := client.Open(t.Context(), connectors.Server{URL: "https://ts.test", Transport: connectors.A2A})
+			if failed.Occurred() || openErr != nil {
+				t.Fatalf("Open: %+v %v", failed, openErr)
+			}
+			defer sess.Close()
+			resSess, ok := sess.(connectors.Resources)
+			if !ok {
+				t.Fatal("missing connectors.Resources")
+			}
+			if subFailed, subErr := resSess.Subscribe(t.Context(), connectorsa2a.UpdatesURI); subFailed.Occurred() || subErr != nil {
+				t.Fatalf("Subscribe: %+v %v", subFailed, subErr)
+			}
+			if uri := <-resSess.Updated(); uri != connectorsa2a.UpdatesURI {
+				t.Fatalf("Updated() = %q", uri)
+			}
+			content, readFailed, readErr := resSess.ReadResource(t.Context(), connectorsa2a.UpdatesURI)
+			if readFailed.Occurred() || readErr != nil {
+				t.Fatalf("ReadResource: %+v %v", readFailed, readErr)
+			}
+			var feed struct {
+				Items []struct {
+					Seq       uint64 `json:"seq"`
+					Timestamp string `json:"timestamp"`
+				} `json:"items"`
+			}
+			if unmarshalErr := json.Unmarshal([]byte(content.Text), &feed); unmarshalErr != nil || len(feed.Items) != 1 {
+				t.Fatalf("unmarshal %q: err=%v items=%d", content.Text, unmarshalErr, len(feed.Items))
+			}
+			if feed.Items[0].Seq != 1 {
+				t.Fatalf("Seq = %d, want 1", feed.Items[0].Seq)
+			}
+			if _, parseErr := time.Parse("2006-01-02T15:04:05.000Z", feed.Items[0].Timestamp); parseErr != nil {
+				t.Fatalf("Timestamp = %q, want RFC3339 millisecond UTC (%v)", feed.Items[0].Timestamp, parseErr)
+			}
+			return content.Text, feed.Items[0].Timestamp
+		}
+
+		payload1, ts1 := readOne()
+
+		waitCtx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+		<-waitCtx.Done()
+		cancel()
+
+		payload2, ts2 := readOne()
+		if ts1 == ts2 || payload1 == payload2 {
+			t.Fatalf("expected distinct timestamps and payloads across restart: ts1=%q ts2=%q payload1=%q", ts1, ts2, payload1)
+		}
+	})
+}

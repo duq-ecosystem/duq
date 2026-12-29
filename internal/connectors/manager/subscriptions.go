@@ -82,8 +82,9 @@ func (m *Manager) runWatcher(ctx context.Context, c connectors.Connector) {
 	}, backoff.WithBackOff(pauses), backoff.WithMaxElapsedTime(0))
 }
 
-// watch subscribes to every resource of the server of c, calls subscribed, and tells of their updates until the
-// session ends or an update of one cannot be read, which the next watch reads again. It always returns an error, a permanent one when there is nothing to wait for.
+// watch subscribes to every resource of the server of c, calls subscribed, and tells of their updates and newly
+// added resources until the session ends or an update cannot be read, which the next watch reads again. It always
+// returns an error, a permanent one when there is nothing to wait for.
 func (m *Manager) watch(ctx context.Context, c connectors.Connector, subscribed func()) error {
 	held, failed, err := m.session(ctx, c)
 	if err := unheard(failed, err); err != nil {
@@ -93,16 +94,10 @@ func (m *Manager) watch(ctx context.Context, c connectors.Connector, subscribed 
 	if !ok || session.Updated() == nil {
 		return backoff.Permanent(errNoUpdates)
 	}
-	resources, failed, err := session.Resources(ctx)
-	if err := unheard(failed, err); err != nil {
+	seen := map[string]bool{}
+	changed, err := m.syncResources(ctx, c.Name, held.session, session, seen)
+	if err != nil {
 		return err
-	}
-	for _, r := range resources {
-		failed, err := session.Subscribe(ctx, r.URI)
-		if err := unheard(failed, err); err != nil {
-			return err
-		}
-		_ = m.emitResource(ctx, c.Name, session, r.URI) //nolint:errcheck // a resource that cannot be read leaves the others heard
 	}
 	subscribed()
 	for {
@@ -111,12 +106,50 @@ func (m *Manager) watch(ctx context.Context, c connectors.Connector, subscribed 
 			if err := m.emitResource(ctx, c.Name, session, uri); err != nil {
 				return err
 			}
+		case <-changed:
+			changed, err = m.syncResources(ctx, c.Name, held.session, session, seen)
+			if err != nil {
+				return err
+			}
 		case <-held.session.Ended():
 			return errSessionEnded
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
+}
+
+func (m *Manager) syncResources(
+	ctx context.Context,
+	name string,
+	raw connectors.Session,
+	session connectors.Resources,
+	seen map[string]bool,
+) (<-chan struct{}, error) {
+	changed := resourcesChangedOf(raw)
+	resources, failed, err := session.Resources(ctx)
+	if err := unheard(failed, err); err != nil {
+		return nil, err
+	}
+	for _, r := range resources {
+		if seen[r.URI] {
+			continue
+		}
+		failed, err := session.Subscribe(ctx, r.URI)
+		if err := unheard(failed, err); err != nil {
+			return nil, err
+		}
+		seen[r.URI] = true
+		_ = m.emitResource(ctx, name, session, r.URI) //nolint:errcheck // a resource that cannot be read leaves the others heard
+	}
+	return changed, nil
+}
+
+func resourcesChangedOf(s connectors.Session) <-chan struct{} {
+	if rc, ok := s.(connectors.ResourcesChanged); ok {
+		return rc.ResourcesChanged()
+	}
+	return nil
 }
 
 // unheard returns the error of a request to a server, a permanent one when the server refused Duq.

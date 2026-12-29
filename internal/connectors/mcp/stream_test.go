@@ -52,12 +52,13 @@ func (r *restarting) restart() {
 	r.streams = nil
 }
 
-// board returns a server with the resource feed, whose list of tools is said to change if listed, and which answers a
-// subscription with refusal.
-func board(listed bool, refusal error) *sdk.Server {
+// board returns a server with the resource feed, whose tool and resource lists change according to toolsListed and
+// resourcesListed, and which answers a subscription with refusal.
+func board(toolsListed, resourcesListed bool, refusal error) *sdk.Server {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "board", Version: "1.0"}, &sdk.ServerOptions{
 		Capabilities: &sdk.ServerCapabilities{
-			Tools: &sdk.ToolCapabilities{ListChanged: listed}, Resources: &sdk.ResourceCapabilities{Subscribe: true},
+			Tools:     &sdk.ToolCapabilities{ListChanged: toolsListed},
+			Resources: &sdk.ResourceCapabilities{Subscribe: true, ListChanged: resourcesListed},
 		},
 		SubscribeHandler:   func(context.Context, *sdk.SubscribeRequest) error { return refusal },
 		UnsubscribeHandler: func(context.Context, *sdk.UnsubscribeRequest) error { return nil },
@@ -103,13 +104,20 @@ func hasEnded(sess connectors.Session) bool {
 // Pipeline: A server that restarted ends the session it was heard in
 func TestTheEndOfAStreamOfTheServerEndsTheSession(t *testing.T) {
 	t.Parallel()
-	for name, listed := range map[string]bool{"of a resource": false, "of the list of tools": true} {
+	for name, tc := range map[string]struct {
+		toolsChanged     bool
+		resourcesChanged bool
+	}{
+		"of a resource":          {},
+		"of the list of tools":   {toolsChanged: true},
+		"of the list of entries": {resourcesChanged: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				sess, server := heard(t, board(listed, nil))
+				sess, server := heard(t, board(tc.toolsChanged, tc.resourcesChanged, nil))
 				defer sess.Close()
-				if !listed {
+				if !tc.toolsChanged && !tc.resourcesChanged {
 					if failed, err := resourcesOf(t, sess).Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
 						t.Fatalf("Subscribe: failed=%+v err=%v", failed, err)
 					}
@@ -126,10 +134,79 @@ func TestTheEndOfAStreamOfTheServerEndsTheSession(t *testing.T) {
 	}
 }
 
+// Pipeline: An event-stream subscription outlives the response body limit
+func TestPipelineAnEventStreamSubscriptionOutlivesTheResponseBodyLimit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := board(false, false, nil)
+		handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
+			Stateless:    true,
+			JSONResponse: true,
+		})
+		c := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, 1500, discard)
+		sess, failed, err := c.Open(t.Context(), connectors.Server{URL: "https://hub.example/mcp"})
+		if failed.Occurred() || err != nil {
+			t.Fatalf("Open: failed=%+v err=%v", failed, err)
+		}
+		defer sess.Close()
+
+		res := resourcesOf(t, sess)
+		if failed, err := res.Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
+			t.Fatalf("Subscribe: failed=%+v err=%v", failed, err)
+		}
+		const updates = 25
+		for range updates {
+			if err := srv.ResourceUpdated(t.Context(), &sdk.ResourceUpdatedNotificationParams{URI: feed}); err != nil {
+				t.Fatalf("ResourceUpdated: %v", err)
+			}
+			if got := <-res.Updated(); got != feed {
+				t.Fatalf("Updated() = %q, want %q", got, feed)
+			}
+		}
+		if hasEnded(sess) {
+			t.Fatal("the session ended after cumulative text/event-stream bytes exceeded Limits.Body")
+		}
+	})
+}
+
+func TestOpenSurvivesStalledListChangedStreamWithNilChangedChannels(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := board(true, true, nil)
+		base := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{Stateless: true})
+		release := make(chan struct{})
+		defer close(release)
+		stalling := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			body, err := io.ReadAll(req.Body)
+			if err != nil {
+				panic(err)
+			}
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			if bytes.Contains(body, []byte(`"subscriptions/listen"`)) {
+				<-release
+				return
+			}
+			base.ServeHTTP(w, req)
+		})
+		c := newClient(t, handlerTransport{t: t, handler: stalling}, resultLimit, bodyLimit, discard)
+		sess, failed, err := c.Open(t.Context(), connectors.Server{URL: "https://hub.example/mcp"})
+		if failed.Occurred() || err != nil {
+			t.Fatalf("Open: failed=%+v err=%v", failed, err)
+		}
+		defer sess.Close()
+		if sess.Changed() != nil {
+			t.Error("Changed() != nil after stalled subscriptions/listen")
+		}
+		if rc, ok := sess.(connectors.ResourcesChanged); !ok || rc.ResourcesChanged() != nil {
+			t.Errorf("ResourcesChanged() = (%v, %+v); want (true, nil)", ok, rc)
+		}
+	})
+}
+
 func TestASubscriptionTheServerRefusesFailsAndEndsNoSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		sess, _ := heard(t, board(false, errors.New("no such resource")))
+		sess, _ := heard(t, board(false, false, errors.New("no such resource")))
 		defer sess.Close()
 		failed, err := resourcesOf(t, sess).Subscribe(t.Context(), feed)
 		if !failed.Occurred() || failed.Refused || err != nil {
@@ -144,7 +221,7 @@ func TestASubscriptionTheServerRefusesFailsAndEndsNoSession(t *testing.T) {
 func TestAnUnsubscriptionEndsNoSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		sess, _ := heard(t, board(false, nil))
+		sess, _ := heard(t, board(false, false, nil))
 		defer sess.Close()
 		res := resourcesOf(t, sess)
 		if failed, err := res.Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
@@ -162,7 +239,7 @@ func TestAnUnsubscriptionEndsNoSession(t *testing.T) {
 func TestUpdatesNobodyHearsEndTheSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		srv := board(false, nil)
+		srv := board(false, false, nil)
 		sess, _ := heard(t, srv)
 		defer sess.Close()
 		if failed, err := resourcesOf(t, sess).Subscribe(t.Context(), feed); failed.Occurred() || err != nil {

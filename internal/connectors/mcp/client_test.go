@@ -459,6 +459,12 @@ func TestPipelineAResponseOfExactlyTheBoundIsRead(t *testing.T) {
 	if size := callResponse(t, text); err != nil || got.Content != text || size != 1000 {
 		t.Errorf("Call(%q) of a response of %d bytes = %+v, %v; want the content %q of a response of 1000 bytes, nil", "tool", size, got, err, text)
 	}
+
+	unboundedGot, unboundedErr := callTool(t, newClient(t, handlerTransport{t: t, handler: serving(text, &sdk.StreamableHTTPOptions{JSONResponse: true})},
+		resultLimit, 0, discard))
+	if unboundedErr != nil || unboundedGot.Content != text {
+		t.Errorf("Call(%q) with zero body limit = %+v, %v; want %q, nil", "tool", unboundedGot, unboundedErr, text)
+	}
 }
 
 // Pipeline: A long result is cut.

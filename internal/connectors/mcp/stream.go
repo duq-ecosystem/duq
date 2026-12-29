@@ -9,7 +9,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/connectors"
 )
 
-// listTools is the key of the stream of the changes of the list of tools, which is of no URI.
+// listTools is the key of the stream of the changes of the server's lists, which is of no URI.
 const listTools = ""
 
 // errNotAcknowledged is the failure of a server that ended a stream without acknowledging it.
@@ -41,7 +41,8 @@ func (s *session) options() *sdk.ClientOptions {
 		return nil
 	}
 	return &sdk.ClientOptions{
-		ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) { s.say() },
+		ToolListChangedHandler:     func(context.Context, *sdk.ToolListChangedRequest) { s.say() },
+		ResourceListChangedHandler: func(context.Context, *sdk.ResourceListChangedRequest) { s.sayResources() },
 		ResourceUpdatedHandler: func(_ context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
 			s.notifyResource(req.Session.InitializeResult(), req.Params.URI)
 		},
@@ -58,6 +59,27 @@ func (s *session) stream(key string) *stream {
 		s.streams[key] = t
 	}
 	return t
+}
+
+// settleLists waits, within ctx, for the list-changed stream of a 2026-07-28 session to settle, and reports whether
+// tool and resource list changes are heard.
+func (s *session) settleLists(ctx context.Context, srv connectors.Server, init *sdk.InitializeResult) (tools, resources bool) {
+	tools = hears(srv, init)
+	resources = hearsResourcesList(srv, init)
+	if init != nil && init.ProtocolVersion >= listChangedRevision && (tools || resources) {
+		t := s.stream(listTools)
+		select {
+		case <-t.settled:
+		case <-ctx.Done():
+			return false, false
+		}
+		s.mu.Lock()
+		ack := t.acknowledged
+		s.mu.Unlock()
+		tools = tools && ack
+		resources = resources && ack
+	}
+	return tools, resources
 }
 
 // listen subscribes to updates of uri over a stream of its own, and waits, within the client's timeout, until the
@@ -118,7 +140,7 @@ func (s *session) acknowledging(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		if params, ok := req.GetParams().(*sdk.SubscriptionsAcknowledgedParams); ok {
 			keys := params.Notifications.ResourceSubscriptions
-			if params.Notifications.ToolsListChanged {
+			if params.Notifications.ToolsListChanged || params.Notifications.ResourcesListChanged {
 				keys = append(keys, listTools)
 			}
 			s.acknowledge(keys)
