@@ -45,7 +45,7 @@ func callTool(ctx context.Context, t *testing.T, src tools.Source, name string, 
 func TestSpeechToolsThroughApprovalGate(t *testing.T) {
 	t.Parallel()
 	mem := speechtest.New()
-	gate := approval.NewGate(sourceStub{list: speechtools.List(mem)})
+	gate := approval.NewGate(sourceStub{list: speechtools.List(mem, nil)})
 
 	var pending []approval.Pending
 	turnTools := gate.ForTurn(func(p approval.Pending) {
@@ -68,11 +68,11 @@ func TestSpeechToolsThroughApprovalGate(t *testing.T) {
 	}
 
 	// voice_call succeeds without an approval card and returns the call outcome.
-	res, err = callTool(t.Context(), t, turnTools, "voice_call", json.RawMessage(`{"prompt":"Server alert"}`))
+	res, err = callTool(t.Context(), t, turnTools, "voice_call", json.RawMessage(`{"node":"phone","prompt":"Server alert"}`))
 	if err != nil || res.IsError || res.Content != "accepted" {
 		t.Fatalf("voice_call = (%+v, %v), want Content=\"accepted\"", res, err)
 	}
-	if len(mem.Called) != 1 || mem.Called[0].Prompt != "Server alert" || mem.Called[0].Timeout != 30*time.Second {
+	if len(mem.Called) != 1 || mem.Called[0].Node != "phone" || mem.Called[0].Prompt != "Server alert" || mem.Called[0].Timeout != 30*time.Second {
 		t.Fatalf("mem.Called = %+v", mem.Called)
 	}
 
@@ -105,7 +105,7 @@ func TestSpeechToolsFilesAndSendToChannel(t *testing.T) {
 	mem := speechtest.New()
 	mem.SynthesizeAudio = []byte("ogg-bytes-data")
 	mem.TranscribeText = "transcribed from file"
-	gate := approval.NewGate(sourceStub{list: speechtools.List(mem)})
+	gate := approval.NewGate(sourceStub{list: speechtools.List(mem, nil)})
 	turnTools := gate.ForTurn(func(approval.Pending) {})
 
 	dir := t.TempDir()
@@ -184,7 +184,7 @@ func TestSpeechToolsErrors(t *testing.T) {
 	mem.TranscribeErr = context.DeadlineExceeded
 	mem.SynthesizeErr = context.DeadlineExceeded
 	mem.ConverseErr = context.DeadlineExceeded
-	gate := approval.NewGate(sourceStub{list: speechtools.List(mem)})
+	gate := approval.NewGate(sourceStub{list: speechtools.List(mem, nil)})
 	turnTools := gate.ForTurn(func(approval.Pending) {})
 
 	cases := []struct {
@@ -376,5 +376,55 @@ func TestVoiceProfileToolErrors(t *testing.T) {
 	res, err = callTool(t.Context(), t, turnTools, "voice_profile", json.RawMessage(`{"action":"enroll_last"}`))
 	if err != nil || !res.IsError {
 		t.Fatalf("ExtractErr = (%+v, %v), want IsError=true", res, err)
+	}
+}
+
+func TestSpeechToolsNodeResolution(t *testing.T) {
+	t.Parallel()
+	mem := speechtest.New()
+	const phoneUUID = "11111111-2222-3333-4444-555555555555"
+	resolver := func(_ context.Context, ref string) (string, error) {
+		switch ref {
+		case phoneUUID, "phone":
+			return "phone", nil
+		default:
+			return "", errors.New("invalid node reference")
+		}
+	}
+	gate := approval.NewGate(sourceStub{list: speechtools.List(mem, resolver)})
+	turnTools := gate.ForTurn(func(approval.Pending) {})
+
+	// 1) voice_call without node returns IsError: true.
+	res, err := callTool(t.Context(), t, turnTools, "voice_call", json.RawMessage(`{"prompt":"Hello"}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("voice_call without node = (%+v, %v), want IsError=true", res, err)
+	}
+
+	// 2) voice_call with a UUID resolves via NodeResolver to the node slug and passes it to Speech.Call.
+	res, err = callTool(t.Context(), t, turnTools, "voice_call", json.RawMessage(`{"node":"`+phoneUUID+`","prompt":"Check in"}`))
+	if err != nil || res.IsError || res.Content != "accepted" {
+		t.Fatalf("voice_call(UUID) = (%+v, %v), want Content=\"accepted\"", res, err)
+	}
+	if len(mem.Called) != 1 || mem.Called[0].Node != "phone" {
+		t.Fatalf("mem.Called = %+v, want Node=\"phone\"", mem.Called)
+	}
+
+	// 3) voice_call with an invalid/unknown ref returns IsError: true.
+	res, err = callTool(t.Context(), t, turnTools, "voice_call", json.RawMessage(`{"node":"unknown-node","prompt":"Check in"}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("voice_call(invalid) = (%+v, %v), want IsError=true", res, err)
+	}
+
+	// 4) voice_converse resolves UUID via NodeResolver and rejects empty node.
+	res, err = callTool(t.Context(), t, turnTools, "voice_converse", json.RawMessage(`{"node":"","prompt":"Hi"}`))
+	if err != nil || !res.IsError {
+		t.Fatalf("voice_converse(empty) = (%+v, %v), want IsError=true", res, err)
+	}
+	res, err = callTool(t.Context(), t, turnTools, "voice_converse", json.RawMessage(`{"node":"`+phoneUUID+`","prompt":"Follow up"}`))
+	if err != nil || res.IsError || !strings.Contains(res.Content, "node=phone") {
+		t.Fatalf("voice_converse(UUID) = (%+v, %v), want node=phone", res, err)
+	}
+	if len(mem.Conversed) != 1 || mem.Conversed[0].Node != "phone" {
+		t.Fatalf("mem.Conversed = %+v, want Node=\"phone\"", mem.Conversed)
 	}
 }

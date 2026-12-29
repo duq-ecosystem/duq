@@ -545,9 +545,22 @@ func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link
 		extra = append(extra, trigTools...)
 	}
 	if cfg.speech != nil {
-		extra = append(extra, speechtools.List(cfg.speech)...)
+		extra = append(extra, speechtools.List(cfg.speech, nodeNameResolver(nodesMgr))...)
 	}
 	return extra, nil
+}
+
+func nodeNameResolver(nodesMgr *nodesmanager.Manager) speechtools.NodeResolver {
+	if nodesMgr == nil {
+		return nil
+	}
+	return func(ctx context.Context, ref string) (string, error) {
+		n, err := nodesMgr.ResolveName(ctx, ref)
+		if err != nil {
+			return "", err
+		}
+		return n.String(), nil
+	}
 }
 
 func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager) ([]tools.Tool, error) {
