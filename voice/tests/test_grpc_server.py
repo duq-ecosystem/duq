@@ -128,6 +128,10 @@ async def test_stream_hub_arbitrates_multi_node_wake() -> None:
     assert k_msg is not None
     assert k_msg.control == voice_pb2.CONTROL_CLEAR
     assert k_msg.epoch == 2
+    k_stop = kitchen.down_queue.get_nowait()
+    assert k_stop is not None
+    assert k_stop.control == voice_pb2.CONTROL_STOP_MIC
+    assert k_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
 
 
 async def test_brain_stream_full_roundtrip() -> None:
@@ -808,3 +812,153 @@ async def test_voice_service_call_lifecycle() -> None:
             assert stop_timeout_msg.hud.phase == voice_pb2.HUD_PHASE_IDLE
     finally:
         await server.stop(grace=0)
+
+
+# Pipeline: Active session suppresses wake-word and manual call transfers floor
+async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_transfers_floor() -> (
+    None
+):
+    rec = FakeRecognizer(default_text="привет от ноды")
+    syn = FakeSynthesizer(frames_per_call=30)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: FakeVad(speech_flags=[True, True] + [False] * 12),
+        turn_factory=lambda: FakeTurnDetector(complete=True),
+        arbitration_ms=30,
+    )
+    brain_q = hub.attach_brain()
+    phone = hub.register("phone")
+    laptop = hub.register("laptop")
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+
+    # 1. Phone starts manual call (wake_score=0) and receives TTS playback
+    await hub.handle_audio_up(
+        "phone",
+        phone,
+        voice_pb2.AudioUp(node="phone", epoch=1, seq=1, opus_frame=speech_frame),
+    )
+    assert phone.in_call is True
+    assert hub.last_active_node == "phone"
+
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(
+            turn_id="p1",
+            node="phone",
+            text="Первая фраза для телефона. Вторая длинная фраза для телефона.",
+        )
+    )
+    for _ in range(50):
+        if phone.session._playing:
+            break
+        await asyncio.sleep(0.002)
+    assert phone.session._playing is True
+
+    # 2. Laptop triggers wake-word (from phone's speaker) + trailing preroll frames
+    await hub.handle_audio_up(
+        "laptop",
+        laptop,
+        voice_pb2.AudioUp(node="laptop", epoch=1, seq=1, opus_frame=speech_frame, wake_score=0.85),
+    )
+    for seq in range(2, 16):
+        await hub.handle_audio_up(
+            "laptop",
+            laptop,
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=seq, opus_frame=speech_frame),
+        )
+
+    assert laptop.arbitration_lost is True
+    assert laptop.in_call is False
+    assert hub.last_active_node == "phone"
+    assert phone.in_call is True
+
+    laptop_downs: list[voice_pb2.AudioDown] = []
+    while not laptop.down_queue.empty():
+        d = laptop.down_queue.get_nowait()
+        if d is not None:
+            laptop_downs.append(d)
+    assert [d.control for d in laptop_downs] == [
+        voice_pb2.CONTROL_CLEAR,
+        voice_pb2.CONTROL_STOP_MIC,
+    ]
+    assert laptop_downs[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert brain_q.empty() is True
+
+    # 3. After drop window expires, explicit manual call on laptop (wake_score=0) preempts phone
+    hub._drop_until["laptop"] = 0.0
+    for seq in range(16, 30):
+        await hub.handle_audio_up(
+            "laptop",
+            laptop,
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=laptop.session.epoch,
+                seq=seq,
+                opus_frame=speech_frame,
+            ),
+        )
+
+    assert phone.in_call is False
+    assert phone.session._playing is False
+    assert laptop.in_call is True
+    assert laptop.arbitration_lost is False
+    assert hub.last_active_node == "laptop"
+
+    phone_downs: list[voice_pb2.AudioDown] = []
+    while not phone.down_queue.empty():
+        d = phone.down_queue.get_nowait()
+        if d is not None:
+            phone_downs.append(d)
+    assert any(d.control == voice_pb2.CONTROL_CLEAR for d in phone_downs)
+    assert any(
+        d.control == voice_pb2.CONTROL_STOP_MIC and d.hud.phase == voice_pb2.HUD_PHASE_IDLE
+        for d in phone_downs
+    )
+
+    events: list[voice_pb2.BrainEvent] = []
+    for _ in range(2):
+        ev = await asyncio.wait_for(brain_q.get(), timeout=2.0)
+        assert ev is not None
+        events.append(ev)
+    assert any(e.node == "phone" and e.hang_up is True for e in events)
+    assert any(e.node == "laptop" and e.user_text == "привет от ноды" for e in events)
+
+    # 4. Laptop hangs up -> phone wake-word now succeeds
+    await hub.handle_audio_up(
+        "laptop",
+        laptop,
+        voice_pb2.AudioUp(node="laptop", epoch=laptop.session.epoch, hang_up=True),
+    )
+    assert laptop.in_call is False
+    await hub.handle_audio_up(
+        "phone",
+        phone,
+        voice_pb2.AudioUp(
+            node="phone",
+            epoch=phone.session.epoch,
+            seq=2,
+            opus_frame=speech_frame,
+            wake_score=0.82,
+        ),
+    )
+    assert phone.arbitration_lost is False
+    assert hub.last_active_node == "phone"
+
+    # 5. Stale silent lease auto-expires so other node wake-word is not locked out
+    phone.in_call = True
+    hub._active_until["phone"] = 0.0
+    await hub.handle_audio_up(
+        "laptop",
+        laptop,
+        voice_pb2.AudioUp(
+            node="laptop",
+            epoch=laptop.session.epoch,
+            seq=30,
+            opus_frame=speech_frame,
+            wake_score=0.88,
+        ),
+    )
+    assert phone.in_call is False
+    assert laptop.arbitration_lost is False
+    assert hub.last_active_node == "laptop"

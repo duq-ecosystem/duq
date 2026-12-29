@@ -89,7 +89,12 @@
 
 ### Requirement: Full call lifecycle hold, talker end_call, outgoing voice_call, and honest delivery failure
 
-Explicit voice calls SHALL stay open without a 15-second idle drop and remain active while `ask_agent` tasks run. Talker MAY end a call gracefully via `end_call` after farewell playback. Duq MAY initiate outgoing calls via `voice_call` (`Accept`/`Decline`), and `node.Channel.Send` SHALL return a delivery error on post-hang-up or offline nodes without automatic Telegram forwarding.
+Explicit voice calls SHALL stay open without a 15-second idle drop and enforce single-node floor exclusivity (active sessions suppress wake-word on other nodes; manual calls transfer floor). Talker MAY end calls via `end_call`. Duq MAY ring nodes via `voice_call`, and `node.Channel.Send` SHALL return an error on offline or hung-up nodes.
+
+#### Scenario: Pipeline: Active session suppresses wake-word and manual call transfers floor
+- **GIVEN** two connected voice nodes `"phone"` and `"laptop"` where `"phone"` is in an active voice session
+- **WHEN** `"laptop"` sends a wake-word `AudioUp` (`wake_score > 0` plus trailing preroll frames), and later `"laptop"` starts an explicit manual call (`wake_score == 0`) after its suppression window
+- **THEN** `StreamHub` suppresses `"laptop"`'s wake-word (`CONTROL_CLEAR` and `CONTROL_STOP_MIC` with `HUD_PHASE_IDLE`, zero `BrainEvent`s, `"phone"` stays `last_active_node`), and on `"laptop"`'s explicit manual call deactivates `"phone"` (`CONTROL_CLEAR`, `CONTROL_STOP_MIC`, and `BrainEvent{hang_up: true}`) and transfers the active floor to `"laptop"`
 
 #### Scenario: Pipeline: End call plays farewell and stops mic only if uninterrupted
 - **GIVEN** `VoiceServiceServicer` receiving a `BrainCommand` with `end_call=true` and non-empty farewell `text`
