@@ -2114,3 +2114,199 @@ func TestIncomingRingAcceptDeclineAndThinkingRenewal(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 }
+
+func TestDesktopWakeNodeUpdatesHudCallActive(t *testing.T) {
+	t.Parallel()
+	var nowMu sync.Mutex
+	curTime := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	curNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
+
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-desktop-hud",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p7Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-desktop-hud",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p1Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	wake := &fakeWake{fed: make(chan struct{}, 16)}
+	ctrl := node.NewVoiceController()
+	hudCh := make(chan node.HudSnapshot, 32)
+	onActiveCalls := make(chan bool, 4)
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-desktop-hud",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			OnHud: func(snap node.HudSnapshot) {
+				hudCh <- snap
+			},
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				Wake:     wake,
+				Now:      curNow,
+				OnActive: func(act bool) { onActiveCalls <- act },
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	waitHud := func(pred func(node.HudSnapshot) bool) node.HudSnapshot {
+		t.Helper()
+		for {
+			select {
+			case snap := <-hudCh:
+				if pred(snap) {
+					return snap
+				}
+			case <-ctx.Done():
+				t.Fatal("context canceled waiting for HUD snapshot")
+			}
+		}
+	}
+
+	<-p7.gotUp
+	<-rec.started
+
+	// 1. TriggerListen sets HudSnapshot.CallActive == true without touching ctrl.Active() or OnActive.
+	ctrl.TriggerListen()
+	snap := waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+	if !snap.CallActive {
+		t.Fatalf("expected CallActive=true after TriggerListen, got %+v", snap)
+	}
+	if ctrl.Active() {
+		t.Fatal("expected VoiceController.Active() to stay false for Wake != nil node")
+	}
+
+	// 2. Server sending HUD_PHASE_IDLE mid-call keeps HudSnapshot.CallActive == true.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	snap = waitHud(func(s node.HudSnapshot) bool { return s.Phase == node.HudIdle })
+	if !snap.CallActive {
+		t.Fatalf("expected CallActive=true to persist across HUD_PHASE_IDLE mid-call, got %+v", snap)
+	}
+
+	// 3a. StopListen sets CallActive == false and Phase == HudIdle.
+	ctrl.StopListen()
+	snap = waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+	if snap.CallActive || snap.Phase != node.HudIdle {
+		t.Fatalf("expected CallActive=false and HudIdle after StopListen, got %+v", snap)
+	}
+
+	// 3b. Wake trigger sets CallActive == true, and CONTROL_STOP_MIC clears it to false + HudIdle.
+	wake.mu.Lock()
+	wake.score = 1
+	wake.mu.Unlock()
+	pcm := bytes.Repeat([]byte{7}, 640)
+	rec.frames <- pcm
+	<-wake.fed
+	snap = waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+	if !snap.CallActive {
+		t.Fatalf("expected CallActive=true after wake trigger, got %+v", snap)
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   1,
+		Control: voicev1.Control_CONTROL_STOP_MIC,
+	}
+	snap = waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+	if snap.CallActive || snap.Phase != node.HudIdle {
+		t.Fatalf("expected CallActive=false and HudIdle after CONTROL_STOP_MIC, got %+v", snap)
+	}
+
+	// 3c. Standby window expiry sets CallActive == false and Phase == HudIdle.
+	ctrl.TriggerListen()
+	waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.Phase == node.HudIdle && s.CallActive })
+	nowMu.Lock()
+	curTime = curTime.Add(6 * time.Minute)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-wake.fed
+	snap = waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+	if snap.CallActive || snap.Phase != node.HudIdle {
+		t.Fatalf("expected CallActive=false and HudIdle after standby window expiry, got %+v", snap)
+	}
+
+	select {
+	case act := <-onActiveCalls:
+		t.Fatalf("expected OnActive not to be called for Wake != nil, got %v", act)
+	default:
+	}
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
