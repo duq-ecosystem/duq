@@ -33,6 +33,12 @@
 - **WHEN** `Brain` reconnects on a fresh stream and handles the next `BrainEvent` for the same node
 - **THEN** the stale uncommitted turn from the dead stream is absent from `CheapEngine`'s request messages
 
+## REMOVED Requirements
+
+### Requirement: Unified node channel for delegated voice tasks and proactive speech
+**Reason**: Replaced by honest delivery failure (`send.failed` -> `wakeForFailure`) on offline or voice-suppressed nodes so Duq decides next steps without automatic Telegram forwarding.
+**Migration**: Callers rely on `node.Channel.Send` returning `(false, error)` when `Converse` returns `started=false` or the node is voice-suppressed.
+
 ## ADDED Requirements
 
 ### Requirement: Connection-scoped StreamHub lifecycle and multi-rate WAV normalization
@@ -94,3 +100,8 @@ Explicit voice calls SHALL stay open without a 15-second idle drop and remain ac
 - **GIVEN** a connected voice node in idle state and `VoiceService.Call` ringing it with `CONTROL_RING` and `HUD_PHASE_RINGING`
 - **WHEN** the node sends `AudioUp{call_accepted: true}` or `AudioUp{call_declined: true}`
 - **THEN** `Call` returns `CALL_OUTCOME_ACCEPTED` (activating mic and speaking prompt) or `CALL_OUTCOME_DECLINED` (returning HUD to idle) without automatic Telegram forwarding
+
+#### Scenario: Pipeline: Offline, nil speech, transient error, and suppressed voice return (false, error) so the core triggers send.failed.
+- **GIVEN** `internal/channel/node` whose `Speech.Converse` returns `started=false, err=nil` or whose target node is voice-suppressed
+- **WHEN** `Send` is called for that node
+- **THEN** `Send` returns `(false, error)` so `Default` decides next steps without automatic forwarding

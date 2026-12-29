@@ -689,6 +689,7 @@ async def test_brain_end_call_plays_farewell_and_stops_mic_only_if_uninterrupted
     assert not any(d.control == voice_pb2.CONTROL_STOP_MIC for d in remaining_downs)
 
 
+# Pipeline: Outgoing voice_call returns declined or accepted from node UI
 async def test_voice_service_call_lifecycle() -> None:
     rec = FakeRecognizer()
     syn = FakeSynthesizer(frames_per_call=2)
