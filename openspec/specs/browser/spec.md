@@ -4,7 +4,7 @@
 
 Allows Duq to operate headless and live web browsers symmetrically across the server (`duq nest`) and paired client devices (`duq-node`) behind library-agnostic UI ports, combining compressed accessibility-tree snapshots (`@e1..@eN`), on-demand Set-of-Marks visual frames, and fast local action batching without vendor lock-in.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Symmetrical browser tabs, snapshots, and batched actions across nest and nodes
 `proto/duq/ui/v1/ui.proto`, `duq.node.v1.NodeService`, and `duq.nest.v1.NestService` SHALL define `BrowserTabs`, `BrowserSnapshot`, and `BrowserAct` behind 3-method `nodes.Browser` and `nest.Browser` ports (`A-4`) over `internal/ui` types. Only `pkg/node/local` and `internal/nest/host` (`A-3`) SHALL import `github.com/duq-ecosystem/cua/browser`, returning `@e1..@eN` elements, optional Set-of-Marks JPEG frames, event-driven `wait_settle` (`A-18`), and post-action snapshots.
