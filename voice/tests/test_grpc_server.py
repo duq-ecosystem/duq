@@ -915,6 +915,20 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     assert ext_single_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
     assert ext_single_resp.node == "desk"
 
+    # External broadcast waiter cancellation returns first target node
+    while not phone.down_queue.empty():
+        phone.down_queue.get_nowait()
+    ext_bcast = asyncio.create_task(
+        hub.call(node="", prompt="Отмена всем", reason="", timeout_s=5.0)
+    )
+    await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
+    await asyncio.wait_for(phone.down_queue.get(), timeout=1.0)
+    hub._ring_waiters["desk"].cancel()
+    hub._ring_waiters["phone"].cancel()
+    ext_bcast_resp = await asyncio.wait_for(ext_bcast, timeout=1.0)
+    assert ext_bcast_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
+    assert ext_bcast_resp.node == "desk"
+
     # External task cancellation cleans up _ring_waiters in finally
     ext_cancel = asyncio.create_task(
         hub.call(node="desk", prompt="Отмена задачи", reason="", timeout_s=5.0)
