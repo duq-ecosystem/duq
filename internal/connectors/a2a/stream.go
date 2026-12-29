@@ -291,12 +291,16 @@ func (s *session) consumeSendStream(
 	defer func() { s.clearStream(acc.taskID, handle) }()
 
 	delivered := false
+	settled := false
 	for ev, err := range s.a2aClient.SendStreamingMessage(streamCtx, req) {
 		if err != nil {
 			s.handleSendStreamError(streamCtx, note, err, delivered, firstCh)
 			return
 		}
 		item, actionable, terminal := acc.apply(ev)
+		if actionable {
+			settled = true
+		}
 		if !terminal && acc.taskID != "" {
 			s.replaceStream(acc.taskID, handle)
 		}
@@ -317,6 +321,10 @@ func (s *session) consumeSendStream(
 	}
 	if !delivered {
 		firstCh <- streamFirst{failed: connectors.Failure{Cause: errors.New("stream ended without an event")}}
+		return
+	}
+	if !settled {
+		s.recoverDroppedStream(streamCtx, acc.taskID, acc)
 	}
 }
 
@@ -365,10 +373,11 @@ func (s *session) consumeResubscribe(
 	acc *taskAccumulator,
 	events iter.Seq2[a2a.Event, error],
 ) {
+	settled := false
 	for ev, err := range events {
 		if err != nil {
 			if errors.Is(err, a2a.ErrUnsupportedOperation) {
-				s.fetchTerminalFallback(streamCtx, taskID, acc)
+				s.pollTerminalOnce(streamCtx, taskID, acc)
 				return
 			}
 			if streamCtx.Err() == nil && !errors.Is(err, a2a.ErrTaskNotFound) {
@@ -378,25 +387,46 @@ func (s *session) consumeResubscribe(
 		}
 		item, actionable, terminal := acc.apply(ev)
 		if actionable {
+			settled = true
 			s.enqueueUpdate(item)
 		}
 		if terminal {
 			return
 		}
 	}
+	if !settled {
+		s.recoverDroppedStream(streamCtx, taskID, acc)
+	}
 }
 
-func (s *session) fetchTerminalFallback(ctx context.Context, taskID a2a.TaskID, acc *taskAccumulator) {
+func (s *session) recoverDroppedStream(streamCtx context.Context, taskID a2a.TaskID, acc *taskAccumulator) {
+	if streamCtx.Err() != nil {
+		return
+	}
+	if taskID != "" && s.fetchTerminalFallback(streamCtx, taskID, acc) {
+		return
+	}
+	s.end()
+}
+
+func (s *session) pollTerminalOnce(ctx context.Context, taskID a2a.TaskID, acc *taskAccumulator) {
+	if s.fetchTerminalFallback(ctx, taskID, acc) {
+		return
+	}
+}
+
+func (s *session) fetchTerminalFallback(ctx context.Context, taskID a2a.TaskID, acc *taskAccumulator) bool {
 	getCtx, cancel := s.client.withTimeout(ctx)
 	defer cancel()
 	task, err := s.a2aClient.GetTask(getCtx, &a2a.GetTaskRequest{ID: taskID})
 	if err != nil || task == nil {
-		return
+		return false
 	}
 	item, actionable, _ := acc.apply(task)
 	if actionable {
 		s.enqueueUpdate(item)
 	}
+	return actionable
 }
 
 type taskAccumulator struct {

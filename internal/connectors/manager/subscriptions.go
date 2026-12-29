@@ -164,16 +164,34 @@ func unheard(failed connectors.Failure, err error) error {
 	}
 }
 
-// emitResource reads the resource uri and tells of what it holds, unless it holds nothing.
+const maxResourcePages = 16
+
+// emitResource reads the resource uri (draining bounded has_more pages) and tells of what it holds, unless it holds nothing.
 func (m *Manager) emitResource(ctx context.Context, name string, resSess connectors.Resources, uri string) error {
-	content, failed, err := resSess.ReadResource(ctx, uri)
-	if err := unheard(failed, err); err != nil {
-		return err
-	}
-	if !isEmptySignal(content.Text) {
-		m.signal(ctx, name, uri, content.Text)
+	for range maxResourcePages {
+		content, failed, err := resSess.ReadResource(ctx, uri)
+		if err := unheard(failed, err); err != nil {
+			return err
+		}
+		if !isEmptySignal(content.Text) {
+			m.signal(ctx, name, uri, content.Text)
+		}
+		if !hasMoreSignalPages(content.Text) {
+			break
+		}
 	}
 	return nil
+}
+
+func hasMoreSignalPages(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var page struct {
+		HasMore bool `json:"has_more"`
+	}
+	return json.Unmarshal([]byte(trimmed), &page) == nil && page.HasMore
 }
 
 func isEmptySignal(text string) bool {
