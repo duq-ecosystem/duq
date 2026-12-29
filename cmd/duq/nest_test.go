@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/nest"
@@ -228,7 +229,8 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 	nLink := nestlink.New(secretstest.New(), slog.New(slog.DiscardHandler))
 	ndLink := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
 
-	withBoth, err := buildExtraTools(cfg, records, nLink, ndLink, nodesMgr, nil, nil)
+	cheapEng := enginetest.New(enginetest.Answer("DONE: ok"))
+	withBoth, err := buildExtraTools(cfg, records, nLink, ndLink, nodesMgr, nil, nil, cheapEng)
 	if err != nil {
 		t.Fatalf("buildExtraTools(with nest+nodes) = %v", err)
 	}
@@ -240,13 +242,22 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 		"screen_windows",
 		"screen_snapshot",
 		"screen_act",
+		"ui_task",
 	} {
 		if !slices.ContainsFunc(withBoth, func(tl tools.Tool) bool { return tl.Name == want && !tl.Consequences }) {
 			t.Fatalf("buildExtraTools(with nest+nodes) missing free tool %q: %+v", want, withBoth)
 		}
 	}
 
-	withoutLinks, err := buildExtraTools(cfg, records, nil, nil, nodesMgr, nil, nil)
+	withoutCheap, err := buildExtraTools(cfg, records, nLink, ndLink, nodesMgr, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("buildExtraTools(without cheapEng) = %v", err)
+	}
+	if slices.ContainsFunc(withoutCheap, func(tl tools.Tool) bool { return tl.Name == "ui_task" }) {
+		t.Fatalf("buildExtraTools(without cheapEng) unexpectedly included ui_task")
+	}
+
+	withoutLinks, err := buildExtraTools(cfg, records, nil, nil, nodesMgr, nil, nil, cheapEng)
 	if err != nil {
 		t.Fatalf("buildExtraTools(without links) = %v", err)
 	}
@@ -258,6 +269,7 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 		"screen_windows",
 		"screen_snapshot",
 		"screen_act",
+		"ui_task",
 	} {
 		if slices.ContainsFunc(withoutLinks, func(tl tools.Tool) bool { return tl.Name == absent }) {
 			t.Fatalf("buildExtraTools(without links) unexpectedly included tool %q", absent)
