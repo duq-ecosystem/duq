@@ -528,6 +528,15 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 	if ver, err := mgr.Upgrade(t.Context(), offer.ID, "req-uuid"); err != nil || ver != "rev-new" {
 		t.Fatalf("Upgrade(by UUID) = (%q, %v)", ver, err)
 	}
+	if resolved, err := mgr.ResolveName(t.Context(), "  "+offer.ID+"  "); err != nil || resolved.String() != offer.Name {
+		t.Fatalf("ResolveName(by UUID) = (%q, %v), want %q", resolved, err, offer.Name)
+	}
+	if resolved, err := mgr.ResolveName(t.Context(), offer.Name); err != nil || resolved.String() != offer.Name {
+		t.Fatalf("ResolveName(by slug) = (%q, %v), want %q", resolved, err, offer.Name)
+	}
+	if _, err := mgr.ResolveName(t.Context(), "Invalid.Name!"); err == nil {
+		t.Fatal("ResolveName(invalid) = nil, want error")
+	}
 	if len(ctrl.upgraded) != 1 || ctrl.upgraded[0] != offer.Name {
 		t.Fatalf("upgraded = %v, want [%s]", ctrl.upgraded, offer.Name)
 	}

@@ -1,0 +1,982 @@
+package local
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/duq-ecosystem/cua"
+	"github.com/duq-ecosystem/cua/browser"
+	"github.com/duq-ecosystem/cua/desktop"
+
+	"github.com/duq-ecosystem/duq/internal/node/host"
+	"github.com/duq-ecosystem/duq/internal/ui"
+)
+
+type sseRecorder struct {
+	header http.Header
+	code   int
+	chunks chan string
+}
+
+func (w *sseRecorder) Header() http.Header { return w.header }
+func (w *sseRecorder) WriteHeader(c int)   { w.code = c }
+func (w *sseRecorder) Write(p []byte) (int, error) {
+	w.chunks <- string(p)
+	return len(p), nil
+}
+func (w *sseRecorder) Flush() {}
+
+type fakeDesktopDriver struct {
+	mu          sync.Mutex
+	windows     []desktop.Window
+	focusCalls  []string
+	snapReqs    []desktop.SnapshotOptions
+	snap        cua.Snapshot
+	postActSnap cua.Snapshot
+	windowsErr  error
+	focusErr    error
+	snapErr     error
+	actErr      error
+	closed      bool
+
+	cursorX  int
+	cursorY  int
+	cursorOK bool
+
+	executed []int
+	onStep   func(idx int, step cua.Action, bounds *cua.Rect)
+}
+
+func (f *fakeDesktopDriver) Windows(context.Context) ([]desktop.Window, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.windowsErr != nil {
+		return nil, f.windowsErr
+	}
+	return slices.Clone(f.windows), nil
+}
+
+func (f *fakeDesktopDriver) FocusWindow(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.focusCalls = append(f.focusCalls, id)
+	return f.focusErr
+}
+
+func (f *fakeDesktopDriver) Snapshot(_ context.Context, opts desktop.SnapshotOptions) (cua.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.snapReqs = append(f.snapReqs, opts)
+	if f.snapErr != nil {
+		return cua.Snapshot{}, f.snapErr
+	}
+	return f.snap, nil
+}
+
+func (f *fakeDesktopDriver) CursorPos() (int, int, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cursorX, f.cursorY, f.cursorOK
+}
+
+func (f *fakeDesktopDriver) setCursor(x, y int, ok bool) {
+	f.mu.Lock()
+	f.cursorX = x
+	f.cursorY = y
+	f.cursorOK = ok
+	f.mu.Unlock()
+}
+
+func (f *fakeDesktopDriver) Act(_ context.Context, snapshotID string, steps []cua.Action, _ bool, hooks cua.Hooks) (cua.ActResult, error) {
+	f.mu.Lock()
+	snap := f.snap
+	postSnap := f.postActSnap
+	if postSnap.ID == "" {
+		postSnap = snap
+	}
+	onStep := f.onStep
+	actErr := f.actErr
+	f.mu.Unlock()
+
+	elemBounds := make(map[string]cua.Rect, len(snap.Elements))
+	for _, el := range snap.Elements {
+		elemBounds[normalizeRef(el.Ref)] = el.Bounds
+	}
+	_ = snapshotID
+
+	for i, step := range steps {
+		if hooks.ShouldInterrupt != nil {
+			if reason, stop := hooks.ShouldInterrupt(); stop {
+				return cua.ActResult{
+					Completed:       i,
+					Interrupted:     true,
+					InterruptReason: reason,
+					Snapshot:        postSnap,
+				}, nil
+			}
+		}
+
+		var boundsPtr *cua.Rect
+		if ref := normalizeRef(step.Ref); ref != "" {
+			if b, ok := elemBounds[ref]; ok {
+				cp := b
+				boundsPtr = &cp
+			}
+		} else if step.X != 0 || step.Y != 0 {
+			cp := cua.Rect{X: step.X, Y: step.Y, W: 1, H: 1}
+			boundsPtr = &cp
+		}
+
+		if hooks.OnStep != nil {
+			hooks.OnStep(i, step, boundsPtr)
+		}
+		if onStep != nil {
+			onStep(i, step, boundsPtr)
+		}
+
+		f.mu.Lock()
+		f.executed = append(f.executed, i)
+		f.mu.Unlock()
+
+		if actErr != nil && i == 1 {
+			return cua.ActResult{
+				Completed: i,
+				Snapshot:  postSnap,
+			}, actErr
+		}
+	}
+	return cua.ActResult{
+		Completed: len(steps),
+		Snapshot:  postSnap,
+	}, nil
+}
+
+func (f *fakeDesktopDriver) Close() error {
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	return nil
+}
+
+type fakeBrowserBackend struct {
+	mu          sync.Mutex
+	tabs        []browser.Tab
+	openTab     browser.Tab
+	openCalls   []string
+	actCalls    []string
+	closeCalls  []string
+	snapOpts    []browser.SnapshotOptions
+	actSteps    []cua.Action
+	actVision   bool
+	actSnapID   string
+	snap        cua.Snapshot
+	postActSnap cua.Snapshot
+	tabsErr     error
+	openErr     error
+	snapErr     error
+	actErr      error
+	actRes      cua.ActResult
+	closed      bool
+}
+
+func (f *fakeBrowserBackend) Tabs(context.Context) ([]browser.Tab, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tabsErr != nil {
+		return nil, f.tabsErr
+	}
+	return slices.Clone(f.tabs), nil
+}
+
+func (f *fakeBrowserBackend) OpenTab(_ context.Context, rawURL string) (browser.Tab, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.openCalls = append(f.openCalls, rawURL)
+	if f.openErr != nil {
+		return browser.Tab{}, f.openErr
+	}
+	return f.openTab, nil
+}
+
+func (f *fakeBrowserBackend) ActivateTab(_ context.Context, tabID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.actCalls = append(f.actCalls, tabID)
+	for i := range f.tabs {
+		f.tabs[i].Active = f.tabs[i].ID == tabID
+	}
+	return nil
+}
+
+func (f *fakeBrowserBackend) CloseTab(_ context.Context, tabID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closeCalls = append(f.closeCalls, tabID)
+	kept := f.tabs[:0]
+	for _, tab := range f.tabs {
+		if tab.ID != tabID {
+			kept = append(kept, tab)
+		}
+	}
+	f.tabs = kept
+	return nil
+}
+
+func (f *fakeBrowserBackend) Snapshot(_ context.Context, opts browser.SnapshotOptions) (cua.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.snapOpts = append(f.snapOpts, opts)
+	if f.snapErr != nil {
+		return cua.Snapshot{}, f.snapErr
+	}
+	return f.snap, nil
+}
+
+func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string, steps []cua.Action, vision bool, _ cua.Hooks) (cua.ActResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.actSnapID = snapshotID
+	f.actSteps = slices.Clone(steps)
+	f.actVision = vision
+	if f.actErr != nil {
+		return f.actRes, f.actErr
+	}
+	if f.actRes.Snapshot.ID != "" || f.actRes.Completed > 0 || f.actRes.EvalOutput != "" {
+		return f.actRes, nil
+	}
+	return cua.ActResult{
+		Completed: len(steps),
+		Snapshot:  f.postActSnap,
+	}, nil
+}
+
+func (f *fakeBrowserBackend) Close() error {
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	return nil
+}
+
+func startHudSSESubscription(t *testing.T, srv *host.HudServer) (*sseRecorder, func()) {
+	t.Helper()
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	sseCtx, sseCancel := context.WithCancel(t.Context())
+	sw := &sseRecorder{header: make(http.Header), chunks: make(chan string, 16)}
+	sseDone := make(chan struct{})
+	go func() {
+		defer close(sseDone)
+		srv.Handler().ServeHTTP(sw, httptest.NewRequestWithContext(sseCtx, http.MethodGet, "/"+tok+"/events", nil))
+	}()
+	initChunk := <-sw.chunks
+	if !strings.Contains(initChunk, `"phase":"idle"`) {
+		t.Fatalf("initial SSE chunk = %q, want idle", initChunk)
+	}
+	return sw, func() {
+		sseCancel()
+		<-sseDone
+	}
+}
+
+func decodeSSEHudView(t *testing.T, chunk string) host.HudView {
+	t.Helper()
+	payload := strings.TrimSpace(strings.TrimPrefix(chunk, "data: "))
+	var view host.HudView
+	if err := json.Unmarshal([]byte(payload), &view); err != nil {
+		t.Fatalf("unmarshal SSE chunk %q: %v", chunk, err)
+	}
+	return view
+}
+
+// Pipeline: Duck HUD broadcasts step highlights and halts ScreenAct on human takeover signal
+func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeoverSignal(t *testing.T) {
+	t.Parallel()
+
+	threeSteps := []ui.Action{
+		{Kind: ui.ActionClick, Ref: "@e1"},
+		{Kind: ui.ActionFill, Ref: "@e2", Text: "hello"},
+		{Kind: ui.ActionPress, Key: "Return"},
+	}
+
+	t.Run("physical_mouse_displacement", func(t *testing.T) {
+		t.Parallel()
+		srv, err := host.NewHudServer(host.HudConfig{NodeName: "workstation"})
+		if err != nil {
+			t.Fatalf("NewHudServer: %v", err)
+		}
+		sw, stopSSE := startHudSSESubscription(t, srv)
+		defer stopSSE()
+
+		drv := &fakeDesktopDriver{
+			cursorX:  10,
+			cursorY:  10,
+			cursorOK: true,
+			snap: cua.Snapshot{
+				ID: "ss-1",
+				Elements: []cua.Element{
+					{Ref: "e1", Role: "button", Name: "Go", Bounds: cua.Rect{X: 100, Y: 100, W: 80, H: 30}},
+					{Ref: "e2", Role: "textbox", Name: "Input", Bounds: cua.Rect{X: 200, Y: 200, W: 120, H: 32}},
+				},
+			},
+			postActSnap: cua.Snapshot{
+				ID: "ss-after-mouse",
+				Elements: []cua.Element{
+					{Ref: "e1", Role: "button", Name: "Go", Bounds: cua.Rect{X: 100, Y: 100, W: 80, H: 30}},
+				},
+			},
+		}
+		drv.onStep = func(idx int, _ cua.Action, bounds *cua.Rect) {
+			if idx == 0 {
+				// Step 0 synthetically moves the pointer to e1 center (140, 115);
+				// human then moves physically >12px away so step 1 halts.
+				cx := bounds.X + bounds.W/2
+				cy := bounds.Y + bounds.H/2
+				drv.setCursor(cx+20, cy, true)
+			}
+		}
+
+		scr := newScreenWithOpen(func() (desktop.Driver, error) { return drv, nil }, srv)
+		if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); err != nil {
+			t.Fatalf("ScreenSnapshot: %v", err)
+		}
+
+		res, err := scr.ScreenAct(t.Context(), ui.ActRequest{
+			SnapshotID: "ss-1",
+			Steps:      threeSteps,
+		})
+		if err != nil {
+			t.Fatalf("ScreenAct: %v", err)
+		}
+		if res.Completed != 1 || !res.Interrupted || res.InterruptReason != "owner moved mouse" || res.Snapshot.ID != "ss-after-mouse" {
+			t.Fatalf("ScreenAct result = %+v, want Completed=1 Interrupted=true owner moved mouse", res)
+		}
+		if !slices.Equal(drv.executed, []int{0}) {
+			t.Fatalf("executed steps = %v, want [0]", drv.executed)
+		}
+
+		stepView := decodeSSEHudView(t, <-sw.chunks)
+		if !strings.Contains(stepView.ActStep, "Step 1/3:") || stepView.ActTarget == nil ||
+			*stepView.ActTarget != (host.HudRect{X: 100, Y: 100, W: 80, H: 30}) {
+			t.Fatalf("step SSE view = %+v", stepView)
+		}
+		clearView := decodeSSEHudView(t, <-sw.chunks)
+		if clearView.ActStep != "" || clearView.ActTarget != nil {
+			t.Fatalf("exit SSE view did not clear HUD highlight: %+v", clearView)
+		}
+	})
+
+	t.Run("hud_stop_act", func(t *testing.T) {
+		t.Parallel()
+		srv, err := host.NewHudServer(host.HudConfig{NodeName: "workstation"})
+		if err != nil {
+			t.Fatalf("NewHudServer: %v", err)
+		}
+		sw, stopSSE := startHudSSESubscription(t, srv)
+		defer stopSSE()
+
+		drv := &fakeDesktopDriver{
+			cursorX:  50,
+			cursorY:  50,
+			cursorOK: true,
+			snap: cua.Snapshot{
+				ID: "ss-2",
+				Elements: []cua.Element{
+					{Ref: "e1", Role: "button", Name: "Go", Bounds: cua.Rect{X: 120, Y: 140, W: 60, H: 24}},
+					{Ref: "e2", Role: "textbox", Name: "Input", Bounds: cua.Rect{X: 200, Y: 200, W: 120, H: 32}},
+				},
+			},
+			postActSnap: cua.Snapshot{ID: "ss-after-stop"},
+		}
+		drv.onStep = func(idx int, _ cua.Action, _ *cua.Rect) {
+			if idx == 0 {
+				srv.ApplyAction("stop_act")
+			}
+		}
+
+		scr := newScreenWithOpen(func() (desktop.Driver, error) { return drv, nil }, srv)
+		if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); err != nil {
+			t.Fatalf("ScreenSnapshot: %v", err)
+		}
+
+		res, err := scr.ScreenAct(t.Context(), ui.ActRequest{
+			SnapshotID: "ss-2",
+			Steps:      threeSteps,
+		})
+		if err != nil {
+			t.Fatalf("ScreenAct: %v", err)
+		}
+		if res.Completed != 1 || !res.Interrupted || res.InterruptReason != "stopped from Duck HUD" || res.Snapshot.ID != "ss-after-stop" {
+			t.Fatalf("ScreenAct result = %+v, want Completed=1 Interrupted=true stopped from Duck HUD", res)
+		}
+		if !slices.Equal(drv.executed, []int{0}) {
+			t.Fatalf("executed steps = %v, want [0]", drv.executed)
+		}
+
+		stepView := decodeSSEHudView(t, <-sw.chunks)
+		if !strings.Contains(stepView.ActStep, "Step 1/3:") || stepView.ActTarget == nil ||
+			*stepView.ActTarget != (host.HudRect{X: 120, Y: 140, W: 60, H: 24}) {
+			t.Fatalf("step SSE view = %+v", stepView)
+		}
+		clearView := decodeSSEHudView(t, <-sw.chunks)
+		if clearView.ActStep != "" || clearView.ActTarget != nil {
+			t.Fatalf("exit SSE view did not clear HUD highlight: %+v", clearView)
+		}
+	})
+}
+
+func TestScreenUnavailableRecoveryAndOperations(t *testing.T) {
+	t.Parallel()
+
+	t.Run("displayless_env_unavailable", func(t *testing.T) {
+		t.Parallel()
+		noDisplayEnv := func(string) (string, bool) { return "", false }
+		scr := NewScreen(t.TempDir(), noDisplayEnv, nil)
+		if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Fatalf("ScreenWindows(displayless) = %v, want ui.ErrUnavailable", err)
+		}
+		if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Fatalf("ScreenSnapshot(displayless) = %v, want ui.ErrUnavailable", err)
+		}
+		if _, err := scr.ScreenAct(t.Context(), ui.ActRequest{Steps: []ui.Action{{Kind: ui.ActionWaitSettle}}}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Fatalf("ScreenAct(displayless) = %v, want ui.ErrUnavailable", err)
+		}
+	})
+
+	t.Run("lazy_recovery_windows_snapshot_partial_act_close", func(t *testing.T) {
+		t.Parallel()
+		drv := &fakeDesktopDriver{
+			windows: []desktop.Window{
+				{ID: "w1", Title: "Editor", App: "code", Focused: true, Monitor: 1, Bounds: cua.Rect{X: 10, Y: 20, W: 800, H: 600}},
+			},
+			snap: cua.Snapshot{
+				ID:     "ss-1",
+				Title:  "Editor",
+				JPEG:   []byte{0xff, 0xd8},
+				Width:  800,
+				Height: 600,
+				Elements: []cua.Element{
+					{Ref: "e1", Role: "button", Name: "Save", States: []string{"enabled"}, Bounds: cua.Rect{X: 50, Y: 60, W: 70, H: 28}},
+					{Ref: "e2", Role: "panel", Name: "DropZone", Bounds: cua.Rect{X: 300, Y: 400, W: 100, H: 40}},
+				},
+			},
+			postActSnap: cua.Snapshot{
+				ID:    "ss-partial",
+				Title: "Partial",
+				JPEG:  []byte{0xff, 0xd9},
+			},
+		}
+
+		attempts := 0
+		scr := newScreenWithOpen(func() (desktop.Driver, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, fmt.Errorf("display missing: %w", desktop.ErrNoDisplay)
+			}
+			return drv, nil
+		}, nil)
+
+		if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Fatalf("first ScreenWindows = %v, want ui.ErrUnavailable", err)
+		}
+		wins, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{FocusWindowID: "w1"})
+		if err != nil || len(wins) != 1 || wins[0].ID != "w1" || !slices.Equal(drv.focusCalls, []string{"w1"}) {
+			t.Fatalf("second ScreenWindows = (%+v, %v), focus=%v", wins, err, drv.focusCalls)
+		}
+
+		snap, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{
+			WindowID: "w1",
+			Vision:   true,
+			Marks:    true,
+			Crop:     &ui.Rect{X: 1, Y: 2, W: 300, H: 200},
+			MaxEdge:  1024,
+		})
+		if err != nil || snap.ID != "ss-1" || snap.Elements[0].Ref != "@e1" || len(drv.snapReqs) != 1 ||
+			drv.snapReqs[0].Crop == nil || *drv.snapReqs[0].Crop != (cua.Rect{X: 1, Y: 2, W: 300, H: 200}) {
+			t.Fatalf("ScreenSnapshot = (%+v, %v), reqs=%+v", snap, err, drv.snapReqs)
+		}
+
+		drv.actErr = errors.New("stale ref @e2")
+		res, err := scr.ScreenAct(t.Context(), ui.ActRequest{
+			WindowID:   "w1",
+			SnapshotID: "ss-1",
+			Steps: []ui.Action{
+				{Kind: ui.ActionClick, Ref: "@e1"},
+				{Kind: ui.ActionClick, Ref: "@e2"},
+			},
+			Vision: true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "stale ref @e2") || res.Completed != 1 || res.Snapshot.ID != "ss-partial" || len(res.Snapshot.JPEG) == 0 {
+			t.Fatalf("ScreenAct mid-batch failure = (%+v, %v)", res, err)
+		}
+
+		if err := scr.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if !drv.closed {
+			t.Fatalf("expected underlying driver to be closed")
+		}
+		if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{}); err == nil {
+			t.Fatalf("ScreenWindows after Close = nil, want error")
+		}
+	})
+}
+
+func TestBrowserConfigResolutionAndHelpers(t *testing.T) {
+	t.Parallel()
+
+	t.Run("mode_resolution", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name     string
+			cfg      BrowserConfig
+			wantMode browser.Mode
+			wantErr  bool
+		}{
+			{name: "explicit_attach", cfg: BrowserConfig{Mode: " ATTACH ", CDPEndpoint: "ws://127.0.0.1:9222/devtools/browser/1"}, wantMode: browser.ModeAttach},
+			{name: "explicit_managed", cfg: BrowserConfig{Mode: "Managed", ProfileDir: t.TempDir()}, wantMode: browser.ModeManaged},
+			{name: "auto_with_endpoint", cfg: BrowserConfig{CDPEndpoint: "http://127.0.0.1:9222"}, wantMode: browser.ModeAttach},
+			{name: "auto_without_endpoint", cfg: BrowserConfig{ProfileDir: t.TempDir()}, wantMode: browser.ModeManaged},
+			{name: "invalid_mode", cfg: BrowserConfig{Mode: "bogus"}, wantErr: true},
+		} {
+			got, err := resolveBrowserConfig(tc.cfg, "linux", os.UserConfigDir)
+			if tc.wantErr {
+				if !errors.Is(err, ui.ErrUnavailable) {
+					t.Errorf("%s: err = %v, want ui.ErrUnavailable", tc.name, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%s: resolveBrowserConfig = %v", tc.name, err)
+			}
+			if got.Mode != tc.wantMode {
+				t.Errorf("%s: Mode = %q, want %q", tc.name, got.Mode, tc.wantMode)
+			}
+		}
+	})
+
+	t.Run("attach_devtools_active_port_and_recovery", func(t *testing.T) {
+		t.Parallel()
+		profileDir := t.TempDir()
+		var opened []browser.Config
+		b := newBrowserWithOpen(BrowserConfig{Mode: "attach", ProfileDir: profileDir}, func(cfg browser.Config) (browserTabsBackend, browserPageBackend) {
+			opened = append(opened, cfg)
+			fb := &fakeBrowserBackend{tabs: []browser.Tab{{ID: "t1", Active: true}}}
+			return fb, fb
+		})
+
+		_, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList})
+		if !errors.Is(err, ui.ErrUnavailable) || !strings.Contains(err.Error(), "chrome://inspect/#remote-debugging") {
+			t.Fatalf("missing DevToolsActivePort err = %v, want ui.ErrUnavailable with chrome://inspect/#remote-debugging", err)
+		}
+
+		portFile := filepath.Join(profileDir, "DevToolsActivePort")
+		if err := os.WriteFile(portFile, []byte("9222\n/devtools/browser/abc\n"), 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList})
+		if err != nil || len(tabs) != 1 || tabs[0].ID != "t1" {
+			t.Fatalf("BrowserTabs after writing DevToolsActivePort = (%+v, %v)", tabs, err)
+		}
+		if len(opened) != 1 || opened[0].CDPEndpoint != "ws://127.0.0.1:9222/devtools/browser/abc" || opened[0].UserDataDir != profileDir {
+			t.Fatalf("opened configs = %+v", opened)
+		}
+	})
+
+	t.Run("default_attach_profile_dirs", func(t *testing.T) {
+		t.Parallel()
+		cfgDir := func() (string, error) { return "/cfg", nil }
+		xdgEnv := func(k string) (string, bool) {
+			if k == "XDG_CONFIG_HOME" {
+				return "/xdg", true
+			}
+			return "", false
+		}
+		homeEnv := func(k string) (string, bool) {
+			if k == "HOME" {
+				return "/home/alice", true
+			}
+			return "", false
+		}
+		winEnv := func(k string) (string, bool) {
+			if k == "LOCALAPPDATA" {
+				return `C:\Users\Alice\AppData\Local`, true
+			}
+			return "", false
+		}
+		emptyEnv := func(string) (string, bool) { return "", false }
+
+		if got := defaultAttachProfileDir("linux", xdgEnv, cfgDir); got != filepath.Join("/xdg", "google-chrome") {
+			t.Errorf("linux xdg = %q", got)
+		}
+		if got := defaultAttachProfileDir("linux", homeEnv, cfgDir); got != filepath.Join("/home/alice", ".config", "google-chrome") {
+			t.Errorf("linux home = %q", got)
+		}
+		if got := defaultAttachProfileDir("linux", emptyEnv, cfgDir); got != filepath.Join("/cfg", "google-chrome") {
+			t.Errorf("linux fallback = %q", got)
+		}
+		if got := defaultAttachProfileDir("darwin", emptyEnv, cfgDir); got != filepath.Join("/cfg", "Google", "Chrome") {
+			t.Errorf("darwin = %q", got)
+		}
+		if got := defaultAttachProfileDir("windows", winEnv, cfgDir); got != filepath.Join(`C:\Users\Alice\AppData\Local`, "Google", "Chrome", "User Data") {
+			t.Errorf("windows env = %q", got)
+		}
+		if got := defaultAttachProfileDir("windows", emptyEnv, cfgDir); got != filepath.Join("/cfg", "Google", "Chrome", "User Data") {
+			t.Errorf("windows fallback = %q", got)
+		}
+	})
+
+	t.Run("managed_headless_and_default_profile", func(t *testing.T) {
+		t.Parallel()
+		displayEnv := func(k string) (string, bool) {
+			if k == "DISPLAY" {
+				return ":0", true
+			}
+			return "", false
+		}
+		waylandEnv := func(k string) (string, bool) {
+			if k == "WAYLAND_DISPLAY" {
+				return "wayland-0", true
+			}
+			return "", false
+		}
+		emptyEnv := func(string) (string, bool) { return "", false }
+
+		if defaultManagedHeadless("windows", emptyEnv) {
+			t.Errorf("windows headless = true, want false")
+		}
+		if defaultManagedHeadless("linux", displayEnv) {
+			t.Errorf("linux DISPLAY headless = true, want false")
+		}
+		if defaultManagedHeadless("linux", waylandEnv) {
+			t.Errorf("linux WAYLAND_DISPLAY headless = true, want false")
+		}
+		if !defaultManagedHeadless("linux", emptyEnv) {
+			t.Errorf("linux displayless headless = false, want true")
+		}
+
+		got, err := resolveBrowserConfig(BrowserConfig{Mode: "managed", Env: emptyEnv}, "linux", func() (string, error) { return "/uconf", nil })
+		if err != nil {
+			t.Fatalf("resolveBrowserConfig(managed): %v", err)
+		}
+		if got.UserDataDir != filepath.Join("/uconf", "duq-node", "browser-profile") || !got.Headless {
+			t.Fatalf("managed config = %+v", got)
+		}
+	})
+}
+
+func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
+	t.Parallel()
+
+	fb := &fakeBrowserBackend{
+		tabs: []browser.Tab{
+			{ID: "t1", URL: "https://a.test", Title: "A", Active: true},
+		},
+		openTab: browser.Tab{ID: "t2", URL: "https://b.test", Title: "B"},
+		snap: cua.Snapshot{
+			ID:     "bs-1",
+			URL:    "https://a.test",
+			Title:  "A",
+			JPEG:   []byte{0xff, 0xd8},
+			Width:  1280,
+			Height: 800,
+			Elements: []cua.Element{
+				{Ref: "e1", Role: "button", Name: "DragSource", States: []string{"enabled"}, Bounds: cua.Rect{X: 10, Y: 20, W: 40, H: 20}},
+				{Ref: "e2", Role: "region", Name: "DropTarget", Bounds: cua.Rect{X: 100, Y: 200, W: 60, H: 40}},
+			},
+		},
+		postActSnap: cua.Snapshot{
+			ID: "bs-2",
+			Elements: []cua.Element{
+				{Ref: "@e3", Role: "status", Name: "Done"},
+			},
+		},
+	}
+
+	b := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir()}, func(browser.Config) (browserTabsBackend, browserPageBackend) {
+		return fb, fb
+	})
+
+	// TabsList and empty Op.
+	for _, op := range []ui.TabsOp{"", ui.TabsList} {
+		tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: op})
+		if err != nil || len(tabs) != 1 || tabs[0].ID != "t1" {
+			t.Fatalf("BrowserTabs(%q) = (%+v, %v)", op, tabs, err)
+		}
+	}
+
+	// TabsOpen when opened tab is not yet in Tabs list returns [opened].
+	openedOnly, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://b.test"})
+	if err != nil || len(openedOnly) != 1 || openedOnly[0].ID != "t2" || !openedOnly[0].Active || openedOnly[0].URL != "https://b.test" {
+		t.Fatalf("BrowserTabs(Open not yet listed) = (%+v, %v)", openedOnly, err)
+	}
+
+	// TabsOpen when opened tab IS in Tabs list overlays URL/Title/Active=true.
+	fb.mu.Lock()
+	fb.tabs = append(fb.tabs, browser.Tab{ID: "t2", URL: "about:blank", Title: "", Active: false})
+	fb.mu.Unlock()
+	overlaid, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://b.test"})
+	if err != nil || len(overlaid) != 2 || overlaid[0].Active || !overlaid[1].Active || overlaid[1].Title != "B" {
+		t.Fatalf("BrowserTabs(Open overlaid) = (%+v, %v)", overlaid, err)
+	}
+
+	// TabsActivate & TabsClose.
+	activated, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsActivate, TabID: "t1"})
+	if err != nil || !activated[0].Active || activated[1].Active {
+		t.Fatalf("BrowserTabs(Activate) = (%+v, %v)", activated, err)
+	}
+	closed, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsClose, TabID: "t2"})
+	if err != nil || len(closed) != 1 || closed[0].ID != "t1" {
+		t.Fatalf("BrowserTabs(Close) = (%+v, %v)", closed, err)
+	}
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOp("invalid")}); err == nil {
+		t.Fatalf("BrowserTabs(invalid) = nil, want error")
+	}
+
+	// Snapshot caches @e1 and @e2 bounds and prefixes @.
+	snap, err := b.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{TabID: "t1", Vision: true, Marks: true, MaxEdge: 1280})
+	if err != nil || snap.ID != "bs-1" || len(snap.Elements) != 2 || snap.Elements[0].Ref != "@e1" {
+		t.Fatalf("BrowserSnapshot = (%+v, %v)", snap, err)
+	}
+
+	// Modifiers joining & ToRef center resolution on drag + all 13 action kinds.
+	allSteps := []ui.Action{
+		{Kind: ui.ActionPress, Key: "a", Modifiers: []string{"Control", "Shift"}},
+		{Kind: ui.ActionPress, Key: "k", Modifiers: []string{"Command", "Option"}},
+		{Kind: ui.ActionDrag, Ref: "@e1", ToRef: "@e2"},
+		{Kind: ui.ActionClick, Ref: "@e1"},
+		{Kind: ui.ActionDoubleClick, Ref: "@e1"},
+		{Kind: ui.ActionRightClick, Ref: "@e1"},
+		{Kind: ui.ActionHover, Ref: "@e1"},
+		{Kind: ui.ActionFill, Ref: "@e1", Text: "x"},
+		{Kind: ui.ActionType, Text: "y"},
+		{Kind: ui.ActionSelect, Ref: "@e1", Text: "opt"},
+		{Kind: ui.ActionScroll, DeltaY: 120},
+		{Kind: ui.ActionNavigate, Text: "https://a.test"},
+		{Kind: ui.ActionEvalJS, Text: "1+1"},
+		{Kind: ui.ActionWaitSettle, TimeoutMs: 50},
+	}
+	actRes, err := b.BrowserAct(t.Context(), ui.ActRequest{TabID: "t1", Steps: allSteps, Vision: true})
+	if err != nil || actRes.Completed != len(allSteps) || actRes.Snapshot.ID != "bs-2" || actRes.Snapshot.Elements[0].Ref != "@e3" {
+		t.Fatalf("BrowserAct = (%+v, %v)", actRes, err)
+	}
+	if fb.actSteps[0].Key != "Ctrl+Shift+a" || fb.actSteps[1].Key != "Meta+Alt+k" {
+		t.Fatalf("joined modifier chords = (%q, %q)", fb.actSteps[0].Key, fb.actSteps[1].Key)
+	}
+	if fb.actSteps[2].ToX != 130 || fb.actSteps[2].ToY != 220 {
+		t.Fatalf("drag ToRef center = (%d,%d), want (130,220)", fb.actSteps[2].ToX, fb.actSteps[2].ToY)
+	}
+
+	// Invalid action kind and unknown ToRef fail fast.
+	if _, err := b.BrowserAct(t.Context(), ui.ActRequest{TabID: "t1", Steps: []ui.Action{{Kind: ui.ActionKind("bogus")}}}); err == nil {
+		t.Fatal("BrowserAct(invalid kind) = nil, want error")
+	}
+	if _, err := b.BrowserAct(t.Context(), ui.ActRequest{TabID: "t1", Steps: []ui.Action{{Kind: ui.ActionDrag, Ref: "@e1", ToRef: "@missing"}}}); err == nil {
+		t.Fatal("BrowserAct(missing ToRef) = nil, want error")
+	}
+
+	// Partial ActResult preservation + missing browser binary (exec.ErrNotFound -> ui.ErrUnavailable).
+	fb.mu.Lock()
+	fb.actRes = cua.ActResult{Completed: 1, Snapshot: cua.Snapshot{ID: "bs-partial", JPEG: []byte{1, 2}}}
+	fb.actErr = errors.New("step 1 failed")
+	fb.mu.Unlock()
+	partialRes, err := b.BrowserAct(t.Context(), ui.ActRequest{
+		TabID: "t1",
+		Steps: []ui.Action{{Kind: ui.ActionClick, Ref: "@e1"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "step 1 failed") || partialRes.Completed != 1 || partialRes.Snapshot.ID != "bs-partial" {
+		t.Fatalf("BrowserAct(partial) = (%+v, %v)", partialRes, err)
+	}
+
+	missingBin := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir()}, func(browser.Config) (browserTabsBackend, browserPageBackend) {
+		eng := browser.New(browser.Config{
+			Mode:        browser.ModeManaged,
+			BinaryPath:  "duq-nonexistent-chrome-binary",
+			UserDataDir: t.TempDir(),
+			Headless:    true,
+		})
+		return eng, eng
+	})
+	t.Cleanup(func() {
+		if cErr := missingBin.Close(); cErr != nil {
+			t.Errorf("missingBin.Close: %v", cErr)
+		}
+	})
+	if _, err := missingBin.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); !errors.Is(err, ui.ErrUnavailable) {
+		t.Fatalf("BrowserTabs(missing binary) = %v, want ui.ErrUnavailable", err)
+	}
+
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if !fb.closed {
+		t.Fatalf("expected backend Close to be called")
+	}
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err == nil {
+		t.Fatalf("BrowserTabs after Close = nil, want error")
+	}
+}
+
+func TestBrowserLiveHeadlessChrome(t *testing.T) {
+	t.Parallel()
+
+	trueVal := true
+	b := NewBrowser(BrowserConfig{
+		Mode:       "managed",
+		ProfileDir: t.TempDir(),
+		Headless:   &trueVal,
+	})
+	defer func() {
+		if err := b.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	}()
+
+	pageURL := `data:text/html,` +
+		`<button id="btn" onclick="document.getElementById('out').value='clicked'">Go</button>` +
+		`<input id="out" aria-label="Result" value="">`
+	tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: pageURL})
+	if err != nil {
+		if errors.Is(err, ui.ErrUnavailable) {
+			return
+		}
+		t.Fatalf("BrowserTabs(Open): %v", err)
+	}
+	if len(tabs) == 0 {
+		t.Fatalf("BrowserTabs(Open) returned no tabs")
+	}
+	tabID := tabs[len(tabs)-1].ID
+	for _, tab := range tabs {
+		if tab.Active {
+			tabID = tab.ID
+			break
+		}
+	}
+
+	snap, err := b.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{
+		TabID:   tabID,
+		Vision:  true,
+		Marks:   true,
+		MaxEdge: 1280,
+	})
+	if err != nil {
+		if errors.Is(err, ui.ErrUnavailable) {
+			return
+		}
+		t.Fatalf("BrowserSnapshot: %v", err)
+	}
+	if snap.ID == "" || len(snap.JPEG) == 0 || len(snap.Elements) < 2 {
+		t.Fatalf("BrowserSnapshot = (id=%q jpeg=%d elems=%d)", snap.ID, len(snap.JPEG), len(snap.Elements))
+	}
+
+	var btnRef, inputRef string
+	for _, el := range snap.Elements {
+		if !strings.HasPrefix(el.Ref, "@e") {
+			t.Fatalf("expected @eN ref, got %q", el.Ref)
+		}
+		switch el.Role {
+		case "button":
+			btnRef = el.Ref
+		case "textbox":
+			inputRef = el.Ref
+		}
+	}
+	if btnRef == "" || inputRef == "" {
+		t.Fatalf("missing button/textbox refs in %+v", snap.Elements)
+	}
+
+	res, err := b.BrowserAct(t.Context(), ui.ActRequest{
+		TabID:      tabID,
+		SnapshotID: snap.ID,
+		Steps: []ui.Action{
+			{Kind: ui.ActionClick, Ref: btnRef},
+			{Kind: ui.ActionFill, Ref: inputRef, Text: "verified"},
+			{Kind: ui.ActionEvalJS, Text: `document.getElementById('out').value`},
+		},
+		Vision: true,
+		Marks:  true,
+	})
+	if err != nil {
+		t.Fatalf("BrowserAct: %v", err)
+	}
+	if res.Completed != 3 || res.EvalOutput != "verified" || res.Snapshot.ID == "" || len(res.Snapshot.JPEG) == 0 {
+		t.Fatalf("BrowserAct = %+v", res)
+	}
+}
+
+func TestScreenHelperBranchesAndCacheEviction(t *testing.T) {
+	t.Parallel()
+
+	rect := &cua.Rect{X: 10, Y: 20, W: 40, H: 60}
+	for _, tc := range []struct {
+		name   string
+		act    cua.Action
+		bounds *cua.Rect
+		wantX  int
+		wantY  int
+		wantOK bool
+		label  string
+	}{
+		{name: "drag", act: cua.Action{Kind: cua.ActDrag, X: 1, Y: 2, ToX: 90, ToY: 95}, bounds: nil, wantX: 90, wantY: 95, wantOK: true, label: "drag (1,2)->(90,95)"},
+		{name: "click_with_bounds", act: cua.Action{Kind: cua.ActClick, Ref: "e1"}, bounds: rect, wantX: 30, wantY: 50, wantOK: true, label: "click @e1"},
+		{name: "hover_xy", act: cua.Action{Kind: cua.ActHover, X: 15, Y: 25}, bounds: nil, wantX: 15, wantY: 25, wantOK: true, label: "hover (15,25)"},
+		{name: "scroll_untargeted", act: cua.Action{Kind: cua.ActScroll, DeltaY: 50}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "scroll"},
+		{name: "fill_targeted", act: cua.Action{Kind: cua.ActFill, Ref: "@e2"}, bounds: rect, wantX: 30, wantY: 50, wantOK: true, label: "fill @e2"},
+		{name: "press_key_only", act: cua.Action{Kind: cua.ActPress, Key: "Return"}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "press Return"},
+		{name: "wait_settle", act: cua.Action{Kind: cua.ActWaitSettle}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "wait_settle"},
+		{name: "unknown_kind", act: cua.Action{Kind: cua.ActionKind("other")}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "other"},
+	} {
+		x, y, ok := agentCursorTarget(tc.act, tc.bounds)
+		if x != tc.wantX || y != tc.wantY || ok != tc.wantOK {
+			t.Errorf("%s: agentCursorTarget = (%d, %d, %v), want (%d, %d, %v)", tc.name, x, y, ok, tc.wantX, tc.wantY, tc.wantOK)
+		}
+		if gotLabel := formatStepLabel(tc.act); gotLabel != tc.label {
+			t.Errorf("%s: formatStepLabel = %q, want %q", tc.name, gotLabel, tc.label)
+		}
+	}
+
+	if toHudRect(nil) != nil {
+		t.Fatal("toHudRect(nil) != nil")
+	}
+
+	cache := newSnapshotCache()
+	for i := range maxCachedUISnapshots + 4 {
+		cache.record(cua.Snapshot{
+			ID:       fmt.Sprintf("snap-%d", i),
+			Elements: []cua.Element{{Ref: "e1", Bounds: cua.Rect{X: i, Y: i, W: 10, H: 10}}},
+		})
+	}
+	if _, ok := cache.lookupBounds("snap-0", "@e1"); ok {
+		t.Fatal("expected snap-0 to be evicted")
+	}
+	if b, ok := cache.lookupBounds("", "@e1"); !ok || b.X != maxCachedUISnapshots+3 {
+		t.Fatalf("latest lookupBounds = (%+v, %v)", b, ok)
+	}
+
+	nilEnvScreen := NewScreen(t.TempDir(), nil, nil)
+	if _, err := nilEnvScreen.ScreenWindows(t.Context(), ui.WindowsRequest{}); !errors.Is(err, ui.ErrUnavailable) {
+		t.Fatalf("NewScreen(nil env) = %v, want ui.ErrUnavailable", err)
+	}
+	if err := nilEnvScreen.Close(); err != nil {
+		t.Fatalf("first Close: %v", err)
+	}
+	if err := nilEnvScreen.Close(); err != nil {
+		t.Fatalf("idempotent second Close: %v", err)
+	}
+
+	idleBrowser := NewBrowser(BrowserConfig{ProfileDir: t.TempDir()})
+	if err := idleBrowser.Close(); err != nil {
+		t.Fatalf("first Browser.Close: %v", err)
+	}
+	if err := idleBrowser.Close(); err != nil {
+		t.Fatalf("second Browser.Close: %v", err)
+	}
+}
