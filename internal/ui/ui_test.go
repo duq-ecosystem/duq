@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -197,6 +199,34 @@ func TestActResultHasPartial(t *testing.T) {
 			t.Parallel()
 			if got := tc.res.HasPartial(); got != tc.want {
 				t.Errorf("ActResult.HasPartial() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestActResultAbsorbPartialError(t *testing.T) {
+	t.Parallel()
+
+	partial := ActResult{Completed: 1, Snapshot: Snapshot{ID: "s1"}}
+	got, ok := partial.AbsorbPartialError(errors.New("stale ref @e2"))
+	if !ok || got.Error != "stale ref @e2" || got.Completed != 1 {
+		t.Fatalf("AbsorbPartialError(partial) = (%+v, %v), want absorbed error", got, ok)
+	}
+	for _, nonAbsorbed := range []struct {
+		name string
+		res  ActResult
+		err  error
+	}{
+		{name: "nil_err", res: partial, err: nil},
+		{name: "no_partial", res: ActResult{}, err: errors.New("boom")},
+		{name: "unavailable", res: partial, err: fmt.Errorf("wrap: %w", ErrUnavailable)},
+		{name: "canceled", res: partial, err: context.Canceled},
+		{name: "deadline", res: partial, err: context.DeadlineExceeded},
+	} {
+		t.Run(nonAbsorbed.name, func(t *testing.T) {
+			t.Parallel()
+			if res, absorbed := nonAbsorbed.res.AbsorbPartialError(nonAbsorbed.err); absorbed || res.Error != "" {
+				t.Errorf("AbsorbPartialError(%s) = (%+v, %v), want (_, false)", nonAbsorbed.name, res, absorbed)
 			}
 		})
 	}

@@ -2,7 +2,6 @@ package nodestest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -20,15 +19,8 @@ func unavailableNodeErr() error {
 }
 
 func resolveActResult(res ui.ActResult, err error) (ui.ActResult, error) {
-	if err == nil {
-		return res, nil
-	}
-	if !errors.Is(err, ui.ErrUnavailable) &&
-		!errors.Is(err, context.Canceled) &&
-		!errors.Is(err, context.DeadlineExceeded) &&
-		res.HasPartial() {
-		res.Error = err.Error()
-		return res, nil
+	if partial, ok := res.AbsorbPartialError(err); ok {
+		return partial, nil
 	}
 	return res, err
 }

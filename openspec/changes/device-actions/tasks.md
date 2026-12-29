@@ -3,7 +3,7 @@
 ## 1. Cross-Platform `cua/desktop` in `github.com/duq-ecosystem/cua` (Zero Duq Coupling)
 
 - [x] 1.1 Implement Linux `cua/desktop` (`CGO_ENABLED=0`, zero Duq references: `AT-SPI2` semantic tree over `github.com/godbus/dbus/v5`, X11 pure-Go `xgb`/`xtest` capture/windows/input/pointer query, and Wayland `org.freedesktop.portal.ScreenCast` + `RemoteDesktop` with caller-supplied `restore_token` directory), verifying unit and Xvfb integration tests pass in `cua` CI
-- [x] 1.2 Implement Windows `cua/desktop` (`CGO_ENABLED=0`, zero Duq references: pure-Go `syscall` COM `UIAutomationCore.dll` cached subtree walker, DPI-aware GDI `BitBlt` screen/crop capture, `EnumWindows`/`SetForegroundWindow`, `SendInput` with UIPI check, and `GetCursorPos`), tag `cua` `v0.2.0`, and verify `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...` succeeds
+- [x] 1.2 Implement Windows `cua/desktop` (`CGO_ENABLED=0`, zero Duq references: pure-Go `syscall` COM `UIAutomationCore.dll` cached subtree walker, DPI-aware GDI `BitBlt` screen/crop capture, `EnumWindows`/`SetForegroundWindow`, `SendInput` with UIPI check, and `GetCursorPos`), tag `cua` `v0.1.1`, and verify `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...` succeeds
 
 ## 2. Library-Agnostic `Screen` Ports, Duck HUD Anti-Corruption Wiring, and Built-In Tools
 

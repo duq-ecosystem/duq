@@ -320,6 +320,24 @@
     return (w > 0 && h > 0) ? `${x},${y} · ${w}×${h}` : `${x},${y}`;
   }
 
+  function renderActBar(s) {
+    const actStep = typeof s.actStep === 'string' ? s.actStep.trim() : '';
+    const acting = actStep.length > 0;
+    pill.dataset.acting = String(acting);
+    actBar.hidden = !acting;
+    actStepLabel.textContent = actStep;
+    const targetText = acting && s.actTarget ? formatActTarget(s.actTarget) : '';
+    actTargetBadge.textContent = targetText;
+    actTargetBadge.hidden = !targetText;
+  }
+
+  function resolveSubtitle(s) {
+    if (curPhase === 'ringing') {
+      return s.statusText || s.agentText || 'Incoming call';
+    }
+    return s.agentText || s.statusText || s.userText || 'Say "Hey Duq" or click Talk';
+  }
+
   function renderState(s) {
     if (!s) return;
     const wasExpanded = curExpanded;
@@ -327,26 +345,14 @@
     curPhase = s.phase || 'idle';
     curExpanded = Boolean(s.expanded);
 
-    const actStep = typeof s.actStep === 'string' ? s.actStep.trim() : '';
-    const acting = actStep.length > 0;
-
     pill.dataset.phase = curPhase;
     pill.dataset.muted = String(Boolean(s.muted));
     pill.dataset.expanded = String(curExpanded);
-    pill.dataset.acting = String(acting);
-    actBar.hidden = !acting;
-    actStepLabel.textContent = actStep;
-    const targetText = acting && s.actTarget ? formatActTarget(s.actTarget) : '';
-    actTargetBadge.textContent = targetText;
-    actTargetBadge.hidden = !targetText;
+    renderActBar(s);
 
     nodeTitle.textContent = 'Duq';
     renderBadge();
-
-    const line = curPhase === 'ringing'
-      ? (s.statusText || s.agentText || 'Incoming call')
-      : (s.agentText || s.statusText || s.userText || 'Say "Hey Duq" or click Talk');
-    subtitle.textContent = line;
+    subtitle.textContent = resolveSubtitle(s);
 
     const lvl = Math.max(0.08, Math.min(1, Number(s.level) || 0));
     bars.forEach((bar, i) => {
@@ -646,7 +652,7 @@
     const now = performance.now();
     if (lastEscAt > 0 && now - lastEscAt <= 450) {
       lastEscAt = 0;
-      if (curState && typeof curState.actStep === 'string' && curState.actStep.trim().length > 0) {
+      if (typeof curState?.actStep === 'string' && curState.actStep.trim().length > 0) {
         e.preventDefault();
         stopScreenAct();
       }

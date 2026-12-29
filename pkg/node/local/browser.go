@@ -17,17 +17,21 @@ import (
 	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
-type browserTabsBackend interface {
-	Tabs(ctx context.Context) ([]browser.Tab, error)
-	OpenTab(ctx context.Context, rawURL string) (browser.Tab, error)
-	ActivateTab(ctx context.Context, tabID string) error
-	CloseTab(ctx context.Context, tabID string) error
-}
+const (
+	defaultLinuxChromeDir = "google-chrome"
+	chromeVendorDir       = "Google"
+	chromeAppDir          = "Chrome"
+	chromeUserDataDir     = "User Data"
+)
 
-type browserPageBackend interface {
-	Snapshot(ctx context.Context, opts browser.SnapshotOptions) (cua.Snapshot, error)
-	Act(ctx context.Context, tabID, snapshotID string, steps []cua.Action, vision bool, hooks cua.Hooks) (cua.ActResult, error)
-	Close() error
+type browserBackend struct {
+	tabs        func(ctx context.Context) ([]browser.Tab, error)
+	openTab     func(ctx context.Context, rawURL string) (browser.Tab, error)
+	activateTab func(ctx context.Context, tabID string) error
+	closeTab    func(ctx context.Context, tabID string) error
+	snapshot    func(ctx context.Context, opts browser.SnapshotOptions) (cua.Snapshot, error)
+	act         func(ctx context.Context, tabID, snapshotID string, steps []cua.Action, vision bool, hooks cua.Hooks) (cua.ActResult, error)
+	close       func() error
 }
 
 // BrowserConfig configures a local Browser runner for managed Chromium launches or CDP attachment.
@@ -42,24 +46,34 @@ type BrowserConfig struct {
 // Browser implements node.BrowserRunner backed by cua/browser with lazy startup and snapshot ref caching.
 type Browser struct {
 	cfg   BrowserConfig
-	open  func(browser.Config) (browserTabsBackend, browserPageBackend)
+	open  func(browser.Config) *browserBackend
 	cache *snapshotCache
 
-	mu     sync.Mutex
-	closed bool
-	tabs   browserTabsBackend
-	page   browserPageBackend
+	mu      sync.Mutex
+	closed  bool
+	backend *browserBackend
 }
 
 // NewBrowser returns a Browser runner that lazily initializes cua/browser according to cfg.
 func NewBrowser(cfg BrowserConfig) *Browser {
-	return newBrowserWithOpen(cfg, func(bcfg browser.Config) (browserTabsBackend, browserPageBackend) {
-		eng := browser.New(bcfg)
-		return eng, eng
+	return newBrowserWithOpen(cfg, func(bcfg browser.Config) *browserBackend {
+		return newEngineBackend(browser.New(bcfg))
 	})
 }
 
-func newBrowserWithOpen(cfg BrowserConfig, open func(browser.Config) (browserTabsBackend, browserPageBackend)) *Browser {
+func newEngineBackend(eng *browser.Engine) *browserBackend {
+	return &browserBackend{
+		tabs:        eng.Tabs,
+		openTab:     eng.OpenTab,
+		activateTab: eng.ActivateTab,
+		closeTab:    eng.CloseTab,
+		snapshot:    eng.Snapshot,
+		act:         eng.Act,
+		close:       eng.Close,
+	}
+}
+
+func newBrowserWithOpen(cfg BrowserConfig, open func(browser.Config) *browserBackend) *Browser {
 	return &Browser{
 		cfg:   cfg,
 		open:  open,
@@ -69,11 +83,11 @@ func newBrowserWithOpen(cfg BrowserConfig, open func(browser.Config) (browserTab
 
 // BrowserTabs lists, opens, activates, or closes browser tabs.
 func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
-	tabs, _, err := b.ensureBackend()
+	backend, err := b.ensureBackend()
 	if err != nil {
 		return nil, err
 	}
-	res, err := executeTabsOp(ctx, tabs, req)
+	res, err := executeTabsOp(ctx, backend, req)
 	if err != nil {
 		return nil, mapBrowserErr(err)
 	}
@@ -82,11 +96,11 @@ func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab
 
 // BrowserSnapshot captures the accessibility tree and optional Set-of-Marks JPEG screenshot of a browser tab.
 func (b *Browser) BrowserSnapshot(ctx context.Context, req ui.BrowserSnapshotRequest) (ui.Snapshot, error) {
-	_, page, err := b.ensureBackend()
+	backend, err := b.ensureBackend()
 	if err != nil {
 		return ui.Snapshot{}, err
 	}
-	snap, err := page.Snapshot(ctx, browser.SnapshotOptions{
+	snap, err := backend.snapshot(ctx, browser.SnapshotOptions{
 		TabID:   req.TabID,
 		Vision:  req.Vision,
 		Marks:   req.Marks,
@@ -101,7 +115,7 @@ func (b *Browser) BrowserSnapshot(ctx context.Context, req ui.BrowserSnapshotReq
 
 // BrowserAct runs a batch of browser UI actions locally and returns the refreshed post-action snapshot.
 func (b *Browser) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResult, error) {
-	_, page, err := b.ensureBackend()
+	backend, err := b.ensureBackend()
 	if err != nil {
 		return ui.ActResult{}, err
 	}
@@ -109,7 +123,7 @@ func (b *Browser) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResu
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	res, actErr := page.Act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, cua.Hooks{})
+	res, actErr := backend.act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, cua.Hooks{})
 	return toUIActResult(res, b.cache), mapBrowserErr(actErr)
 }
 
@@ -121,42 +135,40 @@ func (b *Browser) Close() error {
 		return nil
 	}
 	b.closed = true
-	page := b.page
-	b.tabs = nil
-	b.page = nil
+	backend := b.backend
+	b.backend = nil
 	b.mu.Unlock()
 
-	if page != nil {
-		return page.Close()
+	if backend != nil && backend.close != nil {
+		return backend.close()
 	}
 	return nil
 }
 
-func (b *Browser) ensureBackend() (browserTabsBackend, browserPageBackend, error) {
+func (b *Browser) ensureBackend() (*browserBackend, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if b.closed {
-		return nil, nil, errors.New("browser is closed")
+		return nil, errors.New("browser is closed")
 	}
-	if b.tabs != nil && b.page != nil {
-		return b.tabs, b.page, nil
+	if b.backend != nil {
+		return b.backend, nil
 	}
 
 	bcfg, err := resolveBrowserConfig(b.cfg, runtime.GOOS, os.UserConfigDir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if b.open == nil {
-		return nil, nil, fmt.Errorf("%w: browser opener is nil", ui.ErrUnavailable)
+		return nil, fmt.Errorf("%w: browser opener is nil", ui.ErrUnavailable)
 	}
-	tabs, page := b.open(bcfg)
-	if tabs == nil || page == nil {
-		return nil, nil, fmt.Errorf("%w: browser backend is nil", ui.ErrUnavailable)
+	backend := b.open(bcfg)
+	if backend == nil {
+		return nil, fmt.Errorf("%w: browser backend is nil", ui.ErrUnavailable)
 	}
-	b.tabs = tabs
-	b.page = page
-	return tabs, page, nil
+	b.backend = backend
+	return backend, nil
 }
 
 func resolveBrowserConfig(cfg BrowserConfig, goos string, userConfigDir func() (string, error)) (browser.Config, error) {
@@ -193,11 +205,9 @@ func resolveAttachConfig(cfg BrowserConfig, goos string, userConfigDir func() (s
 		if profileDir == "" {
 			profileDir = defaultAttachProfileDir(goos, cfg.Env, userConfigDir)
 		}
-		ep, err := browser.ReadDevToolsEndpoint(profileDir)
-		if err != nil {
+		if _, err := browser.ReadDevToolsEndpoint(profileDir); err != nil {
 			return browser.Config{}, fmt.Errorf("%w: %w", ui.ErrUnavailable, err)
 		}
-		endpoint = ep
 	}
 	return browser.Config{
 		Mode:        browser.ModeAttach,
@@ -253,26 +263,26 @@ func defaultAttachProfileDir(goos string, env func(string) (string, bool), userC
 	switch goos {
 	case "windows":
 		if localAppData := lookupEnvTrimmed(env, "LOCALAPPDATA"); localAppData != "" {
-			return filepath.Join(localAppData, "Google", "Chrome", "User Data")
+			return filepath.Join(localAppData, chromeVendorDir, chromeAppDir, chromeUserDataDir)
 		}
 		if dir != "" {
-			return filepath.Join(dir, "Google", "Chrome", "User Data")
+			return filepath.Join(dir, chromeVendorDir, chromeAppDir, chromeUserDataDir)
 		}
 		return ""
 	case "darwin":
 		if dir != "" {
-			return filepath.Join(dir, "Google", "Chrome")
+			return filepath.Join(dir, chromeVendorDir, chromeAppDir)
 		}
 		return ""
 	default:
 		if xdg := lookupEnvTrimmed(env, "XDG_CONFIG_HOME"); xdg != "" {
-			return filepath.Join(xdg, "google-chrome")
+			return filepath.Join(xdg, defaultLinuxChromeDir)
 		}
 		if home := lookupEnvTrimmed(env, "HOME"); home != "" {
-			return filepath.Join(home, ".config", "google-chrome")
+			return filepath.Join(home, ".config", defaultLinuxChromeDir)
 		}
 		if dir != "" {
-			return filepath.Join(dir, "google-chrome")
+			return filepath.Join(dir, defaultLinuxChromeDir)
 		}
 		return ""
 	}
@@ -298,7 +308,13 @@ func mapBrowserErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, exec.ErrNotFound) {
+	if errors.Is(err, ui.ErrUnavailable) {
+		return err
+	}
+	msg := err.Error()
+	if errors.Is(err, exec.ErrNotFound) ||
+		strings.Contains(msg, "DevToolsActivePort") ||
+		strings.Contains(msg, "chrome://inspect/#remote-debugging") {
 		return fmt.Errorf("%w: %w", ui.ErrUnavailable, err)
 	}
 	return err

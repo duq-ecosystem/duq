@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -232,4 +233,17 @@ type ActResult struct {
 func (r ActResult) HasPartial() bool {
 	return r.Completed > 0 || r.Interrupted || r.EvalOutput != "" ||
 		r.Snapshot.ID != "" || len(r.Snapshot.Elements) > 0 || len(r.Snapshot.JPEG) > 0
+}
+
+// AbsorbPartialError attaches err to r and reports true when err is a step-level failure
+// (neither ErrUnavailable nor context termination) and r carries partial execution state.
+func (r ActResult) AbsorbPartialError(err error) (ActResult, bool) {
+	if err == nil || !r.HasPartial() ||
+		errors.Is(err, ErrUnavailable) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		return r, false
+	}
+	r.Error = err.Error()
+	return r, true
 }
