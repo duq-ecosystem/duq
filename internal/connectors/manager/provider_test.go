@@ -118,7 +118,7 @@ func TestACallGoesToTheServerUnderTheToolsOwnName(t *testing.T) {
 
 	got, err := provider(t, f.manager).Call(t.Context(), "a_z_1", json.RawMessage(`{"q":1}`))
 
-	if want := (tools.Result{Content: "done"}); err != nil || got != want {
+	if want := (tools.Result{Content: "done"}); err != nil || !got.Equal(want) {
 		t.Errorf("Call(%q, %s) = %+v, %v; want %+v, nil", "a_z_1", `{"q":1}`, got, err, want)
 	}
 	if asked := f.servers.Requests("https://a.test/mcp"); len(asked) != 2 || asked[1].Tool != "z.1" ||
@@ -159,7 +159,7 @@ func TestPipelineANameThatIsNoToolIsAnErrorResult(t *testing.T) {
 
 	got, err := provider(t, f.manager).Call(t.Context(), "a_y", json.RawMessage(`{}`))
 
-	if want := tools.UnknownTool("a_y"); err != nil || got != want {
+	if want := tools.UnknownTool("a_y"); err != nil || !got.Equal(want) {
 		t.Errorf("Call(%q, {}) = %+v, %v; want %+v, nil", "a_y", got, err, want)
 	}
 }
@@ -206,11 +206,11 @@ func TestACallOfAServerThatFailsOrAnswersTooMuchIsAnErrorResult(t *testing.T) {
 	failed, err := p.Call(t.Context(), "a_z", json.RawMessage(`{}`))
 	large, errLarge := p.Call(t.Context(), "b_z", json.RawMessage(`{}`))
 
-	if want := (tools.Result{Content: "Title of a did not answer: boom", IsError: true}); err != nil || failed != want {
+	if want := (tools.Result{Content: "Title of a did not answer: boom", IsError: true}); err != nil || !failed.Equal(want) {
 		t.Errorf("Call(%q, {}) of a failing server = %+v, %v; want %+v, nil", "a_z", failed, err, want)
 	}
 	want := tools.Result{Content: "Title of b did not answer: the answer is longer than the 1000 bytes Duq reads", IsError: true}
-	if errLarge != nil || large != want {
+	if errLarge != nil || !large.Equal(want) {
 		t.Errorf("Call(%q, {}) of a server past the bound = %+v, %v; want %+v, nil", "b_z", large, errLarge, want)
 	}
 }
@@ -232,7 +232,7 @@ func TestTheManagingToolsRunTheActions(t *testing.T) {
 		{tool: "connectors_list", arguments: json.RawMessage(`{}`), want: "srv-test — srv.test, https://srv.test/mcp\n  find: free"},
 		{tool: "connectors_remove", arguments: json.RawMessage(`{"connector":"srv-test"}`), want: "srv.test is removed."},
 	} {
-		if got, err := p.Call(t.Context(), c.tool, c.arguments); err != nil || got != (tools.Result{Content: c.want}) {
+		if got, err := p.Call(t.Context(), c.tool, c.arguments); err != nil || !got.Equal(tools.Result{Content: c.want}) {
 			t.Fatalf("Call(%q, %s) = %+v, %v; want the content %q, nil", c.tool, c.arguments, got, err, c.want)
 		}
 	}

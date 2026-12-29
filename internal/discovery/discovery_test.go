@@ -188,7 +188,7 @@ func TestAWordInTheNameCountsMoreThanOneInTheDescription(t *testing.T) {
 	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"Page"}`)
 	want := `{"tools":[{"name":"a_page","description":"Reads it","required":["id"]},` +
 		`{"name":"a_note","description":"Writes a page","required":["text"]}],"more":0}`
-	if res != (tools.Result{Content: want}) {
+	if !res.Equal(tools.Result{Content: want}) {
 		t.Errorf("Call(tool_search, Page) = %+v; want %s", res, want)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
@@ -205,7 +205,7 @@ func TestAWordMatchesTheNameOfAnArgument(t *testing.T) {
 	mem.AddGroupTool("a", tools.Tool{Name: "a_y"}, nil)
 
 	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"title"}`)
-	if want := `{"tools":[{"name":"a_x","description":"Does it","required":null}],"more":0}`; res != (tools.Result{Content: want}) {
+	if want := `{"tools":[{"name":"a_x","description":"Does it","required":null}],"more":0}`; !res.Equal(tools.Result{Content: want}) {
 		t.Errorf("Call(tool_search, title) = %+v; want %s", res, want)
 	}
 }
@@ -221,7 +221,7 @@ func TestASearchReturnsNoMoreThanTheLimit(t *testing.T) {
 	res := call(t, discover(t, mem, discovery.Limits{Search: 2, Listing: 4096}), "tool_search", `{"query":"page"}`)
 	want := `{"tools":[{"name":"a_page_1","description":"","required":null},` +
 		`{"name":"a_page_2","description":"","required":null}],"more":1}`
-	if res != (tools.Result{Content: want}) {
+	if !res.Equal(tools.Result{Content: want}) {
 		t.Errorf("Call(tool_search, page) = %+v; want %s", res, want)
 	}
 }
@@ -234,11 +234,11 @@ func TestASearchThatFindsNothingAndAQueryWithoutAWordSaySo(t *testing.T) {
 	p := discover(t, mem, limits)
 
 	nothing := tools.Result{Content: `{"tools":[],"more":0}`}
-	if res := call(t, p, "tool_search", `{"query":"zzz"}`); res != nothing {
+	if res := call(t, p, "tool_search", `{"query":"zzz"}`); !res.Equal(nothing) {
 		t.Errorf("Call(tool_search, zzz) = %+v; want %+v", res, nothing)
 	}
 	want := tools.Result{Content: "tool_search takes query: words of what the tool does.", IsError: true}
-	if res := call(t, p, "tool_search", `{"query":"?!"}`); res != want {
+	if res := call(t, p, "tool_search", `{"query":"?!"}`); !res.Equal(want) {
 		t.Errorf("Call(tool_search, ?!) = %+v; want %+v", res, want)
 	}
 }
@@ -299,7 +299,7 @@ func TestASearchWithoutServerReadsAllGroupsSideBySideAndReportsFailures(t *testi
 
 	res := call(t, discover(t, mem, limits), "tool_search", `{"query":"find"}`)
 	want := `{"tools":[{"name":"b_find","description":"Find","required":null}],"more":0,"failed":[{"server":"a","error":"A did not answer: timeout"}]}`
-	if res != (tools.Result{Content: want}) {
+	if !res.Equal(tools.Result{Content: want}) {
 		t.Errorf("Call(tool_search) = %+v; want %s", res, want)
 	}
 }
@@ -327,7 +327,7 @@ func TestADescriptionIsTheKeptDefinition(t *testing.T) {
 
 	res := call(t, discover(t, mem, limits), "tool_describe", `{"name":"a_x"}`)
 	want := `{"name":"a_x","description":"` + description + `","input_schema":` + schema + `}`
-	if res != (tools.Result{Content: want}) {
+	if !res.Equal(tools.Result{Content: want}) {
 		t.Errorf("Call(tool_describe, a_x) = %+v; want %s", res, want)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
@@ -378,10 +378,10 @@ func TestACallReachesTheToolWithItsArguments(t *testing.T) {
 	})
 	p := discover(t, mem, limits)
 
-	if res, want := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`), (tools.Result{Content: `ran with {"q":1}`}); res != want {
+	if res, want := call(t, p, "tool_call", `{"name":"a_x","arguments":{"q":1}}`), (tools.Result{Content: `ran with {"q":1}`}); !res.Equal(want) {
 		t.Errorf("Call(tool_call, a_x with {q: 1}) = %+v; want the tool's own result %+v", res, want)
 	}
-	if res, want := call(t, p, "tool_call", `{"name":"a_x"}`), (tools.Result{Content: `ran with {}`}); res != want {
+	if res, want := call(t, p, "tool_call", `{"name":"a_x"}`), (tools.Result{Content: `ran with {}`}); !res.Equal(want) {
 		t.Errorf("Call(tool_call, a_x) = %+v; want the tool's own result %+v", res, want)
 	}
 	want := []toolstest.Call{
@@ -467,7 +467,7 @@ func TestPipelineADeferredToolCalledByItsOwnNameIsNotOfferedAndCallsNothing(t *t
 
 	res := call(t, discover(t, mem, limits), "a_x", `{"q":"w"}`)
 
-	if res != tools.UnknownTool("a_x") {
+	if !res.Equal(tools.UnknownTool("a_x")) {
 		t.Errorf("Call(a_x, {q: w}) = %+v; want %+v", res, tools.UnknownTool("a_x"))
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
@@ -484,11 +484,11 @@ func TestANameThatIsNotFoundCallsNothing(t *testing.T) {
 	p := discover(t, mem, limits)
 
 	if res, want := call(t, p, "tool_call", `{"name":"core","arguments":{}}`),
-		(tools.Result{Content: "No tool core. Find tools with tool_search.", IsError: true}); res != want {
+		(tools.Result{Content: "No tool core. Find tools with tool_search.", IsError: true}); !res.Equal(want) {
 		t.Errorf("Call(tool_call, core) = %+v; want %+v", res, want)
 	}
 	if res, want := call(t, p, "tool_describe", `{"name":"zzz"}`),
-		(tools.Result{Content: "No tool zzz. Find tools with tool_search.", IsError: true}); res != want {
+		(tools.Result{Content: "No tool zzz. Find tools with tool_search.", IsError: true}); !res.Equal(want) {
 		t.Errorf("Call(tool_describe, zzz) = %+v; want %+v", res, want)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
@@ -504,7 +504,7 @@ func TestPipelineACallOfAToolWithAnUnreadableSchemaIsRefused(t *testing.T) {
 
 	res, err := discover(t, mem, limits).Call(t.Context(), "tool_call", json.RawMessage(`{"name":"a_x","arguments":{"q":1}}`))
 
-	if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_x cannot be read: ") || res != (tools.Result{}) {
+	if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_x cannot be read: ") || !res.Equal(tools.Result{}) {
 		t.Errorf("Call(tool_call, a_x) = %+v, %v; want no result and an error that names the tool and the cause", res, err)
 	}
 	if calls := mem.Calls(); len(calls) != 0 {
@@ -520,7 +520,7 @@ func TestPipelineASearchOverAToolWithAnUnreadableSchemaFailsWithItsName(t *testi
 
 		res, err := discover(t, mem, limits).Call(t.Context(), "tool_search", json.RawMessage(`{"query":"bad"}`))
 
-		if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_bad cannot be read: ") || res != (tools.Result{}) {
+		if err == nil || !strings.HasPrefix(err.Error(), "the schema of a_bad cannot be read: ") || !res.Equal(tools.Result{}) {
 			t.Errorf("Call(tool_search, bad, %s) = %+v, %v; want no result and an error that names the tool and the cause", schema, res, err)
 		}
 	}

@@ -81,7 +81,7 @@ func TestPipelineAServerKeepsBetweenTwoCallsOfASessionWhatTheFirstToldIt(t *test
 	first, _, firstErr := session.Call(t.Context(), "count", json.RawMessage(`{}`))
 	second, _, secondErr := session.Call(t.Context(), "count", json.RawMessage(`{}`))
 
-	if listErr != nil || firstErr != nil || secondErr != nil || len(listed) != 1 || first != (tools.Result{Content: "1"}) || second != (tools.Result{Content: "2"}) {
+	if listErr != nil || firstErr != nil || secondErr != nil || len(listed) != 1 || !first.Equal(tools.Result{Content: "1"}) || !second.Equal(tools.Result{Content: "2"}) {
 		t.Errorf("Tools(), Call(count), Call(count) = %+v, %+v, %+v (%v, %v, %v); want the one tool, then 1, then 2: the second call in the session of the first",
 			listed, first, second, listErr, firstErr, secondErr)
 	}

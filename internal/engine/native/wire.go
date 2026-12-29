@@ -240,6 +240,22 @@ func toolMessage(id string, res tools.Result) message {
 	return message{Role: "tool", ToolCallID: id, Content: res.Content}
 }
 
+func toolImageParts(toolName, callID string, blobs []tools.Blob) []contentPart {
+	var parts []contentPart
+	for _, b := range blobs {
+		mime, ok := b.ImageMime()
+		if !ok {
+			continue
+		}
+		dataURI := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b.Data)
+		parts = append(parts,
+			contentPart{Type: "text", Text: fmt.Sprintf("[tool image from %s (call %s)]", toolName, callID)},
+			contentPart{Type: "image_url", ImageURL: &imageURL{URL: dataURI}},
+		)
+	}
+	return parts
+}
+
 func replayToolMessage(m dialog.Message) []message {
 	var out []message
 	var content, reasoning string

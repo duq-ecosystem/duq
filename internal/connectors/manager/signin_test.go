@@ -107,7 +107,7 @@ func TestPipelineTheRequestThatBeganASignInIsAnsweredWithTheLinkAndNothingLater(
 
 		got, err := p.Call(t.Context(), "connectors_connect", connect)
 
-		if err != nil || got != (tools.Result{Content: asking}) {
+		if err != nil || !got.Equal(tools.Result{Content: asking}) {
 			t.Errorf("Call(connectors_connect, %s) = %+v, %v; want the content %q, nil", connect, got, err, asking)
 		}
 		f.noNotice(t)
@@ -650,7 +650,7 @@ func TestPipelineACallOfAServerThatSignedDuqOutGivesALink(t *testing.T) {
 		got, err := p.Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
 		want := tools.Result{Content: "Title of srv asks for a sign-in again. The owner opens: " + signing + "/authorize?state=1", IsError: true}
-		if err != nil || got != want {
+		if err != nil || !got.Equal(want) {
 			t.Errorf("Call(%q, {}) = %+v, %v; want %+v, nil", "srv_find", got, err, want)
 		}
 		f.code()

@@ -105,3 +105,112 @@ func TestCallIndexRoundTripsOnContext(t *testing.T) {
 		t.Errorf("CallIndex(WithCallIndex(3)) = %d, %t; want 3, true", idx, ok)
 	}
 }
+
+func TestResultEqualComparesContentErrorAndBlobs(t *testing.T) {
+	t.Parallel()
+	base := Result{
+		Content: "ok",
+		IsError: false,
+		Blobs:   []Blob{{Name: "a.png", MimeType: "image/png", Data: []byte("png")}},
+	}
+	if !(Result{Content: "ok"}).Equal(Result{Content: "ok", Blobs: []Blob{}}) {
+		t.Error("Equal(nil blobs, empty blobs) = false; want true")
+	}
+	if !base.Equal(Result{
+		Content: "ok",
+		Blobs:   []Blob{{Name: "a.png", MimeType: "image/png", Data: []byte("png")}},
+	}) {
+		t.Error("Equal(matching blobs) = false; want true")
+	}
+	for _, diff := range []struct {
+		name string
+		val  Result
+	}{
+		{"Content", Result{Content: "other", Blobs: base.Blobs}},
+		{"IsError", Result{Content: "ok", IsError: true, Blobs: base.Blobs}},
+		{"Name", Result{Content: "ok", Blobs: []Blob{{Name: "b.png", MimeType: "image/png", Data: []byte("png")}}}},
+		{"MimeType", Result{Content: "ok", Blobs: []Blob{{Name: "a.png", MimeType: "image/jpeg", Data: []byte("png")}}}},
+		{"Data", Result{Content: "ok", Blobs: []Blob{{Name: "a.png", MimeType: "image/png", Data: []byte("jpg")}}}},
+	} {
+		if base.Equal(diff.val) {
+			t.Errorf("Equal(%s mismatch) = true; want false", diff.name)
+		}
+	}
+}
+
+func TestBlobImageNoteAndMime(t *testing.T) {
+	t.Parallel()
+	if got, want := (Blob{MimeType: "image/jpeg", Data: []byte("abc")}).ImageNote(), "[image: image/jpeg, 3 bytes]"; got != want {
+		t.Errorf("ImageNote(image/jpeg) = %q; want %q", got, want)
+	}
+	if got, want := (Blob{Data: []byte("ab")}).ImageNote(), "[image: application/octet-stream, 2 bytes]"; got != want {
+		t.Errorf("ImageNote(empty mime) = %q; want %q", got, want)
+	}
+	for _, c := range []struct {
+		mime string
+		want string
+		ok   bool
+	}{
+		{"image/jpeg", "image/jpeg", true},
+		{"IMAGE/PNG; charset=binary", "image/png", true},
+		{"image/gif", "image/gif", true},
+		{"image/webp", "image/webp", true},
+		{"application/pdf", "", false},
+		{"audio/wav", "", false},
+		{"", "", false},
+	} {
+		got, ok := (Blob{MimeType: c.mime}).ImageMime()
+		if got != c.want || ok != c.ok {
+			t.Errorf("ImageMime(%q) = %q, %t; want %q, %t", c.mime, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestResultJournalContent(t *testing.T) {
+	t.Parallel()
+	jpg := Blob{MimeType: "image/jpeg", Data: []byte("1234")}
+	png := Blob{MimeType: "image/png", Data: []byte("12345")}
+	for _, c := range []struct {
+		name string
+		res  Result
+		want string
+	}{
+		{
+			name: "no_blobs",
+			res:  Result{Content: "done"},
+			want: "done",
+		},
+		{
+			name: "empty_content_with_blob",
+			res:  Result{Blobs: []Blob{jpg}},
+			want: "[image: image/jpeg, 4 bytes]",
+		},
+		{
+			name: "unnoted_content_with_blob",
+			res:  Result{Content: "captured", Blobs: []Blob{png}},
+			want: "captured\n[image: image/png, 5 bytes]",
+		},
+		{
+			name: "pre_noted_from_mcp",
+			res:  Result{Content: "before\n[image: image/jpeg, 4 bytes]\nafter", Blobs: []Blob{jpg}},
+			want: "before\n[image: image/jpeg, 4 bytes]\nafter",
+		},
+		{
+			name: "two_identical_size_blobs_one_pre_noted",
+			res:  Result{Content: "[image: image/jpeg, 4 bytes]", Blobs: []Blob{jpg, jpg}},
+			want: "[image: image/jpeg, 4 bytes]\n[image: image/jpeg, 4 bytes]",
+		},
+		{
+			name: "two_identical_size_blobs_unnoted",
+			res:  Result{Content: "pair", Blobs: []Blob{jpg, jpg}},
+			want: "pair\n[image: image/jpeg, 4 bytes]\n[image: image/jpeg, 4 bytes]",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := c.res.JournalContent(); got != c.want {
+				t.Errorf("JournalContent() = %q; want %q", got, c.want)
+			}
+		})
+	}
+}

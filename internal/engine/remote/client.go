@@ -262,7 +262,12 @@ func (s *clientStream) runToolCall(ctx context.Context, provider tools.Provider,
 		return err
 	}
 	return s.send(&enginev2.RunRequest{Event: &enginev2.RunRequest_ToolResult{
-		ToolResult: &enginev2.ToolResult{Id: tc.GetId(), Content: res.Content, IsError: res.IsError},
+		ToolResult: &enginev2.ToolResult{
+			Id:      tc.GetId(),
+			Content: res.Content,
+			IsError: res.IsError,
+			Blobs:   toToolBlobs(res.Blobs),
+		},
 	}})
 }
 

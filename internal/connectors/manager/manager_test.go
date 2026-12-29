@@ -783,7 +783,7 @@ func TestPipelineAStoreThatFailsWhileACallRenewsItsTokenIsTheCallsError(t *testi
 
 	got, err := provider(t, f.built(t, f.store, brokenSecrets{Store: f.secrets, put: true}, 16384)).Call(t.Context(), "srv_find", json.RawMessage(`{}`))
 
-	if !errors.Is(err, errBroken) || got != (tools.Result{}) {
+	if !errors.Is(err, errBroken) || !got.Equal(tools.Result{}) {
 		t.Errorf("Call(%q) over secrets whose Put fails = %+v, %v; want no result and %v", "srv_find", got, err, errBroken)
 	}
 	if got, want := f.states(t, "srv"), map[string]connectors.State{"find": connectors.Free}; !reflect.DeepEqual(got, want) {

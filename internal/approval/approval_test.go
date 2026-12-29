@@ -89,7 +89,7 @@ func TestTheGateRunsAFreeCallAndRecordsAGatedOne(t *testing.T) {
 
 			got, err := tools.ProviderFunc(gate.ForTurn(func(p Pending) { recorded = append(recorded, p) }).List).Call(t.Context(), c.tool, json.RawMessage(c.arguments))
 
-			if err != nil || got != c.want || !reflect.DeepEqual(mem.Calls(), append([]toolstest.Call{}, c.called...)) || !reflect.DeepEqual(recorded, c.recorded) {
+			if err != nil || !got.Equal(c.want) || !reflect.DeepEqual(mem.Calls(), append([]toolstest.Call{}, c.called...)) || !reflect.DeepEqual(recorded, c.recorded) {
 				t.Errorf("Call(%s, %s) = %+v, %v, called %+v and recorded %+v; want %+v, nil, called %+v and recorded %+v",
 					c.tool, c.arguments, got, err, mem.Calls(), recorded, c.want, c.called, c.recorded)
 			}
@@ -105,7 +105,7 @@ func TestExecuteApprovedRunsTheFrozenCall(t *testing.T) {
 
 	wantResult := tools.Result{Content: `deleted {"path":"old.md"}`}
 	want := []toolstest.Call{{Name: "delete_note", Arguments: json.RawMessage(`{"path":"old.md"}`)}}
-	if err != nil || got != wantResult || !reflect.DeepEqual(mem.Calls(), want) {
+	if err != nil || !got.Equal(wantResult) || !reflect.DeepEqual(mem.Calls(), want) {
 		t.Errorf("ExecuteApproved(delete_note) = %+v, %v and called %+v; want %+v, nil and called %+v",
 			got, err, mem.Calls(), wantResult, want)
 	}
@@ -124,7 +124,7 @@ func TestAnApprovedCallPassesTheGateAsEveryCallDoes(t *testing.T) {
 			got, err, mem.Calls(), want)
 	}
 	gone, err := gate.ExecuteApproved(t.Context(), Pending{Tool: "drop_db", Arguments: json.RawMessage(`{}`)})
-	if want := tools.UnknownTool("drop_db"); err != nil || gone != want || len(mem.Calls()) != 1 {
+	if want := tools.UnknownTool("drop_db"); err != nil || !gone.Equal(want) || len(mem.Calls()) != 1 {
 		t.Errorf("ExecuteApproved(drop_db) = %+v, %v and called %+v; want %+v, nil and no further call", gone, err, mem.Calls(), want)
 	}
 }

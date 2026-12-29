@@ -480,7 +480,7 @@ func ServersContract(t *testing.T, open func(t *testing.T, s Server) (connectors
 			for range 2 {
 				got, failed, err := session.Call(t.Context(), "b", json.RawMessage(`{"q":"w"}`))
 
-				if err != nil || failed.Occurred() || got != (tools.Result{Content: "found"}) {
+				if err != nil || failed.Occurred() || !got.Equal(tools.Result{Content: "found"}) {
 					t.Errorf("Call(b) = %+v, %+v, %v; want the result found, no failure, nil", got, failed, err)
 				}
 			}

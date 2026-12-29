@@ -272,7 +272,11 @@ func (r *runStream) call(ctx context.Context, name string, arguments json.RawMes
 	}
 	select {
 	case res := <-ch:
-		return tools.Result{Content: res.GetContent(), IsError: res.GetIsError()}, nil
+		return tools.Result{
+			Content: res.GetContent(),
+			IsError: res.GetIsError(),
+			Blobs:   fromToolBlobs(res.GetBlobs()),
+		}, nil
 	case <-r.ended:
 		return tools.Result{}, r.endErr()
 	case <-ctx.Done():

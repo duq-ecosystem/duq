@@ -38,7 +38,7 @@ func Contract(t *testing.T, newProvider func(t *testing.T) tools.Provider) {
 				t.Fatalf("List() offers %q; want a provider that does not offer it", missing)
 			}
 			res, err := p.Call(t.Context(), missing, json.RawMessage(`{}`))
-			if err != nil || res != tools.UnknownTool(missing) {
+			if err != nil || !res.Equal(tools.UnknownTool(missing)) {
 				t.Errorf("Call(%q) = %+v, %v; want %+v, nil", missing, res, err, tools.UnknownTool(missing))
 			}
 		}},
