@@ -598,9 +598,13 @@ linters:
             - "**/internal/nest/host/*.go"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/cua$
+            - github.com/duq-ecosystem/cua/browser$
+            - github.com/duq-ecosystem/cua/desktop$
             - github.com/duq-ecosystem/duq/internal/atomicfile$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/programs$
+            - github.com/duq-ecosystem/duq/internal/ui$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/nest/host$
         nest-tools:
@@ -1011,6 +1015,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tunnel/tls$
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/pkg/node$
+            - github.com/duq-ecosystem/duq/pkg/node/local$
             - google.golang.org/grpc
           deny:
             - pkg: os/exec$
@@ -1048,8 +1053,12 @@ linters:
           allow:
             - $gostd
             - google.golang.org/grpc
+            - github.com/duq-ecosystem/cua$
+            - github.com/duq-ecosystem/cua/browser$
+            - github.com/duq-ecosystem/cua/desktop$
             - github.com/duq-ecosystem/duq/internal/node/host$
             - github.com/duq-ecosystem/duq/internal/tunnel/tls$
+            - github.com/duq-ecosystem/duq/internal/ui$
             - github.com/duq-ecosystem/duq/pkg/node$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/pkg/node/local$
@@ -1205,6 +1214,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/triggers/postgres$
             - github.com/duq-ecosystem/duq/internal/triggers/runner$
             - github.com/duq-ecosystem/duq/internal/tunnel/tls$
+            - github.com/duq-ecosystem/duq/internal/ui/tools$
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/internal/voice/brain$
             - github.com/duq-ecosystem/duq/internal/webapp$
@@ -1219,8 +1229,10 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/identity/identitytest$
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/triggers/triggerstest$
+            - github.com/duq-ecosystem/duq/internal/ui$
         # Pipeline: The linter holds the imports of the packages of doubles
         channel-double:
           list-mode: strict
@@ -1548,6 +1560,10 @@ linters:
         only-ui-tools:
           files: ["!**/internal/ui/tools/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/ui/tools$, desc: *only}]
+        # Pipeline: Browser RPCs round-trip over node and nest reverse tunnels and enforce library isolation
+        only-cua:
+          files: ["!**/pkg/node/local/*", "!**/internal/nest/host/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/cua, desc: *only}]
         only-ui-wire:
           files: ["!**/internal/ui/wire/*", "!**/internal/nest/link/*", "!**/internal/nest/daemon/*", "!**/internal/nodes/link/*", "!**/pkg/node/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/ui/wire$, desc: *only}]

@@ -235,6 +235,11 @@ func (m *Manager) findRecord(ctx context.Context, ref string) (nodes.Record, boo
 	return nodes.Record{}, false, nil
 }
 
+// ResolveName resolves a paired node slug or immutable UUID to its validated nodes.Name.
+func (m *Manager) ResolveName(ctx context.Context, rawName string) (nodes.Name, error) {
+	return m.resolveName(ctx, rawName)
+}
+
 func (m *Manager) resolveName(ctx context.Context, rawRef string) (nodes.Name, error) {
 	ref := strings.TrimSpace(rawRef)
 	if rec, ok, err := m.findRecord(ctx, ref); err != nil {
