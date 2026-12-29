@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-from duq_voice.gen.duq.voice.v1 import voice_pb2 as duq_dot_voice_dot_v1_dot_voice__pb2
+from duq.voice.v1 import voice_pb2 as duq_dot_voice_dot_v1_dot_voice__pb2
 
 GRPC_GENERATED_VERSION = '1.86.1'
 GRPC_VERSION = grpc.__version__
@@ -60,6 +60,11 @@ class VoiceServiceStub:
                 request_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.BrainCommand.SerializeToString,
                 response_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.BrainEvent.FromString,
                 _registered_method=True)
+        self.Call = channel.unary_unary(
+                '/duq.voice.v1.VoiceService/Call',
+                request_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallRequest.SerializeToString,
+                response_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallResponse.FromString,
+                _registered_method=True)
 
 
 class VoiceServiceServicer:
@@ -101,6 +106,13 @@ class VoiceServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Call(self, request, context):
+        """Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_VoiceServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -128,6 +140,11 @@ def add_VoiceServiceServicer_to_server(servicer, server):
                     servicer.Brain,
                     request_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.BrainCommand.FromString,
                     response_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.BrainEvent.SerializeToString,
+            ),
+            'Call': grpc.unary_unary_rpc_method_handler(
+                    servicer.Call,
+                    request_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallRequest.FromString,
+                    response_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -266,6 +283,33 @@ class VoiceService:
             '/duq.voice.v1.VoiceService/Brain',
             duq_dot_voice_dot_v1_dot_voice__pb2.BrainCommand.SerializeToString,
             duq_dot_voice_dot_v1_dot_voice__pb2.BrainEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Call(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/duq.voice.v1.VoiceService/Call',
+            duq_dot_voice_dot_v1_dot_voice__pb2.CallRequest.SerializeToString,
+            duq_dot_voice_dot_v1_dot_voice__pb2.CallResponse.FromString,
             options,
             channel_credentials,
             insecure,

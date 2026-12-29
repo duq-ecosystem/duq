@@ -16,6 +16,8 @@ service VoiceService {
   rpc Stream(stream AudioUp) returns (stream AudioDown);
   // Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
   rpc Brain(stream BrainCommand) returns (stream BrainEvent);
+  // Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+  rpc Call(CallRequest) returns (CallResponse);
 }
 
 // TranscribeRequest carries raw audio bytes and their MIME type.
@@ -64,6 +66,7 @@ enum Control {
   CONTROL_RESUME = 3;
   CONTROL_CLEAR = 4;
   CONTROL_STOP_MIC = 5;
+  CONTROL_RING = 6;
 }
 
 // AudioUp is an uplink audio and telemetry frame from a node to duq-voice.
@@ -76,6 +79,8 @@ message AudioUp {
   float wake_score = 6;    // >0 when openWakeWord triggered
   bool hang_up = 7;        // user hung up / dismissed the active voice call
   string client_error = 8; // bounded client-side audio/runtime error forwarded to core telemetry
+  bool call_accepted = 9;  // user accepted an incoming CONTROL_RING call
+  bool call_declined = 10; // user declined an incoming CONTROL_RING call
 }
 
 // HudPhase describes the live visual state of the node's voice assistant HUD.
@@ -85,6 +90,7 @@ enum HudPhase {
   HUD_PHASE_LISTENING = 2;
   HUD_PHASE_THINKING = 3;
   HUD_PHASE_SPEAKING = 4;
+  HUD_PHASE_RINGING = 5;
 }
 
 // HudState carries live phase and subtitle updates from duq-voice to a node's HUD.
@@ -124,4 +130,28 @@ message BrainCommand {
   string text = 3;
   bool stop_mic = 4;
   string status_text = 5;
+  bool end_call = 6; // play text (if any) to completion and then end the active voice call
+}
+
+// CallOutcome reports the terminal result of an outgoing VoiceService.Call attempt.
+enum CallOutcome {
+  CALL_OUTCOME_UNSPECIFIED = 0;
+  CALL_OUTCOME_ACCEPTED = 1;
+  CALL_OUTCOME_DECLINED = 2;
+  CALL_OUTCOME_NO_ANSWER = 3;
+  CALL_OUTCOME_OFFLINE = 4;
+}
+
+// CallRequest rings target voice node(s) and plays prompt once accepted.
+message CallRequest {
+  string node = 1;
+  string prompt = 2;
+  string reason = 3;
+  uint32 timeout_ms = 4;
+}
+
+// CallResponse reports the outcome of CallRequest and which node answered.
+message CallResponse {
+  CallOutcome outcome = 1;
+  string node = 2;
 }

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/voice/v1/voice.proto.
  */
 export const file_duq_voice_v1_voice: GenFile = /*@__PURE__*/
-  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJIpgBCgdBdWRpb1VwEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSFAoMYWNrX2Rvd25fc2VxGAUgASgEEhIKCndha2Vfc2NvcmUYBiABKAISDwoHaGFuZ191cBgHIAEoCBIUCgxjbGllbnRfZXJyb3IYCCABKAkicQoISHVkU3RhdGUSJQoFcGhhc2UYASABKA4yFi5kdXEudm9pY2UudjEuSHVkUGhhc2USEQoJdXNlcl90ZXh0GAIgASgJEhYKDmFzc2lzdGFudF90ZXh0GAMgASgJEhMKC3N0YXR1c190ZXh0GAQgASgJIpYBCglBdWRpb0Rvd24SDAoEbm9kZRgBIAEoCRINCgVlcG9jaBgCIAEoBBILCgNzZXEYAyABKAQSEgoKb3B1c19mcmFtZRgEIAEoDBImCgdjb250cm9sGAUgASgOMhUuZHVxLnZvaWNlLnYxLkNvbnRyb2wSIwoDaHVkGAYgASgLMhYuZHVxLnZvaWNlLnYxLkh1ZFN0YXRlIqoBCgpCcmFpbkV2ZW50Eg8KB3R1cm5faWQYASABKAkSDAoEbm9kZRgCIAEoCRIRCgl1c2VyX3RleHQYAyABKAkSGQoRcGxheWJhY2tfZmluaXNoZWQYBCABKAgSEwoLaW50ZXJydXB0ZWQYBSABKAgSEwoLcGxheWVkX3RleHQYBiABKAkSDwoHaGFuZ191cBgHIAEoCBIUCgxjbGllbnRfZXJyb3IYCCABKAkiYgoMQnJhaW5Db21tYW5kEg8KB3R1cm5faWQYASABKAkSDAoEbm9kZRgCIAEoCRIMCgR0ZXh0GAMgASgJEhAKCHN0b3BfbWljGAQgASgIEhMKC3N0YXR1c190ZXh0GAUgASgJKogBCgdDb250cm9sEhcKE0NPTlRST0xfVU5TUEVDSUZJRUQQABIVChFDT05UUk9MX1NUQVJUX01JQxABEhAKDENPTlRST0xfSE9MRBACEhIKDkNPTlRST0xfUkVTVU1FEAMSEQoNQ09OVFJPTF9DTEVBUhAEEhQKEENPTlRST0xfU1RPUF9NSUMQBSqCAQoISHVkUGhhc2USGQoVSFVEX1BIQVNFX1VOU1BFQ0lGSUVEEAASEgoOSFVEX1BIQVNFX0lETEUQARIXChNIVURfUEhBU0VfTElTVEVOSU5HEAISFgoSSFVEX1BIQVNFX1RISU5LSU5HEAMSFgoSSFVEX1BIQVNFX1NQRUFLSU5HEAQy+wIKDFZvaWNlU2VydmljZRJPCgpUcmFuc2NyaWJlEh8uZHVxLnZvaWNlLnYxLlRyYW5zY3JpYmVSZXF1ZXN0GiAuZHVxLnZvaWNlLnYxLlRyYW5zY3JpYmVSZXNwb25zZRJOCgpTeW50aGVzaXplEh8uZHVxLnZvaWNlLnYxLlN5bnRoZXNpemVSZXF1ZXN0Gh0uZHVxLnZvaWNlLnYxLlN5bnRoZXNpemVDaHVuazABEkkKCENvbnZlcnNlEh0uZHVxLnZvaWNlLnYxLkNvbnZlcnNlUmVxdWVzdBoeLmR1cS52b2ljZS52MS5Db252ZXJzZVJlc3BvbnNlEjwKBlN0cmVhbRIVLmR1cS52b2ljZS52MS5BdWRpb1VwGhcuZHVxLnZvaWNlLnYxLkF1ZGlvRG93bigBMAESQQoFQnJhaW4SGi5kdXEudm9pY2UudjEuQnJhaW5Db21tYW5kGhguZHVxLnZvaWNlLnYxLkJyYWluRXZlbnQoATABQkBaPmdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS92b2ljZS92MTt2b2ljZXYxYgZwcm90bzM");
+  fileDesc("ChhkdXEvdm9pY2UvdjEvdm9pY2UucHJvdG8SDGR1cS52b2ljZS52MSI1ChFUcmFuc2NyaWJlUmVxdWVzdBINCgVhdWRpbxgBIAEoDBIRCgltaW1lX3R5cGUYAiABKAkiNwoSVHJhbnNjcmliZVJlc3BvbnNlEgwKBHRleHQYASABKAkSEwoLZHVyYXRpb25fbXMYAiABKA0iMQoRU3ludGhlc2l6ZVJlcXVlc3QSDAoEdGV4dBgBIAEoCRIOCgZmb3JtYXQYAiABKAkiTwoPU3ludGhlc2l6ZUNodW5rEgsKA3NlcRgBIAEoBBINCgVhdWRpbxgCIAEoDBITCgtkdXJhdGlvbl9tcxgDIAEoDRILCgNlb2YYBCABKAgiLwoPQ29udmVyc2VSZXF1ZXN0EgwKBG5vZGUYASABKAkSDgoGcHJvbXB0GAIgASgJIjEKEENvbnZlcnNlUmVzcG9uc2USDwoHc3RhcnRlZBgBIAEoCBIMCgRub2RlGAIgASgJIsYBCgdBdWRpb1VwEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSFAoMYWNrX2Rvd25fc2VxGAUgASgEEhIKCndha2Vfc2NvcmUYBiABKAISDwoHaGFuZ191cBgHIAEoCBIUCgxjbGllbnRfZXJyb3IYCCABKAkSFQoNY2FsbF9hY2NlcHRlZBgJIAEoCBIVCg1jYWxsX2RlY2xpbmVkGAogASgIInEKCEh1ZFN0YXRlEiUKBXBoYXNlGAEgASgOMhYuZHVxLnZvaWNlLnYxLkh1ZFBoYXNlEhEKCXVzZXJfdGV4dBgCIAEoCRIWCg5hc3Npc3RhbnRfdGV4dBgDIAEoCRITCgtzdGF0dXNfdGV4dBgEIAEoCSKWAQoJQXVkaW9Eb3duEgwKBG5vZGUYASABKAkSDQoFZXBvY2gYAiABKAQSCwoDc2VxGAMgASgEEhIKCm9wdXNfZnJhbWUYBCABKAwSJgoHY29udHJvbBgFIAEoDjIVLmR1cS52b2ljZS52MS5Db250cm9sEiMKA2h1ZBgGIAEoCzIWLmR1cS52b2ljZS52MS5IdWRTdGF0ZSKqAQoKQnJhaW5FdmVudBIPCgd0dXJuX2lkGAEgASgJEgwKBG5vZGUYAiABKAkSEQoJdXNlcl90ZXh0GAMgASgJEhkKEXBsYXliYWNrX2ZpbmlzaGVkGAQgASgIEhMKC2ludGVycnVwdGVkGAUgASgIEhMKC3BsYXllZF90ZXh0GAYgASgJEg8KB2hhbmdfdXAYByABKAgSFAoMY2xpZW50X2Vycm9yGAggASgJInQKDEJyYWluQ29tbWFuZBIPCgd0dXJuX2lkGAEgASgJEgwKBG5vZGUYAiABKAkSDAoEdGV4dBgDIAEoCRIQCghzdG9wX21pYxgEIAEoCBITCgtzdGF0dXNfdGV4dBgFIAEoCRIQCghlbmRfY2FsbBgGIAEoCCJPCgtDYWxsUmVxdWVzdBIMCgRub2RlGAEgASgJEg4KBnByb21wdBgCIAEoCRIOCgZyZWFzb24YAyABKAkSEgoKdGltZW91dF9tcxgEIAEoDSJICgxDYWxsUmVzcG9uc2USKgoHb3V0Y29tZRgBIAEoDjIZLmR1cS52b2ljZS52MS5DYWxsT3V0Y29tZRIMCgRub2RlGAIgASgJKpoBCgdDb250cm9sEhcKE0NPTlRST0xfVU5TUEVDSUZJRUQQABIVChFDT05UUk9MX1NUQVJUX01JQxABEhAKDENPTlRST0xfSE9MRBACEhIKDkNPTlRST0xfUkVTVU1FEAMSEQoNQ09OVFJPTF9DTEVBUhAEEhQKEENPTlRST0xfU1RPUF9NSUMQBRIQCgxDT05UUk9MX1JJTkcQBiqZAQoISHVkUGhhc2USGQoVSFVEX1BIQVNFX1VOU1BFQ0lGSUVEEAASEgoOSFVEX1BIQVNFX0lETEUQARIXChNIVURfUEhBU0VfTElTVEVOSU5HEAISFgoSSFVEX1BIQVNFX1RISU5LSU5HEAMSFgoSSFVEX1BIQVNFX1NQRUFLSU5HEAQSFQoRSFVEX1BIQVNFX1JJTkdJTkcQBSqXAQoLQ2FsbE91dGNvbWUSHAoYQ0FMTF9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGQoVQ0FMTF9PVVRDT01FX0FDQ0VQVEVEEAESGQoVQ0FMTF9PVVRDT01FX0RFQ0xJTkVEEAISGgoWQ0FMTF9PVVRDT01FX05PX0FOU1dFUhADEhgKFENBTExfT1VUQ09NRV9PRkZMSU5FEAQyugMKDFZvaWNlU2VydmljZRJPCgpUcmFuc2NyaWJlEh8uZHVxLnZvaWNlLnYxLlRyYW5zY3JpYmVSZXF1ZXN0GiAuZHVxLnZvaWNlLnYxLlRyYW5zY3JpYmVSZXNwb25zZRJOCgpTeW50aGVzaXplEh8uZHVxLnZvaWNlLnYxLlN5bnRoZXNpemVSZXF1ZXN0Gh0uZHVxLnZvaWNlLnYxLlN5bnRoZXNpemVDaHVuazABEkkKCENvbnZlcnNlEh0uZHVxLnZvaWNlLnYxLkNvbnZlcnNlUmVxdWVzdBoeLmR1cS52b2ljZS52MS5Db252ZXJzZVJlc3BvbnNlEjwKBlN0cmVhbRIVLmR1cS52b2ljZS52MS5BdWRpb1VwGhcuZHVxLnZvaWNlLnYxLkF1ZGlvRG93bigBMAESQQoFQnJhaW4SGi5kdXEudm9pY2UudjEuQnJhaW5Db21tYW5kGhguZHVxLnZvaWNlLnYxLkJyYWluRXZlbnQoATABEj0KBENhbGwSGS5kdXEudm9pY2UudjEuQ2FsbFJlcXVlc3QaGi5kdXEudm9pY2UudjEuQ2FsbFJlc3BvbnNlQkBaPmdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS92b2ljZS92MTt2b2ljZXYxYgZwcm90bzM");
 
 /**
  * TranscribeRequest carries raw audio bytes and their MIME type.
@@ -225,6 +225,20 @@ export type AudioUp = Message<"duq.voice.v1.AudioUp"> & {
    * @generated from field: string client_error = 8;
    */
   clientError: string;
+
+  /**
+   * user accepted an incoming CONTROL_RING call
+   *
+   * @generated from field: bool call_accepted = 9;
+   */
+  callAccepted: boolean;
+
+  /**
+   * user declined an incoming CONTROL_RING call
+   *
+   * @generated from field: bool call_declined = 10;
+   */
+  callDeclined: boolean;
 };
 
 /**
@@ -396,6 +410,13 @@ export type BrainCommand = Message<"duq.voice.v1.BrainCommand"> & {
    * @generated from field: string status_text = 5;
    */
   statusText: string;
+
+  /**
+   * play text (if any) to completion and then end the active voice call
+   *
+   * @generated from field: bool end_call = 6;
+   */
+  endCall: boolean;
 };
 
 /**
@@ -404,6 +425,64 @@ export type BrainCommand = Message<"duq.voice.v1.BrainCommand"> & {
  */
 export const BrainCommandSchema: GenMessage<BrainCommand> = /*@__PURE__*/
   messageDesc(file_duq_voice_v1_voice, 10);
+
+/**
+ * CallRequest rings target voice node(s) and plays prompt once accepted.
+ *
+ * @generated from message duq.voice.v1.CallRequest
+ */
+export type CallRequest = Message<"duq.voice.v1.CallRequest"> & {
+  /**
+   * @generated from field: string node = 1;
+   */
+  node: string;
+
+  /**
+   * @generated from field: string prompt = 2;
+   */
+  prompt: string;
+
+  /**
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: uint32 timeout_ms = 4;
+   */
+  timeoutMs: number;
+};
+
+/**
+ * Describes the message duq.voice.v1.CallRequest.
+ * Use `create(CallRequestSchema)` to create a new message.
+ */
+export const CallRequestSchema: GenMessage<CallRequest> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 11);
+
+/**
+ * CallResponse reports the outcome of CallRequest and which node answered.
+ *
+ * @generated from message duq.voice.v1.CallResponse
+ */
+export type CallResponse = Message<"duq.voice.v1.CallResponse"> & {
+  /**
+   * @generated from field: duq.voice.v1.CallOutcome outcome = 1;
+   */
+  outcome: CallOutcome;
+
+  /**
+   * @generated from field: string node = 2;
+   */
+  node: string;
+};
+
+/**
+ * Describes the message duq.voice.v1.CallResponse.
+ * Use `create(CallResponseSchema)` to create a new message.
+ */
+export const CallResponseSchema: GenMessage<CallResponse> = /*@__PURE__*/
+  messageDesc(file_duq_voice_v1_voice, 12);
 
 /**
  * Control instructs the node audio pipeline during playback or arbitration.
@@ -440,6 +519,11 @@ export enum Control {
    * @generated from enum value: CONTROL_STOP_MIC = 5;
    */
   STOP_MIC = 5,
+
+  /**
+   * @generated from enum value: CONTROL_RING = 6;
+   */
+  RING = 6,
 }
 
 /**
@@ -478,6 +562,11 @@ export enum HudPhase {
    * @generated from enum value: HUD_PHASE_SPEAKING = 4;
    */
   SPEAKING = 4,
+
+  /**
+   * @generated from enum value: HUD_PHASE_RINGING = 5;
+   */
+  RINGING = 5,
 }
 
 /**
@@ -485,6 +574,44 @@ export enum HudPhase {
  */
 export const HudPhaseSchema: GenEnum<HudPhase> = /*@__PURE__*/
   enumDesc(file_duq_voice_v1_voice, 1);
+
+/**
+ * CallOutcome reports the terminal result of an outgoing VoiceService.Call attempt.
+ *
+ * @generated from enum duq.voice.v1.CallOutcome
+ */
+export enum CallOutcome {
+  /**
+   * @generated from enum value: CALL_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CALL_OUTCOME_ACCEPTED = 1;
+   */
+  ACCEPTED = 1,
+
+  /**
+   * @generated from enum value: CALL_OUTCOME_DECLINED = 2;
+   */
+  DECLINED = 2,
+
+  /**
+   * @generated from enum value: CALL_OUTCOME_NO_ANSWER = 3;
+   */
+  NO_ANSWER = 3,
+
+  /**
+   * @generated from enum value: CALL_OUTCOME_OFFLINE = 4;
+   */
+  OFFLINE = 4,
+}
+
+/**
+ * Describes the enum duq.voice.v1.CallOutcome.
+ */
+export const CallOutcomeSchema: GenEnum<CallOutcome> = /*@__PURE__*/
+  enumDesc(file_duq_voice_v1_voice, 2);
 
 /**
  * VoiceService is the gRPC contract served by duq-voice (P-7) to the core (P-1).
@@ -541,6 +668,16 @@ export const VoiceService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof BrainCommandSchema;
     output: typeof BrainEventSchema;
+  },
+  /**
+   * Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+   *
+   * @generated from rpc duq.voice.v1.VoiceService.Call
+   */
+  call: {
+    methodKind: "unary";
+    input: typeof CallRequestSchema;
+    output: typeof CallResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_voice_v1_voice, 0);

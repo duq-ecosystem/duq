@@ -14,3 +14,4 @@
 ## Production verification
 
 - [ ] Deploy to production, confirm `laptop` auto-upgrades and `Duq HUD` reconnects cleanly, and verify live voice + `ClientService` HUD streaming end-to-end
+- [ ] Add clean `TalkerMessages` (~30 interactive turns), `talk`-before-`task` chronology, accurate barge-in `played_text`, `end_call`, active-task call hold, `voice_call` (`CONTROL_RING`/`HUD_PHASE_RINGING`), and honest `send.failed` reporting without automatic Telegram forwarding

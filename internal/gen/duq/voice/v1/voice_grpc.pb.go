@@ -24,6 +24,7 @@ const (
 	VoiceService_Converse_FullMethodName   = "/duq.voice.v1.VoiceService/Converse"
 	VoiceService_Stream_FullMethodName     = "/duq.voice.v1.VoiceService/Stream"
 	VoiceService_Brain_FullMethodName      = "/duq.voice.v1.VoiceService/Brain"
+	VoiceService_Call_FullMethodName       = "/duq.voice.v1.VoiceService/Call"
 )
 
 // VoiceServiceClient is the client API for VoiceService service.
@@ -42,6 +43,8 @@ type VoiceServiceClient interface {
 	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AudioUp, AudioDown], error)
 	// Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
 	Brain(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[BrainCommand, BrainEvent], error)
+	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+	Call(ctx context.Context, in *CallRequest, opts ...grpc.CallOption) (*CallResponse, error)
 }
 
 type voiceServiceClient struct {
@@ -117,6 +120,16 @@ func (c *voiceServiceClient) Brain(ctx context.Context, opts ...grpc.CallOption)
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type VoiceService_BrainClient = grpc.BidiStreamingClient[BrainCommand, BrainEvent]
 
+func (c *voiceServiceClient) Call(ctx context.Context, in *CallRequest, opts ...grpc.CallOption) (*CallResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CallResponse)
+	err := c.cc.Invoke(ctx, VoiceService_Call_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // VoiceServiceServer is the server API for VoiceService service.
 // All implementations must embed UnimplementedVoiceServiceServer
 // for forward compatibility.
@@ -133,6 +146,8 @@ type VoiceServiceServer interface {
 	Stream(grpc.BidiStreamingServer[AudioUp, AudioDown]) error
 	// Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
 	Brain(grpc.BidiStreamingServer[BrainCommand, BrainEvent]) error
+	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+	Call(context.Context, *CallRequest) (*CallResponse, error)
 	mustEmbedUnimplementedVoiceServiceServer()
 }
 
@@ -157,6 +172,9 @@ func (UnimplementedVoiceServiceServer) Stream(grpc.BidiStreamingServer[AudioUp, 
 }
 func (UnimplementedVoiceServiceServer) Brain(grpc.BidiStreamingServer[BrainCommand, BrainEvent]) error {
 	return status.Error(codes.Unimplemented, "method Brain not implemented")
+}
+func (UnimplementedVoiceServiceServer) Call(context.Context, *CallRequest) (*CallResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Call not implemented")
 }
 func (UnimplementedVoiceServiceServer) mustEmbedUnimplementedVoiceServiceServer() {}
 func (UnimplementedVoiceServiceServer) testEmbeddedByValue()                      {}
@@ -240,6 +258,24 @@ func _VoiceService_Brain_Handler(srv interface{}, stream grpc.ServerStream) erro
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type VoiceService_BrainServer = grpc.BidiStreamingServer[BrainCommand, BrainEvent]
 
+func _VoiceService_Call_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CallRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(VoiceServiceServer).Call(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: VoiceService_Call_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(VoiceServiceServer).Call(ctx, req.(*CallRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // VoiceService_ServiceDesc is the grpc.ServiceDesc for VoiceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -254,6 +290,10 @@ var VoiceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Converse",
 			Handler:    _VoiceService_Converse_Handler,
+		},
+		{
+			MethodName: "Call",
+			Handler:    _VoiceService_Call_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

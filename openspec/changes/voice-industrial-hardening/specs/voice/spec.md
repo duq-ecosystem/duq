@@ -66,3 +66,31 @@
 - **GIVEN** a `BareVoiceSession` configured with a `SpeechDenoiser` and `speech_min_rms > 0` receiving continuous background music frames
 - **WHEN** near-field user speech occurs over the background music and then returns to background music, followed by assistant playback over the same background music
 - **THEN** background music alone opens zero utterances, the near-field utterance commits promptly once user speech ends despite continuing music, and background music during playback triggers zero `CONTROL_HOLD` or `CONTROL_CLEAR` interruptions
+
+### Requirement: Clean talker dialogue window, strict talk-before-task chronology, and accurate barge-in played_text
+
+`Agent` SHALL provide a clean `TalkerMessages` view retaining up to 30 interactive dialogue turns across compactions without silent `signal` dumps or raw multi-KB `ToolResponse` payloads, and deduplicate `pendingTalks` against already-folded `voice:` origins. `Brain` SHALL commit delegated `kind="talk"` turns before enqueuing `ask_agent` `kind="task"` turns, and `BareVoiceSession` SHALL latch `played_text_for_ack()` before advancing `ack_down_seq` on barge-in.
+
+#### Scenario: Pipeline: Talker commits talk turn before ask_agent enqueues background task
+- **GIVEN** `internal/voice/brain` handling a voice utterance that triggers `ask_agent`
+- **WHEN** `CheapEngine.Step` returns the acknowledgment and delegated request
+- **THEN** `CommitTalk` runs before `EnqueueTask`, recording `kind="talk"` before `kind="task"` in the journal
+
+#### Scenario: Pipeline: Barge-in latches played_text before advancing ack_down_seq
+- **GIVEN** a `BareVoiceSession` playing a multi-clause reply where only the first clause's `AudioDown.seq` has been acked
+- **WHEN** `_commit_barge_in` interrupts playback and clears unplayed buffers
+- **THEN** `play_text` reports only the acked clause as `played_text`
+
+### Requirement: Full call lifecycle hold, talker end_call, outgoing voice_call, and honest delivery failure
+
+Explicit voice calls SHALL stay open without a 15-second idle drop and remain active while `ask_agent` tasks run. Talker MAY end a call gracefully via `end_call` after farewell playback. Duq MAY initiate outgoing calls via `voice_call` (`Accept`/`Decline`), and `node.Channel.Send` SHALL return a delivery error on post-hang-up or offline nodes without automatic Telegram forwarding.
+
+#### Scenario: Pipeline: End call plays farewell and stops mic only if uninterrupted
+- **GIVEN** `VoiceServiceServicer` receiving a `BrainCommand` with `end_call=true` and non-empty farewell `text`
+- **WHEN** `play_text` finishes without user barge-in
+- **THEN** `duq-voice` emits `playback_finished=true` and sends `CONTROL_STOP_MIC` with `HUD_PHASE_IDLE`
+
+#### Scenario: Pipeline: Outgoing voice_call returns declined or accepted from node UI
+- **GIVEN** a connected voice node in idle state and `VoiceService.Call` ringing it with `CONTROL_RING` and `HUD_PHASE_RINGING`
+- **WHEN** the node sends `AudioUp{call_accepted: true}` or `AudioUp{call_declined: true}`
+- **THEN** `Call` returns `CALL_OUTCOME_ACCEPTED` (activating mic and speaking prompt) or `CALL_OUTCOME_DECLINED` (returning HUD to idle) without automatic Telegram forwarding

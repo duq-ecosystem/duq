@@ -31,6 +31,7 @@ const (
 	Control_CONTROL_RESUME      Control = 3
 	Control_CONTROL_CLEAR       Control = 4
 	Control_CONTROL_STOP_MIC    Control = 5
+	Control_CONTROL_RING        Control = 6
 )
 
 // Enum value maps for Control.
@@ -42,6 +43,7 @@ var (
 		3: "CONTROL_RESUME",
 		4: "CONTROL_CLEAR",
 		5: "CONTROL_STOP_MIC",
+		6: "CONTROL_RING",
 	}
 	Control_value = map[string]int32{
 		"CONTROL_UNSPECIFIED": 0,
@@ -50,6 +52,7 @@ var (
 		"CONTROL_RESUME":      3,
 		"CONTROL_CLEAR":       4,
 		"CONTROL_STOP_MIC":    5,
+		"CONTROL_RING":        6,
 	}
 )
 
@@ -89,6 +92,7 @@ const (
 	HudPhase_HUD_PHASE_LISTENING   HudPhase = 2
 	HudPhase_HUD_PHASE_THINKING    HudPhase = 3
 	HudPhase_HUD_PHASE_SPEAKING    HudPhase = 4
+	HudPhase_HUD_PHASE_RINGING     HudPhase = 5
 )
 
 // Enum value maps for HudPhase.
@@ -99,6 +103,7 @@ var (
 		2: "HUD_PHASE_LISTENING",
 		3: "HUD_PHASE_THINKING",
 		4: "HUD_PHASE_SPEAKING",
+		5: "HUD_PHASE_RINGING",
 	}
 	HudPhase_value = map[string]int32{
 		"HUD_PHASE_UNSPECIFIED": 0,
@@ -106,6 +111,7 @@ var (
 		"HUD_PHASE_LISTENING":   2,
 		"HUD_PHASE_THINKING":    3,
 		"HUD_PHASE_SPEAKING":    4,
+		"HUD_PHASE_RINGING":     5,
 	}
 )
 
@@ -134,6 +140,62 @@ func (x HudPhase) Number() protoreflect.EnumNumber {
 // Deprecated: Use HudPhase.Descriptor instead.
 func (HudPhase) EnumDescriptor() ([]byte, []int) {
 	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{1}
+}
+
+// CallOutcome reports the terminal result of an outgoing VoiceService.Call attempt.
+type CallOutcome int32
+
+const (
+	CallOutcome_CALL_OUTCOME_UNSPECIFIED CallOutcome = 0
+	CallOutcome_CALL_OUTCOME_ACCEPTED    CallOutcome = 1
+	CallOutcome_CALL_OUTCOME_DECLINED    CallOutcome = 2
+	CallOutcome_CALL_OUTCOME_NO_ANSWER   CallOutcome = 3
+	CallOutcome_CALL_OUTCOME_OFFLINE     CallOutcome = 4
+)
+
+// Enum value maps for CallOutcome.
+var (
+	CallOutcome_name = map[int32]string{
+		0: "CALL_OUTCOME_UNSPECIFIED",
+		1: "CALL_OUTCOME_ACCEPTED",
+		2: "CALL_OUTCOME_DECLINED",
+		3: "CALL_OUTCOME_NO_ANSWER",
+		4: "CALL_OUTCOME_OFFLINE",
+	}
+	CallOutcome_value = map[string]int32{
+		"CALL_OUTCOME_UNSPECIFIED": 0,
+		"CALL_OUTCOME_ACCEPTED":    1,
+		"CALL_OUTCOME_DECLINED":    2,
+		"CALL_OUTCOME_NO_ANSWER":   3,
+		"CALL_OUTCOME_OFFLINE":     4,
+	}
+)
+
+func (x CallOutcome) Enum() *CallOutcome {
+	p := new(CallOutcome)
+	*p = x
+	return p
+}
+
+func (x CallOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CallOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_duq_voice_v1_voice_proto_enumTypes[2].Descriptor()
+}
+
+func (CallOutcome) Type() protoreflect.EnumType {
+	return &file_duq_voice_v1_voice_proto_enumTypes[2]
+}
+
+func (x CallOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CallOutcome.Descriptor instead.
+func (CallOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{2}
 }
 
 // TranscribeRequest carries raw audio bytes and their MIME type.
@@ -476,11 +538,13 @@ type AudioUp struct {
 	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	Epoch         uint64                 `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
 	Seq           uint64                 `protobuf:"varint,3,opt,name=seq,proto3" json:"seq,omitempty"`
-	OpusFrame     []byte                 `protobuf:"bytes,4,opt,name=opus_frame,json=opusFrame,proto3" json:"opus_frame,omitempty"`       // 20 ms Opus @ 16 kHz mono
-	AckDownSeq    uint64                 `protobuf:"varint,5,opt,name=ack_down_seq,json=ackDownSeq,proto3" json:"ack_down_seq,omitempty"` // last AudioDown.seq actually played by device speaker
-	WakeScore     float32                `protobuf:"fixed32,6,opt,name=wake_score,json=wakeScore,proto3" json:"wake_score,omitempty"`     // >0 when openWakeWord triggered
-	HangUp        bool                   `protobuf:"varint,7,opt,name=hang_up,json=hangUp,proto3" json:"hang_up,omitempty"`               // user hung up / dismissed the active voice call
-	ClientError   string                 `protobuf:"bytes,8,opt,name=client_error,json=clientError,proto3" json:"client_error,omitempty"` // bounded client-side audio/runtime error forwarded to core telemetry
+	OpusFrame     []byte                 `protobuf:"bytes,4,opt,name=opus_frame,json=opusFrame,proto3" json:"opus_frame,omitempty"`            // 20 ms Opus @ 16 kHz mono
+	AckDownSeq    uint64                 `protobuf:"varint,5,opt,name=ack_down_seq,json=ackDownSeq,proto3" json:"ack_down_seq,omitempty"`      // last AudioDown.seq actually played by device speaker
+	WakeScore     float32                `protobuf:"fixed32,6,opt,name=wake_score,json=wakeScore,proto3" json:"wake_score,omitempty"`          // >0 when openWakeWord triggered
+	HangUp        bool                   `protobuf:"varint,7,opt,name=hang_up,json=hangUp,proto3" json:"hang_up,omitempty"`                    // user hung up / dismissed the active voice call
+	ClientError   string                 `protobuf:"bytes,8,opt,name=client_error,json=clientError,proto3" json:"client_error,omitempty"`      // bounded client-side audio/runtime error forwarded to core telemetry
+	CallAccepted  bool                   `protobuf:"varint,9,opt,name=call_accepted,json=callAccepted,proto3" json:"call_accepted,omitempty"`  // user accepted an incoming CONTROL_RING call
+	CallDeclined  bool                   `protobuf:"varint,10,opt,name=call_declined,json=callDeclined,proto3" json:"call_declined,omitempty"` // user declined an incoming CONTROL_RING call
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -569,6 +633,20 @@ func (x *AudioUp) GetClientError() string {
 		return x.ClientError
 	}
 	return ""
+}
+
+func (x *AudioUp) GetCallAccepted() bool {
+	if x != nil {
+		return x.CallAccepted
+	}
+	return false
+}
+
+func (x *AudioUp) GetCallDeclined() bool {
+	if x != nil {
+		return x.CallDeclined
+	}
+	return false
 }
 
 // HudState carries live phase and subtitle updates from duq-voice to a node's HUD.
@@ -834,6 +912,7 @@ type BrainCommand struct {
 	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	StopMic       bool                   `protobuf:"varint,4,opt,name=stop_mic,json=stopMic,proto3" json:"stop_mic,omitempty"`
 	StatusText    string                 `protobuf:"bytes,5,opt,name=status_text,json=statusText,proto3" json:"status_text,omitempty"`
+	EndCall       bool                   `protobuf:"varint,6,opt,name=end_call,json=endCall,proto3" json:"end_call,omitempty"` // play text (if any) to completion and then end the active voice call
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -903,6 +982,135 @@ func (x *BrainCommand) GetStatusText() string {
 	return ""
 }
 
+func (x *BrainCommand) GetEndCall() bool {
+	if x != nil {
+		return x.EndCall
+	}
+	return false
+}
+
+// CallRequest rings target voice node(s) and plays prompt once accepted.
+type CallRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	Prompt        string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	TimeoutMs     uint32                 `protobuf:"varint,4,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallRequest) Reset() {
+	*x = CallRequest{}
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallRequest) ProtoMessage() {}
+
+func (x *CallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallRequest.ProtoReflect.Descriptor instead.
+func (*CallRequest) Descriptor() ([]byte, []int) {
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *CallRequest) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *CallRequest) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *CallRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CallRequest) GetTimeoutMs() uint32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+// CallResponse reports the outcome of CallRequest and which node answered.
+type CallResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Outcome       CallOutcome            `protobuf:"varint,1,opt,name=outcome,proto3,enum=duq.voice.v1.CallOutcome" json:"outcome,omitempty"`
+	Node          string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallResponse) Reset() {
+	*x = CallResponse{}
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallResponse) ProtoMessage() {}
+
+func (x *CallResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallResponse.ProtoReflect.Descriptor instead.
+func (*CallResponse) Descriptor() ([]byte, []int) {
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CallResponse) GetOutcome() CallOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return CallOutcome_CALL_OUTCOME_UNSPECIFIED
+}
+
+func (x *CallResponse) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
 var File_duq_voice_v1_voice_proto protoreflect.FileDescriptor
 
 const file_duq_voice_v1_voice_proto_rawDesc = "" +
@@ -929,7 +1137,7 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\"@\n" +
 	"\x10ConverseResponse\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\"\xe1\x01\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\"\xab\x02\n" +
 	"\aAudioUp\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12\x10\n" +
@@ -941,7 +1149,10 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\n" +
 	"wake_score\x18\x06 \x01(\x02R\twakeScore\x12\x17\n" +
 	"\ahang_up\x18\a \x01(\bR\x06hangUp\x12!\n" +
-	"\fclient_error\x18\b \x01(\tR\vclientError\"\x9d\x01\n" +
+	"\fclient_error\x18\b \x01(\tR\vclientError\x12#\n" +
+	"\rcall_accepted\x18\t \x01(\bR\fcallAccepted\x12#\n" +
+	"\rcall_declined\x18\n" +
+	" \x01(\bR\fcallDeclined\"\x9d\x01\n" +
 	"\bHudState\x12,\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x16.duq.voice.v1.HudPhaseR\x05phase\x12\x1b\n" +
 	"\tuser_text\x18\x02 \x01(\tR\buserText\x12%\n" +
@@ -966,27 +1177,45 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\vplayed_text\x18\x06 \x01(\tR\n" +
 	"playedText\x12\x17\n" +
 	"\ahang_up\x18\a \x01(\bR\x06hangUp\x12!\n" +
-	"\fclient_error\x18\b \x01(\tR\vclientError\"\x8b\x01\n" +
+	"\fclient_error\x18\b \x01(\tR\vclientError\"\xa6\x01\n" +
 	"\fBrainCommand\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x19\n" +
 	"\bstop_mic\x18\x04 \x01(\bR\astopMic\x12\x1f\n" +
 	"\vstatus_text\x18\x05 \x01(\tR\n" +
-	"statusText*\x88\x01\n" +
+	"statusText\x12\x19\n" +
+	"\bend_call\x18\x06 \x01(\bR\aendCall\"p\n" +
+	"\vCallRequest\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x12\x16\n" +
+	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x04 \x01(\rR\ttimeoutMs\"W\n" +
+	"\fCallResponse\x123\n" +
+	"\aoutcome\x18\x01 \x01(\x0e2\x19.duq.voice.v1.CallOutcomeR\aoutcome\x12\x12\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node*\x9a\x01\n" +
 	"\aControl\x12\x17\n" +
 	"\x13CONTROL_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CONTROL_START_MIC\x10\x01\x12\x10\n" +
 	"\fCONTROL_HOLD\x10\x02\x12\x12\n" +
 	"\x0eCONTROL_RESUME\x10\x03\x12\x11\n" +
 	"\rCONTROL_CLEAR\x10\x04\x12\x14\n" +
-	"\x10CONTROL_STOP_MIC\x10\x05*\x82\x01\n" +
+	"\x10CONTROL_STOP_MIC\x10\x05\x12\x10\n" +
+	"\fCONTROL_RING\x10\x06*\x99\x01\n" +
 	"\bHudPhase\x12\x19\n" +
 	"\x15HUD_PHASE_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eHUD_PHASE_IDLE\x10\x01\x12\x17\n" +
 	"\x13HUD_PHASE_LISTENING\x10\x02\x12\x16\n" +
 	"\x12HUD_PHASE_THINKING\x10\x03\x12\x16\n" +
-	"\x12HUD_PHASE_SPEAKING\x10\x042\xfb\x02\n" +
+	"\x12HUD_PHASE_SPEAKING\x10\x04\x12\x15\n" +
+	"\x11HUD_PHASE_RINGING\x10\x05*\x97\x01\n" +
+	"\vCallOutcome\x12\x1c\n" +
+	"\x18CALL_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15CALL_OUTCOME_ACCEPTED\x10\x01\x12\x19\n" +
+	"\x15CALL_OUTCOME_DECLINED\x10\x02\x12\x1a\n" +
+	"\x16CALL_OUTCOME_NO_ANSWER\x10\x03\x12\x18\n" +
+	"\x14CALL_OUTCOME_OFFLINE\x10\x042\xba\x03\n" +
 	"\fVoiceService\x12O\n" +
 	"\n" +
 	"Transcribe\x12\x1f.duq.voice.v1.TranscribeRequest\x1a .duq.voice.v1.TranscribeResponse\x12N\n" +
@@ -994,7 +1223,8 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"Synthesize\x12\x1f.duq.voice.v1.SynthesizeRequest\x1a\x1d.duq.voice.v1.SynthesizeChunk0\x01\x12I\n" +
 	"\bConverse\x12\x1d.duq.voice.v1.ConverseRequest\x1a\x1e.duq.voice.v1.ConverseResponse\x12<\n" +
 	"\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x010\x01\x12A\n" +
-	"\x05Brain\x12\x1a.duq.voice.v1.BrainCommand\x1a\x18.duq.voice.v1.BrainEvent(\x010\x01B@Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1b\x06proto3"
+	"\x05Brain\x12\x1a.duq.voice.v1.BrainCommand\x1a\x18.duq.voice.v1.BrainEvent(\x010\x01\x12=\n" +
+	"\x04Call\x12\x19.duq.voice.v1.CallRequest\x1a\x1a.duq.voice.v1.CallResponseB@Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1b\x06proto3"
 
 var (
 	file_duq_voice_v1_voice_proto_rawDescOnce sync.Once
@@ -1008,42 +1238,48 @@ func file_duq_voice_v1_voice_proto_rawDescGZIP() []byte {
 	return file_duq_voice_v1_voice_proto_rawDescData
 }
 
-var file_duq_voice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_duq_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_duq_voice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_duq_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_duq_voice_v1_voice_proto_goTypes = []any{
 	(Control)(0),               // 0: duq.voice.v1.Control
 	(HudPhase)(0),              // 1: duq.voice.v1.HudPhase
-	(*TranscribeRequest)(nil),  // 2: duq.voice.v1.TranscribeRequest
-	(*TranscribeResponse)(nil), // 3: duq.voice.v1.TranscribeResponse
-	(*SynthesizeRequest)(nil),  // 4: duq.voice.v1.SynthesizeRequest
-	(*SynthesizeChunk)(nil),    // 5: duq.voice.v1.SynthesizeChunk
-	(*ConverseRequest)(nil),    // 6: duq.voice.v1.ConverseRequest
-	(*ConverseResponse)(nil),   // 7: duq.voice.v1.ConverseResponse
-	(*AudioUp)(nil),            // 8: duq.voice.v1.AudioUp
-	(*HudState)(nil),           // 9: duq.voice.v1.HudState
-	(*AudioDown)(nil),          // 10: duq.voice.v1.AudioDown
-	(*BrainEvent)(nil),         // 11: duq.voice.v1.BrainEvent
-	(*BrainCommand)(nil),       // 12: duq.voice.v1.BrainCommand
+	(CallOutcome)(0),           // 2: duq.voice.v1.CallOutcome
+	(*TranscribeRequest)(nil),  // 3: duq.voice.v1.TranscribeRequest
+	(*TranscribeResponse)(nil), // 4: duq.voice.v1.TranscribeResponse
+	(*SynthesizeRequest)(nil),  // 5: duq.voice.v1.SynthesizeRequest
+	(*SynthesizeChunk)(nil),    // 6: duq.voice.v1.SynthesizeChunk
+	(*ConverseRequest)(nil),    // 7: duq.voice.v1.ConverseRequest
+	(*ConverseResponse)(nil),   // 8: duq.voice.v1.ConverseResponse
+	(*AudioUp)(nil),            // 9: duq.voice.v1.AudioUp
+	(*HudState)(nil),           // 10: duq.voice.v1.HudState
+	(*AudioDown)(nil),          // 11: duq.voice.v1.AudioDown
+	(*BrainEvent)(nil),         // 12: duq.voice.v1.BrainEvent
+	(*BrainCommand)(nil),       // 13: duq.voice.v1.BrainCommand
+	(*CallRequest)(nil),        // 14: duq.voice.v1.CallRequest
+	(*CallResponse)(nil),       // 15: duq.voice.v1.CallResponse
 }
 var file_duq_voice_v1_voice_proto_depIdxs = []int32{
 	1,  // 0: duq.voice.v1.HudState.phase:type_name -> duq.voice.v1.HudPhase
 	0,  // 1: duq.voice.v1.AudioDown.control:type_name -> duq.voice.v1.Control
-	9,  // 2: duq.voice.v1.AudioDown.hud:type_name -> duq.voice.v1.HudState
-	2,  // 3: duq.voice.v1.VoiceService.Transcribe:input_type -> duq.voice.v1.TranscribeRequest
-	4,  // 4: duq.voice.v1.VoiceService.Synthesize:input_type -> duq.voice.v1.SynthesizeRequest
-	6,  // 5: duq.voice.v1.VoiceService.Converse:input_type -> duq.voice.v1.ConverseRequest
-	8,  // 6: duq.voice.v1.VoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	12, // 7: duq.voice.v1.VoiceService.Brain:input_type -> duq.voice.v1.BrainCommand
-	3,  // 8: duq.voice.v1.VoiceService.Transcribe:output_type -> duq.voice.v1.TranscribeResponse
-	5,  // 9: duq.voice.v1.VoiceService.Synthesize:output_type -> duq.voice.v1.SynthesizeChunk
-	7,  // 10: duq.voice.v1.VoiceService.Converse:output_type -> duq.voice.v1.ConverseResponse
-	10, // 11: duq.voice.v1.VoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	11, // 12: duq.voice.v1.VoiceService.Brain:output_type -> duq.voice.v1.BrainEvent
-	8,  // [8:13] is the sub-list for method output_type
-	3,  // [3:8] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	10, // 2: duq.voice.v1.AudioDown.hud:type_name -> duq.voice.v1.HudState
+	2,  // 3: duq.voice.v1.CallResponse.outcome:type_name -> duq.voice.v1.CallOutcome
+	3,  // 4: duq.voice.v1.VoiceService.Transcribe:input_type -> duq.voice.v1.TranscribeRequest
+	5,  // 5: duq.voice.v1.VoiceService.Synthesize:input_type -> duq.voice.v1.SynthesizeRequest
+	7,  // 6: duq.voice.v1.VoiceService.Converse:input_type -> duq.voice.v1.ConverseRequest
+	9,  // 7: duq.voice.v1.VoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	13, // 8: duq.voice.v1.VoiceService.Brain:input_type -> duq.voice.v1.BrainCommand
+	14, // 9: duq.voice.v1.VoiceService.Call:input_type -> duq.voice.v1.CallRequest
+	4,  // 10: duq.voice.v1.VoiceService.Transcribe:output_type -> duq.voice.v1.TranscribeResponse
+	6,  // 11: duq.voice.v1.VoiceService.Synthesize:output_type -> duq.voice.v1.SynthesizeChunk
+	8,  // 12: duq.voice.v1.VoiceService.Converse:output_type -> duq.voice.v1.ConverseResponse
+	11, // 13: duq.voice.v1.VoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	12, // 14: duq.voice.v1.VoiceService.Brain:output_type -> duq.voice.v1.BrainEvent
+	15, // 15: duq.voice.v1.VoiceService.Call:output_type -> duq.voice.v1.CallResponse
+	10, // [10:16] is the sub-list for method output_type
+	4,  // [4:10] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_duq_voice_v1_voice_proto_init() }
@@ -1056,8 +1292,8 @@ func file_duq_voice_v1_voice_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_voice_v1_voice_proto_rawDesc), len(file_duq_voice_v1_voice_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   11,
+			NumEnums:      3,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
