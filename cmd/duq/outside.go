@@ -157,7 +157,7 @@ func realOutside() outside {
 		},
 		voiceAssets: writeVoiceAssetsTarGz,
 		installNestUnit: func(ctx context.Context, envFile, executable string, stderr io.Writer) error {
-			return nesthost.InstallUnit(ctx, envFile, "/etc/systemd/system", executable, stderr)
+			return nesthost.InstallUnitWithBrowser(ctx, envFile, "/etc/systemd/system", executable, http.DefaultTransport, stderr)
 		},
 		nestSwitch: func(dir string) func(ctx context.Context, engine string) error {
 			return nesthost.Installation(dir).Switch

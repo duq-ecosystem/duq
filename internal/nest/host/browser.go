@@ -51,6 +51,7 @@ type Browser struct {
 func NewBrowser(dir Installation) *Browser {
 	eng := browser.New(browser.Config{
 		Mode:        browser.ModeManaged,
+		BinaryPath:  findHostBrowserPath(exec.LookPath),
 		UserDataDir: filepath.Join(string(dir), "browser-profile"),
 		Headless:    true,
 	})
