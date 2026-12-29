@@ -7,12 +7,15 @@ lint:
     RPC_REQUEST_RESPONSE_UNIQUE:
       - duq/voice/v1/voice.proto
       - duq/node/v1/node.proto
+      - duq/nest/v1/nest.proto
     RPC_REQUEST_STANDARD_NAME:
       - duq/voice/v1/voice.proto
       - duq/node/v1/node.proto
+      - duq/nest/v1/nest.proto
     RPC_RESPONSE_STANDARD_NAME:
       - duq/voice/v1/voice.proto
       - duq/node/v1/node.proto
+      - duq/nest/v1/nest.proto
 breaking:
   use:
     - FILE

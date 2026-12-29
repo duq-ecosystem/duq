@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
 // Peer is what a node of the contract answers.
@@ -17,6 +18,21 @@ type Peer struct {
 	Cause string
 	// Waits makes every request wait until the node is taken away.
 	Waits bool
+
+	Tabs                []ui.Tab
+	BrowserSnapshot     ui.Snapshot
+	BrowserActResult    ui.ActResult
+	BrowserUnavailable  bool
+	BrowserTabsFunc     func(context.Context, ui.TabsRequest) ([]ui.Tab, error)
+	BrowserSnapshotFunc func(context.Context, ui.BrowserSnapshotRequest) (ui.Snapshot, error)
+	BrowserActFunc      func(context.Context, ui.ActRequest) (ui.ActResult, error)
+	Windows             []ui.Window
+	ScreenSnapshot      ui.Snapshot
+	ScreenActResult     ui.ActResult
+	ScreenUnavailable   bool
+	ScreenWindowsFunc   func(context.Context, ui.WindowsRequest) ([]ui.Window, error)
+	ScreenSnapshotFunc  func(context.Context, ui.ScreenSnapshotRequest) (ui.Snapshot, error)
+	ScreenActFunc       func(context.Context, ui.ActRequest) (ui.ActResult, error)
 }
 
 // Contract runs the contract of nodes.Nodes on what open returns: nodes with no node connected, and connect, which

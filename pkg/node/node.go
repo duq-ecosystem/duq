@@ -60,6 +60,10 @@ type Node struct {
 	Direct DirectTransfer
 	// Actions provides local directory inspection and shell command execution on the node.
 	Actions ActionRunner
+	// Browser provides local browser tab inspection, snapshots, and UI actions on the node.
+	Browser BrowserRunner
+	// Screen provides local desktop window inspection, snapshots, and GUI actions on the node.
+	Screen ScreenRunner
 }
 
 // service is what the node answers and does at the core's request, for as long as the node runs.

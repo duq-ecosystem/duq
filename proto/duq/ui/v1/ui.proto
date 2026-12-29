@@ -1,0 +1,154 @@
+syntax = "proto3";
+
+package duq.ui.v1;
+
+option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1;uiv1";
+
+// Rect is an axis-aligned bounding box in CSS or screen pixels.
+message Rect {
+  int32 x = 1;
+  int32 y = 2;
+  int32 w = 3;
+  int32 h = 4;
+}
+
+// Element is one pruned interactive or semantic accessibility node (@e1..@eN).
+message Element {
+  string ref = 1;
+  string role = 2;
+  string name = 3;
+  string value = 4;
+  repeated string states = 5;
+  Rect bounds = 6;
+}
+
+// Snapshot captures an accessibility/UI tree and optional Set-of-Marks or cropped JPEG frame.
+message Snapshot {
+  string id = 1;
+  string url = 2;
+  string title = 3;
+  repeated Element elements = 4;
+  bytes jpeg = 5;
+  int32 width = 6;
+  int32 height = 7;
+}
+
+// Tab describes one open browser tab.
+message Tab {
+  string id = 1;
+  string url = 2;
+  string title = 3;
+  bool active = 4;
+}
+
+// TabsOp selects the browser tab operation.
+enum TabsOp {
+  TABS_OP_UNSPECIFIED = 0;
+  TABS_OP_LIST = 1;
+  TABS_OP_OPEN = 2;
+  TABS_OP_ACTIVATE = 3;
+  TABS_OP_CLOSE = 4;
+}
+
+// BrowserTabsRequest lists, opens, activates, or closes browser tabs.
+message BrowserTabsRequest {
+  string request_id = 1;
+  TabsOp op = 2;
+  string tab_id = 3;
+  string url = 4;
+}
+
+// BrowserTabsResponse returns the open browser tabs after the requested operation.
+message BrowserTabsResponse {
+  repeated Tab tabs = 1;
+}
+
+// BrowserSnapshotRequest captures the accessibility tree and optional JPEG frame of a browser tab.
+message BrowserSnapshotRequest {
+  string request_id = 1;
+  string tab_id = 2;
+  bool vision = 3;
+  bool marks = 4;
+  int32 max_edge = 5;
+}
+
+// Action is one UI interaction step executed locally within a batch.
+message Action {
+  string kind = 1;
+  string ref = 2;
+  int32 x = 3;
+  int32 y = 4;
+  bool has_xy = 5;
+  string to_ref = 6;
+  int32 to_x = 7;
+  int32 to_y = 8;
+  bool has_to_xy = 9;
+  string text = 10;
+  string key = 11;
+  repeated string modifiers = 12;
+  int32 delta_x = 13;
+  int32 delta_y = 14;
+  int32 timeout_ms = 15;
+}
+
+// BrowserActRequest runs an ordered batch of browser actions locally and returns the post-action snapshot.
+message BrowserActRequest {
+  string request_id = 1;
+  string tab_id = 2;
+  string snapshot_id = 3;
+  repeated Action steps = 4;
+  bool vision = 5;
+  bool marks = 6;
+  int32 max_edge = 7;
+}
+
+// ActResult reports batch execution progress, interruption state, JS evaluation output, and the updated snapshot.
+message ActResult {
+  int32 completed = 1;
+  bool interrupted = 2;
+  string interrupt_reason = 3;
+  string eval_output = 4;
+  Snapshot snapshot = 5;
+}
+
+// Window describes one top-level desktop OS window.
+message Window {
+  string id = 1;
+  string title = 2;
+  string app = 3;
+  bool focused = 4;
+  Rect bounds = 5;
+  int32 monitor = 6;
+}
+
+// ScreenWindowsRequest lists open desktop windows, optionally focusing focus_window_id first.
+message ScreenWindowsRequest {
+  string request_id = 1;
+  string focus_window_id = 2;
+}
+
+// ScreenWindowsResponse returns the open desktop windows.
+message ScreenWindowsResponse {
+  repeated Window windows = 1;
+}
+
+// ScreenSnapshotRequest captures the OS accessibility tree and optional JPEG frame of a window or screen region.
+message ScreenSnapshotRequest {
+  string request_id = 1;
+  string window_id = 2;
+  bool vision = 3;
+  bool marks = 4;
+  Rect crop = 5;
+  int32 max_edge = 6;
+}
+
+// ScreenActRequest runs an ordered batch of desktop GUI actions locally and returns the post-action snapshot.
+message ScreenActRequest {
+  string request_id = 1;
+  string window_id = 2;
+  string snapshot_id = 3;
+  repeated Action steps = 4;
+  bool vision = 5;
+  bool marks = 6;
+  int32 max_edge = 7;
+}

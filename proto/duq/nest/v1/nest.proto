@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package duq.nest.v1;
 
+import "duq/ui/v1/ui.proto";
+
 option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1";
 
 // NestService is what the core asks of the server's own nest daemon over a reverse tunnel.
@@ -14,6 +16,18 @@ service NestService {
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
   // ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
   rpc ExecCommand(ExecCommandRequest) returns (ExecCommandResponse);
+  // BrowserTabs lists, opens, activates, or closes tabs in the server host's browser.
+  rpc BrowserTabs(duq.ui.v1.BrowserTabsRequest) returns (duq.ui.v1.BrowserTabsResponse);
+  // BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+  rpc BrowserSnapshot(duq.ui.v1.BrowserSnapshotRequest) returns (duq.ui.v1.Snapshot);
+  // BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+  rpc BrowserAct(duq.ui.v1.BrowserActRequest) returns (duq.ui.v1.ActResult);
+  // ScreenWindows lists open desktop windows on the server host, optionally focusing one.
+  rpc ScreenWindows(duq.ui.v1.ScreenWindowsRequest) returns (duq.ui.v1.ScreenWindowsResponse);
+  // ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+  rpc ScreenSnapshot(duq.ui.v1.ScreenSnapshotRequest) returns (duq.ui.v1.Snapshot);
+  // ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+  rpc ScreenAct(duq.ui.v1.ScreenActRequest) returns (duq.ui.v1.ActResult);
 }
 
 message AcceptedRequest {}

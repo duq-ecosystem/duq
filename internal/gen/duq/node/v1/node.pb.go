@@ -7,7 +7,8 @@
 package nodev1
 
 import (
-	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
+	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -1607,7 +1608,7 @@ var File_duq_node_v1_node_proto protoreflect.FileDescriptor
 
 const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x18duq/voice/v1/voice.proto\";\n" +
+	"\x16duq/node/v1/node.proto\x12\vduq.node.v1\x1a\x12duq/ui/v1/ui.proto\x1a\x18duq/voice/v1/voice.proto\";\n" +
 	"\x15DownloadBinaryRequest\x12\x0e\n" +
 	"\x02os\x18\x01 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x02 \x01(\tR\x04arch\"q\n" +
@@ -1729,7 +1730,8 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"total_size\x18\x02 \x01(\x03R\ttotalSize\x12\x12\n" +
 	"\x04done\x18\x03 \x01(\bR\x04done\x12\x16\n" +
-	"\x06sha256\x18\x04 \x01(\tR\x06sha2562\xdb\x06\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha2562\x93\n" +
+	"\n" +
 	"\vNodeService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.node.v1.AcceptedRequest\x1a\x1d.duq.node.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.node.v1.InfoRequest\x1a\x19.duq.node.v1.InfoResponse\x12X\n" +
@@ -1742,7 +1744,14 @@ const file_duq_node_v1_node_proto_rawDesc = "" +
 	"\vExecCommand\x12\x1f.duq.node.v1.ExecCommandRequest\x1a .duq.node.v1.ExecCommandResponse\x12Y\n" +
 	"\x0eOpenDirectRead\x12\".duq.node.v1.OpenDirectReadRequest\x1a#.duq.node.v1.OpenDirectReadResponse\x12O\n" +
 	"\n" +
-	"PullDirect\x12\x1e.duq.node.v1.PullDirectRequest\x1a\x1f.duq.node.v1.PullDirectProgress0\x012e\n" +
+	"PullDirect\x12\x1e.duq.node.v1.PullDirectRequest\x1a\x1f.duq.node.v1.PullDirectProgress0\x01\x12L\n" +
+	"\vBrowserTabs\x12\x1d.duq.ui.v1.BrowserTabsRequest\x1a\x1e.duq.ui.v1.BrowserTabsResponse\x12I\n" +
+	"\x0fBrowserSnapshot\x12!.duq.ui.v1.BrowserSnapshotRequest\x1a\x13.duq.ui.v1.Snapshot\x12@\n" +
+	"\n" +
+	"BrowserAct\x12\x1c.duq.ui.v1.BrowserActRequest\x1a\x14.duq.ui.v1.ActResult\x12R\n" +
+	"\rScreenWindows\x12\x1f.duq.ui.v1.ScreenWindowsRequest\x1a .duq.ui.v1.ScreenWindowsResponse\x12G\n" +
+	"\x0eScreenSnapshot\x12 .duq.ui.v1.ScreenSnapshotRequest\x1a\x13.duq.ui.v1.Snapshot\x12>\n" +
+	"\tScreenAct\x12\x1b.duq.ui.v1.ScreenActRequest\x1a\x14.duq.ui.v1.ActResult2e\n" +
 	"\x11NodeUpdateService\x12P\n" +
 	"\x0eDownloadBinary\x12\".duq.node.v1.DownloadBinaryRequest\x1a\x18.duq.node.v1.BinaryChunk0\x012P\n" +
 	"\x10NodeVoiceService\x12<\n" +
@@ -1762,33 +1771,43 @@ func file_duq_node_v1_node_proto_rawDescGZIP() []byte {
 
 var file_duq_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_duq_node_v1_node_proto_goTypes = []any{
-	(*DownloadBinaryRequest)(nil),  // 0: duq.node.v1.DownloadBinaryRequest
-	(*BinaryChunk)(nil),            // 1: duq.node.v1.BinaryChunk
-	(*UpgradeRequest)(nil),         // 2: duq.node.v1.UpgradeRequest
-	(*UpgradeResponse)(nil),        // 3: duq.node.v1.UpgradeResponse
-	(*AcceptedRequest)(nil),        // 4: duq.node.v1.AcceptedRequest
-	(*AcceptedResponse)(nil),       // 5: duq.node.v1.AcceptedResponse
-	(*InfoRequest)(nil),            // 6: duq.node.v1.InfoRequest
-	(*InfoResponse)(nil),           // 7: duq.node.v1.InfoResponse
-	(*SwitchEngineRequest)(nil),    // 8: duq.node.v1.SwitchEngineRequest
-	(*SwitchEngineResponse)(nil),   // 9: duq.node.v1.SwitchEngineResponse
-	(*ReadFileRequest)(nil),        // 10: duq.node.v1.ReadFileRequest
-	(*FileChunk)(nil),              // 11: duq.node.v1.FileChunk
-	(*WriteFileRequest)(nil),       // 12: duq.node.v1.WriteFileRequest
-	(*WriteFileResponse)(nil),      // 13: duq.node.v1.WriteFileResponse
-	(*StatPartialRequest)(nil),     // 14: duq.node.v1.StatPartialRequest
-	(*StatPartialResponse)(nil),    // 15: duq.node.v1.StatPartialResponse
-	(*DirEntry)(nil),               // 16: duq.node.v1.DirEntry
-	(*ListDirRequest)(nil),         // 17: duq.node.v1.ListDirRequest
-	(*ListDirResponse)(nil),        // 18: duq.node.v1.ListDirResponse
-	(*ExecCommandRequest)(nil),     // 19: duq.node.v1.ExecCommandRequest
-	(*ExecCommandResponse)(nil),    // 20: duq.node.v1.ExecCommandResponse
-	(*OpenDirectReadRequest)(nil),  // 21: duq.node.v1.OpenDirectReadRequest
-	(*OpenDirectReadResponse)(nil), // 22: duq.node.v1.OpenDirectReadResponse
-	(*PullDirectRequest)(nil),      // 23: duq.node.v1.PullDirectRequest
-	(*PullDirectProgress)(nil),     // 24: duq.node.v1.PullDirectProgress
-	(*v1.AudioUp)(nil),             // 25: duq.voice.v1.AudioUp
-	(*v1.AudioDown)(nil),           // 26: duq.voice.v1.AudioDown
+	(*DownloadBinaryRequest)(nil),     // 0: duq.node.v1.DownloadBinaryRequest
+	(*BinaryChunk)(nil),               // 1: duq.node.v1.BinaryChunk
+	(*UpgradeRequest)(nil),            // 2: duq.node.v1.UpgradeRequest
+	(*UpgradeResponse)(nil),           // 3: duq.node.v1.UpgradeResponse
+	(*AcceptedRequest)(nil),           // 4: duq.node.v1.AcceptedRequest
+	(*AcceptedResponse)(nil),          // 5: duq.node.v1.AcceptedResponse
+	(*InfoRequest)(nil),               // 6: duq.node.v1.InfoRequest
+	(*InfoResponse)(nil),              // 7: duq.node.v1.InfoResponse
+	(*SwitchEngineRequest)(nil),       // 8: duq.node.v1.SwitchEngineRequest
+	(*SwitchEngineResponse)(nil),      // 9: duq.node.v1.SwitchEngineResponse
+	(*ReadFileRequest)(nil),           // 10: duq.node.v1.ReadFileRequest
+	(*FileChunk)(nil),                 // 11: duq.node.v1.FileChunk
+	(*WriteFileRequest)(nil),          // 12: duq.node.v1.WriteFileRequest
+	(*WriteFileResponse)(nil),         // 13: duq.node.v1.WriteFileResponse
+	(*StatPartialRequest)(nil),        // 14: duq.node.v1.StatPartialRequest
+	(*StatPartialResponse)(nil),       // 15: duq.node.v1.StatPartialResponse
+	(*DirEntry)(nil),                  // 16: duq.node.v1.DirEntry
+	(*ListDirRequest)(nil),            // 17: duq.node.v1.ListDirRequest
+	(*ListDirResponse)(nil),           // 18: duq.node.v1.ListDirResponse
+	(*ExecCommandRequest)(nil),        // 19: duq.node.v1.ExecCommandRequest
+	(*ExecCommandResponse)(nil),       // 20: duq.node.v1.ExecCommandResponse
+	(*OpenDirectReadRequest)(nil),     // 21: duq.node.v1.OpenDirectReadRequest
+	(*OpenDirectReadResponse)(nil),    // 22: duq.node.v1.OpenDirectReadResponse
+	(*PullDirectRequest)(nil),         // 23: duq.node.v1.PullDirectRequest
+	(*PullDirectProgress)(nil),        // 24: duq.node.v1.PullDirectProgress
+	(*v1.BrowserTabsRequest)(nil),     // 25: duq.ui.v1.BrowserTabsRequest
+	(*v1.BrowserSnapshotRequest)(nil), // 26: duq.ui.v1.BrowserSnapshotRequest
+	(*v1.BrowserActRequest)(nil),      // 27: duq.ui.v1.BrowserActRequest
+	(*v1.ScreenWindowsRequest)(nil),   // 28: duq.ui.v1.ScreenWindowsRequest
+	(*v1.ScreenSnapshotRequest)(nil),  // 29: duq.ui.v1.ScreenSnapshotRequest
+	(*v1.ScreenActRequest)(nil),       // 30: duq.ui.v1.ScreenActRequest
+	(*v11.AudioUp)(nil),               // 31: duq.voice.v1.AudioUp
+	(*v1.BrowserTabsResponse)(nil),    // 32: duq.ui.v1.BrowserTabsResponse
+	(*v1.Snapshot)(nil),               // 33: duq.ui.v1.Snapshot
+	(*v1.ActResult)(nil),              // 34: duq.ui.v1.ActResult
+	(*v1.ScreenWindowsResponse)(nil),  // 35: duq.ui.v1.ScreenWindowsResponse
+	(*v11.AudioDown)(nil),             // 36: duq.voice.v1.AudioDown
 }
 var file_duq_node_v1_node_proto_depIdxs = []int32{
 	16, // 0: duq.node.v1.ListDirResponse.entries:type_name -> duq.node.v1.DirEntry
@@ -1803,23 +1822,35 @@ var file_duq_node_v1_node_proto_depIdxs = []int32{
 	19, // 9: duq.node.v1.NodeService.ExecCommand:input_type -> duq.node.v1.ExecCommandRequest
 	21, // 10: duq.node.v1.NodeService.OpenDirectRead:input_type -> duq.node.v1.OpenDirectReadRequest
 	23, // 11: duq.node.v1.NodeService.PullDirect:input_type -> duq.node.v1.PullDirectRequest
-	0,  // 12: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
-	25, // 13: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	5,  // 14: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
-	7,  // 15: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
-	9,  // 16: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
-	3,  // 17: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
-	11, // 18: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
-	13, // 19: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
-	15, // 20: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
-	18, // 21: duq.node.v1.NodeService.ListDir:output_type -> duq.node.v1.ListDirResponse
-	20, // 22: duq.node.v1.NodeService.ExecCommand:output_type -> duq.node.v1.ExecCommandResponse
-	22, // 23: duq.node.v1.NodeService.OpenDirectRead:output_type -> duq.node.v1.OpenDirectReadResponse
-	24, // 24: duq.node.v1.NodeService.PullDirect:output_type -> duq.node.v1.PullDirectProgress
-	1,  // 25: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
-	26, // 26: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	14, // [14:27] is the sub-list for method output_type
-	1,  // [1:14] is the sub-list for method input_type
+	25, // 12: duq.node.v1.NodeService.BrowserTabs:input_type -> duq.ui.v1.BrowserTabsRequest
+	26, // 13: duq.node.v1.NodeService.BrowserSnapshot:input_type -> duq.ui.v1.BrowserSnapshotRequest
+	27, // 14: duq.node.v1.NodeService.BrowserAct:input_type -> duq.ui.v1.BrowserActRequest
+	28, // 15: duq.node.v1.NodeService.ScreenWindows:input_type -> duq.ui.v1.ScreenWindowsRequest
+	29, // 16: duq.node.v1.NodeService.ScreenSnapshot:input_type -> duq.ui.v1.ScreenSnapshotRequest
+	30, // 17: duq.node.v1.NodeService.ScreenAct:input_type -> duq.ui.v1.ScreenActRequest
+	0,  // 18: duq.node.v1.NodeUpdateService.DownloadBinary:input_type -> duq.node.v1.DownloadBinaryRequest
+	31, // 19: duq.node.v1.NodeVoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	5,  // 20: duq.node.v1.NodeService.Accepted:output_type -> duq.node.v1.AcceptedResponse
+	7,  // 21: duq.node.v1.NodeService.Info:output_type -> duq.node.v1.InfoResponse
+	9,  // 22: duq.node.v1.NodeService.SwitchEngine:output_type -> duq.node.v1.SwitchEngineResponse
+	3,  // 23: duq.node.v1.NodeService.Upgrade:output_type -> duq.node.v1.UpgradeResponse
+	11, // 24: duq.node.v1.NodeService.ReadFile:output_type -> duq.node.v1.FileChunk
+	13, // 25: duq.node.v1.NodeService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
+	15, // 26: duq.node.v1.NodeService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
+	18, // 27: duq.node.v1.NodeService.ListDir:output_type -> duq.node.v1.ListDirResponse
+	20, // 28: duq.node.v1.NodeService.ExecCommand:output_type -> duq.node.v1.ExecCommandResponse
+	22, // 29: duq.node.v1.NodeService.OpenDirectRead:output_type -> duq.node.v1.OpenDirectReadResponse
+	24, // 30: duq.node.v1.NodeService.PullDirect:output_type -> duq.node.v1.PullDirectProgress
+	32, // 31: duq.node.v1.NodeService.BrowserTabs:output_type -> duq.ui.v1.BrowserTabsResponse
+	33, // 32: duq.node.v1.NodeService.BrowserSnapshot:output_type -> duq.ui.v1.Snapshot
+	34, // 33: duq.node.v1.NodeService.BrowserAct:output_type -> duq.ui.v1.ActResult
+	35, // 34: duq.node.v1.NodeService.ScreenWindows:output_type -> duq.ui.v1.ScreenWindowsResponse
+	33, // 35: duq.node.v1.NodeService.ScreenSnapshot:output_type -> duq.ui.v1.Snapshot
+	34, // 36: duq.node.v1.NodeService.ScreenAct:output_type -> duq.ui.v1.ActResult
+	1,  // 37: duq.node.v1.NodeUpdateService.DownloadBinary:output_type -> duq.node.v1.BinaryChunk
+	36, // 38: duq.node.v1.NodeVoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	20, // [20:39] is the sub-list for method output_type
+	1,  // [1:20] is the sub-list for method input_type
 	1,  // [1:1] is the sub-list for extension type_name
 	1,  // [1:1] is the sub-list for extension extendee
 	0,  // [0:1] is the sub-list for field type_name

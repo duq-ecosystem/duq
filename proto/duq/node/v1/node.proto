@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package duq.node.v1;
 
+import "duq/ui/v1/ui.proto";
 import "duq/voice/v1/voice.proto";
 
 option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1;nodev1";
@@ -34,6 +35,18 @@ service NodeService {
   rpc OpenDirectRead(OpenDirectReadRequest) returns (OpenDirectReadResponse);
   // PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
   rpc PullDirect(PullDirectRequest) returns (stream PullDirectProgress);
+  // BrowserTabs lists, opens, activates, or closes tabs in the node's browser.
+  rpc BrowserTabs(duq.ui.v1.BrowserTabsRequest) returns (duq.ui.v1.BrowserTabsResponse);
+  // BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+  rpc BrowserSnapshot(duq.ui.v1.BrowserSnapshotRequest) returns (duq.ui.v1.Snapshot);
+  // BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+  rpc BrowserAct(duq.ui.v1.BrowserActRequest) returns (duq.ui.v1.ActResult);
+  // ScreenWindows lists open desktop windows on the node, optionally focusing one.
+  rpc ScreenWindows(duq.ui.v1.ScreenWindowsRequest) returns (duq.ui.v1.ScreenWindowsResponse);
+  // ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+  rpc ScreenSnapshot(duq.ui.v1.ScreenSnapshotRequest) returns (duq.ui.v1.Snapshot);
+  // ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+  rpc ScreenAct(duq.ui.v1.ScreenActRequest) returns (duq.ui.v1.ActResult);
 }
 
 // NodeUpdateService serves signed duq-node binaries to authenticated nodes over DUQ_NODES_PORT.

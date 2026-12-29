@@ -9,6 +9,7 @@ import (
 	context "context"
 	errors "errors"
 	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1"
+	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	http "net/http"
 	strings "strings"
 )
@@ -42,6 +43,21 @@ const (
 	NestServiceSwitchEngineProcedure = "/duq.nest.v1.NestService/SwitchEngine"
 	// NestServiceExecCommandProcedure is the fully-qualified name of the NestService's ExecCommand RPC.
 	NestServiceExecCommandProcedure = "/duq.nest.v1.NestService/ExecCommand"
+	// NestServiceBrowserTabsProcedure is the fully-qualified name of the NestService's BrowserTabs RPC.
+	NestServiceBrowserTabsProcedure = "/duq.nest.v1.NestService/BrowserTabs"
+	// NestServiceBrowserSnapshotProcedure is the fully-qualified name of the NestService's
+	// BrowserSnapshot RPC.
+	NestServiceBrowserSnapshotProcedure = "/duq.nest.v1.NestService/BrowserSnapshot"
+	// NestServiceBrowserActProcedure is the fully-qualified name of the NestService's BrowserAct RPC.
+	NestServiceBrowserActProcedure = "/duq.nest.v1.NestService/BrowserAct"
+	// NestServiceScreenWindowsProcedure is the fully-qualified name of the NestService's ScreenWindows
+	// RPC.
+	NestServiceScreenWindowsProcedure = "/duq.nest.v1.NestService/ScreenWindows"
+	// NestServiceScreenSnapshotProcedure is the fully-qualified name of the NestService's
+	// ScreenSnapshot RPC.
+	NestServiceScreenSnapshotProcedure = "/duq.nest.v1.NestService/ScreenSnapshot"
+	// NestServiceScreenActProcedure is the fully-qualified name of the NestService's ScreenAct RPC.
+	NestServiceScreenActProcedure = "/duq.nest.v1.NestService/ScreenAct"
 )
 
 // NestServiceClient is a client for the duq.nest.v1.NestService service.
@@ -54,6 +70,18 @@ type NestServiceClient interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
 	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
+	// BrowserTabs lists, opens, activates, or closes tabs in the server host's browser.
+	BrowserTabs(context.Context, *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(context.Context, *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(context.Context, *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error)
+	// ScreenWindows lists open desktop windows on the server host, optionally focusing one.
+	ScreenWindows(context.Context, *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error)
 }
 
 // NewNestServiceClient constructs a client for the duq.nest.v1.NestService service. By default, it
@@ -91,15 +119,57 @@ func NewNestServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nestServiceMethods.ByName("ExecCommand")),
 			connect.WithClientOptions(opts...),
 		),
+		browserTabs: connect.NewClient[v11.BrowserTabsRequest, v11.BrowserTabsResponse](
+			httpClient,
+			baseURL+NestServiceBrowserTabsProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("BrowserTabs")),
+			connect.WithClientOptions(opts...),
+		),
+		browserSnapshot: connect.NewClient[v11.BrowserSnapshotRequest, v11.Snapshot](
+			httpClient,
+			baseURL+NestServiceBrowserSnapshotProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("BrowserSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		browserAct: connect.NewClient[v11.BrowserActRequest, v11.ActResult](
+			httpClient,
+			baseURL+NestServiceBrowserActProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("BrowserAct")),
+			connect.WithClientOptions(opts...),
+		),
+		screenWindows: connect.NewClient[v11.ScreenWindowsRequest, v11.ScreenWindowsResponse](
+			httpClient,
+			baseURL+NestServiceScreenWindowsProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("ScreenWindows")),
+			connect.WithClientOptions(opts...),
+		),
+		screenSnapshot: connect.NewClient[v11.ScreenSnapshotRequest, v11.Snapshot](
+			httpClient,
+			baseURL+NestServiceScreenSnapshotProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("ScreenSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		screenAct: connect.NewClient[v11.ScreenActRequest, v11.ActResult](
+			httpClient,
+			baseURL+NestServiceScreenActProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("ScreenAct")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // nestServiceClient implements NestServiceClient.
 type nestServiceClient struct {
-	accepted     *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
-	info         *connect.Client[v1.InfoRequest, v1.InfoResponse]
-	switchEngine *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
-	execCommand  *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
+	accepted        *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
+	info            *connect.Client[v1.InfoRequest, v1.InfoResponse]
+	switchEngine    *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	execCommand     *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
+	browserTabs     *connect.Client[v11.BrowserTabsRequest, v11.BrowserTabsResponse]
+	browserSnapshot *connect.Client[v11.BrowserSnapshotRequest, v11.Snapshot]
+	browserAct      *connect.Client[v11.BrowserActRequest, v11.ActResult]
+	screenWindows   *connect.Client[v11.ScreenWindowsRequest, v11.ScreenWindowsResponse]
+	screenSnapshot  *connect.Client[v11.ScreenSnapshotRequest, v11.Snapshot]
+	screenAct       *connect.Client[v11.ScreenActRequest, v11.ActResult]
 }
 
 // Accepted calls duq.nest.v1.NestService.Accepted.
@@ -122,6 +192,36 @@ func (c *nestServiceClient) ExecCommand(ctx context.Context, req *connect.Reques
 	return c.execCommand.CallUnary(ctx, req)
 }
 
+// BrowserTabs calls duq.nest.v1.NestService.BrowserTabs.
+func (c *nestServiceClient) BrowserTabs(ctx context.Context, req *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error) {
+	return c.browserTabs.CallUnary(ctx, req)
+}
+
+// BrowserSnapshot calls duq.nest.v1.NestService.BrowserSnapshot.
+func (c *nestServiceClient) BrowserSnapshot(ctx context.Context, req *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return c.browserSnapshot.CallUnary(ctx, req)
+}
+
+// BrowserAct calls duq.nest.v1.NestService.BrowserAct.
+func (c *nestServiceClient) BrowserAct(ctx context.Context, req *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error) {
+	return c.browserAct.CallUnary(ctx, req)
+}
+
+// ScreenWindows calls duq.nest.v1.NestService.ScreenWindows.
+func (c *nestServiceClient) ScreenWindows(ctx context.Context, req *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error) {
+	return c.screenWindows.CallUnary(ctx, req)
+}
+
+// ScreenSnapshot calls duq.nest.v1.NestService.ScreenSnapshot.
+func (c *nestServiceClient) ScreenSnapshot(ctx context.Context, req *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return c.screenSnapshot.CallUnary(ctx, req)
+}
+
+// ScreenAct calls duq.nest.v1.NestService.ScreenAct.
+func (c *nestServiceClient) ScreenAct(ctx context.Context, req *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error) {
+	return c.screenAct.CallUnary(ctx, req)
+}
+
 // NestServiceHandler is an implementation of the duq.nest.v1.NestService service.
 type NestServiceHandler interface {
 	// Accepted tells the nest daemon that the core accepted its tunnel.
@@ -132,6 +232,18 @@ type NestServiceHandler interface {
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
 	ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error)
+	// BrowserTabs lists, opens, activates, or closes tabs in the server host's browser.
+	BrowserTabs(context.Context, *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(context.Context, *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(context.Context, *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error)
+	// ScreenWindows lists open desktop windows on the server host, optionally focusing one.
+	ScreenWindows(context.Context, *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error)
 }
 
 // NewNestServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -165,6 +277,42 @@ func NewNestServiceHandler(svc NestServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nestServiceMethods.ByName("ExecCommand")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nestServiceBrowserTabsHandler := connect.NewUnaryHandler(
+		NestServiceBrowserTabsProcedure,
+		svc.BrowserTabs,
+		connect.WithSchema(nestServiceMethods.ByName("BrowserTabs")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceBrowserSnapshotHandler := connect.NewUnaryHandler(
+		NestServiceBrowserSnapshotProcedure,
+		svc.BrowserSnapshot,
+		connect.WithSchema(nestServiceMethods.ByName("BrowserSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceBrowserActHandler := connect.NewUnaryHandler(
+		NestServiceBrowserActProcedure,
+		svc.BrowserAct,
+		connect.WithSchema(nestServiceMethods.ByName("BrowserAct")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceScreenWindowsHandler := connect.NewUnaryHandler(
+		NestServiceScreenWindowsProcedure,
+		svc.ScreenWindows,
+		connect.WithSchema(nestServiceMethods.ByName("ScreenWindows")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceScreenSnapshotHandler := connect.NewUnaryHandler(
+		NestServiceScreenSnapshotProcedure,
+		svc.ScreenSnapshot,
+		connect.WithSchema(nestServiceMethods.ByName("ScreenSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceScreenActHandler := connect.NewUnaryHandler(
+		NestServiceScreenActProcedure,
+		svc.ScreenAct,
+		connect.WithSchema(nestServiceMethods.ByName("ScreenAct")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.nest.v1.NestService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NestServiceAcceptedProcedure:
@@ -175,6 +323,18 @@ func NewNestServiceHandler(svc NestServiceHandler, opts ...connect.HandlerOption
 			nestServiceSwitchEngineHandler.ServeHTTP(w, r)
 		case NestServiceExecCommandProcedure:
 			nestServiceExecCommandHandler.ServeHTTP(w, r)
+		case NestServiceBrowserTabsProcedure:
+			nestServiceBrowserTabsHandler.ServeHTTP(w, r)
+		case NestServiceBrowserSnapshotProcedure:
+			nestServiceBrowserSnapshotHandler.ServeHTTP(w, r)
+		case NestServiceBrowserActProcedure:
+			nestServiceBrowserActHandler.ServeHTTP(w, r)
+		case NestServiceScreenWindowsProcedure:
+			nestServiceScreenWindowsHandler.ServeHTTP(w, r)
+		case NestServiceScreenSnapshotProcedure:
+			nestServiceScreenSnapshotHandler.ServeHTTP(w, r)
+		case NestServiceScreenActProcedure:
+			nestServiceScreenActHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -198,4 +358,28 @@ func (UnimplementedNestServiceHandler) SwitchEngine(context.Context, *connect.Re
 
 func (UnimplementedNestServiceHandler) ExecCommand(context.Context, *connect.Request[v1.ExecCommandRequest]) (*connect.Response[v1.ExecCommandResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ExecCommand is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) BrowserTabs(context.Context, *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.BrowserTabs is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) BrowserSnapshot(context.Context, *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.BrowserSnapshot is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) BrowserAct(context.Context, *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.BrowserAct is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) ScreenWindows(context.Context, *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ScreenWindows is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ScreenSnapshot is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ScreenAct is not implemented"))
 }

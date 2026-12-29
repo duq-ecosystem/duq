@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/nest"
+	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
 // Peer is the nest in memory behind Connect.
@@ -13,16 +14,37 @@ type Peer struct {
 	Version    string
 	Cause      string
 	ExecResult nest.ExecResult
+
+	Tabs                []ui.Tab
+	BrowserSnapshot     ui.Snapshot
+	BrowserActResult    ui.ActResult
+	BrowserUnavailable  bool
+	BrowserTabsFunc     func(context.Context, ui.TabsRequest) ([]ui.Tab, error)
+	BrowserSnapshotFunc func(context.Context, ui.BrowserSnapshotRequest) (ui.Snapshot, error)
+	BrowserActFunc      func(context.Context, ui.ActRequest) (ui.ActResult, error)
+	Windows             []ui.Window
+	ScreenSnapshot      ui.Snapshot
+	ScreenActResult     ui.ActResult
+	ScreenUnavailable   bool
+	ScreenWindowsFunc   func(context.Context, ui.WindowsRequest) ([]ui.Window, error)
+	ScreenSnapshotFunc  func(context.Context, ui.ScreenSnapshotRequest) (ui.Snapshot, error)
+	ScreenActFunc       func(context.Context, ui.ActRequest) (ui.ActResult, error)
 }
 
 // Memory is an in-memory implementation of nest.Nest for tests.
 type Memory struct {
-	mu        sync.Mutex
-	connected bool
-	peer      Peer
-	asked     []string
-	switched  [][2]string
-	executed  []nest.ExecRequest
+	mu                   sync.Mutex
+	connected            bool
+	peer                 Peer
+	asked                []string
+	switched             [][2]string
+	executed             []nest.ExecRequest
+	browserTabsCalls     []ui.TabsRequest
+	browserSnapshotCalls []ui.BrowserSnapshotRequest
+	browserActCalls      []ui.ActRequest
+	screenWindowsCalls   []ui.WindowsRequest
+	screenSnapshotCalls  []ui.ScreenSnapshotRequest
+	screenActCalls       []ui.ActRequest
 }
 
 // New returns an empty, disconnected Memory nest.
