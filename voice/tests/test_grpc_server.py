@@ -814,6 +814,47 @@ async def test_voice_service_call_lifecycle() -> None:
         await server.stop(grace=0)
 
 
+async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=2),
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    desk = hub.register("desk")
+    phone = hub.register("phone")
+
+    call_task = asyncio.create_task(
+        hub.call(node="", prompt="Доброе утро!", reason="Будильник", timeout_s=5.0)
+    )
+    desk_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+    phone_ring = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
+    assert desk_ring is not None and desk_ring.control == voice_pb2.CONTROL_RING
+    assert phone_ring is not None and phone_ring.control == voice_pb2.CONTROL_RING
+
+    await hub.handle_audio_up(
+        "phone",
+        phone,
+        voice_pb2.AudioUp(node="phone", epoch=phone.session.epoch, call_declined=True),
+    )
+
+    resp = await asyncio.wait_for(call_task, timeout=1.0)
+    assert resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
+    assert resp.node == "phone"
+
+    phone_stop = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
+    desk_stop = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+    assert phone_stop is not None
+    assert phone_stop.control == voice_pb2.CONTROL_STOP_MIC
+    assert phone_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert desk_stop is not None
+    assert desk_stop.control == voice_pb2.CONTROL_STOP_MIC
+    assert desk_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
+
+    assert "desk" not in hub._ring_waiters
+    assert "phone" not in hub._ring_waiters
+
+
 # Pipeline: Active session suppresses wake-word and manual call transfers floor
 async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_transfers_floor() -> (
     None
