@@ -17,6 +17,7 @@ type HudPhase string
 // Known HUD phases reported by duq-voice and rendered by the desktop Duck HUD.
 const (
 	HudIdle      HudPhase = "idle"
+	HudRinging   HudPhase = "ringing"
 	HudListening HudPhase = "listening"
 	HudThinking  HudPhase = "thinking"
 	HudSpeaking  HudPhase = "speaking"
@@ -123,6 +124,42 @@ func (c *VoiceController) StopListen() {
 		s.stopListen()
 	}
 	if h != nil {
+		h.setPhase(HudIdle)
+	}
+}
+
+// AcceptCall accepts an incoming ringing call, opening the active call and notifying core.
+func (c *VoiceController) AcceptCall() {
+	if c == nil {
+		return
+	}
+	c.SetMuted(false)
+	c.mu.Lock()
+	s := c.session
+	h := c.onHud
+	c.mu.Unlock()
+	if s != nil {
+		s.acceptCall()
+	}
+	if h != nil {
+		h.setPhase(HudListening)
+	}
+}
+
+// DeclineCall declines an incoming ringing call and returns to idle standby.
+func (c *VoiceController) DeclineCall() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	s := c.session
+	h := c.onHud
+	c.mu.Unlock()
+	if s != nil {
+		s.declineCall()
+	}
+	if h != nil {
+		h.setCallActive(false)
 		h.setPhase(HudIdle)
 	}
 }
@@ -236,6 +273,13 @@ func (h *hudState) setCallActive(active bool) {
 	h.mu.Unlock()
 }
 
+func (h *hudState) phase() HudPhase {
+	h.mu.Lock()
+	p := h.snap.Phase
+	h.mu.Unlock()
+	return p
+}
+
 func (h *hudState) setPhase(phase HudPhase) {
 	h.mu.Lock()
 	h.snap.Phase = phase
@@ -268,43 +312,47 @@ func (h *hudState) applyProto(hud *voicev1.HudState) {
 	switch hud.GetPhase() {
 	case voicev1.HudPhase_HUD_PHASE_LISTENING:
 		h.snap.Phase = HudListening
-		h.snap.UserText = hud.GetUserText()
-		h.snap.AssistantText = hud.GetAssistantText()
-		h.snap.StatusText = hud.GetStatusText()
+		h.setTextsLocked(hud.GetUserText(), hud.GetAssistantText(), hud.GetStatusText())
 	case voicev1.HudPhase_HUD_PHASE_IDLE:
 		h.snap.Phase = HudIdle
 		h.snap.MicLevel = 0
-		h.snap.UserText = hud.GetUserText()
-		h.snap.AssistantText = hud.GetAssistantText()
-		h.snap.StatusText = hud.GetStatusText()
+		h.setTextsLocked(hud.GetUserText(), hud.GetAssistantText(), hud.GetStatusText())
+	case voicev1.HudPhase_HUD_PHASE_RINGING:
+		h.snap.Phase = HudRinging
+		h.snap.MicLevel = 0
+		h.setTextsLocked("", hud.GetAssistantText(), hud.GetStatusText())
 	case voicev1.HudPhase_HUD_PHASE_THINKING, voicev1.HudPhase_HUD_PHASE_SPEAKING:
 		h.snap.Phase = hudPhaseFromProto(hud.GetPhase())
-		if u := hud.GetUserText(); u != "" {
-			h.snap.UserText = u
-		}
-		if a := hud.GetAssistantText(); a != "" {
-			h.snap.AssistantText = a
-		}
-		if st := hud.GetStatusText(); st != "" {
-			h.snap.StatusText = st
-		}
+		h.mergeTextsLocked(hud)
 	case voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
-		if u := hud.GetUserText(); u != "" {
-			h.snap.UserText = u
-		}
-		if a := hud.GetAssistantText(); a != "" {
-			h.snap.AssistantText = a
-		}
-		if st := hud.GetStatusText(); st != "" {
-			h.snap.StatusText = st
-		}
+		h.mergeTextsLocked(hud)
 	}
 	h.emitLocked()
 	h.mu.Unlock()
 }
 
+func (h *hudState) setTextsLocked(user, assistant, status string) {
+	h.snap.UserText = user
+	h.snap.AssistantText = assistant
+	h.snap.StatusText = status
+}
+
+func (h *hudState) mergeTextsLocked(hud *voicev1.HudState) {
+	if u := hud.GetUserText(); u != "" {
+		h.snap.UserText = u
+	}
+	if a := hud.GetAssistantText(); a != "" {
+		h.snap.AssistantText = a
+	}
+	if st := hud.GetStatusText(); st != "" {
+		h.snap.StatusText = st
+	}
+}
+
 func hudPhaseFromProto(p voicev1.HudPhase) HudPhase {
 	switch p {
+	case voicev1.HudPhase_HUD_PHASE_RINGING:
+		return HudRinging
 	case voicev1.HudPhase_HUD_PHASE_LISTENING:
 		return HudListening
 	case voicev1.HudPhase_HUD_PHASE_THINKING:

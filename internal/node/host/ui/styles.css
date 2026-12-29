@@ -52,6 +52,7 @@ html, body {
   border-radius: 20px;
 }
 
+.hud-pill[data-phase="ringing"],
 .hud-pill[data-phase="listening"] { border-color: rgba(52, 211, 153, 0.45); }
 .hud-pill[data-phase="thinking"],
 .hud-pill[data-phase="speaking"] { border-color: rgba(250, 204, 21, 0.45); }
@@ -105,6 +106,7 @@ html, body {
   transition: transform 200ms ease;
 }
 
+.hud-pill[data-phase="ringing"] .duck-img,
 .hud-pill[data-phase="listening"] .duck-img { transform: scale(1.06); }
 .hud-pill[data-phase="thinking"] .duck-img { animation: pulse 1.2s ease-in-out infinite; }
 .hud-pill[data-phase="speaking"] .duck-img { animation: speak 0.35s ease-in-out infinite alternate; }
@@ -217,6 +219,54 @@ html, body {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+}
+
+.call-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: background-color 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+
+.call-btn:active {
+  transform: scale(0.95);
+}
+
+.accept-btn {
+  background: var(--duq-ok-soft);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: var(--duq-ok);
+}
+
+.accept-btn:hover {
+  background: rgba(52, 211, 153, 0.28);
+}
+
+.decline-btn {
+  background: var(--duq-danger-soft);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  color: var(--duq-danger);
+}
+
+.decline-btn:hover {
+  background: rgba(248, 113, 113, 0.28);
+}
+
+.hud-pill[data-phase="ringing"] .call-btn {
+  display: inline-flex;
+}
+
+.hud-pill[data-phase="ringing"] #pttBtn,
+.hud-pill[data-phase="ringing"] #muteBtn {
+  display: none;
 }
 
 .icon-btn {

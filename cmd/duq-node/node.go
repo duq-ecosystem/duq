@@ -37,9 +37,11 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 		return nil, nil
 	}
 	actions := host.HudActions{
-		OnPushToTalk: vc.TriggerListen,
-		OnStopListen: vc.StopListen,
-		OnToggleMute: vc.ToggleMute,
+		OnPushToTalk:  vc.TriggerListen,
+		OnStopListen:  vc.StopListen,
+		OnToggleMute:  vc.ToggleMute,
+		OnAcceptCall:  vc.AcceptCall,
+		OnDeclineCall: vc.DeclineCall,
 	}
 	srv, url, err := open.startHud(ctx, host.HudConfig{
 		NodeID:       strings.TrimSpace(cfg.ID),

@@ -124,7 +124,7 @@ func (d *recordingDesktop) Close() error {
 // Pipeline: HUD loopback server enforces token auth, streams SSE state, and proxies unified history
 func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnifiedHistory(t *testing.T) {
 	t.Parallel()
-	var pttCount, stopCount, muteCount atomic.Int32
+	var pttCount, stopCount, muteCount, acceptCount, declineCount atomic.Int32
 	var muted atomic.Bool
 	var gotAuth, gotProto, gotPath, gotBody string
 
@@ -161,6 +161,8 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 				muteCount.Add(1)
 				return muted.Swap(!muted.Load()) == false
 			},
+			OnAcceptCall:  func() { acceptCount.Add(1) },
+			OnDeclineCall: func() { declineCount.Add(1) },
 		},
 	})
 	if err != nil {
@@ -245,7 +247,7 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 
 	// 5. Actions drive VoiceController + Desktop callbacks.
 	srv.Publish(HudUpdate{Phase: "idle"})
-	for _, tc := range []string{"push_to_talk", "stop_listen", "toggle_mute", "toggle_expand", "hide", "show"} {
+	for _, tc := range []string{"push_to_talk", "stop_listen", "toggle_mute", "accept_call", "decline_call", "toggle_expand", "hide", "show"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/"+token+"/action", bytes.NewBufferString(`{"action":"`+tc+`"}`))
 		h.ServeHTTP(rec, req)
@@ -253,8 +255,8 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 			t.Fatalf("POST /action %s = %d: %s", tc, rec.Code, rec.Body.String())
 		}
 	}
-	if pttCount.Load() != 1 || stopCount.Load() != 1 || muteCount.Load() != 1 {
-		t.Fatalf("action counts = (%d,%d,%d), want (1,1,1)", pttCount.Load(), stopCount.Load(), muteCount.Load())
+	if pttCount.Load() != 1 || stopCount.Load() != 1 || muteCount.Load() != 1 || acceptCount.Load() != 1 || declineCount.Load() != 1 {
+		t.Fatalf("action counts = (%d,%d,%d,%d,%d), want (1,1,1,1,1)", pttCount.Load(), stopCount.Load(), muteCount.Load(), acceptCount.Load(), declineCount.Load())
 	}
 	desk.mu.Lock()
 	if !slices.Equal(desk.expanded, []bool{false, true}) || !slices.Equal(desk.visible, []bool{true, false, true}) {
@@ -262,6 +264,16 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 		t.Fatalf("desktop callbacks = expanded:%v visible:%v", desk.expanded, desk.visible)
 	}
 	desk.mu.Unlock()
+
+	// 5b. Incoming ringing reveals a hidden-to-tray HUD.
+	srv.ApplyAction("hide")
+	srv.Publish(HudUpdate{Phase: "ringing", StatusText: "Входящий звонок"})
+	desk.mu.Lock()
+	ringVis := desk.visible[len(desk.visible)-1]
+	desk.mu.Unlock()
+	if !ringVis {
+		t.Fatalf("expected ringing Publish to call SetVisible(true) when hidden")
+	}
 
 	// 6. History proxy to ClientService/ListActivity.
 	histRec := httptest.NewRecorder()

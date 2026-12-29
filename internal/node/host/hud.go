@@ -31,9 +31,11 @@ type HudDesktop interface {
 
 // HudActions holds callbacks invoked by the HUD UI and tray menu.
 type HudActions struct {
-	OnPushToTalk func()
-	OnStopListen func()
-	OnToggleMute func() bool
+	OnPushToTalk  func()
+	OnStopListen  func()
+	OnToggleMute  func() bool
+	OnAcceptCall  func()
+	OnDeclineCall func()
 }
 
 // HudUpdate carries live voice telemetry to the HUD UI.
@@ -188,6 +190,21 @@ func (s *HudServer) Close() error {
 // Publish broadcasts a voice telemetry update to connected SSE clients.
 func (s *HudServer) Publish(up HudUpdate) {
 	s.mu.Lock()
+	reveal := s.applyUpdateLocked(up)
+	v := s.view
+	desk := s.desktop
+	payload := s.snapshotLocked()
+	s.broadcastLocked(payload)
+	s.mu.Unlock()
+	if desk != nil {
+		if reveal {
+			desk.SetVisible(true)
+		}
+		desk.SetStatus(v.Phase, v.Muted)
+	}
+}
+
+func (s *HudServer) applyUpdateLocked(up HudUpdate) bool {
 	if up.Connected != nil {
 		s.view.Connected = *up.Connected
 	}
@@ -196,23 +213,21 @@ func (s *HudServer) Publish(up HudUpdate) {
 	}
 	s.view.Level = up.Level
 	s.view.Muted = up.Muted
-	if up.UserText != "" || up.Phase == "idle" {
+	clearText := up.Phase == "idle" || up.Phase == "ringing"
+	if up.UserText != "" || clearText {
 		s.view.UserText = up.UserText
 	}
-	if up.AgentText != "" || up.Phase == "idle" {
+	if up.AgentText != "" || clearText {
 		s.view.AgentText = up.AgentText
 	}
-	if up.StatusText != "" || up.Phase == "idle" {
+	if up.StatusText != "" || clearText {
 		s.view.StatusText = up.StatusText
 	}
-	v := s.view
-	desk := s.desktop
-	payload := s.snapshotLocked()
-	s.broadcastLocked(payload)
-	s.mu.Unlock()
-	if desk != nil {
-		desk.SetStatus(v.Phase, v.Muted)
+	if up.Phase == "ringing" && !s.view.Visible {
+		s.view.Visible = true
+		return true
 	}
+	return false
 }
 
 // Handler returns the HTTP handler enforcing token auth and serving assets, SSE, actions, and history.
@@ -352,20 +367,13 @@ func (s *HudServer) ApplyDrag(start bool, screenX, screenY int) {
 func (s *HudServer) ApplyAction(action string) {
 	switch action {
 	case "push_to_talk":
-		s.mu.Lock()
-		listening := s.view.Phase == "listening"
-		s.mu.Unlock()
-		if listening && s.cfg.Actions.OnStopListen != nil {
-			s.cfg.Actions.OnStopListen()
-			return
-		}
-		if s.cfg.Actions.OnPushToTalk != nil {
-			s.cfg.Actions.OnPushToTalk()
-		}
+		s.pushToTalkAction()
 	case "stop_listen":
-		if s.cfg.Actions.OnStopListen != nil {
-			s.cfg.Actions.OnStopListen()
-		}
+		callAction(s.cfg.Actions.OnStopListen)
+	case "accept_call":
+		callAction(s.cfg.Actions.OnAcceptCall)
+	case "decline_call":
+		callAction(s.cfg.Actions.OnDeclineCall)
 	case "toggle_mute":
 		s.toggleMuteAction()
 	case "toggle_expand":
@@ -376,6 +384,23 @@ func (s *HudServer) ApplyAction(action string) {
 		s.setVisibleAction(false)
 	case "show":
 		s.setVisibleAction(true)
+	}
+}
+
+func (s *HudServer) pushToTalkAction() {
+	s.mu.Lock()
+	listening := s.view.Phase == "listening"
+	s.mu.Unlock()
+	if listening {
+		callAction(s.cfg.Actions.OnStopListen)
+		return
+	}
+	callAction(s.cfg.Actions.OnPushToTalk)
+}
+
+func callAction(fn func()) {
+	if fn != nil {
+		fn()
 	}
 }
 
