@@ -327,3 +327,82 @@ func TestPipelinePrematureA2AStreamEOFRecoversTerminalStateOrEndsSessionForResub
 		}
 	})
 }
+
+// Pipeline: Mid-turn A2A working status update carrying alert metadata wakes a2a://tasks/updates without terminating stream
+func TestPipelineMidTurnA2AWorkingAlertMetadataWakesUpdatesWithoutTerminatingStream(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		exec := &funcExecutor{
+			execute: func(_ context.Context, execCtx *a2asrv.ExecutorContext) iter.Seq2[a2a.Event, error] {
+				return func(yield func(a2a.Event, error) bool) {
+					if !yield(a2a.NewSubmittedTask(execCtx, execCtx.Message), nil) {
+						return
+					}
+					// Normal working status update without alert -> not actionable!
+					plain := a2a.NewStatusUpdateEvent(execCtx, a2a.TaskStateWorking, a2a.NewMessageForTask(a2a.MessageRoleAgent, execCtx, a2a.NewTextPart("[step 1] tool: Bash")))
+					plain.Metadata = map[string]any{"alert": "   "}
+					if !yield(plain, nil) {
+						return
+					}
+					// Mid-turn token_watchdog alert on working status -> actionable while non-terminal!
+					alertMsg := a2a.NewMessageForTask(a2a.MessageRoleAgent, execCtx, a2a.NewTextPart("[swarm token watchdog] 500000 effective tokens"))
+					alertEv := a2a.NewStatusUpdateEvent(execCtx, a2a.TaskStateWorking, alertMsg)
+					alertEv.Metadata = map[string]any{"alert": "token_watchdog"}
+					if !yield(alertEv, nil) {
+						return
+					}
+					<-release
+					doneMsg := a2a.NewMessageForTask(a2a.MessageRoleAgent, execCtx, a2a.NewTextPart("all done"))
+					yield(a2a.NewStatusUpdateEvent(execCtx, a2a.TaskStateCompleted, doneMsg), nil)
+				}
+			},
+		}
+		card := &a2a.AgentCard{
+			Name:         "AlertingSwarm",
+			Description:  "Streams mid-turn token watchdog alerts",
+			Version:      "1.0.0",
+			Capabilities: a2a.AgentCapabilities{Streaming: true},
+			SupportedInterfaces: []*a2a.AgentInterface{
+				a2a.NewAgentInterface("https://alert.test/rpc", a2a.TransportProtocolJSONRPC),
+			},
+		}
+		mux := http.NewServeMux()
+		mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
+		mux.Handle("/rpc", a2asrv.NewJSONRPCHandler(a2asrv.NewHandler(exec)))
+
+		client, err := connectorsa2a.New(handlerTransport{
+			t:        t,
+			handlers: map[string]http.Handler{"https://alert.test": mux},
+		}, nil, defaultLimits(), discardLog())
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		sess, failed, openErr := client.Open(t.Context(), connectors.Server{URL: "https://alert.test", Transport: connectors.A2A})
+		if failed.Occurred() || openErr != nil {
+			t.Fatalf("Open: %+v %v", failed, openErr)
+		}
+		defer sess.Close()
+		resIf := sess.(connectors.Resources) //nolint:errcheck // verified session implements Resources
+
+		ack, failed, callErr := sess.Call(t.Context(), "send_task", json.RawMessage(`{"prompt":"heavy run"}`))
+		if failed.Occurred() || callErr != nil || ack.IsError {
+			t.Fatalf("send_task: %+v %+v %v", ack, failed, callErr)
+		}
+		<-resIf.Updated()
+		midUpd, readFailed, readErr := resIf.ReadResource(t.Context(), connectorsa2a.UpdatesURI)
+		if readFailed.Occurred() || readErr != nil || !strings.Contains(midUpd.Text, "token_watchdog") || !strings.Contains(midUpd.Text, `"state":"working"`) {
+			t.Fatalf("mid-turn alert update = (%q, %+v, %v)", midUpd.Text, readFailed, readErr)
+		}
+		if strings.Contains(midUpd.Text, "[step 1] tool: Bash") {
+			t.Fatalf("plain working update leaked as actionable: %q", midUpd.Text)
+		}
+
+		close(release)
+		<-resIf.Updated()
+		doneUpd, readFailed, readErr := resIf.ReadResource(t.Context(), connectorsa2a.UpdatesURI)
+		if readFailed.Occurred() || readErr != nil || !strings.Contains(doneUpd.Text, `"state":"completed"`) {
+			t.Fatalf("completion update after mid-turn alert = (%q, %+v, %v)", doneUpd.Text, readFailed, readErr)
+		}
+	})
+}

@@ -478,8 +478,11 @@ func (a *taskAccumulator) apply(ev a2a.Event) (item taskUpdateItem, actionable, 
 		if v.Status.Message != nil {
 			a.text = partsText(v.Status.Message.Parts)
 		}
+		if len(v.Metadata) > 0 {
+			a.metadata = v.Metadata
+		}
 		a.timestamp = formatTime(v.Status.Timestamp)
-		return a.snapshot(), isActionableState(v.Status.State), v.Status.State.Terminal()
+		return a.snapshot(), isActionableState(v.Status.State) || hasAlertMetadata(v.Metadata), v.Status.State.Terminal()
 	default:
 		return a.snapshot(), false, false
 	}
@@ -546,6 +549,14 @@ func (a *taskAccumulator) snapshot() taskUpdateItem {
 		Artifacts: arts,
 		Timestamp: a.timestamp,
 	}
+}
+
+func hasAlertMetadata(meta map[string]any) bool {
+	if len(meta) == 0 {
+		return false
+	}
+	v, ok := meta["alert"].(string)
+	return ok && strings.TrimSpace(v) != ""
 }
 
 func isActionableState(st a2a.TaskState) bool {

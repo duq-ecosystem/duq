@@ -115,4 +115,23 @@ func TestServerRecordNodeErrorAndInitVoiceBrain(t *testing.T) {
 	if srv.brain == nil {
 		t.Fatal("expected non-nil brain when voiceClient and nodeCh are provided")
 	}
+
+	// Before agent.Start, notifyTokenAlert logs/ignores errNotStarted without ending the server.
+	var endedErr error
+	srv.end = func(err error) { endedErr = err }
+	srv.notifyTokenAlert(t.Context(), telemetry.TokenAlert{
+		Engine:          "native",
+		Level:           "default",
+		EffectiveTokens: 250000,
+		Threshold:       200000,
+		Multiplier:      1,
+		Steps:           4,
+		WindowSeconds:   900,
+	})
+	if endedErr != nil {
+		t.Fatalf("notifyTokenAlert before Start ended server: %v", endedErr)
+	}
+	if !strings.Contains(logBuf.String(), "token watchdog alert") || !strings.Contains(logBuf.String(), "token watchdog notice ignored") {
+		t.Fatalf("expected token watchdog logs, got %s", logBuf.String())
+	}
 }
