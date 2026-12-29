@@ -943,6 +943,9 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 	if err := s.agent.Start(work); err != nil {
 		return err
 	}
+	if s.telemetry != nil {
+		s.telemetry.SetTokenAlert(s.notifyTokenAlert)
+	}
 	if s.triggers != nil {
 		s.triggersDone = make(chan struct{})
 		go func() {
@@ -986,6 +989,18 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 func (s *server) notify(ctx context.Context, text string) {
 	if err := s.agent.Notify(ctx, text); err != nil {
 		s.end(fmt.Errorf("notify Duq: %w", err))
+	}
+}
+
+func (s *server) notifyTokenAlert(ctx context.Context, alert telemetry.TokenAlert) {
+	s.log.WarnContext(ctx, "token watchdog alert",
+		"engine", alert.Engine,
+		"level", alert.Level,
+		"effective_tokens", alert.EffectiveTokens,
+		"multiplier", alert.Multiplier,
+	)
+	if err := s.agent.Notify(ctx, alert.FormatNotice()); err != nil {
+		s.log.WarnContext(ctx, "token watchdog notice ignored", "error", err)
 	}
 }
 

@@ -63,6 +63,12 @@ func (e *tracedEngine) Step(ctx context.Context, req engine.Request) (engine.Rep
 		attribute.Int64("gen_ai.usage.output_tokens", reply.Usage.OutputTokens),
 		attribute.Int64("duq.usage.cache_read_input_tokens", reply.Usage.CacheReadInputTokens),
 	)
+	if alert, fn, fired := e.collector.observeStepTokens(spanCtx, e.engineName, e.level, reply.Usage.InputTokens, reply.Usage.OutputTokens, reply.Usage.CacheReadInputTokens); fired {
+		span.SetAttributes(attribute.Int64("duq.token_alert.multiplier", alert.Multiplier))
+		if fn != nil {
+			fn(spanCtx, alert)
+		}
+	}
 
 	isOpErr := err != nil && ctx.Err() == nil
 	if err != nil {

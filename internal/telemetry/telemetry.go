@@ -25,11 +25,14 @@ const (
 
 // Config configures a telemetry Collector.
 type Config struct {
-	Records      journal.Records
-	Inspect      func(journal.Turn) TurnRecord
-	Now          func() time.Time
-	SpanCapacity int
-	ResultLimit  int
+	Records            journal.Records
+	Inspect            func(journal.Turn) TurnRecord
+	Now                func() time.Time
+	SpanCapacity       int
+	ResultLimit        int
+	TokenWarnThreshold int64
+	TokenWarnWindow    time.Duration
+	OnTokenAlert       TokenAlertFunc
 }
 
 // Collector owns isolated OpenTelemetry trace and metric providers, a bounded span ring buffer,
@@ -62,8 +65,11 @@ type Collector struct {
 	clientErrors   metric.Int64Counter
 	clientDuration metric.Int64Histogram
 	nodeErrors     metric.Int64Counter
+	tokenAlerts    metric.Int64Counter
 
 	mu            sync.Mutex
+	watchdog      tokenWatchdog
+	onTokenAlert  TokenAlertFunc
 	engineSamples []engineSample
 	engineHead    int
 	engineCount   int
@@ -134,6 +140,8 @@ func New(cfg Config) (*Collector, error) {
 		reader:        reader,
 		ring:          ring,
 		tracer:        tp.Tracer("duq"),
+		watchdog:      newTokenWatchdog(cfg.TokenWarnThreshold, cfg.TokenWarnWindow),
+		onTokenAlert:  cfg.OnTokenAlert,
 		engineSamples: make([]engineSample, maxLiveSamples),
 		toolSamples:   make([]toolSample, maxLiveSamples),
 	}
@@ -160,6 +168,7 @@ func (c *Collector) initMetrics(m metric.Meter) error {
 	c.clientErrors = counter(m, "duq.client.errors", &errs)
 	c.clientDuration = histogram(m, "duq.client.rpc.duration_ms", &errs)
 	c.nodeErrors = counter(m, "duq.node.errors", &errs)
+	c.tokenAlerts = counter(m, "duq.engine.token_alerts", &errs)
 	return errors.Join(errs...)
 }
 
