@@ -182,6 +182,52 @@ func TestPipelineModelSendsFileAndImageViaSendFileTool(t *testing.T) {
 	}
 }
 
+func TestSendFileSpoilerAndReplyToOptions(t *testing.T) {
+	t.Parallel()
+	ch := channeltest.New("telegram")
+	richCh := ch.Rich()
+
+	sfTool, err := NewSendFile(1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := toolstest.New()
+	src.Add(sfTool, sfTool.Call)
+
+	pngB64 := base64.StdEncoding.EncodeToString([]byte("png-data"))
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		r1, err := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"secret.png","data_base64":"`+pngB64+`","caption":"peek","spoiler":true,"reply_to":"42"}`))
+		if err != nil || r1.IsError {
+			t.Errorf("send_file photo options = (%+v, %v)", r1, err)
+		}
+		r2, err := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"note.txt","content":"hello","caption":"doc","reply_to":"42"}`))
+		if err != nil || r2.IsError {
+			t.Errorf("send_file doc options = (%+v, %v)", r2, err)
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+	})
+
+	a := newMediaTestAgent(t, eng, src, richCh)
+	if err := a.started.intake.accept(t.Context(), richCh, channel.Inbound{ID: "m1", Sender: "42", Address: "42", MessageID: "42", Text: "send"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.turns.advance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	photos := ch.RecordedPhotoOptions()
+	if len(photos) != 1 || !photos[0].Opts.Spoiler || photos[0].Opts.ReplyTo != "42" || photos[0].Opts.Caption != "peek" {
+		t.Fatalf("RecordedPhotoOptions = %+v", photos)
+	}
+	docs := ch.RecordedDocumentOptions()
+	if len(docs) != 1 || docs[0].Opts.ReplyTo != "42" || docs[0].Opts.Caption != "doc" {
+		t.Fatalf("RecordedDocumentOptions = %+v", docs)
+	}
+}
+
 func TestWithinStripsBlobsAndLookbackSummarizesBlobs(t *testing.T) {
 	t.Parallel()
 

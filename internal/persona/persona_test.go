@@ -17,7 +17,7 @@ func sampleMarks() persona.Marks {
 	}
 }
 
-// Pipeline: Persona compiler produces deterministic bounded Agent and Talker contours.
+// Pipeline: Persona compiler produces deterministic bounded Agent and Talker contours
 func TestPipelinePersonaCompilerProducesDeterministicBoundedAgentAndTalkerContours(t *testing.T) {
 	t.Parallel()
 
@@ -26,6 +26,8 @@ func TestPipelinePersonaCompilerProducesDeterministicBoundedAgentAndTalkerContou
 		Speech:   true,
 		Nodes:    true,
 		Client:   true,
+		Media:    true,
+		Rich:     true,
 	}
 	first := persona.Compile(caps, sampleMarks())
 	second := persona.Compile(persona.Capabilities{
@@ -33,11 +35,14 @@ func TestPipelinePersonaCompilerProducesDeterministicBoundedAgentAndTalkerContou
 		Speech:   true,
 		Nodes:    true,
 		Client:   true,
+		Media:    true,
+		Rich:     true,
 	}, sampleMarks())
 
 	if first != second {
 		t.Fatalf("Compile output differs across channel ordering:\nfirst=%q\nsecond=%q", first, second)
 	}
+	t.Logf("len(Compiled.Agent)=%d len(Compiled.Talker)=%d", len(first.Agent), len(first.Talker))
 	if len(first.Agent) == 0 || len(first.Agent) > persona.MaxAgentBytes {
 		t.Errorf("len(Compiled.Agent) = %d; want 1..%d", len(first.Agent), persona.MaxAgentBytes)
 	}
@@ -47,6 +52,9 @@ func TestPipelinePersonaCompilerProducesDeterministicBoundedAgentAndTalkerContou
 	if len(first.Talker) >= len(first.Agent) {
 		t.Errorf("len(Compiled.Talker) = %d >= len(Compiled.Agent) = %d; want strictly smaller", len(first.Talker), len(first.Agent))
 	}
+	if !strings.Contains(first.Agent, "chat_action") {
+		t.Errorf("Compiled.Agent missing chat_action instruction when Rich is enabled:\n%s", first.Agent)
+	}
 	for _, out := range []string{first.Agent, first.Talker} {
 		if strings.Contains(out, "%!") || strings.Contains(out, "\n\n\n") {
 			t.Errorf("compiled contour contains formatting artifact or triple newline:\n%s", out)
@@ -54,7 +62,7 @@ func TestPipelinePersonaCompilerProducesDeterministicBoundedAgentAndTalkerContou
 	}
 }
 
-// Pipeline: Unwired capabilities emit zero dead instructions in compiled persona.
+// Pipeline: Unwired capabilities emit zero dead instructions in compiled persona
 func TestPipelineUnwiredCapabilitiesEmitZeroDeadInstructionsInCompiledPersona(t *testing.T) {
 	t.Parallel()
 
@@ -63,12 +71,14 @@ func TestPipelineUnwiredCapabilitiesEmitZeroDeadInstructionsInCompiledPersona(t 
 		Speech:   false,
 		Nodes:    false,
 		Client:   false,
+		Media:    false,
+		Rich:     false,
 	}, sampleMarks())
 
 	if !strings.Contains(c.Agent, "telegram") {
 		t.Errorf("Compiled.Agent = %q; want wired channel telegram named", c.Agent)
 	}
-	for _, dead := range []string{"set_reply", "reply_modes", "voice_profile", "node/", "Mini App", "send_file"} {
+	for _, dead := range []string{"set_reply", "reply_modes", "voice_profile", "node/", "Mini App", "send_file", "chat_action"} {
 		if strings.Contains(c.Agent, dead) {
 			t.Errorf("Compiled.Agent mentions unwired capability token %q:\n%s", dead, c.Agent)
 		}

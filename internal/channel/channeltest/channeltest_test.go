@@ -17,7 +17,7 @@ func TestPipelineTheChannelInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	for name, view := range map[string]func(*Channel) channel.Channel{
 		"plain": (*Channel).Plain, "approvals": (*Channel).Approvals, "choices": (*Channel).Choices, "drafts": (*Channel).Drafts,
-		"menu": (*Channel).Menu, "progress": (*Channel).Progress,
+		"menu": (*Channel).Menu, "progress": (*Channel).Progress, "rich": (*Channel).Rich,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -73,6 +73,65 @@ func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.
 	}
 	if got, want := optional(New("memory").Progress()), []string{"Approvals", "ProgressReporter"}; !slices.Equal(got, want) {
 		t.Errorf("the channel in memory with progress has cases of the ports %q; want %q", got, want)
+	}
+}
+
+// Pipeline: Optional rich interfaces pass channel contract suite
+func TestPipelineOptionalRichInterfacesPassChannelContractSuite(t *testing.T) {
+	t.Parallel()
+	RichContract(t, func(*testing.T) (channel.Channel, Platform) {
+		c := New("memory")
+		return c.Rich(), c
+	})
+}
+
+func TestChanneltestRichRecordersAndStickerSet(t *testing.T) {
+	t.Parallel()
+	c := New("memory")
+	wantStickers := []channel.Sticker{{FileID: "s1", Emoji: "🦆", SetName: "duq_pack"}}
+	c.SetStickerSet("duq_pack", wantStickers)
+	gotStickers, err := c.StickerSet(t.Context(), "duq_pack")
+	if err != nil || !slices.Equal(gotStickers, wantStickers) {
+		t.Fatalf("StickerSet = %+v, %v; want %+v, nil", gotStickers, err, wantStickers)
+	}
+	if _, err := c.SendReply(t.Context(), "42", channel.Reply{Text: "hi", ReplyTo: "1", Choices: []channel.Choice{{Label: "Ok"}}}); err != nil {
+		t.Fatalf("SendReply = %v; want nil", err)
+	}
+	if err := c.React(t.Context(), "42", "1", "👍"); err != nil {
+		t.Fatalf("React = %v; want nil", err)
+	}
+	if err := c.Edit(t.Context(), "42", "1", "edited"); err != nil {
+		t.Fatalf("Edit = %v; want nil", err)
+	}
+	if err := c.Pin(t.Context(), "42", "1", false); err != nil {
+		t.Fatalf("Pin = %v; want nil", err)
+	}
+	if _, err := c.SendPoll(t.Context(), "42", channel.Poll{Question: "Q", Options: []string{"A", "B"}}); err != nil {
+		t.Fatalf("SendPoll = %v; want nil", err)
+	}
+	if err := c.SendAction(t.Context(), "42", "typing"); err != nil {
+		t.Fatalf("SendAction = %v; want nil", err)
+	}
+	if _, err := c.SendSticker(t.Context(), "42", "s1", "1"); err != nil {
+		t.Fatalf("SendSticker = %v; want nil", err)
+	}
+	if _, err := c.SendAnimation(t.Context(), "42", channel.Attachment{Name: "a.gif", Data: []byte("g")}, "a1", "cap", "1"); err != nil {
+		t.Fatalf("SendAnimation = %v; want nil", err)
+	}
+	if err := c.SendPhotoOptions(t.Context(), "42", channel.Attachment{Name: "p.jpg", Data: []byte("p")}, channel.PhotoOptions{Spoiler: true}); err != nil {
+		t.Fatalf("SendPhotoOptions = %v; want nil", err)
+	}
+	if err := c.SendDocumentOptions(t.Context(), "42", channel.Attachment{Name: "d.txt", Data: []byte("d")}, channel.DocumentOptions{ReplyTo: "1"}); err != nil {
+		t.Fatalf("SendDocumentOptions = %v; want nil", err)
+	}
+	if len(c.RecordedReplies()) != 1 || len(c.RecordedReactions()) != 1 || len(c.RecordedEdits()) != 1 ||
+		len(c.RecordedPins()) != 1 || len(c.RecordedPolls()) != 1 || len(c.RecordedActions()) != 1 ||
+		len(c.RecordedStickers()) != 1 || len(c.RecordedAnimations()) != 1 ||
+		len(c.RecordedPhotoOptions()) != 1 || len(c.RecordedDocumentOptions()) != 1 {
+		t.Fatalf("recorded slices did not capture all rich calls")
+	}
+	if err := c.React(t.Context(), "", "1", "👍"); !errors.Is(err, channel.ErrRefused) {
+		t.Errorf("React empty address = %v; want ErrRefused", err)
 	}
 }
 

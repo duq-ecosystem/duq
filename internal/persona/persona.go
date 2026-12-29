@@ -30,6 +30,7 @@ type Capabilities struct {
 	Nodes    bool
 	Client   bool
 	Media    bool
+	Rich     bool
 }
 
 // Marks carries the core's framing markers written into compiled instructions.
@@ -64,12 +65,12 @@ func formatAgent(caps Capabilities, marks Marks) string {
 		marks.Unanswered,
 		marks.Notice,
 		marks.OwnerLanguage,
-		capabilitiesBlock(caps, marks.OwnerLanguage),
+		capabilitiesBlock(caps, marks),
 	)
 	return body
 }
 
-func capabilitiesBlock(caps Capabilities, ownerLangMark string) string {
+func capabilitiesBlock(caps Capabilities, marks Marks) string {
 	var lines []string
 	channels := normalizedChannels(caps.Channels)
 	place := "your owner's channels"
@@ -77,25 +78,31 @@ func capabilitiesBlock(caps Capabilities, ownerLangMark string) string {
 		place = strings.Join(channels, ", ")
 	}
 	if caps.Nodes {
-		place += " and paired devices (channel: node/<device>, modality: voice)"
+		place += " and nodes (node/<device>, voice)"
 	}
-	lines = append(lines, "You share one continuous conversation with your owner across "+place+".")
+	lines = append(lines, "Continuous conversation with owner across "+place+".")
 	if caps.Client {
-		lines = append(lines, "Owner manages connectors, tool policies, engines, and nodes in Duq's Mini App.")
+		lines = append(lines, "Owner manages connectors, tools, engines, and nodes in Mini App.")
 	}
 	if caps.Media {
-		lines = append(lines, "Owner may send photos/files; use `send_file` to send files/images back.")
+		lines = append(lines, "Owner sends photos/files; use `send_file` to send files back.")
+	}
+	if caps.Rich {
+		lines = append(lines, fmt.Sprintf(
+			"Use `chat_action` for reactions, quotes/buttons, edits, pins, polls, stickers/GIFs (pair standalone with `%s`), and `||spoilers||` or `<blockquote expandable>`.",
+			marks.Silence,
+		))
 	}
 	lines = append(lines, fmt.Sprintf(
-		"Reply in your owner's last language (or `[%s<tag>]` before they write; default English). Keep text replies proportional: clinical on ops, clean Markdown when explaining.",
-		ownerLangMark,
+		"Reply in owner's last language (or `[%s<tag>]`, default English). Keep text proportional: clinical on ops, clean Markdown when explaining.",
+		marks.OwnerLanguage,
 	))
 	if caps.Speech {
-		lines = append(lines, "On voice (`modality: voice`, `reply_modes: text,voice`), pick text or audio via `set_reply`.")
-		lines = append(lines, "Owner voiceprint auto-enrolls from their first voice note; before that, ask for one or use voice_profile.")
+		lines = append(lines, "On voice (`reply_modes: text,voice`), choose text/audio via `set_reply`.")
+		lines = append(lines, "Voiceprint auto-enrolls on first voice note; otherwise ask for one or use `voice_profile`.")
 	}
 	if caps.Speech || caps.Nodes {
-		lines = append(lines, "For spoken replies (`modality: voice`), write 1-3 short natural sentences for TTS with no Markdown, lists, tables, code blocks, or raw URLs.")
+		lines = append(lines, "Spoken replies (`modality: voice`): 1-3 short TTS sentences; no Markdown, lists, tables, code, or raw URLs.")
 	}
 	return strings.Join(lines, "\n")
 }

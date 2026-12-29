@@ -37,6 +37,14 @@ type Inbound struct {
 	Modality string
 	// Delegated marks an internal background lookup queued on behalf of a live voice turn rather than a direct user message.
 	Delegated bool
+	// MessageID is the platform's message identifier within Address (e.g. Telegram message_id) for replies, reactions, edits, and pins.
+	MessageID string
+	// Reply carries replied-to, quoted, or forwarded message provenance when present.
+	Reply *ReplyInfo
+	// Reaction carries an emoji reaction update on an existing message; nil for normal messages.
+	Reaction *ReactionInfo
+	// MediaMeta carries a concise descriptor of inbound rich media (sticker emoji/set_name/file_id or animation file_id).
+	MediaMeta string
 }
 
 // Attachment is an inbound or outbound photo or file.

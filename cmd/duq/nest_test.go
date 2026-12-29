@@ -236,6 +236,7 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 	}
 	for _, want := range []string{
 		"bash",
+		"chat_action",
 		"browser_tabs",
 		"browser_snapshot",
 		"browser_act",

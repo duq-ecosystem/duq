@@ -40,6 +40,8 @@ type sendFileArgs struct {
 	MimeType   string `json:"mime_type,omitempty" jsonschema:"Optional MIME type; inferred from filename when omitted"`
 	Caption    string `json:"caption,omitempty" jsonschema:"Optional short caption shown with the photo or file"`
 	AsDocument bool   `json:"as_document,omitempty" jsonschema:"Send an image as an uncompressed document instead of a photo"`
+	Spoiler    bool   `json:"spoiler,omitempty" jsonschema:"Hide the photo behind a tap-to-reveal spoiler overlay"`
+	ReplyTo    string `json:"reply_to,omitempty" jsonschema:"Optional platform message_id to reply to"`
 }
 
 // NewSendFile returns the built-in send_file tool bounded by maxBytes.
@@ -90,18 +92,37 @@ func (s sendFile) deliver(ctx context.Context, target mediaTarget, args sendFile
 		return tools.Result{Content: sendFileTool + ": " + errMsg, IsError: true}
 	}
 	att := channel.Attachment{Name: name, MimeType: mimeType, Data: data}
-	var err error
+	isPhoto := isPhotoMime(mimeType) && !args.AsDocument
 	kind := "file"
-	if isPhotoMime(mimeType) && !args.AsDocument {
+	if isPhoto {
 		kind = "photo"
-		err = target.sender.SendPhoto(ctx, target.address, att, args.Caption)
-	} else {
-		err = target.sender.SendDocument(ctx, target.address, att, args.Caption)
 	}
-	if err != nil {
+	if err := deliverMedia(ctx, target, att, isPhoto, args.Caption, args.Spoiler, strings.TrimSpace(args.ReplyTo)); err != nil {
 		return tools.Result{Content: "send_file: " + err.Error(), IsError: true}
 	}
 	return tools.Result{Content: fmt.Sprintf("sent %s %s (%s, %d bytes)", kind, name, mimeType, len(data))}
+}
+
+func deliverMedia(ctx context.Context, target mediaTarget, att channel.Attachment, isPhoto bool, caption string, spoiler bool, replyTo string) error {
+	if (isPhoto && spoiler) || replyTo != "" {
+		if mos, ok := target.sender.(channel.MediaOptionSender); ok {
+			if isPhoto {
+				return mos.SendPhotoOptions(ctx, target.address, att, channel.PhotoOptions{
+					Caption: caption,
+					Spoiler: spoiler,
+					ReplyTo: replyTo,
+				})
+			}
+			return mos.SendDocumentOptions(ctx, target.address, att, channel.DocumentOptions{
+				Caption: caption,
+				ReplyTo: replyTo,
+			})
+		}
+	}
+	if isPhoto {
+		return target.sender.SendPhoto(ctx, target.address, att, caption)
+	}
+	return target.sender.SendDocument(ctx, target.address, att, caption)
 }
 
 func decodeSendFilePayload(args sendFileArgs, maxBytes int) (name, mimeType string, data []byte, errMsg string) {

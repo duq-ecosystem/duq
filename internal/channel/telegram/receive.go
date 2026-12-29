@@ -64,7 +64,7 @@ func private(m *telego.Message) bool {
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
 	for ctx.Err() == nil {
-		updates, err := c.poll(ctx, offset, "message", "callback_query")
+		updates, err := c.poll(ctx, offset, "message", "callback_query", "message_reaction")
 		if err != nil {
 			return err
 		}
@@ -86,6 +86,9 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	if cq := u.CallbackQuery; cq != nil {
 		return c.takeCallback(ctx, u.UpdateID, cq, accept)
 	}
+	if mr := u.MessageReaction; mr != nil {
+		return c.takeReaction(ctx, u.UpdateID, mr, accept)
+	}
 	m := u.Message
 	if !private(m) {
 		c.log.Info("update ignored", "update_id", u.UpdateID)
@@ -97,13 +100,15 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		text = m.Caption
 	}
 	in := channel.Inbound{
-		ID:       strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
-		Sender:   strconv.FormatInt(m.From.ID, 10),
-		Address:  strconv.FormatInt(m.Chat.ID, 10),
-		Text:     text,
-		Command:  name,
-		Words:    words,
-		Language: m.From.LanguageCode,
+		ID:        strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
+		Sender:    strconv.FormatInt(m.From.ID, 10),
+		Address:   strconv.FormatInt(m.Chat.ID, 10),
+		Text:      text,
+		Command:   name,
+		Words:     words,
+		Language:  m.From.LanguageCode,
+		MessageID: strconv.Itoa(m.MessageID),
+		Reply:     extractReplyInfo(m),
 	}
 	if m.Voice != nil {
 		voice, err := c.downloadVoice(ctx, m.Voice)
@@ -116,6 +121,104 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 		return err
 	}
 	return accept(ctx, in)
+}
+
+func (c *Channel) takeReaction(ctx context.Context, updateID int, mr *telego.MessageReactionUpdated, accept func(context.Context, channel.Inbound) error) error {
+	if mr.User == nil || mr.User.IsBot || mr.Chat.Type != telego.ChatTypePrivate {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
+	}
+	emoji := formatReactions(mr.NewReaction)
+	msgID := strconv.Itoa(mr.MessageID)
+	return accept(ctx, channel.Inbound{
+		ID:        fmt.Sprintf("react:%d:%d:%d", mr.Chat.ID, mr.MessageID, updateID),
+		Sender:    strconv.FormatInt(mr.User.ID, 10),
+		Address:   strconv.FormatInt(mr.Chat.ID, 10),
+		MessageID: msgID,
+		Language:  mr.User.LanguageCode,
+		Reaction:  &channel.ReactionInfo{MessageID: msgID, Emoji: emoji},
+	})
+}
+
+func formatReactions(list []telego.ReactionType) string {
+	if len(list) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(list))
+	for _, rt := range list {
+		switch r := rt.(type) {
+		case *telego.ReactionTypeEmoji:
+			if r.Emoji != "" {
+				parts = append(parts, r.Emoji)
+			}
+		case *telego.ReactionTypeCustomEmoji:
+			if r.CustomEmojiID != "" {
+				parts = append(parts, "custom:"+r.CustomEmojiID)
+			}
+		case *telego.ReactionTypePaid:
+			parts = append(parts, "paid")
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func extractReplyInfo(m *telego.Message) *channel.ReplyInfo {
+	if m.ReplyToMessage == nil && m.Quote == nil && m.ForwardOrigin == nil {
+		return nil
+	}
+	info := &channel.ReplyInfo{}
+	if rt := m.ReplyToMessage; rt != nil {
+		info.MessageID = strconv.Itoa(rt.MessageID)
+		info.Sender = userDisplayName(rt.From)
+		info.Text = rt.Text
+		if info.Text == "" {
+			info.Text = rt.Caption
+		}
+	}
+	if m.Quote != nil {
+		info.Quote = m.Quote.Text
+	}
+	if m.ForwardOrigin != nil {
+		info.ForwardedFrom = forwardOriginName(m.ForwardOrigin)
+	}
+	return info
+}
+
+func userDisplayName(u *telego.User) string {
+	if u == nil {
+		return ""
+	}
+	if u.FirstName != "" && u.LastName != "" {
+		return u.FirstName + " " + u.LastName
+	}
+	if u.FirstName != "" {
+		return u.FirstName
+	}
+	if u.Username != "" {
+		return u.Username
+	}
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func forwardOriginName(origin telego.MessageOrigin) string {
+	switch o := origin.(type) {
+	case *telego.MessageOriginUser:
+		return userDisplayName(&o.SenderUser)
+	case *telego.MessageOriginHiddenUser:
+		return o.SenderUserName
+	case *telego.MessageOriginChat:
+		if o.SenderChat.Title != "" {
+			return o.SenderChat.Title
+		}
+		return o.AuthorSignature
+	case *telego.MessageOriginChannel:
+		if o.Chat.Title != "" {
+			return o.Chat.Title
+		}
+		return o.AuthorSignature
+	default:
+		return ""
+	}
 }
 
 var errFileTooLarge = errors.New("file exceeds size limit")
@@ -175,47 +278,128 @@ func (c *Channel) attachMedia(ctx context.Context, m *telego.Message, in *channe
 			MimeType: mimeType,
 			Data:     data,
 		})
+	case m.Sticker != nil:
+		return c.attachSticker(ctx, m.Sticker, maxBytes, in)
+	case m.Animation != nil:
+		return c.attachAnimation(ctx, m.Animation, maxBytes, in)
 	}
 	return nil
 }
 
+func (c *Channel) attachSticker(ctx context.Context, s *telego.Sticker, maxBytes int64, in *channel.Inbound) error {
+	in.MediaMeta = fmt.Sprintf("[sticker emoji=%q set=%q file_id=%q animated=%t video=%t]", s.Emoji, s.SetName, s.FileID, s.IsAnimated, s.IsVideo)
+	if !s.IsAnimated && !s.IsVideo {
+		data, _, err := c.downloadFileWithPath(ctx, s.FileID, int64(s.FileSize), maxBytes)
+		if errors.Is(err, errFileTooLarge) {
+			in.AttachmentError = fmt.Sprintf("Sticker is too large (limit is %d bytes).", maxBytes)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("telegram download sticker: %w", err)
+		}
+		in.Attachments = append(in.Attachments, channel.Attachment{Name: "sticker.webp", MimeType: "image/webp", Data: data})
+		return nil
+	}
+	if s.Thumbnail == nil {
+		return nil
+	}
+	data, filePath, err := c.downloadFileWithPath(ctx, s.Thumbnail.FileID, int64(s.Thumbnail.FileSize), maxBytes)
+	if errors.Is(err, errFileTooLarge) {
+		in.AttachmentError = fmt.Sprintf("Sticker thumbnail is too large (limit is %d bytes).", maxBytes)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("telegram download sticker thumbnail: %w", err)
+	}
+	name, mimeType := thumbAsset("sticker_thumb", filePath)
+	in.Attachments = append(in.Attachments, channel.Attachment{Name: name, MimeType: mimeType, Data: data})
+	return nil
+}
+
+func (c *Channel) attachAnimation(ctx context.Context, a *telego.Animation, maxBytes int64, in *channel.Inbound) error {
+	in.MediaMeta = fmt.Sprintf("[animation file_id=%q mime=%q name=%q]", a.FileID, a.MimeType, a.FileName)
+	if a.MimeType == "image/gif" && a.FileSize <= maxBytes {
+		data, _, err := c.downloadFileWithPath(ctx, a.FileID, a.FileSize, maxBytes)
+		if err == nil {
+			in.Attachments = append(in.Attachments, channel.Attachment{Name: "animation.gif", MimeType: "image/gif", Data: data})
+			return nil
+		}
+		if !errors.Is(err, errFileTooLarge) {
+			return fmt.Errorf("telegram download animation: %w", err)
+		}
+	}
+	if a.Thumbnail != nil {
+		data, filePath, err := c.downloadFileWithPath(ctx, a.Thumbnail.FileID, int64(a.Thumbnail.FileSize), maxBytes)
+		if errors.Is(err, errFileTooLarge) {
+			in.AttachmentError = fmt.Sprintf("Animation is too large (limit is %d bytes).", maxBytes)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("telegram download animation thumbnail: %w", err)
+		}
+		name, mimeType := thumbAsset("animation_thumb", filePath)
+		in.Attachments = append(in.Attachments, channel.Attachment{Name: name, MimeType: mimeType, Data: data})
+		return nil
+	}
+	if a.FileSize > maxBytes {
+		in.AttachmentError = fmt.Sprintf("Animation is too large (limit is %d bytes).", maxBytes)
+	}
+	return nil
+}
+
+func thumbAsset(base, filePath string) (name, mimeType string) {
+	lower := strings.ToLower(filePath)
+	if strings.HasSuffix(lower, ".jpg") || strings.HasSuffix(lower, ".jpeg") {
+		return base + ".jpg", "image/jpeg"
+	}
+	if strings.HasSuffix(lower, ".png") {
+		return base + ".png", "image/png"
+	}
+	return base + ".webp", "image/webp"
+}
+
 func (c *Channel) downloadFile(ctx context.Context, fileID string, reportedSize, maxBytes int64) ([]byte, error) {
+	data, _, err := c.downloadFileWithPath(ctx, fileID, reportedSize, maxBytes)
+	return data, err
+}
+
+func (c *Channel) downloadFileWithPath(ctx context.Context, fileID string, reportedSize, maxBytes int64) ([]byte, string, error) {
 	if reportedSize > maxBytes {
-		return nil, errFileTooLarge
+		return nil, "", errFileTooLarge
 	}
 	file, err := c.bot.GetFile(ctx, &telego.GetFileParams{FileID: fileID})
 	if err != nil {
-		return nil, fmt.Errorf("getFile: %w", err)
+		return nil, "", fmt.Errorf("getFile: %w", err)
 	}
 	if file.FileSize > maxBytes {
-		return nil, errFileTooLarge
+		return nil, "", errFileTooLarge
 	}
 	callCtx, cancel := context.WithTimeout(ctx, c.vars.CallTimeout.Duration())
 	defer cancel()
 	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, c.bot.FileDownloadURL(file.FilePath), nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	resp, err := (&http.Client{Transport: c.transport}).Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close() //nolint:errcheck // best-effort close on HTTP error status.
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	closeErr := resp.Body.Close()
 	if readErr != nil {
-		return nil, fmt.Errorf("read body: %w", readErr)
+		return nil, "", fmt.Errorf("read body: %w", readErr)
 	}
 	if closeErr != nil {
-		return nil, fmt.Errorf("close body: %w", closeErr)
+		return nil, "", fmt.Errorf("close body: %w", closeErr)
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, errFileTooLarge
+		return nil, "", errFileTooLarge
 	}
-	return data, nil
+	return data, file.FilePath, nil
 }
 
 func detectMime(name, declared string, data []byte) string {
@@ -253,9 +437,13 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		Address:  strconv.FormatInt(cq.Message.GetChat().ID, 10),
 		Language: cq.From.LanguageCode,
 	}
-	if choice, ok := strings.CutPrefix(cq.Data, choicePrefix); ok {
+	switch {
+	case strings.HasPrefix(cq.Data, choicePrefix):
+		choice, _ := strings.CutPrefix(cq.Data, choicePrefix)
 		in.Press = channel.ChoicePress{ID: choice}
-	} else {
+	case strings.HasPrefix(cq.Data, sayPrefix):
+		in.Press = channel.ChoicePress{ID: cq.Data}
+	default:
 		id, approved, ok := parseApprovalData(cq.Data)
 		if !ok {
 			c.log.Info("update ignored", "update_id", updateID)

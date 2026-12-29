@@ -95,7 +95,39 @@ func scenarios(c channel.Channel) []scenario {
 		// Pipeline: Channel progress contract runs on channels implementing ProgressReporter
 		cases = append(cases, scenario{name: "ProgressReporter_a_progress_operation_posts_one_message_and_updates_in_place", run: progress})
 	}
+	if _, ok := c.(channel.MediaOptionSender); ok {
+		cases = append(cases, scenario{name: "MediaOptionSender_sends_photo_and_document_with_options_and_refuses", run: mediaOptions})
+	}
+	if _, ok := c.(channel.RichActions); ok {
+		cases = append(cases, scenario{name: "RichActions_react_edit_pin_poll_action_and_refuses", run: richActions})
+	}
+	if _, ok := c.(channel.StickerSender); ok {
+		cases = append(cases, scenario{name: "StickerSender_stickers_and_animations_and_refuses", run: stickerSender})
+	}
+	if _, ok := c.(channel.ReplySender); ok {
+		cases = append(cases, scenario{name: "ReplySender_sends_targeted_reply_with_choices_and_refuses", run: replySender})
+	}
 	return cases
+}
+
+// RichContract verifies MediaOptionSender, RichActions, StickerSender, and ReplySender against open.
+func RichContract(t *testing.T, open func(t *testing.T) (channel.Channel, Platform)) {
+	// Pipeline: Optional rich interfaces pass channel contract suite
+	t.Helper()
+	for _, s := range []scenario{
+		{name: "MediaOptionSender_sends_photo_and_document_with_options_and_refuses", run: mediaOptions},
+		{name: "RichActions_react_edit_pin_poll_action_and_refuses", run: richActions},
+		{name: "StickerSender_stickers_and_animations_and_refuses", run: stickerSender},
+		{name: "ReplySender_sends_targeted_reply_with_choices_and_refuses", run: replySender},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				c, p := open(t)
+				s.run(t, c, p)
+			})
+		})
+	}
 }
 
 // port returns the optional port P of c, which a case of that port is run on.
@@ -338,4 +370,99 @@ func progress(tb testing.TB, c channel.Channel, p Platform) {
 	if err := second.Fail(tb.Context(), "network lost"); err != nil || p.Posted() != 2 {
 		tb.Errorf("Fail = %v, posted=%d; want nil and posted=2", err, p.Posted())
 	}
+}
+
+func assertRefused(tb testing.TB, op string, err error) {
+	tb.Helper()
+	if !errors.Is(err, channel.ErrRefused) {
+		tb.Errorf("%s after Refuse = %v; want %v", op, err, channel.ErrRefused)
+	}
+}
+
+func mediaOptions(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	sender := port[channel.MediaOptionSender](tb, c)
+	photo := channel.Attachment{Name: "pic.png", MimeType: "image/png", Data: []byte("png")}
+	if err := sender.SendPhotoOptions(tb.Context(), address, photo, channel.PhotoOptions{Caption: "look", Spoiler: true, ReplyTo: "1"}); err != nil || p.Posted() != 1 {
+		tb.Fatalf("SendPhotoOptions = %v, posted=%d; want nil and 1", err, p.Posted())
+	}
+	doc := channel.Attachment{Name: "note.txt", MimeType: "text/plain", Data: []byte("hi")}
+	if err := sender.SendDocumentOptions(tb.Context(), address, doc, channel.DocumentOptions{Caption: "doc", ReplyTo: "1"}); err != nil || p.Posted() != 2 {
+		tb.Fatalf("SendDocumentOptions = %v, posted=%d; want nil and 2", err, p.Posted())
+	}
+	p.Refuse("the chat is closed")
+	assertRefused(tb, "SendPhotoOptions", sender.SendPhotoOptions(tb.Context(), address, photo, channel.PhotoOptions{}))
+	assertRefused(tb, "SendDocumentOptions", sender.SendDocumentOptions(tb.Context(), address, doc, channel.DocumentOptions{}))
+}
+
+func richActions(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	actions := port[channel.RichActions](tb, c)
+	poll := channel.Poll{Question: "Pick?", Options: []string{"A", "B"}, Anonymous: true, ReplyTo: "1"}
+	msgID, err := actions.SendPoll(tb.Context(), address, poll)
+	if err != nil || msgID == "" || p.Posted() != 1 {
+		tb.Fatalf("SendPoll = %q, %v, posted=%d; want non-empty id, nil, posted=1", msgID, err, p.Posted())
+	}
+	for _, step := range []struct {
+		name string
+		err  error
+	}{
+		{"React", actions.React(tb.Context(), address, msgID, "👍")},
+		{"Edit", actions.Edit(tb.Context(), address, msgID, "Updated")},
+		{"Pin", actions.Pin(tb.Context(), address, msgID, false)},
+		{"Unpin", actions.Pin(tb.Context(), address, msgID, true)},
+		{"SendAction", actions.SendAction(tb.Context(), address, "typing")},
+	} {
+		if step.err != nil {
+			tb.Errorf("%s = %v; want nil", step.name, step.err)
+		}
+	}
+	p.Refuse("the chat is closed")
+	_, pollErr := actions.SendPoll(tb.Context(), address, poll)
+	assertRefused(tb, "SendPoll", pollErr)
+	assertRefused(tb, "React", actions.React(tb.Context(), address, msgID, "👍"))
+	assertRefused(tb, "Edit", actions.Edit(tb.Context(), address, msgID, "Updated"))
+	assertRefused(tb, "Pin", actions.Pin(tb.Context(), address, msgID, false))
+	assertRefused(tb, "SendAction", actions.SendAction(tb.Context(), address, "typing"))
+}
+
+func stickerSender(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	stickers := port[channel.StickerSender](tb, c)
+	if _, err := stickers.StickerSet(tb.Context(), "duq_pack"); err != nil {
+		tb.Fatalf("StickerSet = %v; want nil", err)
+	}
+	stkID, err := stickers.SendSticker(tb.Context(), address, "stk-1", "1")
+	if err != nil || stkID == "" || p.Posted() != 1 {
+		tb.Fatalf("SendSticker = %q, %v, posted=%d; want id, nil, posted=1", stkID, err, p.Posted())
+	}
+	anim := channel.Attachment{Name: "anim.gif", MimeType: "image/gif", Data: []byte("GIF89a")}
+	animID, err := stickers.SendAnimation(tb.Context(), address, anim, "", "hi", "1")
+	if err != nil || animID == "" || p.Posted() != 2 {
+		tb.Fatalf("SendAnimation = %q, %v, posted=%d; want id, nil, posted=2", animID, err, p.Posted())
+	}
+	p.Refuse("the chat is closed")
+	_, setErr := stickers.StickerSet(tb.Context(), "duq_pack")
+	assertRefused(tb, "StickerSet", setErr)
+	_, stkErr := stickers.SendSticker(tb.Context(), address, "stk-1", "")
+	assertRefused(tb, "SendSticker", stkErr)
+	_, animErr := stickers.SendAnimation(tb.Context(), address, anim, "", "", "")
+	assertRefused(tb, "SendAnimation", animErr)
+}
+
+func replySender(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	replies := port[channel.ReplySender](tb, c)
+	msgID, err := replies.SendReply(tb.Context(), address, channel.Reply{
+		Text:    "Hello",
+		ReplyTo: "1",
+		Quote:   "q",
+		Choices: []channel.Choice{{Label: "Yes"}, {ID: "no", Label: "No"}},
+	})
+	if err != nil || msgID == "" || p.Posted() != 1 || !slices.Equal(p.Buttons(0), []string{"Yes", "No"}) {
+		tb.Fatalf("SendReply = %q, %v, posted=%d, buttons=%v; want id, nil, 1, [Yes No]", msgID, err, p.Posted(), p.Buttons(0))
+	}
+	p.Refuse("the chat is closed")
+	_, replyErr := replies.SendReply(tb.Context(), address, channel.Reply{Text: "Blocked"})
+	assertRefused(tb, "SendReply", replyErr)
 }

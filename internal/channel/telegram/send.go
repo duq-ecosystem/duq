@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -92,10 +93,21 @@ func oggDurationSeconds(b []byte) int {
 // captionLimit is the maximum UTF-16 code units Telegram accepts in a media caption.
 const captionLimit = 1024
 
+var _ channel.MediaOptionSender = (*Channel)(nil)
+
 // SendPhoto sends an image to the chat whose decimal identifier is address with an optional caption.
 func (c *Channel) SendPhoto(ctx context.Context, address string, photo channel.Attachment, caption string) error {
+	return c.SendPhotoOptions(ctx, address, photo, channel.PhotoOptions{Caption: caption})
+}
+
+// SendPhotoOptions sends an image to address with optional caption, spoiler, and reply parameters.
+func (c *Channel) SendPhotoOptions(ctx context.Context, address string, photo channel.Attachment, opts channel.PhotoOptions) error {
 	chatID, err := chat(address)
 	if err != nil {
+		return forGood(err)
+	}
+	var rp *telego.ReplyParameters
+	if err := applyReplyParams(opts.ReplyTo, "", &rp); err != nil {
 		return forGood(err)
 	}
 	name := photo.Name
@@ -104,17 +116,28 @@ func (c *Channel) SendPhoto(ctx context.Context, address string, photo channel.A
 	}
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendPhoto(ctx, &telego.SendPhotoParams{
-		ChatID:  telego.ChatID{ID: chatID},
-		Photo:   telego.InputFile{File: namedReader{Reader: bytes.NewReader(photo.Data), name: name}},
-		Caption: truncateCaption(caption),
+		ChatID:          telego.ChatID{ID: chatID},
+		Photo:           telego.InputFile{File: namedReader{Reader: bytes.NewReader(photo.Data), name: name}},
+		Caption:         truncateCaption(opts.Caption),
+		HasSpoiler:      opts.Spoiler,
+		ReplyParameters: rp,
 	})
 	return classifySendErr(err)
 }
 
 // SendDocument sends a file to the chat whose decimal identifier is address with an optional caption.
 func (c *Channel) SendDocument(ctx context.Context, address string, doc channel.Attachment, caption string) error {
+	return c.SendDocumentOptions(ctx, address, doc, channel.DocumentOptions{Caption: caption})
+}
+
+// SendDocumentOptions sends a file to address with optional caption and reply parameters.
+func (c *Channel) SendDocumentOptions(ctx context.Context, address string, doc channel.Attachment, opts channel.DocumentOptions) error {
 	chatID, err := chat(address)
 	if err != nil {
+		return forGood(err)
+	}
+	var rp *telego.ReplyParameters
+	if err := applyReplyParams(opts.ReplyTo, "", &rp); err != nil {
 		return forGood(err)
 	}
 	name := doc.Name
@@ -123,11 +146,50 @@ func (c *Channel) SendDocument(ctx context.Context, address string, doc channel.
 	}
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendDocument(ctx, &telego.SendDocumentParams{
-		ChatID:   telego.ChatID{ID: chatID},
-		Document: telego.InputFile{File: namedReader{Reader: bytes.NewReader(doc.Data), name: name}},
-		Caption:  truncateCaption(caption),
+		ChatID:          telego.ChatID{ID: chatID},
+		Document:        telego.InputFile{File: namedReader{Reader: bytes.NewReader(doc.Data), name: name}},
+		Caption:         truncateCaption(opts.Caption),
+		ReplyParameters: rp,
 	})
 	return classifySendErr(err)
+}
+
+func parseMessageID(messageID string) (int, error) {
+	msgID, err := strconv.Atoi(messageID)
+	if err != nil || msgID <= 0 {
+		if err == nil {
+			err = errors.New("must be positive")
+		}
+		return 0, fmt.Errorf("message identifier %q is not a positive message ID: %w", messageID, err)
+	}
+	return msgID, nil
+}
+
+func applyReplyParams(replyTo, quote string, dst **telego.ReplyParameters) error {
+	if replyTo == "" {
+		return nil
+	}
+	msgID, err := parseMessageID(replyTo)
+	if err != nil {
+		return err
+	}
+	*dst = &telego.ReplyParameters{
+		MessageID:                msgID,
+		Quote:                    truncateQuote(quote),
+		AllowSendingWithoutReply: true,
+	}
+	return nil
+}
+
+func truncateQuote(quote string) string {
+	if quote == "" {
+		return ""
+	}
+	u := units(quote)
+	if len(u) <= captionLimit {
+		return quote
+	}
+	return decode(u[:whole(u, captionLimit)])
 }
 
 func classifySendErr(err error) error {

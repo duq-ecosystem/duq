@@ -186,7 +186,7 @@ func TestACheckThatCannotReachTelegramNamesTheCallWithoutTheToken(t *testing.T) 
 func TestATextlessPrivateMessageIsHandedOverWithAnEmptyText(t *testing.T) {
 	t.Parallel()
 	got := receive(t, nil, nil, privateMessage(7, sender, "", nil))
-	if want := []channel.Inbound{{ID: "4242/1", Sender: "4242", Address: "4242"}}; !errors.Is(got.err, context.Canceled) || !reflect.DeepEqual(got.accepted, want) {
+	if want := []channel.Inbound{{ID: "4242/1", Sender: "4242", Address: "4242", MessageID: "1"}}; !errors.Is(got.err, context.Canceled) || !reflect.DeepEqual(got.accepted, want) {
 		t.Errorf("Receive returned %v and accept got %+v; want the error of its context and %+v", got.err, got.accepted, want)
 	}
 	if last := got.calls[len(got.calls)-1]; last.method != "getUpdates" || last.body["offset"] != float64(8) {
@@ -250,8 +250,8 @@ func TestPipelineAnEntityOutsideTheTextIsHandedOverAsPlainTextAndReceptionContin
 			next := privateMessage(8, sender, "hello", nil)
 			r := receive(t, nil, nil, odd, next)
 			want := []channel.Inbound{
-				{ID: "4242/1", Sender: "4242", Address: "4242", Text: "/a"},
-				{ID: "4242/1", Sender: "4242", Address: "4242", Text: "hello"},
+				{ID: "4242/1", Sender: "4242", Address: "4242", Text: "/a", MessageID: "1"},
+				{ID: "4242/1", Sender: "4242", Address: "4242", Text: "hello", MessageID: "1"},
 			}
 			if !errors.Is(r.err, context.Canceled) || !reflect.DeepEqual(r.accepted, want) {
 				t.Errorf("Receive returned %v and accept got %+v; want context.Canceled and %+v", r.err, r.accepted, want)
@@ -647,7 +647,7 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 			if !reflect.DeepEqual(r.accepted, c.accepted) || !reflect.DeepEqual(r.events, c.events) {
 				t.Errorf("Receive gave accept %+v in the order %v; want %+v in the order %v", r.accepted, r.events, c.accepted, c.events)
 			}
-			if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query"]`); !reflect.DeepEqual(got, want) {
+			if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query","message_reaction"]`); !reflect.DeepEqual(got, want) {
 				t.Errorf("Receive's getUpdates asked for allowed_updates %v; want %v", got, want)
 			}
 			for _, call := range r.calls {
