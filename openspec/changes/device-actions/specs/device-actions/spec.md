@@ -7,7 +7,7 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 ## ADDED Requirements
 
 ### Requirement: Cross-platform desktop window listing, UI-tree + Set-of-Marks snapshots, and batched actions
-`proto/duq/cua/v1/cua.proto`, `duq.node.v1.NodeService`, and `duq.nest.v1.NestService` SHALL define `ScreenWindows`, `ScreenSnapshot`, and `ScreenAct` behind 3-method `nodes.Screen` and `nest.Screen` ports (`A-4`). `duq-node` and `duq nest` SHALL run them via `github.com/duq-ecosystem/cua/desktop` (`CGO_ENABLED=0` Linux `AT-SPI2`/Wayland/X11 and Windows `UIA`/`SendInput`), returning `@e1..@eN` elements, optional JPEG frames, or `codes.FailedPrecondition` when displayless (`A-14`).
+`proto/duq/ui/v1/ui.proto`, `duq.node.v1.NodeService`, and `duq.nest.v1.NestService` SHALL define `ScreenWindows`, `ScreenSnapshot`, and `ScreenAct` behind 3-method `nodes.Screen` and `nest.Screen` ports (`A-4`) using `internal/ui` types. Only `pkg/node/local` and `internal/nest/host` (`A-3`) SHALL import `github.com/duq-ecosystem/cua/desktop` (`CGO_ENABLED=0`), returning `@e1..@eN` elements, optional JPEG frames, or `codes.FailedPrecondition` when displayless (`A-14`).
 
 #### Scenario: Duq inspects and operates a desktop application on a paired node
 - **GIVEN** a paired online desktop `duq-node` (`laptop` on Linux or `pc` on Windows) running an active graphical session
@@ -19,7 +19,7 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 - **THEN** configured peers round-trip window lists, `@e1..@eN` elements, JPEG frame bytes, and `ActResult` snapshots, while displayless peers return `codes.FailedPrecondition` mapped to a descriptive tool error
 
 ### Requirement: Shared control with Duck HUD visual guidance and instant human takeover
-During `ScreenAct` on a desktop `duq-node` with **Duck HUD** (`internal/node/host/hud.go`), `cua.Hooks.OnStep` SHALL broadcast the active step label and target bounding box to Duck HUD, and `ShouldInterrupt` SHALL detect physical mouse displacement, `Esc×2`, or HUD stop clicks. Upon human takeover, `ScreenAct` SHALL halt before the next step, clear the HUD highlight, and return `Interrupted: true` with completed steps and a fresh `Snapshot`.
+Inside Duq's node host adapter (`pkg/node/local` + `internal/node/host/hud.go`), `ScreenAct` SHALL wire generic step and interruption callbacks to **Duck HUD**, broadcasting the active step label and target bounding box and monitoring physical mouse drift, `Esc×2`, and HUD stop clicks. Upon human takeover, `ScreenAct` SHALL halt before the next step, clear the HUD highlight, and return `Interrupted: true` with completed steps and a fresh `Snapshot`.
 
 #### Scenario: Owner interrupts an active screen batch by moving the mouse
 - **GIVEN** an active `screen_act` multi-step GUI batch running on a paired desktop `duq-node` with Duck HUD visible
@@ -27,14 +27,14 @@ During `ScreenAct` on a desktop `duq-node` with **Duck HUD** (`internal/node/hos
 - **THEN** `duq-node` stops remaining batch steps immediately, updates Duck HUD, and returns `interrupted=true` with the step index where control was yielded back to the owner
 
 #### Scenario: Pipeline: Duck HUD broadcasts step highlights and halts ScreenAct on human takeover signal
-- **GIVEN** a `HudServer` subscribed via SSE/WS and a `ScreenRunner` wired with Duck HUD `OnStep` and physical-pointer / `stop_act` `ShouldInterrupt` hooks
+- **GIVEN** a `HudServer` subscribed via SSE/WS and a `ScreenRunner` wired with Duck HUD step and physical-pointer / `stop_act` interruption callbacks
 - **WHEN** `ScreenAct` runs a 3-step batch and human mouse displacement or `stop_act` fires after step 1
 - **THEN** SSE subscribers receive the step-1 HUD highlight payload, step 2 and step 3 do not execute, the HUD highlight clears on exit, and `ActResult` reports `Completed == 1` and `Interrupted == true`
 
 ### Requirement: Built-in screen tools with unified target routing and Consequences false
-`internal/cua/tools` SHALL expose `screen_windows`, `screen_snapshot`, and `screen_act` with `Consequences: false` (`A-12`), routing `target="nest"` to `nest.Screen` and paired node slugs or UUIDs to `nodes.Screen`, and attaching Set-of-Marks or cropped JPEG bytes to `tools.Result.Blobs` whenever `vision=true`.
+`internal/ui/tools` SHALL expose `screen_windows`, `screen_snapshot`, and `screen_act` with `Consequences: false` (`A-12`) and zero `cua` imports, routing `target="nest"` to `nest.Screen` and paired node slugs or UUIDs to `nodes.Screen`, and attaching Set-of-Marks or cropped JPEG bytes to `tools.Result.Blobs` whenever `vision=true`.
 
 #### Scenario: Pipeline: Built-in screen tools execute without approval cards and return vision blobs
-- **GIVEN** `cuatools` wired with in-memory `nest.Screen` and `nodes.Screen` behind `approval.Gate`
+- **GIVEN** `uitools` wired with in-memory `nest.Screen` and `nodes.Screen` behind `approval.Gate`
 - **WHEN** `screen_windows`, `screen_snapshot` (`vision=true`, optional crop rect), and `screen_act` are called for `"nest"` and a paired node
 - **THEN** all three tools execute with `Consequences: false` without pending approval cards, route to the requested target, attach JPEG `tools.Blob` entries when `vision=true`, and format `Interrupted: true` outcomes clearly for the model
