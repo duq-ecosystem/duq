@@ -414,6 +414,25 @@ class StreamHub:
         pending: set[asyncio.Future[tuple[str, str]]] = set(waiters.values())
         deadline = loop.time() + timeout_s
         declined_node = node or targets[0][0]
+
+        def _cancel_others(skip_node: str) -> None:
+            for other_name, other_conn in targets:
+                if other_name == skip_node:
+                    continue
+                other_fut = waiters.get(other_name)
+                if self._ring_waiters.get(other_name) is other_fut:
+                    self._ring_waiters.pop(other_name, None)
+                if other_fut is not None and not other_fut.done():
+                    other_fut.cancel()
+                    other_conn.down_queue.put_nowait(
+                        voice_pb2.AudioDown(
+                            node=other_name,
+                            epoch=other_conn.session.epoch,
+                            control=voice_pb2.CONTROL_STOP_MIC,
+                            hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                        )
+                    )
+
         try:
             while pending:
                 remaining = deadline - loop.time()
@@ -431,22 +450,7 @@ class StreamHub:
                         continue
                     outcome, resp_node = fut.result()
                     if outcome == "accepted":
-                        for other_name, other_conn in targets:
-                            if other_name == resp_node:
-                                continue
-                            other_fut = waiters.get(other_name)
-                            if self._ring_waiters.get(other_name) is other_fut:
-                                self._ring_waiters.pop(other_name, None)
-                            if other_fut is not None and not other_fut.done():
-                                other_fut.cancel()
-                                other_conn.down_queue.put_nowait(
-                                    voice_pb2.AudioDown(
-                                        node=other_name,
-                                        epoch=other_conn.session.epoch,
-                                        control=voice_pb2.CONTROL_STOP_MIC,
-                                        hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
-                                    )
-                                )
+                        _cancel_others(resp_node)
                         accepted_conn = target_map[resp_node]
                         accepted_conn.in_call = True
                         accepted_conn.down_queue.put_nowait(
@@ -459,6 +463,12 @@ class StreamHub:
                         self._start_background_converse(resp_node, accepted_conn, prompt)
                         return voice_pb2.CallResponse(
                             outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
+                            node=resp_node,
+                        )
+                    if outcome == "declined":
+                        _cancel_others(resp_node)
+                        return voice_pb2.CallResponse(
+                            outcome=voice_pb2.CALL_OUTCOME_DECLINED,
                             node=resp_node,
                         )
                     declined_node = resp_node
