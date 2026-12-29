@@ -1260,3 +1260,53 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
     assert denoiser.resets == 1
     assert vad.resets == 1
     assert len(session._utt_preroll_rms) == 0
+
+
+# Pipeline: Barge-in latches played_text before advancing ack_down_seq
+async def test_barge_in_latches_played_text_before_advancing_ack_down_seq() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="хватит")
+    syn = FakeSynthesizer(frames_per_call=20)  # 20 frames per clause (1..20, 21..40)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=600,  # 30 frames credit so sent_seq advances into clause 2
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Первая фраза. Вторая фраза.", down_events.append)
+    )
+    # Wait until sent_seq advances into clause 2 (seq >= 25) while ack_down_seq stays in clause 1.
+    for _ in range(200):
+        if session.sent_seq >= 25:
+            break
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+    assert session.sent_seq >= 25
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    for i in range(13):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk",
+                epoch=1,
+                seq=i + 1,
+                opus_frame=speech_frame,
+                ack_down_seq=5,  # still in clause 1 (frames 1..20)
+            )
+        )
+        await clock.advance(32)
+
+    played = await play_task
+    assert session.last_interrupted is True
+    assert played == "Первая фраза."
+    assert session._barge_played_text is None

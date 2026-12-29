@@ -121,6 +121,7 @@ class BareVoiceSession:
         self._emit_fn: Callable[[voice_pb2.AudioDown], None] | None = emit_fn
         self._clause_spans: list[_ClauseSpan] = []
         self._current_play_text: str = ""
+        self._barge_played_text: str | None = None
 
         self._ack_event = asyncio.Event()
         self._resume_event = asyncio.Event()
@@ -174,6 +175,7 @@ class BareVoiceSession:
         """Immediately abort active playback, reply task, and utterance capture on user hang-up."""
         self.ack_down_seq = self.sent_seq
         self._current_play_text = ""
+        self._barge_played_text = None
         self.epoch += 1
         self.last_interrupted = True
         self._playing = False
@@ -268,6 +270,7 @@ class BareVoiceSession:
     ) -> str:
         """Synthesize and pace 20 ms Opus frames for text, respecting credit & barge-in."""
         self.last_interrupted = False
+        self._barge_played_text = None
         clauses = split_clauses(text, min_chars=12)
         if not clauses:
             return ""
@@ -390,7 +393,15 @@ class BareVoiceSession:
                 self._held = False
                 self._current_play_text = ""
 
-        played = self.played_text_for_ack()
+        if self._cancel_event.is_set():
+            played = (
+                self._barge_played_text
+                if self._barge_played_text is not None
+                else self.played_text_for_ack()
+            )
+            self._barge_played_text = None
+        else:
+            played = self.played_text_for_ack()
         if not self.last_interrupted and self.epoch == play_epoch:
             played = played or text
             emit(
@@ -654,6 +665,7 @@ class BareVoiceSession:
 
     async def _commit_barge_in(self) -> None:
         played = self.played_text_for_ack()
+        self._barge_played_text = played
         self.ack_down_seq = self.sent_seq
         self._current_play_text = ""
         self.epoch += 1

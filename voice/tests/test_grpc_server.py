@@ -586,3 +586,224 @@ async def test_hang_up_aborts_playback_and_forwards_client_error() -> None:
         and d.hud.phase == voice_pb2.HUD_PHASE_IDLE
         for d in downs
     )
+
+
+# Pipeline: End call plays farewell and stops mic only if uninterrupted
+async def test_brain_end_call_plays_farewell_and_stops_mic_only_if_uninterrupted() -> None:
+    rec = FakeRecognizer(default_text="подожди")
+    syn = FakeSynthesizer(frames_per_call=10)
+    vad = FakeVad(default_speech=False)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: vad,
+        turn_factory=lambda: FakeTurnDetector(complete=True),
+        rtt_margin_ms=400,
+    )
+    brain_q = hub.attach_brain()
+    conn = hub.register("desk")
+    conn.in_call = True
+
+    # 1. Empty text with end_call=True behaves like stop_mic=True
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(turn_id="end-empty", node="desk", text="", end_call=True)
+    )
+    empty_down = await asyncio.wait_for(conn.down_queue.get(), timeout=2.0)
+    assert empty_down is not None
+    assert empty_down.control == voice_pb2.CONTROL_STOP_MIC
+    assert empty_down.hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert conn.in_call is False
+    assert syn.calls == []
+
+    # 2. Uninterrupted farewell plays text, emits playback_finished, then stops mic
+    conn.in_call = True
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(turn_id="end-ok", node="desk", text="До связи!", end_call=True)
+    )
+    downs_ok: list[voice_pb2.AudioDown] = []
+    while True:
+        msg = await asyncio.wait_for(conn.down_queue.get(), timeout=2.0)
+        assert msg is not None
+        downs_ok.append(msg)
+        if msg.opus_frame:
+            await hub.handle_audio_up(
+                "desk",
+                conn,
+                voice_pb2.AudioUp(node="desk", epoch=msg.epoch, ack_down_seq=msg.seq),
+            )
+        if msg.control == voice_pb2.CONTROL_STOP_MIC:
+            break
+
+    ev_ok = await asyncio.wait_for(brain_q.get(), timeout=2.0)
+    assert ev_ok is not None
+    assert ev_ok.turn_id == "end-ok"
+    assert ev_ok.playback_finished is True
+    assert ev_ok.interrupted is False
+    assert ev_ok.played_text == "До связи!"
+    assert downs_ok[-1].control == voice_pb2.CONTROL_STOP_MIC
+    assert downs_ok[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert conn.in_call is False
+
+    # 3. Interrupted farewell does NOT send CONTROL_STOP_MIC
+    conn.in_call = True
+    base_seq = conn.session.sent_seq
+    hub.play_brain_command(
+        voice_pb2.BrainCommand(
+            turn_id="end-barge",
+            node="desk",
+            text="Первая фраза. Вторая фраза.",
+            end_call=True,
+        )
+    )
+    while conn.session.sent_seq < base_seq + 5:
+        msg = await asyncio.wait_for(conn.down_queue.get(), timeout=2.0)
+        assert msg is not None
+
+    vad.default_speech = True
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    for i in range(1, 20):
+        await hub.handle_audio_up(
+            "desk",
+            conn,
+            voice_pb2.AudioUp(
+                node="desk",
+                epoch=conn.session.epoch,
+                seq=i,
+                opus_frame=speech_frame,
+                ack_down_seq=base_seq + 2,
+            ),
+        )
+
+    ev_barge = await asyncio.wait_for(brain_q.get(), timeout=2.0)
+    assert ev_barge is not None
+    assert ev_barge.turn_id == "end-barge"
+    assert ev_barge.playback_finished is True
+    assert ev_barge.interrupted is True
+    assert ev_barge.played_text == "Первая фраза."
+
+    remaining_downs: list[voice_pb2.AudioDown] = []
+    while not conn.down_queue.empty():
+        d = conn.down_queue.get_nowait()
+        if d is not None:
+            remaining_downs.append(d)
+    assert not any(d.control == voice_pb2.CONTROL_STOP_MIC for d in remaining_downs)
+
+
+async def test_voice_service_call_lifecycle() -> None:
+    rec = FakeRecognizer()
+    syn = FakeSynthesizer(frames_per_call=2)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+
+            # 1. Offline when no nodes connected
+            off_resp = await stub.Call(
+                voice_pb2.CallRequest(node="phone", prompt="Пора!", reason="Напоминание")
+            )
+            assert off_resp.outcome == voice_pb2.CALL_OUTCOME_OFFLINE
+            assert off_resp.node == "phone"
+
+            # 2. Broadcast ring to two nodes; one accepts, other stops ringing
+            phone = hub.register("phone")
+            desk = hub.register("desk")
+            call_task = stub.Call(
+                voice_pb2.CallRequest(
+                    node="",
+                    prompt="Доброе утро!",
+                    reason="Будильник",
+                    timeout_ms=5000,
+                )
+            )
+            phone_ring = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
+            desk_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            assert phone_ring is not None and phone_ring.control == voice_pb2.CONTROL_RING
+            assert phone_ring.hud.phase == voice_pb2.HUD_PHASE_RINGING
+            assert phone_ring.hud.assistant_text == "Доброе утро!"
+            assert phone_ring.hud.status_text == "Будильник"
+            assert desk_ring is not None and desk_ring.control == voice_pb2.CONTROL_RING
+
+            await hub.handle_audio_up(
+                "phone",
+                phone,
+                voice_pb2.AudioUp(node="phone", epoch=phone.session.epoch, call_accepted=True),
+            )
+            acc_resp = await asyncio.wait_for(call_task, timeout=2.0)
+            assert acc_resp.outcome == voice_pb2.CALL_OUTCOME_ACCEPTED
+            assert acc_resp.node == "phone"
+            assert phone.in_call is True
+
+            desk_stop = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            assert desk_stop is not None
+            assert desk_stop.control == voice_pb2.CONTROL_STOP_MIC
+            assert desk_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
+
+            phone_start = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
+            assert phone_start is not None
+            assert phone_start.control == voice_pb2.CONTROL_START_MIC
+
+            # 3. Calling an already-in-call node immediately speaks prompt
+            in_call_resp = await stub.Call(
+                voice_pb2.CallRequest(node="phone", prompt="Ещё одно сообщение.")
+            )
+            assert in_call_resp.outcome == voice_pb2.CALL_OUTCOME_ACCEPTED
+            assert in_call_resp.node == "phone"
+
+            # Drain phone queue and end call
+            while not phone.down_queue.empty():
+                phone.down_queue.get_nowait()
+            phone.in_call = False
+
+            # 4. Declined when target sends call_declined
+            dec_task = stub.Call(
+                voice_pb2.CallRequest(node="desk", prompt="Привет", timeout_ms=5000)
+            )
+            ring_msg = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            assert ring_msg is not None and ring_msg.control == voice_pb2.CONTROL_RING
+            await hub.handle_audio_up(
+                "desk",
+                desk,
+                voice_pb2.AudioUp(node="desk", epoch=desk.session.epoch, call_declined=True),
+            )
+            dec_resp = await asyncio.wait_for(dec_task, timeout=2.0)
+            assert dec_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
+            assert dec_resp.node == "desk"
+            dec_stop = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            assert dec_stop is not None
+            assert dec_stop.control == voice_pb2.CONTROL_STOP_MIC
+            assert dec_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
+
+            # 5. No-answer timeout stops ringing and returns CALL_OUTCOME_NO_ANSWER
+            no_ans_resp = await hub.call(
+                node="desk", prompt="Никого нет?", reason="", timeout_s=0.05
+            )
+            assert no_ans_resp.outcome == voice_pb2.CALL_OUTCOME_NO_ANSWER
+            assert no_ans_resp.node == "desk"
+            ring_timeout_msg = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            stop_timeout_msg = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
+            assert (
+                ring_timeout_msg is not None and ring_timeout_msg.control == voice_pb2.CONTROL_RING
+            )
+            assert (
+                stop_timeout_msg is not None
+                and stop_timeout_msg.control == voice_pb2.CONTROL_STOP_MIC
+            )
+            assert stop_timeout_msg.hud.phase == voice_pb2.HUD_PHASE_IDLE
+    finally:
+        await server.stop(grace=0)

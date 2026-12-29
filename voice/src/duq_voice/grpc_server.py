@@ -34,6 +34,7 @@ class _ConnectedNode:
     down_queue: asyncio.Queue[voice_pb2.AudioDown | None]
     play_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     arbitration_lost: bool = False
+    in_call: bool = False
 
 
 class StreamHub:
@@ -66,6 +67,7 @@ class StreamHub:
         self._brain_queue: asyncio.Queue[voice_pb2.BrainEvent | None] | None = None
         self._turn_seq: int = 0
         self._play_tasks: dict[str, asyncio.Task[None]] = {}
+        self._ring_waiters: dict[str, asyncio.Future[tuple[str, str]]] = {}
         self.last_active_node: str | None = None
 
     def attach_brain(self) -> asyncio.Queue[voice_pb2.BrainEvent | None]:
@@ -89,8 +91,9 @@ class StreamHub:
     def play_brain_command(self, cmd: voice_pb2.BrainCommand) -> None:
         """Execute a BrainCommand on the target node and emit playback_finished BrainEvent."""
         conn = self._nodes.get(cmd.node)
-        if cmd.stop_mic:
+        if cmd.stop_mic or (cmd.end_call and not cmd.text.strip()):
             if conn is not None:
+                conn.in_call = False
                 conn.session.reset_utterance()
                 conn.down_queue.put_nowait(
                     voice_pb2.AudioDown(
@@ -138,15 +141,30 @@ class StreamHub:
             with contextlib.suppress(asyncio.CancelledError):
                 async with conn.play_lock:
                     played = await conn.session.play_text(cmd.text, conn.down_queue.put_nowait)
+                    interrupted = conn.session.last_interrupted
                     self._emit_brain_event(
                         voice_pb2.BrainEvent(
                             turn_id=cmd.turn_id,
                             node=cmd.node,
                             playback_finished=True,
-                            interrupted=conn.session.last_interrupted,
+                            interrupted=interrupted,
                             played_text=played,
                         )
                     )
+                    if cmd.end_call and not interrupted:
+                        conn.in_call = False
+                        conn.session.reset_utterance()
+                        conn.down_queue.put_nowait(
+                            voice_pb2.AudioDown(
+                                node=cmd.node,
+                                epoch=conn.session.epoch,
+                                control=voice_pb2.CONTROL_STOP_MIC,
+                                hud=voice_pb2.HudState(
+                                    phase=voice_pb2.HUD_PHASE_IDLE,
+                                    status_text=cmd.status_text,
+                                ),
+                            )
+                        )
 
         self._play_tasks[cmd.node] = asyncio.create_task(_run())
 
@@ -201,6 +219,9 @@ class StreamHub:
         task = self._play_tasks.pop(node, None)
         if task is not None and not task.done():
             task.cancel()
+        waiter = self._ring_waiters.pop(node, None)
+        if waiter is not None and not waiter.done():
+            waiter.set_result(("declined", node))
         if self.last_active_node == node:
             self.last_active_node = next(iter(self._nodes), None)
         ev = self._node_events.get(node)
@@ -217,11 +238,9 @@ class StreamHub:
         except TimeoutError:
             return False
 
-    async def start_converse(self, node: str, prompt: str) -> bool:
-        conn = self._nodes.get(node)
-        if conn is None:
-            return False
+    async def _converse_on_conn(self, node: str, conn: _ConnectedNode, prompt: str) -> None:
         conn.arbitration_lost = False
+        conn.in_call = True
 
         def emit(msg: voice_pb2.AudioDown) -> None:
             conn.down_queue.put_nowait(msg)
@@ -236,7 +255,156 @@ class StreamHub:
                         control=voice_pb2.CONTROL_START_MIC,
                     )
                 )
+
+    def _start_background_converse(self, node: str, conn: _ConnectedNode, prompt: str) -> None:
+        async def _run() -> None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._converse_on_conn(node, conn, prompt)
+
+        self._play_tasks[node] = asyncio.create_task(_run())
+
+    async def start_converse(self, node: str, prompt: str) -> bool:
+        conn = self._nodes.get(node)
+        if conn is None:
+            return False
+        await self._converse_on_conn(node, conn, prompt)
         return True
+
+    async def call(
+        self,
+        node: str,
+        prompt: str,
+        reason: str,
+        timeout_s: float,
+    ) -> voice_pb2.CallResponse:
+        """Ring one or all connected nodes and wait for accept, decline, or timeout."""
+        targets = (
+            [(name, conn) for name, conn in self._nodes.items() if name == node]
+            if node
+            else list(self._nodes.items())
+        )
+        if not targets:
+            return voice_pb2.CallResponse(
+                outcome=voice_pb2.CALL_OUTCOME_OFFLINE,
+                node=node,
+            )
+
+        active = next(((name, conn) for name, conn in targets if conn.in_call), None)
+        if active is not None:
+            active_node, active_conn = active
+            self._start_background_converse(active_node, active_conn, prompt)
+            return voice_pb2.CallResponse(
+                outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
+                node=active_node,
+            )
+
+        loop = asyncio.get_running_loop()
+        target_map = dict(targets)
+        waiters: dict[str, asyncio.Future[tuple[str, str]]] = {}
+        status_text = reason or "Incoming call from Duq"
+        for t_name, t_conn in targets:
+            old_waiter = self._ring_waiters.pop(t_name, None)
+            if old_waiter is not None and not old_waiter.done():
+                old_waiter.cancel()
+            fut: asyncio.Future[tuple[str, str]] = loop.create_future()
+            self._ring_waiters[t_name] = fut
+            waiters[t_name] = fut
+            t_conn.down_queue.put_nowait(
+                voice_pb2.AudioDown(
+                    node=t_name,
+                    epoch=t_conn.session.epoch,
+                    control=voice_pb2.CONTROL_RING,
+                    hud=voice_pb2.HudState(
+                        phase=voice_pb2.HUD_PHASE_RINGING,
+                        assistant_text=prompt,
+                        status_text=status_text,
+                    ),
+                )
+            )
+
+        pending: set[asyncio.Future[tuple[str, str]]] = set(waiters.values())
+        deadline = loop.time() + timeout_s
+        declined_node = node or targets[0][0]
+        try:
+            while pending:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    break
+                done, pending = await asyncio.wait(
+                    pending,
+                    timeout=remaining,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    break
+                for fut in done:
+                    if fut.cancelled():
+                        continue
+                    outcome, resp_node = fut.result()
+                    if outcome == "accepted":
+                        for other_name, other_conn in targets:
+                            if other_name == resp_node:
+                                continue
+                            other_fut = waiters.get(other_name)
+                            if self._ring_waiters.get(other_name) is other_fut:
+                                self._ring_waiters.pop(other_name, None)
+                            if other_fut is not None and not other_fut.done():
+                                other_fut.cancel()
+                                other_conn.down_queue.put_nowait(
+                                    voice_pb2.AudioDown(
+                                        node=other_name,
+                                        epoch=other_conn.session.epoch,
+                                        control=voice_pb2.CONTROL_STOP_MIC,
+                                        hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                                    )
+                                )
+                        accepted_conn = target_map[resp_node]
+                        accepted_conn.in_call = True
+                        accepted_conn.down_queue.put_nowait(
+                            voice_pb2.AudioDown(
+                                node=resp_node,
+                                epoch=accepted_conn.session.epoch,
+                                control=voice_pb2.CONTROL_START_MIC,
+                            )
+                        )
+                        self._start_background_converse(resp_node, accepted_conn, prompt)
+                        return voice_pb2.CallResponse(
+                            outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
+                            node=resp_node,
+                        )
+                    declined_node = resp_node
+
+            if not pending:
+                return voice_pb2.CallResponse(
+                    outcome=voice_pb2.CALL_OUTCOME_DECLINED,
+                    node=declined_node,
+                )
+
+            for t_name, t_conn in targets:
+                t_fut = waiters[t_name]
+                if t_fut in pending:
+                    if self._ring_waiters.get(t_name) is t_fut:
+                        self._ring_waiters.pop(t_name, None)
+                    if not t_fut.done():
+                        t_fut.cancel()
+                    t_conn.down_queue.put_nowait(
+                        voice_pb2.AudioDown(
+                            node=t_name,
+                            epoch=t_conn.session.epoch,
+                            control=voice_pb2.CONTROL_STOP_MIC,
+                            hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                        )
+                    )
+            return voice_pb2.CallResponse(
+                outcome=voice_pb2.CALL_OUTCOME_NO_ANSWER,
+                node=node or targets[0][0],
+            )
+        finally:
+            for t_name, t_fut in waiters.items():
+                if self._ring_waiters.get(t_name) is t_fut:
+                    self._ring_waiters.pop(t_name, None)
+                if not t_fut.done():
+                    t_fut.cancel()
 
     async def handle_audio_up(
         self, node: str, conn: _ConnectedNode, msg: voice_pb2.AudioUp
@@ -249,7 +417,30 @@ class StreamHub:
                     client_error=msg.client_error[:512],
                 )
             )
+        if msg.call_accepted:
+            waiter = self._ring_waiters.pop(node, None)
+            if waiter is not None and not waiter.done():
+                waiter.set_result(("accepted", node))
+            return
+        if msg.call_declined:
+            waiter = self._ring_waiters.pop(node, None)
+            if waiter is not None and not waiter.done():
+                waiter.set_result(("declined", node))
+            conn.down_queue.put_nowait(
+                voice_pb2.AudioDown(
+                    node=node,
+                    epoch=conn.session.epoch,
+                    control=voice_pb2.CONTROL_STOP_MIC,
+                    hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                )
+            )
+            return
         if msg.hang_up:
+            conn.in_call = False
+            ring_waiter = self._ring_waiters.pop(node, None)
+            was_ringing = ring_waiter is not None and not ring_waiter.done()
+            if ring_waiter is not None and not ring_waiter.done():
+                ring_waiter.set_result(("declined", node))
             prev = self._play_tasks.pop(node, None)
             conn.session.hang_up()
             if prev is not None and not prev.done():
@@ -262,12 +453,13 @@ class StreamHub:
                     hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
                 )
             )
-            self._emit_brain_event(
-                voice_pb2.BrainEvent(
-                    node=node,
-                    hang_up=True,
+            if not was_ringing:
+                self._emit_brain_event(
+                    voice_pb2.BrainEvent(
+                        node=node,
+                        hang_up=True,
+                    )
                 )
-            )
             return
         if msg.wake_score > 0:
             conn.arbitration_lost = False
@@ -370,6 +562,22 @@ class VoiceServiceServicer(voice_pb2_grpc.VoiceServiceServicer):
             await self._ensure_ready()
         started = await self._hub.start_converse(request.node, request.prompt)
         return voice_pb2.ConverseResponse(started=started, node=request.node)
+
+    async def Call(
+        self,
+        request: voice_pb2.CallRequest,
+        context: grpc.aio.ServicerContext[voice_pb2.CallRequest, voice_pb2.CallResponse],
+    ) -> voice_pb2.CallResponse:
+        if self._ensure_ready is not None:
+            await self._ensure_ready()
+        timeout_ms = request.timeout_ms or 30_000
+        timeout_ms = max(1_000, min(60_000, timeout_ms))
+        return await self._hub.call(
+            node=request.node,
+            prompt=request.prompt,
+            reason=request.reason,
+            timeout_s=timeout_ms / 1000.0,
+        )
 
     async def Stream(
         self,
