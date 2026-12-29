@@ -238,14 +238,19 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 	}
 }
 
-// mcpContent encodes res for the runtime's MCP tool response, omitting an empty text block when blobs are present.
+// mcpContent encodes res for the runtime's MCP tool response, omitting an empty text block when raster blobs are present.
 func mcpContent(res tools.Result) []mcp.Content {
 	out := make([]mcp.Content, 0, 1+len(res.Blobs))
-	if res.Content != "" || len(res.Blobs) == 0 {
+	if res.Content != "" {
 		out = append(out, &mcp.TextContent{Text: res.Content})
 	}
 	for _, blob := range res.Blobs {
-		out = append(out, &mcp.ImageContent{MIMEType: blob.MimeType, Data: blob.Data})
+		if mime, ok := blob.ImageMime(); ok && len(blob.Data) > 0 {
+			out = append(out, &mcp.ImageContent{MIMEType: mime, Data: blob.Data})
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, &mcp.TextContent{Text: res.Content})
 	}
 	return out
 }
@@ -259,7 +264,5 @@ func (st *step) call(ctx context.Context, name string, args json.RawMessage, lim
 	if err != nil {
 		return tools.Result{}, err
 	}
-	given := st.given(res, limit)
-	given.Blobs = res.Blobs
-	return given, nil
+	return st.given(res, limit), nil
 }

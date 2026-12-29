@@ -129,7 +129,7 @@ func run(ctx context.Context, provider tools.Provider, n int, calls []ToolCall) 
 				cancel()
 				return
 			}
-			outcomes[i].parts = dialog.ToolCalled(fmt.Sprintf("call-%d-%d", n, i), tc.Name, tc.Arguments, res.Content, res.IsError)
+			outcomes[i].parts = dialog.ToolCalled(fmt.Sprintf("call-%d-%d", n, i), tc.Name, tc.Arguments, res.JournalContent(), res.IsError)
 		}(i, tc)
 	}
 	wg.Wait()

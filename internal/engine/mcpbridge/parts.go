@@ -43,7 +43,7 @@ func (st *step) given(res tools.Result, limit int) tools.Result {
 	st.long = append(st.long, chunks)
 	text := st.part(len(st.long), 1)
 	st.longMu.Unlock()
-	return tools.Result{Content: text, IsError: res.IsError}
+	return tools.Result{Content: text, Blobs: res.Blobs, IsError: res.IsError}
 }
 
 // again returns the part of a long result that the arguments of a call of partTool name.
