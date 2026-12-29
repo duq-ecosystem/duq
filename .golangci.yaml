@@ -110,10 +110,10 @@ linters:
             - "**/internal/dialog/*.go"
             - "**/internal/identity/*.go"
             - "**/internal/journal/*.go"
-            - "**/internal/nodes/*.go"
             - "**/internal/secrets/*.go"
             - "**/internal/speech/*.go"
             - "**/internal/tools/*.go"
+            - "**/internal/ui/*.go"
           allow:
             - $gostd
           deny: &machine
@@ -129,6 +129,31 @@ linters:
               desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
             - pkg: syscall$
               desc: an entity, a port or an application reaches nothing of the machine; an adapter does (A-3)
+        nodes:
+          list-mode: strict
+          files:
+            - "**/internal/nodes/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/ui$
+          deny: *machine
+        ui-tools:
+          list-mode: strict
+          files:
+            - "**/internal/ui/tools/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/duq-ecosystem/duq/internal/ui$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
+            - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
+            - github.com/duq-ecosystem/duq/internal/ui/tools$
+          deny: *machine
         # Pipeline: The linter enforces internal/persona stdlib-only and importer boundaries
         persona:
           list-mode: strict
@@ -527,6 +552,8 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/ui$
+          deny: *machine
         nest-double:
           list-mode: strict
           files:
@@ -534,6 +561,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/nest$
+            - github.com/duq-ecosystem/duq/internal/ui$
         nest-link:
           list-mode: strict
           files:
@@ -541,9 +569,11 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tunnel$
+            - github.com/duq-ecosystem/duq/internal/ui$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             # Its tests also import:
@@ -583,13 +613,16 @@ linters:
           allow:
             - context$
             - errors$
+            - fmt$
             - log/slog$
             - sync$
             - sync/atomic$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/tunnel$
+            - github.com/duq-ecosystem/duq/internal/ui$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
@@ -602,11 +635,13 @@ linters:
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/nest/daemon$
             - github.com/duq-ecosystem/duq/internal/nest/link$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+            - github.com/duq-ecosystem/duq/internal/ui$
         # Pipeline: The linter holds the imports of the packages of node-link
         nodes-link:
           list-mode: strict
@@ -615,10 +650,12 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tunnel$
+            - github.com/duq-ecosystem/duq/internal/ui$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             # Its tests also import:
@@ -1028,10 +1065,12 @@ linters:
             - sync/atomic$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/tunnel$
+            - github.com/duq-ecosystem/duq/internal/ui$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
@@ -1063,6 +1102,7 @@ linters:
             - testing/synctest$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/release$
@@ -1071,6 +1111,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/tunnel$
+            - github.com/duq-ecosystem/duq/internal/ui$
             - github.com/duq-ecosystem/duq/pkg/node$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
@@ -1240,6 +1281,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/nodes$
+            - github.com/duq-ecosystem/duq/internal/ui$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
         secrets-double:
@@ -1355,6 +1397,8 @@ linters:
             - "!**/internal/triggers/runner/*.go"
             - "!**/internal/tunnel/*.go"
             - "!**/internal/tunnel/tls/*.go"
+            - "!**/internal/ui/*.go"
+            - "!**/internal/ui/tools/*.go"
             - "!**/internal/voice/brain/*.go"
             - "!**/internal/install/compose/*.go"
             - "!**/internal/provision/*.go"
@@ -1481,8 +1525,11 @@ linters:
         # Pipeline: The tests named in a row still import what the row names
         # Pipeline: The import rules of the gate hold
         only-approval:
-          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/internal/discovery/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/test/**"]
+          files: ["!**/internal/approval/*", "!**/cmd/duq/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/internal/discovery/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/speech/tools/*", "!**/internal/ui/tools/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/approval$, desc: *only}]
+        only-ui-tools:
+          files: ["!**/internal/ui/tools/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/ui/tools$, desc: *only}]
         # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
           files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]
@@ -1637,7 +1684,7 @@ linters:
           files: ["!**/internal/triggers/runner/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/triggers/runner$, desc: *only}]
         only-toolschema:
-          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/test/**"]
+          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/internal/ui/tools/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
         # Pipeline: Only the registry imports the Telegram adapter
         only-channel-telegram:

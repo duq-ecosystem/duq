@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
 // Memory is nodes in memory.
@@ -14,7 +15,13 @@ type Memory struct {
 	// connected holds every connected node by its name.
 	connected map[nodes.Name]*connected
 	// asked holds the request identifiers every name was asked with, in order.
-	asked map[nodes.Name][]string
+	asked                map[nodes.Name][]string
+	browserTabsCalls     map[nodes.Name][]ui.TabsRequest
+	browserSnapshotCalls map[nodes.Name][]ui.BrowserSnapshotRequest
+	browserActCalls      map[nodes.Name][]ui.ActRequest
+	screenWindowsCalls   map[nodes.Name][]ui.WindowsRequest
+	screenSnapshotCalls  map[nodes.Name][]ui.ScreenSnapshotRequest
+	screenActCalls       map[nodes.Name][]ui.ActRequest
 }
 
 // connected is a connected node: what it answers, and gone, closed when it is taken away.
@@ -27,7 +34,16 @@ var _ nodes.Nodes = (*Memory)(nil)
 
 // New returns nodes with no node connected.
 func New() *Memory {
-	return &Memory{connected: map[nodes.Name]*connected{}, asked: map[nodes.Name][]string{}}
+	return &Memory{
+		connected:            map[nodes.Name]*connected{},
+		asked:                map[nodes.Name][]string{},
+		browserTabsCalls:     map[nodes.Name][]ui.TabsRequest{},
+		browserSnapshotCalls: map[nodes.Name][]ui.BrowserSnapshotRequest{},
+		browserActCalls:      map[nodes.Name][]ui.ActRequest{},
+		screenWindowsCalls:   map[nodes.Name][]ui.WindowsRequest{},
+		screenSnapshotCalls:  map[nodes.Name][]ui.ScreenSnapshotRequest{},
+		screenActCalls:       map[nodes.Name][]ui.ActRequest{},
+	}
 }
 
 // Connect connects the node name, which answers as peer, and returns leave, which takes it away.

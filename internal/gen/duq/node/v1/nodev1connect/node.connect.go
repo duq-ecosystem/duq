@@ -9,7 +9,8 @@ import (
 	context "context"
 	errors "errors"
 	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
-	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
+	v12 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	http "net/http"
 	strings "strings"
 )
@@ -62,6 +63,21 @@ const (
 	NodeServiceOpenDirectReadProcedure = "/duq.node.v1.NodeService/OpenDirectRead"
 	// NodeServicePullDirectProcedure is the fully-qualified name of the NodeService's PullDirect RPC.
 	NodeServicePullDirectProcedure = "/duq.node.v1.NodeService/PullDirect"
+	// NodeServiceBrowserTabsProcedure is the fully-qualified name of the NodeService's BrowserTabs RPC.
+	NodeServiceBrowserTabsProcedure = "/duq.node.v1.NodeService/BrowserTabs"
+	// NodeServiceBrowserSnapshotProcedure is the fully-qualified name of the NodeService's
+	// BrowserSnapshot RPC.
+	NodeServiceBrowserSnapshotProcedure = "/duq.node.v1.NodeService/BrowserSnapshot"
+	// NodeServiceBrowserActProcedure is the fully-qualified name of the NodeService's BrowserAct RPC.
+	NodeServiceBrowserActProcedure = "/duq.node.v1.NodeService/BrowserAct"
+	// NodeServiceScreenWindowsProcedure is the fully-qualified name of the NodeService's ScreenWindows
+	// RPC.
+	NodeServiceScreenWindowsProcedure = "/duq.node.v1.NodeService/ScreenWindows"
+	// NodeServiceScreenSnapshotProcedure is the fully-qualified name of the NodeService's
+	// ScreenSnapshot RPC.
+	NodeServiceScreenSnapshotProcedure = "/duq.node.v1.NodeService/ScreenSnapshot"
+	// NodeServiceScreenActProcedure is the fully-qualified name of the NodeService's ScreenAct RPC.
+	NodeServiceScreenActProcedure = "/duq.node.v1.NodeService/ScreenAct"
 	// NodeUpdateServiceDownloadBinaryProcedure is the fully-qualified name of the NodeUpdateService's
 	// DownloadBinary RPC.
 	NodeUpdateServiceDownloadBinaryProcedure = "/duq.node.v1.NodeUpdateService/DownloadBinary"
@@ -95,6 +111,18 @@ type NodeServiceClient interface {
 	OpenDirectRead(context.Context, *connect.Request[v1.OpenDirectReadRequest]) (*connect.Response[v1.OpenDirectReadResponse], error)
 	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
 	PullDirect(context.Context, *connect.Request[v1.PullDirectRequest]) (*connect.ServerStreamForClient[v1.PullDirectProgress], error)
+	// BrowserTabs lists, opens, activates, or closes tabs in the node's browser.
+	BrowserTabs(context.Context, *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(context.Context, *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(context.Context, *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error)
+	// ScreenWindows lists open desktop windows on the node, optionally focusing one.
+	ScreenWindows(context.Context, *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error)
 }
 
 // NewNodeServiceClient constructs a client for the duq.node.v1.NodeService service. By default, it
@@ -174,22 +202,64 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("PullDirect")),
 			connect.WithClientOptions(opts...),
 		),
+		browserTabs: connect.NewClient[v11.BrowserTabsRequest, v11.BrowserTabsResponse](
+			httpClient,
+			baseURL+NodeServiceBrowserTabsProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("BrowserTabs")),
+			connect.WithClientOptions(opts...),
+		),
+		browserSnapshot: connect.NewClient[v11.BrowserSnapshotRequest, v11.Snapshot](
+			httpClient,
+			baseURL+NodeServiceBrowserSnapshotProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("BrowserSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		browserAct: connect.NewClient[v11.BrowserActRequest, v11.ActResult](
+			httpClient,
+			baseURL+NodeServiceBrowserActProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("BrowserAct")),
+			connect.WithClientOptions(opts...),
+		),
+		screenWindows: connect.NewClient[v11.ScreenWindowsRequest, v11.ScreenWindowsResponse](
+			httpClient,
+			baseURL+NodeServiceScreenWindowsProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ScreenWindows")),
+			connect.WithClientOptions(opts...),
+		),
+		screenSnapshot: connect.NewClient[v11.ScreenSnapshotRequest, v11.Snapshot](
+			httpClient,
+			baseURL+NodeServiceScreenSnapshotProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ScreenSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		screenAct: connect.NewClient[v11.ScreenActRequest, v11.ActResult](
+			httpClient,
+			baseURL+NodeServiceScreenActProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("ScreenAct")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // nodeServiceClient implements NodeServiceClient.
 type nodeServiceClient struct {
-	accepted       *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
-	info           *connect.Client[v1.InfoRequest, v1.InfoResponse]
-	switchEngine   *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
-	upgrade        *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
-	readFile       *connect.Client[v1.ReadFileRequest, v1.FileChunk]
-	writeFile      *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
-	statPartial    *connect.Client[v1.StatPartialRequest, v1.StatPartialResponse]
-	listDir        *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
-	execCommand    *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
-	openDirectRead *connect.Client[v1.OpenDirectReadRequest, v1.OpenDirectReadResponse]
-	pullDirect     *connect.Client[v1.PullDirectRequest, v1.PullDirectProgress]
+	accepted        *connect.Client[v1.AcceptedRequest, v1.AcceptedResponse]
+	info            *connect.Client[v1.InfoRequest, v1.InfoResponse]
+	switchEngine    *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	upgrade         *connect.Client[v1.UpgradeRequest, v1.UpgradeResponse]
+	readFile        *connect.Client[v1.ReadFileRequest, v1.FileChunk]
+	writeFile       *connect.Client[v1.WriteFileRequest, v1.WriteFileResponse]
+	statPartial     *connect.Client[v1.StatPartialRequest, v1.StatPartialResponse]
+	listDir         *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
+	execCommand     *connect.Client[v1.ExecCommandRequest, v1.ExecCommandResponse]
+	openDirectRead  *connect.Client[v1.OpenDirectReadRequest, v1.OpenDirectReadResponse]
+	pullDirect      *connect.Client[v1.PullDirectRequest, v1.PullDirectProgress]
+	browserTabs     *connect.Client[v11.BrowserTabsRequest, v11.BrowserTabsResponse]
+	browserSnapshot *connect.Client[v11.BrowserSnapshotRequest, v11.Snapshot]
+	browserAct      *connect.Client[v11.BrowserActRequest, v11.ActResult]
+	screenWindows   *connect.Client[v11.ScreenWindowsRequest, v11.ScreenWindowsResponse]
+	screenSnapshot  *connect.Client[v11.ScreenSnapshotRequest, v11.Snapshot]
+	screenAct       *connect.Client[v11.ScreenActRequest, v11.ActResult]
 }
 
 // Accepted calls duq.node.v1.NodeService.Accepted.
@@ -249,6 +319,36 @@ func (c *nodeServiceClient) PullDirect(ctx context.Context, req *connect.Request
 	return c.pullDirect.CallServerStream(ctx, req)
 }
 
+// BrowserTabs calls duq.node.v1.NodeService.BrowserTabs.
+func (c *nodeServiceClient) BrowserTabs(ctx context.Context, req *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error) {
+	return c.browserTabs.CallUnary(ctx, req)
+}
+
+// BrowserSnapshot calls duq.node.v1.NodeService.BrowserSnapshot.
+func (c *nodeServiceClient) BrowserSnapshot(ctx context.Context, req *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return c.browserSnapshot.CallUnary(ctx, req)
+}
+
+// BrowserAct calls duq.node.v1.NodeService.BrowserAct.
+func (c *nodeServiceClient) BrowserAct(ctx context.Context, req *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error) {
+	return c.browserAct.CallUnary(ctx, req)
+}
+
+// ScreenWindows calls duq.node.v1.NodeService.ScreenWindows.
+func (c *nodeServiceClient) ScreenWindows(ctx context.Context, req *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error) {
+	return c.screenWindows.CallUnary(ctx, req)
+}
+
+// ScreenSnapshot calls duq.node.v1.NodeService.ScreenSnapshot.
+func (c *nodeServiceClient) ScreenSnapshot(ctx context.Context, req *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return c.screenSnapshot.CallUnary(ctx, req)
+}
+
+// ScreenAct calls duq.node.v1.NodeService.ScreenAct.
+func (c *nodeServiceClient) ScreenAct(ctx context.Context, req *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error) {
+	return c.screenAct.CallUnary(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the duq.node.v1.NodeService service.
 type NodeServiceHandler interface {
 	// Accepted tells the node that the core accepted its tunnel.
@@ -275,6 +375,18 @@ type NodeServiceHandler interface {
 	OpenDirectRead(context.Context, *connect.Request[v1.OpenDirectReadRequest]) (*connect.Response[v1.OpenDirectReadResponse], error)
 	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
 	PullDirect(context.Context, *connect.Request[v1.PullDirectRequest], *connect.ServerStream[v1.PullDirectProgress]) error
+	// BrowserTabs lists, opens, activates, or closes tabs in the node's browser.
+	BrowserTabs(context.Context, *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(context.Context, *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(context.Context, *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error)
+	// ScreenWindows lists open desktop windows on the node, optionally focusing one.
+	ScreenWindows(context.Context, *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -350,6 +462,42 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("PullDirect")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceBrowserTabsHandler := connect.NewUnaryHandler(
+		NodeServiceBrowserTabsProcedure,
+		svc.BrowserTabs,
+		connect.WithSchema(nodeServiceMethods.ByName("BrowserTabs")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceBrowserSnapshotHandler := connect.NewUnaryHandler(
+		NodeServiceBrowserSnapshotProcedure,
+		svc.BrowserSnapshot,
+		connect.WithSchema(nodeServiceMethods.ByName("BrowserSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceBrowserActHandler := connect.NewUnaryHandler(
+		NodeServiceBrowserActProcedure,
+		svc.BrowserAct,
+		connect.WithSchema(nodeServiceMethods.ByName("BrowserAct")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceScreenWindowsHandler := connect.NewUnaryHandler(
+		NodeServiceScreenWindowsProcedure,
+		svc.ScreenWindows,
+		connect.WithSchema(nodeServiceMethods.ByName("ScreenWindows")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceScreenSnapshotHandler := connect.NewUnaryHandler(
+		NodeServiceScreenSnapshotProcedure,
+		svc.ScreenSnapshot,
+		connect.WithSchema(nodeServiceMethods.ByName("ScreenSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceScreenActHandler := connect.NewUnaryHandler(
+		NodeServiceScreenActProcedure,
+		svc.ScreenAct,
+		connect.WithSchema(nodeServiceMethods.ByName("ScreenAct")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.node.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceAcceptedProcedure:
@@ -374,6 +522,18 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceOpenDirectReadHandler.ServeHTTP(w, r)
 		case NodeServicePullDirectProcedure:
 			nodeServicePullDirectHandler.ServeHTTP(w, r)
+		case NodeServiceBrowserTabsProcedure:
+			nodeServiceBrowserTabsHandler.ServeHTTP(w, r)
+		case NodeServiceBrowserSnapshotProcedure:
+			nodeServiceBrowserSnapshotHandler.ServeHTTP(w, r)
+		case NodeServiceBrowserActProcedure:
+			nodeServiceBrowserActHandler.ServeHTTP(w, r)
+		case NodeServiceScreenWindowsProcedure:
+			nodeServiceScreenWindowsHandler.ServeHTTP(w, r)
+		case NodeServiceScreenSnapshotProcedure:
+			nodeServiceScreenSnapshotHandler.ServeHTTP(w, r)
+		case NodeServiceScreenActProcedure:
+			nodeServiceScreenActHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -425,6 +585,30 @@ func (UnimplementedNodeServiceHandler) OpenDirectRead(context.Context, *connect.
 
 func (UnimplementedNodeServiceHandler) PullDirect(context.Context, *connect.Request[v1.PullDirectRequest], *connect.ServerStream[v1.PullDirectProgress]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.PullDirect is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) BrowserTabs(context.Context, *connect.Request[v11.BrowserTabsRequest]) (*connect.Response[v11.BrowserTabsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.BrowserTabs is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) BrowserSnapshot(context.Context, *connect.Request[v11.BrowserSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.BrowserSnapshot is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) BrowserAct(context.Context, *connect.Request[v11.BrowserActRequest]) (*connect.Response[v11.ActResult], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.BrowserAct is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) ScreenWindows(context.Context, *connect.Request[v11.ScreenWindowsRequest]) (*connect.Response[v11.ScreenWindowsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ScreenWindows is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ScreenSnapshot is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeService.ScreenAct is not implemented"))
 }
 
 // NodeUpdateServiceClient is a client for the duq.node.v1.NodeUpdateService service.
@@ -502,7 +686,7 @@ func (UnimplementedNodeUpdateServiceHandler) DownloadBinary(context.Context, *co
 // NodeVoiceServiceClient is a client for the duq.node.v1.NodeVoiceService service.
 type NodeVoiceServiceClient interface {
 	// Stream carries full-duplex audio frames between an authenticated node and P-7.
-	Stream(context.Context) *connect.BidiStreamForClient[v11.AudioUp, v11.AudioDown]
+	Stream(context.Context) *connect.BidiStreamForClient[v12.AudioUp, v12.AudioDown]
 }
 
 // NewNodeVoiceServiceClient constructs a client for the duq.node.v1.NodeVoiceService service. By
@@ -516,7 +700,7 @@ func NewNodeVoiceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 	baseURL = strings.TrimRight(baseURL, "/")
 	nodeVoiceServiceMethods := v1.File_duq_node_v1_node_proto.Services().ByName("NodeVoiceService").Methods()
 	return &nodeVoiceServiceClient{
-		stream: connect.NewClient[v11.AudioUp, v11.AudioDown](
+		stream: connect.NewClient[v12.AudioUp, v12.AudioDown](
 			httpClient,
 			baseURL+NodeVoiceServiceStreamProcedure,
 			connect.WithSchema(nodeVoiceServiceMethods.ByName("Stream")),
@@ -527,18 +711,18 @@ func NewNodeVoiceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 
 // nodeVoiceServiceClient implements NodeVoiceServiceClient.
 type nodeVoiceServiceClient struct {
-	stream *connect.Client[v11.AudioUp, v11.AudioDown]
+	stream *connect.Client[v12.AudioUp, v12.AudioDown]
 }
 
 // Stream calls duq.node.v1.NodeVoiceService.Stream.
-func (c *nodeVoiceServiceClient) Stream(ctx context.Context) *connect.BidiStreamForClient[v11.AudioUp, v11.AudioDown] {
+func (c *nodeVoiceServiceClient) Stream(ctx context.Context) *connect.BidiStreamForClient[v12.AudioUp, v12.AudioDown] {
 	return c.stream.CallBidiStream(ctx)
 }
 
 // NodeVoiceServiceHandler is an implementation of the duq.node.v1.NodeVoiceService service.
 type NodeVoiceServiceHandler interface {
 	// Stream carries full-duplex audio frames between an authenticated node and P-7.
-	Stream(context.Context, *connect.BidiStream[v11.AudioUp, v11.AudioDown]) error
+	Stream(context.Context, *connect.BidiStream[v12.AudioUp, v12.AudioDown]) error
 }
 
 // NewNodeVoiceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -567,6 +751,6 @@ func NewNodeVoiceServiceHandler(svc NodeVoiceServiceHandler, opts ...connect.Han
 // UnimplementedNodeVoiceServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedNodeVoiceServiceHandler struct{}
 
-func (UnimplementedNodeVoiceServiceHandler) Stream(context.Context, *connect.BidiStream[v11.AudioUp, v11.AudioDown]) error {
+func (UnimplementedNodeVoiceServiceHandler) Stream(context.Context, *connect.BidiStream[v12.AudioUp, v12.AudioDown]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.node.v1.NodeVoiceService.Stream is not implemented"))
 }

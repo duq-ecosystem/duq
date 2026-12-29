@@ -32,7 +32,7 @@ func TestLinkKeepsTheContract(t *testing.T) {
 			closed <- struct{}{}
 		})
 		return c.link, func(name nodes.Name, p nodestest.Peer) func() {
-			n := &peer{Peer: p, accepted: make(chan struct{}, 1), released: make(chan struct{})}
+			n := &peer{cfg: p, accepted: make(chan struct{}, 1), released: make(chan struct{})}
 			opened := c.open(t, name.String(), alphaKey, n)
 			t.Cleanup(func() { close(n.released) })
 			<-n.accepted
@@ -50,7 +50,7 @@ func TestLinkKeepsTheContract(t *testing.T) {
 // peer is the service of a node of the contract served over its tunnel.
 type peer struct {
 	nodev1.UnimplementedNodeServiceServer
-	nodestest.Peer
+	cfg      nodestest.Peer
 	accepted chan struct{}
 	// released ends the wait of a peer that waits, once the test has ended.
 	released chan struct{}
@@ -62,18 +62,18 @@ func (p *peer) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.Accep
 }
 
 func (p *peer) Info(_ context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
-	return &nodev1.InfoResponse{Version: p.Version}, p.answer()
+	return &nodev1.InfoResponse{Version: p.cfg.Version}, p.answer()
 }
 
 // answer is the end of a request: it waits for the end of the test when the peer waits, so that the node answers
 // nothing before its tunnel ends, and is the peer's cause.
 func (p *peer) answer() error {
-	if p.Waits {
+	if p.cfg.Waits {
 		<-p.released
 		return nil
 	}
-	if p.Cause != "" {
-		return errors.New(p.Cause)
+	if p.cfg.Cause != "" {
+		return errors.New(p.cfg.Cause)
 	}
 	return nil
 }

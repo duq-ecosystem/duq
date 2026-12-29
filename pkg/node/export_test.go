@@ -20,3 +20,8 @@ func NewActionServiceForTest(actions ActionRunner, log *slog.Logger) nodev1.Node
 func NewDirectServiceForTest(direct DirectTransfer, log *slog.Logger) nodev1.NodeServiceServer {
 	return &service{node: Node{Direct: direct, Log: log}}
 }
+
+// NewUIServiceForTest returns a NodeServiceServer backed by browser and screen for unit testing Browser*/Screen* directly.
+func NewUIServiceForTest(browser BrowserRunner, screen ScreenRunner, log *slog.Logger) nodev1.NodeServiceServer {
+	return &service{node: Node{Browser: browser, Screen: screen, Log: log}}
+}

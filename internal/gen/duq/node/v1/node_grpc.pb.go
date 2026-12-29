@@ -8,7 +8,8 @@ package nodev1
 
 import (
 	context "context"
-	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
+	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -20,17 +21,23 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	NodeService_Accepted_FullMethodName       = "/duq.node.v1.NodeService/Accepted"
-	NodeService_Info_FullMethodName           = "/duq.node.v1.NodeService/Info"
-	NodeService_SwitchEngine_FullMethodName   = "/duq.node.v1.NodeService/SwitchEngine"
-	NodeService_Upgrade_FullMethodName        = "/duq.node.v1.NodeService/Upgrade"
-	NodeService_ReadFile_FullMethodName       = "/duq.node.v1.NodeService/ReadFile"
-	NodeService_WriteFile_FullMethodName      = "/duq.node.v1.NodeService/WriteFile"
-	NodeService_StatPartial_FullMethodName    = "/duq.node.v1.NodeService/StatPartial"
-	NodeService_ListDir_FullMethodName        = "/duq.node.v1.NodeService/ListDir"
-	NodeService_ExecCommand_FullMethodName    = "/duq.node.v1.NodeService/ExecCommand"
-	NodeService_OpenDirectRead_FullMethodName = "/duq.node.v1.NodeService/OpenDirectRead"
-	NodeService_PullDirect_FullMethodName     = "/duq.node.v1.NodeService/PullDirect"
+	NodeService_Accepted_FullMethodName        = "/duq.node.v1.NodeService/Accepted"
+	NodeService_Info_FullMethodName            = "/duq.node.v1.NodeService/Info"
+	NodeService_SwitchEngine_FullMethodName    = "/duq.node.v1.NodeService/SwitchEngine"
+	NodeService_Upgrade_FullMethodName         = "/duq.node.v1.NodeService/Upgrade"
+	NodeService_ReadFile_FullMethodName        = "/duq.node.v1.NodeService/ReadFile"
+	NodeService_WriteFile_FullMethodName       = "/duq.node.v1.NodeService/WriteFile"
+	NodeService_StatPartial_FullMethodName     = "/duq.node.v1.NodeService/StatPartial"
+	NodeService_ListDir_FullMethodName         = "/duq.node.v1.NodeService/ListDir"
+	NodeService_ExecCommand_FullMethodName     = "/duq.node.v1.NodeService/ExecCommand"
+	NodeService_OpenDirectRead_FullMethodName  = "/duq.node.v1.NodeService/OpenDirectRead"
+	NodeService_PullDirect_FullMethodName      = "/duq.node.v1.NodeService/PullDirect"
+	NodeService_BrowserTabs_FullMethodName     = "/duq.node.v1.NodeService/BrowserTabs"
+	NodeService_BrowserSnapshot_FullMethodName = "/duq.node.v1.NodeService/BrowserSnapshot"
+	NodeService_BrowserAct_FullMethodName      = "/duq.node.v1.NodeService/BrowserAct"
+	NodeService_ScreenWindows_FullMethodName   = "/duq.node.v1.NodeService/ScreenWindows"
+	NodeService_ScreenSnapshot_FullMethodName  = "/duq.node.v1.NodeService/ScreenSnapshot"
+	NodeService_ScreenAct_FullMethodName       = "/duq.node.v1.NodeService/ScreenAct"
 )
 
 // NodeServiceClient is the client API for NodeService service.
@@ -64,6 +71,18 @@ type NodeServiceClient interface {
 	OpenDirectRead(ctx context.Context, in *OpenDirectReadRequest, opts ...grpc.CallOption) (*OpenDirectReadResponse, error)
 	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
 	PullDirect(ctx context.Context, in *PullDirectRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PullDirectProgress], error)
+	// BrowserTabs lists, opens, activates, or closes tabs in the node's browser.
+	BrowserTabs(ctx context.Context, in *v1.BrowserTabsRequest, opts ...grpc.CallOption) (*v1.BrowserTabsResponse, error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(ctx context.Context, in *v1.BrowserSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(ctx context.Context, in *v1.BrowserActRequest, opts ...grpc.CallOption) (*v1.ActResult, error)
+	// ScreenWindows lists open desktop windows on the node, optionally focusing one.
+	ScreenWindows(ctx context.Context, in *v1.ScreenWindowsRequest, opts ...grpc.CallOption) (*v1.ScreenWindowsResponse, error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(ctx context.Context, in *v1.ScreenSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(ctx context.Context, in *v1.ScreenActRequest, opts ...grpc.CallOption) (*v1.ActResult, error)
 }
 
 type nodeServiceClient struct {
@@ -206,6 +225,66 @@ func (c *nodeServiceClient) PullDirect(ctx context.Context, in *PullDirectReques
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_PullDirectClient = grpc.ServerStreamingClient[PullDirectProgress]
 
+func (c *nodeServiceClient) BrowserTabs(ctx context.Context, in *v1.BrowserTabsRequest, opts ...grpc.CallOption) (*v1.BrowserTabsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.BrowserTabsResponse)
+	err := c.cc.Invoke(ctx, NodeService_BrowserTabs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) BrowserSnapshot(ctx context.Context, in *v1.BrowserSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Snapshot)
+	err := c.cc.Invoke(ctx, NodeService_BrowserSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) BrowserAct(ctx context.Context, in *v1.BrowserActRequest, opts ...grpc.CallOption) (*v1.ActResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ActResult)
+	err := c.cc.Invoke(ctx, NodeService_BrowserAct_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) ScreenWindows(ctx context.Context, in *v1.ScreenWindowsRequest, opts ...grpc.CallOption) (*v1.ScreenWindowsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ScreenWindowsResponse)
+	err := c.cc.Invoke(ctx, NodeService_ScreenWindows_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) ScreenSnapshot(ctx context.Context, in *v1.ScreenSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Snapshot)
+	err := c.cc.Invoke(ctx, NodeService_ScreenSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeServiceClient) ScreenAct(ctx context.Context, in *v1.ScreenActRequest, opts ...grpc.CallOption) (*v1.ActResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ActResult)
+	err := c.cc.Invoke(ctx, NodeService_ScreenAct_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeServiceServer is the server API for NodeService service.
 // All implementations must embed UnimplementedNodeServiceServer
 // for forward compatibility.
@@ -237,6 +316,18 @@ type NodeServiceServer interface {
 	OpenDirectRead(context.Context, *OpenDirectReadRequest) (*OpenDirectReadResponse, error)
 	// PullDirect connects directly to a peer node's ephemeral TLS 1.3 listener and writes the stream atomically.
 	PullDirect(*PullDirectRequest, grpc.ServerStreamingServer[PullDirectProgress]) error
+	// BrowserTabs lists, opens, activates, or closes tabs in the node's browser.
+	BrowserTabs(context.Context, *v1.BrowserTabsRequest) (*v1.BrowserTabsResponse, error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(context.Context, *v1.BrowserSnapshotRequest) (*v1.Snapshot, error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(context.Context, *v1.BrowserActRequest) (*v1.ActResult, error)
+	// ScreenWindows lists open desktop windows on the node, optionally focusing one.
+	ScreenWindows(context.Context, *v1.ScreenWindowsRequest) (*v1.ScreenWindowsResponse, error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(context.Context, *v1.ScreenSnapshotRequest) (*v1.Snapshot, error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(context.Context, *v1.ScreenActRequest) (*v1.ActResult, error)
 	mustEmbedUnimplementedNodeServiceServer()
 }
 
@@ -279,6 +370,24 @@ func (UnimplementedNodeServiceServer) OpenDirectRead(context.Context, *OpenDirec
 }
 func (UnimplementedNodeServiceServer) PullDirect(*PullDirectRequest, grpc.ServerStreamingServer[PullDirectProgress]) error {
 	return status.Error(codes.Unimplemented, "method PullDirect not implemented")
+}
+func (UnimplementedNodeServiceServer) BrowserTabs(context.Context, *v1.BrowserTabsRequest) (*v1.BrowserTabsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowserTabs not implemented")
+}
+func (UnimplementedNodeServiceServer) BrowserSnapshot(context.Context, *v1.BrowserSnapshotRequest) (*v1.Snapshot, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowserSnapshot not implemented")
+}
+func (UnimplementedNodeServiceServer) BrowserAct(context.Context, *v1.BrowserActRequest) (*v1.ActResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowserAct not implemented")
+}
+func (UnimplementedNodeServiceServer) ScreenWindows(context.Context, *v1.ScreenWindowsRequest) (*v1.ScreenWindowsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScreenWindows not implemented")
+}
+func (UnimplementedNodeServiceServer) ScreenSnapshot(context.Context, *v1.ScreenSnapshotRequest) (*v1.Snapshot, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScreenSnapshot not implemented")
+}
+func (UnimplementedNodeServiceServer) ScreenAct(context.Context, *v1.ScreenActRequest) (*v1.ActResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScreenAct not implemented")
 }
 func (UnimplementedNodeServiceServer) mustEmbedUnimplementedNodeServiceServer() {}
 func (UnimplementedNodeServiceServer) testEmbeddedByValue()                     {}
@@ -474,6 +583,114 @@ func _NodeService_PullDirect_Handler(srv interface{}, stream grpc.ServerStream) 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NodeService_PullDirectServer = grpc.ServerStreamingServer[PullDirectProgress]
 
+func _NodeService_BrowserTabs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.BrowserTabsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).BrowserTabs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_BrowserTabs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).BrowserTabs(ctx, req.(*v1.BrowserTabsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_BrowserSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.BrowserSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).BrowserSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_BrowserSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).BrowserSnapshot(ctx, req.(*v1.BrowserSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_BrowserAct_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.BrowserActRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).BrowserAct(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_BrowserAct_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).BrowserAct(ctx, req.(*v1.BrowserActRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_ScreenWindows_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.ScreenWindowsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ScreenWindows(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ScreenWindows_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ScreenWindows(ctx, req.(*v1.ScreenWindowsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_ScreenSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.ScreenSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ScreenSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ScreenSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ScreenSnapshot(ctx, req.(*v1.ScreenSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeService_ScreenAct_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.ScreenActRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ScreenAct(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ScreenAct_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ScreenAct(ctx, req.(*v1.ScreenActRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeService_ServiceDesc is the grpc.ServiceDesc for NodeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -512,6 +729,30 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "OpenDirectRead",
 			Handler:    _NodeService_OpenDirectRead_Handler,
+		},
+		{
+			MethodName: "BrowserTabs",
+			Handler:    _NodeService_BrowserTabs_Handler,
+		},
+		{
+			MethodName: "BrowserSnapshot",
+			Handler:    _NodeService_BrowserSnapshot_Handler,
+		},
+		{
+			MethodName: "BrowserAct",
+			Handler:    _NodeService_BrowserAct_Handler,
+		},
+		{
+			MethodName: "ScreenWindows",
+			Handler:    _NodeService_ScreenWindows_Handler,
+		},
+		{
+			MethodName: "ScreenSnapshot",
+			Handler:    _NodeService_ScreenSnapshot_Handler,
+		},
+		{
+			MethodName: "ScreenAct",
+			Handler:    _NodeService_ScreenAct_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
@@ -656,7 +897,7 @@ const (
 // NodeVoiceService proxies authenticated node audio streams from P-1 to P-7.
 type NodeVoiceServiceClient interface {
 	// Stream carries full-duplex audio frames between an authenticated node and P-7.
-	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[v1.AudioUp, v1.AudioDown], error)
+	Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[v11.AudioUp, v11.AudioDown], error)
 }
 
 type nodeVoiceServiceClient struct {
@@ -667,18 +908,18 @@ func NewNodeVoiceServiceClient(cc grpc.ClientConnInterface) NodeVoiceServiceClie
 	return &nodeVoiceServiceClient{cc}
 }
 
-func (c *nodeVoiceServiceClient) Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[v1.AudioUp, v1.AudioDown], error) {
+func (c *nodeVoiceServiceClient) Stream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[v11.AudioUp, v11.AudioDown], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &NodeVoiceService_ServiceDesc.Streams[0], NodeVoiceService_Stream_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[v1.AudioUp, v1.AudioDown]{ClientStream: stream}
+	x := &grpc.GenericClientStream[v11.AudioUp, v11.AudioDown]{ClientStream: stream}
 	return x, nil
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type NodeVoiceService_StreamClient = grpc.BidiStreamingClient[v1.AudioUp, v1.AudioDown]
+type NodeVoiceService_StreamClient = grpc.BidiStreamingClient[v11.AudioUp, v11.AudioDown]
 
 // NodeVoiceServiceServer is the server API for NodeVoiceService service.
 // All implementations must embed UnimplementedNodeVoiceServiceServer
@@ -687,7 +928,7 @@ type NodeVoiceService_StreamClient = grpc.BidiStreamingClient[v1.AudioUp, v1.Aud
 // NodeVoiceService proxies authenticated node audio streams from P-1 to P-7.
 type NodeVoiceServiceServer interface {
 	// Stream carries full-duplex audio frames between an authenticated node and P-7.
-	Stream(grpc.BidiStreamingServer[v1.AudioUp, v1.AudioDown]) error
+	Stream(grpc.BidiStreamingServer[v11.AudioUp, v11.AudioDown]) error
 	mustEmbedUnimplementedNodeVoiceServiceServer()
 }
 
@@ -698,7 +939,7 @@ type NodeVoiceServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedNodeVoiceServiceServer struct{}
 
-func (UnimplementedNodeVoiceServiceServer) Stream(grpc.BidiStreamingServer[v1.AudioUp, v1.AudioDown]) error {
+func (UnimplementedNodeVoiceServiceServer) Stream(grpc.BidiStreamingServer[v11.AudioUp, v11.AudioDown]) error {
 	return status.Error(codes.Unimplemented, "method Stream not implemented")
 }
 func (UnimplementedNodeVoiceServiceServer) mustEmbedUnimplementedNodeVoiceServiceServer() {}
@@ -723,11 +964,11 @@ func RegisterNodeVoiceServiceServer(s grpc.ServiceRegistrar, srv NodeVoiceServic
 }
 
 func _NodeVoiceService_Stream_Handler(srv interface{}, stream grpc.ServerStream) error {
-	return srv.(NodeVoiceServiceServer).Stream(&grpc.GenericServerStream[v1.AudioUp, v1.AudioDown]{ServerStream: stream})
+	return srv.(NodeVoiceServiceServer).Stream(&grpc.GenericServerStream[v11.AudioUp, v11.AudioDown]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type NodeVoiceService_StreamServer = grpc.BidiStreamingServer[v1.AudioUp, v1.AudioDown]
+type NodeVoiceService_StreamServer = grpc.BidiStreamingServer[v11.AudioUp, v11.AudioDown]
 
 // NodeVoiceService_ServiceDesc is the grpc.ServiceDesc for NodeVoiceService service.
 // It's only intended for direct use with grpc.RegisterService,

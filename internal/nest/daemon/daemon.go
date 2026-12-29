@@ -38,6 +38,8 @@ type Config struct {
 	SwitchEngine func(ctx context.Context, engine string) error
 	ExecCommand  func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error)
 	TellReady    func(ctx context.Context) error
+	Browser      BrowserRunner
+	Screen       ScreenRunner
 }
 
 type tunnelSession struct {

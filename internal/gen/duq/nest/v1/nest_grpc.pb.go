@@ -8,6 +8,7 @@ package nestv1
 
 import (
 	context "context"
+	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -19,10 +20,16 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	NestService_Accepted_FullMethodName     = "/duq.nest.v1.NestService/Accepted"
-	NestService_Info_FullMethodName         = "/duq.nest.v1.NestService/Info"
-	NestService_SwitchEngine_FullMethodName = "/duq.nest.v1.NestService/SwitchEngine"
-	NestService_ExecCommand_FullMethodName  = "/duq.nest.v1.NestService/ExecCommand"
+	NestService_Accepted_FullMethodName        = "/duq.nest.v1.NestService/Accepted"
+	NestService_Info_FullMethodName            = "/duq.nest.v1.NestService/Info"
+	NestService_SwitchEngine_FullMethodName    = "/duq.nest.v1.NestService/SwitchEngine"
+	NestService_ExecCommand_FullMethodName     = "/duq.nest.v1.NestService/ExecCommand"
+	NestService_BrowserTabs_FullMethodName     = "/duq.nest.v1.NestService/BrowserTabs"
+	NestService_BrowserSnapshot_FullMethodName = "/duq.nest.v1.NestService/BrowserSnapshot"
+	NestService_BrowserAct_FullMethodName      = "/duq.nest.v1.NestService/BrowserAct"
+	NestService_ScreenWindows_FullMethodName   = "/duq.nest.v1.NestService/ScreenWindows"
+	NestService_ScreenSnapshot_FullMethodName  = "/duq.nest.v1.NestService/ScreenSnapshot"
+	NestService_ScreenAct_FullMethodName       = "/duq.nest.v1.NestService/ScreenAct"
 )
 
 // NestServiceClient is the client API for NestService service.
@@ -39,6 +46,18 @@ type NestServiceClient interface {
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
 	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
 	ExecCommand(ctx context.Context, in *ExecCommandRequest, opts ...grpc.CallOption) (*ExecCommandResponse, error)
+	// BrowserTabs lists, opens, activates, or closes tabs in the server host's browser.
+	BrowserTabs(ctx context.Context, in *v1.BrowserTabsRequest, opts ...grpc.CallOption) (*v1.BrowserTabsResponse, error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(ctx context.Context, in *v1.BrowserSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(ctx context.Context, in *v1.BrowserActRequest, opts ...grpc.CallOption) (*v1.ActResult, error)
+	// ScreenWindows lists open desktop windows on the server host, optionally focusing one.
+	ScreenWindows(ctx context.Context, in *v1.ScreenWindowsRequest, opts ...grpc.CallOption) (*v1.ScreenWindowsResponse, error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(ctx context.Context, in *v1.ScreenSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(ctx context.Context, in *v1.ScreenActRequest, opts ...grpc.CallOption) (*v1.ActResult, error)
 }
 
 type nestServiceClient struct {
@@ -89,6 +108,66 @@ func (c *nestServiceClient) ExecCommand(ctx context.Context, in *ExecCommandRequ
 	return out, nil
 }
 
+func (c *nestServiceClient) BrowserTabs(ctx context.Context, in *v1.BrowserTabsRequest, opts ...grpc.CallOption) (*v1.BrowserTabsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.BrowserTabsResponse)
+	err := c.cc.Invoke(ctx, NestService_BrowserTabs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nestServiceClient) BrowserSnapshot(ctx context.Context, in *v1.BrowserSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Snapshot)
+	err := c.cc.Invoke(ctx, NestService_BrowserSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nestServiceClient) BrowserAct(ctx context.Context, in *v1.BrowserActRequest, opts ...grpc.CallOption) (*v1.ActResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ActResult)
+	err := c.cc.Invoke(ctx, NestService_BrowserAct_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nestServiceClient) ScreenWindows(ctx context.Context, in *v1.ScreenWindowsRequest, opts ...grpc.CallOption) (*v1.ScreenWindowsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ScreenWindowsResponse)
+	err := c.cc.Invoke(ctx, NestService_ScreenWindows_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nestServiceClient) ScreenSnapshot(ctx context.Context, in *v1.ScreenSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Snapshot)
+	err := c.cc.Invoke(ctx, NestService_ScreenSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nestServiceClient) ScreenAct(ctx context.Context, in *v1.ScreenActRequest, opts ...grpc.CallOption) (*v1.ActResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ActResult)
+	err := c.cc.Invoke(ctx, NestService_ScreenAct_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NestServiceServer is the server API for NestService service.
 // All implementations must embed UnimplementedNestServiceServer
 // for forward compatibility.
@@ -103,6 +182,18 @@ type NestServiceServer interface {
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
 	// ExecCommand asks the nest daemon to execute a bounded shell command on the server host.
 	ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error)
+	// BrowserTabs lists, opens, activates, or closes tabs in the server host's browser.
+	BrowserTabs(context.Context, *v1.BrowserTabsRequest) (*v1.BrowserTabsResponse, error)
+	// BrowserSnapshot captures the @e1..@eN accessibility tree and optional Set-of-Marks JPEG of a browser tab.
+	BrowserSnapshot(context.Context, *v1.BrowserSnapshotRequest) (*v1.Snapshot, error)
+	// BrowserAct executes a batch of browser UI actions locally and returns the updated snapshot.
+	BrowserAct(context.Context, *v1.BrowserActRequest) (*v1.ActResult, error)
+	// ScreenWindows lists open desktop windows on the server host, optionally focusing one.
+	ScreenWindows(context.Context, *v1.ScreenWindowsRequest) (*v1.ScreenWindowsResponse, error)
+	// ScreenSnapshot captures the @e1..@eN desktop UI tree and optional Set-of-Marks/cropped JPEG frame.
+	ScreenSnapshot(context.Context, *v1.ScreenSnapshotRequest) (*v1.Snapshot, error)
+	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
+	ScreenAct(context.Context, *v1.ScreenActRequest) (*v1.ActResult, error)
 	mustEmbedUnimplementedNestServiceServer()
 }
 
@@ -124,6 +215,24 @@ func (UnimplementedNestServiceServer) SwitchEngine(context.Context, *SwitchEngin
 }
 func (UnimplementedNestServiceServer) ExecCommand(context.Context, *ExecCommandRequest) (*ExecCommandResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExecCommand not implemented")
+}
+func (UnimplementedNestServiceServer) BrowserTabs(context.Context, *v1.BrowserTabsRequest) (*v1.BrowserTabsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowserTabs not implemented")
+}
+func (UnimplementedNestServiceServer) BrowserSnapshot(context.Context, *v1.BrowserSnapshotRequest) (*v1.Snapshot, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowserSnapshot not implemented")
+}
+func (UnimplementedNestServiceServer) BrowserAct(context.Context, *v1.BrowserActRequest) (*v1.ActResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowserAct not implemented")
+}
+func (UnimplementedNestServiceServer) ScreenWindows(context.Context, *v1.ScreenWindowsRequest) (*v1.ScreenWindowsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScreenWindows not implemented")
+}
+func (UnimplementedNestServiceServer) ScreenSnapshot(context.Context, *v1.ScreenSnapshotRequest) (*v1.Snapshot, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScreenSnapshot not implemented")
+}
+func (UnimplementedNestServiceServer) ScreenAct(context.Context, *v1.ScreenActRequest) (*v1.ActResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScreenAct not implemented")
 }
 func (UnimplementedNestServiceServer) mustEmbedUnimplementedNestServiceServer() {}
 func (UnimplementedNestServiceServer) testEmbeddedByValue()                     {}
@@ -218,6 +327,114 @@ func _NestService_ExecCommand_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NestService_BrowserTabs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.BrowserTabsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).BrowserTabs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_BrowserTabs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).BrowserTabs(ctx, req.(*v1.BrowserTabsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NestService_BrowserSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.BrowserSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).BrowserSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_BrowserSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).BrowserSnapshot(ctx, req.(*v1.BrowserSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NestService_BrowserAct_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.BrowserActRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).BrowserAct(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_BrowserAct_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).BrowserAct(ctx, req.(*v1.BrowserActRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NestService_ScreenWindows_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.ScreenWindowsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).ScreenWindows(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_ScreenWindows_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).ScreenWindows(ctx, req.(*v1.ScreenWindowsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NestService_ScreenSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.ScreenSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).ScreenSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_ScreenSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).ScreenSnapshot(ctx, req.(*v1.ScreenSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NestService_ScreenAct_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v1.ScreenActRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).ScreenAct(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_ScreenAct_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).ScreenAct(ctx, req.(*v1.ScreenActRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NestService_ServiceDesc is the grpc.ServiceDesc for NestService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -240,6 +457,30 @@ var NestService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExecCommand",
 			Handler:    _NestService_ExecCommand_Handler,
+		},
+		{
+			MethodName: "BrowserTabs",
+			Handler:    _NestService_BrowserTabs_Handler,
+		},
+		{
+			MethodName: "BrowserSnapshot",
+			Handler:    _NestService_BrowserSnapshot_Handler,
+		},
+		{
+			MethodName: "BrowserAct",
+			Handler:    _NestService_BrowserAct_Handler,
+		},
+		{
+			MethodName: "ScreenWindows",
+			Handler:    _NestService_ScreenWindows_Handler,
+		},
+		{
+			MethodName: "ScreenSnapshot",
+			Handler:    _NestService_ScreenSnapshot_Handler,
+		},
+		{
+			MethodName: "ScreenAct",
+			Handler:    _NestService_ScreenAct_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
