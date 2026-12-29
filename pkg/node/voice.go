@@ -286,8 +286,15 @@ func (s *voiceSession) isStaleHungUpDownLocked(down *voicev1.AudioDown) bool {
 		s.hungUpEpoch = 0
 		return false
 	}
-	ctrl := down.GetControl()
-	return ctrl != voicev1.Control_CONTROL_STOP_MIC && ctrl != voicev1.Control_CONTROL_CLEAR && ctrl != voicev1.Control_CONTROL_RING
+	switch down.GetControl() {
+	case voicev1.Control_CONTROL_STOP_MIC, voicev1.Control_CONTROL_CLEAR, voicev1.Control_CONTROL_RING:
+		return false
+	case voicev1.Control_CONTROL_UNSPECIFIED,
+		voicev1.Control_CONTROL_START_MIC,
+		voicev1.Control_CONTROL_HOLD,
+		voicev1.Control_CONTROL_RESUME:
+	}
+	return true
 }
 
 func (s *voiceSession) applyDownLocked(down *voicev1.AudioDown) (bool, *bool) {
