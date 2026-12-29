@@ -75,13 +75,16 @@ class StreamHub:
     def _now(self) -> float:
         return asyncio.get_running_loop().time()
 
+    def _bump_lease(self, node: str, duration: float) -> None:
+        self._active_until[node] = max(self._active_until.get(node, 0.0), self._now() + duration)
+
     def _is_node_live(self, node: str, conn: _ConnectedNode, now: float) -> bool:
         task = self._play_tasks.get(node)
-        playing = conn.play_lock.locked() or (task is not None and not task.done())
-        if playing or now < self._active_until.get(node, 0.0):
+        if conn.play_lock.locked() or (task is not None and not task.done()):
             return True
-        if conn.in_call:
-            conn.in_call = False
+        if now < self._active_until.get(node, 0.0):
+            return True
+        conn.in_call = False
         return False
 
     def _other_live_node(self, except_node: str, now: float) -> str | None:
@@ -173,10 +176,7 @@ class StreamHub:
         if cmd.status_text and not cmd.text.strip():
             if conn is not None:
                 self._drop_until.pop(cmd.node, None)
-                self._active_until[cmd.node] = max(
-                    self._active_until.get(cmd.node, 0.0),
-                    self._now() + 30.0,
-                )
+                self._bump_lease(cmd.node, 30.0)
                 conn.down_queue.put_nowait(
                     voice_pb2.AudioDown(
                         node=cmd.node,
@@ -201,10 +201,7 @@ class StreamHub:
             return
 
         self._drop_until.pop(cmd.node, None)
-        self._active_until[cmd.node] = max(
-            self._active_until.get(cmd.node, 0.0),
-            self._now() + 10.0,
-        )
+        self._bump_lease(cmd.node, 10.0)
         prev = self._play_tasks.get(cmd.node)
         if prev is not None and not prev.done():
             conn.session.cancel_playback()
@@ -241,10 +238,7 @@ class StreamHub:
                             )
                         )
                     else:
-                        self._active_until[cmd.node] = max(
-                            self._active_until.get(cmd.node, 0.0),
-                            self._now() + 10.0,
-                        )
+                        self._bump_lease(cmd.node, 10.0)
 
         self._play_tasks[cmd.node] = asyncio.create_task(_run())
 
@@ -601,7 +595,7 @@ class StreamHub:
             self._active_until[node] = now + 10.0
             self.last_active_node = node
         elif self._is_node_live(node, conn, now):
-            self._active_until[node] = max(self._active_until.get(node, 0.0), now + 10.0)
+            self._bump_lease(node, 10.0)
             self.last_active_node = node
         await conn.session.on_audio_up(msg)
 
