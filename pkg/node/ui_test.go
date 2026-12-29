@@ -59,7 +59,7 @@ func (f *fakeBrowserRunner) BrowserSnapshot(_ context.Context, req ui.BrowserSna
 func (f *fakeBrowserRunner) BrowserAct(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
 	f.actReqs = append(f.actReqs, req)
 	if f.actErr != nil {
-		return ui.ActResult{}, f.actErr
+		return f.actRes, f.actErr
 	}
 	return f.actRes, nil
 }
@@ -100,7 +100,7 @@ func (f *fakeScreenRunner) ScreenSnapshot(_ context.Context, req ui.ScreenSnapsh
 func (f *fakeScreenRunner) ScreenAct(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
 	f.actReqs = append(f.actReqs, req)
 	if f.actErr != nil {
-		return ui.ActResult{}, f.actErr
+		return f.actRes, f.actErr
 	}
 	return f.actRes, nil
 }
@@ -267,6 +267,39 @@ func TestPipelineBrowserRPCsRoundTripOverNodeAndNestReverseTunnelsAndEnforceLibr
 		t.Fatalf("runner BrowserAct req = %+v", got)
 	}
 
+	// Mid-batch step failure (RF-1) preserves Completed, Error, and refreshed Snapshot + JPEG across unary gRPC.
+	freshJPEG := []byte{0xff, 0xd8, 0xff, 0xaa, 0xbb}
+	runner.actRes = ui.ActResult{
+		Completed: 1,
+		Snapshot: ui.Snapshot{
+			ID:     "bs-mid-fail",
+			URL:    "https://example.com/step1",
+			Title:  "Step 1",
+			JPEG:   freshJPEG,
+			Width:  1280,
+			Height: 800,
+			Elements: []ui.Element{
+				{Ref: "@e3", Role: "button", Name: "Retry"},
+			},
+		},
+	}
+	runner.actErr = errors.New("stale ref @e2")
+	partialRes, err := l.BrowserAct(t.Context(), desktop, ui.ActRequest{
+		RequestID: "req-ba-partial",
+		TabID:     "tab-1",
+		Steps: []ui.Action{
+			{Kind: ui.ActionClick, Ref: "@e1"},
+			{Kind: ui.ActionClick, Ref: "@e2"},
+		},
+		Vision: true,
+	})
+	if err != nil || partialRes.Completed != 1 || partialRes.Error != "stale ref @e2" ||
+		partialRes.Snapshot.ID != "bs-mid-fail" || !bytes.Equal(partialRes.Snapshot.JPEG, freshJPEG) ||
+		len(partialRes.Snapshot.Elements) != 1 || partialRes.Snapshot.Elements[0].Ref != "@e3" {
+		t.Fatalf("BrowserAct(mid-batch failure) = (%+v, %v)", partialRes, err)
+	}
+	runner.actRes = ui.ActResult{}
+
 	// Unconfigured Browser == nil returns codes.FailedPrecondition and maps to ui.ErrUnavailable over Link.
 	nilClient := startDirectUIService(t, nil, nil)
 	if _, err := nilClient.BrowserTabs(t.Context(), &uiv1.BrowserTabsRequest{}); status.Code(err) != codes.FailedPrecondition {
@@ -278,6 +311,15 @@ func TestPipelineBrowserRPCsRoundTripOverNodeAndNestReverseTunnelsAndEnforceLibr
 	if _, err := nilClient.BrowserAct(t.Context(), &uiv1.BrowserActRequest{}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("direct BrowserAct(nil) code = %v, want FailedPrecondition", status.Code(err))
 	}
+	// Raw gRPC call omitting TabsOp normalizes to ui.TabsList.
+	normRunner := &fakeBrowserRunner{tabs: []ui.Tab{{ID: "t-norm"}}}
+	normClient := startDirectUIService(t, normRunner, nil)
+	if _, err := normClient.BrowserTabs(t.Context(), &uiv1.BrowserTabsRequest{RequestId: "r-unspec"}); err != nil {
+		t.Fatalf("direct BrowserTabs(unspecified op) error = %v", err)
+	}
+	if normRunner.tabsReqs[0].Op != ui.TabsList {
+		t.Fatalf("BrowserTabs(unspecified op) passed %q, want %q", normRunner.tabsReqs[0].Op, ui.TabsList)
+	}
 
 	unconfiguredLink, unconfiguredNode := startUITestNode(t, "no-browser", nil, nil)
 	if _, err := unconfiguredLink.BrowserTabs(t.Context(), unconfiguredNode, ui.TabsRequest{RequestID: "r-unconf"}); !errors.Is(err, ui.ErrUnavailable) {
@@ -287,10 +329,22 @@ func TestPipelineBrowserRPCsRoundTripOverNodeAndNestReverseTunnelsAndEnforceLibr
 		t.Fatalf("BrowserTabs(disconnected node) = %v, want nodes.ErrNotConnected", err)
 	}
 
-	// Runner error mapping (DeadlineExceeded, Canceled, and ui.ErrUnavailable).
+	// Ordinary runtime errors surface as *nodes.RemoteError without ui.ErrUnavailable; ui.ErrUnavailable maps to ui.ErrUnavailable.
+	runner.actErr = errors.New("bad ref")
+	var remote *nodes.RemoteError
+	_, err = l.BrowserAct(t.Context(), desktop, ui.ActRequest{})
+	if errors.Is(err, ui.ErrUnavailable) || !errors.As(err, &remote) || !strings.Contains(remote.Cause, "bad ref") {
+		t.Fatalf("BrowserAct(ordinary error) = %v, want *nodes.RemoteError without ui.ErrUnavailable", err)
+	}
+	runner.tabsErr = errors.New("tab crashed")
+	remote = nil
+	_, err = l.BrowserTabs(t.Context(), desktop, ui.TabsRequest{})
+	if errors.Is(err, ui.ErrUnavailable) || !errors.As(err, &remote) || !strings.Contains(remote.Cause, "tab crashed") {
+		t.Fatalf("BrowserTabs(ordinary error) = %v, want *nodes.RemoteError without ui.ErrUnavailable", err)
+	}
 	runner.tabsErr = context.DeadlineExceeded
-	if _, err := l.BrowserTabs(t.Context(), desktop, ui.TabsRequest{}); err == nil {
-		t.Fatal("BrowserTabs(DeadlineExceeded) expected error")
+	if _, err := l.BrowserTabs(t.Context(), desktop, ui.TabsRequest{}); err == nil || errors.Is(err, ui.ErrUnavailable) {
+		t.Fatalf("BrowserTabs(DeadlineExceeded) = %v, want non-unavailable error", err)
 	}
 	runner.snapErr = context.Canceled
 	if _, err := l.BrowserSnapshot(t.Context(), desktop, ui.BrowserSnapshotRequest{}); !errors.Is(err, nodes.ErrDisconnected) {
@@ -408,6 +462,38 @@ func TestPipelineScreenRPCsRoundTripOverNodeAndNestTunnelsAndReportHeadlessHosts
 		t.Fatalf("ScreenAct() = (%+v, %v)", actRes, err)
 	}
 
+	// Mid-batch step failure (RF-1) preserves Completed, Error, and refreshed Snapshot + JPEG across unary gRPC.
+	freshScreenJPEG := []byte{0xff, 0xd8, 0xff, 0x09, 0x08}
+	runner.actRes = ui.ActResult{
+		Completed: 1,
+		Snapshot: ui.Snapshot{
+			ID:     "ss-mid-fail",
+			Title:  "Terminal",
+			JPEG:   freshScreenJPEG,
+			Width:  1920,
+			Height: 1080,
+			Elements: []ui.Element{
+				{Ref: "@e4", Role: "menuitem", Name: "Cancel"},
+			},
+		},
+	}
+	runner.actErr = errors.New("stale ref @e2")
+	partialRes, err := l.ScreenAct(t.Context(), desktop, ui.ActRequest{
+		RequestID: "req-sa-partial",
+		WindowID:  "win-1",
+		Steps: []ui.Action{
+			{Kind: ui.ActionClick, Ref: "@e1"},
+			{Kind: ui.ActionClick, Ref: "@e2"},
+		},
+		Vision: true,
+	})
+	if err != nil || partialRes.Completed != 1 || partialRes.Error != "stale ref @e2" ||
+		partialRes.Snapshot.ID != "ss-mid-fail" || !bytes.Equal(partialRes.Snapshot.JPEG, freshScreenJPEG) ||
+		len(partialRes.Snapshot.Elements) != 1 || partialRes.Snapshot.Elements[0].Ref != "@e4" {
+		t.Fatalf("ScreenAct(mid-batch failure) = (%+v, %v)", partialRes, err)
+	}
+	runner.actRes = ui.ActResult{}
+
 	// Headless node: Screen == nil returns codes.FailedPrecondition and maps to descriptive ui.ErrUnavailable.
 	nilClient := startDirectUIService(t, nil, nil)
 	if _, err := nilClient.ScreenWindows(t.Context(), &uiv1.ScreenWindowsRequest{}); status.Code(err) != codes.FailedPrecondition {
@@ -430,15 +516,21 @@ func TestPipelineScreenRPCsRoundTripOverNodeAndNestTunnelsAndReportHeadlessHosts
 		t.Fatalf("ScreenWindows(headless) = %v, want ui.ErrUnavailable + descriptive RemoteError", err)
 	}
 
-	// Runner returning ui.ErrUnavailable also maps cleanly to FailedPrecondition -> ui.ErrUnavailable.
+	// Ordinary runtime errors surface as *nodes.RemoteError without ui.ErrUnavailable; ui.ErrUnavailable maps cleanly.
+	runner.actErr = errors.New("bad ref")
+	remote = nil
+	_, err = l.ScreenAct(t.Context(), desktop, ui.ActRequest{})
+	if errors.Is(err, ui.ErrUnavailable) || !errors.As(err, &remote) || !strings.Contains(remote.Cause, "bad ref") {
+		t.Fatalf("ScreenAct(ordinary error) = %v, want *nodes.RemoteError without ui.ErrUnavailable", err)
+	}
 	runner.snapErr = ui.ErrUnavailable
 	err = func() error { _, e := l.ScreenSnapshot(t.Context(), desktop, ui.ScreenSnapshotRequest{}); return e }()
 	if !errors.Is(err, ui.ErrUnavailable) {
 		t.Fatalf("ScreenSnapshot(runner ErrUnavailable) = %v, want ui.ErrUnavailable", err)
 	}
 	runner.windowsErr = context.DeadlineExceeded
-	if _, err := l.ScreenWindows(t.Context(), desktop, ui.WindowsRequest{}); err == nil {
-		t.Fatal("ScreenWindows(DeadlineExceeded) expected error")
+	if _, err := l.ScreenWindows(t.Context(), desktop, ui.WindowsRequest{}); err == nil || errors.Is(err, ui.ErrUnavailable) {
+		t.Fatalf("ScreenWindows(DeadlineExceeded) = %v, want non-unavailable error", err)
 	}
 	runner.actErr = context.Canceled
 	if _, err := l.ScreenAct(t.Context(), desktop, ui.ActRequest{}); !errors.Is(err, nodes.ErrDisconnected) {

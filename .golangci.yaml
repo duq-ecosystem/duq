@@ -154,6 +154,17 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
             - github.com/duq-ecosystem/duq/internal/ui/tools$
           deny: *machine
+        ui-wire:
+          list-mode: strict
+          files:
+            - "**/internal/ui/wire/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
+            - github.com/duq-ecosystem/duq/internal/ui$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
+          deny: *machine
         # Pipeline: The linter enforces internal/persona stdlib-only and importer boundaries
         persona:
           list-mode: strict
@@ -574,6 +585,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             # Its tests also import:
@@ -623,6 +635,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
@@ -642,6 +655,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
         # Pipeline: The linter holds the imports of the packages of node-link
         nodes-link:
           list-mode: strict
@@ -656,6 +670,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             # Its tests also import:
@@ -1071,6 +1086,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
@@ -1112,6 +1128,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/internal/ui/wire$
             - github.com/duq-ecosystem/duq/pkg/node$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
@@ -1399,6 +1416,7 @@ linters:
             - "!**/internal/tunnel/tls/*.go"
             - "!**/internal/ui/*.go"
             - "!**/internal/ui/tools/*.go"
+            - "!**/internal/ui/wire/*.go"
             - "!**/internal/voice/brain/*.go"
             - "!**/internal/install/compose/*.go"
             - "!**/internal/provision/*.go"
@@ -1530,6 +1548,9 @@ linters:
         only-ui-tools:
           files: ["!**/internal/ui/tools/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/ui/tools$, desc: *only}]
+        only-ui-wire:
+          files: ["!**/internal/ui/wire/*", "!**/internal/nest/link/*", "!**/internal/nest/daemon/*", "!**/internal/nodes/link/*", "!**/pkg/node/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/ui/wire$, desc: *only}]
         # Pipeline: A test that imports a package of the composition root alone fails the linter
         only-provision:
           files: ["!**/internal/provision/*", "!**/cmd/duq/*", "!**/test/**"]

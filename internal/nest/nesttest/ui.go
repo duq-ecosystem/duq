@@ -2,6 +2,7 @@ package nesttest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -16,6 +17,20 @@ var (
 
 func unavailableNestErr() error {
 	return fmt.Errorf("%w: %w", ui.ErrUnavailable, &nest.RemoteError{Cause: ui.ErrUnavailable.Error()})
+}
+
+func resolveActResult(res ui.ActResult, err error) (ui.ActResult, error) {
+	if err == nil {
+		return res, nil
+	}
+	if !errors.Is(err, ui.ErrUnavailable) &&
+		!errors.Is(err, context.Canceled) &&
+		!errors.Is(err, context.DeadlineExceeded) &&
+		res.HasPartial() {
+		res.Error = err.Error()
+		return res, nil
+	}
+	return res, err
 }
 
 func (m *Memory) askPeer(ctx context.Context, record func()) (Peer, error) {
@@ -80,7 +95,7 @@ func (m *Memory) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResul
 		return ui.ActResult{}, unavailableNestErr()
 	}
 	if peer.BrowserActFunc != nil {
-		return peer.BrowserActFunc(ctx, req)
+		return resolveActResult(peer.BrowserActFunc(ctx, req))
 	}
 	return peer.BrowserActResult, nil
 }
@@ -131,7 +146,7 @@ func (m *Memory) ScreenAct(ctx context.Context, req ui.ActRequest) (ui.ActResult
 		return ui.ActResult{}, unavailableNestErr()
 	}
 	if peer.ScreenActFunc != nil {
-		return peer.ScreenActFunc(ctx, req)
+		return resolveActResult(peer.ScreenActFunc(ctx, req))
 	}
 	return peer.ScreenActResult, nil
 }

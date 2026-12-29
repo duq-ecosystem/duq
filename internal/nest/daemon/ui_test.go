@@ -4,10 +4,18 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/jhump/grpctunnel"
+	"github.com/jhump/grpctunnel/tunnelpb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	nestv1 "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1"
 	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/nest/daemon"
 	"github.com/duq-ecosystem/duq/internal/nest/link"
@@ -52,6 +60,24 @@ func (f *fakeScreenRunner) ScreenAct(ctx context.Context, req ui.ActRequest) (ui
 	return f.actFn(ctx, req)
 }
 
+type unimplementedNestService struct {
+	nestv1.UnimplementedNestServiceServer
+	accepted chan struct{}
+}
+
+func (u *unimplementedNestService) Accepted(context.Context, *nestv1.AcceptedRequest) (*nestv1.AcceptedResponse, error) {
+	select {
+	case <-u.accepted:
+	default:
+		close(u.accepted)
+	}
+	return &nestv1.AcceptedResponse{}, nil
+}
+
+func (u *unimplementedNestService) Info(context.Context, *nestv1.InfoRequest) (*nestv1.InfoResponse, error) {
+	return &nestv1.InfoResponse{Version: "legacy"}, nil
+}
+
 func startUITunnel(t *testing.T, keyHex string, browser daemon.BrowserRunner, screen daemon.ScreenRunner) *link.Link {
 	t.Helper()
 	key, err := nest.ParseKey(keyHex)
@@ -87,10 +113,65 @@ func startUITunnel(t *testing.T, keyHex string, browser daemon.BrowserRunner, sc
 	return l
 }
 
+func startUnimplementedUITunnel(t *testing.T) *link.Link {
+	t.Helper()
+	l := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	srv.RegisterService(l.Service())
+	go func() {
+		if err := srv.Serve(lis); err != nil {
+			t.Log(err)
+		}
+	}()
+	conn, err := grpc.NewClient("passthrough:///buf",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan struct{})
+	tunnelSrv := grpctunnel.NewReverseTunnelServer(tunnelpb.NewTunnelServiceClient(conn))
+	nestv1.RegisterNestServiceServer(tunnelSrv, &unimplementedNestService{accepted: accepted})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, serveErr := tunnelSrv.Serve(ctx); serveErr != nil && ctx.Err() == nil {
+			t.Errorf("tunnelSrv.Serve exited with %v", serveErr)
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		if closeErr := conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		srv.Stop()
+	})
+	<-accepted
+	return l
+}
+
 func assertUIUnavailable(t *testing.T, err error, substr string) {
 	t.Helper()
 	if !errors.Is(err, ui.ErrUnavailable) {
 		t.Fatalf("err = %v, want ui.ErrUnavailable", err)
+	}
+	var remoteErr *nest.RemoteError
+	if !errors.As(err, &remoteErr) {
+		t.Fatalf("err = %v, want wrapped *nest.RemoteError", err)
+	}
+	if substr != "" && !strings.Contains(remoteErr.Cause, substr) {
+		t.Fatalf("RemoteError.Cause = %q, want substring %q", remoteErr.Cause, substr)
+	}
+}
+
+func assertRemoteErrorNotUnavailable(t *testing.T, err error, substr string) {
+	t.Helper()
+	if errors.Is(err, ui.ErrUnavailable) {
+		t.Fatalf("err = %v, want !errors.Is(ui.ErrUnavailable)", err)
 	}
 	var remoteErr *nest.RemoteError
 	if !errors.As(err, &remoteErr) {
@@ -147,6 +228,9 @@ func TestPipelineNestLinkAndDaemonServeBrowserTabsBrowserSnapshotAndBrowserAct(t
 			},
 			actFn: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
 				gotActs = append(gotActs, req)
+				if req.RequestID == "ba-partial" {
+					return ui.ActResult{Completed: 1, Snapshot: visionSnap}, errors.New("step 1: stale ref @e2")
+				}
 				return ui.ActResult{
 					Completed:  len(req.Steps),
 					EvalOutput: "ok:42",
@@ -235,8 +319,22 @@ func TestPipelineNestLinkAndDaemonServeBrowserTabsBrowserSnapshotAndBrowserAct(t
 		if !reflect.DeepEqual(actRes, wantAct) {
 			t.Fatalf("BrowserAct() = %+v, want %+v", actRes, wantAct)
 		}
-		if !reflect.DeepEqual(gotActs, []ui.ActRequest{actReq}) {
-			t.Fatalf("runner got act requests = %+v, want %+v", gotActs, []ui.ActRequest{actReq})
+
+		partialReq := ui.ActRequest{
+			RequestID: "ba-partial",
+			TabID:     "t1",
+			Steps:     []ui.Action{{Kind: ui.ActionClick, Ref: "@e1"}, {Kind: ui.ActionClick, Ref: "@e2"}},
+		}
+		partialRes, err := l.BrowserAct(t.Context(), partialReq)
+		if err != nil {
+			t.Fatalf("BrowserAct(partial) = %v, want nil err preserving partial snapshot", err)
+		}
+		wantPartial := ui.ActResult{Completed: 1, Snapshot: visionSnap, Error: "step 1: stale ref @e2"}
+		if !reflect.DeepEqual(partialRes, wantPartial) {
+			t.Fatalf("BrowserAct(partial) = %+v, want %+v", partialRes, wantPartial)
+		}
+		if !reflect.DeepEqual(gotActs, []ui.ActRequest{actReq, partialReq}) {
+			t.Fatalf("runner got act requests = %+v", gotActs)
 		}
 	})
 
@@ -274,7 +372,10 @@ func TestPipelineNestLinkAndDaemonServeBrowserTabsBrowserSnapshotAndBrowserAct(t
 			snapshotFn: func(context.Context, ui.BrowserSnapshotRequest) (ui.Snapshot, error) {
 				return ui.Snapshot{}, ui.ErrUnavailable
 			},
-			actFn: func(context.Context, ui.ActRequest) (ui.ActResult, error) {
+			actFn: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
+				if req.RequestID == "unavail-partial" {
+					return ui.ActResult{Completed: 1}, ui.ErrUnavailable
+				}
 				return ui.ActResult{}, errors.New("bad ref")
 			},
 		}, nil)
@@ -287,7 +388,16 @@ func TestPipelineNestLinkAndDaemonServeBrowserTabsBrowserSnapshotAndBrowserAct(t
 		_, err = lErr.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{})
 		assertUIUnavailable(t, err, ui.ErrUnavailable.Error())
 		_, err = lErr.BrowserAct(t.Context(), ui.ActRequest{})
-		assertUIUnavailable(t, err, "bad ref")
+		assertRemoteErrorNotUnavailable(t, err, "bad ref")
+		_, err = lErr.BrowserAct(t.Context(), ui.ActRequest{RequestID: "unavail-partial"})
+		assertUIUnavailable(t, err, ui.ErrUnavailable.Error())
+	})
+
+	t.Run("unimplemented", func(t *testing.T) {
+		t.Parallel()
+		l := startUnimplementedUITunnel(t)
+		_, err := l.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList})
+		assertUIUnavailable(t, err, "browser capability is not supported by nest")
 	})
 }
 
@@ -344,6 +454,9 @@ func TestPipelineNestLinkAndDaemonServeScreenWindowsScreenSnapshotAndScreenAct(t
 			},
 			actFn: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
 				gotActs = append(gotActs, req)
+				if req.RequestID == "sa-partial" {
+					return ui.ActResult{Completed: 1, Snapshot: croppedSnap}, errors.New("step 1: stale ref @e2")
+				}
 				return ui.ActResult{
 					Completed:       1,
 					Interrupted:     true,
@@ -426,12 +539,26 @@ func TestPipelineNestLinkAndDaemonServeScreenWindowsScreenSnapshotAndScreenAct(t
 		if !reflect.DeepEqual(actRes, wantAct) {
 			t.Fatalf("ScreenAct() = %+v, want %+v", actRes, wantAct)
 		}
-		if !reflect.DeepEqual(gotActs, []ui.ActRequest{actReq}) {
+
+		partialReq := ui.ActRequest{
+			RequestID: "sa-partial",
+			WindowID:  "win-1",
+			Steps:     []ui.Action{{Kind: ui.ActionClick, Ref: "@e1"}, {Kind: ui.ActionClick, Ref: "@e2"}},
+		}
+		partialRes, err := l.ScreenAct(t.Context(), partialReq)
+		if err != nil {
+			t.Fatalf("ScreenAct(partial) = %v, want nil err preserving partial snapshot", err)
+		}
+		wantPartial := ui.ActResult{Completed: 1, Snapshot: croppedSnap, Error: "step 1: stale ref @e2"}
+		if !reflect.DeepEqual(partialRes, wantPartial) {
+			t.Fatalf("ScreenAct(partial) = %+v, want %+v", partialRes, wantPartial)
+		}
+		if !reflect.DeepEqual(gotActs, []ui.ActRequest{actReq, partialReq}) {
 			t.Fatalf("runner got act requests = %+v", gotActs)
 		}
 	})
 
-	t.Run("displayless_host_nil_and_unavailable", func(t *testing.T) {
+	t.Run("displayless_host_and_errors", func(t *testing.T) {
 		t.Parallel()
 		lNil := startUITunnel(t, strings.Repeat("e5", 32), nil, nil)
 		_, err := lNil.ScreenWindows(t.Context(), ui.WindowsRequest{})
@@ -452,10 +579,14 @@ func TestPipelineNestLinkAndDaemonServeScreenWindowsScreenSnapshotAndScreenAct(t
 				return ui.Snapshot{}, ui.ErrUnavailable
 			},
 			actFn: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
-				if req.RequestID == "canceled" {
+				switch req.RequestID {
+				case "canceled":
 					return ui.ActResult{}, context.Canceled
+				case "bad-ref":
+					return ui.ActResult{}, errors.New("bad ref")
+				default:
+					return ui.ActResult{}, ui.ErrUnavailable
 				}
-				return ui.ActResult{}, ui.ErrUnavailable
 			},
 		})
 		_, err = lUnavail.ScreenWindows(t.Context(), ui.WindowsRequest{})
@@ -467,6 +598,8 @@ func TestPipelineNestLinkAndDaemonServeScreenWindowsScreenSnapshotAndScreenAct(t
 		assertUIUnavailable(t, err, ui.ErrUnavailable.Error())
 		_, err = lUnavail.ScreenAct(t.Context(), ui.ActRequest{})
 		assertUIUnavailable(t, err, ui.ErrUnavailable.Error())
+		_, err = lUnavail.ScreenAct(t.Context(), ui.ActRequest{RequestID: "bad-ref"})
+		assertRemoteErrorNotUnavailable(t, err, "bad ref")
 		if _, err := lUnavail.ScreenAct(t.Context(), ui.ActRequest{RequestID: "canceled"}); !errors.Is(err, nest.ErrNotConnected) {
 			t.Fatalf("ScreenAct(canceled) = %v, want ErrNotConnected", err)
 		}
@@ -484,5 +617,12 @@ func TestPipelineNestLinkAndDaemonServeScreenWindowsScreenSnapshotAndScreenAct(t
 		if _, err := l.ScreenAct(t.Context(), ui.ActRequest{}); !errors.Is(err, nest.ErrNotConnected) {
 			t.Fatalf("ScreenAct disconnected = %v, want ErrNotConnected", err)
 		}
+	})
+
+	t.Run("unimplemented", func(t *testing.T) {
+		t.Parallel()
+		l := startUnimplementedUITunnel(t)
+		_, err := l.ScreenWindows(t.Context(), ui.WindowsRequest{})
+		assertUIUnavailable(t, err, "screen capability is not supported by nest")
 	})
 }

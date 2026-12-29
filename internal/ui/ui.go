@@ -225,4 +225,11 @@ type ActResult struct {
 	InterruptReason string
 	EvalOutput      string
 	Snapshot        Snapshot
+	Error           string
+}
+
+// HasPartial reports whether r carries partial execution state or a refreshed post-action snapshot.
+func (r ActResult) HasPartial() bool {
+	return r.Completed > 0 || r.Interrupted || r.EvalOutput != "" ||
+		r.Snapshot.ID != "" || len(r.Snapshot.Elements) > 0 || len(r.Snapshot.JPEG) > 0
 }

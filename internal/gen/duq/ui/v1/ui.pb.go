@@ -842,6 +842,7 @@ type ActResult struct {
 	InterruptReason string                 `protobuf:"bytes,3,opt,name=interrupt_reason,json=interruptReason,proto3" json:"interrupt_reason,omitempty"`
 	EvalOutput      string                 `protobuf:"bytes,4,opt,name=eval_output,json=evalOutput,proto3" json:"eval_output,omitempty"`
 	Snapshot        *Snapshot              `protobuf:"bytes,5,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Error           string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -909,6 +910,13 @@ func (x *ActResult) GetSnapshot() *Snapshot {
 		return x.Snapshot
 	}
 	return nil
+}
+
+func (x *ActResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
 }
 
 // Window describes one top-level desktop OS window.
@@ -1344,14 +1352,15 @@ const file_duq_ui_v1_ui_proto_rawDesc = "" +
 	"\x05steps\x18\x04 \x03(\v2\x11.duq.ui.v1.ActionR\x05steps\x12\x16\n" +
 	"\x06vision\x18\x05 \x01(\bR\x06vision\x12\x14\n" +
 	"\x05marks\x18\x06 \x01(\bR\x05marks\x12\x19\n" +
-	"\bmax_edge\x18\a \x01(\x05R\amaxEdge\"\xc8\x01\n" +
+	"\bmax_edge\x18\a \x01(\x05R\amaxEdge\"\xde\x01\n" +
 	"\tActResult\x12\x1c\n" +
 	"\tcompleted\x18\x01 \x01(\x05R\tcompleted\x12 \n" +
 	"\vinterrupted\x18\x02 \x01(\bR\vinterrupted\x12)\n" +
 	"\x10interrupt_reason\x18\x03 \x01(\tR\x0finterruptReason\x12\x1f\n" +
 	"\veval_output\x18\x04 \x01(\tR\n" +
 	"evalOutput\x12/\n" +
-	"\bsnapshot\x18\x05 \x01(\v2\x13.duq.ui.v1.SnapshotR\bsnapshot\"\x9d\x01\n" +
+	"\bsnapshot\x18\x05 \x01(\v2\x13.duq.ui.v1.SnapshotR\bsnapshot\x12\x14\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\"\x9d\x01\n" +
 	"\x06Window\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +

@@ -8,6 +8,7 @@ import (
 
 	uiv1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	"github.com/duq-ecosystem/duq/internal/ui"
+	"github.com/duq-ecosystem/duq/internal/ui/wire"
 )
 
 // BrowserRunner executes browser inspection and UI action requests on the node without exposing browser libraries to pkg/node (A-3).
@@ -29,11 +30,15 @@ func (s *service) BrowserTabs(ctx context.Context, req *uiv1.BrowserTabsRequest)
 			"tab_id", req.GetTabId(),
 		)
 	}
-	tabs, err := s.node.Browser.BrowserTabs(ctx, fromProtoBrowserTabsRequest(req))
+	domainReq := wire.FromProtoBrowserTabsRequest(req)
+	if domainReq.Op == "" {
+		domainReq.Op = ui.TabsList
+	}
+	tabs, err := s.node.Browser.BrowserTabs(ctx, domainReq)
 	if err != nil {
 		return nil, mapUIRunnerError("browser tabs", err)
 	}
-	return &uiv1.BrowserTabsResponse{Tabs: toProtoTabs(tabs)}, nil
+	return &uiv1.BrowserTabsResponse{Tabs: wire.ToProtoTabs(tabs)}, nil
 }
 
 // BrowserSnapshot captures the accessibility tree and optional JPEG frame of a browser tab.
@@ -49,11 +54,11 @@ func (s *service) BrowserSnapshot(ctx context.Context, req *uiv1.BrowserSnapshot
 			"marks", req.GetMarks(),
 		)
 	}
-	snap, err := s.node.Browser.BrowserSnapshot(ctx, fromProtoBrowserSnapshotRequest(req))
+	snap, err := s.node.Browser.BrowserSnapshot(ctx, wire.FromProtoBrowserSnapshotRequest(req))
 	if err != nil {
 		return nil, mapUIRunnerError("browser snapshot", err)
 	}
-	return toProtoSnapshot(snap), nil
+	return wire.ToProtoSnapshot(snap), nil
 }
 
 // BrowserAct runs a batch of browser UI actions locally and returns the updated snapshot.
@@ -69,9 +74,6 @@ func (s *service) BrowserAct(ctx context.Context, req *uiv1.BrowserActRequest) (
 			"steps", len(req.GetSteps()),
 		)
 	}
-	res, err := s.node.Browser.BrowserAct(ctx, fromProtoBrowserActRequest(req))
-	if err != nil {
-		return nil, mapUIRunnerError("browser act", err)
-	}
-	return toProtoActResult(res), nil
+	res, err := s.node.Browser.BrowserAct(ctx, wire.FromProtoBrowserActRequest(req))
+	return actResponse("browser act", res, err)
 }

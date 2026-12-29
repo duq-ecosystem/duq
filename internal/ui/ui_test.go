@@ -173,3 +173,31 @@ func TestErrUnavailable(t *testing.T) {
 		t.Fatal("ErrUnavailable.Error() is empty")
 	}
 }
+
+func TestActResultHasPartial(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		res  ActResult
+		want bool
+	}{
+		{name: "empty", res: ActResult{}, want: false},
+		{name: "only_error_and_reason", res: ActResult{Error: "step 2 failed", InterruptReason: "dialog"}, want: false},
+		{name: "completed_nonzero", res: ActResult{Completed: 1, Error: "boom"}, want: true},
+		{name: "interrupted", res: ActResult{Interrupted: true}, want: true},
+		{name: "eval_output", res: ActResult{EvalOutput: "42"}, want: true},
+		{name: "snapshot_id", res: ActResult{Snapshot: Snapshot{ID: "s1"}}, want: true},
+		{name: "snapshot_elements", res: ActResult{Snapshot: Snapshot{Elements: []Element{{Ref: "e1"}}}}, want: true},
+		{name: "snapshot_jpeg", res: ActResult{Snapshot: Snapshot{JPEG: []byte{0xff, 0xd8}}}, want: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.res.HasPartial(); got != tc.want {
+				t.Errorf("ActResult.HasPartial() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
