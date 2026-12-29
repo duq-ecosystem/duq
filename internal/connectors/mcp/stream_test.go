@@ -255,3 +255,51 @@ func TestUpdatesNobodyHearsEndTheSession(t *testing.T) {
 		}
 	})
 }
+
+func TestSubscriptionMiddlewareGuardsNilNotificationsAndClonesResourceSlice(t *testing.T) {
+	t.Parallel()
+	s := &session{
+		ended:   make(chan struct{}),
+		streams: make(map[string]*stream),
+	}
+	called := 0
+	next := func(context.Context, string, sdk.Request) (sdk.Result, error) {
+		called++
+		return &sdk.CallToolResult{}, nil
+	}
+
+	// Nil params in streaming/acknowledging pass straight through without panicking.
+	if _, err := s.streaming(next)(t.Context(), "subscriptions/listen",
+		&sdk.ClientRequest[*sdk.SubscriptionsListenParams]{Params: nil}); err != nil {
+		t.Fatalf("streaming(nil) err: %v", err)
+	}
+	if _, err := s.acknowledging(next)(t.Context(), "notifications/subscriptions/acknowledged",
+		&sdk.ServerRequest[*sdk.SubscriptionsAcknowledgedParams]{Params: nil}); err != nil {
+		t.Fatalf("acknowledging(nil) err: %v", err)
+	}
+	if called != 2 || len(s.streams) != 0 {
+		t.Fatalf("called=%d streams=%d, want 2 and 0", called, len(s.streams))
+	}
+
+	// Spare capacity in ResourceSubscriptions backing array must never be overwritten when listTools is appended.
+	feedStream := s.stream(feed)
+	listStream := s.stream(listTools)
+	backing := []string{feed, "preserve-me"}
+	ackReq := &sdk.ServerRequest[*sdk.SubscriptionsAcknowledgedParams]{
+		Params: &sdk.SubscriptionsAcknowledgedParams{
+			Notifications: sdk.NotificationSubscriptions{
+				ResourceSubscriptions: backing[:1],
+				ToolsListChanged:      true,
+			},
+		},
+	}
+	if _, err := s.acknowledging(next)(t.Context(), "notifications/subscriptions/acknowledged", ackReq); err != nil {
+		t.Fatalf("acknowledging(slice) err: %v", err)
+	}
+	if backing[1] != "preserve-me" {
+		t.Fatalf("ResourceSubscriptions backing array mutated: got %q, want preserve-me", backing[1])
+	}
+	if !feedStream.acknowledged || !listStream.acknowledged {
+		t.Fatalf("acknowledged = (feed=%v, list=%v), want both true", feedStream.acknowledged, listStream.acknowledged)
+	}
+}

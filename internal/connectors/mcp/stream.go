@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"slices"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -110,7 +111,7 @@ func (s *session) listen(ctx context.Context, uri string) (connectors.Failure, e
 func (s *session) streaming(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		params, ok := req.GetParams().(*sdk.SubscriptionsListenParams)
-		if !ok {
+		if !ok || params == nil {
 			return next(ctx, method, req)
 		}
 		key := listTools
@@ -138,8 +139,8 @@ func (s *session) streaming(next sdk.MethodHandler) sdk.MethodHandler {
 // acknowledging is the SDK's receiving middleware that hears the server acknowledge the streams of the session.
 func (s *session) acknowledging(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-		if params, ok := req.GetParams().(*sdk.SubscriptionsAcknowledgedParams); ok {
-			keys := params.Notifications.ResourceSubscriptions
+		if params, ok := req.GetParams().(*sdk.SubscriptionsAcknowledgedParams); ok && params != nil {
+			keys := slices.Clone(params.Notifications.ResourceSubscriptions)
 			if params.Notifications.ToolsListChanged || params.Notifications.ResourcesListChanged {
 				keys = append(keys, listTools)
 			}

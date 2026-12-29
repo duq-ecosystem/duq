@@ -525,3 +525,105 @@ func TestPipelineResourceListChangesSubscribeToNewlyAddedResourcesWithoutClosing
 		}
 	})
 }
+
+type pagedResourceSession struct {
+	resourceSession
+	pages map[string][]string
+	reads map[string]int
+}
+
+func (p *pagedResourceSession) ReadResource(_ context.Context, uri string) (connectors.ResourceContent, connectors.Failure, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reads[uri]++
+	if q := p.pages[uri]; len(q) > 0 {
+		next := q[0]
+		if len(q) > 1 {
+			p.pages[uri] = q[1:]
+		}
+		return connectors.ResourceContent{URI: uri, Text: next}, connectors.Failure{}, nil
+	}
+	return connectors.ResourceContent{URI: uri, Text: p.content[uri]}, connectors.Failure{}, nil
+}
+
+// Pipeline: Paginated resource updates drain bounded has_more pages and guard malformed subscription frames
+func TestPipelinePaginatedResourceUpdatesDrainBoundedHasMorePagesAndGuardMalformedSubscriptionFrames(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		st := connectorstest.New()
+		c, err := st.Add(t.Context(), connectors.Connector{Name: "board", Title: "Board", URL: "https://hub.example/mcp"})
+		if err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if err := st.SetConnected(t.Context(), c); err != nil {
+			t.Fatalf("SetConnected: %v", err)
+		}
+
+		ps := &pagedResourceSession{
+			resourceSession: resourceSession{
+				resources: []connectors.Resource{
+					{URI: "board://projects/duq/inbox"},
+					{URI: "board://projects/loop/inbox"},
+					{URI: "board://projects/raw/note"},
+				},
+				content: map[string]string{
+					"board://projects/raw/note": "{not-json",
+				},
+				subCh:   make(chan string, 8),
+				updated: make(chan string, 8),
+				ended:   make(chan struct{}),
+			},
+			pages: map[string][]string{
+				"board://projects/duq/inbox": {
+					`{"items":[],"has_more":false}`,
+					`{"items":[{"id":1}],"has_more":true}`,
+					`{"items":[{"id":2}],"has_more":true}`,
+					`{"items":[{"id":3}],"has_more":false}`,
+				},
+				"board://projects/loop/inbox": {
+					`{"items":[{"id":9}],"has_more":true}`,
+				},
+			},
+			reads: make(map[string]int),
+		}
+
+		var mu sync.Mutex
+		gotByURI := make(map[string][]string)
+		m := New(Dependencies{
+			Store: st, Decisions: st, Keys: st.Secrets(),
+			Servers: stubServers{openFn: func() connectors.Session { return ps }},
+			Notify:  func(context.Context, string) {},
+			Signal: func(_ context.Context, _, uri, content string) {
+				mu.Lock()
+				gotByURI[uri] = append(gotByURI[uri], content)
+				mu.Unlock()
+			},
+		}, Config{HubURL: "https://hub.example", Text: 4000})
+		defer m.Close()
+
+		if err := m.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		synctest.Wait()
+
+		// Trigger one notification on duq/inbox: all 3 pages (has_more=true, true, false) drain in one cycle.
+		ps.updated <- "board://projects/duq/inbox"
+		synctest.Wait()
+
+		mu.Lock()
+		duqPages := append([]string(nil), gotByURI["board://projects/duq/inbox"]...)
+		loopPages := len(gotByURI["board://projects/loop/inbox"])
+		rawPages := append([]string(nil), gotByURI["board://projects/raw/note"]...)
+		mu.Unlock()
+
+		if len(duqPages) != 3 || duqPages[2] != `{"items":[{"id":3}],"has_more":false}` {
+			t.Fatalf("duq/inbox pages = %v; want 3 drained pages", duqPages)
+		}
+		if loopPages != maxResourcePages {
+			t.Fatalf("loop/inbox pages = %d; want bounded at %d", loopPages, maxResourcePages)
+		}
+		if len(rawPages) != 1 || rawPages[0] != "{not-json" {
+			t.Fatalf("raw/note pages = %v; want 1 non-JSON read", rawPages)
+		}
+	})
+}

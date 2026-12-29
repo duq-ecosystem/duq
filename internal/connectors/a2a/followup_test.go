@@ -198,3 +198,132 @@ func TestPipelineFollowUpSendTaskOnATerminalTaskContinuesInTheSameContext(t *tes
 		verifySession("https://unary.test", false)
 	})
 }
+
+// Pipeline: Premature A2A stream EOF recovers terminal state or ends session for resubscribe
+func TestPipelinePrematureA2AStreamEOFRecoversTerminalStateOrEndsSessionForResubscribe(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		card := &a2a.AgentCard{
+			Name:         "TruncatingGateway",
+			Description:  "Tests premature SSE EOF recovery",
+			Version:      "1.0.0",
+			Capabilities: a2a.AgentCapabilities{Streaming: true},
+			SupportedInterfaces: []*a2a.AgentInterface{
+				a2a.NewAgentInterface("https://eof.test/rpc", a2a.TransportProtocolJSONRPC),
+			},
+		}
+
+		mux := http.NewServeMux()
+		mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(card))
+		mux.HandleFunc("/rpc", func(w http.ResponseWriter, r *http.Request) {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var req struct {
+				ID     any             `json:"id"`
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				t.Error(err)
+				return
+			}
+			idBytes, err := json.Marshal(req.ID)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			body := string(raw)
+			reply := func(contentType, payload string) {
+				w.Header().Set("Content-Type", contentType)
+				if _, writeErr := io.WriteString(w, payload); writeErr != nil {
+					t.Error(writeErr)
+				}
+			}
+
+			switch {
+			case strings.Contains(body, `"finish-behind-eof"`):
+				reply("text/event-stream", `data: {"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"task":{"id":"t-done","contextId":"c-done","status":{"state":"TASK_STATE_WORKING"}}}}`+"\n\n")
+			case strings.Contains(body, `"still-working-eof"`):
+				reply("text/event-stream", `data: {"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"task":{"id":"t-live","contextId":"c-live","status":{"state":"TASK_STATE_WORKING"}}}}`+"\n\n")
+			case req.Method == "GetTask" && strings.Contains(body, `"t-done"`):
+				reply("application/json", `{"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"id":"t-done","contextId":"c-done","status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"m1","role":"ROLE_AGENT","parts":[{"text":"recovered-via-get"}]}}}}`)
+			case req.Method == "GetTask" && strings.Contains(body, `"t-live"`):
+				reply("application/json", `{"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"id":"t-live","contextId":"c-live","status":{"state":"TASK_STATE_WORKING"}}}`)
+			case req.Method == "ListTasks":
+				if strings.Contains(body, `"TASK_STATE_WORKING"`) {
+					reply("application/json", `{"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"tasks":[{"id":"t-live","contextId":"c-live","status":{"state":"TASK_STATE_WORKING"}}]}}`)
+				} else {
+					reply("application/json", `{"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"tasks":[]}}`)
+				}
+			case req.Method == "SubscribeToTask":
+				reply("text/event-stream", `data: {"jsonrpc":"2.0","id":`+string(idBytes)+`,"result":{"statusUpdate":{"taskId":"t-live","contextId":"c-live","status":{"state":"TASK_STATE_WORKING"}}}}`+"\n\n")
+			default:
+				http.Error(w, "unexpected rpc "+req.Method, http.StatusInternalServerError)
+			}
+		})
+
+		client, err := connectorsa2a.New(handlerTransport{
+			t:        t,
+			handlers: map[string]http.Handler{"https://eof.test": mux},
+		}, nil, defaultLimits(), discardLog())
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+
+		// Case 1: SendStreamingMessage truncates with EOF after remote task finished -> GetTask recovers completed update without ending session!
+		sess1, failed, openErr := client.Open(t.Context(), connectors.Server{URL: "https://eof.test", Transport: connectors.A2A})
+		if failed.Occurred() || openErr != nil {
+			t.Fatalf("Open 1: %+v %v", failed, openErr)
+		}
+		defer sess1.Close()
+		res1 := sess1.(connectors.Resources) //nolint:errcheck // verified above
+
+		ack, failed, callErr := sess1.Call(t.Context(), "send_task", json.RawMessage(`{"prompt":"finish-behind-eof"}`))
+		if failed.Occurred() || callErr != nil || ack.IsError {
+			t.Fatalf("send_task(finish-behind-eof): %+v %+v %v", ack, failed, callErr)
+		}
+		<-res1.Updated()
+		upd, readFailed, readErr := res1.ReadResource(t.Context(), connectorsa2a.UpdatesURI)
+		if readFailed.Occurred() || readErr != nil || !strings.Contains(upd.Text, `"state":"completed"`) || !strings.Contains(upd.Text, "recovered-via-get") {
+			t.Fatalf("recovered update = (%q, %+v, %v); want completed recovered-via-get", upd.Text, readFailed, readErr)
+		}
+		synctest.Wait()
+		select {
+		case <-sess1.Ended():
+			t.Fatal("session ended even though GetTask recovered terminal state")
+		default:
+		}
+
+		// Case 2: SendStreamingMessage truncates with EOF while remote task is still working -> session ends so Manager reconnects!
+		ack2, failed, callErr := sess1.Call(t.Context(), "send_task", json.RawMessage(`{"prompt":"still-working-eof"}`))
+		if failed.Occurred() || callErr != nil || ack2.IsError {
+			t.Fatalf("send_task(still-working-eof): %+v %+v %v", ack2, failed, callErr)
+		}
+		synctest.Wait()
+		select {
+		case <-sess1.Ended():
+		default:
+			t.Fatal("session did not end after non-terminal SendStreamingMessage EOF")
+		}
+
+		// Case 3: SubscribeToTask truncates with EOF while remote task is still working -> session ends so Manager reconnects!
+		sess2, failed, openErr := client.Open(t.Context(), connectors.Server{URL: "https://eof.test", Transport: connectors.A2A})
+		if failed.Occurred() || openErr != nil {
+			t.Fatalf("Open 2: %+v %v", failed, openErr)
+		}
+		defer sess2.Close()
+		res2 := sess2.(connectors.Resources) //nolint:errcheck // verified above
+		if subFailed, subErr := res2.Subscribe(t.Context(), connectorsa2a.UpdatesURI); subFailed.Occurred() || subErr != nil {
+			t.Fatalf("Subscribe: %+v %v", subFailed, subErr)
+		}
+		synctest.Wait()
+		select {
+		case <-sess2.Ended():
+		default:
+			t.Fatal("session did not end after non-terminal SubscribeToTask EOF")
+		}
+	})
+}
