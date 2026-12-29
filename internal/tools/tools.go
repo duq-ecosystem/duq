@@ -3,6 +3,7 @@ package tools
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -110,10 +111,70 @@ func Arguments(raw string) json.RawMessage {
 	return json.RawMessage(raw)
 }
 
+// Blob is one binary media attachment (such as an image) returned by a tool call.
+type Blob struct {
+	Name     string
+	MimeType string
+	Data     []byte
+}
+
 // Result is the outcome of one call of a tool.
 type Result struct {
 	Content string
 	IsError bool
+	Blobs   []Blob
+}
+
+// Equal reports whether r and other hold identical content, error flag, and blobs.
+func (r Result) Equal(other Result) bool {
+	return r.Content == other.Content && r.IsError == other.IsError &&
+		slices.EqualFunc(r.Blobs, other.Blobs, func(a, b Blob) bool {
+			return a.Name == b.Name && a.MimeType == b.MimeType && bytes.Equal(a.Data, b.Data)
+		})
+}
+
+// ImageNote returns the compact one-line placeholder recorded for the blob in textual tool content and journal history.
+func (b Blob) ImageNote() string {
+	return fmt.Sprintf("[image: %s, %d bytes]", cmp.Or(b.MimeType, "application/octet-stream"), len(b.Data))
+}
+
+// ImageMime returns the normalized lowercase MIME type when b holds a raster image supported by multimodal models.
+func (b Blob) ImageMime() (string, bool) {
+	base, _, _ := strings.Cut(b.MimeType, ";")
+	base = strings.ToLower(strings.TrimSpace(base))
+	switch base {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return base, true
+	default:
+		return "", false
+	}
+}
+
+// JournalContent returns r.Content with b.ImageNote() appended for every blob in r.Blobs not already noted in r.Content.
+func (r Result) JournalContent() string {
+	if len(r.Blobs) == 0 {
+		return r.Content
+	}
+	seen := make(map[string]int, len(r.Blobs))
+	out := r.Content
+	for _, b := range r.Blobs {
+		note := b.ImageNote()
+		have, ok := seen[note]
+		if !ok {
+			have = strings.Count(r.Content, note)
+		}
+		if have > 0 {
+			seen[note] = have - 1
+			continue
+		}
+		seen[note] = 0
+		if out == "" {
+			out = note
+		} else {
+			out += "\n" + note
+		}
+	}
+	return out
 }
 
 // Provider offers tools.

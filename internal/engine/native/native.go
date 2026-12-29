@@ -215,9 +215,10 @@ func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, 
 }
 
 type callOutcome struct {
-	msg   message
-	parts []dialog.Part
-	err   error
+	msg        message
+	parts      []dialog.Part
+	imageParts []contentPart
+	err        error
 }
 
 // runToolCalls runs the tool calls of the model's message concurrently and returns the messages of the exchange and the
@@ -262,8 +263,9 @@ func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDe
 				return
 			}
 			outcomes[i] = callOutcome{
-				msg:   toolMessage(tc.ID, res),
-				parts: dialog.ToolCalled(tc.ID, tc.Function.Name, args, res.Content, res.IsError),
+				msg:        toolMessage(tc.ID, res),
+				parts:      dialog.ToolCalled(tc.ID, tc.Function.Name, args, res.JournalContent(), res.IsError),
+				imageParts: toolImageParts(tc.Function.Name, tc.ID, res.Blobs),
 			}
 		}(i, tc, args)
 	}
@@ -272,15 +274,20 @@ func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDe
 }
 
 func collectOutcomes(w delta, calls []toolCall, outcomes []callOutcome) ([]message, []dialog.Part, error) {
-	out := make([]message, 1, 1+len(outcomes))
+	out := make([]message, 1, 1+len(outcomes)+1)
 	out[0] = message{Role: string(dialog.Assistant), Content: w.Content, ReasoningContent: w.ReasoningContent, ToolCalls: calls}
 	parts := make([]dialog.Part, 0, 2*len(outcomes))
+	var imageParts []contentPart
 	for _, o := range outcomes {
 		if o.err != nil {
 			return nil, nil, o.err
 		}
 		parts = append(parts, o.parts...)
 		out = append(out, o.msg)
+		imageParts = append(imageParts, o.imageParts...)
+	}
+	if len(imageParts) > 0 {
+		out = append(out, message{Role: string(dialog.User), Parts: imageParts})
 	}
 	return out, parts, nil
 }

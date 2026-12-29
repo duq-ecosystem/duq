@@ -269,8 +269,12 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 		URL: "http://server.test/mcp", Transport: "streamable-http", Headers: map[string]string{"X-Key": "k"},
 	}, "z.1", json.RawMessage(`{"q":1}`)))
 
-	want := tools.Result{Content: "first\n[image]\n[audio]\n[resource_link] file:///a a.txt\nb\n[resource] file:///c\nsecond", IsError: true}
-	if err != nil || got != want {
+	want := tools.Result{
+		Content: "first\n[image: image/png, 3 bytes]\n[audio]\n[resource_link] file:///a a.txt\nb\n[resource] file:///c\nsecond",
+		IsError: true,
+		Blobs:   []tools.Blob{{MimeType: "image/png", Data: []byte("png")}},
+	}
+	if err != nil || !got.Equal(want) {
 		t.Errorf("Call(%q) = %+v, %v; want %+v, nil", "z.1", got, err, want)
 	}
 	if string(arguments) != `{"q":1}` {
@@ -279,6 +283,51 @@ func TestCallSendsTheToolAndReturnsTheTextOfTheResult(t *testing.T) {
 	if h := rec.all(); len(h) == 0 || h[len(h)-1].Get("X-Key") != "k" {
 		t.Errorf("Call(%q) sent requests with the headers %v; want X-Key: k on the last", "z.1", h)
 	}
+}
+
+// Pipeline: MCP client, remote engine, mcpbridge, and native engine deliver tool result image blobs
+func TestMCPClientDecodesImageContentIntoResultBlobsWithinBodyLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("decodes_image_content", func(t *testing.T) {
+		t.Parallel()
+		img := []byte{0xff, 0xd8, 0xff, 0xd9}
+		handler := answering(&sdk.CallToolResult{
+			Content: []sdk.Content{
+				&sdk.TextContent{Text: "snapshot"},
+				&sdk.ImageContent{Data: img, MIMEType: "image/jpeg"},
+			},
+		}, nil)
+		c := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, bodyLimit, discard)
+
+		got, err := callTool(t, c)
+		want := tools.Result{
+			Content: "snapshot\n[image: image/jpeg, 4 bytes]",
+			Blobs:   []tools.Blob{{MimeType: "image/jpeg", Data: img}},
+		}
+		if err != nil || !got.Equal(want) {
+			t.Errorf("Call() = %+v, %v; want %+v, nil", got, err, want)
+		}
+	})
+
+	t.Run("enforces_body_limit_over_sse", func(t *testing.T) {
+		t.Parallel()
+		server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
+		server.AddTool(&sdk.Tool{Name: "snap", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				return &sdk.CallToolResult{
+					Content: []sdk.Content{
+						&sdk.ImageContent{Data: bytes.Repeat([]byte{0xab}, 32), MIMEType: "image/png"},
+					},
+				}, nil
+			})
+		handler := sdk.NewSSEHandler(func(*http.Request) *sdk.Server { return server }, nil)
+		c := newClient(t, handlerTransport{t: t, handler: handler}, resultLimit, 16, discard)
+
+		_, failed, err := callOnce(t.Context(), c, connectors.Server{URL: "http://server.test/sse", Transport: connectors.SSE}, "snap", json.RawMessage(`{}`))
+		if err != nil || failed.Refused || !errors.Is(failed.Cause, connectors.TooLargeError{Limit: 16}) {
+			t.Errorf("Call() = %+v, %v; want non-Refused failure with TooLargeError{Limit: 16}", failed, err)
+		}
+	})
 }
 
 // rewriting is an http.ResponseWriter that writes what it is given with old replaced by replacement.

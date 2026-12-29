@@ -152,14 +152,14 @@ func (s *session) Call(ctx context.Context, tool string, arguments json.RawMessa
 		if err != nil {
 			return err
 		}
-		content, err := read(res)
+		content, blobs, err := read(res, s.client.Body)
 		if err != nil {
 			return err
 		}
 		if limit := s.client.Result; len(content) > limit {
 			content = fmt.Sprintf("%s… (cut: the result was %d bytes)", cutUTF8(content, limit), len(content))
 		}
-		out = tools.Result{Content: content, IsError: res.IsError}
+		out = tools.Result{Content: content, IsError: res.IsError, Blobs: blobs}
 		return nil
 	})
 	return out, failed, err
@@ -574,40 +574,62 @@ func (b bounded) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// read returns what the model reads of a tool's result: one line a content, and the JSON of the structured content of
-// a result without content. A content of sampling, which the SDK reads in a tool's result too, and an embedded
-// resource without its contents are errors.
-func read(res *sdk.CallToolResult) (string, error) {
+// read returns what the model reads of a tool's result: one line a content, any image blobs within bodyLimit, and
+// the JSON of the structured content of a result without content. A content of sampling, which the SDK reads in a
+// tool's result too, and an embedded resource without its contents are errors.
+func read(res *sdk.CallToolResult, bodyLimit int64) (string, []tools.Blob, error) {
 	if len(res.Content) == 0 && res.StructuredContent != nil {
-		var b strings.Builder
-		encoder := json.NewEncoder(&b)
-		encoder.SetEscapeHTML(false)
-		err := encoder.Encode(res.StructuredContent)
-		return strings.TrimSuffix(b.String(), "\n"), err
+		text, err := readStructured(res.StructuredContent)
+		return text, nil, err
 	}
 	lines := make([]string, 0, len(res.Content))
+	var blobs []tools.Blob
+	var imageBytes int64
 	for _, content := range res.Content {
-		switch c := content.(type) {
-		case *sdk.TextContent:
-			lines = append(lines, c.Text)
-		case *sdk.ImageContent:
-			lines = append(lines, "[image]")
-		case *sdk.AudioContent:
-			lines = append(lines, "[audio]")
-		case *sdk.ResourceLink:
-			lines = append(lines, "[resource_link] "+c.URI+" "+c.Name)
-		case *sdk.EmbeddedResource:
-			if c.Resource == nil {
-				return "", errors.New("a tool's result holds a resource without its contents")
-			}
-			line := c.Resource.Text
-			if c.Resource.Blob != nil {
-				line = "[resource] " + c.Resource.URI
-			}
-			lines = append(lines, line)
-		default:
-			return "", fmt.Errorf("a tool's result holds a content of the type %T", content)
+		line, blob, err := readContent(content)
+		if err != nil {
+			return "", nil, err
 		}
+		if blob != nil {
+			imageBytes += int64(len(blob.Data))
+			if bodyLimit > 0 && imageBytes > bodyLimit {
+				return "", nil, connectors.TooLargeError{Limit: bodyLimit}
+			}
+			blobs = append(blobs, *blob)
+		}
+		lines = append(lines, line)
 	}
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n"), blobs, nil
+}
+
+func readStructured(v any) (string, error) {
+	var b strings.Builder
+	encoder := json.NewEncoder(&b)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n"), err
+}
+
+func readContent(content sdk.Content) (string, *tools.Blob, error) {
+	switch c := content.(type) {
+	case *sdk.TextContent:
+		return c.Text, nil, nil
+	case *sdk.ImageContent:
+		blob := tools.Blob{MimeType: c.MIMEType, Data: c.Data}
+		return blob.ImageNote(), &blob, nil
+	case *sdk.AudioContent:
+		return "[audio]", nil, nil
+	case *sdk.ResourceLink:
+		return "[resource_link] " + c.URI + " " + c.Name, nil, nil
+	case *sdk.EmbeddedResource:
+		if c.Resource == nil {
+			return "", nil, errors.New("a tool's result holds a resource without its contents")
+		}
+		if c.Resource.Blob != nil {
+			return "[resource] " + c.Resource.URI, nil, nil
+		}
+		return c.Resource.Text, nil, nil
+	default:
+		return "", nil, fmt.Errorf("a tool's result holds a content of the type %T", content)
+	}
 }

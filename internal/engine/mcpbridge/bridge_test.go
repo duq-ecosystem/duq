@@ -439,3 +439,92 @@ func TestOfferOmitsResultPartWhenAllToolsBounded(t *testing.T) {
 		}
 	}
 }
+
+// Pipeline: MCP client, remote engine, mcpbridge, and native engine deliver tool result image blobs
+func TestBridgeDeliversImageBlobsToRuntimeWhileKeepingTakenCompact(t *testing.T) {
+	t.Parallel()
+	jpegBytes := []byte{0xff, 0xd8, 0xff, 0xe0}
+	pngBytes := []byte{0x89, 0x50, 0x4e}
+	longText := strings.Repeat("line\n", 100)
+
+	cases := []struct {
+		name           string
+		result         tools.Result
+		wantMCP        []mcp.Content
+		wantTakenExact string
+		wantPaginated  bool
+	}{
+		{
+			name:           "builtin_text_and_blob",
+			result:         tools.Result{Content: "@e1 [button] \"Sign in\"", Blobs: []tools.Blob{{Name: "snap.jpg", MimeType: "image/jpeg", Data: jpegBytes}}},
+			wantMCP:        []mcp.Content{&mcp.TextContent{Text: "@e1 [button] \"Sign in\""}, &mcp.ImageContent{MIMEType: "image/jpeg", Data: jpegBytes}},
+			wantTakenExact: "@e1 [button] \"Sign in\"\n[image: image/jpeg, 4 bytes]",
+		},
+		{
+			name:           "mcp_forwarded_already_noted",
+			result:         tools.Result{Content: "hello\n[image: image/jpeg, 4 bytes]", Blobs: []tools.Blob{{MimeType: "image/jpeg", Data: jpegBytes}}},
+			wantMCP:        []mcp.Content{&mcp.TextContent{Text: "hello\n[image: image/jpeg, 4 bytes]"}, &mcp.ImageContent{MIMEType: "image/jpeg", Data: jpegBytes}},
+			wantTakenExact: "hello\n[image: image/jpeg, 4 bytes]",
+		},
+		{
+			name:           "image_only_omits_empty_text",
+			result:         tools.Result{Content: "", Blobs: []tools.Blob{{MimeType: "image/png", Data: pngBytes}}},
+			wantMCP:        []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: pngBytes}},
+			wantTakenExact: "[image: image/png, 3 bytes]",
+		},
+		{
+			name:          "paginated_text_preserves_blobs",
+			result:        tools.Result{Content: longText, Blobs: []tools.Blob{{MimeType: "image/jpeg", Data: jpegBytes}}},
+			wantPaginated: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider := toolstest.New()
+			provider.Add(tools.Tool{Name: "snap"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+				return tc.result, nil
+			})
+			s, session := offered(t, slog.New(slog.DiscardHandler), provider)
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "snap"})
+			if err != nil {
+				t.Fatalf("CallTool(snap) = %v; want nil", err)
+			}
+			if tc.wantPaginated {
+				assertPaginatedImageResult(t, res, taken(t, s), jpegBytes)
+				return
+			}
+			if !reflect.DeepEqual(res.Content, tc.wantMCP) {
+				t.Errorf("CallTool().Content = %#v; want %#v", res.Content, tc.wantMCP)
+			}
+			assertCompactTakenResponse(t, taken(t, s), tc.wantTakenExact)
+		})
+	}
+}
+
+func assertCompactTakenResponse(t *testing.T, parts []dialog.Part, wantContent string) {
+	t.Helper()
+	if len(parts) != 2 || parts[1].Type != dialog.ToolResponse {
+		t.Fatalf("Taken() = %+v; want [ToolCall, ToolResponse]", parts)
+	}
+	resp := parts[1]
+	if resp.Content != wantContent || len(resp.Data) != 0 || resp.MimeType != "" {
+		t.Errorf("Taken()[1] = %+v; want Content=%q with empty Data and MimeType", resp, wantContent)
+	}
+}
+
+func assertPaginatedImageResult(t *testing.T, res *mcp.CallToolResult, parts []dialog.Part, jpegBytes []byte) {
+	t.Helper()
+	if len(res.Content) != 2 {
+		t.Fatalf("CallTool().Content len = %d; want 2", len(res.Content))
+	}
+	txt, ok := res.Content[0].(*mcp.TextContent)
+	if !ok || !strings.Contains(txt.Text, "[part 1 of ") {
+		t.Errorf("CallTool().Content[0] = %#v; want paginated *mcp.TextContent", res.Content[0])
+	}
+	if !reflect.DeepEqual(res.Content[1], &mcp.ImageContent{MIMEType: "image/jpeg", Data: jpegBytes}) {
+		t.Errorf("CallTool().Content[1] = %#v; want jpeg ImageContent", res.Content[1])
+	}
+	assertCompactTakenResponse(t, parts, txt.Text+"\n[image: image/jpeg, 4 bytes]")
+}

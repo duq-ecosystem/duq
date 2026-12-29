@@ -10,7 +10,7 @@ import type { Message as Message$1 } from "@bufbuild/protobuf";
  * Describes the file duq/engine/v2/engine.proto.
  */
 export const file_duq_engine_v2_engine: GenFile = /*@__PURE__*/
-  fileDesc("ChpkdXEvZW5naW5lL3YyL2VuZ2luZS5wcm90bxINZHVxLmVuZ2luZS52MiKFAQoEUGFydBIMCgR0eXBlGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSCgoCaWQYAyABKAkSDAoEbmFtZRgEIAEoCRIRCglhcmd1bWVudHMYBSABKAwSEAoIaXNfZXJyb3IYBiABKAgSEQoJbWltZV90eXBlGAcgASgJEgwKBGRhdGEYCCABKAwiOwoHTWVzc2FnZRIMCgRyb2xlGAEgASgJEiIKBXBhcnRzGAIgAygLMhMuZHVxLmVuZ2luZS52Mi5QYXJ0IlUKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAIgASgDEh8KF2NhY2hlX3JlYWRfaW5wdXRfdG9rZW5zGAMgASgDInYKBVJlcGx5EicKB21lc3NhZ2UYASABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USIwoFdXNhZ2UYAiABKAsyFC5kdXEuZW5naW5lLnYyLlVzYWdlEg8KB3Nlc3Npb24YAyABKAkSDgoGam9pbmVkGAQgASgFIhcKB0ZhaWx1cmUSDAoEdGV4dBgBIAEoCSI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIjcKCFRvb2xDYWxsEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJYXJndW1lbnRzGAMgASgMIjsKClRvb2xSZXN1bHQSCgoCaWQYASABKAkSDwoHY29udGVudBgCIAEoCRIQCghpc19lcnJvchgDIAEoCCKZAQoIUnVuU3RhcnQSDgoGc3lzdGVtGAEgASgJEg8KB3N1bW1hcnkYAiABKAkSKAoIbWVzc2FnZXMYAyADKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USDwoHc2Vzc2lvbhgEIAEoCRIiCgV0b29scxgFIAMoCzITLmR1cS5lbmdpbmUudjIuVG9vbBINCgVsZXZlbBgGIAEoCSKcAQoKUnVuUmVxdWVzdBIoCgVzdGFydBgBIAEoCzIXLmR1cS5lbmdpbmUudjIuUnVuU3RhcnRIABIwCgt0b29sX3Jlc3VsdBgCIAEoCzIZLmR1cS5lbmdpbmUudjIuVG9vbFJlc3VsdEgAEikKB2pvaW5pbmcYAyABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2VIAEIHCgVldmVudCLBAQoLUnVuUmVzcG9uc2USKQoHd2F0Y2hlZBgBIAEoCzIWLmR1cS5lbmdpbmUudjIuTWVzc2FnZUgAEiwKCXRvb2xfY2FsbBgCIAEoCzIXLmR1cS5lbmdpbmUudjIuVG9vbENhbGxIABIlCgVyZXBseRgDIAEoCzIULmR1cS5lbmdpbmUudjIuUmVwbHlIABIpCgdmYWlsdXJlGAQgASgLMhYuZHVxLmVuZ2luZS52Mi5GYWlsdXJlSABCBwoFZXZlbnQyUQoNRW5naW5lU2VydmljZRJACgNSdW4SGS5kdXEuZW5naW5lLnYyLlJ1blJlcXVlc3QaGi5kdXEuZW5naW5lLnYyLlJ1blJlc3BvbnNlKAEwAUJCWkBnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvZW5naW5lL3YyO2VuZ2luZXYyYgZwcm90bzM");
+  fileDesc("ChpkdXEvZW5naW5lL3YyL2VuZ2luZS5wcm90bxINZHVxLmVuZ2luZS52MiKFAQoEUGFydBIMCgR0eXBlGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSCgoCaWQYAyABKAkSDAoEbmFtZRgEIAEoCRIRCglhcmd1bWVudHMYBSABKAwSEAoIaXNfZXJyb3IYBiABKAgSEQoJbWltZV90eXBlGAcgASgJEgwKBGRhdGEYCCABKAwiOwoHTWVzc2FnZRIMCgRyb2xlGAEgASgJEiIKBXBhcnRzGAIgAygLMhMuZHVxLmVuZ2luZS52Mi5QYXJ0IlUKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAIgASgDEh8KF2NhY2hlX3JlYWRfaW5wdXRfdG9rZW5zGAMgASgDInYKBVJlcGx5EicKB21lc3NhZ2UYASABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USIwoFdXNhZ2UYAiABKAsyFC5kdXEuZW5naW5lLnYyLlVzYWdlEg8KB3Nlc3Npb24YAyABKAkSDgoGam9pbmVkGAQgASgFIhcKB0ZhaWx1cmUSDAoEdGV4dBgBIAEoCSI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIjcKCFRvb2xDYWxsEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJYXJndW1lbnRzGAMgASgMIjkKCFRvb2xCbG9iEgwKBG5hbWUYASABKAkSEQoJbWltZV90eXBlGAIgASgJEgwKBGRhdGEYAyABKAwiYwoKVG9vbFJlc3VsdBIKCgJpZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIEiYKBWJsb2JzGAQgAygLMhcuZHVxLmVuZ2luZS52Mi5Ub29sQmxvYiKZAQoIUnVuU3RhcnQSDgoGc3lzdGVtGAEgASgJEg8KB3N1bW1hcnkYAiABKAkSKAoIbWVzc2FnZXMYAyADKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USDwoHc2Vzc2lvbhgEIAEoCRIiCgV0b29scxgFIAMoCzITLmR1cS5lbmdpbmUudjIuVG9vbBINCgVsZXZlbBgGIAEoCSKcAQoKUnVuUmVxdWVzdBIoCgVzdGFydBgBIAEoCzIXLmR1cS5lbmdpbmUudjIuUnVuU3RhcnRIABIwCgt0b29sX3Jlc3VsdBgCIAEoCzIZLmR1cS5lbmdpbmUudjIuVG9vbFJlc3VsdEgAEikKB2pvaW5pbmcYAyABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2VIAEIHCgVldmVudCLBAQoLUnVuUmVzcG9uc2USKQoHd2F0Y2hlZBgBIAEoCzIWLmR1cS5lbmdpbmUudjIuTWVzc2FnZUgAEiwKCXRvb2xfY2FsbBgCIAEoCzIXLmR1cS5lbmdpbmUudjIuVG9vbENhbGxIABIlCgVyZXBseRgDIAEoCzIULmR1cS5lbmdpbmUudjIuUmVwbHlIABIpCgdmYWlsdXJlGAQgASgLMhYuZHVxLmVuZ2luZS52Mi5GYWlsdXJlSABCBwoFZXZlbnQyUQoNRW5naW5lU2VydmljZRJACgNSdW4SGS5kdXEuZW5naW5lLnYyLlJ1blJlcXVlc3QaGi5kdXEuZW5naW5lLnYyLlJ1blJlc3BvbnNlKAEwAUJCWkBnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvZW5naW5lL3YyO2VuZ2luZXYyYgZwcm90bzM");
 
 /**
  * Part is one part of a message.
@@ -233,6 +233,35 @@ export const ToolCallSchema: GenMessage<ToolCall> = /*@__PURE__*/
   messageDesc(file_duq_engine_v2_engine, 6);
 
 /**
+ * ToolBlob is one binary media attachment returned by a tool call.
+ *
+ * @generated from message duq.engine.v2.ToolBlob
+ */
+export type ToolBlob = Message$1<"duq.engine.v2.ToolBlob"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string mime_type = 2;
+   */
+  mimeType: string;
+
+  /**
+   * @generated from field: bytes data = 3;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message duq.engine.v2.ToolBlob.
+ * Use `create(ToolBlobSchema)` to create a new message.
+ */
+export const ToolBlobSchema: GenMessage<ToolBlob> = /*@__PURE__*/
+  messageDesc(file_duq_engine_v2_engine, 7);
+
+/**
  * ToolResult is the outcome of a ToolCall returned by the client.
  *
  * @generated from message duq.engine.v2.ToolResult
@@ -252,6 +281,11 @@ export type ToolResult = Message$1<"duq.engine.v2.ToolResult"> & {
    * @generated from field: bool is_error = 3;
    */
   isError: boolean;
+
+  /**
+   * @generated from field: repeated duq.engine.v2.ToolBlob blobs = 4;
+   */
+  blobs: ToolBlob[];
 };
 
 /**
@@ -259,7 +293,7 @@ export type ToolResult = Message$1<"duq.engine.v2.ToolResult"> & {
  * Use `create(ToolResultSchema)` to create a new message.
  */
 export const ToolResultSchema: GenMessage<ToolResult> = /*@__PURE__*/
-  messageDesc(file_duq_engine_v2_engine, 7);
+  messageDesc(file_duq_engine_v2_engine, 8);
 
 /**
  * RunStart carries the request that begins a Run stream; the served engine is offered the tools it lists.
@@ -303,7 +337,7 @@ export type RunStart = Message$1<"duq.engine.v2.RunStart"> & {
  * Use `create(RunStartSchema)` to create a new message.
  */
 export const RunStartSchema: GenMessage<RunStart> = /*@__PURE__*/
-  messageDesc(file_duq_engine_v2_engine, 8);
+  messageDesc(file_duq_engine_v2_engine, 9);
 
 /**
  * RunRequest is one event sent by the client on a Run stream.
@@ -342,7 +376,7 @@ export type RunRequest = Message$1<"duq.engine.v2.RunRequest"> & {
  * Use `create(RunRequestSchema)` to create a new message.
  */
 export const RunRequestSchema: GenMessage<RunRequest> = /*@__PURE__*/
-  messageDesc(file_duq_engine_v2_engine, 9);
+  messageDesc(file_duq_engine_v2_engine, 10);
 
 /**
  * RunResponse is one event sent by the server on a Run stream.
@@ -385,7 +419,7 @@ export type RunResponse = Message$1<"duq.engine.v2.RunResponse"> & {
  * Use `create(RunResponseSchema)` to create a new message.
  */
 export const RunResponseSchema: GenMessage<RunResponse> = /*@__PURE__*/
-  messageDesc(file_duq_engine_v2_engine, 10);
+  messageDesc(file_duq_engine_v2_engine, 11);
 
 /**
  * EngineService is the engine port: one model call that reports what the model writes while it answers.

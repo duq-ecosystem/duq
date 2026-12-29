@@ -65,11 +65,19 @@ message ToolCall {
   bytes arguments = 3;
 }
 
+// ToolBlob is one binary media attachment returned by a tool call.
+message ToolBlob {
+  string name = 1;
+  string mime_type = 2;
+  bytes data = 3;
+}
+
 // ToolResult is the outcome of a ToolCall returned by the client.
 message ToolResult {
   string id = 1;
   string content = 2;
   bool is_error = 3;
+  repeated ToolBlob blobs = 4;
 }
 
 // RunStart carries the request that begins a Run stream; the served engine is offered the tools it lists.

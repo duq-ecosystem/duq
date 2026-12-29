@@ -108,3 +108,33 @@ func fromTools(ts []*enginev2.Tool) []tools.Tool {
 	}
 	return out
 }
+
+func toToolBlobs(bs []tools.Blob) []*enginev2.ToolBlob {
+	if len(bs) == 0 {
+		return nil
+	}
+	out := make([]*enginev2.ToolBlob, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, &enginev2.ToolBlob{
+			Name:     b.Name,
+			MimeType: b.MimeType,
+			Data:     b.Data,
+		})
+	}
+	return out
+}
+
+func fromToolBlobs(bs []*enginev2.ToolBlob) []tools.Blob {
+	if len(bs) == 0 {
+		return nil
+	}
+	out := make([]tools.Blob, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, tools.Blob{
+			Name:     b.GetName(),
+			MimeType: b.GetMimeType(),
+			Data:     b.GetData(),
+		})
+	}
+	return out
+}

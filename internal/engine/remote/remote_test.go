@@ -391,10 +391,10 @@ func TestForwardsToolListingsAndCalls(t *testing.T) {
 	if !reflect.DeepEqual(gotList, wantList) {
 		t.Errorf("List() in the served engine = %+v; want %+v", gotList, wantList)
 	}
-	if gotPing != (tools.Result{Content: `pong:{"x":1}`}) {
+	if !gotPing.Equal(tools.Result{Content: `pong:{"x":1}`}) {
 		t.Errorf("Call(ping) in the served engine = %+v; want %+v", gotPing, tools.Result{Content: `pong:{"x":1}`})
 	}
-	if gotFail != (tools.Result{Content: "failed", IsError: true}) {
+	if !gotFail.Equal(tools.Result{Content: "failed", IsError: true}) {
 		t.Errorf("Call(boom) in the served engine = %+v; want %+v", gotFail, tools.Result{Content: "failed", IsError: true})
 	}
 	wantCalls := []toolstest.Call{
