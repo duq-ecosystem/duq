@@ -34,7 +34,7 @@ Every connected A2A session SHALL list `send_task` (`prompt` required; optional 
 
 ### Requirement: Streamed task outcomes and input-required requests arrive as journal signals without polling
 
-An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`. Background streams (`SendStreamingMessage`, `SubscribeToTask`) SHALL accumulate artifacts and, on `input-required`, `auth-required`, or terminal states, enqueue JSON items (stamping UTC `timestamp` when absent) and notify `Updated()` without polling (`A-18`, `A-7`). `Subscribe` SHALL recover `submitted` and `working` tasks via `ListTasks` (ignoring `ErrUnsupportedOperation`).
+An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`. Background streams (`SendStreamingMessage`, `SubscribeToTask`) SHALL accumulate artifacts, enqueue UTC-timestamped JSON items on `input-required`, `auth-required`, or terminal states, notify `Updated()` without polling (`A-18`, `A-7`), and on premature EOF check `GetTask` or end the session for reconnect. `Subscribe` SHALL recover active tasks via `ListTasks`.
 
 #### Scenario: Pipeline: Background stream delivers input-required and final artifacts through a2a://tasks/updates without polling
 - **GIVEN** a connected streaming A2A agent managed by `connectors/manager` with a `Signal` receiver
@@ -50,6 +50,11 @@ An A2A session SHALL implement `connectors.Resources` for `a2a://tasks/updates`.
 - **GIVEN** two A2A sessions opened at different wall-clock times (as before and after a core restart where `seq` starts at `1`) receiving identical status updates with no server timestamp
 - **WHEN** each session enqueues the update and `ReadResource` drains `a2a://tasks/updates`
 - **THEN** each item carries a non-empty UTC millisecond `timestamp` (`2006-01-02T15:04:05.000Z`) and the resulting signal payloads produce distinct content hashes
+
+#### Scenario: Pipeline: Premature A2A stream EOF recovers terminal state or ends session for resubscribe
+- **GIVEN** a streaming A2A server whose SSE response closes cleanly (`io.EOF`) after emitting `working` and before emitting a terminal event — once when the remote task has already reached `completed` and once while the remote task is still `working`
+- **WHEN** `send_task` or `Subscribe` consumes the truncated SSE stream
+- **THEN** the session captures and enqueues the `completed` task via `GetTask` without dropping the session in the first case, and ends the session (`Ended()`) so `Manager.watch` reconnects and resubscribes in the second case
 
 ### Requirement: delegated-tasks respects package and machine boundaries
 `internal/connectors/a2a` SHALL import only the Go standard library, `internal/connectors`, `internal/tools`, and `github.com/a2aproject/a2a-go/v2` (`a2a`, `a2aclient`, `a2aclient/agentcard`, plus `a2asrv` and `connectorstest` in tests), SHALL accept its `http.RoundTripper` as a value without `http.DefaultClient` or `http.DefaultTransport`, and SHALL be imported only by `cmd/duq` (`A-2`, `A-3`, `A-4`).
