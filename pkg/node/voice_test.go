@@ -2054,7 +2054,10 @@ func TestIncomingRingAcceptDeclineAndThinkingRenewal(t *testing.T) {
 		t.Fatal("expected AudioUp{CallDeclined: true}")
 	}
 
-	// 5. CONTROL_RING on the same epoch after DeclineCall still rings, and CONTROL_STOP_MIC clears ringing back to HudIdle.
+	// 5. CONTROL_RING on the same epoch after DeclineCall still rings, AcceptCall clears hungUpEpoch so same-epoch Opus plays, and CONTROL_STOP_MIC clears ringing back to HudIdle.
+	for len(ringingCh) > 0 {
+		<-ringingCh
+	}
 	p7.downCh <- &voicev1.AudioDown{
 		Node:    "alpha",
 		Epoch:   2,
@@ -2062,9 +2065,43 @@ func TestIncomingRingAcceptDeclineAndThinkingRenewal(t *testing.T) {
 		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING, StatusText: "Звонок 3"},
 	}
 	<-ringingCh
+	ctrl.AcceptCall()
+	if !<-activeCh {
+		t.Fatal("expected OnActive(true) after AcceptCall on same epoch")
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:      "alpha",
+		Epoch:     2,
+		Seq:       10,
+		OpusFrame: []byte("opus-after-decline"),
+	}
+	var acked bool
+	for range 20 {
+		if (<-p7.gotUp).GetAckDownSeq() >= 10 {
+			acked = true
+			break
+		}
+	}
+	if !acked {
+		t.Fatal("expected AckDownSeq >= 10 on same epoch after AcceptCall")
+	}
+	ctrl.StopListen()
+	if <-activeCh {
+		t.Fatal("expected OnActive(false) after StopListen")
+	}
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
 	p7.downCh <- &voicev1.AudioDown{
 		Node:    "alpha",
-		Epoch:   2,
+		Epoch:   3,
+		Control: voicev1.Control_CONTROL_RING,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING, StatusText: "Звонок 4"},
+	}
+	<-ringingCh
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   3,
 		Control: voicev1.Control_CONTROL_STOP_MIC,
 	}
 	<-idleCh
