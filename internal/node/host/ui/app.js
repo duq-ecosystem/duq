@@ -15,6 +15,7 @@
   const composeErr = document.getElementById('composeErr');
   const phaseNames = {
     idle: 'Ready',
+    ringing: 'Incoming call',
     listening: 'Listening',
     thinking: 'Thinking',
     speaking: 'Speaking',
@@ -319,7 +320,9 @@
     nodeTitle.textContent = 'Duq';
     renderBadge();
 
-    const line = s.agentText || s.statusText || s.userText || 'Say "Hey Duq" or click Talk';
+    const line = curPhase === 'ringing'
+      ? (s.statusText || s.agentText || 'Incoming call')
+      : (s.agentText || s.statusText || s.userText || 'Say "Hey Duq" or click Talk');
     subtitle.textContent = line;
 
     const lvl = Math.max(0.08, Math.min(1, Number(s.level) || 0));
@@ -442,6 +445,12 @@
   });
   document.getElementById('expandBtn').addEventListener('click', () => {
     sendCommand({ action: 'toggle_expand' });
+  });
+  document.getElementById('acceptBtn').addEventListener('click', () => {
+    sendCommand({ action: 'accept_call' });
+  });
+  document.getElementById('declineBtn').addEventListener('click', () => {
+    sendCommand({ action: 'decline_call' });
   });
   document.getElementById('pttBtn').addEventListener('click', () => {
     sendCommand({ action: curPhase === 'listening' ? 'stop_listen' : 'push_to_talk' });

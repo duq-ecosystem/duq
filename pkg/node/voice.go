@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	voiceFrameBytes     = 640
-	voicePrerollFrames  = 30
-	voiceIdleWindow     = 15 * time.Second
-	voiceThinkingWindow = 60 * time.Second
+	voiceFrameBytes       = 640
+	voicePrerollFrames    = 30
+	voiceIdleWindow       = 15 * time.Second
+	voiceThinkingWindow   = 60 * time.Second
+	voiceCallSafetyWindow = 5 * time.Minute
 )
 
 // Recorder captures 16 kHz mono s16le PCM audio.
@@ -79,6 +80,7 @@ type voiceSession struct {
 	ackDownSeq    uint64
 	held          bool
 	streaming     bool
+	ringing       bool
 	activeUntil   time.Time
 	callActive    bool
 	callID        uint64
@@ -194,6 +196,7 @@ func (s *voiceSession) resetStreamState() {
 	s.ackDownSeq = 0
 	s.held = false
 	s.streaming = false
+	s.ringing = false
 	s.queue = nil
 	s.clearPrerollLocked()
 	s.activeUntil = time.Time{}
@@ -260,9 +263,15 @@ func (s *voiceSession) handleDown(down *voicev1.AudioDown) bool {
 		s.mu.Unlock()
 		return false
 	}
+	wasRinging := s.ringing
 	flushed, notifyActive := s.applyDownLocked(down)
 	s.mu.Unlock()
 	if s.hud != nil {
+		if down.GetControl() == voicev1.Control_CONTROL_RING && down.GetHud().GetPhase() != voicev1.HudPhase_HUD_PHASE_RINGING {
+			s.hud.setPhase(HudRinging)
+		} else if down.GetControl() == voicev1.Control_CONTROL_STOP_MIC && wasRinging && down.GetHud() == nil {
+			s.hud.setPhase(HudIdle)
+		}
 		s.hud.applyProto(down.GetHud())
 	}
 	s.notifyCallState(notifyActive)
@@ -284,7 +293,7 @@ func (s *voiceSession) isStaleHungUpDownLocked(down *voicev1.AudioDown) bool {
 func (s *voiceSession) applyDownLocked(down *voicev1.AudioDown) (bool, *bool) {
 	flushed, notifyActive := s.applyDownControlLocked(down)
 	s.applyHudPhaseLocked(down.GetHud())
-	if len(down.GetOpusFrame()) > 0 && down.GetControl() != voicev1.Control_CONTROL_CLEAR {
+	if len(down.GetOpusFrame()) > 0 && down.GetControl() != voicev1.Control_CONTROL_CLEAR && down.GetControl() != voicev1.Control_CONTROL_RING {
 		if down.GetEpoch() > s.epoch {
 			s.epoch = down.GetEpoch()
 		}
@@ -306,14 +315,14 @@ func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
 	}
 	switch hud.GetPhase() {
 	case voicev1.HudPhase_HUD_PHASE_THINKING, voicev1.HudPhase_HUD_PHASE_SPEAKING:
-		s.setWindowLocked(voiceThinkingWindow)
+		s.setWindowLocked(max(s.baseWindowLocked(), voiceThinkingWindow))
 	case voicev1.HudPhase_HUD_PHASE_LISTENING:
-		s.setWindowLocked(voiceIdleWindow)
+		s.setWindowLocked(s.baseWindowLocked())
 	case voicev1.HudPhase_HUD_PHASE_IDLE:
 		if hud.GetAssistantText() != "" {
-			s.setWindowLocked(voiceIdleWindow)
+			s.setWindowLocked(s.baseWindowLocked())
 		}
-	case voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
+	case voicev1.HudPhase_HUD_PHASE_RINGING, voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
 	}
 }
 
@@ -324,6 +333,12 @@ func (s *voiceSession) applyDownControlLocked(down *voicev1.AudioDown) (bool, *b
 		return false, s.activateLocked()
 	case voicev1.Control_CONTROL_STOP_MIC:
 		return false, s.deactivateLocked()
+	case voicev1.Control_CONTROL_RING:
+		if down.GetEpoch() > s.epoch {
+			s.epoch = down.GetEpoch()
+		}
+		s.ringing = true
+		return false, nil
 	case voicev1.Control_CONTROL_HOLD:
 		s.held = true
 	case voicev1.Control_CONTROL_RESUME:
@@ -344,8 +359,15 @@ func (s *voiceSession) clearQueueLocked(down *voicev1.AudioDown) {
 	s.held = false
 	s.epoch = max(s.epoch, down.GetEpoch())
 	if s.streaming {
-		s.setWindowLocked(voiceIdleWindow)
+		s.setWindowLocked(s.baseWindowLocked())
 	}
+}
+
+func (s *voiceSession) baseWindowLocked() time.Duration {
+	if s.voice.Wake == nil {
+		return voiceCallSafetyWindow
+	}
+	return voiceIdleWindow
 }
 
 func (s *voiceSession) setWindowLocked(d time.Duration) {
@@ -355,13 +377,14 @@ func (s *voiceSession) setWindowLocked(d time.Duration) {
 
 func (s *voiceSession) extendActiveWindowLocked() {
 	s.streaming = true
-	until := s.now().Add(voiceIdleWindow)
+	until := s.now().Add(s.baseWindowLocked())
 	if until.After(s.activeUntil) {
 		s.activeUntil = until
 	}
 }
 
 func (s *voiceSession) activateLocked() *bool {
+	s.ringing = false
 	s.extendActiveWindowLocked()
 	if s.voice.Wake != nil || s.callActive {
 		return nil
@@ -379,6 +402,7 @@ func (s *voiceSession) activateLocked() *bool {
 func (s *voiceSession) deactivateLocked() *bool {
 	s.activeUntil = time.Time{}
 	s.streaming = false
+	s.ringing = false
 	s.clearPrerollLocked()
 	if s.voice.Wake != nil {
 		s.voice.Wake.Reset()
@@ -631,9 +655,23 @@ func (s *voiceSession) readCallFrames(
 }
 
 func (s *voiceSession) callExpired(id uint64) bool {
+	var hudPhase HudPhase
+	if s.hud != nil {
+		hudPhase = s.hud.phase()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.callActive || s.callID != id || (!s.now().Before(s.activeUntil) && len(s.queue) == 0)
+	if !s.callActive || s.callID != id {
+		return true
+	}
+	if s.now().Before(s.activeUntil) || len(s.queue) > 0 {
+		return false
+	}
+	if hudPhase == HudThinking || hudPhase == HudSpeaking {
+		s.setWindowLocked(max(s.baseWindowLocked(), voiceThinkingWindow))
+		return false
+	}
+	return true
 }
 
 func (s *voiceSession) captureLoop(stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown], r io.Reader) error {
@@ -682,7 +720,7 @@ func (s *voiceSession) triggerListen() {
 	s.mu.Lock()
 	s.hungUpEpoch = 0
 	notifyActive := s.activateLocked()
-	s.setWindowLocked(voiceIdleWindow)
+	s.setWindowLocked(s.baseWindowLocked())
 	hadPlayback := len(s.queue) > 0 || s.held
 	s.queue = nil
 	s.held = false
@@ -725,6 +763,44 @@ func (s *voiceSession) stopListen() {
 	s.notifyCallState(notifyActive)
 }
 
+func (s *voiceSession) acceptCall() {
+	s.mu.Lock()
+	s.hungUpEpoch = 0
+	s.ringing = false
+	ep := s.epoch
+	notifyActive := s.activateLocked()
+	s.setWindowLocked(s.baseWindowLocked())
+	s.mu.Unlock()
+	s.enqueueCtrl(&voicev1.AudioUp{
+		Node:         s.nodeName,
+		Epoch:        ep,
+		CallAccepted: true,
+	})
+	s.notifyCallState(notifyActive)
+}
+
+func (s *voiceSession) declineCall() {
+	s.mu.Lock()
+	s.ringing = false
+	for _, qf := range s.queue {
+		s.ackDownSeq = max(s.ackDownSeq, qf.seq)
+	}
+	s.queue = nil
+	s.held = false
+	s.hungUpEpoch = s.epoch
+	ep, ack := s.epoch, s.ackDownSeq
+	notifyActive := s.deactivateLocked()
+	s.mu.Unlock()
+	s.flushAndCloseOnHangUp()
+	s.enqueueCtrl(&voicev1.AudioUp{
+		Node:         s.nodeName,
+		Epoch:        ep,
+		AckDownSeq:   ack,
+		CallDeclined: true,
+	})
+	s.notifyCallState(notifyActive)
+}
+
 func (s *voiceSession) flushAndCloseOnHangUp() {
 	s.reportAudioError("player flush", s.voice.Player.Flush())
 	if s.voice.Wake == nil {
@@ -754,12 +830,31 @@ func (s *voiceSession) reportError(msg string) {
 	})
 }
 
+func (s *voiceSession) currentHudPhase() HudPhase {
+	if s.hud == nil {
+		return HudIdle
+	}
+	return s.hud.phase()
+}
+
+func (s *voiceSession) isActiveOrRenewLocked(hudPhase HudPhase) bool {
+	if s.now().Before(s.activeUntil) || len(s.queue) > 0 {
+		return true
+	}
+	if s.streaming && (hudPhase == HudThinking || hudPhase == HudSpeaking) {
+		s.setWindowLocked(voiceThinkingWindow)
+		return true
+	}
+	return false
+}
+
 func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 	if s.ctrl.Muted() {
 		return nil, 0
 	}
+	hudPhase := s.currentHudPhase()
 	s.mu.Lock()
-	active := s.now().Before(s.activeUntil) || len(s.queue) > 0
+	active := s.isActiveOrRenewLocked(hudPhase)
 	now := s.now()
 	if active {
 		s.mu.Unlock()

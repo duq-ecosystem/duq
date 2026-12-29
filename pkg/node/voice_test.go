@@ -925,7 +925,8 @@ func TestPipelineVoiceNodeWithoutWakeWordKeepsMicrophoneClosedInIdleAndOpensCapt
 	}
 	<-rec.closedCh
 
-	// Downlink AudioDown in fresh epoch (Duq calls the phone after hang-up epoch increment) opens Call #3 and idle window expiry closes it.
+	// Downlink AudioDown in fresh epoch (Duq calls the phone after hang-up epoch increment) opens Call #3:
+	// it stays alive past 20s (wake idle window) and closes after the 5-minute call safety window expires.
 	p7.downCh <- &voicev1.AudioDown{Node: "alpha", Epoch: 2, Seq: 1, OpusFrame: pcm}
 	if !<-activeCh {
 		t.Fatal("OnActive = false, want true on downlink AudioDown")
@@ -936,8 +937,13 @@ func TestPipelineVoiceNodeWithoutWakeWordKeepsMicrophoneClosedInIdleAndOpensCapt
 	curTime = curTime.Add(20 * time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
+	<-p7.gotUp
+	nowMu.Lock()
+	curTime = curTime.Add(5 * time.Minute)
+	nowMu.Unlock()
+	rec.frames <- pcm
 	if <-activeCh {
-		t.Fatal("OnActive = true, want false after idle window expiry")
+		t.Fatal("OnActive = true, want false after 5m call safety window expiry")
 	}
 	<-rec.closedCh
 
@@ -1397,6 +1403,7 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 					case idleCh <- struct{}{}:
 					default:
 					}
+				case node.HudRinging:
 				}
 			},
 			Voice: &node.Voice{
@@ -1825,6 +1832,242 @@ func TestVoiceOnDemandHangUpBlocksStaleFramesAndForwardsClientErrors(t *testing.
 		t.Fatal("expected fresh epoch=2 downlink audio to activate new call")
 	}
 	<-player.played
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+func startRingTestNode(t *testing.T, curNow func() time.Time) (*fakeP7, *fakeRecorder, *node.VoiceController, chan node.HudSnapshot, chan node.HudSnapshot, chan struct{}, chan bool, chan error, context.CancelFunc) {
+	t.Helper()
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+
+	p7Conn, err := grpc.NewClient("passthrough:///p7-ring",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p7Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+
+	p1Conn, err := grpc.NewClient("passthrough:///core-ring",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p1Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	ctrl := node.NewVoiceController()
+	ringingCh := make(chan node.HudSnapshot, 8)
+	idleCh := make(chan node.HudSnapshot, 8)
+	thinkingCh := make(chan struct{}, 8)
+	activeCh := make(chan bool, 8)
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-ring",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			OnHud: func(snap node.HudSnapshot) {
+				switch snap.Phase {
+				case node.HudRinging:
+					ringingCh <- snap
+				case node.HudIdle:
+					idleCh <- snap
+				case node.HudThinking:
+					select {
+					case thinkingCh <- struct{}{}:
+					default:
+					}
+				case node.HudListening, node.HudSpeaking:
+				}
+			},
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				Now:      curNow,
+				OnActive: func(act bool) { activeCh <- act },
+			},
+		}, node.FromNodesKey(key))
+	}()
+	return p7, rec, ctrl, ringingCh, idleCh, thinkingCh, activeCh, runDone, cancel
+}
+
+func TestIncomingRingAcceptDeclineAndThinkingRenewal(t *testing.T) {
+	t.Parallel()
+	var nowMu sync.Mutex
+	curTime := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	curNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
+
+	p7, rec, ctrl, ringingCh, idleCh, thinkingCh, activeCh, runDone, cancel := startRingTestNode(t, curNow)
+	defer cancel()
+
+	<-p7.gotUp // handshake
+
+	// 1. Incoming CONTROL_RING transitions HUD to HudRinging without opening mic.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   1,
+		Control: voicev1.Control_CONTROL_RING,
+		Hud: &voicev1.HudState{
+			Phase:         voicev1.HudPhase_HUD_PHASE_RINGING,
+			AssistantText: "Входящий звонок",
+			StatusText:    "Нажмите Accept",
+		},
+	}
+	ringSnap := <-ringingCh
+	if ringSnap.CallActive || ringSnap.AssistantText != "Входящий звонок" || ringSnap.StatusText != "Нажмите Accept" {
+		t.Fatalf("ringSnap = %+v", ringSnap)
+	}
+	if rec.calls.Load() != 0 || ctrl.Active() {
+		t.Fatalf("mic opened before AcceptCall: calls=%d active=%v", rec.calls.Load(), ctrl.Active())
+	}
+
+	// 2. AcceptCall sends CallAccepted=true and opens the active call.
+	ctrl.AcceptCall()
+	if !<-activeCh {
+		t.Fatal("expected OnActive(true) after AcceptCall")
+	}
+	<-rec.opened
+	var sawAccepted bool
+	for range 5 {
+		if (<-p7.gotUp).GetCallAccepted() {
+			sawAccepted = true
+			break
+		}
+	}
+	if !sawAccepted {
+		t.Fatal("expected AudioUp{CallAccepted: true}")
+	}
+
+	// 3. While in HudThinking, advancing past 5m renews timer instead of hanging up.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING},
+	}
+	<-thinkingCh
+	nowMu.Lock()
+	curTime = curTime.Add(6 * time.Minute)
+	nowMu.Unlock()
+	pcm := bytes.Repeat([]byte{5}, 640)
+	rec.frames <- pcm
+	if !bytes.Equal((<-p7.gotUp).GetOpusFrame(), pcm) {
+		t.Fatal("expected call to stay alive during HudThinking")
+	}
+
+	// Transition back to HudIdle and advance past 5m -> call expires cleanly.
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	<-idleCh
+	nowMu.Lock()
+	curTime = curTime.Add(6 * time.Minute)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	if <-activeCh {
+		t.Fatal("expected OnActive(false) after idle window expiry")
+	}
+	<-rec.closedCh
+
+	// 4. Incoming CONTROL_RING -> DeclineCall sends CallDeclined=true and returns to HudIdle.
+	for len(idleCh) > 0 {
+		<-idleCh
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   2,
+		Control: voicev1.Control_CONTROL_RING,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING, StatusText: "Звонок 2"},
+	}
+	<-ringingCh
+	ctrl.DeclineCall()
+	<-idleCh
+	var sawDeclined bool
+	for range 5 {
+		if (<-p7.gotUp).GetCallDeclined() {
+			sawDeclined = true
+			break
+		}
+	}
+	if !sawDeclined {
+		t.Fatal("expected AudioUp{CallDeclined: true}")
+	}
+
+	// 5. CONTROL_STOP_MIC while HudRinging clears ringing back to HudIdle.
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   3,
+		Control: voicev1.Control_CONTROL_RING,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING, StatusText: "Звонок 3"},
+	}
+	<-ringingCh
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   3,
+		Control: voicev1.Control_CONTROL_STOP_MIC,
+	}
+	<-idleCh
 
 	cancel()
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
