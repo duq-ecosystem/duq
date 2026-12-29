@@ -25,6 +25,9 @@
     speaking: 'Speaking',
   };
   let curPhase = 'idle';
+  let curCallActive = false;
+  let callStartedAt = 0;
+  let callTimer = 0;
   let curExpanded = false;
   let curState = null;
   let historyItems = [];
@@ -301,6 +304,13 @@
     historyList.scrollTop = historyList.scrollHeight;
   }
 
+  function formatCallDuration(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
   function renderBadge() {
     const online = wsConnected && (!curState || curState.connected !== false);
     pill.dataset.ws = online ? 'online' : 'offline';
@@ -308,7 +318,16 @@
       phaseLabel.textContent = 'Offline';
       return;
     }
-    phaseLabel.textContent = (curState && curState.muted) ? 'Muted' : (phaseNames[curPhase] || 'Ready');
+    if (curState && curState.muted) {
+      phaseLabel.textContent = 'Muted';
+      return;
+    }
+    if (curCallActive && curPhase !== 'ringing') {
+      const base = curPhase === 'idle' ? 'In call' : (phaseNames[curPhase] || 'In call');
+      phaseLabel.textContent = `${base} · ${formatCallDuration(Date.now() - callStartedAt)}`;
+      return;
+    }
+    phaseLabel.textContent = phaseNames[curPhase] || 'Ready';
   }
 
   function formatActTarget(t) {
@@ -335,7 +354,8 @@
     if (curPhase === 'ringing') {
       return s.statusText || s.agentText || 'Incoming call';
     }
-    return s.agentText || s.statusText || s.userText || 'Say "Hey Duq" or click Talk';
+    const fallback = (curCallActive && curPhase !== 'ringing') ? 'On a call with Duq' : 'Say "Hey Duq" or click Talk';
+    return s.agentText || s.statusText || s.userText || fallback;
   }
 
   function renderState(s) {
@@ -345,7 +365,22 @@
     curPhase = s.phase || 'idle';
     curExpanded = Boolean(s.expanded);
 
+    const nextCall = Boolean(s.callActive);
+    if (nextCall && !curCallActive) {
+      callStartedAt = Date.now();
+      if (callTimer) window.clearInterval(callTimer);
+      callTimer = window.setInterval(renderBadge, 1000);
+    } else if (!nextCall && curCallActive) {
+      if (callTimer) {
+        window.clearInterval(callTimer);
+        callTimer = 0;
+      }
+      callStartedAt = 0;
+    }
+    curCallActive = nextCall;
+
     pill.dataset.phase = curPhase;
+    pill.dataset.call = String(curCallActive);
     pill.dataset.muted = String(Boolean(s.muted));
     pill.dataset.expanded = String(curExpanded);
     renderActBar(s);
@@ -488,8 +523,11 @@
   document.getElementById('declineBtn').addEventListener('click', () => {
     sendCommand({ action: 'decline_call' });
   });
+  document.getElementById('hangupBtn').addEventListener('click', () => {
+    sendCommand({ action: 'stop_listen' });
+  });
   document.getElementById('pttBtn').addEventListener('click', () => {
-    sendCommand({ action: curPhase === 'listening' ? 'stop_listen' : 'push_to_talk' });
+    sendCommand({ action: (curCallActive || curPhase === 'listening') ? 'stop_listen' : 'push_to_talk' });
   });
   document.getElementById('muteBtn').addEventListener('click', () => {
     sendCommand({ action: 'toggle_mute' });

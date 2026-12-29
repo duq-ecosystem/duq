@@ -1542,3 +1542,106 @@ func TestHUDScreenActBoundaries(t *testing.T) {
 		t.Fatalf("Publish ClearAct did not clear act state: (%q, %+v)", clearedStep, clearedTarget)
 	}
 }
+
+func TestHUDPublishCallActiveBroadcastAndAssets(t *testing.T) {
+	t.Parallel()
+	srv, err := NewHudServer(HudConfig{NodeName: "laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	h := srv.Handler()
+
+	// Verify embedded UI assets contain hangupBtn and data-call.
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{"", []string{"hangupBtn", "data-call"}},
+		{"styles.css", []string{"hangup-btn", `data-call="true"`}},
+		{"app.js", []string{"hangupBtn", "callActive", "formatCallDuration"}},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/"+tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /%s = %d, want 200", tc.path, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, sub := range tc.want {
+			if !strings.Contains(body, sub) {
+				t.Fatalf("GET /%s missing %q", tc.path, sub)
+			}
+		}
+	}
+
+	sConn, cConn := net.Pipe()
+	t.Cleanup(func() {
+		if cErr := cConn.Close(); cErr != nil && !strings.Contains(cErr.Error(), "closed") {
+			t.Error(cErr)
+		}
+	})
+	wsReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/ws", nil)
+	wsReq.Header.Set("Upgrade", "websocket")
+	wsReq.Header.Set("Connection", "Upgrade")
+	wsReq.Header.Set("Sec-WebSocket-Version", "13")
+	wsReq.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString([]byte("16-byte-ws-nonce")))
+	rec := &hijackRecorder{
+		header: make(http.Header),
+		conn:   sConn,
+		rw:     bufio.NewReadWriter(bufio.NewReader(sConn), bufio.NewWriter(sConn)),
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(rec, wsReq)
+	}()
+	br := bufio.NewReader(cConn)
+	resp, err := http.ReadResponse(br, wsReq)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("WS upgrade = (%+v, %v)", resp, err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Drain initial state + history frames.
+	for range 2 {
+		_ = readServerWSFrame(t, br)
+	}
+
+	checkWSState := func(want bool) {
+		t.Helper()
+		for range 4 {
+			frame := readServerWSFrame(t, br)
+			var msg struct {
+				Type  string  `json:"type"`
+				State HudView `json:"state"`
+			}
+			if json.Unmarshal([]byte(frame), &msg) == nil && msg.Type == "state" {
+				if msg.State.CallActive != want {
+					t.Fatalf("WS state.CallActive = %v, want %v (frame=%s)", msg.State.CallActive, want, frame)
+				}
+				return
+			}
+		}
+		t.Fatalf("did not receive WS state frame for CallActive=%v", want)
+	}
+
+	srv.Publish(HudUpdate{Phase: "idle", CallActive: true})
+	checkWSState(true)
+
+	stateRec := httptest.NewRecorder()
+	h.ServeHTTP(stateRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+	var view HudView
+	if err := json.Unmarshal(stateRec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if !view.CallActive {
+		t.Fatalf("HudView.CallActive = false, want true")
+	}
+
+	srv.Publish(HudUpdate{Phase: "idle", CallActive: false})
+	checkWSState(false)
+
+	writeMaskedWSFrame(t, cConn, 0x88, nil)
+	<-done
+}

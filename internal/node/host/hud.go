@@ -53,6 +53,7 @@ type HudUpdate struct {
 	Phase      string   `json:"phase"`
 	Level      float32  `json:"level"`
 	Muted      bool     `json:"muted"`
+	CallActive bool     `json:"callActive"`
 	UserText   string   `json:"userText"`
 	AgentText  string   `json:"agentText"`
 	StatusText string   `json:"statusText"`
@@ -67,6 +68,7 @@ type HudView struct {
 	Phase      string   `json:"phase"`
 	Level      float32  `json:"level"`
 	Muted      bool     `json:"muted"`
+	CallActive bool     `json:"callActive"`
 	Expanded   bool     `json:"expanded"`
 	Visible    bool     `json:"visible"`
 	NodeName   string   `json:"nodeName"`
@@ -254,6 +256,9 @@ func (s *HudServer) applyVoiceUpdateLocked(up HudUpdate) bool {
 		s.view.Phase = up.Phase
 		s.view.Level = up.Level
 		s.view.Muted = up.Muted
+		if s.view.CallActive != up.CallActive {
+			s.view.CallActive = up.CallActive
+		}
 	}
 	s.applyTextUpdateLocked(up)
 	if up.Phase == "ringing" && !s.view.Visible {
