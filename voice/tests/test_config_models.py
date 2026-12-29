@@ -26,7 +26,6 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         "DUQ_VOICE_RTT_MARGIN_MS": "400",
         "DUQ_VOICE_BARGE_IN_MIN_RMS": "650.5",
         "DUQ_VOICE_SPEECH_MIN_RMS": "410.25",
-        "DUQ_VOICE_SPEAKER_THRESHOLD": "0.55",
     }
     settings = Settings.from_env(env)
     assert settings.grpc_addr == ":9094"
@@ -35,7 +34,6 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert settings.rtt_margin_ms == 400
     assert settings.barge_in_min_rms == 650.5
     assert settings.speech_min_rms == 410.25
-    assert settings.speaker_threshold == 0.55
 
     defaults = Settings.from_env({})
     assert defaults.grpc_addr == ":9094"
@@ -44,7 +42,6 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert defaults.rtt_margin_ms == 1200
     assert defaults.barge_in_min_rms == 180.0
     assert defaults.speech_min_rms == 90.0
-    assert defaults.speaker_threshold == 0.42
 
 
 @pytest.mark.parametrize(
@@ -61,9 +58,6 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         ({"DUQ_VOICE_SPEECH_MIN_RMS": "-0.1"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
         ({"DUQ_VOICE_SPEECH_MIN_RMS": "nan"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
         ({"DUQ_VOICE_SPEECH_MIN_RMS": "bad"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
-        ({"DUQ_VOICE_SPEAKER_THRESHOLD": "-0.1"}, "DUQ_VOICE_SPEAKER_THRESHOLD"),
-        ({"DUQ_VOICE_SPEAKER_THRESHOLD": "nan"}, "DUQ_VOICE_SPEAKER_THRESHOLD"),
-        ({"DUQ_VOICE_SPEAKER_THRESHOLD": "bad"}, "DUQ_VOICE_SPEAKER_THRESHOLD"),
     ],
 )
 def test_settings_from_env_fail_fast(tmp_path: Path, override: dict[str, str], match: str) -> None:

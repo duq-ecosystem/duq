@@ -34,6 +34,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/triggers"
 	triggersrunner "github.com/duq-ecosystem/duq/internal/triggers/runner"
@@ -609,4 +610,109 @@ func TestEndToEndTriggersAndProactiveApprovalFlow(t *testing.T) {
 			t.Fatalf("calls = %q; want approval card on event trigger turn", calls)
 		}
 	})
+}
+
+type failingOwnerIdentity struct {
+	identity.Identity
+	err error
+}
+
+func (f failingOwnerIdentity) Owner(context.Context) (identity.User, []identity.Account, bool, error) {
+	return identity.User{}, nil, false, f.err
+}
+
+type stubSpeech struct {
+	speech.Speech
+	err   error
+	calls [][]float32
+}
+
+func (s *stubSpeech) SetOwnerVoiceprint(_ context.Context, emb []float32, _ float32) (bool, error) {
+	s.calls = append(s.calls, slices.Clone(emb))
+	if s.err != nil {
+		return false, s.err
+	}
+	return len(emb) > 0, nil
+}
+
+func TestOwnerVoiceprintSyncAndStore(t *testing.T) {
+	t.Parallel()
+	sp := &stubSpeech{}
+	id := identitytest.New()
+	srv := &server{identity: id, log: slog.New(slog.DiscardHandler)}
+
+	if fn := srv.syncOwnerVoiceprint(nil); fn != nil {
+		t.Fatal("syncOwnerVoiceprint(nil) != nil")
+	}
+	if fn := (&server{}).syncOwnerVoiceprint(sp); fn != nil {
+		t.Fatal("syncOwnerVoiceprint with nil identity != nil")
+	}
+
+	// Owner store before pairing.
+	store := ownerVoiceprintStore{id: id}
+	if got, err := store.OwnerVoiceprint(t.Context()); err != nil || len(got) != 0 {
+		t.Fatalf("OwnerVoiceprint(unpaired) = (%v, %v), want empty nil", got, err)
+	}
+	if err := store.SaveOwnerVoiceprint(t.Context(), []byte{1, 2, 3, 4}); err == nil {
+		t.Fatal("SaveOwnerVoiceprint(unpaired) expected error")
+	}
+
+	// Sync before owner exists is a no-op.
+	syncFn := srv.syncOwnerVoiceprint(sp)
+	syncFn(t.Context())
+	if len(sp.calls) != 0 {
+		t.Fatalf("SetOwnerVoiceprint calls(no owner) = %+v, want none", sp.calls)
+	}
+
+	// Owner lookup error on sync and store.
+	boom := errors.New("db down")
+	errSrv := &server{identity: failingOwnerIdentity{Identity: id, err: boom}, log: slog.New(slog.DiscardHandler)}
+	errSrv.syncOwnerVoiceprint(sp)(t.Context())
+	if len(sp.calls) != 0 {
+		t.Fatalf("SetOwnerVoiceprint calls(owner error) = %+v, want none", sp.calls)
+	}
+	errStore := ownerVoiceprintStore{id: failingOwnerIdentity{Identity: id, err: boom}}
+	if _, err := errStore.OwnerVoiceprint(t.Context()); !errors.Is(err, boom) {
+		t.Fatalf("OwnerVoiceprint(err) = %v, want %v", err, boom)
+	}
+	if err := errStore.SaveOwnerVoiceprint(t.Context(), []byte{1, 2, 3, 4}); !errors.Is(err, boom) {
+		t.Fatalf("SaveOwnerVoiceprint(err) = %v, want %v", err, boom)
+	}
+
+	// Pair owner without voiceprint: sync is a no-op.
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	syncFn(t.Context())
+	if len(sp.calls) != 0 {
+		t.Fatalf("SetOwnerVoiceprint calls(empty) = %+v, want none", sp.calls)
+	}
+
+	// Malformed voiceprint bytes decode to empty: sync is a no-op.
+	if err := store.SaveOwnerVoiceprint(t.Context(), []byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	syncFn(t.Context())
+	if len(sp.calls) != 0 {
+		t.Fatalf("SetOwnerVoiceprint calls(malformed) = %+v, want none", sp.calls)
+	}
+
+	// Valid stored voiceprint is synced to speech.
+	wantEmb := []float32{0.25, -0.5, 0.75, 1}
+	raw := speech.EncodeVoiceprint(wantEmb)
+	if err := store.SaveOwnerVoiceprint(t.Context(), raw); err != nil {
+		t.Fatalf("SaveOwnerVoiceprint: %v", err)
+	}
+	gotRaw, err := store.OwnerVoiceprint(t.Context())
+	if err != nil || !slices.Equal(gotRaw, raw) {
+		t.Fatalf("OwnerVoiceprint = (%v, %v), want %v", gotRaw, err, raw)
+	}
+	syncFn(t.Context())
+	if len(sp.calls) != 1 || !slices.Equal(sp.calls[0], wantEmb) {
+		t.Fatalf("SetOwnerVoiceprint calls = %+v, want [%v]", sp.calls, wantEmb)
+	}
+
+	// SetOwnerVoiceprint error during sync is logged without panicking.
+	sp.err = boom
+	syncFn(t.Context())
 }

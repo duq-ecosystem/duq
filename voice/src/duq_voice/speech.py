@@ -7,7 +7,6 @@ import io
 import math
 import re
 import struct
-import threading
 import wave
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -166,21 +165,6 @@ class SpeechDenoiser(Protocol):
     def denoise_frame(self, pcm_frame: bytes) -> bytes: ...
 
     def reset(self) -> None: ...
-
-
-@runtime_checkable
-class SpeakerVerifier(Protocol):
-    """Speaker embedding extraction and single-owner verification interface."""
-
-    def extract_embedding(self, pcm_s16le: bytes) -> list[float]: ...
-
-    def verify(self, pcm_s16le: bytes) -> tuple[bool, float]: ...
-
-    def set_owner_embedding(
-        self, embedding: list[float], threshold: float | None = None
-    ) -> tuple[bool, int]: ...
-
-    def has_owner(self) -> bool: ...
 
 
 def split_clauses(text: str, min_chars: int = 12) -> list[str]:
@@ -743,77 +727,3 @@ class PiperSynthesizer:
         if src_rate != SAMPLE_RATE and len(buf) > 0:
             return resample_pcm_s16le(bytes(buf), src_rate, SAMPLE_RATE)
         return bytes(buf)
-
-
-class SherpaSpeakerVerifier:
-    """Speaker embedding extraction and cosine verification over sherpa-onnx."""
-
-    _MIN_PCM_BYTES: int = SAMPLE_RATE  # 0.5 s @ 16 kHz mono s16le
-
-    def __init__(self, model_path: Path, default_threshold: float = 0.42) -> None:
-        import sherpa_onnx
-
-        cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-            model=str(model_path),
-            num_threads=2,
-            provider="cpu",
-        )
-        self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(cfg)
-        self._threshold = default_threshold
-        self._owner: np.ndarray | None = None
-        self._lock = threading.Lock()
-
-    def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
-        n = len(pcm_s16le) - (len(pcm_s16le) % 2)
-        if n < self._MIN_PCM_BYTES:
-            return []
-        samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
-        stream = self._extractor.create_stream()
-        stream.accept_waveform(SAMPLE_RATE, samples)
-        stream.input_finished()
-        raw = self._extractor.compute(stream)
-        vec = np.asarray(raw, dtype=np.float32)
-        norm = float(np.linalg.norm(vec))
-        if norm <= 0.0 or not math.isfinite(norm):
-            return []
-        return [float(x) for x in (vec / norm)]
-
-    def set_owner_embedding(
-        self, embedding: list[float], threshold: float | None = None
-    ) -> tuple[bool, int]:
-        with self._lock:
-            if not embedding:
-                self._owner = None
-                if threshold is not None and threshold > 0.0:
-                    self._threshold = float(threshold)
-                return False, 0
-            vec = np.asarray(embedding, dtype=np.float32)
-            expected_dim = int(self._extractor.dim)
-            if expected_dim > 0 and vec.shape != (expected_dim,):
-                raise ValueError(
-                    f"embedding dimension mismatch: expected {expected_dim}, got {vec.shape}"
-                )
-            norm = float(np.linalg.norm(vec))
-            if norm <= 0.0 or not math.isfinite(norm):
-                raise ValueError("embedding norm must be positive and finite")
-            self._owner = vec / norm
-            if threshold is not None and threshold > 0.0:
-                self._threshold = float(threshold)
-            return True, int(vec.size)
-
-    def has_owner(self) -> bool:
-        with self._lock:
-            return self._owner is not None
-
-    def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
-        with self._lock:
-            owner = self._owner
-            threshold = self._threshold
-        if owner is None:
-            return True, 1.0
-        probe_list = self.extract_embedding(pcm_s16le)
-        if not probe_list:
-            return True, 0.0
-        probe = np.asarray(probe_list, dtype=np.float32)
-        score = float(np.dot(owner, probe))
-        return score >= threshold, score

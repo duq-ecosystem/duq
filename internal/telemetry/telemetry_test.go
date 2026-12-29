@@ -371,6 +371,12 @@ func TestWrappersSpeechHTTPAndParseWindow(t *testing.T) {
 	if ok, err := sp.Converse(t.Context(), "kitchen", "hi"); err != nil || !ok {
 		t.Fatalf("Converse = (%v, %v)", ok, err)
 	}
+	if emb, dur, err := sp.ExtractVoiceprint(t.Context(), []byte("a"), "audio/ogg", "phone"); err != nil || len(emb) != 1 || dur != 1000 {
+		t.Fatalf("ExtractVoiceprint = (%v, %d, %v)", emb, dur, err)
+	}
+	if active, err := sp.SetOwnerVoiceprint(t.Context(), []float32{1}, 0.42); err != nil || !active {
+		t.Fatalf("SetOwnerVoiceprint = (%v, %v)", active, err)
+	}
 
 	h := col.WrapHTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -385,7 +391,7 @@ func TestWrappersSpeechHTTPAndParseWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
-	if len(snap.Spans) != 4 || snap.Spans[0].Name != "duq.client.rpc" || snap.Spans[0].Status != "error" {
+	if len(snap.Spans) != 6 || snap.Spans[0].Name != "duq.client.rpc" || snap.Spans[0].Status != "error" {
 		t.Fatalf("Spans = %+v", snap.Spans)
 	}
 }
