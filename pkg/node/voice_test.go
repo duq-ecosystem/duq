@@ -2034,6 +2034,9 @@ func TestIncomingRingAcceptDeclineAndThinkingRenewal(t *testing.T) {
 	for len(idleCh) > 0 {
 		<-idleCh
 	}
+	for len(ringingCh) > 0 {
+		<-ringingCh
+	}
 	p7.downCh <- &voicev1.AudioDown{
 		Node:    "alpha",
 		Epoch:   2,
