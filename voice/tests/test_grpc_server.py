@@ -761,6 +761,8 @@ async def test_voice_service_call_lifecycle() -> None:
 
             phone_start = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
             assert phone_start is not None
+            assert phone_start.node == "phone"
+            assert phone_start.epoch == phone.session.epoch
             assert phone_start.control == voice_pb2.CONTROL_START_MIC
 
             # 3. Calling an already-in-call node immediately speaks prompt
@@ -900,6 +902,34 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     assert second_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
     first_resp = await asyncio.wait_for(first_call, timeout=1.0)
     assert first_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
+
+    # External waiter cancellation returns declined with target/first node
+    while not desk.down_queue.empty():
+        desk.down_queue.get_nowait()
+    ext_single = asyncio.create_task(
+        hub.call(node="desk", prompt="Отмена", reason="", timeout_s=5.0)
+    )
+    await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
+    hub._ring_waiters["desk"].cancel()
+    ext_single_resp = await asyncio.wait_for(ext_single, timeout=1.0)
+    assert ext_single_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
+    assert ext_single_resp.node == "desk"
+
+    # External task cancellation cleans up _ring_waiters in finally
+    ext_cancel = asyncio.create_task(
+        hub.call(node="desk", prompt="Отмена задачи", reason="", timeout_s=5.0)
+    )
+    await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
+    waiter_to_cancel = hub._ring_waiters["desk"]
+    ext_cancel.cancel()
+    try:
+        await ext_cancel
+    except asyncio.CancelledError:
+        pass
+    else:
+        raise AssertionError("expected CancelledError")
+    assert "desk" not in hub._ring_waiters
+    assert waiter_to_cancel.cancelled() is True
 
 
 # Pipeline: Active session suppresses wake-word and manual call transfers floor
