@@ -52,9 +52,12 @@ func EffectiveStepTokens(input, output, cache int64) int64 {
 	return uncached + output + cache/10
 }
 
-type tokenWatchdog struct {
-	threshold   int64
-	window      time.Duration
+type watchdogKey struct {
+	engine string
+	level  string
+}
+
+type tokenBucket struct {
 	windowStart time.Time
 	nextMult    int64
 	effective   int64
@@ -62,6 +65,12 @@ type tokenWatchdog struct {
 	output      int64
 	cache       int64
 	steps       int64
+}
+
+type tokenWatchdog struct {
+	threshold int64
+	window    time.Duration
+	buckets   map[watchdogKey]*tokenBucket
 }
 
 func newTokenWatchdog(threshold int64, window time.Duration) tokenWatchdog {
@@ -74,7 +83,7 @@ func newTokenWatchdog(threshold int64, window time.Duration) tokenWatchdog {
 	return tokenWatchdog{
 		threshold: threshold,
 		window:    window,
-		nextMult:  1,
+		buckets:   make(map[watchdogKey]*tokenBucket),
 	}
 }
 
@@ -83,38 +92,47 @@ func (w *tokenWatchdog) observe(now time.Time, engineName, level string, in, out
 	if eff <= 0 {
 		return TokenAlert{}, false
 	}
-	if w.steps == 0 || now.Sub(w.windowStart) >= w.window {
-		w.windowStart = now
-		w.nextMult = 1
-		w.effective = 0
-		w.input = 0
-		w.output = 0
-		w.cache = 0
-		w.steps = 0
+	if w.buckets == nil {
+		w.buckets = make(map[watchdogKey]*tokenBucket)
 	}
-	w.effective += eff
-	w.input += in
-	w.output += out
-	w.cache += cache
-	w.steps++
-	if w.effective < w.threshold*w.nextMult {
+	key := watchdogKey{engine: engineName, level: level}
+	b, ok := w.buckets[key]
+	if !ok {
+		b = &tokenBucket{nextMult: 1}
+		w.buckets[key] = b
+	}
+	if b.steps == 0 || now.Sub(b.windowStart) >= w.window {
+		b.windowStart = now
+		b.nextMult = 1
+		b.effective = 0
+		b.input = 0
+		b.output = 0
+		b.cache = 0
+		b.steps = 0
+	}
+	b.effective += eff
+	b.input += in
+	b.output += out
+	b.cache += cache
+	b.steps++
+	if b.effective < w.threshold*b.nextMult {
 		return TokenAlert{}, false
 	}
-	mult := w.nextMult
-	for w.effective >= w.threshold*(mult*2) {
+	mult := b.nextMult
+	for b.effective >= w.threshold*(mult*2) {
 		mult *= 2
 	}
-	w.nextMult = mult * 2
+	b.nextMult = mult * 2
 	return TokenAlert{
 		Engine:          engineName,
 		Level:           level,
-		EffectiveTokens: w.effective,
+		EffectiveTokens: b.effective,
 		Threshold:       w.threshold,
 		Multiplier:      mult,
-		InputTokens:     w.input,
-		OutputTokens:    w.output,
-		CacheReadTokens: w.cache,
-		Steps:           w.steps,
+		InputTokens:     b.input,
+		OutputTokens:    b.output,
+		CacheReadTokens: b.cache,
+		Steps:           b.steps,
 		WindowSeconds:   int64(w.window / time.Second),
 	}, true
 }
