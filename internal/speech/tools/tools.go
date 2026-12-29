@@ -21,15 +21,33 @@ func WithReplyMode(ctx context.Context, set func(modality string)) context.Conte
 	return speech.WithReplyMode(ctx, set)
 }
 
+// NodeResolver resolves a node reference (slug name or UUID) to its canonical slug name.
+type NodeResolver func(ctx context.Context, ref string) (string, error)
+
 // List returns the built-in speech tools (Consequences: false).
-func List(s speech.Speech) []tools.Tool {
+func List(s speech.Speech, resolve NodeResolver) []tools.Tool {
 	return []tools.Tool{
 		synthesizeTool(s),
 		transcribeTool(s),
-		converseTool(s),
-		callTool(s),
+		converseTool(s, resolve),
+		callTool(s, resolve),
 		setReplyTool(),
 	}
+}
+
+func resolveNodeRef(ctx context.Context, resolve NodeResolver, raw string) (string, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", "node is required (pass a node name or UUID from nodes_list)"
+	}
+	if resolve != nil {
+		resolved, err := resolve(ctx, trimmed)
+		if err != nil {
+			return "", err.Error()
+		}
+		return resolved, ""
+	}
+	return trimmed, ""
 }
 
 func failResult(msg string) (tools.Result, error) {
@@ -167,10 +185,10 @@ func mimeFromExt(path string) string {
 	}
 }
 
-func converseTool(s speech.Speech) tools.Tool {
+func converseTool(s speech.Speech, resolve NodeResolver) tools.Tool {
 	return tools.Tool{
 		Name:        "voice_converse",
-		Description: "Initiate a proactive voice conversation on a paired node.",
+		Description: "Speak a follow-up prompt directly into an already-active voice session on a specific node (by name or UUID); use voice_call to initiate a new call.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"node":{"type":"string"},"prompt":{"type":"string"}},"required":["node","prompt"],"additionalProperties":false}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {
@@ -180,20 +198,24 @@ func converseTool(s speech.Speech) tools.Tool {
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return failResult(err.Error())
 			}
-			started, err := s.Converse(ctx, args.Node, args.Prompt)
+			nodeName, errMsg := resolveNodeRef(ctx, resolve, args.Node)
+			if errMsg != "" {
+				return failResult(errMsg)
+			}
+			started, err := s.Converse(ctx, nodeName, args.Prompt)
 			if err != nil {
 				return failResult(err.Error())
 			}
-			return tools.Result{Content: fmt.Sprintf("started=%t node=%s", started, args.Node)}, nil
+			return tools.Result{Content: fmt.Sprintf("started=%t node=%s", started, nodeName)}, nil
 		},
 	}
 }
 
-func callTool(s speech.Speech) tools.Tool {
+func callTool(s speech.Speech, resolve NodeResolver) tools.Tool {
 	return tools.Tool{
 		Name:        "voice_call",
-		Description: "Ring paired voice node(s) and speak prompt once the owner accepts the call.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"node":{"type":"string"},"reason":{"type":"string"},"timeout_seconds":{"type":"number","minimum":1}},"required":["prompt"],"additionalProperties":false}`),
+		Description: "Ring a specific paired voice node (by name or UUID from nodes_list) and speak prompt once the owner accepts the call. Works uniformly across all devices (phone, Linux, Windows).",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"node":{"type":"string"},"prompt":{"type":"string"},"reason":{"type":"string"},"timeout_seconds":{"type":"number","minimum":1}},"required":["node","prompt"],"additionalProperties":false}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {
 				Prompt         string  `json:"prompt"`
@@ -204,6 +226,10 @@ func callTool(s speech.Speech) tools.Tool {
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return failResult(err.Error())
 			}
+			nodeName, errMsg := resolveNodeRef(ctx, resolve, args.Node)
+			if errMsg != "" {
+				return failResult(errMsg)
+			}
 			if strings.TrimSpace(args.Prompt) == "" {
 				return failResult("prompt is required")
 			}
@@ -211,7 +237,7 @@ func callTool(s speech.Speech) tools.Tool {
 				args.TimeoutSeconds = 30
 			}
 			timeout := time.Duration(args.TimeoutSeconds * float64(time.Second))
-			res, err := s.Call(ctx, args.Node, args.Prompt, args.Reason, timeout)
+			res, err := s.Call(ctx, nodeName, args.Prompt, args.Reason, timeout)
 			if err != nil {
 				return failResult(err.Error())
 			}

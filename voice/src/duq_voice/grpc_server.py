@@ -366,144 +366,81 @@ class StreamHub:
         reason: str,
         timeout_s: float,
     ) -> voice_pb2.CallResponse:
-        """Ring one or all connected nodes and wait for accept, decline, or timeout."""
-        targets = (
-            [(name, conn) for name, conn in self._nodes.items() if name == node]
-            if node
-            else list(self._nodes.items())
-        )
-        if not targets:
+        """Ring a specific connected node and wait for accept, decline, or timeout."""
+        target_node = node.strip()
+        conn = self._nodes.get(target_node) if target_node else None
+        if conn is None:
             return voice_pb2.CallResponse(
                 outcome=voice_pb2.CALL_OUTCOME_OFFLINE,
-                node=node,
+                node=target_node,
             )
 
-        active = next(((name, conn) for name, conn in targets if conn.in_call), None)
-        if active is not None:
-            active_node, active_conn = active
-            self._start_background_converse(active_node, active_conn, prompt)
+        if conn.in_call:
+            self._start_background_converse(target_node, conn, prompt)
             return voice_pb2.CallResponse(
                 outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
-                node=active_node,
+                node=target_node,
             )
+
+        old_waiter = self._ring_waiters.pop(target_node, None)
+        if old_waiter is not None and not old_waiter.done():
+            old_waiter.cancel()
 
         loop = asyncio.get_running_loop()
-        target_map = dict(targets)
-        waiters: dict[str, asyncio.Future[tuple[str, str]]] = {}
+        fut: asyncio.Future[tuple[str, str]] = loop.create_future()
+        self._ring_waiters[target_node] = fut
         status_text = reason or "Incoming call from Duq"
-        for t_name, t_conn in targets:
-            old_waiter = self._ring_waiters.pop(t_name, None)
-            if old_waiter is not None and not old_waiter.done():
-                old_waiter.cancel()
-            fut: asyncio.Future[tuple[str, str]] = loop.create_future()
-            self._ring_waiters[t_name] = fut
-            waiters[t_name] = fut
-            t_conn.down_queue.put_nowait(
-                voice_pb2.AudioDown(
-                    node=t_name,
-                    epoch=t_conn.session.epoch,
-                    control=voice_pb2.CONTROL_RING,
-                    hud=voice_pb2.HudState(
-                        phase=voice_pb2.HUD_PHASE_RINGING,
-                        assistant_text=prompt,
-                        status_text=status_text,
-                    ),
-                )
+        conn.down_queue.put_nowait(
+            voice_pb2.AudioDown(
+                node=target_node,
+                epoch=conn.session.epoch,
+                control=voice_pb2.CONTROL_RING,
+                hud=voice_pb2.HudState(
+                    phase=voice_pb2.HUD_PHASE_RINGING,
+                    assistant_text=prompt,
+                    status_text=status_text,
+                ),
             )
-
-        pending: set[asyncio.Future[tuple[str, str]]] = set(waiters.values())
-        deadline = loop.time() + timeout_s
-        declined_node = node or targets[0][0]
-
-        def _cancel_others(skip_node: str) -> None:
-            for other_name, other_conn in targets:
-                if other_name == skip_node:
-                    continue
-                other_fut = waiters.get(other_name)
-                if self._ring_waiters.get(other_name) is other_fut:
-                    self._ring_waiters.pop(other_name, None)
-                if other_fut is not None and not other_fut.done():
-                    other_fut.cancel()
-                    other_conn.down_queue.put_nowait(
-                        voice_pb2.AudioDown(
-                            node=other_name,
-                            epoch=other_conn.session.epoch,
-                            control=voice_pb2.CONTROL_STOP_MIC,
-                            hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
-                        )
-                    )
+        )
 
         try:
-            while pending:
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    break
-                done, pending = await asyncio.wait(
-                    pending,
-                    timeout=remaining,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if not done:
-                    break
-                for fut in done:
-                    if fut.cancelled():
-                        continue
-                    outcome, resp_node = fut.result()
-                    if outcome == "accepted":
-                        _cancel_others(resp_node)
-                        accepted_conn = target_map[resp_node]
-                        accepted_conn.in_call = True
-                        accepted_conn.down_queue.put_nowait(
-                            voice_pb2.AudioDown(
-                                node=resp_node,
-                                epoch=accepted_conn.session.epoch,
-                                control=voice_pb2.CONTROL_START_MIC,
-                            )
-                        )
-                        self._start_background_converse(resp_node, accepted_conn, prompt)
-                        return voice_pb2.CallResponse(
-                            outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
-                            node=resp_node,
-                        )
-                    if outcome == "declined":
-                        _cancel_others(resp_node)
-                        return voice_pb2.CallResponse(
-                            outcome=voice_pb2.CALL_OUTCOME_DECLINED,
-                            node=resp_node,
-                        )
-                    declined_node = resp_node
-
-            if not pending:
-                return voice_pb2.CallResponse(
-                    outcome=voice_pb2.CALL_OUTCOME_DECLINED,
-                    node=declined_node,
-                )
-
-            for t_name, t_conn in targets:
-                t_fut = waiters[t_name]
-                if t_fut in pending:
-                    if self._ring_waiters.get(t_name) is t_fut:
-                        self._ring_waiters.pop(t_name, None)
-                    if not t_fut.done():
-                        t_fut.cancel()
-                    t_conn.down_queue.put_nowait(
-                        voice_pb2.AudioDown(
-                            node=t_name,
-                            epoch=t_conn.session.epoch,
-                            control=voice_pb2.CONTROL_STOP_MIC,
-                            hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
-                        )
+            outcome, _ = await asyncio.wait_for(fut, timeout=timeout_s)
+            if outcome == "accepted":
+                conn.in_call = True
+                conn.down_queue.put_nowait(
+                    voice_pb2.AudioDown(
+                        node=target_node,
+                        epoch=conn.session.epoch,
+                        control=voice_pb2.CONTROL_START_MIC,
                     )
+                )
+                self._start_background_converse(target_node, conn, prompt)
+                return voice_pb2.CallResponse(
+                    outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
+                    node=target_node,
+                )
+            return voice_pb2.CallResponse(
+                outcome=voice_pb2.CALL_OUTCOME_DECLINED,
+                node=target_node,
+            )
+        except TimeoutError:
+            conn.down_queue.put_nowait(
+                voice_pb2.AudioDown(
+                    node=target_node,
+                    epoch=conn.session.epoch,
+                    control=voice_pb2.CONTROL_STOP_MIC,
+                    hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                )
+            )
             return voice_pb2.CallResponse(
                 outcome=voice_pb2.CALL_OUTCOME_NO_ANSWER,
-                node=node or targets[0][0],
+                node=target_node,
             )
         finally:
-            for t_name, t_fut in waiters.items():
-                if self._ring_waiters.get(t_name) is t_fut:
-                    self._ring_waiters.pop(t_name, None)
-                if not t_fut.done():
-                    t_fut.cancel()
+            if self._ring_waiters.get(target_node) is fut:
+                self._ring_waiters.pop(target_node, None)
+            if not fut.done():
+                fut.cancel()
 
     async def handle_audio_up(
         self, node: str, conn: _ConnectedNode, msg: voice_pb2.AudioUp

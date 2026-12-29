@@ -628,3 +628,34 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 		t.Fatalf("Remove(by UUID) error = %v", err)
 	}
 }
+
+func TestManagerResolveName(t *testing.T) {
+	t.Parallel()
+	db := newMemNodes()
+	keys := secretstest.New()
+	mgr := manager.New(manager.Dependencies{
+		Store:   db,
+		Invites: db,
+		Keys:    keys,
+	})
+	phoneName, err := nodes.ParseName("phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const phoneID = "11111111-2222-3333-4444-555555555555"
+	if err := db.Upsert(t.Context(), nodes.Record{ID: phoneID, Name: phoneName}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := mgr.ResolveName(t.Context(), " "+phoneID+" ")
+	if err != nil || got.String() != "phone" {
+		t.Fatalf("ResolveName(UUID) = (%q, %v), want (\"phone\", nil)", got, err)
+	}
+	got, err = mgr.ResolveName(t.Context(), "phone")
+	if err != nil || got.String() != "phone" {
+		t.Fatalf("ResolveName(slug) = (%q, %v), want (\"phone\", nil)", got, err)
+	}
+	if _, err := mgr.ResolveName(t.Context(), "Invalid Node!"); err == nil {
+		t.Fatal("ResolveName(invalid) = nil error, want error")
+	}
+}

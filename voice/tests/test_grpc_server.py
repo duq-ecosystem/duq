@@ -725,24 +725,23 @@ async def test_voice_service_call_lifecycle() -> None:
             assert off_resp.outcome == voice_pb2.CALL_OUTCOME_OFFLINE
             assert off_resp.node == "phone"
 
-            # 2. Broadcast ring to two nodes; one accepts, other stops ringing
+            # 2. Explicit node ring: calling phone rings ONLY phone, leaving desk untouched
             phone = hub.register("phone")
             desk = hub.register("desk")
             call_task = stub.Call(
                 voice_pb2.CallRequest(
-                    node="",
+                    node="phone",
                     prompt="Доброе утро!",
                     reason="Будильник",
                     timeout_ms=5000,
                 )
             )
             phone_ring = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
-            desk_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
             assert phone_ring is not None and phone_ring.control == voice_pb2.CONTROL_RING
             assert phone_ring.hud.phase == voice_pb2.HUD_PHASE_RINGING
             assert phone_ring.hud.assistant_text == "Доброе утро!"
             assert phone_ring.hud.status_text == "Будильник"
-            assert desk_ring is not None and desk_ring.control == voice_pb2.CONTROL_RING
+            assert desk.down_queue.empty()
 
             await hub.handle_audio_up(
                 "phone",
@@ -753,11 +752,7 @@ async def test_voice_service_call_lifecycle() -> None:
             assert acc_resp.outcome == voice_pb2.CALL_OUTCOME_ACCEPTED
             assert acc_resp.node == "phone"
             assert phone.in_call is True
-
-            desk_stop = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
-            assert desk_stop is not None
-            assert desk_stop.control == voice_pb2.CONTROL_STOP_MIC
-            assert desk_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
+            assert desk.down_queue.empty()
 
             phone_start = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
             assert phone_start is not None
@@ -821,7 +816,7 @@ async def test_voice_service_call_lifecycle() -> None:
         await server.stop(grace=0)
 
 
-async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
+async def test_explicit_node_call_and_empty_node_offline() -> None:
     hub = StreamHub(
         recognizer=FakeRecognizer(),
         synthesizer=FakeSynthesizer(frames_per_call=2),
@@ -831,16 +826,22 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     desk = hub.register("desk")
     phone = hub.register("phone")
 
+    # Empty node returns CALL_OUTCOME_OFFLINE and does NOT ring any connected node
+    empty_resp = await hub.call(node="", prompt="Доброе утро!", reason="", timeout_s=5.0)
+    assert empty_resp.outcome == voice_pb2.CALL_OUTCOME_OFFLINE
+    assert empty_resp.node == ""
+    assert desk.down_queue.empty()
+    assert phone.down_queue.empty()
+
+    # Calling phone rings only phone with default status text
     call_task = asyncio.create_task(
-        hub.call(node="", prompt="Доброе утро!", reason="", timeout_s=5.0)
+        hub.call(node="phone", prompt="Доброе утро!", reason="", timeout_s=5.0)
     )
-    desk_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
     phone_ring = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
-    assert desk_ring is not None and desk_ring.control == voice_pb2.CONTROL_RING
-    assert desk_ring.node == "desk" and desk_ring.epoch == desk.session.epoch
-    assert desk_ring.hud.status_text == "Incoming call from Duq"
     assert phone_ring is not None and phone_ring.control == voice_pb2.CONTROL_RING
     assert phone_ring.node == "phone" and phone_ring.epoch == phone.session.epoch
+    assert phone_ring.hud.status_text == "Incoming call from Duq"
+    assert desk.down_queue.empty()
 
     await hub.handle_audio_up(
         "phone",
@@ -853,30 +854,12 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     assert resp.node == "phone"
 
     phone_stop = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
-    desk_stop = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
     assert phone_stop is not None
     assert phone_stop.node == "phone" and phone_stop.epoch == phone.session.epoch
     assert phone_stop.control == voice_pb2.CONTROL_STOP_MIC
     assert phone_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
-    assert desk_stop is not None
-    assert desk_stop.node == "desk" and desk_stop.epoch == desk.session.epoch
-    assert desk_stop.control == voice_pb2.CONTROL_STOP_MIC
-    assert desk_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
-
-    assert "desk" not in hub._ring_waiters
+    assert desk.down_queue.empty()
     assert "phone" not in hub._ring_waiters
-
-    # Broadcast no-answer timeout stops all nodes and returns first target node
-    no_ans = await hub.call(node="", prompt="Никого?", reason="", timeout_s=0.05)
-    assert no_ans.outcome == voice_pb2.CALL_OUTCOME_NO_ANSWER
-    assert no_ans.node == "desk"
-    for conn, name in ((desk, "desk"), (phone, "phone")):
-        ring_m = await asyncio.wait_for(conn.down_queue.get(), timeout=1.0)
-        stop_m = await asyncio.wait_for(conn.down_queue.get(), timeout=1.0)
-        assert ring_m is not None and ring_m.control == voice_pb2.CONTROL_RING
-        assert stop_m is not None and stop_m.control == voice_pb2.CONTROL_STOP_MIC
-        assert stop_m.node == name and stop_m.epoch == conn.session.epoch
-        assert stop_m.hud.phase == voice_pb2.HUD_PHASE_IDLE
 
     # Replacing an active ring waiter cancels the old waiter cleanly
     first_call = asyncio.create_task(
@@ -900,36 +883,16 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     )
     second_resp = await asyncio.wait_for(second_call, timeout=1.0)
     assert second_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
-    first_resp = await asyncio.wait_for(first_call, timeout=1.0)
-    assert first_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
-
-    # External waiter cancellation returns declined with target/first node
-    while not desk.down_queue.empty():
-        desk.down_queue.get_nowait()
-    ext_single = asyncio.create_task(
-        hub.call(node="desk", prompt="Отмена", reason="", timeout_s=5.0)
-    )
-    await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
-    hub._ring_waiters["desk"].cancel()
-    ext_single_resp = await asyncio.wait_for(ext_single, timeout=1.0)
-    assert ext_single_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
-    assert ext_single_resp.node == "desk"
-
-    # External broadcast waiter cancellation returns first target node
-    while not phone.down_queue.empty():
-        phone.down_queue.get_nowait()
-    ext_bcast = asyncio.create_task(
-        hub.call(node="", prompt="Отмена всем", reason="", timeout_s=5.0)
-    )
-    await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
-    await asyncio.wait_for(phone.down_queue.get(), timeout=1.0)
-    hub._ring_waiters["desk"].cancel()
-    hub._ring_waiters["phone"].cancel()
-    ext_bcast_resp = await asyncio.wait_for(ext_bcast, timeout=1.0)
-    assert ext_bcast_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
-    assert ext_bcast_resp.node == "desk"
+    try:
+        await asyncio.wait_for(first_call, timeout=1.0)
+    except asyncio.CancelledError:
+        pass
+    else:
+        raise AssertionError("expected CancelledError")
 
     # External task cancellation cleans up _ring_waiters in finally
+    while not desk.down_queue.empty():
+        desk.down_queue.get_nowait()
     ext_cancel = asyncio.create_task(
         hub.call(node="desk", prompt="Отмена задачи", reason="", timeout_s=5.0)
     )
