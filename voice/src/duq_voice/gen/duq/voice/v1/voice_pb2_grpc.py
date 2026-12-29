@@ -65,6 +65,16 @@ class VoiceServiceStub:
                 request_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallRequest.SerializeToString,
                 response_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallResponse.FromString,
                 _registered_method=True)
+        self.ExtractVoiceprint = channel.unary_unary(
+                '/duq.voice.v1.VoiceService/ExtractVoiceprint',
+                request_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.ExtractVoiceprintRequest.SerializeToString,
+                response_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.ExtractVoiceprintResponse.FromString,
+                _registered_method=True)
+        self.SetOwnerVoiceprint = channel.unary_unary(
+                '/duq.voice.v1.VoiceService/SetOwnerVoiceprint',
+                request_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.SetOwnerVoiceprintRequest.SerializeToString,
+                response_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.SetOwnerVoiceprintResponse.FromString,
+                _registered_method=True)
 
 
 class VoiceServiceServicer:
@@ -113,6 +123,20 @@ class VoiceServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ExtractVoiceprint(self, request, context):
+        """ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SetOwnerVoiceprint(self, request, context):
+        """SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_VoiceServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -145,6 +169,16 @@ def add_VoiceServiceServicer_to_server(servicer, server):
                     servicer.Call,
                     request_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallRequest.FromString,
                     response_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.CallResponse.SerializeToString,
+            ),
+            'ExtractVoiceprint': grpc.unary_unary_rpc_method_handler(
+                    servicer.ExtractVoiceprint,
+                    request_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.ExtractVoiceprintRequest.FromString,
+                    response_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.ExtractVoiceprintResponse.SerializeToString,
+            ),
+            'SetOwnerVoiceprint': grpc.unary_unary_rpc_method_handler(
+                    servicer.SetOwnerVoiceprint,
+                    request_deserializer=duq_dot_voice_dot_v1_dot_voice__pb2.SetOwnerVoiceprintRequest.FromString,
+                    response_serializer=duq_dot_voice_dot_v1_dot_voice__pb2.SetOwnerVoiceprintResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -310,6 +344,60 @@ class VoiceService:
             '/duq.voice.v1.VoiceService/Call',
             duq_dot_voice_dot_v1_dot_voice__pb2.CallRequest.SerializeToString,
             duq_dot_voice_dot_v1_dot_voice__pb2.CallResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ExtractVoiceprint(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/duq.voice.v1.VoiceService/ExtractVoiceprint',
+            duq_dot_voice_dot_v1_dot_voice__pb2.ExtractVoiceprintRequest.SerializeToString,
+            duq_dot_voice_dot_v1_dot_voice__pb2.ExtractVoiceprintResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SetOwnerVoiceprint(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/duq.voice.v1.VoiceService/SetOwnerVoiceprint',
+            duq_dot_voice_dot_v1_dot_voice__pb2.SetOwnerVoiceprintRequest.SerializeToString,
+            duq_dot_voice_dot_v1_dot_voice__pb2.SetOwnerVoiceprintResponse.FromString,
             options,
             channel_credentials,
             insecure,

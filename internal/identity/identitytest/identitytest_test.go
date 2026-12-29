@@ -26,7 +26,7 @@ func TestTheIdentityInMemoryKeepsTheContractBesideAPersonWhoIsNotTheOwner(t *tes
 		ids := New()
 		person := ids.Know(guest)
 		t.Cleanup(func() {
-			if got, ok := resolve(t, ids, guest.Channel, guest.ExternalID); !ok || got != person || got.Owner || got.ID == "" {
+			if got, ok := resolve(t, ids, guest.Channel, guest.ExternalID); !ok || !sameUser(got, person) || got.Owner || got.ID == "" {
 				t.Errorf("Resolve(%q, %q) = %+v, %v; want %+v, a person who is not the owner, true", guest.Channel, guest.ExternalID, got, ok, person)
 			}
 		})

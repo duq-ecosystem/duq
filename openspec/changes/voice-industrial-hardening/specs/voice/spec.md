@@ -110,3 +110,17 @@ Explicit voice calls SHALL stay open without a 15-second idle drop and enforce s
 - **GIVEN** `internal/channel/node` whose `Speech.Converse` returns `started=false, err=nil` or whose target node is voice-suppressed
 - **WHEN** `Send` is called for that node
 - **THEN** `Send` returns `(false, error)` so `Default` decides next steps without automatic forwarding
+
+### Requirement: Single-owner voiceprint enrollment and speaker verification
+
+`users.voiceprint` SHALL persist the owner's encoded speaker embedding and `Brain` SHALL sync it to `duq-voice` via `SetOwnerVoiceprint` on connect and reconnect. `voice_profile` (`enroll_last`, `enroll_file`, `status`, `clear`) SHALL enroll, blend, inspect, and clear the owner voiceprint, and `duq-voice` SHALL reject non-owner speech when a voiceprint is active.
+
+#### Scenario: Pipeline: Owner voiceprint rejects foreign speech and accepts enrolled owner speech
+- **GIVEN** `duq-voice` configured with an enrolled owner speaker embedding via `SetOwnerVoiceprint`
+- **WHEN** a foreign speaker utterance and an owner utterance arrive on a voice stream
+- **THEN** the foreign utterance is rejected without emitting a `BrainEvent` and the owner utterance is accepted
+
+#### Scenario: Pipeline: Voice profile tool enrolls, blends, reports status, and clears owner voiceprint
+- **GIVEN** `internal/speech/tools.ProfileTool` backed by `speech.Speech` and `VoiceprintStore`
+- **WHEN** `enroll_last`, `enroll_file` (blending), `status`, and `clear` are invoked
+- **THEN** the voiceprint is extracted, blended, persisted, synced via `SetOwnerVoiceprint`, reported, and cleared

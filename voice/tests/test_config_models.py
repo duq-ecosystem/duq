@@ -26,6 +26,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         "DUQ_VOICE_RTT_MARGIN_MS": "400",
         "DUQ_VOICE_BARGE_IN_MIN_RMS": "650.5",
         "DUQ_VOICE_SPEECH_MIN_RMS": "410.25",
+        "DUQ_VOICE_SPEAKER_THRESHOLD": "0.55",
     }
     settings = Settings.from_env(env)
     assert settings.grpc_addr == ":9094"
@@ -34,6 +35,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert settings.rtt_margin_ms == 400
     assert settings.barge_in_min_rms == 650.5
     assert settings.speech_min_rms == 410.25
+    assert settings.speaker_threshold == 0.55
 
     defaults = Settings.from_env({})
     assert defaults.grpc_addr == ":9094"
@@ -42,6 +44,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert defaults.rtt_margin_ms == 1200
     assert defaults.barge_in_min_rms == 180.0
     assert defaults.speech_min_rms == 90.0
+    assert defaults.speaker_threshold == 0.42
 
 
 @pytest.mark.parametrize(
@@ -58,6 +61,9 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
         ({"DUQ_VOICE_SPEECH_MIN_RMS": "-0.1"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
         ({"DUQ_VOICE_SPEECH_MIN_RMS": "nan"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
         ({"DUQ_VOICE_SPEECH_MIN_RMS": "bad"}, "DUQ_VOICE_SPEECH_MIN_RMS"),
+        ({"DUQ_VOICE_SPEAKER_THRESHOLD": "-0.1"}, "DUQ_VOICE_SPEAKER_THRESHOLD"),
+        ({"DUQ_VOICE_SPEAKER_THRESHOLD": "nan"}, "DUQ_VOICE_SPEAKER_THRESHOLD"),
+        ({"DUQ_VOICE_SPEAKER_THRESHOLD": "bad"}, "DUQ_VOICE_SPEAKER_THRESHOLD"),
     ],
 )
 def test_settings_from_env_fail_fast(tmp_path: Path, override: dict[str, str], match: str) -> None:
@@ -196,3 +202,20 @@ def test_ensure_models_downloads_with_debian_ca_fallback(monkeypatch, tmp_path: 
     paths = ensure_models(models_dir, manifest)
     assert paths.get("gtcrn_denoiser").read_bytes() == payload
     assert captured_urls == [("https://example.com/gtcrn_simple.onnx", "fake-ctx")]
+
+
+def test_models_manifest_includes_speaker_embedding_and_lazy_runtime(tmp_path: Path) -> None:
+    manifest_path = Path(__file__).resolve().parents[1] / "src" / "duq_voice" / "models.json"
+    data = json.loads(manifest_path.read_text())
+    spec = data["models"]["speaker_embedding"]
+    assert spec["filename"] == "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+    assert spec["url"].endswith("3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx")
+    assert spec["sha256"] == "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5"
+
+    runtime = _LazySpeechRuntime(tmp_path, manifest_path, speaker_threshold=0.5)
+    assert runtime.has_owner() is False
+    assert runtime.verify(b"\x00" * 16000) == (True, 1.0)
+    with pytest.raises(RuntimeError, match="not loaded"):
+        runtime.extract_embedding(b"\x00" * 16000)
+    with pytest.raises(RuntimeError, match="not loaded"):
+        runtime.set_owner_embedding([1.0, 0.0])

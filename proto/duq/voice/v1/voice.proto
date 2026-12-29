@@ -18,6 +18,10 @@ service VoiceService {
   rpc Brain(stream BrainCommand) returns (stream BrainEvent);
   // Call rings one or all connected voice nodes and waits for the owner to accept or decline.
   rpc Call(CallRequest) returns (CallResponse);
+  // ExtractVoiceprint extracts a speaker embedding from an audio clip or the node's latest utterance.
+  rpc ExtractVoiceprint(ExtractVoiceprintRequest) returns (ExtractVoiceprintResponse);
+  // SetOwnerVoiceprint configures (or clears when empty) the active single-owner speaker voiceprint.
+  rpc SetOwnerVoiceprint(SetOwnerVoiceprintRequest) returns (SetOwnerVoiceprintResponse);
 }
 
 // TranscribeRequest carries raw audio bytes and their MIME type.
@@ -154,4 +158,29 @@ message CallRequest {
 message CallResponse {
   CallOutcome outcome = 1;
   string node = 2;
+}
+
+// ExtractVoiceprintRequest asks duq-voice to extract a speaker embedding from audio or a node's latest utterance.
+message ExtractVoiceprintRequest {
+  bytes audio = 1;
+  string mime_type = 2;
+  string node = 3;
+}
+
+// ExtractVoiceprintResponse returns the normalized speaker embedding vector and audio duration.
+message ExtractVoiceprintResponse {
+  repeated float embedding = 1;
+  uint32 duration_ms = 2;
+}
+
+// SetOwnerVoiceprintRequest configures the active owner speaker embedding (empty clears verification).
+message SetOwnerVoiceprintRequest {
+  repeated float embedding = 1;
+  float threshold = 2;
+}
+
+// SetOwnerVoiceprintResponse reports whether speaker verification is active and the embedding dimension.
+message SetOwnerVoiceprintResponse {
+  bool active = 1;
+  uint32 dim = 2;
 }

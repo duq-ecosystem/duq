@@ -983,3 +983,224 @@ async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_tran
     hub.unregister("laptop")
     assert "laptop" not in hub._active_until
     assert "laptop" not in hub._drop_until
+
+
+# Pipeline: Owner voiceprint rejects foreign speech and accepts enrolled owner speech
+async def test_pipeline_owner_voiceprint_rejects_foreign_and_accepts_owner() -> None:
+    import io
+    import struct
+    import wave
+
+    import numpy as np
+    import pytest
+
+    class _FakeVoiceprintVerifier:
+        def __init__(self, threshold: float = 0.5) -> None:
+            self._threshold = threshold
+            self._owner: np.ndarray | None = None
+
+        def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
+            if len(pcm_s16le) < 16000:
+                return []
+            samples = np.frombuffer(pcm_s16le, dtype=np.int16)
+            mean_val = float(np.mean(samples))
+            vec = (
+                np.array([1.0, 0.0], dtype=np.float32)
+                if mean_val >= 0
+                else np.array([0.0, 1.0], dtype=np.float32)
+            )
+            return [float(x) for x in vec]
+
+        def set_owner_embedding(
+            self, embedding: list[float], threshold: float | None = None
+        ) -> tuple[bool, int]:
+            if not embedding:
+                self._owner = None
+                return False, 0
+            if len(embedding) != 2:
+                raise ValueError("embedding dimension mismatch")
+            vec = np.asarray(embedding, dtype=np.float32)
+            norm = float(np.linalg.norm(vec))
+            if norm <= 0:
+                raise ValueError("zero norm")
+            self._owner = vec / norm
+            if threshold is not None and threshold > 0:
+                self._threshold = threshold
+            return True, len(embedding)
+
+        def has_owner(self) -> bool:
+            return self._owner is not None
+
+        def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
+            if self._owner is None:
+                return True, 1.0
+            probe = self.extract_embedding(pcm_s16le)
+            if not probe:
+                return True, 0.0
+            score = float(np.dot(self._owner, np.asarray(probe, dtype=np.float32)))
+            return score >= self._threshold, score
+
+    # 1. Unconfigured verifier raises FAILED_PRECONDITION on both RPCs
+    unconfigured_hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(),
+        vad_factory=lambda: FakeVad(),
+        turn_factory=lambda: FakeTurnDetector(),
+    )
+    unconf_srv, unconf_port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(),
+        hub=unconfigured_hub,
+    )
+    await unconf_srv.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{unconf_port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as ch:
+            stub = voice_pb2_grpc.VoiceServiceStub(ch)
+            with pytest.raises(grpc.aio.AioRpcError) as exc1:
+                await stub.ExtractVoiceprint(
+                    voice_pb2.ExtractVoiceprintRequest(
+                        audio=b"\x01\x00" * 8000, mime_type="audio/pcm"
+                    )
+                )
+            assert exc1.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            with pytest.raises(grpc.aio.AioRpcError) as exc2:
+                await stub.SetOwnerVoiceprint(
+                    voice_pb2.SetOwnerVoiceprintRequest(embedding=[1.0, 0.0])
+                )
+            assert exc2.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    finally:
+        await unconf_srv.stop(grace=0)
+
+    # 2. Configured verifier end-to-end pipeline
+    rec = FakeRecognizer(default_text="привет")
+    syn = FakeSynthesizer(frames_per_call=2)
+    vad = FakeVad(speech_flags=[True] * 28 + [False] * 12 + [True] * 28 + [False] * 12)
+    verifier = _FakeVoiceprintVerifier(threshold=0.5)
+    hub = StreamHub(
+        recognizer=rec,
+        synthesizer=syn,
+        vad_factory=lambda: vad,
+        turn_factory=lambda: FakeTurnDetector(complete=True),
+        speaker_verifier=verifier,
+    )
+    server, port = await create_grpc_server(
+        addr="127.0.0.1:0",
+        recognizer=rec,
+        synthesizer=syn,
+        hub=hub,
+    )
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(
+            f"127.0.0.1:{port}",
+            options=[("grpc.enable_http_proxy", 0)],
+        ) as channel:
+            stub = voice_pb2_grpc.VoiceServiceStub(channel)
+
+            # Extract from WAV and OGG and raw PCM
+            owner_pcm = struct.pack("<9000h", *([4000] * 9000))  # 562.5 ms >= 0.55s
+            wav_buf = io.BytesIO()
+            with wave.open(wav_buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(owner_pcm)
+            wav_resp = await stub.ExtractVoiceprint(
+                voice_pb2.ExtractVoiceprintRequest(audio=wav_buf.getvalue(), mime_type="audio/wav")
+            )
+            assert list(wav_resp.embedding) == [1.0, 0.0]
+            assert wav_resp.duration_ms == 562
+
+            ogg_resp = await stub.ExtractVoiceprint(
+                voice_pb2.ExtractVoiceprintRequest(
+                    audio=encode_ogg_opus(owner_pcm), mime_type="audio/ogg"
+                )
+            )
+            assert len(ogg_resp.embedding) == 2
+            assert ogg_resp.duration_ms >= 560
+
+            # Too short audio -> INVALID_ARGUMENT
+            with pytest.raises(grpc.aio.AioRpcError) as exc_short:
+                await stub.ExtractVoiceprint(
+                    voice_pb2.ExtractVoiceprintRequest(
+                        audio=b"\x01\x00" * 100, mime_type="audio/pcm"
+                    )
+                )
+            assert exc_short.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+            # Invalid owner embedding -> INVALID_ARGUMENT
+            with pytest.raises(grpc.aio.AioRpcError) as exc_dim:
+                await stub.SetOwnerVoiceprint(
+                    voice_pb2.SetOwnerVoiceprintRequest(embedding=[1.0, 0.0, 0.0])
+                )
+            assert exc_dim.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+            # Enroll owner voiceprint
+            set_resp = await stub.SetOwnerVoiceprint(
+                voice_pb2.SetOwnerVoiceprintRequest(
+                    embedding=list(wav_resp.embedding), threshold=0.6
+                )
+            )
+            assert set_resp.active is True
+            assert set_resp.dim == 2
+
+            # Stream + Brain: foreign speech rejected, owner speech accepted
+            up_q: asyncio.Queue[voice_pb2.AudioUp | None] = asyncio.Queue()
+            cmd_q: asyncio.Queue[voice_pb2.BrainCommand | None] = asyncio.Queue()
+
+            async def q_iter(q):
+                while True:
+                    item = await q.get()
+                    if item is None:
+                        break
+                    yield item
+
+            stream_call = stub.Stream(q_iter(up_q))
+            brain_call = stub.Brain(q_iter(cmd_q))
+
+            await up_q.put(voice_pb2.AudioUp(node="desk", epoch=1, seq=0))
+            await hub.wait_for_node("desk", timeout=2.0)
+
+            foreign_frame = encode_opus_frame(struct.pack("<320h", *([-4000] * 320)))
+            owner_frame = encode_opus_frame(struct.pack("<320h", *([4000] * 320)))
+
+            # Foreign utterance: 28 speech frames (560 ms) + 12 silence frames -> rejected
+            for seq in range(1, 41):
+                await up_q.put(
+                    voice_pb2.AudioUp(node="desk", epoch=1, seq=seq, opus_frame=foreign_frame)
+                )
+
+            # Owner utterance: 28 speech frames (560 ms) + 12 silence frames -> accepted
+            for seq in range(41, 81):
+                await up_q.put(
+                    voice_pb2.AudioUp(node="desk", epoch=1, seq=seq, opus_frame=owner_frame)
+                )
+
+            ev = await asyncio.wait_for(brain_call.read(), timeout=3.0)
+            assert ev.node == "desk"
+            assert ev.user_text == "привет"
+            assert len(rec.calls) == 1  # Foreign utterance never reached STT
+
+            # ExtractVoiceprint with empty audio falls back to last utterance of node="desk"
+            last_resp = await stub.ExtractVoiceprint(
+                voice_pb2.ExtractVoiceprintRequest(node="desk")
+            )
+            assert list(last_resp.embedding) == [1.0, 0.0]
+            assert last_resp.duration_ms >= 550
+
+            # Clear owner voiceprint
+            clear_resp = await stub.SetOwnerVoiceprint(voice_pb2.SetOwnerVoiceprintRequest())
+            assert clear_resp.active is False
+            assert clear_resp.dim == 0
+
+            await cmd_q.put(None)
+            await up_q.put(None)
+            async for _ in stream_call:
+                pass
+            assert "desk" not in hub._last_utterance_pcm
+    finally:
+        await server.stop(grace=0)

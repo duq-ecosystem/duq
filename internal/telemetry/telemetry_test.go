@@ -46,6 +46,12 @@ func (fakeSpeech) Converse(context.Context, string, string) (bool, error) { retu
 func (fakeSpeech) Call(context.Context, string, string, string, time.Duration) (speech.CallResult, error) {
 	return speech.CallResult{Outcome: speech.CallAccepted, Node: "kitchen"}, nil
 }
+func (fakeSpeech) ExtractVoiceprint(context.Context, []byte, string, string) ([]float32, uint32, error) {
+	return []float32{1}, 1000, nil
+}
+func (fakeSpeech) SetOwnerVoiceprint(context.Context, []float32, float32) (bool, error) {
+	return true, nil
+}
 
 type stubRecords struct {
 	turns []journal.Turn

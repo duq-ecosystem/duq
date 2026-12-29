@@ -1310,3 +1310,96 @@ async def test_barge_in_latches_played_text_before_advancing_ack_down_seq() -> N
     assert session.last_interrupted is True
     assert played == "Первая фраза."
     assert session._barge_played_text is None
+
+
+async def test_session_speaker_verification_gates_foreign_and_accepts_owner() -> None:
+    class _StubVerifier:
+        def __init__(self, *, has_owner: bool = True, match: bool = True, score: float = 0.9):
+            self._has_owner = has_owner
+            self._match = match
+            self._score = score
+            self.verify_calls: list[bytes] = []
+
+        def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
+            return [1.0, 0.0]
+
+        def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
+            self.verify_calls.append(pcm_s16le)
+            return self._match, self._score
+
+        def set_owner_embedding(
+            self, embedding: list[float], threshold: float | None = None
+        ) -> tuple[bool, int]:
+            return bool(embedding), len(embedding)
+
+        def has_owner(self) -> bool:
+            return self._has_owner
+
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="привет")
+    syn = FakeSynthesizer()
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    verifier = _StubVerifier(has_owner=True, match=False, score=0.12)
+    captured_pcm: list[bytes] = []
+    utterances: list[str] = []
+    down_events: list[voice_pb2.AudioDown] = []
+
+    async def on_utt(text: str) -> None:
+        utterances.append(text)
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        speaker_verifier=verifier,
+        on_utterance_pcm=captured_pcm.append,
+        on_user_utterance=on_utt,
+        emit_fn=down_events.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+
+    # 1. Foreign utterance >= 17600 bytes -> rejected before STT & BrainEvent
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x10\x00" * 9000)  # 18000 bytes
+    await session._finalize_utterance()
+    assert len(captured_pcm) == 1
+    assert len(verifier.verify_calls) == 1
+    assert rec.calls == []
+    assert utterances == []
+    assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+
+    # 2. Owner utterance >= 17600 bytes -> verified and transcribed
+    verifier._match = True
+    verifier._score = 0.88
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert len(captured_pcm) == 2
+    assert len(verifier.verify_calls) == 2
+    assert len(rec.calls) == 1
+    assert utterances == ["привет"]
+    assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_THINKING
+
+    # 3. Short utterance (< 17600 bytes, >= 16000) -> captured, skips verify, goes to STT
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x10\x00" * 8000)  # 16000 bytes
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert len(captured_pcm) == 3
+    assert len(verifier.verify_calls) == 2
+    assert len(rec.calls) == 2
+    assert utterances == ["привет", "привет"]
+
+    # 4. Very short utterance (< 16000 bytes) -> not captured, skips verify, goes to STT
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x10\x00" * 4000)  # 8000 bytes
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert len(captured_pcm) == 3
+    assert len(verifier.verify_calls) == 2
+    assert len(rec.calls) == 3

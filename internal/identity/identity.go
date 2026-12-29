@@ -13,6 +13,8 @@ type User struct {
 	Owner bool
 	// Language is the person's stored IETF language tag; empty when unknown.
 	Language string
+	// Voiceprint is the person's stored encoded speaker embedding; empty when unenrolled.
+	Voiceprint []byte
 }
 
 // Account is how a person is known in a channel.
@@ -37,4 +39,6 @@ type Identity interface {
 	PairOwner(ctx context.Context, account Account) error
 	// SetLanguage sets the stored IETF language tag of userID when trimmed language is non-empty.
 	SetLanguage(ctx context.Context, userID, language string) error
+	// SetVoiceprint sets (or clears when empty) the stored speaker voiceprint of userID.
+	SetVoiceprint(ctx context.Context, userID string, voiceprint []byte) error
 }

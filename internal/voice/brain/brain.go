@@ -39,6 +39,7 @@ type Config struct {
 	OnHangUp    func(node string)
 	OnResume    func(node string)
 	OnNodeError func(ctx context.Context, node, errMsg string)
+	OnConnect   func(ctx context.Context)
 	Now         func() time.Time
 	Log         *slog.Logger
 }
@@ -145,6 +146,10 @@ func (b *Brain) runStream(ctx context.Context) (bool, error) {
 		receivedEvent bool
 	)
 	defer wg.Wait()
+
+	if b.cfg.OnConnect != nil {
+		wg.Go(func() { b.cfg.OnConnect(streamCtx) })
+	}
 
 	sendCmd := func(cmd *voicev1.BrainCommand) error {
 		sendMu.Lock()

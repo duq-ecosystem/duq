@@ -625,6 +625,10 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
+	if cfg.speech != nil && db.identity != nil {
+		extra = append(extra, speechtools.ProfileTool(cfg.speech, ownerVoiceprintStore{id: db.identity}))
+	}
+	s.identity = db.identity
 	var allTools tools.Source = extraTools{Source: provider, extra: extra}
 	if s.telemetry != nil {
 		allTools = s.telemetry.WrapSource(allTools)
@@ -673,8 +677,51 @@ func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng
 		OnHangUp:    nodeCh.SuppressVoice,
 		OnResume:    nodeCh.ResumeVoice,
 		OnNodeError: s.recordNodeError,
+		OnConnect:   s.syncOwnerVoiceprint(cfg.speech),
 		Log:         s.log,
 	})
+}
+
+func (s *server) syncOwnerVoiceprint(sp speech.Speech) func(context.Context) {
+	if sp == nil || s.identity == nil {
+		return nil
+	}
+	return func(ctx context.Context) {
+		owner, _, ok, err := s.identity.Owner(ctx)
+		if err != nil || !ok || len(owner.Voiceprint) == 0 {
+			return
+		}
+		emb := speech.DecodeVoiceprint(owner.Voiceprint)
+		if len(emb) == 0 {
+			return
+		}
+		if _, err := sp.SetOwnerVoiceprint(ctx, emb, 0); err != nil && s.log != nil {
+			s.log.WarnContext(ctx, "sync owner voiceprint failed", "error", err)
+		}
+	}
+}
+
+type ownerVoiceprintStore struct {
+	id identity.Identity
+}
+
+func (s ownerVoiceprintStore) OwnerVoiceprint(ctx context.Context) ([]byte, error) {
+	owner, _, ok, err := s.id.Owner(ctx)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return owner.Voiceprint, nil
+}
+
+func (s ownerVoiceprintStore) SaveOwnerVoiceprint(ctx context.Context, voiceprint []byte) error {
+	owner, _, ok, err := s.id.Owner(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("owner is not paired")
+	}
+	return s.id.SetVoiceprint(ctx, owner.ID, voiceprint)
 }
 
 func (s *server) recordNodeError(ctx context.Context, node, errMsg string) {
@@ -882,8 +929,9 @@ type server struct {
 	triggers     *triggersrunner.Runner
 	triggersDone chan struct{}
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
-	agent *agent.Agent
-	brain *voicebrain.Brain
+	identity identity.Identity
+	agent    *agent.Agent
+	brain    *voicebrain.Brain
 	// end ends the context of the run with what ended it.
 	end context.CancelCauseFunc
 }

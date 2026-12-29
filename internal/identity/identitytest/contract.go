@@ -3,6 +3,7 @@
 package identitytest
 
 import (
+	"bytes"
 	"slices"
 	"testing"
 
@@ -31,7 +32,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 			if !slices.Equal(accounts, []identity.Account{account}) {
 				t.Errorf("Owner() returned the accounts %+v; want %+v", accounts, []identity.Account{account})
 			}
-			if got, ok := resolve(t, ids, "one", "42"); !ok || got != user {
+			if got, ok := resolve(t, ids, "one", "42"); !ok || !sameUser(got, user) {
 				t.Errorf("Resolve(%q, %q) = %+v, %v; want %+v, true", "one", "42", got, ok, user)
 			}
 		}},
@@ -40,10 +41,10 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 
 			again := pair(t, ids, identity.Account{Channel: "one", ExternalID: "43", Address: "43"})
 
-			if again != first {
+			if !sameUser(again, first) {
 				t.Errorf("Owner() after PairOwner again = %+v; want %+v", again, first)
 			}
-			if got, ok := resolve(t, ids, "one", "43"); !ok || got != first {
+			if got, ok := resolve(t, ids, "one", "43"); !ok || !sameUser(got, first) {
 				t.Errorf("Resolve(%q, %q) = %+v, %v; want %+v, true", "one", "43", got, ok, first)
 			}
 			if got, ok := resolve(t, ids, "one", "42"); ok {
@@ -59,7 +60,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 			again := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "420"})
 
 			user, accounts := owner(t, ids)
-			if again != first || user != first {
+			if !sameUser(again, first) || !sameUser(user, first) {
 				t.Errorf("Owner() after PairOwner again = %+v and then %+v; want %+v", again, user, first)
 			}
 			want := []identity.Account{{Channel: "one", ExternalID: "42", Address: "420"}}
@@ -82,7 +83,7 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 
 			second := pair(t, ids, identity.Account{Channel: "another", ExternalID: "U42", Address: "D42"})
 
-			if second != first {
+			if !sameUser(second, first) {
 				t.Errorf("Owner() after PairOwner in another channel = %+v; want %+v", second, first)
 			}
 			_, accounts := owner(t, ids)
@@ -119,6 +120,33 @@ func Contract(t *testing.T, open func(t *testing.T) identity.Identity) {
 				t.Errorf("after SetLanguage(en): Owner=%+v, Resolve=%+v; want Language=en", gotOwner, gotResolved)
 			}
 		}},
+		{name: "pairing_and_set_voiceprint_persist_and_clear_the_owners_voiceprint", run: func(t *testing.T, ids identity.Identity) {
+			user := pair(t, ids, identity.Account{Channel: "one", ExternalID: "42", Address: "42"})
+			raw := []byte{1, 2, 3, 4}
+			if err := ids.SetVoiceprint(t.Context(), user.ID, raw); err != nil {
+				t.Fatalf("SetVoiceprint(raw) = %v; want nil", err)
+			}
+			raw[0] = 99
+			gotOwner, _ := owner(t, ids)
+			gotResolved, ok := resolve(t, ids, "one", "42")
+			want := []byte{1, 2, 3, 4}
+			if !ok || !bytes.Equal(gotOwner.Voiceprint, want) || !bytes.Equal(gotResolved.Voiceprint, want) {
+				t.Fatalf("after SetVoiceprint: Owner=%v, Resolve=%v; want %v", gotOwner.Voiceprint, gotResolved.Voiceprint, want)
+			}
+			gotOwner.Voiceprint[1] = 88
+			gotOwner2, _ := owner(t, ids)
+			if !bytes.Equal(gotOwner2.Voiceprint, want) {
+				t.Fatalf("Owner.Voiceprint mutated through caller slice: %v; want %v", gotOwner2.Voiceprint, want)
+			}
+			if err := ids.SetVoiceprint(t.Context(), user.ID, nil); err != nil {
+				t.Fatalf("SetVoiceprint(nil) = %v; want nil", err)
+			}
+			gotOwner, _ = owner(t, ids)
+			gotResolved, _ = resolve(t, ids, "one", "42")
+			if len(gotOwner.Voiceprint) != 0 || len(gotResolved.Voiceprint) != 0 {
+				t.Errorf("after SetVoiceprint(nil): Owner=%v, Resolve=%v; want empty", gotOwner.Voiceprint, gotResolved.Voiceprint)
+			}
+		}},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) { t.Parallel(); scenario.run(t, open(t)) })
@@ -146,6 +174,10 @@ func owner(t *testing.T, ids identity.Identity) (identity.User, []identity.Accou
 		t.Fatal("Owner() = ok false; want an owner")
 	}
 	return user, accounts
+}
+
+func sameUser(a, b identity.User) bool {
+	return a.ID == b.ID && a.Owner == b.Owner && a.Language == b.Language && bytes.Equal(a.Voiceprint, b.Voiceprint)
 }
 
 // resolve returns the user of the account, and whether there is one.

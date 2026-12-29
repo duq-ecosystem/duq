@@ -210,6 +210,24 @@ func (s *tracedSpeech) Call(ctx context.Context, node, prompt, reason string, ti
 	})
 }
 
+func (s *tracedSpeech) ExtractVoiceprint(ctx context.Context, audio []byte, mimeType, node string) ([]float32, uint32, error) {
+	type res struct {
+		emb []float32
+		dur uint32
+	}
+	out, err := traceSpeechCall(ctx, s.collector, "extract_voiceprint", attribute.String("duq.node.name", node), func(c context.Context) (res, error) {
+		emb, dur, err := s.inner.ExtractVoiceprint(c, audio, mimeType, node)
+		return res{emb: emb, dur: dur}, err
+	})
+	return out.emb, out.dur, err
+}
+
+func (s *tracedSpeech) SetOwnerVoiceprint(ctx context.Context, embedding []float32, threshold float32) (bool, error) {
+	return traceSpeechCall(ctx, s.collector, "set_owner_voiceprint", attribute.Int("duq.voiceprint.dim", len(embedding)), func(c context.Context) (bool, error) {
+		return s.inner.SetOwnerVoiceprint(c, embedding, threshold)
+	})
+}
+
 func traceSpeechCall[T any](ctx context.Context, c *Collector, op string, extra attribute.KeyValue, fn func(context.Context) (T, error)) (T, error) {
 	attrs := []attribute.KeyValue{attribute.String("duq.speech.op", op), extra}
 	spanCtx, span := c.tracer.Start(ctx, "duq.speech."+op, trace.WithAttributes(attrs...))
