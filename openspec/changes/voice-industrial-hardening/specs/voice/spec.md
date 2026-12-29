@@ -1,12 +1,17 @@
 ## MODIFIED Requirements
 
 ### Requirement: Bidirectional VoiceService.Brain for live node speech
-`P-1` SHALL stream `VoiceService.Brain` over `DUQ_VOICE_ADDR` with `cenkalti/backoff/v5` backoff, clearing uncommitted `pending` turns on disconnect, running `Engines[models.Cheap]` with immutable `Snapshot.TalkerSystem` (or `Snapshot.System`), placing `ActiveTasks` in the per-turn user header, offering `ask_agent` (`kind="task"`), canceling stale speculations silently, committing played turns via `CommitTalk`, and speaking `NotifyApprovalDone` via bounded `CheapEngine`.
+`P-1` SHALL stream `VoiceService.Brain` over `DUQ_VOICE_ADDR` with `cenkalti/backoff/v5` backoff, clearing uncommitted `pending` turns on disconnect, running `Engines[models.Cheap]` within `Fits` (`models.Cheap`) using immutable `Snapshot.TalkerSystem` (or `Snapshot.System`), placing `ActiveTasks` in the per-turn user header, offering `ask_agent` (`kind="task"`), canceling stale speculations silently, committing played turns via `CommitTalk`, and speaking `NotifyApprovalDone`.
 
 #### Scenario: Pipeline: Canceled talker speculation leaves zero events in the journal
 - **GIVEN** `internal/voice/brain` handling a `BrainEvent` with `user_text` for a node
 - **WHEN** a newer `BrainEvent` with `user_text` for the same node cancels the in-flight `CheapEngine` speculation
 - **THEN** zero events are appended to the journal for the canceled speculation
+
+#### Scenario: Pipeline: Brain fits CheapEngine context by trimming oldest history turns while preserving current utterance
+- **GIVEN** `internal/voice/brain` configured with a bounded `Fits` predicate and `Snapshot` whose history exceeds one `CheapEngine` request
+- **WHEN** `Brain` handles a `BrainEvent` utterance or `NotifyApprovalDone`
+- **THEN** `Brain` drops the oldest full `User` turns from history (and `Summary` only if required) until `Fits` holds while keeping the current voice message intact at the end of `Request.Messages`
 
 #### Scenario: Pipeline: Committed talker reply appends atomic kind=talk batch with played_text
 - **GIVEN** a completed `CheapEngine` speculation followed by `BrainEvent` with `playback_finished=true` and `played_text="Хорошо, посмотрю."`

@@ -838,3 +838,118 @@ func TestPipelineHangUpSilencesPlaybackCancelsSpeculationAndSuppressesBackground
 		t.Fatalf("Run err = %v", err)
 	}
 }
+
+// Pipeline: Brain fits CheapEngine context by trimming oldest history turns while preserving current utterance
+func TestPipelineBrainFitsCheapEngineContextByTrimmingOldestHistoryTurns(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	sp := speechtest.New()
+
+	var (
+		mu      sync.Mutex
+		gotReqs []engine.Request
+		maxLen  int
+	)
+	reqSize := func(req engine.Request) int {
+		n := len(req.Summary)
+		for _, m := range req.Messages {
+			n += len(m.Text())
+		}
+		return n
+	}
+
+	eng := enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+		mu.Lock()
+		gotReqs = append(gotReqs, req)
+		mu.Unlock()
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Париж.")}, nil
+	})
+
+	snapPtr := &atomic.Pointer[agent.Snapshot]{}
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		Fits: func(req engine.Request) bool {
+			mu.Lock()
+			lim := maxLen
+			mu.Unlock()
+			return reqSize(req) <= lim
+		},
+		Snapshot: func() *agent.Snapshot { return snapPtr.Load() },
+		CommitTalk: func(context.Context, string, string, string, string, bool, dialog.Usage, ...dialog.Part) error {
+			return nil
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+
+	turn1User := dialog.TextMessage(dialog.User, strings.Repeat("A", 120))
+	turn1Asst := dialog.TextMessage(dialog.Assistant, strings.Repeat("B", 120))
+	turn2User := dialog.TextMessage(dialog.User, strings.Repeat("C", 120))
+	turn2Asst := dialog.TextMessage(dialog.Assistant, strings.Repeat("D", 120))
+	turn3User := dialog.TextMessage(dialog.User, "короткий вопрос")
+	turn3Asst := dialog.TextMessage(dialog.Assistant, "короткий ответ")
+	snapPtr.Store(&agent.Snapshot{
+		TalkerSystem: "sys",
+		Summary:      "краткая сводка",
+		Messages:     []dialog.Message{turn1User, turn1Asst, turn2User, turn2Asst, turn3User, turn3Asst},
+	})
+
+	// Case 1: Fits holds for full history -> nothing dropped.
+	mu.Lock()
+	maxLen = 10_000
+	mu.Unlock()
+	s.events <- &voicev1.BrainEvent{TurnId: "t-full", Node: "laptop", UserText: "столица Франции?"}
+	if cmd := <-s.cmds; cmd.GetText() != "Париж." {
+		t.Fatalf("t-full cmd = %+v", cmd)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-full", Node: "laptop", PlaybackFinished: true, PlayedText: "Париж."}
+
+	// Case 2: Dropping turn 1+2 fits while preserving Summary + turn 3 (starting on dialog.User) + current utterance.
+	mu.Lock()
+	maxLen = 180
+	mu.Unlock()
+	s.events <- &voicev1.BrainEvent{TurnId: "t-trim", Node: "laptop", UserText: "столица Франции?"}
+	if cmd := <-s.cmds; cmd.GetText() != "Париж." {
+		t.Fatalf("t-trim cmd = %+v", cmd)
+	}
+
+	// Case 3: Huge Summary alone exceeds Fits -> Summary cleared, current utterance still preserved intact.
+	snapPtr.Store(&agent.Snapshot{
+		TalkerSystem: "sys",
+		Summary:      strings.Repeat("S", 500),
+		Messages:     []dialog.Message{turn3User, turn3Asst},
+	})
+	mu.Lock()
+	maxLen = 100
+	mu.Unlock()
+	b.NotifyApprovalDone(ctx, "bash", true, "ok")
+
+	mu.Lock()
+	reqs := slices.Clone(gotReqs)
+	mu.Unlock()
+	if len(reqs) != 3 {
+		t.Fatalf("got %d requests, want 3", len(reqs))
+	}
+	if len(reqs[0].Messages) != 7 {
+		t.Fatalf("case 1 messages len = %d, want 7", len(reqs[0].Messages))
+	}
+	if reqs[1].Summary != "краткая сводка" || len(reqs[1].Messages) != 3 || reqs[1].Messages[0].Role != dialog.User || reqs[1].Messages[0].Text() != "короткий вопрос" || !strings.Contains(reqs[1].Messages[2].Text(), "столица Франции?") {
+		t.Fatalf("case 2 unexpected trimmed request: summary=%q msgs=%+v", reqs[1].Summary, reqs[1].Messages)
+	}
+	if reqs[2].Summary != "" || len(reqs[2].Messages) != 1 || !strings.Contains(reqs[2].Messages[0].Text(), "Approval for bash") {
+		t.Fatalf("case 3 unexpected fallback request: summary=%q msgs=%+v", reqs[2].Summary, reqs[2].Messages)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+}

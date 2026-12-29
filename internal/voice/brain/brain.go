@@ -32,6 +32,7 @@ type Config struct {
 	Voice       voicev1.VoiceServiceClient
 	Speech      speech.Speech
 	CheapEngine engine.Engine
+	Fits        func(engine.Request) bool
 	Snapshot    func() *agent.Snapshot
 	CommitTalk  func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error
 	EnqueueTask func(ctx context.Context, id, node, text string) error
@@ -249,16 +250,10 @@ func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, send
 	snap := b.loadSnapshot()
 	sys := cmpOr(snap.TalkerSystem, snap.System)
 	tagged := formatVoiceTurn(ev.GetNode(), snap.ActiveTasks, userText)
-	msgs := append(slices.Clone(snap.Messages), b.pendingMessages(ev.GetNode())...)
-	msgs = append(msgs, dialog.TextMessage(dialog.User, tagged))
+	history := append(slices.Clone(snap.Messages), b.pendingMessages(ev.GetNode())...)
 
 	var delegated atomic.Bool
-	req := engine.Request{
-		System:   sys,
-		Summary:  snap.Summary,
-		Messages: msgs,
-		Tools:    b.askAgentTools(ev, &delegated, sendCmd),
-	}
+	req := b.fitRequest(sys, snap.Summary, history, dialog.TextMessage(dialog.User, tagged), b.askAgentTools(ev, &delegated, sendCmd))
 	stepCtx, cancelStep := context.WithTimeout(ctx, talkerStepTimeout)
 	defer cancelStep()
 	reply, err := b.cfg.CheapEngine.Step(stepCtx, req)
@@ -520,11 +515,8 @@ func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, app
 	fmt.Fprintf(&msg, "[notice]\n%s", fallback)
 	stepCtx, cancelStep := context.WithTimeout(ctx, talkerStepTimeout)
 	defer cancelStep()
-	reply, err := b.cfg.CheapEngine.Step(stepCtx, engine.Request{
-		System:   cmpOr(snap.TalkerSystem, snap.System),
-		Summary:  snap.Summary,
-		Messages: append(slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, msg.String())),
-	})
+	req := b.fitRequest(cmpOr(snap.TalkerSystem, snap.System), snap.Summary, slices.Clone(snap.Messages), dialog.TextMessage(dialog.User, msg.String()), nil)
+	reply, err := b.cfg.CheapEngine.Step(stepCtx, req)
 	if err != nil {
 		return fallback
 	}
@@ -533,6 +525,37 @@ func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, app
 		return fallback
 	}
 	return spoken
+}
+
+func (b *Brain) fitRequest(sys, summary string, history []dialog.Message, current dialog.Message, toolProv tools.Provider) engine.Request {
+	with := func(sum string, hist []dialog.Message) engine.Request {
+		return engine.Request{
+			System:   sys,
+			Summary:  sum,
+			Messages: append(slices.Clone(hist), current),
+			Tools:    toolProv,
+		}
+	}
+	req := with(summary, history)
+	if b.cfg.Fits == nil || b.cfg.Fits(req) {
+		return req
+	}
+	for len(history) > 0 {
+		history = dropOldestTurn(history)
+		req = with(summary, history)
+		if b.cfg.Fits(req) {
+			return req
+		}
+	}
+	return with("", nil)
+}
+
+func dropOldestTurn(history []dialog.Message) []dialog.Message {
+	rest := history[1:]
+	for len(rest) > 0 && rest[0].Role != dialog.User {
+		rest = rest[1:]
+	}
+	return rest
 }
 
 func (b *Brain) loadSnapshot() agent.Snapshot {

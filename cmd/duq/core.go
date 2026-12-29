@@ -666,6 +666,7 @@ func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng
 		Voice:       cfg.voiceClient,
 		Speech:      cfg.speech,
 		CheapEngine: cheapEng,
+		Fits:        cfg.fits[models.Cheap],
 		Snapshot:    s.agent.Snapshot,
 		CommitTalk:  s.agent.CommitTalk,
 		EnqueueTask: nodeCh.Enqueue,
