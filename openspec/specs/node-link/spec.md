@@ -387,7 +387,7 @@ of the switch, and SHALL log that outcome when the switch returns: `engine switc
   `engine` equal to `two` and `error` equal to `boom`
 
 ### Requirement: internal/node/host is the node's side of the machine
-`internal/node/host` SHALL hold the node's host operations (`Installation`, `Readiness`, `InstallUnit`, `HudServer`, `LocalFiles`, `LocalActions`). `cmd/duq-node` and `pkg/node/local` SHALL be its only importers; `pkg/node` SHALL NOT import it. Of this module it SHALL import only `internal/atomicfile` and `internal/programs`.
+`internal/node/host` SHALL hold the node's host operations (`Installation`, `Readiness`, `InstallUnit`, `HudServer`, `LocalFiles`, `LocalActions`). `cmd/duq-node` and `pkg/node/local` SHALL be its only importers; `pkg/node` SHALL NOT import it. Of this module it SHALL import only `internal/atomicfile`, `internal/programs`, `internal/gen/duq/client/v1`, and `internal/gen/duq/client/v1/clientv1connect`, using `connectrpc.com/connect`, `google.golang.org/protobuf`, and `github.com/coder/websocket`.
 
 #### Scenario: Pipeline: The node's application cannot import its side of the machine
 - **WHEN** a file of `pkg/node`, or a file outside `cmd/duq-node` and `pkg/node/local`, imports `internal/node/host`
