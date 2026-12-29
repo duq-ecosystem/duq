@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -16,7 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
-// Config wires the built-in browser and screen tools to the server nest and paired client nodes.
+// Config wires the built-in browser and screen tools to the server nest, paired client nodes, and CheapEngine.
 type Config struct {
 	NestBrowser  nest.Browser
 	NodesBrowser nodes.Browser
@@ -24,6 +25,10 @@ type Config struct {
 	NodesScreen  nodes.Screen
 	// ResolveNode resolves a paired node slug or UUID to its validated nodes.Name; when nil, nodes.ParseName is used.
 	ResolveNode func(ctx context.Context, target string) (nodes.Name, error)
+	// CheapEngine runs delegated multi-step UI tasks (ui_task) at the cheap model level (A-11, A-22).
+	CheapEngine engine.Engine
+	// CheapFits reports whether a request fits within CheapEngine's context bound; optional.
+	CheapFits func(engine.Request) bool
 }
 
 type actionStepArg struct {

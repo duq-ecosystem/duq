@@ -143,6 +143,8 @@ linters:
             - "**/internal/ui/tools/*.go"
           allow:
             - $gostd
+            - github.com/duq-ecosystem/duq/internal/dialog$
+            - github.com/duq-ecosystem/duq/internal/engine$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/tools$
@@ -150,6 +152,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/ui$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/approval$
+            - github.com/duq-ecosystem/duq/internal/engine/enginetest$
             - github.com/duq-ecosystem/duq/internal/nest/nesttest$
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
             - github.com/duq-ecosystem/duq/internal/ui/tools$

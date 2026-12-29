@@ -502,7 +502,7 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
+func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector, cheapEng engine.Engine) ([]tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
@@ -525,7 +525,7 @@ func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link
 		}
 		extra = append(extra, bashTool)
 	}
-	extra, err = appendUITools(extra, nestLink, nodesLink, nodesMgr)
+	extra, err = appendUITools(extra, nestLink, nodesLink, nodesMgr, cheapEng, cfg.fits[models.Cheap])
 	if err != nil {
 		return nil, err
 	}
@@ -563,8 +563,11 @@ func nodeNameResolver(nodesMgr *nodesmanager.Manager) speechtools.NodeResolver {
 	}
 }
 
-func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager) ([]tools.Tool, error) {
-	var uiCfg uitools.Config
+func buildUIConfig(nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, cheapEng engine.Engine, cheapFits func(engine.Request) bool) (uitools.Config, bool, bool) {
+	uiCfg := uitools.Config{
+		CheapEngine: cheapEng,
+		CheapFits:   cheapFits,
+	}
 	if nestLink != nil {
 		uiCfg.NestBrowser = nestLink
 		uiCfg.NestScreen = nestLink
@@ -576,19 +579,33 @@ func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.
 	if nodesMgr != nil {
 		uiCfg.ResolveNode = nodesMgr.ResolveName
 	}
-	if uiCfg.NestBrowser != nil || uiCfg.NodesBrowser != nil {
+	hasBrowser := uiCfg.NestBrowser != nil || uiCfg.NodesBrowser != nil
+	hasScreen := uiCfg.NestScreen != nil || uiCfg.NodesScreen != nil
+	return uiCfg, hasBrowser, hasScreen
+}
+
+func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, cheapEng engine.Engine, cheapFits func(engine.Request) bool) ([]tools.Tool, error) {
+	uiCfg, hasBrowser, hasScreen := buildUIConfig(nestLink, nodesLink, nodesMgr, cheapEng, cheapFits)
+	if hasBrowser {
 		browserTools, err := uitools.BrowserTools(uiCfg)
 		if err != nil {
 			return nil, err
 		}
 		extra = append(extra, browserTools...)
 	}
-	if uiCfg.NestScreen != nil || uiCfg.NodesScreen != nil {
+	if hasScreen {
 		screenTools, err := uitools.ScreenTools(uiCfg)
 		if err != nil {
 			return nil, err
 		}
 		extra = append(extra, screenTools...)
+	}
+	if uiCfg.CheapEngine != nil && (hasBrowser || hasScreen) {
+		taskTool, err := uitools.UITaskTool(uiCfg)
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, taskTool)
 	}
 	return extra, nil
 }
@@ -669,7 +686,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, err := buildExtraTools(cfg, db.records, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry)
+	extra, err := buildExtraTools(cfg, db.records, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry, cheapEng)
 	if err != nil {
 		return err
 	}
