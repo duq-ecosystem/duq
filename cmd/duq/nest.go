@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -86,7 +87,7 @@ func (p program) nestInstall(ctx context.Context, args []string) error {
 	return p.open.installNestUnit(ctx, *envFile, exe, p.err)
 }
 
-func (p program) runNest(ctx context.Context) error {
+func (p program) runNest(ctx context.Context) (err error) {
 	var cfg nestConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
@@ -103,16 +104,43 @@ func (p program) runNest(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close() //nolint:errcheck // best-effort close on shutdown
+	defer func() { err = errors.Join(err, conn.Close()) }()
 	var execCmd func(context.Context, nest.ExecRequest) (nest.ExecResult, error)
 	if p.open.nestExec != nil {
 		execCmd = p.open.nestExec(dir, p.environ)
 	}
+	browser, screen, closeUI := p.openNestUI(dir)
+	defer func() { err = errors.Join(err, closeUI()) }()
 	return nestdaemon.Run(ctx, conn, nestdaemon.Config{
 		Revision:     p.revision,
 		Log:          slog.New(slog.NewJSONHandler(p.err, nil)),
 		SwitchEngine: p.open.nestSwitch(dir),
 		ExecCommand:  execCmd,
 		TellReady:    p.open.nestReady(cfg.NotifySocket),
+		Browser:      browser,
+		Screen:       screen,
 	}, key)
+}
+
+func (p program) openNestUI(dir string) (nest.Browser, nest.Screen, func() error) {
+	var browser nest.Browser
+	var closeBrowser func() error
+	if p.open.nestBrowser != nil {
+		browser, closeBrowser = p.open.nestBrowser(dir)
+	}
+	var screen nest.Screen
+	var closeScreen func() error
+	if p.open.nestScreen != nil {
+		screen, closeScreen = p.open.nestScreen(dir, p.environ)
+	}
+	return browser, screen, func() error {
+		var bErr, sErr error
+		if closeBrowser != nil {
+			bErr = closeBrowser()
+		}
+		if closeScreen != nil {
+			sErr = closeScreen()
+		}
+		return errors.Join(bErr, sErr)
+	}
 }

@@ -85,6 +85,10 @@ type outside struct {
 	nestSwitch func(dir string) func(ctx context.Context, engine string) error
 	// nestExec returns the ExecCommand handler for an installation directory and host environment.
 	nestExec func(dir string, environ []string) func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error)
+	// nestBrowser opens the headless browser runner for duq nest.
+	nestBrowser func(dir string) (nest.Browser, func() error)
+	// nestScreen opens the virtual-display screen runner for duq nest.
+	nestScreen func(dir string, environ []string) (nest.Screen, func() error)
 	// nestReady signals systemd readiness for duq nest.
 	nestReady func(socket string) func(ctx context.Context) error
 }
@@ -162,6 +166,14 @@ func realOutside() outside {
 			return func(ctx context.Context, req nest.ExecRequest) (nest.ExecResult, error) {
 				return nesthost.Installation(dir).ExecWithEnv(ctx, environ, req)
 			}
+		},
+		nestBrowser: func(dir string) (nest.Browser, func() error) {
+			b := nesthost.NewBrowser(nesthost.Installation(dir))
+			return b, b.Close
+		},
+		nestScreen: func(dir string, environ []string) (nest.Screen, func() error) {
+			s := nesthost.NewScreen(nesthost.Installation(dir), environ)
+			return s, s.Close
 		},
 		nestReady: func(socket string) func(ctx context.Context) error {
 			return nesthost.Readiness(socket).Ready

@@ -17,6 +17,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/pkg/node"
+	"github.com/duq-ecosystem/duq/pkg/node/local"
 )
 
 // nodeEnvironment is a valid configuration of the node named alpha.
@@ -244,19 +245,33 @@ func TestBuildHudWiresVoiceControllerAndPublishesSnapshots(t *testing.T) {
 func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 	t.Parallel()
 	def := defaultOutside()
-	if def.dial == nil || def.transport == nil || def.startHud == nil || def.openDesktop == nil {
+	if def.dial == nil || def.transport == nil || def.startHud == nil || def.openDesktop == nil || def.openBrowser == nil || def.openScreen == nil {
 		t.Fatalf("defaultOutside() incomplete: %+v", def)
 	}
 	if d := def.openDesktop(func(string) (string, bool) { return "", false }, "http://127.0.0.1:1/", func(string) {}); d != nil {
 		t.Fatalf("defaultOutside().openDesktop(headless) = %v, want nil", d)
 	}
+	defB, closeDefB := def.openBrowser(local.BrowserConfig{ProfileDir: t.TempDir()})
+	defS, closeDefS := def.openScreen(t.TempDir(), func(string) (string, bool) { return "", false }, nil)
+	if defB == nil || closeDefB == nil || defS == nil || closeDefS == nil {
+		t.Fatalf("defaultOutside().openBrowser/openScreen returned nil")
+	}
+	if err := closeDefB(); err != nil {
+		t.Fatalf("closeDefB: %v", err)
+	}
+	if err := closeDefS(); err != nil {
+		t.Fatalf("closeDefS: %v", err)
+	}
 
-	exe := filepath.Join(t.TempDir(), "duq-node")
+	exeDir := t.TempDir()
+	exe := filepath.Join(exeDir, "duq-node")
 	if err := os.WriteFile(exe, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var hudStarted bool
-	var deskAttached bool
+	var hudStarted, deskAttached, browserClosed, screenClosed bool
+	var gotBrowserCfg local.BrowserConfig
+	var gotScreenDir string
+	var gotScreenHud *host.HudServer
 	var actionFn func(string)
 	open := closedOutside(t)
 	open.executable = func() (string, error) { return exe, nil }
@@ -274,10 +289,39 @@ func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 		actionFn = onAction
 		return nil
 	}
-	code, _ := runNodeWith(t, open, "rev", nodeEnvironment())
-	if code != 1 || !hudStarted || !deskAttached || actionFn == nil {
-		t.Fatalf("runNodeWith = code:%d hudStarted:%v deskAttached:%v, want (1, true, true)", code, hudStarted, deskAttached)
+	open.openBrowser = func(cfg local.BrowserConfig) (node.BrowserRunner, func() error) {
+		gotBrowserCfg = cfg
+		b := local.NewBrowser(cfg)
+		return b, func() error { browserClosed = true; return b.Close() }
+	}
+	open.openScreen = func(stateDir string, env func(string) (string, bool), hud *host.HudServer) (node.ScreenRunner, func() error) {
+		gotScreenDir = stateDir
+		gotScreenHud = hud
+		s := local.NewScreen(stateDir, env, hud)
+		return s, func() error { screenClosed = true; return s.Close() }
+	}
+
+	env := nodeEnvironment()
+	env["DUQ_NODE_BROWSER_MODE"] = "attach"
+	env["DUQ_NODE_BROWSER_PROFILE"] = "/tmp/chrome-prof"
+	env["DUQ_NODE_BROWSER_CDP"] = "http://127.0.0.1:9222"
+	env["DUQ_NODE_BROWSER_HEADLESS"] = "false"
+	code, _ := runNodeWith(t, open, "rev", env)
+	if code != 1 || !hudStarted || !deskAttached || actionFn == nil || !browserClosed || !screenClosed {
+		t.Fatalf("runNodeWith = code:%d hud:%v desk:%v bClosed:%v sClosed:%v", code, hudStarted, deskAttached, browserClosed, screenClosed)
+	}
+	if gotBrowserCfg.Mode != "attach" || gotBrowserCfg.ProfileDir != "/tmp/chrome-prof" || gotBrowserCfg.CDPEndpoint != "http://127.0.0.1:9222" || gotBrowserCfg.Headless == nil || *gotBrowserCfg.Headless {
+		t.Fatalf("gotBrowserCfg = %+v", gotBrowserCfg)
+	}
+	if gotScreenDir != filepath.Join(exeDir, "desktop-state") || gotScreenHud == nil {
+		t.Fatalf("gotScreenDir=%q gotScreenHud=%v", gotScreenDir, gotScreenHud)
 	}
 	actionFn("toggle_visible")
 	actionFn("toggle_mute")
+
+	badEnv := nodeEnvironment()
+	badEnv["DUQ_NODE_BROWSER_HEADLESS"] = "not-a-bool"
+	if badCode, stderr := runNode(t, "rev", badEnv); badCode != 1 || !strings.Contains(stderr, "DUQ_NODE_BROWSER_HEADLESS") {
+		t.Fatalf("invalid DUQ_NODE_BROWSER_HEADLESS = (%d, %q), want 1 naming DUQ_NODE_BROWSER_HEADLESS", badCode, stderr)
+	}
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
+	"github.com/duq-ecosystem/duq/pkg/node"
+	"github.com/duq-ecosystem/duq/pkg/node/local"
 )
 
 // outside is what the node takes of the machine.
@@ -27,6 +29,10 @@ type outside struct {
 	startHud func(context.Context, host.HudConfig) (*host.HudServer, string, error)
 	// openDesktop opens the native desktop HUD overlay and tray.
 	openDesktop func(func(string) (string, bool), string, func(string)) host.HudDesktop
+	// openBrowser opens the local browser runner for the node.
+	openBrowser func(local.BrowserConfig) (node.BrowserRunner, func() error)
+	// openScreen opens the local desktop screen runner for the node.
+	openScreen func(stateDir string, env func(string) (string, bool), hud *host.HudServer) (node.ScreenRunner, func() error)
 	// supervise runs the node supervisor loop for a Windows scheduled task.
 	supervise func(ctx context.Context, executable, envFile string) error
 	// installUnit, installUserUnit, uninstallUnit manage the systemd unit on the host.
@@ -66,6 +72,14 @@ func defaultOutside() outside {
 				return d
 			}
 			return host.OpenWindowsDesktop(env, url, onAction)
+		},
+		openBrowser: func(cfg local.BrowserConfig) (node.BrowserRunner, func() error) {
+			b := local.NewBrowser(cfg)
+			return b, b.Close
+		},
+		openScreen: func(stateDir string, env func(string) (string, bool), hud *host.HudServer) (node.ScreenRunner, func() error) {
+			s := local.NewScreen(stateDir, env, hud)
+			return s, s.Close
 		},
 	}
 }
