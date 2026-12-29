@@ -557,16 +557,17 @@ class GtcrnDenoiser:
 class SileroVad:
     """Silero VAD wrapper over sherpa-onnx (32 ms / 512 samples @ 16 kHz)."""
 
-    def __init__(self, model_path: Path, threshold: float = 0.65) -> None:
+    def __init__(self, model_path: Path, threshold: float = 0.55) -> None:
         import sherpa_onnx
 
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = str(model_path)
         config.silero_vad.threshold = threshold
         config.silero_vad.min_silence_duration = 0.25
-        config.silero_vad.min_speech_duration = 0.128
+        config.silero_vad.min_speech_duration = 0.096
+        config.silero_vad.max_speech_duration = 20.0
         config.sample_rate = SAMPLE_RATE
-        self._vad = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=10)
+        self._vad = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=60)
 
     def is_speech(self, pcm_frame: bytes) -> bool:
         samples = np.frombuffer(pcm_frame, dtype=np.int16).astype(np.float32) / 32768.0
@@ -575,6 +576,9 @@ class SileroVad:
         while not self._vad.empty():
             self._vad.pop()
         return detected
+
+    def reset(self) -> None:
+        self._vad.reset()
 
 
 def _whisper_mel_filters(

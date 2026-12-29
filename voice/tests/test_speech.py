@@ -248,13 +248,21 @@ def test_gtcrn_denoiser_stft_hop_framing_and_silero_config(monkeypatch, tmp_path
                 threshold=0.0,
                 min_silence_duration=0.0,
                 min_speech_duration=0.0,
+                max_speech_duration=0.0,
             )
             self.sample_rate = 0
 
-    def _fake_vad(cfg: object, buffer_size_in_seconds: int = 10) -> object:
-        assert buffer_size_in_seconds == 10
+    vad_resets = 0
+
+    def _fake_vad(cfg: object, buffer_size_in_seconds: int = 60) -> object:
+        assert buffer_size_in_seconds == 60
         vad_configs.append(cfg)
-        return SimpleNamespace()
+
+        def _reset() -> None:
+            nonlocal vad_resets
+            vad_resets += 1
+
+        return SimpleNamespace(reset=_reset)
 
     fake_sherpa = SimpleNamespace(
         OfflineSpeechDenoiserGtcrnModelConfig=lambda model: SimpleNamespace(model=model),
@@ -284,9 +292,12 @@ def test_gtcrn_denoiser_stft_hop_framing_and_silero_config(monkeypatch, tmp_path
     denoiser.reset()
     assert len(denoiser._fifo) == GtcrnDenoiser._PRIME_BYTES
 
-    SileroVad(tmp_path / "silero_vad.onnx")
+    svad = SileroVad(tmp_path / "silero_vad.onnx")
     assert len(vad_configs) == 1
     vcfg = vad_configs[0]
-    assert vcfg.silero_vad.threshold == 0.65
-    assert vcfg.silero_vad.min_speech_duration == 0.128
+    assert vcfg.silero_vad.threshold == 0.55
+    assert vcfg.silero_vad.min_speech_duration == 0.096
+    assert vcfg.silero_vad.max_speech_duration == 20.0
     assert vcfg.sample_rate == 16000
+    svad.reset()
+    assert vad_resets == 1

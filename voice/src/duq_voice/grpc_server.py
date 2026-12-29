@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -22,6 +24,8 @@ from duq_voice.speech import (
     decode_wav_pcm,
     split_sentences,
 )
+
+_LOG = logging.getLogger("duq_voice")
 
 
 @dataclass
@@ -183,6 +187,7 @@ class StreamHub:
         self.last_active_node = node
         ev = self._node_events.setdefault(node, asyncio.Event())
         ev.set()
+        _LOG.info(json.dumps({"event": "node_stream_registered", "node": node}))
         return conn
 
     def unregister(self, node: str, expected: _ConnectedNode | None = None) -> None:
@@ -190,6 +195,7 @@ class StreamHub:
         if current is None or (expected is not None and current is not expected):
             return
         self._nodes.pop(node, None)
+        _LOG.info(json.dumps({"event": "node_stream_unregistered", "node": node}))
         current.session.cancel_playback()
         current.session.reset_utterance()
         task = self._play_tasks.pop(node, None)

@@ -41,7 +41,7 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert defaults.arbitration_ms == 150
     assert defaults.rtt_margin_ms == 1200
     assert defaults.barge_in_min_rms == 850.0
-    assert defaults.speech_min_rms == 320.0
+    assert defaults.speech_min_rms == 140.0
 
 
 @pytest.mark.parametrize(
