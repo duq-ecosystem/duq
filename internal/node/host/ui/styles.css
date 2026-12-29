@@ -57,6 +57,7 @@ html, body {
 .hud-pill[data-phase="listening"] { border-color: rgba(52, 211, 153, 0.45); }
 .hud-pill[data-phase="thinking"],
 .hud-pill[data-phase="speaking"] { border-color: rgba(250, 204, 21, 0.45); }
+.hud-pill[data-call="true"] { border-color: rgba(52, 211, 153, 0.55); }
 .hud-pill[data-acting="true"] { border-color: rgba(250, 204, 21, 0.52); }
 
 .hud-bar {
@@ -174,6 +175,10 @@ html, body {
   background: currentColor;
 }
 
+.hud-pill[data-call="true"]:not([data-ws="offline"]):not([data-muted="true"]) .phase-dot {
+  animation: dotPulse 1.4s ease-in-out infinite;
+}
+
 .hud-pill[data-phase="thinking"] .phase-badge,
 .hud-pill[data-phase="speaking"] .phase-badge {
   background: var(--duq-yellow-soft);
@@ -254,18 +259,29 @@ html, body {
   background: rgba(52, 211, 153, 0.28);
 }
 
-.decline-btn {
+.decline-btn,
+.hangup-btn {
   background: var(--duq-danger-soft);
   border: 1px solid rgba(248, 113, 113, 0.42);
   color: var(--duq-danger);
 }
 
-.decline-btn:hover {
+.decline-btn:hover,
+.hangup-btn:hover {
   background: rgba(248, 113, 113, 0.28);
 }
 
-.hud-pill[data-phase="ringing"] .call-btn {
+.hud-pill[data-phase="ringing"] .accept-btn,
+.hud-pill[data-phase="ringing"] .decline-btn {
   display: inline-flex;
+}
+
+.hud-pill[data-call="true"]:not([data-phase="ringing"]) .hangup-btn {
+  display: inline-flex;
+}
+
+.hud-pill[data-call="true"]:not([data-phase="ringing"]) #pttBtn {
+  display: none;
 }
 
 .hud-pill[data-phase="ringing"] #pttBtn,

@@ -230,14 +230,14 @@ func TestBuildHudWiresVoiceControllerAndPublishesSnapshots(t *testing.T) {
 		t.Fatalf("toggle_mute failed: code=%d muted=%v", muteRec.Code, vc.Muted())
 	}
 
-	onHud(node.HudSnapshot{Phase: node.HudSpeaking, MicLevel: 0.5, UserText: "привет", AssistantText: "пока"})
+	onHud(node.HudSnapshot{Phase: node.HudSpeaking, MicLevel: 0.5, CallActive: true, UserText: "привет", AssistantText: "пока"})
 	stRec := httptest.NewRecorder()
 	h.ServeHTTP(stRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+tok+"/state", nil))
 	var view map[string]any
 	if err := json.Unmarshal(stRec.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	if view["phase"] != "speaking" || view["userText"] != "привет" || view["agentText"] != "пока" {
+	if view["phase"] != "speaking" || view["callActive"] != true || view["userText"] != "привет" || view["agentText"] != "пока" {
 		t.Fatalf("unexpected HUD state: %+v", view)
 	}
 }

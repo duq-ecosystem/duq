@@ -73,6 +73,7 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 			Phase:      string(snap.Phase),
 			Level:      snap.MicLevel,
 			Muted:      snap.Muted,
+			CallActive: snap.CallActive,
 			UserText:   snap.UserText,
 			AgentText:  snap.AssistantText,
 			StatusText: snap.StatusText,
