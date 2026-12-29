@@ -3,6 +3,7 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -127,8 +128,8 @@ func (*Channel) SendDocument(context.Context, string, channel.Attachment, string
 }
 
 // Send delivers text to the paired node address via Speech.Converse.
-// When speech is nil or the node is offline (!started or non-context error), Send logs and returns (false, nil)
-// so an offline node never causes sendFailed.
+// When voice is suppressed, speech is nil, or the node is offline/unreachable, Send returns (false, error)
+// so the core records send.failed and wakes the agent to decide next steps.
 func (c *Channel) Send(ctx context.Context, address, text string, part int) (bool, error) {
 	if part > 0 {
 		return false, nil
@@ -137,13 +138,13 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 		if c.log != nil {
 			c.log.Info("node send speech suppressed after hang up", "node", address)
 		}
-		return false, nil
+		return false, fmt.Errorf("node %s: voice delivery suppressed after hang up", address)
 	}
 	if c.speech == nil {
 		if c.log != nil {
 			c.log.Debug("node send skipped: speech not configured", "node", address)
 		}
-		return false, nil
+		return false, fmt.Errorf("node %s: speech not configured", address)
 	}
 	started, err := c.speech.Converse(ctx, address, text)
 	if err != nil {
@@ -153,10 +154,13 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 		if c.log != nil {
 			c.log.Warn("node send failed", "node", address, "error", err)
 		}
-		return false, nil
+		return false, fmt.Errorf("node %s: %w", address, err)
 	}
-	if !started && c.log != nil {
-		c.log.Debug("node offline, proactive speech skipped", "node", address)
+	if !started {
+		if c.log != nil {
+			c.log.Debug("node offline, proactive speech skipped", "node", address)
+		}
+		return false, fmt.Errorf("node %s is offline", address)
 	}
 	return false, nil
 }

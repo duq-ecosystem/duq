@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -71,4 +73,40 @@ func (c *Client) Converse(ctx context.Context, node, prompt string) (bool, error
 		return false, err
 	}
 	return resp.GetStarted(), nil
+}
+
+// Call rings target voice node(s) and plays prompt once accepted.
+func (c *Client) Call(ctx context.Context, node, prompt, reason string, timeout time.Duration) (speech.CallResult, error) {
+	var timeoutMs uint32
+	if timeout > 0 {
+		timeoutMs = uint32(min(timeout.Milliseconds(), math.MaxUint32)) //nolint:gosec // bounded by math.MaxUint32.
+	}
+	resp, err := c.client.Call(ctx, &voicev1.CallRequest{
+		Node:      node,
+		Prompt:    prompt,
+		Reason:    reason,
+		TimeoutMs: timeoutMs,
+	})
+	if err != nil {
+		return speech.CallResult{}, err
+	}
+	return speech.CallResult{
+		Outcome: callOutcomeFromProto(resp.GetOutcome()),
+		Node:    resp.GetNode(),
+	}, nil
+}
+
+func callOutcomeFromProto(o voicev1.CallOutcome) speech.CallOutcome {
+	switch o {
+	case voicev1.CallOutcome_CALL_OUTCOME_ACCEPTED:
+		return speech.CallAccepted
+	case voicev1.CallOutcome_CALL_OUTCOME_DECLINED:
+		return speech.CallDeclined
+	case voicev1.CallOutcome_CALL_OUTCOME_NO_ANSWER:
+		return speech.CallNoAnswer
+	case voicev1.CallOutcome_CALL_OUTCOME_OFFLINE, voicev1.CallOutcome_CALL_OUTCOME_UNSPECIFIED:
+		return speech.CallOffline
+	default:
+		return speech.CallOffline
+	}
 }

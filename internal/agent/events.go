@@ -298,6 +298,8 @@ type turn struct {
 	executed *toolExecutedData
 	// awaited is whether the owner has already been notified in this turn that the engine is down.
 	awaited bool
+	// talkerMsgs holds candidate TalkerMessages for a kindTrigger turn until answer.delivered confirms it was answered.
+	talkerMsgs []dialog.Message
 }
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.
@@ -314,6 +316,14 @@ func (t *turn) text() (string, bool) {
 		return channel.Plain("Turn failed: " + t.failure), true
 	}
 	return visible(t.answer, false)
+}
+
+const talkerKeepTurns = 30
+
+type talkerTurn struct {
+	seq      int64
+	kind     kind
+	messages []dialog.Message
 }
 
 // state is the view of the journal the runner works from.
@@ -354,6 +364,8 @@ type state struct {
 	nodeLabel func(string) string
 	// silent holds turn seqs of autonomous turns that ended with answer.withheld and no approval request.
 	silent map[int64]bool
+	// talkerTurns holds up to talkerKeepTurns recent interactive turns for the fast talker across compactions.
+	talkerTurns []talkerTurn
 }
 
 // next returns the first open turn; nil for none.
@@ -572,6 +584,10 @@ func (s *state) noted(t *turn, d faultNotedData) error {
 
 // answered records the answer.delivered of the turn t.
 func (s *state) answered(t *turn, _ noData) error {
+	if t.input.Kind == kindTrigger && len(t.talkerMsgs) > 0 {
+		s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: t.talkerMsgs})
+		t.talkerMsgs = nil
+	}
 	t.answered = true
 	s.closeIfComplete(t)
 	return nil
@@ -579,6 +595,7 @@ func (s *state) answered(t *turn, _ noData) error {
 
 // withheld records the answer.withheld of the turn t and marks silent autonomous turns for keepTurns hygiene.
 func (s *state) withheld(t *turn, _ noData) error {
+	t.talkerMsgs = nil
 	if kinds[t.input.Kind].autonomous && !t.requestedApproval && !t.ownerJoined {
 		if s.silent == nil {
 			s.silent = make(map[int64]bool)
@@ -646,6 +663,15 @@ func (s *state) compact(_ *turn, d compactedData) error {
 // completion order, and updates s.session (invalidated whenever a cheap/talk turn commits).
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
+	if t.input.Kind != kindSignal {
+		if msgs := buildTurnTalkerMsgs(t.messages, d.Message); len(msgs) > 0 {
+			if t.input.Kind == kindTrigger {
+				t.talkerMsgs = msgs
+			} else {
+				s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: msgs})
+			}
+		}
+	}
 	for _, m := range t.messages {
 		s.context = append(s.context, entry{turn: t.seq, message: m})
 	}
@@ -661,6 +687,43 @@ func (s *state) reply(t *turn, d repliedData) error {
 		s.session = d.Session
 	}
 	return nil
+}
+
+func (s *state) appendTalkerTurn(tt talkerTurn) {
+	s.talkerTurns = append(s.talkerTurns, tt)
+	if len(s.talkerTurns) > talkerKeepTurns {
+		s.talkerTurns = slices.Clone(s.talkerTurns[len(s.talkerTurns)-talkerKeepTurns:])
+	}
+}
+
+func buildTurnTalkerMsgs(userMsgs []dialog.Message, assistantMsg dialog.Message) []dialog.Message {
+	var out []dialog.Message
+	for _, m := range userMsgs {
+		if clean, ok := stripToolParts(m); ok {
+			out = append(out, clean)
+		}
+	}
+	if clean, ok := stripToolParts(assistantMsg); ok {
+		out = append(out, clean)
+	}
+	return out
+}
+
+func stripToolParts(msg dialog.Message) (dialog.Message, bool) {
+	var parts []dialog.Part
+	for _, p := range msg.Parts {
+		if p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse {
+			continue
+		}
+		if p.Type == dialog.Text && p.Content == "" {
+			continue
+		}
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		return dialog.Message{}, false
+	}
+	return dialog.Message{Role: msg.Role, Parts: parts}, true
 }
 
 // requested records the approval.requested of the turn t.

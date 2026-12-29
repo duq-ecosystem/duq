@@ -66,29 +66,29 @@ func TestNodeChannelEnqueueReceiveAndSend(t *testing.T) {
 	}
 }
 
-// Pipeline: Offline node does not fail delivery
-func TestNodeChannelOfflineAndNilSpeechNonFatal(t *testing.T) {
+// Pipeline: Offline, nil speech, transient error, and suppressed voice return (false, error) so the core triggers send.failed.
+func TestNodeChannelSendFailuresTriggerSendFailed(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
 
 	// nil speech
 	chNil := node.New(nil, log)
-	if more, err := chNil.Send(t.Context(), "kitchen", "hi", 0); err != nil || more {
-		t.Fatalf("nil speech Send = (%v, %v), want (false, nil)", more, err)
+	if more, err := chNil.Send(t.Context(), "kitchen", "hi", 0); err == nil || more {
+		t.Fatalf("nil speech Send = (%v, %v), want (false, error)", more, err)
 	}
 
 	// offline node (started = false)
 	mem := speechtest.New()
 	mem.ConverseStarted = false
 	chOffline := node.New(mem, log)
-	if more, err := chOffline.Send(t.Context(), "kitchen", "hi", 0); err != nil || more {
-		t.Fatalf("offline Send = (%v, %v), want (false, nil)", more, err)
+	if more, err := chOffline.Send(t.Context(), "kitchen", "hi", 0); err == nil || more {
+		t.Fatalf("offline Send = (%v, %v), want (false, error)", more, err)
 	}
 
-	// transient Converse error while ctx is alive -> non-fatal
+	// transient Converse error while ctx is alive -> error
 	mem.ConverseErr = errors.New("node unreachable")
-	if more, err := chOffline.Send(t.Context(), "kitchen", "hi", 0); err != nil || more {
-		t.Fatalf("transient err Send = (%v, %v), want (false, nil)", more, err)
+	if more, err := chOffline.Send(t.Context(), "kitchen", "hi", 0); err == nil || more {
+		t.Fatalf("transient err Send = (%v, %v), want (false, error)", more, err)
 	}
 
 	// canceled ctx -> returns err
@@ -184,8 +184,8 @@ func TestNodeChannelSuppressAndResumeVoiceOnHangUp(t *testing.T) {
 	ch.ResumeVoice("")
 
 	ch.SuppressVoice("phone")
-	if more, err := ch.Send(t.Context(), "phone", "Background task finished after hang up.", 0); err != nil || more {
-		t.Fatalf("Send while suppressed = (%v, %v)", more, err)
+	if more, err := ch.Send(t.Context(), "phone", "Background task finished after hang up.", 0); err == nil || more {
+		t.Fatalf("Send while suppressed = (%v, %v), want (false, error)", more, err)
 	}
 	if len(mem.Conversed) != 0 {
 		t.Fatalf("expected Speech.Converse suppressed after hang up, got %+v", mem.Conversed)

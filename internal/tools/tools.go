@@ -21,6 +21,8 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Consequences reports whether calling the tool requires the owner's explicit confirmation before execution.
 	Consequences bool
+	// Bounded reports whether the tool's output is always small enough that part-based result paging is unnecessary.
+	Bounded bool
 	// Card, nil for a tool without one, returns what the owner approves for a call with the arguments: the card's
 	// text and the frozen arguments the approved call runs with; or, refused not empty, why the call is refused.
 	Card func(ctx context.Context, arguments json.RawMessage) (card string, frozen json.RawMessage, refused string, err error)

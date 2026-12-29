@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/felixge/httpsnoop"
 	"go.opentelemetry.io/otel/attribute"
@@ -200,6 +201,12 @@ func (s *tracedSpeech) Synthesize(ctx context.Context, text, format string) ([]b
 func (s *tracedSpeech) Converse(ctx context.Context, node, prompt string) (bool, error) {
 	return traceSpeechCall(ctx, s.collector, "converse", attribute.String("duq.node.name", node), func(c context.Context) (bool, error) {
 		return s.inner.Converse(c, node, prompt)
+	})
+}
+
+func (s *tracedSpeech) Call(ctx context.Context, node, prompt, reason string, timeout time.Duration) (speech.CallResult, error) {
+	return traceSpeechCall(ctx, s.collector, "call", attribute.String("duq.node.name", node), func(c context.Context) (speech.CallResult, error) {
+		return s.inner.Call(c, node, prompt, reason, timeout)
 	})
 }
 

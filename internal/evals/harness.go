@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
 	"github.com/duq-ecosystem/duq/internal/approval"
@@ -16,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -221,6 +223,9 @@ type memSpeech struct{}
 func (memSpeech) Transcribe(context.Context, []byte, string) (string, error) { return "", nil }
 func (memSpeech) Synthesize(context.Context, string, string) ([]byte, error) { return nil, nil }
 func (memSpeech) Converse(context.Context, string, string) (bool, error)     { return true, nil }
+func (memSpeech) Call(context.Context, string, string, string, time.Duration) (speech.CallResult, error) {
+	return speech.CallResult{Outcome: speech.CallAccepted, Node: "kitchen"}, nil
+}
 
 type staticTools struct {
 	list []tools.Tool

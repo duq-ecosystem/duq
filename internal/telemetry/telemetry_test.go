@@ -16,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/telemetry"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -42,6 +43,9 @@ func (fakeSpeech) Synthesize(context.Context, string, string) ([]byte, error) {
 	return []byte("ogg"), nil
 }
 func (fakeSpeech) Converse(context.Context, string, string) (bool, error) { return true, nil }
+func (fakeSpeech) Call(context.Context, string, string, string, time.Duration) (speech.CallResult, error) {
+	return speech.CallResult{Outcome: speech.CallAccepted, Node: "kitchen"}, nil
+}
 
 type stubRecords struct {
 	turns []journal.Turn

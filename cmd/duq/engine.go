@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
@@ -93,6 +94,10 @@ func serveUntil(ctx context.Context, lis net.Listener, register func(*grpc.Serve
 		grpc.WaitForHandlers(true),
 		grpc.MaxRecvMsgSize(maxGRPCMessageBytes),
 		grpc.MaxSendMsgSize(maxGRPCMessageBytes),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
 	)
 	register(server)
 	grpc_health_v1.RegisterHealthServer(server, grpchealth.NewServer())

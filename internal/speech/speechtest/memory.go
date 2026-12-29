@@ -4,6 +4,7 @@ package speechtest
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/speech"
 )
@@ -26,6 +27,14 @@ type ConverseCall struct {
 	Prompt string
 }
 
+// CallRecord records one Call invocation.
+type CallRecord struct {
+	Node    string
+	Prompt  string
+	Reason  string
+	Timeout time.Duration
+}
+
 // Memory is an in-memory speech.Speech test double that records all calls.
 type Memory struct {
 	mu              sync.Mutex
@@ -35,9 +44,12 @@ type Memory struct {
 	SynthesizeErr   error
 	ConverseStarted bool
 	ConverseErr     error
+	CallResult      speech.CallResult
+	CallErr         error
 	Transcribed     []TranscribeCall
 	Synthesized     []SynthesizeCall
 	Conversed       []ConverseCall
+	Called          []CallRecord
 }
 
 var _ speech.Speech = (*Memory)(nil)
@@ -48,6 +60,7 @@ func New() *Memory {
 		TranscribeText:  "test transcript",
 		SynthesizeAudio: []byte("OggS"),
 		ConverseStarted: true,
+		CallResult:      speech.CallResult{Outcome: speech.CallAccepted, Node: "kitchen"},
 	}
 }
 
@@ -76,4 +89,12 @@ func (m *Memory) Converse(_ context.Context, node, prompt string) (bool, error) 
 	defer m.mu.Unlock()
 	m.Conversed = append(m.Conversed, ConverseCall{Node: node, Prompt: prompt})
 	return m.ConverseStarted, m.ConverseErr
+}
+
+// Call records the call and returns the configured CallResult or error.
+func (m *Memory) Call(_ context.Context, node, prompt, reason string, timeout time.Duration) (speech.CallResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Called = append(m.Called, CallRecord{Node: node, Prompt: prompt, Reason: reason, Timeout: timeout})
+	return m.CallResult, m.CallErr
 }

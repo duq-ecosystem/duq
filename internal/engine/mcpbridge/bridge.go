@@ -128,7 +128,10 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()
 		}
 	}
 	if len(listed) > 0 {
-		listed = append(slices.Clone(listed), parting())
+		listed = slices.Clone(listed)
+		if slices.ContainsFunc(listed, func(t tools.Tool) bool { return !t.Bounded }) {
+			listed = append(listed, parting())
+		}
 	}
 	names := make([]string, len(listed))
 	for i, t := range listed {
