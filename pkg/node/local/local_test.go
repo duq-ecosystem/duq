@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
@@ -119,8 +120,15 @@ func TestPipelineSharedNodeLibraryAndLocalHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureCert() = %v", err)
 	}
-	if _, err := local.ClientCredentials(pin); err != nil {
+	creds, err := local.ClientCredentials(pin)
+	if err != nil {
 		t.Errorf("ClientCredentials(valid) = %v", err)
+	}
+	if opts := local.DialOptions(creds); len(opts) < 7 {
+		t.Errorf("DialOptions() len = %d, want >= 7", len(opts))
+	}
+	if kp := local.KeepaliveParams(); kp.Time != 15*time.Second || kp.Timeout != 5*time.Second || !kp.PermitWithoutStream {
+		t.Errorf("KeepaliveParams() = %+v, want 15s/5s/PermitWithoutStream=true", kp)
 	}
 	if _, err := local.ClientCredentials("bad-pin"); err == nil {
 		t.Errorf("ClientCredentials(bad-pin) = nil, want error")

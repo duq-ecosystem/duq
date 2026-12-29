@@ -55,7 +55,7 @@
 
 ### Requirement: Streaming neural speech denoising and adaptive near-field ambient gate
 
-`duq-voice` SHALL run incoming 20 ms node PCM frames through a streaming neural speech denoiser (`GtcrnDenoiser`, `gtcrn_simple.onnx`) before VAD and ASR, and `BareVoiceSession` SHALL track an asymmetric ambient noise-floor envelope when `speech_min_rms > 0` so continuous background music neither opens/locks utterances nor triggers false barge-in while near-field user speech commits normally.
+`duq-voice` SHALL run 20 ms node PCM frames through a TPDF-dithered `GtcrnDenoiser` (`gtcrn_simple.onnx`) and track a non-VAD noise-floor EMA when `speech_min_rms > 0`. `pkg/node` SHALL extend `voiceIdleWindow` on `HUD_PHASE_IDLE` only when `assistant_text` is non-empty, and node/service gRPC links SHALL send HTTP/2 keepalive pings.
 
 #### Scenario: Pipeline: Denoiser and SNR gate reject music and commit speech
 - **GIVEN** a `BareVoiceSession` configured with a `SpeechDenoiser` and `speech_min_rms > 0` receiving continuous background music frames

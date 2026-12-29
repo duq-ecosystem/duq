@@ -4,9 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
@@ -88,5 +90,10 @@ func dialCore(addr, tlsPin string) (*grpc.ClientConn, error) {
 			grpc.MaxCallRecvMsgSize(8<<20),
 			grpc.MaxCallSendMsgSize(8<<20),
 		),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                15 * time.Second,
+			Timeout:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
 	)
 }

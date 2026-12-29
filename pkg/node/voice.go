@@ -307,8 +307,12 @@ func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
 	switch hud.GetPhase() {
 	case voicev1.HudPhase_HUD_PHASE_THINKING, voicev1.HudPhase_HUD_PHASE_SPEAKING:
 		s.setWindowLocked(voiceThinkingWindow)
-	case voicev1.HudPhase_HUD_PHASE_LISTENING, voicev1.HudPhase_HUD_PHASE_IDLE:
+	case voicev1.HudPhase_HUD_PHASE_LISTENING:
 		s.setWindowLocked(voiceIdleWindow)
+	case voicev1.HudPhase_HUD_PHASE_IDLE:
+		if hud.GetAssistantText() != "" {
+			s.setWindowLocked(voiceIdleWindow)
+		}
 	case voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
 	}
 }

@@ -37,7 +37,6 @@ import (
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
 	"github.com/duq-ecosystem/duq/internal/environment"
-	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
@@ -321,23 +320,6 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		servers: servers, packages: run, catalogue: catalogue, hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 		speech: sp, voiceClient: vc, voiceConn: voiceConn,
 	}, errors.Join(serversErr, catalogueErr, discoverErr, voiceErr)
-}
-
-func newLinkGRPCServer(creds grpc.ServerOption, lnk *link.Link) *grpc.Server {
-	srv := grpc.NewServer(
-		creds,
-		grpc.StreamInterceptor(lnk.Authenticate),
-		grpc.InitialWindowSize(16<<20),
-		grpc.InitialConnWindowSize(32<<20),
-		grpc.ReadBufferSize(1<<20),
-		grpc.WriteBufferSize(1<<20),
-		grpc.MaxRecvMsgSize(8<<20),
-		grpc.MaxSendMsgSize(8<<20),
-	)
-	srv.RegisterService(lnk.Service())
-	nodev1.RegisterNodeVoiceServiceServer(srv, lnk)
-	nodev1.RegisterNodeUpdateServiceServer(srv, lnk)
-	return srv
 }
 
 // serve owns what the core of cfg runs on its database db. It builds every added channel from its kept credential
