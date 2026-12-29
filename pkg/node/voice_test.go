@@ -2054,17 +2054,17 @@ func TestIncomingRingAcceptDeclineAndThinkingRenewal(t *testing.T) {
 		t.Fatal("expected AudioUp{CallDeclined: true}")
 	}
 
-	// 5. CONTROL_STOP_MIC while HudRinging clears ringing back to HudIdle.
+	// 5. CONTROL_RING on the same epoch after DeclineCall still rings, and CONTROL_STOP_MIC clears ringing back to HudIdle.
 	p7.downCh <- &voicev1.AudioDown{
 		Node:    "alpha",
-		Epoch:   3,
+		Epoch:   2,
 		Control: voicev1.Control_CONTROL_RING,
 		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING, StatusText: "Звонок 3"},
 	}
 	<-ringingCh
 	p7.downCh <- &voicev1.AudioDown{
 		Node:    "alpha",
-		Epoch:   3,
+		Epoch:   2,
 		Control: voicev1.Control_CONTROL_STOP_MIC,
 	}
 	<-idleCh
