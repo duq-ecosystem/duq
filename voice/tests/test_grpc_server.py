@@ -769,6 +769,11 @@ async def test_voice_service_call_lifecycle() -> None:
             )
             assert in_call_resp.outcome == voice_pb2.CALL_OUTCOME_ACCEPTED
             assert in_call_resp.node == "phone"
+            for _ in range(50):
+                if "Ещё одно сообщение." in syn.calls:
+                    break
+                await asyncio.sleep(0.01)
+            assert "Ещё одно сообщение." in syn.calls
 
             # Drain phone queue and end call
             while not phone.down_queue.empty():
@@ -825,12 +830,15 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     phone = hub.register("phone")
 
     call_task = asyncio.create_task(
-        hub.call(node="", prompt="Доброе утро!", reason="Будильник", timeout_s=5.0)
+        hub.call(node="", prompt="Доброе утро!", reason="", timeout_s=5.0)
     )
     desk_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
     phone_ring = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
     assert desk_ring is not None and desk_ring.control == voice_pb2.CONTROL_RING
+    assert desk_ring.node == "desk" and desk_ring.epoch == desk.session.epoch
+    assert desk_ring.hud.status_text == "Incoming call from Duq"
     assert phone_ring is not None and phone_ring.control == voice_pb2.CONTROL_RING
+    assert phone_ring.node == "phone" and phone_ring.epoch == phone.session.epoch
 
     await hub.handle_audio_up(
         "phone",
@@ -845,14 +853,53 @@ async def test_broadcast_call_decline_cancels_other_ringing_nodes() -> None:
     phone_stop = await asyncio.wait_for(phone.down_queue.get(), timeout=2.0)
     desk_stop = await asyncio.wait_for(desk.down_queue.get(), timeout=2.0)
     assert phone_stop is not None
+    assert phone_stop.node == "phone" and phone_stop.epoch == phone.session.epoch
     assert phone_stop.control == voice_pb2.CONTROL_STOP_MIC
     assert phone_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
     assert desk_stop is not None
+    assert desk_stop.node == "desk" and desk_stop.epoch == desk.session.epoch
     assert desk_stop.control == voice_pb2.CONTROL_STOP_MIC
     assert desk_stop.hud.phase == voice_pb2.HUD_PHASE_IDLE
 
     assert "desk" not in hub._ring_waiters
     assert "phone" not in hub._ring_waiters
+
+    # Broadcast no-answer timeout stops all nodes and returns first target node
+    no_ans = await hub.call(node="", prompt="Никого?", reason="", timeout_s=0.05)
+    assert no_ans.outcome == voice_pb2.CALL_OUTCOME_NO_ANSWER
+    assert no_ans.node == "desk"
+    for conn, name in ((desk, "desk"), (phone, "phone")):
+        ring_m = await asyncio.wait_for(conn.down_queue.get(), timeout=1.0)
+        stop_m = await asyncio.wait_for(conn.down_queue.get(), timeout=1.0)
+        assert ring_m is not None and ring_m.control == voice_pb2.CONTROL_RING
+        assert stop_m is not None and stop_m.control == voice_pb2.CONTROL_STOP_MIC
+        assert stop_m.node == name and stop_m.epoch == conn.session.epoch
+        assert stop_m.hud.phase == voice_pb2.HUD_PHASE_IDLE
+
+    # Replacing an active ring waiter cancels the old waiter cleanly
+    first_call = asyncio.create_task(
+        hub.call(node="desk", prompt="Первый", reason="", timeout_s=5.0)
+    )
+    first_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
+    assert first_ring is not None and first_ring.control == voice_pb2.CONTROL_RING
+    old_waiter = hub._ring_waiters["desk"]
+
+    second_call = asyncio.create_task(
+        hub.call(node="desk", prompt="Второй", reason="", timeout_s=5.0)
+    )
+    second_ring = await asyncio.wait_for(desk.down_queue.get(), timeout=1.0)
+    assert second_ring is not None and second_ring.control == voice_pb2.CONTROL_RING
+    assert old_waiter.cancelled() is True
+
+    await hub.handle_audio_up(
+        "desk",
+        desk,
+        voice_pb2.AudioUp(node="desk", epoch=desk.session.epoch, call_declined=True),
+    )
+    second_resp = await asyncio.wait_for(second_call, timeout=1.0)
+    assert second_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
+    first_resp = await asyncio.wait_for(first_call, timeout=1.0)
+    assert first_resp.outcome == voice_pb2.CALL_OUTCOME_DECLINED
 
 
 # Pipeline: Active session suppresses wake-word and manual call transfers floor
