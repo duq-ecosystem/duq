@@ -971,9 +971,13 @@ async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_tran
     assert hub._other_live_node("phone", hub._now()) == "laptop"
     assert hub._other_live_node("laptop", hub._now()) is None
 
-    hub.play_brain_command(voice_pb2.BrainCommand(turn_id="t-stop", node="laptop", stop_mic=True))
+    assert await hub.start_converse("phone", "Привет") is True
+    assert phone.in_call is True
     assert "laptop" not in hub._active_until
-    assert hub._drop_until["laptop"] > hub._now()
+
+    hub.play_brain_command(voice_pb2.BrainCommand(turn_id="t-stop", node="phone", stop_mic=True))
+    assert "phone" not in hub._active_until
+    assert hub._drop_until["phone"] > hub._now()
 
     hub._deactivate_node("laptop", laptop, now=hub._now(), notify_brain=True)
     hub.unregister("laptop")

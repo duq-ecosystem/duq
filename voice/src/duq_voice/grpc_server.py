@@ -373,7 +373,6 @@ class StreamHub:
         active = next(((name, conn) for name, conn in targets if conn.in_call), None)
         if active is not None:
             active_node, active_conn = active
-            self._active_until[active_node] = self._now() + 10.0
             self._start_background_converse(active_node, active_conn, prompt)
             return voice_pb2.CallResponse(
                 outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
@@ -440,14 +439,8 @@ class StreamHub:
                                         hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
                                     )
                                 )
-                        acc_now = loop.time()
-                        self._deactivate_other_nodes(resp_node, acc_now)
-                        self._drop_until.pop(resp_node, None)
                         accepted_conn = target_map[resp_node]
-                        accepted_conn.arbitration_lost = False
                         accepted_conn.in_call = True
-                        self._active_until[resp_node] = acc_now + 10.0
-                        self.last_active_node = resp_node
                         accepted_conn.down_queue.put_nowait(
                             voice_pb2.AudioDown(
                                 node=resp_node,
