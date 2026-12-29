@@ -43,6 +43,8 @@ const (
 	VoiceServiceStreamProcedure = "/duq.voice.v1.VoiceService/Stream"
 	// VoiceServiceBrainProcedure is the fully-qualified name of the VoiceService's Brain RPC.
 	VoiceServiceBrainProcedure = "/duq.voice.v1.VoiceService/Brain"
+	// VoiceServiceCallProcedure is the fully-qualified name of the VoiceService's Call RPC.
+	VoiceServiceCallProcedure = "/duq.voice.v1.VoiceService/Call"
 )
 
 // VoiceServiceClient is a client for the duq.voice.v1.VoiceService service.
@@ -57,6 +59,8 @@ type VoiceServiceClient interface {
 	Stream(context.Context) *connect.BidiStreamForClient[v1.AudioUp, v1.AudioDown]
 	// Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
 	Brain(context.Context) *connect.BidiStreamForClient[v1.BrainCommand, v1.BrainEvent]
+	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+	Call(context.Context, *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error)
 }
 
 // NewVoiceServiceClient constructs a client for the duq.voice.v1.VoiceService service. By default,
@@ -100,6 +104,12 @@ func NewVoiceServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(voiceServiceMethods.ByName("Brain")),
 			connect.WithClientOptions(opts...),
 		),
+		call: connect.NewClient[v1.CallRequest, v1.CallResponse](
+			httpClient,
+			baseURL+VoiceServiceCallProcedure,
+			connect.WithSchema(voiceServiceMethods.ByName("Call")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -110,6 +120,7 @@ type voiceServiceClient struct {
 	converse   *connect.Client[v1.ConverseRequest, v1.ConverseResponse]
 	stream     *connect.Client[v1.AudioUp, v1.AudioDown]
 	brain      *connect.Client[v1.BrainCommand, v1.BrainEvent]
+	call       *connect.Client[v1.CallRequest, v1.CallResponse]
 }
 
 // Transcribe calls duq.voice.v1.VoiceService.Transcribe.
@@ -137,6 +148,11 @@ func (c *voiceServiceClient) Brain(ctx context.Context) *connect.BidiStreamForCl
 	return c.brain.CallBidiStream(ctx)
 }
 
+// Call calls duq.voice.v1.VoiceService.Call.
+func (c *voiceServiceClient) Call(ctx context.Context, req *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error) {
+	return c.call.CallUnary(ctx, req)
+}
+
 // VoiceServiceHandler is an implementation of the duq.voice.v1.VoiceService service.
 type VoiceServiceHandler interface {
 	// Transcribe converts an audio clip into text.
@@ -149,6 +165,8 @@ type VoiceServiceHandler interface {
 	Stream(context.Context, *connect.BidiStream[v1.AudioUp, v1.AudioDown]) error
 	// Brain connects P-1 (duq core) as the single brain driving live node voice turns in P-7.
 	Brain(context.Context, *connect.BidiStream[v1.BrainCommand, v1.BrainEvent]) error
+	// Call rings one or all connected voice nodes and waits for the owner to accept or decline.
+	Call(context.Context, *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error)
 }
 
 // NewVoiceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -188,6 +206,12 @@ func NewVoiceServiceHandler(svc VoiceServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(voiceServiceMethods.ByName("Brain")),
 		connect.WithHandlerOptions(opts...),
 	)
+	voiceServiceCallHandler := connect.NewUnaryHandler(
+		VoiceServiceCallProcedure,
+		svc.Call,
+		connect.WithSchema(voiceServiceMethods.ByName("Call")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.voice.v1.VoiceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VoiceServiceTranscribeProcedure:
@@ -200,6 +224,8 @@ func NewVoiceServiceHandler(svc VoiceServiceHandler, opts ...connect.HandlerOpti
 			voiceServiceStreamHandler.ServeHTTP(w, r)
 		case VoiceServiceBrainProcedure:
 			voiceServiceBrainHandler.ServeHTTP(w, r)
+		case VoiceServiceCallProcedure:
+			voiceServiceCallHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -227,4 +253,8 @@ func (UnimplementedVoiceServiceHandler) Stream(context.Context, *connect.BidiStr
 
 func (UnimplementedVoiceServiceHandler) Brain(context.Context, *connect.BidiStream[v1.BrainCommand, v1.BrainEvent]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.voice.v1.VoiceService.Brain is not implemented"))
+}
+
+func (UnimplementedVoiceServiceHandler) Call(context.Context, *connect.Request[v1.CallRequest]) (*connect.Response[v1.CallResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.voice.v1.VoiceService.Call is not implemented"))
 }
