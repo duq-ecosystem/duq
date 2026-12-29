@@ -216,6 +216,9 @@ func actResult(res ui.ActResult) tools.Result {
 	if res.InterruptReason != "" {
 		fmt.Fprintf(&b, " interrupt_reason=%q", res.InterruptReason)
 	}
+	if res.Error != "" {
+		fmt.Fprintf(&b, " error=%q", res.Error)
+	}
 	if res.EvalOutput != "" {
 		b.WriteString("\neval_output:\n")
 		b.WriteString(res.EvalOutput)
@@ -224,7 +227,7 @@ func actResult(res ui.ActResult) tools.Result {
 		b.WriteString("\nsnapshot:\n")
 		b.WriteString(snapText)
 	}
-	out := tools.Result{Content: b.String()}
+	out := tools.Result{Content: b.String(), IsError: res.Error != ""}
 	if len(res.Snapshot.JPEG) > 0 {
 		out.Blobs = []tools.Blob{{Name: "snapshot.jpg", MimeType: "image/jpeg", Data: res.Snapshot.JPEG}}
 	}
@@ -256,6 +259,9 @@ func convertStep(index int, step actionStepArg) (ui.Action, string) {
 	}
 	if (step.ToX == nil) != (step.ToY == nil) {
 		return ui.Action{}, fmt.Sprintf("step %d: to_x and to_y must be provided together", index)
+	}
+	if step.TimeoutMs < 0 {
+		return ui.Action{}, fmt.Sprintf("step %d: timeout_ms must be non-negative", index)
 	}
 	act := ui.Action{
 		Kind:      kind,

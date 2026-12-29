@@ -149,4 +149,42 @@ func TestMemoryUI(t *testing.T) {
 			t.Errorf("canceled err = %v, want context.Canceled", err)
 		}
 	})
+
+	t.Run("partial_act_result_error_preservation", func(t *testing.T) {
+		t.Parallel()
+		m := nodestest.New()
+		m.Connect(alpha, nodestest.Peer{
+			BrowserActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+				return ui.ActResult{Completed: 2, Snapshot: ui.Snapshot{ID: "after-2"}}, errors.New("click failed at step 3")
+			},
+			ScreenActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+				return ui.ActResult{}, errors.New("no partial state")
+			},
+		})
+		res, err := m.BrowserAct(t.Context(), alpha, ui.ActRequest{})
+		if err != nil {
+			t.Fatalf("BrowserAct partial err = %v, want nil with ActResult.Error", err)
+		}
+		if res.Completed != 2 || res.Snapshot.ID != "after-2" || res.Error != "click failed at step 3" {
+			t.Errorf("BrowserAct partial = %+v", res)
+		}
+		if _, err := m.ScreenAct(t.Context(), alpha, ui.ActRequest{}); err == nil {
+			t.Fatal("ScreenAct empty partial = nil, want error")
+		}
+
+		m.Connect(alpha, nodestest.Peer{
+			BrowserActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+				return ui.ActResult{Completed: 1}, ui.ErrUnavailable
+			},
+			ScreenActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+				return ui.ActResult{Completed: 1}, context.DeadlineExceeded
+			},
+		})
+		if _, err := m.BrowserAct(t.Context(), alpha, ui.ActRequest{}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Errorf("BrowserAct ErrUnavailable = %v, want ui.ErrUnavailable", err)
+		}
+		if _, err := m.ScreenAct(t.Context(), alpha, ui.ActRequest{}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("ScreenAct DeadlineExceeded = %v, want context.DeadlineExceeded", err)
+		}
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -243,6 +244,47 @@ func TestPipelineBuiltInBrowserToolsRouteBetweenNestAndPairedNodesAndAttachVisio
 		t.Fatalf("step 1 = %+v", actCalls[0].Steps[1])
 	}
 
+	// RF-1: mid-batch step failure returns IsError=true while preserving completed count, refreshed snapshot, and vision blob.
+	refreshedJPEG := []byte{0xff, 0xd8, 0xff, 0xe0, 0x09}
+	nestMem.Connect(nesttest.Peer{
+		BrowserActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+			return ui.ActResult{
+				Completed: 1,
+				Snapshot: ui.Snapshot{
+					ID:       "ns-refreshed",
+					Elements: []ui.Element{{Ref: "@e1", Role: "heading", Name: "Updated"}, {Ref: "@e3", Role: "button", Name: "Continue"}},
+					JPEG:     refreshedJPEG,
+				},
+			}, errors.New("step 1: stale ref @e2")
+		},
+	})
+	partialRes, err := actTool.Call(t.Context(), json.RawMessage(`{
+		"tab_id":"nt1",
+		"snapshot_id":"ns-vis",
+		"vision":true,
+		"steps":[{"kind":"click","ref":"@e1"},{"kind":"click","ref":"@e2"}]
+	}`))
+	if err != nil {
+		t.Fatalf("mid-batch browser_act err = %v, want nil", err)
+	}
+	if !partialRes.IsError {
+		t.Fatalf("mid-batch browser_act IsError = false (%q), want true", partialRes.Content)
+	}
+	for _, sub := range []string{
+		"completed=1 interrupted=false",
+		`error="step 1: stale ref @e2"`,
+		"snapshot:\nsnapshot_id: ns-refreshed",
+		`@e1 [heading] "Updated"`,
+		`@e3 [button] "Continue"`,
+	} {
+		if !strings.Contains(partialRes.Content, sub) {
+			t.Fatalf("mid-batch browser_act content %q missing %q", partialRes.Content, sub)
+		}
+	}
+	if len(partialRes.Blobs) != 1 || partialRes.Blobs[0].Name != "snapshot.jpg" || partialRes.Blobs[0].MimeType != "image/jpeg" || !bytes.Equal(partialRes.Blobs[0].Data, refreshedJPEG) {
+		t.Fatalf("mid-batch browser_act blobs = %+v", partialRes.Blobs)
+	}
+
 	// Empty tabs and empty snapshot produce explicit placeholders, and blank raw args normalize to {}.
 	nestMem.Connect(nesttest.Peer{})
 	if emptyTabs := callOK(t, tabsTool, `{}`); emptyTabs.Content != "no open browser tabs" {
@@ -277,6 +319,7 @@ func TestPipelineBuiltInBrowserToolsRouteBetweenNestAndPairedNodesAndAttachVisio
 	callFail(t, actTool, `{"steps":[{"kind":"explode"}]}`, "invalid action kind")
 	callFail(t, actTool, `{"steps":[{"kind":"click","x":10}]}`, "x and y must be provided together")
 	callFail(t, actTool, `{"steps":[{"kind":"drag","to_y":10}]}`, "to_x and to_y must be provided together")
+	callFail(t, actTool, `{"steps":[{"kind":"wait_settle","timeout_ms":-10}]}`, "timeout_ms must be non-negative")
 	callFail(t, actTool, `{"steps":[{"kind":"click"}],"max_edge":-2}`, "non-negative")
 	callFail(t, actTool, `{"steps":[{"kind":"click"}],"unknown":true}`)
 
@@ -412,6 +455,41 @@ func TestPipelineBuiltInScreenToolsExecuteWithoutApprovalCardsAndReturnVisionBlo
 	}
 	if len(okNodeAct.Blobs) != 1 || !bytes.Equal(okNodeAct.Blobs[0].Data, nodeJPEG) {
 		t.Fatalf("node screen_act blobs = %+v", okNodeAct.Blobs)
+	}
+
+	// RF-1: mid-batch screen_act failure sets IsError=true while preserving refreshed snapshot and JPEG blob.
+	screenErrJPEG := []byte{0xff, 0xd8, 0xff, 0xe0, 0x0c}
+	nodesMem.Connect(laptop, nodestest.Peer{
+		ScreenActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+			return ui.ActResult{
+				Completed: 1,
+				Snapshot: ui.Snapshot{
+					ID:       "ns-err",
+					Elements: []ui.Element{{Ref: "@e1", Role: "window", Name: "Dialog"}},
+					JPEG:     screenErrJPEG,
+				},
+			}, errors.New("step 1: stale ref @e2")
+		},
+	})
+	partialScreenRes, err := actTool.Call(t.Context(), json.RawMessage(fmt.Sprintf(`{"target":%q,"vision":true,"steps":[{"kind":"click","ref":"@e1"},{"kind":"click","ref":"@e2"}]}`, laptopUUID)))
+	if err != nil {
+		t.Fatalf("mid-batch screen_act err = %v, want nil", err)
+	}
+	if !partialScreenRes.IsError {
+		t.Fatalf("mid-batch screen_act IsError = false (%q), want true", partialScreenRes.Content)
+	}
+	for _, sub := range []string{
+		"completed=1 interrupted=false",
+		`error="step 1: stale ref @e2"`,
+		"snapshot:\nsnapshot_id: ns-err",
+		`@e1 [window] "Dialog"`,
+	} {
+		if !strings.Contains(partialScreenRes.Content, sub) {
+			t.Fatalf("mid-batch screen_act content %q missing %q", partialScreenRes.Content, sub)
+		}
+	}
+	if len(partialScreenRes.Blobs) != 1 || partialScreenRes.Blobs[0].Name != "snapshot.jpg" || partialScreenRes.Blobs[0].MimeType != "image/jpeg" || !bytes.Equal(partialScreenRes.Blobs[0].Data, screenErrJPEG) {
+		t.Fatalf("mid-batch screen_act blobs = %+v", partialScreenRes.Blobs)
 	}
 
 	// Displayless host (ScreenUnavailable) and invalid arguments return err==nil and IsError==true.

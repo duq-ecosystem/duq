@@ -8,21 +8,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhump/grpctunnel"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	uiv1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
-	"github.com/duq-ecosystem/duq/internal/tunnel"
 	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
 type fakeUINode struct {
 	nodev1.UnimplementedNodeServiceServer
+	accepted chan struct{}
 
 	browserTabsReq     *uiv1.BrowserTabsRequest
 	browserSnapshotReq *uiv1.BrowserSnapshotRequest
@@ -41,7 +39,15 @@ type fakeUINode struct {
 	screenErr       error
 }
 
+func newFakeUINode() *fakeUINode {
+	return &fakeUINode{accepted: make(chan struct{}, 1)}
+}
+
 func (f *fakeUINode) Accepted(context.Context, *nodev1.AcceptedRequest) (*nodev1.AcceptedResponse, error) {
+	select {
+	case f.accepted <- struct{}{}:
+	default:
+	}
 	return &nodev1.AcceptedResponse{}, nil
 }
 
@@ -93,31 +99,11 @@ func (f *fakeUINode) ScreenAct(_ context.Context, req *uiv1.ScreenActRequest) (*
 	return f.screenActResp, nil
 }
 
-func connectFakeUINode(t *testing.T, svc nodev1.NodeServiceServer) (core, nodes.Name) {
+func connectFakeUINode(t *testing.T, svc *fakeUINode) (core, nodes.Name) {
 	t.Helper()
 	c := newCore(t, nil)
-	ctx, cancel := context.WithCancel(metadata.NewOutgoingContext(t.Context(), metadata.Pairs(
-		tunnel.NameHeader, "alpha",
-		tunnel.KeyHeader, tunnel.KeyScheme+alphaKey,
-	)))
-	rev := grpctunnel.NewReverseTunnelServer(c.stub)
-	nodev1.RegisterNodeServiceServer(rev, svc)
-	done := make(chan error, 1)
-	go func() {
-		_, err := rev.Serve(ctx)
-		done <- err
-	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil && !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
-			t.Errorf("rev.Serve: %v", err)
-		}
-	})
-	for !c.link.Connected()["alpha"] {
-		if t.Context().Err() != nil {
-			t.Fatal("timeout waiting for alpha tunnel")
-		}
-	}
+	c.open(t, "alpha", alphaKey, svc)
+	<-svc.accepted
 	return c, nodestest.Name(t, "alpha")
 }
 
@@ -143,54 +129,65 @@ func TestLinkUIAllRPCs(t *testing.T) {
 		},
 	}
 
-	svc := &fakeUINode{
-		tabsResp: &uiv1.BrowserTabsResponse{
-			Tabs: []*uiv1.Tab{
-				{Id: "t1", Url: "https://example.com", Title: "Example", Active: true},
+	svc := newFakeUINode()
+	svc.tabsResp = &uiv1.BrowserTabsResponse{
+		Tabs: []*uiv1.Tab{
+			{Id: "t1", Url: "https://example.com", Title: "Example", Active: true},
+		},
+	}
+	svc.browserSnapResp = sampleSnap
+	svc.browserActResp = &uiv1.ActResult{
+		Completed:       2,
+		Interrupted:     true,
+		InterruptReason: "dialog opened",
+		EvalOutput:      "42",
+		Snapshot:        sampleSnap,
+		Error:           "stale ref @e2",
+	}
+	svc.windowsResp = &uiv1.ScreenWindowsResponse{
+		Windows: []*uiv1.Window{
+			{
+				Id:      "w1",
+				Title:   "Editor",
+				App:     "code",
+				Focused: true,
+				Bounds:  &uiv1.Rect{X: 0, Y: 0, W: 1920, H: 1080},
+				Monitor: 1,
 			},
 		},
-		browserSnapResp: sampleSnap,
-		browserActResp: &uiv1.ActResult{
-			Completed:       2,
-			Interrupted:     true,
-			InterruptReason: "dialog opened",
-			EvalOutput:      "42",
-			Snapshot:        sampleSnap,
-		},
-		windowsResp: &uiv1.ScreenWindowsResponse{
-			Windows: []*uiv1.Window{
-				{
-					Id:      "w1",
-					Title:   "Editor",
-					App:     "code",
-					Focused: true,
-					Bounds:  &uiv1.Rect{X: 0, Y: 0, W: 1920, H: 1080},
-					Monitor: 1,
-				},
-			},
-		},
-		screenSnapResp: sampleSnap,
-		screenActResp: &uiv1.ActResult{
-			Completed:       1,
-			Interrupted:     true,
-			InterruptReason: "mouse takeover",
-			Snapshot:        sampleSnap,
-		},
+	}
+	svc.screenSnapResp = sampleSnap
+	svc.screenActResp = &uiv1.ActResult{
+		Completed:       1,
+		Interrupted:     true,
+		InterruptReason: "mouse takeover",
+		Snapshot:        sampleSnap,
 	}
 
 	c, alpha := connectFakeUINode(t, svc)
 
-	tabs, err := c.link.BrowserTabs(t.Context(), alpha, ui.TabsRequest{
-		RequestID: "req-tabs",
-		Op:        ui.TabsOpen,
-		TabID:     "t0",
-		URL:       "https://example.com",
-	})
-	if err != nil || len(tabs) != 1 || tabs[0].ID != "t1" || !tabs[0].Active {
-		t.Fatalf("BrowserTabs() = (%+v, %v)", tabs, err)
-	}
-	if svc.browserTabsReq.GetOp() != uiv1.TabsOp_TABS_OP_OPEN || svc.browserTabsReq.GetRequestId() != "req-tabs" {
-		t.Fatalf("BrowserTabs wire req = %+v", svc.browserTabsReq)
+	for _, tc := range []struct {
+		op   ui.TabsOp
+		want uiv1.TabsOp
+	}{
+		{op: ui.TabsList, want: uiv1.TabsOp_TABS_OP_LIST},
+		{op: ui.TabsOpen, want: uiv1.TabsOp_TABS_OP_OPEN},
+		{op: ui.TabsActivate, want: uiv1.TabsOp_TABS_OP_ACTIVATE},
+		{op: ui.TabsClose, want: uiv1.TabsOp_TABS_OP_CLOSE},
+		{op: "", want: uiv1.TabsOp_TABS_OP_UNSPECIFIED},
+	} {
+		tabs, err := c.link.BrowserTabs(t.Context(), alpha, ui.TabsRequest{
+			RequestID: "req-tabs",
+			Op:        tc.op,
+			TabID:     "t0",
+			URL:       "https://example.com",
+		})
+		if err != nil || len(tabs) != 1 || tabs[0].ID != "t1" || !tabs[0].Active {
+			t.Fatalf("BrowserTabs(%q) = (%+v, %v)", tc.op, tabs, err)
+		}
+		if svc.browserTabsReq.GetOp() != tc.want || svc.browserTabsReq.GetRequestId() != "req-tabs" {
+			t.Fatalf("BrowserTabs(%q) wire req = %+v, want op=%v", tc.op, svc.browserTabsReq, tc.want)
+		}
 	}
 
 	bs, err := c.link.BrowserSnapshot(t.Context(), alpha, ui.BrowserSnapshotRequest{
@@ -238,7 +235,8 @@ func TestLinkUIAllRPCs(t *testing.T) {
 		Marks:      true,
 		MaxEdge:    800,
 	})
-	if err != nil || ba.Completed != 2 || !ba.Interrupted || ba.InterruptReason != "dialog opened" || ba.EvalOutput != "42" || ba.Snapshot.ID != "snap-1" {
+	if err != nil || ba.Completed != 2 || !ba.Interrupted || ba.InterruptReason != "dialog opened" ||
+		ba.EvalOutput != "42" || ba.Error != "stale ref @e2" || ba.Snapshot.ID != "snap-1" {
 		t.Fatalf("BrowserAct() = (%+v, %v)", ba, err)
 	}
 	wireStep := svc.browserActReq.GetSteps()[0]
@@ -294,7 +292,7 @@ func TestLinkUIAllRPCs(t *testing.T) {
 	}
 }
 
-func TestLinkUIErrorsAndTabsOps(t *testing.T) {
+func TestLinkUIErrors(t *testing.T) {
 	t.Parallel()
 
 	t.Run("disconnected_node", func(t *testing.T) {
@@ -320,7 +318,7 @@ func TestLinkUIErrorsAndTabsOps(t *testing.T) {
 
 	t.Run("status_error_mapping", func(t *testing.T) {
 		t.Parallel()
-		svc := &fakeUINode{}
+		svc := newFakeUINode()
 		c, alpha := connectFakeUINode(t, svc)
 
 		svc.browserErr = status.Error(codes.FailedPrecondition, "no chromium")
@@ -343,16 +341,24 @@ func TestLinkUIErrorsAndTabsOps(t *testing.T) {
 			t.Fatalf("BrowserSnapshot(Canceled) = %v, want nodes.ErrDisconnected", err)
 		}
 
+		svc.browserErr = status.Error(codes.Internal, "bad ref")
+		remote = nil
+		_, err = c.link.BrowserAct(t.Context(), alpha, ui.ActRequest{})
+		if errors.Is(err, ui.ErrUnavailable) || !errors.As(err, &remote) || !strings.Contains(remote.Cause, "bad ref") {
+			t.Fatalf("BrowserAct(Internal) = %v, want *nodes.RemoteError without ui.ErrUnavailable", err)
+		}
+
 		svc.screenErr = status.Error(codes.DeadlineExceeded, "timed out")
 		remote = nil
-		if _, err := c.link.ScreenAct(t.Context(), alpha, ui.ActRequest{}); !errors.As(err, &remote) || !strings.Contains(remote.Cause, "timed out") {
-			t.Fatalf("ScreenAct(DeadlineExceeded) = %v, want *nodes.RemoteError", err)
+		_, err = c.link.ScreenAct(t.Context(), alpha, ui.ActRequest{})
+		if errors.Is(err, ui.ErrUnavailable) || !errors.As(err, &remote) || !strings.Contains(remote.Cause, "timed out") {
+			t.Fatalf("ScreenAct(DeadlineExceeded) = %v, want *nodes.RemoteError without ui.ErrUnavailable", err)
 		}
 	})
 
 	t.Run("canceled_context", func(t *testing.T) {
 		t.Parallel()
-		svc := &fakeUINode{}
+		svc := newFakeUINode()
 		c, alpha := connectFakeUINode(t, svc)
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -367,24 +373,6 @@ func TestLinkUIErrorsAndTabsOps(t *testing.T) {
 		} {
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("err = %v, want context.Canceled", err)
-			}
-		}
-	})
-
-	t.Run("tabs_op_mapping", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range []struct {
-			in   ui.TabsOp
-			want uiv1.TabsOp
-		}{
-			{in: ui.TabsList, want: uiv1.TabsOp_TABS_OP_LIST},
-			{in: ui.TabsOpen, want: uiv1.TabsOp_TABS_OP_OPEN},
-			{in: ui.TabsActivate, want: uiv1.TabsOp_TABS_OP_ACTIVATE},
-			{in: ui.TabsClose, want: uiv1.TabsOp_TABS_OP_CLOSE},
-			{in: "", want: uiv1.TabsOp_TABS_OP_UNSPECIFIED},
-		} {
-			if got := toProtoTabsOp(tc.in); got != tc.want {
-				t.Errorf("toProtoTabsOp(%q) = %v, want %v", tc.in, got, tc.want)
 			}
 		}
 	})

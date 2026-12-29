@@ -109,6 +109,7 @@ message ActResult {
   string interrupt_reason = 3;
   string eval_output = 4;
   Snapshot snapshot = 5;
+  string error = 6;
 }
 
 // Window describes one top-level desktop OS window.

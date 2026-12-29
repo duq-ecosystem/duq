@@ -8,6 +8,7 @@ import (
 
 	uiv1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	"github.com/duq-ecosystem/duq/internal/ui"
+	"github.com/duq-ecosystem/duq/internal/ui/wire"
 )
 
 // ScreenRunner executes desktop window inspection and GUI action requests on the node without exposing OS GUI libraries to pkg/node (A-3).
@@ -28,11 +29,11 @@ func (s *service) ScreenWindows(ctx context.Context, req *uiv1.ScreenWindowsRequ
 			"focus_window_id", req.GetFocusWindowId(),
 		)
 	}
-	windows, err := s.node.Screen.ScreenWindows(ctx, fromProtoScreenWindowsRequest(req))
+	windows, err := s.node.Screen.ScreenWindows(ctx, wire.FromProtoScreenWindowsRequest(req))
 	if err != nil {
 		return nil, mapUIRunnerError("screen windows", err)
 	}
-	return &uiv1.ScreenWindowsResponse{Windows: toProtoWindows(windows)}, nil
+	return &uiv1.ScreenWindowsResponse{Windows: wire.ToProtoWindows(windows)}, nil
 }
 
 // ScreenSnapshot captures the OS accessibility tree and optional JPEG frame of a window or screen region.
@@ -48,11 +49,11 @@ func (s *service) ScreenSnapshot(ctx context.Context, req *uiv1.ScreenSnapshotRe
 			"marks", req.GetMarks(),
 		)
 	}
-	snap, err := s.node.Screen.ScreenSnapshot(ctx, fromProtoScreenSnapshotRequest(req))
+	snap, err := s.node.Screen.ScreenSnapshot(ctx, wire.FromProtoScreenSnapshotRequest(req))
 	if err != nil {
 		return nil, mapUIRunnerError("screen snapshot", err)
 	}
-	return toProtoSnapshot(snap), nil
+	return wire.ToProtoSnapshot(snap), nil
 }
 
 // ScreenAct runs a batch of desktop GUI actions locally and returns the updated snapshot.
@@ -68,9 +69,6 @@ func (s *service) ScreenAct(ctx context.Context, req *uiv1.ScreenActRequest) (*u
 			"steps", len(req.GetSteps()),
 		)
 	}
-	res, err := s.node.Screen.ScreenAct(ctx, fromProtoScreenActRequest(req))
-	if err != nil {
-		return nil, mapUIRunnerError("screen act", err)
-	}
-	return toProtoActResult(res), nil
+	res, err := s.node.Screen.ScreenAct(ctx, wire.FromProtoScreenActRequest(req))
+	return actResponse("screen act", res, err)
 }

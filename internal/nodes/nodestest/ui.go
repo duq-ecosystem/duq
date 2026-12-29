@@ -2,6 +2,7 @@ package nodestest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -16,6 +17,20 @@ var (
 
 func unavailableNodeErr() error {
 	return fmt.Errorf("%w: %w", ui.ErrUnavailable, &nodes.RemoteError{Cause: ui.ErrUnavailable.Error()})
+}
+
+func resolveActResult(res ui.ActResult, err error) (ui.ActResult, error) {
+	if err == nil {
+		return res, nil
+	}
+	if !errors.Is(err, ui.ErrUnavailable) &&
+		!errors.Is(err, context.Canceled) &&
+		!errors.Is(err, context.DeadlineExceeded) &&
+		res.HasPartial() {
+		res.Error = err.Error()
+		return res, nil
+	}
+	return res, err
 }
 
 func recordNodeCall[T any](m *Memory, calls map[nodes.Name][]T, name nodes.Name, req T) {
@@ -82,7 +97,7 @@ func (m *Memory) BrowserAct(ctx context.Context, name nodes.Name, req ui.ActRequ
 		return ui.ActResult{}, unavailableNodeErr()
 	}
 	if peer.BrowserActFunc != nil {
-		return peer.BrowserActFunc(ctx, req)
+		return resolveActResult(peer.BrowserActFunc(ctx, req))
 	}
 	return peer.BrowserActResult, nil
 }
@@ -139,7 +154,7 @@ func (m *Memory) ScreenAct(ctx context.Context, name nodes.Name, req ui.ActReque
 		return ui.ActResult{}, unavailableNodeErr()
 	}
 	if peer.ScreenActFunc != nil {
-		return peer.ScreenActFunc(ctx, req)
+		return resolveActResult(peer.ScreenActFunc(ctx, req))
 	}
 	return peer.ScreenActResult, nil
 }

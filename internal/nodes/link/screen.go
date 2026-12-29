@@ -5,6 +5,7 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/ui"
+	"github.com/duq-ecosystem/duq/internal/ui/wire"
 )
 
 var _ nodes.Screen = (*Link)(nil)
@@ -15,11 +16,11 @@ func (l *Link) ScreenWindows(ctx context.Context, name nodes.Name, req ui.Window
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.ScreenWindows(ctx, toProtoScreenWindowsRequest(req))
+	resp, err := client.ScreenWindows(ctx, wire.ToProtoScreenWindowsRequest(req))
 	if err != nil {
 		return nil, uiAnswered(ctx, "screen", err)
 	}
-	return fromProtoWindows(resp.GetWindows()), nil
+	return wire.FromProtoWindows(resp.GetWindows()), nil
 }
 
 // ScreenSnapshot captures the OS accessibility tree and optional JPEG frame on the connected node name.
@@ -28,11 +29,11 @@ func (l *Link) ScreenSnapshot(ctx context.Context, name nodes.Name, req ui.Scree
 	if err != nil {
 		return ui.Snapshot{}, err
 	}
-	resp, err := client.ScreenSnapshot(ctx, toProtoScreenSnapshotRequest(req))
+	resp, err := client.ScreenSnapshot(ctx, wire.ToProtoScreenSnapshotRequest(req))
 	if err != nil {
 		return ui.Snapshot{}, uiAnswered(ctx, "screen", err)
 	}
-	return fromProtoSnapshot(resp), nil
+	return wire.FromProtoSnapshot(resp), nil
 }
 
 // ScreenAct runs a batch of desktop GUI actions on the connected node name and returns the post-action snapshot.
@@ -41,9 +42,9 @@ func (l *Link) ScreenAct(ctx context.Context, name nodes.Name, req ui.ActRequest
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	resp, err := client.ScreenAct(ctx, toProtoScreenActRequest(req))
+	resp, err := client.ScreenAct(ctx, wire.ToProtoScreenActRequest(req))
 	if err != nil {
 		return ui.ActResult{}, uiAnswered(ctx, "screen", err)
 	}
-	return fromProtoActResult(resp), nil
+	return wire.FromProtoActResult(resp), nil
 }
