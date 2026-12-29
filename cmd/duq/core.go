@@ -56,6 +56,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/triggers"
 	triggersrunner "github.com/duq-ecosystem/duq/internal/triggers/runner"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
+	uitools "github.com/duq-ecosystem/duq/internal/ui/tools"
 	"github.com/duq-ecosystem/duq/internal/version"
 	voicebrain "github.com/duq-ecosystem/duq/internal/voice/brain"
 	"github.com/duq-ecosystem/duq/internal/webapp"
@@ -501,7 +502,7 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
+func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
@@ -524,6 +525,10 @@ func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link
 		}
 		extra = append(extra, bashTool)
 	}
+	extra, err = appendUITools(extra, nestLink, nodesLink, nodesMgr)
+	if err != nil {
+		return nil, err
+	}
 	extra = append(extra, nodeTools...)
 	if col != nil {
 		telTool, err := col.Tool()
@@ -541,6 +546,36 @@ func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link
 	}
 	if cfg.speech != nil {
 		extra = append(extra, speechtools.List(cfg.speech)...)
+	}
+	return extra, nil
+}
+
+func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager) ([]tools.Tool, error) {
+	var uiCfg uitools.Config
+	if nestLink != nil {
+		uiCfg.NestBrowser = nestLink
+		uiCfg.NestScreen = nestLink
+	}
+	if nodesLink != nil {
+		uiCfg.NodesBrowser = nodesLink
+		uiCfg.NodesScreen = nodesLink
+	}
+	if nodesMgr != nil {
+		uiCfg.ResolveNode = nodesMgr.ResolveName
+	}
+	if uiCfg.NestBrowser != nil || uiCfg.NodesBrowser != nil {
+		browserTools, err := uitools.BrowserTools(uiCfg)
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, browserTools...)
+	}
+	if uiCfg.NestScreen != nil || uiCfg.NodesScreen != nil {
+		screenTools, err := uitools.ScreenTools(uiCfg)
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, screenTools...)
 	}
 	return extra, nil
 }
@@ -621,7 +656,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, err := buildExtraTools(cfg, db.records, s.nest, nodesMgr, s.triggers, s.telemetry)
+	extra, err := buildExtraTools(cfg, db.records, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/environment"
@@ -15,21 +16,26 @@ import (
 	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/pkg/node"
+	"github.com/duq-ecosystem/duq/pkg/node/local"
 )
 
 type config struct {
-	ID            string    `env:"DUQ_NODE_ID"`
-	Name          node.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
-	Title         string    `env:"DUQ_NODE_TITLE"`
-	CoreAddr      string    `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
-	Key           node.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
-	ClientOrigin  string    `env:"DUQ_CLIENT_ORIGIN"`
-	HUD           string    `env:"DUQ_NODE_HUD"`
-	TLSPin        string    `env:"DUQ_NODE_TLS_PIN"`
-	NotifySocket  string    `env:"NOTIFY_SOCKET"`
-	WakeDir       string    `env:"DUQ_NODE_WAKE_DIR"`
-	WakeThreshold float32   `env:"DUQ_NODE_WAKE_THRESHOLD"`
-	OnnxLib       string    `env:"DUQ_NODE_ONNX_LIB"`
+	ID              string    `env:"DUQ_NODE_ID"`
+	Name            node.Name `env:"DUQ_NODE_NAME,required,notEmpty"`
+	Title           string    `env:"DUQ_NODE_TITLE"`
+	CoreAddr        string    `env:"DUQ_NODE_CORE_ADDR,required,notEmpty"`
+	Key             node.Key  `env:"DUQ_NODE_KEY,required,notEmpty"`
+	ClientOrigin    string    `env:"DUQ_CLIENT_ORIGIN"`
+	HUD             string    `env:"DUQ_NODE_HUD"`
+	TLSPin          string    `env:"DUQ_NODE_TLS_PIN"`
+	NotifySocket    string    `env:"NOTIFY_SOCKET"`
+	WakeDir         string    `env:"DUQ_NODE_WAKE_DIR"`
+	WakeThreshold   float32   `env:"DUQ_NODE_WAKE_THRESHOLD"`
+	OnnxLib         string    `env:"DUQ_NODE_ONNX_LIB"`
+	BrowserMode     string    `env:"DUQ_NODE_BROWSER_MODE"`
+	BrowserProfile  string    `env:"DUQ_NODE_BROWSER_PROFILE"`
+	BrowserCDP      string    `env:"DUQ_NODE_BROWSER_CDP"`
+	BrowserHeadless string    `env:"DUQ_NODE_BROWSER_HEADLESS"`
 }
 
 func startNodeHud(ctx context.Context, cfg config, env func(string) (string, bool), open outside, vc *node.VoiceController) (*host.HudServer, func(node.HudSnapshot)) {
@@ -85,6 +91,14 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 	if err := environment.Parse(env, &cfg); err != nil {
 		return err
 	}
+	headlessVal, hasHeadless, err := parseOptionalHeadless(cfg.BrowserHeadless)
+	if err != nil {
+		return err
+	}
+	var headless *bool
+	if hasHeadless {
+		headless = &headlessVal
+	}
 	self, err := filepath.EvalSymlinks(executable)
 	if err != nil {
 		return err
@@ -108,6 +122,8 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 	if hudSrv != nil {
 		defer func() { err = errors.Join(err, hudSrv.Close()) }()
 	}
+	browser, screen, closeUI := openNodeUI(self, cfg, headless, env, p.open, hudSrv)
+	defer func() { err = errors.Join(err, closeUI()) }()
 	conn, err := p.open.dial(cfg.CoreAddr, cfg.TLSPin)
 	if err != nil {
 		return fmt.Errorf("%s: %w", environment.Name(func(c *config) *string { return &c.CoreAddr }), err)
@@ -120,7 +136,56 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
 		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{}, Direct: hostDirectTransfer{}, Actions: hostActionRunner{},
+		Browser: browser, Screen: screen,
 	}, cfg.Key)
+}
+
+func parseOptionalHeadless(raw string) (val, ok bool, err error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false, false, nil
+	}
+	parsed, err := strconv.ParseBool(trimmed)
+	if err != nil {
+		return false, false, fmt.Errorf("%s: invalid boolean %q", environment.Name(func(c *config) *string { return &c.BrowserHeadless }), raw)
+	}
+	return parsed, true, nil
+}
+
+func openNodeUI(
+	self string,
+	cfg config,
+	headless *bool,
+	env func(string) (string, bool),
+	open outside,
+	hudSrv *host.HudServer,
+) (node.BrowserRunner, node.ScreenRunner, func() error) {
+	var browser node.BrowserRunner
+	var closeBrowser func() error
+	if open.openBrowser != nil {
+		browser, closeBrowser = open.openBrowser(local.BrowserConfig{
+			Mode:        cfg.BrowserMode,
+			ProfileDir:  cfg.BrowserProfile,
+			CDPEndpoint: cfg.BrowserCDP,
+			Headless:    headless,
+			Env:         env,
+		})
+	}
+	var screen node.ScreenRunner
+	var closeScreen func() error
+	if open.openScreen != nil {
+		screen, closeScreen = open.openScreen(filepath.Join(filepath.Dir(self), "desktop-state"), env, hudSrv)
+	}
+	return browser, screen, func() error {
+		var bErr, sErr error
+		if closeBrowser != nil {
+			bErr = closeBrowser()
+		}
+		if closeScreen != nil {
+			sErr = closeScreen()
+		}
+		return errors.Join(bErr, sErr)
+	}
 }
 
 type hostFileStore struct{}

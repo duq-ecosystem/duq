@@ -19,10 +19,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/nest"
 	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
+	"github.com/duq-ecosystem/duq/internal/nest/nesttest"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
 func TestNestCommandKeyAndTLSPin(t *testing.T) {
@@ -130,6 +133,25 @@ func TestNestCommandDaemon(t *testing.T) {
 			return nest.ExecResult{ExitCode: 0, Stdout: d + ":" + req.Command}, nil
 		}
 	}
+	browserClosed := make(chan struct{})
+	screenClosed := make(chan struct{})
+	memUI := nesttest.New()
+	memUI.Connect(nesttest.Peer{
+		Tabs:    []ui.Tab{{ID: "t1", URL: "https://duq.test", Title: "Duq", Active: true}},
+		Windows: []ui.Window{{ID: "w1", Title: "Term", Focused: true}},
+	})
+	open.nestBrowser = func(d string) (nest.Browser, func() error) {
+		if d != dir {
+			t.Errorf("nestBrowser dir = %q, want %q", d, dir)
+		}
+		return memUI, func() error { close(browserClosed); return nil }
+	}
+	open.nestScreen = func(d string, environ []string) (nest.Screen, func() error) {
+		if d != dir || len(environ) == 0 {
+			t.Errorf("nestScreen args = (%q, len=%d)", d, len(environ))
+		}
+		return memUI, func() error { close(screenClosed); return nil }
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -154,13 +176,44 @@ func TestNestCommandDaemon(t *testing.T) {
 	if err != nil || execRes.Stdout != dir+":uname -s" {
 		t.Fatalf("ExecCommand = (%+v, %v), want %s:uname -s", execRes, err, dir)
 	}
+	tabs, err := lnk.BrowserTabs(t.Context(), ui.TabsRequest{RequestID: "req-3", Op: ui.TabsList})
+	if err != nil || len(tabs) != 1 || tabs[0].ID != "t1" {
+		t.Fatalf("BrowserTabs = (%+v, %v)", tabs, err)
+	}
+	wins, err := lnk.ScreenWindows(t.Context(), ui.WindowsRequest{RequestID: "req-4"})
+	if err != nil || len(wins) != 1 || wins[0].ID != "w1" {
+		t.Fatalf("ScreenWindows = (%+v, %v)", wins, err)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("nest daemon exit = %v, want nil", err)
 	}
+	select {
+	case <-browserClosed:
+	default:
+		t.Fatal("expected nestBrowser Close to be called")
+	}
+	select {
+	case <-screenClosed:
+	default:
+		t.Fatal("expected nestScreen Close to be called")
+	}
+
+	realOut := realOutside()
+	rb, closeRB := realOut.nestBrowser(t.TempDir())
+	rs, closeRS := realOut.nestScreen(t.TempDir(), nil)
+	if rb == nil || closeRB == nil || rs == nil || closeRS == nil {
+		t.Fatalf("realOutside nestBrowser/nestScreen nil")
+	}
+	if err := closeRB(); err != nil {
+		t.Fatalf("closeRB: %v", err)
+	}
+	if err := closeRS(); err != nil {
+		t.Fatalf("closeRS: %v", err)
+	}
 }
 
-func TestBuildExtraToolsIncludesServerBashWhenNestPresent(t *testing.T) {
+func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 	t.Parallel()
 	cfg := setup{
 		config: config{
@@ -172,21 +225,42 @@ func TestBuildExtraToolsIncludesServerBashWhenNestPresent(t *testing.T) {
 	}
 	records := journaltest.New()
 	nodesMgr := nodesmanager.New(nodesmanager.Dependencies{Now: time.Now})
-	lnk := nestlink.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	nLink := nestlink.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	ndLink := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
 
-	withNest, err := buildExtraTools(cfg, records, lnk, nodesMgr, nil, nil)
+	withBoth, err := buildExtraTools(cfg, records, nLink, ndLink, nodesMgr, nil, nil)
 	if err != nil {
-		t.Fatalf("buildExtraTools(with nest) = %v", err)
+		t.Fatalf("buildExtraTools(with nest+nodes) = %v", err)
 	}
-	if !slices.ContainsFunc(withNest, func(tl tools.Tool) bool { return tl.Name == "bash" && !tl.Consequences }) {
-		t.Fatalf("buildExtraTools(with nest) missing free bash tool: %+v", withNest)
+	for _, want := range []string{
+		"bash",
+		"browser_tabs",
+		"browser_snapshot",
+		"browser_act",
+		"screen_windows",
+		"screen_snapshot",
+		"screen_act",
+	} {
+		if !slices.ContainsFunc(withBoth, func(tl tools.Tool) bool { return tl.Name == want && !tl.Consequences }) {
+			t.Fatalf("buildExtraTools(with nest+nodes) missing free tool %q: %+v", want, withBoth)
+		}
 	}
 
-	withoutNest, err := buildExtraTools(cfg, records, nil, nodesMgr, nil, nil)
+	withoutLinks, err := buildExtraTools(cfg, records, nil, nil, nodesMgr, nil, nil)
 	if err != nil {
-		t.Fatalf("buildExtraTools(without nest) = %v", err)
+		t.Fatalf("buildExtraTools(without links) = %v", err)
 	}
-	if slices.ContainsFunc(withoutNest, func(tl tools.Tool) bool { return tl.Name == "bash" }) {
-		t.Fatalf("buildExtraTools(without nest) unexpectedly included bash tool")
+	for _, absent := range []string{
+		"bash",
+		"browser_tabs",
+		"browser_snapshot",
+		"browser_act",
+		"screen_windows",
+		"screen_snapshot",
+		"screen_act",
+	} {
+		if slices.ContainsFunc(withoutLinks, func(tl tools.Tool) bool { return tl.Name == absent }) {
+			t.Fatalf("buildExtraTools(without links) unexpectedly included tool %q", absent)
+		}
 	}
 }
