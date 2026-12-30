@@ -87,7 +87,7 @@ func (s *Screen) ScreenAct(ctx context.Context, req ui.ActRequest) (ui.ActResult
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	steps, err := toCUASteps(req.Steps, req.SnapshotID, s.cache)
+	steps, err := toDesktopSteps(req.Steps, req.SnapshotID, s.cache)
 	if err != nil {
 		return ui.ActResult{}, err
 	}
@@ -101,7 +101,7 @@ func (s *Screen) ScreenAct(ctx context.Context, req ui.ActRequest) (ui.ActResult
 	defer end()
 
 	res, actErr := drv.Act(ctx, req.SnapshotID, steps, req.Vision, hooks)
-	return toUIActResult(res, s.cache), mapScreenErr(actErr)
+	return toUIDesktopActResult(res, s.cache), mapScreenErr(actErr)
 }
 
 // Close shuts down the underlying desktop driver and rejects subsequent operations.
@@ -178,7 +178,7 @@ func agentCursorTarget(act cua.Action, bounds *cua.Rect) (int, int, bool) {
 		}
 		x, y := resolvePoint(act, bounds)
 		return x, y, true
-	case cua.ActNavigate, cua.ActEvalJS, cua.ActWaitSettle:
+	case cua.ActWaitSettle:
 		return 0, 0, false
 	default:
 		return 0, 0, false

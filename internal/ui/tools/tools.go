@@ -32,7 +32,7 @@ type Config struct {
 }
 
 type actionStepArg struct {
-	Kind      string   `json:"kind" jsonschema:"Action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, navigate, eval_js, or wait_settle"`
+	Kind      string   `json:"kind" jsonschema:"Browser action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, navigate, eval_js, or wait_settle"`
 	Ref       string   `json:"ref,omitempty" jsonschema:"Optional target element reference from snapshot (e.g. @e1)"`
 	X         *int     `json:"x,omitempty" jsonschema:"Optional target X coordinate (must be paired with y)"`
 	Y         *int     `json:"y,omitempty" jsonschema:"Optional target Y coordinate (must be paired with x)"`
@@ -40,6 +40,22 @@ type actionStepArg struct {
 	ToX       *int     `json:"to_x,omitempty" jsonschema:"Optional drag destination X coordinate (must be paired with to_y)"`
 	ToY       *int     `json:"to_y,omitempty" jsonschema:"Optional drag destination Y coordinate (must be paired with to_x)"`
 	Text      string   `json:"text,omitempty" jsonschema:"Text to fill/type, URL for navigate, JS for eval_js, or option for select"`
+	Key       string   `json:"key,omitempty" jsonschema:"Key name for press actions (e.g. Enter, Tab, Escape)"`
+	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys (e.g. Control, Shift, Alt, Meta)"`
+	DeltaX    int      `json:"delta_x,omitempty" jsonschema:"Horizontal scroll delta in pixels"`
+	DeltaY    int      `json:"delta_y,omitempty" jsonschema:"Vertical scroll delta in pixels"`
+	TimeoutMs int      `json:"timeout_ms,omitempty" jsonschema:"Optional timeout in milliseconds"`
+}
+
+type screenActionStepArg struct {
+	Kind      string   `json:"kind" jsonschema:"Desktop GUI action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, or wait_settle"`
+	Ref       string   `json:"ref,omitempty" jsonschema:"Optional target element reference from snapshot (e.g. @e1)"`
+	X         *int     `json:"x,omitempty" jsonschema:"Optional target X coordinate (must be paired with y)"`
+	Y         *int     `json:"y,omitempty" jsonschema:"Optional target Y coordinate (must be paired with x)"`
+	ToRef     string   `json:"to_ref,omitempty" jsonschema:"Optional drag destination element reference"`
+	ToX       *int     `json:"to_x,omitempty" jsonschema:"Optional drag destination X coordinate (must be paired with to_y)"`
+	ToY       *int     `json:"to_y,omitempty" jsonschema:"Optional drag destination Y coordinate (must be paired with to_x)"`
+	Text      string   `json:"text,omitempty" jsonschema:"Text to fill/type or option for select"`
 	Key       string   `json:"key,omitempty" jsonschema:"Key name for press actions (e.g. Enter, Tab, Escape)"`
 	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys (e.g. Control, Shift, Alt, Meta)"`
 	DeltaX    int      `json:"delta_x,omitempty" jsonschema:"Horizontal scroll delta in pixels"`
@@ -290,6 +306,24 @@ func convertSteps(raw []actionStepArg) ([]ui.Action, string) {
 	steps := make([]ui.Action, 0, len(raw))
 	for i, step := range raw {
 		act, reason := convertStep(i, step)
+		if reason != "" {
+			return nil, reason
+		}
+		steps = append(steps, act)
+	}
+	return steps, ""
+}
+
+func convertScreenSteps(raw []screenActionStepArg) ([]ui.Action, string) {
+	if len(raw) == 0 {
+		return nil, "steps must contain at least one action"
+	}
+	steps := make([]ui.Action, 0, len(raw))
+	for i, step := range raw {
+		if !ui.ActionKind(step.Kind).ValidScreen() {
+			return nil, fmt.Sprintf("step %d: invalid desktop action kind %q", i, step.Kind)
+		}
+		act, reason := convertStep(i, actionStepArg(step))
 		if reason != "" {
 			return nil, reason
 		}

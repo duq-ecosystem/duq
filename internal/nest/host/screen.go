@@ -92,17 +92,17 @@ func (s *Screen) ScreenAct(ctx context.Context, req ui.ActRequest) (ui.ActResult
 	if err != nil {
 		return ui.ActResult{}, err
 	}
+	steps, err := convertScreenActions(req.Steps, req.SnapshotID, &s.snaps)
+	if err != nil {
+		return ui.ActResult{}, err
+	}
 	if strings.TrimSpace(req.WindowID) != "" {
 		if err := drv.FocusWindow(ctx, req.WindowID); err != nil {
 			return ui.ActResult{}, mapScreenErr(err)
 		}
 	}
-	steps, err := convertActions(req.Steps, req.SnapshotID, &s.snaps)
-	if err != nil {
-		return ui.ActResult{}, err
-	}
 	res, err := drv.Act(ctx, req.SnapshotID, steps, req.Vision, cua.Hooks{})
-	out := toUIActResult(res)
+	out := toUIScreenActResult(res)
 	s.snaps.store(out.Snapshot)
 	if err != nil {
 		return out, mapScreenErr(err)

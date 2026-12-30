@@ -30,7 +30,7 @@ type browserBackend struct {
 	activateTab func(ctx context.Context, tabID string) error
 	closeTab    func(ctx context.Context, tabID string) error
 	snapshot    func(ctx context.Context, opts browser.SnapshotOptions) (cua.Snapshot, error)
-	act         func(ctx context.Context, tabID, snapshotID string, steps []cua.Action, vision bool, hooks cua.Hooks) (cua.ActResult, error)
+	act         func(ctx context.Context, tabID, snapshotID string, steps []browser.Action, vision bool, hooks browser.Hooks) (browser.ActResult, error)
 	close       func() error
 }
 
@@ -119,12 +119,12 @@ func (b *Browser) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResu
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	steps, err := toCUASteps(req.Steps, req.SnapshotID, b.cache)
+	steps, err := toBrowserSteps(req.Steps, req.SnapshotID, b.cache)
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	res, actErr := backend.act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, cua.Hooks{})
-	return toUIActResult(res, b.cache), mapBrowserErr(actErr)
+	res, actErr := backend.act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, browser.Hooks{})
+	return toUIBrowserActResult(res, b.cache), mapBrowserErr(actErr)
 }
 
 // Close shuts down the underlying browser engine and rejects subsequent operations.

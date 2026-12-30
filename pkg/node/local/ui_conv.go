@@ -172,7 +172,7 @@ func toUIWindows(wins []desktop.Window) []ui.Window {
 	return out
 }
 
-func toUIActResult(res cua.ActResult, cache *snapshotCache) ui.ActResult {
+func toUIBrowserActResult(res browser.ActResult, cache *snapshotCache) ui.ActResult {
 	cache.record(res.Snapshot)
 	return ui.ActResult{
 		Completed:       res.Completed,
@@ -183,14 +183,13 @@ func toUIActResult(res cua.ActResult, cache *snapshotCache) ui.ActResult {
 	}
 }
 
-func toCUAActionKind(kind ui.ActionKind) (cua.ActionKind, error) {
-	switch kind {
-	case ui.ActionClick, ui.ActionDoubleClick, ui.ActionRightClick, ui.ActionHover,
-		ui.ActionFill, ui.ActionType, ui.ActionPress, ui.ActionSelect,
-		ui.ActionScroll, ui.ActionDrag, ui.ActionNavigate, ui.ActionEvalJS, ui.ActionWaitSettle:
-		return cua.ActionKind(kind), nil
-	default:
-		return "", fmt.Errorf("unsupported action kind %q", kind)
+func toUIDesktopActResult(res cua.ActResult, cache *snapshotCache) ui.ActResult {
+	cache.record(res.Snapshot)
+	return ui.ActResult{
+		Completed:       res.Completed,
+		Interrupted:     res.Interrupted,
+		InterruptReason: res.InterruptReason,
+		Snapshot:        toUISnapshot(res.Snapshot),
 	}
 }
 
@@ -221,13 +220,8 @@ func joinKeyChord(mods []string, key string) string {
 	return strings.Join(parts, "+")
 }
 
-func toCUAAction(act ui.Action, snapshotID string, cache *snapshotCache) (cua.Action, error) {
-	kind, err := toCUAActionKind(act.Kind)
-	if err != nil {
-		return cua.Action{}, err
-	}
-
-	key := strings.TrimSpace(act.Key)
+func resolveStepFields(act ui.Action, snapshotID string, cache *snapshotCache) (key string, toX, toY int, err error) {
+	key = strings.TrimSpace(act.Key)
 	if len(act.Modifiers) > 0 {
 		baseKey := key
 		if baseKey == "" && act.Kind == ui.ActionPress {
@@ -238,18 +232,28 @@ func toCUAAction(act ui.Action, snapshotID string, cache *snapshotCache) (cua.Ac
 		}
 	}
 
-	toX, toY := act.ToX, act.ToY
+	toX, toY = act.ToX, act.ToY
 	if act.Kind == ui.ActionDrag && strings.TrimSpace(act.ToRef) != "" && !act.HasToXY && toX == 0 && toY == 0 {
 		bounds, ok := cache.lookupBounds(snapshotID, act.ToRef)
 		if !ok {
-			return cua.Action{}, fmt.Errorf("unknown drag target ref %q", act.ToRef)
+			return "", 0, 0, fmt.Errorf("unknown drag target ref %q", act.ToRef)
 		}
 		toX = bounds.X + bounds.W/2
 		toY = bounds.Y + bounds.H/2
 	}
+	return key, toX, toY, nil
+}
 
-	return cua.Action{
-		Kind:      kind,
+func toBrowserAction(act ui.Action, snapshotID string, cache *snapshotCache) (browser.Action, error) {
+	if !act.Kind.Valid() {
+		return browser.Action{}, fmt.Errorf("unsupported browser action kind %q", act.Kind)
+	}
+	key, toX, toY, err := resolveStepFields(act, snapshotID, cache)
+	if err != nil {
+		return browser.Action{}, err
+	}
+	return browser.Action{
+		Kind:      browser.ActionKind(act.Kind),
 		Ref:       strings.TrimSpace(act.Ref),
 		X:         act.X,
 		Y:         act.Y,
@@ -263,10 +267,45 @@ func toCUAAction(act ui.Action, snapshotID string, cache *snapshotCache) (cua.Ac
 	}, nil
 }
 
-func toCUASteps(steps []ui.Action, snapshotID string, cache *snapshotCache) ([]cua.Action, error) {
+func toBrowserSteps(steps []ui.Action, snapshotID string, cache *snapshotCache) ([]browser.Action, error) {
+	out := make([]browser.Action, 0, len(steps))
+	for i, step := range steps {
+		converted, err := toBrowserAction(step, snapshotID, cache)
+		if err != nil {
+			return nil, fmt.Errorf("step %d: %w", i, err)
+		}
+		out = append(out, converted)
+	}
+	return out, nil
+}
+
+func toDesktopAction(act ui.Action, snapshotID string, cache *snapshotCache) (cua.Action, error) {
+	if !act.Kind.ValidScreen() {
+		return cua.Action{}, fmt.Errorf("unsupported desktop action kind %q", act.Kind)
+	}
+	key, toX, toY, err := resolveStepFields(act, snapshotID, cache)
+	if err != nil {
+		return cua.Action{}, err
+	}
+	return cua.Action{
+		Kind:      cua.ActionKind(act.Kind),
+		Ref:       strings.TrimSpace(act.Ref),
+		X:         act.X,
+		Y:         act.Y,
+		ToX:       toX,
+		ToY:       toY,
+		Text:      act.Text,
+		Key:       key,
+		DeltaX:    act.DeltaX,
+		DeltaY:    act.DeltaY,
+		TimeoutMs: act.TimeoutMs,
+	}, nil
+}
+
+func toDesktopSteps(steps []ui.Action, snapshotID string, cache *snapshotCache) ([]cua.Action, error) {
 	out := make([]cua.Action, 0, len(steps))
 	for i, step := range steps {
-		converted, err := toCUAAction(step, snapshotID, cache)
+		converted, err := toDesktopAction(step, snapshotID, cache)
 		if err != nil {
 			return nil, fmt.Errorf("step %d: %w", i, err)
 		}
