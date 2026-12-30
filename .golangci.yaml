@@ -624,6 +624,7 @@ linters:
           allow:
             - $gostd
             - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/secrets$
@@ -649,6 +650,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/programs$
             - github.com/duq-ecosystem/duq/internal/ui$
+            - github.com/duq-ecosystem/duq/pkg/node$
+            - github.com/duq-ecosystem/duq/pkg/node/local$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/nest/host$
         nest-tools:
@@ -679,11 +682,13 @@ linters:
             - sync/atomic$
             - time$
             - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/tunnel$
             - github.com/duq-ecosystem/duq/internal/ui$
             - github.com/duq-ecosystem/duq/internal/ui/wire$
+            - github.com/duq-ecosystem/duq/pkg/node$
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/cenkalti/backoff/v5$
@@ -696,14 +701,17 @@ linters:
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             - github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1$
+            - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/nest/daemon$
             - github.com/duq-ecosystem/duq/internal/nest/link$
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
             - github.com/duq-ecosystem/duq/internal/ui$
             - github.com/duq-ecosystem/duq/internal/ui/wire$
+            - github.com/duq-ecosystem/duq/pkg/node$
         # Pipeline: The linter holds the imports of the packages of node-link
         nodes-link:
           list-mode: strict
@@ -714,6 +722,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/duq/node/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
+            - github.com/duq-ecosystem/duq/internal/nest$
             - github.com/duq-ecosystem/duq/internal/nodes$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/tunnel$
@@ -722,6 +731,7 @@ linters:
             - google.golang.org/grpc
             - github.com/jhump/grpctunnel
             # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/nest/nesttest$
             - github.com/duq-ecosystem/duq/internal/nodes/nodestest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
         nodes-postgres:

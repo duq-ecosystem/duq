@@ -172,4 +172,7 @@ func TestPipelineNodeRejectsUnconfiguredActionsAndInvalidExecArguments(t *testin
 	if _, err := client.ExecCommand(t.Context(), &nodev1.ExecCommandRequest{Command: "echo"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("ExecCommand(failed) code = %v, want FailedPrecondition", status.Code(err))
 	}
+	if _, err := node.ServeListDir(t.Context(), nil, runner, &nodev1.ListDirRequest{Path: "/tmp"}); err != nil {
+		t.Fatalf("ServeListDir(nil log) = %v", err)
+	}
 }

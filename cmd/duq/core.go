@@ -351,16 +351,14 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		return errors.Join(err, collector.Shutdown(context.WithoutCancel(ctx)))
 	}
 	work, end := context.WithCancelCause(ctx)
+	nestLink, nodesLink := newCoreLinks(db, cfg, p.open, p.revision, log)
 	s := &server{
 		log:       log,
 		telemetry: collector,
-		nest:      nestlink.New(db.secrets, log),
-		nodes: link.New(db.secrets, log,
-			link.WithStore(db.nodes),
-			link.WithVoiceClient(cfg.voiceClient),
-			link.WithNodeTargetBinary(p.open.readNodeTargetBinary, p.revision), link.WithAutoUpgrade()),
-		signIns: manager.NewSignIns(work),
-		end:     end,
+		nest:      nestLink,
+		nodes:     nodesLink,
+		signIns:   manager.NewSignIns(work),
+		end:       end,
 	}
 	s.nestGRPC = grpc.NewServer(grpc.StreamInterceptor(s.nest.Authenticate))
 	s.nestGRPC.RegisterService(s.nest.Service())
@@ -370,7 +368,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		BaseContext: func(net.Listener) context.Context { return work },
 	}
 	defer func() { err = s.shutdown(work, err) }()
-	nodesMgr := p.newNodesManager(work, cfg, db, s.nodes, s.nodes, s.nodes, s.nodes.Connected, s.notify, progressStarter(channels[0], cfg.channel, db.identity))
+	nodesMgr := p.newNodesManager(work, cfg, db, s.nest, s.nodes, s.notify, progressStarter(channels[0], cfg.channel, db.identity))
 	s.nodesMgr = nodesMgr
 	if err := s.build(ctx, cfg, db, p.open, p.revision, channels, nodeCh, nodesMgr, engines[models.Default], engines[models.Cheap], string(cfg.ClientOrigin)); err != nil {
 		return err
@@ -388,6 +386,18 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		Channels: channelNames(channels),
 	})
 	return s.run(work, p.open, cfg)
+}
+
+func newCoreLinks(db database, cfg setup, open outside, revision string, log *slog.Logger) (*nestlink.Link, *link.Link) {
+	nestLink := nestlink.New(db.secrets, log)
+	nodesLink := link.New(db.secrets, log,
+		link.WithStore(db.nodes),
+		link.WithVoiceClient(cfg.voiceClient),
+		link.WithNestFiles(nestLink),
+		link.WithNodeTargetBinary(open.readNodeTargetBinary, revision),
+		link.WithAutoUpgrade(),
+	)
+	return nestLink, nodesLink
 }
 
 func reportToHub(ctx context.Context, log *slog.Logger, client *hub.Client, store secrets.Store, m hub.PeerMetrics) {
@@ -888,11 +898,13 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		watch:        actSig,
 	}
 	msgr := clientMessenger{nodeCh: nodeCh, nodesStore: db.nodes, maxBytes: int(cfg.MediaMaxBytes)}
+	nodeAdapter := nodeActionsAdapter{mgr: nodesMgr}
 	clientPath, clientHandler := client.Handler(
-		s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch,
+		s.connectors, s.connectors, engines, status, nodeAdapter, checkLaunch,
 		client.WithMessenger(msgr),
 		client.WithTelemetry(clientTelemetry{collector: s.telemetry}),
 		client.WithSkills(newClientSkills(db.skills)),
+		client.WithNodeTransfers(nodeAdapter),
 	)
 	if s.telemetry != nil {
 		clientHandler = s.telemetry.WrapHTTP(clientHandler)

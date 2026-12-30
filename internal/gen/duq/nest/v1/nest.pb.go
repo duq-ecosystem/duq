@@ -7,6 +7,7 @@
 package nestv1
 
 import (
+	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -418,7 +419,7 @@ var File_duq_nest_v1_nest_proto protoreflect.FileDescriptor
 
 const file_duq_nest_v1_nest_proto_rawDesc = "" +
 	"\n" +
-	"\x16duq/nest/v1/nest.proto\x12\vduq.nest.v1\x1a\x12duq/ui/v1/ui.proto\"\x11\n" +
+	"\x16duq/nest/v1/nest.proto\x12\vduq.nest.v1\x1a\x16duq/node/v1/node.proto\x1a\x12duq/ui/v1/ui.proto\"\x11\n" +
 	"\x0fAcceptedRequest\"\x12\n" +
 	"\x10AcceptedResponse\",\n" +
 	"\vInfoRequest\x12\x1d\n" +
@@ -444,7 +445,7 @@ const file_duq_nest_v1_nest_proto_rawDesc = "" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
 	"\x06stderr\x18\x03 \x01(\tR\x06stderr\x12\x1c\n" +
-	"\ttruncated\x18\x04 \x01(\bR\ttruncated2\xf2\x05\n" +
+	"\ttruncated\x18\x04 \x01(\bR\ttruncated2\x9c\b\n" +
 	"\vNestService\x12G\n" +
 	"\bAccepted\x12\x1c.duq.nest.v1.AcceptedRequest\x1a\x1d.duq.nest.v1.AcceptedResponse\x12;\n" +
 	"\x04Info\x12\x18.duq.nest.v1.InfoRequest\x1a\x19.duq.nest.v1.InfoResponse\x12S\n" +
@@ -456,7 +457,11 @@ const file_duq_nest_v1_nest_proto_rawDesc = "" +
 	"BrowserAct\x12\x1c.duq.ui.v1.BrowserActRequest\x1a\x14.duq.ui.v1.ActResult\x12R\n" +
 	"\rScreenWindows\x12\x1f.duq.ui.v1.ScreenWindowsRequest\x1a .duq.ui.v1.ScreenWindowsResponse\x12G\n" +
 	"\x0eScreenSnapshot\x12 .duq.ui.v1.ScreenSnapshotRequest\x1a\x13.duq.ui.v1.Snapshot\x12>\n" +
-	"\tScreenAct\x12\x1b.duq.ui.v1.ScreenActRequest\x1a\x14.duq.ui.v1.ActResultB>Z<github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1b\x06proto3"
+	"\tScreenAct\x12\x1b.duq.ui.v1.ScreenActRequest\x1a\x14.duq.ui.v1.ActResult\x12B\n" +
+	"\bReadFile\x12\x1c.duq.node.v1.ReadFileRequest\x1a\x16.duq.node.v1.FileChunk0\x01\x12L\n" +
+	"\tWriteFile\x12\x1d.duq.node.v1.WriteFileRequest\x1a\x1e.duq.node.v1.WriteFileResponse(\x01\x12P\n" +
+	"\vStatPartial\x12\x1f.duq.node.v1.StatPartialRequest\x1a .duq.node.v1.StatPartialResponse\x12D\n" +
+	"\aListDir\x12\x1b.duq.node.v1.ListDirRequest\x1a\x1c.duq.node.v1.ListDirResponseB>Z<github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1b\x06proto3"
 
 var (
 	file_duq_nest_v1_nest_proto_rawDescOnce sync.Once
@@ -486,10 +491,18 @@ var file_duq_nest_v1_nest_proto_goTypes = []any{
 	(*v1.ScreenWindowsRequest)(nil),   // 11: duq.ui.v1.ScreenWindowsRequest
 	(*v1.ScreenSnapshotRequest)(nil),  // 12: duq.ui.v1.ScreenSnapshotRequest
 	(*v1.ScreenActRequest)(nil),       // 13: duq.ui.v1.ScreenActRequest
-	(*v1.BrowserTabsResponse)(nil),    // 14: duq.ui.v1.BrowserTabsResponse
-	(*v1.Snapshot)(nil),               // 15: duq.ui.v1.Snapshot
-	(*v1.ActResult)(nil),              // 16: duq.ui.v1.ActResult
-	(*v1.ScreenWindowsResponse)(nil),  // 17: duq.ui.v1.ScreenWindowsResponse
+	(*v11.ReadFileRequest)(nil),       // 14: duq.node.v1.ReadFileRequest
+	(*v11.WriteFileRequest)(nil),      // 15: duq.node.v1.WriteFileRequest
+	(*v11.StatPartialRequest)(nil),    // 16: duq.node.v1.StatPartialRequest
+	(*v11.ListDirRequest)(nil),        // 17: duq.node.v1.ListDirRequest
+	(*v1.BrowserTabsResponse)(nil),    // 18: duq.ui.v1.BrowserTabsResponse
+	(*v1.Snapshot)(nil),               // 19: duq.ui.v1.Snapshot
+	(*v1.ActResult)(nil),              // 20: duq.ui.v1.ActResult
+	(*v1.ScreenWindowsResponse)(nil),  // 21: duq.ui.v1.ScreenWindowsResponse
+	(*v11.FileChunk)(nil),             // 22: duq.node.v1.FileChunk
+	(*v11.WriteFileResponse)(nil),     // 23: duq.node.v1.WriteFileResponse
+	(*v11.StatPartialResponse)(nil),   // 24: duq.node.v1.StatPartialResponse
+	(*v11.ListDirResponse)(nil),       // 25: duq.node.v1.ListDirResponse
 }
 var file_duq_nest_v1_nest_proto_depIdxs = []int32{
 	0,  // 0: duq.nest.v1.NestService.Accepted:input_type -> duq.nest.v1.AcceptedRequest
@@ -502,18 +515,26 @@ var file_duq_nest_v1_nest_proto_depIdxs = []int32{
 	11, // 7: duq.nest.v1.NestService.ScreenWindows:input_type -> duq.ui.v1.ScreenWindowsRequest
 	12, // 8: duq.nest.v1.NestService.ScreenSnapshot:input_type -> duq.ui.v1.ScreenSnapshotRequest
 	13, // 9: duq.nest.v1.NestService.ScreenAct:input_type -> duq.ui.v1.ScreenActRequest
-	1,  // 10: duq.nest.v1.NestService.Accepted:output_type -> duq.nest.v1.AcceptedResponse
-	3,  // 11: duq.nest.v1.NestService.Info:output_type -> duq.nest.v1.InfoResponse
-	5,  // 12: duq.nest.v1.NestService.SwitchEngine:output_type -> duq.nest.v1.SwitchEngineResponse
-	7,  // 13: duq.nest.v1.NestService.ExecCommand:output_type -> duq.nest.v1.ExecCommandResponse
-	14, // 14: duq.nest.v1.NestService.BrowserTabs:output_type -> duq.ui.v1.BrowserTabsResponse
-	15, // 15: duq.nest.v1.NestService.BrowserSnapshot:output_type -> duq.ui.v1.Snapshot
-	16, // 16: duq.nest.v1.NestService.BrowserAct:output_type -> duq.ui.v1.ActResult
-	17, // 17: duq.nest.v1.NestService.ScreenWindows:output_type -> duq.ui.v1.ScreenWindowsResponse
-	15, // 18: duq.nest.v1.NestService.ScreenSnapshot:output_type -> duq.ui.v1.Snapshot
-	16, // 19: duq.nest.v1.NestService.ScreenAct:output_type -> duq.ui.v1.ActResult
-	10, // [10:20] is the sub-list for method output_type
-	0,  // [0:10] is the sub-list for method input_type
+	14, // 10: duq.nest.v1.NestService.ReadFile:input_type -> duq.node.v1.ReadFileRequest
+	15, // 11: duq.nest.v1.NestService.WriteFile:input_type -> duq.node.v1.WriteFileRequest
+	16, // 12: duq.nest.v1.NestService.StatPartial:input_type -> duq.node.v1.StatPartialRequest
+	17, // 13: duq.nest.v1.NestService.ListDir:input_type -> duq.node.v1.ListDirRequest
+	1,  // 14: duq.nest.v1.NestService.Accepted:output_type -> duq.nest.v1.AcceptedResponse
+	3,  // 15: duq.nest.v1.NestService.Info:output_type -> duq.nest.v1.InfoResponse
+	5,  // 16: duq.nest.v1.NestService.SwitchEngine:output_type -> duq.nest.v1.SwitchEngineResponse
+	7,  // 17: duq.nest.v1.NestService.ExecCommand:output_type -> duq.nest.v1.ExecCommandResponse
+	18, // 18: duq.nest.v1.NestService.BrowserTabs:output_type -> duq.ui.v1.BrowserTabsResponse
+	19, // 19: duq.nest.v1.NestService.BrowserSnapshot:output_type -> duq.ui.v1.Snapshot
+	20, // 20: duq.nest.v1.NestService.BrowserAct:output_type -> duq.ui.v1.ActResult
+	21, // 21: duq.nest.v1.NestService.ScreenWindows:output_type -> duq.ui.v1.ScreenWindowsResponse
+	19, // 22: duq.nest.v1.NestService.ScreenSnapshot:output_type -> duq.ui.v1.Snapshot
+	20, // 23: duq.nest.v1.NestService.ScreenAct:output_type -> duq.ui.v1.ActResult
+	22, // 24: duq.nest.v1.NestService.ReadFile:output_type -> duq.node.v1.FileChunk
+	23, // 25: duq.nest.v1.NestService.WriteFile:output_type -> duq.node.v1.WriteFileResponse
+	24, // 26: duq.nest.v1.NestService.StatPartial:output_type -> duq.node.v1.StatPartialResponse
+	25, // 27: duq.nest.v1.NestService.ListDir:output_type -> duq.node.v1.ListDirResponse
+	14, // [14:28] is the sub-list for method output_type
+	0,  // [0:14] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name

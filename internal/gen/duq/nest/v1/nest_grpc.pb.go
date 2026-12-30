@@ -8,6 +8,7 @@ package nestv1
 
 import (
 	context "context"
+	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
@@ -30,6 +31,10 @@ const (
 	NestService_ScreenWindows_FullMethodName   = "/duq.nest.v1.NestService/ScreenWindows"
 	NestService_ScreenSnapshot_FullMethodName  = "/duq.nest.v1.NestService/ScreenSnapshot"
 	NestService_ScreenAct_FullMethodName       = "/duq.nest.v1.NestService/ScreenAct"
+	NestService_ReadFile_FullMethodName        = "/duq.nest.v1.NestService/ReadFile"
+	NestService_WriteFile_FullMethodName       = "/duq.nest.v1.NestService/WriteFile"
+	NestService_StatPartial_FullMethodName     = "/duq.nest.v1.NestService/StatPartial"
+	NestService_ListDir_FullMethodName         = "/duq.nest.v1.NestService/ListDir"
 )
 
 // NestServiceClient is the client API for NestService service.
@@ -58,6 +63,14 @@ type NestServiceClient interface {
 	ScreenSnapshot(ctx context.Context, in *v1.ScreenSnapshotRequest, opts ...grpc.CallOption) (*v1.Snapshot, error)
 	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
 	ScreenAct(ctx context.Context, in *v1.ScreenActRequest, opts ...grpc.CallOption) (*v1.ActResult, error)
+	// ReadFile streams a local file from the server host in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(ctx context.Context, in *v11.ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[v11.FileChunk], error)
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[v11.WriteFileRequest, v11.WriteFileResponse], error)
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(ctx context.Context, in *v11.StatPartialRequest, opts ...grpc.CallOption) (*v11.StatPartialResponse, error)
+	// ListDir lists entries in a directory on the server host (the user's home directory when path is empty).
+	ListDir(ctx context.Context, in *v11.ListDirRequest, opts ...grpc.CallOption) (*v11.ListDirResponse, error)
 }
 
 type nestServiceClient struct {
@@ -168,6 +181,58 @@ func (c *nestServiceClient) ScreenAct(ctx context.Context, in *v1.ScreenActReque
 	return out, nil
 }
 
+func (c *nestServiceClient) ReadFile(ctx context.Context, in *v11.ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[v11.FileChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NestService_ServiceDesc.Streams[0], NestService_ReadFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[v11.ReadFileRequest, v11.FileChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NestService_ReadFileClient = grpc.ServerStreamingClient[v11.FileChunk]
+
+func (c *nestServiceClient) WriteFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[v11.WriteFileRequest, v11.WriteFileResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NestService_ServiceDesc.Streams[1], NestService_WriteFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[v11.WriteFileRequest, v11.WriteFileResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NestService_WriteFileClient = grpc.ClientStreamingClient[v11.WriteFileRequest, v11.WriteFileResponse]
+
+func (c *nestServiceClient) StatPartial(ctx context.Context, in *v11.StatPartialRequest, opts ...grpc.CallOption) (*v11.StatPartialResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v11.StatPartialResponse)
+	err := c.cc.Invoke(ctx, NestService_StatPartial_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nestServiceClient) ListDir(ctx context.Context, in *v11.ListDirRequest, opts ...grpc.CallOption) (*v11.ListDirResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v11.ListDirResponse)
+	err := c.cc.Invoke(ctx, NestService_ListDir_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NestServiceServer is the server API for NestService service.
 // All implementations must embed UnimplementedNestServiceServer
 // for forward compatibility.
@@ -194,6 +259,14 @@ type NestServiceServer interface {
 	ScreenSnapshot(context.Context, *v1.ScreenSnapshotRequest) (*v1.Snapshot, error)
 	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
 	ScreenAct(context.Context, *v1.ScreenActRequest) (*v1.ActResult, error)
+	// ReadFile streams a local file from the server host in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(*v11.ReadFileRequest, grpc.ServerStreamingServer[v11.FileChunk]) error
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(grpc.ClientStreamingServer[v11.WriteFileRequest, v11.WriteFileResponse]) error
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(context.Context, *v11.StatPartialRequest) (*v11.StatPartialResponse, error)
+	// ListDir lists entries in a directory on the server host (the user's home directory when path is empty).
+	ListDir(context.Context, *v11.ListDirRequest) (*v11.ListDirResponse, error)
 	mustEmbedUnimplementedNestServiceServer()
 }
 
@@ -233,6 +306,18 @@ func (UnimplementedNestServiceServer) ScreenSnapshot(context.Context, *v1.Screen
 }
 func (UnimplementedNestServiceServer) ScreenAct(context.Context, *v1.ScreenActRequest) (*v1.ActResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method ScreenAct not implemented")
+}
+func (UnimplementedNestServiceServer) ReadFile(*v11.ReadFileRequest, grpc.ServerStreamingServer[v11.FileChunk]) error {
+	return status.Error(codes.Unimplemented, "method ReadFile not implemented")
+}
+func (UnimplementedNestServiceServer) WriteFile(grpc.ClientStreamingServer[v11.WriteFileRequest, v11.WriteFileResponse]) error {
+	return status.Error(codes.Unimplemented, "method WriteFile not implemented")
+}
+func (UnimplementedNestServiceServer) StatPartial(context.Context, *v11.StatPartialRequest) (*v11.StatPartialResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StatPartial not implemented")
+}
+func (UnimplementedNestServiceServer) ListDir(context.Context, *v11.ListDirRequest) (*v11.ListDirResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDir not implemented")
 }
 func (UnimplementedNestServiceServer) mustEmbedUnimplementedNestServiceServer() {}
 func (UnimplementedNestServiceServer) testEmbeddedByValue()                     {}
@@ -435,6 +520,60 @@ func _NestService_ScreenAct_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NestService_ReadFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(v11.ReadFileRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NestServiceServer).ReadFile(m, &grpc.GenericServerStream[v11.ReadFileRequest, v11.FileChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NestService_ReadFileServer = grpc.ServerStreamingServer[v11.FileChunk]
+
+func _NestService_WriteFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(NestServiceServer).WriteFile(&grpc.GenericServerStream[v11.WriteFileRequest, v11.WriteFileResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NestService_WriteFileServer = grpc.ClientStreamingServer[v11.WriteFileRequest, v11.WriteFileResponse]
+
+func _NestService_StatPartial_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v11.StatPartialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).StatPartial(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_StatPartial_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).StatPartial(ctx, req.(*v11.StatPartialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NestService_ListDir_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(v11.ListDirRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NestServiceServer).ListDir(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NestService_ListDir_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NestServiceServer).ListDir(ctx, req.(*v11.ListDirRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NestService_ServiceDesc is the grpc.ServiceDesc for NestService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -482,7 +621,26 @@ var NestService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ScreenAct",
 			Handler:    _NestService_ScreenAct_Handler,
 		},
+		{
+			MethodName: "StatPartial",
+			Handler:    _NestService_StatPartial_Handler,
+		},
+		{
+			MethodName: "ListDir",
+			Handler:    _NestService_ListDir_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ReadFile",
+			Handler:       _NestService_ReadFile_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WriteFile",
+			Handler:       _NestService_WriteFile_Handler,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "duq/nest/v1/nest.proto",
 }

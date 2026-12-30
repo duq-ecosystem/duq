@@ -59,7 +59,7 @@ func (s *memTransferStore) ListRunningTransfers(_ context.Context) ([]nodes.Tran
 	}
 	var out []nodes.TransferRecord
 	for _, id := range s.order {
-		if r := s.records[id]; r.State == manager.TransferRunning {
+		if r := s.records[id]; r.State == manager.TransferRunning || r.State == manager.TransferWaiting {
 			out = append(out, r)
 		}
 	}
@@ -80,9 +80,12 @@ func TestPipelineRunningTransfersPersistAcrossShutdownAndAutoResumeOnRestart(t *
 	shutCtx, shutCancel := context.WithCancel(t.Context())
 	started1 := make(chan struct{})
 	notified1 := make(chan string, 1)
+	conn1 := newConnectivityHarness("laptop", "pc") // phone is offline
 
 	mgr1 := manager.New(manager.Dependencies{
 		Transfers: store,
+		Connected: conn1.Connected,
+		OnConnect: conn1.OnConnect,
 		Files: &fakeTransfer{fn: func(ctx context.Context) (nodes.TransferResult, error) {
 			close(started1)
 			<-ctx.Done()
@@ -96,16 +99,26 @@ func TestPipelineRunningTransfersPersistAcrossShutdownAndAutoResumeOnRestart(t *
 	if err != nil {
 		t.Fatalf("StartTransfer() = %v", err)
 	}
+	waitJob, err := mgr1.StartTransfer(t.Context(), "phone", "/dcim.zip", "pc", `C:\dcim.zip`, true)
+	if err != nil {
+		t.Fatalf("StartTransfer(waiting) = %v", err)
+	}
 	if st := store.state(job.ID); st != manager.TransferRunning {
 		t.Fatalf("persisted state after start = %q, want running", st)
+	}
+	if st := store.state(waitJob.ID); st != manager.TransferWaiting {
+		t.Fatalf("persisted waiting state after start = %q, want waiting", st)
 	}
 	<-started1
 	shutCancel()
 	mgr1.Close()
 
-	// Graceful shutdown must leave persisted state running and emit no notification.
+	// Graceful shutdown must leave persisted running and waiting states intact and emit no notification.
 	if st := store.state(job.ID); st != manager.TransferRunning {
 		t.Fatalf("persisted state after shutdown = %q, want running", st)
+	}
+	if st := store.state(waitJob.ID); st != manager.TransferWaiting {
+		t.Fatalf("persisted waiting state after shutdown = %q, want waiting", st)
 	}
 	select {
 	case unexpected := <-notified1:
@@ -113,14 +126,18 @@ func TestPipelineRunningTransfersPersistAcrossShutdownAndAutoResumeOnRestart(t *
 	default:
 	}
 
-	// Restarting a new Manager resumes the persisted transfer under its original ID without duplicating.
-	started2 := make(chan struct{})
+	// Restarting a new Manager resumes both running and waiting transfers under their original IDs without duplicating.
+	var started2 sync.Once
+	started2Ch := make(chan struct{})
 	release2 := make(chan struct{})
-	notified2 := make(chan string, 2)
+	notified2 := make(chan string, 4)
+	conn2 := newConnectivityHarness("laptop", "pc")
 	mgr2 := manager.New(manager.Dependencies{
 		Transfers: store,
+		Connected: conn2.Connected,
+		OnConnect: conn2.OnConnect,
 		Files: &fakeTransfer{fn: func(context.Context) (nodes.TransferResult, error) {
-			close(started2)
+			started2.Do(func() { close(started2Ch) })
 			<-release2
 			return nodes.TransferResult{BytesWritten: 512, SHA256: "deadbeef", Via: "lan"}, nil
 		}},
@@ -132,7 +149,7 @@ func TestPipelineRunningTransfersPersistAcrossShutdownAndAutoResumeOnRestart(t *
 	if err := mgr2.ResumePending(t.Context()); err != nil {
 		t.Fatalf("ResumePending() = %v", err)
 	}
-	<-started2
+	<-started2Ch
 	if err := mgr2.ResumePending(t.Context()); err != nil {
 		t.Fatalf("second ResumePending() = %v", err)
 	}
@@ -143,6 +160,18 @@ func TestPipelineRunningTransfersPersistAcrossShutdownAndAutoResumeOnRestart(t *
 	}
 	if st := store.state(job.ID); st != manager.TransferCompleted {
 		t.Fatalf("persisted state after completion = %q, want completed", st)
+	}
+	// Waiting transfer stays waiting until phone comes online, then completes!
+	if st := store.state(waitJob.ID); st != manager.TransferWaiting {
+		t.Fatalf("persisted waiting state before phone online = %q, want waiting", st)
+	}
+	conn2.SetOnline("phone")
+	waitMsg := waitNotice(t, notified2)
+	if !strings.Contains(waitMsg, "Transfer "+waitJob.ID+" completed:") {
+		t.Fatalf("resumed waiting notice = %q, want original id %s", waitMsg, waitJob.ID)
+	}
+	if st := store.state(waitJob.ID); st != manager.TransferCompleted {
+		t.Fatalf("persisted waiting state after completion = %q, want completed", st)
 	}
 
 	// Explicit cancel persists canceled state.

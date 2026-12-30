@@ -29,6 +29,12 @@ type Peer struct {
 	ScreenWindowsFunc   func(context.Context, ui.WindowsRequest) ([]ui.Window, error)
 	ScreenSnapshotFunc  func(context.Context, ui.ScreenSnapshotRequest) (ui.Snapshot, error)
 	ScreenActFunc       func(context.Context, ui.ActRequest) (ui.ActResult, error)
+	ListDirFunc         func(ctx context.Context, path string, recursive bool, maxEntries int32) (nest.ListDirResult, error)
+}
+
+type memFile struct {
+	data []byte
+	mode uint32
 }
 
 // Memory is an in-memory implementation of nest.Nest for tests.
@@ -45,17 +51,61 @@ type Memory struct {
 	screenWindowsCalls   []ui.WindowsRequest
 	screenSnapshotCalls  []ui.ScreenSnapshotRequest
 	screenActCalls       []ui.ActRequest
+	files                map[string]memFile
+	partials             map[string][]byte
+	nextSubID            uint64
+	onConnect            map[uint64]func()
 }
 
 // New returns an empty, disconnected Memory nest.
-func New() *Memory { return &Memory{} }
+func New() *Memory {
+	return &Memory{
+		files:     make(map[string]memFile),
+		partials:  make(map[string][]byte),
+		onConnect: make(map[uint64]func()),
+	}
+}
 
-// Connect attaches peer to m.
+// Connect attaches peer to m and notifies any OnConnect subscribers.
 func (m *Memory) Connect(peer Peer) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.connected = true
 	m.peer = peer
+	subs := make([]func(), 0, len(m.onConnect))
+	for _, fn := range m.onConnect {
+		subs = append(subs, fn)
+	}
+	m.mu.Unlock()
+	for _, fn := range subs {
+		fn()
+	}
+}
+
+// Connected reports whether m currently has a connected peer.
+func (m *Memory) Connected() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.connected
+}
+
+// OnConnect registers fn to run whenever Connect is called and returns an unsubscribe function.
+func (m *Memory) OnConnect(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	m.mu.Lock()
+	m.nextSubID++
+	id := m.nextSubID
+	if m.onConnect == nil {
+		m.onConnect = make(map[uint64]func())
+	}
+	m.onConnect[id] = fn
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.onConnect, id)
+		m.mu.Unlock()
+	}
 }
 
 // Disconnect detaches the peer from m.

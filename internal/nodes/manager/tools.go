@@ -31,10 +31,10 @@ type nodeNameArgs struct {
 }
 
 type transferArgs struct {
-	SourceNode string `json:"source_node" jsonschema:"Source node slug or UUID"`
-	SourcePath string `json:"source_path" jsonschema:"Absolute file or directory path on the source node"`
-	DestNode   string `json:"dest_node" jsonschema:"Destination node slug or UUID"`
-	DestPath   string `json:"dest_path" jsonschema:"Absolute destination file or directory path on the destination node"`
+	SourceNode string `json:"source_node" jsonschema:"Source node slug, UUID, or \"nest\" for the server host"`
+	SourcePath string `json:"source_path" jsonschema:"File or directory path on the source node (absolute path, or relative to FilesRoot on mobile nodes)"`
+	DestNode   string `json:"dest_node" jsonschema:"Destination node slug, UUID, or \"nest\" for the server host"`
+	DestPath   string `json:"dest_path" jsonschema:"Destination file or directory path on the destination node (absolute path, or relative to FilesRoot on mobile nodes)"`
 	Overwrite  bool   `json:"overwrite,omitempty" jsonschema:"Allow replacing existing files at dest_path"`
 	Recursive  bool   `json:"recursive,omitempty" jsonschema:"Transfer source_path recursively as a directory (directories are also detected automatically)"`
 }
@@ -44,12 +44,12 @@ type transferStatusArgs struct {
 }
 
 type transferCancelArgs struct {
-	TransferID string `json:"transfer_id" jsonschema:"Active transfer ID to cancel"`
+	TransferID string `json:"transfer_id" jsonschema:"Active (running or waiting) transfer ID to cancel"`
 }
 
 type listDirArgs struct {
-	Node       string `json:"node" jsonschema:"Node slug or UUID"`
-	Path       string `json:"path,omitempty" jsonschema:"Directory path on the node (defaults to the user's home directory when omitted)"`
+	Node       string `json:"node" jsonschema:"Node slug, UUID, or \"nest\" for the server host"`
+	Path       string `json:"path,omitempty" jsonschema:"Directory path on the node or \"nest\" (absolute path, or relative to FilesRoot on mobile nodes; defaults to FilesRoot or home directory when omitted)"`
 	Recursive  bool   `json:"recursive,omitempty" jsonschema:"Walk subdirectories recursively"`
 	MaxEntries int32  `json:"max_entries,omitempty" jsonschema:"Maximum number of entries to return (default 500, max 50000)"`
 }
@@ -57,7 +57,7 @@ type listDirArgs struct {
 type execArgs struct {
 	Node           string `json:"node" jsonschema:"Node slug or UUID"`
 	Command        string `json:"command" jsonschema:"Shell command to execute (sh -c on Unix, PowerShell on Windows)"`
-	Workdir        string `json:"workdir,omitempty" jsonschema:"Optional working directory on the node"`
+	Workdir        string `json:"workdir,omitempty" jsonschema:"Optional working directory on the node (absolute path, or relative to FilesRoot on mobile nodes)"`
 	TimeoutSeconds int32  `json:"timeout_seconds,omitempty" jsonschema:"Command timeout in seconds (default 60, max 600)"`
 }
 
@@ -207,7 +207,7 @@ func (m *Manager) removeTool(schema json.RawMessage) tools.Tool {
 func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "node_transfer",
-		Description: "Start a background streaming file or directory transfer of any size between two paired nodes with end-to-end SHA-256 verification, atomic writes, and direct LAN/relay transport. Directories are detected automatically (or enforced with recursive=true). Returns transfer_id immediately and notifies you on completion.",
+		Description: "Start a background streaming file or directory transfer of any size between any paired nodes or the server host (\"nest\") with end-to-end SHA-256 verification, .duqpart resume across disconnects, and direct LAN/relay transport. Paths are absolute, or relative to FilesRoot on mobile nodes. Directories are detected automatically (or enforced with recursive=true). Returns transfer_id immediately and notifies you on completion.",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, wrong, err := decodeArgs[transferArgs](schema, raw)
@@ -227,7 +227,7 @@ func (m *Manager) transferTool(schema json.RawMessage) tools.Tool {
 func (m *Manager) listDirTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "node_list_dir",
-		Description: "List files and directories on a connected node (defaults to the user's home directory when path is omitted).",
+		Description: "List files and directories on a connected node or \"nest\" (defaults to FilesRoot on mobile nodes or the user's home directory when path is omitted).",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, wrong, err := decodeArgs[listDirArgs](schema, raw)

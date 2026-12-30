@@ -165,15 +165,22 @@ func TestDirTransferRetryAndPartitionHelpers(t *testing.T) {
 		t.Fatalf("dirRetryDelay(cap) = %v, want 5ms", got)
 	}
 
-	// partitionPendingFiles skips only matching non-zero files.
+	// partitionPendingFiles skips matching non-zero files and files completed in an earlier attempt.
 	pending, skippedBytes, skippedFiles := partitionPendingFiles([]dirTransferFile{
 		{rel: "a", size: 100},
 		{rel: "b", size: 0},
 		{rel: "c", size: 200},
 		{rel: "d", size: 50},
-	}, map[string]int64{"a": 100, "b": 0, "c": 199})
+	}, map[string]int64{"a": 100, "b": 0, "c": 199}, nil)
 	if skippedFiles != 1 || skippedBytes != 100 || len(pending) != 3 {
 		t.Fatalf("partitionPendingFiles = (pending=%d, bytes=%d, files=%d)", len(pending), skippedBytes, skippedFiles)
+	}
+	pending2, skippedBytes2, skippedFiles2 := partitionPendingFiles([]dirTransferFile{
+		{rel: "b", size: 0},
+		{rel: "d", size: 50},
+	}, map[string]int64{}, map[string]bool{"b": true})
+	if skippedFiles2 != 1 || skippedBytes2 != 0 || len(pending2) != 1 {
+		t.Fatalf("partitionPendingFiles(completedRel) = (pending=%d, bytes=%d, files=%d)", len(pending2), skippedBytes2, skippedFiles2)
 	}
 
 	// listExistingSizes returns empty map when Actions is nil.

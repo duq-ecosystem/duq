@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,24 +35,34 @@ type ExecResult struct {
 	Truncated bool
 }
 
+// DirLister lists directory entries without exposing os to pkg/node or internal/nest/daemon (A-3).
+type DirLister interface {
+	ListDir(ctx context.Context, path string, recursive bool, maxEntries int32) (ListDirResult, error)
+}
+
 // ActionRunner performs directory listings and shell command execution without exposing os or os/exec to pkg/node (A-3).
 type ActionRunner interface {
-	ListDir(ctx context.Context, path string, recursive bool, maxEntries int32) (ListDirResult, error)
+	DirLister
 	ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (ExecResult, error)
 }
 
 // ListDir returns bounded directory entries for req.Path (or the user's home directory when empty).
 func (s *service) ListDir(ctx context.Context, req *nodev1.ListDirRequest) (*nodev1.ListDirResponse, error) {
-	if s.node.Actions == nil {
+	return ServeListDir(ctx, s.node.Log, s.node.Actions, req)
+}
+
+// ServeListDir serves bounded directory listings against lister for NodeService and NestService.
+func ServeListDir(ctx context.Context, log *slog.Logger, lister DirLister, req *nodev1.ListDirRequest) (*nodev1.ListDirResponse, error) {
+	if lister == nil {
 		return nil, status.Error(codes.Unimplemented, "device actions are not enabled on this node")
 	}
-	s.node.Log.Info("list dir request",
+	loggerOrDiscard(log).Info("list dir request",
 		"request_id", req.GetRequestId(),
 		"path", req.GetPath(),
 		"recursive", req.GetRecursive(),
 		"max_entries", req.GetMaxEntries(),
 	)
-	res, err := s.node.Actions.ListDir(ctx, req.GetPath(), req.GetRecursive(), req.GetMaxEntries())
+	res, err := lister.ListDir(ctx, req.GetPath(), req.GetRecursive(), req.GetMaxEntries())
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "list dir %q: %v", req.GetPath(), err)
 	}

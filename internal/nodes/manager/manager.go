@@ -32,6 +32,8 @@ type Dependencies struct {
 	Files         nodes.FileTransfer
 	Actions       nodes.DeviceActions
 	Connected     func() map[string]bool
+	NestConnected func() bool
+	OnConnect     func(func(name string)) func()
 	TLSPin        func(context.Context) (string, error)
 	WorkCtx       context.Context //nolint:containedctx // core run context outlives individual model tool steps.
 	Notify        func(ctx context.Context, text string)
@@ -45,8 +47,10 @@ type Dependencies struct {
 
 // Manager coordinates the full lifecycle of paired nodes.
 type Manager struct {
-	deps      Dependencies
-	transfers *transferTracker
+	deps         Dependencies
+	transfers    *transferTracker
+	connectWatch *connectBroadcaster
+	unsubConnect func()
 }
 
 // New returns a Manager backed by deps.
@@ -60,9 +64,18 @@ func New(deps Dependencies) *Manager {
 	if deps.WorkCtx == nil {
 		deps.WorkCtx = context.Background()
 	}
+	cw := newConnectBroadcaster()
+	var unsub func()
+	if deps.OnConnect != nil {
+		unsub = deps.OnConnect(func(string) {
+			cw.notify()
+		})
+	}
 	return &Manager{
-		deps:      deps,
-		transfers: newTransferTracker(deps.WorkCtx),
+		deps:         deps,
+		transfers:    newTransferTracker(deps.WorkCtx),
+		connectWatch: cw,
+		unsubConnect: unsub,
 	}
 }
 
@@ -172,7 +185,7 @@ func (m *Manager) resolveInviteTarget(ctx context.Context, rawRef, title string)
 	if rawRef != "" {
 		return m.resolveExplicitInviteTarget(ctx, rawRef)
 	}
-	used := make(map[string]bool)
+	used := map[string]bool{"nest": true}
 	if m.deps.Store != nil {
 		records, err := m.deps.Store.List(ctx)
 		if err != nil {
@@ -194,6 +207,9 @@ func (m *Manager) resolveInviteTarget(ctx context.Context, rawRef, title string)
 }
 
 func (m *Manager) resolveExplicitInviteTarget(ctx context.Context, rawRef string) (string, nodes.Name, error) {
+	if rawRef == "nest" {
+		return "", nodes.Name{}, errors.New("nest is reserved for the server host daemon")
+	}
 	existing, ok, err := m.findRecord(ctx, rawRef)
 	if err != nil {
 		return "", nodes.Name{}, err

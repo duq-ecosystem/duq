@@ -5,8 +5,10 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,7 +20,9 @@ import (
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/client"
+	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 )
@@ -27,22 +31,34 @@ func (p program) newNodesManager(
 	workCtx context.Context,
 	cfg setup,
 	db database,
-	l nodes.Control,
-	files nodes.FileTransfer,
-	actions nodes.DeviceActions,
-	connected func() map[string]bool,
+	nestLink *nestlink.Link,
+	nodesLink *link.Link,
 	notify func(context.Context, string),
 	startProgress func(context.Context, string) (channel.ProgressHandle, error),
 ) *nodesmanager.Manager {
+	var (
+		ctrl      nodes.Control
+		files     nodes.FileTransfer
+		actions   nodes.DeviceActions
+		connected func() map[string]bool
+	)
+	if nodesLink != nil {
+		ctrl = nodesLink
+		files = nodesLink
+		actions = nodesLink
+		connected = nodesLink.Connected
+	}
 	return nodesmanager.New(nodesmanager.Dependencies{
 		Store:         db.nodes,
 		Invites:       db.invites,
 		Transfers:     db.transfers,
 		Keys:          db.secrets,
-		Control:       l,
+		Control:       ctrl,
 		Files:         files,
 		Actions:       actions,
 		Connected:     connected,
+		NestConnected: nestConnectedChecker(nestLink),
+		OnConnect:     multiplexNodeConnect(nestLink, nodesLink),
 		WorkCtx:       workCtx,
 		Notify:        notify,
 		StartProgress: startProgress,
@@ -55,6 +71,39 @@ func (p program) newNodesManager(
 		ClientOrigin: string(cfg.ClientOrigin),
 		CoreAddr:     coreNodesAddr(string(cfg.ClientOrigin), cfg.NodesPort, cfg.NodesAddr),
 	})
+}
+
+func nestConnectedChecker(nestLink *nestlink.Link) func() bool {
+	if nestLink == nil {
+		return nil
+	}
+	return func() bool {
+		ok, _ := nestLink.Status()
+		return ok
+	}
+}
+
+func multiplexNodeConnect(nestLink *nestlink.Link, nodesLink *link.Link) func(func(string)) func() {
+	if nestLink == nil && nodesLink == nil {
+		return nil
+	}
+	return func(fn func(string)) func() {
+		var unsubNodes, unsubNest func()
+		if nodesLink != nil {
+			unsubNodes = nodesLink.OnConnect(fn)
+		}
+		if nestLink != nil {
+			unsubNest = nestLink.OnConnect(func() { fn("nest") })
+		}
+		return func() {
+			if unsubNodes != nil {
+				unsubNodes()
+			}
+			if unsubNest != nil {
+				unsubNest()
+			}
+		}
+	}
 }
 
 func coreNodesAddr(clientOrigin, nodesPort, nodesAddr string) string {
@@ -123,6 +172,77 @@ func (a nodeActionsAdapter) Upgrade(ctx context.Context, name, requestID string)
 
 func (a nodeActionsAdapter) Remove(ctx context.Context, name string) error {
 	return a.mgr.Remove(ctx, name)
+}
+
+func (a nodeActionsAdapter) ListTransfers(_ context.Context) ([]client.NodeTransfer, error) {
+	if a.mgr == nil {
+		return nil, nil
+	}
+	jobs, err := a.mgr.TransferStatus("")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]client.NodeTransfer, 0, len(jobs))
+	for _, job := range jobs {
+		out = append(out, toClientNodeTransfer(job))
+	}
+	return out, nil
+}
+
+func (a nodeActionsAdapter) CancelTransfer(_ context.Context, id string) (client.NodeTransfer, error) {
+	if a.mgr == nil {
+		return client.NodeTransfer{}, client.ErrTransferNotFound
+	}
+	job, err := a.mgr.CancelTransfer(id) //nolint:contextcheck // explicit cancel persists against the core context so request teardown cannot drop it.
+	if err != nil {
+		return client.NodeTransfer{}, mapTransferActionError(err)
+	}
+	return toClientNodeTransfer(job), nil
+}
+
+func mapTransferActionError(err error) error {
+	if errors.Is(err, nodesmanager.ErrTransferIDRequired) {
+		return fmt.Errorf("%w: %w", client.ErrInvalidTransferID, err)
+	}
+	if errors.Is(err, nodesmanager.ErrTransferNotFound) {
+		return fmt.Errorf("%w: %w", client.ErrTransferNotFound, err)
+	}
+	var stateErr *nodesmanager.TransferStateError
+	if errors.As(err, &stateErr) {
+		return fmt.Errorf("%w: %w", client.ErrTransferDone, err)
+	}
+	return err
+}
+
+func toClientNodeTransfer(job nodesmanager.TransferJob) client.NodeTransfer {
+	var startedAt, finishedAt string
+	if !job.StartedAt.IsZero() {
+		startedAt = job.StartedAt.UTC().Format(time.RFC3339)
+	}
+	if !job.FinishedAt.IsZero() {
+		finishedAt = job.FinishedAt.UTC().Format(time.RFC3339)
+	}
+	return client.NodeTransfer{
+		ID:               job.ID,
+		SourceNode:       job.SourceNode,
+		SourcePath:       job.SourcePath,
+		DestNode:         job.DestNode,
+		DestPath:         job.DestPath,
+		IsDir:            job.IsDir,
+		FilesDone:        int32(job.FilesDone),  //nolint:gosec // bounded by maxDirTransferFiles (10000).
+		FilesTotal:       int32(job.FilesTotal), //nolint:gosec // bounded by maxDirTransferFiles (10000).
+		CurrentFile:      job.CurrentFile,
+		State:            job.State,
+		WaitingFor:       job.WaitingFor,
+		BytesTransferred: job.BytesTransferred,
+		TotalBytes:       job.TotalBytes,
+		Via:              job.Via,
+		RateBytesPerSec:  int64(math.Round(max(0, job.RateBytesPerSec))),
+		ETASeconds:       max(int64(0), int64(math.Ceil(job.ETA.Seconds()))),
+		Error:            job.Error,
+		StartedAt:        startedAt,
+		FinishedAt:       finishedAt,
+	}
 }
 
 func nodeBinaryPath(hostOS, hostArch, targetOS, targetArch string) (string, bool) {

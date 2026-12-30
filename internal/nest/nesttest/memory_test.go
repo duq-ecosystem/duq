@@ -43,4 +43,26 @@ func TestMemoryAndContract(t *testing.T) { //nolint:paralleltest // Contract sub
 	if _, err := m.Version(ctx, "r3"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Version canceled = %v, want context.Canceled", err)
 	}
+
+	FilesContract(t, func(*testing.T) nest.Files {
+		fm := New()
+		fm.Connect(Peer{Version: "v1"})
+		return fm
+	}, func(*testing.T) nest.Files {
+		return New()
+	})
+
+	cm := New()
+	connectCalls := 0
+	unsub := cm.OnConnect(func() { connectCalls++ })
+	cm.Connect(Peer{Version: "v1"})
+	if !cm.Connected() || connectCalls != 1 {
+		t.Fatalf("after Connect: connected=%t calls=%d, want true, 1", cm.Connected(), connectCalls)
+	}
+	unsub()
+	cm.Disconnect()
+	cm.Connect(Peer{Version: "v2"})
+	if connectCalls != 1 {
+		t.Fatalf("after unsub Connect: calls=%d, want 1", connectCalls)
+	}
 }

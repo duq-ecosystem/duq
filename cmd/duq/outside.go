@@ -33,6 +33,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/postgres"
 	"github.com/duq-ecosystem/duq/internal/migrations"
 	"github.com/duq-ecosystem/duq/internal/nest"
+	nestdaemon "github.com/duq-ecosystem/duq/internal/nest/daemon"
 	nesthost "github.com/duq-ecosystem/duq/internal/nest/host"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
@@ -91,6 +92,10 @@ type outside struct {
 	nestBrowser func(dir string) (nest.Browser, func() error)
 	// nestScreen opens the virtual-display screen runner for duq nest.
 	nestScreen func(dir string, environ []string) (nest.Screen, func() error)
+	// nestFiles opens the streaming host file store for duq nest.
+	nestFiles func() nestdaemon.FileStore
+	// nestDirLister opens the bounded directory lister for duq nest.
+	nestDirLister func() nestdaemon.DirLister
 	// nestReady signals systemd readiness for duq nest.
 	nestReady func(socket string) func(ctx context.Context) error
 }
@@ -144,22 +149,8 @@ func realOutside() outside {
 		nodeSignature: func() ([]byte, error) {
 			return os.ReadFile(nodePath + release.SignatureSuffix)
 		},
-		nodeTargetBinary: func(goos, goarch string) ([]byte, []byte, error) {
-			binPath, ok := nodeBinaryPath(runtime.GOOS, runtime.GOARCH, goos, goarch)
-			if !ok {
-				return nil, nil, os.ErrNotExist
-			}
-			data, err := os.ReadFile(binPath) //nolint:gosec // path comes from fixed platform map.
-			if err != nil {
-				return nil, nil, err
-			}
-			sig, err := os.ReadFile(binPath + release.SignatureSuffix) //nolint:gosec // path comes from fixed platform map.
-			if err != nil {
-				return nil, nil, err
-			}
-			return data, sig, nil
-		},
-		voiceAssets: writeVoiceAssetsTarGz,
+		nodeTargetBinary: readHostNodeTargetBinary,
+		voiceAssets:      writeVoiceAssetsTarGz,
 		installNestUnit: func(ctx context.Context, envFile, executable string, stderr io.Writer) error {
 			return nesthost.InstallUnitWithBrowser(ctx, envFile, "/etc/systemd/system", executable, http.DefaultTransport, stderr)
 		},
@@ -179,10 +170,28 @@ func realOutside() outside {
 			s := nesthost.NewScreen(nesthost.Installation(dir), environ)
 			return s, s.Close
 		},
+		nestFiles:     nesthost.NewFiles,
+		nestDirLister: nesthost.NewDirLister,
 		nestReady: func(socket string) func(ctx context.Context) error {
 			return nesthost.Readiness(socket).Ready
 		},
 	}
+}
+
+func readHostNodeTargetBinary(goos, goarch string) ([]byte, []byte, error) {
+	binPath, ok := nodeBinaryPath(runtime.GOOS, runtime.GOARCH, goos, goarch)
+	if !ok {
+		return nil, nil, os.ErrNotExist
+	}
+	data, err := os.ReadFile(binPath) //nolint:gosec // path comes from fixed platform map.
+	if err != nil {
+		return nil, nil, err
+	}
+	sig, err := os.ReadFile(binPath + release.SignatureSuffix) //nolint:gosec // path comes from fixed platform map.
+	if err != nil {
+		return nil, nil, err
+	}
+	return data, sig, nil
 }
 
 // maxGRPCMessageBytes bounds internal gRPC messages between core and services (e.g. 20 MiB attachments + overhead).

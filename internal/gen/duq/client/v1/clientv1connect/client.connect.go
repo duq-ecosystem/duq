@@ -82,6 +82,12 @@ const (
 	// ClientServiceRemoveNodeProcedure is the fully-qualified name of the ClientService's RemoveNode
 	// RPC.
 	ClientServiceRemoveNodeProcedure = "/duq.client.v1.ClientService/RemoveNode"
+	// ClientServiceListNodeTransfersProcedure is the fully-qualified name of the ClientService's
+	// ListNodeTransfers RPC.
+	ClientServiceListNodeTransfersProcedure = "/duq.client.v1.ClientService/ListNodeTransfers"
+	// ClientServiceCancelNodeTransferProcedure is the fully-qualified name of the ClientService's
+	// CancelNodeTransfer RPC.
+	ClientServiceCancelNodeTransferProcedure = "/duq.client.v1.ClientService/CancelNodeTransfer"
 	// ClientServiceGetTelemetryProcedure is the fully-qualified name of the ClientService's
 	// GetTelemetry RPC.
 	ClientServiceGetTelemetryProcedure = "/duq.client.v1.ClientService/GetTelemetry"
@@ -117,6 +123,8 @@ type ClientServiceClient interface {
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
 	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
+	ListNodeTransfers(context.Context, *connect.Request[v1.ListNodeTransfersRequest]) (*connect.Response[v1.ListNodeTransfersResponse], error)
+	CancelNodeTransfer(context.Context, *connect.Request[v1.CancelNodeTransferRequest]) (*connect.Response[v1.CancelNodeTransferResponse], error)
 	GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error)
 	ListSkills(context.Context, *connect.Request[v1.ListSkillsRequest]) (*connect.Response[v1.ListSkillsResponse], error)
 	GetSkill(context.Context, *connect.Request[v1.GetSkillRequest]) (*connect.Response[v1.GetSkillResponse], error)
@@ -243,6 +251,18 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("RemoveNode")),
 			connect.WithClientOptions(opts...),
 		),
+		listNodeTransfers: connect.NewClient[v1.ListNodeTransfersRequest, v1.ListNodeTransfersResponse](
+			httpClient,
+			baseURL+ClientServiceListNodeTransfersProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("ListNodeTransfers")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelNodeTransfer: connect.NewClient[v1.CancelNodeTransferRequest, v1.CancelNodeTransferResponse](
+			httpClient,
+			baseURL+ClientServiceCancelNodeTransferProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("CancelNodeTransfer")),
+			connect.WithClientOptions(opts...),
+		),
 		getTelemetry: connect.NewClient[v1.GetTelemetryRequest, v1.GetTelemetryResponse](
 			httpClient,
 			baseURL+ClientServiceGetTelemetryProcedure,
@@ -278,29 +298,31 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // clientServiceClient implements ClientServiceClient.
 type clientServiceClient struct {
-	listConnectors   *connect.Client[v1.ListConnectorsRequest, v1.ListConnectorsResponse]
-	searchConnectors *connect.Client[v1.SearchConnectorsRequest, v1.SearchConnectorsResponse]
-	connect          *connect.Client[v1.ConnectRequest, v1.ConnectResponse]
-	giveKey          *connect.Client[v1.GiveKeyRequest, v1.GiveKeyResponse]
-	setTools         *connect.Client[v1.SetToolsRequest, v1.SetToolsResponse]
-	refreshConnector *connect.Client[v1.RefreshConnectorRequest, v1.RefreshConnectorResponse]
-	removeConnector  *connect.Client[v1.RemoveConnectorRequest, v1.RemoveConnectorResponse]
-	getEngine        *connect.Client[v1.GetEngineRequest, v1.GetEngineResponse]
-	switchEngine     *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
-	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
-	listActivity     *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
-	watchActivity    *connect.Client[v1.WatchActivityRequest, v1.WatchActivityResponse]
-	getTurnMedia     *connect.Client[v1.GetTurnMediaRequest, v1.GetTurnMediaResponse]
-	sendMessage      *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
-	createNodeInvite *connect.Client[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse]
-	renameNode       *connect.Client[v1.RenameNodeRequest, v1.RenameNodeResponse]
-	upgradeNode      *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
-	removeNode       *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
-	getTelemetry     *connect.Client[v1.GetTelemetryRequest, v1.GetTelemetryResponse]
-	listSkills       *connect.Client[v1.ListSkillsRequest, v1.ListSkillsResponse]
-	getSkill         *connect.Client[v1.GetSkillRequest, v1.GetSkillResponse]
-	saveSkill        *connect.Client[v1.SaveSkillRequest, v1.SaveSkillResponse]
-	deleteSkill      *connect.Client[v1.DeleteSkillRequest, v1.DeleteSkillResponse]
+	listConnectors     *connect.Client[v1.ListConnectorsRequest, v1.ListConnectorsResponse]
+	searchConnectors   *connect.Client[v1.SearchConnectorsRequest, v1.SearchConnectorsResponse]
+	connect            *connect.Client[v1.ConnectRequest, v1.ConnectResponse]
+	giveKey            *connect.Client[v1.GiveKeyRequest, v1.GiveKeyResponse]
+	setTools           *connect.Client[v1.SetToolsRequest, v1.SetToolsResponse]
+	refreshConnector   *connect.Client[v1.RefreshConnectorRequest, v1.RefreshConnectorResponse]
+	removeConnector    *connect.Client[v1.RemoveConnectorRequest, v1.RemoveConnectorResponse]
+	getEngine          *connect.Client[v1.GetEngineRequest, v1.GetEngineResponse]
+	switchEngine       *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
+	getStatus          *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	listActivity       *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
+	watchActivity      *connect.Client[v1.WatchActivityRequest, v1.WatchActivityResponse]
+	getTurnMedia       *connect.Client[v1.GetTurnMediaRequest, v1.GetTurnMediaResponse]
+	sendMessage        *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
+	createNodeInvite   *connect.Client[v1.CreateNodeInviteRequest, v1.CreateNodeInviteResponse]
+	renameNode         *connect.Client[v1.RenameNodeRequest, v1.RenameNodeResponse]
+	upgradeNode        *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
+	removeNode         *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
+	listNodeTransfers  *connect.Client[v1.ListNodeTransfersRequest, v1.ListNodeTransfersResponse]
+	cancelNodeTransfer *connect.Client[v1.CancelNodeTransferRequest, v1.CancelNodeTransferResponse]
+	getTelemetry       *connect.Client[v1.GetTelemetryRequest, v1.GetTelemetryResponse]
+	listSkills         *connect.Client[v1.ListSkillsRequest, v1.ListSkillsResponse]
+	getSkill           *connect.Client[v1.GetSkillRequest, v1.GetSkillResponse]
+	saveSkill          *connect.Client[v1.SaveSkillRequest, v1.SaveSkillResponse]
+	deleteSkill        *connect.Client[v1.DeleteSkillRequest, v1.DeleteSkillResponse]
 }
 
 // ListConnectors calls duq.client.v1.ClientService.ListConnectors.
@@ -393,6 +415,16 @@ func (c *clientServiceClient) RemoveNode(ctx context.Context, req *connect.Reque
 	return c.removeNode.CallUnary(ctx, req)
 }
 
+// ListNodeTransfers calls duq.client.v1.ClientService.ListNodeTransfers.
+func (c *clientServiceClient) ListNodeTransfers(ctx context.Context, req *connect.Request[v1.ListNodeTransfersRequest]) (*connect.Response[v1.ListNodeTransfersResponse], error) {
+	return c.listNodeTransfers.CallUnary(ctx, req)
+}
+
+// CancelNodeTransfer calls duq.client.v1.ClientService.CancelNodeTransfer.
+func (c *clientServiceClient) CancelNodeTransfer(ctx context.Context, req *connect.Request[v1.CancelNodeTransferRequest]) (*connect.Response[v1.CancelNodeTransferResponse], error) {
+	return c.cancelNodeTransfer.CallUnary(ctx, req)
+}
+
 // GetTelemetry calls duq.client.v1.ClientService.GetTelemetry.
 func (c *clientServiceClient) GetTelemetry(ctx context.Context, req *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error) {
 	return c.getTelemetry.CallUnary(ctx, req)
@@ -438,6 +470,8 @@ type ClientServiceHandler interface {
 	RenameNode(context.Context, *connect.Request[v1.RenameNodeRequest]) (*connect.Response[v1.RenameNodeResponse], error)
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
 	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
+	ListNodeTransfers(context.Context, *connect.Request[v1.ListNodeTransfersRequest]) (*connect.Response[v1.ListNodeTransfersResponse], error)
+	CancelNodeTransfer(context.Context, *connect.Request[v1.CancelNodeTransferRequest]) (*connect.Response[v1.CancelNodeTransferResponse], error)
 	GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error)
 	ListSkills(context.Context, *connect.Request[v1.ListSkillsRequest]) (*connect.Response[v1.ListSkillsResponse], error)
 	GetSkill(context.Context, *connect.Request[v1.GetSkillRequest]) (*connect.Response[v1.GetSkillResponse], error)
@@ -560,6 +594,18 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("RemoveNode")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceListNodeTransfersHandler := connect.NewUnaryHandler(
+		ClientServiceListNodeTransfersProcedure,
+		svc.ListNodeTransfers,
+		connect.WithSchema(clientServiceMethods.ByName("ListNodeTransfers")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceCancelNodeTransferHandler := connect.NewUnaryHandler(
+		ClientServiceCancelNodeTransferProcedure,
+		svc.CancelNodeTransfer,
+		connect.WithSchema(clientServiceMethods.ByName("CancelNodeTransfer")),
+		connect.WithHandlerOptions(opts...),
+	)
 	clientServiceGetTelemetryHandler := connect.NewUnaryHandler(
 		ClientServiceGetTelemetryProcedure,
 		svc.GetTelemetry,
@@ -628,6 +674,10 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceUpgradeNodeHandler.ServeHTTP(w, r)
 		case ClientServiceRemoveNodeProcedure:
 			clientServiceRemoveNodeHandler.ServeHTTP(w, r)
+		case ClientServiceListNodeTransfersProcedure:
+			clientServiceListNodeTransfersHandler.ServeHTTP(w, r)
+		case ClientServiceCancelNodeTransferProcedure:
+			clientServiceCancelNodeTransferHandler.ServeHTTP(w, r)
 		case ClientServiceGetTelemetryProcedure:
 			clientServiceGetTelemetryHandler.ServeHTTP(w, r)
 		case ClientServiceListSkillsProcedure:
@@ -717,6 +767,14 @@ func (UnimplementedClientServiceHandler) UpgradeNode(context.Context, *connect.R
 
 func (UnimplementedClientServiceHandler) RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.RemoveNode is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) ListNodeTransfers(context.Context, *connect.Request[v1.ListNodeTransfersRequest]) (*connect.Response[v1.ListNodeTransfersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.ListNodeTransfers is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) CancelNodeTransfer(context.Context, *connect.Request[v1.CancelNodeTransferRequest]) (*connect.Response[v1.CancelNodeTransferResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.CancelNodeTransfer is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error) {

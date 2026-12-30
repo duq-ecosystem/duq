@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package duq.nest.v1;
 
+import "duq/node/v1/node.proto";
 import "duq/ui/v1/ui.proto";
 
 option go_package = "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1;nestv1";
@@ -28,6 +29,14 @@ service NestService {
   rpc ScreenSnapshot(duq.ui.v1.ScreenSnapshotRequest) returns (duq.ui.v1.Snapshot);
   // ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
   rpc ScreenAct(duq.ui.v1.ScreenActRequest) returns (duq.ui.v1.ActResult);
+  // ReadFile streams a local file from the server host in chunks with its size, mode, and final SHA-256 digest.
+  rpc ReadFile(duq.node.v1.ReadFileRequest) returns (stream duq.node.v1.FileChunk);
+  // WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+  rpc WriteFile(stream duq.node.v1.WriteFileRequest) returns (duq.node.v1.WriteFileResponse);
+  // StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+  rpc StatPartial(duq.node.v1.StatPartialRequest) returns (duq.node.v1.StatPartialResponse);
+  // ListDir lists entries in a directory on the server host (the user's home directory when path is empty).
+  rpc ListDir(duq.node.v1.ListDirRequest) returns (duq.node.v1.ListDirResponse);
 }
 
 message AcceptedRequest {}

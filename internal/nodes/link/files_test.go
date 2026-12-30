@@ -2,6 +2,8 @@ package link
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
+	"github.com/duq-ecosystem/duq/internal/nest/nesttest"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/nodestest"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
@@ -285,5 +288,119 @@ func TestPipelineLinkRelayEmitsProgressFromStatPartialOffsetAndStreamedChunks(t 
 	}
 	if events[1].BytesTransferred != int64(len(payload)) || events[1].TotalBytes != int64(len(payload)) || events[1].Via != "relay" {
 		t.Fatalf("events[1] = %+v, want bytes=%d total=%d via=relay", events[1], len(payload), len(payload))
+	}
+}
+
+// Pipeline: Core streams files and directories between paired nodes and server nest
+func TestPipelineCoreStreamsFilesAndDirectoriesBetweenPairedNodesAndServerNest(t *testing.T) {
+	t.Parallel()
+
+	memNest := nesttest.New()
+	c := newCore(t, nil, WithNestFiles(memNest))
+
+	connectedNodes := make(chan string, 2)
+	unsub := c.link.OnConnect(func(name string) {
+		connectedNodes <- name
+	})
+	defer unsub()
+
+	payload := []byte("universal-phone-and-server-nest-streaming-payload")
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	svc := &fakeFileNode{
+		payload: payload,
+		hash:    hexSum,
+	}
+	sess := c.open(t, "alpha", alphaKey, svc)
+	t.Cleanup(func() {
+		sess.close()
+		if err := <-sess.ended; err != nil && !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
+			t.Errorf("sess.ended: %v", err)
+		}
+	})
+
+	select {
+	case got := <-connectedNodes:
+		if got != "alpha" {
+			t.Fatalf("OnConnect() = %q, want alpha", got)
+		}
+	case <-t.Context().Done():
+		t.Fatal("timeout waiting for OnConnect(alpha)")
+	}
+
+	alpha := nodestest.Name(t, "alpha")
+	nestName := nodestest.Name(t, "nest")
+
+	// Disconnected nest fails immediately with nodes.ErrNotConnected without sleeping.
+	if _, err := c.link.Transfer(t.Context(), alpha, "/in.bin", nestName, "/srv/out.bin", true, "r-nest-off"); !errors.Is(err, nodes.ErrNotConnected) {
+		t.Fatalf("Transfer(nest offline) = %v, want ErrNotConnected", err)
+	}
+	if _, err := c.link.ListDir(t.Context(), nestName, "/srv", true, 50, "r-dir-off"); !errors.Is(err, nodes.ErrNotConnected) {
+		t.Fatalf("ListDir(nest offline) = %v, want ErrNotConnected", err)
+	}
+
+	// Connect nest with partial .duqpart prefix and stream node -> nest resuming from offset 10.
+	memNest.Connect(nesttest.Peer{Version: "rev-nest"})
+	memNest.PutPartial("/srv/out.bin", payload[:10])
+	var progressSeen []nodes.TransferProgress
+	progCtx := nodes.WithTransferProgress(t.Context(), func(p nodes.TransferProgress) {
+		progressSeen = append(progressSeen, p)
+	})
+	resToNest, err := c.link.Transfer(progCtx, alpha, "/in.bin", nestName, "/srv/out.bin", true, "r-to-nest")
+	if err != nil {
+		t.Fatalf("Transfer(alpha -> nest) = %v", err)
+	}
+	if len(progressSeen) == 0 || progressSeen[0].BytesTransferred != 10 || progressSeen[0].Via != "relay" {
+		t.Fatalf("Transfer(alpha -> nest) initial progress = %+v, want offset 10 via relay", progressSeen)
+	}
+	if resToNest.BytesWritten != int64(len(payload)) || resToNest.SHA256 != hexSum || resToNest.Via != "relay" {
+		t.Fatalf("Transfer(alpha -> nest) = %+v", resToNest)
+	}
+	if svc.lastReadOffset != 10 {
+		t.Fatalf("alpha lastReadOffset = %d, want 10", svc.lastReadOffset)
+	}
+	if data, _, ok := memNest.GetFile("/srv/out.bin"); !ok || string(data) != string(payload) {
+		t.Fatalf("nest committed file = (%q, %t)", data, ok)
+	}
+
+	// Zero-offset transfers (no partial and 0-byte partial) start at offset 0 without spurious initial offset report.
+	memNest.PutPartial("/srv/zero-part.bin", nil)
+	for _, dstPath := range []string{"/srv/fresh.bin", "/srv/zero-part.bin"} {
+		var zeroProg []nodes.TransferProgress
+		zCtx := nodes.WithTransferProgress(t.Context(), func(p nodes.TransferProgress) {
+			zeroProg = append(zeroProg, p)
+		})
+		if _, err := c.link.Transfer(zCtx, alpha, "/in.bin", nestName, dstPath, true, "r-zero-"+dstPath); err != nil {
+			t.Fatalf("Transfer(%s) = %v", dstPath, err)
+		}
+		if svc.lastReadOffset != 0 || len(zeroProg) == 0 || zeroProg[0].BytesTransferred == 0 {
+			t.Fatalf("Transfer(%s) lastReadOffset=%d prog=%+v", dstPath, svc.lastReadOffset, zeroProg)
+		}
+	}
+
+	// ListDir on "nest" inspects files stored on the server host.
+	memNest.PutFile("/srv/dir/from-nest.bin", payload, 0o640)
+	listed, err := c.link.ListDir(t.Context(), nestName, "/srv/dir", true, 50, "r-list-nest")
+	if err != nil || len(listed.Entries) != 1 || listed.Entries[0].Name != "from-nest.bin" {
+		t.Fatalf("ListDir(nest) = (%+v, %v)", listed, err)
+	}
+
+	// Stream nest -> node with partial offset 14 on destination node.
+	svc.mu.Lock()
+	svc.partial = append([]byte(nil), payload[:14]...)
+	svc.committed = nil
+	svc.mu.Unlock()
+	resFromNest, err := c.link.Transfer(t.Context(), nestName, "/srv/dir/from-nest.bin", alpha, "/phone/out.bin", true, "r-from-nest")
+	if err != nil {
+		t.Fatalf("Transfer(nest -> alpha) = %v", err)
+	}
+	if resFromNest.BytesWritten != int64(len(payload)) || resFromNest.SHA256 != hexSum || string(svc.committed) != string(payload) {
+		t.Fatalf("Transfer(nest -> alpha) = %+v, committed=%q", resFromNest, svc.committed)
+	}
+
+	// Non-retriable missing file on nest fails immediately without retrying.
+	if _, err := c.link.Transfer(t.Context(), nestName, "/srv/missing.bin", alpha, "/phone/miss.bin", true, "r-miss"); err == nil {
+		t.Fatal("Transfer(missing on nest) expected error")
 	}
 }

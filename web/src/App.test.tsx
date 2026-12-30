@@ -1186,4 +1186,177 @@ describe('Mini App', () => {
     await waitFor(() => expect(deleteCalls).toEqual(['weekly-review', 'daily-brief']));
     await waitFor(() => expect(getByText('No skills saved.')).toBeTruthy());
   });
+
+  // Pipeline: Mini App renders active running and waiting transfers with progress and cancels transfers
+  it('renders active running and waiting transfers with progress and cancels transfers', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = setupTelegram();
+      window.location.hash = '#/nodes';
+      const canceledIds: string[] = [];
+      let listCalls = 0;
+      const items = [
+        {
+          id: 'tr-run',
+          sourceNode: 'laptop',
+          sourcePath: '/home/danny/Videos',
+          destNode: 'pc',
+          destPath: 'D:\\Videos',
+          isDir: true,
+          filesDone: 3,
+          filesTotal: 10,
+          currentFile: 'clip4.mp4',
+          state: 'running',
+          waitingFor: '',
+          bytesTransferred: 2147483648n,
+          totalBytes: 4294967296n,
+          via: 'lan',
+          rateBytesPerSec: 10485760n,
+          etaSeconds: 3725n,
+          error: '',
+          startedAt: '2026-12-30T05:00:00Z',
+          finishedAt: '',
+        },
+        {
+          id: 'tr-wait',
+          sourceNode: 'phone',
+          sourcePath: 'photos/2026',
+          destNode: 'nest',
+          destPath: '/srv/photos/2026',
+          isDir: false,
+          filesDone: 0,
+          filesTotal: 0,
+          currentFile: '',
+          state: 'waiting',
+          waitingFor: 'phone',
+          bytesTransferred: 0n,
+          totalBytes: 0n,
+          via: 'relay',
+          rateBytesPerSec: 0n,
+          etaSeconds: 0n,
+          error: '',
+          startedAt: '2026-12-30T05:01:00Z',
+          finishedAt: '',
+        },
+        {
+          id: 'tr-done',
+          sourceNode: 'nest',
+          sourcePath: '/srv/report.pdf',
+          destNode: 'phone',
+          destPath: 'docs/report.pdf',
+          isDir: false,
+          filesDone: 0,
+          filesTotal: 0,
+          currentFile: '',
+          state: 'completed',
+          waitingFor: '',
+          bytesTransferred: 2048n,
+          totalBytes: 2048n,
+          via: 'relay',
+          rateBytesPerSec: 0n,
+          etaSeconds: 0n,
+          error: '',
+          startedAt: '2026-12-30T04:50:00Z',
+          finishedAt: '2026-12-30T04:51:00Z',
+        },
+        {
+          id: 'tr-fail',
+          sourceNode: 'laptop',
+          sourcePath: '/missing.bin',
+          destNode: 'nest',
+          destPath: '/srv/missing.bin',
+          isDir: false,
+          filesDone: 0,
+          filesTotal: 0,
+          currentFile: '',
+          state: 'failed',
+          waitingFor: '',
+          bytesTransferred: 512n,
+          totalBytes: 1024n,
+          via: 'relay',
+          rateBytesPerSec: 0n,
+          etaSeconds: 0n,
+          error: 'permission denied',
+          startedAt: '2026-12-30T04:40:00Z',
+          finishedAt: '2026-12-30T04:41:00Z',
+        },
+      ];
+
+      const transport = createRouterTransport(({ service }) => {
+        service(ClientService, {
+          getStatus: () => ({
+            version: '0.6.1.0',
+            engine: 'native',
+            engines: ['native'],
+            nodes: [{ name: 'laptop', title: 'Ноутбук', connected: true, voice: true, version: 'rev1' }],
+          }),
+          listNodeTransfers: () => {
+            listCalls += 1;
+            return { transfers: items.map((item) => ({ ...item })) };
+          },
+          cancelNodeTransfer: (req) => {
+            canceledIds.push(req.id);
+            const found = items.find((item) => item.id === req.id);
+            if (!found) {
+              throw new ConnectError('not found', Code.NotFound);
+            }
+            found.state = 'canceled';
+            found.waitingFor = '';
+            found.error = 'canceled';
+            return { transfer: { ...found } };
+          },
+        });
+      });
+
+      const { container, getByLabelText, getByText, queryByLabelText } = render(<App transport={transport} />);
+      await waitFor(() => expect(getByText('Transfers')).toBeTruthy());
+
+      // Endpoints resolve display title for paired laptop and keep slugs for pc, phone, and nest.
+      expect(getByText('Ноутбук → pc')).toBeTruthy();
+      expect(getByText('phone → nest')).toBeTruthy();
+      expect(getByText('nest → phone')).toBeTruthy();
+      expect(getByText('/home/danny/Videos → D:\\Videos')).toBeTruthy();
+      expect(getByText('photos/2026 → /srv/photos/2026')).toBeTruthy();
+
+      // Byte/file progress, speed, ETA, route, waiting_for, and error details render accurately.
+      expect(
+        getByText('2.0 GiB / 4.0 GiB (50%) · 3/10 files · clip4.mp4 · 10.0 MiB/s · ETA 1h 2m · lan'),
+      ).toBeTruthy();
+      expect(getByText('0 B · relay · waiting for phone')).toBeTruthy();
+      expect(getByText('2.0 KiB / 2.0 KiB (100%) · relay')).toBeTruthy();
+      expect(getByText('permission denied')).toBeTruthy();
+      expect(container.querySelector('.progress-bar.done')).toBeTruthy();
+      expect(container.querySelector('.progress-bar.err')).toBeTruthy();
+      expect(container.querySelector('.progress-bar.indeterminate')).toBeTruthy();
+
+      // Completed and failed rows do not show Cancel buttons.
+      expect(queryByLabelText('Cancel transfer tr-done')).toBeNull();
+      expect(queryByLabelText('Cancel transfer tr-fail')).toBeNull();
+
+      // Live polling updates active transfers (e.g. sub-hour and sub-minute ETAs).
+      items[0].etaSeconds = 95n;
+      await vi.advanceTimersByTimeAsync(2100);
+      await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+      await waitFor(() => expect(getByText(/ETA 1m 35s/)).toBeTruthy());
+
+      items[0].etaSeconds = 12n;
+      await vi.advanceTimersByTimeAsync(2100);
+      await waitFor(() => expect(getByText(/ETA 12s/)).toBeTruthy());
+
+      // Dismissing confirmation leaves transfer active; confirming cancels running and waiting transfers.
+      mock.pushConfirm(false, true, true);
+      fireEvent.click(getByLabelText('Cancel transfer tr-run'));
+      expect(canceledIds).toEqual([]);
+
+      fireEvent.click(getByLabelText('Cancel transfer tr-run'));
+      await waitFor(() => expect(canceledIds).toEqual(['tr-run']));
+      await waitFor(() => expect(queryByLabelText('Cancel transfer tr-run')).toBeNull());
+
+      fireEvent.click(getByLabelText('Cancel transfer tr-wait'));
+      await waitFor(() => expect(canceledIds).toEqual(['tr-run', 'tr-wait']));
+      await waitFor(() => expect(queryByLabelText('Cancel transfer tr-wait')).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

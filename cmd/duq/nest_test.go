@@ -203,14 +203,52 @@ func TestNestCommandDaemon(t *testing.T) {
 	realOut := realOutside()
 	rb, closeRB := realOut.nestBrowser(t.TempDir())
 	rs, closeRS := realOut.nestScreen(t.TempDir(), nil)
-	if rb == nil || closeRB == nil || rs == nil || closeRS == nil {
-		t.Fatalf("realOutside nestBrowser/nestScreen nil")
+	if rb == nil || closeRB == nil || rs == nil || closeRS == nil || realOut.nestFiles == nil || realOut.nestDirLister == nil {
+		t.Fatalf("realOutside nest builders nil")
+	}
+	if realOut.nestFiles() == nil || realOut.nestDirLister() == nil {
+		t.Fatalf("realOutside nestFiles/nestDirLister returned nil")
 	}
 	if err := closeRB(); err != nil {
 		t.Fatalf("closeRB: %v", err)
 	}
 	if err := closeRS(); err != nil {
 		t.Fatalf("closeRS: %v", err)
+	}
+
+	// Verify runNest wires nestFiles and nestDirLister through NestService over the reverse tunnel.
+	hostDir := t.TempDir()
+	samplePath := filepath.Join(hostDir, "hello.txt")
+	if err := os.WriteFile(samplePath, []byte("from-nest"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readyFiles := make(chan struct{})
+	open.nestReady = func(string) func(context.Context) error {
+		return func(context.Context) error { close(readyFiles); return nil }
+	}
+	open.nestFiles = realOut.nestFiles
+	open.nestDirLister = realOut.nestDirLister
+	open.nestBrowser = nil
+	open.nestScreen = nil
+
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	done2 := make(chan error, 1)
+	go func() {
+		p := coreProgram(t, open, "", "rev-2", env)
+		done2 <- p.run(ctx2, []string{"nest"})
+	}()
+	select {
+	case <-readyFiles:
+	case err := <-done2:
+		t.Fatalf("nest daemon (files) exited before ready: %v", err)
+	}
+	dirRes, err := lnk.ListDir(t.Context(), "req-dir", hostDir, false, 10)
+	if err != nil || dirRes.Truncated || len(dirRes.Entries) != 1 || dirRes.Entries[0].Name != "hello.txt" {
+		t.Fatalf("lnk.ListDir = (%+v, %v)", dirRes, err)
+	}
+	cancel2()
+	if err := <-done2; err != nil {
+		t.Fatalf("nest daemon (files) exit = %v", err)
 	}
 }
 

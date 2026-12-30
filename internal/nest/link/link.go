@@ -32,6 +32,10 @@ type Link struct {
 
 	mu      sync.RWMutex
 	version string
+
+	connectMu sync.Mutex
+	nextSubID uint64
+	onConnect map[uint64]func()
 }
 
 var _ nest.Nest = (*Link)(nil)
@@ -90,11 +94,44 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 	info, err := client.Info(ch.Context(), &nestv1.InfoRequest{})
 	if err != nil {
 		l.log.Warn("nest info failed on accept", "error", err)
-		return
+	} else {
+		l.mu.Lock()
+		l.version = info.GetVersion()
+		l.mu.Unlock()
 	}
-	l.mu.Lock()
-	l.version = info.GetVersion()
-	l.mu.Unlock()
+	l.notifyConnect()
+}
+
+// OnConnect registers fn to run whenever a nest reverse tunnel is accepted and returns an unsubscribe function.
+func (l *Link) OnConnect(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	l.connectMu.Lock()
+	l.nextSubID++
+	id := l.nextSubID
+	if l.onConnect == nil {
+		l.onConnect = make(map[uint64]func())
+	}
+	l.onConnect[id] = fn
+	l.connectMu.Unlock()
+	return func() {
+		l.connectMu.Lock()
+		delete(l.onConnect, id)
+		l.connectMu.Unlock()
+	}
+}
+
+func (l *Link) notifyConnect() {
+	l.connectMu.Lock()
+	subs := make([]func(), 0, len(l.onConnect))
+	for _, fn := range l.onConnect {
+		subs = append(subs, fn)
+	}
+	l.connectMu.Unlock()
+	for _, fn := range subs {
+		fn()
+	}
 }
 
 // Version asks the connected nest daemon for its build revision.

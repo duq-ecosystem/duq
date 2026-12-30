@@ -48,10 +48,10 @@ func (s *Store) UpdateTransferState(ctx context.Context, id, state string, updat
 	return err
 }
 
-// ListRunningTransfers returns all persisted transfers whose state is running, oldest first.
+// ListRunningTransfers returns all persisted non-terminal transfers (running or waiting), oldest first.
 func (s *Store) ListRunningTransfers(ctx context.Context) ([]nodes.TransferRecord, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, source_node, source_path, dest_node, dest_path, overwrite, recursive, state, created_at, updated_at
-		FROM node_transfers WHERE state = 'running' ORDER BY created_at ASC, id ASC`)
+		FROM node_transfers WHERE state IN ('running', 'waiting') ORDER BY created_at ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}

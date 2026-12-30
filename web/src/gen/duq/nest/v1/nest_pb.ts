@@ -4,6 +4,8 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { FileChunkSchema, ListDirRequestSchema, ListDirResponseSchema, ReadFileRequestSchema, StatPartialRequestSchema, StatPartialResponseSchema, WriteFileRequestSchema, WriteFileResponseSchema } from "../../node/v1/node_pb";
+import { file_duq_node_v1_node } from "../../node/v1/node_pb";
 import type { ActResultSchema, BrowserActRequestSchema, BrowserSnapshotRequestSchema, BrowserTabsRequestSchema, BrowserTabsResponseSchema, ScreenActRequestSchema, ScreenSnapshotRequestSchema, ScreenWindowsRequestSchema, ScreenWindowsResponseSchema, SnapshotSchema } from "../../ui/v1/ui_pb";
 import { file_duq_ui_v1_ui } from "../../ui/v1/ui_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/nest/v1/nest.proto.
  */
 export const file_duq_nest_v1_nest: GenFile = /*@__PURE__*/
-  fileDesc("ChZkdXEvbmVzdC92MS9uZXN0LnByb3RvEgtkdXEubmVzdC52MSIRCg9BY2NlcHRlZFJlcXVlc3QiEgoQQWNjZXB0ZWRSZXNwb25zZSIhCgtJbmZvUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJIh8KDEluZm9SZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UidwoSRXhlY0NvbW1hbmRSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHY29tbWFuZBgCIAEoCRIPCgd3b3JrZGlyGAMgASgJEhcKD3RpbWVvdXRfc2Vjb25kcxgEIAEoBRISCgpiYWNrZ3JvdW5kGAUgASgIIlsKE0V4ZWNDb21tYW5kUmVzcG9uc2USEQoJZXhpdF9jb2RlGAEgASgFEg4KBnN0ZG91dBgCIAEoCRIOCgZzdGRlcnIYAyABKAkSEQoJdHJ1bmNhdGVkGAQgASgIMvIFCgtOZXN0U2VydmljZRJHCghBY2NlcHRlZBIcLmR1cS5uZXN0LnYxLkFjY2VwdGVkUmVxdWVzdBodLmR1cS5uZXN0LnYxLkFjY2VwdGVkUmVzcG9uc2USOwoESW5mbxIYLmR1cS5uZXN0LnYxLkluZm9SZXF1ZXN0GhkuZHVxLm5lc3QudjEuSW5mb1Jlc3BvbnNlElMKDFN3aXRjaEVuZ2luZRIgLmR1cS5uZXN0LnYxLlN3aXRjaEVuZ2luZVJlcXVlc3QaIS5kdXEubmVzdC52MS5Td2l0Y2hFbmdpbmVSZXNwb25zZRJQCgtFeGVjQ29tbWFuZBIfLmR1cS5uZXN0LnYxLkV4ZWNDb21tYW5kUmVxdWVzdBogLmR1cS5uZXN0LnYxLkV4ZWNDb21tYW5kUmVzcG9uc2USTAoLQnJvd3NlclRhYnMSHS5kdXEudWkudjEuQnJvd3NlclRhYnNSZXF1ZXN0Gh4uZHVxLnVpLnYxLkJyb3dzZXJUYWJzUmVzcG9uc2USSQoPQnJvd3NlclNuYXBzaG90EiEuZHVxLnVpLnYxLkJyb3dzZXJTbmFwc2hvdFJlcXVlc3QaEy5kdXEudWkudjEuU25hcHNob3QSQAoKQnJvd3NlckFjdBIcLmR1cS51aS52MS5Ccm93c2VyQWN0UmVxdWVzdBoULmR1cS51aS52MS5BY3RSZXN1bHQSUgoNU2NyZWVuV2luZG93cxIfLmR1cS51aS52MS5TY3JlZW5XaW5kb3dzUmVxdWVzdBogLmR1cS51aS52MS5TY3JlZW5XaW5kb3dzUmVzcG9uc2USRwoOU2NyZWVuU25hcHNob3QSIC5kdXEudWkudjEuU2NyZWVuU25hcHNob3RSZXF1ZXN0GhMuZHVxLnVpLnYxLlNuYXBzaG90Ej4KCVNjcmVlbkFjdBIbLmR1cS51aS52MS5TY3JlZW5BY3RSZXF1ZXN0GhQuZHVxLnVpLnYxLkFjdFJlc3VsdEI+WjxnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvbmVzdC92MTtuZXN0djFiBnByb3RvMw", [file_duq_ui_v1_ui]);
+  fileDesc("ChZkdXEvbmVzdC92MS9uZXN0LnByb3RvEgtkdXEubmVzdC52MSIRCg9BY2NlcHRlZFJlcXVlc3QiEgoQQWNjZXB0ZWRSZXNwb25zZSIhCgtJbmZvUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJIh8KDEluZm9SZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJIjkKE1N3aXRjaEVuZ2luZVJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIOCgZlbmdpbmUYAiABKAkiFgoUU3dpdGNoRW5naW5lUmVzcG9uc2UidwoSRXhlY0NvbW1hbmRSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHY29tbWFuZBgCIAEoCRIPCgd3b3JrZGlyGAMgASgJEhcKD3RpbWVvdXRfc2Vjb25kcxgEIAEoBRISCgpiYWNrZ3JvdW5kGAUgASgIIlsKE0V4ZWNDb21tYW5kUmVzcG9uc2USEQoJZXhpdF9jb2RlGAEgASgFEg4KBnN0ZG91dBgCIAEoCRIOCgZzdGRlcnIYAyABKAkSEQoJdHJ1bmNhdGVkGAQgASgIMpwICgtOZXN0U2VydmljZRJHCghBY2NlcHRlZBIcLmR1cS5uZXN0LnYxLkFjY2VwdGVkUmVxdWVzdBodLmR1cS5uZXN0LnYxLkFjY2VwdGVkUmVzcG9uc2USOwoESW5mbxIYLmR1cS5uZXN0LnYxLkluZm9SZXF1ZXN0GhkuZHVxLm5lc3QudjEuSW5mb1Jlc3BvbnNlElMKDFN3aXRjaEVuZ2luZRIgLmR1cS5uZXN0LnYxLlN3aXRjaEVuZ2luZVJlcXVlc3QaIS5kdXEubmVzdC52MS5Td2l0Y2hFbmdpbmVSZXNwb25zZRJQCgtFeGVjQ29tbWFuZBIfLmR1cS5uZXN0LnYxLkV4ZWNDb21tYW5kUmVxdWVzdBogLmR1cS5uZXN0LnYxLkV4ZWNDb21tYW5kUmVzcG9uc2USTAoLQnJvd3NlclRhYnMSHS5kdXEudWkudjEuQnJvd3NlclRhYnNSZXF1ZXN0Gh4uZHVxLnVpLnYxLkJyb3dzZXJUYWJzUmVzcG9uc2USSQoPQnJvd3NlclNuYXBzaG90EiEuZHVxLnVpLnYxLkJyb3dzZXJTbmFwc2hvdFJlcXVlc3QaEy5kdXEudWkudjEuU25hcHNob3QSQAoKQnJvd3NlckFjdBIcLmR1cS51aS52MS5Ccm93c2VyQWN0UmVxdWVzdBoULmR1cS51aS52MS5BY3RSZXN1bHQSUgoNU2NyZWVuV2luZG93cxIfLmR1cS51aS52MS5TY3JlZW5XaW5kb3dzUmVxdWVzdBogLmR1cS51aS52MS5TY3JlZW5XaW5kb3dzUmVzcG9uc2USRwoOU2NyZWVuU25hcHNob3QSIC5kdXEudWkudjEuU2NyZWVuU25hcHNob3RSZXF1ZXN0GhMuZHVxLnVpLnYxLlNuYXBzaG90Ej4KCVNjcmVlbkFjdBIbLmR1cS51aS52MS5TY3JlZW5BY3RSZXF1ZXN0GhQuZHVxLnVpLnYxLkFjdFJlc3VsdBJCCghSZWFkRmlsZRIcLmR1cS5ub2RlLnYxLlJlYWRGaWxlUmVxdWVzdBoWLmR1cS5ub2RlLnYxLkZpbGVDaHVuazABEkwKCVdyaXRlRmlsZRIdLmR1cS5ub2RlLnYxLldyaXRlRmlsZVJlcXVlc3QaHi5kdXEubm9kZS52MS5Xcml0ZUZpbGVSZXNwb25zZSgBElAKC1N0YXRQYXJ0aWFsEh8uZHVxLm5vZGUudjEuU3RhdFBhcnRpYWxSZXF1ZXN0GiAuZHVxLm5vZGUudjEuU3RhdFBhcnRpYWxSZXNwb25zZRJECgdMaXN0RGlyEhsuZHVxLm5vZGUudjEuTGlzdERpclJlcXVlc3QaHC5kdXEubm9kZS52MS5MaXN0RGlyUmVzcG9uc2VCPlo8Z2l0aHViLmNvbS9kdXEtZWNvc3lzdGVtL2R1cS9pbnRlcm5hbC9nZW4vZHVxL25lc3QvdjE7bmVzdHYxYgZwcm90bzM", [file_duq_node_v1_node, file_duq_ui_v1_ui]);
 
 /**
  * @generated from message duq.nest.v1.AcceptedRequest
@@ -283,6 +285,46 @@ export const NestService: GenService<{
     methodKind: "unary";
     input: typeof ScreenActRequestSchema;
     output: typeof ActResultSchema;
+  },
+  /**
+   * ReadFile streams a local file from the server host in chunks with its size, mode, and final SHA-256 digest.
+   *
+   * @generated from rpc duq.nest.v1.NestService.ReadFile
+   */
+  readFile: {
+    methodKind: "server_streaming";
+    input: typeof ReadFileRequestSchema;
+    output: typeof FileChunkSchema;
+  },
+  /**
+   * WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+   *
+   * @generated from rpc duq.nest.v1.NestService.WriteFile
+   */
+  writeFile: {
+    methodKind: "client_streaming";
+    input: typeof WriteFileRequestSchema;
+    output: typeof WriteFileResponseSchema;
+  },
+  /**
+   * StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+   *
+   * @generated from rpc duq.nest.v1.NestService.StatPartial
+   */
+  statPartial: {
+    methodKind: "unary";
+    input: typeof StatPartialRequestSchema;
+    output: typeof StatPartialResponseSchema;
+  },
+  /**
+   * ListDir lists entries in a directory on the server host (the user's home directory when path is empty).
+   *
+   * @generated from rpc duq.nest.v1.NestService.ListDir
+   */
+  listDir: {
+    methodKind: "unary";
+    input: typeof ListDirRequestSchema;
+    output: typeof ListDirResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_nest_v1_nest, 0);
