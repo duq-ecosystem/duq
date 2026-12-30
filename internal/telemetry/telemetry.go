@@ -25,14 +25,17 @@ const (
 
 // Config configures a telemetry Collector.
 type Config struct {
-	Records            journal.Records
-	Inspect            func(journal.Turn) TurnRecord
-	Now                func() time.Time
-	SpanCapacity       int
-	ResultLimit        int
-	TokenWarnThreshold int64
-	TokenWarnWindow    time.Duration
-	OnTokenAlert       TokenAlertFunc
+	Records              journal.Records
+	Inspect              func(journal.Turn) TurnRecord
+	Now                  func() time.Time
+	SpanCapacity         int
+	ResultLimit          int
+	TokenWarnThreshold   int64
+	TokenWarnWindow      time.Duration
+	OnTokenAlert         TokenAlertFunc
+	FailureWarnWindow    time.Duration
+	ToolFailureThreshold int64
+	OnFailureAlert       FailureAlertFunc
 }
 
 // Collector owns isolated OpenTelemetry trace and metric providers, a bounded span ring buffer,
@@ -66,16 +69,19 @@ type Collector struct {
 	clientDuration metric.Int64Histogram
 	nodeErrors     metric.Int64Counter
 	tokenAlerts    metric.Int64Counter
+	failureAlerts  metric.Int64Counter
 
-	mu            sync.Mutex
-	watchdog      tokenWatchdog
-	onTokenAlert  TokenAlertFunc
-	engineSamples []engineSample
-	engineHead    int
-	engineCount   int
-	toolSamples   []toolSample
-	toolHead      int
-	toolCount     int
+	mu             sync.Mutex
+	watchdog       tokenWatchdog
+	onTokenAlert   TokenAlertFunc
+	failures       failureWatchdog
+	onFailureAlert FailureAlertFunc
+	engineSamples  []engineSample
+	engineHead     int
+	engineCount    int
+	toolSamples    []toolSample
+	toolHead       int
+	toolCount      int
 }
 
 type engineKey struct {
@@ -130,20 +136,22 @@ func New(cfg Config) (*Collector, error) {
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 
 	c := &Collector{
-		records:       cfg.Records,
-		inspect:       cfg.Inspect,
-		now:           nowFn,
-		startedAt:     nowFn().UTC(),
-		resultLimit:   resultLimit,
-		tp:            tp,
-		mp:            mp,
-		reader:        reader,
-		ring:          ring,
-		tracer:        tp.Tracer("duq"),
-		watchdog:      newTokenWatchdog(cfg.TokenWarnThreshold, cfg.TokenWarnWindow),
-		onTokenAlert:  cfg.OnTokenAlert,
-		engineSamples: make([]engineSample, maxLiveSamples),
-		toolSamples:   make([]toolSample, maxLiveSamples),
+		records:        cfg.Records,
+		inspect:        cfg.Inspect,
+		now:            nowFn,
+		startedAt:      nowFn().UTC(),
+		resultLimit:    resultLimit,
+		tp:             tp,
+		mp:             mp,
+		reader:         reader,
+		ring:           ring,
+		tracer:         tp.Tracer("duq"),
+		watchdog:       newTokenWatchdog(cfg.TokenWarnThreshold, cfg.TokenWarnWindow),
+		onTokenAlert:   cfg.OnTokenAlert,
+		failures:       newFailureWatchdog(cfg.ToolFailureThreshold, cfg.FailureWarnWindow),
+		onFailureAlert: cfg.OnFailureAlert,
+		engineSamples:  make([]engineSample, maxLiveSamples),
+		toolSamples:    make([]toolSample, maxLiveSamples),
 	}
 	if err := c.initMetrics(mp.Meter("duq")); err != nil {
 		return nil, err
@@ -169,6 +177,7 @@ func (c *Collector) initMetrics(m metric.Meter) error {
 	c.clientDuration = histogram(m, "duq.client.rpc.duration_ms", &errs)
 	c.nodeErrors = counter(m, "duq.node.errors", &errs)
 	c.tokenAlerts = counter(m, "duq.engine.token_alerts", &errs)
+	c.failureAlerts = counter(m, "duq.failure_alerts", &errs)
 	return errors.Join(errs...)
 }
 

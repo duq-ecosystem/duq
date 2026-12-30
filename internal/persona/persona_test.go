@@ -151,3 +151,36 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 		}
 	}
 }
+
+// Pipeline: Compiled Agent persona documents observation protocol within MaxAgentBytes
+func TestPipelineCompiledAgentPersonaDocumentsObservationProtocolWithinMaxAgentBytes(t *testing.T) {
+	t.Parallel()
+
+	marks := sampleMarks()
+	c := persona.Compile(persona.Capabilities{
+		Channels: []string{"telegram", "slack"},
+		Speech:   true,
+		Nodes:    true,
+		Client:   true,
+		Media:    true,
+		Rich:     true,
+	}, marks)
+
+	if len(c.Agent) > persona.MaxAgentBytes {
+		t.Fatalf("len(Compiled.Agent) = %d > MaxAgentBytes (%d)", len(c.Agent), persona.MaxAgentBytes)
+	}
+	protoIdx := strings.Index(c.Agent, "# Protocol")
+	if protoIdx < 0 {
+		t.Fatalf("Compiled.Agent missing # Protocol section:\n%s", c.Agent)
+	}
+	protocol := c.Agent[protoIdx:]
+	for _, want := range []string{
+		"[observation: ...]",
+		"telemetry",
+		marks.Silence,
+	} {
+		if !strings.Contains(protocol, want) {
+			t.Errorf("# Protocol missing %q:\n%s", want, protocol)
+		}
+	}
+}
