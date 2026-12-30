@@ -95,6 +95,10 @@ func asks(c connectors.Connector) string {
 // answer, its link or its end before one, or with the end of ctx. It waits for no other sign-in: of two begun at once,
 // the store keeps one link, and both answer with it. A connector that is not kept holds no link yet.
 func (m *Manager) begin(ctx context.Context, c connectors.Connector) (connectors.Outcome, error) {
+	return m.beginWithMode(ctx, c, false)
+}
+
+func (m *Manager) beginWithMode(ctx context.Context, c connectors.Connector, addAccount bool) (connectors.Outcome, error) {
 	if c.ID != "" {
 		now, err := m.store.Get(ctx, c.Name)
 		switch {
@@ -105,7 +109,7 @@ func (m *Manager) begin(ctx context.Context, c connectors.Connector) (connectors
 		}
 	}
 	first := make(chan began, 2)
-	m.signIns.start(c.Name, func(signing context.Context) { m.signIn(signing, c, first) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
+	m.signIns.start(c.Name, func(signing context.Context) { m.signIn(signing, c, addAccount, first) }) //nolint:contextcheck // a sign-in outlives the request that began it and ends with the core.
 	select {
 	case b := <-first:
 		return b.outcome, b.err
@@ -122,13 +126,30 @@ var errAnother = errors.New("another sign-in of the connector stands")
 // its key.
 var errKey = errors.New("the server asks for a key")
 
+func signedInAgainText(on connectors.Connector, signedAccount string) said.Text {
+	if on.OAuth != nil && signedAccount != "" {
+		return said.Text{said.Theirs(on.Title), said.Ours(" signed in account "), said.Theirs(signedAccount), said.Ours(".")}
+	}
+	return said.Text{said.Theirs(on.Title), said.Ours(" is signed in.")}
+}
+
+func (m *Manager) finishSignedIn(ctx context.Context, on connectors.Connector, signedAccount string, definitions []connectors.Definition) (connectors.Outcome, said.Text, error) {
+	m.dropProviderAccount(ctx, on.OAuth, signedAccount)
+	if on.Connected {
+		text := signedInAgainText(on, signedAccount)
+		_, err := m.store.SetSignIn(ctx, on, "")
+		return connectors.Outcome{Connector: on, State: "connected"}, text, err
+	}
+	return m.connected(ctx, on, definitions)
+}
+
 // signIn signs in to the server of c and keeps the outcome, once, for the connector its link was kept on: the tools of
 // a server it connected, or that the sign-in whose link was given ended. What follows a sign-in that succeeded runs
 // past the core's stop. A sign-in the core's stop or the removal of c ended keeps and tells nothing, and answers the
 // request that still waits for it: a link it left kept is ended when the core starts. A sign-in that another stands
 // in place of keeps, removes and tells nothing, and so does one that finds its connector gone after its link.
-func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan<- began) {
-	definitions, on, linked, text, err := m.exchange(ctx, c, first)
+func (m *Manager) signIn(ctx context.Context, c connectors.Connector, addAccount bool, first chan<- began) {
+	definitions, on, signedAccount, linked, text, err := m.exchange(ctx, c, addAccount, first)
 	after, ok := context.WithoutCancel(ctx), text == nil && err == nil
 	var outcome connectors.Outcome
 	switch {
@@ -137,12 +158,8 @@ func (m *Manager) signIn(ctx context.Context, c connectors.Connector, first chan
 	case errors.Is(err, errKey):
 		c.Headers = []connectors.Header{tokenHeader()}
 		outcome, err = m.finish(after, c)
-	case ok && on.Connected:
-		text = said.Text{said.Theirs(on.Title), said.Ours(" is signed in.")}
-		_, err = m.store.SetSignIn(after, on, "")
-		outcome = connectors.Outcome{Connector: on, State: "connected"}
 	case ok:
-		outcome, text, err = m.connected(after, on, definitions)
+		outcome, text, err = m.finishSignedIn(after, on, signedAccount, definitions)
 	case ctx.Err() != nil:
 		first <- began{outcome: connectors.Outcome{Connector: c, Text: c.Title + " did not sign in: its sign-in was stopped"}}
 		return
@@ -194,18 +211,19 @@ func (m *Manager) told(ctx context.Context, c connectors.Connector, first chan<-
 // passed is not kept. It keeps the link on c, kept then when it was not, and only then gives it to the request that
 // waits on first; a store that fails then ends the exchange with its error, and a store that holds the link of
 // another sign-in, or the name of c at another address, ends it with errAnother, after the request was answered.
-func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first chan<- began) (definitions []connectors.Definition, on connectors.Connector, linked bool, failed said.Text, err error) {
+func (m *Manager) exchange(ctx context.Context, c connectors.Connector, addAccount bool, first chan<- began) (definitions []connectors.Definition, on connectors.Connector, signedAccount string, linked bool, failed said.Text, err error) {
 	signing, cancel := context.WithTimeout(ctx, m.config.SignInTimeout)
 	defer cancel()
 	start, started := context.WithTimeout(signing, m.config.SignInStart)
 	defer started()
 	given := context.AfterFunc(start, cancel)
-	s, err := m.vault.server(signing, c)
+	s, err := m.vault.baseServer(signing, c)
 	if err != nil {
-		return nil, c, false, nil, err
+		return nil, c, "", false, nil, err
 	}
 	on = c
-	s.OAuth = m.vault.oauth(&on, nil)
+	var signed *string
+	s.OAuth, signed = m.vault.oauthForSignIn(&on, addAccount)
 	var begun error
 	definitions, signedOut, err := m.client.SignIn(signing, s, func(ctx context.Context, link, state string) (connectors.Authorization, error) {
 		return m.ret.Await(ctx, state, func() {
@@ -219,13 +237,13 @@ func (m *Manager) exchange(ctx context.Context, c connectors.Connector, first ch
 	})
 	switch {
 	case begun != nil:
-		return nil, on, false, nil, begun
+		return nil, on, "", false, nil, begun
 	case errors.Is(signedOut.Cause, connectors.ErrNoSignIn) && c.ID == "" && len(c.Headers) == 0:
-		return nil, on, false, nil, errKey
+		return nil, on, "", false, nil, errKey
 	case signedOut.Occurred() || err != nil && signing.Err() != nil:
-		return nil, on, linked, signInEnd(signing, c, linked, signedOut.Cause), nil
+		return nil, on, "", linked, signInEnd(signing, c, linked, signedOut.Cause), nil
 	}
-	return definitions, on, linked, nil, err
+	return definitions, on, *signed, linked, nil, err
 }
 
 // link keeps link as the link of the sign-in on the connector on, which it keeps first when it was not kept, and

@@ -299,6 +299,17 @@ body {
   border-color: var(--duq-border-strong);
 }
 
+.pill-btn.danger {
+  color: var(--duq-danger);
+  border-color: rgba(248, 113, 113, 0.25);
+}
+
+.pill-btn.danger:hover {
+  color: var(--duq-danger);
+  border-color: rgba(248, 113, 113, 0.45);
+  background-color: var(--duq-danger-soft);
+}
+
 .row {
   display: flex;
   align-items: center;

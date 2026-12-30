@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -102,7 +104,9 @@ func TestPipelineAPreregisteredOAuthConnectorWhoseServerListsToolsWithoutATokenS
 		if err != nil || !keptGmail.Connected {
 			t.Fatalf("Get(gmail) = %+v, %v; want connected", keptGmail, err)
 		}
-		initialGrant, err := keys.Get(t.Context(), secrets.OAuth(keptGmail.ID))
+		sum := sha256.Sum256([]byte("https://accounts.google.com\ngoogle-cid"))
+		providerSecret := secrets.OAuthProvider(hex.EncodeToString(sum[:]))
+		initialGrant, err := keys.Get(t.Context(), providerSecret)
 		if err != nil || !strings.Contains(initialGrant, "tok-initial") {
 			t.Fatalf("initial oauth grant = %q, %v; want sealed initial token", initialGrant, err)
 		}
@@ -141,7 +145,7 @@ func TestPipelineAPreregisteredOAuthConnectorWhoseServerListsToolsWithoutATokenS
 			t.Fatalf("Call(gmail_search_threads) = %+v, %v; want inbox via tok-renewed", res, err)
 		}
 
-		renewedGrant, err := keys.Get(t.Context(), secrets.OAuth(keptGmail.ID))
+		renewedGrant, err := keys.Get(t.Context(), providerSecret)
 		if err != nil || renewedGrant == initialGrant || !strings.Contains(renewedGrant, "tok-renewed") {
 			t.Fatalf("renewed oauth grant = %q, %v; want updated grant with tok-renewed", renewedGrant, err)
 		}

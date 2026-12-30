@@ -41,14 +41,18 @@ func TestTheManagingToolsCarryTheirMarks(t *testing.T) {
 // Pipeline: The managing tools and the tools of the discovery are listed with their schemas as before.
 func TestTheManagingToolsAreListedWithTheirSchemas(t *testing.T) {
 	t.Parallel()
-	connector := `{"type":"object","properties":{"connector":{"type":"string","minLength":1,"description":"The connector's name"}},` +
+	connector := `{"type":"object","properties":{` +
+		`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
+		`"account":{"type":"string","description":"Optional OAuth account email to disconnect instead of removing the connector"}},` +
 		`"required":["connector"],"additionalProperties":false}`
 	want := map[string]string{
 		"connectors_search": `{"type":"object","properties":{"query":{"type":"string","description":"Words of the server's name; may be empty"}},` +
 			`"additionalProperties":false}`,
 		"connectors_list": `{"type":"object","additionalProperties":false}`,
-		"connectors_connect": `{"type":"object","properties":{"server":{"type":"string","minLength":1,` +
-			`"description":"A name connectors_search returned, or an https:// address"}},"required":["server"],"additionalProperties":false}`,
+		"connectors_connect": `{"type":"object","properties":{` +
+			`"server":{"type":"string","minLength":1,"description":"A name connectors_search returned, or an https:// address"},` +
+			`"add_account":{"type":"boolean","description":"Sign in an additional account on an OAuth provider connector"}},` +
+			`"required":["server"],"additionalProperties":false}`,
 		"connectors_set_tools": `{"type":"object","properties":{` +
 			`"connector":{"type":"string","minLength":1,"description":"The connector's name"},` +
 			`"tools":{"type":"array","items":{"type":"string"},"description":"The tools' names as the server names them; empty for all"},` +

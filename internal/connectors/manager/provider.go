@@ -93,12 +93,18 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 			Description: "Remove a connected server with what the owner decided about its tools and its key. The owner " +
 				"confirms it first." + asksFirst,
 			InputSchema: connector,
-		}, func(ctx context.Context, a connectorArguments) (string, error) {
-			c, err := manager.Remove(ctx, a.Connector)
-			return formatRemove(c, err)
-		}), manager.removeCard),
+		}, manager.removeAction), manager.removeCard),
 	}
 	return source{managing: managing, manager: manager}, nil
+}
+
+func (m *Manager) removeAction(ctx context.Context, a connectorArguments) (string, error) {
+	if a.Account != "" {
+		c, err := m.RemoveAccount(ctx, a.Connector, a.Account)
+		return formatRemoveAccount(c, a.Account, err)
+	}
+	c, err := m.Remove(ctx, a.Connector)
+	return formatRemove(c, err)
 }
 
 // source is the tools.Source of the connectors manager: List returns the managing tools without asking any server,
@@ -138,12 +144,14 @@ type searchArguments struct {
 
 // connectArguments are the arguments of connectors_connect.
 type connectArguments struct {
-	Server string `json:"server" jsonschema:"A name connectors_search returned, or an https:// address"`
+	Server     string `json:"server" jsonschema:"A name connectors_search returned, or an https:// address"`
+	AddAccount bool   `json:"add_account,omitempty" jsonschema:"Sign in an additional account on an OAuth provider connector"`
 }
 
 // connectorArguments are the arguments of a managing tool that takes a connector's name.
 type connectorArguments struct {
 	Connector string `json:"connector" jsonschema:"The connector's name"`
+	Account   string `json:"account,omitempty" jsonschema:"Optional OAuth account email to disconnect instead of removing the connector"`
 }
 
 // setToolsArguments are the arguments of connectors_set_tools.
@@ -260,15 +268,23 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 		if !c.Connected {
 			continue
 		}
+		accounts, defaultAcct, err := m.vault.accounts(ctx, c)
+		if err != nil {
+			return nil, err
+		}
 		var held []tools.Tool
 		if chosen, ok := m.lists.heldChoice(c.ID); ok {
-			held = m.buildTools(c, chosen.trusted, states, chosen.offered)
+			held = m.buildTools(c, chosen.trusted, states, chosen.offered, accounts, defaultAcct)
 		}
 		out = append(out, tools.Group{
 			Name:         c.Name,
 			Held:         held,
 			Instructions: func() string { return m.lists.instructions(c.ID) },
 			Read: func(ctx context.Context) ([]tools.Tool, string, error) {
+				accts, defAcct, err := m.vault.accounts(ctx, c)
+				if err != nil {
+					return nil, "", err
+				}
 				listed, failed, err := m.listing(ctx, c)
 				switch {
 				case err != nil:
@@ -278,7 +294,7 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 				case failed.Occurred():
 					return nil, didNotAnswer(c, failed), nil
 				}
-				return m.buildTools(c, listed.trusted, states, listed.offered), "", nil
+				return m.buildTools(c, listed.trusted, states, listed.offered, accts, defAcct), "", nil
 			},
 		})
 	}
@@ -287,27 +303,115 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 
 // buildTools builds the non-nil slice of model-facing tools for connector c from offered definitions, omitting tools
 // decided off.
-func (m *Manager) buildTools(c connectors.Connector, trusted bool, states map[string]connectors.State, offered []connectors.Definition) []tools.Tool {
+func (m *Manager) buildTools(
+	c connectors.Connector,
+	trusted bool,
+	states map[string]connectors.State,
+	offered []connectors.Definition,
+	accounts []string,
+	defaultAcct string,
+) []tools.Tool {
 	out := make([]tools.Tool, 0, len(offered))
 	for _, t := range offered {
 		runs := decided(trusted, states, t)
 		if runs == connectors.Off {
 			continue
 		}
-		out = append(out, tools.Tool{
-			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: runs == connectors.Asks,
-			Card: serverCard(c, t),
-			Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
-				return m.call(ctx, c, t.Name, arguments)
-			},
-		})
+		out = append(out, m.buildTool(c, t, runs == connectors.Asks, accounts, defaultAcct))
 	}
 	return out
 }
 
+func (m *Manager) buildTool(c connectors.Connector, t connectors.Definition, asks bool, accounts []string, defaultAcct string) tools.Tool {
+	if c.OAuth == nil {
+		return tools.Tool{
+			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: asks,
+			Card: serverCard(c, t),
+			Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+				return m.call(ctx, c, t.Name, arguments)
+			},
+		}
+	}
+	if hasAccountProperty(t.InputSchema) {
+		return tools.Tool{
+			Name: toolName(c.Name, t.Name), Description: t.Description, InputSchema: t.InputSchema, Consequences: asks,
+			Card: m.oauthNativeCard(c, t),
+			Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+				return m.callAccount(ctx, c, "", t.Name, arguments)
+			},
+		}
+	}
+	return tools.Tool{
+		Name:         toolName(c.Name, t.Name),
+		Description:  t.Description,
+		InputSchema:  withAccountProperty(t.InputSchema, accounts, defaultAcct),
+		Consequences: asks,
+		Card:         m.oauthAccountCard(c, t),
+		Call: func(ctx context.Context, arguments json.RawMessage) (tools.Result, error) {
+			acct, cleanArgs, wrong := extractAndStripAccount(arguments)
+			if wrong != "" {
+				return tools.Result{Content: wrong, IsError: true}, nil
+			}
+			return m.callAccount(ctx, c, acct, t.Name, cleanArgs)
+		},
+	}
+}
+
+func (m *Manager) oauthAccountCard(c connectors.Connector, t connectors.Definition) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+	return func(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
+		host, err := host(c)
+		if err != nil {
+			return "", nil, "", err
+		}
+		acct, _, wrong := extractAndStripAccount(arguments)
+		if wrong != "" {
+			return "", nil, wrong, nil
+		}
+		accounts, defaultAcct, err := m.vault.accounts(ctx, c)
+		if err != nil {
+			return "", nil, "", err
+		}
+		if acct != "" && !slices.Contains(accounts, acct) {
+			return "", nil, unknownAccountText(c.Title, acct, accounts), nil
+		}
+		if acct == "" {
+			if defaultAcct == "" {
+				return "", nil, c.Title + " asks Duq to sign in again: connect it again with connectors_connect", nil
+			}
+			acct = defaultAcct
+		}
+		frozen, err := stampAccountArgument(arguments, acct)
+		if err != nil {
+			return "", nil, "", err
+		}
+		first, _, _ := strings.Cut(t.Description, "\n")
+		return c.Title + " [" + acct + "] (" + host + "): " + t.Name + "\n" + shortened(first), frozen, "", nil
+	}
+}
+
+func (m *Manager) oauthNativeCard(c connectors.Connector, t connectors.Definition) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+	return func(ctx context.Context, arguments json.RawMessage) (string, json.RawMessage, string, error) {
+		host, err := host(c)
+		if err != nil {
+			return "", nil, "", err
+		}
+		_, defaultAcct, err := m.vault.accounts(ctx, c)
+		if err != nil {
+			return "", nil, "", err
+		}
+		first, _, _ := strings.Cut(t.Description, "\n")
+		label := c.Title
+		if defaultAcct != "" {
+			label += " [" + defaultAcct + "]"
+		}
+		return label + " (" + host + "): " + t.Name + "\n" + shortened(first), arguments, "", nil
+	}
+}
+
 // frozenConnect are the arguments of connectors_connect as its card froze them: the connector it resolved.
 type frozenConnect struct {
-	Connector connectors.Connector `json:"connector"`
+	Connector  connectors.Connector `json:"connector"`
+	AddAccount bool                 `json:"add_account,omitempty"`
 }
 
 // connectFrozen connects the connector the card of an approved connection resolved and froze in the arguments.
@@ -316,15 +420,46 @@ func (m *Manager) connectFrozen(ctx context.Context, arguments json.RawMessage) 
 	if err := json.Unmarshal(arguments, &frozen); err != nil {
 		return tools.Result{}, err
 	}
-	outcome, err := m.connect(ctx, frozen.Connector)
+	var outcome connectors.Outcome
+	var err error
+	if frozen.AddAccount {
+		outcome, err = m.AddAccount(ctx, frozen.Connector.Name)
+	} else {
+		outcome, err = m.connect(ctx, frozen.Connector)
+	}
 	text, err := m.formatOutcome(ctx, outcome, err)
 	return tools.Result{Content: text}, err
+}
+
+func (m *Manager) addAccountCard(ctx context.Context, server string) (string, json.RawMessage, string, error) {
+	c, err := m.store.Get(ctx, server)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return "", nil, "No MCP server is connected as " + server + ".", nil
+	}
+	if err != nil {
+		return "", nil, "", err
+	}
+	if c.OAuth == nil {
+		return "", nil, c.Title + " does not use a multi-account OAuth provider.", nil
+	}
+	card := "Add account to " + c.Title + " — " + place(c)
+	if c.URL != "" {
+		card += " (" + c.Transport + ")"
+	}
+	if !m.catalogue.checked(ctx, c) {
+		card += "\n" + unchecked
+	}
+	frozen, err := json.Marshal(frozenConnect{Connector: c, AddAccount: true})
+	return card, frozen, "", err
 }
 
 // connectCard resolves the server of the arguments as Connect does, and returns the card of its connection, which
 // ends with the mark of a server that is not checked, and the arguments with the resolved connector, or why Duq does
 // not connect it.
 func (m *Manager) connectCard(ctx context.Context, args connectArguments, _ json.RawMessage) (string, json.RawMessage, string, error) {
+	if args.AddAccount {
+		return m.addAccountCard(ctx, args.Server)
+	}
 	r, err := m.connector(ctx, args.Server)
 	if r.refused != "" || err != nil {
 		return "", nil, r.refused, err
@@ -386,7 +521,21 @@ func (m *Manager) setToolsCard(ctx context.Context, args setToolsArguments, _ js
 func (m *Manager) removeCard(ctx context.Context, args connectorArguments, arguments json.RawMessage) (string, json.RawMessage, string, error) {
 	var card string
 	_, err := m.on(ctx, args.Connector, func(c connectors.Connector) (connectors.Connector, error) {
-		card = "Remove " + c.Title + " — " + place(c)
+		if args.Account == "" {
+			card = "Remove " + c.Title + " — " + place(c)
+			return c, nil
+		}
+		if c.OAuth == nil {
+			return c, connectors.ActionRefusalError{Text: c.Title + " does not use a multi-account OAuth provider."}
+		}
+		names, _, err := m.vault.accounts(ctx, c)
+		if err != nil {
+			return c, err
+		}
+		if !slices.Contains(names, args.Account) {
+			return c, connectors.ActionRefusalError{Text: unknownAccountText(c.Title, args.Account, names)}
+		}
+		card = "Disconnect account " + args.Account + " from " + c.Title
 		return c, nil
 	})
 	if err != nil {
@@ -403,8 +552,12 @@ func (m *Manager) removeCard(ctx context.Context, args connectorArguments, argum
 // again, is an error result, and so are connectors.ErrSignedOut, which the port returns in the chain of its error, and
 // a sign-in that found the connector gone; any other error is the core's.
 func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool string, arguments json.RawMessage) (tools.Result, error) {
+	return m.callAccount(ctx, connector, "", tool, arguments)
+}
+
+func (m *Manager) callAccount(ctx context.Context, connector connectors.Connector, account, tool string, arguments json.RawMessage) (tools.Result, error) {
 	var res tools.Result
-	held, failed, err := m.session(ctx, connector)
+	held, failed, err := m.sessionForAccount(ctx, connector, account)
 	if !failed.Occurred() && err == nil {
 		res, failed, err = held.session.Call(ctx, tool, arguments)
 	}
@@ -412,6 +565,10 @@ func (m *Manager) call(ctx context.Context, connector connectors.Connector, tool
 	case errors.Is(err, connectors.ErrSignedOut):
 		return tools.Result{Content: connector.Title + " did not answer: " + connectors.ErrSignedOut.Error(), IsError: true}, nil
 	case err != nil:
+		var refusal connectors.ActionRefusalError
+		if errors.As(err, &refusal) {
+			return tools.Result{Content: refusal.Text, IsError: true}, nil
+		}
 		return tools.Result{}, err
 	case failed.Refused:
 		outcome, err := m.begin(ctx, connector)

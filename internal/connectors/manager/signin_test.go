@@ -1330,8 +1330,8 @@ func TestPreregisteredOAuthConnectorSignsInBeforeListingTools(t *testing.T) {
 		}
 
 		// If the kept grant is deleted, Connect on the already-connected connector begins a new sign-in.
-		if err := f.secrets.Delete(t.Context(), secrets.OAuth(f.kept(t, "gmail").ID)); err != nil {
-			t.Fatalf("Delete(oauth) = %v", err)
+		if _, err := m.RemoveAccount(t.Context(), "gmail", "default"); err != nil {
+			t.Fatalf("RemoveAccount(gmail, default) = %v", err)
 		}
 		wantAgain := "Gmail asks for a sign-in again. The owner opens: " + gmailURL + "/authorize?state=2"
 		if got, err := manager.ConnectText(t.Context(), m, "gmail"); err != nil || got != wantAgain {
@@ -1343,12 +1343,14 @@ func TestPreregisteredOAuthConnectorSignsInBeforeListingTools(t *testing.T) {
 		// If a frozen card carries OAuth metadata and the connector was kept meanwhile without OAuth, connect propagates OAuth.
 		const calURL = "https://calendarmcp.googleapis.com/mcp"
 		f.servers.Serve(calURL, connectorstest.Server{Tools: definitions("list_events")})
+		calMeta := providerMeta.Clone()
+		calMeta.Scopes = []string{"https://www.googleapis.com/auth/calendar"}
 		mCal := manager.New(manager.Dependencies{
 			Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry,
 			Catalog: func(context.Context) ([]connectors.Connector, error) {
 				return []connectors.Connector{{
 					Name: "google-calendar", Title: "Google Calendar", URL: calURL,
-					Transport: connectors.StreamableHTTP, OAuth: providerMeta.Clone(),
+					Transport: connectors.StreamableHTTP, OAuth: calMeta.Clone(),
 				}}, nil
 			},
 			Keys: f.secrets, SignIns: f.signIns, Return: f.ret,

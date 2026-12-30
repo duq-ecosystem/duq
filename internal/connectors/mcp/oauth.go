@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -26,6 +27,8 @@ type grant struct {
 	TokenURL     string           `json:"token_url"`
 	AuthStyle    oauth2.AuthStyle `json:"auth_style"`
 	Token        *oauth2.Token    `json:"token"`
+	Account      string           `json:"account,omitempty"`
+	Scopes       []string         `json:"scopes,omitempty"`
 }
 
 // SignIn signs in to the server, whose OAuth has no grant, by fetch, keeps the grant by its OAuth's Keep, and returns
@@ -230,9 +233,13 @@ func tokenSourceBuilder(ctx context.Context, o *connectors.OAuth) func(context.C
 			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
 			AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
 		}
-		if o.Provider != nil && o.Provider.TokenURL != "" {
-			g.TokenURL = o.Provider.TokenURL
-			g.AuthStyle = oauth2.AuthStyleInParams
+		if o.Provider != nil {
+			if o.Provider.TokenURL != "" {
+				g.TokenURL = o.Provider.TokenURL
+				g.AuthStyle = oauth2.AuthStyleInParams
+			}
+			g.Account = extractAccount(token)
+			g.Scopes = addScopes(tokenScopes(token), o.Provider.Scopes...)
 		}
 		raw, err := g.raw()
 		if err == nil {
@@ -243,6 +250,80 @@ func tokenSourceBuilder(ctx context.Context, o *connectors.OAuth) func(context.C
 		}
 		return source(ctx, refresh, o, g), nil
 	}
+}
+
+func extractAccount(token *oauth2.Token) string {
+	if token == nil {
+		return "default"
+	}
+	if raw, ok := token.Extra("id_token").(string); ok && raw != "" {
+		if acct := accountFromJWT(raw); acct != "" {
+			return acct
+		}
+	}
+	for _, key := range []string{"email", "account"} {
+		if raw, ok := token.Extra(key).(string); ok {
+			if acct := normalizeAccount(raw, false); acct != "" {
+				return acct
+			}
+		}
+	}
+	return "default"
+}
+
+func accountFromJWT(jwt string) string {
+	parts := strings.Split(jwt, ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Email             string `json:"email"`
+		PreferredUsername string `json:"preferred_username"`
+		Sub               string `json:"sub"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return ""
+	}
+	if email := normalizeAccount(claims.Email, true); email != "" {
+		return email
+	}
+	if pref := normalizeAccount(claims.PreferredUsername, false); pref != "" {
+		return pref
+	}
+	return strings.TrimSpace(claims.Sub)
+}
+
+func normalizeAccount(s string, forceLower bool) string {
+	s = strings.TrimSpace(s)
+	if forceLower || strings.Contains(s, "@") {
+		s = strings.ToLower(s)
+	}
+	return s
+}
+
+func tokenScopes(token *oauth2.Token) []string {
+	if token != nil {
+		if raw, ok := token.Extra("scope").(string); ok {
+			return strings.Fields(raw)
+		}
+	}
+	return nil
+}
+
+func addScopes(base []string, extra ...string) []string {
+	var out []string
+	for _, list := range [][]string{base, extra} {
+		for _, s := range list {
+			if s != "" && !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // keptGrant returns the grant of the kept JSON raw, the one reader of a kept grant. A grant without a token is an
@@ -306,6 +387,9 @@ func (k *keeping) Token() (*oauth2.Token, error) {
 			return nil, err
 		}
 		g.Token, k.token = token, token
+		if k.oauth.Provider != nil {
+			g.Scopes = addScopes(g.Scopes, tokenScopes(token)...)
+		}
 		return g.raw()
 	})
 	switch {

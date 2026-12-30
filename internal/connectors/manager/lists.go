@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,14 +42,44 @@ type left struct {
 	name, why string
 }
 
-// drop closes the session held for the connector of the identity, which is held no more.
+func sessionKey(id, account string) string {
+	if account == "" {
+		return id
+	}
+	return id + "\x00" + account
+}
+
+// drop closes every session held for the connector of the identity, which is held no more.
 func (l *lists) drop(id string) {
+	prefix := id + "\x00"
 	l.mu.Lock()
-	held, ok := l.held[id]
-	delete(l.held, id)
+	var closed []connectors.Session
+	for k, held := range l.held {
+		if k == id || strings.HasPrefix(k, prefix) {
+			delete(l.held, k)
+			closed = append(closed, held.session)
+		}
+	}
 	l.mu.Unlock()
-	if ok {
-		held.session.Close()
+	for _, s := range closed {
+		s.Close()
+	}
+}
+
+// dropAccount closes any session held for (id, account) or bare id.
+func (l *lists) dropAccount(id, account string) {
+	acctKey := sessionKey(id, account)
+	l.mu.Lock()
+	var closed []connectors.Session
+	for _, k := range []string{id, acctKey} {
+		if held, ok := l.held[k]; ok {
+			delete(l.held, k)
+			closed = append(closed, held.session)
+		}
+	}
+	l.mu.Unlock()
+	for _, s := range closed {
+		s.Close()
 	}
 }
 
@@ -68,6 +99,20 @@ func (m *Manager) Close() {
 
 // open opens a session with the server of c: failed is the server's failure, err the core's. The caller closes it.
 func (m *Manager) open(ctx context.Context, c connectors.Connector) (connectors.Session, connectors.Failure, error) {
+	return m.openForAccount(ctx, c, "")
+}
+
+func (m *Manager) openForAccount(ctx context.Context, c connectors.Connector, account string) (connectors.Session, connectors.Failure, error) {
+	if c.OAuth != nil {
+		s, resolved, err := m.vault.serverForAccount(ctx, c, account)
+		if err != nil {
+			return nil, connectors.Failure{}, err
+		}
+		if resolved == "" {
+			return nil, connectors.Failure{Refused: true, Cause: connectors.ErrSignedOut}, nil
+		}
+		return m.client.Open(ctx, s)
+	}
 	s, err := m.vault.server(ctx, c)
 	if err != nil {
 		return nil, connectors.Failure{}, err
@@ -96,18 +141,39 @@ func (m *Manager) read(ctx context.Context, c connectors.Connector) ([]connector
 // its session keeps it, and the other closes its own and takes that one. failed is the server's failure, err the
 // core's.
 func (m *Manager) session(ctx context.Context, c connectors.Connector) (*reading, connectors.Failure, error) {
-	if held, ok := m.lists.live(c.ID); ok {
+	return m.sessionForAccount(ctx, c, "")
+}
+
+func (m *Manager) sessionForAccount(ctx context.Context, c connectors.Connector, account string) (*reading, connectors.Failure, error) {
+	target := account
+	if c.OAuth != nil {
+		names, def, err := m.vault.accounts(ctx, c)
+		if err != nil {
+			return nil, connectors.Failure{}, err
+		}
+		if target != "" && !slices.Contains(names, target) {
+			return nil, connectors.Failure{}, connectors.ActionRefusalError{Text: unknownAccountText(c.Title, target, names)}
+		}
+		if target == "" {
+			if def == "" {
+				return nil, connectors.Failure{Refused: true, Cause: connectors.ErrSignedOut}, nil
+			}
+			target = def
+		}
+	}
+	key := sessionKey(c.ID, target)
+	if held, ok := m.lists.live(key); ok {
 		return held, connectors.Failure{}, nil
 	}
-	session, failed, err := m.open(ctx, c)
+	session, failed, err := m.openForAccount(ctx, c, target)
 	if failed.Occurred() || err != nil {
 		return nil, failed, err
 	}
 	m.lists.mu.Lock()
-	held, ok := m.lists.held[c.ID]
+	held, ok := m.lists.held[key]
 	if !ok {
 		held = &reading{session: session}
-		m.lists.held[c.ID] = held
+		m.lists.held[key] = held
 	}
 	m.lists.mu.Unlock()
 	if ok {
@@ -165,14 +231,43 @@ func (m *Manager) listing(ctx context.Context, c connectors.Connector) (choice, 
 	return chosen, connectors.Failure{}, nil
 }
 
-// instructions returns the instructions of the live session held for the connector id, or empty.
-func (l *lists) instructions(id string) string {
-	held, ok := l.live(id)
-	if !ok {
-		return ""
+func (l *lists) connectorReadings(id string) []*reading {
+	prefix := id + "\x00"
+	l.mu.Lock()
+	var keys []string
+	for k := range l.held {
+		if k == id || strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
 	}
-	if inst, ok := held.session.(connectors.Instructed); ok {
-		return inst.Instructions()
+	slices.Sort(keys)
+	out := make([]*reading, 0, len(keys))
+	var ended []connectors.Session
+	for _, k := range keys {
+		held := l.held[k]
+		select {
+		case <-held.session.Ended():
+			delete(l.held, k)
+			ended = append(ended, held.session)
+		default:
+			out = append(out, held)
+		}
+	}
+	l.mu.Unlock()
+	for _, s := range ended {
+		s.Close()
+	}
+	return out
+}
+
+// instructions returns the instructions of a live session held for the connector id, or empty.
+func (l *lists) instructions(id string) string {
+	for _, held := range l.connectorReadings(id) {
+		if inst, ok := held.session.(connectors.Instructed); ok {
+			if text := inst.Instructions(); text != "" {
+				return text
+			}
+		}
 	}
 	return ""
 }
@@ -181,23 +276,23 @@ func (l *lists) instructions(id string) string {
 // server said since that its list changed. For a server whose changes cannot be heard (changed == nil), the last read
 // choice is still returned so name lookups avoid re-reading.
 func (l *lists) heldChoice(id string) (choice, bool) {
-	held, ok := l.live(id)
-	if !ok {
-		return choice{}, false
-	}
+	readings := l.connectorReadings(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !held.read {
-		return choice{}, false
-	}
-	if held.changed != nil {
-		select {
-		case <-held.changed:
-			return choice{}, false
-		default:
+	for _, held := range readings {
+		if !held.read {
+			continue
 		}
+		if held.changed != nil {
+			select {
+			case <-held.changed:
+				continue
+			default:
+			}
+		}
+		return held.choice, true
 	}
-	return held.choice, true
+	return choice{}, false
 }
 
 // chosen returns the choice of the list read in the held session, unless none was read or the server said since that

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
-import { makeClient } from './api';
+import { connectConnector, makeClient, removeConnector, type Client } from './api';
 import type { ActivityItem, Connector, GetStatusResponse, GetTelemetryResponse, Offer, SkillSummary } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 import { AddNodeScreen, NodeDetailScreen, NodesScreen } from './NodesScreens';
@@ -570,7 +570,7 @@ function TabBar({
   );
 }
 
-export type Client = ReturnType<typeof makeClient>;
+export type { Client };
 
 function HomeScreen({
   client,
@@ -1187,6 +1187,11 @@ function ConnectorScreen({
       .catch(showError);
   };
 
+  const openSignIn = (url: string) => {
+    setSignInOpened(true);
+    webApp()?.openLink(url);
+  };
+
   useEffect(() => {
     load();
   }, [client, name]);
@@ -1216,16 +1221,15 @@ function ConnectorScreen({
       };
     }
 
-    if (connector.state === 'waits for a sign-in') {
+    if (connector.state === 'waits for a sign-in' || (connector.state === 'connected' && Boolean(connector.asks))) {
       const onSignIn = () => {
-        setSignInOpened(true);
         if (connector.asks) {
-          tg.openLink(connector.asks);
+          openSignIn(connector.asks);
         } else {
-          client
-            .connect({ server: connector.name })
+          setSignInOpened(true);
+          connectConnector(client, connector.name)
             .then((res) => {
-              if (res.outcome?.asks) tg.openLink(res.outcome.asks);
+              if (res.outcome?.asks) openSignIn(res.outcome.asks);
             })
             .catch(showError);
         }
@@ -1295,10 +1299,34 @@ function ConnectorScreen({
       .catch(showError);
   };
 
+  const onAddAccount = () => {
+    connectConnector(client, connector.name, true)
+      .then((res) => {
+        if (res.outcome?.asks) openSignIn(res.outcome.asks);
+        load();
+      })
+      .catch(showError);
+  };
+
+  const onDisconnectAccount = (acct: string) => {
+    const run = () => {
+      removeConnector(client, connector.name, acct)
+        .then(() => load())
+        .catch(showError);
+    };
+    const tg = webApp();
+    if (!tg) {
+      run();
+      return;
+    }
+    tg.showConfirm(`Disconnect ${acct}?`, (ok) => {
+      if (ok) run();
+    });
+  };
+
   const onRemove = () => {
     const run = () => {
-      client
-        .removeConnector({ connector: connector.name })
+      removeConnector(client, connector.name)
         .then(() => onRemoved())
         .catch(showError);
     };
@@ -1345,6 +1373,55 @@ function ConnectorScreen({
               onInput={(e) => setKeyInput((e.target as HTMLInputElement).value)}
             />
             {saving && <div class="progress" role="progressbar" aria-label="Connecting" />}
+          </div>
+        </div>
+      )}
+
+      {connector.state === 'connected' && connector.asks && (
+        <div class="section attention-card">
+          <div class="row">
+            <div class="row-main">
+              <div class="title">Sign-in ready</div>
+              <div class="subtitle">Continue in browser to connect the account</div>
+            </div>
+            <button type="button" class="btn-accent" onClick={() => openSignIn(connector.asks)}>
+              Sign in
+            </button>
+          </div>
+        </div>
+      )}
+
+      {connector.supportsAccounts && (
+        <div>
+          <div class="section-head">
+            <div class="section-title">Accounts</div>
+            <button type="button" class="btn-connect" onClick={onAddAccount}>
+              + Add account
+            </button>
+          </div>
+          <div class="section">
+            {connector.accounts.length === 0 ? (
+              <div class="empty">No accounts connected.</div>
+            ) : (
+              connector.accounts.map((acct) => (
+                <div class="row" key={acct}>
+                  <div class="row-main">
+                    <span class="title mono">{acct}</span>
+                  </div>
+                  <div class="row-end">
+                    {acct === connector.defaultAccount && <span class="badge mono">default</span>}
+                    <button
+                      type="button"
+                      class="pill-btn danger"
+                      aria-label={`Disconnect ${acct}`}
+                      onClick={() => onDisconnectAccount(acct)}
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
@@ -1449,8 +1526,7 @@ function AddConnectorScreen({ client, onConnected }: { client: Client; onConnect
   const registry = useMemo(() => offers.filter((o) => !o.checked), [offers]);
 
   const connect = (server: string) => {
-    void client
-      .connect({ server })
+    void connectConnector(client, server)
       .then((res) => onConnected(res.outcome?.connector?.name || server))
       .catch(showError);
   };

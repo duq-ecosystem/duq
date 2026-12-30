@@ -102,18 +102,21 @@ func (x *ListConnectorsResponse) GetConnectors() []*Connector {
 }
 
 type Connector struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Place         string                 `protobuf:"bytes,3,opt,name=place,proto3" json:"place,omitempty"`
-	State         string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
-	Asks          string                 `protobuf:"bytes,5,opt,name=asks,proto3" json:"asks,omitempty"`
-	Error         string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
-	Tools         []*Tool                `protobuf:"bytes,7,rep,name=tools,proto3" json:"tools,omitempty"`
-	Left          []*LeftTool            `protobuf:"bytes,8,rep,name=left,proto3" json:"left,omitempty"`
-	Description   string                 `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Name             string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title            string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Place            string                 `protobuf:"bytes,3,opt,name=place,proto3" json:"place,omitempty"`
+	State            string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	Asks             string                 `protobuf:"bytes,5,opt,name=asks,proto3" json:"asks,omitempty"`
+	Error            string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Tools            []*Tool                `protobuf:"bytes,7,rep,name=tools,proto3" json:"tools,omitempty"`
+	Left             []*LeftTool            `protobuf:"bytes,8,rep,name=left,proto3" json:"left,omitempty"`
+	Description      string                 `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
+	Accounts         []string               `protobuf:"bytes,10,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	DefaultAccount   string                 `protobuf:"bytes,11,opt,name=default_account,json=defaultAccount,proto3" json:"default_account,omitempty"`
+	SupportsAccounts bool                   `protobuf:"varint,12,opt,name=supports_accounts,json=supportsAccounts,proto3" json:"supports_accounts,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Connector) Reset() {
@@ -207,6 +210,27 @@ func (x *Connector) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *Connector) GetAccounts() []string {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+func (x *Connector) GetDefaultAccount() string {
+	if x != nil {
+		return x.DefaultAccount
+	}
+	return ""
+}
+
+func (x *Connector) GetSupportsAccounts() bool {
+	if x != nil {
+		return x.SupportsAccounts
+	}
+	return false
 }
 
 type Tool struct {
@@ -496,6 +520,7 @@ func (x *Offer) GetChecked() bool {
 type ConnectRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Server        string                 `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
+	AddAccount    bool                   `protobuf:"varint,2,opt,name=add_account,json=addAccount,proto3" json:"add_account,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -535,6 +560,13 @@ func (x *ConnectRequest) GetServer() string {
 		return x.Server
 	}
 	return ""
+}
+
+func (x *ConnectRequest) GetAddAccount() bool {
+	if x != nil {
+		return x.AddAccount
+	}
+	return false
 }
 
 type ConnectResponse struct {
@@ -940,6 +972,7 @@ func (x *RefreshConnectorResponse) GetOutcome() *Outcome {
 type RemoveConnectorRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Connector     string                 `protobuf:"bytes,1,opt,name=connector,proto3" json:"connector,omitempty"`
+	Account       string                 `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -977,6 +1010,13 @@ func (*RemoveConnectorRequest) Descriptor() ([]byte, []int) {
 func (x *RemoveConnectorRequest) GetConnector() string {
 	if x != nil {
 		return x.Connector
+	}
+	return ""
+}
+
+func (x *RemoveConnectorRequest) GetAccount() string {
+	if x != nil {
+		return x.Account
 	}
 	return ""
 }
@@ -4208,7 +4248,7 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x16ListConnectorsResponse\x128\n" +
 	"\n" +
 	"connectors\x18\x01 \x03(\v2\x18.duq.client.v1.ConnectorR\n" +
-	"connectors\"\x85\x02\n" +
+	"connectors\"\xf7\x02\n" +
 	"\tConnector\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -4218,7 +4258,11 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12)\n" +
 	"\x05tools\x18\a \x03(\v2\x13.duq.client.v1.ToolR\x05tools\x12+\n" +
 	"\x04left\x18\b \x03(\v2\x17.duq.client.v1.LeftToolR\x04left\x12 \n" +
-	"\vdescription\x18\t \x01(\tR\vdescription\"0\n" +
+	"\vdescription\x18\t \x01(\tR\vdescription\x12\x1a\n" +
+	"\baccounts\x18\n" +
+	" \x03(\tR\baccounts\x12'\n" +
+	"\x0fdefault_account\x18\v \x01(\tR\x0edefaultAccount\x12+\n" +
+	"\x11supports_accounts\x18\f \x01(\bR\x10supportsAccounts\"0\n" +
 	"\x04Tool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\"0\n" +
@@ -4236,9 +4280,11 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x18\n" +
 	"\apackage\x18\x04 \x01(\tR\apackage\x12\x1b\n" +
 	"\tneeds_key\x18\x05 \x01(\bR\bneedsKey\x12\x18\n" +
-	"\achecked\x18\x06 \x01(\bR\achecked\"(\n" +
+	"\achecked\x18\x06 \x01(\bR\achecked\"I\n" +
 	"\x0eConnectRequest\x12\x16\n" +
-	"\x06server\x18\x01 \x01(\tR\x06server\"C\n" +
+	"\x06server\x18\x01 \x01(\tR\x06server\x12\x1f\n" +
+	"\vadd_account\x18\x02 \x01(\bR\n" +
+	"addAccount\"C\n" +
 	"\x0fConnectResponse\x120\n" +
 	"\aoutcome\x18\x01 \x01(\v2\x16.duq.client.v1.OutcomeR\aoutcome\"@\n" +
 	"\x0eGiveKeyRequest\x12\x1c\n" +
@@ -4260,9 +4306,10 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x17RefreshConnectorRequest\x12\x1c\n" +
 	"\tconnector\x18\x01 \x01(\tR\tconnector\"L\n" +
 	"\x18RefreshConnectorResponse\x120\n" +
-	"\aoutcome\x18\x01 \x01(\v2\x16.duq.client.v1.OutcomeR\aoutcome\"6\n" +
+	"\aoutcome\x18\x01 \x01(\v2\x16.duq.client.v1.OutcomeR\aoutcome\"P\n" +
 	"\x16RemoveConnectorRequest\x12\x1c\n" +
-	"\tconnector\x18\x01 \x01(\tR\tconnector\"Q\n" +
+	"\tconnector\x18\x01 \x01(\tR\tconnector\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\"Q\n" +
 	"\x17RemoveConnectorResponse\x126\n" +
 	"\tconnector\x18\x01 \x01(\v2\x18.duq.client.v1.ConnectorR\tconnector\"\x12\n" +
 	"\x10GetEngineRequest\"C\n" +

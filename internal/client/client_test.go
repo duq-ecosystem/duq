@@ -113,9 +113,26 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		mgrActions = append(mgrActions, "SkillActions."+m.Name)
 	}
 
-	pairedActions := make(map[string]bool, len(want))
+	pairedActions := make(map[string]bool, len(want)+2)
 	for _, a := range want {
 		pairedActions[a] = true
+	}
+	// Sub-actions multiplexed onto existing ClientService RPCs via request flags.
+	flagActions := map[string]string{
+		"Manager.AddAccount":    "Connect",
+		"Manager.RemoveAccount": "RemoveConnector",
+	}
+	for action, rpc := range flagActions {
+		if _, ok := want[rpc]; !ok {
+			t.Errorf("flag action %q pairs with unknown RPC %q", action, rpc)
+		}
+		pairedActions[action] = true
+	}
+	acctType := reflect.TypeFor[client.ConnectorAccountCommands]()
+	for m := range acctType.Methods() {
+		if _, ok := flagActions["Manager."+m.Name]; !ok {
+			t.Errorf("ConnectorAccountCommands.%s has no ClientService flag pairing", m.Name)
+		}
 	}
 	for _, a := range mgrActions {
 		if !pairedActions[a] {
@@ -1235,5 +1252,170 @@ func TestPipelineClientServiceListNodeTransfersAndCancelNodeTransferDelegateToNo
 	listErrReq.Header().Set("Authorization", "tma ok")
 	if _, err := tc.ListNodeTransfers(t.Context(), listErrReq); connect.CodeOf(err) != connect.CodeInternal {
 		t.Fatalf("ListNodeTransfers(err) code = %v, want internal", connect.CodeOf(err))
+	}
+}
+
+type stubAccountCommands struct {
+	failingCommands
+	connects       []string
+	addAccounts    []string
+	removes        []string
+	removeAccounts [][2]string
+	actionErr      error
+}
+
+func (s *stubAccountCommands) Connect(_ context.Context, server string) (connectors.Outcome, error) {
+	s.connects = append(s.connects, server)
+	if s.actionErr != nil {
+		return connectors.Outcome{}, s.actionErr
+	}
+	return connectors.Outcome{
+		Connector: connectors.Connector{Name: server, Title: "Gmail", URL: "https://gmail.mcp.test"},
+		State:     "connected",
+	}, nil
+}
+
+func (s *stubAccountCommands) AddAccount(_ context.Context, connector string) (connectors.Outcome, error) {
+	s.addAccounts = append(s.addAccounts, connector)
+	if s.actionErr != nil {
+		return connectors.Outcome{}, s.actionErr
+	}
+	return connectors.Outcome{
+		Connector: connectors.Connector{Name: connector, Title: "Gmail", URL: "https://gmail.mcp.test"},
+		State:     "connected",
+		Asks:      "https://accounts.example.com/o/oauth2/auth",
+		Text:      "Gmail asks for a sign-in.",
+	}, nil
+}
+
+func (s *stubAccountCommands) Remove(_ context.Context, connector string) (connectors.Connector, error) {
+	s.removes = append(s.removes, connector)
+	if s.actionErr != nil {
+		return connectors.Connector{}, s.actionErr
+	}
+	return connectors.Connector{Name: connector, Title: "Gmail", URL: "https://gmail.mcp.test"}, nil
+}
+
+func (s *stubAccountCommands) RemoveAccount(_ context.Context, connector, account string) (connectors.Connector, error) {
+	s.removeAccounts = append(s.removeAccounts, [2]string{connector, account})
+	if s.actionErr != nil {
+		return connectors.Connector{}, s.actionErr
+	}
+	return connectors.Connector{Name: connector, Title: "Gmail", URL: "https://gmail.mcp.test"}, nil
+}
+
+// Pipeline: ClientService and Mini App list, add, and remove OAuth provider accounts
+func TestPipelineClientServiceOAuthProviderAccounts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+
+	queries := stubQueries{
+		list: []connectors.ConnectorStatus{
+			{
+				Connector: connectors.Connector{
+					Name:  "gmail",
+					Title: "Gmail",
+					URL:   "https://gmail.mcp.test",
+				},
+				State:            "connected",
+				Asks:             "https://accounts.example.com/o/oauth2/pending",
+				Accounts:         []string{"owner@example.com", "duq@example.com"},
+				DefaultAccount:   "owner@example.com",
+				SupportsAccounts: true,
+			},
+			{
+				Connector: connectors.Connector{
+					Name:  "srv",
+					Title: "Srv",
+					URL:   "https://srv.test/mcp",
+				},
+				State: "connected",
+			},
+		},
+	}
+	cmds := &stubAccountCommands{}
+	p, h := client.Handler(queries, cmds, f.engines, stubStatus{}, stubNodeActions{}, func(context.Context, string) error { return nil })
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	c := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+
+	// 1. ListConnectors exposes accounts, default_account, and supports_accounts.
+	listed, err := c.ListConnectors(t.Context(), connect.NewRequest(&clientv1.ListConnectorsRequest{}))
+	if err != nil || len(listed.Msg.GetConnectors()) != 2 {
+		t.Fatalf("ListConnectors = (%+v, %v), want 2 connectors", listed, err)
+	}
+	gm := listed.Msg.GetConnectors()[0]
+	if !gm.GetSupportsAccounts() || gm.GetDefaultAccount() != "owner@example.com" ||
+		!slices.Equal(gm.GetAccounts(), []string{"owner@example.com", "duq@example.com"}) ||
+		gm.GetAsks() != "https://accounts.example.com/o/oauth2/pending" {
+		t.Fatalf("gmail connector = %+v", gm)
+	}
+	plain := listed.Msg.GetConnectors()[1]
+	if plain.GetSupportsAccounts() || plain.GetDefaultAccount() != "" || len(plain.GetAccounts()) != 0 {
+		t.Fatalf("plain connector = %+v", plain)
+	}
+
+	// 2. Connect without add_account delegates to Connect; with add_account: true delegates to AddAccount.
+	connRes, err := c.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "gmail"}))
+	if err != nil || connRes.Msg.GetOutcome().GetState() != "connected" || !slices.Equal(cmds.connects, []string{"gmail"}) || len(cmds.addAccounts) != 0 {
+		t.Fatalf("Connect(add_account=false) = (%+v, %v), connects=%v addAccounts=%v", connRes, err, cmds.connects, cmds.addAccounts)
+	}
+	addRes, err := c.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "gmail", AddAccount: true}))
+	if err != nil || addRes.Msg.GetOutcome().GetAsks() != "https://accounts.example.com/o/oauth2/auth" ||
+		!slices.Equal(cmds.addAccounts, []string{"gmail"}) || len(cmds.connects) != 1 {
+		t.Fatalf("Connect(add_account=true) = (%+v, %v), connects=%v addAccounts=%v", addRes, err, cmds.connects, cmds.addAccounts)
+	}
+
+	// 3. RemoveConnector with trimmed non-empty account delegates to RemoveAccount; empty/blank delegates to Remove.
+	remAcctRes, err := c.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{
+		Connector: "gmail",
+		Account:   "  duq@example.com  ",
+	}))
+	if err != nil || remAcctRes.Msg.GetConnector().GetName() != "gmail" ||
+		!slices.Equal(cmds.removeAccounts, [][2]string{{"gmail", "duq@example.com"}}) || len(cmds.removes) != 0 {
+		t.Fatalf("RemoveConnector(account) = (%+v, %v), removeAccounts=%v removes=%v", remAcctRes, err, cmds.removeAccounts, cmds.removes)
+	}
+	if _, err := c.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "gmail", Account: "   "})); err != nil {
+		t.Fatalf("RemoveConnector(blank account): %v", err)
+	}
+	if _, err := c.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "gmail"})); err != nil {
+		t.Fatalf("RemoveConnector(empty account): %v", err)
+	}
+	if !slices.Equal(cmds.removes, []string{"gmail", "gmail"}) || len(cmds.removeAccounts) != 1 {
+		t.Fatalf("removes=%v removeAccounts=%v", cmds.removes, cmds.removeAccounts)
+	}
+
+	// 4. Refusals and internal errors from AddAccount and RemoveAccount map cleanly.
+	cmds.actionErr = connectors.ActionRefusalError{Text: "not an OAuth provider"}
+	if _, err := c.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "srv", AddAccount: true})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("AddAccount refusal code = %v, want failed_precondition", connect.CodeOf(err))
+	}
+	if _, err := c.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "srv", Account: "a@b.c"})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("RemoveAccount refusal code = %v, want failed_precondition", connect.CodeOf(err))
+	}
+	cmds.actionErr = errors.New("store failure")
+	if _, err := c.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "gmail", AddAccount: true})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("AddAccount internal error code = %v, want internal", connect.CodeOf(err))
+	}
+	if _, err := c.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "gmail", Account: "a@b.c"})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("RemoveAccount internal error code = %v, want internal", connect.CodeOf(err))
+	}
+
+	// 5. Legacy ConnectorCommands without ConnectorAccountCommands returns CodeUnimplemented for multi-account flags only.
+	pLegacy, hLegacy := client.Handler(queries, failingCommands{}, f.engines, stubStatus{}, stubNodeActions{}, func(context.Context, string) error { return nil })
+	muxLegacy := http.NewServeMux()
+	muxLegacy.Handle(pLegacy, hLegacy)
+	lc := clientv1connect.NewClientServiceClient(roundTripClient(muxLegacy), "http://client.test")
+	if _, err := lc.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "srv"})); err != nil {
+		t.Fatalf("legacy Connect(add_account=false) failed: %v", err)
+	}
+	if _, err := lc.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "srv", Account: "   "})); err != nil {
+		t.Fatalf("legacy RemoveConnector(blank account) failed: %v", err)
+	}
+	if _, err := lc.Connect(t.Context(), connect.NewRequest(&clientv1.ConnectRequest{Server: "gmail", AddAccount: true})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("legacy Connect(add_account=true) code = %v, want unimplemented", connect.CodeOf(err))
+	}
+	if _, err := lc.RemoveConnector(t.Context(), connect.NewRequest(&clientv1.RemoveConnectorRequest{Connector: "gmail", Account: "duq@example.com"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("legacy RemoveConnector(account) code = %v, want unimplemented", connect.CodeOf(err))
 	}
 }
