@@ -260,17 +260,12 @@ Postgres 18; a pairing code is five bytes of `crypto/rand` written by `encoding/
   `duq: DUQ_DEFAULT_CHANNEL: unknown channel "nobody"`
 
 ### Requirement: A person Duq knows who is not the owner is a stranger
-A sender whose account resolves to a user who is not the owner SHALL be treated as a sender Duq does not know: a
-text SHALL get the stranger's reply, a press on an approval card and a press on a choice SHALL be ignored, and
-nothing of them SHALL be kept. `identity.Identity.Resolve` SHALL say that the user it returns may be a person who
-is not the owner.
+A sender whose account does not resolve to `User.Owner` SHALL never enter `"main"`, run core commands, or decide approval cards. When `Parts.Allowlist` is nil, a text gets the fixed stranger reply; when `Parts.Allowlist` is wired, their first private DM records `pending` and sends one zero-token `Allow / Block` card to the owner, drops `pending`/`blocked` messages and presses unstored, and runs `allowed` DMs in `"dm:<channel>:<sender>"`.
 
 #### Scenario: Pipeline: A person Duq knows who is not the owner is a stranger
-- **GIVEN** an agent whose identity resolves the account `41` to a user who is not the owner, with a command of the
-  core `probe`
+- **GIVEN** an agent without `Allowlist` whose identity resolves account `41` to a user who is not the owner, with a command of the core `probe`
 - **WHEN** `41` sends `hello`, presses the approval card `1-1`, or presses the choice `probe:one`
-- **THEN** the text is answered `This is a private assistant. It does not talk to strangers.` and the presses with
-  nothing, the journal gains no event, and `probe` does not run
+- **THEN** the text is answered `This is a private assistant. It does not talk to strangers.` and the presses with nothing, the journal gains no event, and `probe` does not run
 
 ### Requirement: The identity in memory holds a person who is not the owner
 `internal/identity/identitytest` SHALL hold a person who is not the owner, made by a method of the identity in

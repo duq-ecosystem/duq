@@ -95,16 +95,12 @@ Telegram, and the only package that calls the Bot API. It imports the standard l
   `internal/channel/telegram` or of `telego` in another package
 
 ### Requirement: The Telegram adapter has one duty per file
-The files of `internal/channel/telegram` SHALL be: `adapter.go`, the declaration, the variables and the installer's
-check of a token; `telegram.go`, the bot's client, `Check` and the Bot API's errors; `receive.go`, the long poll and
-what an update becomes; `pairing.go`, the start link and its wait; `send.go`, `Send` and the one `send`; `cut.go`,
-the cut of a text and the one reader of a code fence; `draft.go`, a draft and its pace; `approval.go`, a card;
-`choice.go`, the choice buttons.
+`internal/channel/telegram` SHALL separate duties across focused files: `adapter.go`, `telegram.go`, `receive.go`, `pairing.go`, `send.go`, `cut.go`, `draft.go`, `approval.go`, `choice.go`, `progress.go`, and `rich.go` (reactions, quotes, edits, pins, polls, chat actions, stickers, and animations). `Send`, `SendChoices`, `SendApproval`, and `SendReply` SHALL send rich text exclusively via `sendRichMessage`.
 
 #### Scenario: Pipeline: Every text and every card leaves the adapter by sendRichMessage
 - **GIVEN** a Telegram channel talking to a transport of the test
-- **WHEN** `Send`, `SendChoices` and `SendApproval` are called
-- **THEN** each posts `sendRichMessage` and no other sending method of the Bot API
+- **WHEN** `Send`, `SendChoices`, `SendApproval`, and `SendReply` are called
+- **THEN** each posts `sendRichMessage` and no other text-sending method of the Bot API
 
 ### Requirement: The port Channel carries Markdown to Telegram
 `Send` of the port `Channel` (`channel-choice`) SHALL post one message of its text, Markdown, unchanged: cut by the

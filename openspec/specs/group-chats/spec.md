@@ -4,7 +4,7 @@
 
 Isolates conversations into independent `main` and `non-main` session threads over the single `events` journal, guards group joins and stranger DMs with a zero-LLM-token Postgres allowlist, and lets Duq participate safely in Telegram groups, forum topics, and allowlisted non-owner DMs under hard capability quarantine.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Independent multi-session threads in the journal fold
 `internal/agent` SHALL partition conversation `context`, `summary`, runtime engine `session`, and `silent` turn tracking by `inputData.Session` (defaulting empty values to `"main"`). Turns in `"main"`, `"dm:<channel>:<sender>"`, `"group:<channel>:<address>"`, and `"task:<id>"` SHALL fold, compact, join, and cache runtime sessions independently without leaking into `"main"` or live voice `TalkerMessages`.

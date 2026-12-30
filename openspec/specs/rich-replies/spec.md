@@ -4,7 +4,7 @@
 
 Enables expressive conversational and visual replies in Telegram — targeted replies with quote excerpts, inline buttons, polls, emoji reactions, message edits, pins, chat actions, spoilers, expandable blockquotes, and multimodal inbound/outbound stickers and GIF animations — through small optional `channel` interfaces and one built-in `chat_action` tool.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Optional expressive channel port interfaces
 `internal/channel` SHALL declare optional stdlib-only interfaces with at most five methods each (`A-4`): `RichActions` (`React`, `Edit`, `Pin`, `SendPoll`, `SendAction`), `StickerSender` (`StickerSet`, `SendSticker`, `SendAnimation`), and `ReplySender` (`SendReply` carrying Markdown text, optional `ReplyTo`, `Quote`, and `Choices`).
