@@ -175,6 +175,7 @@ const (
 	ActionDrag        ActionKind = "drag"
 	ActionNavigate    ActionKind = "navigate"
 	ActionEvalJS      ActionKind = "eval_js"
+	ActionWait        ActionKind = "wait"
 	ActionWaitSettle  ActionKind = "wait_settle"
 )
 
@@ -183,19 +184,19 @@ func (k ActionKind) Valid() bool {
 	switch k {
 	case ActionClick, ActionDoubleClick, ActionRightClick, ActionHover,
 		ActionFill, ActionType, ActionPress, ActionSelect,
-		ActionScroll, ActionDrag, ActionNavigate, ActionEvalJS, ActionWaitSettle:
+		ActionScroll, ActionDrag, ActionNavigate, ActionEvalJS, ActionWait, ActionWaitSettle:
 		return true
 	default:
 		return false
 	}
 }
 
-// ValidScreen reports whether k is one of the 11 universal desktop GUI ActionKind values.
+// ValidScreen reports whether k is one of the 12 universal desktop GUI ActionKind values.
 func (k ActionKind) ValidScreen() bool {
 	switch k {
 	case ActionClick, ActionDoubleClick, ActionRightClick, ActionHover,
 		ActionFill, ActionType, ActionPress, ActionSelect,
-		ActionScroll, ActionDrag, ActionWaitSettle:
+		ActionScroll, ActionDrag, ActionWait, ActionWaitSettle:
 		return true
 	case ActionNavigate, ActionEvalJS:
 		return false

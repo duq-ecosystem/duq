@@ -40,14 +40,16 @@ type runtime struct {
 	call *call
 }
 
-// call is one step: a prompt, with the later prompts of the messages that join it. What the runtime sends during it goes
-// to written.
+// call is one step: a prompt, with the later prompts of steered tool images and messages that join it. What the runtime
+// sends during it goes to written.
 type call struct {
 	session acp.SessionId
 	written *step.Written
 	// work receives once whenever the runtime works on the prompt of the call: only after that is another message sent
 	// into the running prompt.
-	work chan struct{}
+	work    chan struct{}
+	steered chan steerReq
+	done    chan struct{}
 	// lastChunk is the text of the latest message chunk. When the runtime's model request fails, the runtime says so in
 	// one message chunk that begins with failureMark, and ends the prompt without usage.
 	lastChunk string
@@ -61,6 +63,33 @@ type call struct {
 	// unread is the error of a usage update the counts could not be read from: the library only logs the error of an
 	// update, so the call keeps it and the answer fails with it.
 	unread error
+}
+
+type steerReq struct {
+	blocks []acp.ContentBlock
+	ack    chan bool
+}
+
+type imageSteerer struct {
+	mu sync.Mutex
+	rt *runtime
+	c  *call
+}
+
+func (s *imageSteerer) bind(rt *runtime, c *call) {
+	s.mu.Lock()
+	s.rt, s.c = rt, c
+	s.mu.Unlock()
+}
+
+func (s *imageSteerer) steer(ctx context.Context, tool string, blobs []tools.Blob) bool {
+	s.mu.Lock()
+	rt, c := s.rt, s.c
+	s.mu.Unlock()
+	if rt == nil || c == nil || !rt.steered {
+		return false
+	}
+	return c.steerImages(ctx, tool, blobs)
 }
 
 // failureMark begins, after its white space, the message chunk in which the runtime says its model request failed.
@@ -214,7 +243,43 @@ func (rt *runtime) setModel(ctx context.Context, session string) error {
 
 // newCall returns a call in the session that gives written what the model writes.
 func newCall(session string, written *step.Written) *call {
-	return &call{session: acp.SessionId(session), written: written, work: make(chan struct{}, 1)}
+	return &call{
+		session: acp.SessionId(session),
+		written: written,
+		work:    make(chan struct{}, 1),
+		steered: make(chan steerReq),
+		done:    make(chan struct{}),
+	}
+}
+
+func (c *call) steerImages(ctx context.Context, tool string, blobs []tools.Blob) bool {
+	req := steerReq{blocks: toolImageBlocks(tool, blobs), ack: make(chan bool, 1)}
+	select {
+	case c.steered <- req:
+	case <-c.done:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+	select {
+	case ok := <-req.ack:
+		return ok
+	case <-c.done:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func toolImageBlocks(tool string, blobs []tools.Blob) []acp.ContentBlock {
+	blocks := make([]acp.ContentBlock, 0, 2*len(blobs))
+	for _, b := range blobs {
+		blocks = append(blocks,
+			acp.TextBlock(fmt.Sprintf("[tool image from %s]", tool)),
+			acp.ImageBlock(base64.StdEncoding.EncodeToString(b.Data), b.MimeType),
+		)
+	}
+	return blocks
 }
 
 func mediaBlobs(req engine.Request) []dialog.Part {
@@ -322,13 +387,14 @@ type answered struct {
 	err  error
 }
 
-// converse sends blocks into the session of the call, and each message of joining as one more prompt while the one
-// before it is open: the runtime then answers the one before and goes on with the work, so that the answer of the last
-// prompt ends the call. It returns that answer and how many messages the runtime took. Each message is received once
-// the runtime works on the open prompt. A later prompt that fails without replacing the open one was not taken: no
-// more are sent, and the call ends with the open one. When the call ends with a prompt still unanswered, that prompt
-// is cancelled.
+// converse sends blocks into the session of the call, and each steered tool image or message of joining as one more
+// prompt while the one before it is open: the runtime then answers the one before and goes on with the work, so that
+// the answer of the last prompt ends the call. It returns that answer and how many messages of joining the runtime
+// took. Each follow-up prompt is sent once the runtime works on the open prompt. A later joining prompt that fails
+// without replacing the open one was not taken: no more are sent, and the call ends with the open one. When the call
+// ends with a prompt still unanswered, that prompt is cancelled.
 func (rt *runtime) converse(ctx context.Context, c *call, blocks []acp.ContentBlock, joining <-chan dialog.Message) (acp.PromptResponse, int, error) {
+	defer close(c.done)
 	ctx, cancel := context.WithCancel(ctx)
 	var sending sync.WaitGroup
 	defer sending.Wait()
@@ -342,8 +408,8 @@ func (rt *runtime) converse(ctx context.Context, c *call, blocks []acp.ContentBl
 	}
 	send(0, blocks)
 	var p prompts
-	// next gives the next message, or nothing while the runtime has not yet worked on p.open.
-	var next <-chan dialog.Message
+	defer p.replyAck(false)
+	var in nextInput
 	var work <-chan struct{} = c.work
 	for {
 		select {
@@ -352,15 +418,22 @@ func (rt *runtime) converse(ctx context.Context, c *call, blocks []acp.ContentBl
 				rt.replaced(c, p.prev.resp.Usage)
 				p.prev = nil
 			}
-			work, next = nil, joining
-		case m, more := <-next:
-			next = nil
-			if more {
-				p.later = true
-				send(p.open+1, messageBlocks(m))
+			work = nil
+			in.arm(c, rt, joining)
+		case sr := <-in.steered:
+			in.disarm()
+			p.beginSteer(sr.ack)
+			send(p.open+1, sr.blocks)
+		case m, more := <-in.joining:
+			if !more {
+				joining, in.joining = nil, nil
+				continue
 			}
+			in.disarm()
+			p.beginJoin()
+			send(p.open+1, messageBlocks(m))
 		case a := <-answers:
-			last, joined, done := rt.stepAnswer(c, &p, a, joining, &work, &next)
+			last, joined, done := rt.stepAnswer(c, &p, a, joining, &work, &in)
 			if done {
 				return last.resp, joined, last.err
 			}
@@ -368,39 +441,85 @@ func (rt *runtime) converse(ctx context.Context, c *call, blocks []acp.ContentBl
 	}
 }
 
-// prompts is where a call stands: the number of the prompt the runtime works on, whether the one after it is sent and
-// not yet answered, an answer of that later one read before the answer of the open one, and the answer of the prompt
-// before open while open has not yet worked.
+type nextInput struct {
+	steered <-chan steerReq
+	joining <-chan dialog.Message
+}
+
+func (in *nextInput) arm(c *call, rt *runtime, joining <-chan dialog.Message) {
+	if rt.steered {
+		in.steered = c.steered
+	}
+	in.joining = joining
+}
+
+func (in *nextInput) disarm() {
+	in.steered, in.joining = nil, nil
+}
+
+// prompts is where a call stands: the number of the prompt the runtime works on, how many joining messages were taken
+// up through it, whether the one after it is sent and not yet answered, an optional ack for a steered tool image, an
+// answer of that later one read before the answer of the open one, and the answer of the prompt before open while open
+// has not yet worked.
 type prompts struct {
-	open  int
-	later bool
-	early *answered
-	prev  *answered
+	open        int
+	joined      int
+	laterJoined int
+	prevJoined  int
+	later       bool
+	ack         chan<- bool
+	early       *answered
+	prev        *answered
+}
+
+func (p *prompts) beginSteer(ack chan<- bool) {
+	p.later = true
+	p.laterJoined = p.joined
+	p.ack = ack
+}
+
+func (p *prompts) beginJoin() {
+	p.later = true
+	p.laterJoined = p.joined + 1
+	p.ack = nil
+}
+
+func (p *prompts) replyAck(ok bool) {
+	if p.ack != nil {
+		p.ack <- ok
+		p.ack = nil
+	}
 }
 
 // stepAnswer records the answer a of a prompt and reports the answer that ends the call, how many joining messages
 // were taken, and whether the call is done.
 func (rt *runtime) stepAnswer(
-	c *call, p *prompts, a answered, joining <-chan dialog.Message, work *<-chan struct{}, next *<-chan dialog.Message,
+	c *call, p *prompts, a answered, joining <-chan dialog.Message, work *<-chan struct{}, in *nextInput,
 ) (answered, int, bool) {
 	if a.n != p.open {
 		if a.err != nil {
+			wasSteer := p.ack != nil
+			p.replyAck(false)
 			p.later = false
+			if wasSteer && !rt.ended(c) {
+				in.arm(c, rt, joining)
+			}
 		} else {
+			p.replyAck(true)
 			p.early = &a
 		}
 		return answered{}, 0, false
 	}
 	if p.later {
-		return rt.openAnswered(c, p, a, joining, work, next)
+		return rt.openAnswered(c, p, a, joining, work, in)
 	}
 	if a.err != nil && p.prev != nil && rt.alive() {
-		return *p.prev, p.open - 1, true
+		return *p.prev, p.prevJoined, true
 	}
 	if a.err == nil && p.prev != nil {
 		rt.replaced(c, p.prev.resp.Usage)
 	}
-	return a, p.open, true
+	return a, p.joined, true
 }
 
 // alive reports whether the connection to the runtime is still open.
@@ -422,19 +541,22 @@ func (rt *runtime) ended(c *call) bool {
 
 // openAnswered handles the answer of p.open while a later prompt p.open+1 is already sent.
 func (rt *runtime) openAnswered(
-	c *call, p *prompts, a answered, joining <-chan dialog.Message, work *<-chan struct{}, next *<-chan dialog.Message,
+	c *call, p *prompts, a answered, joining <-chan dialog.Message, work *<-chan struct{}, in *nextInput,
 ) (answered, int, bool) {
 	if a.err != nil {
+		p.replyAck(false)
 		return a, 0, true
 	}
+	p.replyAck(true)
 	if p.early != nil {
 		rt.replaced(c, a.resp.Usage)
-		return *p.early, p.open + 1, true
+		return *p.early, p.laterJoined, true
 	}
 	p.open, p.later = p.open+1, false
+	p.prevJoined, p.joined = p.joined, p.laterJoined
 	if !rt.ended(c) {
 		rt.replaced(c, a.resp.Usage)
-		*next = joining
+		in.arm(c, rt, joining)
 		return answered{}, 0, false
 	}
 	clearWork(c.work)

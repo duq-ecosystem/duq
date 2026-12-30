@@ -50,8 +50,8 @@ func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui
 		return nil, err
 	}
 	if focusID := strings.TrimSpace(req.FocusWindowID); focusID != "" {
-		if err := drv.FocusWindow(ctx, focusID); err != nil {
-			return nil, mapScreenErr(err)
+		if err := s.focusWindowWithHud(ctx, drv, focusID); err != nil {
+			return nil, err
 		}
 	}
 	wins, err := drv.Windows(ctx)
@@ -61,12 +61,20 @@ func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui
 	return toUIWindows(wins), nil
 }
 
+func (s *Screen) focusWindowWithHud(ctx context.Context, drv desktop.Driver, focusID string) error {
+	end := s.beginBriefStep(ctx, "Focus window "+focusID)
+	defer end()
+	return mapScreenErr(drv.FocusWindow(ctx, focusID))
+}
+
 // ScreenSnapshot captures the OS accessibility tree and optional Set-of-Marks or cropped JPEG frame.
 func (s *Screen) ScreenSnapshot(ctx context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
 	drv, err := s.ensureDriver()
 	if err != nil {
 		return ui.Snapshot{}, err
 	}
+	end := s.beginBriefStep(ctx, "Capture screen snapshot")
+	defer end()
 	snap, err := drv.Snapshot(ctx, desktop.SnapshotOptions{
 		WindowID: req.WindowID,
 		Vision:   req.Vision,
@@ -79,6 +87,15 @@ func (s *Screen) ScreenSnapshot(ctx context.Context, req ui.ScreenSnapshotReques
 	}
 	s.cache.record(snap)
 	return toUISnapshot(snap), nil
+}
+
+func (s *Screen) beginBriefStep(ctx context.Context, step string) func() {
+	if s.hud == nil {
+		return func() {}
+	}
+	onStep, _, _, end := s.hud.BeginAct(ctx, host.ActDomainScreen, nil)
+	onStep(step, nil)
+	return end
 }
 
 // ScreenAct executes a batch of desktop GUI actions with Duck HUD step highlights and human takeover detection.
@@ -97,7 +114,7 @@ func (s *Screen) ScreenAct(ctx context.Context, req ui.ActRequest) (ui.ActResult
 		}
 	}
 
-	hooks, end := s.buildScreenHooks(drv, steps)
+	hooks, end := s.buildScreenHooks(ctx, drv, steps)
 	defer end()
 
 	res, actErr := drv.Act(ctx, req.SnapshotID, steps, req.Vision, hooks)
@@ -146,11 +163,11 @@ func (s *Screen) ensureDriver() (desktop.Driver, error) {
 	return drv, nil
 }
 
-func (s *Screen) buildScreenHooks(drv desktop.Driver, steps []cua.Action) (cua.Hooks, func()) {
+func (s *Screen) buildScreenHooks(ctx context.Context, drv desktop.Driver, steps []cua.Action) (cua.Hooks, func()) {
 	if s.hud == nil {
 		return cua.Hooks{}, func() {}
 	}
-	onStep, setAgentCursor, shouldInterrupt, end := s.hud.BeginScreenAct(drv.CursorPos)
+	onStep, setAgentCursor, shouldInterrupt, end := s.hud.BeginAct(ctx, host.ActDomainScreen, drv.CursorPos)
 	total := len(steps)
 	hooks := cua.Hooks{
 		OnStep: func(idx int, act cua.Action, bounds *cua.Rect) {
@@ -178,7 +195,7 @@ func agentCursorTarget(act cua.Action, bounds *cua.Rect) (int, int, bool) {
 		}
 		x, y := resolvePoint(act, bounds)
 		return x, y, true
-	case cua.ActWaitSettle:
+	case cua.ActWaitSettle, cua.ActWait:
 		return 0, 0, false
 	default:
 		return 0, 0, false
@@ -201,6 +218,9 @@ func formatStepLabel(act cua.Action) string {
 	}
 	if act.Kind == cua.ActDrag {
 		return fmt.Sprintf("drag (%d,%d)->(%d,%d)", act.X, act.Y, act.ToX, act.ToY)
+	}
+	if (act.Kind == cua.ActWaitSettle || act.Kind == cua.ActWait) && act.TimeoutMs > 0 {
+		return fmt.Sprintf("%s %dms", act.Kind, act.TimeoutMs)
 	}
 	if act.X != 0 || act.Y != 0 {
 		return fmt.Sprintf("%s (%d,%d)", act.Kind, act.X, act.Y)

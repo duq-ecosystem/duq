@@ -14,6 +14,7 @@
   const composeFiles = document.getElementById('composeFiles');
   const composeErr = document.getElementById('composeErr');
   const actBar = document.getElementById('actBar');
+  const actDomainTag = document.getElementById('actDomainTag');
   const actStepLabel = document.getElementById('actStepLabel');
   const actTargetBadge = document.getElementById('actTargetBadge');
   const stopActBtn = document.getElementById('stopActBtn');
@@ -311,11 +312,37 @@
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
+  function resolveActState(s) {
+    const actStep = typeof s?.actStep === 'string' ? s.actStep.trim() : '';
+    if (!actStep) return 'idle';
+    if (s.actState === 'interrupted' || s.actState === 'done') return s.actState;
+    return 'active';
+  }
+
   function renderBadge() {
     const online = wsConnected && (!curState || curState.connected !== false);
     pill.dataset.ws = online ? 'online' : 'offline';
     if (!online) {
       phaseLabel.textContent = 'Offline';
+      return;
+    }
+    const actState = resolveActState(curState);
+    if (actState === 'interrupted') {
+      phaseLabel.textContent = 'Takeover';
+      return;
+    }
+    if (curPhase === 'ringing') {
+      phaseLabel.textContent = phaseNames.ringing;
+      return;
+    }
+    if (actState === 'active' && curPhase !== 'listening' && curPhase !== 'speaking') {
+      phaseLabel.textContent = curCallActive
+        ? `Acting · ${formatCallDuration(Date.now() - callStartedAt)}`
+        : 'Acting';
+      return;
+    }
+    if (actState === 'done' && curPhase === 'idle' && !curCallActive) {
+      phaseLabel.textContent = 'Done';
       return;
     }
     if (curState && curState.muted) {
@@ -342,20 +369,38 @@
   function renderActBar(s) {
     const actStep = typeof s.actStep === 'string' ? s.actStep.trim() : '';
     const acting = actStep.length > 0;
+    const actState = resolveActState(s);
+    const rawDomain = typeof s.actDomain === 'string' ? s.actDomain.trim().toUpperCase() : '';
+    const domain = rawDomain || 'SCREEN';
     pill.dataset.acting = String(acting);
+    pill.dataset.actState = actState;
     actBar.hidden = !acting;
+    if (actDomainTag) {
+      actDomainTag.textContent = actState === 'interrupted'
+        ? `${domain} · PAUSED`
+        : (actState === 'done' ? `${domain} · DONE` : domain);
+    }
     actStepLabel.textContent = actStep;
-    const targetText = acting && s.actTarget ? formatActTarget(s.actTarget) : '';
+    const targetText = (acting && actState === 'active' && s.actTarget) ? formatActTarget(s.actTarget) : '';
     actTargetBadge.textContent = targetText;
     actTargetBadge.hidden = !targetText;
+    stopActBtn.hidden = actState !== 'active';
   }
 
   function resolveSubtitle(s) {
     if (curPhase === 'ringing') {
       return s.statusText || s.agentText || 'Incoming call';
     }
+    const actStep = typeof s.actStep === 'string' ? s.actStep.trim() : '';
+    const actState = resolveActState(s);
+    if (actState === 'interrupted') {
+      return actStep;
+    }
+    if (actStep && curPhase !== 'listening' && curPhase !== 'speaking') {
+      return actStep;
+    }
     const fallback = (curCallActive && curPhase !== 'ringing') ? 'On a call with Duq' : 'Say "Hey Duq" or click Talk';
-    return s.agentText || s.statusText || s.userText || fallback;
+    return s.agentText || s.statusText || s.userText || actStep || fallback;
   }
 
   function renderState(s) {

@@ -486,3 +486,116 @@ func TestUITaskValidationFitsTrimmingAndFinishSchemaChecks(t *testing.T) {
 		t.Fatalf("canceled Call() err = %v, want context.Canceled", err)
 	}
 }
+
+func TestUITaskTracksOpenedTabsAcrossPreExistingTabsAndClosesTemporaryOnes(t *testing.T) {
+	t.Parallel()
+
+	nestMem := nesttest.New()
+	tabs := []ui.Tab{
+		{ID: "gmail-1", URL: "https://mail.google.com", Title: "Inbox", Active: false},
+	}
+	nestMem.Connect(nesttest.Peer{
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			switch req.Op {
+			case ui.TabsOpen:
+				for i := range tabs {
+					tabs[i].Active = false
+				}
+				tabs = append(tabs, ui.Tab{ID: "hn-2", URL: req.URL, Title: "Hacker News", Active: true})
+			case ui.TabsClose:
+				var kept []ui.Tab
+				for _, tb := range tabs {
+					if tb.ID != req.TabID {
+						kept = append(kept, tb)
+					}
+				}
+				tabs = kept
+			case ui.TabsList, ui.TabsActivate:
+			}
+			out := make([]ui.Tab, len(tabs))
+			copy(out, tabs)
+			return out, nil
+		},
+		BrowserSnapshot: ui.Snapshot{
+			ID:       "snap-hn",
+			URL:      "https://news.ycombinator.com",
+			Title:    "Hacker News",
+			Elements: []ui.Element{{Ref: "@e1", Role: "link", Name: "Top Story"}},
+		},
+	})
+
+	var chunk atomic.Int32
+	cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		if !strings.Contains(req.System, `browser_tabs(op="close")`) || !strings.Contains(req.System, "never close pre-existing tabs") {
+			return engine.Reply{}, fmt.Errorf("system prompt missing intent-aware tab cleanup rule: %q", req.System)
+		}
+		switch chunk.Add(1) {
+		case 1:
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://news.ycombinator.com"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"tab_id":"hn-2","vision":false}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			// 4th call triggers chunk checkpoint so chunk 2 sees compacted prompt with opened-tabs state.
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "extracted top story, closing temporary tab next")}, nil
+		case 2:
+			promptText := req.Messages[len(req.Messages)-1].Text()
+			if !strings.Contains(promptText, "Tabs opened by this task (still open): id=hn-2 url=https://news.ycombinator.com") {
+				return engine.Reply{}, fmt.Errorf("chunk 2 missing opened tab tracker: %q", promptText)
+			}
+			if strings.Contains(promptText, "Tabs opened by this task (still open): id=gmail-1") {
+				return engine.Reply{}, fmt.Errorf("chunk 2 falsely marked pre-existing tab gmail-1 as task-opened: %q", promptText)
+			}
+			if !strings.Contains(promptText, `opened id=hn-2 active=true title="Hacker News" url=https://news.ycombinator.com`) {
+				return engine.Reply{}, fmt.Errorf("chunk 2 step history did not record opened tab hn-2: %q", promptText)
+			}
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"close","tab_id":"hn-2"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "closed temporary tab")}, nil
+		case 3:
+			promptText := req.Messages[len(req.Messages)-1].Text()
+			if strings.Contains(promptText, "Tabs opened by this task (still open):") {
+				return engine.Reply{}, fmt.Errorf("chunk 3 still listed closed tab as open: %q", promptText)
+			}
+			fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Top story is Top Story; closed temporary tab hn-2."}`))
+			if err != nil || fin.IsError {
+				return engine.Reply{}, fmt.Errorf("ui_finish = (%+v, %w)", fin, err)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		default:
+			return engine.Reply{}, fmt.Errorf("unexpected chunk %d", chunk.Load())
+		}
+	})
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser: nestMem,
+		CheapEngine: cheap,
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool() error = %v", err)
+	}
+	res := callOK(t, taskTool, `{"goal":"Check top story on Hacker News and report back","domain":"browser","vision":false}`)
+	if !strings.Contains(res.Content, "status=completed") || !strings.Contains(res.Content, "closed temporary tab hn-2") {
+		t.Fatalf("ui_task result = %q", res.Content)
+	}
+	if len(tabs) != 1 || tabs[0].ID != "gmail-1" {
+		t.Fatalf("remaining browser tabs = %+v, want only pre-existing gmail-1", tabs)
+	}
+}

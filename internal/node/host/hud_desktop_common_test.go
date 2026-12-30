@@ -36,32 +36,44 @@ func TestHUDGeometryHelpers(t *testing.T) {
 	if scaleHUDPx(380, 0) != 380 || scaleHUDPx(380, -1) != 380 || scaleHUDPx(1, 120) != 1 || scaleHUDPx(380, 144) != 570 {
 		t.Fatal("scaleHUDPx mismatch")
 	}
-	x, y, w, h := hudOverlayBounds(0, 0, 1920, 1032, 96, false)
+	x, y, w, h := hudOverlayBounds(0, 0, 1920, 1032, 96, false, false)
 	if x != 1516 || y != 950 || w != 380 || h != 58 {
 		t.Fatalf("collapsed bounds = (%d,%d,%d,%d)", x, y, w, h)
 	}
-	x, y, w, h = hudOverlayBounds(0, 0, 1920, 1032, 96, true)
+	x, y, w, h = hudOverlayBounds(0, 0, 1920, 1032, 96, false, true)
+	if x != 1516 || y != 900 || w != 380 || h != 108 {
+		t.Fatalf("acting bounds = (%d,%d,%d,%d)", x, y, w, h)
+	}
+	x, y, w, h = hudOverlayBounds(0, 0, 1920, 1032, 96, true, false)
+	if x != 1516 || y != 548 || w != 380 || h != 460 {
+		t.Fatalf("expanded idle bounds = (%d,%d,%d,%d)", x, y, w, h)
+	}
+	x, y, w, h = hudOverlayBounds(0, 0, 1920, 1032, 96, true, true)
 	if x != 1516 || y != 548 || w != 380 || h != 460 {
 		t.Fatalf("expanded bounds = (%d,%d,%d,%d)", x, y, w, h)
 	}
-	dx, dy, dw, dh := hudOverlayBounds(0, 0, 2560, 1440, 144, false)
+	dx, dy, dw, dh := hudOverlayBounds(0, 0, 2560, 1440, 144, false, false)
 	if dx != 1954 || dy != 1317 || dw != 570 || dh != 87 {
 		t.Fatalf("144dpi bounds = (%d,%d,%d,%d)", dx, dy, dw, dh)
 	}
 	// Exact boundary: workWidth == w + margin (404) stays left-anchored, +1 right-anchors.
-	bx, by, _, _ := hudOverlayBounds(10, 20, 10+404, 20+82, 96, false)
+	bx, by, _, _ := hudOverlayBounds(10, 20, 10+404, 20+82, 96, false, false)
 	if bx != 34 || by != 44 {
 		t.Fatalf("exact boundary bounds = (%d,%d), want (34,44)", bx, by)
 	}
-	bx2, by2, _, _ := hudOverlayBounds(10, 20, 10+405, 20+83, 96, false)
+	bx2, by2, _, _ := hudOverlayBounds(10, 20, 10+405, 20+83, 96, false, false)
 	if bx2 != 11 || by2 != 21 {
 		t.Fatalf("boundary+1 bounds = (%d,%d), want (11,21)", bx2, by2)
 	}
-	ax, ay, aw, ah := hudAnchorResize(1500, 1000, 10, 20, 1920, 1032, 96, false)
+	ax, ay, aw, ah := hudAnchorResize(1500, 1000, 10, 20, 1920, 1032, 96, false, false)
 	if ax != 1500 || ay != 942 || aw != 380 || ah != 58 {
 		t.Fatalf("anchor collapse = (%d,%d,%d,%d)", ax, ay, aw, ah)
 	}
-	ax2, ay2, aw2, ah2 := hudAnchorResize(2000, 2000, 10, 20, 1920, 1032, 144, false)
+	axAct, ayAct, awAct, ahAct := hudAnchorResize(1500, 1000, 10, 20, 1920, 1032, 96, false, true)
+	if axAct != 1500 || ayAct != 892 || awAct != 380 || ahAct != 108 {
+		t.Fatalf("anchor acting = (%d,%d,%d,%d)", axAct, ayAct, awAct, ahAct)
+	}
+	ax2, ay2, aw2, ah2 := hudAnchorResize(2000, 2000, 10, 20, 1920, 1032, 144, false, false)
 	if ax2 != 1350 || ay2 != 945 || aw2 != 570 || ah2 != 87 {
 		t.Fatalf("144dpi anchor clamp = (%d,%d,%d,%d)", ax2, ay2, aw2, ah2)
 	}

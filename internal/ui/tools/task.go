@@ -45,6 +45,7 @@ Use vision=false when @e1..@eN labels suffice; use vision=true only when visual 
 Never solve or bypass CAPTCHAs, anti-bot challenges, 2FA codes, passwords not explicitly given in the goal, or payment/irreversible confirmations. When blocked by any of these, call ui_finish with status="needs_owner" and explain what requires the owner.
 If an action is interrupted by human mouse takeover or Duck HUD stop, stop immediately and call ui_finish with status="interrupted".
 When a checkpoint notice tells you the current chunk budget is reached, stop calling UI tools so the next chunk can continue with a compacted snapshot window.
+Before calling ui_finish with status="completed", review any browser tabs opened during this task and close temporary lookup or extraction tabs via browser_tabs(op="close"); never close pre-existing tabs, and leave opened tabs open when the goal asks to open or leave a page for the owner to view or work in, or when finishing with status="needs_owner" or status="interrupted".
 When the goal is accomplished, call ui_finish with status="completed" and a concise factual summary.`
 
 type uiTaskArgs struct {
@@ -93,6 +94,7 @@ type taskRunner struct {
 	lastTitle       string
 	lastSnapshotID  string
 	lastNote        string
+	openedTabs      []ui.Tab
 	history         []string
 	snapshots       []cachedSnapshot
 }
@@ -330,6 +332,7 @@ func (r *taskRunner) recordStep(name string, args json.RawMessage, res tools.Res
 		r.interrupted = true
 		r.interruptReason = cmp.Or(strings.TrimSpace(obs.interruptReason), "human takeover")
 	}
+	r.trackTabs(obs)
 	if obs.hasSnapshot {
 		r.recordSnapshot(name, obs.snapshot, res.Blobs)
 	}
@@ -337,9 +340,22 @@ func (r *taskRunner) recordStep(name string, args json.RawMessage, res tools.Res
 		r.stepsUsed,
 		name,
 		truncateUTF8(string(args), maxHistoryFieldBytes),
-		summarizeStepResult(res),
+		summarizeStepResult(res, obs),
 	)
 	r.history = append(r.history, entry)
+}
+
+func (r *taskRunner) trackTabs(obs uiObservation) {
+	if obs.hasOpenedTab && obs.openedTab.ID != "" {
+		if idx := slices.IndexFunc(r.openedTabs, func(t ui.Tab) bool { return t.ID == obs.openedTab.ID }); idx >= 0 {
+			r.openedTabs[idx] = obs.openedTab
+		} else {
+			r.openedTabs = append(r.openedTabs, obs.openedTab)
+		}
+	}
+	if obs.closedTabID != "" {
+		r.openedTabs = slices.DeleteFunc(r.openedTabs, func(t ui.Tab) bool { return t.ID == obs.closedTabID })
+	}
 }
 
 func (r *taskRunner) recordSnapshot(toolName string, snap ui.Snapshot, blobs []tools.Blob) {
@@ -522,6 +538,10 @@ func (r *taskRunner) composeRequest(history []string, snaps []cachedSnapshot, al
 	var b strings.Builder
 	fmt.Fprintf(&b, "Goal: %s\nDomain: %s | Target: %s | Steps used: %d/%d | Vision allowed: %t",
 		r.goal, r.domain, r.pinnedTarget, r.stepsUsed, r.maxSteps, r.visionAllowed)
+	if history != nil && len(r.openedTabs) > 0 {
+		b.WriteString("\nTabs opened by this task (still open): ")
+		b.WriteString(formatOpenedTabs(r.openedTabs))
+	}
 	if len(history) > 0 {
 		b.WriteString("\n\nExecuted steps:\n")
 		b.WriteString(strings.Join(history, "\n"))
@@ -543,7 +563,11 @@ func (r *taskRunner) composeRequest(history []string, snaps []cachedSnapshot, al
 			fmt.Fprintf(&b, "[step %d %s]\n%s", snap.step, snap.tool, text)
 		}
 	}
-	parts := []dialog.Part{{Type: dialog.Text, Content: b.String()}}
+	return r.buildRequest(b.String(), snaps, allowBlobs)
+}
+
+func (r *taskRunner) buildRequest(promptText string, snaps []cachedSnapshot, allowBlobs bool) (engine.Request, bool) {
+	parts := []dialog.Part{{Type: dialog.Text, Content: promptText}}
 	hasVision := false
 	if allowBlobs && len(snaps) > 0 {
 		for _, blob := range snaps[len(snaps)-1].blobs {
@@ -561,6 +585,14 @@ func (r *taskRunner) composeRequest(history []string, snaps []cachedSnapshot, al
 		Messages: []dialog.Message{{Role: dialog.User, Parts: parts}},
 		Tools:    r,
 	}, hasVision
+}
+
+func formatOpenedTabs(tabs []ui.Tab) string {
+	items := make([]string, 0, len(tabs))
+	for _, t := range tabs {
+		items = append(items, fmt.Sprintf("id=%s url=%s", t.ID, truncateUTF8(t.URL, maxHistoryFieldBytes)))
+	}
+	return strings.Join(items, ", ")
 }
 
 func (r *taskRunner) finish(status, summary string) tools.Result {
@@ -587,7 +619,12 @@ func (r *taskRunner) finish(status, summary string) tools.Result {
 	return tools.Result{Content: b.String()}
 }
 
-func summarizeStepResult(res tools.Result) string {
+func summarizeStepResult(res tools.Result, obs uiObservation) string {
+	if !res.IsError && obs.hasOpenedTab {
+		line := fmt.Sprintf("opened id=%s active=%t title=%q url=%s",
+			obs.openedTab.ID, obs.openedTab.Active, obs.openedTab.Title, obs.openedTab.URL)
+		return truncateUTF8(line, maxHistoryFieldBytes)
+	}
 	first, _, _ := strings.Cut(strings.TrimSpace(res.Content), "\n")
 	if res.IsError {
 		return "error: " + truncateUTF8(first, maxHistoryFieldBytes)

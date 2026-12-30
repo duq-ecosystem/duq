@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -76,15 +78,17 @@ func (w *sseWriter) Flush() {}
 type recordingDesktop struct {
 	mu       sync.Mutex
 	expanded []bool
+	layouts  [][2]bool
 	visible  []bool
 	statuses []string
 	drags    [][3]int
 	closed   bool
 }
 
-func (d *recordingDesktop) SetExpanded(v bool) {
+func (d *recordingDesktop) SetLayout(expanded, acting bool) {
 	d.mu.Lock()
-	d.expanded = append(d.expanded, v)
+	d.expanded = append(d.expanded, expanded)
+	d.layouts = append(d.layouts, [2]bool{expanded, acting})
 	d.mu.Unlock()
 }
 
@@ -1644,4 +1648,175 @@ func TestHUDPublishCallActiveBroadcastAndAssets(t *testing.T) {
 
 	writeMaskedWSFrame(t, cConn, 0x88, nil)
 	<-done
+}
+
+func TestHUDActNoticeHoldLayoutAndBrowserDomain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		advance := func(d time.Duration) {
+			waitCtx, cancel := context.WithTimeout(t.Context(), d)
+			<-waitCtx.Done()
+			cancel()
+			synctest.Wait()
+		}
+
+		srv, err := NewHudServer(HudConfig{
+			NodeName:      "laptop",
+			ActNoticeHold: DefaultActNoticeHold,
+		})
+		if err != nil {
+			t.Fatalf("NewHudServer: %v", err)
+		}
+		defer func() {
+			if cErr := srv.Close(); cErr != nil {
+				t.Errorf("Close: %v", cErr)
+			}
+		}()
+
+		desk := &recordingDesktop{}
+		srv.AttachDesktop(desk)
+		tok := strings.Trim(srv.PathPrefix(), "/")
+		h := srv.Handler()
+
+		// UI assets expose live Acting / Takeover badge, domain tag, and hidden stop button rule.
+		for _, check := range []struct {
+			path string
+			want []string
+		}{
+			{"", []string{"actDomainTag"}},
+			{"app.js", []string{"Takeover", "Acting", "PAUSED", "actDomainTag"}},
+			{"styles.css", []string{"height: 50px", `.stop-act-btn[hidden]`, `data-act-state="interrupted"`}},
+		} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/"+check.path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /%s = %d", check.path, rec.Code)
+			}
+			for _, needle := range check.want {
+				if !strings.Contains(rec.Body.String(), needle) {
+					t.Fatalf("GET /%s missing %q", check.path, needle)
+				}
+			}
+		}
+
+		readView := func() HudView {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+			var v HudView
+			if uErr := json.Unmarshal(rec.Body.Bytes(), &v); uErr != nil {
+				t.Fatalf("decode state: %v", uErr)
+			}
+			return v
+		}
+
+		// 1. Normal browser completion holds ActStateDone for 900ms, then clears and collapses layout.
+		onStepB, _, shouldInterruptB, endB := srv.BeginAct(t.Context(), "browser", nil)
+		onStepB("Open tab https://duq.dev", nil)
+		vActive := readView()
+		if vActive.ActDomain != ActDomainBrowser || vActive.ActState != ActStateActive || vActive.ActStep != "Open tab https://duq.dev" {
+			t.Fatalf("active browser view = %+v", vActive)
+		}
+		if r, stop := shouldInterruptB(); stop || r != "" {
+			t.Fatalf("browser shouldInterrupt = (%q, %v)", r, stop)
+		}
+		endB()
+
+		vDone := readView()
+		if vDone.ActDomain != ActDomainBrowser || vDone.ActState != ActStateDone || vDone.ActStep != "Open tab https://duq.dev" {
+			t.Fatalf("held done browser view = %+v", vDone)
+		}
+		advance(500 * time.Millisecond)
+		if readView().ActState != ActStateDone {
+			t.Fatal("expected done notice still held at 500ms")
+		}
+		advance(500 * time.Millisecond)
+		vCleared := readView()
+		if vCleared.ActStep != "" || vCleared.ActState != "" || vCleared.ActDomain != "" {
+			t.Fatalf("expected done notice cleared after 900ms, got %+v", vCleared)
+		}
+
+		// 2. Mouse-takeover interruption holds ActStateInterrupted ("Paused: owner moved mouse") for 2.5s.
+		cx, cy := 100, 100
+		onStepS, setCurS, shouldInterruptS, endS := srv.BeginScreenAct(func() (int, int, bool) { return cx, cy, true })
+		onStepS("Step 1/2: click @e1", &HudRect{X: 80, Y: 90, W: 40, H: 20})
+		setCurS(100, 100)
+		cx = 130
+		reason, stop := shouldInterruptS()
+		if !stop || reason != "owner moved mouse" {
+			t.Fatalf("mouse takeover = (%q, %v)", reason, stop)
+		}
+		endS()
+
+		vPaused := readView()
+		if vPaused.ActDomain != ActDomainScreen || vPaused.ActState != ActStateInterrupted ||
+			vPaused.ActStep != "Paused: owner moved mouse" || vPaused.ActTarget != nil {
+			t.Fatalf("held takeover view = %+v", vPaused)
+		}
+		advance(1500 * time.Millisecond)
+		if readView().ActState != ActStateInterrupted {
+			t.Fatal("expected takeover notice still held at 1.5s")
+		}
+		advance(1100 * time.Millisecond)
+		if vAfter := readView(); vAfter.ActStep != "" || vAfter.ActState != "" {
+			t.Fatalf("expected takeover notice cleared after 2.5s, got %+v", vAfter)
+		}
+
+		// 3. Starting a new batch while a takeover notice is held cancels the old timer without clearing the new batch.
+		onStep3, _, shouldInterrupt3, end3 := srv.BeginAct(t.Context(), ActDomainBrowser, nil)
+		onStep3("Step 1/2: click @e5", nil)
+		srv.ApplyAction("stop_act")
+		if r3, s3 := shouldInterrupt3(); !s3 || r3 != "stopped from Duck HUD" {
+			t.Fatalf("stop_act interrupt = (%q, %v)", r3, s3)
+		}
+		end3()
+		if got := readView(); got.ActState != ActStateInterrupted || got.ActStep != "Paused: stopped from Duck HUD" {
+			t.Fatalf("stop_act paused view = %+v", got)
+		}
+
+		onStep4, _, _, end4 := srv.BeginAct(t.Context(), ActDomainScreen, nil)
+		onStep4("Fresh active step", nil)
+		advance(3 * time.Second)
+		if got := readView(); got.ActState != ActStateActive || got.ActStep != "Fresh active step" {
+			t.Fatalf("old hold timer clobbered fresh active batch: %+v", got)
+		}
+		end4()
+		// Dismiss held notice immediately via stop_act.
+		srv.ApplyAction("stop_act")
+		if got := readView(); got.ActStep != "" || got.ActState != "" {
+			t.Fatalf("idle stop_act did not dismiss held notice: %+v", got)
+		}
+
+		// 4. Empty batch without steps does not hold a spurious "done" notice, and Publish ClearAct resizes layout cleanly.
+		_, _, _, endEmpty := srv.BeginAct(t.Context(), "", nil)
+		endEmpty()
+		if got := readView(); got.ActStep != "" || got.ActState != "" {
+			t.Fatalf("empty batch held spurious state: %+v", got)
+		}
+		srv.Publish(HudUpdate{ActDomain: " browser ", ActState: ActStateActive, ActStep: "Direct step"})
+		if got := readView(); got.ActDomain != ActDomainBrowser || got.ActState != ActStateActive || got.ActStep != "Direct step" {
+			t.Fatalf("direct Publish act state = %+v", got)
+		}
+		srv.Publish(HudUpdate{ClearAct: true})
+		if got := readView(); got.ActDomain != "" || got.ActState != "" || got.ActStep != "" {
+			t.Fatalf("Publish ClearAct = %+v", got)
+		}
+
+		desk.mu.Lock()
+		layouts := slices.Clone(desk.layouts)
+		desk.mu.Unlock()
+		wantLayouts := [][2]bool{
+			{false, false}, // AttachDesktop
+			{false, true},  // browser active
+			{false, false}, // browser done hold expired
+			{false, true},  // screen active -> held takeover
+			{false, false}, // screen takeover hold expired
+			{false, true},  // batch 3 active -> superseded by batch 4 -> held done
+			{false, false}, // dismissed via stop_act
+			{false, true},  // Publish Direct step
+			{false, false}, // Publish ClearAct
+		}
+		if !slices.Equal(layouts, wantLayouts) {
+			t.Fatalf("desktop SetLayout sequence = %v, want %v", layouts, wantLayouts)
+		}
+	})
 }

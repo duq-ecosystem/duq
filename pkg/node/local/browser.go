@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/cua"
 	"github.com/duq-ecosystem/cua/browser"
 
+	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
@@ -41,6 +42,7 @@ type BrowserConfig struct {
 	CDPEndpoint string
 	Headless    *bool
 	Env         func(string) (string, bool)
+	Hud         *host.HudServer
 }
 
 // Browser implements node.BrowserRunner backed by cua/browser with lazy startup and snapshot ref caching.
@@ -87,6 +89,8 @@ func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab
 	if err != nil {
 		return nil, err
 	}
+	end := b.beginTabsHud(ctx, req)
+	defer end()
 	res, err := executeTabsOp(ctx, backend, req)
 	if err != nil {
 		return nil, mapBrowserErr(err)
@@ -123,8 +127,62 @@ func (b *Browser) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResu
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	res, actErr := backend.act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, browser.Hooks{})
+	hooks, end := b.buildBrowserHooks(ctx, steps)
+	defer end()
+	res, actErr := backend.act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, hooks)
 	return toUIBrowserActResult(res, b.cache), mapBrowserErr(actErr)
+}
+
+func (b *Browser) beginTabsHud(ctx context.Context, req ui.TabsRequest) func() {
+	if b.cfg.Hud == nil || req.Op != ui.TabsOpen {
+		return func() {}
+	}
+	target := strings.TrimSpace(req.URL)
+	if target == "" {
+		target = "about:blank"
+	}
+	onStep, _, _, end := b.cfg.Hud.BeginAct(ctx, host.ActDomainBrowser, nil)
+	onStep("Open tab "+target, nil)
+	return end
+}
+
+func (b *Browser) buildBrowserHooks(ctx context.Context, steps []browser.Action) (browser.Hooks, func()) {
+	if b.cfg.Hud == nil {
+		return browser.Hooks{}, func() {}
+	}
+	onStep, _, shouldInterrupt, end := b.cfg.Hud.BeginAct(ctx, host.ActDomainBrowser, nil)
+	total := len(steps)
+	hooks := browser.Hooks{
+		OnStep: func(idx int, act browser.Action, bounds *cua.Rect) {
+			label := fmt.Sprintf("Step %d/%d: %s", idx+1, total, formatBrowserStepLabel(act))
+			onStep(label, toHudRect(bounds))
+		},
+		ShouldInterrupt: shouldInterrupt,
+	}
+	return hooks, end
+}
+
+func formatBrowserStepLabel(act browser.Action) string {
+	if act.Kind == browser.ActionKind(ui.ActionNavigate) {
+		if target := strings.TrimSpace(act.Text); target != "" {
+			return "navigate " + target
+		}
+		return "navigate"
+	}
+	if act.Kind == browser.ActionKind(ui.ActionEvalJS) {
+		return "eval_js"
+	}
+	return formatStepLabel(cua.Action{
+		Kind:      cua.ActionKind(act.Kind),
+		Ref:       act.Ref,
+		X:         act.X,
+		Y:         act.Y,
+		ToX:       act.ToX,
+		ToY:       act.ToY,
+		Text:      act.Text,
+		Key:       act.Key,
+		TimeoutMs: act.TimeoutMs,
+	})
 }
 
 // Close shuts down the underlying browser engine and rejects subsequent operations.

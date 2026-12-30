@@ -50,13 +50,14 @@ func startNodeHud(ctx context.Context, cfg config, env func(string) (string, boo
 		OnDeclineCall: vc.DeclineCall,
 	}
 	srv, url, err := open.startHud(ctx, host.HudConfig{
-		NodeID:       strings.TrimSpace(cfg.ID),
-		NodeName:     cfg.Name.String(),
-		NodeTitle:    strings.TrimSpace(cfg.Title),
-		NodeKey:      cfg.Key.Text(),
-		ClientOrigin: strings.TrimSpace(cfg.ClientOrigin),
-		Transport:    open.transport,
-		Actions:      actions,
+		NodeID:        strings.TrimSpace(cfg.ID),
+		NodeName:      cfg.Name.String(),
+		NodeTitle:     strings.TrimSpace(cfg.Title),
+		NodeKey:       cfg.Key.Text(),
+		ClientOrigin:  strings.TrimSpace(cfg.ClientOrigin),
+		Transport:     open.transport,
+		Actions:       actions,
+		ActNoticeHold: host.DefaultActNoticeHold,
 	})
 	if err != nil {
 		return nil, nil
@@ -170,6 +171,7 @@ func openNodeUI(
 			CDPEndpoint: cfg.BrowserCDP,
 			Headless:    headless,
 			Env:         env,
+			Hud:         hudSrv,
 		})
 	}
 	var screen node.ScreenRunner

@@ -186,6 +186,7 @@ type fakeBrowserBackend struct {
 	snapErr     error
 	actErr      error
 	actRes      browser.ActResult
+	onActStep   func(idx int, step browser.Action)
 	closed      bool
 }
 
@@ -242,21 +243,57 @@ func (f *fakeBrowserBackend) Snapshot(_ context.Context, opts browser.SnapshotOp
 	return f.snap, nil
 }
 
-func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string, steps []browser.Action, vision bool, _ browser.Hooks) (browser.ActResult, error) {
+func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string, steps []browser.Action, vision bool, hooks browser.Hooks) (browser.ActResult, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.actSnapID = snapshotID
 	f.actSteps = slices.Clone(steps)
 	f.actVision = vision
-	if f.actErr != nil {
-		return f.actRes, f.actErr
+	snap := f.snap
+	postSnap := f.postActSnap
+	actErr := f.actErr
+	actRes := f.actRes
+	onStep := f.onActStep
+	f.mu.Unlock()
+
+	if actErr != nil {
+		return actRes, actErr
 	}
-	if f.actRes.Snapshot.ID != "" || f.actRes.Completed > 0 || f.actRes.EvalOutput != "" {
-		return f.actRes, nil
+	if actRes.Snapshot.ID != "" || actRes.Completed > 0 || actRes.EvalOutput != "" {
+		return actRes, nil
+	}
+
+	elemBounds := make(map[string]cua.Rect, len(snap.Elements))
+	for _, el := range snap.Elements {
+		elemBounds[normalizeRef(el.Ref)] = el.Bounds
+	}
+	for i, step := range steps {
+		if hooks.ShouldInterrupt != nil {
+			if reason, stop := hooks.ShouldInterrupt(); stop {
+				return browser.ActResult{
+					Completed:       i,
+					Interrupted:     true,
+					InterruptReason: reason,
+					Snapshot:        postSnap,
+				}, nil
+			}
+		}
+		var boundsPtr *cua.Rect
+		if ref := normalizeRef(step.Ref); ref != "" {
+			if b, ok := elemBounds[ref]; ok {
+				cp := b
+				boundsPtr = &cp
+			}
+		}
+		if hooks.OnStep != nil {
+			hooks.OnStep(i, step, boundsPtr)
+		}
+		if onStep != nil {
+			onStep(i, step)
+		}
 	}
 	return browser.ActResult{
 		Completed: len(steps),
-		Snapshot:  f.postActSnap,
+		Snapshot:  postSnap,
 	}, nil
 }
 
@@ -360,6 +397,13 @@ func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeover
 		if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); err != nil {
 			t.Fatalf("ScreenSnapshot: %v", err)
 		}
+		snapStepView := decodeSSEHudView(t, <-sw.chunks)
+		if snapStepView.ActStep != "Capture screen snapshot" || snapStepView.ActDomain != host.ActDomainScreen {
+			t.Fatalf("snapshot SSE view = %+v", snapStepView)
+		}
+		if snapClearView := decodeSSEHudView(t, <-sw.chunks); snapClearView.ActStep != "" {
+			t.Fatalf("snapshot clear SSE view = %+v", snapClearView)
+		}
 
 		res, err := scr.ScreenAct(t.Context(), ui.ActRequest{
 			SnapshotID: "ss-1",
@@ -417,6 +461,12 @@ func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeover
 		scr := newScreenWithOpen(func() (desktop.Driver, error) { return drv, nil }, srv)
 		if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); err != nil {
 			t.Fatalf("ScreenSnapshot: %v", err)
+		}
+		if snapStepView := decodeSSEHudView(t, <-sw.chunks); snapStepView.ActStep != "Capture screen snapshot" {
+			t.Fatalf("snapshot SSE view = %+v", snapStepView)
+		}
+		if snapClearView := decodeSSEHudView(t, <-sw.chunks); snapClearView.ActStep != "" {
+			t.Fatalf("snapshot clear SSE view = %+v", snapClearView)
 		}
 
 		res, err := scr.ScreenAct(t.Context(), ui.ActRequest{
@@ -871,8 +921,11 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 			t.Errorf("missingBin.Close: %v", cErr)
 		}
 	})
-	if _, err := missingBin.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); !errors.Is(err, ui.ErrUnavailable) {
-		t.Fatalf("BrowserTabs(missing binary) = %v, want ui.ErrUnavailable", err)
+	if idleTabs, err := missingBin.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil || len(idleTabs) != 0 {
+		t.Fatalf("BrowserTabs(idle list) = (%+v, %v), want empty nil", idleTabs, err)
+	}
+	if _, err := missingBin.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "about:blank"}); !errors.Is(err, ui.ErrUnavailable) {
+		t.Fatalf("BrowserTabs(open missing binary) = %v, want ui.ErrUnavailable", err)
 	}
 
 	if err := b.Close(); err != nil {
@@ -952,5 +1005,116 @@ func TestScreenHelperBranchesAndCacheEviction(t *testing.T) {
 	}
 	if err := idleBrowser.Close(); err != nil {
 		t.Fatalf("second Browser.Close: %v", err)
+	}
+}
+
+func TestScreenFocusAndBrowserHudActivityAndStopTakeover(t *testing.T) {
+	t.Parallel()
+	srv, err := host.NewHudServer(host.HudConfig{NodeName: "laptop"})
+	if err != nil {
+		t.Fatalf("NewHudServer: %v", err)
+	}
+	sw, stopSSE := startHudSSESubscription(t, srv)
+	defer stopSSE()
+
+	// 1. ScreenWindows(FocusWindowID) emits "Focus window <id>" in SCREEN domain, while plain list emits nothing.
+	drv := &fakeDesktopDriver{
+		windows: []desktop.Window{{ID: "0x42", Title: "Terminal", Focused: true}},
+	}
+	scr := newScreenWithOpen(func() (desktop.Driver, error) { return drv, nil }, srv)
+	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{FocusWindowID: "0x42"}); err != nil {
+		t.Fatalf("ScreenWindows(focus): %v", err)
+	}
+	focusStep := decodeSSEHudView(t, <-sw.chunks)
+	if focusStep.ActDomain != host.ActDomainScreen || focusStep.ActState != host.ActStateActive || focusStep.ActStep != "Focus window 0x42" {
+		t.Fatalf("focus SSE view = %+v", focusStep)
+	}
+	if focusClear := decodeSSEHudView(t, <-sw.chunks); focusClear.ActStep != "" {
+		t.Fatalf("focus clear SSE view = %+v", focusClear)
+	}
+
+	// 2. BrowserTabs(TabsOpen) emits "Open tab <url>" in BROWSER domain, and BrowserAct supports HUD stop_act takeover.
+	fb := &fakeBrowserBackend{
+		openTab: browser.Tab{ID: "t1", URL: "https://duq.dev", Title: "Duq", Active: true},
+		snap: cua.Snapshot{
+			ID: "bs-hud",
+			Elements: []cua.Element{
+				{Ref: "e1", Role: "button", Name: "Submit", Bounds: cua.Rect{X: 30, Y: 40, W: 90, H: 28}},
+			},
+		},
+		postActSnap: cua.Snapshot{ID: "bs-stopped"},
+	}
+	fb.onActStep = func(idx int, _ browser.Action) {
+		if idx == 0 {
+			srv.ApplyAction("stop_act")
+		}
+	}
+	b := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir(), Hud: srv}, func(browser.Config) *browserBackend {
+		return fb.backend()
+	})
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://duq.dev"}); err != nil {
+		t.Fatalf("BrowserTabs(Open): %v", err)
+	}
+	openStep := decodeSSEHudView(t, <-sw.chunks)
+	if openStep.ActDomain != host.ActDomainBrowser || openStep.ActState != host.ActStateActive || openStep.ActStep != "Open tab https://duq.dev" {
+		t.Fatalf("browser open SSE view = %+v", openStep)
+	}
+	if openClear := decodeSSEHudView(t, <-sw.chunks); openClear.ActStep != "" {
+		t.Fatalf("browser open clear SSE view = %+v", openClear)
+	}
+
+	if _, err := b.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{TabID: "t1"}); err != nil {
+		t.Fatalf("BrowserSnapshot: %v", err)
+	}
+	res, err := b.BrowserAct(t.Context(), ui.ActRequest{
+		TabID:      "t1",
+		SnapshotID: "bs-hud",
+		Steps: []ui.Action{
+			{Kind: ui.ActionNavigate, Text: "https://duq.dev/docs"},
+			{Kind: ui.ActionClick, Ref: "@e1"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BrowserAct: %v", err)
+	}
+	if res.Completed != 1 || !res.Interrupted || res.InterruptReason != "stopped from Duck HUD" || res.Snapshot.ID != "bs-stopped" {
+		t.Fatalf("BrowserAct stop_act takeover = %+v", res)
+	}
+	bStep := decodeSSEHudView(t, <-sw.chunks)
+	if bStep.ActDomain != host.ActDomainBrowser || bStep.ActState != host.ActStateActive || bStep.ActStep != "Step 1/2: navigate https://duq.dev/docs" {
+		t.Fatalf("browser act step SSE view = %+v", bStep)
+	}
+	if bClear := decodeSSEHudView(t, <-sw.chunks); bClear.ActStep != "" {
+		t.Fatalf("browser act clear SSE view = %+v", bClear)
+	}
+
+	// 3. Empty TabsOpen URL defaults to about:blank, TabsList emits no HUD step, and formatBrowserStepLabel covers all branches.
+	fb.onActStep = nil
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil {
+		t.Fatalf("BrowserTabs(List): %v", err)
+	}
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen}); err != nil {
+		t.Fatalf("BrowserTabs(Open blank): %v", err)
+	}
+	if blankStep := decodeSSEHudView(t, <-sw.chunks); blankStep.ActStep != "Open tab about:blank" {
+		t.Fatalf("blank open SSE view = %+v", blankStep)
+	}
+	if blankClear := decodeSSEHudView(t, <-sw.chunks); blankClear.ActStep != "" {
+		t.Fatalf("blank open clear SSE view = %+v", blankClear)
+	}
+	if got := formatBrowserStepLabel(browser.Action{Kind: browser.ActionKind(ui.ActionNavigate)}); got != "navigate" {
+		t.Fatalf("formatBrowserStepLabel(empty navigate) = %q", got)
+	}
+	if got := formatBrowserStepLabel(browser.Action{Kind: browser.ActionKind(ui.ActionEvalJS), Text: "1+1"}); got != "eval_js" {
+		t.Fatalf("formatBrowserStepLabel(eval_js) = %q", got)
+	}
+	if got := formatBrowserStepLabel(browser.Action{Kind: browser.ActionKind(ui.ActionClick), Ref: "e1"}); got != "click @e1" {
+		t.Fatalf("formatBrowserStepLabel(click) = %q", got)
+	}
+	if got := formatBrowserStepLabel(browser.Action{Kind: browser.ActionKind(ui.ActionWait), TimeoutMs: 2500}); got != "wait 2500ms" {
+		t.Fatalf("formatBrowserStepLabel(wait) = %q", got)
+	}
+	if _, _, ok := agentCursorTarget(cua.Action{Kind: cua.ActionKind(ui.ActionWait), TimeoutMs: 2500}, nil); ok {
+		t.Fatal("expected wait action not to move agent cursor target")
 	}
 }

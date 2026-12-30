@@ -50,6 +50,7 @@ void* gtk_window_new(int t) { (void)t; return (void*)0x1; }
 void gtk_window_set_title(void* w, const char* t) { (void)w; log_line("title:%s\n", t, 0, 0); }
 void gtk_window_set_decorated(void* w, int v) { (void)w; log_line("decorated:%s%d\n", "", v, 0); }
 void gtk_window_set_keep_above(void* w, int v) { (void)w; log_line("keep_above:%s%d\n", "", v, 0); }
+void gtk_window_set_type_hint(void* w, int v) { (void)w; log_line("type_hint:%s%d\n", "", v, 0); }
 void gtk_window_set_skip_taskbar_hint(void* w, int v) { (void)w; (void)v; }
 void gtk_window_set_skip_pager_hint(void* w, int v) { (void)w; (void)v; }
 void gtk_window_set_accept_focus(void* w, int v) { (void)w; log_line("accept_focus:%s%d\n", "", v, 0); }
@@ -177,8 +178,9 @@ func TestLinuxDesktopOpenWindowWebViewTrayAndResize(t *testing.T) {
 	if d == nil {
 		t.Fatal("OpenDesktop(fakegtk) = nil")
 	}
-	d.SetExpanded(true)
-	d.SetExpanded(false)
+	d.SetLayout(true, false)
+	d.SetLayout(false, true)
+	d.SetLayout(false, false)
 	d.SetVisible(false)
 	d.SetVisible(true)
 	d.SetStatus("listening", true)
@@ -200,6 +202,7 @@ func TestLinuxDesktopOpenWindowWebViewTrayAndResize(t *testing.T) {
 	for _, want := range []string{
 		"title:Duq HUD",
 		"keep_above:1",
+		"type_hint:5",
 		"stick",
 		"accept_focus:0",
 		"uri:http://127.0.0.1:45123/tok/",
@@ -210,6 +213,8 @@ func TestLinuxDesktopOpenWindowWebViewTrayAndResize(t *testing.T) {
 		"menu:Mute / Unmute Mic",
 		"resize:380x460",
 		"move:1516,572",
+		"resize:380x108",
+		"move:1516,924",
 		"resize:380x58",
 		"move:1516,974",
 		"move:1316,774",
