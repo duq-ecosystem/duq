@@ -437,8 +437,11 @@ func TestBrowserMissingBinaryAndClose(t *testing.T) {
 			}
 		})
 
-		if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); !errors.Is(err, ui.ErrUnavailable) {
-			t.Fatalf("BrowserTabs(missing binary) = %v, want ui.ErrUnavailable", err)
+		if idleTabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil || len(idleTabs) != 0 {
+			t.Fatalf("BrowserTabs(idle list) = (%+v, %v), want empty nil", idleTabs, err)
+		}
+		if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "about:blank"}); !errors.Is(err, ui.ErrUnavailable) {
+			t.Fatalf("BrowserTabs(open missing binary) = %v, want ui.ErrUnavailable", err)
 		}
 	})
 
@@ -598,6 +601,13 @@ func TestScreenAndEnv(t *testing.T) {
 		}
 		if drv.lastActSnap != "ds1" || !drv.lastActVis || drv.lastActSteps[0].Key != "Ctrl+c" || drv.lastActSteps[1].ToX != 225 || drv.lastActSteps[1].ToY != 115 {
 			t.Fatalf("forwarded act = snap:%q vis:%t steps:%+v", drv.lastActSnap, drv.lastActVis, drv.lastActSteps)
+		}
+
+		if mappedWait, err := convertScreenAction(ui.Action{Kind: ui.ActionWait, TimeoutMs: 1200}, "", &s.snaps); err != nil || string(mappedWait.Kind) != "wait" || mappedWait.TimeoutMs != 1200 {
+			t.Fatalf("convertScreenAction(wait) = (%+v, %v)", mappedWait, err)
+		}
+		if mappedBrowserWait, err := convertBrowserAction(ui.Action{Kind: ui.ActionWait, TimeoutMs: 1200}, "", &s.snaps); err != nil || string(mappedBrowserWait.Kind) != "wait" || mappedBrowserWait.TimeoutMs != 1200 {
+			t.Fatalf("convertBrowserAction(wait) = (%+v, %v)", mappedBrowserWait, err)
 		}
 
 		// ScreenAct rejects browser-only action kinds and unknown drag ToRef before focusing or calling driver.

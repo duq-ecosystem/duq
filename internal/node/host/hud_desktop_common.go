@@ -12,6 +12,7 @@ const (
 	hudBaseDPI    = 96
 	hudBaseWidth  = 380
 	hudBaseHeight = 58
+	hudActingH    = 108
 	hudExpandedH  = 460
 	hudMarginPx   = 24
 )
@@ -54,11 +55,18 @@ func scaleHUDPx(px, dpi int) int {
 	return (px*dpi + hudBaseDPI/2) / hudBaseDPI
 }
 
-func hudOverlayBounds(workLeft, workTop, workRight, workBottom, dpi int, expanded bool) (x, y, w, h int) {
-	cssH := hudBaseHeight
+func hudTargetHeight(expanded, acting bool) int {
 	if expanded {
-		cssH = hudExpandedH
+		return hudExpandedH
 	}
+	if acting {
+		return hudActingH
+	}
+	return hudBaseHeight
+}
+
+func hudOverlayBounds(workLeft, workTop, workRight, workBottom, dpi int, expanded, acting bool) (x, y, w, h int) {
+	cssH := hudTargetHeight(expanded, acting)
 	w = scaleHUDPx(hudBaseWidth, dpi)
 	h = scaleHUDPx(cssH, dpi)
 	margin := scaleHUDPx(hudMarginPx, dpi)
@@ -73,11 +81,8 @@ func hudOverlayBounds(workLeft, workTop, workRight, workBottom, dpi int, expande
 	return x, y, w, h
 }
 
-func hudAnchorResize(curLeft, curBottom, workLeft, workTop, workRight, workBottom, dpi int, expanded bool) (x, y, w, h int) {
-	cssH := hudBaseHeight
-	if expanded {
-		cssH = hudExpandedH
-	}
+func hudAnchorResize(curLeft, curBottom, workLeft, workTop, workRight, workBottom, dpi int, expanded, acting bool) (x, y, w, h int) {
+	cssH := hudTargetHeight(expanded, acting)
 	w = scaleHUDPx(hudBaseWidth, dpi)
 	h = scaleHUDPx(cssH, dpi)
 	x = clampHUDCoord(curLeft, workLeft, workRight-w)

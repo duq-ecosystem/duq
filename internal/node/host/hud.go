@@ -22,12 +22,25 @@ var uiFiles embed.FS
 
 // HudDesktop controls the native desktop HUD window and tray state.
 type HudDesktop interface {
-	SetExpanded(expanded bool)
+	SetLayout(expanded, acting bool)
 	SetVisible(visible bool)
 	SetStatus(phase string, muted bool)
 	Drag(start bool, screenX, screenY int)
 	Close() error
 }
+
+// Duck HUD action domains, states, and notice hold timings.
+const (
+	ActDomainScreen  = "SCREEN"
+	ActDomainBrowser = "BROWSER"
+
+	ActStateActive      = "active"
+	ActStateInterrupted = "interrupted"
+	ActStateDone        = "done"
+
+	DefaultActNoticeHold = 2500 * time.Millisecond
+	hudDoneHoldCap       = 900 * time.Millisecond
+)
 
 // HudActions holds callbacks invoked by the HUD UI and tray menu.
 type HudActions struct {
@@ -57,6 +70,8 @@ type HudUpdate struct {
 	UserText   string   `json:"userText"`
 	AgentText  string   `json:"agentText"`
 	StatusText string   `json:"statusText"`
+	ActDomain  string   `json:"actDomain,omitempty"`
+	ActState   string   `json:"actState,omitempty"`
 	ActStep    string   `json:"actStep,omitempty"`
 	ActTarget  *HudRect `json:"actTarget,omitempty"`
 	ClearAct   bool     `json:"-"`
@@ -76,31 +91,37 @@ type HudView struct {
 	UserText   string   `json:"userText"`
 	AgentText  string   `json:"agentText"`
 	StatusText string   `json:"statusText"`
+	ActDomain  string   `json:"actDomain,omitempty"`
+	ActState   string   `json:"actState,omitempty"`
 	ActStep    string   `json:"actStep,omitempty"`
 	ActTarget  *HudRect `json:"actTarget,omitempty"`
 }
 
 // HudConfig configures the loopback HUD server and history proxy.
 type HudConfig struct {
-	NodeID       string
-	NodeName     string
-	NodeTitle    string
-	NodeKey      string
-	ClientOrigin string
-	Transport    http.RoundTripper
-	Listener     net.Listener
-	Actions      HudActions
+	NodeID        string
+	NodeName      string
+	NodeTitle     string
+	NodeKey       string
+	ClientOrigin  string
+	Transport     http.RoundTripper
+	Listener      net.Listener
+	Actions       HudActions
+	ActNoticeHold time.Duration
 }
 
 const hudMouseTakeoverThresholdPx = 12
 
 type hudActState struct {
-	seq       uint64
-	active    bool
-	stopped   bool
-	hasRefPos bool
-	refX      int
-	refY      int
+	seq             uint64
+	active          bool
+	stopped         bool
+	domain          string
+	interruptReason string
+	hasRefPos       bool
+	refX            int
+	refY            int
+	holdCancel      context.CancelFunc
 }
 
 // HudServer serves the token-authenticated loopback HUD over HTTP and SSE.
@@ -148,11 +169,12 @@ func (s *HudServer) AttachDesktop(d HudDesktop) {
 	s.mu.Lock()
 	s.desktop = d
 	v := s.view
+	acting := s.viewActingLocked()
 	s.mu.Unlock()
 	if d != nil {
 		d.SetStatus(v.Phase, v.Muted)
 		d.SetVisible(v.Visible)
-		d.SetExpanded(v.Expanded)
+		d.SetLayout(v.Expanded, acting)
 	}
 }
 
@@ -202,6 +224,7 @@ func (s *HudServer) Start(ctx context.Context) (string, error) {
 // Close shuts down the loopback server and attached desktop driver.
 func (s *HudServer) Close() error {
 	s.mu.Lock()
+	s.cancelActHoldLocked()
 	srv := s.srv
 	desk := s.desktop
 	s.mu.Unlock()
@@ -218,7 +241,9 @@ func (s *HudServer) Close() error {
 // Publish broadcasts a voice telemetry or action highlight update to connected SSE clients.
 func (s *HudServer) Publish(up HudUpdate) {
 	s.mu.Lock()
+	wasActing := s.viewActingLocked()
 	reveal := s.applyUpdateLocked(up)
+	nowActing := s.viewActingLocked()
 	v := s.view
 	desk := s.desktop
 	payload := s.snapshotLocked()
@@ -227,6 +252,9 @@ func (s *HudServer) Publish(up HudUpdate) {
 	if desk != nil {
 		if reveal {
 			desk.SetVisible(true)
+		}
+		if nowActing != wasActing {
+			desk.SetLayout(v.Expanded, nowActing)
 		}
 		if up.Phase != "" {
 			desk.SetStatus(v.Phase, v.Muted)
@@ -281,6 +309,24 @@ func (s *HudServer) applyTextUpdateLocked(up HudUpdate) {
 	}
 }
 
+func (s *HudServer) viewActingLocked() bool {
+	return s.view.ActStep != "" || s.view.ActTarget != nil
+}
+
+func (s *HudServer) clearActViewLocked() {
+	s.view.ActDomain = ""
+	s.view.ActState = ""
+	s.view.ActStep = ""
+	s.view.ActTarget = nil
+}
+
+func (s *HudServer) cancelActHoldLocked() {
+	if s.act.holdCancel != nil {
+		s.act.holdCancel()
+		s.act.holdCancel = nil
+	}
+}
+
 func (s *HudServer) setActStateLocked(step string, target *HudRect) bool {
 	s.view.ActStep = step
 	s.view.ActTarget = cloneHudRect(target)
@@ -293,16 +339,37 @@ func (s *HudServer) setActStateLocked(step string, target *HudRect) bool {
 
 func (s *HudServer) applyActUpdateLocked(up HudUpdate) bool {
 	if up.ClearAct {
-		return s.setActStateLocked("", nil)
-	}
-	if up.ActStep == "" && up.ActTarget == nil {
+		s.cancelActHoldLocked()
+		s.clearActViewLocked()
 		return false
+	}
+	if up.ActStep == "" && up.ActTarget == nil && up.ActDomain == "" && up.ActState == "" {
+		return false
+	}
+	s.cancelActHoldLocked()
+	if dom := normalizeActDomain(up.ActDomain); up.ActDomain != "" {
+		s.view.ActDomain = dom
+	} else if s.view.ActDomain == "" {
+		s.view.ActDomain = ActDomainScreen
+	}
+	if up.ActState != "" {
+		s.view.ActState = up.ActState
+	} else if s.view.ActState == "" {
+		s.view.ActState = ActStateActive
 	}
 	step := s.view.ActStep
 	if up.ActStep != "" {
 		step = up.ActStep
 	}
 	return s.setActStateLocked(step, up.ActTarget)
+}
+
+func normalizeActDomain(domain string) string {
+	d := strings.ToUpper(strings.TrimSpace(domain))
+	if d == "" {
+		return ActDomainScreen
+	}
+	return d
 }
 
 // Handler returns the HTTP handler enforcing token auth and serving assets, SSE, actions, and history.
@@ -465,14 +532,26 @@ func (s *HudServer) ApplyAction(action string) {
 }
 
 func (s *HudServer) stopActAction() {
+	var desk HudDesktop
+	var exp, layoutChanged bool
 	s.mu.Lock()
 	if s.act.active {
 		s.act.stopped = true
-	} else if s.view.ActStep != "" || s.view.ActTarget != nil {
-		s.setActStateLocked("", nil)
+		if s.act.interruptReason == "" {
+			s.act.interruptReason = "stopped from Duck HUD"
+		}
+	} else if s.viewActingLocked() {
+		s.cancelActHoldLocked()
+		s.clearActViewLocked()
+		exp = s.view.Expanded
+		desk = s.desktop
+		layoutChanged = true
 		s.broadcastLocked(s.snapshotLocked())
 	}
 	s.mu.Unlock()
+	if layoutChanged && desk != nil {
+		desk.SetLayout(exp, false)
+	}
 	callAction(s.cfg.Actions.OnStopAct)
 }
 
@@ -485,16 +564,35 @@ func (s *HudServer) BeginScreenAct(
 	shouldInterrupt func() (reason string, stop bool),
 	end func(),
 ) {
+	return s.BeginAct(context.Background(), ActDomainScreen, cursorPos)
+}
+
+// BeginAct starts a tracked action batch for domain ("SCREEN" or "BROWSER") with HUD step highlights and takeover detection.
+func (s *HudServer) BeginAct(
+	ctx context.Context,
+	domain string,
+	cursorPos func() (x, y int, ok bool),
+) (
+	onStep func(step string, target *HudRect),
+	setAgentCursor func(x, y int),
+	shouldInterrupt func() (reason string, stop bool),
+	end func(),
+) {
 	var refX, refY int
 	var hasRef bool
 	if cursorPos != nil {
 		refX, refY, hasRef = cursorPos()
 	}
+	normDomain := normalizeActDomain(domain)
+	detached := context.WithoutCancel(ctx)
 	s.mu.Lock()
+	s.cancelActHoldLocked()
 	s.act.seq++
 	seq := s.act.seq
 	s.act.active = true
 	s.act.stopped = false
+	s.act.domain = normDomain
+	s.act.interruptReason = ""
 	s.act.hasRefPos = hasRef
 	s.act.refX = refX
 	s.act.refY = refY
@@ -503,7 +601,7 @@ func (s *HudServer) BeginScreenAct(
 	onStep = func(step string, target *HudRect) { s.actStep(seq, step, target) }
 	setAgentCursor = func(x, y int) { s.actSetCursor(seq, x, y) }
 	shouldInterrupt = func() (string, bool) { return s.actShouldInterrupt(seq, cursorPos) }
-	end = func() { s.actEnd(seq) }
+	end = func() { s.actEnd(detached, seq) }
 	return onStep, setAgentCursor, shouldInterrupt, end
 }
 
@@ -513,12 +611,22 @@ func (s *HudServer) actStep(seq uint64, step string, target *HudRect) {
 		s.mu.Unlock()
 		return
 	}
+	wasActing := s.viewActingLocked()
+	s.view.ActDomain = s.act.domain
+	s.view.ActState = ActStateActive
 	reveal := s.setActStateLocked(step, target)
+	nowActing := s.viewActingLocked()
+	exp := s.view.Expanded
 	desk := s.desktop
 	s.broadcastLocked(s.snapshotLocked())
 	s.mu.Unlock()
-	if reveal && desk != nil {
-		desk.SetVisible(true)
+	if desk != nil {
+		if reveal {
+			desk.SetVisible(true)
+		}
+		if nowActing != wasActing {
+			desk.SetLayout(exp, nowActing)
+		}
 	}
 }
 
@@ -539,6 +647,7 @@ func (s *HudServer) actShouldInterrupt(seq uint64, cursorPos func() (x, y int, o
 		return "", false
 	}
 	if s.act.stopped {
+		s.act.interruptReason = "stopped from Duck HUD"
 		s.mu.Unlock()
 		return "stopped from Duck HUD", true
 	}
@@ -553,23 +662,105 @@ func (s *HudServer) actShouldInterrupt(seq uint64, cursorPos func() (x, y int, o
 		return "", false
 	}
 	if max(cx-refX, refX-cx) > hudMouseTakeoverThresholdPx || max(cy-refY, refY-cy) > hudMouseTakeoverThresholdPx {
+		s.recordInterruptReason(seq, "owner moved mouse")
 		return "owner moved mouse", true
 	}
 	return "", false
 }
 
-func (s *HudServer) actEnd(seq uint64) {
+func (s *HudServer) recordInterruptReason(seq uint64, reason string) {
+	s.mu.Lock()
+	if s.act.active && s.act.seq == seq && s.act.interruptReason == "" {
+		s.act.interruptReason = reason
+	}
+	s.mu.Unlock()
+}
+
+func (s *HudServer) actEnd(baseCtx context.Context, seq uint64) {
 	s.mu.Lock()
 	if !s.act.active || s.act.seq != seq {
 		s.mu.Unlock()
 		return
 	}
+	wasActing := s.viewActingLocked()
+	reason := s.act.interruptReason
+	domain := s.act.domain
 	s.act.active = false
 	s.act.stopped = false
 	s.act.hasRefPos = false
-	s.setActStateLocked("", nil)
+	s.act.interruptReason = ""
+
+	reveal := s.finishActViewLocked(baseCtx, seq, domain, reason, wasActing)
+	nowActing := s.viewActingLocked()
+	exp := s.view.Expanded
+	desk := s.desktop
 	s.broadcastLocked(s.snapshotLocked())
 	s.mu.Unlock()
+	if desk != nil {
+		if reveal {
+			desk.SetVisible(true)
+		}
+		if nowActing != wasActing {
+			desk.SetLayout(exp, nowActing)
+		}
+	}
+}
+
+func (s *HudServer) finishActViewLocked(baseCtx context.Context, seq uint64, domain, reason string, wasActing bool) bool {
+	hold := s.cfg.ActNoticeHold
+	if hold <= 0 || (reason == "" && !wasActing) {
+		s.clearActViewLocked()
+		return false
+	}
+	if reason != "" {
+		s.view.ActDomain = domain
+		s.view.ActState = ActStateInterrupted
+		reveal := s.setActStateLocked("Paused: "+reason, nil)
+		s.scheduleActClearLocked(baseCtx, seq, hold)
+		return reveal
+	}
+	s.view.ActDomain = domain
+	s.view.ActState = ActStateDone
+	s.view.ActTarget = nil
+	s.scheduleActClearLocked(baseCtx, seq, min(hold, hudDoneHoldCap))
+	return false
+}
+
+func (s *HudServer) scheduleActClearLocked(baseCtx context.Context, seq uint64, delay time.Duration) {
+	s.cancelActHoldLocked()
+	holdCtx, cancel := context.WithTimeout(baseCtx, delay)
+	s.act.holdCancel = cancel
+	go s.waitActHold(holdCtx, cancel, seq)
+}
+
+func (s *HudServer) waitActHold(holdCtx context.Context, cancel context.CancelFunc, seq uint64) {
+	defer cancel()
+	<-holdCtx.Done()
+	if !errors.Is(holdCtx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	s.clearHeldAct(seq)
+}
+
+func (s *HudServer) clearHeldAct(seq uint64) {
+	s.mu.Lock()
+	if s.act.seq != seq || s.act.active {
+		s.mu.Unlock()
+		return
+	}
+	s.act.holdCancel = nil
+	if !s.viewActingLocked() {
+		s.mu.Unlock()
+		return
+	}
+	s.clearActViewLocked()
+	exp := s.view.Expanded
+	desk := s.desktop
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
+	if desk != nil {
+		desk.SetLayout(exp, false)
+	}
 }
 
 func (s *HudServer) pushToTalkAction() {
@@ -609,11 +800,12 @@ func (s *HudServer) toggleExpandAction() {
 	s.mu.Lock()
 	s.view.Expanded = !s.view.Expanded
 	exp := s.view.Expanded
+	acting := s.viewActingLocked()
 	desk := s.desktop
 	s.broadcastLocked(s.snapshotLocked())
 	s.mu.Unlock()
 	if desk != nil {
-		desk.SetExpanded(exp)
+		desk.SetLayout(exp, acting)
 	}
 }
 

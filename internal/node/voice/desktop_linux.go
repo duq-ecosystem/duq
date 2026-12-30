@@ -52,8 +52,9 @@ typedef struct {
 	int screen_h;
 	int win_x;
 	int win_y;
+	int cur_h;
 	int expanded;
-	int expanded_up;
+	int shift_up;
 	int drag_sx;
 	int drag_sy;
 	int drag_wx;
@@ -66,6 +67,7 @@ typedef struct {
 	fn_set_str gtk_window_set_title;
 	fn_set_bool gtk_window_set_decorated;
 	fn_set_bool gtk_window_set_keep_above;
+	fn_set_bool gtk_window_set_type_hint;
 	fn_set_bool gtk_window_set_skip_taskbar_hint;
 	fn_set_bool gtk_window_set_skip_pager_hint;
 	fn_set_bool gtk_window_set_accept_focus;
@@ -138,36 +140,33 @@ static int duq_root_pointer(duq_hud_syms* s, int* rx, int* ry) {
 	return 1;
 }
 
-static void duq_set_expanded(duq_hud_syms* s, int exp) {
+static void duq_set_layout(duq_hud_syms* s, int exp, int acting) {
 	if (!s || !s->win) return;
+	int target_h = exp ? 460 : (acting ? 108 : 58);
+	if (s->shift_up == 0) {
+		duq_sync_pos(s);
+	}
+	int base_y = s->win_y + s->shift_up;
+	s->shift_up = 0;
+	int ny = base_y;
+	if (target_h > 58 && s->screen_h > target_h + 24 && base_y + target_h > s->screen_h - 24) {
+		ny = base_y - (target_h - 58);
+		if (ny < 24) ny = 24;
+		s->shift_up = base_y - ny;
+	}
+	s->win_y = ny;
+	s->cur_h = target_h;
+	s->expanded = exp ? 1 : 0;
 	if (exp) {
-		if (!s->expanded) {
-			duq_sync_pos(s);
-			s->expanded_up = 0;
-			if (s->screen_h > 484 && s->win_y + 460 > s->screen_h - 24) {
-				int ny = s->win_y - 402;
-				if (ny < 24) ny = 24;
-				s->expanded_up = s->win_y - ny;
-				s->win_y = ny;
-			}
-			s->expanded = 1;
-		}
-		s->gtk_window_resize(s->win, 380, 460);
+		s->gtk_window_resize(s->win, 380, target_h);
 		if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
 		if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 1);
 		if (s->gtk_window_present) s->gtk_window_present(s->win);
 		if (s->wv && s->gtk_widget_grab_focus) s->gtk_widget_grab_focus(s->wv);
 		return;
 	}
-	if (s->expanded) {
-		if (s->expanded_up > 0) {
-			s->win_y += s->expanded_up;
-			s->expanded_up = 0;
-		}
-		s->expanded = 0;
-	}
 	if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 0);
-	s->gtk_window_resize(s->win, 380, 58);
+	s->gtk_window_resize(s->win, 380, target_h);
 	if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
 }
 
@@ -186,10 +185,10 @@ static int duq_idle_dispatch(void* data) {
 		if (s->win) ((void(*)(void*))s->gtk_widget_hide)(s->win);
 		break;
 	case 3:
-		duq_set_expanded(s, 1);
+		duq_set_layout(s, 1, 0);
 		break;
 	case 4:
-		duq_set_expanded(s, 0);
+		duq_set_layout(s, 0, 0);
 		break;
 	case 5:
 		if (s->ind && s->app_indicator_set_icon_full) {
@@ -221,7 +220,7 @@ static int duq_idle_dispatch(void* data) {
 		if (s->win && s->gtk_window_move) {
 			int px = r->x, py = r->y;
 			duq_root_pointer(s, &px, &py);
-			int cur_h = s->expanded ? 460 : 58;
+			int cur_h = s->cur_h > 0 ? s->cur_h : (s->expanded ? 460 : 58);
 			int nx = s->drag_wx + (px - s->drag_sx);
 			int ny = s->drag_wy + (py - s->drag_sy);
 			if (nx < 0) nx = 0;
@@ -230,8 +229,12 @@ static int duq_idle_dispatch(void* data) {
 			if (s->screen_h > cur_h && ny > s->screen_h - cur_h) ny = s->screen_h - cur_h;
 			s->win_x = nx;
 			s->win_y = ny;
+			s->shift_up = 0;
 			s->gtk_window_move(s->win, nx, ny);
 		}
+		break;
+	case 10:
+		duq_set_layout(s, 0, 1);
 		break;
 	}
 	free(r);
@@ -281,6 +284,7 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gtk_window_set_title = (fn_set_str)dlsym(s->h_gtk, "gtk_window_set_title");
 	s->gtk_window_set_decorated = (fn_set_bool)dlsym(s->h_gtk, "gtk_window_set_decorated");
 	s->gtk_window_set_keep_above = (fn_set_bool)dlsym(s->h_gtk, "gtk_window_set_keep_above");
+	s->gtk_window_set_type_hint = (fn_set_bool)dlsym(s->h_gtk, "gtk_window_set_type_hint");
 	s->gtk_window_set_skip_taskbar_hint = (fn_set_bool)dlsym(s->h_gtk, "gtk_window_set_skip_taskbar_hint");
 	s->gtk_window_set_skip_pager_hint = (fn_set_bool)dlsym(s->h_gtk, "gtk_window_set_skip_pager_hint");
 	s->gtk_window_set_accept_focus = (fn_set_bool)dlsym(s->h_gtk, "gtk_window_set_accept_focus");
@@ -354,12 +358,14 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 	s->gtk_window_set_title(win, "Duq HUD");
 	s->gtk_window_set_decorated(win, 0);
 	s->gtk_window_set_keep_above(win, 1);
+	if (s->gtk_window_set_type_hint) s->gtk_window_set_type_hint(win, 5);
 	if (s->gtk_window_stick) s->gtk_window_stick(win);
 	s->gtk_window_set_skip_taskbar_hint(win, 1);
 	s->gtk_window_set_skip_pager_hint(win, 1);
 	s->gtk_window_set_accept_focus(win, 0);
 	s->gtk_window_set_focus_on_map(win, 0);
 	s->gtk_window_set_default_size(win, 380, 58);
+	s->cur_h = 58;
 	s->gtk_widget_set_app_paintable(win, 1);
 
 	void* scr = s->gtk_widget_get_screen(win);
@@ -447,6 +453,7 @@ const (
 	cmdQuit        = 7
 	cmdDragStart   = 8
 	cmdDragMove    = 9
+	cmdActing      = 10
 )
 
 type gtkRunner interface {
@@ -647,9 +654,13 @@ func (d *linuxDesktop) postCmd(cmd, x, y int) {
 	}
 }
 
-func (d *linuxDesktop) SetExpanded(expanded bool) {
+func (d *linuxDesktop) SetLayout(expanded, acting bool) {
 	if expanded {
 		d.postCmd(cmdExpand, 0, 0)
+		return
+	}
+	if acting {
+		d.postCmd(cmdActing, 0, 0)
 		return
 	}
 	d.postCmd(cmdCollapse, 0, 0)

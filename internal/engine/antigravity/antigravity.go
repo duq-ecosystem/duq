@@ -133,6 +133,10 @@ func command(ctx context.Context, cfg adapter.Config, args ...string) *exec.Cmd 
 // Step gives the context to the runtime in the session of the request, or in a session built from the context, with
 // the tools of the offer and the messages that join the step, giving written what the model writes.
 func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	steerer := &imageSteerer{}
+	if req.Tools != nil {
+		req.Tools = mcpbridge.WithImageSteerer(req.Tools, steerer.steer)
+	}
 	return e.Run(ctx, req, func(ctx context.Context, offer mcpbridge.Offer, written *step.Written) (process.Answer, error) {
 		rt, err := e.running(ctx, req.System, offer)
 		if err != nil {
@@ -145,7 +149,9 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
-		answer, err := rt.prompt(ctx, newCall(session, written), promptBlocks(transcript.Prompt(req, fresh), mediaBlobs(req)), req.Joining)
+		c := newCall(session, written)
+		steerer.bind(rt, c)
+		answer, err := rt.prompt(ctx, c, promptBlocks(transcript.Prompt(req, fresh), mediaBlobs(req)), req.Joining)
 		answer.Session = session
 		return answer, err
 	})

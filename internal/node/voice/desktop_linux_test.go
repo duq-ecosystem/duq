@@ -91,8 +91,9 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	if fake.startedLib != "libgtk-3.so.0" || fake.startedURL != "http://127.0.0.1:45123/tok/" || fake.startedIconDir == "" {
 		t.Fatalf("started = (%q, %q, %q)", fake.startedLib, fake.startedURL, fake.startedIconDir)
 	}
-	d.SetExpanded(true)
-	d.SetExpanded(false)
+	d.SetLayout(true, false)
+	d.SetLayout(false, true)
+	d.SetLayout(false, false)
 	d.SetVisible(false)
 	d.SetVisible(true)
 	d.SetStatus("listening", true)
@@ -107,7 +108,7 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if !fake.unloaded || !slices.Equal(fake.cmds, []int{cmdExpand, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdDragStart, cmdDragMove, cmdQuit}) {
+	if !fake.unloaded || !slices.Equal(fake.cmds, []int{cmdExpand, cmdActing, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdDragStart, cmdDragMove, cmdQuit}) {
 		t.Fatalf("unloaded=%v cmds=%v", fake.unloaded, fake.cmds)
 	}
 
@@ -138,7 +139,7 @@ func TestCGTKRunnerLoadSymsAndIdleDispatch(t *testing.T) {
 	if !ok {
 		t.Fatal("newCGTKRunner() is not *cGTKRunner")
 	}
-	for _, cmd := range []int{cmdShow, cmdHide, cmdExpand, cmdCollapse, cmdStatusOpen, cmdStatusMuted} {
+	for _, cmd := range []int{cmdShow, cmdHide, cmdExpand, cmdActing, cmdCollapse, cmdStatusOpen, cmdStatusMuted} {
 		r.dispatchIdle(cmd)
 	}
 	if r.loadSyms("libc.so.6") {

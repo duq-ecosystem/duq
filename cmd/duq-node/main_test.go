@@ -310,7 +310,7 @@ func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 	if code != 1 || !hudStarted || !deskAttached || actionFn == nil || !browserClosed || !screenClosed {
 		t.Fatalf("runNodeWith = code:%d hud:%v desk:%v bClosed:%v sClosed:%v", code, hudStarted, deskAttached, browserClosed, screenClosed)
 	}
-	if gotBrowserCfg.Mode != "attach" || gotBrowserCfg.ProfileDir != "/tmp/chrome-prof" || gotBrowserCfg.CDPEndpoint != "http://127.0.0.1:9222" || gotBrowserCfg.Headless == nil || *gotBrowserCfg.Headless {
+	if gotBrowserCfg.Mode != "attach" || gotBrowserCfg.ProfileDir != "/tmp/chrome-prof" || gotBrowserCfg.CDPEndpoint != "http://127.0.0.1:9222" || gotBrowserCfg.Headless == nil || *gotBrowserCfg.Headless || gotBrowserCfg.Hud == nil {
 		t.Fatalf("gotBrowserCfg = %+v", gotBrowserCfg)
 	}
 	if gotScreenDir != filepath.Join(exeDir, "desktop-state") || gotScreenHud == nil {

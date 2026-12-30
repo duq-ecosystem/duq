@@ -59,6 +59,8 @@ html, body {
 .hud-pill[data-phase="speaking"] { border-color: rgba(250, 204, 21, 0.45); }
 .hud-pill[data-call="true"] { border-color: rgba(52, 211, 153, 0.55); }
 .hud-pill[data-acting="true"] { border-color: rgba(250, 204, 21, 0.52); }
+.hud-pill[data-act-state="done"] { border-color: rgba(52, 211, 153, 0.45); }
+.hud-pill[data-act-state="interrupted"] { border-color: rgba(248, 113, 113, 0.58); }
 
 .hud-bar {
   height: 56px;
@@ -128,8 +130,11 @@ html, body {
 
 .hud-pill[data-phase="thinking"] .status-pip,
 .hud-pill[data-phase="speaking"] .status-pip { background: var(--duq-yellow); }
-.hud-pill[data-acting="true"] .status-pip { background: var(--duq-yellow); }
 .hud-pill[data-muted="true"] .status-pip { background: var(--duq-danger); }
+.hud-pill[data-acting="true"] .status-pip,
+.hud-pill[data-act-state="active"] .status-pip { background: var(--duq-yellow); }
+.hud-pill[data-act-state="done"] .status-pip { background: var(--duq-ok); }
+.hud-pill[data-act-state="interrupted"] .status-pip { background: var(--duq-danger); }
 .hud-pill[data-ws="offline"] .status-pip { background: rgba(244, 244, 245, 0.45); }
 
 .hud-mid {
@@ -175,7 +180,8 @@ html, body {
   background: currentColor;
 }
 
-.hud-pill[data-call="true"]:not([data-ws="offline"]):not([data-muted="true"]) .phase-dot {
+.hud-pill[data-call="true"]:not([data-ws="offline"]):not([data-muted="true"]) .phase-dot,
+.hud-pill[data-act-state="active"]:not([data-ws="offline"]) .phase-dot {
   animation: dotPulse 1.4s ease-in-out infinite;
 }
 
@@ -186,6 +192,22 @@ html, body {
 }
 
 .hud-pill[data-muted="true"] .phase-badge {
+  background: var(--duq-danger-soft);
+  color: var(--duq-danger);
+}
+
+.hud-pill[data-acting="true"]:not([data-phase="ringing"]):not([data-phase="listening"]) .phase-badge,
+.hud-pill[data-act-state="active"]:not([data-phase="ringing"]):not([data-phase="listening"]) .phase-badge {
+  background: var(--duq-yellow-soft);
+  color: var(--duq-yellow);
+}
+
+.hud-pill[data-act-state="done"]:not([data-phase="ringing"]):not([data-phase="listening"]):not([data-phase="speaking"]) .phase-badge {
+  background: var(--duq-ok-soft);
+  color: var(--duq-ok);
+}
+
+.hud-pill[data-act-state="interrupted"] .phase-badge {
   background: var(--duq-danger-soft);
   color: var(--duq-danger);
 }
@@ -346,35 +368,51 @@ html, body {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 42px;
+  height: 50px;
   flex-shrink: 0;
   padding: 0 10px;
-  background: rgba(250, 204, 21, 0.07);
-  border-bottom: 1px solid rgba(250, 204, 21, 0.18);
+  background: rgba(250, 204, 21, 0.08);
+  border-top: 1px solid rgba(250, 204, 21, 0.18);
   cursor: grab;
 }
 
+.hud-pill[data-expanded="true"] .act-bar {
+  border-top: none;
+  border-bottom: 1px solid rgba(250, 204, 21, 0.18);
+}
+
+.hud-pill[data-act-state="done"] .act-bar {
+  background: rgba(52, 211, 153, 0.08);
+  border-color: rgba(52, 211, 153, 0.22);
+}
+
+.hud-pill[data-act-state="interrupted"] .act-bar {
+  background: rgba(248, 113, 113, 0.11);
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
 .act-bar[hidden],
-.act-target[hidden] {
+.act-target[hidden],
+.stop-act-btn[hidden] {
   display: none !important;
 }
 
-.hud-pill[data-acting="true"][data-expanded="false"] .hud-mid,
-.hud-pill[data-acting="true"][data-expanded="false"] .hud-actions {
-  visibility: hidden;
-  pointer-events: none;
+.hud-pill[data-act-state="done"] .act-dot {
+  background: var(--duq-ok);
+  animation: none;
 }
 
-.hud-pill[data-acting="true"][data-expanded="false"] .act-bar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 52px;
-  height: auto;
-  padding: 0 10px 0 4px;
-  background: transparent;
-  border-bottom: none;
+.hud-pill[data-act-state="interrupted"] .act-dot {
+  background: var(--duq-danger);
+  animation: none;
+}
+
+.hud-pill[data-act-state="done"] .act-tag {
+  color: var(--duq-ok);
+}
+
+.hud-pill[data-act-state="interrupted"] .act-tag {
+  color: var(--duq-danger);
 }
 
 .act-copy {

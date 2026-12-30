@@ -14,13 +14,22 @@ import (
 	"unsafe"
 )
 
-var (
-	kernel32DLL         = syscall.NewLazyDLL("kernel32.dll")
-	procAttachConsole   = kernel32DLL.NewProc("AttachConsole")
-	procCreateJobObject = kernel32DLL.NewProc("CreateJobObjectW")
-	procSetJobInfo      = kernel32DLL.NewProc("SetInformationJobObject")
-	procAssignJob       = kernel32DLL.NewProc("AssignProcessToJobObject")
-)
+type winUnitProcs struct {
+	attachConsole   *syscall.LazyProc
+	createJobObject *syscall.LazyProc
+	setJobInfo      *syscall.LazyProc
+	assignJob       *syscall.LazyProc
+}
+
+func loadWinUnitProcs() winUnitProcs {
+	k32 := syscall.NewLazyDLL("kernel32.dll")
+	return winUnitProcs{
+		attachConsole:   k32.NewProc("AttachConsole"),
+		createJobObject: k32.NewProc("CreateJobObjectW"),
+		setJobInfo:      k32.NewProc("SetInformationJobObject"),
+		assignJob:       k32.NewProc("AssignProcessToJobObject"),
+	}
+}
 
 const (
 	createNoWindow            = 0x08000000
@@ -104,7 +113,8 @@ func Supervise(ctx context.Context, executable, envFile string) error {
 }
 
 func runSupervisedChild(ctx context.Context, executable, envFile string, logFile *os.File) error {
-	job := createKillOnCloseJob()
+	procs := loadWinUnitProcs()
+	job := createKillOnCloseJob(procs)
 	if job != 0 {
 		defer closeHandleBestEffort(job)
 	}
@@ -118,7 +128,7 @@ func runSupervisedChild(ctx context.Context, executable, envFile string, logFile
 	}
 	if job != 0 && cmd.Process != nil {
 		if h, err := syscall.OpenProcess(processSetQuota|processTerminate, false, uint32(cmd.Process.Pid)); err == nil { //nolint:gosec // Pid is positive.
-			_, _, _ = procAssignJob.Call(uintptr(job), uintptr(h))
+			winCall(procs.assignJob, uintptr(job), uintptr(h))
 			closeHandleBestEffort(h)
 		}
 	}
@@ -137,14 +147,14 @@ func closeFileBestEffort(f *os.File) {
 	}
 }
 
-func createKillOnCloseJob() syscall.Handle {
-	h, _, _ := procCreateJobObject.Call(0, 0)
+func createKillOnCloseJob(procs winUnitProcs) syscall.Handle {
+	h := winCall(procs.createJobObject, 0, 0)
 	if h == 0 {
 		return 0
 	}
 	var info jobExtendedLimitInfo
 	info.basicLimit.limitFlags = jobObjectLimitKillOnClose
-	_, _, _ = procSetJobInfo.Call(h, jobObjectExtendedLimit, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info)) //nolint:gosec // Win32 API struct pointer.
+	winCall(procs.setJobInfo, h, jobObjectExtendedLimit, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info)) //nolint:gosec // Win32 API struct pointer.
 	return syscall.Handle(h)
 }
 
@@ -166,8 +176,7 @@ func AttachParentConsole() {
 	if !stdoutMissing && !stderrMissing {
 		return
 	}
-	r, _, _ := procAttachConsole.Call(^uintptr(0))
-	if r == 0 {
+	if winCall(loadWinUnitProcs().attachConsole, ^uintptr(0)) == 0 {
 		return
 	}
 	if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {

@@ -30,11 +30,32 @@ var errNoActiveStep = errors.New("no active step")
 // close.
 type Listen func(ctx context.Context, handler http.Handler) (url string, closeServer func() error, err error)
 
-// step is one step: its provider, what stops it, the tool-part slots reserved in arrival order, the parts of its
-// results that are longer than the runtime gives the model whole, and the errors the provider returned for its calls.
+// ImageSteerer delivers raster image blobs of a tool's result to the runtime out-of-band (such as an ACP steered
+// prompt) before the MCP tool call returns, reporting whether the runtime took them in place of MCP ImageContent.
+type ImageSteerer func(ctx context.Context, tool string, blobs []tools.Blob) bool
+
+type steeredProvider struct {
+	tools.Provider
+	steer ImageSteerer
+}
+
+// WithImageSteerer wraps provider so Offer delivers raster image blobs of tool results through steer before returning
+// the MCP tool response; when steer returns true, CallToolResult carries the textual journal note in place of
+// mcp.ImageContent blocks that the runtime would offload to disk.
+func WithImageSteerer(provider tools.Provider, steer ImageSteerer) tools.Provider {
+	if provider == nil || steer == nil {
+		return provider
+	}
+	return steeredProvider{Provider: provider, steer: steer}
+}
+
+// step is one step: its provider, what stops it, optional out-of-band image steering, the tool-part slots reserved in
+// arrival order, the parts of its results that are longer than the runtime gives the model whole, and the errors the
+// provider returned for its calls.
 type step struct {
 	provider tools.Provider
 	stop     func()
+	steer    ImageSteerer
 	calls    [][]dialog.Part
 	longMu   sync.Mutex
 	long     [][]string
@@ -120,6 +141,10 @@ type Offer struct {
 // the step, which Taken returns, and stop is called at once, which ends the step. The listener starts with the first
 // offer of tools and serves every later one, so that a kept runtime is not started again between steps.
 func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()) (Offer, error) {
+	var steer ImageSteerer
+	if sp, ok := provider.(steeredProvider); ok {
+		provider, steer = sp.Provider, sp.steer
+	}
 	var listed []tools.Tool
 	if provider != nil {
 		var err error
@@ -140,7 +165,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()
 	b.mu.Lock()
 	removed := b.registered
 	b.registered = names
-	b.step = &step{provider: provider, stop: stop}
+	b.step = &step{provider: provider, stop: stop, steer: steer}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
 	for _, t := range listed {
@@ -219,6 +244,12 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		b.mu.Unlock()
 		args := tools.Arguments(string(req.Params.Arguments))
 		res, err := st.call(tools.WithCallIndex(ctx, slot), name, args, b.resultBytes)
+		var journaled string
+		var content []mcp.Content
+		if err == nil {
+			journaled = res.JournalContent()
+			content = encodeResult(ctx, st.steer, name, res, journaled)
+		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		switch {
@@ -232,10 +263,29 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		}
 		if b.step == st {
 			// The runtime numbers its requests anew in every session, so a call is named by an identifier of its own.
-			st.calls[slot] = dialog.ToolCalled(rand.Text(), name, args, res.JournalContent(), res.IsError)
+			st.calls[slot] = dialog.ToolCalled(rand.Text(), name, args, journaled, res.IsError)
 		}
-		return &mcp.CallToolResult{Content: mcpContent(res), IsError: res.IsError}, nil
+		return &mcp.CallToolResult{Content: content, IsError: res.IsError}, nil
 	}
+}
+
+func encodeResult(ctx context.Context, steer ImageSteerer, name string, res tools.Result, journaled string) []mcp.Content {
+	if steer != nil {
+		if images := imageBlobs(res.Blobs); len(images) > 0 && steer(ctx, name, images) {
+			return []mcp.Content{&mcp.TextContent{Text: journaled}}
+		}
+	}
+	return mcpContent(res)
+}
+
+func imageBlobs(blobs []tools.Blob) []tools.Blob {
+	var out []tools.Blob
+	for _, b := range blobs {
+		if mime, ok := b.ImageMime(); ok && len(b.Data) > 0 {
+			out = append(out, tools.Blob{Name: b.Name, MimeType: mime, Data: b.Data})
+		}
+	}
+	return out
 }
 
 // mcpContent encodes res for the runtime's MCP tool response, omitting an empty text block when raster blobs are present.

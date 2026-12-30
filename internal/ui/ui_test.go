@@ -143,6 +143,7 @@ func TestActionKindValid(t *testing.T) {
 		ActionDrag,
 		ActionNavigate,
 		ActionEvalJS,
+		ActionWait,
 		ActionWaitSettle,
 	}
 	for _, kind := range valid {
@@ -178,6 +179,7 @@ func TestActionKindValid(t *testing.T) {
 		ActionSelect,
 		ActionScroll,
 		ActionDrag,
+		ActionWait,
 		ActionWaitSettle,
 	}
 	for _, kind := range screenValid {

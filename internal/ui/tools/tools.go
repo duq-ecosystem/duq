@@ -32,7 +32,7 @@ type Config struct {
 }
 
 type actionStepArg struct {
-	Kind      string   `json:"kind" jsonschema:"Browser action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, navigate, eval_js, or wait_settle"`
+	Kind      string   `json:"kind" jsonschema:"Browser action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, navigate, eval_js, wait (fixed pause for timeout_ms), or wait_settle (returns as soon as UI stabilizes up to timeout_ms)"`
 	Ref       string   `json:"ref,omitempty" jsonschema:"Optional target element reference from snapshot (e.g. @e1)"`
 	X         *int     `json:"x,omitempty" jsonschema:"Optional target X coordinate (must be paired with y)"`
 	Y         *int     `json:"y,omitempty" jsonschema:"Optional target Y coordinate (must be paired with x)"`
@@ -44,11 +44,11 @@ type actionStepArg struct {
 	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys (e.g. Control, Shift, Alt, Meta)"`
 	DeltaX    int      `json:"delta_x,omitempty" jsonschema:"Horizontal scroll delta in pixels"`
 	DeltaY    int      `json:"delta_y,omitempty" jsonschema:"Vertical scroll delta in pixels"`
-	TimeoutMs int      `json:"timeout_ms,omitempty" jsonschema:"Optional timeout in milliseconds"`
+	TimeoutMs int      `json:"timeout_ms,omitempty" jsonschema:"Optional duration for wait or maximum settle timeout for wait_settle in milliseconds"`
 }
 
 type screenActionStepArg struct {
-	Kind      string   `json:"kind" jsonschema:"Desktop GUI action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, or wait_settle"`
+	Kind      string   `json:"kind" jsonschema:"Desktop GUI action primitive: click, double_click, right_click, hover, fill, type, press, select, scroll, drag, wait (fixed pause for timeout_ms), or wait_settle (returns as soon as UI stabilizes up to timeout_ms)"`
 	Ref       string   `json:"ref,omitempty" jsonschema:"Optional target element reference from snapshot (e.g. @e1)"`
 	X         *int     `json:"x,omitempty" jsonschema:"Optional target X coordinate (must be paired with y)"`
 	Y         *int     `json:"y,omitempty" jsonschema:"Optional target Y coordinate (must be paired with x)"`
@@ -60,7 +60,7 @@ type screenActionStepArg struct {
 	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys (e.g. Control, Shift, Alt, Meta)"`
 	DeltaX    int      `json:"delta_x,omitempty" jsonschema:"Horizontal scroll delta in pixels"`
 	DeltaY    int      `json:"delta_y,omitempty" jsonschema:"Vertical scroll delta in pixels"`
-	TimeoutMs int      `json:"timeout_ms,omitempty" jsonschema:"Optional timeout in milliseconds"`
+	TimeoutMs int      `json:"timeout_ms,omitempty" jsonschema:"Optional duration for wait or maximum settle timeout for wait_settle in milliseconds"`
 }
 
 // BrowserTools returns the built-in browser_tabs, browser_snapshot, and browser_act tools (Consequences: false).
@@ -224,10 +224,42 @@ type uiObservation struct {
 	snapshot        ui.Snapshot
 	interrupted     bool
 	interruptReason string
+	hasOpenedTab    bool
+	openedTab       ui.Tab
+	closedTabID     string
 }
 
 func withObservation(ctx context.Context, obs *uiObservation) context.Context {
 	return context.WithValue(ctx, observationKey{}, obs)
+}
+
+func observeTabs(ctx context.Context, op ui.TabsOp, reqTabID string, tabs []ui.Tab) {
+	obs, ok := ctx.Value(observationKey{}).(*uiObservation)
+	if !ok || obs == nil {
+		return
+	}
+	switch op {
+	case ui.TabsOpen:
+		if tab, ok := pickOpenedTab(tabs); ok {
+			obs.hasOpenedTab = true
+			obs.openedTab = tab
+		}
+	case ui.TabsClose:
+		obs.closedTabID = strings.TrimSpace(reqTabID)
+	case ui.TabsList, ui.TabsActivate:
+	}
+}
+
+func pickOpenedTab(tabs []ui.Tab) (ui.Tab, bool) {
+	for i := len(tabs) - 1; i >= 0; i-- {
+		if tabs[i].Active && tabs[i].ID != "" {
+			return tabs[i], true
+		}
+	}
+	if len(tabs) == 1 && tabs[0].ID != "" {
+		return tabs[0], true
+	}
+	return ui.Tab{}, false
 }
 
 func observeSnapshot(ctx context.Context, snap ui.Snapshot) {

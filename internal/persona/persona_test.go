@@ -119,6 +119,9 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 
 	for _, wantAgent := range []string{
 		"read-only",
+		"browser_tabs",
+		`op="close"`,
+		"pre-existing tabs",
 		marks.Command,
 		marks.Unanswered,
 		marks.Notice,

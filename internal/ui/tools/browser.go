@@ -41,7 +41,7 @@ type browserActArgs struct {
 func browserTabsTool(cfg Config, schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "browser_tabs",
-		Description: "List, open, activate, or close browser tabs on the server nest or a paired node.",
+		Description: "List, open, activate, or close browser tabs on the server nest or a paired node. Before finishing, close temporary tabs you opened solely for lookup unless the owner asked to leave them open or owner action is required.",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, reason, err := decodeArgs[browserTabsArgs](schema, raw)
@@ -68,6 +68,7 @@ func browserTabsTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if failReason != "" {
 				return failResult(failReason)
 			}
+			observeTabs(ctx, op, args.TabID, tabs)
 			return tools.Result{Content: formatTabs(tabs)}, nil
 		},
 	}

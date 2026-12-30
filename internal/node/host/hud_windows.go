@@ -55,8 +55,7 @@ const (
 	winMenuToggleVisible = 1
 	winMenuPushToTalk    = 2
 	winMenuToggleMute    = 3
-	hudCmdExpand         = 1
-	hudCmdCollapse       = 2
+	hudCmdLayout         = 1
 	hudCmdShow           = 3
 	hudCmdHide           = 4
 	hudCmdStatus         = 5
@@ -224,6 +223,8 @@ type winDesktop struct {
 	iconMuted  uintptr
 	phase      string
 	muted      bool
+	expanded   bool
+	acting     bool
 	dragSX     int
 	dragSY     int
 	dragWX     int
@@ -347,7 +348,7 @@ func (d *winDesktop) createOverlayWindow() uintptr {
 	}
 	winCall(d.w32.registerClassW, uintptr(unsafe.Pointer(&wc))) //nolint:gosec // Win32 struct pointer.
 	work := workAreaRect(d.w32)
-	x, y, w, h := hudOverlayBounds(int(work.left), int(work.top), int(work.right), int(work.bottom), 96, false)
+	x, y, w, h := hudOverlayBounds(int(work.left), int(work.top), int(work.right), int(work.bottom), 96, false, false)
 	exStyle := uintptr(winWSEXTopMost | winWSEXToolWindow | winWSEXNoActivate)
 	style := uintptr(winWSPopup | winWSClipSiblings | winWSClipChildren)
 	hwnd := winCall(d.w32.createWindowExW, exStyle, uintptr(unsafe.Pointer(clsName)), uintptr(unsafe.Pointer(title)), style, //nolint:gosec // Win32 API string pointers.
@@ -357,7 +358,7 @@ func (d *winDesktop) createOverlayWindow() uintptr {
 	}
 	enableOverlayTransparency(d.w32, hwnd)
 	if dpi := windowDPI(d.w32, hwnd); dpi != 96 {
-		dx, dy, dw, dh := hudOverlayBounds(int(work.left), int(work.top), int(work.right), int(work.bottom), dpi, false)
+		dx, dy, dw, dh := hudOverlayBounds(int(work.left), int(work.top), int(work.right), int(work.bottom), dpi, false, false)
 		winCall(d.w32.setWindowPos, hwnd, winHWNDTopMost, uintptr(max(0, dx)), uintptr(max(0, dy)), uintptr(max(1, dw)), uintptr(max(1, dh)), winSWPNoActivate)
 	}
 	return hwnd
@@ -414,7 +415,7 @@ func (d *winDesktop) wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) u
 			return 0
 		}
 	case winWMUserTray:
-		d.handleTrayEvent(hwnd, uint32(lParam&0xFFFFFFFF)) //nolint:gosec // Win32 tray event ID fits uint32.
+		d.handleTrayEvent(hwnd, uint32(lParam&0xFFFFFFFF))
 		return 0
 	case winWMHudCmd:
 		d.handleHudCmd(hwnd, wParam)
@@ -431,10 +432,11 @@ func (d *winDesktop) wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) u
 
 func (d *winDesktop) handleHudCmd(hwnd uintptr, cmd uintptr) {
 	switch cmd {
-	case hudCmdExpand:
-		d.resizeHud(hwnd, true)
-	case hudCmdCollapse:
-		d.resizeHud(hwnd, false)
+	case hudCmdLayout:
+		d.mu.Lock()
+		expanded, acting := d.expanded, d.acting
+		d.mu.Unlock()
+		d.resizeHud(hwnd, expanded, acting)
 	case hudCmdShow:
 		winCall(d.w32.showWindow, hwnd, winSWShowNoActivate)
 		d.wv2.setVisible(true)
@@ -451,7 +453,7 @@ func (d *winDesktop) handleHudCmd(hwnd uintptr, cmd uintptr) {
 	}
 }
 
-func (d *winDesktop) resizeHud(hwnd uintptr, expanded bool) {
+func (d *winDesktop) resizeHud(hwnd uintptr, expanded, acting bool) {
 	ex := winCall(d.w32.getWindowLongW, hwnd, winGWLExStyle)
 	if expanded {
 		winCall(d.w32.setWindowLongW, hwnd, winGWLExStyle, ex&^uintptr(winWSEXNoActivate))
@@ -461,7 +463,7 @@ func (d *winDesktop) resizeHud(hwnd uintptr, expanded bool) {
 	var rc winRECT
 	winCall(d.w32.getWindowRect, hwnd, uintptr(unsafe.Pointer(&rc))) //nolint:gosec // Win32 struct pointer.
 	work := workAreaRect(d.w32)
-	x, y, w, h := hudAnchorResize(int(rc.left), int(rc.bottom), int(work.left), int(work.top), int(work.right), int(work.bottom), windowDPI(d.w32, hwnd), expanded)
+	x, y, w, h := hudAnchorResize(int(rc.left), int(rc.bottom), int(work.left), int(work.top), int(work.right), int(work.bottom), windowDPI(d.w32, hwnd), expanded, acting)
 	flags := uintptr(winSWPFrameChanged)
 	if !expanded {
 		flags |= winSWPNoActivate
@@ -566,12 +568,11 @@ func (d *winDesktop) postHudCmd(cmd uintptr) {
 	}
 }
 
-func (d *winDesktop) SetExpanded(expanded bool) {
-	if expanded {
-		d.postHudCmd(hudCmdExpand)
-		return
-	}
-	d.postHudCmd(hudCmdCollapse)
+func (d *winDesktop) SetLayout(expanded, acting bool) {
+	d.mu.Lock()
+	d.expanded, d.acting = expanded, acting
+	d.mu.Unlock()
+	d.postHudCmd(hudCmdLayout)
 }
 
 func (d *winDesktop) SetVisible(visible bool) {

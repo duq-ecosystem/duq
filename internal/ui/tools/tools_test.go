@@ -513,6 +513,13 @@ func TestPipelineBuiltInScreenToolsExecuteWithoutApprovalCardsAndReturnVisionBlo
 	if strings.Contains(string(actTool.InputSchema), "eval_js") || strings.Contains(string(actTool.InputSchema), "navigate") {
 		t.Fatalf("screen_act InputSchema leaked browser-only actions: %s", string(actTool.InputSchema))
 	}
+	if !strings.Contains(string(actTool.InputSchema), "wait (fixed pause") {
+		t.Fatalf("screen_act InputSchema missing wait action documentation: %s", string(actTool.InputSchema))
+	}
+	nestMem.Connect(nesttest.Peer{})
+	if res, err := actTool.Call(t.Context(), json.RawMessage(`{"steps":[{"kind":"wait","timeout_ms":250}]}`)); err != nil || res.IsError {
+		t.Fatalf("screen_act(wait) = (%+v, %v), want ok", res, err)
+	}
 
 	t.Run("default_resolve_and_partial_config", func(t *testing.T) {
 		t.Parallel()

@@ -528,3 +528,69 @@ func assertPaginatedImageResult(t *testing.T, res *mcp.CallToolResult, parts []d
 	}
 	assertCompactTakenResponse(t, parts, txt.Text+"\n[image: image/jpeg, 4 bytes]")
 }
+
+func TestWithImageSteererDeliversBlobsOutOfBandAndFallsBackWhenDeclined(t *testing.T) {
+	t.Parallel()
+	jpegBytes := bytes.Repeat([]byte{0xff, 0xd8, 0xff, 0xe0}, 4096) // 16 KiB > 10,240 bytes
+	provider := toolstest.New()
+	provider.Add(tools.Tool{Name: "browser_snapshot"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{
+			Content: "snapshot_id: s1",
+			Blobs: []tools.Blob{
+				{Name: "snap.jpg", MimeType: "IMAGE/JPEG; charset=binary", Data: jpegBytes},
+				{Name: "notes.bin", MimeType: "application/octet-stream", Data: []byte{1, 2}},
+			},
+		}, nil
+	})
+
+	if got := mcpbridge.WithImageSteerer(nil, func(context.Context, string, []tools.Blob) bool { return true }); got != nil {
+		t.Fatalf("WithImageSteerer(nil, fn) = %v; want nil", got)
+	}
+	if got := mcpbridge.WithImageSteerer(provider, nil); got != provider {
+		t.Fatalf("WithImageSteerer(provider, nil) = %v; want original provider", got)
+	}
+
+	t.Run("steered_omits_mcp_image_content", func(t *testing.T) {
+		t.Parallel()
+		var steeredTool string
+		var steeredBlobs []tools.Blob
+		wrapped := mcpbridge.WithImageSteerer(provider, func(_ context.Context, tool string, blobs []tools.Blob) bool {
+			steeredTool = tool
+			steeredBlobs = blobs
+			return true
+		})
+		s, session := offered(t, slog.New(slog.DiscardHandler), wrapped)
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "browser_snapshot"})
+		if err != nil {
+			t.Fatalf("CallTool() = %v; want nil", err)
+		}
+		wantJournal := "snapshot_id: s1\n[image: IMAGE/JPEG; charset=binary, 16384 bytes]\n[image: application/octet-stream, 2 bytes]"
+		wantMCP := []mcp.Content{&mcp.TextContent{Text: wantJournal}}
+		if !reflect.DeepEqual(res.Content, wantMCP) {
+			t.Errorf("CallTool().Content = %#v; want %#v", res.Content, wantMCP)
+		}
+		if steeredTool != "browser_snapshot" || len(steeredBlobs) != 1 || steeredBlobs[0].MimeType != "image/jpeg" || !bytes.Equal(steeredBlobs[0].Data, jpegBytes) {
+			t.Errorf("steered (%q, %+v); want browser_snapshot with 1 image/jpeg blob", steeredTool, steeredBlobs)
+		}
+		assertCompactTakenResponse(t, taken(t, s), wantJournal)
+	})
+
+	t.Run("declined_falls_back_to_mcp_image_content", func(t *testing.T) {
+		t.Parallel()
+		wrapped := mcpbridge.WithImageSteerer(provider, func(context.Context, string, []tools.Blob) bool {
+			return false
+		})
+		s, session := offered(t, slog.New(slog.DiscardHandler), wrapped)
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "browser_snapshot"})
+		if err != nil {
+			t.Fatalf("CallTool() = %v; want nil", err)
+		}
+		if len(res.Content) != 2 {
+			t.Fatalf("CallTool().Content len = %d; want 2 (TextContent + ImageContent)", len(res.Content))
+		}
+		if img, ok := res.Content[1].(*mcp.ImageContent); !ok || img.MIMEType != "image/jpeg" || !bytes.Equal(img.Data, jpegBytes) {
+			t.Errorf("CallTool().Content[1] = %#v; want fallback *mcp.ImageContent", res.Content[1])
+		}
+		_ = taken(t, s)
+	})
+}
