@@ -7,7 +7,7 @@ Persistent time (`at`, `every`, `cron` with IANA `timezone`) and connector `even
 ## Requirements
 
 ### Requirement: One-shot and recurring time triggers
-Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone`) triggers with optional target `(channel, address)`. Firing a trigger SHALL run `kind: "trigger"` directly in the persistent session of its target chat or topic (`"main"` when unset), disable `at`/`once` triggers, and coalesce missed runs without drift; group triggers SHALL expose external connector and chat tools while omitting host admin and private journal tools.
+Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone`) triggers with optional `(channel, address)`. Owner triggers (default DM or owner DM topics) SHALL run `kind: "trigger"` in an isolated `"trigger:<id>"` session (keeping `"main"` and `"topic:*"` clean, inspectable via `journal`), while group triggers run in `"group:<channel>:<address>"` with `ExternalGate` and `ChatTools`; `at`/`once` disable on fire and missed runs coalesce.
 
 #### Scenario: A one-shot trigger fires at its time and disables itself
 - **GIVEN** the production installation
@@ -33,6 +33,11 @@ Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone
 - **GIVEN** an allowlisted group forum topic `-1001/topic/77` titled `"Club / Crypto Digest"` and an external MCP connector tool alongside owner-only `bash` and `journal` tools
 - **WHEN** the owner creates a trigger targeting `"Crypto Digest"`, the trigger fires and fetches data via the external connector tool to post a digest, and a member replies in `-1001/topic/77` asking a follow-up question about that digest
 - **THEN** `trigger_create` resolves `"Crypto Digest"` to `("telegram", "-1001/topic/77")`, the trigger turn runs directly in `"group:telegram:-1001/topic/77"` seeing the external connector tool and `ChatTools` without `bash` or `journal`, delivers the digest to `-1001/topic/77` without streaming a draft, and the follow-up turn in `"group:telegram:-1001/topic/77"` sees the full digest turn in its own session context
+
+#### Scenario: Pipeline: Personal owner triggers run in isolated trigger sessions and are inspectable from main via journal
+- **GIVEN** an owner conversation in `"main"` and a personal owner trigger `t-daily` calling an owner tool before delivering a brief summary to the owner's DM
+- **WHEN** `t-daily` fires and completes, and the owner then asks in `"main"` where the trigger got its figures
+- **THEN** `t-daily` executes in `"trigger:t-daily"` with full owner tools and `[owner language: <tag>]`, delivers only its final message to the owner's DM while adding zero cron prompts or tool calls to `"main"`, and `"main"` inspects `"trigger:t-daily"` via `journal` to answer from the recorded turn
 
 ### Requirement: Connector event triggers with optional storm coalescing
 Duq SHALL support persistent `event` triggers matching MCP signals by `connector` (`"*"` or name), optional `uri` (exact or `*` prefix), and optional case-insensitive `match`. With `window_seconds == 0` they fire at once (`trigger:<id>:event:<hash>`); with `window_seconds > 0` they coalesce unique signals within the window (capped at 32 items plus overflow count) into one turn. `once` triggers auto-disable on fire, unmatched signals fall back to `Agent.Signal`, and payloads use `said.Theirs`.

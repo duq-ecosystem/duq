@@ -20,7 +20,7 @@ Declarative procedural skills in the Agent Skills format (`SKILL.md` YAML frontm
 - **THEN** `Save` (create and upsert preserving `CreatedAt`), `Get`, `List` (sorted by `name`), and `Delete` satisfy all persistence, validation, and `ErrNotFound` invariants
 
 ### Requirement: Static core skill tools and session tool contour
-`internal/skills/tools` SHALL provide four `Consequences: false` tools (`skill_save`, `skill_list`, `skill_read`, `skill_delete`) with 100% static `Description` and `InputSchema` (`Solve -> Verify -> Distill` in `skill_save` and `persona`). Owner sessions (`"main"`, `"topic:*"`) SHALL expose all four tools, group `kindTrigger` turns SHALL expose read-only `skill_list` and `skill_read` via `ExternalGate`, and participant `ChatTools` turns SHALL expose none.
+`internal/skills/tools` SHALL provide four `Consequences: false` tools (`skill_save`, `skill_list`, `skill_read`, `skill_delete`) with 100% static `Description` and `InputSchema` (`Solve -> Verify -> Distill` in `skill_save` and `persona`). Owner sessions (`"main"`, `"topic:*"`, `"trigger:*"`, `"task:*"`) SHALL expose all four tools, group `kindTrigger` turns SHALL expose read-only `skill_list` and `skill_read` via `ExternalGate`, and participant `ChatTools` turns SHALL expose none.
 
 #### Scenario: Pipeline: Static core skill tools preserve descriptions and manage skills end to end
 - **GIVEN** `skillstools.Tools` and `skillstools.ReadOnlyTools` over a `skills.Store`
