@@ -508,6 +508,10 @@ class BareVoiceSession:
                 )
                 return
         user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)).strip()
+        if not user_text and len(voiced_raw) >= 16000 and voiced_raw != utt:
+            user_text = (
+                await asyncio.to_thread(self._recognizer.transcribe_pcm, voiced_raw)
+            ).strip()
         self._log_event(
             "utterance_finalized",
             pcm_bytes=len(utt),
