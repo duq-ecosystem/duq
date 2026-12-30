@@ -112,7 +112,8 @@ func (c *Channel) Rich() channel.Channel {
 		channel.RichActions
 		channel.StickerSender
 		channel.ReplySender
-	}{c, c, c, c, c, c, c}
+		channel.GroupLeaver
+	}{c, c, c, c, c, c, c, c}
 }
 
 func (c *Channel) nextID(prefix string) string {

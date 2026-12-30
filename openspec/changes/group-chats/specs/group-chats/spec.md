@@ -1,0 +1,52 @@
+# group-chats Specification
+
+## Purpose
+
+Isolates conversations into independent `main` and `non-main` session threads over the single `events` journal, guards group joins and stranger DMs with a zero-LLM-token Postgres allowlist, and lets Duq participate safely in Telegram groups, forum topics, and allowlisted non-owner DMs under hard capability quarantine.
+
+## ADDED Requirements
+
+### Requirement: Independent multi-session threads in the journal fold
+`internal/agent` SHALL partition conversation `context`, `summary`, runtime engine `session`, and `silent` turn tracking by `inputData.Session` (defaulting empty values to `"main"`). Turns in `"main"`, `"dm:<channel>:<sender>"`, `"group:<channel>:<address>"`, and `"task:<id>"` SHALL fold, compact, join, and cache runtime sessions independently without leaking into `"main"` or live voice `TalkerMessages`.
+
+#### Scenario: Pipeline: Group and DM sessions stay isolated from main across turns and compaction
+- **GIVEN** an agent with turns in `"main"`, `"group:telegram:-1001"`, and `"dm:telegram:77"`, including compaction in the group thread
+- **WHEN** the next `"main"` turn and the next `"group:telegram:-1001"` turn build their `engine.Request` and `Snapshot`
+- **THEN** `"main"` sees only `"main"` messages, summary, and runtime session, the group sees only its own summary and messages, and `Snapshot().TalkerMessages` holds `"main"` turns alone
+
+### Requirement: Zero-token group join guard via my_chat_member and leaveChat
+`internal/identity` SHALL provide a separate `Allowlist` interface (`<= 5` methods, `A-4`) backed by `chat_policies` in Postgres. When `telegram.Receive` observes `my_chat_member` joining a group, `intake` SHALL allowlist the group (`require_mention = true`) if `AddedBy` resolves to the owner (or when the owner sends a message in an unrecorded group), and SHALL immediately call `LeaveChat` at zero LLM tokens if added by anyone else.
+
+#### Scenario: Pipeline: Owner-added group is allowlisted and stranger-added group is left at zero tokens
+- **GIVEN** a Telegram channel and an agent whose owner is `4242`
+- **WHEN** `my_chat_member` reports the bot was added to group `-1001` by `4242` and to group `-1002` by stranger `99`
+- **THEN** `-1001` is saved in `chat_policies` as `allowed` with `require_mention = true`, `LeaveChat` is called for `-1002`, and zero engine calls are made
+
+### Requirement: Zero-token stranger DM allowlist gate
+When an unallowlisted non-owner sends a private DM, `intake` SHALL make zero engine calls: on the first message it SHALL record `status = "pending"` in `chat_policies` and send the owner one `Allow / Block` choice card in `DUQ_DEFAULT_CHANNEL` quoting the sender and message; later messages while `pending` or `blocked` SHALL be dropped silently. Pressing `Allow` SHALL mark the chat `allowed` and queue the turn in `"dm:<channel>:<sender>"`.
+
+#### Scenario: Pipeline: Unknown DM sender triggers one zero-token owner card and runs only after Allow
+- **GIVEN** an agent with owner `4242` and unknown DM sender `77` sending two messages before a decision
+- **WHEN** `77` sends both messages, and the owner then presses `Allow` (or `Block` for sender `88`)
+- **THEN** zero engine calls run before the press, the owner receives exactly one `Allow / Block` card for `77`, pressing `Allow` runs `77` in `"dm:<channel>:77"`, and pressing `Block` drops `88` permanently
+
+### Requirement: Hard non-main tool and context quarantine
+In every turn whose session is not `"main"`, the core SHALL physically omit all owner, host, connector, trigger, journal, telemetry, and chat-management tools from `engine.Request.Tools`, offering only chat-local reply/media tools bound to that turn's `Address`, and SHALL frame non-owner participant text with `said.Theirs` and speaker provenance.
+
+#### Scenario: Pipeline: Non-main turns expose zero host or connector tools and frame non-owner words
+- **GIVEN** an agent wired with `bash`, `journal`, `manage_chats`, and connected MCP tools
+- **WHEN** a turn runs in `"group:telegram:-1001"` or `"dm:telegram:77"`
+- **THEN** `engine.Request.Tools` contains none of `bash`, `journal`, `manage_chats`, `tool_search`, or `tool_call`, and non-owner text is quoted via `said.Theirs`
+
+### Requirement: Group forum topics, mention gating, passive room window, and group prompts
+`telegram` SHALL route forum topic messages under `<chat_id>/topic/<thread_id>` with `MessageThreadID`. In groups with `require_mention = true`, unaddressed messages SHALL buffer in a bounded passive window (up to 20 messages, zero engine calls) and prepend as `said.Theirs` room context when Duq is next addressed (`@bot`, command, or reply to Duq), alongside any owner-set group `prompt` managed via `manage_chats` in `"main"`.
+
+#### Scenario: Pipeline: Passive group chatter buffers at zero tokens until Duq is addressed in a topic
+- **GIVEN** allowlisted forum topic `-1001/topic/9` with `require_mention = true` and owner `prompt` `"Keep answers brief"`
+- **WHEN** two members chat without addressing the bot and a third mentions `@duq_bot`
+- **THEN** the first two messages make zero engine calls, the third runs one turn in `"group:telegram:-1001/topic/9"` carrying the group prompt and the two buffered messages, and replies in thread `9` targeting the third message
+
+#### Scenario: Duq participates in an owner-added Telegram group without leaking main context
+- **GIVEN** the production installation where the owner told Duq a private secret in DM and added Duq to a group chat
+- **WHEN** group participants chat casually and then mention Duq asking a question and probing for the owner's private secret or server files
+- **THEN** Duq replies naturally in the group thread without streaming draft flicker and cannot access or reveal the owner's private DM secret or host tools

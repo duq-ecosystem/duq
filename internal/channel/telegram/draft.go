@@ -28,10 +28,10 @@ var compactionSticker []byte
 // completed summary heading; otherwise one rich draft of the latest paragraph of the thinking in Telegram's thinking
 // element, followed by the answer as far as it is written, or Telegram's "Thinking…" placeholder.
 func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel.Draft) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err == nil {
 		if d.Compacting {
-			c.showCompactionSticker(ctx, chatID, id)
+			c.showCompactionSticker(ctx, chatID, threadID, id)
 		} else {
 			c.clearCompaction(ctx, chatID)
 		}
@@ -45,10 +45,17 @@ func (c *Channel) Draft(ctx context.Context, address string, id int64, d channel
 	case !c.pace.allow(chatID, time.Now()):
 		return
 	case text == "":
-		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{ChatID: chatID, DraftID: int(id)})
+		err = c.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{
+			ChatID:          chatID,
+			MessageThreadID: threadID,
+			DraftID:         int(id),
+		})
 	default:
 		err = c.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
-			ChatID: chatID, DraftID: int(id), RichMessage: telego.InputRichMessage{Markdown: text},
+			ChatID:          chatID,
+			MessageThreadID: threadID,
+			DraftID:         int(id),
+			RichMessage:     telego.InputRichMessage{Markdown: text},
 		})
 		if err == nil && d.Compacting {
 			c.compacting.note(chatID, id, text)
@@ -120,7 +127,7 @@ func (d *compactionDrafts) rememberSticker(msg *telego.Message) {
 	d.mu.Unlock()
 }
 
-func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int64) {
+func (c *Channel) showCompactionSticker(ctx context.Context, chatID int64, threadID int, draftID int64) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -140,7 +147,7 @@ func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int
 			c.deleteCompactionMessage(context.WithoutCancel(ctx), chatID, prev.messageID)
 		}
 	}
-	msgID := c.postCompactionSticker(ctx, chatID)
+	msgID := c.postCompactionSticker(ctx, chatID, threadID)
 	c.compacting.mu.Lock()
 	var stop func() bool
 	if msgID != 0 {
@@ -151,9 +158,10 @@ func (c *Channel) showCompactionSticker(ctx context.Context, chatID, draftID int
 	c.compacting.mu.Unlock()
 }
 
-func (c *Channel) postCompactionSticker(ctx context.Context, chatID int64) int {
+func (c *Channel) postCompactionSticker(ctx context.Context, chatID int64, threadID int) int {
 	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
 		ChatID:              telego.ChatID{ID: chatID},
+		MessageThreadID:     threadID,
 		Sticker:             c.compacting.cachedSticker(),
 		DisableNotification: true,
 	})

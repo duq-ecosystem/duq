@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/mymmrac/telego"
 
@@ -21,15 +22,19 @@ const textCut = "\n\nText" + cutMark
 // of inline buttons under it, one per choice, each carrying the choice's identifier in its callback data. A text that
 // does not fit the message is shown as fit cuts it to richLimit, and ends with the mark of the cut.
 func (c *Channel) SendChoices(ctx context.Context, address, text string, choices []channel.Choice) error {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
-		return err
+		return forGood(err)
 	}
 	row := make([]telego.InlineKeyboardButton, 0, len(choices))
 	for _, choice := range choices {
-		row = append(row, telego.InlineKeyboardButton{Text: choice.Label, CallbackData: choicePrefix + choice.ID})
+		data := choicePrefix + choice.ID
+		if len(data) > callbackMaxBytes {
+			return forGood(fmt.Errorf("choice id %q exceeds %d bytes", choice.ID, callbackMaxBytes))
+		}
+		row = append(row, telego.InlineKeyboardButton{Text: choice.Label, CallbackData: data})
 	}
 	shown, cut := fit(hardBreaks(text), richLimit, textCut)
-	_, err = c.send(ctx, chatID, telego.InputRichMessage{Markdown: shown + cut}, &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{row}})
-	return err
+	_, err = c.send(ctx, chatID, threadID, telego.InputRichMessage{Markdown: shown + cut}, &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{row}})
+	return classifySendErr(err)
 }

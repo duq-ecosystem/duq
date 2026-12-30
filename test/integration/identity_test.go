@@ -17,6 +17,15 @@ func TestTheIdentityInPostgresKeepsTheContract(t *testing.T) {
 	})
 }
 
+// Pipeline: The allowlist's contract holds for the double and for Postgres.
+func TestTheAllowlistInPostgresKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	identitytest.AllowlistContract(t, func(t *testing.T) identity.Allowlist {
+		t.Helper()
+		return identitypg.New(migratedPool(t))
+	})
+}
+
 // Pipeline: The database refuses a second owner.
 func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
 	t.Parallel()

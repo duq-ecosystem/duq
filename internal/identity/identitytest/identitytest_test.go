@@ -33,3 +33,8 @@ func TestTheIdentityInMemoryKeepsTheContractBesideAPersonWhoIsNotTheOwner(t *tes
 		return ids
 	})
 }
+
+func TestTheAllowlistInMemoryKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	AllowlistContract(t, func(*testing.T) identity.Allowlist { return New() })
+}

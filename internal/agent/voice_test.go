@@ -521,11 +521,12 @@ func TestUnifiedSessionChronologyCompactionAndNodeChannel(t *testing.T) {
 	if err := a.ledger.compact(nil, compactedData{Summary: "sum", Through: talkSeq}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(a.ledger.context, func(e entry) bool { return strings.Contains(e.message.Text(), "tg-long") }) {
-		t.Fatalf("tg-long was dropped by compact(through=%d): %+v", talkSeq, a.ledger.context)
+	mainCtx := a.ledger.mainThread().context
+	if !slices.ContainsFunc(mainCtx, func(e entry) bool { return strings.Contains(e.message.Text(), "tg-long") }) {
+		t.Fatalf("tg-long was dropped by compact(through=%d): %+v", talkSeq, mainCtx)
 	}
-	if slices.ContainsFunc(a.ledger.context, func(e entry) bool { return strings.Contains(e.message.Text(), "laptop-talk") }) {
-		t.Fatalf("laptop-talk was not compacted: %+v", a.ledger.context)
+	if slices.ContainsFunc(mainCtx, func(e entry) bool { return strings.Contains(e.message.Text(), "laptop-talk") }) {
+		t.Fatalf("laptop-talk was not compacted: %+v", mainCtx)
 	}
 }
 

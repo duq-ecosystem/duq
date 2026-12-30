@@ -103,9 +103,13 @@ func (j *joining) arrived(ctx context.Context) ([]*turn, error) {
 }
 
 // offered offers the message of the turn in and reports whether the engine received it. An input that is no message,
-// one of another place, and one with which no request of the engine carries the context are not offered.
+// one of another session, place, or user, and one with which no request of the engine carries the context are not offered.
 func (j *joining) offered(ctx context.Context, in *turn) bool {
-	if in.input.Kind != kindMessage || in.input.Channel != j.turn.input.Channel || in.input.Address != j.turn.input.Address {
+	if in.input.Kind != kindMessage ||
+		in.sessionKey() != j.turn.sessionKey() ||
+		in.input.Channel != j.turn.input.Channel ||
+		in.input.Address != j.turn.input.Address ||
+		in.input.User != j.turn.input.User {
 		return false
 	}
 	seen := in.messageSeen(j.ledger.nodeLabel, "")

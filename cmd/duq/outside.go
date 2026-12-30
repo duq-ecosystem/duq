@@ -96,6 +96,7 @@ type outside struct {
 // database is the core's database as the core uses it.
 type database struct {
 	identity   identity.Identity
+	allowlist  identity.Allowlist
 	journal    journal.Journal
 	records    journal.Records
 	connectors connectors.Store
@@ -298,11 +299,13 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	if err != nil {
 		return database{}, err
 	}
+	idStore := identitypg.New(pool)
 	connected := connectorspg.New(pool)
 	journalStore := postgres.New(pool)
 	nodesStore := nodespg.New(pool)
 	return database{
-		identity:   identitypg.New(pool),
+		identity:   idStore,
+		allowlist:  idStore,
 		journal:    journalStore,
 		records:    journalStore,
 		connectors: connected,

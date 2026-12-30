@@ -55,9 +55,10 @@ type Parts struct {
 	// approvals, and the run of an approved call.
 	Gate *approval.Gate
 	// Tools wraps the source of a turn the gate gives before the model is given its provider.
-	Tools    func(tools.Source) tools.Provider
-	Journal  journal.Journal
-	Identity identity.Identity
+	Tools     func(tools.Source) tools.Provider
+	Journal   journal.Journal
+	Identity  identity.Identity
+	Allowlist identity.Allowlist
 	// Fits reports whether the context of a request is within what one request of the engine carries: the engine's
 	// own measure, which the context is compacted by.
 	Fits func(engine.Request) bool
@@ -71,6 +72,8 @@ type Parts struct {
 	// Commands are the commands of the core the agent runs; no two have one name.
 	Commands []command.Command
 	Channels []channel.Channel
+	// ChatTools are safe chat-local tools offered inside quarantined non-main sessions.
+	ChatTools []tools.Tool
 	// Speech is the optional speech port for voice message transcription and synthesis.
 	Speech speech.Speech
 	// OnApprovalDone is optionally called when a kindApproval turn finishes and is delivered.
@@ -206,12 +209,12 @@ func (a *Agent) Start(ctx context.Context) error {
 	}
 	a.started = &startedParts{
 		place:   at,
-		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, speech: a.parts.Speech, commands: a.commands, place: at, ledger: a.ledger},
+		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, allowlist: a.parts.Allowlist, defaultChan: a.channels[a.parts.DefaultChannel], speech: a.parts.Speech, commands: a.commands, place: at, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, engineDown: a.parts.EngineDown, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at,
-			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone,
+			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone, chatTools: slices.Clone(a.parts.ChatTools),
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return wrapCalls(a.parts.Log, a.parts.Tools(a.parts.Gate.ForTurn(record)))
 			},

@@ -32,7 +32,7 @@ type progressHandle struct {
 // StartProgress sends one silent rich message with the initial progress text, best-effort pins it silently, and
 // returns a handle that edits that message in place.
 func (c *Channel) StartProgress(ctx context.Context, address, title string) (channel.ProgressHandle, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return nil, forGood(err)
 	}
@@ -40,6 +40,7 @@ func (c *Channel) StartProgress(ctx context.Context, address, title string) (cha
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{
 		ChatID:              telego.ChatID{ID: chatID},
+		MessageThreadID:     threadID,
 		RichMessage:         telego.InputRichMessage{Markdown: markdown},
 		DisableNotification: true,
 	})

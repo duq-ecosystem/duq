@@ -502,39 +502,58 @@ func ended(ctx context.Context) error {
 	return nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector, cheapEng engine.Engine) ([]tools.Tool, error) {
+func buildChatTools(maxMediaBytes int) ([]tools.Tool, error) {
+	sendFile, err := agent.NewSendFile(maxMediaBytes)
+	if err != nil {
+		return nil, err
+	}
+	chatAction, err := agent.NewChatAction(maxMediaBytes)
+	if err != nil {
+		return nil, err
+	}
+	return []tools.Tool{chatAction, sendFile}, nil
+}
+
+func buildExtraTools(cfg setup, records journal.Records, allowlist identity.Allowlist, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector, cheapEng engine.Engine) ([]tools.Tool, []tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	sendFile, err := agent.NewSendFile(int(cfg.MediaSendMaxBytes))
+	chatTools, err := buildChatTools(int(cfg.MediaSendMaxBytes))
 	if err != nil {
-		return nil, err
-	}
-	chatAction, err := agent.NewChatAction(int(cfg.MediaSendMaxBytes))
-	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	nodeTools, err := nodesMgr.Tools()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	extra := []tools.Tool{lookback, sendFile, chatAction}
+	extra := append([]tools.Tool{lookback}, chatTools...)
+	if allowlist != nil {
+		manageChats, err := agent.NewManageChats(allowlist)
+		if err != nil {
+			return nil, nil, err
+		}
+		extra = append(extra, manageChats)
+	}
 	if nestLink != nil {
 		bashTool, err := nesttools.Bash(nestLink)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		extra = append(extra, bashTool)
 	}
 	extra, err = appendUITools(extra, nestLink, nodesLink, nodesMgr, cheapEng, cfg.fits[models.Cheap])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	extra = append(extra, nodeTools...)
-	return appendOptionalCoreTools(extra, cfg, nodesMgr, trigRunner, col)
+	extra, err = appendOptionalCoreTools(extra, cfg, nodesMgr, trigRunner, col)
+	if err != nil {
+		return nil, nil, err
+	}
+	return extra, chatTools, nil
 }
 
 func appendOptionalCoreTools(extra []tools.Tool, cfg setup, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector) ([]tools.Tool, error) {
@@ -694,7 +713,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, err := buildExtraTools(cfg, db.records, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry, cheapEng)
+	extra, chatTools, err := buildExtraTools(cfg, db.records, db.allowlist, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry, cheapEng)
 	if err != nil {
 		return err
 	}
@@ -718,10 +737,10 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
 		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
-		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
+		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Allowlist: db.allowlist, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
-		Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr),
+		ChatTools: chatTools, Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr),
 		OnApprovalDone: func(ctx context.Context, tool string, approved bool, outcome string) {
 			if s.brain != nil {
 				s.brain.NotifyApprovalDone(ctx, tool, approved, outcome)

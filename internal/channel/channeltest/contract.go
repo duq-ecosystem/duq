@@ -107,6 +107,9 @@ func scenarios(c channel.Channel) []scenario {
 	if _, ok := c.(channel.ReplySender); ok {
 		cases = append(cases, scenario{name: "ReplySender_sends_targeted_reply_with_choices_and_refuses", run: replySender})
 	}
+	if _, ok := c.(channel.GroupLeaver); ok {
+		cases = append(cases, scenario{name: "GroupLeaver_leaves_chat_and_refuses_invalid_or_rejected", run: groupLeaver})
+	}
 	return cases
 }
 
@@ -465,4 +468,15 @@ func replySender(tb testing.TB, c channel.Channel, p Platform) {
 	p.Refuse("the chat is closed")
 	_, replyErr := replies.SendReply(tb.Context(), address, channel.Reply{Text: "Blocked"})
 	assertRefused(tb, "SendReply", replyErr)
+}
+
+func groupLeaver(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	leaver := port[channel.GroupLeaver](tb, c)
+	if err := leaver.LeaveChat(tb.Context(), address); err != nil {
+		tb.Fatalf("LeaveChat(%q) = %v; want nil", address, err)
+	}
+	assertRefused(tb, "LeaveChat empty", leaver.LeaveChat(tb.Context(), ""))
+	p.Refuse("the chat is closed")
+	assertRefused(tb, "LeaveChat", leaver.LeaveChat(tb.Context(), address))
 }

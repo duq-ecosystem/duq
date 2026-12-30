@@ -354,8 +354,8 @@ func TestPipelineTheEventsOfACommandWrittenBeforeChangeNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(s.open) != 1 || s.next().origin != "example:1" || len(s.context) != 0 {
-		t.Errorf("the state holds the open turns %+v and the context %+v; want the turn of hello alone and no context", s.open, s.context)
+	if mainCtx := s.mainThread().context; len(s.open) != 1 || s.next().origin != "example:1" || len(mainCtx) != 0 {
+		t.Errorf("the state holds the open turns %+v and the context %+v; want the turn of hello alone and no context", s.open, mainCtx)
 	}
 }
 

@@ -104,9 +104,19 @@ var kinds = map[kind]kindSpec{ //nolint:gochecknoglobals // declarative table of
 	kindTrigger:  {autonomous: true, carriesOwnerLang: true},
 }
 
+const mainSession = "main"
+
+func normalizeSession(s string) string {
+	if trimmed := strings.TrimSpace(s); trimmed != "" {
+		return trimmed
+	}
+	return mainSession
+}
+
 // inputData is the data of an input.received.
 type inputData struct {
 	Kind        kind   `json:"kind"`
+	Session     string `json:"session,omitempty"`
 	Channel     string `json:"channel"`
 	Address     string `json:"address"`
 	User        string `json:"user"`
@@ -121,14 +131,29 @@ type inputData struct {
 	// input of the kind command calls; empty for none, and for an input of a journal written before inputs kept it.
 	Command string `json:"command,omitempty"`
 	// Words are the words of the call of a command of the core, which its turn runs it with.
-	Words      []string       `json:"words,omitempty"`
-	ApprovalID string         `json:"approval_id,omitempty"`
-	Approved   bool           `json:"approved,omitempty"`
-	MessageID  string         `json:"message_id,omitempty"`
-	Reply      *replyData     `json:"reply,omitempty"`
-	Reaction   *reactionData  `json:"reaction,omitempty"`
-	MediaMeta  string         `json:"media_meta,omitempty"`
-	Message    dialog.Message `json:"message"`
+	Words       []string       `json:"words,omitempty"`
+	ApprovalID  string         `json:"approval_id,omitempty"`
+	Approved    bool           `json:"approved,omitempty"`
+	MessageID   string         `json:"message_id,omitempty"`
+	Reply       *replyData     `json:"reply,omitempty"`
+	Reaction    *reactionData  `json:"reaction,omitempty"`
+	MediaMeta   string         `json:"media_meta,omitempty"`
+	SenderID    string         `json:"sender_id,omitempty"`
+	SenderName  string         `json:"sender_name,omitempty"`
+	ByOwner     bool           `json:"by_owner,omitempty"`
+	ChatTitle   string         `json:"chat_title,omitempty"`
+	GroupPrompt string         `json:"group_prompt,omitempty"`
+	RoomContext []roomLine     `json:"room_context,omitempty"`
+	Message     dialog.Message `json:"message"`
+}
+
+type roomLine struct {
+	SenderName string `json:"sender_name,omitempty"`
+	SenderID   string `json:"sender_id,omitempty"`
+	MessageID  string `json:"message_id,omitempty"`
+	Text       string `json:"text,omitempty"`
+	MediaMeta  string `json:"media_meta,omitempty"`
+	ByOwner    bool   `json:"by_owner,omitempty"`
 }
 
 type replyData struct {
@@ -166,6 +191,8 @@ func toReactionData(r *channel.ReactionInfo) *reactionData {
 		Emoji:     r.Emoji,
 	}
 }
+
+func (in inputData) sessionKey() string { return normalizeSession(in.Session) }
 
 // joinedData is the data of a turn.joined: the seq of the input.received of the turn that took the message.
 type joinedData struct {
@@ -342,6 +369,8 @@ type turn struct {
 	talkerMsgs []dialog.Message
 }
 
+func (t *turn) sessionKey() string { return t.input.sessionKey() }
+
 // openApproval holds a pending approval folded from approval.requested until it is decided.
 type openApproval struct {
 	approvalRequestedData
@@ -366,21 +395,7 @@ type talkerTurn struct {
 	messages []dialog.Message
 }
 
-// state is the view of the journal the runner works from.
-type state struct {
-	// engine is the name of the engine the core runs.
-	engine string
-	// system is the boot-sealed compiled system text for Default and compaction calls.
-	system string
-	// ownerLanguage is the owner's stored IETF language tag folded for pre-conversation core turns.
-	ownerLanguage string
-	// ownerSpoke reports whether the journal holds at least one owner message or talk turn.
-	ownerSpoke bool
-	// last is the seq of the last event read.
-	last int64
-	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
-	// seq order.
-	open []*turn
+type thread struct {
 	// context holds the user message of every started turn as the model sees it, the model message of every
 	// model.replied and, for a failed turn, the core's note of the failure as a user message, of the turns the
 	// summary does not reach.
@@ -391,21 +406,59 @@ type state struct {
 	// failed turn, when the engine the core runs is the one that replied: a session is a name in the runtime of the
 	// engine that issued it, and no other engine is asked for it.
 	session string
-	// talkGen increments whenever a cheap/talk turn commits, invalidating in-flight Default engine sessions.
+	// silent holds turn seqs of autonomous turns that ended with answer.withheld and no approval request.
+	silent map[int64]bool
+}
+
+// state is the view of the journal the runner works from.
+type state struct {
+	// engine is the name of the engine the core runs.
+	engine string
+	// system is the boot-sealed compiled system text for Default and compaction calls.
+	system string
+	// ownerLanguage is the owner's stored IETF language tag folded for pre-conversation core turns.
+	ownerLanguage string
+	// ownerSpoke reports whether the journal holds at least one main owner message or talk turn.
+	ownerSpoke bool
+	// last is the seq of the last event read.
+	last int64
+	// open holds the turns without answer.delivered or answer.withheld, or with a requested approval not shown, in
+	// seq order.
+	open []*turn
+	// threads partitions context, summary, runtime engine session, and silent tracking by session key.
+	threads map[string]*thread
+	// turnSession maps every seen turn seq to its normalized session key.
+	turnSession map[int64]string
+	// talkGen increments whenever a main cheap/talk turn commits, invalidating in-flight Default engine sessions.
 	talkGen uint64
 	// versions are the versions of the input.received of the kind version, in order: the ones greeted.
 	versions []string
 	// approvals holds the still-undecided approval requests in journal order.
 	approvals []*openApproval
-	// untold is the seq of the latest turn with a failure after which no model call was started; zero for none.
+	// untold is the seq of the latest main turn with a failure after which no model call was started; zero for none.
 	untold int64
 	// again is whether that turn was itself started by a failure.
 	again     bool
 	nodeLabel func(string) string
-	// silent holds turn seqs of autonomous turns that ended with answer.withheld and no approval request.
-	silent map[int64]bool
-	// talkerTurns holds up to talkerKeepTurns recent interactive turns for the fast talker across compactions.
+	// talkerTurns holds up to talkerKeepTurns recent main interactive turns for the fast talker across compactions.
 	talkerTurns []talkerTurn
+}
+
+func (s *state) thread(session string) *thread {
+	key := normalizeSession(session)
+	if s.threads == nil {
+		s.threads = make(map[string]*thread)
+	}
+	th := s.threads[key]
+	if th == nil {
+		th = &thread{}
+		s.threads[key] = th
+	}
+	return th
+}
+
+func (s *state) mainThread() *thread {
+	return s.thread(mainSession)
 }
 
 // next returns the first open turn; nil for none.
@@ -521,21 +574,31 @@ func (s *state) received(e journal.Event) error {
 	if err != nil {
 		return err
 	}
+	if s.turnSession == nil {
+		s.turnSession = make(map[int64]string)
+	}
+	s.turnSession[t.seq] = t.sessionKey()
 	if t.input.Kind == kindVersion {
 		s.versions = append(s.versions, strings.TrimPrefix(e.Origin, versionOrigin))
 	}
-	if kinds[t.input.Kind].ownerSpoke {
+	if kinds[t.input.Kind].ownerSpoke && t.sessionKey() == mainSession {
 		s.ownerSpoke = true
 	}
 	s.open = append(s.open, t)
 	return nil
 }
 
-func (s *state) fallbackLanguage() string {
-	if s.ownerSpoke || s.summary != "" {
+func (s *state) fallbackLanguage(session string) string {
+	if normalizeSession(session) != mainSession || s.ownerSpoke || s.mainThread().summary != "" {
 		return ""
 	}
 	return s.ownerLanguage
+}
+
+func (s *state) clearUntold(session string) {
+	if normalizeSession(session) == mainSession {
+		s.untold, s.again = 0, false
+	}
 }
 
 // start records the turn.started of the turn t and buffers its message on t until reply or failure; a press on
@@ -544,16 +607,17 @@ func (s *state) fallbackLanguage() string {
 func (s *state) start(t *turn, _ noData) error {
 	t.started = true
 	t.talkGenAtStart = s.talkGen
+	session := t.sessionKey()
 	switch spec := kinds[t.input.Kind]; {
 	case spec.coreCommand:
 	case spec.preparesApproval:
 		if t.decided != nil {
 			t.messages = []dialog.Message{t.approvalNotice()}
-			s.untold, s.again = 0, false
+			s.clearUntold(session)
 		}
 	default:
-		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.fallbackLanguage())}
-		s.untold, s.again = 0, false
+		t.messages = []dialog.Message{t.messageSeen(s.nodeLabel, s.fallbackLanguage(session))}
+		s.clearUntold(session)
 	}
 	return nil
 }
@@ -565,10 +629,10 @@ func (s *state) joined(t *turn, d joinedData) error {
 	if target == nil {
 		return fmt.Errorf("turn %d, which it joined, is not open", d.Into)
 	}
-	if kinds[t.input.Kind].ownerSpoke {
+	if kinds[t.input.Kind].ownerSpoke && target.sessionKey() == mainSession {
 		target.ownerJoined = true
 	}
-	target.messages = append(target.messages, t.messageSeen(s.nodeLabel, s.fallbackLanguage()))
+	target.messages = append(target.messages, t.messageSeen(s.nodeLabel, s.fallbackLanguage(t.sessionKey())))
 	return s.answered(t, noData{})
 }
 
@@ -599,17 +663,20 @@ func (s *state) refused(t *turn, d sendFailedData) error {
 	return s.failed(t, d)
 }
 
-// tell puts the notice, framed, into the context as a user message of the turn t, where the fold stands: before the
-// message of a turn not started yet, and otherwise after the turn's assistant message, so that the next model call
+// tell puts the notice, framed, into the context of the turn's thread as a user message, where the fold stands: before
+// the message of a turn not started yet, and otherwise after the turn's assistant message, so that the next model call
 // gives it to the engine session as it gives every message after the last assistant one.
 func (s *state) tell(t *turn, notice said.Text) {
-	s.context = append(s.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice.Framed())})
+	th := s.thread(t.sessionKey())
+	th.context = append(th.context, entry{turn: t.seq, message: dialog.TextMessage(dialog.User, notice.Framed())})
 }
 
 // fault gives the model the failure of an action of the turn t: the one place a failure enters the context.
 func (s *state) fault(t *turn, notice said.Text) {
 	s.tell(t, notice)
-	s.untold, s.again = t.seq, strings.HasPrefix(t.origin, failureOrigin)
+	if t.sessionKey() == mainSession {
+		s.untold, s.again = t.seq, strings.HasPrefix(t.origin, failureOrigin)
+	}
 }
 
 // noted records the fault.noted of the turn t and tells the model what failed.
@@ -624,7 +691,7 @@ func (s *state) noted(t *turn, d faultNotedData) error {
 
 // answered records the answer.delivered of the turn t.
 func (s *state) answered(t *turn, _ noData) error {
-	if t.input.Kind == kindTrigger && len(t.talkerMsgs) > 0 {
+	if t.sessionKey() == mainSession && t.input.Kind == kindTrigger && len(t.talkerMsgs) > 0 {
 		s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: t.talkerMsgs})
 		t.talkerMsgs = nil
 	}
@@ -637,10 +704,11 @@ func (s *state) answered(t *turn, _ noData) error {
 func (s *state) withheld(t *turn, _ noData) error {
 	t.talkerMsgs = nil
 	if kinds[t.input.Kind].autonomous && !t.requestedApproval && !t.ownerJoined {
-		if s.silent == nil {
-			s.silent = make(map[int64]bool)
+		th := s.thread(t.sessionKey())
+		if th.silent == nil {
+			th.silent = make(map[int64]bool)
 		}
-		s.silent[t.seq] = true
+		th.silent[t.seq] = true
 	}
 	return s.answered(t, noData{})
 }
@@ -664,10 +732,11 @@ func (s *state) finish(t *turn, d finishedData) error {
 	if t.failure == "" {
 		return nil
 	}
-	s.session = ""
+	th := s.thread(t.sessionKey())
+	th.session = ""
 	if t.started {
 		for _, m := range t.messages {
-			s.context = append(s.context, entry{turn: t.seq, message: m})
+			th.context = append(th.context, entry{turn: t.seq, message: m})
 		}
 		t.messages = nil
 		told, _ := t.text()
@@ -680,51 +749,68 @@ func (s *state) finish(t *turn, d finishedData) error {
 }
 
 // compact replaces the turns a context.compacted summarises by its summary, and starts a new engine session.
-func (s *state) compact(_ *turn, d compactedData) error {
-	s.summary, s.session = d.Summary, ""
+func (s *state) compact(t *turn, d compactedData) error {
+	session := mainSession
+	if t != nil {
+		session = t.sessionKey()
+	} else if mapped, ok := s.turnSession[d.Through]; ok {
+		session = mapped
+	}
+	th := s.thread(session)
+	th.summary, th.session = d.Summary, ""
 	lastIdx := -1
-	for i, c := range s.context {
+	for i, c := range th.context {
 		if c.turn == d.Through {
 			lastIdx = i
 		}
 	}
 	if lastIdx >= 0 {
-		s.context = slices.Clone(s.context[lastIdx+1:])
+		th.context = slices.Clone(th.context[lastIdx+1:])
 	}
-	for seq := range s.silent {
+	for seq := range th.silent {
 		if seq <= d.Through {
-			delete(s.silent, seq)
+			delete(th.silent, seq)
 		}
 	}
 	return nil
 }
 
-// reply records the model.replied of the turn t: atomically flushes t.messages and d.Message into s.context in
-// completion order, and updates s.session (invalidated whenever a cheap/talk turn commits).
+func (s *state) recordMainTalkerReply(t *turn, reply dialog.Message) {
+	msgs := buildTurnTalkerMsgs(t.messages, reply)
+	if len(msgs) == 0 {
+		return
+	}
+	if t.input.Kind == kindTrigger {
+		t.talkerMsgs = msgs
+		return
+	}
+	s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: msgs})
+}
+
+// reply records the model.replied of the turn t: atomically flushes t.messages and d.Message into the thread's context
+// in completion order, and updates the thread's engine session (invalidated whenever a main cheap/talk turn commits).
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
-	if t.input.Kind != kindSignal {
-		if msgs := buildTurnTalkerMsgs(t.messages, d.Message); len(msgs) > 0 {
-			if t.input.Kind == kindTrigger {
-				t.talkerMsgs = msgs
-			} else {
-				s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: msgs})
-			}
-		}
+	session := t.sessionKey()
+	if session == mainSession && t.input.Kind != kindSignal {
+		s.recordMainTalkerReply(t, d.Message)
 	}
+	th := s.thread(session)
 	for _, m := range t.messages {
-		s.context = append(s.context, entry{turn: t.seq, message: m})
+		th.context = append(th.context, entry{turn: t.seq, message: m})
 	}
 	t.messages = nil
-	s.context = append(s.context, entry{turn: t.seq, message: d.Message})
+	th.context = append(th.context, entry{turn: t.seq, message: d.Message})
 	if d.Level == "cheap" || t.input.Kind == kindTalk {
-		s.talkGen++
-		s.session = ""
+		if session == mainSession {
+			s.talkGen++
+		}
+		th.session = ""
 		return nil
 	}
-	s.session = ""
-	if d.Engine == s.engine && t.talkGenAtStart == s.talkGen {
-		s.session = d.Session
+	th.session = ""
+	if d.Engine == s.engine && (session != mainSession || t.talkGenAtStart == s.talkGen) {
+		th.session = d.Session
 	}
 	return nil
 }

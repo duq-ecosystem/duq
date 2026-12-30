@@ -25,7 +25,7 @@ const (
 
 // SendReply sends reply as one or more rich messages with optional reply targeting, quote, effect, and choice buttons.
 func (c *Channel) SendReply(ctx context.Context, address string, reply channel.Reply) (string, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return "", forGood(err)
 	}
@@ -40,8 +40,9 @@ func (c *Channel) SendReply(ctx context.Context, address string, reply channel.R
 	var lastID string
 	for i, msg := range messages {
 		params := &telego.SendRichMessageParams{
-			ChatID:      telego.ChatID{ID: chatID},
-			RichMessage: msg,
+			ChatID:          telego.ChatID{ID: chatID},
+			MessageThreadID: threadID,
+			RichMessage:     msg,
 		}
 		if i == 0 {
 			params.ReplyParameters = rp
@@ -100,7 +101,7 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 
 // React sets or clears (when emoji is empty) a reaction emoji on messageID at address.
 func (c *Channel) React(ctx context.Context, address, messageID, emoji string) error {
-	chatID, err := chat(address)
+	chatID, _, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
@@ -122,7 +123,7 @@ func (c *Channel) React(ctx context.Context, address, messageID, emoji string) e
 
 // Edit replaces the text of messageID at address with Markdown text.
 func (c *Channel) Edit(ctx context.Context, address, messageID, text string) error {
-	chatID, err := chat(address)
+	chatID, _, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
@@ -144,7 +145,7 @@ func (c *Channel) Edit(ctx context.Context, address, messageID, text string) err
 
 // Pin pins or unpins messageID at address silently.
 func (c *Channel) Pin(ctx context.Context, address, messageID string, unpin bool) error {
-	chatID, err := chat(address)
+	chatID, _, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
@@ -169,7 +170,7 @@ func (c *Channel) Pin(ctx context.Context, address, messageID string, unpin bool
 
 // SendPoll posts a native poll to address and returns the sent message ID.
 func (c *Channel) SendPoll(ctx context.Context, address string, poll channel.Poll) (string, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return "", forGood(err)
 	}
@@ -188,6 +189,7 @@ func (c *Channel) SendPoll(ctx context.Context, address string, poll channel.Pol
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendPoll(ctx, &telego.SendPollParams{
 		ChatID:                telego.ChatID{ID: chatID},
+		MessageThreadID:       threadID,
 		Question:              poll.Question,
 		Options:               options,
 		IsAnonymous:           &anon,
@@ -202,7 +204,7 @@ func (c *Channel) SendPoll(ctx context.Context, address string, poll channel.Pol
 
 // SendAction broadcasts a chat action (e.g. typing, upload_photo) to address.
 func (c *Channel) SendAction(ctx context.Context, address, action string) error {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
@@ -210,8 +212,9 @@ func (c *Channel) SendAction(ctx context.Context, address, action string) error 
 		return forGood(errors.New("chat action is required"))
 	}
 	err = c.bot.SendChatAction(ctx, &telego.SendChatActionParams{
-		ChatID: telego.ChatID{ID: chatID},
-		Action: action,
+		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
+		Action:          action,
 	})
 	return classifySendErr(err)
 }
@@ -240,7 +243,7 @@ func (c *Channel) StickerSet(ctx context.Context, name string) ([]channel.Sticke
 
 // SendSticker sends a sticker by fileID to address and returns the sent message ID.
 func (c *Channel) SendSticker(ctx context.Context, address, fileID, replyTo string) (string, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return "", forGood(err)
 	}
@@ -254,6 +257,7 @@ func (c *Channel) SendSticker(ctx context.Context, address, fileID, replyTo stri
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
 		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
 		Sticker:         telego.InputFile{FileID: fileID},
 		ReplyParameters: rp,
 	})
@@ -265,7 +269,7 @@ func (c *Channel) SendSticker(ctx context.Context, address, fileID, replyTo stri
 
 // SendAnimation sends a GIF/animation by fileID or uploaded Attachment and returns the sent message ID.
 func (c *Channel) SendAnimation(ctx context.Context, address string, anim channel.Attachment, fileID, caption, replyTo string) (string, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return "", forGood(err)
 	}
@@ -289,6 +293,7 @@ func (c *Channel) SendAnimation(ctx context.Context, address string, anim channe
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendAnimation(ctx, &telego.SendAnimationParams{
 		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
 		Animation:       file,
 		Caption:         truncateCaption(caption),
 		ReplyParameters: rp,
