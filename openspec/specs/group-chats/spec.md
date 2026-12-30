@@ -7,7 +7,7 @@ Isolates conversations into independent `main` and `non-main` session threads ov
 ## Requirements
 
 ### Requirement: Independent multi-session threads in the journal fold
-`internal/agent` SHALL partition conversation `context`, `summary`, runtime engine `session`, `silent` turn tracking, and pending `approvals` by `inputData.Session` (defaulting empty values to `"main"`). Turns in `"main"`, `"topic:<channel>:<address>"`, `"dm:<channel>:<sender>"`, `"group:<channel>:<address>"`, and `"task:<id>"` SHALL fold, compact, join, and resolve approvals independently without leaking into `"main"` or live voice `TalkerMessages`.
+`internal/agent` SHALL partition conversation `context`, `summary`, runtime engine `session`, `silent` turn tracking, and pending `approvals` by `inputData.Session` (defaulting empty values to `"main"`). Turns in `"main"`, `"topic:<channel>:<address>"`, `"trigger:<id>"`, `"dm:<channel>:<sender>"`, `"group:<channel>:<address>"`, and `"task:<id>"` SHALL fold, compact, join, and resolve approvals independently without leaking into `"main"` or live voice `TalkerMessages`.
 
 #### Scenario: Pipeline: Group and DM sessions stay isolated from main across turns and compaction
 - **GIVEN** an agent with turns in `"main"`, `"topic:telegram:42/topic/7"`, `"group:telegram:-1001"`, and `"dm:telegram:77"`, including compaction in the group thread and a pending approval in `"main"`
