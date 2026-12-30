@@ -105,6 +105,17 @@ type completionRequest struct {
 	} `json:"stream_options"`
 }
 
+func (r completionRequest) hasMedia() bool {
+	for _, m := range r.Messages {
+		for _, p := range m.Parts {
+			if p.ImageURL != nil || p.File != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // chunk is one event of the provider's stream, a piece of the model's message or the usage of the call, and the
 // model's message of a call that the events of its stream make up together. Usage is nil when the stream reports
 // none, which complete refuses.
@@ -310,6 +321,36 @@ type request struct {
 	body             io.Reader
 }
 
+// statusError is a non-200 HTTP refusal from the model provider other than 401 and 402.
+type statusError struct {
+	code    int
+	message string
+}
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("the model provider answered %d: %s", e.code, e.message)
+}
+
+// mediaUnsupportedError marks an HTTP 400/415/422 refusal on a request carrying image or file parts as
+// engine.ErrMediaUnsupported while preserving the provider refusal text.
+type mediaUnsupportedError struct {
+	err statusError
+}
+
+func (e mediaUnsupportedError) Error() string {
+	return e.err.Error()
+}
+
+func (e mediaUnsupportedError) Unwrap() []error {
+	return []error{e.err, engine.ErrMediaUnsupported}
+}
+
+func isMediaRejectionStatus(code int) bool {
+	return code == http.StatusBadRequest ||
+		code == http.StatusUnsupportedMediaType ||
+		code == http.StatusUnprocessableEntity
+}
+
 // do sends r and gives the body of a 200 response to read. The status 401 is engine.ErrSignedOut, 402 errBalance, and
 // any other but 200 an error with the provider's message, or with the text of the status when the body holds none.
 func do(ctx context.Context, client *http.Client, r request, read func(io.Reader) error) (err error) {
@@ -336,5 +377,5 @@ func do(ctx context.Context, client *http.Client, r request, read func(io.Reader
 	if json.NewDecoder(resp.Body).Decode(&failure) != nil || failure.Error.Message == "" {
 		failure.Error.Message = http.StatusText(resp.StatusCode)
 	}
-	return fmt.Errorf("the model provider answered %d: %s", resp.StatusCode, failure.Error.Message)
+	return statusError{code: resp.StatusCode, message: failure.Error.Message}
 }

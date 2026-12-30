@@ -201,6 +201,45 @@ func callScreen[Res any](
 	return routeCall(ctx, cfg, target, "screen", nestFn, nodeFn)
 }
 
+type observationKey struct{}
+
+type uiObservation struct {
+	hasSnapshot     bool
+	snapshot        ui.Snapshot
+	interrupted     bool
+	interruptReason string
+}
+
+func withObservation(ctx context.Context, obs *uiObservation) context.Context {
+	return context.WithValue(ctx, observationKey{}, obs)
+}
+
+func observeSnapshot(ctx context.Context, snap ui.Snapshot) {
+	obs, ok := ctx.Value(observationKey{}).(*uiObservation)
+	if !ok || obs == nil {
+		return
+	}
+	obs.hasSnapshot = hasSnapshotData(snap)
+	obs.snapshot = snap
+}
+
+func observeAct(ctx context.Context, res ui.ActResult) {
+	obs, ok := ctx.Value(observationKey{}).(*uiObservation)
+	if !ok || obs == nil {
+		return
+	}
+	obs.interrupted = res.Interrupted
+	obs.interruptReason = res.InterruptReason
+	if hasSnapshotData(res.Snapshot) {
+		obs.hasSnapshot = true
+		obs.snapshot = res.Snapshot
+	}
+}
+
+func hasSnapshotData(snap ui.Snapshot) bool {
+	return snap.ID != "" || snap.URL != "" || snap.Title != "" || len(snap.Elements) > 0 || len(snap.JPEG) > 0
+}
+
 func resolveMarks(vision bool, marks *bool) bool {
 	if marks != nil {
 		return *marks

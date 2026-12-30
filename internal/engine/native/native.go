@@ -186,10 +186,17 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 		resp, read = readStream(body, written)
 		return read
 	})
-	if err == nil && resp.Usage == nil {
+	if err != nil {
+		var se statusError
+		if req.hasMedia() && errors.As(err, &se) && isMediaRejectionStatus(se.code) {
+			return chunk{}, mediaUnsupportedError{err: se}
+		}
+		return chunk{}, err
+	}
+	if resp.Usage == nil {
 		return chunk{}, engine.ErrNoUsage
 	}
-	return resp, err
+	return resp, nil
 }
 
 func listTools(ctx context.Context, provider tools.Provider) ([]toolDefinition, error) {

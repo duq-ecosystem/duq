@@ -108,6 +108,7 @@ func screenSnapshotTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if failReason != "" {
 				return failResult(failReason)
 			}
+			observeSnapshot(ctx, snap)
 			return snapshotResult(snap), nil
 		},
 	}
@@ -149,6 +150,7 @@ func screenActTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if failReason != "" {
 				return failResult(failReason)
 			}
+			observeAct(ctx, res)
 			return actResult(res), nil
 		},
 	}

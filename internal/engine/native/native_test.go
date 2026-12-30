@@ -28,6 +28,7 @@ import (
 // model call that follows the model calls the request holds, once the request ends with the messages that call reads.
 type provider struct {
 	status   int
+	statuses []int
 	script   *enginetest.Script
 	bodies   []string
 	requests [][]byte
@@ -54,6 +55,9 @@ func (p *provider) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("unexpected extra provider request")
 	}
 	status := p.status
+	if n < len(p.statuses) && p.statuses[n] != 0 {
+		status = p.statuses[n]
+	}
 	if status == 0 {
 		status = http.StatusOK
 	}
