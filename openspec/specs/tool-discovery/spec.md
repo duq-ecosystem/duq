@@ -75,9 +75,7 @@ While a server is connected, the model SHALL be given `tool_search` without aski
 - **THEN** `tool_search` includes `"instructions":{"hub":"Coordinator protocol"}` omitting `plain`, `tool_describe` on `hub_card` includes `"instructions":"Coordinator protocol"`, and `tool_describe` on `plain_note` omits `"instructions"`
 
 ### Requirement: The model is told what there is to search
-The description of `tool_search` SHALL list every connected server: `<group>: <names>` when its tools are held, and
-`<group>: not read yet, a search reads it` when not. When those lines exceed `DUQ_TOOLS_LISTING_LIMIT` bytes, held
-groups SHALL show `<n> tools` (`1 tool` for one) instead.
+The description of `tool_search` SHALL list every connected server: `<group>: <names>` when its tools are held, and `<group>: not read yet, a search reads it` when not; when those lines exceed `DUQ_TOOLS_LISTING_LIMIT` bytes, held groups SHALL show `<n> tools` (`1 tool` for one) instead. When a `tools.Group` carries a non-empty `Note`, its line SHALL end with ` [<note>]` in both full and count forms.
 
 #### Scenario: Pipeline: The description lists the servers with their tools
 - **GIVEN** held groups `a` (`a_x`, `a_y`) and `b` (`b_z`), and a listing limit of 4096
@@ -93,6 +91,11 @@ groups SHALL show `<n> tools` (`1 tool` for one) instead.
 - **GIVEN** the same held groups and a listing limit of 10
 - **WHEN** the tools are listed
 - **THEN** the description of `tool_search` ends with the lines `a: 2 tools` and `b: 1 tool`
+
+#### Scenario: Pipeline: Group notes appear on unread, full, and collapsed server lines
+- **GIVEN** an unread group `gmail` with `Note` `"accounts: a@example.com (default), b@example.com"`, a held group `cal` with two tools and the same `Note`, and a held group `plain` without `Note`
+- **WHEN** the tools are listed with listing limits `4096` and `10`
+- **THEN** `gmail` ends with ` [accounts: a@example.com (default), b@example.com]` without being read, `cal` shows tool names followed by ` [accounts: ...]` at `4096` and `2 tools [accounts: ...]` at `10`, and `plain` shows no brackets
 
 ### Requirement: The model reads a found tool's definition
 
