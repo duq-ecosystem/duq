@@ -19,26 +19,108 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-type slotState struct {
-	engine engine.Engine
-	// running is the one place a step of the engine takes: a step the core cancelled ends here after it ended there.
-	running chan struct{}
+type poolWorker struct {
+	engine     engine.Engine
+	busy       bool
+	lastSystem string
 }
 
-// Server serves EngineService from one or more engine.Engine instances keyed by model level.
+type levelPool struct {
+	mu      sync.Mutex
+	workers []*poolWorker
+	notify  chan struct{}
+}
+
+func newLevelPool(engines []engine.Engine) *levelPool {
+	workers := make([]*poolWorker, len(engines))
+	for i, eng := range engines {
+		workers[i] = &poolWorker{engine: eng}
+	}
+	return &levelPool{
+		workers: workers,
+		notify:  make(chan struct{}),
+	}
+}
+
+func (p *levelPool) selectIdleLocked(system string) *poolWorker {
+	var cold, fallback *poolWorker
+	for _, w := range p.workers {
+		if w.busy {
+			continue
+		}
+		if w.lastSystem != "" && w.lastSystem == system {
+			return w
+		}
+		if cold == nil && w.lastSystem == "" {
+			cold = w
+		}
+		if fallback == nil {
+			fallback = w
+		}
+	}
+	if cold != nil {
+		return cold
+	}
+	return fallback
+}
+
+func (p *levelPool) acquire(ctx context.Context, system string) (*poolWorker, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		if w := p.selectIdleLocked(system); w != nil {
+			w.busy = true
+			w.lastSystem = system
+			p.mu.Unlock()
+			return w, nil
+		}
+		waitCh := p.notify
+		p.mu.Unlock()
+
+		select {
+		case <-waitCh:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (p *levelPool) release(w *poolWorker) {
+	p.mu.Lock()
+	w.busy = false
+	close(p.notify)
+	p.notify = make(chan struct{})
+	p.mu.Unlock()
+}
+
+// Server serves EngineService from one or more engine.Engine pools keyed by model level.
 type Server struct {
 	enginev2.UnimplementedEngineServiceServer
 
-	slots map[models.Level]*slotState
+	pools map[models.Level]*levelPool
+}
+
+// NewLevelPoolsServer returns a server serving a pool of engines per model level; a level with no engines is omitted.
+func NewLevelPoolsServer(pools map[models.Level][]engine.Engine) *Server {
+	built := make(map[models.Level]*levelPool, len(pools))
+	for level, engines := range pools {
+		if len(engines) == 0 {
+			continue
+		}
+		built[level] = newLevelPool(engines)
+	}
+	return &Server{pools: built}
 }
 
 // NewLevelsServer returns a server serving engines by model level.
 func NewLevelsServer(engines map[models.Level]engine.Engine) *Server {
-	slots := make(map[models.Level]*slotState, len(engines))
+	pools := make(map[models.Level][]engine.Engine, len(engines))
 	for level, eng := range engines {
-		slots[level] = &slotState{engine: eng, running: make(chan struct{}, 1)}
+		pools[level] = []engine.Engine{eng}
 	}
-	return &Server{slots: slots}
+	return NewLevelPoolsServer(pools)
 }
 
 // NewServer returns the server of e on the default level.
@@ -50,7 +132,7 @@ func NewServer(e engine.Engine) *Server {
 // messages the engine reports while it answers are sent by a goroutine of their own, so that Watch does not block: of
 // those it has not sent yet, it sends the latest. A report that cannot be sent fails the call.
 func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) error {
-	start, slot, err := s.recvStart(stream)
+	start, pool, err := s.recvStart(stream)
 	if err != nil {
 		return err
 	}
@@ -96,7 +178,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 		req.Tools = remoteTools(listed, rs)
 	}
 	go rs.receive()
-	reply, err := slot.step(stream.Context(), req)
+	reply, err := pool.step(stream.Context(), req)
 	// Step calls Watch no more once it has returned.
 	close(watched)
 	<-sent
@@ -114,15 +196,15 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 	return err
 }
 
-// step gives the engine the request once the step before has ended, or returns the error of ctx when ctx ends first.
-func (s *slotState) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
-	select {
-	case s.running <- struct{}{}:
-	case <-ctx.Done():
-		return engine.Reply{}, ctx.Err()
+// step gives an available worker of the pool the request, preferring one already warm for req.System, or returns the
+// error of ctx when ctx ends first.
+func (p *levelPool) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	w, err := p.acquire(ctx, req.System)
+	if err != nil {
+		return engine.Reply{}, err
 	}
-	defer func() { <-s.running }()
-	return s.engine.Step(ctx, req)
+	defer p.release(w)
+	return w.engine.Step(ctx, req)
 }
 
 type runStream struct {
@@ -284,8 +366,8 @@ func (r *runStream) call(ctx context.Context, name string, arguments json.RawMes
 	}
 }
 
-// recvStart reads the initial RunStart event and returns it together with its target level slot.
-func (s *Server) recvStart(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) (*enginev2.RunStart, *slotState, error) {
+// recvStart reads the initial RunStart event and returns it together with its target level pool.
+func (s *Server) recvStart(stream grpc.BidiStreamingServer[enginev2.RunRequest, enginev2.RunResponse]) (*enginev2.RunStart, *levelPool, error) {
 	first, err := stream.Recv()
 	if err != nil {
 		return nil, nil, err
@@ -298,9 +380,9 @@ func (s *Server) recvStart(stream grpc.BidiStreamingServer[enginev2.RunRequest, 
 	if level == "" {
 		level = models.Default
 	}
-	slot, ok := s.slots[level]
+	pool, ok := s.pools[level]
 	if !ok {
 		return nil, nil, status.Errorf(codes.InvalidArgument, "remote: unknown engine level %q", level)
 	}
-	return start.Start, slot, nil
+	return start.Start, pool, nil
 }
