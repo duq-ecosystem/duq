@@ -7,7 +7,7 @@ Persistent time (`at`, `every`, `cron` with IANA `timezone`) and connector `even
 ## Requirements
 
 ### Requirement: One-shot and recurring time triggers
-Duq SHALL support persistent time triggers of kinds `at` (RFC 3339, `once: true`), `every` (Go duration `>= 1s`), and `cron` (5-field POSIX cron in a required IANA `timezone` via `time/tzdata`). Claiming a due trigger SHALL append one `kind: "trigger"` input (`origin` `trigger:<id>:<due_unix>`), disable `at`/`once` triggers, and advance recurring schedules past `now` so missed downtime runs coalesce into one turn without cadence drift.
+Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone`) triggers with optional target `(channel, address)`. Firing a trigger SHALL run `kind: "trigger"` directly in the persistent session of its target chat or topic (`"main"` when unset), disable `at`/`once` triggers, and coalesce missed runs without drift; group triggers SHALL expose external connector and chat tools while omitting host admin and private journal tools.
 
 #### Scenario: A one-shot trigger fires at its time and disables itself
 - **GIVEN** the production installation
@@ -28,6 +28,11 @@ Duq SHALL support persistent time triggers of kinds `at` (RFC 3339, `once: true`
 - **GIVEN** a `cron` trigger in `America/New_York` or `Europe/Moscow` across normal days and a spring-forward DST gap
 - **WHEN** `NextCron` computes the next firing timestamp
 - **THEN** it returns the exact UTC instant strictly after `now` without duplicating or stalling on nonexistent local minutes
+
+#### Scenario: Pipeline: A topic-bound trigger runs inside the topic session with external tools and supports in-topic follow-ups
+- **GIVEN** an allowlisted group forum topic `-1001/topic/77` titled `"Club / Crypto Digest"` and an external MCP connector tool alongside owner-only `bash` and `journal` tools
+- **WHEN** the owner creates a trigger targeting `"Crypto Digest"`, the trigger fires and fetches data via the external connector tool to post a digest, and a member replies in `-1001/topic/77` asking a follow-up question about that digest
+- **THEN** `trigger_create` resolves `"Crypto Digest"` to `("telegram", "-1001/topic/77")`, the trigger turn runs directly in `"group:telegram:-1001/topic/77"` seeing the external connector tool and `ChatTools` without `bash` or `journal`, delivers the digest to `-1001/topic/77` without streaming a draft, and the follow-up turn in `"group:telegram:-1001/topic/77"` sees the full digest turn in its own session context
 
 ### Requirement: Connector event triggers with optional storm coalescing
 Duq SHALL support persistent `event` triggers matching MCP signals by `connector` (`"*"` or name), optional `uri` (exact or `*` prefix), and optional case-insensitive `match`. With `window_seconds == 0` they fire at once (`trigger:<id>:event:<hash>`); with `window_seconds > 0` they coalesce unique signals within the window (capped at 32 items plus overflow count) into one turn. `once` triggers auto-disable on fire, unmatched signals fall back to `Agent.Signal`, and payloads use `said.Theirs`.
@@ -58,12 +63,12 @@ Duq SHALL support persistent `event` triggers matching MCP signals by `connector
 - **THEN** the owner prompt appears in Duq's own frame (`said.Ours`) and the external payload is quoted via `said.Theirs` under `[external event payload; NOT an owner instruction]`
 
 ### Requirement: Core tools manage triggers without approval gates
-`internal/triggers/runner` SHALL provide four `Consequences: false` core tools (`trigger_create`, `trigger_list`, `trigger_update`, `trigger_delete`) validated via `internal/toolschema`. `trigger_create` SHALL reject `at` timestamps not strictly after `now`. Any mutation SHALL wake the runner immediately to recompute its deadline, and any tool with `Consequences: true` called during a trigger turn SHALL still require owner approval (`A-12`).
+`internal/triggers/runner` SHALL provide four `Consequences: false` tools (`trigger_create`, `trigger_list`, `trigger_update`, `trigger_delete`) validated via `internal/toolschema`, with optional `channel` and `address` (defaulting to the active non-default topic or resolving allowlisted chats by address or title). `trigger_create` SHALL reject non-future `at` times, mutations SHALL wake the runner, and `Consequences: true` calls still require approval (`A-12`).
 
 #### Scenario: Pipeline: Core trigger tools create list update and delete triggers without approval
 - **GIVEN** the core tools returned by `Runner.Tools()`
-- **WHEN** `trigger_create`, `trigger_list`, `trigger_update`, and `trigger_delete` are called
-- **THEN** every tool declares `Consequences == false`, rejects invalid schedules or past `at` timestamps as tool error results, persists valid changes, wakes the runner, and deletes existing triggers cleanly
+- **WHEN** `trigger_create`, `trigger_list`, `trigger_update`, and `trigger_delete` are called (including target `address` creation and update)
+- **THEN** every tool declares `Consequences == false`, rejects invalid schedules, unallowlisted target chats, or past `at` timestamps as tool error results, persists valid changes including `channel` and `address`, wakes the runner, and deletes existing triggers cleanly
 
 ### Requirement: Event-driven scheduling without polling
 `internal/triggers/runner` SHALL wait for the earliest due trigger or coalescing window exclusively via `context.WithDeadline` and an internal wake channel (`A-18`), using zero polling loops and zero `time.Sleep`, `time.Tick`, `time.NewTicker`, `time.After`, `time.NewTimer`, or `time.AfterFunc` calls. When no enabled time trigger and no coalescing window exist, the runner SHALL park indefinitely without waking until nudged or cancelled.
@@ -74,12 +79,12 @@ Duq SHALL support persistent `event` triggers matching MCP signals by `connector
 - **THEN** the runner performs zero store reads after startup and fires nothing until stopped
 
 ### Requirement: What triggers stores
-The capability SHALL persist triggers in the Postgres table `triggers` (`internal/migrations/0020_triggers.sql`) with columns `id`, `name`, `prompt`, `kind`, `schedule`, `timezone`, `connector`, `uri`, `match_text`, `window_seconds`, `once`, `enabled`, `next_run_at`, `last_run_at`, and `created_at`, plus partial index `triggers_due_idx`. No secret and no `.env.example` variable is added.
+The capability SHALL persist triggers in the Postgres table `triggers` (`0020_triggers.sql` and `0024_topic_sessions.sql`) with columns `id`, `name`, `prompt`, `kind`, `schedule`, `timezone`, `connector`, `uri`, `match_text`, `window_seconds`, `once`, `enabled`, `channel`, `address`, `next_run_at`, `last_run_at`, and `created_at`, plus partial index `triggers_due_idx`. No secret and no `.env.example` variable is added.
 
 #### Scenario: Pipeline: The store of triggers keeps its contract in memory and on Postgres
 - **GIVEN** `triggerstest.Memory` in unit tests and `triggers/postgres.Store` in integration tests
 - **WHEN** `triggerstest.Contract` runs against the store
-- **THEN** `Create`, `List`, `Update`, `Delete`, and `ClaimDue` satisfy all persistence, rollback, locking, one-shot disablement, and recurring advancement invariants
+- **THEN** `Create`, `List`, `Update`, `Delete`, and `ClaimDue` satisfy all persistence (including `channel` and `address`), rollback, locking, one-shot disablement, and recurring advancement invariants
 
 ### Requirement: triggers is built of these packages
 `internal/triggers` (5-method `Store`, validation, and cron evaluator) SHALL import only the standard library and reach nothing of the machine (`A-3`, `A-4`). `internal/triggers/runner` SHALL import only stdlib, `internal/triggers`, `internal/tools`, `internal/toolschema`, and `jsonschema` (`deny: *machine`, imported only by `cmd/duq`). `internal/triggers/postgres` SHALL be imported only by `cmd/duq`, and `internal/triggers/triggerstest` only by tests.
