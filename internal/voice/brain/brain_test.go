@@ -1132,10 +1132,10 @@ func TestPipelineVoiceBrainExecutesDirectUITaskInParallelWithSpokenAcknowledgeme
 	vc := newFakeVoiceClient()
 	sp := speechtest.New()
 
-	uiStarted := make(chan json.RawMessage, 2)
-	releases := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	uiStarted := make(chan json.RawMessage, 3)
+	releases := [3]chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
 	var uiCallIdx atomic.Int32
-	uiCanceled := make(chan struct{}, 1)
+	uiCanceled := make(chan struct{}, 2)
 	commitCh := make(chan string, 8)
 	var enqueued atomic.Int32
 
@@ -1189,10 +1189,22 @@ func TestPipelineVoiceBrainExecutesDirectUITaskInParallelWithSpokenAcknowledgeme
 			if err != nil || res.IsError {
 				t.Fatalf("ui_task = (%+v, %v)", res, err)
 			}
+			// Speculative parallel launch: UITask starts BEFORE Talker Pass 2 returns its spoken acknowledgement!
+			rawUI := <-uiStarted
+			uiStarted <- rawUI
 			return engine.Reply{
 				Message: dialog.TextMessage(dialog.Assistant, "Считаю в калькуляторе."),
 				Session: "warm-talker-1",
 			}, nil
+		case strings.Contains(last, "отмени до ответа") && req.Tools != nil:
+			if _, callErr := req.Tools.Call(ctx, "ui_task", json.RawMessage(`{
+				"goal":"Speculative UI before step error",
+				"domain":"screen"
+			}`)); callErr != nil {
+				t.Fatalf("ui_task = %v", callErr)
+			}
+			<-uiStarted
+			return engine.Reply{}, errors.New("simulated talker pass-2 failure")
 		default:
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Ок.")}, nil
 		}
@@ -1286,6 +1298,13 @@ func TestPipelineVoiceBrainExecutesDirectUITaskInParallelWithSpokenAcknowledgeme
 	<-s.cmds
 	<-uiStarted
 	s.events <- &voicev1.BrainEvent{Node: "laptop", HangUp: true}
+	<-uiCanceled
+
+	// 4. Uncommitted speculation error aborts speculative ui_task without CommitTalk or Converse.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-abort", Node: "laptop", UserText: "отмени до ответа"}
+	if stopCmd := <-s.cmds; !stopCmd.GetStopMic() {
+		t.Fatalf("t-abort cmd = %+v, want StopMic", stopCmd)
+	}
 	<-uiCanceled
 
 	cancel()

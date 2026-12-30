@@ -228,7 +228,11 @@ type uiObservation struct {
 	interruptReason string
 	hasOpenedTab    bool
 	openedTab       ui.Tab
+	activeTabID     string
 	closedTabID     string
+	focusedWindowID string
+	windowIDs       []string
+	openedWindowID  string
 }
 
 func withObservation(ctx context.Context, obs *uiObservation) context.Context {
@@ -245,10 +249,35 @@ func observeTabs(ctx context.Context, op ui.TabsOp, reqTabID string, tabs []ui.T
 		if tab, ok := pickOpenedTab(tabs); ok {
 			obs.hasOpenedTab = true
 			obs.openedTab = tab
+			obs.activeTabID = tab.ID
 		}
+	case ui.TabsActivate:
+		obs.activeTabID = strings.TrimSpace(reqTabID)
 	case ui.TabsClose:
 		obs.closedTabID = strings.TrimSpace(reqTabID)
-	case ui.TabsList, ui.TabsActivate:
+	case ui.TabsList:
+	}
+}
+
+func observeWindows(ctx context.Context, windows []ui.Window) {
+	obs, ok := ctx.Value(observationKey{}).(*uiObservation)
+	if !ok || obs == nil {
+		return
+	}
+	for _, w := range windows {
+		if w.ID == "" {
+			continue
+		}
+		obs.windowIDs = append(obs.windowIDs, w.ID)
+		if w.Focused && obs.focusedWindowID == "" {
+			obs.focusedWindowID = w.ID
+		}
+	}
+}
+
+func observeOpenedWindow(ctx context.Context, winID string) {
+	if obs, ok := ctx.Value(observationKey{}).(*uiObservation); ok && obs != nil {
+		obs.openedWindowID = winID
 	}
 }
 

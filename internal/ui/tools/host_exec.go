@@ -18,15 +18,16 @@ import (
 const (
 	defaultHostExecTimeoutSeconds = 15
 	detachedBackgroundTimeoutSec  = 600
-	detachedWaitGrace             = 250 * time.Millisecond
-	windowPollInterval            = 100 * time.Millisecond
-	windowPollAttempts            = 15
+	detachedWaitGrace             = 80 * time.Millisecond
+	windowPollInterval            = 60 * time.Millisecond
+	windowPollAttempts            = 25
 )
 
 type hostExecArgs struct {
 	Target         string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
 	Command        string `json:"command" jsonschema:"Shell command to execute on the target host (e.g. launching or closing a desktop app)"`
 	Background     bool   `json:"background,omitempty" jsonschema:"Set true when launching a GUI application so execution detaches immediately and returns the newly opened window snapshot"`
+	KeepOpen       bool   `json:"keep_open,omitempty" jsonschema:"Set true only when the owner asked to open and leave this desktop application open; when false (default), newly opened windows are closed automatically when ui_task completes"`
 	Workdir        string `json:"workdir,omitempty" jsonschema:"Optional working directory"`
 	TimeoutSeconds int32  `json:"timeout_seconds,omitempty" jsonschema:"Optional command timeout in seconds (defaults to 15)"`
 }
@@ -72,7 +73,7 @@ func callHostExec(ctx context.Context, cfg Config, schema, raw json.RawMessage) 
 	if execFail != "" {
 		return failResult(execFail)
 	}
-	content := attachLaunchedWindowSnapshot(ctx, cfg, args.Target, canPollScreen, beforeIDs, out)
+	content := attachLaunchedWindowSnapshot(ctx, cfg, args.Target, canPollScreen, args.KeepOpen, beforeIDs, out)
 	return tools.Result{Content: content, IsError: !out.detached && out.exitCode != 0}, nil
 }
 
@@ -80,7 +81,7 @@ func attachLaunchedWindowSnapshot(
 	ctx context.Context,
 	cfg Config,
 	target string,
-	canPollScreen bool,
+	canPollScreen, keepOpen bool,
 	beforeIDs []string,
 	out execSummary,
 ) string {
@@ -88,7 +89,7 @@ func attachLaunchedWindowSnapshot(
 	if !canPollScreen || (!out.detached && out.exitCode != 0) {
 		return content
 	}
-	if snapBlock := waitNewWindowSnapshot(ctx, cfg, target, beforeIDs); snapBlock != "" {
+	if snapBlock := waitNewWindowSnapshot(ctx, cfg, target, keepOpen, beforeIDs); snapBlock != "" {
 		return content + "\n" + snapBlock
 	}
 	return content
@@ -202,7 +203,7 @@ func currentWindowIDs(ctx context.Context, cfg Config, target string) []string {
 	return ids
 }
 
-func waitNewWindowSnapshot(ctx context.Context, cfg Config, target string, beforeIDs []string) string {
+func waitNewWindowSnapshot(ctx context.Context, cfg Config, target string, keepOpen bool, beforeIDs []string) string {
 	for attempt := range windowPollAttempts {
 		if attempt > 0 {
 			pauseCtx, cancel := context.WithTimeout(ctx, windowPollInterval)
@@ -215,6 +216,9 @@ func waitNewWindowSnapshot(ctx context.Context, cfg Config, target string, befor
 		newWin, ok := findNewlyOpenedWindow(ctx, cfg, target, beforeIDs)
 		if !ok {
 			continue
+		}
+		if !keepOpen {
+			observeOpenedWindow(ctx, newWin.ID)
 		}
 		focusWindow(ctx, cfg, target, newWin.ID)
 		snap, failReason := callScreen(ctx, cfg, target,
@@ -231,11 +235,12 @@ func waitNewWindowSnapshot(ctx context.Context, cfg Config, target string, befor
 				})
 			},
 		)
+		header := fmt.Sprintf("new_window: id=%s app=%q title=%q auto_close=%t", newWin.ID, newWin.App, newWin.Title, !keepOpen)
 		if failReason != "" {
-			return fmt.Sprintf("new_window: id=%s app=%q title=%q", newWin.ID, newWin.App, newWin.Title)
+			return header
 		}
 		observeSnapshot(ctx, snap)
-		return fmt.Sprintf("new_window: id=%s app=%q title=%q\nsnapshot:\n%s", newWin.ID, newWin.App, newWin.Title, snap.Text())
+		return header + "\nsnapshot:\n" + snap.Text()
 	}
 	return ""
 }
