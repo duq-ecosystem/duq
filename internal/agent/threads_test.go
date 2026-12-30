@@ -10,16 +10,19 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
+	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/journal"
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
+	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/tools/toolstest"
 )
 
-// Pipeline: Group and DM sessions stay isolated from main across turns and compaction.
 func TestPipelineMultiSessionThreadsStayIsolatedAcrossTurnsCompactionAndSnapshot(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -374,6 +377,194 @@ func TestJoiningIsolatesSessionsAndDifferentGroupSpeakers(t *testing.T) {
 			t.Errorf("same-session same-user taken = %q; want [two]", got)
 		}
 		_ = channel.Inbound{}
+	})
+}
+
+type topicDraftChannel struct {
+	channel.Channel
+	channel.Approvals
+	channel.Choices
+	channel.Drafts
+	channel.MediaSender
+	channel.RichActions
+	channel.StickerSender
+	channel.ReplySender
+	channel.GroupLeaver
+	onDraft func(address string, d channel.Draft)
+}
+
+func (c *topicDraftChannel) Draft(ctx context.Context, address string, id int64, d channel.Draft) {
+	c.Drafts.Draft(ctx, address, id, d)
+	if c.onDraft != nil {
+		c.onDraft(address, d)
+	}
+}
+
+// Pipeline: Group and DM sessions stay isolated from main across turns and compaction.
+func TestPipelineGroupAndDMSessionsStayIsolatedFromMainAcrossTurnsAndCompaction(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("telegram")
+		topicDrafted := make(chan struct{}, 4)
+		wrapped := &topicDraftChannel{
+			Channel:       ch,
+			Approvals:     ch,
+			Choices:       ch,
+			Drafts:        ch,
+			MediaSender:   ch,
+			RichActions:   ch,
+			StickerSender: ch,
+			ReplySender:   ch,
+			GroupLeaver:   ch,
+			onDraft: func(address string, d channel.Draft) {
+				if address == owner+"/topic/7" && d.Text == "topic partial" {
+					select {
+					case topicDrafted <- struct{}{}:
+					default:
+					}
+				}
+			},
+		}
+		ids, p := allowlistParts(t, wrapped)
+		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+			Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, RequireMention: false,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var deleted int
+		src := toolstest.New()
+		src.Add(tools.Tool{Name: "bash", Description: "Run bash"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "ok"}, nil
+		})
+		src.Add(tools.Tool{Name: "delete_note", Description: "Delete note", Consequences: true}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			deleted++
+			return tools.Result{Content: "deleted"}, nil
+		})
+		chatAction, err := NewChatAction(1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.ChatTools = []tools.Tool{chatAction}
+		src.Add(chatAction, chatAction.Call)
+		p.Gate = approval.NewGate(src)
+
+		var groupReq, topicReq, topicPostApprovalReq engine.Request
+		var groupToolNames, topicToolNames []string
+		step := 0
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			step++
+			list, listErr := req.Tools.List(ctx)
+			if listErr != nil {
+				return engine.Reply{}, listErr
+			}
+			names := make([]string, 0, len(list))
+			for _, tl := range list {
+				names = append(names, tl.Name)
+			}
+			switch step {
+			case 1:
+				if _, callErr := req.Tools.Call(ctx, "delete_note", json.RawMessage(`{}`)); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Confirm main?")}, nil
+			case 2:
+				groupReq, groupToolNames = req, names
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Group ok"), Session: "s-grp"}, nil
+			case 3:
+				topicReq, topicToolNames = req, names
+				if req.Watch != nil {
+					req.Watch(written("", "topic partial"))
+					select {
+					case <-topicDrafted:
+					case <-ctx.Done():
+						return engine.Reply{}, ctx.Err()
+					}
+				}
+				if _, callErr := req.Tools.Call(ctx, "delete_note", json.RawMessage(`{}`)); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Confirm topic?")}, nil
+			default:
+				topicPostApprovalReq = req
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Topic approved done"), Session: "s-topic"}, nil
+			}
+		})
+
+		a := started(t, p)
+		ctx, cancel := context.WithCancel(t.Context())
+		ran := make(chan error, 1)
+		go func() { ran <- a.Run(ctx) }()
+		synctest.Wait()
+
+		// 1. Main turn requests an approval (left open).
+		say(t, ch, channel.Inbound{ID: "m1", Sender: owner, Address: owner, Text: "delete in main"})
+		// 2. Zero-text topic metadata update in private bot DM topic 4242/topic/7 returns nil at 0 tokens and indexes policy.
+		say(t, ch, channel.Inbound{ID: "t-meta", Sender: owner, Address: owner + "/topic/7", ParentAddress: owner, ChatKind: "private", ChatTitle: "Work"})
+		// 3. Group message arrives while main approval is open: must NOT cancel main approval.
+		say(t, ch, channel.Inbound{ID: "g1", Sender: "77", SenderName: "Alice", Address: "-1001", MessageID: "51", ChatKind: "group", Text: "hello group"})
+		// 4. Owner speaks in private bot DM topic 4242/topic/7: gets owner tools, native draft, isolated context, and requests approval.
+		say(t, ch, channel.Inbound{ID: "t1", Sender: owner, Address: owner + "/topic/7", ParentAddress: owner, ChatKind: "private", ChatTitle: "Work", Text: "delete in topic"})
+
+		pending := a.ledger.pending()
+		if len(pending) != 2 {
+			t.Fatalf("pending approvals = %+v; want 2 (main + topic)", pending)
+		}
+		topicApprovalID := pending[1].ID
+		// 5. Pressing Approve in default DM resumes topic:telegram:4242/topic/7 and delivers back to 4242/topic/7.
+		say(t, ch, channel.Inbound{ID: "p-topic", Sender: owner, Address: owner, Press: channel.ApprovalPress{ID: topicApprovalID, Approved: true}})
+
+		cancel()
+		if err := <-ran; err != nil {
+			t.Fatal(err)
+		}
+
+		// Main approval must still be pending (neither group nor topic cancelled it).
+		if remaining := a.ledger.pending(); len(remaining) != 1 || remaining[0].ID != pending[0].ID {
+			t.Fatalf("remaining pending = %+v; want only main approval %q", remaining, pending[0].ID)
+		}
+		if deleted != 1 {
+			t.Fatalf("deleted = %d; want 1", deleted)
+		}
+		topicPol, ok, err := ids.ResolveChat(t.Context(), "telegram", owner+"/topic/7")
+		if err != nil || !ok || topicPol.ParentAddress != owner || topicPol.Kind != identity.ChatKindDM || topicPol.Title != "Work" {
+			t.Fatalf("topic policy = (%+v, %v, %v); want allowed DM with ParentAddress=%s Title=Work", topicPol, ok, err, owner)
+		}
+		if slices.Contains(groupToolNames, "bash") || !slices.Equal(groupToolNames, []string{"chat_action"}) {
+			t.Errorf("group tools = %v; want [chat_action] only", groupToolNames)
+		}
+		if !slices.Contains(topicToolNames, "bash") || !slices.Contains(topicToolNames, "delete_note") {
+			t.Errorf("topic tools = %v; want full owner tools", topicToolNames)
+		}
+		for _, m := range append(slices.Clone(topicReq.Messages), topicPostApprovalReq.Messages...) {
+			if strings.Contains(m.Text(), "main") || strings.Contains(m.Text(), "hello group") {
+				t.Errorf("topic context leaked another session: %q", m.Text())
+			}
+		}
+		for _, m := range groupReq.Messages {
+			if strings.Contains(m.Text(), "main") || strings.Contains(m.Text(), "topic") {
+				t.Errorf("group context leaked another session: %q", m.Text())
+			}
+		}
+		if got := topicReq.Messages[0].Text(); !strings.Contains(got, `[topic: "Work"]`) || strings.Contains(got, "non-owner") || strings.Contains(got, "quarantined") {
+			t.Errorf("topic message = %q; want [topic: \"Work\"] without non-owner/quarantined tags", got)
+		}
+		calls := ch.Calls()
+		if !slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "draft "+owner+"/topic/7 ") }) {
+			t.Errorf("calls = %q; want native draft in owner topic %s/topic/7", calls, owner)
+		}
+		if !slices.Contains(calls, "send "+owner+"/topic/7: Confirm topic?") || !slices.Contains(calls, "send "+owner+"/topic/7: Topic approved done") {
+			t.Errorf("calls = %q; want topic answers delivered to %s/topic/7", calls, owner)
+		}
+		snap := a.Snapshot()
+		if snap == nil || len(snap.TalkerMessages) != 2 {
+			t.Fatalf("Snapshot().TalkerMessages = %+v; want 2 messages (1 main turn)", snap)
+		}
+		for _, m := range snap.TalkerMessages {
+			if strings.Contains(m.Text(), "topic") || strings.Contains(m.Text(), "group") {
+				t.Errorf("Snapshot().TalkerMessages leaked non-main message: %q", m.Text())
+			}
+		}
 	})
 }
 

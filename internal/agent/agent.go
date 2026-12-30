@@ -54,6 +54,9 @@ type Parts struct {
 	// Gate is the approval gate (A-12): the tools of one turn, whose calls with consequences it records as pending
 	// approvals, and the run of an approved call.
 	Gate *approval.Gate
+	// ExternalGate is the optional approval gate for autonomous turns inside non-owner sessions (such as group triggers),
+	// exposing external connector and chat tools while omitting host, admin, and private journal tools.
+	ExternalGate *approval.Gate
 	// Tools wraps the source of a turn the gate gives before the model is given its provider.
 	Tools     func(tools.Source) tools.Provider
 	Journal   journal.Journal
@@ -204,8 +207,17 @@ func (a *Agent) Start(ctx context.Context) error {
 	}
 	a.ledger.answers.Store(true)
 	at := place{channel: a.parts.DefaultChannel, owner: user.ID, address: accounts[i].Address}
+	var executeExternal func(context.Context, approval.Pending) (tools.Result, error)
+	var externalTools func(func(approval.Pending)) tools.Provider
+	if a.parts.ExternalGate != nil {
+		ext := a.parts.ExternalGate
+		executeExternal = ext.ExecuteApproved
+		externalTools = func(record func(approval.Pending)) tools.Provider {
+			return wrapCalls(a.parts.Log, a.parts.Tools(ext.ForTurn(record)))
+		}
+	}
 	ap := &approvals{
-		log: a.parts.Log, cards: a.cards, channels: a.channels, execute: a.parts.Gate.ExecuteApproved, place: at, ledger: a.ledger,
+		log: a.parts.Log, cards: a.cards, channels: a.channels, execute: a.parts.Gate.ExecuteApproved, executeExternal: executeExternal, place: at, ledger: a.ledger,
 	}
 	a.started = &startedParts{
 		place:   at,
@@ -218,6 +230,7 @@ func (a *Agent) Start(ctx context.Context) error {
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return wrapCalls(a.parts.Log, a.parts.Tools(a.parts.Gate.ForTurn(record)))
 			},
+			externalTools: externalTools,
 		},
 	}
 	return nil

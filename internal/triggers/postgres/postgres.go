@@ -14,7 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/triggers"
 )
 
-const columns = `id::text, name, prompt, kind, schedule, timezone, connector, uri, match_text, window_seconds, once, enabled, next_run_at, last_run_at, created_at`
+const columns = `id::text, name, prompt, kind, channel, address, schedule, timezone, connector, uri, match_text, window_seconds, once, enabled, next_run_at, last_run_at, created_at`
 
 // Store implements triggers.Store on Postgres.
 type Store struct {
@@ -36,11 +36,11 @@ func (s *Store) Create(ctx context.Context, t triggers.Trigger) (triggers.Trigge
 		createdAt = &u
 	}
 	row := s.pool.QueryRow(ctx, `INSERT INTO triggers (
-			id, name, prompt, kind, schedule, timezone, connector, uri, match_text, window_seconds, once, enabled, next_run_at, last_run_at, created_at
+			id, name, prompt, kind, channel, address, schedule, timezone, connector, uri, match_text, window_seconds, once, enabled, next_run_at, last_run_at, created_at
 		) VALUES (
-			COALESCE(NULLIF($1, '')::uuid, uuidv7()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15, now())
+			COALESCE(NULLIF($1, '')::uuid, uuidv7()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE($17, now())
 		) RETURNING `+columns,
-		strings.TrimSpace(t.ID), t.Name, t.Prompt, string(t.Kind), t.Schedule, t.Timezone,
+		strings.TrimSpace(t.ID), t.Name, t.Prompt, string(t.Kind), t.Channel, t.Address, t.Schedule, t.Timezone,
 		t.Connector, t.URI, t.Match, t.WindowSeconds, t.Once, t.Enabled,
 		utcPtr(t.NextRunAt), utcPtr(t.LastRunAt), createdAt,
 	)
@@ -79,11 +79,11 @@ func (s *Store) Update(ctx context.Context, id string, fn func(triggers.Trigger)
 		return triggers.Trigger{}, err
 	}
 	saved, err := scanTrigger(tx.QueryRow(ctx, `UPDATE triggers SET
-			name = $2, prompt = $3, kind = $4, schedule = $5, timezone = $6,
-			connector = $7, uri = $8, match_text = $9, window_seconds = $10,
-			once = $11, enabled = $12, next_run_at = $13, last_run_at = $14
+			name = $2, prompt = $3, kind = $4, channel = $5, address = $6, schedule = $7, timezone = $8,
+			connector = $9, uri = $10, match_text = $11, window_seconds = $12,
+			once = $13, enabled = $14, next_run_at = $15, last_run_at = $16
 		WHERE id = $1::uuid RETURNING `+columns,
-		id, updated.Name, updated.Prompt, string(updated.Kind), updated.Schedule, updated.Timezone,
+		id, updated.Name, updated.Prompt, string(updated.Kind), updated.Channel, updated.Address, updated.Schedule, updated.Timezone,
 		updated.Connector, updated.URI, updated.Match, updated.WindowSeconds,
 		updated.Once, updated.Enabled, utcPtr(updated.NextRunAt), utcPtr(updated.LastRunAt),
 	))
@@ -166,7 +166,7 @@ func scanTrigger(row pgx.Row) (triggers.Trigger, error) {
 	var rawKind string
 	var nextRun, lastRun *time.Time
 	err := row.Scan(
-		&t.ID, &t.Name, &t.Prompt, &rawKind, &t.Schedule, &t.Timezone,
+		&t.ID, &t.Name, &t.Prompt, &rawKind, &t.Channel, &t.Address, &t.Schedule, &t.Timezone,
 		&t.Connector, &t.URI, &t.Match, &t.WindowSeconds, &t.Once, &t.Enabled,
 		&nextRun, &lastRun, &t.CreatedAt,
 	)

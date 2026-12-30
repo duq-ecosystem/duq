@@ -145,21 +145,26 @@ func (c *Channel) recordReplyTopic(m *telego.Message) {
 	c.groups.mu.Unlock()
 }
 
-func (c *Channel) cachedGroupTitle(chat telego.Chat, isTopic bool, threadID int) string {
-	if chatKind(chat.Type) != "group" {
+func (c *Channel) cachedChatTitle(chat telego.Chat, isTopic bool, threadID int) string {
+	kind := chatKind(chat.Type)
+	if kind != "group" && !isTopicAddress(chat, isTopic, threadID) {
 		return ""
 	}
 	c.groups.mu.Lock()
 	meta := c.groups.chats[chat.ID]
 	var title, topicName string
 	if meta != nil {
-		title = meta.title
+		if kind == "group" {
+			title = meta.title
+		}
 		if isTopic && threadID > 0 {
 			topicName = meta.topics[threadID].name
 		}
 	}
 	c.groups.mu.Unlock()
-	title = cmp.Or(title, chat.Title)
+	if kind == "group" {
+		title = cmp.Or(title, chat.Title)
+	}
 	if topicName == "" {
 		return title
 	}
@@ -197,57 +202,71 @@ func (c *Channel) cachedGroupContext(chatID int64, isTopic bool, threadID int) s
 	return strings.Join(parts, "\n")
 }
 
-func (c *Channel) takeGroupServiceMessage(ctx context.Context, updateID int, m *telego.Message, accept func(context.Context, channel.Inbound) error) error {
-	isTopic, threadID, emit := groupMetaServiceTarget(m)
+func (c *Channel) takeMetaServiceMessage(ctx context.Context, updateID int, m *telego.Message, kind string, accept func(context.Context, channel.Inbound) error) error {
+	isTopic, threadID, emit := metaServiceTarget(m, kind)
 	if !emit {
-		if m.GeneralForumTopicUnhidden != nil {
+		if kind == "group" && m.GeneralForumTopicUnhidden != nil {
 			c.groups.ensureTopicNameIfEmpty(m.Chat.ID, 1, "General")
 		}
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	c.ensureGroupMeta(ctx, m.Chat)
-	c.applyGroupServiceMeta(m)
+	if kind == "group" {
+		c.ensureGroupMeta(ctx, m.Chat)
+	}
+	c.applyServiceMeta(m, kind)
+	var chatContext string
+	if kind == "group" {
+		chatContext = c.cachedGroupContext(m.Chat.ID, isTopic, threadID)
+	}
 	return accept(ctx, channel.Inbound{
-		ID:          fmt.Sprintf("meta:%d:%d", m.Chat.ID, updateID),
-		Sender:      strconv.FormatInt(m.From.ID, 10),
-		SenderName:  formatUserName(m.From),
-		Address:     inboundAddress(m.Chat, isTopic, threadID),
-		ChatKind:    "group",
-		ChatTitle:   c.cachedGroupTitle(m.Chat, isTopic, threadID),
-		ChatContext: c.cachedGroupContext(m.Chat.ID, isTopic, threadID),
+		ID:            fmt.Sprintf("meta:%d:%d", m.Chat.ID, updateID),
+		Sender:        strconv.FormatInt(m.From.ID, 10),
+		SenderName:    formatUserName(m.From),
+		Address:       inboundAddress(m.Chat, isTopic, threadID),
+		ParentAddress: inboundParentAddress(m.Chat, isTopic, threadID),
+		ChatKind:      kind,
+		ChatTitle:     c.cachedChatTitle(m.Chat, isTopic, threadID),
+		ChatContext:   chatContext,
+		Addressed:     kind == "private",
 	})
 }
 
-func groupMetaServiceTarget(m *telego.Message) (isTopic bool, threadID int, emit bool) {
-	switch {
-	case m.ForumTopicCreated != nil && m.ForumTopicCreated.Name != "":
-		tid := m.MessageThreadID
-		if tid == 0 {
-			tid = m.MessageID
-		}
-		return tid > 0, tid, true
-	case m.ForumTopicEdited != nil && m.ForumTopicEdited.Name != "":
-		return m.MessageThreadID > 0, m.MessageThreadID, true
-	case m.NewChatTitle != "", m.PinnedMessage != nil:
-		return m.IsTopicMessage, m.MessageThreadID, true
-	default:
-		return false, 0, false
+func metaServiceTarget(m *telego.Message, kind string) (isTopic bool, threadID int, emit bool) {
+	if isTopic, threadID, ok := forumTopicServiceTarget(m); ok {
+		return isTopic, threadID, kind == "group" || isTopic
 	}
+	if kind == "group" && (m.NewChatTitle != "" || m.PinnedMessage != nil) {
+		return m.IsTopicMessage, m.MessageThreadID, true
+	}
+	return false, 0, false
 }
 
-func (c *Channel) applyGroupServiceMeta(m *telego.Message) {
+func forumTopicServiceTarget(m *telego.Message) (isTopic bool, threadID int, ok bool) {
+	if m.ForumTopicCreated != nil && m.ForumTopicCreated.Name != "" {
+		tid := cmp.Or(m.MessageThreadID, m.MessageID)
+		return tid > 0, tid, true
+	}
+	if m.ForumTopicEdited != nil && m.ForumTopicEdited.Name != "" {
+		return m.MessageThreadID > 0, m.MessageThreadID, true
+	}
+	return false, 0, false
+}
+
+func (c *Channel) applyServiceMeta(m *telego.Message, kind string) {
 	c.groups.mu.Lock()
 	defer c.groups.mu.Unlock()
 	meta := c.groups.ensure(m.Chat.ID)
 	meta.seq++
-	if m.NewChatTitle != "" {
-		meta.title = m.NewChatTitle
-	} else if meta.title == "" && m.Chat.Title != "" {
-		meta.title = m.Chat.Title
+	if kind == "group" {
+		if m.NewChatTitle != "" {
+			meta.title = m.NewChatTitle
+		} else if meta.title == "" && m.Chat.Title != "" {
+			meta.title = m.Chat.Title
+		}
+		applyPinnedServiceMeta(meta, m)
 	}
 	applyTopicServiceMeta(meta, m)
-	applyPinnedServiceMeta(meta, m)
 }
 
 func applyTopicServiceMeta(meta *groupMeta, m *telego.Message) {

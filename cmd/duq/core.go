@@ -692,9 +692,17 @@ func (s *server) initTriggers(store triggers.Store) {
 	s.triggers = triggersrunner.New(triggersrunner.Config{
 		Store:          store,
 		Fire:           s.fireTrigger,
+		ResolveTarget:  s.resolveTriggerTarget,
 		FallbackSignal: s.fallbackSignal,
 		Log:            s.log,
 	})
+}
+
+func (s *server) resolveTriggerTarget(ctx context.Context, ch, addr string) (string, string, error) {
+	if s.agent == nil {
+		return "", "", errors.New("agent is not initialized")
+	}
+	return s.agent.ResolveTriggerTarget(ctx, ch, addr)
 }
 
 // build builds the agent of cfg on the database db, the channels and the engine eng, with the connectors as its tools
@@ -722,8 +730,10 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	}
 	s.identity = db.identity
 	var allTools tools.Source = extraTools{Source: provider, extra: extra}
+	var externalTools tools.Source = extraTools{Source: provider, extra: chatTools}
 	if s.telemetry != nil {
 		allTools = s.telemetry.WrapSource(allTools)
+		externalTools = s.telemetry.WrapSource(externalTools)
 	}
 	engines := enginecommand.NewEngines(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nest.SwitchEngine(ctx, requestID, engine)
@@ -736,7 +746,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
+		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), ExternalGate: approval.NewGate(externalTools), Tools: cfg.discover.Of,
 		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Allowlist: db.allowlist, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
 		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
 		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
@@ -1104,13 +1114,20 @@ func (s *server) onSignal(ctx context.Context, connector, uri, content string) {
 	s.signal(ctx, connector, uri, content)
 }
 
-func (s *server) fireTrigger(ctx context.Context, origin, id, name, prompt, payload string) (err error) {
+func (s *server) fireTrigger(ctx context.Context, origin string, t triggers.Trigger, payload string) (err error) {
 	if s.telemetry != nil {
 		var done func(error)
-		ctx, done = s.telemetry.RecordTriggerFire(ctx, "trigger", id, name)
+		ctx, done = s.telemetry.RecordTriggerFire(ctx, "trigger", t.ID, t.Name)
 		defer func() { done(err) }()
 	}
-	return s.agent.Trigger(ctx, origin, id, name, prompt, payload)
+	return s.agent.Trigger(ctx, origin, agent.TriggerInput{
+		ID:      t.ID,
+		Name:    t.Name,
+		Channel: t.Channel,
+		Address: t.Address,
+		Prompt:  t.Prompt,
+		Payload: payload,
+	})
 }
 
 func (s *server) fallbackSignal(ctx context.Context, connector, uri, content string) (err error) {

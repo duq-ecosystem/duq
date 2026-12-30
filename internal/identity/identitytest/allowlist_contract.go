@@ -45,6 +45,7 @@ func allowlistPutAndUpsert(t *testing.T, store identity.Allowlist) {
 	initial := identity.ChatPolicy{
 		Channel:        "telegram",
 		Address:        "-1001/topic/9",
+		ParentAddress:  "-1001",
 		Kind:           identity.ChatKindGroup,
 		Status:         identity.ChatStatusPending,
 		Title:          "Initial Room",
@@ -66,6 +67,7 @@ func allowlistPutAndUpsert(t *testing.T, store identity.Allowlist) {
 	updated := identity.ChatPolicy{
 		Channel:        "telegram",
 		Address:        "-1001/topic/9",
+		ParentAddress:  "-1002",
 		Kind:           identity.ChatKindGroup,
 		Status:         identity.ChatStatusAllowed,
 		Title:          "Renamed Room",
@@ -195,6 +197,7 @@ func assertSamePolicy(t *testing.T, got, want identity.ChatPolicy) {
 	t.Helper()
 	if got.Channel != want.Channel ||
 		got.Address != want.Address ||
+		got.ParentAddress != want.ParentAddress ||
 		got.Kind != want.Kind ||
 		got.Status != want.Status ||
 		got.Title != want.Title ||

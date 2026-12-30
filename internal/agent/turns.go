@@ -26,7 +26,8 @@ type turns struct {
 	engine     engine.Engine
 	engineDown string
 	// tools returns the tools of one turn, whose calls with consequences record is given as pending approvals.
-	tools func(record func(approval.Pending)) tools.Provider
+	tools         func(record func(approval.Pending)) tools.Provider
+	externalTools func(record func(approval.Pending)) tools.Provider
 	// fits reports whether the context of a request is within what one request of the engine carries.
 	fits func(engine.Request) bool
 	// keepTurns is the number of latest turns a compaction leaves word for word.
@@ -131,7 +132,7 @@ func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compa
 	if t.input.Modality == "voice" {
 		return nil
 	}
-	if strings.HasPrefix(t.sessionKey(), "group:") {
+	if t.isGroupChat() {
 		if ra, ok := tr.channels[t.input.Channel].(channel.RichActions); ok {
 			if err := ra.SendAction(ctx, t.input.Address, "typing"); err != nil && ctx.Err() == nil {
 				tr.log.DebugContext(ctx, "group typing action failed", "request_id", t.origin, "error", err)
@@ -214,12 +215,17 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 		Modality: tr.replyModality(t),
 	}
 	records = append(records, modelReplied.of(replied))
-	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
+	records = append(records, tr.approvals.requestEvents(t, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
 }
 
 func (tr *turns) turnTools(t *turn, record func(approval.Pending)) tools.Provider {
-	if t.sessionKey() != mainSession {
+	switch {
+	case t.isOwnerSession():
+		return tr.tools(record)
+	case t.isGroupChat() && tr.externalTools != nil && (t.input.Kind == kindTrigger || (t.decided != nil && t.decided.External)):
+		return tr.externalTools(record)
+	default:
 		safe := make([]tools.Tool, 0, len(tr.chatTools))
 		for _, tl := range tr.chatTools {
 			if !tl.Consequences {
@@ -230,10 +236,30 @@ func (tr *turns) turnTools(t *turn, record func(approval.Pending)) tools.Provide
 			return slices.Clone(safe), nil
 		}))
 	}
-	return tr.tools(record)
+}
+
+type turnPlaceKey struct{}
+
+type turnPlace struct {
+	channel       string
+	address       string
+	parentAddress string
+}
+
+func withTurnPlace(ctx context.Context, ch, addr, parent string) context.Context {
+	return context.WithValue(ctx, turnPlaceKey{}, turnPlace{channel: ch, address: addr, parentAddress: parent})
+}
+
+func turnPlaceFromContext(ctx context.Context) (ch, addr, parent string) {
+	p, ok := ctx.Value(turnPlaceKey{}).(turnPlace)
+	if !ok {
+		return "", "", ""
+	}
+	return p.channel, p.address, p.parentAddress
 }
 
 func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) context.Context {
+	call = withTurnPlace(call, t.input.Channel, t.input.Address, t.input.ParentAddress)
 	call = speech.WithReplyMode(call, func(modality string) {
 		if tr.replyModes == nil {
 			tr.replyModes = make(map[int64]string)
@@ -253,7 +279,7 @@ func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) con
 	}
 	if ch := tr.channels[t.input.Channel]; ch != nil {
 		var allowTarget func(context.Context, string) (string, error)
-		if t.sessionKey() == mainSession && tr.allowlist != nil {
+		if t.isOwnerSession() && tr.allowlist != nil {
 			allowTarget = func(ctx context.Context, addr string) (string, error) {
 				return resolveAllowedTarget(ctx, tr.allowlist, t.input.Channel, addr)
 			}
@@ -399,7 +425,7 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	if t.input.Channel == "node" && tr.replyModality(t) == "text" {
 		return tr.markDelivered(ctx, t)
 	}
-	if t.parts == 0 && strings.HasPrefix(t.sessionKey(), "group:") && t.input.MessageID != "" {
+	if t.parts == 0 && t.isGroupChat() && t.input.MessageID != "" {
 		if rs, ok := ch.(channel.ReplySender); ok {
 			if _, err := rs.SendReply(ctx, t.input.Address, channel.Reply{Text: text, ReplyTo: t.input.MessageID}); err != nil {
 				return tr.sendFailed(ctx, t, err)

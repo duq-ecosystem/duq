@@ -19,14 +19,7 @@ const (
 	manageChatsTool        = "manage_chats"
 	manageChatsDescription = "Inspect and configure allowlist policies for group chats, forum topics, and non-owner DMs: list chats (including discovered forum topics with their human titles), allow or block a chat, configure group require_mention and custom prompt instructions by address or unique title match, or delete a chat policy."
 	maxRoomBuffer          = 20
-	topicAddressSeparator  = "/topic/"
 )
-
-// baseGroupAddress strips any forum topic suffix ("<chat_id>/topic/<thread_id>") to yield the base group address.
-func baseGroupAddress(address string) string {
-	base, _, _ := strings.Cut(address, topicAddressSeparator)
-	return base
-}
 
 type roomKey struct {
 	channel string
@@ -34,17 +27,24 @@ type roomKey struct {
 }
 
 type roomBuffers struct {
-	mu    sync.Mutex
-	rooms map[roomKey][]roomLine
+	mu      sync.Mutex
+	rooms   map[roomKey][]roomLine
+	parents map[roomKey]string
 }
 
-func (b *roomBuffers) add(ch, address string, line roomLine) {
+func (b *roomBuffers) add(ch, address, parentAddress string, line roomLine) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.rooms == nil {
 		b.rooms = make(map[roomKey][]roomLine)
 	}
 	key := roomKey{channel: ch, address: address}
+	if parentAddress != "" && parentAddress != address {
+		if b.parents == nil {
+			b.parents = make(map[roomKey]string)
+		}
+		b.parents[key] = parentAddress
+	}
 	buf := b.rooms[key]
 	buf = append(buf, line)
 	if len(buf) > maxRoomBuffer {
@@ -62,6 +62,7 @@ func (b *roomBuffers) drain(ch, address string) []roomLine {
 	key := roomKey{channel: ch, address: address}
 	buf := b.rooms[key]
 	delete(b.rooms, key)
+	delete(b.parents, key)
 	return buf
 }
 
@@ -72,8 +73,9 @@ func (b *roomBuffers) clearChat(ch, baseAddr string) {
 		if key.channel != ch {
 			continue
 		}
-		if key.address == baseAddr || strings.HasPrefix(key.address, baseAddr+topicAddressSeparator) {
+		if key.address == baseAddr || b.parents[key] == baseAddr {
 			delete(b.rooms, key)
+			delete(b.parents, key)
 		}
 	}
 }
@@ -81,7 +83,8 @@ func (b *roomBuffers) clearChat(ch, baseAddr string) {
 type manageChatsArgs struct {
 	Action         string  `json:"action" jsonschema:"Action to perform: list, allow, block, configure, or delete"`
 	Channel        string  `json:"channel,omitempty" jsonschema:"Channel name (e.g. telegram); optional filter for list, required for other actions"`
-	Address        string  `json:"address,omitempty" jsonschema:"Chat address (e.g. -1001, -1001/topic/9, or DM chat_id) or unique human title match for existing/discovered chats"`
+	Address        string  `json:"address,omitempty" jsonschema:"Chat address (e.g. group chat_id, topic address, or DM chat_id) or unique human title match for existing/discovered chats"`
+	ParentAddress  string  `json:"parent_address,omitempty" jsonschema:"Optional parent chat address for sub-rooms or forum topics"`
 	Kind           string  `json:"kind,omitempty" jsonschema:"Optional chat kind (group or dm); inferred from address when omitted"`
 	RequireMention *bool   `json:"require_mention,omitempty" jsonschema:"For configure or allow: require @mention, command, or reply to bot in groups"`
 	Prompt         *string `json:"prompt,omitempty" jsonschema:"For configure or allow: custom owner instruction injected into this group's turns"`
@@ -91,6 +94,7 @@ type manageChatsArgs struct {
 type chatSummary struct {
 	Channel        string              `json:"channel"`
 	Address        string              `json:"address"`
+	ParentAddress  string              `json:"parent_address,omitempty"`
 	Kind           identity.ChatKind   `json:"kind"`
 	Status         identity.ChatStatus `json:"status"`
 	Title          string              `json:"title,omitempty"`
@@ -181,7 +185,7 @@ func (m manageChats) setStatus(ctx context.Context, args manageChatsArgs, status
 	if errMsg != "" {
 		return chatToolErr(errMsg), nil
 	}
-	byTitle := status == identity.ChatStatusBlocked || !looksLikeChatAddress(addr)
+	byTitle := status == identity.ChatStatusBlocked || !looksLikeRawChatID(addr)
 	policy, found, titleErr, err := m.resolveExistingChat(ctx, ch, addr, byTitle)
 	if err != nil {
 		return tools.Result{}, err
@@ -190,6 +194,9 @@ func (m manageChats) setStatus(ctx context.Context, args manageChatsArgs, status
 		return chatToolErr(titleErr), nil
 	}
 	if !found {
+		if !looksLikeRawChatID(addr) && strings.TrimSpace(args.Kind) == "" {
+			return chatToolErr("chat not found"), nil
+		}
 		policy = identity.ChatPolicy{Channel: ch, Address: addr, RequireMention: true}
 	}
 	if kindErr := applyStatusPolicyKind(&policy, args.Kind, !found); kindErr != "" {
@@ -198,10 +205,25 @@ func (m manageChats) setStatus(ctx context.Context, args manageChatsArgs, status
 	policy.Status = status
 	policy.PendingText = ""
 	applyChatFields(&policy, args)
+	if err := m.fillParentAddress(ctx, &policy, status); err != nil {
+		return tools.Result{}, err
+	}
 	if err := m.allowlist.PutChat(ctx, policy); err != nil {
 		return tools.Result{}, err
 	}
 	return encodeChatResult(summarizeChatPolicy(policy))
+}
+
+func (m manageChats) fillParentAddress(ctx context.Context, policy *identity.ChatPolicy, status identity.ChatStatus) error {
+	if status != identity.ChatStatusAllowed || policy.ParentAddress != "" {
+		return nil
+	}
+	bp, ok, err := findParentGroupPolicy(ctx, m.allowlist, policy.Channel, policy.Address)
+	if err != nil || !ok {
+		return err
+	}
+	policy.ParentAddress = bp.Address
+	return nil
 }
 
 func applyStatusPolicyKind(policy *identity.ChatPolicy, rawKind string, isNew bool) string {
@@ -233,7 +255,7 @@ func (m manageChats) configure(ctx context.Context, args manageChatsArgs) (tools
 	}
 	if !found {
 		var ok bool
-		policy, ok, err = m.inheritBaseGroupPolicy(ctx, ch, addr)
+		policy, ok, err = m.inheritBaseGroupPolicy(ctx, ch, addr, strings.TrimSpace(args.ParentAddress))
 		if err != nil {
 			return tools.Result{}, err
 		}
@@ -248,15 +270,22 @@ func (m manageChats) configure(ctx context.Context, args manageChatsArgs) (tools
 	return encodeChatResult(summarizeChatPolicy(policy))
 }
 
-func (m manageChats) inheritBaseGroupPolicy(ctx context.Context, ch, addr string) (identity.ChatPolicy, bool, error) {
-	base := baseGroupAddress(addr)
-	if base == addr {
-		return identity.ChatPolicy{}, false, nil
+func (m manageChats) inheritBaseGroupPolicy(ctx context.Context, ch, addr, explicitParent string) (identity.ChatPolicy, bool, error) {
+	if explicitParent != "" && explicitParent != addr {
+		basePolicy, baseFound, err := m.allowlist.ResolveChat(ctx, ch, explicitParent)
+		if err != nil || !baseFound {
+			return identity.ChatPolicy{}, false, err
+		}
+		basePolicy.ParentAddress = explicitParent
+		basePolicy.Address = addr
+		basePolicy.PendingText = ""
+		return basePolicy, true, nil
 	}
-	basePolicy, baseFound, err := m.allowlist.ResolveChat(ctx, ch, base)
+	basePolicy, baseFound, err := findParentGroupPolicy(ctx, m.allowlist, ch, addr)
 	if err != nil || !baseFound {
 		return identity.ChatPolicy{}, false, err
 	}
+	basePolicy.ParentAddress = basePolicy.Address
 	basePolicy.Address = addr
 	basePolicy.PendingText = ""
 	return basePolicy, true, nil
@@ -287,16 +316,42 @@ func (m manageChats) remove(ctx context.Context, args manageChatsArgs) (tools.Re
 	}{Deleted: true, Channel: ch, Address: addr})
 }
 
-func looksLikeChatAddress(addr string) bool {
-	base, topic, hasTopic := strings.Cut(addr, topicAddressSeparator)
-	if _, err := strconv.ParseInt(base, 10, 64); err != nil {
-		return false
-	}
-	if !hasTopic {
+func looksLikeRawChatID(addr string) bool {
+	if _, err := strconv.ParseInt(addr, 10, 64); err == nil {
 		return true
 	}
-	_, err := strconv.ParseInt(topic, 10, 64)
-	return err == nil
+	if strings.ContainsAny(addr, " \t\n\r") {
+		return false
+	}
+	parts := strings.Split(addr, "/")
+	if len(parts) < 2 {
+		return false
+	}
+	_, errFirst := strconv.ParseInt(parts[0], 10, 64)
+	_, errLast := strconv.ParseInt(parts[len(parts)-1], 10, 64)
+	return errFirst == nil && errLast == nil
+}
+
+func findParentGroupPolicy(ctx context.Context, allowlist identity.Allowlist, ch, addr string) (identity.ChatPolicy, bool, error) {
+	if !looksLikeRawChatID(addr) || !strings.Contains(addr, "/") {
+		return identity.ChatPolicy{}, false, nil
+	}
+	chats, err := allowlist.ListChats(ctx, ch)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
+	var best identity.ChatPolicy
+	for _, p := range chats {
+		if p.ParentAddress == "" && p.Kind == identity.ChatKindGroup && strings.HasPrefix(addr, p.Address+"/") {
+			if len(p.Address) > len(best.Address) {
+				best = p
+			}
+		}
+	}
+	if best.Address == "" {
+		return identity.ChatPolicy{}, false, nil
+	}
+	return best, true, nil
 }
 
 func resolveChatByTitle(ctx context.Context, allowlist identity.Allowlist, ch, rawAddr string) (identity.ChatPolicy, bool, string, error) {
@@ -357,12 +412,11 @@ func ambiguousTitleError(rawAddr string, matches []identity.ChatPolicy) string {
 	return b.String()
 }
 
-func isBaseGroupBlocked(ctx context.Context, allowlist identity.Allowlist, ch, addr string) (bool, error) {
-	base := baseGroupAddress(addr)
-	if base == addr {
+func isBaseGroupBlocked(ctx context.Context, allowlist identity.Allowlist, ch string, policy identity.ChatPolicy) (bool, error) {
+	if policy.ParentAddress == "" {
 		return false, nil
 	}
-	bp, found, err := allowlist.ResolveChat(ctx, ch, base)
+	bp, found, err := allowlist.ResolveChat(ctx, ch, policy.ParentAddress)
 	if err != nil {
 		return false, err
 	}
@@ -374,15 +428,14 @@ func resolveTargetPolicy(ctx context.Context, allowlist identity.Allowlist, ch, 
 	if err != nil || found {
 		return policy, found, err
 	}
-	if base := baseGroupAddress(rawAddr); base != rawAddr {
-		basePolicy, baseFound, baseErr := allowlist.ResolveChat(ctx, ch, base)
-		if baseErr != nil {
-			return identity.ChatPolicy{}, false, baseErr
-		}
-		if baseFound {
-			basePolicy.Address = rawAddr
-			return basePolicy, true, nil
-		}
+	basePolicy, baseFound, baseErr := findParentGroupPolicy(ctx, allowlist, ch, rawAddr)
+	if baseErr != nil {
+		return identity.ChatPolicy{}, false, baseErr
+	}
+	if baseFound {
+		basePolicy.ParentAddress = basePolicy.Address
+		basePolicy.Address = rawAddr
+		return basePolicy, true, nil
 	}
 	policy, found, titleErr, err := resolveChatByTitle(ctx, allowlist, ch, rawAddr)
 	if err != nil {
@@ -402,7 +455,7 @@ func resolveAllowedTarget(ctx context.Context, allowlist identity.Allowlist, ch,
 	if !found {
 		return "", fmt.Errorf("chat %q is not allowlisted", rawAddr)
 	}
-	blocked, err := isBaseGroupBlocked(ctx, allowlist, ch, policy.Address)
+	blocked, err := isBaseGroupBlocked(ctx, allowlist, ch, policy)
 	if err != nil {
 		return "", err
 	}
@@ -419,16 +472,12 @@ func deleteChatCascade(ctx context.Context, allowlist identity.Allowlist, ch, ad
 	if err := allowlist.DeleteChat(ctx, ch, addr); err != nil {
 		return err
 	}
-	if addr != baseGroupAddress(addr) {
-		return nil
-	}
 	chats, err := allowlist.ListChats(ctx, ch)
 	if err != nil {
 		return err
 	}
-	prefix := addr + topicAddressSeparator
 	for _, p := range chats {
-		if strings.HasPrefix(p.Address, prefix) {
+		if p.ParentAddress == addr {
 			if err := allowlist.DeleteChat(ctx, ch, p.Address); err != nil {
 				return err
 			}
@@ -449,7 +498,7 @@ func requireChannelAddress(args manageChatsArgs) (ch, addr, errMsg string) {
 func resolveManageChatKind(rawKind, addr string) (identity.ChatKind, string) {
 	switch strings.TrimSpace(rawKind) {
 	case "":
-		if strings.HasPrefix(addr, "-") || strings.Contains(addr, topicAddressSeparator) {
+		if strings.HasPrefix(addr, "-") {
 			return identity.ChatKindGroup, ""
 		}
 		return identity.ChatKindDM, ""
@@ -463,6 +512,9 @@ func resolveManageChatKind(rawKind, addr string) (identity.ChatKind, string) {
 }
 
 func applyChatFields(policy *identity.ChatPolicy, args manageChatsArgs) {
+	if parent := strings.TrimSpace(args.ParentAddress); parent != "" {
+		policy.ParentAddress = parent
+	}
 	if args.RequireMention != nil {
 		policy.RequireMention = *args.RequireMention
 	}
@@ -478,6 +530,7 @@ func summarizeChatPolicy(p identity.ChatPolicy) chatSummary {
 	return chatSummary{
 		Channel:        p.Channel,
 		Address:        p.Address,
+		ParentAddress:  p.ParentAddress,
 		Kind:           p.Kind,
 		Status:         p.Status,
 		Title:          p.Title,

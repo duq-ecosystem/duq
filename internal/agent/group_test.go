@@ -11,6 +11,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
+	"github.com/duq-ecosystem/duq/internal/command"
+	"github.com/duq-ecosystem/duq/internal/command/commandtest"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
@@ -409,7 +411,7 @@ func TestPassiveRoomBufferCapsAt20Messages(t *testing.T) {
 	t.Parallel()
 	var buf roomBuffers
 	for i := range 25 {
-		buf.add("telegram", "-1001", roomLine{SenderID: "77", Text: string(rune('A' + i))})
+		buf.add("telegram", "-1001", "", roomLine{SenderID: "77", Text: string(rune('A' + i))})
 	}
 	drained := buf.drain("telegram", "-1001")
 	if len(drained) != maxRoomBuffer {
@@ -420,6 +422,11 @@ func TestPassiveRoomBufferCapsAt20Messages(t *testing.T) {
 	}
 	if again := buf.drain("telegram", "-1001"); len(again) != 0 {
 		t.Errorf("second drain = %d; want 0", len(again))
+	}
+	buf.add("telegram", "-1001/topic/5", "-1001", roomLine{SenderID: "77", Text: "topic"})
+	buf.clearChat("telegram", "-1001")
+	if cleared := buf.drain("telegram", "-1001/topic/5"); len(cleared) != 0 {
+		t.Errorf("topic buffer after parent clearChat = %+v; want empty", cleared)
 	}
 }
 
@@ -607,14 +614,14 @@ func TestBaseGroupBlockAndDeleteCascadeToTopics(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
-			Channel: "telegram", Address: "-1001/topic/9", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, RequireMention: false,
+			Channel: "telegram", Address: "-1001/topic/9", ParentAddress: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, RequireMention: false,
 		}); err != nil {
 			t.Fatal(err)
 		}
 
 		stop := running(t, p)
 		say(t, ch, channel.Inbound{
-			ID: "t1", Sender: "77", Address: "-1001/topic/9", ChatKind: "group", Addressed: true, Text: "blocked parent",
+			ID: "t1", Sender: "77", Address: "-1001/topic/9", ParentAddress: "-1001", ChatKind: "group", Addressed: true, Text: "blocked parent",
 		})
 		if len(eng.Requests()) != 0 {
 			t.Fatalf("blocked parent allowed topic turn: %d requests", len(eng.Requests()))
@@ -791,7 +798,7 @@ func TestPipelineDiscoveredForumTopicsAutoIndexInChatPoliciesAndSupportTitleBase
 
 		// Zero-token discovery of forum topic -1001/topic/42 via empty metadata update.
 		say(t, ch, channel.Inbound{
-			ID: "meta-1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/42",
+			ID: "meta-1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/42", ParentAddress: "-1001",
 			ChatKind: "group", ChatTitle: "Friends / Herb",
 			ChatContext: "description: Friends hub\npinned: Log strains clearly",
 		})
@@ -799,8 +806,8 @@ func TestPipelineDiscoveredForumTopicsAutoIndexInChatPoliciesAndSupportTitleBase
 			t.Fatalf("topic discovery ran %d engine calls; want 0", len(eng.Requests()))
 		}
 		discovered, ok, err := ids.ResolveChat(t.Context(), "telegram", "-1001/topic/42")
-		if err != nil || !ok || discovered.Title != "Friends / Herb" || discovered.Prompt != "" || !discovered.RequireMention {
-			t.Fatalf("discovered policy = (%+v, %v, %v); want Friends / Herb with empty stored prompt and require_mention=true", discovered, ok, err)
+		if err != nil || !ok || discovered.ParentAddress != "-1001" || discovered.Title != "Friends / Herb" || discovered.Prompt != "" || !discovered.RequireMention {
+			t.Fatalf("discovered policy = (%+v, %v, %v); want ParentAddress=-1001, Friends / Herb with empty stored prompt and require_mention=true", discovered, ok, err)
 		}
 
 		// Owner configures "Herb" and posts to -1001/topic/42 from main.
@@ -808,7 +815,7 @@ func TestPipelineDiscoveredForumTopicsAutoIndexInChatPoliciesAndSupportTitleBase
 
 		// Participant sends an unmentioned message in -1001/topic/42 (now require_mention=false).
 		say(t, ch, channel.Inbound{
-			ID: "g-1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/42", MessageID: "401",
+			ID: "g-1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/42", ParentAddress: "-1001", MessageID: "401",
 			ChatKind: "group", ChatTitle: "Friends / Herb",
 			ChatContext: "description: Friends hub\npinned: Log strains clearly",
 			Addressed:   false, Text: "new batch arrived",
@@ -818,8 +825,8 @@ func TestPipelineDiscoveredForumTopicsAutoIndexInChatPoliciesAndSupportTitleBase
 			t.Fatalf("Run() = %v", err)
 		}
 
-		if mainListRes.IsError || !strings.Contains(mainListRes.Content, `"-1001/topic/42"`) || !strings.Contains(mainListRes.Content, `"Friends / Herb"`) {
-			t.Errorf("main manage_chats list = %+v; want -1001/topic/42 with Friends / Herb", mainListRes)
+		if mainListRes.IsError || !strings.Contains(mainListRes.Content, `"-1001/topic/42"`) || !strings.Contains(mainListRes.Content, `"parent_address":"-1001"`) || !strings.Contains(mainListRes.Content, `"Friends / Herb"`) {
+			t.Errorf("main manage_chats list = %+v; want -1001/topic/42 with parent_address=-1001 and Friends / Herb", mainListRes)
 		}
 		if mainConfigRes.IsError || !strings.Contains(mainConfigRes.Content, `"-1001/topic/42"`) {
 			t.Errorf("main manage_chats configure by title = %+v", mainConfigRes)
@@ -882,10 +889,10 @@ func TestEmptyGroupMetadataUpdateZeroTokensAndDynamicPromptInheritance(t *testin
 		a := started(t, p)
 		// Empty metadata updates for both RequireMention=true and RequireMention=false must return nil at 0 tokens.
 		for _, m := range []channel.Inbound{
-			{ID: "u1", Sender: "77", Address: "-1001/topic/10", ChatKind: "group", ChatTitle: "Friends / Old"},
-			{ID: "u2", Sender: "77", Address: "-1001/topic/10", ChatKind: "group", ChatTitle: "Friends / Renamed"},
-			{ID: "u3", Sender: "77", Address: "-1002/topic/20", ChatKind: "group", ChatTitle: "Open / Topic"},
-			{ID: "u4", Sender: "77", Address: "-1002/topic/20", ChatKind: "group", ChatTitle: "Open / Topic 2"},
+			{ID: "u1", Sender: "77", Address: "-1001/topic/10", ParentAddress: "-1001", ChatKind: "group", ChatTitle: "Friends / Old"},
+			{ID: "u2", Sender: "77", Address: "-1001/topic/10", ParentAddress: "-1001", ChatKind: "group", ChatTitle: "Friends / Renamed"},
+			{ID: "u3", Sender: "77", Address: "-1002/topic/20", ParentAddress: "-1002", ChatKind: "group", ChatTitle: "Open / Topic"},
+			{ID: "u4", Sender: "77", Address: "-1002/topic/20", ParentAddress: "-1002", ChatKind: "group", ChatTitle: "Open / Topic 2"},
 		} {
 			if err := a.started.intake.accept(t.Context(), ch.Choices(), m); err != nil {
 				t.Fatalf("accept(%s) = %v", m.ID, err)
@@ -909,14 +916,14 @@ func TestEmptyGroupMetadataUpdateZeroTokensAndDynamicPromptInheritance(t *testin
 		}); err != nil {
 			t.Fatal(err)
 		}
-		resolved, ok, err := a.started.intake.resolveGroupPolicy(t.Context(), "telegram", "-1001/topic/10")
+		resolved, ok, err := a.started.intake.resolveGroupPolicy(t.Context(), "telegram", "-1001/topic/10", "-1001")
 		if err != nil || !ok || resolved.Prompt != "Base v2" || resolved.Title != "Friends / Renamed" {
 			t.Fatalf("resolved = (%+v, %v, %v); want inherited Base v2 and Friends / Renamed", resolved, ok, err)
 		}
 
 		// Cold-start owner update arriving first inside a topic splits base group title ("Club") from topic title ("Club / Crypto").
 		if err := a.started.intake.accept(t.Context(), ch.Choices(), channel.Inbound{
-			ID: "cold-1", Sender: owner, Address: "-10099/topic/5", ChatKind: "group", ChatTitle: "Club / Crypto",
+			ID: "cold-1", Sender: owner, Address: "-10099/topic/5", ParentAddress: "-10099", ChatKind: "group", ChatTitle: "Club / Crypto",
 		}); err != nil {
 			t.Fatalf("accept(cold-1) = %v", err)
 		}
@@ -1004,9 +1011,9 @@ func TestMainChatActionTargetValidation(t *testing.T) {
 		ids, p := allowlistParts(t, richCh)
 		for _, policy := range []identity.ChatPolicy{
 			{Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends"},
-			{Channel: "telegram", Address: "-1001/topic/42", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends / Herb"},
+			{Channel: "telegram", Address: "-1001/topic/42", ParentAddress: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends / Herb"},
 			{Channel: "telegram", Address: "-1002", Kind: identity.ChatKindGroup, Status: identity.ChatStatusBlocked, Title: "Blocked Group"},
-			{Channel: "telegram", Address: "-1002/topic/1", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Child of Blocked"},
+			{Channel: "telegram", Address: "-1002/topic/1", ParentAddress: "-1002", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Child of Blocked"},
 			{Channel: "telegram", Address: "77", Kind: identity.ChatKindDM, Status: identity.ChatStatusPending, Title: "Pending DM"},
 			{Channel: "telegram", Address: "88", Kind: identity.ChatKindDM, Status: identity.ChatStatusBlocked, Title: "Blocked DM"},
 		} {
@@ -1086,4 +1093,100 @@ func TestMainChatActionTargetValidation(t *testing.T) {
 			t.Errorf("RecordedReplies = %+v; want -1001/topic/42 and -1001/topic/99", replies)
 		}
 	})
+}
+
+func TestOwnerPrivateTopicChoicePressAndCommandStayInTopicSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("telegram")
+		_, p := allowlistParts(t, ch.Choices())
+		cmd := commandtest.New("ping", command.Reply{Text: "pong"}, nil)
+		p.Commands = []command.Command{cmd}
+		var seenPrompts []string
+		p.Engine = enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+			seenPrompts = append(seenPrompts, req.Messages[len(req.Messages)-1].Text())
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "topic ok")}, nil
+		})
+
+		serve(t, p, ch,
+			channel.Inbound{
+				ID: "say-1", Sender: owner, Address: owner + "/topic/7", ParentAddress: owner,
+				ChatKind: "private", ChatTitle: "Work", MessageID: "11",
+				Press: channel.ChoicePress{ID: "say:Continue"},
+			},
+			channel.Inbound{
+				ID: "cmd-1", Sender: owner, Address: owner + "/topic/7", ParentAddress: owner,
+				ChatKind: "private", ChatTitle: "Work", Text: "/ping arg", Command: "ping", Words: []string{"arg"},
+			},
+		)
+
+		if len(seenPrompts) != 1 || !strings.Contains(seenPrompts[0], "[button press: Continue]") {
+			t.Errorf("seenPrompts = %q; want [button press: Continue]", seenPrompts)
+		}
+		if len(cmd.Calls()) != 1 {
+			t.Errorf("cmd.Calls() = %+v; want 1", cmd.Calls())
+		}
+		inputs := data(t, p.Journal, inputReceived)[1:]
+		if len(inputs) != 2 {
+			t.Fatalf("inputs = %s; want 2", inputs)
+		}
+		for i, raw := range inputs {
+			var in inputData
+			if err := json.Unmarshal([]byte(raw), &in); err != nil {
+				t.Fatal(err)
+			}
+			if in.Session != "topic:telegram:"+owner+"/topic/7" || in.ParentAddress != owner {
+				t.Errorf("input[%d] = %+v; want topic:telegram:%s/topic/7 and parent %s", i, in, owner, owner)
+			}
+		}
+		if !slices.Contains(ch.Calls(), "send "+owner+"/topic/7: topic ok") {
+			t.Errorf("calls = %q; want answer sent to %s/topic/7", ch.Calls(), owner)
+		}
+	})
+}
+
+func TestManageChatsExplicitParentAndPositiveDMTopicKind(t *testing.T) {
+	t.Parallel()
+	ids := identitytest.New()
+	if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+		Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Club",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+		Channel: "telegram", Address: "-1005", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Alt", Prompt: "Inherited",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tool, err := NewManageChats(ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(arg any) tools.Result {
+		raw, err := json.Marshal(arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := tool.Call(t.Context(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	// Positive address with "/" infers dm (private bot DM topic), not group.
+	if res := call(map[string]any{"action": "allow", "channel": "telegram", "address": "4242/topic/7", "parent_address": "4242"}); res.IsError ||
+		!strings.Contains(res.Content, `"kind":"dm"`) || !strings.Contains(res.Content, `"parent_address":"4242"`) {
+		t.Fatalf("allow positive topic = %+v; want kind=dm and parent_address=4242", res)
+	}
+	// allow on child under existing -1001 auto-populates parent_address="-1001".
+	if res := call(map[string]any{"action": "allow", "channel": "telegram", "address": "-1001/topic/88"}); res.IsError ||
+		!strings.Contains(res.Content, `"kind":"group"`) || !strings.Contains(res.Content, `"parent_address":"-1001"`) {
+		t.Fatalf("allow group topic = %+v; want kind=group and parent_address=-1001", res)
+	}
+	// configure with explicit parent_address="-1005" inherits from -1005.
+	if res := call(map[string]any{"action": "configure", "channel": "telegram", "address": "-1005/topic/1", "parent_address": "-1005"}); res.IsError ||
+		!strings.Contains(res.Content, `"parent_address":"-1005"`) || !strings.Contains(res.Content, `"prompt":"Inherited"`) {
+		t.Fatalf("configure explicit parent_address = %+v; want parent_address=-1005 and Inherited prompt", res)
+	}
 }

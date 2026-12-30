@@ -33,6 +33,8 @@ type Trigger struct {
 	Name          string     `json:"name"`
 	Prompt        string     `json:"prompt"`
 	Kind          Kind       `json:"kind"`
+	Channel       string     `json:"channel,omitempty"`
+	Address       string     `json:"address,omitempty"`
 	Schedule      string     `json:"schedule,omitempty"`
 	Timezone      string     `json:"timezone,omitempty"`
 	Connector     string     `json:"connector,omitempty"`
@@ -70,6 +72,11 @@ func ValidateAndPrepare(t Trigger, now time.Time) (Trigger, error) {
 	t.Prompt = strings.TrimSpace(t.Prompt)
 	if t.Prompt == "" {
 		return Trigger{}, errors.New("trigger prompt is required")
+	}
+	t.Channel = strings.TrimSpace(t.Channel)
+	t.Address = strings.TrimSpace(t.Address)
+	if (t.Channel == "") != (t.Address == "") {
+		return Trigger{}, errors.New("trigger channel and address must be set together")
 	}
 	t.Schedule = strings.TrimSpace(t.Schedule)
 	t.Timezone = strings.TrimSpace(t.Timezone)

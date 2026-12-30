@@ -108,8 +108,15 @@ func (t *turn) messageSeen(nodeLabel func(string) string, ownerLang string) dial
 	var b strings.Builder
 	t.writeOwnerLanguage(&b, ownerLang)
 	t.writeSource(&b, nodeLabel)
-	if t.sessionKey() != mainSession {
+	if !t.isOwnerSession() {
 		return t.nonMainMessageSeen(&b)
+	}
+	if strings.HasPrefix(t.sessionKey(), "topic:") && t.input.ChatTitle != "" {
+		b.WriteString(said.Text{
+			said.Ours("[topic: "),
+			said.Theirs(t.input.ChatTitle),
+			said.Ours("]\n"),
+		}.Framed())
 	}
 	if t.input.Command != "" {
 		fmt.Fprintf(&b, "[%s%s]\n", commandMark, t.input.Command)
@@ -211,6 +218,23 @@ func messageWithBlobs(msg dialog.Message, content string) dialog.Message {
 func (t *turn) triggerMessageSeen(ownerLang string) dialog.Message {
 	var head strings.Builder
 	t.writeOwnerLanguage(&head, ownerLang)
+	if t.isGroupChat() {
+		chatLabel := cmp.Or(t.input.ChatTitle, t.input.Address)
+		head.WriteString(said.Text{
+			said.Ours("[session: " + t.sessionKey() + ", chat: "),
+			said.Theirs(chatLabel),
+			said.Ours("]\n"),
+		}.Framed())
+		if t.input.GroupPrompt != "" {
+			fmt.Fprintf(&head, "[group prompt (owner): %s]\n", t.input.GroupPrompt)
+		}
+	} else if strings.HasPrefix(t.sessionKey(), "topic:") && t.input.ChatTitle != "" {
+		head.WriteString(said.Text{
+			said.Ours("[topic: "),
+			said.Theirs(t.input.ChatTitle),
+			said.Ours("]\n"),
+		}.Framed())
+	}
 	fmt.Fprintf(&head, "[trigger %q (id: %s)]\n", t.input.TriggerName, t.input.TriggerID)
 	head.WriteString(t.input.Message.Text())
 	if t.input.Payload == "" {
@@ -237,7 +261,7 @@ func (t *turn) writeSource(b *strings.Builder, nodeLabel func(string) string) {
 	case t.input.Node != "" || t.input.Channel == "node":
 		b.WriteString(nodeChannelTag(t.input.Node, t.input.Address, t.input.Modality, nodeLabel))
 	case t.input.Modality == "voice":
-		if t.sessionKey() == mainSession {
+		if t.isOwnerSession() {
 			fmt.Fprintf(b, "[channel: %s, modality: voice, reply_modes: text,voice]\n", t.input.Channel)
 		} else {
 			fmt.Fprintf(b, "[channel: %s, modality: voice]\n", t.input.Channel)
