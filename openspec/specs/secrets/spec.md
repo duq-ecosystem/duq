@@ -137,29 +137,21 @@ nothing of the sealing.
 - **THEN** each put returns `secrets.ErrNoConnector`, and each name reads `secrets.ErrNotFound`
 
 ### Requirement: The name of a secret is made in one place
-A secret SHALL be named by a `secrets.Name`, whose text `<kind>/<name>` only `Channel`, `Engine`, `Node`,
-`Connector` and `OAuth` of `internal/secrets` build. `Name.String` returns the text, which an adapter keeps as it
-is; `Name.Of` returns the identity of the connector a name of `Connector` or `OAuth` is a secret of, and that
-another name is of none. No other code SHALL build a name or read one, and the store SHALL take nothing else. The
-zero `Name` has no meaning of its own.
+A secret SHALL be named by `secrets.Name` (`<kind>/<name>`), built only by `Channel`, `Engine`, `Node`, `Nest`, `NodesTLS`, `Hub`, `Connector`, `OAuth` and `OAuthProvider` in `internal/secrets`. `Name.String` returns the text; `Name.Of` returns the connector identity for `Connector` and `OAuth`, or `("", false)` otherwise. No other code SHALL build or parse a name, `Store` SHALL take nothing else, and the zero `Name` has no meaning.
 
 #### Scenario: Pipeline: The credential of the default channel is kept under the name of its kind
 - **WHEN** `duq credential` is called through the program's function with `abc` on its standard input
 - **THEN** the store holds `abc` under `secrets.Channel` of the default channel
 
 #### Scenario: Pipeline: The names of two kinds do not meet
-- **GIVEN** a store in memory and the adapter of Postgres, each beside a store of connectors that keeps a connector,
-  by the contract of the connectors' store
-- **WHEN** a value is put under `secrets.Connector` of the connector's identity and another under `secrets.OAuth`
-  of it
+- **GIVEN** a store in memory and the adapter of Postgres, each beside a store of connectors that keeps a connector, by the contract of the connectors' store
+- **WHEN** a value is put under `secrets.Connector` of the connector's identity and another under `secrets.OAuth` of it
 - **THEN** each name reads its own value, and deleting the first leaves the second
 
 #### Scenario: The kept secrets are read under their names after the type
 - **GIVEN** the production installation after the deployment of this change
-- **WHEN** the core starts, the server's node opens its tunnel, and the owner asks for a tool of a connected server
-  that has a key
-- **THEN** the core is healthy, `GET /nodes/<DUQ_NODE_NAME>` returns 200, the tool answers, and the table `secrets`
-  holds the rows it held, under the names it held
+- **WHEN** the core starts, the server's node opens its tunnel, and the owner asks for a tool of a connected server that has a key
+- **THEN** the core is healthy, `GET /nodes/<DUQ_NODE_NAME>` returns 200, the tool answers, and the table `secrets` holds the rows it held, under the names it held
 
 ### Requirement: The sealed value is a nonce followed by the sealing
 `postgres.NewSealer`, given the name of the key's variable and the key, SHALL refuse a key that is not 64
@@ -255,3 +247,11 @@ A key or a token that the sign-in of an engine hands to Duq SHALL be kept in the
 #### Scenario: Pipeline: NodesTLS returns tls/nodes
 - **WHEN** `secrets.NodesTLS().String()` is called
 - **THEN** it returns `"tls/nodes"`
+
+### Requirement: secrets.OAuthProvider names a shared OAuth provider store
+
+`internal/secrets` SHALL provide `OAuthProvider(id string) Name` returning `"oauth-provider/" + id`, sealed under `DUQ_STORE_KEY` with `Name.Of()` returning `("", false)` so multi-account provider grants outlive individual connector rows until the last connector of that provider is removed.
+
+#### Scenario: Pipeline: OAuthProvider returns oauth-provider/<id> unbound to a single connector
+- **WHEN** `secrets.OAuthProvider("google")` is inspected via `String()` and `Of()`
+- **THEN** `String()` returns `"oauth-provider/google"` and `Of()` returns `("", false)`
