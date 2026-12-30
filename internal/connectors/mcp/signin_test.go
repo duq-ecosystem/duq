@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -490,4 +492,262 @@ func TestASignInNamesAResponsePastTheBound(t *testing.T) {
 	if err != nil || !errors.Is(failed.Cause, want) {
 		t.Errorf("SignIn() = %+v, %v; want a failure whose cause is %q, nil", failed, err, want)
 	}
+}
+
+func googleWorkspaceMux(t *testing.T, tokenStatus int, tokenErrBody string, relayGrants *[]string) http.Handler {
+	t.Helper()
+	mux := http.NewServeMux()
+	var activeMu sync.Mutex
+	activeToken := "tok-initial"
+	var lastBearer string
+
+	server := sdk.NewServer(&sdk.Implementation{Name: "gmail", Version: "1.0.0"}, nil)
+	server.AddTool(&sdk.Tool{
+		Name:        "search_threads",
+		Description: "Search Gmail threads",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		activeMu.Lock()
+		got := lastBearer
+		activeMu.Unlock()
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "threads via " + got}}}, nil
+	})
+	server.AddTool(&sdk.Tool{
+		Name:        "send_message",
+		Description: "Send Gmail message",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "sent"}}}, nil
+	})
+	mcpHandler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{JSONResponse: true})
+
+	// Google's MCP server answers 200 to unauthenticated initialize and tools/list, and requires Bearer on tools/call.
+	mux.HandleFunc("gmailmcp.googleapis.com/mcp", func(w http.ResponseWriter, r *http.Request) {
+		var peek struct {
+			Method string `json:"method"`
+		}
+		if r.Body != nil {
+			bodyBytes, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("ReadAll: %v", err)
+			}
+			if len(bodyBytes) > 0 {
+				if err := json.Unmarshal(bodyBytes, &peek); err != nil {
+					t.Errorf("Unmarshal: %v", err)
+				}
+			}
+			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+		}
+		if peek.Method == "tools/call" {
+			activeMu.Lock()
+			wantBearer := "Bearer " + activeToken
+			if r.Header.Get("Authorization") == wantBearer {
+				lastBearer = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			}
+			activeMu.Unlock()
+			if r.Header.Get("Authorization") != wantBearer {
+				w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="https://gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp"`)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		mcpHandler.ServeHTTP(w, r)
+	})
+	mux.Handle("gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(
+		&oauthex.ProtectedResourceMetadata{
+			Resource:             "https://gmailmcp.googleapis.com/mcp",
+			AuthorizationServers: []string{"https://accounts.google.com"},
+			ScopesSupported: []string{
+				"https://mail.google.com/",
+				"https://www.googleapis.com/auth/gmail.metadata",
+				"https://www.googleapis.com/auth/gmail.modify",
+			},
+		},
+	))
+	mux.HandleFunc("accounts.google.com/.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("accounts.google.com/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, oauthex.AuthServerMeta{ //nolint:gosec // G101: test OIDC discovery endpoints, not credentials.
+			Issuer:                            "https://accounts.google.com",
+			AuthorizationEndpoint:             "https://accounts.google.com/o/oauth2/v2/auth",
+			TokenEndpoint:                     "https://oauth2.googleapis.com/token",
+			ResponseTypesSupported:            []string{"code"},
+			CodeChallengeMethodsSupported:     []string{"S256"},
+			TokenEndpointAuthMethodsSupported: []string{"client_secret_post", "client_secret_basic"},
+		})
+	})
+	mux.HandleFunc("oauth2.googleapis.com/token", func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("direct request to oauth2.googleapis.com/token; want relay via Provider.TokenURL")
+		http.Error(w, "direct call forbidden", http.StatusForbidden)
+	})
+	mux.HandleFunc("duq.example/oauth/token/google", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("ParseForm: %v", err)
+		}
+		grantType := r.Form.Get("grant_type")
+		if relayGrants != nil {
+			activeMu.Lock()
+			*relayGrants = append(*relayGrants, grantType+":"+r.Form.Get("client_id"))
+			activeMu.Unlock()
+		}
+		if tokenStatus != http.StatusOK {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tokenStatus)
+			_, _ = w.Write([]byte(tokenErrBody)) //nolint:errcheck // test response writer
+			return
+		}
+		switch grantType {
+		case "authorization_code":
+			if r.Form.Get("code_verifier") == "" || r.Form.Get("redirect_uri") != client.RedirectURIs[0] {
+				t.Errorf("authorization_code form = %v; want PKCE verifier and redirect_uri", r.Form)
+			}
+			writeJSON(t, w, map[string]any{
+				"access_token":  "tok-initial",
+				"token_type":    "Bearer",
+				"refresh_token": "1//refresh",
+				"expires_in":    3600,
+			})
+		case "refresh_token":
+			if r.Form.Get("refresh_token") != "1//refresh" {
+				t.Errorf("refresh_token form = %v; want 1//refresh", r.Form)
+			}
+			activeMu.Lock()
+			activeToken = "tok-renewed"
+			activeMu.Unlock()
+			writeJSON(t, w, map[string]any{
+				"access_token": "tok-renewed",
+				"token_type":   "Bearer",
+				"expires_in":   3600,
+			})
+		default:
+			http.Error(w, "unsupported grant_type", http.StatusBadRequest)
+		}
+	})
+	return mux
+}
+
+// Pipeline: A pre-registered OAuth connector whose server lists tools without a token still signs in first
+func TestPreregisteredProviderAuthorizesUpFrontFiltersScopesAndRelaysTokens(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var relayGrants []string
+		c := newClient(t, handlerTransport{t: t, handler: googleWorkspaceMux(t, http.StatusOK, "", &relayGrants)}, resultLimit, bodyLimit, discard)
+		provider := &connectors.OAuthProvider{ //nolint:gosec // G101: test OAuth relay URL, not a credential.
+			Issuer:   "https://accounts.google.com",
+			ClientID: "google-cid",
+			TokenURL: "https://duq.example/oauth/token/google",
+			Scopes:   []string{"https://www.googleapis.com/auth/gmail.modify"},
+			Params:   map[string]string{"access_type": "offline", "prompt": "consent", "client_id": "ignored-override"},
+		}
+		kept := &connectorstest.Grants{}
+		var authLink string
+		defs, failed, err := c.SignIn(t.Context(), connectors.Server{
+			URL:       "https://gmailmcp.googleapis.com/mcp",
+			Transport: connectors.StreamableHTTP,
+			OAuth:     &connectors.OAuth{Client: client, Provider: provider, Grants: kept},
+		}, func(_ context.Context, l, state string) (connectors.Authorization, error) {
+			authLink = l
+			return connectors.Authorization{Code: "auth-code", State: state, Iss: "https://accounts.google.com"}, nil
+		})
+		if err != nil || failed.Occurred() {
+			t.Fatalf("SignIn() = %+v, %+v, %v; want tools, no failure, nil", defs, failed, err)
+		}
+		if len(defs) != 2 || !defs[0].ReadOnly || defs[1].ReadOnly {
+			t.Fatalf("SignIn() definitions = %+v; want search_threads(ReadOnly) and send_message", defs)
+		}
+		u, err := url.Parse(authLink)
+		if err != nil {
+			t.Fatalf("url.Parse(%q) = %v", authLink, err)
+		}
+		q := u.Query()
+		if u.Host != "accounts.google.com" ||
+			q.Get("client_id") != "google-cid" ||
+			q.Get("scope") != "https://www.googleapis.com/auth/gmail.modify" ||
+			q.Get("access_type") != "offline" ||
+			q.Get("prompt") != "consent" {
+			t.Errorf("authURL = %q; want google-cid, filtered gmail.modify scope, access_type=offline, prompt=consent", authLink)
+		}
+		if !strings.HasSuffix(u.RawQuery, "access_type=offline&prompt=consent") {
+			t.Errorf("RawQuery = %q; want deterministic sorted extra params appended without overwriting client_id", u.RawQuery)
+		}
+		if len(kept.Kept) != 1 {
+			t.Fatalf("kept grants = %d; want 1", len(kept.Kept))
+		}
+
+		// Advance clock past initial token expiry and call search_threads to verify renewal hits Provider.TokenURL.
+		wait, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
+		<-wait.Done()
+		cancel()
+
+		res, callFailed, err := callOnce(t.Context(), c, connectors.Server{
+			URL:       "https://gmailmcp.googleapis.com/mcp",
+			Transport: connectors.StreamableHTTP,
+			OAuth:     &connectors.OAuth{Client: client, Provider: provider, Grant: kept.Kept[0], Grants: kept},
+		}, "search_threads", json.RawMessage(`{}`))
+		if err != nil || callFailed.Occurred() || res.Content != "threads via tok-renewed" {
+			t.Fatalf("Call(search_threads) after expiry = %+v, %+v, %v; want threads via tok-renewed", res, callFailed, err)
+		}
+		if want := []string{"authorization_code:google-cid", "refresh_token:google-cid"}; !reflect.DeepEqual(relayGrants, want) {
+			t.Errorf("relayGrants = %v; want %v", relayGrants, want)
+		}
+		if len(kept.Kept) != 2 {
+			t.Errorf("kept grants after renewal = %d; want 2", len(kept.Kept))
+		}
+	})
+}
+
+func TestPreregisteredProviderPreservesSignInFailureSemantics(t *testing.T) {
+	t.Parallel()
+	provider := &connectors.OAuthProvider{ //nolint:gosec // G101: test OAuth relay URL, not a credential.
+		Issuer:   "https://accounts.google.com",
+		ClientID: "google-cid",
+		TokenURL: "https://duq.example/oauth/token/google",
+		Scopes:   []string{"https://www.googleapis.com/auth/gmail.modify"},
+	}
+	t.Run("fetch_refusal", func(t *testing.T) {
+		t.Parallel()
+		c := newClient(t, handlerTransport{t: t, handler: googleWorkspaceMux(t, http.StatusOK, "", nil)}, resultLimit, bodyLimit, discard)
+		want := connectors.RefusalError{Code: "access_denied", Description: "denied"}
+		_, failed, err := c.SignIn(t.Context(), connectors.Server{
+			URL: "https://gmailmcp.googleapis.com/mcp", Transport: connectors.StreamableHTTP,
+			OAuth: &connectors.OAuth{Client: client, Provider: provider, Grants: &connectorstest.Grants{}},
+		}, func(context.Context, string, string) (connectors.Authorization, error) {
+			return connectors.Authorization{}, want
+		})
+		if err != nil || !errors.Is(failed.Cause, want) {
+			t.Errorf("SignIn() = %+v, %v; want failure %v, nil", failed, err, want)
+		}
+	})
+	t.Run("fetch_own_error", func(t *testing.T) {
+		t.Parallel()
+		c := newClient(t, handlerTransport{t: t, handler: googleWorkspaceMux(t, http.StatusOK, "", nil)}, resultLimit, bodyLimit, discard)
+		_, failed, err := c.SignIn(t.Context(), connectors.Server{
+			URL: "https://gmailmcp.googleapis.com/mcp", Transport: connectors.StreamableHTTP,
+			OAuth: &connectors.OAuth{Client: client, Provider: provider, Grants: &connectorstest.Grants{}},
+		}, func(context.Context, string, string) (connectors.Authorization, error) {
+			return connectors.Authorization{}, connectors.ErrReturn
+		})
+		if !errors.Is(err, connectors.ErrReturn) || failed.Occurred() {
+			t.Errorf("SignIn() = %+v, %v; want no failure and ErrReturn", failed, err)
+		}
+	})
+	t.Run("token_relay_refusal", func(t *testing.T) {
+		t.Parallel()
+		c := newClient(t, handlerTransport{
+			t:       t,
+			handler: googleWorkspaceMux(t, http.StatusBadRequest, `{"error":"invalid_grant","error_description":"expired code"}`, nil),
+		}, resultLimit, bodyLimit, discard)
+		want := connectors.RefusalError{Code: "invalid_grant", Description: "expired code"}
+		_, failed, err := c.SignIn(t.Context(), connectors.Server{
+			URL: "https://gmailmcp.googleapis.com/mcp", Transport: connectors.StreamableHTTP,
+			OAuth: &connectors.OAuth{Client: client, Provider: provider, Grants: &connectorstest.Grants{}},
+		}, func(_ context.Context, _, state string) (connectors.Authorization, error) {
+			return connectors.Authorization{Code: "bad", State: state}, nil
+		})
+		if err != nil || !errors.Is(failed.Cause, want) {
+			t.Errorf("SignIn() = %+v, %v; want failure %v, nil", failed, err, want)
+		}
+	})
 }

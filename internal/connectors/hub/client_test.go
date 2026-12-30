@@ -198,12 +198,13 @@ func TestCatalogReturnsCuratedConnectors(t *testing.T) {
 		if r.URL.Path != hub.CatalogPath {
 			t.Fatalf("path = %q, want %q", r.URL.Path, hub.CatalogPath)
 		}
-		body := `{"connectors":[{"name":"context7","title":"Context7","description":"Docs","url":"https://mcp.context7.com/mcp","transport":"streamable-http"}]}`
+		body := `{"connectors":[{"name":"gmail","title":"Gmail","description":"Mail","url":"https://gmailmcp.googleapis.com/mcp","transport":"streamable-http","oauth":{"issuer":"https://accounts.google.com","client_id":"google-cid","token_url":"https://duq.example/oauth/token/google","scopes":["https://www.googleapis.com/auth/gmail.modify"],"params":{"access_type":"offline","prompt":"consent"}}}]}`
 		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
 	}), "https://duq.example", 1<<20)
 
 	got, err := c.Catalog(t.Context())
-	if err != nil || len(got) != 1 || got[0].Name != "context7" || got[0].Description != "Docs" {
+	if err != nil || len(got) != 1 || got[0].Name != "gmail" || got[0].Description != "Mail" ||
+		got[0].OAuth == nil || got[0].OAuth.ClientID != "google-cid" || got[0].OAuth.Params["access_type"] != "offline" {
 		t.Fatalf("Catalog = (%+v, %v)", got, err)
 	}
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -44,10 +46,36 @@ func (c *Client) SignIn(ctx context.Context, s connectors.Server, fetch connecto
 }
 
 // registering is the http.RoundTripper of the authorization server's HTTP client. It notes connectors.ErrNoSignIn when
-// the registration of Duq, the one JSON that server is sent, finds no registration there.
-type registering struct{ outside }
+// the registration of Duq, the one JSON that server is sent, finds no registration there, and routes form-encoded token
+// requests through tokenURL when a pre-registered OAuth provider declares a token relay.
+type registering struct {
+	outside
+	tokenURL *url.URL
+}
+
+func newRegistering(base outside, o *connectors.OAuth) (registering, error) {
+	r := registering{outside: base}
+	if o.Provider != nil && o.Provider.TokenURL != "" {
+		u, err := url.Parse(o.Provider.TokenURL)
+		if err != nil {
+			return registering{}, err
+		}
+		r.tokenURL = u
+	}
+	return r, nil
+}
+
+func cloneURL(u *url.URL) *url.URL {
+	out := *u
+	return &out
+}
 
 func (r registering) RoundTrip(req *http.Request) (*http.Response, error) {
+	if r.tokenURL != nil && req.Method == http.MethodPost && strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		req = req.Clone(req.Context())
+		req.URL = cloneURL(r.tokenURL)
+		req.Host = r.tokenURL.Host
+	}
 	resp, err := r.outside.RoundTrip(req)
 	if err != nil || req.Method != http.MethodPost || req.Header.Get("Content-Type") != "application/json" {
 		return resp, err
@@ -57,6 +85,40 @@ func (r registering) RoundTrip(req *http.Request) (*http.Response, error) {
 		noted(req.Context()).note(true, connectors.ErrNoSignIn)
 	}
 	return resp, nil
+}
+
+func (c *Client) oauthHandler(ctx, life context.Context, base outside, s connectors.Server, fetch connectors.Fetch) (auth.OAuthHandler, error) {
+	reg, err := newRegistering(base, s.OAuth)
+	if err != nil {
+		return nil, err
+	}
+	authClient := &http.Client{Transport: reg}
+	if fetch == nil {
+		authClient.Timeout = c.Timeout
+	}
+	h, err := handler(life, authClient, s.OAuth, fetch)
+	if err != nil {
+		return nil, err
+	}
+	if fetch != nil && s.OAuth.Provider != nil && len(s.OAuth.Grant) == 0 {
+		if err := authorizeUpFront(ctx, h, s.URL); err != nil {
+			return nil, err
+		}
+	}
+	return h, nil
+}
+
+func authorizeUpFront(ctx context.Context, h auth.OAuthHandler, endpoint string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, http.NoBody)
+	if err != nil {
+		return err
+	}
+	return h.Authorize(ctx, req, &http.Response{
+		StatusCode: http.StatusUnauthorized,
+		Header:     make(http.Header),
+		Body:       http.NoBody,
+		Request:    req,
+	})
 }
 
 // errSignIn is the cause of the failure of a server that answered 401 to a session that does not sign in, and the
@@ -69,7 +131,6 @@ var errSignIn = errors.New("the server asks for a sign-in")
 // it falls back from server/discover to initialize: fetch is asked once, and its error is the answer to every later
 // ask. An error of fetch is Duq's own, but the authorization server's connectors.RefusalError.
 func handler(ctx context.Context, authClient *http.Client, o *connectors.OAuth, fetch connectors.Fetch) (*auth.AuthorizationCodeHandler, error) {
-	var failed error
 	config := &auth.AuthorizationCodeHandlerConfig{
 		ClientIDMetadataDocumentConfig: &auth.ClientIDMetadataDocumentConfig{URL: o.Client.ClientID},
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
@@ -79,45 +140,13 @@ func handler(ctx context.Context, authClient *http.Client, o *connectors.OAuth, 
 			ResponseTypes:           o.Client.ResponseTypes,
 			ClientName:              o.Client.ClientName,
 		}},
-		RedirectURL:         o.Client.RedirectURIs[0],
-		RequestRefreshToken: true,
-		Client:              authClient,
-		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
-			if fetch == nil {
-				return nil, errSignIn
-			}
-			if failed != nil {
-				return nil, failed
-			}
-			link, err := url.Parse(args.URL)
-			if err != nil {
-				return nil, err
-			}
-			a, err := fetch(ctx, args.URL, link.Query().Get("state"))
-			if _, refused := errors.AsType[connectors.RefusalError](err); err != nil && !refused {
-				err = own{err}
-			}
-			if err != nil {
-				failed = err
-				return nil, err
-			}
-			return &auth.AuthorizationResult{Code: a.Code, State: a.State, Iss: a.Iss}, nil
-		},
-		NewTokenSource: func(refresh context.Context, cfg *oauth2.Config, token *oauth2.Token) (oauth2.TokenSource, error) {
-			g := grant{
-				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
-				AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
-			}
-			raw, err := g.raw()
-			if err == nil {
-				err = o.Grants.Keep(ctx, raw)
-			}
-			if err != nil {
-				return nil, own{err}
-			}
-			return source(ctx, refresh, o, g), nil
-		},
+		RedirectURL:              o.Client.RedirectURIs[0],
+		RequestRefreshToken:      true,
+		Client:                   authClient,
+		AuthorizationCodeFetcher: codeFetcher(o.Provider, fetch),
+		NewTokenSource:           tokenSourceBuilder(ctx, o),
 	}
+	applyProvider(config, o.Provider)
 	if len(o.Grant) != 0 {
 		g, err := keptGrant(o.Grant)
 		if err != nil {
@@ -126,6 +155,94 @@ func handler(ctx context.Context, authClient *http.Client, o *connectors.OAuth, 
 		config.InitialTokenSource = source(ctx, context.WithValue(ctx, oauth2.HTTPClient, authClient), o, g)
 	}
 	return auth.NewAuthorizationCodeHandler(config)
+}
+
+func applyProvider(config *auth.AuthorizationCodeHandlerConfig, p *connectors.OAuthProvider) {
+	if p == nil {
+		return
+	}
+	config.ClientIDMetadataDocumentConfig = nil
+	config.DynamicClientRegistrationConfig = nil
+	config.PreregisteredClient = &oauthex.ClientCredentials{
+		Issuer:   p.Issuer,
+		ClientID: p.ClientID,
+	}
+	config.AcceptUnadvertisedIss = true
+	if len(p.Scopes) > 0 {
+		config.ScopeFilter = func([]string) []string { return slices.Clone(p.Scopes) }
+	}
+}
+
+func codeFetcher(p *connectors.OAuthProvider, fetch connectors.Fetch) auth.AuthorizationCodeFetcher {
+	var failed error
+	return func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+		if fetch == nil {
+			return nil, errSignIn
+		}
+		if failed != nil {
+			return nil, failed
+		}
+		link, err := url.Parse(args.URL)
+		if err != nil {
+			return nil, err
+		}
+		authURL := args.URL
+		if p != nil && len(p.Params) > 0 {
+			authURL = withParams(args.URL, link, p.Params)
+		}
+		a, err := fetch(ctx, authURL, link.Query().Get("state"))
+		if _, refused := errors.AsType[connectors.RefusalError](err); err != nil && !refused {
+			err = own{err}
+		}
+		if err != nil {
+			failed = err
+			return nil, err
+		}
+		return &auth.AuthorizationResult{Code: a.Code, State: a.State, Iss: a.Iss}, nil
+	}
+}
+
+func withParams(rawURL string, link *url.URL, params map[string]string) string {
+	existing := link.Query()
+	var extra strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(params)) {
+		if existing.Has(k) {
+			continue
+		}
+		if link.RawQuery != "" || extra.Len() > 0 {
+			extra.WriteByte('&')
+		}
+		extra.WriteString(url.QueryEscape(k))
+		extra.WriteByte('=')
+		extra.WriteString(url.QueryEscape(params[k]))
+	}
+	if extra.Len() == 0 {
+		return rawURL
+	}
+	out := *link
+	out.RawQuery += extra.String()
+	return out.String()
+}
+
+func tokenSourceBuilder(ctx context.Context, o *connectors.OAuth) func(context.Context, *oauth2.Config, *oauth2.Token) (oauth2.TokenSource, error) {
+	return func(refresh context.Context, cfg *oauth2.Config, token *oauth2.Token) (oauth2.TokenSource, error) {
+		g := grant{
+			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.Endpoint.TokenURL,
+			AuthStyle: cfg.Endpoint.AuthStyle, Token: token,
+		}
+		if o.Provider != nil && o.Provider.TokenURL != "" {
+			g.TokenURL = o.Provider.TokenURL
+			g.AuthStyle = oauth2.AuthStyleInParams
+		}
+		raw, err := g.raw()
+		if err == nil {
+			err = o.Grants.Keep(ctx, raw)
+		}
+		if err != nil {
+			return nil, own{err}
+		}
+		return source(ctx, refresh, o, g), nil
+	}
 }
 
 // keptGrant returns the grant of the kept JSON raw, the one reader of a kept grant. A grant without a token is an

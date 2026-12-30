@@ -1256,3 +1256,112 @@ func TestPipelineALinkGivenAfterTheStartLimitIsNotKept(t *testing.T) {
 		f.noNotice(t)
 	})
 }
+
+func TestPreregisteredOAuthConnectorSignsInBeforeListingTools(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		const gmailURL = "https://gmailmcp.googleapis.com/mcp"
+		f.servers.Serve(gmailURL, connectorstest.Server{
+			Tools: []connectors.Definition{
+				{Name: "search_threads", Description: "Search threads", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
+				{Name: "send_message", Description: "Send message", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			},
+			Result: tools.Result{Content: "ok"},
+		})
+		providerMeta := &connectors.OAuthProvider{ //nolint:gosec // G101: test OAuth relay URL, not a credential.
+			Issuer:   "https://accounts.google.com",
+			ClientID: "google-cid",
+			TokenURL: "https://duq.example/oauth/token/google",
+			Scopes:   []string{"https://www.googleapis.com/auth/gmail.modify"},
+			Params:   map[string]string{"access_type": "offline", "prompt": "consent"},
+		}
+		m := manager.New(manager.Dependencies{
+			Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry,
+			Catalog: func(context.Context) ([]connectors.Connector, error) {
+				return []connectors.Connector{{
+					Name:        "gmail",
+					Title:       "Gmail",
+					Description: "Google Mail",
+					URL:         gmailURL,
+					Transport:   connectors.StreamableHTTP,
+					OAuth:       providerMeta.Clone(),
+				}}, nil
+			},
+			Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
+			Notify: func(_ context.Context, text string) { f.notices <- text },
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
+
+		wantAsk := "Gmail asks for a sign-in. The owner opens: " + gmailURL + "/authorize?state=1"
+		if got, err := manager.ConnectText(t.Context(), m, "gmail"); err != nil || got != wantAsk {
+			t.Fatalf("Connect(gmail) = %q, %v; want %q, nil", got, err, wantAsk)
+		}
+		if f.servers.Opened(gmailURL) != 0 {
+			t.Fatalf("Opened(%q) before sign-in = %d; want 0", gmailURL, f.servers.Opened(gmailURL))
+		}
+		reqs := f.servers.Requests(gmailURL)
+		if len(reqs) != 1 || reqs[0].Server.OAuth == nil || !reflect.DeepEqual(reqs[0].Server.OAuth.Provider, providerMeta) {
+			t.Fatalf("SignIn request = %+v; want OAuth.Provider %+v", reqs, providerMeta)
+		}
+
+		if !f.code() {
+			t.Fatalf("Authorize(1) = false; want wait held")
+		}
+		if notice := <-f.notices; !strings.Contains(notice, `"Gmail" is connected as "gmail"`) {
+			t.Fatalf("notice = %q; want Gmail connected", notice)
+		}
+
+		p := provider(t, m)
+		listed, err := p.List(t.Context())
+		if err != nil {
+			t.Fatalf("List() = %v", err)
+		}
+		consequences := map[string]bool{}
+		for _, tool := range listed {
+			if strings.HasPrefix(tool.Name, "gmail_") {
+				consequences[tool.Name] = tool.Consequences
+			}
+		}
+		if want := map[string]bool{"gmail_search_threads": false, "gmail_send_message": true}; !reflect.DeepEqual(consequences, want) {
+			t.Errorf("gmail tool consequences = %v; want %v", consequences, want)
+		}
+		if res, err := p.Call(t.Context(), "gmail_search_threads", json.RawMessage(`{}`)); err != nil || res.Content != "ok" {
+			t.Errorf("Call(gmail_search_threads) = %+v, %v; want ok, nil", res, err)
+		}
+
+		// If the kept grant is deleted, Connect on the already-connected connector begins a new sign-in.
+		if err := f.secrets.Delete(t.Context(), secrets.OAuth(f.kept(t, "gmail").ID)); err != nil {
+			t.Fatalf("Delete(oauth) = %v", err)
+		}
+		wantAgain := "Gmail asks for a sign-in again. The owner opens: " + gmailURL + "/authorize?state=2"
+		if got, err := manager.ConnectText(t.Context(), m, "gmail"); err != nil || got != wantAgain {
+			t.Fatalf("Connect(gmail) without grant = %q, %v; want %q, nil", got, err, wantAgain)
+		}
+		f.ret.Authorize("2", connectors.Authorization{Code: "code2", State: "2"})
+		<-f.notices
+
+		// If a frozen card carries OAuth metadata and the connector was kept meanwhile without OAuth, connect propagates OAuth.
+		const calURL = "https://calendarmcp.googleapis.com/mcp"
+		f.servers.Serve(calURL, connectorstest.Server{Tools: definitions("list_events")})
+		mCal := manager.New(manager.Dependencies{
+			Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry,
+			Catalog: func(context.Context) ([]connectors.Connector, error) {
+				return []connectors.Connector{{
+					Name: "google-calendar", Title: "Google Calendar", URL: calURL,
+					Transport: connectors.StreamableHTTP, OAuth: providerMeta.Clone(),
+				}}, nil
+			},
+			Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
+			Notify: func(_ context.Context, text string) { f.notices <- text },
+		}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
+		pCal := provider(t, mCal)
+		_, frozenCal, _ := card(t, pCal, "connectors_connect", `{"server":"google-calendar"}`)
+		f.add(t, connectors.Connector{Name: "google-calendar", Title: "Google Calendar", URL: calURL, Transport: connectors.StreamableHTTP})
+		calRes, err := pCal.Call(t.Context(), "connectors_connect", frozenCal)
+		if want := "Google Calendar asks for a sign-in. The owner opens: " + calURL + "/authorize?state=3"; err != nil || calRes.Content != want {
+			t.Fatalf("Call(connectors_connect, google-calendar) = %+v, %v; want %q, nil", calRes, err, want)
+		}
+		f.ret.Authorize("3", connectors.Authorization{Code: "code3", State: "3"})
+		<-f.notices
+	})
+}

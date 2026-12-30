@@ -403,15 +403,10 @@ func (c *Client) connect(ctx, life context.Context, s connectors.Server, fetch c
 	base := outside{base: c.transport}
 	var signIn auth.OAuthHandler
 	if s.OAuth != nil {
-		authClient := &http.Client{Transport: registering{base}}
-		if fetch == nil {
-			authClient.Timeout = c.Timeout
-		}
-		h, err := handler(life, authClient, s.OAuth, fetch)
+		signIn, err = c.oauthHandler(ctx, life, base, s, fetch)
 		if err != nil {
 			return opened{}, err
 		}
-		signIn = h
 	}
 	server := &http.Client{Transport: &headers{outside: base, values: s.Headers, body: c.Body, origin: u, signs: fetch != nil}}
 	return c.begin(ctx, connection(s, server, signIn), hearer, "host", u.Host)

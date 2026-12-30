@@ -256,6 +256,8 @@ func (m *Manager) connect(ctx context.Context, c connectors.Connector) (connecto
 		return connectors.Outcome{}, err
 	case !same(kept, c):
 		return connectors.Outcome{Connector: kept, Text: elsewhere(kept).Plain()}, nil
+	case c.OAuth != nil:
+		kept.OAuth = c.OAuth.Clone()
 	}
 	outcome, err := m.finish(ctx, kept)
 	return unlessGoneOutcome(c.Name, outcome, err)
@@ -382,6 +384,11 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (connector
 		}
 		return connectors.Outcome{Connector: kept, State: "waits for a key", Asks: desc, Text: text}, nil
 	}
+	if signIn, err := m.needsSignIn(ctx, c); err != nil {
+		return connectors.Outcome{}, err
+	} else if signIn {
+		return m.begin(ctx, c)
+	}
 	read, detectedTransport, failed, err := m.read(ctx, c)
 	switch {
 	case err != nil:
@@ -397,9 +404,23 @@ func (m *Manager) finish(ctx context.Context, c connectors.Connector) (connector
 	return outcome, err
 }
 
+// needsSignIn reports whether c declares pre-registered OAuth metadata and has no kept sign-in grant yet.
+func (m *Manager) needsSignIn(ctx context.Context, c connectors.Connector) (bool, error) {
+	if c.OAuth == nil {
+		return false, nil
+	}
+	signedIn, err := m.vault.hasGrant(ctx, c)
+	return !signedIn, err
+}
+
 // again answers the connection of the connected connector c: that it is connected, that its server did not answer its
 // listing, or, for a server that refused Duq, with the link of a sign-in.
 func (m *Manager) again(ctx context.Context, c connectors.Connector) (connectors.Outcome, error) {
+	if signIn, err := m.needsSignIn(ctx, c); err != nil {
+		return connectors.Outcome{}, err
+	} else if signIn {
+		return m.begin(ctx, c)
+	}
 	_, failed, err := m.listing(ctx, c)
 	switch {
 	case err != nil:

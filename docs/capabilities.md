@@ -83,7 +83,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | ID | The user observes | Status |
 |---|---|---|
 | `notes` | Duq reads, searches, and writes the owner's Obsidian vault | done |
-| `google-workspace` | Gmail, Google Calendar, Google Drive | planned |
+| `google-workspace` | Gmail, Google Calendar, Google Drive | done |
 | `documents` | Duq produces documents, spreadsheets, and slides | planned |
 | `information` | Weather, news, places, and location | planned |
 | `music` | Spotify playback and library | planned |

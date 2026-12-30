@@ -64,7 +64,19 @@ func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.
 // renewed for the identity of holds at that moment: a connector that was not kept gets its identity with the
 // link of its sign-in, before any grant.
 func (v *vault) oauth(of *connectors.Connector, g json.RawMessage) *connectors.OAuth {
-	return &connectors.OAuth{Client: v.client, Grant: g, Grants: grants{vault: v, of: of}}
+	return &connectors.OAuth{Client: v.client, Provider: of.OAuth.Clone(), Grant: g, Grants: grants{vault: v, of: of}}
+}
+
+// hasGrant reports whether the store of secrets holds a sign-in grant for the kept connector c.
+func (v *vault) hasGrant(ctx context.Context, c connectors.Connector) (bool, error) {
+	if c.ID == "" {
+		return false, nil
+	}
+	_, err := v.secrets.Get(ctx, secrets.OAuth(c.ID))
+	if errors.Is(err, secrets.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // grants is the grant of the connector of kept as its secret, renewed while it holds the vault's one place of renewal.
