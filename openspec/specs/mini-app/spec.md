@@ -192,3 +192,11 @@ The core SHALL report live `duq-voice` gRPC health and paired node connection/vo
 - **GIVEN** a connected OAuth provider connector exposing `supports_accounts: true`, `default_account: "owner@example.com"`, and `accounts: ["owner@example.com", "duq@example.com"]`
 - **WHEN** the client lists connectors, triggers `+ Add account`, and disconnects `duq@example.com`
 - **THEN** `ClientService.Connect` forwards `add_account: true` to `AddAccount`, `ClientService.RemoveConnector` forwards `account: "duq@example.com"` to `RemoveAccount`, and the Mini App renders the account badges, `+ Add account` action, and per-account disconnect control
+
+### Requirement: The owner inspects engine subscription quota in the Mini App
+When `ClientService.GetEngineQuota` reports `supported: true` with quota groups, `HomeScreen` SHALL render compact remaining percentage meters for the active model group inside the `Engine` card, and `EngineScreen` SHALL render a `Subscription quota` section with per-group `5h` and `weekly` progress bars, remaining percentages, reset countdowns, and a `Refresh` action (`refresh: true`).
+
+#### Scenario: Pipeline: Mini App renders engine subscription quota on Home and Engine screens and refreshes it
+- **GIVEN** `ClientService.GetEngineQuota` returning `supported: true` with `Gemini Models` (`5h` and `weekly` buckets) and `Claude and GPT models`
+- **WHEN** the owner views `Home`, opens `#/engine`, and presses `Refresh` in `Subscription quota`
+- **THEN** `Home` displays the compact `5h` and `Wk` remaining percentages on the `Engine` card, `EngineScreen` renders both quota groups with progress bars, percentages, and reset times, and pressing `Refresh` calls `GetEngineQuota` with `refresh: true`
