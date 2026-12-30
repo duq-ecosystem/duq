@@ -244,3 +244,114 @@ def test_sherpa_speaker_verifier_anchored_online_adaptation(
     assert verifier._adapted is not None
     verifier.set_owner_embedding([])
     assert verifier._adapted is None
+
+
+def test_sherpa_speaker_verifier_near_field_windowing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class _FakeStream:
+        def __init__(self) -> None:
+            self.samples: np.ndarray | None = None
+
+        def accept_waveform(self, sr: int, samples: np.ndarray) -> None:
+            self.samples = samples
+
+        def input_finished(self) -> None:
+            pass
+
+    class _FakeExtractor:
+        dim = 4
+
+        def __init__(self, cfg: SimpleNamespace) -> None:
+            pass
+
+        def create_stream(self) -> _FakeStream:
+            return _FakeStream()
+
+        def compute(self, stream: _FakeStream) -> list[float]:
+            assert stream.samples is not None
+            mean_val = float(np.mean(stream.samples)) * 32768.0
+            if abs(mean_val) < 1e-3:
+                return [0.0, 0.0, 0.0, 0.0]
+            # Loud positive near-field owner (> 4000) -> strong owner match (1.0)
+            if mean_val > 4000.0:
+                return [1.0, 0.0, 0.0, 0.0]
+            # Mixed buffer (negative background + positive owner) -> 0.17 < 0.25
+            if mean_val < -500.0 and float(np.max(stream.samples)) * 32768.0 > 4000.0:
+                return [0.17, math.sqrt(1.0 - 0.17**2), 0.0, 0.0]
+            # Pure foreign (all negative, no loud owner) -> 0.05 < 0.25
+            return [0.05, math.sqrt(1.0 - 0.05**2), 0.0, 0.0]
+
+    import math
+
+    fake_sherpa = SimpleNamespace(
+        SpeakerEmbeddingExtractorConfig=lambda model, num_threads, provider: SimpleNamespace(
+            model=model, num_threads=num_threads, provider=provider
+        ),
+        SpeakerEmbeddingExtractor=_FakeExtractor,
+    )
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa)
+
+    verifier = SherpaSpeakerVerifier(tmp_path / "speaker.onnx", default_threshold=0.25)
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.25)
+
+    # 1. Mixed buffer: 5.0s quiet background foreign (-2000) + 1.0s loud near-field owner (+6000).
+    # Full buffer (_trim_silence) includes both -> mean < -500 -> score 0.17 < 0.25.
+    # Near-field extraction isolates the +6000 segment (>= 0.35 * peak_rms) -> score 1.0 >= 0.25.
+    mixed_pcm = struct.pack(
+        f"<{80000 + 16000}h",
+        *([-2000] * 80000 + [6000] * 16000),
+    )
+    matched, score = verifier.verify(mixed_pcm)
+    assert matched is True
+    assert abs(score - 1.0) < 1e-5
+    # Near-field segment is 1.0s (< 1.5s _ADAPT_MIN_PCM_BYTES), so _adapted must remain None.
+    assert verifier._adapted is None
+
+    # 2. Loud foreign-only buffer with varying loudness (quiet -1000 + loud -6000) still fails.
+    foreign_varying_pcm = struct.pack(
+        f"<{64000 + 16000}h",
+        *([-1000] * 64000 + [-6000] * 16000),
+    )
+    matched_foreign, score_foreign = verifier.verify(foreign_varying_pcm)
+    assert matched_foreign is False
+    assert abs(score_foreign - 0.05) < 1e-5
+
+    # 3. Zero-norm full utterance with owner set returns (True, 0.0).
+    assert verifier.verify(struct.pack("<8000h", *([0] * 8000))) == (True, 0.0)
+
+    # 4. Near-field returning zero-norm embedding preserves primary score (0.17, not 0.0).
+    # Construct buffer with -1500 background and alternating +6000/-6000 loud frames (mean ~ 0).
+    alt_loud = [6000, -6000] * 8000
+    mixed_zero_near = struct.pack(
+        f"<{64000 + 16000}h",
+        *([-1500] * 64000 + alt_loud),
+    )
+    matched_zn, score_zn = verifier.verify(mixed_zero_near)
+    assert matched_zn is False
+    assert abs(score_zn - 0.17) < 1e-5
+
+    # 5. Boundary checks on _extract_near_field:
+    # < 1 frame -> None
+    assert SherpaSpeakerVerifier._extract_near_field(np.full(319, 0.5, dtype=np.float32)) is None
+    # < 8000 loud samples (24 frames = 7680) -> None
+    too_short_near = np.concatenate(
+        [np.full(24 * 320, 0.8, dtype=np.float32), np.full(80 * 320, 0.1, dtype=np.float32)]
+    )
+    assert SherpaSpeakerVerifier._extract_near_field(too_short_near) is None
+    # >= 85% loud samples (86 loud + 14 quiet = 100 frames) -> None
+    too_much_near = np.concatenate(
+        [np.full(86 * 320, 0.8, dtype=np.float32), np.full(14 * 320, 0.1, dtype=np.float32)]
+    )
+    assert SherpaSpeakerVerifier._extract_near_field(too_much_near) is None
+    # Relative RMS threshold boundary: 0.34 * peak excluded, 0.36 * peak included (25 frames = 8000)
+    boundary_near = np.concatenate(
+        [
+            np.full(15 * 320, 1.0, dtype=np.float32),
+            np.full(10 * 320, 0.36, dtype=np.float32),
+            np.full(75 * 320, 0.34, dtype=np.float32),
+        ]
+    )
+    extracted = SherpaSpeakerVerifier._extract_near_field(boundary_near)
+    assert extracted is not None
+    assert extracted.size == 25 * 320
