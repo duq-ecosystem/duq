@@ -12,7 +12,7 @@ import (
 
 var _ identity.Allowlist = (*Identity)(nil)
 
-const chatPolicyColumns = `channel, address, kind, status, title, sender_id, require_mention, prompt, pending_text, updated_at`
+const chatPolicyColumns = `channel, address, parent_address, kind, status, title, sender_id, require_mention, prompt, pending_text, updated_at`
 
 // ResolveChat returns the stored policy for (channel, address) and whether one exists.
 func (i *Identity) ResolveChat(ctx context.Context, channel, address string) (identity.ChatPolicy, bool, error) {
@@ -38,11 +38,12 @@ func (i *Identity) PutChat(ctx context.Context, policy identity.ChatPolicy) erro
 		updatedAt = &u
 	}
 	_, err := i.pool.Exec(ctx, `INSERT INTO chat_policies (
-			channel, address, kind, status, title, sender_id, require_mention, prompt, pending_text, updated_at
+			channel, address, parent_address, kind, status, title, sender_id, require_mention, prompt, pending_text, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now())
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, now())
 		)
 		ON CONFLICT (channel, address) DO UPDATE SET
+			parent_address = EXCLUDED.parent_address,
 			kind = EXCLUDED.kind,
 			status = EXCLUDED.status,
 			title = EXCLUDED.title,
@@ -50,8 +51,8 @@ func (i *Identity) PutChat(ctx context.Context, policy identity.ChatPolicy) erro
 			require_mention = EXCLUDED.require_mention,
 			prompt = EXCLUDED.prompt,
 			pending_text = EXCLUDED.pending_text,
-			updated_at = COALESCE($10, now())`,
-		policy.Channel, policy.Address, string(policy.Kind), string(policy.Status),
+			updated_at = COALESCE($11, now())`,
+		policy.Channel, policy.Address, policy.ParentAddress, string(policy.Kind), string(policy.Status),
 		policy.Title, policy.SenderID, policy.RequireMention, policy.Prompt, policy.PendingText, updatedAt,
 	)
 	return err
@@ -91,6 +92,7 @@ func scanChatPolicy(row pgx.Row) (identity.ChatPolicy, error) {
 	err := row.Scan(
 		&policy.Channel,
 		&policy.Address,
+		&policy.ParentAddress,
 		&kind,
 		&status,
 		&policy.Title,

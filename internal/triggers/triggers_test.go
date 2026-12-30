@@ -75,11 +75,34 @@ func TestValidateAndPrepare(t *testing.T) {
 		}
 	})
 
+	t.Run("channel_and_address_target", func(t *testing.T) {
+		t.Parallel()
+		emptyTarget, err := triggers.ValidateAndPrepare(triggers.Trigger{
+			Name: "dm", Prompt: "p", Kind: triggers.KindEvery, Schedule: "5m",
+			Channel: "  ", Address: " \t ", Enabled: true,
+		}, now)
+		if err != nil || emptyTarget.Channel != "" || emptyTarget.Address != "" {
+			t.Fatalf("empty target = (%+v, %v), want empty Channel/Address", emptyTarget, err)
+		}
+
+		topicTarget, err := triggers.ValidateAndPrepare(triggers.Trigger{
+			Name: "topic", Prompt: "p", Kind: triggers.KindEvery, Schedule: "5m",
+			Channel: "  telegram ", Address: " -1001/topic/77  ", Enabled: true,
+		}, now)
+		if err != nil || topicTarget.Channel != "telegram" || topicTarget.Address != "-1001/topic/77" {
+			t.Fatalf("topic target = (%+v, %v), want trimmed Channel/Address", topicTarget, err)
+		}
+	})
+
 	t.Run("validation_errors", func(t *testing.T) {
 		t.Parallel()
 		bad := []triggers.Trigger{
 			{Name: "", Prompt: "p", Kind: triggers.KindAt, Schedule: "2026-05-11T00:00:00Z"},
 			{Name: "n", Prompt: "  ", Kind: triggers.KindAt, Schedule: "2026-05-11T00:00:00Z"},
+			{Name: "n", Prompt: "p", Kind: triggers.KindEvery, Schedule: "5m", Channel: "telegram"},
+			{Name: "n", Prompt: "p", Kind: triggers.KindEvery, Schedule: "5m", Channel: "telegram", Address: "   "},
+			{Name: "n", Prompt: "p", Kind: triggers.KindEvery, Schedule: "5m", Address: "-1001/topic/77"},
+			{Name: "n", Prompt: "p", Kind: triggers.KindEvery, Schedule: "5m", Channel: "   ", Address: "-1001/topic/77"},
 			{Name: "n", Prompt: "p", Kind: "bogus"},
 			{Name: "n", Prompt: "p", Kind: triggers.KindAt, Schedule: "not-rfc3339"},
 			{Name: "n", Prompt: "p", Kind: triggers.KindAt, Schedule: "2026-05-11T00:00:00Z", Timezone: "UTC"},

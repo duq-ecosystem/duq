@@ -25,7 +25,8 @@ var errAlreadyDisabled = errors.New("trigger already disabled")
 // Config configures a trigger Runner.
 type Config struct {
 	Store          triggers.Store
-	Fire           func(ctx context.Context, origin, id, name, prompt, payload string) error
+	Fire           func(ctx context.Context, origin string, t triggers.Trigger, payload string) error
+	ResolveTarget  func(ctx context.Context, channel, address string) (resolvedChannel, resolvedAddress string, err error)
 	FallbackSignal func(ctx context.Context, connector, uri, content string) error
 	Now            func() time.Time
 	Log            *slog.Logger
@@ -41,14 +42,15 @@ type eventWindow struct {
 
 // Runner drives time and event triggers over a triggers.Store.
 type Runner struct {
-	store    triggers.Store
-	fire     func(ctx context.Context, origin, id, name, prompt, payload string) error
-	fallback func(ctx context.Context, connector, uri, content string) error
-	now      func() time.Time
-	log      *slog.Logger
-	wake     chan struct{}
-	mu       sync.Mutex
-	windows  map[string]*eventWindow
+	store         triggers.Store
+	fire          func(ctx context.Context, origin string, t triggers.Trigger, payload string) error
+	resolveTarget func(ctx context.Context, channel, address string) (string, string, error)
+	fallback      func(ctx context.Context, connector, uri, content string) error
+	now           func() time.Time
+	log           *slog.Logger
+	wake          chan struct{}
+	mu            sync.Mutex
+	windows       map[string]*eventWindow
 }
 
 // New returns an event-driven trigger Runner.
@@ -62,13 +64,14 @@ func New(cfg Config) *Runner {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Runner{
-		store:    cfg.Store,
-		fire:     cfg.Fire,
-		fallback: cfg.FallbackSignal,
-		now:      nowFn,
-		log:      log,
-		wake:     make(chan struct{}, 1),
-		windows:  make(map[string]*eventWindow),
+		store:         cfg.Store,
+		fire:          cfg.Fire,
+		resolveTarget: cfg.ResolveTarget,
+		fallback:      cfg.FallbackSignal,
+		now:           nowFn,
+		log:           log,
+		wake:          make(chan struct{}, 1),
+		windows:       make(map[string]*eventWindow),
 	}
 }
 
@@ -87,7 +90,8 @@ func (r *Runner) clearWindow(id string) {
 
 func windowInvalidated(before, updated triggers.Trigger) bool {
 	return !updated.Enabled || updated.Kind != triggers.KindEvent || updated.WindowSeconds <= 0 ||
-		updated.Connector != before.Connector || updated.URI != before.URI || updated.Match != before.Match
+		updated.Connector != before.Connector || updated.URI != before.URI || updated.Match != before.Match ||
+		updated.Channel != before.Channel || updated.Address != before.Address
 }
 
 func (r *Runner) syncWindow(before, updated triggers.Trigger) {
@@ -167,7 +171,7 @@ func (r *Runner) fireDueTime(ctx context.Context, now time.Time) error {
 			continue
 		}
 		origin := fmt.Sprintf("trigger:%s:%d", c.Trigger.ID, c.DueAt.UTC().Unix())
-		if err := r.fire(ctx, origin, c.Trigger.ID, c.Trigger.Name, c.Trigger.Prompt, ""); err != nil {
+		if err := r.fire(ctx, origin, c.Trigger, ""); err != nil {
 			r.log.Warn("time trigger fire failed", "id", c.Trigger.ID, "name", c.Trigger.Name, "error", err)
 		}
 	}
@@ -186,7 +190,7 @@ func (r *Runner) fireDueWindows(ctx context.Context, now time.Time) error {
 		}
 		origin := fmt.Sprintf("trigger:%s:window:%d", saved.ID, win.deadline.UTC().UnixNano())
 		payload := formatWindowPayload(win)
-		if err := r.fire(ctx, origin, saved.ID, saved.Name, saved.Prompt, payload); err != nil {
+		if err := r.fire(ctx, origin, saved, payload); err != nil {
 			r.log.Warn("windowed event trigger fire failed", "id", saved.ID, "name", saved.Name, "error", err)
 		}
 	}
@@ -285,7 +289,7 @@ func (r *Runner) dispatchMatchedEvent(ctx context.Context, t triggers.Trigger, n
 		return
 	}
 	origin := fmt.Sprintf("trigger:%s:event:%s", saved.ID, hex.EncodeToString(sum[:8]))
-	if err := r.fire(ctx, origin, saved.ID, saved.Name, saved.Prompt, item); err != nil {
+	if err := r.fire(ctx, origin, saved, item); err != nil {
 		r.log.Warn("event trigger fire failed", "id", saved.ID, "name", saved.Name, "error", err)
 	}
 }

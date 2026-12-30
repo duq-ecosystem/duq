@@ -31,6 +31,8 @@ type createArguments struct {
 	Cron          string `json:"cron,omitempty" jsonschema:"5-field POSIX cron expression: min hour dom month dow (kind=cron)"`
 	Schedule      string `json:"schedule,omitempty" jsonschema:"Schedule value when kind is passed explicitly"`
 	Timezone      string `json:"timezone,omitempty" jsonschema:"Required IANA timezone for cron triggers, e.g. Europe/Moscow"`
+	Channel       string `json:"channel,omitempty" jsonschema:"Optional target channel name (e.g. telegram); inferred when address is set"`
+	Address       string `json:"address,omitempty" jsonschema:"Optional target chat/topic address or unique human title; defaults to active non-default topic when omitted"`
 	Connector     string `json:"connector,omitempty" jsonschema:"MCP connector name or * to watch (kind=event)"`
 	URI           string `json:"uri,omitempty" jsonschema:"Optional resource URI or prefix* filter for event triggers"`
 	Match         string `json:"match,omitempty" jsonschema:"Optional case-insensitive substring match on signal content"`
@@ -47,6 +49,8 @@ type updateArguments struct {
 	Enabled       *bool   `json:"enabled,omitempty" jsonschema:"Enable or disable the trigger"`
 	Schedule      *string `json:"schedule,omitempty" jsonschema:"Updated schedule (RFC 3339, Go duration, or 5-field cron)"`
 	Timezone      *string `json:"timezone,omitempty" jsonschema:"Updated IANA timezone for cron triggers"`
+	Channel       *string `json:"channel,omitempty" jsonschema:"Updated target channel name (pass empty with empty address to reset to default owner DM)"`
+	Address       *string `json:"address,omitempty" jsonschema:"Updated target chat/topic address or human title (pass empty or main to reset to default owner DM)"`
 	Connector     *string `json:"connector,omitempty" jsonschema:"Updated connector name or * for event triggers"`
 	URI           *string `json:"uri,omitempty" jsonschema:"Updated resource URI or prefix* filter"`
 	Match         *string `json:"match,omitempty" jsonschema:"Updated case-insensitive substring filter"`
@@ -93,7 +97,7 @@ func (r *Runner) Tools() ([]tools.Tool, error) {
 	return []tools.Tool{
 		{
 			Name:        createTool,
-			Description: "Create a persistent time trigger (one-shot `at` RFC 3339, recurring `every` Go duration, or 5-field `cron` with IANA `timezone`) or connector `event` trigger (`connector`, optional `uri`, `match`, `window_seconds`, `once`).",
+			Description: "Create a persistent time trigger (one-shot `at` RFC 3339, recurring `every` Go duration, or 5-field `cron` with IANA `timezone`) or connector `event` trigger (`connector`, optional `uri`, `match`, `window_seconds`, `once`), with optional target `channel`/`address`.",
 			InputSchema: createSchema,
 			Call:        r.callCreate(createSchema),
 		},
@@ -105,7 +109,7 @@ func (r *Runner) Tools() ([]tools.Tool, error) {
 		},
 		{
 			Name:        updateTool,
-			Description: "Update an existing trigger by `id` (enable/disable, rename, edit prompt, schedule, timezone, or event filter) and recompute its next run.",
+			Description: "Update an existing trigger by `id` (enable/disable, rename, edit prompt, schedule, timezone, event filter, or target `channel`/`address`) and recompute its next run.",
 			InputSchema: updateSchema,
 			Call:        r.callUpdate(updateSchema),
 		},
@@ -124,6 +128,15 @@ func (r *Runner) callCreate(schema json.RawMessage) func(context.Context, json.R
 		if wrong, err := decodeChecked(createTool, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
+		ch, addr := strings.TrimSpace(args.Channel), strings.TrimSpace(args.Address)
+		if r.resolveTarget != nil {
+			var err error
+			ch, addr, err = r.resolveTarget(ctx, ch, addr)
+			if err != nil {
+				return toolError(createTool, err.Error()), nil
+			}
+		}
+		args.Channel, args.Address = ch, addr
 		now := r.now().UTC()
 		prepared, wrong := prepareCreated(args, now)
 		if wrong != "" {
@@ -147,6 +160,8 @@ func prepareCreated(args createArguments, now time.Time) (triggers.Trigger, stri
 		Name:          args.Name,
 		Prompt:        args.Prompt,
 		Kind:          kind,
+		Channel:       args.Channel,
+		Address:       args.Address,
 		Schedule:      schedule,
 		Timezone:      args.Timezone,
 		Connector:     args.Connector,
@@ -254,7 +269,7 @@ func (r *Runner) callUpdate(schema json.RawMessage) func(context.Context, json.R
 		var userErr error
 		updated, err := r.store.Update(ctx, id, func(cur triggers.Trigger) (triggers.Trigger, error) {
 			before = cur
-			next, vErr := applyUpdateFields(cur, args, now)
+			next, vErr := r.applyUpdateFields(ctx, cur, args, now)
 			if vErr != nil {
 				userErr = vErr
 				return triggers.Trigger{}, vErr
@@ -282,7 +297,7 @@ func setOptional[T any](dst *T, src *T) {
 	}
 }
 
-func applyUpdateFields(cur triggers.Trigger, args updateArguments, now time.Time) (triggers.Trigger, error) {
+func (r *Runner) applyUpdateFields(ctx context.Context, cur triggers.Trigger, args updateArguments, now time.Time) (triggers.Trigger, error) {
 	setOptional(&cur.Name, args.Name)
 	setOptional(&cur.Prompt, args.Prompt)
 	setOptional(&cur.Enabled, args.Enabled)
@@ -293,6 +308,13 @@ func applyUpdateFields(cur triggers.Trigger, args updateArguments, now time.Time
 	setOptional(&cur.Match, args.Match)
 	setOptional(&cur.WindowSeconds, args.WindowSeconds)
 	setOptional(&cur.Once, args.Once)
+	if args.Channel != nil || args.Address != nil {
+		ch, addr, err := r.resolveUpdateTarget(ctx, cur.Channel, cur.Address, args.Channel, args.Address)
+		if err != nil {
+			return triggers.Trigger{}, err
+		}
+		cur.Channel, cur.Address = ch, addr
+	}
 	prepared, err := triggers.ValidateAndPrepare(cur, now)
 	if err != nil {
 		return triggers.Trigger{}, err
@@ -303,6 +325,26 @@ func applyUpdateFields(cur triggers.Trigger, args updateArguments, now time.Time
 		}
 	}
 	return prepared, nil
+}
+
+func (r *Runner) resolveUpdateTarget(ctx context.Context, curCh, curAddr string, reqCh, reqAddr *string) (string, string, error) {
+	ch, addr := curCh, curAddr
+	if reqCh != nil {
+		ch = strings.TrimSpace(*reqCh)
+	}
+	if reqAddr != nil {
+		addr = strings.TrimSpace(*reqAddr)
+		if strings.EqualFold(addr, "main") {
+			return "", "", nil
+		}
+		if addr == "" && reqCh == nil {
+			ch = ""
+		}
+	}
+	if (ch != "" || addr != "") && r.resolveTarget != nil {
+		return r.resolveTarget(ctx, ch, addr)
+	}
+	return ch, addr, nil
 }
 
 func (r *Runner) callDelete(schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {

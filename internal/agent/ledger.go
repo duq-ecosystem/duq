@@ -33,6 +33,12 @@ type pendingTalk struct {
 	messages [2]dialog.Message
 }
 
+type approvalOrigin struct {
+	session string
+	channel string
+	address string
+}
+
 const failureWakeText = "Something failed after your last answer, and nobody was waiting for its outcome. The lines in square brackets above say what failed and why. Nothing is repeated by itself: decide what to do now, such as sending your owner again what did not arrive, doing it another way, or staying silent."
 
 // ledger is the journal and its fold: it alone appends to the journal and reads it into its state, which the parts
@@ -58,6 +64,9 @@ type ledger struct {
 	foldedNodeTasks  map[string]int
 	pendingTalks     []pendingTalk
 	foldedTalks      map[string]struct{}
+
+	approvalMu      sync.RWMutex
+	approvalOrigins map[string]approvalOrigin
 
 	state
 }
@@ -200,7 +209,33 @@ func (l *ledger) refresh(ctx context.Context) error {
 		}
 	}
 	l.publishSnapshot(foldedOrigins)
+	l.syncApprovalOrigins()
 	return nil
+}
+
+func (l *ledger) syncApprovalOrigins() {
+	l.approvalMu.Lock()
+	defer l.approvalMu.Unlock()
+	if len(l.approvals) == 0 {
+		l.approvalOrigins = nil
+		return
+	}
+	origins := make(map[string]approvalOrigin, len(l.approvals))
+	for _, ap := range l.approvals {
+		origins[ap.ID] = approvalOrigin{
+			session: normalizeSession(ap.session),
+			channel: ap.turnChannel,
+			address: ap.turnAddress,
+		}
+	}
+	l.approvalOrigins = origins
+}
+
+func (l *ledger) approvalOrigin(id string) (session, ch, addr string, ok bool) {
+	l.approvalMu.RLock()
+	defer l.approvalMu.RUnlock()
+	orig, ok := l.approvalOrigins[id]
+	return orig.session, orig.channel, orig.address, ok
 }
 
 // recordTalk adds a committed talk turn to the lock-protected pendingTalks overlay and updates Snapshot immediately.

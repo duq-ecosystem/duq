@@ -36,6 +36,7 @@ var ErrInvalidChatPolicy = errors.New("identity: invalid chat policy")
 type ChatPolicy struct {
 	Channel        string
 	Address        string
+	ParentAddress  string
 	Kind           ChatKind
 	Status         ChatStatus
 	Title          string

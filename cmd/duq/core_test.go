@@ -450,7 +450,7 @@ func TestServerOnSignalRoutesThroughTriggersRunner(t *testing.T) {
 	s := &server{log: slog.New(slog.DiscardHandler)}
 	s.triggers = triggersrunner.New(triggersrunner.Config{
 		Store: store,
-		Fire: func(context.Context, string, string, string, string, string) error {
+		Fire: func(context.Context, string, triggers.Trigger, string) error {
 			fired++
 			return nil
 		},
@@ -487,8 +487,10 @@ func TestEndToEndTriggersAndProactiveApprovalFlow(t *testing.T) {
 		var a *agent.Agent
 		trigRunner := triggersrunner.New(triggersrunner.Config{
 			Store: store,
-			Fire: func(ctx context.Context, origin, id, name, prompt, payload string) error {
-				return a.Trigger(ctx, origin, id, name, prompt, payload)
+			Fire: func(ctx context.Context, origin string, trig triggers.Trigger, payload string) error {
+				return a.Trigger(ctx, origin, agent.TriggerInput{
+					ID: trig.ID, Name: trig.Name, Channel: trig.Channel, Address: trig.Address, Prompt: trig.Prompt, Payload: payload,
+				})
 			},
 		})
 		trigTools, err := trigRunner.Tools()
@@ -715,4 +717,68 @@ func TestOwnerVoiceprintSyncAndStore(t *testing.T) {
 	// SetOwnerVoiceprint error during sync is logged without panicking.
 	sp.err = boom
 	syncFn(t.Context())
+}
+
+func TestServerResolveTriggerTargetAndFireTrigger(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := &server{log: slog.New(slog.DiscardHandler)}
+	if _, _, err := s.resolveTriggerTarget(ctx, "", "Digest"); err == nil {
+		t.Fatal("resolveTriggerTarget with nil agent succeeded, want error")
+	}
+
+	ch := channeltest.New("telegram")
+	id := identitytest.New()
+	if err := id.PairOwner(ctx, identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := id.PutChat(ctx, identity.ChatPolicy{
+		Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Club",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := id.PutChat(ctx, identity.ChatPolicy{
+		Channel: "telegram", Address: "-1001/topic/77", ParentAddress: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Club / Digest",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	j := journaltest.New()
+	a, err := agent.New(agent.Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.New(enginetest.Answer("ok")),
+		EngineName: "native",
+		Gate:       approval.NewGate(staticToolSource{}),
+		Tools: func(src tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return src.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Allowlist:      id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      1,
+		Version:        agent.Version{Name: "1.0.0", Notes: func(string) ([]agent.Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{ch.Approvals()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.agent = a
+
+	gotCh, gotAddr, err := s.resolveTriggerTarget(ctx, "", "Digest")
+	if err != nil || gotCh != "telegram" || gotAddr != "-1001/topic/77" {
+		t.Fatalf("resolveTriggerTarget(Digest) = (%q, %q, %v); want (telegram, -1001/topic/77, nil)", gotCh, gotAddr, err)
+	}
+	if err := s.fireTrigger(ctx, "trig:1", triggers.Trigger{
+		ID: "t1", Name: "digest", Channel: gotCh, Address: gotAddr, Prompt: "Post digest",
+	}, "payload"); err != nil {
+		t.Fatalf("fireTrigger() = %v", err)
+	}
+	events, err := j.Read(ctx, 0)
+	if err != nil || len(events) != 1 || !strings.Contains(string(events[0].Data), `"group:telegram:-1001/topic/77"`) {
+		t.Fatalf("journal events = (%+v, %v); want trigger event in group:telegram:-1001/topic/77", events, err)
+	}
 }

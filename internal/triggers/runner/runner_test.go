@@ -21,9 +21,7 @@ import (
 
 type firedCall struct {
 	origin  string
-	id      string
-	name    string
-	prompt  string
+	trigger triggers.Trigger
 	payload string
 }
 
@@ -33,10 +31,10 @@ type recorder struct {
 	fallbacks []string
 }
 
-func (rec *recorder) fire(_ context.Context, origin, id, name, prompt, payload string) error {
+func (rec *recorder) fire(_ context.Context, origin string, trig triggers.Trigger, payload string) error {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	rec.fired = append(rec.fired, firedCall{origin: origin, id: id, name: name, prompt: prompt, payload: payload})
+	rec.fired = append(rec.fired, firedCall{origin: origin, trigger: trig, payload: payload})
 	return nil
 }
 
@@ -134,7 +132,7 @@ func TestPipelineAOneShotTriggerFiresAtItsDeadlineAndDisablesItself(t *testing.T
 		synctest.Wait()
 		fired, _ := rec.snapshot()
 		wantOrigin := fmt.Sprintf("trigger:%s:%d", created.ID, due.Unix())
-		if len(fired) != 1 || fired[0].origin != wantOrigin || fired[0].prompt != "Tea is steeped" || fired[0].payload != "" {
+		if len(fired) != 1 || fired[0].origin != wantOrigin || fired[0].trigger.Prompt != "Tea is steeped" || fired[0].payload != "" {
 			t.Fatalf("fired = %+v, want 1 fire with origin %q", fired, wantOrigin)
 		}
 
@@ -224,7 +222,7 @@ func TestPipelineAnImmediateEventTriggerFiresOnMatchingSignalAndUnmatchedSignals
 		if len(fb) != 1 || fb[0] != "duq-hub|board://duq/feed|card updated" {
 			t.Fatalf("fallbacks = %+v, want 1 duq-hub fallback", fb)
 		}
-		if len(fired) != 1 || fired[0].name != "gh-panic" || !strings.Contains(fired[0].payload, "connector=github uri=repo://duq/issues/42\ngoroutine PANIC in worker") {
+		if len(fired) != 1 || fired[0].trigger.Name != "gh-panic" || !strings.Contains(fired[0].payload, "connector=github uri=repo://duq/issues/42\ngoroutine PANIC in worker") {
 			t.Fatalf("fired = %+v, want 1 immediate gh-panic fire", fired)
 		}
 	})
@@ -451,6 +449,144 @@ func TestPipelineCoreTriggerToolsCreateListUpdateAndDeleteTriggersWithoutApprova
 		if _, nilErr := (*runner.Runner)(nil).Tools(); nilErr == nil {
 			t.Fatal("nil runner Tools() should return error")
 		}
+
+		// Target resolution on create/update/reset and propagation to Fire.
+		targetStore := triggerstest.New()
+		targetRec := &recorder{}
+		targetRunner := runner.New(runner.Config{
+			Store: targetStore,
+			Fire:  targetRec.fire,
+			ResolveTarget: func(_ context.Context, ch, addr string) (string, string, error) {
+				if addr == "" && ch == "" {
+					return "telegram", "-1001/topic/77", nil
+				}
+				if addr == "Dev" && (ch == "" || ch == "telegram") {
+					return "telegram", "-1001/topic/42", nil
+				}
+				if addr == "-1001/topic/99" && ch == "telegram" {
+					return "telegram", "-1001/topic/99", nil
+				}
+				return "", "", fmt.Errorf("target %q %q is not allowlisted", ch, addr)
+			},
+		})
+		targetTools, err := targetRunner.Tools()
+		if err != nil {
+			t.Fatal(err)
+		}
+		targetProv := tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return targetTools, nil })
+		cancel, done := startRunner(t, targetRunner)
+
+		// Omitting channel/address defaults to active non-default topic.
+		due := time.Now().UTC().Add(5 * time.Second).Truncate(time.Second)
+		defRes, err := targetProv.Call(t.Context(), "trigger_create", mustJSON(t, map[string]any{
+			"name": "active-topic", "prompt": "Check topic", "at": due.Format(time.RFC3339),
+		}))
+		if err != nil || defRes.IsError {
+			t.Fatalf("default topic create = (%+v, %v)", defRes, err)
+		}
+		var defTrig triggers.Trigger
+		if err := json.Unmarshal([]byte(defRes.Content), &defTrig); err != nil {
+			t.Fatal(err)
+		}
+		if defTrig.Channel != "telegram" || defTrig.Address != "-1001/topic/77" {
+			t.Fatalf("default target = (%q, %q), want (telegram, -1001/topic/77)", defTrig.Channel, defTrig.Address)
+		}
+
+		// Human title resolves to canonical target and propagates to Fire.
+		titleRes, err := targetProv.Call(t.Context(), "trigger_create", mustJSON(t, map[string]any{
+			"name": "dev-topic", "prompt": "Check dev", "connector": "hub", "address": "Dev",
+		}))
+		if err != nil || titleRes.IsError {
+			t.Fatalf("title create = (%+v, %v)", titleRes, err)
+		}
+		var titleTrig triggers.Trigger
+		if err := json.Unmarshal([]byte(titleRes.Content), &titleTrig); err != nil {
+			t.Fatal(err)
+		}
+		if titleTrig.Channel != "telegram" || titleTrig.Address != "-1001/topic/42" {
+			t.Fatalf("resolved title target = (%q, %q), want (telegram, -1001/topic/42)", titleTrig.Channel, titleTrig.Address)
+		}
+
+		// Unallowlisted target returns tool error on create and update.
+		badCreate, err := targetProv.Call(t.Context(), "trigger_create", mustJSON(t, map[string]any{
+			"name": "bad-target", "prompt": "p", "every": "5m", "address": "Unknown",
+		}))
+		if err != nil || !badCreate.IsError || !strings.Contains(badCreate.Content, "not allowlisted") {
+			t.Fatalf("bad target create = (%+v, %v), want tool error", badCreate, err)
+		}
+		badUpd, err := targetProv.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": titleTrig.ID, "address": "Unknown",
+		}))
+		if err != nil || !badUpd.IsError || !strings.Contains(badUpd.Content, "not allowlisted") {
+			t.Fatalf("bad target update = (%+v, %v), want tool error", badUpd, err)
+		}
+
+		// Event fire delivers Trigger.Channel and Trigger.Address to Fire.
+		targetRunner.OnSignal(t.Context(), "hub", "u://1", "boom")
+		advanceClock(t.Context(), 6*time.Second)
+		synctest.Wait()
+		fired, _ := targetRec.snapshot()
+		if len(fired) != 2 {
+			t.Fatalf("fired = %+v, want 2 fires", fired)
+		}
+		if fired[0].trigger.Channel != "telegram" || fired[0].trigger.Address != "-1001/topic/42" ||
+			fired[1].trigger.Channel != "telegram" || fired[1].trigger.Address != "-1001/topic/77" {
+			t.Fatalf("fired targets = (%q/%q, %q/%q)", fired[0].trigger.Channel, fired[0].trigger.Address, fired[1].trigger.Channel, fired[1].trigger.Address)
+		}
+
+		// Update to another allowlisted address, then reset via "main" and via "".
+		updTarget, err := targetProv.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": titleTrig.ID, "address": "-1001/topic/99",
+		}))
+		if err != nil || updTarget.IsError {
+			t.Fatalf("update target = (%+v, %v)", updTarget, err)
+		}
+		var afterTarget triggers.Trigger
+		if err := json.Unmarshal([]byte(updTarget.Content), &afterTarget); err != nil {
+			t.Fatal(err)
+		}
+		if afterTarget.Channel != "telegram" || afterTarget.Address != "-1001/topic/99" {
+			t.Fatalf("updated target = (%q, %q), want (telegram, -1001/topic/99)", afterTarget.Channel, afterTarget.Address)
+		}
+
+		resetMain, err := targetProv.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": titleTrig.ID, "address": "main",
+		}))
+		if err != nil || resetMain.IsError {
+			t.Fatalf("reset main = (%+v, %v)", resetMain, err)
+		}
+		var afterMain triggers.Trigger
+		if err := json.Unmarshal([]byte(resetMain.Content), &afterMain); err != nil {
+			t.Fatal(err)
+		}
+		if afterMain.Channel != "" || afterMain.Address != "" {
+			t.Fatalf("after main reset = (%q, %q), want empty", afterMain.Channel, afterMain.Address)
+		}
+
+		updTitleAgain, err := targetProv.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": titleTrig.ID, "address": "Dev",
+		}))
+		if err != nil || updTitleAgain.IsError {
+			t.Fatalf("update Dev again = (%+v, %v)", updTitleAgain, err)
+		}
+		resetEmpty, err := targetProv.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": titleTrig.ID, "address": "",
+		}))
+		if err != nil || resetEmpty.IsError {
+			t.Fatalf("reset empty = (%+v, %v)", resetEmpty, err)
+		}
+		var afterEmpty triggers.Trigger
+		if err := json.Unmarshal([]byte(resetEmpty.Content), &afterEmpty); err != nil {
+			t.Fatal(err)
+		}
+		if afterEmpty.Channel != "" || afterEmpty.Address != "" {
+			t.Fatalf("after empty reset = (%q, %q), want empty", afterEmpty.Channel, afterEmpty.Address)
+		}
+
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Run: %v", err)
+		}
 	})
 }
 
@@ -463,7 +599,7 @@ func TestEventTriggerRecordsLastRunAtAndLogsErrors(t *testing.T) {
 		r := runner.New(runner.Config{
 			Store: store,
 			Log:   log,
-			Fire: func(context.Context, string, string, string, string, string) error {
+			Fire: func(context.Context, string, triggers.Trigger, string) error {
 				return errors.New("fire boom")
 			},
 			FallbackSignal: func(context.Context, string, string, string) error {
@@ -528,7 +664,7 @@ func TestWindowSyncOnUpdateAndExactMaxWindowItemsBoundary(t *testing.T) {
 		advanceClock(t.Context(), 21*time.Second)
 		synctest.Wait()
 		fired, _ := rec.snapshot()
-		if len(fired) != 1 || fired[0].prompt != "new prompt" || strings.Contains(fired[0].payload, "more coalesced events") {
+		if len(fired) != 1 || fired[0].trigger.Prompt != "new prompt" || strings.Contains(fired[0].payload, "more coalesced events") {
 			t.Fatalf("fired after window sync = %+v; want 1 fire with 'new prompt' and zero overflow line at 32 items", fired)
 		}
 
@@ -544,6 +680,20 @@ func TestWindowSyncOnUpdateAndExactMaxWindowItemsBoundary(t *testing.T) {
 		synctest.Wait()
 		if firedAfter, _ := rec.snapshot(); len(firedAfter) != 1 {
 			t.Fatalf("stale buffer should have been cleared on match update: %+v", firedAfter)
+		}
+
+		// Target channel/address change also clears buffered window events.
+		r.OnSignal(t.Context(), "hub", "feed://1", "panic-stale")
+		updChanAddr, err := provider.Call(t.Context(), "trigger_update", mustJSON(t, map[string]any{
+			"id": created.ID, "channel": "telegram", "address": "-1001/topic/77",
+		}))
+		if err != nil || updChanAddr.IsError {
+			t.Fatalf("trigger_update(channel/address) = (%+v, %v)", updChanAddr, err)
+		}
+		advanceClock(t.Context(), 25*time.Second)
+		synctest.Wait()
+		if firedAfterTarget, _ := rec.snapshot(); len(firedAfterTarget) != 1 {
+			t.Fatalf("stale buffer should have been cleared on target update: %+v", firedAfterTarget)
 		}
 
 		// Shorthand + explicit schedule conflict and re-enabling past `at` trigger are rejected.

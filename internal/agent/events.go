@@ -113,20 +113,25 @@ func normalizeSession(s string) string {
 	return mainSession
 }
 
+func ownerTopicSession(ch, addr string) string { return "topic:" + ch + ":" + addr }
+func groupSession(ch, addr string) string      { return "group:" + ch + ":" + addr }
+func dmSession(ch, sender string) string       { return "dm:" + ch + ":" + sender }
+
 // inputData is the data of an input.received.
 type inputData struct {
-	Kind        kind   `json:"kind"`
-	Session     string `json:"session,omitempty"`
-	Channel     string `json:"channel"`
-	Address     string `json:"address"`
-	User        string `json:"user"`
-	Modality    string `json:"modality,omitempty"`
-	Node        string `json:"node,omitempty"`
-	Connector   string `json:"connector,omitempty"`
-	URI         string `json:"uri,omitempty"`
-	TriggerID   string `json:"trigger_id,omitempty"`
-	TriggerName string `json:"trigger_name,omitempty"`
-	Payload     string `json:"payload,omitempty"`
+	Kind          kind   `json:"kind"`
+	Session       string `json:"session,omitempty"`
+	Channel       string `json:"channel"`
+	Address       string `json:"address"`
+	ParentAddress string `json:"parent_address,omitempty"`
+	User          string `json:"user"`
+	Modality      string `json:"modality,omitempty"`
+	Node          string `json:"node,omitempty"`
+	Connector     string `json:"connector,omitempty"`
+	URI           string `json:"uri,omitempty"`
+	TriggerID     string `json:"trigger_id,omitempty"`
+	TriggerName   string `json:"trigger_name,omitempty"`
+	Payload       string `json:"payload,omitempty"`
 	// Command is the name of the command of the messenger the message begins with, or of the command of the core an
 	// input of the kind command calls; empty for none, and for an input of a journal written before inputs kept it.
 	Command string `json:"command,omitempty"`
@@ -244,6 +249,7 @@ type approvalRequestedData struct {
 	Arguments   json.RawMessage `json:"arguments"`
 	Channel     string          `json:"channel"`
 	Address     string          `json:"address"`
+	External    bool            `json:"external,omitempty"`
 }
 
 // approvalShownData is the data of an approval.shown event.
@@ -372,10 +378,22 @@ type turn struct {
 
 func (t *turn) sessionKey() string { return t.input.sessionKey() }
 
+func (t *turn) isOwnerSession() bool {
+	s := t.sessionKey()
+	return s == mainSession || strings.HasPrefix(s, "topic:") || strings.HasPrefix(s, "task:")
+}
+
+func (t *turn) isGroupChat() bool {
+	return strings.HasPrefix(t.sessionKey(), "group:")
+}
+
 // openApproval holds a pending approval folded from approval.requested until it is decided.
 type openApproval struct {
 	approvalRequestedData
-	messageID string
+	messageID   string
+	session     string
+	turnChannel string
+	turnAddress string
 }
 
 // text is what the owner is sent once the turn has finished, and whether anything is sent: the failure of a failed
@@ -855,7 +873,12 @@ func stripToolParts(msg dialog.Message) (dialog.Message, bool) {
 
 // requested records the approval.requested of the turn t.
 func (s *state) requested(t *turn, d approvalRequestedData) error {
-	ap := &openApproval{approvalRequestedData: d}
+	ap := &openApproval{
+		approvalRequestedData: d,
+		session:               t.sessionKey(),
+		turnChannel:           t.input.Channel,
+		turnAddress:           t.input.Address,
+	}
 	s.approvals = append(s.approvals, ap)
 	t.owed = append(t.owed, ap)
 	t.requestedApproval = true

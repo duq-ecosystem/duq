@@ -16,6 +16,8 @@ type Inbound struct {
 	Sender string
 	// Address is where an answer to it goes.
 	Address string
+	// ParentAddress is the address of the parent chat when Address identifies a sub-room or topic within it; empty for top-level chats.
+	ParentAddress string
 	// Text is the text of the message; empty for a message without text.
 	Text string
 	// Command is the name of the command of the messenger the message begins with, as its platform marks it, without

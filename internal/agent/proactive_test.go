@@ -110,11 +110,11 @@ func TestPipelineAutonomousTurnsStreamThoughtsToDefaultChannelAndWithholdSilence
 		go func() { done <- a.Run(ctx) }()
 		synctest.Wait()
 
-		if err := a.Trigger(ctx, "t1", "id1", "check", "Check status", ""); err != nil {
+		if err := a.Trigger(ctx, "t1", TriggerInput{ID: "id1", Name: "check", Prompt: "Check status"}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if err := a.Trigger(ctx, "t2", "id2", "alert", "Send update", ""); err != nil {
+		if err := a.Trigger(ctx, "t2", TriggerInput{ID: "id2", Name: "alert", Prompt: "Send update"}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

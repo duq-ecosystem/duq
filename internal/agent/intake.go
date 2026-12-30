@@ -73,7 +73,7 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 }
 
 func (in *intake) acceptMembership(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
-	addr := baseGroupAddress(m.Address)
+	addr := cmp.Or(m.ParentAddress, m.Address)
 	if !m.Membership.Joined {
 		in.rooms.clearChat(ch.Name(), addr)
 		return deleteChatCascade(ctx, in.allowlist, ch.Name(), addr)
@@ -133,24 +133,35 @@ func (in *intake) leaveChat(ctx context.Context, ch channel.Channel, address str
 	}
 }
 
-func (in *intake) resolveGroupPolicy(ctx context.Context, channelName, address string) (identity.ChatPolicy, bool, error) {
-	if in.allowlist == nil {
+func (in *intake) resolveGroupPolicy(ctx context.Context, channelName, address, parentAddress string) (identity.ChatPolicy, bool, error) {
+	return resolveGroupPolicy(ctx, in.allowlist, channelName, address, parentAddress)
+}
+
+func resolveGroupPolicy(ctx context.Context, allowlist identity.Allowlist, channelName, address, parentAddress string) (identity.ChatPolicy, bool, error) {
+	if allowlist == nil {
 		return identity.ChatPolicy{}, false, nil
 	}
-	base := baseGroupAddress(address)
-	if base == address {
-		return in.allowlist.ResolveChat(ctx, channelName, address)
+	policy, found, err := allowlist.ResolveChat(ctx, channelName, address)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
 	}
-	basePolicy, baseFound, err := in.allowlist.ResolveChat(ctx, channelName, base)
+	parent := cmp.Or(parentAddress, policy.ParentAddress)
+	if parent == "" || parent == address {
+		if !found {
+			return findParentGroupPolicy(ctx, allowlist, channelName, address)
+		}
+		return policy, true, nil
+	}
+	return mergeParentGroupPolicy(ctx, allowlist, channelName, parent, policy, found)
+}
+
+func mergeParentGroupPolicy(ctx context.Context, allowlist identity.Allowlist, channelName, parent string, policy identity.ChatPolicy, found bool) (identity.ChatPolicy, bool, error) {
+	basePolicy, baseFound, err := allowlist.ResolveChat(ctx, channelName, parent)
 	if err != nil {
 		return identity.ChatPolicy{}, false, err
 	}
 	if baseFound && basePolicy.Status == identity.ChatStatusBlocked {
 		return basePolicy, true, nil
-	}
-	policy, found, err := in.allowlist.ResolveChat(ctx, channelName, address)
-	if err != nil {
-		return identity.ChatPolicy{}, false, err
 	}
 	if !found {
 		return basePolicy, baseFound, nil
@@ -159,6 +170,7 @@ func (in *intake) resolveGroupPolicy(ctx context.Context, channelName, address s
 		policy.Prompt = cmp.Or(policy.Prompt, basePolicy.Prompt)
 		policy.Title = cmp.Or(policy.Title, basePolicy.Title)
 	}
+	policy.ParentAddress = cmp.Or(policy.ParentAddress, parent)
 	return policy, true, nil
 }
 
@@ -167,7 +179,7 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 		in.leaveChat(ctx, ch, m.Address)
 		return identity.ChatPolicy{}, false, nil
 	}
-	policy, found, err := in.resolveGroupPolicy(ctx, ch.Name(), m.Address)
+	policy, found, err := in.resolveGroupPolicy(ctx, ch.Name(), m.Address, m.ParentAddress)
 	if err != nil {
 		return identity.ChatPolicy{}, false, err
 	}
@@ -176,13 +188,13 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 			in.leaveChat(ctx, ch, m.Address)
 			return identity.ChatPolicy{}, false, nil
 		}
-		base := baseGroupAddress(m.Address)
+		baseAddr := cmp.Or(m.ParentAddress, m.Address)
 		policy = identity.ChatPolicy{
 			Channel:        ch.Name(),
-			Address:        base,
+			Address:        baseAddr,
 			Kind:           identity.ChatKindGroup,
 			Status:         identity.ChatStatusAllowed,
-			Title:          baseGroupTitle(m.Address, base, m.ChatTitle),
+			Title:          parentChatTitle(m.Address, baseAddr, m.ChatTitle),
 			SenderID:       m.Sender,
 			RequireMention: true,
 		}
@@ -202,7 +214,7 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 	return policy, true, nil
 }
 
-func baseGroupTitle(address, base, title string) string {
+func parentChatTitle(address, base, title string) string {
 	if address != base {
 		if idx := strings.LastIndex(title, " / "); idx > 0 {
 			return strings.TrimSpace(title[:idx])
@@ -212,10 +224,11 @@ func baseGroupTitle(address, base, title string) string {
 }
 
 func (in *intake) syncAllowedGroupRoom(ctx context.Context, channelName string, m channel.Inbound, policy identity.ChatPolicy) error {
-	if m.Address != baseGroupAddress(m.Address) && policy.Address != m.Address {
+	if m.ParentAddress != "" && policy.Address != m.Address {
 		return in.allowlist.PutChat(ctx, identity.ChatPolicy{
 			Channel:        channelName,
 			Address:        m.Address,
+			ParentAddress:  m.ParentAddress,
 			Kind:           identity.ChatKindGroup,
 			Status:         identity.ChatStatusAllowed,
 			Title:          cmp.Or(m.ChatTitle, policy.Title),
@@ -224,14 +237,19 @@ func (in *intake) syncAllowedGroupRoom(ctx context.Context, channelName string, 
 			Prompt:         "",
 		})
 	}
-	if m.ChatTitle == "" || m.ChatTitle == policy.Title {
+	if (m.ChatTitle == "" || m.ChatTitle == policy.Title) && (m.ParentAddress == "" || policy.ParentAddress == m.ParentAddress) {
 		return nil
 	}
 	stored, ok, err := in.allowlist.ResolveChat(ctx, channelName, m.Address)
 	if err != nil || !ok {
 		return err
 	}
-	stored.Title = m.ChatTitle
+	if m.ChatTitle != "" {
+		stored.Title = m.ChatTitle
+	}
+	if m.ParentAddress != "" && stored.ParentAddress == "" {
+		stored.ParentAddress = m.ParentAddress
+	}
 	return in.allowlist.PutChat(ctx, stored)
 }
 
@@ -294,7 +312,7 @@ func (in *intake) bufferRoomMessage(channelName string, m channel.Inbound, byOwn
 	if text == "" && m.MediaMeta == "" {
 		return
 	}
-	in.rooms.add(channelName, m.Address, roomLine{
+	in.rooms.add(channelName, m.Address, m.ParentAddress, roomLine{
 		SenderName: m.SenderName,
 		SenderID:   m.Sender,
 		MessageID:  m.MessageID,
@@ -313,21 +331,22 @@ func (in *intake) groupInput(channelName string, m channel.Inbound, policy ident
 		turnUser = "participant"
 	}
 	return inputData{
-		Kind:        kindMessage,
-		Session:     "group:" + channelName + ":" + m.Address,
-		Channel:     channelName,
-		Address:     m.Address,
-		User:        turnUser,
-		Modality:    "text",
-		MessageID:   m.MessageID,
-		Reply:       toReplyData(m.Reply),
-		MediaMeta:   m.MediaMeta,
-		SenderID:    m.Sender,
-		SenderName:  m.SenderName,
-		ByOwner:     byOwner,
-		ChatTitle:   cmp.Or(m.ChatTitle, policy.Title),
-		ChatContext: m.ChatContext,
-		GroupPrompt: policy.Prompt,
+		Kind:          kindMessage,
+		Session:       groupSession(channelName, m.Address),
+		Channel:       channelName,
+		Address:       m.Address,
+		ParentAddress: m.ParentAddress,
+		User:          turnUser,
+		Modality:      "text",
+		MessageID:     m.MessageID,
+		Reply:         toReplyData(m.Reply),
+		MediaMeta:     m.MediaMeta,
+		SenderID:      m.Sender,
+		SenderName:    m.SenderName,
+		ByOwner:       byOwner,
+		ChatTitle:     cmp.Or(m.ChatTitle, policy.Title),
+		ChatContext:   m.ChatContext,
+		GroupPrompt:   policy.Prompt,
 	}
 }
 
@@ -446,7 +465,7 @@ func previewInboundText(m channel.Inbound) string {
 }
 
 func (in *intake) acceptAllowedDM(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
-	session := "dm:" + ch.Name() + ":" + m.Sender
+	session := dmSession(ch.Name(), m.Sender)
 	inData := inputData{
 		Kind:       kindMessage,
 		Session:    session,
@@ -526,7 +545,7 @@ func (in *intake) sendDMDecisionAck(ctx context.Context, ch channel.Channel, m c
 
 func (in *intake) queueAllowedDM(ctx context.Context, ch channel.Channel, m channel.Inbound, policy identity.ChatPolicy, pendingText string) error {
 	senderID := cmp.Or(policy.SenderID, policy.Address)
-	session := "dm:" + policy.Channel + ":" + senderID
+	session := dmSession(policy.Channel, senderID)
 	return in.ledger.put(ctx, origin(ch, m.ID)+":allow", inputData{
 		Kind:       kindMessage,
 		Session:    session,
@@ -579,26 +598,79 @@ func (in *intake) acceptNode(ctx context.Context, ch channel.Channel, m channel.
 	})
 }
 
+func (in *intake) syncOwnerTopic(ctx context.Context, channelName string, m channel.Inbound) (string, error) {
+	if m.ParentAddress == "" {
+		return m.ChatTitle, nil
+	}
+	if in.allowlist == nil {
+		return m.ChatTitle, nil
+	}
+	existing, found, err := in.allowlist.ResolveChat(ctx, channelName, m.Address)
+	if err != nil {
+		return "", err
+	}
+	policy := identity.ChatPolicy{
+		Channel:        channelName,
+		Address:        m.Address,
+		ParentAddress:  m.ParentAddress,
+		Kind:           identity.ChatKindDM,
+		Status:         identity.ChatStatusAllowed,
+		Title:          m.ChatTitle,
+		SenderID:       m.Sender,
+		RequireMention: false,
+	}
+	if found {
+		policy.Title = cmp.Or(policy.Title, existing.Title)
+		policy.Prompt = existing.Prompt
+		policy.SenderID = cmp.Or(policy.SenderID, existing.SenderID)
+		if existing.Title == policy.Title &&
+			existing.ParentAddress == policy.ParentAddress &&
+			existing.Kind == policy.Kind &&
+			existing.Status == policy.Status &&
+			existing.SenderID == policy.SenderID &&
+			!existing.RequireMention {
+			return policy.Title, nil
+		}
+	}
+	if err := in.allowlist.PutChat(ctx, policy); err != nil {
+		return "", err
+	}
+	return policy.Title, nil
+}
+
+func (in *intake) ownerTopicMeta(ctx context.Context, channelName string, m channel.Inbound) (session, title string, err error) {
+	if m.ParentAddress == "" {
+		return "", "", nil
+	}
+	title, err = in.syncOwnerTopic(ctx, channelName, m)
+	if err != nil {
+		return "", "", err
+	}
+	return ownerTopicSession(channelName, m.Address), title, nil
+}
+
 func (in *intake) acceptOwner(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {
+	session, chatTitle, err := in.ownerTopicMeta(ctx, ch.Name(), m)
+	if err != nil {
+		return err
+	}
+	if session != "" && isEmptyRoomUpdate(m) {
+		return nil
+	}
 	switch {
 	case m.Voice != nil:
-		return in.acceptVoice(ctx, ch, m, user)
+		return in.acceptVoice(ctx, ch, m, user, session, chatTitle)
 	case m.Reaction != nil:
-		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-			Kind:      kindMessage,
-			Channel:   ch.Name(),
-			Address:   m.Address,
-			User:      user.ID,
-			Modality:  "text",
-			MessageID: m.MessageID,
-			Reaction:  toReactionData(m.Reaction),
-			Message:   dialog.TextMessage(dialog.User, ""),
-		})
+		return in.acceptOwnerReaction(ctx, ch, m, user, session, chatTitle)
 	case m.AttachmentError != "":
 		return in.tellReply(ctx, ch, m, m.AttachmentError)
 	case m.Text == "" && len(m.Attachments) == 0 && m.MediaMeta == "":
 		return in.tellOnlyText(ctx, ch, m)
 	}
+	return in.acceptOwnerText(ctx, ch, m, user, session, chatTitle)
+}
+
+func (in *intake) acceptOwnerText(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, session, chatTitle string) error {
 	if c, ok := in.commands[m.Command]; m.Command != "" && ok {
 		return in.command(ctx, ch, m, user, c, m.Words)
 	}
@@ -607,16 +679,35 @@ func (in *intake) acceptOwner(ctx context.Context, ch channel.Channel, m channel
 		return err
 	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind:      kindMessage,
-		Channel:   ch.Name(),
-		Address:   m.Address,
-		User:      user.ID,
-		Modality:  "text",
-		Command:   m.Command,
-		MessageID: m.MessageID,
-		Reply:     toReplyData(m.Reply),
-		MediaMeta: m.MediaMeta,
-		Message:   inboundMessage(text, m.Attachments),
+		Kind:          kindMessage,
+		Session:       session,
+		Channel:       ch.Name(),
+		Address:       m.Address,
+		ParentAddress: m.ParentAddress,
+		ChatTitle:     chatTitle,
+		User:          user.ID,
+		Modality:      "text",
+		Command:       m.Command,
+		MessageID:     m.MessageID,
+		Reply:         toReplyData(m.Reply),
+		MediaMeta:     m.MediaMeta,
+		Message:       inboundMessage(text, m.Attachments),
+	})
+}
+
+func (in *intake) acceptOwnerReaction(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, session, chatTitle string) error {
+	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
+		Kind:          kindMessage,
+		Session:       session,
+		Channel:       ch.Name(),
+		Address:       m.Address,
+		ParentAddress: m.ParentAddress,
+		ChatTitle:     chatTitle,
+		User:          user.ID,
+		Modality:      "text",
+		MessageID:     m.MessageID,
+		Reaction:      toReactionData(m.Reaction),
+		Message:       dialog.TextMessage(dialog.User, ""),
 	})
 }
 
@@ -652,7 +743,7 @@ func (in *intake) redacted(ctx context.Context, text string) (string, error) {
 	return text, nil
 }
 
-func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User) error {
+func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, session, chatTitle string) error {
 	if in.speech == nil {
 		return in.tellOnlyText(ctx, ch, m)
 	}
@@ -665,9 +756,17 @@ func (in *intake) acceptVoice(ctx context.Context, ch channel.Channel, m channel
 	}
 	in.maybeAutoEnrollVoiceprint(ctx, m.Voice.Audio, m.Voice.MimeType, user)
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind: kindMessage, Channel: ch.Name(), Address: m.Address, User: user.ID, Modality: "voice",
-		MessageID: m.MessageID, Reply: toReplyData(m.Reply),
-		Message: dialog.TextMessage(dialog.User, text),
+		Kind:          kindMessage,
+		Session:       session,
+		Channel:       ch.Name(),
+		Address:       m.Address,
+		ParentAddress: m.ParentAddress,
+		ChatTitle:     chatTitle,
+		User:          user.ID,
+		Modality:      "voice",
+		MessageID:     m.MessageID,
+		Reply:         toReplyData(m.Reply),
+		Message:       dialog.TextMessage(dialog.User, text),
 	})
 }
 
@@ -698,9 +797,18 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 	}
 	switch p := m.Press.(type) {
 	case channel.ApprovalPress:
+		session, turnCh, turnAddr, _ := in.ledger.approvalOrigin(p.ID)
+		if session == mainSession {
+			session = ""
+		}
 		return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-			Kind: kindApproval, Channel: ch.Name(), Address: m.Address, User: user.ID,
-			ApprovalID: p.ID, Approved: p.Approved,
+			Kind:       kindApproval,
+			Session:    session,
+			Channel:    cmp.Or(turnCh, ch.Name()),
+			Address:    cmp.Or(turnAddr, m.Address),
+			User:       user.ID,
+			ApprovalID: p.ID,
+			Approved:   p.Approved,
 		})
 	case channel.ChoicePress:
 		if rest, ok := strings.CutPrefix(p.ID, "chatallow:"); ok {
@@ -714,14 +822,21 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 			return in.command(ctx, ch, m, user, c, []string{argument})
 		}
 		if label, ok := strings.CutPrefix(p.ID, "say:"); ok && strings.TrimSpace(label) != "" {
+			session, chatTitle, err := in.ownerTopicMeta(ctx, ch.Name(), m)
+			if err != nil {
+				return err
+			}
 			return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-				Kind:      kindMessage,
-				Channel:   ch.Name(),
-				Address:   m.Address,
-				User:      user.ID,
-				Modality:  "text",
-				MessageID: m.MessageID,
-				Message:   dialog.TextMessage(dialog.User, "[button press: "+strings.TrimSpace(label)+"]"),
+				Kind:          kindMessage,
+				Session:       session,
+				Channel:       ch.Name(),
+				Address:       m.Address,
+				ParentAddress: m.ParentAddress,
+				ChatTitle:     chatTitle,
+				User:          user.ID,
+				Modality:      "text",
+				MessageID:     m.MessageID,
+				Message:       dialog.TextMessage(dialog.User, "[button press: "+strings.TrimSpace(label)+"]"),
 			})
 		}
 	}
@@ -760,8 +875,20 @@ func (in *intake) command(ctx context.Context, ch channel.Channel, m channel.Inb
 			return err
 		}
 	}
+	session, chatTitle, err := in.ownerTopicMeta(ctx, ch.Name(), m)
+	if err != nil {
+		return err
+	}
 	return in.ledger.put(ctx, origin(ch, m.ID), inputData{
-		Kind: kindCommand, Channel: ch.Name(), Address: m.Address, User: user.ID, Command: c.Name(), Words: words,
+		Kind:          kindCommand,
+		Session:       session,
+		Channel:       ch.Name(),
+		Address:       m.Address,
+		ParentAddress: m.ParentAddress,
+		ChatTitle:     chatTitle,
+		User:          user.ID,
+		Command:       c.Name(),
+		Words:         words,
 	})
 }
 

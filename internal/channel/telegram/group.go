@@ -50,11 +50,23 @@ func (c *Channel) LeaveChat(ctx context.Context, address string) error {
 	return classifySendErr(err)
 }
 
+func isTopicAddress(chat telego.Chat, isTopic bool, threadID int) bool {
+	kind := chatKind(chat.Type)
+	return (kind == "group" || kind == "private") && isTopic && threadID > 0
+}
+
 func inboundAddress(chat telego.Chat, isTopic bool, threadID int) string {
-	if chatKind(chat.Type) == "group" && isTopic && threadID > 0 {
+	if isTopicAddress(chat, isTopic, threadID) {
 		return fmt.Sprintf("%d/topic/%d", chat.ID, threadID)
 	}
 	return strconv.FormatInt(chat.ID, 10)
+}
+
+func inboundParentAddress(chat telego.Chat, isTopic bool, threadID int) string {
+	if isTopicAddress(chat, isTopic, threadID) {
+		return strconv.FormatInt(chat.ID, 10)
+	}
+	return ""
 }
 
 func chatKind(chatType string) string {
