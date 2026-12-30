@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -598,4 +599,102 @@ func TestUITaskTracksOpenedTabsAcrossPreExistingTabsAndClosesTemporaryOnes(t *te
 	if len(tabs) != 1 || tabs[0].ID != "gmail-1" {
 		t.Fatalf("remaining browser tabs = %+v, want only pre-existing gmail-1", tabs)
 	}
+}
+
+func TestUITaskAutoClosesOpenedTabsOnFinishAndAllowsCloseAtChunkCheckpoint(t *testing.T) {
+	t.Parallel()
+
+	t.Run("auto-closes unclosed task tabs on ui_finish(completed) while sparing pre-existing tabs", func(t *testing.T) {
+		t.Parallel()
+		tabs := []ui.Tab{{ID: "cua-owner", URL: "https://github.com/duq-ecosystem/cua", Title: "cua", Active: true}}
+		nestMem := nesttest.New()
+		nestMem.Connect(nesttest.Peer{
+			BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+				switch req.Op {
+				case ui.TabsOpen:
+					tabs = append(tabs, ui.Tab{ID: "ddg-tmp", URL: req.URL, Title: "DuckDuckGo", Active: true})
+				case ui.TabsClose:
+					tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
+				case ui.TabsList, ui.TabsActivate:
+				}
+				return slices.Clone(tabs), nil
+			},
+			BrowserSnapshot: ui.Snapshot{ID: "s1", URL: "https://duckduckgo.com", Title: "DuckDuckGo"},
+		})
+
+		cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://duckduckgo.com"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Found first result"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		})
+		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := callOK(t, taskTool, `{"goal":"Search DuckDuckGo and clean up","domain":"browser","vision":false}`)
+		if !strings.Contains(res.Content, "status=completed") {
+			t.Fatalf("res = %q", res.Content)
+		}
+		if len(tabs) != 1 || tabs[0].ID != "cua-owner" {
+			t.Fatalf("remaining tabs = %+v, want only cua-owner", tabs)
+		}
+	})
+
+	t.Run("keep_opened_tabs=true preserves opened tab and 4th-call close bypasses chunk checkpoint", func(t *testing.T) {
+		t.Parallel()
+		tabs := []ui.Tab{}
+		nestMem := nesttest.New()
+		nestMem.Connect(nesttest.Peer{
+			BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+				switch req.Op {
+				case ui.TabsOpen:
+					id := fmt.Sprintf("tab-%d", len(tabs)+1)
+					tabs = append(tabs, ui.Tab{ID: id, URL: req.URL, Title: id, Active: true})
+				case ui.TabsClose:
+					tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
+				case ui.TabsList, ui.TabsActivate:
+				}
+				return slices.Clone(tabs), nil
+			},
+			BrowserSnapshot: ui.Snapshot{ID: "s1", URL: "https://duq.dev", Title: "Duq"},
+		})
+
+		cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://keep.example"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://tmp.example"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			closeRes, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"close","tab_id":"tab-2"}`))
+			if err != nil || closeRes.IsError || strings.Contains(closeRes.Content, "[checkpoint reached") {
+				return engine.Reply{}, fmt.Errorf("4th-call close blocked: (%+v, %w)", closeRes, err)
+			}
+			if _, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Opened keep.example for owner","keep_opened_tabs":true}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		})
+		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := callOK(t, taskTool, `{"goal":"Open keep.example for owner","domain":"browser","vision":false}`)
+		if !strings.Contains(res.Content, "status=completed") {
+			t.Fatalf("res = %q", res.Content)
+		}
+		if len(tabs) != 1 || tabs[0].ID != "tab-1" {
+			t.Fatalf("remaining tabs = %+v, want [tab-1]", tabs)
+		}
+	})
 }
