@@ -2310,3 +2310,170 @@ func TestDesktopWakeNodeUpdatesHudCallActive(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 }
+
+func TestVoiceListeningCapWithoutConfirmation(t *testing.T) {
+	t.Parallel()
+	var nowMu sync.Mutex
+	curTime := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	curNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
+
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p7Srv.Serve(p7Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-listening-cap",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p7Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if err := p1.Serve(p1Lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-listening-cap",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p1Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	wake := &fakeWake{fed: make(chan struct{}, 16)}
+	ctrl := node.NewVoiceController()
+	hudCh := make(chan node.HudSnapshot, 32)
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-listening-cap",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			OnHud:        func(snap node.HudSnapshot) { hudCh <- snap },
+			Voice: &node.Voice{
+				Recorder: rec,
+				Player:   player,
+				Codec:    fakeCodec{},
+				Wake:     wake,
+				Now:      curNow,
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	waitHud := func(pred func(node.HudSnapshot) bool) node.HudSnapshot {
+		t.Helper()
+		for {
+			select {
+			case snap := <-hudCh:
+				if pred(snap) {
+					return snap
+				}
+			case <-ctx.Done():
+				t.Fatal("context canceled waiting for HUD snapshot")
+			}
+		}
+	}
+
+	<-p7.gotUp
+	<-rec.started
+
+	ctrl.TriggerListen()
+	waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+
+	pcm := bytes.Repeat([]byte{7}, 640)
+
+	// 1st HUD_PHASE_LISTENING (at t+10s) extends the active window once to t+25s.
+	nowMu.Lock()
+	curTime = curTime.Add(10 * time.Second)
+	nowMu.Unlock()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_LISTENING},
+	}
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.Phase == node.HudIdle && s.CallActive })
+
+	// 2nd HUD_PHASE_LISTENING (at t+20s) + empty HUD_PHASE_IDLE without THINKING/SPEAKING must NOT extend past t+25s.
+	nowMu.Lock()
+	curTime = curTime.Add(10 * time.Second)
+	nowMu.Unlock()
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_LISTENING},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.Phase == node.HudListening && s.CallActive })
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.Phase == node.HudIdle && s.CallActive })
+
+	// Advance 6s (to t+26s > t+25s) -> window expires cleanly back to wake-word standby (CallActive == false).
+	nowMu.Lock()
+	curTime = curTime.Add(6 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-wake.fed
+	snap := waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+	if snap.CallActive || snap.Phase != node.HudIdle {
+		t.Fatalf("expected CallActive=false and HudIdle after listening cap expiry, got %+v", snap)
+	}
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
+}

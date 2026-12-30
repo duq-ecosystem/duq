@@ -68,31 +68,32 @@ type downFrame struct {
 }
 
 type voiceSession struct {
-	nodeName      string
-	voice         *Voice
-	ctrl          *VoiceController
-	hud           *hudState
-	now           func() time.Time
-	mu            sync.Mutex
-	epoch         uint64
-	hungUpEpoch   uint64
-	seq           uint64
-	ackDownSeq    uint64
-	held          bool
-	streaming     bool
-	ringing       bool
-	activeUntil   time.Time
-	callActive    bool
-	callID        uint64
-	callCancel    context.CancelFunc
-	prerollRing   [voicePrerollFrames][]byte
-	prerollStart  int
-	prerollLen    int
-	queue         []downFrame
-	ctrlCh        chan *voicev1.AudioUp
-	notifyPlay    chan struct{}
-	notifyCapture chan struct{}
-	sendMu        sync.Mutex
+	nodeName          string
+	voice             *Voice
+	ctrl              *VoiceController
+	hud               *hudState
+	now               func() time.Time
+	mu                sync.Mutex
+	epoch             uint64
+	hungUpEpoch       uint64
+	seq               uint64
+	ackDownSeq        uint64
+	held              bool
+	streaming         bool
+	ringing           bool
+	listeningExtended bool
+	activeUntil       time.Time
+	callActive        bool
+	callID            uint64
+	callCancel        context.CancelFunc
+	prerollRing       [voicePrerollFrames][]byte
+	prerollStart      int
+	prerollLen        int
+	queue             []downFrame
+	ctrlCh            chan *voicev1.AudioUp
+	notifyPlay        chan struct{}
+	notifyCapture     chan struct{}
+	sendMu            sync.Mutex
 }
 
 func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudState) *voiceSession {
@@ -197,6 +198,7 @@ func (s *voiceSession) resetStreamState() {
 	s.held = false
 	s.streaming = false
 	s.ringing = false
+	s.listeningExtended = false
 	s.queue = nil
 	s.clearPrerollLocked()
 	s.activeUntil = time.Time{}
@@ -322,11 +324,16 @@ func (s *voiceSession) applyHudPhaseLocked(hud *voicev1.HudState) {
 	}
 	switch hud.GetPhase() {
 	case voicev1.HudPhase_HUD_PHASE_THINKING, voicev1.HudPhase_HUD_PHASE_SPEAKING:
+		s.listeningExtended = false
 		s.setWindowLocked(max(s.baseWindowLocked(), voiceThinkingWindow))
 	case voicev1.HudPhase_HUD_PHASE_LISTENING:
-		s.setWindowLocked(s.baseWindowLocked())
+		if !s.listeningExtended {
+			s.listeningExtended = true
+			s.setWindowLocked(s.baseWindowLocked())
+		}
 	case voicev1.HudPhase_HUD_PHASE_IDLE:
 		if hud.GetAssistantText() != "" {
+			s.listeningExtended = false
 			s.setWindowLocked(s.baseWindowLocked())
 		}
 	case voicev1.HudPhase_HUD_PHASE_RINGING, voicev1.HudPhase_HUD_PHASE_UNSPECIFIED:
@@ -394,6 +401,7 @@ func (s *voiceSession) extendActiveWindowLocked() {
 func (s *voiceSession) activateLocked() *bool {
 	wasStreaming := s.streaming
 	s.ringing = false
+	s.listeningExtended = false
 	s.extendActiveWindowLocked()
 	if s.voice.Wake != nil {
 		if !wasStreaming {
@@ -420,6 +428,7 @@ func (s *voiceSession) deactivateLocked() *bool {
 	s.activeUntil = time.Time{}
 	s.streaming = false
 	s.ringing = false
+	s.listeningExtended = false
 	s.clearPrerollLocked()
 	if s.voice.Wake != nil {
 		s.voice.Wake.Reset()

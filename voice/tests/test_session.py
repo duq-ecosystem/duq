@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from duq_voice.gen.duq.voice.v1 import voice_pb2
 from duq_voice.session import BareVoiceSession, WakeArbiter
@@ -1569,4 +1570,383 @@ async def test_session_on_speaker_rejected_callback_suppresses_or_forwards_hud()
     assert len(down_events) == 1
     assert down_events[0].hud.phase == voice_pb2.HUD_PHASE_IDLE
     assert down_events[0].hud.status_text == "Voice filtered (speaker mismatch)"
+    assert rec.calls == []
+
+
+async def test_barge_in_speaker_mismatch_resumes_playback(caplog: object) -> None:
+    import pytest
+
+    assert isinstance(caplog, pytest.LogCaptureFixture)
+    caplog.set_level(logging.INFO, logger="duq_voice")
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="стой")
+    syn = FakeSynthesizer(frames_per_call=60)
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    canceled: list[str] = []
+
+    async def on_cancel(played_text: str) -> None:
+        canceled.append(played_text)
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=lambda _pcm: (False, 0.1046),
+        on_barge_in_cancel=on_cancel,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза для проверки чужого голоса.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    for i in range(25):  # 25 * 640 = 16000 bytes (>= 16000) and 25 * 20 = 500 ms >= 360 ms
+        vad.speech_flags.append(True)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk",
+                epoch=1,
+                seq=i + 1,
+                opus_frame=speech_frame,
+                ack_down_seq=len(down_events),
+            )
+        )
+        await clock.advance(20)
+
+    silence_frame = encode_opus_frame(b"\x00\x00" * 320)
+    for i in range(100):
+        if play_task.done():
+            break
+        vad.speech_flags.append(False)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=30 + i, opus_frame=silence_frame, ack_down_seq=60
+            )
+        )
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+
+    await play_task
+
+    controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
+    assert voice_pb2.CONTROL_HOLD in controls
+    assert voice_pb2.CONTROL_RESUME in controls
+    assert voice_pb2.CONTROL_CLEAR not in controls
+    assert session.last_interrupted is False
+    assert session.epoch == 1
+    assert canceled == []
+    assert "barge_in_speaker_verified" in caplog.text
+    assert "0.105" in caplog.text
+
+
+async def test_barge_in_speaker_match_commits_barge_in() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="стой хватит")
+    syn = FakeSynthesizer(frames_per_call=60)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+    canceled: list[str] = []
+    verify_calls: list[int] = []
+
+    def verifier(pcm: bytes) -> tuple[bool, float]:
+        verify_calls.append(len(pcm))
+        return True, 0.72
+
+    async def on_cancel(played_text: str) -> None:
+        canceled.append(played_text)
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=verifier,
+        on_barge_in_cancel=on_cancel,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза для проверки своего голоса.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    # 24 frames = 15360 bytes (< 16000) and 460 ms (>= 360 ms): must stay held without verifying
+    for i in range(24):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=10
+            )
+        )
+        await clock.advance(20)
+
+    mid_controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
+    assert voice_pb2.CONTROL_HOLD in mid_controls
+    assert voice_pb2.CONTROL_RESUME not in mid_controls
+    assert voice_pb2.CONTROL_CLEAR not in mid_controls
+    assert verify_calls == []
+
+    # 25th frame reaches exact 16000 bytes -> verifies and commits barge-in
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=25, opus_frame=speech_frame, ack_down_seq=10)
+    )
+    await clock.advance(20)
+
+    await play_task
+
+    controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
+    assert voice_pb2.CONTROL_CLEAR in controls
+    assert verify_calls == [16000]
+    assert session.last_interrupted is True
+    assert session.epoch == 2
+    assert len(canceled) == 1
+
+
+async def test_barge_in_18_frames_under_360ms_commits_without_verifier() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="стой")
+    syn = FakeSynthesizer(frames_per_call=40)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза для восемнадцати кадров.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    # 17 frames at 10ms = 160ms (< 360ms, < 18 frames) -> not committed yet
+    for i in range(17):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=10
+            )
+        )
+        await clock.advance(10)
+    assert not any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
+
+    # 18th frame -> commits via _speech_windows >= 18 even with elapsed_ms == 170 < 360
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=18, opus_frame=speech_frame, ack_down_seq=10)
+    )
+    await clock.advance(10)
+    await play_task
+
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
+    assert session.last_interrupted is True
+
+
+async def test_barge_in_preroll_reaches_16000_bytes_before_raw_pcm() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="стой")
+    syn = FakeSynthesizer(frames_per_call=60)
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    verify_calls: list[int] = []
+
+    def verifier(pcm: bytes) -> tuple[bool, float]:
+        verify_calls.append(len(pcm))
+        return True, 0.85
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=verifier,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза для теста преролла.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    silence_frame = encode_opus_frame(b"\x00\x00" * 320)
+    for i in range(5):  # 5 * 640 = 3200 bytes in _barge_preroll
+        vad.speech_flags.append(False)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=i + 1, opus_frame=silence_frame, ack_down_seq=10
+            )
+        )
+        await clock.advance(20)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    # 20 speech frames: _speech_raw_pcm = 12800 (< 16000), _speech_pcm = 3200 + 12800 = 16000
+    for i in range(20):
+        vad.speech_flags.append(True)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=10 + i, opus_frame=speech_frame, ack_down_seq=10
+            )
+        )
+        await clock.advance(20)
+
+    await play_task
+
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
+    assert verify_calls == [16000]
+    assert session.last_interrupted is True
+
+
+async def test_barge_in_exact_360ms_commits_without_verifier() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="стой")
+    syn = FakeSynthesizer(frames_per_call=40)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза для тридцати миллисекунд.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    # 12 frames at 30ms -> elapsed_ms = 330.0 (< 360.0, < 18 frames) -> not committed yet
+    for i in range(12):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=10
+            )
+        )
+        await clock.advance(30)
+    assert not any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
+
+    # 13th frame -> elapsed_ms = 360.0 (exact boundary) -> commits barge-in
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=13, opus_frame=speech_frame, ack_down_seq=10)
+    )
+    await clock.advance(30)
+    await play_task
+
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
+    assert session.last_interrupted is True
+
+
+async def test_barge_in_short_noise_burst_with_verify_speaker_resumes_playback() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="ой")
+    syn = FakeSynthesizer(frames_per_call=40)
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    verify_calls: list[int] = []
+
+    def verifier(pcm: bytes) -> tuple[bool, float]:
+        verify_calls.append(len(pcm))
+        return True, 0.90
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=verifier,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=400,
+    )
+
+    down_events: list[voice_pb2.AudioDown] = []
+    play_task = asyncio.create_task(
+        session.play_text("Длинная фраза при коротком шуме.", down_events.append)
+    )
+    for _ in range(200):
+        if any(e.opus_frame for e in down_events):
+            break
+        await asyncio.sleep(0.001)
+
+    # 8 speech frames = 5120 bytes (< 16000) -> CONTROL_HOLD, then silence -> resumes playback
+    speech_frame = encode_opus_frame(b"\x10\x00" * 320)
+    for i in range(8):
+        vad.speech_flags.append(True)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk",
+                epoch=1,
+                seq=i + 1,
+                opus_frame=speech_frame,
+                ack_down_seq=len(down_events),
+            )
+        )
+        await clock.advance(20)
+
+    silence_frame = encode_opus_frame(b"\x00\x00" * 320)
+    for i in range(100):
+        if play_task.done():
+            break
+        vad.speech_flags.append(False)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="desk", epoch=1, seq=10 + i, opus_frame=silence_frame, ack_down_seq=40
+            )
+        )
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+
+    await play_task
+
+    controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
+    assert voice_pb2.CONTROL_HOLD in controls
+    assert voice_pb2.CONTROL_RESUME in controls
+    assert voice_pb2.CONTROL_CLEAR not in controls
+    assert session.last_interrupted is False
+    assert session.epoch == 1
+    assert verify_calls == []
     assert rec.calls == []

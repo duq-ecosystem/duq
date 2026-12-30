@@ -672,6 +672,35 @@ class BareVoiceSession:
         else:
             rms_ok = False
         barge_speech = is_speech and rms_ok
+
+        async def _evaluate_barge_in() -> None:
+            if self._verify_speaker is not None:
+                if len(self._speech_pcm) < 16000 and len(self._speech_raw_pcm) < 16000:
+                    self._resume_held_playback()
+                    return
+                matched, score = await asyncio.to_thread(
+                    self._verify_utterance_candidates,
+                    bytes(self._speech_pcm),
+                    bytes(self._speech_raw_pcm),
+                    bytes(self._speech_pcm),
+                )
+                self._log_event(
+                    "barge_in_speaker_verified",
+                    matched=matched,
+                    score=round(score, 3),
+                    pcm_bytes=len(self._speech_pcm),
+                )
+                if not matched:
+                    self._resume_held_playback()
+                    return
+            words = (
+                await asyncio.to_thread(self._recognizer.transcribe_pcm, bytes(self._speech_pcm))
+            ).strip()
+            if self._is_echo_or_empty(words):
+                self._resume_held_playback()
+            else:
+                await self._commit_barge_in()
+
         if barge_speech:
             if self._speech_started_ms is None:
                 self._speech_started_ms = now
@@ -697,27 +726,15 @@ class BareVoiceSession:
 
             # Phase 2: >= 360 ms (or 18 frames) -> verify speech is not echo/noise before commit
             elapsed_ms = now - self._speech_started_ms
-            if elapsed_ms >= 360.0 or self._speech_windows >= 18:
-                words = (
-                    await asyncio.to_thread(
-                        self._recognizer.transcribe_pcm, bytes(self._speech_pcm)
-                    )
-                ).strip()
-                if self._is_echo_or_empty(words):
-                    self._resume_held_playback()
-                else:
-                    await self._commit_barge_in()
+            if (elapsed_ms >= 360.0 or self._speech_windows >= 18) and (
+                self._verify_speaker is None
+                or len(self._speech_pcm) >= 16000
+                or len(self._speech_raw_pcm) >= 16000
+            ):
+                await _evaluate_barge_in()
         else:
             if self._held:
-                words = (
-                    await asyncio.to_thread(
-                        self._recognizer.transcribe_pcm, bytes(self._speech_pcm)
-                    )
-                ).strip()
-                if self._is_echo_or_empty(words):
-                    self._resume_held_playback()
-                else:
-                    await self._commit_barge_in()
+                await _evaluate_barge_in()
             else:
                 self._reset_barge_probe()
                 self._barge_preroll.append(pcm)
