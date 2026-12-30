@@ -45,7 +45,7 @@ Use vision=false when @e1..@eN labels suffice; use vision=true only when visual 
 Never solve or bypass CAPTCHAs, anti-bot challenges, 2FA codes, passwords not explicitly given in the goal, or payment/irreversible confirmations. When blocked by any of these, call ui_finish with status="needs_owner" and explain what requires the owner.
 If an action is interrupted by human mouse takeover or Duck HUD stop, stop immediately and call ui_finish with status="interrupted".
 When a checkpoint notice tells you the current chunk budget is reached, stop calling UI tools so the next chunk can continue with a compacted snapshot window.
-Before calling ui_finish with status="completed", review any browser tabs opened during this task and close temporary lookup or extraction tabs via browser_tabs(op="close"); never close pre-existing tabs, and leave opened tabs open when the goal asks to open or leave a page for the owner to view or work in, or when finishing with status="needs_owner" or status="interrupted".
+Before calling ui_finish with status="completed", review any browser tabs opened during this task and close temporary lookup or extraction tabs via browser_tabs(op="close"); never close pre-existing tabs, and pass keep_opened_tabs=true to ui_finish only when the goal asks to open or leave a page for the owner to view or work in.
 When the goal is accomplished, call ui_finish with status="completed" and a concise factual summary.`
 
 type uiTaskArgs struct {
@@ -57,8 +57,9 @@ type uiTaskArgs struct {
 }
 
 type uiFinishArgs struct {
-	Status  string `json:"status" jsonschema:"Terminal task outcome: \"completed\", \"needs_owner\", or \"interrupted\""`
-	Summary string `json:"summary" jsonschema:"Concise factual outcome, interruption reason, or what requires the owner"`
+	Status         string `json:"status" jsonschema:"Terminal task outcome: \"completed\", \"needs_owner\", or \"interrupted\""`
+	Summary        string `json:"summary" jsonschema:"Concise factual outcome, interruption reason, or what requires the owner"`
+	KeepOpenedTabs bool   `json:"keep_opened_tabs,omitempty" jsonschema:"Set true only when the goal asks to open or leave a browser tab open for the owner; when false (default), tabs opened during this task are closed automatically on completed"`
 }
 
 type cachedSnapshot struct {
@@ -233,17 +234,18 @@ func (r *taskRunner) List(context.Context) ([]tools.Tool, error) {
 }
 
 func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMessage) (tools.Result, error) {
+	if name == finishToolName {
+		return r.callFinish(ctx, rawArgs)
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if name == finishToolName {
-		return r.callFinish(rawArgs)
-	}
 	tl, ok := r.byName[name]
 	if !ok {
 		return tools.UnknownTool(name), nil
 	}
-	if notice, ok := r.checkDomainBudget(); !ok {
+	if notice, ok := r.checkDomainBudget(isBrowserTabCloseCall(name, rawArgs)); !ok {
 		return notice, nil
 	}
 	pinnedRaw, badReason := pinToolArgs(rawArgs, r.pinnedTarget, r.visionAllowed)
@@ -269,7 +271,20 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	return res, nil
 }
 
-func (r *taskRunner) callFinish(rawArgs json.RawMessage) (tools.Result, error) {
+func isBrowserTabCloseCall(name string, rawArgs json.RawMessage) bool {
+	if name != "browser_tabs" {
+		return false
+	}
+	var probe struct {
+		Op string `json:"op"`
+	}
+	if err := json.Unmarshal(tools.Arguments(string(rawArgs)), &probe); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(probe.Op), string(ui.TabsClose))
+}
+
+func (r *taskRunner) callFinish(ctx context.Context, rawArgs json.RawMessage) (tools.Result, error) {
 	args, reason, err := decodeArgs[uiFinishArgs](r.finishSchema, rawArgs)
 	if err != nil {
 		return tools.Result{}, err
@@ -285,12 +300,53 @@ func (r *taskRunner) callFinish(rawArgs json.RawMessage) (tools.Result, error) {
 	if summary == "" {
 		return failResult("summary is required")
 	}
+
+	var tabsToClose []ui.Tab
+	r.mu.Lock()
+	if status == statusCompleted && !args.KeepOpenedTabs && r.domain == domainBrowser && len(r.openedTabs) > 0 {
+		tabsToClose = slices.Clone(r.openedTabs)
+	}
+	r.mu.Unlock()
+
+	if len(tabsToClose) > 0 {
+		r.autoCloseOpenedTabs(ctx, tabsToClose)
+	}
+
+	r.mu.Lock()
 	r.finishStatus = status
 	r.finishSummary = summary
+	r.mu.Unlock()
 	return tools.Result{Content: "recorded status=" + status + "; stop calling tools"}, nil
 }
 
-func (r *taskRunner) checkDomainBudget() (tools.Result, bool) {
+func (r *taskRunner) autoCloseOpenedTabs(ctx context.Context, tabsToClose []ui.Tab) {
+	tl, ok := r.byName["browser_tabs"]
+	if !ok {
+		return
+	}
+	for _, tb := range tabsToClose {
+		if tb.ID == "" {
+			continue
+		}
+		closeArgs, err := json.Marshal(map[string]string{
+			"target": r.pinnedTarget,
+			"op":     string(ui.TabsClose),
+			"tab_id": tb.ID,
+		})
+		if err != nil {
+			continue
+		}
+		var obs uiObservation
+		res, callErr := tl.Call(withObservation(ctx, &obs), closeArgs)
+		if callErr == nil && !res.IsError {
+			r.mu.Lock()
+			r.trackTabs(obs)
+			r.mu.Unlock()
+		}
+	}
+}
+
+func (r *taskRunner) checkDomainBudget(allowPastChunkCheckpoint bool) (tools.Result, bool) {
 	if r.finishStatus != "" {
 		return tools.Result{Content: "[task finished: stop calling tools]"}, false
 	}
@@ -302,7 +358,7 @@ func (r *taskRunner) checkDomainBudget() (tools.Result, bool) {
 		r.budgetExhausted = true
 		return tools.Result{Content: "[max_steps reached: stop calling UI tools and summarize progress]"}, false
 	}
-	if r.chunkCalls >= chunkToolBudget {
+	if r.chunkCalls >= chunkToolBudget && !allowPastChunkCheckpoint {
 		r.chunkYielded = true
 		return tools.Result{Content: "[checkpoint reached: stop calling UI tools in this chunk so the next chunk can continue]"}, false
 	}
