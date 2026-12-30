@@ -190,6 +190,20 @@ func (k ActionKind) Valid() bool {
 	}
 }
 
+// ValidScreen reports whether k is one of the 11 universal desktop GUI ActionKind values.
+func (k ActionKind) ValidScreen() bool {
+	switch k {
+	case ActionClick, ActionDoubleClick, ActionRightClick, ActionHover,
+		ActionFill, ActionType, ActionPress, ActionSelect,
+		ActionScroll, ActionDrag, ActionWaitSettle:
+		return true
+	case ActionNavigate, ActionEvalJS:
+		return false
+	default:
+		return false
+	}
+}
+
 // Action is one UI interaction step executed locally within a batch.
 type Action struct {
 	Kind      ActionKind

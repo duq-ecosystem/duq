@@ -161,7 +161,34 @@ func TestActionKindValid(t *testing.T) {
 			if kind.Valid() {
 				t.Errorf("ActionKind(%q).Valid() = true, want false", kind)
 			}
+			if kind.ValidScreen() {
+				t.Errorf("ActionKind(%q).ValidScreen() = true, want false", kind)
+			}
 		})
+	}
+
+	screenValid := []ActionKind{
+		ActionClick,
+		ActionDoubleClick,
+		ActionRightClick,
+		ActionHover,
+		ActionFill,
+		ActionType,
+		ActionPress,
+		ActionSelect,
+		ActionScroll,
+		ActionDrag,
+		ActionWaitSettle,
+	}
+	for _, kind := range screenValid {
+		if !kind.ValidScreen() {
+			t.Errorf("ActionKind(%q).ValidScreen() = false, want true", kind)
+		}
+	}
+	for _, browserOnly := range []ActionKind{ActionNavigate, ActionEvalJS} {
+		if browserOnly.ValidScreen() {
+			t.Errorf("browser-only ActionKind(%q).ValidScreen() = true, want false", browserOnly)
+		}
 	}
 }
 

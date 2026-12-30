@@ -34,7 +34,7 @@ type browserTabsBackend interface {
 
 type browserPageBackend interface {
 	Snapshot(ctx context.Context, opts browser.SnapshotOptions) (cua.Snapshot, error)
-	Act(ctx context.Context, tabID, snapshotID string, steps []cua.Action, vision bool, hooks cua.Hooks) (cua.ActResult, error)
+	Act(ctx context.Context, tabID, snapshotID string, steps []browser.Action, vision bool, hooks browser.Hooks) (browser.ActResult, error)
 	Close() error
 }
 
@@ -129,12 +129,12 @@ func (b *Browser) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResu
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	steps, err := convertActions(req.Steps, req.SnapshotID, &b.snaps)
+	steps, err := convertBrowserActions(req.Steps, req.SnapshotID, &b.snaps)
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	res, err := page.Act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, cua.Hooks{})
-	out := toUIActResult(res)
+	res, err := page.Act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, browser.Hooks{})
+	out := toUIBrowserActResult(res)
 	b.snaps.store(out.Snapshot)
 	if err != nil {
 		return out, mapBrowserErr(err)
@@ -267,12 +267,21 @@ func toUISnapshot(s cua.Snapshot) ui.Snapshot {
 	}
 }
 
-func toUIActResult(r cua.ActResult) ui.ActResult {
+func toUIBrowserActResult(r browser.ActResult) ui.ActResult {
 	return ui.ActResult{
 		Completed:       r.Completed,
 		Interrupted:     r.Interrupted,
 		InterruptReason: r.InterruptReason,
 		EvalOutput:      r.EvalOutput,
+		Snapshot:        toUISnapshot(r.Snapshot),
+	}
+}
+
+func toUIScreenActResult(r cua.ActResult) ui.ActResult {
+	return ui.ActResult{
+		Completed:       r.Completed,
+		Interrupted:     r.Interrupted,
+		InterruptReason: r.InterruptReason,
 		Snapshot:        toUISnapshot(r.Snapshot),
 	}
 }
@@ -343,13 +352,10 @@ func (c *snapshotCache) bounds(snapID, ref string) (ui.Rect, bool) {
 	return r, ok
 }
 
-func convertActions(steps []ui.Action, snapID string, cache *snapshotCache) ([]cua.Action, error) {
-	if len(steps) == 0 {
-		return nil, nil
-	}
-	out := make([]cua.Action, len(steps))
+func convertBrowserActions(steps []ui.Action, snapID string, cache *snapshotCache) ([]browser.Action, error) {
+	out := make([]browser.Action, len(steps))
 	for i, act := range steps {
-		mapped, err := convertAction(act, snapID, cache)
+		mapped, err := convertBrowserAction(act, snapID, cache)
 		if err != nil {
 			return nil, fmt.Errorf("step %d: %w", i, err)
 		}
@@ -358,17 +364,16 @@ func convertActions(steps []ui.Action, snapID string, cache *snapshotCache) ([]c
 	return out, nil
 }
 
-func convertAction(act ui.Action, snapID string, cache *snapshotCache) (cua.Action, error) {
-	kind, err := mapActionKind(act.Kind)
-	if err != nil {
-		return cua.Action{}, err
+func convertBrowserAction(act ui.Action, snapID string, cache *snapshotCache) (browser.Action, error) {
+	if !act.Kind.Valid() {
+		return browser.Action{}, fmt.Errorf("unsupported browser action kind %q", act.Kind)
 	}
 	toX, toY, err := resolveDragTarget(act, snapID, cache)
 	if err != nil {
-		return cua.Action{}, err
+		return browser.Action{}, err
 	}
-	return cua.Action{
-		Kind:      kind,
+	return browser.Action{
+		Kind:      browser.ActionKind(act.Kind),
 		Ref:       act.Ref,
 		X:         act.X,
 		Y:         act.Y,
@@ -382,15 +387,39 @@ func convertAction(act ui.Action, snapID string, cache *snapshotCache) (cua.Acti
 	}, nil
 }
 
-func mapActionKind(k ui.ActionKind) (cua.ActionKind, error) {
-	switch k {
-	case ui.ActionClick, ui.ActionDoubleClick, ui.ActionRightClick, ui.ActionHover,
-		ui.ActionFill, ui.ActionType, ui.ActionPress, ui.ActionSelect,
-		ui.ActionScroll, ui.ActionDrag, ui.ActionNavigate, ui.ActionEvalJS, ui.ActionWaitSettle:
-		return cua.ActionKind(k), nil
-	default:
-		return "", fmt.Errorf("unsupported action kind %q", k)
+func convertScreenActions(steps []ui.Action, snapID string, cache *snapshotCache) ([]cua.Action, error) {
+	out := make([]cua.Action, len(steps))
+	for i, act := range steps {
+		mapped, err := convertScreenAction(act, snapID, cache)
+		if err != nil {
+			return nil, fmt.Errorf("step %d: %w", i, err)
+		}
+		out[i] = mapped
 	}
+	return out, nil
+}
+
+func convertScreenAction(act ui.Action, snapID string, cache *snapshotCache) (cua.Action, error) {
+	if !act.Kind.ValidScreen() {
+		return cua.Action{}, fmt.Errorf("unsupported desktop action kind %q", act.Kind)
+	}
+	toX, toY, err := resolveDragTarget(act, snapID, cache)
+	if err != nil {
+		return cua.Action{}, err
+	}
+	return cua.Action{
+		Kind:      cua.ActionKind(act.Kind),
+		Ref:       act.Ref,
+		X:         act.X,
+		Y:         act.Y,
+		ToX:       toX,
+		ToY:       toY,
+		Text:      act.Text,
+		Key:       formatActionKey(act.Modifiers, act.Key),
+		DeltaX:    act.DeltaX,
+		DeltaY:    act.DeltaY,
+		TimeoutMs: act.TimeoutMs,
+	}, nil
 }
 
 func resolveDragTarget(act ui.Action, snapID string, cache *snapshotCache) (int, int, error) {

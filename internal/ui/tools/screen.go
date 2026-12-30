@@ -35,13 +35,13 @@ type screenSnapshotArgs struct {
 }
 
 type screenActArgs struct {
-	Target     string          `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
-	WindowID   string          `json:"window_id,omitempty" jsonschema:"Optional window ID to target"`
-	SnapshotID string          `json:"snapshot_id,omitempty" jsonschema:"Optional snapshot ID from a prior screen_snapshot"`
-	Steps      []actionStepArg `json:"steps" jsonschema:"Ordered batch of desktop UI interaction steps to execute"`
-	Vision     bool            `json:"vision,omitempty" jsonschema:"Include a post-action JPEG screenshot"`
-	Marks      *bool           `json:"marks,omitempty" jsonschema:"Overlay Set-of-Marks labels on post-action screenshot (defaults to vision value)"`
-	MaxEdge    int             `json:"max_edge,omitempty" jsonschema:"Optional maximum image edge in pixels (non-negative)"`
+	Target     string                `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
+	WindowID   string                `json:"window_id,omitempty" jsonschema:"Optional window ID to target"`
+	SnapshotID string                `json:"snapshot_id,omitempty" jsonschema:"Optional snapshot ID from a prior screen_snapshot"`
+	Steps      []screenActionStepArg `json:"steps" jsonschema:"Ordered batch of desktop UI interaction steps to execute"`
+	Vision     bool                  `json:"vision,omitempty" jsonschema:"Include a post-action JPEG screenshot"`
+	Marks      *bool                 `json:"marks,omitempty" jsonschema:"Overlay Set-of-Marks labels on post-action screenshot (defaults to vision value)"`
+	MaxEdge    int                   `json:"max_edge,omitempty" jsonschema:"Optional maximum image edge in pixels (non-negative)"`
 }
 
 func screenWindowsTool(cfg Config, schema json.RawMessage) tools.Tool {
@@ -130,7 +130,7 @@ func screenActTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if args.MaxEdge < 0 {
 				return failResult("max_edge must be non-negative")
 			}
-			steps, reason := convertSteps(args.Steps)
+			steps, reason := convertScreenSteps(args.Steps)
 			if reason != "" {
 				return failResult(reason)
 			}

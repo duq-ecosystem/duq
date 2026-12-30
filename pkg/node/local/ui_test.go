@@ -176,7 +176,7 @@ type fakeBrowserBackend struct {
 	actCalls    []string
 	closeCalls  []string
 	snapOpts    []browser.SnapshotOptions
-	actSteps    []cua.Action
+	actSteps    []browser.Action
 	actVision   bool
 	actSnapID   string
 	snap        cua.Snapshot
@@ -185,7 +185,7 @@ type fakeBrowserBackend struct {
 	openErr     error
 	snapErr     error
 	actErr      error
-	actRes      cua.ActResult
+	actRes      browser.ActResult
 	closed      bool
 }
 
@@ -242,7 +242,7 @@ func (f *fakeBrowserBackend) Snapshot(_ context.Context, opts browser.SnapshotOp
 	return f.snap, nil
 }
 
-func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string, steps []cua.Action, vision bool, _ cua.Hooks) (cua.ActResult, error) {
+func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string, steps []browser.Action, vision bool, _ browser.Hooks) (browser.ActResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.actSnapID = snapshotID
@@ -254,7 +254,7 @@ func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string,
 	if f.actRes.Snapshot.ID != "" || f.actRes.Completed > 0 || f.actRes.EvalOutput != "" {
 		return f.actRes, nil
 	}
-	return cua.ActResult{
+	return browser.ActResult{
 		Completed: len(steps),
 		Snapshot:  f.postActSnap,
 	}, nil
@@ -530,6 +530,14 @@ func TestScreenUnavailableRecoveryAndOperations(t *testing.T) {
 			t.Fatalf("ScreenAct mid-batch failure = (%+v, %v)", res, err)
 		}
 
+		// ScreenAct rejects browser-only action kinds and unknown drag ToRef before execution.
+		if _, err := scr.ScreenAct(t.Context(), ui.ActRequest{Steps: []ui.Action{{Kind: ui.ActionNavigate, Text: "https://duq.dev"}}}); err == nil {
+			t.Fatal("expected ScreenAct to reject browser-only ActionNavigate")
+		}
+		if _, err := scr.ScreenAct(t.Context(), ui.ActRequest{SnapshotID: "ss-1", Steps: []ui.Action{{Kind: ui.ActionDrag, Ref: "@e1", ToRef: "@missing"}}}); err == nil {
+			t.Fatal("expected ScreenAct to reject unknown drag ToRef")
+		}
+
 		if err := scr.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
@@ -784,7 +792,9 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 		{Kind: ui.ActionPress, Key: "a", Modifiers: []string{"Control", "Shift"}},
 		{Kind: ui.ActionPress, Key: "k", Modifiers: []string{"Command", "Option"}},
 		{Kind: ui.ActionDrag, Ref: "@e1", ToRef: "@e2"},
-		{Kind: ui.ActionClick, Ref: "@e1"},
+		{Kind: ui.ActionClick, Ref: "@e1", Modifiers: []string{"Shift"}},
+		{Kind: ui.ActionPress, Text: "z", Modifiers: []string{"Ctrl"}},
+		{Kind: ui.ActionDrag, Ref: "@e1", ToRef: "@e2", ToX: 55, ToY: 66, HasToXY: true},
 		{Kind: ui.ActionDoubleClick, Ref: "@e1"},
 		{Kind: ui.ActionRightClick, Ref: "@e1"},
 		{Kind: ui.ActionHover, Ref: "@e1"},
@@ -806,6 +816,26 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 	if fb.actSteps[2].ToX != 130 || fb.actSteps[2].ToY != 220 {
 		t.Fatalf("drag ToRef center = (%d,%d), want (130,220)", fb.actSteps[2].ToX, fb.actSteps[2].ToY)
 	}
+	if fb.actSteps[3].Key != "" || fb.actSteps[4].Key != "Ctrl+z" {
+		t.Fatalf("modifier fallback keys = (%q, %q), want (\"\", \"Ctrl+z\")", fb.actSteps[3].Key, fb.actSteps[4].Key)
+	}
+	if fb.actSteps[5].ToX != 55 || fb.actSteps[5].ToY != 66 {
+		t.Fatalf("explicit HasToXY drag = (%d,%d), want (55,66)", fb.actSteps[5].ToX, fb.actSteps[5].ToY)
+	}
+
+	fb.mu.Lock()
+	fb.actRes = browser.ActResult{
+		Completed:       2,
+		Interrupted:     true,
+		InterruptReason: "user paused",
+		EvalOutput:      "eval-42",
+		Snapshot:        cua.Snapshot{ID: "bs-int"},
+	}
+	fb.mu.Unlock()
+	intRes, err := b.BrowserAct(t.Context(), ui.ActRequest{TabID: "t1", Steps: []ui.Action{{Kind: ui.ActionClick, Ref: "@e1"}}})
+	if err != nil || intRes.Completed != 2 || !intRes.Interrupted || intRes.InterruptReason != "user paused" || intRes.EvalOutput != "eval-42" || intRes.Snapshot.ID != "bs-int" {
+		t.Fatalf("BrowserAct interrupted/eval mapping = (%+v, %v)", intRes, err)
+	}
 
 	// Invalid action kind and unknown ToRef fail fast.
 	if _, err := b.BrowserAct(t.Context(), ui.ActRequest{TabID: "t1", Steps: []ui.Action{{Kind: ui.ActionKind("bogus")}}}); err == nil {
@@ -817,7 +847,7 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 
 	// Partial ActResult preservation + missing browser binary (exec.ErrNotFound -> ui.ErrUnavailable).
 	fb.mu.Lock()
-	fb.actRes = cua.ActResult{Completed: 1, Snapshot: cua.Snapshot{ID: "bs-partial", JPEG: []byte{1, 2}}}
+	fb.actRes = browser.ActResult{Completed: 1, Snapshot: cua.Snapshot{ID: "bs-partial", JPEG: []byte{1, 2}}}
 	fb.actErr = errors.New("step 1 failed")
 	fb.mu.Unlock()
 	partialRes, err := b.BrowserAct(t.Context(), ui.ActRequest{

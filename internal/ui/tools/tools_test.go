@@ -503,10 +503,16 @@ func TestPipelineBuiltInScreenToolsExecuteWithoutApprovalCardsAndReturnVisionBlo
 	callFail(t, snapTool, `{"crop":{"x":0,"y":0,"w":100,"h":-5}}`, "positive")
 	callFail(t, snapTool, `{"max_edge":-1}`, "non-negative")
 	callFail(t, actTool, `{"steps":[]}`, "at least one action")
-	callFail(t, actTool, `{"steps":[{"kind":"bogus"}]}`, "invalid action kind")
+	callFail(t, actTool, `{"steps":[{"kind":"bogus"}]}`, "invalid desktop action kind")
+	callFail(t, actTool, `{"steps":[{"kind":"navigate","text":"https://duq.dev"}]}`, "invalid desktop action kind")
+	callFail(t, actTool, `{"steps":[{"kind":"eval_js","text":"1+1"}]}`, "invalid desktop action kind")
 	callFail(t, actTool, `{"steps":[{"kind":"click","x":5}]}`, "x and y must be provided together")
 	callFail(t, actTool, `{"steps":[{"kind":"click"}],"max_edge":-1}`, "non-negative")
 	callFail(t, windowsTool, `{"extra":true}`)
+
+	if strings.Contains(string(actTool.InputSchema), "eval_js") || strings.Contains(string(actTool.InputSchema), "navigate") {
+		t.Fatalf("screen_act InputSchema leaked browser-only actions: %s", string(actTool.InputSchema))
+	}
 
 	t.Run("default_resolve_and_partial_config", func(t *testing.T) {
 		t.Parallel()

@@ -468,16 +468,12 @@ func TestBrowserProvisioning(t *testing.T) {
 		t.Fatal("expected error for transport failure")
 	}
 
-	fakeApt := filepath.Join(t.TempDir(), "fake-apt.sh")
-	aptScript := "#!/bin/sh\nif [ \"$DEBIAN_FRONTEND\" != \"noninteractive\" ]; then exit 2; fi\nif [ \"$1\" = \"fail\" ]; then echo 'apt failed' >&2; exit 1; fi\nexit 0\n"
-	if err := os.WriteFile(fakeApt, []byte(aptScript), 0o700); err != nil { //nolint:gosec // test executable script
-		t.Fatal(err)
-	}
+	aptCmd := `if [ "$DEBIAN_FRONTEND" != "noninteractive" ]; then exit 2; fi; if [ "$1" = "fail" ]; then echo 'apt failed' >&2; exit 1; fi; exit 0`
 	var aptErr bytes.Buffer
-	if err := execAptBinary(t.Context(), fakeApt, &aptErr, "update", "-qq"); err != nil {
+	if err := execAptBinary(t.Context(), "sh", &aptErr, "-c", aptCmd, "fake-apt", "update", "-qq"); err != nil {
 		t.Fatalf("execAptBinary(ok) = %v", err)
 	}
-	if err := execAptBinary(t.Context(), fakeApt, &aptErr, "fail"); err == nil || !strings.Contains(aptErr.String(), "apt failed") {
+	if err := execAptBinary(t.Context(), "sh", &aptErr, "-c", aptCmd, "fake-apt", "fail"); err == nil || !strings.Contains(aptErr.String(), "apt failed") {
 		t.Fatalf("execAptBinary(fail) = %v, stderr = %q", err, aptErr.String())
 	}
 }

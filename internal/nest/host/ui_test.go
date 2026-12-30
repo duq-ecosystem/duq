@@ -25,7 +25,7 @@ type fakeBrowserBackend struct {
 	closeTabErr   error
 	snapResult    cua.Snapshot
 	snapErr       error
-	actResult     cua.ActResult
+	actResult     browser.ActResult
 	actErr        error
 	closeErr      error
 	closeCalls    int
@@ -35,7 +35,7 @@ type fakeBrowserBackend struct {
 	lastSnapOpts  browser.SnapshotOptions
 	lastActTabID  string
 	lastActSnap   string
-	lastActSteps  []cua.Action
+	lastActSteps  []browser.Action
 	lastActVis    bool
 }
 
@@ -82,7 +82,7 @@ func (f *fakeBrowserBackend) Snapshot(_ context.Context, opts browser.SnapshotOp
 	return f.snapResult, nil
 }
 
-func (f *fakeBrowserBackend) Act(_ context.Context, tabID, snapshotID string, steps []cua.Action, vision bool, _ cua.Hooks) (cua.ActResult, error) {
+func (f *fakeBrowserBackend) Act(_ context.Context, tabID, snapshotID string, steps []browser.Action, vision bool, _ browser.Hooks) (browser.ActResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastActTabID = tabID
@@ -332,10 +332,12 @@ func TestBrowserSnapshotAndActions(t *testing.T) {
 					{Ref: "e2", Role: "region", Name: "Dst", Bounds: cua.Rect{X: 100, Y: 200, W: 40, H: 60}},
 				},
 			},
-			actResult: cua.ActResult{
-				Completed:  13,
-				EvalOutput: "ok",
-				Snapshot:   cua.Snapshot{ID: "s2", Elements: []cua.Element{{Ref: "e3", Role: "button", Name: "After"}}},
+			actResult: browser.ActResult{
+				Completed:       13,
+				Interrupted:     true,
+				InterruptReason: "paused",
+				EvalOutput:      "ok",
+				Snapshot:        cua.Snapshot{ID: "s2", Elements: []cua.Element{{Ref: "e3", Role: "button", Name: "After"}}},
 			},
 		}
 		b := newBrowserWithBackends(fake, fake)
@@ -367,7 +369,7 @@ func TestBrowserSnapshotAndActions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BrowserAct error = %v", err)
 		}
-		if res.Completed != 13 || res.EvalOutput != "ok" || res.Snapshot.ID != "s2" || res.Snapshot.Elements[0].Ref != "@e3" {
+		if res.Completed != 13 || !res.Interrupted || res.InterruptReason != "paused" || res.EvalOutput != "ok" || res.Snapshot.ID != "s2" || res.Snapshot.Elements[0].Ref != "@e3" {
 			t.Fatalf("unexpected ActResult: %+v", res)
 		}
 		if fake.lastActTabID != "t1" || fake.lastActSnap != "s1" || !fake.lastActVis || len(fake.lastActSteps) != 13 {
@@ -377,7 +379,7 @@ func TestBrowserSnapshotAndActions(t *testing.T) {
 			t.Fatalf("press chord key = %q, want Ctrl+Alt+Meta+Shift+A", gotKey)
 		}
 		drag := fake.lastActSteps[9]
-		if drag.Kind != cua.ActDrag || drag.ToX != 120 || drag.ToY != 230 {
+		if drag.Kind != browser.ActDrag || drag.ToX != 120 || drag.ToY != 230 {
 			t.Fatalf("drag step = %+v, want ToX=120 ToY=230", drag)
 		}
 
@@ -393,7 +395,7 @@ func TestBrowserSnapshotAndActions(t *testing.T) {
 	t.Run("partial ActResult preserved alongside error and refreshed snapshot cached", func(t *testing.T) {
 		t.Parallel()
 		fake := &fakeBrowserBackend{
-			actResult: cua.ActResult{
+			actResult: browser.ActResult{
 				Completed: 1,
 				Snapshot: cua.Snapshot{
 					ID:       "s-partial",
@@ -570,8 +572,10 @@ func TestScreenAndEnv(t *testing.T) {
 		}
 
 		drv.actResult = cua.ActResult{
-			Completed: 1,
-			Snapshot:  cua.Snapshot{ID: "ds2", JPEG: []byte{0xff, 0xd8, 0x02}},
+			Completed:       1,
+			Interrupted:     true,
+			InterruptReason: "pointer drift",
+			Snapshot:        cua.Snapshot{ID: "ds2", JPEG: []byte{0xff, 0xd8, 0x02}},
 		}
 		drv.actErr = errors.New("drift interrupted")
 		res, err := s.ScreenAct(t.Context(), ui.ActRequest{
@@ -586,7 +590,7 @@ func TestScreenAndEnv(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "drift interrupted") {
 			t.Fatalf("ScreenAct err = %v, want drift interrupted", err)
 		}
-		if !res.HasPartial() || res.Completed != 1 || res.Snapshot.ID != "ds2" {
+		if !res.HasPartial() || res.Completed != 1 || !res.Interrupted || res.InterruptReason != "pointer drift" || res.Snapshot.ID != "ds2" {
 			t.Fatalf("ScreenAct partial = %+v", res)
 		}
 		if len(drv.focusedIDs) != 2 || drv.focusedIDs[1] != "w1" {
@@ -594,6 +598,17 @@ func TestScreenAndEnv(t *testing.T) {
 		}
 		if drv.lastActSnap != "ds1" || !drv.lastActVis || drv.lastActSteps[0].Key != "Ctrl+c" || drv.lastActSteps[1].ToX != 225 || drv.lastActSteps[1].ToY != 115 {
 			t.Fatalf("forwarded act = snap:%q vis:%t steps:%+v", drv.lastActSnap, drv.lastActVis, drv.lastActSteps)
+		}
+
+		// ScreenAct rejects browser-only action kinds and unknown drag ToRef before focusing or calling driver.
+		if _, err := s.ScreenAct(t.Context(), ui.ActRequest{WindowID: "w1", Steps: []ui.Action{{Kind: ui.ActionNavigate, Text: "https://duq.test"}}}); err == nil {
+			t.Fatal("expected ScreenAct to reject browser-only ActionNavigate")
+		}
+		if _, err := s.ScreenAct(t.Context(), ui.ActRequest{WindowID: "w1", SnapshotID: "ds1", Steps: []ui.Action{{Kind: ui.ActionDrag, Ref: "@e1", ToRef: "@missing"}}}); err == nil {
+			t.Fatal("expected ScreenAct to reject unknown drag ToRef")
+		}
+		if len(drv.focusedIDs) != 2 {
+			t.Fatalf("focusedIDs after rejected ScreenAct = %v, want unchanged [w1 w1]", drv.focusedIDs)
 		}
 
 		// Driver error propagation for Windows, FocusWindow, Snapshot, and Close.
