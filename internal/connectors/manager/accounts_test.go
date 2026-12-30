@@ -110,6 +110,13 @@ type oauthSession struct {
 	parent *oauthServers
 }
 
+func (o *oauthSession) Instructions() string {
+	if inst, ok := o.Session.(connectors.Instructed); ok {
+		return inst.Instructions()
+	}
+	return ""
+}
+
 func (o *oauthSession) Call(ctx context.Context, tool string, arguments json.RawMessage) (tools.Result, connectors.Failure, error) {
 	var g oauthTestGrant
 	tok := "none"
@@ -867,5 +874,148 @@ func TestOAuthProviderAccountRefusalsNativeAccountLifecyclesAndConcurrentRenewal
 				t.Errorf("after removing last connector, Get(%s) = %v; want ErrNotFound", provSecret, err)
 			}
 		})
+	})
+}
+
+func TestOAuthAccountGroupNoteInstructionsAndManagingToolDescriptions(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			gmailURL = "https://gmailmcp.googleapis.com/mcp"
+			calURL   = "https://calendarmcp.googleapis.com/mcp"
+		)
+		srv := newOAuthServers(map[string]oauthTestGrant{
+			"code-owner": {
+				Account: "owner@example.com",
+				Scopes:  []string{"https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar"},
+				Token:   "tok-owner",
+			},
+			"code-duq": {
+				Account: "duq@example.com",
+				Scopes:  []string{"https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar"},
+				Token:   "tok-duq",
+			},
+		})
+		srv.Serve(gmailURL, connectorstest.Server{
+			Tools: []connectors.Definition{
+				{Name: "list_labels", Description: "List labels", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
+			},
+		})
+		srv.Serve(calURL, connectorstest.Server{
+			Instructions: "Calendar upstream instructions.",
+			Tools: []connectors.Definition{
+				{Name: "list_events", Description: "List events", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
+			},
+		})
+		sharedOAuth := &connectors.OAuthProvider{
+			Issuer:   "https://accounts.google.com",
+			ClientID: "google-workspace-cid",
+			Scopes:   []string{"https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar"},
+		}
+		store := connectorstest.New()
+		keys := store.Secrets()
+		ret := connectorstest.NewReturn()
+		notices := make(chan string, 4)
+		run, stop := context.WithCancel(t.Context())
+		defer stop()
+		signIns := manager.NewSignIns(run)
+		defer signIns.Close()
+
+		newMgr := func() *manager.Manager {
+			return manager.New(manager.Dependencies{
+				Store: store, Decisions: store, Servers: srv, Registry: &connectorstest.Registry{},
+				Catalog: func(context.Context) ([]connectors.Connector, error) {
+					return []connectors.Connector{
+						{Name: "gmail", Title: "Gmail", URL: gmailURL, Transport: connectors.StreamableHTTP, OAuth: sharedOAuth.Clone()},
+						{Name: "google-calendar", Title: "Google Calendar", URL: calURL, Transport: connectors.StreamableHTTP, OAuth: sharedOAuth.Clone()},
+					}, nil
+				},
+				Keys: keys, SignIns: signIns, Return: ret,
+				Notify: func(_ context.Context, text string) { notices <- text },
+			}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
+		}
+
+		m := newMgr()
+		defer m.Close()
+
+		// Check managing tool descriptions clearly state multi-account capabilities.
+		src := source(t, m)
+		managing, err := src.List(t.Context())
+		if err != nil {
+			t.Fatalf("src.List() = %v", err)
+		}
+		descByName := map[string]string{}
+		for _, tl := range managing {
+			descByName[tl.Name] = tl.Description
+		}
+		if !strings.Contains(descByName["connectors_list"], "OAuth accounts") {
+			t.Errorf("connectors_list description = %q; want mention of OAuth accounts", descByName["connectors_list"])
+		}
+		if !strings.Contains(descByName["connectors_connect"], "add_account") {
+			t.Errorf("connectors_connect description = %q; want mention of add_account", descByName["connectors_connect"])
+		}
+		if !strings.Contains(descByName["connectors_remove"], "account") {
+			t.Errorf("connectors_remove description = %q; want mention of per-account disconnect", descByName["connectors_remove"])
+		}
+
+		// Connect gmail (owner@example.com), add duq@example.com, and connect google-calendar.
+		if _, err := m.Connect(t.Context(), "gmail"); err != nil {
+			t.Fatalf("Connect(gmail) = %v", err)
+		}
+		ret.Authorize("1", connectors.Authorization{Code: "code-owner", State: "1"})
+		<-notices
+		if _, err := m.AddAccount(t.Context(), "gmail"); err != nil {
+			t.Fatalf("AddAccount(gmail) = %v", err)
+		}
+		ret.Authorize("2", connectors.Authorization{Code: "code-duq", State: "2"})
+		<-notices
+		if _, err := m.Connect(t.Context(), "google-calendar"); err != nil {
+			t.Fatalf("Connect(google-calendar) = %v", err)
+		}
+
+		// Cold manager simulating a fresh restart with unread tool lists:
+		cold := newMgr()
+		defer cold.Close()
+		coldSrc := source(t, cold)
+		groups, err := coldSrc.Groups(t.Context())
+		if err != nil || len(groups) != 2 {
+			t.Fatalf("cold Groups() = %+v, %v; want 2 groups", groups, err)
+		}
+		wantNote := "accounts: owner@example.com (default), duq@example.com"
+		wantAcctInst := `Connected accounts: owner@example.com (default), duq@example.com. Pass optional "account" in tool arguments to choose which account a tool runs as.`
+		for _, g := range groups {
+			if g.Held != nil {
+				t.Errorf("cold group %s Held = %+v; want nil before Read", g.Name, g.Held)
+			}
+			if g.Note != wantNote {
+				t.Errorf("cold group %s Note = %q; want %q", g.Name, g.Note, wantNote)
+			}
+			if g.Instructions == nil || g.Instructions() != wantAcctInst {
+				var got string
+				if g.Instructions != nil {
+					got = g.Instructions()
+				}
+				t.Errorf("cold group %s Instructions() before Read = %q; want %q", g.Name, got, wantAcctInst)
+			}
+		}
+
+		// Reading google-calendar combines upstream MCP instructions with connected account instructions!
+		for _, g := range groups {
+			if _, refused, err := g.Read(t.Context()); err != nil || refused != "" {
+				t.Fatalf("Read(%s) = %q, %v", g.Name, refused, err)
+			}
+			gotInst := g.Instructions()
+			switch g.Name {
+			case "gmail":
+				if gotInst != wantAcctInst {
+					t.Errorf("gmail Instructions() after Read = %q; want %q", gotInst, wantAcctInst)
+				}
+			case "google-calendar":
+				wantCalInst := "Calendar upstream instructions.\n" + wantAcctInst
+				if gotInst != wantCalInst {
+					t.Errorf("google-calendar Instructions() after Read = %q; want %q", gotInst, wantCalInst)
+				}
+			}
+		}
 	})
 }

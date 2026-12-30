@@ -616,3 +616,58 @@ func TestPipelineSearchAndDescribeSurfaceNonEmptyGroupInstructionsWithoutMutatin
 		t.Errorf("tool_describe(plain_note) = %+v; want instructions omitted", plainDesc)
 	}
 }
+
+// Pipeline: Group notes appear on unread, full, and collapsed server lines
+func TestPipelineGroupNotesAppearOnUnreadFullAndCollapsedServerLines(t *testing.T) {
+	t.Parallel()
+	const acctNote = "accounts: a@example.com (default), b@example.com"
+	mem := toolstest.New()
+	reads := 0
+	mem.AddGroup(tools.Group{
+		Name: "gmail",
+		Note: "  " + acctNote + "  ",
+		Read: func(context.Context) ([]tools.Tool, string, error) {
+			reads++
+			return nil, "", nil
+		},
+	})
+	mem.AddGroup(tools.Group{
+		Name: "cal",
+		Note: acctNote,
+		Held: []tools.Tool{{Name: "cal_a"}, {Name: "cal_b"}},
+	})
+	mem.AddGroup(tools.Group{
+		Name: "one",
+		Note: acctNote,
+		Held: []tools.Tool{{Name: "one_a"}},
+	})
+	mem.AddGroup(tools.Group{
+		Name: "plain",
+		Note: "   ",
+		Held: []tools.Tool{{Name: "plain_a"}},
+	})
+
+	fullList, err := discover(t, mem, discovery.Limits{Search: 5, Listing: 4096}).List(t.Context())
+	if err != nil || reads != 0 {
+		t.Fatalf("List(full) = _, %v, reads=%d; want nil, 0", err, reads)
+	}
+	wantFull := "\ngmail: not read yet, a search reads it [" + acctNote + "]" +
+		"\ncal: cal_a, cal_b [" + acctNote + "]" +
+		"\none: one_a [" + acctNote + "]" +
+		"\nplain: plain_a"
+	if got := fullList[0].Description; !strings.HasSuffix(got, wantFull) {
+		t.Errorf("tool_search full description = %q; want suffix %q", got, wantFull)
+	}
+
+	shortList, err := discover(t, mem, discovery.Limits{Search: 5, Listing: 10}).List(t.Context())
+	if err != nil || reads != 0 {
+		t.Fatalf("List(short) = _, %v, reads=%d; want nil, 0", err, reads)
+	}
+	wantShort := "\ngmail: not read yet, a search reads it [" + acctNote + "]" +
+		"\ncal: 2 tools [" + acctNote + "]" +
+		"\none: 1 tool [" + acctNote + "]" +
+		"\nplain: 1 tool"
+	if got := shortList[0].Description; !strings.HasSuffix(got, wantShort) {
+		t.Errorf("tool_search short description = %q; want suffix %q", got, wantShort)
+	}
+}

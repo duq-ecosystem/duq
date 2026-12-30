@@ -117,21 +117,30 @@ type callArguments struct {
 	Arguments json.RawMessage `json:"arguments,omitempty" jsonschema:"The tool's arguments"`
 }
 
+// noteSuffix returns " [<note>]" when g.Note has non-space characters, and "" otherwise.
+func noteSuffix(g tools.Group) string {
+	if note := strings.TrimSpace(g.Note); note != "" {
+		return " [" + note + "]"
+	}
+	return ""
+}
+
 // listing returns one line for each group, in order: "<group>: <name>, <name>" when its tools are held and
-// "<group>: not read yet, a search reads it" when not; when those lines are longer than the listing limit, held groups
-// become "<group>: <n> tools" ("1 tool" for one).
+// "<group>: not read yet, a search reads it" when not, ending with " [<note>]" when g.Note is non-empty; when those
+// lines are longer than the listing limit, held groups become "<group>: <n> tools" ("1 tool" for one).
 func (d Discovery) listing(groups []tools.Group) string {
 	lines := make([]string, len(groups))
 	for i, g := range groups {
+		suffix := noteSuffix(g)
 		if g.Held == nil {
-			lines[i] = g.Name + ": " + notReadYet
+			lines[i] = g.Name + ": " + notReadYet + suffix
 			continue
 		}
 		names := make([]string, len(g.Held))
 		for j, t := range g.Held {
 			names[j] = t.Name
 		}
-		lines[i] = g.Name + ": " + strings.Join(names, ", ")
+		lines[i] = g.Name + ": " + strings.Join(names, ", ") + suffix
 	}
 	if text := strings.Join(lines, "\n"); len(text) <= d.limits.Listing {
 		return text
@@ -140,10 +149,11 @@ func (d Discovery) listing(groups []tools.Group) string {
 		if g.Held == nil {
 			continue
 		}
-		lines[i] = g.Name + ": " + strconv.Itoa(len(g.Held)) + " tools"
+		count := strconv.Itoa(len(g.Held)) + " tools"
 		if len(g.Held) == 1 {
-			lines[i] = g.Name + ": 1 tool"
+			count = "1 tool"
 		}
+		lines[i] = g.Name + ": " + count + noteSuffix(g)
 	}
 	return strings.Join(lines, "\n")
 }

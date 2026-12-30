@@ -16,12 +16,15 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/connectors"
 	"github.com/duq-ecosystem/duq/internal/connectors/connectorstest"
 	"github.com/duq-ecosystem/duq/internal/connectors/hub"
 	"github.com/duq-ecosystem/duq/internal/connectors/manager"
 	"github.com/duq-ecosystem/duq/internal/connectors/mcp"
+	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/telemetry"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
@@ -280,4 +283,145 @@ func jsonOKResp(r *http.Request, body string) *http.Response {
 		Body:       io.NopCloser(strings.NewReader(body)),
 		Request:    r,
 	}
+}
+
+// Pipeline: A fresh session discovers all connected OAuth accounts without conversation memory
+func TestPipelineAFreshSessionDiscoversAllConnectedOAuthAccountsWithoutConversationMemory(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const gmailURL = "https://gmailmcp.googleapis.com/mcp"
+		oauthMeta := &connectors.OAuthProvider{
+			Issuer:   "https://accounts.google.com",
+			ClientID: "google-workspace-cid",
+			Scopes:   []string{"https://www.googleapis.com/auth/gmail.modify"},
+		}
+		store := connectorstest.New()
+		keys := store.Secrets()
+		conn, err := store.Add(t.Context(), connectors.Connector{
+			Name: "gmail", Title: "Gmail", URL: gmailURL, Transport: connectors.StreamableHTTP, OAuth: oauthMeta.Clone(),
+		})
+		if err != nil {
+			t.Fatalf("store.Add(gmail): %v", err)
+		}
+		if err := store.SetConnected(t.Context(), conn); err != nil {
+			t.Fatalf("store.SetConnected(gmail): %v", err)
+		}
+		sum := sha256.Sum256([]byte("https://accounts.google.com\ngoogle-workspace-cid"))
+		provSecret := secrets.OAuthProvider(hex.EncodeToString(sum[:]))
+		sealedAccounts := `{
+			"default":"owner@example.com",
+			"accounts":[
+				{"account":"owner@example.com","scopes":["https://www.googleapis.com/auth/gmail.modify"],"grant":{"token":"tok-owner"}},
+				{"account":"duq@example.com","scopes":["https://www.googleapis.com/auth/gmail.modify"],"grant":{"token":"tok-duq"}}
+			]
+		}`
+		if err := keys.Put(t.Context(), provSecret, sealedAccounts); err != nil {
+			t.Fatalf("keys.Put(provSecret): %v", err)
+		}
+
+		srv := connectorstest.NewServers()
+		srv.Serve(gmailURL, connectorstest.Server{
+			Tools: []connectors.Definition{
+				{Name: "list_labels", Description: "List Gmail labels", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
+			},
+		})
+		signIns := manager.NewSignIns(t.Context())
+		defer signIns.Close()
+
+		// Cold Manager + Telemetry + Gate + Discovery (exact production composition chain, zero session memory!).
+		mgr := manager.New(manager.Dependencies{
+			Store: store, Decisions: store, Servers: srv, Registry: &connectorstest.Registry{},
+			Catalog: func(context.Context) ([]connectors.Connector, error) {
+				return []connectors.Connector{
+					{Name: "gmail", Title: "Gmail", URL: gmailURL, Transport: connectors.StreamableHTTP, OAuth: oauthMeta.Clone()},
+				}, nil
+			},
+			Keys: keys, SignIns: signIns, Return: connectorstest.NewReturn(),
+		}, manager.Config{HubURL: "https://duq.example", SignInStart: time.Minute, SignInTimeout: 10 * time.Minute, Text: 16384})
+		defer mgr.Close()
+
+		src, err := manager.NewProvider(mgr)
+		if err != nil {
+			t.Fatalf("NewProvider: %v", err)
+		}
+		col, err := telemetry.New(telemetry.Config{})
+		if err != nil {
+			t.Fatalf("telemetry.New: %v", err)
+		}
+		traced := col.WrapSource(src)
+		gated := approval.NewGate(traced).ForTurn(func(approval.Pending) {})
+		disc, err := discovery.New(discovery.Limits{Search: 5, Listing: 4096})
+		if err != nil {
+			t.Fatalf("discovery.New: %v", err)
+		}
+		turnTools := disc.Of(gated)
+
+		// Step 0: List() on a cold session contacts ZERO MCP servers and already exposes both accounts in tool_search!
+		listed, err := turnTools.List(t.Context())
+		if err != nil {
+			t.Fatalf("turnTools.List: %v", err)
+		}
+		if gotReqs := len(srv.Requests(gmailURL)); gotReqs != 0 {
+			t.Fatalf("server requests at cold List() = %d; want 0", gotReqs)
+		}
+		descByTool := map[string]string{}
+		for _, tl := range listed {
+			descByTool[tl.Name] = tl.Description
+		}
+		const wantServerLine = "gmail: not read yet, a search reads it [accounts: owner@example.com (default), duq@example.com]"
+		if !strings.Contains(descByTool["tool_search"], wantServerLine) {
+			t.Errorf("cold tool_search description = %q; want %q", descByTool["tool_search"], wantServerLine)
+		}
+		if !strings.Contains(descByTool["connectors_list"], "OAuth accounts") ||
+			!strings.Contains(descByTool["connectors_connect"], "add_account") ||
+			!strings.Contains(descByTool["connectors_remove"], "account") {
+			t.Errorf("managing tool descriptions missing multi-account guidance: %+v", descByTool)
+		}
+
+		// Step 1: tool_search returns instructions naming both accounts even though upstream MCP server gave no instructions!
+		searchRes, err := turnTools.Call(t.Context(), "tool_search", json.RawMessage(`{"query":"labels","server":"gmail"}`))
+		if err != nil || searchRes.IsError {
+			t.Fatalf("tool_search = %+v, %v", searchRes, err)
+		}
+		var searchPayload struct {
+			Instructions map[string]string `json:"instructions"`
+		}
+		if err := json.Unmarshal([]byte(searchRes.Content), &searchPayload); err != nil {
+			t.Fatalf("unmarshal tool_search: %v", err)
+		}
+		if !strings.Contains(searchPayload.Instructions["gmail"], "owner@example.com (default), duq@example.com") {
+			t.Errorf("tool_search instructions[gmail] = %q; want both accounts", searchPayload.Instructions["gmail"])
+		}
+
+		// Step 2: tool_describe returns both instructions and account enum/default in input_schema.
+		descRes, err := turnTools.Call(t.Context(), "tool_describe", json.RawMessage(`{"name":"gmail_list_labels"}`))
+		if err != nil || descRes.IsError {
+			t.Fatalf("tool_describe = %+v, %v", descRes, err)
+		}
+		var descPayload struct {
+			Instructions string `json:"instructions"`
+			InputSchema  struct {
+				Properties map[string]struct {
+					Enum    []string `json:"enum"`
+					Default string   `json:"default"`
+				} `json:"properties"`
+			} `json:"input_schema"`
+		}
+		if err := json.Unmarshal([]byte(descRes.Content), &descPayload); err != nil {
+			t.Fatalf("unmarshal tool_describe: %v", err)
+		}
+		if !strings.Contains(descPayload.Instructions, "owner@example.com (default), duq@example.com") {
+			t.Errorf("tool_describe instructions = %q; want both accounts", descPayload.Instructions)
+		}
+		acctProp := descPayload.InputSchema.Properties["account"]
+		if wantEnum := []string{"owner@example.com", "duq@example.com"}; !reflect.DeepEqual(acctProp.Enum, wantEnum) || acctProp.Default != "owner@example.com" {
+			t.Errorf("tool_describe account schema = %+v; want enum=%v default=owner@example.com", acctProp, wantEnum)
+		}
+
+		// Also verify connectors_list lists both accounts.
+		listRes, err := turnTools.Call(t.Context(), "connectors_list", json.RawMessage(`{}`))
+		if err != nil || listRes.IsError || !strings.Contains(listRes.Content, "accounts: owner@example.com (default), duq@example.com") {
+			t.Errorf("connectors_list = %+v, %v; want accounts line", listRes, err)
+		}
+	})
 }
