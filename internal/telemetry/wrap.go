@@ -43,6 +43,9 @@ type tracedEngine struct {
 }
 
 func (e *tracedEngine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	if isObservationSuppressed(ctx) || isObservationRequest(req) {
+		ctx = withObservationSuppressed(ctx)
+	}
 	attrs := []attribute.KeyValue{
 		attribute.String("gen_ai.system", e.engineName),
 		attribute.String("gen_ai.request.model", e.modelName),
@@ -78,6 +81,9 @@ func (e *tracedEngine) Step(ctx context.Context, req engine.Request) (engine.Rep
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
 			e.collector.engineErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
+			if e.level != "default" {
+				e.collector.emitFailureAlert(spanCtx, span, "engine", e.engineName+"/"+e.level, 1, err.Error())
+			}
 		}
 	}
 	e.collector.recordEngineLive(e.engineName, e.level, durMs, isOpErr)
@@ -171,6 +177,7 @@ func (s *tracedSource) wrapCall(name string, fn func(context.Context, json.RawMe
 			}
 			span.SetStatus(codes.Error, msg)
 			s.collector.toolErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
+			s.collector.emitFailureAlert(spanCtx, span, "tool", name, 0, msg)
 		} else if err != nil && ctx.Err() != nil {
 			span.SetAttributes(attribute.Bool("duq.canceled", true))
 		}
@@ -252,6 +259,7 @@ func traceSpeechCall[T any](ctx context.Context, c *Collector, op string, extra 
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
 			c.speechErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
+			c.emitFailureAlert(spanCtx, span, "speech", op, 1, err.Error())
 		}
 	}
 	return out, err
@@ -273,6 +281,7 @@ func (c *Collector) RecordTriggerFire(ctx context.Context, kind, id, name string
 		if err != nil && ctx.Err() == nil {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
+			c.emitFailureAlert(spanCtx, span, "trigger", cmp.Or(strings.TrimSpace(name), strings.TrimSpace(id), "unknown"), 1, err.Error())
 		}
 		span.End()
 	}
@@ -294,6 +303,7 @@ func (c *Collector) RecordNodeError(ctx context.Context, nodeName, message strin
 	span.RecordError(errors.New(msg))
 	span.SetStatus(codes.Error, msg)
 	c.nodeErrors.Add(spanCtx, 1, metric.WithAttributes(attribute.String("duq.node.name", node)))
+	c.emitFailureAlert(spanCtx, span, "node", node, 1, msg)
 	span.End()
 	return spanCtx
 }

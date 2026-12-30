@@ -2,19 +2,32 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/duq-ecosystem/duq/internal/agent"
+	"github.com/duq-ecosystem/duq/internal/approval"
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	nodechannel "github.com/duq-ecosystem/duq/internal/channel/node"
 	"github.com/duq-ecosystem/duq/internal/client"
+	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	"github.com/duq-ecosystem/duq/internal/identity"
+	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/telemetry"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 func TestClientTelemetryParityWithTool(t *testing.T) {
@@ -134,4 +147,148 @@ func TestServerRecordNodeErrorAndInitVoiceBrain(t *testing.T) {
 	if !strings.Contains(logBuf.String(), "token watchdog alert") || !strings.Contains(logBuf.String(), "token watchdog notice ignored") {
 		t.Fatalf("expected token watchdog logs, got %s", logBuf.String())
 	}
+}
+
+// Pipeline: Core wires failure alerts to Agent.Notify without self-triggering loops
+func TestPipelineCoreWiresFailureAlertsToAgentNotifyWithoutSelfTriggeringLoops(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var logBuf bytes.Buffer
+		log := slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(&logBuf, nil)))
+
+		col, err := telemetry.New(telemetry.Config{
+			ToolFailureThreshold: 2,
+		})
+		if err != nil {
+			t.Fatalf("telemetry.New: %v", err)
+		}
+		defer func() {
+			if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+				t.Errorf("Shutdown: %v", shutErr)
+			}
+		}()
+
+		var endedErr error
+		srv := &server{
+			telemetry: col,
+			log:       log,
+			agent:     &agent.Agent{},
+			end:       func(err error) { endedErr = err },
+		}
+
+		// Before agent.Start, notifyFailureAlert logs and ignores errNotStarted without ending the server.
+		srv.notifyFailureAlert(t.Context(), telemetry.FailureAlert{
+			Category:      "node",
+			Subject:       "phone",
+			Count:         1,
+			Threshold:     1,
+			Multiplier:    1,
+			WindowSeconds: 900,
+			LastError:     "mic disconnected",
+		})
+		if endedErr != nil {
+			t.Fatalf("notifyFailureAlert before Start ended server: %v", endedErr)
+		}
+		if !strings.Contains(logBuf.String(), "operational failure alert") || !strings.Contains(logBuf.String(), "operational failure notice ignored") {
+			t.Fatalf("expected pre-start failure alert logs, got %s", logBuf.String())
+		}
+
+		// Full end-to-end synctest loop: operational failure -> SetFailureAlert(srv.notifyFailureAlert) -> Agent.Notify -> observation turn.
+		ch := channeltest.New("telegram")
+		id := identitytest.New()
+		if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		j := journaltest.New()
+		telTool, err := col.Tool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrappedTools := col.WrapSource(staticToolSource{
+			list: []tools.Tool{
+				telTool,
+				{
+					Name:        "flaky_mcp",
+					Description: "Failing MCP tool",
+					InputSchema: json.RawMessage(`{"type":"object"}`),
+					Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+						return tools.Result{Content: "503 upstream unavailable", IsError: true}, nil
+					},
+				},
+			},
+		})
+
+		var step int
+		var sawObservationNotice bool
+		wrappedEng := col.WrapEngine("native", "gemini-3", "default", enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			step++
+			switch step {
+			case 1:
+				// Startup version greeting turn -> silent.
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+			case 2:
+				// Observation notice turn: verify notice header, inspect read-only telemetry, and even invoke flaky_mcp 3 times (must NOT self-loop!).
+				last := req.Messages[len(req.Messages)-1].Text()
+				sawObservationNotice = strings.Contains(last, "[notice]\n[observation: node/laptop]")
+				if res, callErr := req.Tools.Call(ctx, "telemetry", json.RawMessage(`{"window":"1h","errors_only":true}`)); callErr != nil || res.IsError {
+					return engine.Reply{}, errors.New("telemetry call failed")
+				}
+				for range 3 {
+					if _, callErr := req.Tools.Call(ctx, "flaky_mcp", json.RawMessage(`{}`)); callErr != nil {
+						return engine.Reply{}, callErr
+					}
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Laptop microphone failed to initialize.")}, nil
+			default:
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "unexpected extra turn")}, nil
+			}
+		}))
+
+		a, err := agent.New(agent.Parts{
+			Log:        log,
+			Engine:     wrappedEng,
+			EngineName: "native",
+			Gate:       approval.NewGate(wrappedTools),
+			Tools: func(src tools.Source) tools.Provider {
+				return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return src.List(ctx) })
+			},
+			Journal:        j,
+			Identity:       id,
+			Fits:           func(engine.Request) bool { return true },
+			KeepTurns:      2,
+			Version:        agent.Version{Name: "1.0.0", Notes: func(string) ([]agent.Note, error) { return nil, nil }},
+			DefaultChannel: "telegram",
+			Channels:       []channel.Channel{ch.Approvals()},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.agent = a
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if err := a.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		col.SetFailureAlert(srv.notifyFailureAlert)
+
+		agentDone := make(chan error, 1)
+		go func() { agentDone <- a.Run(ctx) }()
+		synctest.Wait()
+
+		// Trigger operational node failure -> wakes Duq once via Agent.Notify without recursive loop.
+		srv.recordNodeError(ctx, "laptop", "PipeWire capture device disappeared")
+		synctest.Wait()
+
+		cancel()
+		if err := <-agentDone; err != nil {
+			t.Fatal(err)
+		}
+
+		if !sawObservationNotice || step != 2 {
+			t.Fatalf("sawObservationNotice=%v step=%d, want true and exact 2 steps (greeting + single observation turn)", sawObservationNotice, step)
+		}
+		if got, want := ch.Calls(), []string{"send 42: Laptop microphone failed to initialize."}; !slices.Equal(got, want) {
+			t.Fatalf("channel calls = %q, want %q", got, want)
+		}
+	})
 }

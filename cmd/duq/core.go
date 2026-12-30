@@ -1065,6 +1065,7 @@ func (s *server) run(work context.Context, open outside, cfg setup) error {
 	}
 	if s.telemetry != nil {
 		s.telemetry.SetTokenAlert(s.notifyTokenAlert)
+		s.telemetry.SetFailureAlert(s.notifyFailureAlert)
 	}
 	if s.triggers != nil {
 		s.triggersDone = make(chan struct{})
@@ -1121,6 +1122,18 @@ func (s *server) notifyTokenAlert(ctx context.Context, alert telemetry.TokenAler
 	)
 	if err := s.agent.Notify(ctx, alert.FormatNotice()); err != nil {
 		s.log.WarnContext(ctx, "token watchdog notice ignored", "error", err)
+	}
+}
+
+func (s *server) notifyFailureAlert(ctx context.Context, alert telemetry.FailureAlert) {
+	s.log.WarnContext(ctx, "operational failure alert",
+		"category", alert.Category,
+		"subject", alert.Subject,
+		"count", alert.Count,
+		"multiplier", alert.Multiplier,
+	)
+	if err := s.agent.Notify(ctx, alert.FormatNotice()); err != nil {
+		s.log.WarnContext(ctx, "operational failure notice ignored", "error", err)
 	}
 }
 

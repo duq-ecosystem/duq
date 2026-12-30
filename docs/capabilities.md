@@ -119,5 +119,5 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 | ID | The user observes | Status |
 |---|---|---|
 | `self-change` | A task on the board goes through spec, code, review, and release with the owner's approval; a separate system reached through `delegated-tasks` | done |
-| `observation` | Duq notices its own failures and reports them to the owner | planned |
+| `observation` | Duq notices its own failures and reports them to the owner | done |
 | `releases` | A new version reaches the server only after the owner's confirmation; a separate system reached through `delegated-tasks` | planned |
