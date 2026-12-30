@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/duq-ecosystem/duq/internal/connectors"
@@ -62,7 +63,7 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 		}),
 		manage(tools.Tool{
 			Name:        toolList,
-			Description: "List the connected MCP servers with their addresses and their tools with their states." + asksFirst,
+			Description: "List the connected MCP servers with their addresses, connected OAuth accounts, and tools with their states." + asksFirst,
 			InputSchema: list,
 		}, func(ctx context.Context, _ noArguments) (string, error) {
 			list, err := manager.List(ctx)
@@ -73,10 +74,11 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 		}),
 		asking(tools.Tool{
 			Name: toolConnect,
-			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address. The owner " +
-				"confirms it first. A sign-in link is never repeated from the conversation: connecting the server " +
-				"again gives the link that is good now. A connection link the owner sends reaches you as its address, marked " +
-				"so, with its token hidden and kept: connect that address." + asksFirst,
+			Description: "Connect an MCP server: a name connectors_search returned, or an https:// address (set add_account to " +
+				"true on a connected OAuth server to sign in an additional account). The owner confirms it first. A sign-in " +
+				"link is never repeated from the conversation: connecting the server again gives the link that is good now. " +
+				"A connection link the owner sends reaches you as its address, marked so, with its token hidden and kept: " +
+				"connect that address." + asksFirst,
 			InputSchema: connect,
 			Call:        manager.connectFrozen,
 		}, manager.connectCard),
@@ -90,8 +92,8 @@ func NewProvider(manager *Manager) (tools.Source, error) {
 		}), manager.setToolsCard),
 		asking(manage(tools.Tool{
 			Name: toolRemove,
-			Description: "Remove a connected server with what the owner decided about its tools and its key. The owner " +
-				"confirms it first." + asksFirst,
+			Description: "Remove a connected server with what the owner decided about its tools and its key, or pass account " +
+				"to disconnect one OAuth account while keeping the server connected. The owner confirms it first." + asksFirst,
 			InputSchema: connector,
 		}, manager.removeAction), manager.removeCard),
 	}
@@ -264,41 +266,67 @@ func (m *Manager) groups(ctx context.Context) ([]tools.Group, error) {
 	}
 	var out []tools.Group
 	for _, l := range list {
-		c, states := l.Connector, l.States
-		if !c.Connected {
+		if !l.Connector.Connected {
 			continue
 		}
-		accounts, defaultAcct, err := m.vault.accounts(ctx, c)
+		accounts, defaultAcct, err := m.vault.accounts(ctx, l.Connector)
 		if err != nil {
 			return nil, err
 		}
-		var held []tools.Tool
-		if chosen, ok := m.lists.heldChoice(c.ID); ok {
-			held = m.buildTools(c, chosen.trusted, states, chosen.offered, accounts, defaultAcct)
-		}
-		out = append(out, tools.Group{
-			Name:         c.Name,
-			Held:         held,
-			Instructions: func() string { return m.lists.instructions(c.ID) },
-			Read: func(ctx context.Context) ([]tools.Tool, string, error) {
-				accts, defAcct, err := m.vault.accounts(ctx, c)
-				if err != nil {
-					return nil, "", err
-				}
-				listed, failed, err := m.listing(ctx, c)
-				switch {
-				case err != nil:
-					return nil, "", err
-				case failed.Refused:
-					return nil, c.Title + " asks Duq to sign in again: connect it again with connectors_connect", nil
-				case failed.Occurred():
-					return nil, didNotAnswer(c, failed), nil
-				}
-				return m.buildTools(c, listed.trusted, states, listed.offered, accts, defAcct), "", nil
-			},
-		})
+		out = append(out, m.groupFor(l.Connector, l.States, accounts, defaultAcct))
 	}
 	return out, nil
+}
+
+func (m *Manager) groupFor(
+	c connectors.Connector,
+	states map[string]connectors.State,
+	accounts []string,
+	defaultAcct string,
+) tools.Group {
+	var held []tools.Tool
+	if chosen, ok := m.lists.heldChoice(c.ID); ok {
+		held = m.buildTools(c, chosen.trusted, states, chosen.offered, accounts, defaultAcct)
+	}
+	var acctSummary atomic.Pointer[string]
+	if len(accounts) > 0 {
+		summary := formatAccounts(accounts, defaultAcct)
+		acctSummary.Store(&summary)
+	}
+	return tools.Group{
+		Name: c.Name,
+		Note: accountGroupNote(accounts, defaultAcct),
+		Held: held,
+		Instructions: func() string {
+			var summary string
+			if cur := acctSummary.Load(); cur != nil {
+				summary = *cur
+			}
+			return joinAccountInstructions(m.lists.instructions(c.ID), summary)
+		},
+		Read: func(ctx context.Context) ([]tools.Tool, string, error) {
+			accts, defAcct, err := m.vault.accounts(ctx, c)
+			if err != nil {
+				return nil, "", err
+			}
+			if len(accts) > 0 {
+				summary := formatAccounts(accts, defAcct)
+				acctSummary.Store(&summary)
+			} else {
+				acctSummary.Store(nil)
+			}
+			listed, failed, err := m.listing(ctx, c)
+			switch {
+			case err != nil:
+				return nil, "", err
+			case failed.Refused:
+				return nil, c.Title + " asks Duq to sign in again: connect it again with connectors_connect", nil
+			case failed.Occurred():
+				return nil, didNotAnswer(c, failed), nil
+			}
+			return m.buildTools(c, listed.trusted, states, listed.offered, accts, defAcct), "", nil
+		},
+	}
 }
 
 // buildTools builds the non-nil slice of model-facing tools for connector c from offered definitions, omitting tools

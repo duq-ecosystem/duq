@@ -142,7 +142,7 @@ func formatRemoveAccount(c connectors.Connector, account string, err error) (str
 	return fmt.Sprintf("Account %s is disconnected from %s.", account, c.Title), nil
 }
 
-func formatAccountLine(accounts []string, defaultAccount string) string {
+func formatAccounts(accounts []string, defaultAccount string) string {
 	marked := make([]string, 0, len(accounts))
 	for _, a := range accounts {
 		if a == defaultAccount {
@@ -151,7 +151,30 @@ func formatAccountLine(accounts []string, defaultAccount string) string {
 			marked = append(marked, a)
 		}
 	}
-	return "  accounts: " + strings.Join(marked, ", ")
+	return strings.Join(marked, ", ")
+}
+
+func formatAccountLine(accounts []string, defaultAccount string) string {
+	return "  accounts: " + formatAccounts(accounts, defaultAccount)
+}
+
+func accountGroupNote(accounts []string, defaultAccount string) string {
+	if len(accounts) == 0 {
+		return ""
+	}
+	return "accounts: " + formatAccounts(accounts, defaultAccount)
+}
+
+func joinAccountInstructions(upstream, accountSummary string) string {
+	if accountSummary == "" {
+		return upstream
+	}
+	acctInst := "Connected accounts: " + accountSummary +
+		`. Pass optional "account" in tool arguments to choose which account a tool runs as.`
+	if trimmed := strings.TrimSpace(upstream); trimmed != "" {
+		return trimmed + "\n" + acctInst
+	}
+	return acctInst
 }
 
 // formatList turns the result of List into text.
