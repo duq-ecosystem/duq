@@ -1387,13 +1387,13 @@ async def test_session_speaker_verification_gates_foreign_and_accepts_owner() ->
     assert utterances == ["привет"]
     assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_THINKING
 
-    # 3. Short utterance (< 17600 bytes, >= 16000) -> captured, skips verify, goes to STT
+    # 3. Exact 0.5s utterance (16000 bytes) -> captured, verified, goes to STT
     session._utt_active = True
     session._utt_pcm = bytearray(b"\x10\x00" * 8000)  # 16000 bytes
     await session._finalize_utterance()
     await asyncio.sleep(0)
     assert len(captured_pcm) == 3
-    assert len(verifier.verify_calls) == 2
+    assert len(verifier.verify_calls) == 3
     assert len(rec.calls) == 2
     assert utterances == ["привет", "привет"]
 
@@ -1403,7 +1403,7 @@ async def test_session_speaker_verification_gates_foreign_and_accepts_owner() ->
     await session._finalize_utterance()
     await asyncio.sleep(0)
     assert len(captured_pcm) == 3
-    assert len(verifier.verify_calls) == 2
+    assert len(verifier.verify_calls) == 3
     assert len(rec.calls) == 3
 
 
@@ -1950,3 +1950,52 @@ async def test_barge_in_short_noise_burst_with_verify_speaker_resumes_playback()
     assert session.epoch == 1
     assert verify_calls == []
     assert rec.calls == []
+
+
+async def test_finalize_utterance_trims_trailing_silence_and_skips_short_speech() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="привет")
+    syn = FakeSynthesizer()
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    verify_calls: list[bytes] = []
+
+    def verifier(pcm: bytes) -> tuple[bool, float]:
+        verify_calls.append(pcm)
+        return True, 0.90
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=verifier,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+
+    # 1. Trailing silence is trimmed at _utt_speech_bytes before passing to verifier
+    speech_20k = b"\x10\x00" * 10000
+    silence_20k = b"\x00\x00" * 10000
+    session._utt_active = True
+    session._utt_pcm = bytearray(speech_20k + silence_20k)
+    session._utt_speech_bytes = len(speech_20k)
+    session._utt_voiced_raw_pcm = bytearray()
+    session._utt_voiced_pcm = bytearray()
+    await session._finalize_utterance()
+    assert verify_calls == [speech_20k]
+    assert len(rec.calls) == 1
+
+    # 2. Short speech (< 16000 bytes) skips speaker verification even when trailing silence >= 17600
+    verify_calls.clear()
+    rec.calls.clear()
+    speech_8k = b"\x10\x00" * 4000
+    session._utt_active = True
+    session._utt_pcm = bytearray(speech_8k + silence_20k)
+    session._utt_speech_bytes = len(speech_8k)
+    session._utt_voiced_raw_pcm = bytearray(speech_8k)
+    session._utt_voiced_pcm = bytearray(speech_8k)
+    await session._finalize_utterance()
+    assert verify_calls == []
+    assert len(rec.calls) == 1

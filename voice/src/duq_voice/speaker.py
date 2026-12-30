@@ -48,6 +48,9 @@ class SherpaSpeakerVerifier:
     """Speaker embedding extraction and cosine verification over sherpa-onnx."""
 
     _MIN_PCM_BYTES: int = SAMPLE_RATE  # 0.5 s @ 16 kHz mono s16le
+    _ADAPT_MIN_PCM_BYTES: int = SAMPLE_RATE * 3  # 1.5 s @ 16 kHz mono s16le = 48000 bytes
+    _ADAPT_MIN_SCORE: float = 0.40
+    _ADAPT_ALPHA: float = 0.20
     _FRAME_SAMPLES: int = SAMPLE_RATE // 50  # 20 ms @ 16 kHz
     _MIN_ACTIVE_RMS: float = 80.0 / 32768.0
     _REL_ACTIVE_RMS: float = 0.08
@@ -65,6 +68,7 @@ class SherpaSpeakerVerifier:
         self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(cfg)
         self._threshold = default_threshold
         self._owner: np.ndarray | None = None
+        self._adapted: np.ndarray | None = None
         self._lock = threading.Lock()
 
     @classmethod
@@ -100,6 +104,7 @@ class SherpaSpeakerVerifier:
         self, embedding: list[float], threshold: float | None = None
     ) -> tuple[bool, int]:
         with self._lock:
+            self._adapted = None
             if not embedding:
                 self._owner = None
                 if threshold is not None and threshold > 0.0:
@@ -126,6 +131,7 @@ class SherpaSpeakerVerifier:
     def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
         with self._lock:
             owner = self._owner
+            adapted = self._adapted
             threshold = self._threshold
         if owner is None:
             return True, 1.0
@@ -133,5 +139,25 @@ class SherpaSpeakerVerifier:
         if not probe_list:
             return True, 0.0
         probe = np.asarray(probe_list, dtype=np.float32)
-        score = float(np.dot(owner, probe))
+        anchor_score = float(np.dot(owner, probe))
+        score = (
+            max(anchor_score, float(np.dot(adapted, probe)))
+            if adapted is not None
+            else anchor_score
+        )
+        if (
+            anchor_score >= max(threshold + 0.15, self._ADAPT_MIN_SCORE)
+            and len(pcm_s16le) >= self._ADAPT_MIN_PCM_BYTES
+        ):
+            with self._lock:
+                if self._owner is owner:
+                    if self._adapted is None:
+                        self._adapted = probe.copy()
+                    else:
+                        blended = (1.0 - self._ADAPT_ALPHA) * self._adapted + (
+                            self._ADAPT_ALPHA * probe
+                        )
+                        norm = float(np.linalg.norm(blended))
+                        if norm > 0.0 and math.isfinite(norm):
+                            self._adapted = blended / norm
         return score >= threshold, score

@@ -146,3 +146,101 @@ def test_sherpa_speaker_verifier_extraction_and_verification(
         [np.full(25 * 320, 0.5, dtype=np.float32), np.zeros(10 * 320, dtype=np.float32)]
     )
     assert SherpaSpeakerVerifier._trim_silence(exact_min).size == 8000
+
+
+def test_sherpa_speaker_verifier_anchored_online_adaptation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class _FakeStream:
+        def __init__(self) -> None:
+            self.samples: np.ndarray | None = None
+
+        def accept_waveform(self, sr: int, samples: np.ndarray) -> None:
+            self.samples = samples
+
+        def input_finished(self) -> None:
+            pass
+
+    class _FakeExtractor:
+        dim = 4
+
+        def __init__(self, cfg: SimpleNamespace) -> None:
+            pass
+
+        def create_stream(self) -> _FakeStream:
+            return _FakeStream()
+
+        def compute(self, stream: _FakeStream) -> list[float]:
+            assert stream.samples is not None
+            level = round(float(np.mean(stream.samples)) * 32768.0)
+            if level == 1000:
+                return [1.0, 0.0, 0.0, 0.0]
+            if level == 2000:
+                # Shifted mic high-confidence: dot with [1, 0, 0, 0] = 0.70 >= max(0.5+0.15, 0.40)
+                return [0.70, math.sqrt(1.0 - 0.70**2), 0.0, 0.0]
+            if level == 3000:
+                # Stronger shifted mic: below owner threshold (0.35 < 0.50), but matches adapted!
+                return [0.35, math.sqrt(1.0 - 0.35**2), 0.0, 0.0]
+            if level == 4000:
+                # Low-score foreign/noisy probe: dot with owner = 0.55 < 0.65 (no adapt)
+                return [0.55, 0.0, math.sqrt(1.0 - 0.55**2), 0.0]
+            return [0.0, 0.0, 0.0, 1.0]
+
+    import math
+
+    fake_sherpa = SimpleNamespace(
+        SpeakerEmbeddingExtractorConfig=lambda model, num_threads, provider: SimpleNamespace(
+            model=model, num_threads=num_threads, provider=provider
+        ),
+        SpeakerEmbeddingExtractor=_FakeExtractor,
+    )
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa)
+
+    verifier = SherpaSpeakerVerifier(tmp_path / "speaker.onnx", default_threshold=0.50)
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.50)
+    assert verifier._adapted is None
+
+    def _pcm(val: int, samples: int) -> bytes:
+        return struct.pack(f"<{samples}h", *([val] * samples))
+
+    # 1. Before adaptation, shifted-mic probe (level 3000) fails against owner (0.35 < 0.50)
+    matched, score = verifier.verify(_pcm(3000, 10000))
+    assert matched is False
+    assert abs(score - 0.35) < 1e-5
+    assert verifier._adapted is None
+
+    # 2. Short (< 1.5s = 48000 bytes) high-confidence utterance does NOT create _adapted
+    matched_short, _ = verifier.verify(_pcm(2000, 23999))
+    assert matched_short is True
+    assert verifier._adapted is None
+
+    # 3. Low-score (< max(0.50 + 0.15, 0.40) = 0.65) long utterance does NOT create _adapted
+    matched_low, _ = verifier.verify(_pcm(4000, 24000))
+    assert matched_low is True
+    assert verifier._adapted is None
+
+    # 4. High-confidence long (>= 1.5s = 48000 bytes) utterance creates _adapted
+    matched_adapt, score_adapt = verifier.verify(_pcm(2000, 24000))
+    assert matched_adapt is True
+    assert abs(score_adapt - 0.70) < 1e-5
+    assert verifier._adapted is not None
+
+    # 5. Subsequent stronger shifted-mic probe is now lifted above threshold by _adapted
+    matched_after, score_after = verifier.verify(_pcm(3000, 10000))
+    assert matched_after is True
+    assert score_after > 0.85
+
+    # 6. Second high-confidence long utterance blends _adapted with alpha=0.20
+    first_adapted = verifier._adapted.copy()
+    verifier.verify(_pcm(1000, 24000))
+    assert verifier._adapted is not None
+    assert not np.allclose(verifier._adapted, first_adapted)
+    assert abs(float(np.linalg.norm(verifier._adapted)) - 1.0) < 1e-5
+
+    # 7. set_owner_embedding resets _adapted (both on new owner and on clear)
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.50)
+    assert verifier._adapted is None
+    verifier.verify(_pcm(2000, 24000))
+    assert verifier._adapted is not None
+    verifier.set_owner_embedding([])
+    assert verifier._adapted is None
