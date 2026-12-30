@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/client"
 	"github.com/duq-ecosystem/duq/internal/skills"
 	"github.com/duq-ecosystem/duq/internal/skills/skillstest"
@@ -65,6 +68,44 @@ func TestAppendSkillToolsAndClientSkillsAdapter(t *testing.T) {
 	wantRO := []string{"chat_action", "skill_list", "skill_read"}
 	if got := toolNames(gotExt); !slices.Equal(got, wantRO) {
 		t.Fatalf("externalExtra tool names = %v, want %v", got, wantRO)
+	}
+
+	// Verify skill_save and skill_delete go through approval.Gate before mutating store, while skill_list/skill_read execute directly.
+	var pending []approval.Pending
+	gate := approval.NewGate(staticToolSource{list: gotExtra})
+	turnSrc := gate.ForTurn(func(p approval.Pending) { pending = append(pending, p) })
+	turnList, err := turnSrc.List(ctx)
+	if err != nil {
+		t.Fatalf("turnSrc.List: %v", err)
+	}
+	byName := make(map[string]tools.Tool, len(turnList))
+	for _, tl := range turnList {
+		byName[tl.Name] = tl
+	}
+	gatedSave, err := byName["skill_save"].Call(ctx, json.RawMessage(`{"name":"morning-brief","description":"Morning brief","content":"1. Weather\n2. Calendar"}`))
+	if err != nil || gatedSave.IsError || !strings.Contains(gatedSave.Content, "Confirmation requested") {
+		t.Fatalf("gated skill_save = (%+v, %v); want confirmation requested", gatedSave, err)
+	}
+	if listedBefore, lErr := mem.List(ctx); lErr != nil || len(listedBefore) != 0 {
+		t.Fatalf("store mutated before approval: (%+v, %v)", listedBefore, lErr)
+	}
+	if len(pending) != 1 || pending[0].Tool != "skill_save" || !strings.Contains(pending[0].Description, `"morning-brief"`) {
+		t.Fatalf("pending = %+v; want skill_save card for morning-brief", pending)
+	}
+	if execRes, execErr := gate.ExecuteApproved(ctx, pending[0]); execErr != nil || execRes.IsError {
+		t.Fatalf("ExecuteApproved(skill_save) = (%+v, %v)", execRes, execErr)
+	}
+	readDirect, err := byName["skill_read"].Call(ctx, json.RawMessage(`{"name":"morning-brief"}`))
+	if err != nil || readDirect.IsError || !strings.Contains(readDirect.Content, "1. Weather") {
+		t.Fatalf("direct skill_read = (%+v, %v)", readDirect, err)
+	}
+	pending = nil
+	gatedDel, err := byName["skill_delete"].Call(ctx, json.RawMessage(`{"name":"morning-brief"}`))
+	if err != nil || gatedDel.IsError || !strings.Contains(gatedDel.Content, "Confirmation requested") || len(pending) != 1 {
+		t.Fatalf("gated skill_delete = (%+v, %v), pending=%+v", gatedDel, err, pending)
+	}
+	if execDel, execErr := gate.ExecuteApproved(ctx, pending[0]); execErr != nil || execDel.IsError {
+		t.Fatalf("ExecuteApproved(skill_delete) = (%+v, %v)", execDel, execErr)
 	}
 
 	acts := newClientSkills(mem)

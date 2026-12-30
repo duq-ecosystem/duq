@@ -132,6 +132,8 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 		"skill_list",
 		"skill_read",
 		"skill_save",
+		"skill_delete",
+		"on owner request",
 		"Solve -> Verify -> Distill",
 		"trigger_create",
 	} {
