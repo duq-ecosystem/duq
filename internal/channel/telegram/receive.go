@@ -69,6 +69,7 @@ func acceptableMessage(m *telego.Message) (string, bool) {
 
 func isServiceMessage(m *telego.Message) bool {
 	return m.PinnedMessage != nil ||
+		m.NewChatTitle != "" ||
 		len(m.NewChatMembers) > 0 ||
 		m.LeftChatMember != nil ||
 		m.GroupChatCreated ||
@@ -123,40 +124,23 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 }
 
 func (c *Channel) takeMessage(ctx context.Context, updateID int, m *telego.Message, accept func(context.Context, channel.Inbound) error) error {
-	kind, ok := acceptableMessage(m)
-	if !ok {
+	if m == nil || m.From == nil || m.From.IsBot {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	var botID int64
-	var botUsername string
-	if kind == "group" {
-		botID, botUsername = c.botIdentity(ctx)
+	kind := chatKind(m.Chat.Type)
+	if kind == "" {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
 	}
-	name, words, cmdAddressed := c.parseCommand(m, kind, botUsername)
-	text := m.Text
-	if text == "" {
-		text = m.Caption
+	if isServiceMessage(m) {
+		if kind == "group" {
+			return c.takeGroupServiceMessage(ctx, updateID, m, accept)
+		}
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
 	}
-	if text == "" && m.RichMessage != nil {
-		text = richMessageText(m.RichMessage)
-	}
-	addressed := kind == "private" || cmdAddressed || isMentionedOrRepliedToBot(m, botID, botUsername)
-	in := channel.Inbound{
-		ID:         strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
-		Sender:     strconv.FormatInt(m.From.ID, 10),
-		SenderName: formatUserName(m.From),
-		Address:    inboundAddress(m.Chat, m.IsTopicMessage, m.MessageThreadID),
-		Text:       text,
-		Command:    name,
-		Words:      words,
-		Language:   m.From.LanguageCode,
-		MessageID:  strconv.Itoa(m.MessageID),
-		Reply:      extractReplyInfo(m),
-		ChatKind:   kind,
-		ChatTitle:  chatTitle(m),
-		Addressed:  addressed,
-	}
+	in := c.inboundMessage(ctx, m, kind)
 	if m.Voice != nil {
 		voice, err := c.downloadVoice(ctx, m.Voice)
 		if err != nil {
@@ -170,24 +154,59 @@ func (c *Channel) takeMessage(ctx context.Context, updateID int, m *telego.Messa
 	return accept(ctx, in)
 }
 
+func (c *Channel) inboundMessage(ctx context.Context, m *telego.Message, kind string) channel.Inbound {
+	var botID int64
+	var botUsername, chatTitle, chatContext string
+	if kind == "group" {
+		botID, botUsername = c.botIdentity(ctx)
+		c.ensureGroupMeta(ctx, m.Chat)
+		c.recordReplyTopic(m)
+		chatTitle = c.cachedGroupTitle(m.Chat, m.IsTopicMessage, m.MessageThreadID)
+		chatContext = c.cachedGroupContext(m.Chat.ID, m.IsTopicMessage, m.MessageThreadID)
+	}
+	name, words, cmdAddressed := c.parseCommand(m, kind, botUsername)
+	return channel.Inbound{
+		ID:          strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
+		Sender:      strconv.FormatInt(m.From.ID, 10),
+		SenderName:  formatUserName(m.From),
+		Address:     inboundAddress(m.Chat, m.IsTopicMessage, m.MessageThreadID),
+		Text:        messagePlainText(m),
+		Command:     name,
+		Words:       words,
+		Language:    m.From.LanguageCode,
+		MessageID:   strconv.Itoa(m.MessageID),
+		Reply:       extractReplyInfo(m),
+		ChatKind:    kind,
+		ChatTitle:   chatTitle,
+		ChatContext: chatContext,
+		Addressed:   kind == "private" || cmdAddressed || isMentionedOrRepliedToBot(m, botID, botUsername),
+	}
+}
+
 func (c *Channel) takeReaction(ctx context.Context, updateID int, mr *telego.MessageReactionUpdated, accept func(context.Context, channel.Inbound) error) error {
 	kind := chatKind(mr.Chat.Type)
 	if mr.User == nil || mr.User.IsBot || kind == "" {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
+	var chatTitle, chatContext string
+	if kind == "group" {
+		chatTitle = c.cachedGroupTitle(mr.Chat, false, 0)
+		chatContext = c.cachedGroupContext(mr.Chat.ID, false, 0)
+	}
 	msgID := strconv.Itoa(mr.MessageID)
 	return accept(ctx, channel.Inbound{
-		ID:         fmt.Sprintf("react:%d:%d:%d", mr.Chat.ID, mr.MessageID, updateID),
-		Sender:     strconv.FormatInt(mr.User.ID, 10),
-		SenderName: formatUserName(mr.User),
-		Address:    strconv.FormatInt(mr.Chat.ID, 10),
-		MessageID:  msgID,
-		Language:   mr.User.LanguageCode,
-		Reaction:   &channel.ReactionInfo{MessageID: msgID, Emoji: formatReactions(mr.NewReaction)},
-		ChatKind:   kind,
-		ChatTitle:  mr.Chat.Title,
-		Addressed:  kind == "private",
+		ID:          fmt.Sprintf("react:%d:%d:%d", mr.Chat.ID, mr.MessageID, updateID),
+		Sender:      strconv.FormatInt(mr.User.ID, 10),
+		SenderName:  formatUserName(mr.User),
+		Address:     strconv.FormatInt(mr.Chat.ID, 10),
+		MessageID:   msgID,
+		Language:    mr.User.LanguageCode,
+		Reaction:    &channel.ReactionInfo{MessageID: msgID, Emoji: formatReactions(mr.NewReaction)},
+		ChatKind:    kind,
+		ChatTitle:   chatTitle,
+		ChatContext: chatContext,
+		Addressed:   kind == "private",
 	})
 }
 
@@ -221,13 +240,7 @@ func extractReplyInfo(m *telego.Message) *channel.ReplyInfo {
 	if rt := m.ReplyToMessage; rt != nil {
 		info.MessageID = strconv.Itoa(rt.MessageID)
 		info.Sender = userDisplayName(rt.From)
-		info.Text = rt.Text
-		if info.Text == "" {
-			info.Text = rt.Caption
-		}
-		if info.Text == "" && rt.RichMessage != nil {
-			info.Text = richMessageText(rt.RichMessage)
-		}
+		info.Text = messagePlainText(rt)
 	}
 	if m.Quote != nil {
 		info.Quote = m.Quote.Text
@@ -495,18 +508,28 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		return nil
 	}
 	address := strconv.FormatInt(chat.ID, 10)
+	var isTopic bool
+	var threadID int
 	if msg := cq.Message.Message(); msg != nil {
-		address = inboundAddress(chat, msg.IsTopicMessage, msg.MessageThreadID)
+		isTopic = msg.IsTopicMessage
+		threadID = msg.MessageThreadID
+		address = inboundAddress(chat, isTopic, threadID)
+	}
+	var chatTitle, chatContext string
+	if kind == "group" {
+		chatTitle = c.cachedGroupTitle(chat, isTopic, threadID)
+		chatContext = c.cachedGroupContext(chat.ID, isTopic, threadID)
 	}
 	in := channel.Inbound{
-		ID:         "press/" + cq.ID,
-		Sender:     strconv.FormatInt(cq.From.ID, 10),
-		SenderName: formatUserName(&cq.From),
-		Address:    address,
-		Language:   cq.From.LanguageCode,
-		ChatKind:   kind,
-		ChatTitle:  chat.Title,
-		Addressed:  true,
+		ID:          "press/" + cq.ID,
+		Sender:      strconv.FormatInt(cq.From.ID, 10),
+		SenderName:  formatUserName(&cq.From),
+		Address:     address,
+		Language:    cq.From.LanguageCode,
+		ChatKind:    kind,
+		ChatTitle:   chatTitle,
+		ChatContext: chatContext,
+		Addressed:   true,
 	}
 	switch {
 	case strings.HasPrefix(cq.Data, choicePrefix):

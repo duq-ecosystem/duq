@@ -25,14 +25,15 @@ const (
 type richTargetKey struct{}
 
 type richTarget struct {
-	address string
-	rich    channel.RichActions
-	sticker channel.StickerSender
-	reply   channel.ReplySender
+	address     string
+	rich        channel.RichActions
+	sticker     channel.StickerSender
+	reply       channel.ReplySender
+	allowTarget func(ctx context.Context, addr string) (string, error)
 }
 
-func withRichTarget(ctx context.Context, ch channel.Channel, address string) context.Context {
-	t := richTarget{address: address}
+func withRichTarget(ctx context.Context, ch channel.Channel, address string, allowTarget func(context.Context, string) (string, error)) context.Context {
+	t := richTarget{address: address, allowTarget: allowTarget}
 	if r, ok := ch.(channel.RichActions); ok {
 		t.rich = r
 	}
@@ -50,6 +51,7 @@ func withRichTarget(ctx context.Context, ch channel.Channel, address string) con
 
 type chatActionArgs struct {
 	Action     string   `json:"action" jsonschema:"Action to perform: react, reply, edit, pin, unpin, poll, chat_action, sticker_set, sticker, or animation"`
+	Address    string   `json:"address,omitempty" jsonschema:"Optional target chat/topic address (allowed ONLY from main owner session for allowlisted chats; omit to target the active conversation)"`
 	MessageID  string   `json:"message_id,omitempty" jsonschema:"Target platform message_id (for react, edit, pin, unpin)"`
 	Emoji      string   `json:"emoji,omitempty" jsonschema:"Reaction emoji (for react; omit or empty to clear reaction)"`
 	Text       string   `json:"text,omitempty" jsonschema:"Markdown text (for reply or edit)"`
@@ -111,6 +113,16 @@ func (c chatAction) call(ctx context.Context, raw json.RawMessage) (tools.Result
 	target, ok := ctx.Value(richTargetKey{}).(richTarget)
 	if !ok || target.address == "" {
 		return richErr("the active channel does not support rich chat actions"), nil
+	}
+	if addr := strings.TrimSpace(args.Address); addr != "" && addr != target.address {
+		if target.allowTarget == nil {
+			return richErr("cross-chat address is not allowed outside the main owner session"), nil
+		}
+		resolved, err := target.allowTarget(ctx, addr)
+		if err != nil {
+			return richErr(err.Error()), nil
+		}
+		target.address = resolved
 	}
 	return c.dispatch(ctx, target, args), nil
 }

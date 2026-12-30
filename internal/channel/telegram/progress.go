@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -39,7 +40,7 @@ func (c *Channel) StartProgress(ctx context.Context, address, title string) (cha
 	markdown := progressMarkdown(channel.FormatProgress(title, channel.Progress{}))
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{
-		ChatID:              telego.ChatID{ID: chatID},
+		ChatID:              tu.ID(chatID),
 		MessageThreadID:     threadID,
 		RichMessage:         telego.InputRichMessage{Markdown: markdown},
 		DisableNotification: true,
@@ -102,7 +103,7 @@ func (h *progressHandle) finish(ctx context.Context, plain string) error {
 
 func (h *progressHandle) edit(ctx context.Context, markdown string) error {
 	_, err := h.c.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
-		ChatID:      telego.ChatID{ID: h.chatID},
+		ChatID:      tu.ID(h.chatID),
 		MessageID:   h.messageID,
 		RichMessage: &telego.InputRichMessage{Markdown: markdown},
 	})
@@ -121,7 +122,7 @@ func (h *progressHandle) edit(ctx context.Context, markdown string) error {
 
 func (c *Channel) pinProgress(ctx context.Context, chatID int64, messageID int) bool {
 	err := c.bot.PinChatMessage(ctx, &telego.PinChatMessageParams{
-		ChatID:              telego.ChatID{ID: chatID},
+		ChatID:              tu.ID(chatID),
 		MessageID:           messageID,
 		DisableNotification: true,
 	})
@@ -134,7 +135,7 @@ func (c *Channel) pinProgress(ctx context.Context, chatID int64, messageID int) 
 
 func (c *Channel) unpinProgress(ctx context.Context, chatID int64, messageID int) {
 	err := c.bot.UnpinChatMessage(ctx, &telego.UnpinChatMessageParams{
-		ChatID:    telego.ChatID{ID: chatID},
+		ChatID:    tu.ID(chatID),
 		MessageID: messageID,
 	})
 	if err != nil {

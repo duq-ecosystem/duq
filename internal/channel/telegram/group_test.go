@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -523,7 +524,7 @@ func TestTelegramGroupReceiveLazyGetMeTopicsAndAddressedDetection(t *testing.T) 
 	if !got[6].Addressed {
 		t.Errorf("msg 6 (reply to bot) = %+v; want Addressed=true", got[6])
 	}
-	if got[7].Address != "-100500/topic/9" || got[7].ChatKind != "group" || got[7].ChatTitle != "Project" ||
+	if got[7].Address != "-100500/topic/9" || got[7].ChatKind != "group" || got[7].ChatTitle != "Project / Deploy" ||
 		!got[7].Addressed || got[7].Press != (channel.ChoicePress{ID: "opt:1"}) {
 		t.Errorf("msg 7 (topic callback) = %+v", got[7])
 	}
@@ -554,8 +555,263 @@ func TestTelegramPrivateReceiveNeverCallsGetMe(t *testing.T) {
 		t.Fatalf("Receive = %v; want context.Canceled", err)
 	}
 	for _, call := range r.Calls() {
-		if call.method == "getMe" {
-			t.Errorf("private Receive unexpectedly called getMe")
+		if call.method == "getMe" || call.method == "getChat" {
+			t.Errorf("private Receive unexpectedly called %s", call.method)
 		}
+	}
+}
+
+// Pipeline: Telegram enriches group and forum topic turns with GetChat description, pinned rules, and remembered topic titles
+func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPinnedRulesAndRememberedTopicTitles(t *testing.T) {
+	t.Parallel()
+
+	alice := telego.User{ID: 77, FirstName: "Alice", Username: "alice"}
+	bob := telego.User{ID: 88, FirstName: "Bob", Username: "bob"}
+	chat := telego.Chat{ID: -100777, Type: telego.ChatTypeSupergroup, Title: "Friends", IsForum: true}
+
+	updates := []telego.Update{
+		// 1. forum_topic_created (MessageThreadID=0, MessageID=42 -> topic 42).
+		{UpdateID: 1, Message: &telego.Message{
+			MessageID:         42,
+			Date:              1,
+			From:              &alice,
+			Chat:              chat,
+			ForumTopicCreated: &telego.ForumTopicCreated{Name: "Crypto"},
+		}},
+		// 2. forum_topic_edited renaming topic 42 to "Crypto Digest".
+		{UpdateID: 2, Message: &telego.Message{
+			MessageID:        43,
+			MessageThreadID:  42,
+			IsTopicMessage:   true,
+			Date:             2,
+			From:             &alice,
+			Chat:             chat,
+			ForumTopicEdited: &telego.ForumTopicEdited{Name: "Crypto Digest"},
+		}},
+		// 3. pinned_message inside topic 42 -> sets topic pinned in ChatContext.
+		{UpdateID: 3, Message: &telego.Message{
+			MessageID:       44,
+			MessageThreadID: 42,
+			IsTopicMessage:  true,
+			Date:            3,
+			From:            &alice,
+			Chat:            chat,
+			PinnedMessage: &telego.Message{
+				MessageID: 40,
+				Date:      1,
+				Chat:      chat,
+				Text:      "Post daily BTC recap",
+			},
+		}},
+		// 4. Nested user reply inside topic 42 (ReplyToMessage is a user message, NOT ForumTopicCreated).
+		{UpdateID: 4, Message: &telego.Message{
+			MessageID:       45,
+			MessageThreadID: 42,
+			IsTopicMessage:  true,
+			Date:            4,
+			From:            &bob,
+			Chat:            chat,
+			Text:            "Any news today?",
+			ReplyToMessage: &telego.Message{
+				MessageID: 41,
+				Date:      2,
+				From:      &alice,
+				Chat:      chat,
+				Text:      "Check the chart",
+			},
+		}},
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	polls := updatesOf(t, updates...)
+	var mu sync.Mutex
+	asked := 0
+	getChatCalls := 0
+	c, _ := recording(t, func(method string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case "getMe":
+			return http.StatusOK, bot
+		case "getChat":
+			getChatCalls++
+			return http.StatusOK, `{"ok":true,"result":{"id":-100777,"type":"supergroup","title":"Friends","is_forum":true,"description":"  Crypto & markets  ","pinned_message":{"message_id":5,"date":1,"chat":{"id":-100777,"type":"supergroup"},"text":"No financial advice"}}}`
+		case "getUpdates":
+			if asked++; asked == 2 {
+				cancel()
+			}
+			return polls(method)
+		default:
+			return http.StatusOK, acknowledged
+		}
+	})
+
+	var got []channel.Inbound
+	if err := c.Receive(ctx, func(_ context.Context, in channel.Inbound) error {
+		got = append(got, in)
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Receive = %v; want context.Canceled", err)
+	}
+	if getChatCalls != 1 {
+		t.Errorf("getChat called %d times across supergroup updates; want 1", getChatCalls)
+	}
+	if len(got) != 4 {
+		t.Fatalf("accepted %d updates; want 4: %+v", len(got), got)
+	}
+
+	const baseContext = "description: Crypto & markets\npinned: No financial advice"
+	if got[0].ID != "meta:-100777:1" || got[0].Address != "-100777/topic/42" || got[0].Text != "" ||
+		got[0].ChatKind != "group" || got[0].ChatTitle != "Friends / Crypto" || got[0].ChatContext != baseContext {
+		t.Errorf("update 0 (topic created) = %+v", got[0])
+	}
+	if got[1].ID != "meta:-100777:2" || got[1].Address != "-100777/topic/42" || got[1].Text != "" ||
+		got[1].ChatTitle != "Friends / Crypto Digest" || got[1].ChatContext != baseContext {
+		t.Errorf("update 1 (topic edited) = %+v", got[1])
+	}
+	const topicContext = baseContext + "\ntopic pinned: Post daily BTC recap"
+	if got[2].ID != "meta:-100777:3" || got[2].Address != "-100777/topic/42" || got[2].Text != "" ||
+		got[2].ChatTitle != "Friends / Crypto Digest" || got[2].ChatContext != topicContext {
+		t.Errorf("update 2 (topic pinned) = %+v", got[2])
+	}
+	if got[3].ID != "-100777/45" || got[3].Address != "-100777/topic/42" || got[3].Text != "Any news today?" ||
+		got[3].ChatTitle != "Friends / Crypto Digest" || got[3].ChatContext != topicContext {
+		t.Errorf("update 3 (nested topic reply) = %+v", got[3])
+	}
+}
+
+func TestTelegramGroupMetaServiceUpdatesTruncationAndEviction(t *testing.T) {
+	t.Parallel()
+
+	ownerUser := telego.User{ID: 4242, FirstName: "Owner", Username: "owner"}
+	chat := telego.Chat{ID: -100888, Type: telego.ChatTypeSupergroup, Title: "Old Room", IsForum: true}
+	longDesc := strings.Repeat("d", 520)
+	longPin := strings.Repeat("p", 510)
+
+	updates := []telego.Update{
+		// 1. general_forum_topic_unhidden -> caches topic 1 = "General" without emitting inbound.
+		{UpdateID: 1, Message: &telego.Message{
+			MessageID:                 10,
+			Date:                      1,
+			From:                      &ownerUser,
+			Chat:                      chat,
+			GeneralForumTopicUnhidden: &telego.GeneralForumTopicUnhidden{},
+		}},
+		// 2. Ignored service message (forum_topic_closed).
+		{UpdateID: 2, Message: &telego.Message{
+			MessageID:        11,
+			MessageThreadID:  1,
+			IsTopicMessage:   true,
+			Date:             2,
+			From:             &ownerUser,
+			Chat:             chat,
+			ForumTopicClosed: &telego.ForumTopicClosed{},
+		}},
+		// 3. new_chat_title -> updates group title and emits metadata inbound.
+		{UpdateID: 3, Message: &telego.Message{
+			MessageID:    12,
+			Date:         3,
+			From:         &ownerUser,
+			Chat:         chat,
+			NewChatTitle: "Renamed Room",
+		}},
+		// 4. Group-level pinned_message with Caption -> updates group pinned and emits metadata inbound.
+		{UpdateID: 4, Message: &telego.Message{
+			MessageID: 13,
+			Date:      4,
+			From:      &ownerUser,
+			Chat:      chat,
+			PinnedMessage: &telego.Message{
+				MessageID: 9,
+				Date:      1,
+				Chat:      chat,
+				Caption:   longPin,
+			},
+		}},
+		// 5. Message in topic 1 -> uses remembered "General" and truncated desc + pinned.
+		{UpdateID: 5, Message: &telego.Message{
+			MessageID:       14,
+			MessageThreadID: 1,
+			IsTopicMessage:  true,
+			Date:            5,
+			From:            &ownerUser,
+			Chat:            chat,
+			Text:            "hello general",
+		}},
+		// 6. Bot removed -> evicts cached group metadata.
+		{UpdateID: 6, MyChatMember: &telego.ChatMemberUpdated{
+			Chat:          chat,
+			From:          ownerUser,
+			OldChatMember: &telego.ChatMemberMember{Status: telego.MemberStatusMember, User: telego.User{ID: 1, IsBot: true}},
+			NewChatMember: &telego.ChatMemberLeft{Status: telego.MemberStatusLeft, User: telego.User{ID: 1, IsBot: true}},
+		}},
+		// 7. Re-added / new message after eviction -> triggers fresh getChat.
+		{UpdateID: 7, Message: &telego.Message{
+			MessageID: 15,
+			Date:      6,
+			From:      &ownerUser,
+			Chat:      telego.Chat{ID: -100888, Type: telego.ChatTypeSupergroup, Title: "After Rejoin"},
+			Text:      "back",
+		}},
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	polls := updatesOf(t, updates...)
+	var mu sync.Mutex
+	asked := 0
+	getChatCalls := 0
+	c, _ := recording(t, func(method string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case "getMe":
+			return http.StatusOK, bot
+		case "getChat":
+			getChatCalls++
+			if getChatCalls == 1 {
+				return http.StatusOK, fmt.Sprintf(`{"ok":true,"result":{"id":-100888,"type":"supergroup","title":"Old Room","description":%q}}`, longDesc)
+			}
+			return http.StatusOK, acknowledged
+		case "getUpdates":
+			if asked++; asked == 2 {
+				cancel()
+			}
+			return polls(method)
+		default:
+			return http.StatusOK, acknowledged
+		}
+	})
+
+	var got []channel.Inbound
+	if err := c.Receive(ctx, func(_ context.Context, in channel.Inbound) error {
+		got = append(got, in)
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Receive = %v; want context.Canceled", err)
+	}
+	if getChatCalls != 2 {
+		t.Errorf("getChat called %d times; want 2 (initial + after eviction)", getChatCalls)
+	}
+	if len(got) != 5 {
+		t.Fatalf("accepted %d updates; want 5: %+v", len(got), got)
+	}
+	wantDesc := "description: " + strings.Repeat("d", 499) + "…"
+	wantPin := "pinned: " + strings.Repeat("p", 499) + "…"
+	if got[0].ID != "meta:-100888:3" || got[0].ChatTitle != "Renamed Room" || got[0].ChatContext != wantDesc {
+		t.Errorf("new_chat_title = %+v", got[0])
+	}
+	if got[1].ID != "meta:-100888:4" || got[1].ChatTitle != "Renamed Room" || got[1].ChatContext != wantDesc+"\n"+wantPin {
+		t.Errorf("pinned_message = %+v", got[1])
+	}
+	if got[2].ChatTitle != "Renamed Room / General" || got[2].ChatContext != wantDesc+"\n"+wantPin {
+		t.Errorf("topic 1 message = %+v", got[2])
+	}
+	if got[3].Membership == nil || got[3].Membership.Joined {
+		t.Errorf("my_chat_member leave = %+v", got[3])
+	}
+	if got[4].ChatTitle != "After Rejoin" || got[4].ChatContext != "" {
+		t.Errorf("post-eviction fallback message = %+v", got[4])
 	}
 }

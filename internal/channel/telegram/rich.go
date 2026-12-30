@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -40,7 +41,7 @@ func (c *Channel) SendReply(ctx context.Context, address string, reply channel.R
 	var lastID string
 	for i, msg := range messages {
 		params := &telego.SendRichMessageParams{
-			ChatID:          telego.ChatID{ID: chatID},
+			ChatID:          tu.ID(chatID),
 			MessageThreadID: threadID,
 			RichMessage:     msg,
 		}
@@ -131,10 +132,10 @@ func (c *Channel) React(ctx context.Context, address, messageID, emoji string) e
 	}
 	var reactions []telego.ReactionType
 	if emoji != "" {
-		reactions = []telego.ReactionType{&telego.ReactionTypeEmoji{Type: telego.ReactionEmoji, Emoji: emoji}}
+		reactions = []telego.ReactionType{tu.ReactionEmoji(emoji)}
 	}
 	err = c.bot.SetMessageReaction(ctx, &telego.SetMessageReactionParams{
-		ChatID:    telego.ChatID{ID: chatID},
+		ChatID:    tu.ID(chatID),
 		MessageID: msgID,
 		Reaction:  reactions,
 	})
@@ -153,7 +154,7 @@ func (c *Channel) Edit(ctx context.Context, address, messageID, text string) err
 	}
 	shown, cut := fit(hardBreaks(formatRichMarkdown(text)), richLimit, textCut)
 	_, err = c.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
-		ChatID:      telego.ChatID{ID: chatID},
+		ChatID:      tu.ID(chatID),
 		MessageID:   msgID,
 		RichMessage: &telego.InputRichMessage{Markdown: shown + cut},
 	})
@@ -175,12 +176,12 @@ func (c *Channel) Pin(ctx context.Context, address, messageID string, unpin bool
 	}
 	if unpin {
 		err = c.bot.UnpinChatMessage(ctx, &telego.UnpinChatMessageParams{
-			ChatID:    telego.ChatID{ID: chatID},
+			ChatID:    tu.ID(chatID),
 			MessageID: msgID,
 		})
 	} else {
 		err = c.bot.PinChatMessage(ctx, &telego.PinChatMessageParams{
-			ChatID:              telego.ChatID{ID: chatID},
+			ChatID:              tu.ID(chatID),
 			MessageID:           msgID,
 			DisableNotification: true,
 		})
@@ -208,7 +209,7 @@ func (c *Channel) SendPoll(ctx context.Context, address string, poll channel.Pol
 	anon := poll.Anonymous
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendPoll(ctx, &telego.SendPollParams{
-		ChatID:                telego.ChatID{ID: chatID},
+		ChatID:                tu.ID(chatID),
 		MessageThreadID:       threadID,
 		Question:              poll.Question,
 		Options:               options,
@@ -232,7 +233,7 @@ func (c *Channel) SendAction(ctx context.Context, address, action string) error 
 		return forGood(errors.New("chat action is required"))
 	}
 	err = c.bot.SendChatAction(ctx, &telego.SendChatActionParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
 		Action:          action,
 	})
@@ -276,9 +277,9 @@ func (c *Channel) SendSticker(ctx context.Context, address, fileID, replyTo stri
 	}
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
-		Sticker:         telego.InputFile{FileID: fileID},
+		Sticker:         tu.FileFromID(fileID),
 		ReplyParameters: rp,
 	})
 	if err != nil {
@@ -300,19 +301,19 @@ func (c *Channel) SendAnimation(ctx context.Context, address string, anim channe
 	var file telego.InputFile
 	switch {
 	case fileID != "":
-		file = telego.InputFile{FileID: fileID}
+		file = tu.FileFromID(fileID)
 	case len(anim.Data) > 0:
 		name := anim.Name
 		if name == "" {
 			name = "animation.gif"
 		}
-		file = telego.InputFile{File: namedReader{Reader: bytes.NewReader(anim.Data), name: name}}
+		file = tu.File(namedReader{Reader: bytes.NewReader(anim.Data), name: name})
 	default:
 		return "", forGood(errors.New("animation file_id or data is required"))
 	}
 	c.clearCompaction(ctx, chatID)
 	sent, err := c.bot.SendAnimation(ctx, &telego.SendAnimationParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
 		Animation:       file,
 		Caption:         truncateCaption(caption),

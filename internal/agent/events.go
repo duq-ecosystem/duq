@@ -142,6 +142,7 @@ type inputData struct {
 	SenderName  string         `json:"sender_name,omitempty"`
 	ByOwner     bool           `json:"by_owner,omitempty"`
 	ChatTitle   string         `json:"chat_title,omitempty"`
+	ChatContext string         `json:"chat_context,omitempty"`
 	GroupPrompt string         `json:"group_prompt,omitempty"`
 	RoomContext []roomLine     `json:"room_context,omitempty"`
 	Message     dialog.Message `json:"message"`

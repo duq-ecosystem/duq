@@ -131,6 +131,13 @@ func (t *turn) nonMainMessageSeen(b *strings.Builder) dialog.Message {
 		said.Theirs(chatLabel),
 		said.Ours("]\n"),
 	}.Framed())
+	if t.input.ChatContext != "" {
+		b.WriteString(said.Text{
+			said.Ours("[chat context (description / pinned): "),
+			said.Theirs(t.input.ChatContext),
+			said.Ours("]\n"),
+		}.Framed())
+	}
 	if t.input.GroupPrompt != "" {
 		fmt.Fprintf(b, "[group prompt (owner): %s]\n", t.input.GroupPrompt)
 	}

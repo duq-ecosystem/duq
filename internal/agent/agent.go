@@ -213,7 +213,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, engineDown: a.parts.EngineDown, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
-			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at,
+			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at, allowlist: a.parts.Allowlist,
 			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone, chatTools: slices.Clone(a.parts.ChatTools),
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return wrapCalls(a.parts.Log, a.parts.Tools(a.parts.Gate.ForTurn(record)))

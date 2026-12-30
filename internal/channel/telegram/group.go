@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -41,8 +42,11 @@ func (c *Channel) LeaveChat(ctx context.Context, address string) error {
 		return forGood(err)
 	}
 	err = c.bot.LeaveChat(ctx, &telego.LeaveChatParams{
-		ChatID: telego.ChatID{ID: chatID},
+		ChatID: tu.ID(chatID),
 	})
+	if err == nil {
+		c.groups.evict(chatID)
+	}
 	return classifySendErr(err)
 }
 
@@ -62,20 +66,6 @@ func chatKind(chatType string) string {
 	default:
 		return ""
 	}
-}
-
-func chatTitle(m *telego.Message) string {
-	if chatKind(m.Chat.Type) != "group" {
-		return ""
-	}
-	title := m.Chat.Title
-	if m.ReplyToMessage != nil && m.ReplyToMessage.ForumTopicCreated != nil && m.ReplyToMessage.ForumTopicCreated.Name != "" {
-		if title == "" {
-			return m.ReplyToMessage.ForumTopicCreated.Name
-		}
-		return title + " / " + m.ReplyToMessage.ForumTopicCreated.Name
-	}
-	return title
 }
 
 func formatUserName(u *telego.User) string {
@@ -105,6 +95,9 @@ func (c *Channel) takeMyChatMember(ctx context.Context, updateID int, mc *telego
 	if !oldOK || !newOK || wasActive == nowActive {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
+	}
+	if !nowActive {
+		c.groups.evict(mc.Chat.ID)
 	}
 	return accept(ctx, channel.Inbound{
 		ID:         fmt.Sprintf("member:%d:%d", mc.Chat.ID, updateID),
