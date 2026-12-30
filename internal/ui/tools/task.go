@@ -24,7 +24,7 @@ const (
 	maxUITaskSteps        = 25
 	chunkToolBudget       = 3
 	slidingSnapshotWindow = 2
-	maxSummaryBytes       = 700
+	maxSummaryBytes       = 4096
 	maxHistoryFieldBytes  = 140
 	minTrimmedTextBytes   = 256
 

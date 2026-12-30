@@ -346,8 +346,8 @@ func TestBrowserProvisioning(t *testing.T) {
 		}),
 		runApt: func(_ context.Context, _ io.Writer, args ...string) error {
 			aptLog = append(aptLog, strings.Join(args, " "))
-			if len(args) == 5 && args[0] == "install" && strings.HasSuffix(args[4], ".deb") {
-				debPath := args[4]
+			if len(args) == 6 && args[0] == "install" && args[4] == "fonts-noto-color-emoji" && strings.HasSuffix(args[5], ".deb") {
+				debPath := args[5]
 				debDirChecked = filepath.Dir(debPath)
 				dirInfo, err := os.Stat(debDirChecked)
 				if err != nil || dirInfo.Mode().Perm()&0o005 != 0o005 {
@@ -406,7 +406,7 @@ func TestBrowserProvisioning(t *testing.T) {
 				}, nil
 			}),
 			runApt: func(_ context.Context, _ io.Writer, args ...string) error {
-				if len(args) == 5 && args[4] == "chromium" {
+				if len(args) == 6 && args[4] == "chromium" && args[5] == "fonts-noto-color-emoji" {
 					hasChromium = true
 				}
 				return nil
