@@ -17,7 +17,7 @@ from duq_voice.speaker import (
 
 
 def test_speaker_threshold_from_env_valid_and_invalid() -> None:
-    assert speaker_threshold_from_env({}) == 0.42
+    assert speaker_threshold_from_env({}) == 0.25
     assert speaker_threshold_from_env({"DUQ_VOICE_SPEAKER_THRESHOLD": "0.55"}) == 0.55
     assert speaker_threshold_from_env({"DUQ_VOICE_SPEAKER_THRESHOLD": "0"}) == 0.0
 
@@ -126,3 +126,23 @@ def test_sherpa_speaker_verifier_extraction_and_verification(
     assert verifier.set_owner_embedding([]) == (False, 0)
     assert verifier.has_owner() is False
     assert verifier.verify(neg_pcm) == (True, 1.0)
+
+    # Trailing silence frames are stripped before pooling when >=0.5s (8000 samples) voiced exists;
+    # without trimming, the -150 silence tail drags mean_val negative -> [0, 0, 0.6, 0.8].
+    voiced_plus_long_negative_tail = struct.pack("<128000h", *([2000] * 8000 + [-150] * 120000))
+    trimmed_emb = verifier.extract_embedding(voiced_plus_long_negative_tail)
+    assert np.allclose(trimmed_emb, [0.6, 0.8, 0.0, 0.0], atol=1e-5)
+
+    # Boundary checks on _trim_silence: <1 frame, <8000 samples (untrimmed), ==8000 (trimmed).
+    short_arr = np.full(319, 0.25, dtype=np.float32)
+    assert SherpaSpeakerVerifier._trim_silence(short_arr).size == 319
+
+    below_min = np.concatenate(
+        [np.full(24 * 320, 0.5, dtype=np.float32), np.zeros(10 * 320, dtype=np.float32)]
+    )
+    assert SherpaSpeakerVerifier._trim_silence(below_min).size == 34 * 320
+
+    exact_min = np.concatenate(
+        [np.full(25 * 320, 0.5, dtype=np.float32), np.zeros(10 * 320, dtype=np.float32)]
+    )
+    assert SherpaSpeakerVerifier._trim_silence(exact_min).size == 8000

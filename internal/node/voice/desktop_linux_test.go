@@ -18,6 +18,7 @@ type fakeGTKRunner struct {
 	startedURL     string
 	startedIconDir string
 	cmds           []int
+	cmdXs          []int
 	unloaded       bool
 	quit           chan struct{}
 	quitOnce       sync.Once
@@ -37,9 +38,10 @@ func (f *fakeGTKRunner) RunMain() {
 	<-f.quit
 }
 
-func (f *fakeGTKRunner) PostCmd(cmd, _, _ int) {
+func (f *fakeGTKRunner) PostCmd(cmd, x, _ int) {
 	f.mu.Lock()
 	f.cmds = append(f.cmds, cmd)
+	f.cmdXs = append(f.cmdXs, x)
 	f.mu.Unlock()
 	if cmd == cmdQuit {
 		f.quitOnce.Do(func() { close(f.quit) })
@@ -92,6 +94,7 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 		t.Fatalf("started = (%q, %q, %q)", fake.startedLib, fake.startedURL, fake.startedIconDir)
 	}
 	d.SetLayout(true, false)
+	d.SetLayout(true, true)
 	d.SetLayout(false, true)
 	d.SetLayout(false, false)
 	d.SetVisible(false)
@@ -108,8 +111,10 @@ func TestLinuxDesktopCallbacksAndLifecycle(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if !fake.unloaded || !slices.Equal(fake.cmds, []int{cmdExpand, cmdActing, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdDragStart, cmdDragMove, cmdQuit}) {
-		t.Fatalf("unloaded=%v cmds=%v", fake.unloaded, fake.cmds)
+	if !fake.unloaded ||
+		!slices.Equal(fake.cmds, []int{cmdExpand, cmdExpand, cmdActing, cmdCollapse, cmdHide, cmdShow, cmdStatusMuted, cmdStatusOpen, cmdDragStart, cmdDragMove, cmdQuit}) ||
+		fake.cmdXs[0] != 0 || fake.cmdXs[1] != 1 {
+		t.Fatalf("unloaded=%v cmds=%v cmdXs=%v", fake.unloaded, fake.cmds, fake.cmdXs)
 	}
 
 	realRunner := newCGTKRunner()

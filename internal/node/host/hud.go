@@ -35,11 +35,14 @@ const (
 	ActDomainBrowser = "BROWSER"
 
 	ActStateActive      = "active"
+	ActStateWorking     = "working"
+	ActStatePaused      = "paused"
 	ActStateInterrupted = "interrupted"
 	ActStateDone        = "done"
 
-	DefaultActNoticeHold = 2500 * time.Millisecond
-	hudDoneHoldCap       = 900 * time.Millisecond
+	DefaultActNoticeHold  = 2500 * time.Millisecond
+	DefaultActSessionHold = 12 * time.Second
+	hudDoneHoldCap        = 900 * time.Millisecond
 )
 
 // HudActions holds callbacks invoked by the HUD UI and tray menu.
@@ -99,24 +102,26 @@ type HudView struct {
 
 // HudConfig configures the loopback HUD server and history proxy.
 type HudConfig struct {
-	NodeID        string
-	NodeName      string
-	NodeTitle     string
-	NodeKey       string
-	ClientOrigin  string
-	Transport     http.RoundTripper
-	Listener      net.Listener
-	Actions       HudActions
-	ActNoticeHold time.Duration
+	NodeID         string
+	NodeName       string
+	NodeTitle      string
+	NodeKey        string
+	ClientOrigin   string
+	Transport      http.RoundTripper
+	Listener       net.Listener
+	Actions        HudActions
+	ActNoticeHold  time.Duration
+	ActSessionHold time.Duration
 }
 
-const hudMouseTakeoverThresholdPx = 12
+const hudMouseTakeoverThresholdPx = 48
 
 type hudActState struct {
 	seq             uint64
 	active          bool
 	stopped         bool
 	domain          string
+	lastStep        string
 	interruptReason string
 	hasRefPos       bool
 	refX            int
@@ -555,6 +560,105 @@ func (s *HudServer) stopActAction() {
 	callAction(s.cfg.Actions.OnStopAct)
 }
 
+// ActHandle tracks one active UI operation batch within a persistent Duck HUD session.
+type ActHandle struct {
+	srv *HudServer
+	end func()
+	seq uint64
+}
+
+// Step updates the active step label and optional screen bounding box highlight.
+func (h *ActHandle) Step(step string, target *HudRect) {
+	if h != nil && h.srv != nil {
+		h.srv.actStep(h.seq, step, target)
+	}
+}
+
+// Pause transitions the HUD between soft-paused pointer yield and resumed active execution.
+func (h *ActHandle) Pause(paused bool, reason string) {
+	if h != nil && h.srv != nil {
+		h.srv.actPause(h.seq, paused, reason)
+	}
+}
+
+// NoteInterrupt records a hard human-takeover reason reported by the underlying UI driver.
+func (h *ActHandle) NoteInterrupt(reason string) {
+	if h != nil && h.srv != nil && strings.TrimSpace(reason) != "" {
+		h.srv.recordInterruptReason(h.seq, strings.TrimSpace(reason))
+	}
+}
+
+// ShouldInterrupt reports whether the owner clicked Stop or pressed Esc×2 in Duck HUD.
+func (h *ActHandle) ShouldInterrupt() (string, bool) {
+	if h == nil || h.srv == nil {
+		return "", false
+	}
+	return h.srv.actShouldInterrupt(h.seq, nil)
+}
+
+// End concludes the current batch, holding session presence or takeover/done notices as configured.
+func (h *ActHandle) End() {
+	if h != nil && h.end != nil {
+		h.end()
+	}
+}
+
+// BeginActHandle starts a tracked action batch without duplicate pointer polling (for drivers with native pointer guards).
+func (s *HudServer) BeginActHandle(ctx context.Context, domain string) *ActHandle {
+	detached := context.WithoutCancel(ctx)
+	seq := s.startActSeq(domain, nil)
+	return &ActHandle{
+		srv: s,
+		seq: seq,
+		end: func() { s.actEnd(detached, seq) },
+	}
+}
+
+// TouchActSession refreshes an active persistent UI session when ActSessionHold is enabled.
+func (s *HudServer) TouchActSession(ctx context.Context, domain, step string) {
+	if s.cfg.ActSessionHold <= 0 || strings.TrimSpace(step) == "" {
+		return
+	}
+	h := s.BeginActHandle(ctx, domain)
+	h.Step(step, nil)
+	h.End()
+}
+
+// EndActSession concludes a held working UI session immediately (e.g. when the last browser tab closes).
+func (s *HudServer) EndActSession(ctx context.Context, domain string) {
+	detached := context.WithoutCancel(ctx)
+	norm := normalizeActDomain(domain)
+	var desk HudDesktop
+	var exp, layoutChanged bool
+	s.mu.Lock()
+	if s.act.active || !s.viewActingLocked() || s.view.ActDomain != norm || s.view.ActState != ActStateWorking {
+		s.mu.Unlock()
+		return
+	}
+	wasActing := s.viewActingLocked()
+	s.cancelActHoldLocked()
+	s.act.seq++
+	seq := s.act.seq
+	hold := s.cfg.ActNoticeHold
+	if hold <= 0 {
+		s.clearActViewLocked()
+	} else {
+		s.view.ActState = ActStateDone
+		s.view.ActStep = "Session complete"
+		s.view.ActTarget = nil
+		s.scheduleActClearLocked(detached, seq, min(hold, hudDoneHoldCap))
+	}
+	nowActing := s.viewActingLocked()
+	exp = s.view.Expanded
+	desk = s.desktop
+	layoutChanged = nowActing != wasActing
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
+	if layoutChanged && desk != nil {
+		desk.SetLayout(exp, nowActing)
+	}
+}
+
 // BeginScreenAct starts a tracked screen action batch with HUD step highlights and takeover detection.
 func (s *HudServer) BeginScreenAct(
 	cursorPos func() (x, y int, ok bool),
@@ -578,13 +682,22 @@ func (s *HudServer) BeginAct(
 	shouldInterrupt func() (reason string, stop bool),
 	end func(),
 ) {
+	detached := context.WithoutCancel(ctx)
+	seq := s.startActSeq(domain, cursorPos)
+	onStep = func(step string, target *HudRect) { s.actStep(seq, step, target) }
+	setAgentCursor = func(x, y int) { s.actSetCursor(seq, x, y) }
+	shouldInterrupt = func() (string, bool) { return s.actShouldInterrupt(seq, cursorPos) }
+	end = func() { s.actEnd(detached, seq) }
+	return onStep, setAgentCursor, shouldInterrupt, end
+}
+
+func (s *HudServer) startActSeq(domain string, cursorPos func() (x, y int, ok bool)) uint64 {
 	var refX, refY int
 	var hasRef bool
 	if cursorPos != nil {
 		refX, refY, hasRef = cursorPos()
 	}
 	normDomain := normalizeActDomain(domain)
-	detached := context.WithoutCancel(ctx)
 	s.mu.Lock()
 	s.cancelActHoldLocked()
 	s.act.seq++
@@ -592,17 +705,13 @@ func (s *HudServer) BeginAct(
 	s.act.active = true
 	s.act.stopped = false
 	s.act.domain = normDomain
+	s.act.lastStep = ""
 	s.act.interruptReason = ""
 	s.act.hasRefPos = hasRef
 	s.act.refX = refX
 	s.act.refY = refY
 	s.mu.Unlock()
-
-	onStep = func(step string, target *HudRect) { s.actStep(seq, step, target) }
-	setAgentCursor = func(x, y int) { s.actSetCursor(seq, x, y) }
-	shouldInterrupt = func() (string, bool) { return s.actShouldInterrupt(seq, cursorPos) }
-	end = func() { s.actEnd(detached, seq) }
-	return onStep, setAgentCursor, shouldInterrupt, end
+	return seq
 }
 
 func (s *HudServer) actStep(seq uint64, step string, target *HudRect) {
@@ -612,9 +721,48 @@ func (s *HudServer) actStep(seq uint64, step string, target *HudRect) {
 		return
 	}
 	wasActing := s.viewActingLocked()
+	s.act.lastStep = step
 	s.view.ActDomain = s.act.domain
 	s.view.ActState = ActStateActive
 	reveal := s.setActStateLocked(step, target)
+	nowActing := s.viewActingLocked()
+	exp := s.view.Expanded
+	desk := s.desktop
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
+	if desk != nil {
+		if reveal {
+			desk.SetVisible(true)
+		}
+		if nowActing != wasActing {
+			desk.SetLayout(exp, nowActing)
+		}
+	}
+}
+
+func (s *HudServer) actPause(seq uint64, paused bool, reason string) {
+	s.mu.Lock()
+	if !s.act.active || s.act.seq != seq {
+		s.mu.Unlock()
+		return
+	}
+	wasActing := s.viewActingLocked()
+	s.view.ActDomain = s.act.domain
+	var label string
+	if paused {
+		s.view.ActState = ActStatePaused
+		label = "Mouse moved — resuming when idle…"
+		if r := strings.TrimSpace(reason); r != "" && r != "physical mouse moved" {
+			label = "Waiting: " + r
+		}
+	} else {
+		s.view.ActState = ActStateActive
+		label = s.act.lastStep
+		if label == "" {
+			label = "Resuming…"
+		}
+	}
+	reveal := s.setActStateLocked(label, nil)
 	nowActing := s.viewActingLocked()
 	exp := s.view.Expanded
 	desk := s.desktop
@@ -708,22 +856,81 @@ func (s *HudServer) actEnd(baseCtx context.Context, seq uint64) {
 
 func (s *HudServer) finishActViewLocked(baseCtx context.Context, seq uint64, domain, reason string, wasActing bool) bool {
 	hold := s.cfg.ActNoticeHold
-	if hold <= 0 || (reason == "" && !wasActing) {
-		s.clearActViewLocked()
-		return false
-	}
 	if reason != "" {
+		if hold <= 0 {
+			s.clearActViewLocked()
+			return false
+		}
 		s.view.ActDomain = domain
 		s.view.ActState = ActStateInterrupted
 		reveal := s.setActStateLocked("Paused: "+reason, nil)
 		s.scheduleActClearLocked(baseCtx, seq, hold)
 		return reveal
 	}
+	if !wasActing {
+		s.clearActViewLocked()
+		return false
+	}
+	if s.cfg.ActSessionHold > 0 {
+		s.view.ActDomain = domain
+		s.view.ActState = ActStateWorking
+		s.setActStateLocked("Working — preparing next step…", nil)
+		s.scheduleSessionHoldLocked(baseCtx, seq, s.cfg.ActSessionHold)
+		return false
+	}
+	if hold <= 0 {
+		s.clearActViewLocked()
+		return false
+	}
 	s.view.ActDomain = domain
 	s.view.ActState = ActStateDone
 	s.view.ActTarget = nil
 	s.scheduleActClearLocked(baseCtx, seq, min(hold, hudDoneHoldCap))
 	return false
+}
+
+func (s *HudServer) scheduleSessionHoldLocked(baseCtx context.Context, seq uint64, delay time.Duration) {
+	s.cancelActHoldLocked()
+	holdCtx, cancel := context.WithTimeout(baseCtx, delay)
+	s.act.holdCancel = cancel
+	go s.waitSessionHold(holdCtx, cancel, seq)
+}
+
+func (s *HudServer) waitSessionHold(holdCtx context.Context, cancel context.CancelFunc, seq uint64) {
+	defer cancel()
+	<-holdCtx.Done()
+	if !errors.Is(holdCtx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	s.expireSessionHold(context.WithoutCancel(holdCtx), seq)
+}
+
+func (s *HudServer) expireSessionHold(baseCtx context.Context, seq uint64) {
+	s.mu.Lock()
+	if s.act.seq != seq || s.act.active {
+		s.mu.Unlock()
+		return
+	}
+	s.act.holdCancel = nil
+	hold := s.cfg.ActNoticeHold
+	if hold <= 0 || !s.viewActingLocked() {
+		wasActing := s.viewActingLocked()
+		s.clearActViewLocked()
+		exp := s.view.Expanded
+		desk := s.desktop
+		s.broadcastLocked(s.snapshotLocked())
+		s.mu.Unlock()
+		if wasActing && desk != nil {
+			desk.SetLayout(exp, false)
+		}
+		return
+	}
+	s.view.ActState = ActStateDone
+	s.view.ActStep = "Session complete"
+	s.view.ActTarget = nil
+	s.scheduleActClearLocked(baseCtx, seq, min(hold, hudDoneHoldCap))
+	s.broadcastLocked(s.snapshotLocked())
+	s.mu.Unlock()
 }
 
 func (s *HudServer) scheduleActClearLocked(baseCtx context.Context, seq uint64, delay time.Duration) {

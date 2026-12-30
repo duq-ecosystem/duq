@@ -33,6 +33,8 @@ typedef void (*fn_ind_set_menu)(void*, void*);
 typedef void (*fn_ind_set_icon)(void*, const char*, const char*);
 typedef void (*fn_win_one)(void*);
 typedef void* (*fn_menu_item)(const char*);
+typedef int (*fn_css_load)(void*, const char*, long, void**);
+typedef void (*fn_style_add)(void*, void*, unsigned int);
 
 extern void goDuqHudToggleVisible(void);
 extern void goDuqHudPushToTalk(void);
@@ -48,12 +50,16 @@ typedef struct {
 	void* win;
 	void* wv;
 	void* ind;
+	void* border[4];
+	void* border_css;
 	int screen_w;
 	int screen_h;
 	int win_x;
 	int win_y;
 	int cur_h;
 	int expanded;
+	int visible;
+	int acting;
 	int shift_up;
 	int drag_sx;
 	int drag_sy;
@@ -107,6 +113,13 @@ typedef struct {
 	fn_ptr0 gtk_menu_new;
 	fn_menu_item gtk_menu_item_new_with_label;
 	fn_container_add gtk_menu_shell_append;
+	fn_ptr0 gtk_css_provider_new;
+	fn_css_load gtk_css_provider_load_from_data;
+	fn_widget_get_screen gtk_widget_get_style_context;
+	fn_style_add gtk_style_context_add_provider;
+	fn_widget_set_visual gtk_widget_input_shape_combine_region;
+	fn_ptr0 cairo_region_create;
+	fn_win_one cairo_region_destroy;
 } duq_hud_syms;
 
 extern void goDuqHudToggleVisible(void);
@@ -140,8 +153,57 @@ static int duq_root_pointer(duq_hud_syms* s, int* rx, int* ry) {
 	return 1;
 }
 
+static void duq_border_rect(duq_hud_syms* s, int idx, int* x, int* y, int* w, int* h) {
+	const int t = 4;
+	switch (idx) {
+	case 0:
+		*x = 0; *y = 0; *w = s->screen_w; *h = t;
+		break;
+	case 1:
+		*x = 0; *y = s->screen_h - t; *w = s->screen_w; *h = t;
+		break;
+	case 2:
+		*x = 0; *y = t; *w = t; *h = s->screen_h - 2 * t;
+		break;
+	default:
+		*x = s->screen_w - t; *y = t; *w = t; *h = s->screen_h - 2 * t;
+		break;
+	}
+}
+
+static void duq_apply_click_through(duq_hud_syms* s, void* w) {
+	if (!s || !w || !s->gtk_widget_input_shape_combine_region || !s->cairo_region_create || !s->cairo_region_destroy) {
+		return;
+	}
+	void* empty = s->cairo_region_create();
+	if (empty) {
+		s->gtk_widget_input_shape_combine_region(w, empty);
+		s->cairo_region_destroy(empty);
+	}
+}
+
+static void duq_sync_borders(duq_hud_syms* s) {
+	if (!s) return;
+	int show = (s->visible && s->acting) ? 1 : 0;
+	for (int i = 0; i < 4; i++) {
+		if (!s->border[i]) continue;
+		if (show) {
+			int bx = 0, by = 0, bw = 0, bh = 0;
+			duq_border_rect(s, i, &bx, &by, &bw, &bh);
+			if (s->gtk_window_resize) s->gtk_window_resize(s->border[i], bw, bh);
+			if (s->gtk_window_move) s->gtk_window_move(s->border[i], bx, by);
+			((void(*)(void*))s->gtk_widget_show_all)(s->border[i]);
+			duq_apply_click_through(s, s->border[i]);
+		} else {
+			((void(*)(void*))s->gtk_widget_hide)(s->border[i]);
+		}
+	}
+}
+
 static void duq_set_layout(duq_hud_syms* s, int exp, int acting) {
 	if (!s || !s->win) return;
+	s->acting = acting ? 1 : 0;
+	duq_sync_borders(s);
 	int target_h = exp ? 460 : (acting ? 108 : 58);
 	if (s->shift_up == 0) {
 		duq_sync_pos(s);
@@ -179,13 +241,17 @@ static int duq_idle_dispatch(void* data) {
 	duq_hud_syms* s = r->s;
 	switch (r->cmd) {
 	case 1:
+		s->visible = 1;
 		if (s->win) ((void(*)(void*))s->gtk_widget_show_all)(s->win);
+		duq_sync_borders(s);
 		break;
 	case 2:
+		s->visible = 0;
 		if (s->win) ((void(*)(void*))s->gtk_widget_hide)(s->win);
+		duq_sync_borders(s);
 		break;
 	case 3:
-		duq_set_layout(s, 1, 0);
+		duq_set_layout(s, 1, r->x);
 		break;
 	case 4:
 		duq_set_layout(s, 0, 0);
@@ -203,6 +269,12 @@ static int duq_idle_dispatch(void* data) {
 		}
 		break;
 	case 7:
+		for (int i = 0; i < 4; i++) {
+			if (s->border[i]) {
+				((void(*)(void*))s->gtk_widget_destroy)(s->border[i]);
+				s->border[i] = NULL;
+			}
+		}
 		if (s->win) ((void(*)(void*))s->gtk_widget_destroy)(s->win);
 		if (s->gtk_main_quit) s->gtk_main_quit();
 		break;
@@ -323,6 +395,13 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gtk_menu_new = (fn_ptr0)dlsym(s->h_gtk, "gtk_menu_new");
 	s->gtk_menu_item_new_with_label = (fn_menu_item)dlsym(s->h_gtk, "gtk_menu_item_new_with_label");
 	s->gtk_menu_shell_append = (fn_container_add)dlsym(s->h_gtk, "gtk_menu_shell_append");
+	s->gtk_css_provider_new = (fn_ptr0)dlsym(s->h_gtk, "gtk_css_provider_new");
+	s->gtk_css_provider_load_from_data = (fn_css_load)dlsym(s->h_gtk, "gtk_css_provider_load_from_data");
+	s->gtk_widget_get_style_context = (fn_widget_get_screen)dlsym(s->h_gtk, "gtk_widget_get_style_context");
+	s->gtk_style_context_add_provider = (fn_style_add)dlsym(s->h_gtk, "gtk_style_context_add_provider");
+	s->gtk_widget_input_shape_combine_region = (fn_widget_set_visual)dlsym(s->h_gtk, "gtk_widget_input_shape_combine_region");
+	s->cairo_region_create = (fn_ptr0)duq_sym(s->h_gdk, s->h_gtk, "cairo_region_create");
+	s->cairo_region_destroy = (fn_win_one)duq_sym(s->h_gdk, s->h_gtk, "cairo_region_destroy");
 	return s->webkit_web_view_new && s->webkit_web_view_load_uri && s->g_idle_add;
 }
 
@@ -349,6 +428,36 @@ static void duq_post_idle(duq_hud_syms* s, int cmd, int x, int y) {
 
 static void duq_run_main(duq_hud_syms* s) {
 	if (s && s->gtk_main) s->gtk_main();
+}
+
+static void duq_create_borders(duq_hud_syms* s) {
+	if (!s || s->screen_w <= 16 || s->screen_h <= 16 || !s->gtk_css_provider_new || !s->gtk_css_provider_load_from_data || !s->gtk_widget_get_style_context || !s->gtk_style_context_add_provider) {
+		return;
+	}
+	static const char* css = "window { background-color: #F59E0B; }";
+	s->border_css = s->gtk_css_provider_new();
+	if (!s->border_css) return;
+	s->gtk_css_provider_load_from_data(s->border_css, css, -1, NULL);
+	for (int i = 0; i < 4; i++) {
+		void* bw = s->gtk_window_new(1);
+		if (!bw) continue;
+		if (s->gtk_window_set_title) s->gtk_window_set_title(bw, "Duq Screen Frame");
+		if (s->gtk_window_set_decorated) s->gtk_window_set_decorated(bw, 0);
+		if (s->gtk_window_set_keep_above) s->gtk_window_set_keep_above(bw, 1);
+		if (s->gtk_window_set_skip_taskbar_hint) s->gtk_window_set_skip_taskbar_hint(bw, 1);
+		if (s->gtk_window_set_skip_pager_hint) s->gtk_window_set_skip_pager_hint(bw, 1);
+		if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(bw, 0);
+		if (s->gtk_window_set_focus_on_map) s->gtk_window_set_focus_on_map(bw, 0);
+		int rx = 0, ry = 0, rw = 0, rh = 0;
+		duq_border_rect(s, i, &rx, &ry, &rw, &rh);
+		if (s->gtk_window_set_default_size) s->gtk_window_set_default_size(bw, rw, rh);
+		if (s->gtk_window_resize) s->gtk_window_resize(bw, rw, rh);
+		if (s->gtk_window_move) s->gtk_window_move(bw, rx, ry);
+		void* ctx = s->gtk_widget_get_style_context(bw);
+		if (ctx) s->gtk_style_context_add_provider(ctx, s->border_css, 800);
+		duq_apply_click_through(s, bw);
+		s->border[i] = bw;
+	}
 }
 
 static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir) {
@@ -424,6 +533,9 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 	s->win = win;
 	s->wv = wv;
 	s->ind = ind;
+	s->visible = 1;
+	s->acting = 0;
+	duq_create_borders(s);
 	return 1;
 }
 
@@ -655,8 +767,12 @@ func (d *linuxDesktop) postCmd(cmd, x, y int) {
 }
 
 func (d *linuxDesktop) SetLayout(expanded, acting bool) {
+	actFlag := 0
+	if acting {
+		actFlag = 1
+	}
 	if expanded {
-		d.postCmd(cmdExpand, 0, 0)
+		d.postCmd(cmdExpand, actFlag, 0)
 		return
 	}
 	if acting {

@@ -782,27 +782,6 @@ jobs:
                       if c > 0:
                           voice_lines.setdefault(cur_v, set()).update(range(s, s + c))
           if voice_lines:
-              patterns = set()
-              for rel_v, lns in voice_lines.items():
-                  mod = os.path.splitext(os.path.basename(rel_v))[0]
-                  tree = ast.parse(open(os.path.join("voice", rel_v), encoding="utf-8").read())
-                  matched_ln = set()
-                  for node in tree.body:
-                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                          span = set(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-                          if span & lns:
-                              patterns.add(f"duq_voice.{mod}.x_{node.name}*")
-                              matched_ln |= (span & lns)
-                      elif isinstance(node, ast.ClassDef):
-                          for sub in node.body:
-                              if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                                  span = set(range(sub.lineno, (sub.end_lineno or sub.lineno) + 1))
-                                  if span & lns:
-                                      patterns.add(f"duq_voice.{mod}.x\u01c1{node.name}\u01c1{sub.name}*")
-                                      matched_ln |= (span & lns)
-                  if lns - matched_ln:
-                      patterns.add(f"duq_voice.{mod}.*")
-
               uv_cache = os.environ["UV_CACHE_DIR"]
               uv_py = os.environ["UV_PYTHON_INSTALL_DIR"]
               home_vc = os.path.expanduser("~/voice-cache")
@@ -844,43 +823,64 @@ jobs:
                       "timeout_constant = 0.5\n"
                       "disable_mutation_types =\n    string\n    argument\n    assignment\n"
                   )
-              proc = subprocess.run(
+              probe = subprocess.run(
                   ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
-                   "mutmut", "run", "--max-children", "4", *sorted(patterns)],
+                   "mutmut", "run", "__diff_probe_none__"],
                   cwd=v_dir, text=True, capture_output=True,
               )
+              probe_out = (probe.stdout or "") + "\n" + (probe.stderr or "")
+              if probe.returncode != 0 and "Filtered for specific mutants, but nothing matches" not in probe_out:
+                  sys.stderr.write(probe_out)
+                  raise SystemExit(f"mutmut probe exited with {probe.returncode}")
+              exact_keys = []
+              for mp in sorted(glob.glob(os.path.join(v_dir, "mutants", "src", "duq_voice", "*.py.meta"))):
+                  rel_v = "src/duq_voice/" + os.path.basename(mp).removesuffix(".meta")
+                  lns = voice_lines.get(rel_v, set())
+                  md = json.load(open(mp, encoding="utf-8"))
+                  for k, sp in md.get("source_span_by_key", {}).items():
+                      s_ln = sp[0]
+                      e_ln = sp[2] if len(sp) >= 3 else s_ln
+                      if set(range(s_ln, e_ln + 1)) & lns:
+                          exact_keys.append(k)
               rec = {
                   "ecosystem": "Speech service (voice)", "tool": "mutmut 3.10.0", "min_efficacy": 60.0,
                   "killed": 0, "lived": 0, "timed_out": 0, "not_covered": 0, "errored": 0, "survived": [],
               }
-              combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-              if proc.returncode != 0 and "Filtered for specific mutants, but nothing matches" not in combined:
-                  sys.stderr.write(combined)
-                  raise SystemExit(f"mutmut exited with {proc.returncode}")
-              if proc.returncode == 0:
-                  subprocess.check_call(
+              if exact_keys:
+                  proc = subprocess.run(
                       ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
-                       "mutmut", "export-cicd-stats"],
-                      cwd=v_dir,
+                       "mutmut", "run", "--max-children", "4", *sorted(exact_keys)],
+                      cwd=v_dir, text=True, capture_output=True,
                   )
-                  st_path = os.path.join(v_dir, "mutants", "mutmut-cicd-stats.json")
-                  if os.path.isfile(st_path):
-                      ms = json.load(open(st_path, encoding="utf-8"))
-                      rec["killed"] = ms.get("killed", 0)
-                      rec["lived"] = ms.get("survived", 0)
-                      rec["timed_out"] = ms.get("timeout", 0)
-                      rec["not_covered"] = ms.get("no_tests", 0)
-                      rec["errored"] = ms.get("segfault", 0) + ms.get("suspicious", 0)
-                  for mp in sorted(glob.glob(os.path.join(v_dir, "mutants", "src", "duq_voice", "*.py.meta"))):
-                      md = json.load(open(mp, encoding="utf-8"))
-                      spans = md.get("source_span_by_key", {})
-                      src_rel = "voice/src/duq_voice/" + os.path.basename(mp).removesuffix(".meta")
-                      for k, code in md.get("exit_code_by_key", {}).items():
-                          if code == 0:
-                              ln = spans.get(k, [0])[0]
-                              rec["survived"].append({
-                                  "file": src_rel, "line": ln, "mutator": "mutmut", "detail": k,
-                              })
+                  combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+                  if proc.returncode != 0 and "Filtered for specific mutants, but nothing matches" not in combined:
+                      sys.stderr.write(combined)
+                      raise SystemExit(f"mutmut exited with {proc.returncode}")
+                  if proc.returncode == 0:
+                      subprocess.check_call(
+                          ["/tmp/uv", "run", "--no-build", "--python", "3.12", "--with", "mutmut==3.10.0",
+                           "mutmut", "export-cicd-stats"],
+                          cwd=v_dir,
+                      )
+                      st_path = os.path.join(v_dir, "mutants", "mutmut-cicd-stats.json")
+                      if os.path.isfile(st_path):
+                          ms = json.load(open(st_path, encoding="utf-8"))
+                          rec["killed"] = ms.get("killed", 0)
+                          rec["lived"] = ms.get("survived", 0)
+                          rec["timed_out"] = ms.get("timeout", 0)
+                          rec["not_covered"] = ms.get("no_tests", 0)
+                          rec["errored"] = ms.get("segfault", 0) + ms.get("suspicious", 0)
+                      exact_set = set(exact_keys)
+                      for mp in sorted(glob.glob(os.path.join(v_dir, "mutants", "src", "duq_voice", "*.py.meta"))):
+                          md = json.load(open(mp, encoding="utf-8"))
+                          spans = md.get("source_span_by_key", {})
+                          src_rel = "voice/src/duq_voice/" + os.path.basename(mp).removesuffix(".meta")
+                          for k, code in md.get("exit_code_by_key", {}).items():
+                              if k in exact_set and code == 0:
+                                  ln = spans.get(k, [0])[0]
+                                  rec["survived"].append({
+                                      "file": src_rel, "line": ln, "mutator": "mutmut", "detail": k,
+                                  })
               results.append(rec)
 
           # Write summary and check gates

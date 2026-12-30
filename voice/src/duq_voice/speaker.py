@@ -28,10 +28,13 @@ class SpeakerVerifier(Protocol):
     def has_owner(self) -> bool: ...
 
 
+DEFAULT_SPEAKER_THRESHOLD: float = 0.25
+
+
 def speaker_threshold_from_env(env: Mapping[str, str] | None = None) -> float:
     """Parse and validate DUQ_VOICE_SPEAKER_THRESHOLD from environment."""
     source = os.environ if env is None else env
-    raw = source.get("DUQ_VOICE_SPEAKER_THRESHOLD", "0.42")
+    raw = source.get("DUQ_VOICE_SPEAKER_THRESHOLD", str(DEFAULT_SPEAKER_THRESHOLD))
     try:
         value = float(raw)
     except ValueError as exc:
@@ -45,8 +48,13 @@ class SherpaSpeakerVerifier:
     """Speaker embedding extraction and cosine verification over sherpa-onnx."""
 
     _MIN_PCM_BYTES: int = SAMPLE_RATE  # 0.5 s @ 16 kHz mono s16le
+    _FRAME_SAMPLES: int = SAMPLE_RATE // 50  # 20 ms @ 16 kHz
+    _MIN_ACTIVE_RMS: float = 80.0 / 32768.0
+    _REL_ACTIVE_RMS: float = 0.08
 
-    def __init__(self, model_path: Path, default_threshold: float = 0.42) -> None:
+    def __init__(
+        self, model_path: Path, default_threshold: float = DEFAULT_SPEAKER_THRESHOLD
+    ) -> None:
         import sherpa_onnx
 
         cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
@@ -59,11 +67,25 @@ class SherpaSpeakerVerifier:
         self._owner: np.ndarray | None = None
         self._lock = threading.Lock()
 
+    @classmethod
+    def _trim_silence(cls, samples: np.ndarray) -> np.ndarray:
+        num_frames = int(samples.size) // cls._FRAME_SAMPLES
+        if num_frames <= 0:
+            return samples
+        frames = samples[: num_frames * cls._FRAME_SAMPLES].reshape(num_frames, cls._FRAME_SAMPLES)
+        frame_rms = np.sqrt(np.mean(frames * frames, axis=1))
+        peak_rms = float(np.max(frame_rms))
+        gate = max(cls._MIN_ACTIVE_RMS, cls._REL_ACTIVE_RMS * peak_rms)
+        voiced = frames[frame_rms >= gate].reshape(-1)
+        min_samples = cls._MIN_PCM_BYTES // 2
+        return voiced if voiced.size >= min_samples else samples
+
     def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
         n = len(pcm_s16le) - (len(pcm_s16le) % 2)
         if n < self._MIN_PCM_BYTES:
             return []
         samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
+        samples = self._trim_silence(samples)
         stream = self._extractor.create_stream()
         stream.accept_waveform(SAMPLE_RATE, samples)
         stream.input_finished()

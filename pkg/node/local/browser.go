@@ -23,6 +23,8 @@ const (
 	chromeVendorDir       = "Google"
 	chromeAppDir          = "Chrome"
 	chromeUserDataDir     = "User Data"
+	browserPresenceLabel  = "Duq"
+	browserPresenceColor  = "#F59E0B"
 )
 
 type browserBackend struct {
@@ -95,6 +97,7 @@ func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab
 	if err != nil {
 		return nil, mapBrowserErr(err)
 	}
+	b.finishTabsHud(ctx, req, res)
 	return res, nil
 }
 
@@ -113,6 +116,9 @@ func (b *Browser) BrowserSnapshot(ctx context.Context, req ui.BrowserSnapshotReq
 	if err != nil {
 		return ui.Snapshot{}, mapBrowserErr(err)
 	}
+	if b.cfg.Hud != nil {
+		b.cfg.Hud.TouchActSession(ctx, host.ActDomainBrowser, "Inspect page snapshot")
+	}
 	b.cache.record(snap)
 	return toUISnapshot(snap), nil
 }
@@ -127,9 +133,12 @@ func (b *Browser) BrowserAct(ctx context.Context, req ui.ActRequest) (ui.ActResu
 	if err != nil {
 		return ui.ActResult{}, err
 	}
-	hooks, end := b.buildBrowserHooks(ctx, steps)
+	hooks, noteInterrupt, end := b.buildBrowserHooks(ctx, steps)
 	defer end()
 	res, actErr := backend.act(ctx, req.TabID, req.SnapshotID, steps, req.Vision, hooks)
+	if res.Interrupted && res.InterruptReason != "" {
+		noteInterrupt(res.InterruptReason)
+	}
 	return toUIBrowserActResult(res, b.cache), mapBrowserErr(actErr)
 }
 
@@ -141,25 +150,38 @@ func (b *Browser) beginTabsHud(ctx context.Context, req ui.TabsRequest) func() {
 	if target == "" {
 		target = "about:blank"
 	}
-	onStep, _, _, end := b.cfg.Hud.BeginAct(ctx, host.ActDomainBrowser, nil)
-	onStep("Open tab "+target, nil)
-	return end
+	h := b.cfg.Hud.BeginActHandle(ctx, host.ActDomainBrowser)
+	h.Step("Open tab "+target, nil)
+	return h.End
 }
 
-func (b *Browser) buildBrowserHooks(ctx context.Context, steps []browser.Action) (browser.Hooks, func()) {
+func (b *Browser) finishTabsHud(ctx context.Context, req ui.TabsRequest, _ []ui.Tab) {
 	if b.cfg.Hud == nil {
-		return browser.Hooks{}, func() {}
+		return
 	}
-	onStep, _, shouldInterrupt, end := b.cfg.Hud.BeginAct(ctx, host.ActDomainBrowser, nil)
+	switch req.Op {
+	case ui.TabsActivate:
+		b.cfg.Hud.TouchActSession(ctx, host.ActDomainBrowser, "Activate tab "+strings.TrimSpace(req.TabID))
+	case ui.TabsClose:
+		b.cfg.Hud.EndActSession(ctx, host.ActDomainBrowser)
+	case ui.TabsList, ui.TabsOpen:
+	}
+}
+
+func (b *Browser) buildBrowserHooks(ctx context.Context, steps []browser.Action) (browser.Hooks, func(string), func()) {
+	if b.cfg.Hud == nil {
+		return browser.Hooks{}, func(string) {}, func() {}
+	}
+	h := b.cfg.Hud.BeginActHandle(ctx, host.ActDomainBrowser)
 	total := len(steps)
 	hooks := browser.Hooks{
 		OnStep: func(idx int, act browser.Action, bounds *cua.Rect) {
 			label := fmt.Sprintf("Step %d/%d: %s", idx+1, total, formatBrowserStepLabel(act))
-			onStep(label, toHudRect(bounds))
+			h.Step(label, toHudRect(bounds))
 		},
-		ShouldInterrupt: shouldInterrupt,
+		ShouldInterrupt: h.ShouldInterrupt,
 	}
-	return hooks, end
+	return hooks, h.NoteInterrupt, h.End
 }
 
 func formatBrowserStepLabel(act browser.Action) string {
@@ -268,9 +290,11 @@ func resolveAttachConfig(cfg BrowserConfig, goos string, userConfigDir func() (s
 		}
 	}
 	return browser.Config{
-		Mode:        browser.ModeAttach,
-		UserDataDir: profileDir,
-		CDPEndpoint: endpoint,
+		Mode:          browser.ModeAttach,
+		UserDataDir:   profileDir,
+		CDPEndpoint:   endpoint,
+		PresenceLabel: browserPresenceLabel,
+		PresenceColor: browserPresenceColor,
 	}, nil
 }
 
@@ -287,11 +311,16 @@ func resolveManagedConfig(cfg BrowserConfig, goos string, userConfigDir func() (
 	if cfg.Headless != nil {
 		headless = *cfg.Headless
 	}
-	return browser.Config{
+	bcfg := browser.Config{
 		Mode:        browser.ModeManaged,
 		UserDataDir: profileDir,
 		Headless:    headless,
 	}
+	if !headless {
+		bcfg.PresenceLabel = browserPresenceLabel
+		bcfg.PresenceColor = browserPresenceColor
+	}
+	return bcfg
 }
 
 func lookupEnvTrimmed(env func(string) (string, bool), key string) string {

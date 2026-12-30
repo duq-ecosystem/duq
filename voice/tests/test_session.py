@@ -1371,6 +1371,7 @@ async def test_session_speaker_verification_gates_foreign_and_accepts_owner() ->
     assert rec.calls == []
     assert utterances == []
     assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert down_events[-1].hud.status_text == "Voice filtered (speaker mismatch)"
 
     # 2. Owner utterance >= 17600 bytes -> verified and transcribed
     verifier._match = True
@@ -1403,3 +1404,122 @@ async def test_session_speaker_verification_gates_foreign_and_accepts_owner() ->
     assert len(captured_pcm) == 3
     assert len(verifier.verify_calls) == 2
     assert len(rec.calls) == 3
+
+
+# Pipeline: Voiced raw speaker check trims silence and emits mismatch status
+async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatch_status() -> None:
+    class _CrossMicDenoiser:
+        def denoise_frame(self, pcm_s16le: bytes) -> bytes:
+            # Shifts denoised samples negative to simulate spectral resynthesis shift.
+            return b"\xf0\xff" * (len(pcm_s16le) // 2)
+
+        def reset(self) -> None:
+            pass
+
+    class _CrossMicVerifier:
+        def __init__(self) -> None:
+            self.calls: list[bytes] = []
+
+        def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
+            self.calls.append(pcm_s16le)
+            # Raw voiced owner frames start with +2048 (0x00, 0x08); denoised are negative.
+            if pcm_s16le.startswith(b"\x00\x08") and b"\x00\x00" * 320 not in pcm_s16le:
+                return True, 0.34
+            return False, 0.11
+
+    class _ThresholdVad:
+        def is_speech(self, pcm_s16le: bytes) -> bool:
+            return not self._silent
+
+        _silent: bool = False
+
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="открой браузер")
+    syn = FakeSynthesizer()
+    vad = _ThresholdVad()
+    turn = FakeTurnDetector(complete=True)
+    denoiser = _CrossMicDenoiser()
+    verifier = _CrossMicVerifier()
+    utterances: list[str] = []
+    enrolled_clips: list[bytes] = []
+    down_events: list[voice_pb2.AudioDown] = []
+
+    async def on_utt(text: str) -> None:
+        utterances.append(text)
+
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        denoiser=denoiser,
+        verify_speaker=verifier.verify,
+        on_utterance_pcm=enrolled_clips.append,
+        on_user_utterance=on_utt,
+        emit_fn=down_events.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+    # Bypass Opus decoding so exact raw PCM bytes flow into on_audio_up.
+    raw_frame_box = [b"\x00\x08" * 320]
+    session._opus_decoder.decode = lambda _f: raw_frame_box[0]  # type: ignore[method-assign]
+
+    # 1. Owner speaks 30 frames (600ms >= 0.5s) followed by 40 frames (800ms) of trailing silence.
+    vad._silent = False
+    for _ in range(30):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"opus"))
+    vad._silent = True
+    raw_frame_box[0] = b"\x00\x00" * 320
+    for _ in range(40):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"opus"))
+    await asyncio.sleep(0)
+
+    assert utterances == ["открой браузер"]
+    assert len(enrolled_clips) == 1
+    assert enrolled_clips[0] == (b"\x00\x08" * 320) * 30
+    assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_THINKING
+
+    # 2. Foreign speaker fails raw & denoised verification; HUD shows mismatch status.
+    verifier.calls.clear()
+    vad._silent = False
+    raw_frame_box[0] = b"\x00\x02" * 320
+    for _ in range(30):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"opus"))
+    vad._silent = True
+    raw_frame_box[0] = b"\x00\x00" * 320
+    for _ in range(40):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"opus"))
+
+    assert utterances == ["открой браузер"]
+    assert len(verifier.calls) == 2
+    assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert down_events[-1].hud.status_text == "Voice filtered (speaker mismatch)"
+
+    # 3. Exact 16000-byte candidate boundaries, denoised fallback, and utt fallback.
+    raw_16k = b"\x00\x02" * 8000
+    den_16k_match = b"\x00\x08" * 8000
+    utt_18k = b"\x00\x08" * 9000
+    verifier.calls.clear()
+    assert session._verify_utterance_candidates(utt_18k, raw_16k, den_16k_match) == (True, 0.34)
+    assert verifier.calls == [raw_16k, den_16k_match]
+
+    verifier.calls.clear()
+    assert session._verify_utterance_candidates(utt_18k, raw_16k, raw_16k) == (False, 0.11)
+    assert verifier.calls == [raw_16k]
+
+    verifier.calls.clear()
+    assert session._verify_utterance_candidates(utt_18k, raw_16k[:-2], den_16k_match[:-2]) == (
+        True,
+        0.34,
+    )
+    assert verifier.calls == [utt_18k]
+
+    # Exact 16000-byte _utt_voiced_raw_pcm is preferred over _utt_pcm for enrollment callback.
+    enrolled_clips.clear()
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x01\x00" * 8000)
+    session._utt_voiced_raw_pcm = bytearray(den_16k_match)
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert enrolled_clips == [den_16k_match]
