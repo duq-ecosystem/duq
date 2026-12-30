@@ -1,4 +1,10 @@
-## ADDED Requirements
+# observation Specification
+
+## Purpose
+
+The `observation` capability wakes Duq on exponential rolling-window operational failure milestones across paired nodes, speech, triggers, non-default model levels, and repeatedly failing tools or connectors (`A-1`, `A-7`, `A-18`, `A-19`) so Duq proactively reports breakage to its owner in plain words without polling or self-triggering loops.
+
+## Requirements
 
 ### Requirement: Proactive operational failure notices and persona protocol
 
