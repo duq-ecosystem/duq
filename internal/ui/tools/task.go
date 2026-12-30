@@ -41,11 +41,11 @@ const (
 const uiTaskSystemPrompt = `You are Duq's fast UI-Executor operating browser and/or desktop UI tools on one target host.
 Start directly from the pre-seeded initial UI state in the prompt instead of re-listing windows/tabs or re-taking an identical snapshot.
 Batch consecutive actions into one *_act call when @e1..@eN refs or keyboard shortcuts are known (for example, typing an expression and pressing Return in one screen_act call), and read the post-action snapshot returned by *_act.
-Use host_exec(background=true, ...) to launch a desktop application not yet open (it automatically waits for and snapshots the new window), and close temporary apps you launched when the owner did not ask to leave them open.
+Both host_exec(background=true) and browser_tabs(op="open"|"activate") automatically return the new window or tab @e1..@eN snapshot in the same tool result — act directly on those refs without calling *_snapshot first.
+Temporary browser tabs (keep_opened_tabs=false) and temporary desktop windows opened via host_exec(background=true, keep_open=false) are closed automatically when ui_task completes: once you see the needed answer or state in the snapshot, stop calling tools and reply immediately without spending extra tool calls closing them (pass keep_open=true only when the owner asked to leave the app open).
 Use vision=false when @e1..@eN labels suffice; use vision=true only when visual layout, unmarked controls, or icons require inspection.
 Never solve or bypass CAPTCHAs, anti-bot challenges, 2FA codes, passwords not explicitly given in the goal, or payment/irreversible confirmations; when blocked by one, stop calling tools and start your reply with [NEEDS_OWNER] followed by what requires the owner.
 If an action reports human takeover / interrupted, stop calling tools immediately and state what was interrupted.
-Temporary browser tabs you open during a lookup are closed automatically on completion unless keep_opened_tabs=true (use browser_tabs(op="close") when closing extra tabs mid-task, and never close pre-existing tabs).
 As soon as the goal is accomplished, stop calling tools and reply with a concise factual summary.`
 
 type uiTaskArgs struct {
@@ -55,6 +55,7 @@ type uiTaskArgs struct {
 	MaxSteps       int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
 	Vision         *bool  `json:"vision,omitempty" jsonschema:"Allow Set-of-Marks JPEG screenshots when helpful (defaults to true)"`
 	KeepOpenedTabs bool   `json:"keep_opened_tabs,omitempty" jsonschema:"Set true only when the goal asks to open or leave a browser tab open for the owner; when false (default), tabs opened during this task are closed automatically on completion"`
+	KeepOpenedApps bool   `json:"keep_opened_apps,omitempty" jsonschema:"Set true only when the goal asks to open or leave a desktop application open for the owner; when false (default), desktop windows launched via host_exec(background=true) are closed automatically on completion"`
 }
 
 type preSeededFrame struct {
@@ -72,6 +73,7 @@ type taskRunner struct {
 	pinnedTarget   string
 	maxSteps       int
 	keepOpenedTabs bool
+	keepOpenedApps bool
 	offered        []tools.Tool
 	byName         map[string]tools.Tool
 
@@ -87,6 +89,7 @@ type taskRunner struct {
 	lastSnapshotID  string
 	lastSnapText    string
 	openedTabs      []ui.Tab
+	openedWindowIDs []string
 	history         []string
 }
 
@@ -153,6 +156,7 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, execSchema, raw json
 		pinnedTarget:   pinnedTarget,
 		maxSteps:       maxSteps,
 		keepOpenedTabs: args.KeepOpenedTabs,
+		keepOpenedApps: args.KeepOpenedApps,
 		offered:        offered,
 		byName:         byName,
 		visionAllowed:  vision,
@@ -283,6 +287,9 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	if err != nil {
 		return tools.Result{}, err
 	}
+	if name == "browser_tabs" && !res.IsError && obs.activeTabID != "" {
+		r.attachActiveTabSnapshot(ctx, obs.activeTabID, &res, &obs)
+	}
 	r.mu.Lock()
 	if !r.visionAllowed {
 		res.Blobs = nil
@@ -293,6 +300,27 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	r.recordStep(stepIdx, name, pinnedRaw, res, obs)
 	r.mu.Unlock()
 	return res, nil
+}
+
+func (r *taskRunner) attachActiveTabSnapshot(ctx context.Context, tabID string, res *tools.Result, obs *uiObservation) {
+	snapTool, ok := r.byName["browser_snapshot"]
+	if !ok {
+		return
+	}
+	snapArg, ok := r.marshalPinnedArgs(map[string]any{"tab_id": tabID, "vision": false})
+	if !ok {
+		return
+	}
+	var snapObs uiObservation
+	snapRes, err := snapTool.Call(withObservation(ctx, &snapObs), snapArg)
+	if err != nil || snapRes.IsError || strings.TrimSpace(snapRes.Content) == "" {
+		return
+	}
+	res.Content += "\nsnapshot:\n" + snapRes.Content
+	if snapObs.hasSnapshot {
+		obs.hasSnapshot = true
+		obs.snapshot = snapObs.snapshot
+	}
 }
 
 func (r *taskRunner) checkToolDomain(name string) string {
@@ -341,6 +369,7 @@ func (r *taskRunner) recordStep(stepIdx int, name string, args json.RawMessage, 
 		r.interruptReason = cmp.Or(strings.TrimSpace(obs.interruptReason), "human takeover")
 	}
 	r.trackTabs(obs)
+	r.trackWindows(obs)
 	if obs.hasSnapshot {
 		r.recordSnapshot(obs.snapshot)
 	}
@@ -363,6 +392,12 @@ func (r *taskRunner) trackTabs(obs uiObservation) {
 	}
 	if obs.closedTabID != "" {
 		r.openedTabs = slices.DeleteFunc(r.openedTabs, func(t ui.Tab) bool { return t.ID == obs.closedTabID })
+	}
+}
+
+func (r *taskRunner) trackWindows(obs uiObservation) {
+	if obs.openedWindowID != "" && !slices.Contains(r.openedWindowIDs, obs.openedWindowID) {
+		r.openedWindowIDs = append(r.openedWindowIDs, obs.openedWindowID)
 	}
 }
 
@@ -416,12 +451,17 @@ func (r *taskRunner) prefetchScreenFrame(ctx context.Context, obs *uiObservation
 	if !ok {
 		return "", ""
 	}
+	var winObs uiObservation
 	if tl, hasWin := r.byName["screen_windows"]; hasWin {
-		if res, err := tl.Call(ctx, targetArg); err == nil && !res.IsError {
+		if res, err := tl.Call(withObservation(ctx, &winObs), targetArg); err == nil && !res.IsError {
 			windows = res.Content
 		}
 	}
-	snapArg, ok := r.marshalPinnedArgs(map[string]any{"vision": false})
+	extra := map[string]any{"vision": false}
+	if winObs.focusedWindowID != "" {
+		extra["window_id"] = winObs.focusedWindowID
+	}
+	snapArg, ok := r.marshalPinnedArgs(extra)
 	if ok {
 		if tl, hasSnap := r.byName["screen_snapshot"]; hasSnap {
 			if res, err := tl.Call(withObservation(ctx, obs), snapArg); err == nil && !res.IsError {
@@ -545,9 +585,8 @@ func cutNeedsOwnerMarker(note string) (string, bool) {
 }
 
 func (r *taskRunner) finalize(ctx context.Context, status, summary string) tools.Result {
-	if tabsToClose := r.collectTabsToClose(status); len(tabsToClose) > 0 {
-		r.autoCloseOpenedTabs(ctx, tabsToClose)
-	}
+	r.autoCloseOpenedTabs(ctx, r.collectTabsToClose(status))
+	r.autoCloseOpenedWindows(ctx, r.collectWindowsToClose(status))
 	return r.formatResult(status, summary)
 }
 
@@ -560,7 +599,19 @@ func (r *taskRunner) collectTabsToClose(status string) []ui.Tab {
 	return slices.Clone(r.openedTabs)
 }
 
+func (r *taskRunner) collectWindowsToClose(status string) []string {
+	if status != statusCompleted || r.keepOpenedApps || !usesScreenDomain(r.domain) {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.openedWindowIDs)
+}
+
 func (r *taskRunner) autoCloseOpenedTabs(ctx context.Context, tabsToClose []ui.Tab) {
+	if len(tabsToClose) == 0 {
+		return
+	}
 	tl, ok := r.byName["browser_tabs"]
 	if !ok {
 		return
@@ -585,6 +636,54 @@ func (r *taskRunner) autoCloseOpenedTabs(ctx context.Context, tabsToClose []ui.T
 			r.mu.Unlock()
 		}
 	}
+}
+
+func (r *taskRunner) autoCloseOpenedWindows(ctx context.Context, winIDs []string) {
+	if len(winIDs) == 0 {
+		return
+	}
+	actTool, ok := r.byName["screen_act"]
+	if !ok {
+		return
+	}
+	openSet := r.currentOpenWindowSet(ctx)
+	for _, id := range winIDs {
+		if openSet != nil && !openSet[id] {
+			continue
+		}
+		closeArgs, ok := r.marshalPinnedArgs(map[string]any{
+			"window_id": id,
+			"vision":    false,
+			"steps":     []map[string]any{{"kind": "press", "key": "Alt+F4"}},
+		})
+		if !ok {
+			continue
+		}
+		if _, err := actTool.Call(ctx, closeArgs); err != nil {
+			continue
+		}
+	}
+}
+
+func (r *taskRunner) currentOpenWindowSet(ctx context.Context) map[string]bool {
+	winTool, ok := r.byName["screen_windows"]
+	if !ok {
+		return nil
+	}
+	targetArg, ok := r.marshalPinnedArgs(nil)
+	if !ok {
+		return nil
+	}
+	var obs uiObservation
+	res, err := winTool.Call(withObservation(ctx, &obs), targetArg)
+	if err != nil || res.IsError {
+		return nil
+	}
+	set := make(map[string]bool, len(obs.windowIDs))
+	for _, id := range obs.windowIDs {
+		set[id] = true
+	}
+	return set
 }
 
 func (r *taskRunner) fitRequest(frame preSeededFrame) engine.Request {

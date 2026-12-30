@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/duq-ecosystem/duq/internal/nest"
@@ -44,6 +45,8 @@ type screenActArgs struct {
 	MaxEdge    int                   `json:"max_edge,omitempty" jsonschema:"Optional maximum image edge in pixels (non-negative)"`
 }
 
+const defaultScreenSettleMs = 220
+
 func screenWindowsTool(cfg Config, schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "screen_windows",
@@ -68,6 +71,7 @@ func screenWindowsTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if failReason != "" {
 				return failResult(failReason)
 			}
+			observeWindows(ctx, windows)
 			return tools.Result{Content: formatWindows(windows)}, nil
 		},
 	}
@@ -134,11 +138,12 @@ func screenActTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if reason != "" {
 				return failResult(reason)
 			}
+			execSteps, userCount := withImplicitSettle(steps)
 			req := ui.ActRequest{
 				RequestID:  "screen_act:" + rand.Text(),
 				WindowID:   args.WindowID,
 				SnapshotID: args.SnapshotID,
-				Steps:      steps,
+				Steps:      execSteps,
 				Vision:     args.Vision,
 				Marks:      resolveMarks(args.Vision, args.Marks),
 				MaxEdge:    args.MaxEdge,
@@ -150,10 +155,28 @@ func screenActTool(cfg Config, schema json.RawMessage) tools.Tool {
 			if failReason != "" {
 				return failResult(failReason)
 			}
+			res.Completed = min(res.Completed, userCount)
 			observeAct(ctx, res)
 			return actResult(res), nil
 		},
 	}
+}
+
+func withImplicitSettle(steps []ui.Action) ([]ui.Action, int) {
+	userCount := len(steps)
+	if !needsPostInputSettle(steps) {
+		return steps, userCount
+	}
+	settled := append(slices.Clone(steps), ui.Action{Kind: ui.ActionWaitSettle, TimeoutMs: defaultScreenSettleMs})
+	return settled, userCount
+}
+
+func needsPostInputSettle(steps []ui.Action) bool {
+	if len(steps) == 0 {
+		return false
+	}
+	last := steps[len(steps)-1].Kind
+	return last != ui.ActionWait && last != ui.ActionWaitSettle && last != ui.ActionHover
 }
 
 func validateScreenSnapshotArgs(args screenSnapshotArgs) string {

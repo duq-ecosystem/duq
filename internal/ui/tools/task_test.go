@@ -311,8 +311,15 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 	var (
 		mu      sync.Mutex
 		tabs    = []ui.Tab{{ID: "pre-1", URL: "https://duq.dev", Title: "Duq", Active: true}}
-		windows = []ui.Window{{ID: "0x10", Title: "Terminal", App: "gnome-terminal", Focused: true}}
-		focused = "0x10"
+		windows = []ui.Window{
+			{ID: "", Title: "Ghost"},
+			{ID: "0x09", Title: "Notes", App: "gedit", Focused: false},
+			{ID: "0x10", Title: "Terminal", App: "gnome-terminal", Focused: true},
+			{ID: "0x11", Title: "Other", App: "files", Focused: true},
+		}
+		focused     = "0x10"
+		altF4ByWin  = map[string]int{}
+		noExtraWait atomic.Int32
 	)
 
 	nodeExec := &fakeNodeExec{
@@ -320,15 +327,19 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 			if name != laptop {
 				return nodes.ExecResult{}, fmt.Errorf("unexpected target node %s", name)
 			}
-			if strings.Contains(command, "gnome-calculator") {
-				mu.Lock()
+			mu.Lock()
+			switch {
+			case strings.Contains(command, "gnome-calculator"):
 				windows = append(windows, ui.Window{ID: "0xca1c", Title: "Calculator", App: "gnome-calculator"})
-				mu.Unlock()
+			case strings.Contains(command, "gnome-text-editor"):
+				windows = append(windows, ui.Window{ID: "0xca1d", Title: "Editor", App: "gnome-text-editor"})
 			}
+			mu.Unlock()
 			return nodes.ExecResult{ExitCode: 0}, nil
 		},
 	}
 
+	var seenSettle atomic.Bool
 	nodesMem.Connect(laptop, nodestest.Peer{
 		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
 			mu.Lock()
@@ -356,31 +367,59 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 			}
 			out := slices.Clone(windows)
 			for i := range out {
-				out[i].Focused = out[i].ID == focused
+				if out[i].ID == "0x11" && focused == "0x10" {
+					out[i].Focused = true
+					continue
+				}
+				out[i].Focused = out[i].ID != "" && out[i].ID == focused
 			}
 			return out, nil
 		},
 		ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
-			if req.WindowID == "0xca1c" {
+			switch req.WindowID {
+			case "0xca1c", "0xca1d":
 				return ui.Snapshot{
 					ID:       "calc-snap-1",
 					Title:    "Calculator",
 					Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Equation"}},
 				}, nil
+			case "0x10":
+				return ui.Snapshot{
+					ID:       "term-snap-0",
+					Title:    "Terminal",
+					Elements: []ui.Element{{Ref: "@e1", Role: "terminal", Name: "Shell"}},
+				}, nil
+			default:
+				return ui.Snapshot{
+					ID:    "wrong-win-" + req.WindowID,
+					Title: "Wrong",
+				}, nil
 			}
-			return ui.Snapshot{
-				ID:       "term-snap-0",
-				Title:    "Terminal",
-				Elements: []ui.Element{{Ref: "@e1", Role: "terminal", Name: "Shell"}},
-			}, nil
 		},
-		ScreenActResult: ui.ActResult{
-			Completed: 2,
-			Snapshot: ui.Snapshot{
-				ID:       "calc-snap-2",
-				Title:    "Calculator",
-				Elements: []ui.Element{{Ref: "@e1", Role: "label", Name: "3600"}},
-			},
+		ScreenActFunc: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
+			if len(req.Steps) == 1 && (req.Steps[0].Kind == ui.ActionHover || req.Steps[0].Kind == ui.ActionWait || req.Steps[0].Kind == ui.ActionWaitSettle) {
+				noExtraWait.Add(1)
+			}
+			if len(req.Steps) > 1 && req.Steps[len(req.Steps)-1].Kind == ui.ActionWaitSettle {
+				seenSettle.Store(true)
+			}
+			if req.WindowID != "" && slices.ContainsFunc(req.Steps, func(a ui.Action) bool {
+				return a.Kind == ui.ActionPress && a.Key == "Alt+F4"
+			}) {
+				mu.Lock()
+				altF4ByWin[req.WindowID]++
+				windows = slices.DeleteFunc(windows, func(w ui.Window) bool { return w.ID == req.WindowID })
+				mu.Unlock()
+				return ui.ActResult{Completed: len(req.Steps)}, nil
+			}
+			return ui.ActResult{
+				Completed: len(req.Steps),
+				Snapshot: ui.Snapshot{
+					ID:       "calc-snap-2",
+					Title:    "Calculator",
+					Elements: []ui.Element{{Ref: "@e1", Role: "label", Name: "3600"}},
+				},
+			}, nil
 		},
 	})
 
@@ -392,8 +431,6 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		// Uniform 7-tool schema across all domains when browser + screen + exec ports are configured:
-		// browser_tabs, browser_snapshot, browser_act, screen_windows, screen_snapshot, screen_act, host_exec.
 		if len(listed) != 7 {
 			return engine.Reply{}, fmt.Errorf("offered %d tools, want 7 uniform tools", len(listed))
 		}
@@ -404,10 +441,13 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 		seenToolSchemas = append(seenToolSchemas, sig.String())
 
 		if n == 2 {
-			// Second invocation runs domain="screen" and verifies schema stays byte-identical while browser_* calls are rejected cleanly.
+			// Second invocation runs domain="screen" with keep_opened_apps=true and verifies schema stays byte-identical.
 			blocked, callErr := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`))
 			if callErr != nil || !blocked.IsError || !strings.Contains(blocked.Content, "not enabled for domain") {
 				return engine.Reply{}, fmt.Errorf("cross-domain guard = (%+v, %w)", blocked, callErr)
+			}
+			if _, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"gnome-calculator","background":true}`)); callErr != nil {
+				return engine.Reply{}, callErr
 			}
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "screen-only ok")}, nil
 		}
@@ -419,22 +459,47 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 			}
 		}
 
-		// Launch calculator via host_exec(background=true) -> must auto-focus 0xca1c and return calc-snap-1 in one call!
+		// browser_tabs(list) and invalid browser_tabs must NOT append a snapshot; browser_tabs(open|activate) MUST append snapshot.
+		listRes, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`))
+		if err != nil || strings.Contains(listRes.Content, "snapshot:") {
+			return engine.Reply{}, fmt.Errorf("browser_tabs(list) unexpectedly attached snapshot = (%+v, %w)", listRes, err)
+		}
+		badTabRes, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"activate"}`))
+		if err != nil || !badTabRes.IsError || strings.Contains(badTabRes.Content, "snapshot:") {
+			return engine.Reply{}, fmt.Errorf("browser_tabs(bad activate) = (%+v, %w)", badTabRes, err)
+		}
+		openRes, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://news.ycombinator.com"}`))
+		if err != nil || openRes.IsError || !strings.Contains(openRes.Content, "snapshot:\nsnapshot_id: bs-1") {
+			return engine.Reply{}, fmt.Errorf("browser_tabs(open) missing coalesced snapshot = (%+v, %w)", openRes, err)
+		}
+
+		// Non-mutating hover/wait/wait_settle screen_act steps do not append an extra ActionWaitSettle.
+		for _, kind := range []string{"hover", "wait", "wait_settle"} {
+			if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(fmt.Sprintf(`{"steps":[{"kind":%q,"x":10,"y":10,"timeout_ms":5}]}`, kind))); err != nil {
+				return engine.Reply{}, err
+			}
+		}
+
+		// Launch editor (closed mid-task) and calculator (left for finalize auto-close).
+		if _, err := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"gnome-text-editor","background":true}`)); err != nil {
+			return engine.Reply{}, err
+		}
+		if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"0xca1d","steps":[{"kind":"press","key":"Alt+F4"}]}`)); err != nil {
+			return engine.Reply{}, err
+		}
+
 		execRes, err := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"gnome-calculator","background":true}`))
 		if err != nil || execRes.IsError {
 			return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", execRes, err)
 		}
-		if !strings.Contains(execRes.Content, `new_window: id=0xca1c app="gnome-calculator" title="Calculator"`) ||
+		if !strings.Contains(execRes.Content, `new_window: id=0xca1c app="gnome-calculator" title="Calculator" auto_close=true`) ||
 			!strings.Contains(execRes.Content, "calc-snap-1") {
 			return engine.Reply{}, fmt.Errorf("host_exec missing auto-captured window snapshot: %q", execRes.Content)
 		}
 
-		// Act directly on calculator using @e1 from host_exec's snapshot, and open a temporary browser tab.
-		if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"0xca1c","steps":[{"kind":"type","text":"144*25"},{"kind":"press","key":"Return"}]}`)); err != nil {
-			return engine.Reply{}, err
-		}
-		if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://news.ycombinator.com"}`)); err != nil {
-			return engine.Reply{}, err
+		actRes, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"0xca1c","steps":[{"kind":"type","text":"144*25"},{"kind":"press","key":"Return"}]}`))
+		if err != nil || !strings.Contains(actRes.Content, "completed=2 ") {
+			return engine.Reply{}, fmt.Errorf("screen_act = (%+v, %w)", actRes, err)
 		}
 		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "144 * 25 = 3600")}, nil
 	})
@@ -457,7 +522,7 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 		"status=completed",
 		"domain=all",
 		"target=laptop",
-		"steps_used=3/12",
+		"steps_used=10/12",
 		"snapshot_id: calc-snap-2",
 		"summary: 144 * 25 = 3600",
 	} {
@@ -468,24 +533,42 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 	if engineSteps.Load() != 1 {
 		t.Fatalf("CheapEngine.Step calls = %d, want 1 single native step", engineSteps.Load())
 	}
+	if !seenSettle.Load() || noExtraWait.Load() != 3 {
+		t.Fatalf("seenSettle=%v noExtraWait=%d, want true and 3", seenSettle.Load(), noExtraWait.Load())
+	}
 	mu.Lock()
 	remTabs := slices.Clone(tabs)
+	remWins := slices.Clone(windows)
 	foc := focused
+	closedMid := altF4ByWin["0xca1d"]
+	closedEnd := altF4ByWin["0xca1c"]
 	mu.Unlock()
 	if foc != "0xca1c" {
 		t.Fatalf("focused window = %q, want newly launched 0xca1c", foc)
 	}
+	if closedMid != 1 || closedEnd != 1 {
+		t.Fatalf("altF4 counts = (0xca1d:%d, 0xca1c:%d), want (1, 1)", closedMid, closedEnd)
+	}
 	if len(remTabs) != 1 || remTabs[0].ID != "pre-1" {
 		t.Fatalf("remaining browser tabs = %+v, want only pre-existing pre-1", remTabs)
+	}
+	if len(remWins) != 4 || remWins[2].ID != "0x10" {
+		t.Fatalf("remaining desktop windows = %+v, want only pre-existing windows (0xca1c and 0xca1d closed)", remWins)
 	}
 	if len(nestMem.BrowserTabsCalls())+len(nestMem.ScreenWindowsCalls())+len(nestMem.Executed()) != 0 {
 		t.Fatal("nest received calls when target was pinned to laptop")
 	}
 
-	// Second call with domain="screen" must present the exact same uniform tool schema (zero runtime restarts).
-	_ = callOK(t, taskTool, `{"goal":"Check screen","domain":"screen","target":"laptop","vision":false}`)
+	// Second call with domain="screen" and keep_opened_apps=true preserves launched window and keeps uniform tool schema.
+	_ = callOK(t, taskTool, `{"goal":"Open calculator for owner","domain":"screen","target":"laptop","keep_opened_apps":true,"vision":false}`)
 	if len(seenToolSchemas) != 2 || seenToolSchemas[0] != seenToolSchemas[1] {
 		t.Fatalf("tool schemas differed across domain=all vs domain=screen, breaking warm runtime reuse")
+	}
+	mu.Lock()
+	keptWins := slices.Clone(windows)
+	mu.Unlock()
+	if len(keptWins) != 5 || keptWins[4].ID != "0xca1c" {
+		t.Fatalf("keep_opened_apps=true windows = %+v, want 0xca1c preserved at tail", keptWins)
 	}
 }
 

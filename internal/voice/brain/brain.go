@@ -80,13 +80,70 @@ type directUITaskReq struct {
 	domain         string
 	target         string
 	keepOpenedTabs bool
+	keepOpenedApps bool
+}
+
+type specUIGate struct {
+	ready     chan struct{}
+	committed atomic.Bool
+	once      sync.Once
+}
+
+func newSpecUIGate() *specUIGate {
+	return &specUIGate{ready: make(chan struct{})}
+}
+
+func (g *specUIGate) resolve(commit bool) {
+	g.once.Do(func() {
+		g.committed.Store(commit)
+		close(g.ready)
+	})
+}
+
+func (g *specUIGate) wait(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-g.ready:
+		return g.committed.Load() && ctx.Err() == nil
+	}
 }
 
 type specOutcome struct {
-	mu      sync.Mutex
-	tasks   []string
-	uiTasks []directUITaskReq
-	endCall atomic.Bool
+	mu          sync.Mutex
+	tasks       []string
+	uiCount     int
+	uiQueue     chan directUITaskReq
+	uiQueueOnce sync.Once
+	uiCancel    context.CancelFunc
+	uiGate      *specUIGate
+	endCall     atomic.Bool
+}
+
+func newSpecOutcome() *specOutcome {
+	return &specOutcome{
+		uiQueue: make(chan directUITaskReq, 8),
+		uiGate:  newSpecUIGate(),
+	}
+}
+
+func (o *specOutcome) closeQueue() {
+	o.uiQueueOnce.Do(func() {
+		close(o.uiQueue)
+	})
+}
+
+func (o *specOutcome) abortIfUncommitted() {
+	o.closeQueue()
+	o.uiGate.resolve(false)
+	if !o.uiGate.committed.Load() {
+		o.mu.Lock()
+		cancel := o.uiCancel
+		o.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	}
 }
 
 // Brain maintains the VoiceService.Brain stream to duq-voice (P-7).
@@ -309,13 +366,16 @@ func (b *Brain) runSpeculation(
 	tagged := formatVoiceTurn(node, snap.ActiveTasks, userText)
 	history := append(trimTalkerTail(chooseTalkerBase(snap)), b.pendingMessages(node)...)
 
-	var out specOutcome
-	req := b.fitRequest(sys, snap.Summary, history, dialog.TextMessage(dialog.User, tagged), b.talkerTools(ev, &out, sendCmd))
+	out := newSpecOutcome()
+	defer out.abortIfUncommitted()
+	tools := b.talkerTools(streamCtx, wg, ev, userText, out, sendCmd)
+	req := b.fitRequest(sys, snap.Summary, history, dialog.TextMessage(dialog.User, tagged), tools)
 	req.Session = b.lookupWarmSession(node, req)
 
 	stepCtx, cancelStep := context.WithTimeout(specCtx, talkerStepTimeout)
 	defer cancelStep()
 	reply, err := b.cfg.CheapEngine.Step(stepCtx, req)
+	out.closeQueue()
 	if specCtx.Err() != nil {
 		return
 	}
@@ -330,9 +390,9 @@ func (b *Brain) runSpeculation(
 
 	out.mu.Lock()
 	reqs := slices.Clone(out.tasks)
-	uiReqs := slices.Clone(out.uiTasks)
+	hasUI := out.uiCount > 0
 	out.mu.Unlock()
-	b.finishSpeculation(streamCtx, specCtx, ev, userText, req.Summary, reply, reqs, uiReqs, out.endCall.Load(), sendCmd, wg)
+	b.finishSpeculation(specCtx, ev, userText, req.Summary, reply, reqs, hasUI, out.uiGate, out.endCall.Load(), sendCmd)
 }
 
 func chooseTalkerBase(snap agent.Snapshot) []dialog.Message {
@@ -402,30 +462,28 @@ func (b *Brain) clearNodeSession(node string) {
 }
 
 func (b *Brain) finishSpeculation(
-	streamCtx, specCtx context.Context,
+	specCtx context.Context,
 	ev *voicev1.BrainEvent,
 	userText, reqSummary string,
 	reply engine.Reply,
 	reqs []string,
-	uiReqs []directUITaskReq,
+	hasUI bool,
+	uiGate *specUIGate,
 	endCall bool,
 	sendCmd func(*voicev1.BrainCommand) error,
-	wg *sync.WaitGroup,
 ) {
 	node := ev.GetNode()
 	toolParts := extractToolParts(reply.Message)
 	spokenText, hasSpeech := agent.Visible(reply.Message.Text())
-	hasDelegated := len(reqs) > 0 || len(uiReqs) > 0
+	hasDelegated := len(reqs) > 0 || hasUI
 	switch {
 	case hasDelegated:
 		b.clearNodeSession(node)
 		if b.cfg.CommitTalk != nil {
 			b.commitTalkTurn(specCtx, ev.GetTurnId(), node, userText, spokenText, false, reply.Usage, toolParts)
 		}
+		uiGate.resolve(true)
 		b.enqueueDelegated(specCtx, ev.GetTurnId(), node, reqs)
-		if len(uiReqs) > 0 {
-			b.launchDirectUITasks(streamCtx, wg, ev.GetTurnId(), node, userText, uiReqs)
-		}
 	case hasSpeech:
 		b.saveWarmSession(node, reqSummary, spokenText, reply.Session)
 	default:
@@ -454,16 +512,17 @@ func (b *Brain) finishSpeculation(
 	})
 }
 
-func (b *Brain) launchDirectUITasks(
+func (b *Brain) startSpeculativeUIWorker(
 	streamCtx context.Context,
 	wg *sync.WaitGroup,
 	turnID, node, userText string,
-	uiReqs []directUITaskReq,
+	out *specOutcome,
 ) {
 	if b.cfg.UITask == nil || b.cfg.UITask.Call == nil {
 		return
 	}
 	uiCtx, cancel := context.WithCancel(streamCtx)
+	out.uiCancel = cancel
 	b.mu.Lock()
 	if prev := b.nodeUICancels[node]; prev != nil {
 		prev()
@@ -483,22 +542,25 @@ func (b *Brain) launchDirectUITasks(
 			}
 			b.mu.Unlock()
 		}()
-		for i, req := range uiReqs {
+		idx := 0
+		for req := range out.uiQueue {
 			if uiCtx.Err() != nil {
 				return
 			}
-			b.runOneDirectUITask(uiCtx, turnID, node, userText, i+1, req)
+			idx++
+			b.runOneDirectUITask(uiCtx, out.uiGate, turnID, node, userText, idx, req)
 		}
 	})
 }
 
-func (b *Brain) runOneDirectUITask(ctx context.Context, turnID, node, userText string, idx int, req directUITaskReq) {
+func (b *Brain) runOneDirectUITask(ctx context.Context, gate *specUIGate, turnID, node, userText string, idx int, req directUITaskReq) {
 	voiceGoal := formatVoiceUIGoal(req.goal, userText, b.loadSnapshot().OwnerLanguage)
 	rawArgs, err := json.Marshal(map[string]any{
 		"goal":             voiceGoal,
 		"domain":           req.domain,
 		"target":           req.target,
 		"keep_opened_tabs": req.keepOpenedTabs,
+		"keep_opened_apps": req.keepOpenedApps,
 	})
 	if err != nil {
 		return
@@ -506,7 +568,7 @@ func (b *Brain) runOneDirectUITask(ctx context.Context, turnID, node, userText s
 	callCtx, cancelCall := context.WithTimeout(ctx, uiTaskStepTimeout)
 	res, callErr := b.cfg.UITask.Call(callCtx, rawArgs)
 	cancelCall()
-	if ctx.Err() != nil {
+	if !gate.wait(ctx) {
 		return
 	}
 	if callErr != nil {
@@ -537,7 +599,7 @@ func formatVoiceUIGoal(goal, userText, ownerLang string) string {
 		langHint = ownerLang
 	}
 	return fmt.Sprintf(
-		"%s\n[Voice reply requirement: write your final summary as 1-2 short natural spoken sentences in %s, plain text only, without Markdown, bullet lists, or URLs.]",
+		"%s\n[Voice reply requirement: write your final summary as 1-2 short natural spoken sentences in %s (masculine first-person in Slavic languages, e.g. 'я открыл'), plain text only, without Markdown, bullet lists, or URLs.]",
 		goal, langHint,
 	)
 }
@@ -635,10 +697,17 @@ func (b *Brain) sendBrainCmd(ctx context.Context, sendCmd func(*voicev1.BrainCom
 	}
 }
 
-func (b *Brain) talkerTools(ev *voicev1.BrainEvent, out *specOutcome, sendCmd func(*voicev1.BrainCommand) error) tools.Provider {
+func (b *Brain) talkerTools(
+	streamCtx context.Context,
+	wg *sync.WaitGroup,
+	ev *voicev1.BrainEvent,
+	userText string,
+	out *specOutcome,
+	sendCmd func(*voicev1.BrainCommand) error,
+) tools.Provider {
 	var list []tools.Tool
 	if b.cfg.UITask != nil {
-		list = append(list, b.directUITaskTool(ev, out, sendCmd))
+		list = append(list, b.directUITaskTool(streamCtx, wg, ev, userText, out, sendCmd))
 	}
 	if b.cfg.EnqueueTask != nil {
 		list = append(list, b.askAgentTool(ev, out, sendCmd))
@@ -687,11 +756,18 @@ func (b *Brain) askAgentTool(ev *voicev1.BrainEvent, out *specOutcome, sendCmd f
 	}
 }
 
-func (b *Brain) directUITaskTool(ev *voicev1.BrainEvent, out *specOutcome, sendCmd func(*voicev1.BrainCommand) error) tools.Tool {
+func (b *Brain) directUITaskTool(
+	streamCtx context.Context,
+	wg *sync.WaitGroup,
+	ev *voicev1.BrainEvent,
+	userText string,
+	out *specOutcome,
+	sendCmd func(*voicev1.BrainCommand) error,
+) tools.Tool {
 	return tools.Tool{
 		Name:        "ui_task",
 		Description: "Execute a browser, desktop app, or cross-domain UI task directly on the speaking device (or named target) in parallel while you speak a brief acknowledgement.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string","description":"Exact UI objective to perform on the target device (include closing temporary apps if asked)."},"domain":{"type":"string","enum":["screen","browser","all"],"description":"UI domain: screen for desktop apps, browser for web tabs, all for both."},"target":{"type":"string","description":"Optional target host ('nest' or paired node name; omit to run on the current speaking device)."},"keep_opened_tabs":{"type":"boolean","description":"Set true only when the owner asked to open or leave a browser tab open for them."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Считаю в калькуляторе')."}},"required":["goal","domain"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string","description":"Exact UI objective to perform on the target device."},"domain":{"type":"string","enum":["screen","browser","all"],"description":"UI domain: screen for desktop apps, browser for web tabs, all for both."},"target":{"type":"string","description":"Optional target host ('nest' or paired node name; omit to run on the current speaking device)."},"keep_opened_tabs":{"type":"boolean","description":"Set true only when the owner asked to open or leave a browser tab open for them."},"keep_opened_apps":{"type":"boolean","description":"Set true only when the owner asked to open or leave a desktop app open for them."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Считаю в калькуляторе')."}},"required":["goal","domain"],"additionalProperties":false}`),
 		Bounded:     true,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {
@@ -699,6 +775,7 @@ func (b *Brain) directUITaskTool(ev *voicev1.BrainEvent, out *specOutcome, sendC
 				Domain         string `json:"domain"`
 				Target         string `json:"target"`
 				KeepOpenedTabs bool   `json:"keep_opened_tabs"`
+				KeepOpenedApps bool   `json:"keep_opened_apps"`
 				Status         string `json:"status"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
@@ -708,16 +785,14 @@ func (b *Brain) directUITaskTool(ev *voicev1.BrainEvent, out *specOutcome, sendC
 			if goal == "" {
 				return tools.Result{Content: "goal is required", IsError: true}, nil
 			}
-			domain := cmp.Or(strings.TrimSpace(args.Domain), "all")
-			target := cmp.Or(strings.TrimSpace(args.Target), ev.GetNode())
-			out.mu.Lock()
-			out.uiTasks = append(out.uiTasks, directUITaskReq{
+			req := directUITaskReq{
 				goal:           goal,
-				domain:         domain,
-				target:         target,
+				domain:         cmp.Or(strings.TrimSpace(args.Domain), "all"),
+				target:         cmp.Or(strings.TrimSpace(args.Target), ev.GetNode()),
 				keepOpenedTabs: args.KeepOpenedTabs,
-			})
-			out.mu.Unlock()
+				keepOpenedApps: args.KeepOpenedApps,
+			}
+			b.enqueueSpeculativeUI(streamCtx, wg, ev, userText, out, req)
 			if st := strings.TrimSpace(args.Status); st != "" {
 				b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
 					TurnId:     ev.GetTurnId(),
@@ -725,8 +800,28 @@ func (b *Brain) directUITaskTool(ev *voicev1.BrainEvent, out *specOutcome, sendC
 					StatusText: st,
 				})
 			}
-			return tools.Result{Content: "ui_task started"}, nil
+			return tools.Result{Content: "ui_task running in background; speak a brief acknowledgement now"}, nil
 		},
+	}
+}
+
+func (b *Brain) enqueueSpeculativeUI(
+	streamCtx context.Context,
+	wg *sync.WaitGroup,
+	ev *voicev1.BrainEvent,
+	userText string,
+	out *specOutcome,
+	req directUITaskReq,
+) {
+	out.mu.Lock()
+	if out.uiCount == 0 {
+		b.startSpeculativeUIWorker(streamCtx, wg, ev.GetTurnId(), ev.GetNode(), userText, out)
+	}
+	out.uiCount++
+	out.mu.Unlock()
+	select {
+	case out.uiQueue <- req:
+	default:
 	}
 }
 
