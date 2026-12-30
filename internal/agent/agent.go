@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,11 @@ type Parts struct {
 	// Fits reports whether the context of a request is within what one request of the engine carries: the engine's
 	// own measure, which the context is compacted by.
 	Fits func(engine.Request) bool
+	// CompactEngine optionally runs context compaction calls (such as CheapEngine); defaults to Engine when nil.
+	CompactEngine engine.Engine
+	// CompactWatermark optionally reports whether the main session context remains within the background compaction
+	// high-watermark; when false once the turn queue becomes idle, older turns before KeepTurns are compacted asynchronously.
+	CompactWatermark func(engine.Request) bool
 	// KeepTurns is the number of latest turns a compaction leaves word for word.
 	KeepTurns int
 	Version   Version
@@ -224,7 +230,8 @@ func (a *Agent) Start(ctx context.Context) error {
 		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, allowlist: a.parts.Allowlist, defaultChan: a.channels[a.parts.DefaultChannel], speech: a.parts.Speech, commands: a.commands, place: at, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
-			log: a.parts.Log, engine: a.parts.Engine, engineDown: a.parts.EngineDown, fits: a.parts.Fits, keepTurns: a.parts.KeepTurns,
+			log: a.parts.Log, engine: a.parts.Engine, compactEngine: cmp.Or(a.parts.CompactEngine, a.parts.Engine),
+			engineDown: a.parts.EngineDown, fits: a.parts.Fits, compactWatermark: a.parts.CompactWatermark, keepTurns: a.parts.KeepTurns,
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at, allowlist: a.parts.Allowlist,
 			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone, chatTools: slices.Clone(a.parts.ChatTools),
 			tools: func(record func(approval.Pending)) tools.Provider {

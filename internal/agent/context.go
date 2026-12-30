@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -376,19 +377,85 @@ func (s *state) sessionOf(seq int64) string {
 	return mainSession
 }
 
-// request returns the model call of the turn seq: the system text, the summary, the completed context plus the turn's
-// buffered messages, and the engine session, isolated to the turn's session thread.
+// DefaultObservationKeepTurns is the number of latest completed non-silent turns whose ToolResponse payloads stay
+// verbatim in engine.Request.Messages before older >512-byte tool outputs are masked with a journal pointer.
+const (
+	DefaultObservationKeepTurns   = 2
+	observationMaskThresholdBytes = 512
+	observationMaskPrefixBytes    = 200
+)
+
+// request returns the model call of the turn seq: the system text, the summary, the completed context (with older
+// historical tool observations masked) plus the turn's buffered messages, and the engine session, isolated to the
+// turn's session thread.
 func (s *state) request(seq int64) engine.Request {
 	t := s.turn(seq)
 	th := s.thread(s.sessionOf(seq))
-	msgs := make([]dialog.Message, len(th.context))
-	for i, e := range th.context {
-		msgs[i] = e.message
-	}
+	msgs := maskHistoricalObservations(th.context, seq, th.silent)
 	if t != nil && len(t.messages) > 0 {
 		msgs = append(msgs, t.messages...)
 	}
 	return engine.Request{System: s.system, Summary: summary(th.summary), Messages: msgs, Session: th.session}
+}
+
+func maskHistoricalObservations(entries []entry, current int64, silent map[int64]bool) []dialog.Message {
+	keepRaw := recentNonSilentTurns(entries, current, silent, DefaultObservationKeepTurns)
+	msgs := make([]dialog.Message, len(entries))
+	for i, e := range entries {
+		if e.turn == current || slices.Contains(keepRaw, e.turn) {
+			msgs[i] = e.message
+			continue
+		}
+		msgs[i] = maskMessageObservations(e.message)
+	}
+	return msgs
+}
+
+func recentNonSilentTurns(entries []entry, current int64, silent map[int64]bool, keep int) []int64 {
+	var recent []int64
+	for i := len(entries) - 1; i >= 0 && len(recent) < keep; i-- {
+		turnSeq := entries[i].turn
+		if turnSeq == current || silent[turnSeq] || slices.Contains(recent, turnSeq) {
+			continue
+		}
+		recent = append(recent, turnSeq)
+	}
+	return recent
+}
+
+func maskMessageObservations(msg dialog.Message) dialog.Message {
+	needsMask := false
+	for _, p := range msg.Parts {
+		if p.Type == dialog.ToolResponse && len(p.Content) > observationMaskThresholdBytes {
+			needsMask = true
+			break
+		}
+	}
+	if !needsMask {
+		return msg
+	}
+	parts := slices.Clone(msg.Parts)
+	for i, p := range parts {
+		if p.Type == dialog.ToolResponse && len(p.Content) > observationMaskThresholdBytes {
+			parts[i].Content = fmt.Sprintf(
+				"%s… [observation masked (%d bytes); full output in journal]",
+				validUTF8Prefix(p.Content, observationMaskPrefixBytes),
+				len(p.Content),
+			)
+		}
+	}
+	return dialog.Message{Role: msg.Role, Parts: parts}
+}
+
+func validUTF8Prefix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.ToValidUTF8(s[:cut], "")
 }
 
 // before returns the seqs of the turns of the context that started before the turn current in its session, the oldest first.
@@ -409,7 +476,20 @@ func (s *state) before(current int64) []int64 {
 // request carries whole is given as within gives it, so every call summarises at least one turn.
 func (s *state) summarising(session string, turns []int64, keep int, fits func(engine.Request) bool) (engine.Request, int64, error) {
 	th := s.thread(session)
-	turns = trimKeptTurns(turns, keep, th.silent)
+	return s.summarisingPrefix(th, trimKeptTurns(turns, keep, th.silent), fits)
+}
+
+func (s *state) idleSummarisable(keep int, fits func(engine.Request) bool) (engine.Request, int64, bool, error) {
+	th := s.mainThread()
+	prefix := turnsBeforeKeep(s.before(0), keep, th.silent)
+	if len(prefix) == 0 {
+		return engine.Request{}, 0, false, nil
+	}
+	req, through, err := s.summarisingPrefix(th, prefix, fits)
+	return req, through, err == nil, err
+}
+
+func (s *state) summarisingPrefix(th *thread, turns []int64, fits func(engine.Request) bool) (engine.Request, int64, error) {
 	call := func(through int64) engine.Request {
 		messages := append(th.messagesThrough(through), dialog.TextMessage(dialog.User, compaction))
 		return engine.Request{System: s.system, Summary: summary(th.summary), Messages: messages}
@@ -423,19 +503,27 @@ func (s *state) summarising(session string, turns []int64, keep int, fits func(e
 	return req, turns[0], err
 }
 
-func trimKeptTurns(turns []int64, keep int, silent map[int64]bool) []int64 {
-	if keep > 0 {
-		kept := 0
-		for i := len(turns) - 1; i >= 0; i-- {
-			if !silent[turns[i]] {
-				if kept++; kept == keep {
-					if i > 0 {
-						return turns[:i]
-					}
-					break
+func turnsBeforeKeep(turns []int64, keep int, silent map[int64]bool) []int64 {
+	if keep <= 0 {
+		return turns
+	}
+	kept := 0
+	for i := len(turns) - 1; i >= 0; i-- {
+		if !silent[turns[i]] {
+			if kept++; kept == keep {
+				if i > 0 {
+					return turns[:i]
 				}
+				return nil
 			}
 		}
+	}
+	return nil
+}
+
+func trimKeptTurns(turns []int64, keep int, silent map[int64]bool) []int64 {
+	if prefix := turnsBeforeKeep(turns, keep, silent); len(prefix) > 0 {
+		return prefix
 	}
 	if len(turns) > keep {
 		return turns[:len(turns)-keep]

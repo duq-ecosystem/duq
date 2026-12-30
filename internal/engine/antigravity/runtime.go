@@ -63,6 +63,8 @@ type call struct {
 	// unread is the error of a usage update the counts could not be read from: the library only logs the error of an
 	// update, so the call keeps it and the answer fails with it.
 	unread error
+	// forbidTools rejects every permission request while historical prefix chunks seed a cold session.
+	forbidTools bool
 }
 
 type steerReq struct {
@@ -355,6 +357,18 @@ func messageBlocks(m dialog.Message) []acp.ContentBlock {
 		}
 	}
 	return promptBlocks(strings.Join(texts, "\n\n"), blobs)
+}
+
+// seedHistoryChunks streams historical prefix chunks into a fresh session with tools disabled before the active prompt.
+func (rt *runtime) seedHistoryChunks(ctx context.Context, session string, chunks []string) error {
+	for _, chunk := range chunks {
+		c := newCall(session, step.NewWritten(nil))
+		c.forbidTools = true
+		if _, err := rt.prompt(ctx, c, promptBlocks(chunk, nil), nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // prompt has the runtime answer the blocks in the call, with the messages of joining as later prompts, and returns the
@@ -694,8 +708,10 @@ func (rt *runtime) RequestPermission(_ context.Context, params acp.RequestPermis
 	if c := rt.call; c != nil && c.session == params.SessionId {
 		c.works()
 		c.ended = false
-		c.written.ToolCalled()
-		allowed = allowsTool(rt.offer.Tools, params.ToolCall)
+		if !c.forbidTools {
+			c.written.ToolCalled()
+			allowed = allowsTool(rt.offer.Tools, params.ToolCall)
+		}
 	}
 	rt.mu.Unlock()
 	if allowed {

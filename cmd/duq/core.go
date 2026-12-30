@@ -208,6 +208,20 @@ func fitsAll(table models.Table, e namedEngine) (map[models.Level]func(engine.Re
 	return measures, nil
 }
 
+// fitsWatermark returns a high-watermark context predicate scaled to numer/denom (e.g. 3/4 = 75%) of level's RequestBytes.
+func fitsWatermark(table models.Table, e namedEngine, level models.Level, numer, denom int) (func(engine.Request) bool, error) {
+	if e.adapter.Text == nil || e.adapter.RequestBytes == nil {
+		return fitsLevel(table, e, level)
+	}
+	model := table.Levels[level][e.name]
+	bound, err := e.adapter.RequestBytes(engineadapter.Window(table.Windows[model]))
+	if err != nil {
+		return nil, fmt.Errorf("models.json: the model %q of the engine adapter %q: %w", model, e.name, err)
+	}
+	scaled := max(1, bound*numer/denom)
+	return func(req engine.Request) bool { return e.adapter.Text(req) <= scaled }, nil
+}
+
 // engineConfig reads the configuration the engine e gets in the program that runs its adapter, logging to log: the
 // model of the level default, the seconds of a step and, for an adapter with a runtime, where the runtime is, for one
 // without, where its model provider is. Where its sign-in is kept is not set here: it is the caller's.
@@ -255,17 +269,18 @@ type setup struct {
 	engineName string
 	engines    map[models.Level]func(secrets.Store) (engine.Engine, error)
 	// fits is the engine adapter's measure of a context against its one request per model level.
-	fits        map[models.Level]func(engine.Request) bool
-	channel     string
-	channels    map[string]channeladapter.Adapter
-	servers     connectors.Servers
-	packages    *packages.Client
-	catalogue   *connectorsregistry.Client
-	hub         *hub.Client
-	discover    discovery.Discovery
-	speech      speech.Speech
-	voiceClient voicev1.VoiceServiceClient
-	voiceConn   *grpc.ClientConn
+	fits             map[models.Level]func(engine.Request) bool
+	compactWatermark func(engine.Request) bool
+	channel          string
+	channels         map[string]channeladapter.Adapter
+	servers          connectors.Servers
+	packages         *packages.Client
+	catalogue        *connectorsregistry.Client
+	hub              *hub.Client
+	discover         discovery.Discovery
+	speech           speech.Speech
+	voiceClient      voicev1.VoiceServiceClient
+	voiceConn        *grpc.ClientConn
 }
 
 // coreSetup reads the core's configuration from the environment and checks it.
@@ -283,6 +298,10 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		return setup{}, err
 	}
 	measures, err := fitsAll(table, named)
+	if err != nil {
+		return setup{}, err
+	}
+	watermark, err := fitsWatermark(table, named, models.Default, 3, 4)
 	if err != nil {
 		return setup{}, err
 	}
@@ -317,7 +336,7 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 		}
 	}
 	return setup{
-		config: cfg, engineName: named.name, engines: engines, fits: measures, channel: name, channels: adapters,
+		config: cfg, engineName: named.name, engines: engines, fits: measures, compactWatermark: watermark, channel: name, channels: adapters,
 		servers: servers, packages: run, catalogue: catalogue, hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 		speech: sp, voiceClient: vc, voiceConn: voiceConn,
 	}, errors.Join(serversErr, catalogueErr, discoverErr, voiceErr)
@@ -608,10 +627,12 @@ func buildUIConfig(nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *node
 	if nestLink != nil {
 		uiCfg.NestBrowser = nestLink
 		uiCfg.NestScreen = nestLink
+		uiCfg.NestExec = nestLink
 	}
 	if nodesLink != nil {
 		uiCfg.NodesBrowser = nodesLink
 		uiCfg.NodesScreen = nodesLink
+		uiCfg.NodesExec = nodesLink
 	}
 	if nodesMgr != nil {
 		uiCfg.ResolveNode = nodesMgr.ResolveName
@@ -761,22 +782,45 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), ExternalGate: approval.NewGate(externalTools), Tools: cfg.discover.Of,
-		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Allowlist: db.allowlist, Fits: cfg.fits[models.Default], KeepTurns: int(cfg.ContextKeepTurns),
-		Version:        agent.Version{Name: version.Version(), Notes: notesSince},
-		DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
-		ChatTools: chatTools, Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr),
-		OnApprovalDone: func(ctx context.Context, tool string, approved bool, outcome string) {
-			if s.brain != nil {
-				s.brain.NotifyApprovalDone(ctx, tool, approved, outcome)
-			}
-		},
+		Log: s.log, Engine: eng, CompactEngine: cheapEng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), ExternalGate: approval.NewGate(externalTools), Tools: cfg.discover.Of,
+		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Allowlist: db.allowlist, Fits: cfg.fits[models.Default], CompactWatermark: cfg.compactWatermark, KeepTurns: int(cfg.ContextKeepTurns),
+		Version: agent.Version{Name: version.Version(), Notes: notesSince}, DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
+		ChatTools: chatTools, Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr), OnApprovalDone: s.notifyVoiceApprovalDone,
 	})
 	if err != nil {
 		return err
 	}
+	s.uiTaskTool = findWrappedTool(ctx, s.telemetry, extra, "ui_task")
 	s.initVoiceBrain(cfg, nodeCh, cheapEng)
 	return nil
+}
+
+func (s *server) notifyVoiceApprovalDone(ctx context.Context, tool string, approved bool, outcome string) {
+	if s.brain != nil {
+		s.brain.NotifyApprovalDone(ctx, tool, approved, outcome)
+	}
+}
+
+type staticToolsSource []tools.Tool
+
+func (s staticToolsSource) List(context.Context) ([]tools.Tool, error)  { return slices.Clone(s), nil }
+func (staticToolsSource) Groups(context.Context) ([]tools.Group, error) { return nil, nil }
+
+func findWrappedTool(ctx context.Context, col *telemetry.Collector, list []tools.Tool, name string) *tools.Tool {
+	var src tools.Source = staticToolsSource(list)
+	if col != nil {
+		src = col.WrapSource(src)
+	}
+	wrapped, err := src.List(ctx)
+	if err != nil {
+		return nil
+	}
+	i := slices.IndexFunc(wrapped, func(t tools.Tool) bool { return t.Name == name })
+	if i < 0 {
+		return nil
+	}
+	tl := wrapped[i]
+	return &tl
 }
 
 func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng engine.Engine) {
@@ -788,6 +832,7 @@ func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng
 		Speech:      cfg.speech,
 		CheapEngine: cheapEng,
 		Fits:        cfg.fits[models.Cheap],
+		UITask:      s.uiTaskTool,
 		Snapshot:    s.agent.Snapshot,
 		CommitTalk:  s.agent.CommitTalk,
 		EnqueueTask: nodeCh.Enqueue,
@@ -1049,9 +1094,10 @@ type server struct {
 	triggers     *triggersrunner.Runner
 	triggersDone chan struct{}
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
-	identity identity.Identity
-	agent    *agent.Agent
-	brain    *voicebrain.Brain
+	identity   identity.Identity
+	agent      *agent.Agent
+	uiTaskTool *tools.Tool
+	brain      *voicebrain.Brain
 	// end ends the context of the run with what ended it.
 	end context.CancelCauseFunc
 }

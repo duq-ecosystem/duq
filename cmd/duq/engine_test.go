@@ -414,7 +414,7 @@ func TestLevelSlots(t *testing.T) {
 		want  []string
 	}{
 		{level: models.Default, want: []string{""}},
-		{level: models.Cheap, want: []string{"cheap", "cheap-2"}},
+		{level: models.Cheap, want: []string{"cheap", "cheap-2", "cheap-3"}},
 		{level: models.Strong, want: []string{"strong"}},
 	} {
 		t.Run(string(tc.level), func(t *testing.T) {
@@ -541,7 +541,7 @@ func TestServeEngineServesConcurrentCheapStepsAcrossBothSlotsAndClosesAllOnShutd
 	gotBuilt := slices.Clone(built)
 	mu.Unlock()
 
-	wantSlots := []string{"", "cheap", "cheap-2", "strong"}
+	wantSlots := []string{"", "cheap", "cheap-2", "cheap-3", "strong"}
 	if !slices.Equal(gotSlots, wantSlots) {
 		t.Errorf("built engine slots = %v; want %v", gotSlots, wantSlots)
 	}

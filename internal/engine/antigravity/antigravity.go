@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -56,19 +58,21 @@ const sessionNotFound = -32002
 // authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
 const authenticationRequired = -32000
 
-// requestBytes is the most bytes of text of one prompt request the runtime gives the model whole: it cuts a longer one
-// without an error. Measured on the Antigravity CLI 1.5.32: 191,589 bytes passed whole and 191,590 did not; the bound
-// is of the request, not of a block or of a session.
-const requestBytes = 191_589
+// maxPromptBytes is the most bytes of text of one ACP prompt RPC the runtime gives the model whole: it cuts a longer
+// single RPC without an error. Measured on the Antigravity CLI 1.5.32: 191,589 bytes passed whole and 191,590 did not;
+// the bound is per Prompt RPC, not per session, so cold fresh sessions larger than maxPromptBytes stream history in
+// bounded chunks before sending the active turn prompt.
+const maxPromptBytes = 191_589
 
 // resultBytes is the most bytes of a tool's result the runtime gives the model whole: of a longer one the model sees the
 // ends and the name of a file, which it has no tool to open. Measured on the Antigravity CLI 1.5.32: 10,240 bytes passed
 // whole and 10,241 did not; the bound is of all blocks of a result together, and no setting moves it.
 const resultBytes = 10_240
 
-// text returns the bytes of the prompt that builds a new session from the context of the request.
+// text returns the bytes of the text the runtime gives the model for the context of the request: the system text and
+// the prompt that builds a new session.
 func text(req engine.Request) int {
-	return len(transcript.Prompt(req, true))
+	return len(req.System) + len(transcript.Prompt(req, true))
 }
 
 // Adapter returns the adapter of the Antigravity CLI. The vendor's installer puts the executable at ~/.local/bin/agy.
@@ -76,7 +80,7 @@ func Adapter() adapter.Adapter {
 	return adapter.Adapter{
 		New:                New,
 		Text:               text,
-		RequestBytes:       func(adapter.Window) (int, error) { return requestBytes, nil },
+		RequestBytes:       adapter.Window.RequestBytes,
 		RuntimeSignIn:      RuntimeSignIn,
 		RuntimeSignInSteps: runtimeSignInSteps(),
 		Login:              Login,
@@ -149,12 +153,52 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 		if err != nil {
 			return process.Answer{}, rt.cause(err)
 		}
+		fullPrompt := transcript.Prompt(req, fresh)
+		if fresh && len(fullPrompt) > maxPromptBytes {
+			var prefix []string
+			prefix, fullPrompt = splitPromptChunks(fullPrompt, maxPromptBytes)
+			if err := rt.seedHistoryChunks(ctx, session, prefix); err != nil {
+				return process.Answer{}, err
+			}
+		}
 		c := newCall(session, written)
 		steerer.bind(rt, c)
-		answer, err := rt.prompt(ctx, c, promptBlocks(transcript.Prompt(req, fresh), mediaBlobs(req)), req.Joining)
+		answer, err := rt.prompt(ctx, c, promptBlocks(fullPrompt, mediaBlobs(req)), req.Joining)
 		answer.Session = session
 		return answer, err
 	})
+}
+
+func splitPromptChunks(fullText string, limit int) ([]string, string) {
+	const historyEnd = "</conversation_history>\n\n"
+	if idx := strings.Index(fullText, historyEnd); idx >= 0 {
+		cut := idx + len(historyEnd)
+		tail := fullText[cut:]
+		if len(tail) > 0 && len(tail) <= limit {
+			return chunkUTF8(fullText[:cut], limit), tail
+		}
+	}
+	chunks := chunkUTF8(fullText, limit)
+	return chunks[:len(chunks)-1], chunks[len(chunks)-1]
+}
+
+func chunkUTF8(s string, limit int) []string {
+	var out []string
+	for len(s) > limit {
+		end := limit
+		for end > 0 && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		if nl := strings.LastIndexByte(s[:end], '\n'); nl >= max(1, end-4096) {
+			end = nl + 1
+		}
+		out = append(out, s[:end])
+		s = s[end:]
+	}
+	if len(s) > 0 {
+		out = append(out, s)
+	}
+	return out
 }
 
 // running returns the running runtime process, starting one when there is none, the last one has exited, or it was

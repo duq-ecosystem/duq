@@ -22,14 +22,16 @@ import (
 // turns runs the turns, on the engine or, a turn of a command of the core, by its command, one at a time in journal
 // order, compacts the context of the turns, and delivers their answers.
 type turns struct {
-	log        *slog.Logger
-	engine     engine.Engine
-	engineDown string
+	log           *slog.Logger
+	engine        engine.Engine
+	compactEngine engine.Engine
+	engineDown    string
 	// tools returns the tools of one turn, whose calls with consequences record is given as pending approvals.
 	tools         func(record func(approval.Pending)) tools.Provider
 	externalTools func(record func(approval.Pending)) tools.Provider
 	// fits reports whether the context of a request is within what one request of the engine carries.
-	fits func(engine.Request) bool
+	fits             func(engine.Request) bool
+	compactWatermark func(engine.Request) bool
 	// keepTurns is the number of latest turns a compaction leaves word for word.
 	keepTurns int
 	channels  map[string]channel.Channel
@@ -53,9 +55,13 @@ func (tr *turns) advance(ctx context.Context) error {
 		switch {
 		case t == nil:
 			woke, err := tr.ledger.wakeForFailure(ctx, tr.place)
-			if err != nil || !woke {
+			if err != nil {
 				return err
 			}
+			if woke {
+				continue
+			}
+			return tr.compactIdle(ctx)
 		case !t.finished:
 			if err := tr.run(ctx, t); err != nil {
 				return err
@@ -315,8 +321,14 @@ func (tr *turns) replyModality(t *turn) string {
 // call has the engine take the request; a reply without tool parts whose text is nothing but white space is
 // engine.ErrNoText, for every engine.
 func (tr *turns) call(ctx context.Context, t *turn, req engine.Request) (engine.Reply, error) {
-	req.Waiting = func() { tr.notifyEngineDown(ctx, t) }
-	reply, err := tr.engine.Step(ctx, req)
+	return tr.callOn(ctx, tr.engine, t, req)
+}
+
+func (tr *turns) callOn(ctx context.Context, eng engine.Engine, t *turn, req engine.Request) (engine.Reply, error) {
+	if t != nil {
+		req.Waiting = func() { tr.notifyEngineDown(ctx, t) }
+	}
+	reply, err := cmp.Or(eng, tr.engine).Step(ctx, req)
 	if err == nil && !reply.Message.HasToolParts() && strings.TrimSpace(reply.Message.Text()) == "" {
 		err = engine.ErrNoText
 	}
@@ -353,12 +365,38 @@ func (tr *turns) compact(call context.Context, t *turn, earlier []int64, live **
 	}
 	d := tr.ensureDraft(call, t, live, true)
 	req.Watch = d.compactionWatcher()
-	reply, err := tr.call(call, t, req)
+	reply, err := tr.callOn(call, tr.compactEngine, t, req)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
 	tr.log.Info("context compacted", "request_id", t.origin)
 	return contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}), nil
+}
+
+// compactIdle runs background watermark compaction on compactEngine once the turn queue is empty, appending
+// context.compacted outside live user turns when older turns before keepTurns exceed compactWatermark.
+func (tr *turns) compactIdle(ctx context.Context) error {
+	if tr.compactWatermark == nil || tr.compactWatermark(tr.ledger.request(0)) {
+		return nil
+	}
+	req, through, ok, err := tr.ledger.idleSummarisable(tr.keepTurns, tr.fits)
+	if err != nil || !ok {
+		return nil //nolint:nilerr // background idle compaction skips non-fittable prefix without crashing the runner.
+	}
+	reply, err := tr.callOn(ctx, tr.compactEngine, nil, req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		tr.log.Warn("idle context compaction failed", "through", through, "error", err)
+		return nil
+	}
+	tr.log.Info("context compacted in idle background", "through", through)
+	return tr.ledger.append(ctx, through, contextCompacted.of(compactedData{
+		Summary: reply.Message.Text(),
+		Through: through,
+		Usage:   reply.Usage,
+	}))
 }
 
 // deliver shows the cards of the approvals of the finished turn t with its outcome on the last of them, one message,

@@ -184,6 +184,9 @@ func (LocalActions) ExecCommand(ctx context.Context, command, workdir string, ti
 	cmd.Stderr = stderr
 
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 0 {
+		err = nil
+	}
 	return finishExecResult(execCtx, stdout, stderr, err)
 }
 
