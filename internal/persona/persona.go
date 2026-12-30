@@ -85,11 +85,11 @@ func capabilitiesBlock(caps Capabilities, marks Marks) string {
 		lines = append(lines, "Owner manages connectors, tools, engines, and nodes in Mini App.")
 	}
 	if caps.Media {
-		lines = append(lines, "Owner sends photos/files; use `send_file` to send files back.")
+		lines = append(lines, "Owner sends photos/files; return files via `send_file`.")
 	}
 	if caps.Rich {
 		lines = append(lines, fmt.Sprintf(
-			"Use `chat_action` for reactions, quotes/buttons, edits, pins, polls, stickers/GIFs (pair standalone with `%s`), and `||spoilers||` or `<blockquote expandable>`.",
+			"Use `chat_action` for reactions, quotes/buttons, edits, pins, polls, stickers/GIFs (pair standalone with `%s`), and `||spoilers||`, `<details><summary>...</summary>...</details>`, or `<blockquote expandable>`.",
 			marks.Silence,
 		))
 	}
@@ -99,7 +99,7 @@ func capabilitiesBlock(caps Capabilities, marks Marks) string {
 	))
 	if caps.Speech {
 		lines = append(lines, "On voice (`reply_modes: text,voice`), choose text/audio via `set_reply`.")
-		lines = append(lines, "Voiceprint auto-enrolls on first voice note; otherwise ask for one or use `voice_profile`.")
+		lines = append(lines, "Voiceprint auto-enrolls on first voice note; else ask or use `voice_profile`.")
 	}
 	if caps.Speech || caps.Nodes {
 		lines = append(lines, "Spoken replies (`modality: voice`): 1-3 short TTS sentences; no Markdown, lists, tables, code, or raw URLs.")

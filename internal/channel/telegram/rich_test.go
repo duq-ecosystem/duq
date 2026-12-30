@@ -522,3 +522,381 @@ func jsonResp(body string) *http.Response {
 func binResp(data []byte) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(data)), Header: make(http.Header)}
 }
+
+func TestSendReplyQuoteRetryCascade(t *testing.T) {
+	t.Parallel()
+
+	t.Run("quote_rich_texts_fallback", func(t *testing.T) {
+		t.Parallel()
+		attempt := 0
+		c, r := recording(t, func(method string) (int, string) {
+			if method != "sendRichMessage" {
+				return http.StatusOK, acknowledged
+			}
+			attempt++
+			if attempt == 1 {
+				return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: QUOTE_TEXT_INVALID"}`
+			}
+			return http.StatusOK, `{"ok":true,"result":{"message_id":101,"date":1,"chat":{"id":4242,"type":"private"}}}`
+		})
+
+		msgID, err := c.SendReply(t.Context(), "4242", channel.Reply{
+			Text:    "Noted",
+			ReplyTo: "77",
+			Quote:   "exact quote",
+			Choices: []channel.Choice{{Label: "OK"}},
+		})
+		if err != nil || msgID != "101" {
+			t.Fatalf("SendReply = %q, %v; want 101, nil", msgID, err)
+		}
+		calls := r.Calls()
+		if len(calls) != 2 {
+			t.Fatalf("got %d calls; want 2", len(calls))
+		}
+		if got, want := calls[0].body["reply_parameters"], decoded(t, `{"message_id":77,"quote":"exact quote","allow_sending_without_reply":true}`); !reflect.DeepEqual(got, want) {
+			t.Errorf("call[0] reply_parameters = %+v; want %+v", got, want)
+		}
+		if got, want := calls[1].body["reply_parameters"], decoded(t, `{"message_id":77,"quote_rich_texts":["exact quote"],"allow_sending_without_reply":true}`); !reflect.DeepEqual(got, want) {
+			t.Errorf("call[1] reply_parameters = %+v; want %+v", got, want)
+		}
+		if calls[1].body["reply_markup"] == nil {
+			t.Errorf("call[1] missing reply_markup: %+v", calls[1].body)
+		}
+	})
+
+	t.Run("strip_quote_fallback", func(t *testing.T) {
+		t.Parallel()
+		attempt := 0
+		c, r := recording(t, func(method string) (int, string) {
+			if method != "sendRichMessage" {
+				return http.StatusOK, acknowledged
+			}
+			attempt++
+			if attempt <= 2 {
+				return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: QUOTE_TEXT_INVALID"}`
+			}
+			return http.StatusOK, `{"ok":true,"result":{"message_id":102,"date":1,"chat":{"id":4242,"type":"private"}}}`
+		})
+
+		msgID, err := c.SendReply(t.Context(), "4242", channel.Reply{
+			Text:    "Anchored reply",
+			ReplyTo: "77",
+			Quote:   "crosses entities",
+			Choices: []channel.Choice{{Label: "Done"}},
+		})
+		if err != nil || msgID != "102" {
+			t.Fatalf("SendReply = %q, %v; want 102, nil", msgID, err)
+		}
+		calls := r.Calls()
+		if len(calls) != 3 {
+			t.Fatalf("got %d calls; want 3", len(calls))
+		}
+		if got, want := calls[2].body["reply_parameters"], decoded(t, `{"message_id":77,"allow_sending_without_reply":true}`); !reflect.DeepEqual(got, want) {
+			t.Errorf("call[2] reply_parameters = %+v; want %+v", got, want)
+		}
+		if calls[2].body["reply_markup"] == nil {
+			t.Errorf("call[2] missing reply_markup: %+v", calls[2].body)
+		}
+	})
+
+	t.Run("non_quote_400_no_retry", func(t *testing.T) {
+		t.Parallel()
+		c, r := recording(t, func(string) (int, string) {
+			return http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`
+		})
+
+		_, err := c.SendReply(t.Context(), "4242", channel.Reply{
+			Text:    "Hi",
+			ReplyTo: "77",
+			Quote:   "exact quote",
+		})
+		if !errors.Is(err, channel.ErrRefused) {
+			t.Fatalf("SendReply = %v; want ErrRefused", err)
+		}
+		if calls := r.Calls(); len(calls) != 1 {
+			t.Fatalf("got %d calls; want 1", len(calls))
+		}
+	})
+}
+
+func TestReceiveInboundRichMessageAndQuoteRichTexts(t *testing.T) {
+	t.Parallel()
+
+	polls := 0
+	ch := through(t, voiceRoundTripper(func(req *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(req.URL.Path, "/getUpdates") {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{"ok":false}`)), Header: make(http.Header)}, nil
+		}
+		polls++
+		if polls == 1 {
+			body := `{"ok":true,"result":[` +
+				`{"update_id":1,"message":{` +
+				`"message_id":60,"date":1,"text":"Look at this",` +
+				`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},` +
+				`"chat":{"id":4242,"type":"private"},` +
+				`"reply_to_message":{` +
+				`"message_id":59,"date":1,` +
+				`"from":{"id":1,"is_bot":true,"first_name":"Duq"},` +
+				`"chat":{"id":4242,"type":"private"},` +
+				`"rich_message":{"blocks":[` +
+				`{"type":"paragraph","text":["Hello ",{"type":"bold","text":"bold"}," ",{"type":"spoiler","text":"secret"}," ",{"type":"code","text":"fmt.Println()"}]},` +
+				`{"type":"expandable_blockquote","blocks":[{"type":"paragraph","text":"Quoted line"}],"credit":"Source"},` +
+				`{"type":"details","summary":"More","blocks":[{"type":"paragraph","text":"Hidden detail"}]},` +
+				`{"type":"list","items":[{"label":"•","blocks":[{"type":"paragraph","text":"Item A"}]},{"label":"2.","blocks":[{"type":"paragraph","text":"Item B"}]}]},` +
+				`{"type":"table","cells":[[{"text":"Col A","align":"left","valign":"top"},{"text":"Col B","align":"left","valign":"top"}]]}` +
+				`]}` +
+				`},` +
+				`"quote":{"text":"","rich_texts":["first part",[{"type":"bold","text":"second"}," span"]],"position":0,"is_manual":true}` +
+				`}},` +
+				`{"update_id":2,"message":{` +
+				`"message_id":61,"date":2,` +
+				`"from":{"id":4242,"is_bot":false,"first_name":"Owner"},` +
+				`"chat":{"id":4242,"type":"private"},` +
+				`"rich_message":{"blocks":[` +
+				`{"type":"heading","size":2,"text":"Status"},` +
+				`{"type":"paragraph","text":[{"type":"url","text":"Docs","url":"https://example.com"},{"type":"custom_emoji","custom_emoji_id":"e1","alternative_text":"🦆"}]}` +
+				`]}` +
+				`}}` +
+				`]}`
+			return jsonResp(body), nil
+		}
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	}))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var got []channel.Inbound
+	err := ch.Receive(ctx, func(_ context.Context, in channel.Inbound) error {
+		got = append(got, in)
+		if len(got) == 2 {
+			cancel()
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Receive() = %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d messages; want 2", len(got))
+	}
+	wantReplyText := strings.Join([]string{
+		"Hello bold secret fmt.Println()",
+		"Quoted line",
+		"Source",
+		"More",
+		"Hidden detail",
+		"• Item A",
+		"2. Item B",
+		"Col A | Col B",
+	}, "\n")
+	if got[0].Reply == nil {
+		t.Fatalf("got[0].Reply = nil; want populated ReplyInfo")
+	}
+	if got[0].Reply.Text != wantReplyText {
+		t.Errorf("Reply.Text = %q; want %q", got[0].Reply.Text, wantReplyText)
+	}
+	if wantQuote := "first part\nsecond span"; got[0].Reply.Quote != wantQuote {
+		t.Errorf("Reply.Quote = %q; want %q", got[0].Reply.Quote, wantQuote)
+	}
+	if wantText := "Status\nDocs🦆"; got[1].Text != wantText {
+		t.Errorf("got[1].Text = %q; want %q", got[1].Text, wantText)
+	}
+}
+
+func TestFormatRichMarkdownExpandableBlockquote(t *testing.T) {
+	t.Parallel()
+
+	input := strings.Join([]string{
+		"Intro line",
+		"Second line",
+		"<blockquote expandable>",
+		"Line 1",
+		"Line 2",
+		"Line 3",
+		"</blockquote>",
+		"```html",
+		"<blockquote expandable>",
+		"Code A",
+		"Code B",
+		"</blockquote>",
+		"```",
+		"<details><summary>More</summary>",
+		"",
+		"**Bold** body",
+		"</details>",
+		"Outro",
+	}, "\n")
+
+	wantMarkdown := strings.Join([]string{
+		"Intro line  ",
+		"Second line  ",
+		"<blockquote expandable>Line 1<br>Line 2<br>Line 3</blockquote>  ",
+		"```html",
+		"<blockquote expandable>",
+		"Code A",
+		"Code B",
+		"</blockquote>",
+		"```",
+		"<details><summary>More</summary>",
+		"",
+		"**Bold** body  ",
+		"</details>  ",
+		"Outro",
+	}, "\n")
+
+	c, r := recording(t, sentMessages())
+	if _, err := c.Send(t.Context(), "4242", input, 0); err != nil {
+		t.Fatalf("Send = %v", err)
+	}
+	if _, err := c.SendReply(t.Context(), "4242", channel.Reply{Text: input}); err != nil {
+		t.Fatalf("SendReply = %v", err)
+	}
+	if err := c.Edit(t.Context(), "4242", "88", input); err != nil {
+		t.Fatalf("Edit = %v", err)
+	}
+
+	calls := r.Calls()
+	if len(calls) != 3 {
+		t.Fatalf("got %d calls; want 3", len(calls))
+	}
+	for i, call := range calls {
+		rm, ok := call.body["rich_message"].(map[string]any)
+		if !ok {
+			t.Fatalf("call[%d] missing rich_message: %+v", i, call.body)
+		}
+		if rm["markdown"] != wantMarkdown {
+			t.Errorf("call[%d] markdown =\n%q\nwant:\n%q", i, rm["markdown"], wantMarkdown)
+		}
+	}
+}
+
+func TestFormatRichMarkdownEdgeCases(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "inline_two_on_one_line",
+			in:   "<blockquote expandable>A</blockquote> mid <blockquote expandable>B\nC</blockquote>",
+			want: "<blockquote expandable>A</blockquote> mid <blockquote expandable>B<br>C</blockquote>",
+		},
+		{
+			name: "blank_internal_line",
+			in:   "<blockquote expandable>\nLine 1\n\nLine 2\n</blockquote>",
+			want: "<blockquote expandable>Line 1<br><br>Line 2</blockquote>",
+		},
+		{
+			name: "empty_block",
+			in:   "<blockquote expandable>\n</blockquote>",
+			want: "<blockquote expandable></blockquote>",
+		},
+		{
+			name: "unclosed_block_untouched",
+			in:   "<blockquote expandable>\nLine 1\nLine 2",
+			want: "<blockquote expandable>\nLine 1\nLine 2",
+		},
+		{
+			name: "inline_backtick_untouched",
+			in:   "Use `<blockquote expandable>a\nb</blockquote>` here",
+			want: "Use `<blockquote expandable>a\nb</blockquote>` here",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := formatRichMarkdown(tc.in); got != tc.want {
+				t.Errorf("formatRichMarkdown = %q; want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRichMessageTextAllBlocksAndInlineTypes(t *testing.T) {
+	t.Parallel()
+	p := func(s string) *telego.RichTextPlain {
+		v := telego.RichTextPlain(s)
+		return &v
+	}
+	msg := &telego.RichMessage{
+		Blocks: []telego.RichBlock{
+			&telego.RichBlockPreformatted{Text: p("code block")},
+			&telego.RichBlockFooter{Text: p("foot")},
+			&telego.RichBlockThinking{Text: p("thinking")},
+			&telego.RichBlockMathematicalExpression{Expression: "x^2"},
+			&telego.RichBlockDivider{},
+			&telego.RichBlockAnchor{Name: "top"},
+			&telego.RichBlockButtons{Buttons: []telego.RichMessageButton{{Text: p("Ignore")}}},
+			&telego.RichBlockBlockQuotation{
+				Blocks: []telego.RichBlock{&telego.RichBlockParagraph{Text: p("bq")}},
+				Credit: p("author"),
+			},
+			&telego.RichBlockPullQuotation{Text: p("pull"), Credit: p("src")},
+			&telego.RichBlockCollage{
+				Blocks:  []telego.RichBlock{&telego.RichBlockPhoto{Caption: &telego.RichBlockCaption{Text: p("pic"), Credit: p("cam")}}},
+				Caption: &telego.RichBlockCaption{Text: p("album")},
+			},
+			&telego.RichBlockSlideshow{
+				Blocks: []telego.RichBlock{&telego.RichBlockVideo{Caption: &telego.RichBlockCaption{Text: p("vid")}}},
+			},
+			&telego.RichBlockAudio{Caption: &telego.RichBlockCaption{Text: p("aud")}},
+			&telego.RichBlockDocument{Caption: &telego.RichBlockCaption{Text: p("doc")}},
+			&telego.RichBlockAnimation{Caption: &telego.RichBlockCaption{Text: p("gif")}},
+			&telego.RichBlockVoiceNote{Caption: &telego.RichBlockCaption{Text: p("vn")}},
+			&telego.RichBlockMap{Caption: &telego.RichBlockCaption{Text: p("map")}},
+			&telego.RichBlockParagraph{
+				Text: &telego.RichTextList{
+					&telego.RichTextItalic{Text: p("i")},
+					&telego.RichTextUnderline{Text: p("u")},
+					&telego.RichTextStrikethrough{Text: p("s")},
+					&telego.RichTextSubscript{Text: p("sub")},
+					&telego.RichTextSuperscript{Text: p("sup")},
+					&telego.RichTextMarked{Text: p("m")},
+					&telego.RichTextDateTime{Text: p("dt")},
+					&telego.RichTextTextMention{Text: p("tm")},
+					&telego.RichTextEmailAddress{Text: p("e@x")},
+					&telego.RichTextPhoneNumber{Text: p("123")},
+					&telego.RichTextBankCardNumber{Text: p("4111")},
+					&telego.RichTextTonAddress{Text: p("EQ")},
+					&telego.RichTextMention{Text: p("@u")},
+					&telego.RichTextHashtag{Text: p("#h")},
+					&telego.RichTextCashtag{Text: p("$c")},
+					&telego.RichTextBotCommand{Text: p("/cmd")},
+					&telego.RichTextAnchorLink{Text: p("top")},
+					&telego.RichTextReference{Text: p("ref")},
+					&telego.RichTextReferenceLink{Text: p("rlink")},
+					&telego.RichTextMathematicalExpression{Expression: "y"},
+					&telego.RichTextButton{Button: telego.RichMessageButton{Text: p("btn")}},
+					&telego.RichTextAnchor{Name: "a"},
+				},
+			},
+		},
+	}
+	want := strings.Join([]string{
+		"code block",
+		"foot",
+		"thinking",
+		"x^2",
+		"bq",
+		"author",
+		"pull",
+		"src",
+		"pic",
+		"cam",
+		"album",
+		"vid",
+		"aud",
+		"doc",
+		"gif",
+		"vn",
+		"map",
+		"iussubsupmdttme@x1234111EQ@u#h$c/cmdtoprefrlinkybtn",
+	}, "\n")
+	if got := richMessageText(msg); got != want {
+		t.Errorf("richMessageText =\n%q\nwant:\n%q", got, want)
+	}
+	if got := richMessageText(nil); got != "" {
+		t.Errorf("richMessageText(nil) = %q; want empty", got)
+	}
+}

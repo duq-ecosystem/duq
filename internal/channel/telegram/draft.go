@@ -211,7 +211,7 @@ func richDraft(d channel.Draft) string {
 	if d.Compacting {
 		return compactionRichDraft(d.Thinking)
 	}
-	answer := cutMarkdown(hardBreaks(asWritten(d.Text)))[0]
+	answer := cutMarkdown(hardBreaks(formatRichMarkdown(asWritten(d.Text))))[0]
 	room := richLimit - len(units(answer)) - len(thinkingOpen+thinkingClose+"\n\n")
 	thinking := escapedWithin(thinkingParagraph(d.Thinking), room)
 	if thinking == "" && strings.TrimSpace(answer) == "" {

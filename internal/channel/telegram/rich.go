@@ -51,13 +51,33 @@ func (c *Channel) SendReply(ctx context.Context, address string, reply channel.R
 			params.MessageEffectID = reply.Effect
 			params.ReplyMarkup = markup
 		}
-		sent, sendErr := c.bot.SendRichMessage(ctx, params)
+		sent, sendErr := c.sendReplyPart(ctx, params)
 		if sendErr != nil {
 			return "", classifySendErr(sendErr)
 		}
 		lastID = strconv.Itoa(sent.MessageID)
 	}
 	return lastID, nil
+}
+
+func (c *Channel) sendReplyPart(ctx context.Context, params *telego.SendRichMessageParams) (*telego.Message, error) {
+	sent, err := c.bot.SendRichMessage(ctx, params)
+	if err == nil || params.ReplyParameters == nil || params.ReplyParameters.Quote == "" || !badRequest(err, "QUOTE_TEXT_INVALID") {
+		return sent, err
+	}
+	plain := telego.RichTextPlain(params.ReplyParameters.Quote)
+	richRP := *params.ReplyParameters
+	richRP.Quote = ""
+	richRP.QuoteRichTexts = []telego.RichText{&plain}
+	params.ReplyParameters = &richRP
+	sent, err = c.bot.SendRichMessage(ctx, params)
+	if err == nil || !badRequest(err, "QUOTE_TEXT_INVALID") {
+		return sent, err
+	}
+	plainRP := richRP
+	plainRP.QuoteRichTexts = nil
+	params.ReplyParameters = &plainRP
+	return c.bot.SendRichMessage(ctx, params)
 }
 
 func replyChoicesMarkup(choices []channel.Choice) telego.ReplyMarkup {
@@ -131,7 +151,7 @@ func (c *Channel) Edit(ctx context.Context, address, messageID, text string) err
 	if err != nil {
 		return forGood(err)
 	}
-	shown, cut := fit(hardBreaks(text), richLimit, textCut)
+	shown, cut := fit(hardBreaks(formatRichMarkdown(text)), richLimit, textCut)
 	_, err = c.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 		ChatID:      telego.ChatID{ID: chatID},
 		MessageID:   msgID,

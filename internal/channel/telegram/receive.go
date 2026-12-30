@@ -138,6 +138,9 @@ func (c *Channel) takeMessage(ctx context.Context, updateID int, m *telego.Messa
 	if text == "" {
 		text = m.Caption
 	}
+	if text == "" && m.RichMessage != nil {
+		text = richMessageText(m.RichMessage)
+	}
 	addressed := kind == "private" || cmdAddressed || isMentionedOrRepliedToBot(m, botID, botUsername)
 	in := channel.Inbound{
 		ID:         strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
@@ -222,9 +225,15 @@ func extractReplyInfo(m *telego.Message) *channel.ReplyInfo {
 		if info.Text == "" {
 			info.Text = rt.Caption
 		}
+		if info.Text == "" && rt.RichMessage != nil {
+			info.Text = richMessageText(rt.RichMessage)
+		}
 	}
 	if m.Quote != nil {
 		info.Quote = m.Quote.Text
+		if info.Quote == "" && len(m.Quote.RichTexts) > 0 {
+			info.Quote = richTextsText(m.Quote.RichTexts, "\n")
+		}
 	}
 	if m.ForwardOrigin != nil {
 		info.ForwardedFrom = forwardOriginName(m.ForwardOrigin)
