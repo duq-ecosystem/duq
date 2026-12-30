@@ -18,6 +18,8 @@ import (
 const (
 	// TransferRunning reports a transfer currently executing in the background.
 	TransferRunning = "running"
+	// TransferWaiting reports a transfer paused while awaiting an offline or disconnected endpoint.
+	TransferWaiting = "waiting"
 	// TransferCompleted reports a transfer that finished with verified SHA-256.
 	TransferCompleted = "completed"
 	// TransferFailed reports a transfer that ended with an error.
@@ -29,6 +31,27 @@ const (
 	rateWindow         = 10 * time.Second
 	maxRateSamples     = 64
 )
+
+var (
+	// ErrTransferIDRequired indicates an empty transfer_id argument.
+	ErrTransferIDRequired = errors.New("transfer_id is required")
+	// ErrTransferNotFound indicates an unknown or pruned transfer_id.
+	ErrTransferNotFound = errors.New("not found")
+)
+
+// TransferStateError indicates that a transfer is already in a terminal state and cannot be canceled.
+type TransferStateError struct {
+	ID    string
+	State string
+}
+
+func (e *TransferStateError) Error() string {
+	return fmt.Sprintf("transfer %s is already %s", e.ID, e.State)
+}
+
+func isActiveTransferState(state string) bool {
+	return state == TransferRunning || state == TransferWaiting
+}
 
 // TransferJob is a read-only snapshot of an active or recent background file or directory transfer.
 type TransferJob struct {
@@ -43,6 +66,7 @@ type TransferJob struct {
 	FilesTotal       int
 	CurrentFile      string
 	State            string
+	WaitingFor       string
 	BytesTransferred int64
 	TotalBytes       int64
 	Via              string
@@ -79,6 +103,7 @@ type trackedTransfer struct {
 	filesTotal       int
 	currentFile      string
 	state            string
+	waitingFor       string
 	bytesTransferred int64
 	totalBytes       int64
 	via              string
@@ -93,6 +118,7 @@ type trackedTransfer struct {
 	startedAt        time.Time
 	finishedAt       time.Time
 	estimator        rateEstimator
+	completedRel     map[string]bool
 }
 
 type rateSample struct {
@@ -150,15 +176,18 @@ func newTransferTracker(workCtx context.Context) *transferTracker {
 
 // Close cancels all active background transfers and waits for their goroutines to exit.
 func (m *Manager) Close() {
+	if m.unsubConnect != nil {
+		m.unsubConnect()
+	}
 	m.transfers.cancelAll()
 	m.transfers.wg.Wait()
 }
 
-func (t *transferTracker) register(job *trackedTransfer, skipIfRunning bool) bool {
+func (t *transferTracker) register(job *trackedTransfer, skipIfActive bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if skipIfRunning {
-		if existing, ok := t.jobs[job.id]; ok && existing.currentState() == TransferRunning {
+	if skipIfActive {
+		if existing, ok := t.jobs[job.id]; ok && isActiveTransferState(existing.currentState()) {
 			return false
 		}
 		if _, ok := t.jobs[job.id]; ok {
@@ -176,7 +205,7 @@ func (t *transferTracker) register(job *trackedTransfer, skipIfRunning bool) boo
 func (t *transferTracker) pruneLocked() {
 	finished := 0
 	for _, id := range t.order {
-		if t.jobs[id].currentState() != TransferRunning {
+		if !isActiveTransferState(t.jobs[id].currentState()) {
 			finished++
 		}
 	}
@@ -186,7 +215,7 @@ func (t *transferTracker) pruneLocked() {
 	excess := finished - maxRecentTransfers
 	kept := make([]string, 0, len(t.order)-excess)
 	for _, id := range t.order {
-		if excess > 0 && t.jobs[id].currentState() != TransferRunning {
+		if excess > 0 && !isActiveTransferState(t.jobs[id].currentState()) {
 			delete(t.jobs, id)
 			excess--
 			continue
@@ -215,6 +244,7 @@ func (j *trackedTransfer) snapshotLocked(state string) TransferJob {
 		FilesTotal:       j.filesTotal,
 		CurrentFile:      j.currentFile,
 		State:            state,
+		WaitingFor:       waitingForOf(state, j.waitingFor),
 		BytesTransferred: j.bytesTransferred,
 		TotalBytes:       j.totalBytes,
 		Via:              j.via,
@@ -253,6 +283,7 @@ func (m *Manager) StartTransferWithOptions(ctx context.Context, srcRef, srcPath,
 		return TransferJob{}, err
 	}
 	now := m.deps.Now().UTC()
+	initialState, _ := m.initialTransferState(nodes.TransferRecord{SourceNode: srcName, DestNode: dstName})
 	rec := nodes.TransferRecord{
 		ID:         "tr-" + suffix,
 		SourceNode: srcName,
@@ -261,7 +292,7 @@ func (m *Manager) StartTransferWithOptions(ctx context.Context, srcRef, srcPath,
 		DestPath:   dstPath,
 		Overwrite:  overwrite,
 		Recursive:  recursive,
-		State:      TransferRunning,
+		State:      initialState,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -305,26 +336,29 @@ func (m *Manager) launchTransfer(rec nodes.TransferRecord, isResume bool) Transf
 	if rec.CreatedAt.IsZero() {
 		startedAt = m.deps.Now().UTC()
 	}
+	initialState, waitingFor := m.initialTransferState(rec)
 	tctx, cancel := context.WithCancel(m.transfers.baseCtx)
 	job := &trackedTransfer{
-		id:        rec.ID,
-		srcNode:   rec.SourceNode.String(),
-		srcPath:   rec.SourcePath,
-		dstNode:   rec.DestNode.String(),
-		dstPath:   rec.DestPath,
-		overwrite: rec.Overwrite,
-		recursive: rec.Recursive,
-		cancel:    cancel,
-		isDir:     rec.Recursive,
-		state:     TransferRunning,
-		startedAt: startedAt,
+		id:           rec.ID,
+		srcNode:      rec.SourceNode.String(),
+		srcPath:      rec.SourcePath,
+		dstNode:      rec.DestNode.String(),
+		dstPath:      rec.DestPath,
+		overwrite:    rec.Overwrite,
+		recursive:    rec.Recursive,
+		cancel:       cancel,
+		isDir:        rec.Recursive,
+		state:        initialState,
+		waitingFor:   waitingFor,
+		startedAt:    startedAt,
+		completedRel: make(map[string]bool),
 	}
 	if !m.transfers.register(job, isResume) {
 		cancel()
 		return TransferJob{}
 	}
 	m.transfers.wg.Go(func() {
-		m.runTransfer(tctx, job, rec.SourceNode, rec.DestNode)
+		m.runTransfer(tctx, job, rec.SourceNode, rec.DestNode, rec.State)
 	})
 	return job.snapshot()
 }
@@ -344,7 +378,7 @@ func (m *Manager) TransferStatus(id string) ([]TransferJob, error) {
 		job, ok := m.transfers.jobs[id]
 		m.transfers.mu.Unlock()
 		if !ok {
-			return nil, fmt.Errorf("transfer %s not found", id)
+			return nil, fmt.Errorf("transfer %s %w", id, ErrTransferNotFound)
 		}
 		return []TransferJob{job.snapshot()}, nil
 	}
@@ -352,7 +386,7 @@ func (m *Manager) TransferStatus(id string) ([]TransferJob, error) {
 	finished := make([]*trackedTransfer, 0)
 	for i := len(m.transfers.order) - 1; i >= 0; i-- {
 		job := m.transfers.jobs[m.transfers.order[i]]
-		if job.currentState() == TransferRunning {
+		if isActiveTransferState(job.currentState()) {
 			active = append(active, job)
 		} else {
 			finished = append(finished, job)
@@ -369,54 +403,47 @@ func (m *Manager) TransferStatus(id string) ([]TransferJob, error) {
 	return out, nil
 }
 
-// CancelTransfer cancels an active background transfer by ID.
+// CancelTransfer cancels an active (running or waiting) background transfer by ID.
 func (m *Manager) CancelTransfer(id string) (TransferJob, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return TransferJob{}, errors.New("transfer_id is required")
+		return TransferJob{}, ErrTransferIDRequired
 	}
 	m.transfers.mu.Lock()
 	job, ok := m.transfers.jobs[id]
 	m.transfers.mu.Unlock()
 	if !ok {
-		return TransferJob{}, fmt.Errorf("transfer %s not found", id)
+		return TransferJob{}, fmt.Errorf("transfer %s %w", id, ErrTransferNotFound)
 	}
 	job.mu.Lock()
-	if job.state != TransferRunning {
+	if !isActiveTransferState(job.state) {
 		state := job.state
 		job.mu.Unlock()
-		return TransferJob{}, fmt.Errorf("transfer %s is already %s", id, state)
+		return TransferJob{}, &TransferStateError{ID: id, State: state}
 	}
+	now := m.deps.Now().UTC()
 	job.cancelRequested = true
+	job.state = TransferCanceled
+	job.waitingFor = ""
+	job.errMsg = "canceled"
+	job.finishedAt = now
 	cancel := job.cancel
 	snap := job.snapshotLocked(TransferCanceled)
 	job.mu.Unlock()
-	m.persistTransferState(context.WithoutCancel(m.transfers.baseCtx), id, TransferCanceled, m.deps.Now().UTC())
+	m.persistTransferState(context.WithoutCancel(m.transfers.baseCtx), id, TransferCanceled, now)
 	cancel()
 	return snap, nil
 }
 
-func (m *Manager) runTransfer(ctx context.Context, job *trackedTransfer, srcName, dstName nodes.Name) {
-	defer job.cancel()
-	if m.deps.Actions != nil {
-		if files, isDir, err := m.probeDirTransfer(ctx, job, srcName); err != nil {
-			m.finalizeDirFailure(job, nil, srcName, dstName, 0, 0, err)
-			return
-		} else if isDir {
-			m.runDirTransfer(ctx, job, srcName, dstName, files)
-			return
-		}
+func (m *Manager) runFileTransferAttempt(ctx context.Context, job *trackedTransfer, handle *channel.ProgressHandle, srcName, dstName nodes.Name) (nodes.TransferResult, error) {
+	if *handle == nil {
+		*handle = m.openProgress(ctx, srcName, dstName, job.srcPath)
 	}
-	m.runFileTransfer(ctx, job, srcName, dstName)
-}
-
-func (m *Manager) runFileTransfer(ctx context.Context, job *trackedTransfer, srcName, dstName nodes.Name) {
-	handle := m.openProgress(ctx, srcName, dstName, job.srcPath)
+	h := *handle
 	pctx := nodes.WithTransferProgress(ctx, func(p nodes.TransferProgress) {
-		m.onTransferProgress(ctx, job, handle, p)
+		m.onTransferProgress(ctx, job, h, p)
 	})
-	res, err := m.deps.Files.Transfer(pctx, srcName, job.srcPath, dstName, job.dstPath, job.overwrite, "transfer:"+job.id)
-	m.finalizeTransfer(job, handle, srcName, dstName, res, err)
+	return m.deps.Files.Transfer(pctx, srcName, job.srcPath, dstName, job.dstPath, job.overwrite, "transfer:"+job.id)
 }
 
 func (m *Manager) openProgress(ctx context.Context, src, dst nodes.Name, srcPath string) channel.ProgressHandle {
@@ -479,6 +506,7 @@ func (m *Manager) finalizeTransfer(job *trackedTransfer, handle channel.Progress
 	via := job.via
 	state, errText := classifyOutcome(job.cancelRequested, shuttingDown, err)
 	job.state = state
+	job.waitingFor = ""
 	job.errMsg = errText
 	job.mu.Unlock()
 	if shuttingDown {
@@ -597,6 +625,9 @@ func formatTransferJob(job TransferJob) string {
 	}
 	if job.Via != "" {
 		fmt.Fprintf(&b, ", via=%s", job.Via)
+	}
+	if job.WaitingFor != "" && job.State == TransferWaiting {
+		fmt.Fprintf(&b, ", waiting for %s", job.WaitingFor)
 	}
 	if job.SHA256 != "" {
 		fmt.Fprintf(&b, ", sha256=%s", job.SHA256)

@@ -40,6 +40,8 @@ type Config struct {
 	TellReady    func(ctx context.Context) error
 	Browser      BrowserRunner
 	Screen       ScreenRunner
+	Files        FileStore
+	DirLister    DirLister
 }
 
 type tunnelSession struct {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -18,8 +19,10 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/nest/daemon"
 	"github.com/duq-ecosystem/duq/internal/nest/link"
+	"github.com/duq-ecosystem/duq/internal/nest/nesttest"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
+	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
 func dialLink(t *testing.T, l *link.Link) (*grpc.ClientConn, func()) {
@@ -334,6 +337,175 @@ func TestDaemonExecUnconfiguredReturnsRemoteError(t *testing.T) {
 	if _, err := l.ExecCommand(t.Context(), nest.ExecRequest{RequestID: "u1", Command: "ls"}); err == nil || !strings.Contains(err.Error(), "not configured") {
 		t.Fatalf("ExecCommand(unconfigured) = %v, want not configured", err)
 	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon.Run exited with %v", err)
+	}
+}
+
+type memDaemonFiles struct {
+	mu       sync.Mutex
+	files    map[string][]byte
+	modes    map[string]uint32
+	partials map[string][]byte
+}
+
+func newMemDaemonFiles() *memDaemonFiles {
+	return &memDaemonFiles{
+		files:    make(map[string][]byte),
+		modes:    make(map[string]uint32),
+		partials: make(map[string][]byte),
+	}
+}
+
+func (f *memDaemonFiles) OpenRead(path string) (io.ReadCloser, int64, uint32, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	data, ok := f.files[path]
+	if !ok {
+		return nil, 0, 0, errors.New("file not found")
+	}
+	mode := f.modes[path]
+	if mode == 0 {
+		mode = 0o644
+	}
+	return io.NopCloser(bytes.NewReader(append([]byte(nil), data...))), int64(len(data)), mode, nil
+}
+
+func (f *memDaemonFiles) StatPartial(path string) (int64, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	part := f.partials[path]
+	if len(part) == 0 {
+		return 0, false, nil
+	}
+	return int64(len(part)), true, nil
+}
+
+func (f *memDaemonFiles) OpenWrite(path string, mode uint32, overwrite bool, offset int64) (node.AtomicWriter, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !overwrite {
+		if _, ok := f.files[path]; ok {
+			return nil, errors.New("destination already exists")
+		}
+	}
+	var prefix []byte
+	if offset > 0 {
+		part := f.partials[path]
+		if int64(len(part)) < offset {
+			return nil, errors.New("short partial")
+		}
+		prefix = append([]byte(nil), part[:offset]...)
+	}
+	return &memAtomicWriter{store: f, path: path, mode: mode, offset: offset, buf: prefix}, nil
+}
+
+type memAtomicWriter struct {
+	store  *memDaemonFiles
+	path   string
+	mode   uint32
+	offset int64
+	buf    []byte
+}
+
+func (w *memAtomicWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	return len(p), nil
+}
+
+func (w *memAtomicWriter) HashPrefix(dst io.Writer) (int64, error) {
+	n, err := dst.Write(w.buf[:w.offset])
+	return int64(n), err
+}
+
+func (w *memAtomicWriter) Commit() error {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	w.store.files[w.path] = append([]byte(nil), w.buf...)
+	w.store.modes[w.path] = w.mode
+	delete(w.store.partials, w.path)
+	return nil
+}
+
+func (w *memAtomicWriter) Pause() error {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	w.store.partials[w.path] = append([]byte(nil), w.buf...)
+	return nil
+}
+
+func (w *memAtomicWriter) Abort() error {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	delete(w.store.partials, w.path)
+	return nil
+}
+
+func (f *memDaemonFiles) ListDir(_ context.Context, path string, _ bool, _ int32) (node.ListDirResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	prefix := strings.TrimRight(path, "/") + "/"
+	var entries []node.DirEntry
+	for p, data := range f.files {
+		if strings.HasPrefix(p, prefix) {
+			rel := strings.TrimPrefix(p, prefix)
+			entries = append(entries, node.DirEntry{Path: p, Name: rel, Size: int64(len(data))})
+		}
+	}
+	return node.ListDirResult{RootPath: path, Entries: entries}, nil
+}
+
+// Pipeline: Nest link and daemon stream ReadFile, WriteFile, StatPartial, and ListDir
+func TestPipelineNestLinkAndDaemonStreamReadFileWriteFileStatPartialAndListDir(t *testing.T) {
+	t.Parallel()
+	key, err := nest.ParseKey(strings.Repeat("34", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := secretstest.New()
+	if err := keys.Put(t.Context(), secrets.Nest(), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+
+	l := link.New(keys, slog.New(slog.DiscardHandler))
+	connectedCh := make(chan struct{}, 1)
+	unsub := l.OnConnect(func() {
+		select {
+		case connectedCh <- struct{}{}:
+		default:
+		}
+	})
+	defer unsub()
+
+	conn, _ := dialLink(t, l)
+	memFS := newMemDaemonFiles()
+	memFS.files["/srv/existing.txt"] = []byte("hello")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- daemon.Run(ctx, conn, daemon.Config{
+			Revision:     "rev-files",
+			Log:          slog.New(slog.DiscardHandler),
+			SwitchEngine: func(context.Context, string) error { return nil },
+			Files:        memFS,
+			DirLister:    memFS,
+		}, key)
+	}()
+
+	select {
+	case <-connectedCh:
+	case <-t.Context().Done():
+		t.Fatal("timeout waiting for nest OnConnect event")
+	}
+
+	nesttest.FilesContract(t,
+		func(*testing.T) nest.Files { return l },
+		func(*testing.T) nest.Files { return link.New(secretstest.New(), slog.New(slog.DiscardHandler)) },
+	)
+
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("daemon.Run exited with %v", err)

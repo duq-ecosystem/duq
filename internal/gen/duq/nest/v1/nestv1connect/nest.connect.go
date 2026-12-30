@@ -9,6 +9,7 @@ import (
 	context "context"
 	errors "errors"
 	v1 "github.com/duq-ecosystem/duq/internal/gen/duq/nest/v1"
+	v12 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	v11 "github.com/duq-ecosystem/duq/internal/gen/duq/ui/v1"
 	http "net/http"
 	strings "strings"
@@ -58,6 +59,14 @@ const (
 	NestServiceScreenSnapshotProcedure = "/duq.nest.v1.NestService/ScreenSnapshot"
 	// NestServiceScreenActProcedure is the fully-qualified name of the NestService's ScreenAct RPC.
 	NestServiceScreenActProcedure = "/duq.nest.v1.NestService/ScreenAct"
+	// NestServiceReadFileProcedure is the fully-qualified name of the NestService's ReadFile RPC.
+	NestServiceReadFileProcedure = "/duq.nest.v1.NestService/ReadFile"
+	// NestServiceWriteFileProcedure is the fully-qualified name of the NestService's WriteFile RPC.
+	NestServiceWriteFileProcedure = "/duq.nest.v1.NestService/WriteFile"
+	// NestServiceStatPartialProcedure is the fully-qualified name of the NestService's StatPartial RPC.
+	NestServiceStatPartialProcedure = "/duq.nest.v1.NestService/StatPartial"
+	// NestServiceListDirProcedure is the fully-qualified name of the NestService's ListDir RPC.
+	NestServiceListDirProcedure = "/duq.nest.v1.NestService/ListDir"
 )
 
 // NestServiceClient is a client for the duq.nest.v1.NestService service.
@@ -82,6 +91,14 @@ type NestServiceClient interface {
 	ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
 	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
 	ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error)
+	// ReadFile streams a local file from the server host in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(context.Context, *connect.Request[v12.ReadFileRequest]) (*connect.ServerStreamForClient[v12.FileChunk], error)
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(context.Context) *connect.ClientStreamForClient[v12.WriteFileRequest, v12.WriteFileResponse]
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(context.Context, *connect.Request[v12.StatPartialRequest]) (*connect.Response[v12.StatPartialResponse], error)
+	// ListDir lists entries in a directory on the server host (the user's home directory when path is empty).
+	ListDir(context.Context, *connect.Request[v12.ListDirRequest]) (*connect.Response[v12.ListDirResponse], error)
 }
 
 // NewNestServiceClient constructs a client for the duq.nest.v1.NestService service. By default, it
@@ -155,6 +172,30 @@ func NewNestServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nestServiceMethods.ByName("ScreenAct")),
 			connect.WithClientOptions(opts...),
 		),
+		readFile: connect.NewClient[v12.ReadFileRequest, v12.FileChunk](
+			httpClient,
+			baseURL+NestServiceReadFileProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("ReadFile")),
+			connect.WithClientOptions(opts...),
+		),
+		writeFile: connect.NewClient[v12.WriteFileRequest, v12.WriteFileResponse](
+			httpClient,
+			baseURL+NestServiceWriteFileProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("WriteFile")),
+			connect.WithClientOptions(opts...),
+		),
+		statPartial: connect.NewClient[v12.StatPartialRequest, v12.StatPartialResponse](
+			httpClient,
+			baseURL+NestServiceStatPartialProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("StatPartial")),
+			connect.WithClientOptions(opts...),
+		),
+		listDir: connect.NewClient[v12.ListDirRequest, v12.ListDirResponse](
+			httpClient,
+			baseURL+NestServiceListDirProcedure,
+			connect.WithSchema(nestServiceMethods.ByName("ListDir")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -170,6 +211,10 @@ type nestServiceClient struct {
 	screenWindows   *connect.Client[v11.ScreenWindowsRequest, v11.ScreenWindowsResponse]
 	screenSnapshot  *connect.Client[v11.ScreenSnapshotRequest, v11.Snapshot]
 	screenAct       *connect.Client[v11.ScreenActRequest, v11.ActResult]
+	readFile        *connect.Client[v12.ReadFileRequest, v12.FileChunk]
+	writeFile       *connect.Client[v12.WriteFileRequest, v12.WriteFileResponse]
+	statPartial     *connect.Client[v12.StatPartialRequest, v12.StatPartialResponse]
+	listDir         *connect.Client[v12.ListDirRequest, v12.ListDirResponse]
 }
 
 // Accepted calls duq.nest.v1.NestService.Accepted.
@@ -222,6 +267,26 @@ func (c *nestServiceClient) ScreenAct(ctx context.Context, req *connect.Request[
 	return c.screenAct.CallUnary(ctx, req)
 }
 
+// ReadFile calls duq.nest.v1.NestService.ReadFile.
+func (c *nestServiceClient) ReadFile(ctx context.Context, req *connect.Request[v12.ReadFileRequest]) (*connect.ServerStreamForClient[v12.FileChunk], error) {
+	return c.readFile.CallServerStream(ctx, req)
+}
+
+// WriteFile calls duq.nest.v1.NestService.WriteFile.
+func (c *nestServiceClient) WriteFile(ctx context.Context) *connect.ClientStreamForClient[v12.WriteFileRequest, v12.WriteFileResponse] {
+	return c.writeFile.CallClientStream(ctx)
+}
+
+// StatPartial calls duq.nest.v1.NestService.StatPartial.
+func (c *nestServiceClient) StatPartial(ctx context.Context, req *connect.Request[v12.StatPartialRequest]) (*connect.Response[v12.StatPartialResponse], error) {
+	return c.statPartial.CallUnary(ctx, req)
+}
+
+// ListDir calls duq.nest.v1.NestService.ListDir.
+func (c *nestServiceClient) ListDir(ctx context.Context, req *connect.Request[v12.ListDirRequest]) (*connect.Response[v12.ListDirResponse], error) {
+	return c.listDir.CallUnary(ctx, req)
+}
+
 // NestServiceHandler is an implementation of the duq.nest.v1.NestService service.
 type NestServiceHandler interface {
 	// Accepted tells the nest daemon that the core accepted its tunnel.
@@ -244,6 +309,14 @@ type NestServiceHandler interface {
 	ScreenSnapshot(context.Context, *connect.Request[v11.ScreenSnapshotRequest]) (*connect.Response[v11.Snapshot], error)
 	// ScreenAct executes a batch of desktop GUI actions locally and returns the updated snapshot.
 	ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error)
+	// ReadFile streams a local file from the server host in chunks with its size, mode, and final SHA-256 digest.
+	ReadFile(context.Context, *connect.Request[v12.ReadFileRequest], *connect.ServerStream[v12.FileChunk]) error
+	// WriteFile receives a file streamed in chunks, writes it atomically, and verifies its SHA-256 digest.
+	WriteFile(context.Context, *connect.ClientStream[v12.WriteFileRequest]) (*connect.Response[v12.WriteFileResponse], error)
+	// StatPartial returns how many bytes of a resumable partial transfer already exist on disk for path.
+	StatPartial(context.Context, *connect.Request[v12.StatPartialRequest]) (*connect.Response[v12.StatPartialResponse], error)
+	// ListDir lists entries in a directory on the server host (the user's home directory when path is empty).
+	ListDir(context.Context, *connect.Request[v12.ListDirRequest]) (*connect.Response[v12.ListDirResponse], error)
 }
 
 // NewNestServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -313,6 +386,30 @@ func NewNestServiceHandler(svc NestServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nestServiceMethods.ByName("ScreenAct")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nestServiceReadFileHandler := connect.NewServerStreamHandler(
+		NestServiceReadFileProcedure,
+		svc.ReadFile,
+		connect.WithSchema(nestServiceMethods.ByName("ReadFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceWriteFileHandler := connect.NewClientStreamHandler(
+		NestServiceWriteFileProcedure,
+		svc.WriteFile,
+		connect.WithSchema(nestServiceMethods.ByName("WriteFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceStatPartialHandler := connect.NewUnaryHandler(
+		NestServiceStatPartialProcedure,
+		svc.StatPartial,
+		connect.WithSchema(nestServiceMethods.ByName("StatPartial")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nestServiceListDirHandler := connect.NewUnaryHandler(
+		NestServiceListDirProcedure,
+		svc.ListDir,
+		connect.WithSchema(nestServiceMethods.ByName("ListDir")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.nest.v1.NestService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NestServiceAcceptedProcedure:
@@ -335,6 +432,14 @@ func NewNestServiceHandler(svc NestServiceHandler, opts ...connect.HandlerOption
 			nestServiceScreenSnapshotHandler.ServeHTTP(w, r)
 		case NestServiceScreenActProcedure:
 			nestServiceScreenActHandler.ServeHTTP(w, r)
+		case NestServiceReadFileProcedure:
+			nestServiceReadFileHandler.ServeHTTP(w, r)
+		case NestServiceWriteFileProcedure:
+			nestServiceWriteFileHandler.ServeHTTP(w, r)
+		case NestServiceStatPartialProcedure:
+			nestServiceStatPartialHandler.ServeHTTP(w, r)
+		case NestServiceListDirProcedure:
+			nestServiceListDirHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -382,4 +487,20 @@ func (UnimplementedNestServiceHandler) ScreenSnapshot(context.Context, *connect.
 
 func (UnimplementedNestServiceHandler) ScreenAct(context.Context, *connect.Request[v11.ScreenActRequest]) (*connect.Response[v11.ActResult], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ScreenAct is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) ReadFile(context.Context, *connect.Request[v12.ReadFileRequest], *connect.ServerStream[v12.FileChunk]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ReadFile is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) WriteFile(context.Context, *connect.ClientStream[v12.WriteFileRequest]) (*connect.Response[v12.WriteFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.WriteFile is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) StatPartial(context.Context, *connect.Request[v12.StatPartialRequest]) (*connect.Response[v12.StatPartialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.StatPartial is not implemented"))
+}
+
+func (UnimplementedNestServiceHandler) ListDir(context.Context, *connect.Request[v12.ListDirRequest]) (*connect.Response[v12.ListDirResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.nest.v1.NestService.ListDir is not implemented"))
 }

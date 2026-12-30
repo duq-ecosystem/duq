@@ -43,6 +43,9 @@ func (l *Link) transferWithBackoff(
 		lastOffset   int64
 	)
 	for {
+		if offErr := l.preflightTransfer(ctx, src, dst); offErr != nil {
+			return nodes.TransferResult{}, offErr
+		}
 		res, offset, err := l.transferOnce(ctx, src, srcPath, dst, dstPath, overwrite, requestID)
 		if err == nil {
 			return res, nil
@@ -51,25 +54,34 @@ func (l *Link) transferWithBackoff(
 			return nodes.TransferResult{}, ctx.Err()
 		}
 		if offset > lastOffset {
-			lastOffset = offset
-			zeroProgress = 0
+			lastOffset, zeroProgress = offset, 0
 		}
 		if isDigestMismatch(err) && digestRetry == 0 {
-			digestRetry++
-			lastOffset = 0
+			digestRetry, lastOffset = 1, 0
 			continue
 		}
-		if !isRetriableTransferErr(err) {
-			return nodes.TransferResult{}, err
-		}
 		zeroProgress++
-		if zeroProgress > maxZeroProgressRetry {
+		if !l.canRetryTransfer(src, dst, err, zeroProgress) { //nolint:contextcheck // inspects active reverse-tunnel headers, not the request context.
 			return nodes.TransferResult{}, err
 		}
 		if waitErr := sleepBackoff(ctx, retryDelay(zeroProgress, baseBackoff, capBackoff)); waitErr != nil {
 			return nodes.TransferResult{}, waitErr
 		}
 	}
+}
+
+func (l *Link) preflightTransfer(ctx context.Context, src, dst nodes.Name) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return l.checkTransferEndpoints(src, dst) //nolint:contextcheck // inspects active reverse-tunnel headers, not the request context.
+}
+
+func (l *Link) canRetryTransfer(src, dst nodes.Name, err error, zeroProgress int) bool {
+	if zeroProgress > maxZeroProgressRetry || !isRetriableTransferErr(err) {
+		return false
+	}
+	return l.checkTransferEndpoints(src, dst) == nil
 }
 
 func (l *Link) transferOnce(
@@ -79,6 +91,9 @@ func (l *Link) transferOnce(
 	overwrite bool,
 	requestID string,
 ) (nodes.TransferResult, int64, error) {
+	if isNestEndpoint(src) || isNestEndpoint(dst) {
+		return l.transferOnceWithNest(ctx, src, srcPath, dst, dstPath, overwrite, requestID)
+	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

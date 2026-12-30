@@ -1,11 +1,75 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { GetStatusResponse } from './gen/duq/client/v1/client_pb';
+import type { GetStatusResponse, NodeStatus, NodeTransfer } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 import { formatNodeVersion, showError, useStatus, type Client, type Route } from './App';
+
+function endpointLabel(name: string, nodes: NodeStatus[]): string {
+  return nodes.find((n) => n.name === name)?.title || name;
+}
+
+function formatTransferBytes(raw: bigint): string {
+  const n = Number(raw);
+  if (n >= 1073741824) return `${(n / 1073741824).toFixed(1)} GiB`;
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MiB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${n} B`;
+}
+
+function formatTransferEta(sec: bigint): string {
+  const s = Number(sec);
+  if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  if (s >= 60) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${s}s`;
+}
+
+function transferPillClass(state: string): string {
+  if (state === 'completed') return 'status-pill';
+  if (state === 'failed' || state === 'canceled') return 'status-pill status-err';
+  return 'status-pill status-wait';
+}
+
+function formatTransferMeta(tr: NodeTransfer, pct: number): string {
+  const running = tr.state === 'running';
+  return [
+    tr.totalBytes > 0n
+      ? `${formatTransferBytes(tr.bytesTransferred)} / ${formatTransferBytes(tr.totalBytes)} (${pct}%)`
+      : formatTransferBytes(tr.bytesTransferred),
+    tr.isDir && tr.filesTotal > 0 ? `${tr.filesDone}/${tr.filesTotal} files` : '',
+    running && tr.currentFile ? tr.currentFile : '',
+    running && tr.rateBytesPerSec > 0n ? `${formatTransferBytes(tr.rateBytesPerSec)}/s` : '',
+    running && tr.etaSeconds > 0n ? `ETA ${formatTransferEta(tr.etaSeconds)}` : '',
+    tr.via,
+    tr.state === 'waiting' && tr.waitingFor ? `waiting for ${tr.waitingFor}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 export function NodesScreen({ client, onOpenRoute }: { client: Client; onOpenRoute: (route: Route) => void }) {
   const { status, loading } = useStatus(client);
   const nodes = status?.nodes ?? [];
+  const [transfers, setTransfers] = useState<NodeTransfer[]>([]);
+
+  const loadTransfers = () =>
+    client.listNodeTransfers({}).then((res) => setTransfers(res.transfers)).catch(() => undefined);
+
+  useEffect(() => void loadTransfers(), [client]);
+
+  const hasActiveTransfer = transfers.some((t) => t.state === 'running' || t.state === 'waiting');
+  useEffect(() => {
+    if (!hasActiveTransfer) return;
+    const id = window.setInterval(() => void loadTransfers(), 2000);
+    return () => window.clearInterval(id);
+  }, [hasActiveTransfer, client]);
+
+  const cancelTransfer = (tr: NodeTransfer) => {
+    const run = () => void client.cancelNodeTransfer({ id: tr.id }).then(loadTransfers).catch(showError);
+    const tg = webApp();
+    if (!tg) return run();
+    tg.showConfirm(`Cancel transfer ${tr.sourceNode} → ${tr.destNode}?`, (ok) => {
+      if (ok) run();
+    });
+  };
 
   return (
     <div>
@@ -59,6 +123,52 @@ export function NodesScreen({ client, onOpenRoute }: { client: Client; onOpenRou
           })
         )}
       </div>
+
+      {transfers.length > 0 && (
+        <>
+          <div class="section-title">Transfers</div>
+          <div class="section">
+            {transfers.map((tr) => {
+              const active = tr.state === 'running' || tr.state === 'waiting';
+              const pct = tr.totalBytes > 0n ? Math.min(100, Math.round((Number(tr.bytesTransferred) / Number(tr.totalBytes)) * 100)) : 0;
+              return (
+                <div class="upgrade-box" key={tr.id}>
+                  <div class="upgrade-head">
+                    <div class="row-main">
+                      <span class="title">{endpointLabel(tr.sourceNode, nodes)} → {endpointLabel(tr.destNode, nodes)}</span>
+                      <span class="subtitle mono">{tr.sourcePath} → {tr.destPath}</span>
+                    </div>
+                    <div class="row-end">
+                      <span class={transferPillClass(tr.state)}>
+                        <span class="status-dot" aria-hidden="true" />
+                        {tr.state}
+                      </span>
+                      {active && (
+                        <button type="button" class="pill-btn" aria-label={`Cancel transfer ${tr.id}`} onClick={() => cancelTransfer(tr)}>
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div class="progress-track">
+                    {tr.state === 'completed' ? (
+                      <div class="progress-bar done" />
+                    ) : tr.state === 'failed' || tr.state === 'canceled' ? (
+                      <div class="progress-bar err" />
+                    ) : tr.totalBytes > 0n ? (
+                      <div class="progress-bar" style={{ width: `${pct}%` }} />
+                    ) : (
+                      <div class="progress-bar indeterminate" />
+                    )}
+                  </div>
+                  <span class="subtitle mono">{formatTransferMeta(tr, pct)}</span>
+                  {tr.state === 'failed' && tr.error && <span class="subtitle danger">{tr.error}</span>}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

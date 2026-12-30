@@ -11,6 +11,9 @@ var _ nodes.DeviceActions = (*Link)(nil)
 
 // ListDir lists entries in path (or the node user's home directory when empty) on the connected node name.
 func (l *Link) ListDir(ctx context.Context, name nodes.Name, path string, recursive bool, maxEntries int32, requestID string) (nodes.ListDirResult, error) {
+	if isNestEndpoint(name) {
+		return l.listNestDir(ctx, path, recursive, maxEntries, requestID)
+	}
 	client, err := l.client(ctx, name)
 	if err != nil {
 		return nodes.ListDirResult{}, err

@@ -37,13 +37,13 @@ type core struct {
 }
 
 // newCore serves the link newLink builds with closed, which logs nowhere.
-func newCore(t *testing.T, closed func(grpctunnel.TunnelChannel)) core {
+func newCore(t *testing.T, closed func(grpctunnel.TunnelChannel), opts ...Option) core {
 	t.Helper()
-	return newCoreLoggingTo(t, closed, slog.New(slog.DiscardHandler))
+	return newCoreLoggingTo(t, closed, slog.New(slog.DiscardHandler), opts...)
 }
 
 // newCoreLoggingTo serves the link newLink builds with closed, which logs to log.
-func newCoreLoggingTo(t *testing.T, closed func(grpctunnel.TunnelChannel), log *slog.Logger) core {
+func newCoreLoggingTo(t *testing.T, closed func(grpctunnel.TunnelChannel), log *slog.Logger, opts ...Option) core {
 	t.Helper()
 	key, err := nodes.ParseKey(alphaKey)
 	if err != nil {
@@ -53,7 +53,7 @@ func newCoreLoggingTo(t *testing.T, closed func(grpctunnel.TunnelChannel), log *
 	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
 		t.Fatal(err)
 	}
-	l := newLink(store, log, closed)
+	l := newLink(store, log, closed, opts...)
 	server := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
 	server.RegisterService(l.Service())
 	listener := bufconn.Listen(1 << 20)

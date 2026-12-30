@@ -79,6 +79,35 @@ type NodeActions interface {
 	Remove(ctx context.Context, name string) error
 }
 
+// NodeTransfer describes one active or recent node file or directory transfer.
+type NodeTransfer struct {
+	ID               string
+	SourceNode       string
+	SourcePath       string
+	DestNode         string
+	DestPath         string
+	IsDir            bool
+	FilesDone        int32
+	FilesTotal       int32
+	CurrentFile      string
+	State            string
+	WaitingFor       string
+	BytesTransferred int64
+	TotalBytes       int64
+	Via              string
+	RateBytesPerSec  int64
+	ETASeconds       int64
+	Error            string
+	StartedAt        string
+	FinishedAt       string
+}
+
+// NodeTransfers lists and cancels background node file and directory transfers.
+type NodeTransfers interface {
+	ListTransfers(ctx context.Context) ([]NodeTransfer, error)
+	CancelTransfer(ctx context.Context, id string) (NodeTransfer, error)
+}
+
 // SystemStatus holds a read-only snapshot of Duq's active configuration and channels.
 type SystemStatus struct {
 	Version      string
@@ -97,6 +126,15 @@ var ErrMediaNotFound = errors.New("turn media not found")
 
 // ErrInvalidTelemetryWindow is returned when a requested telemetry window is not one of the supported values.
 var ErrInvalidTelemetryWindow = errors.New("invalid telemetry window")
+
+// ErrInvalidTransferID is returned when a transfer cancellation omits the transfer identifier.
+var ErrInvalidTransferID = errors.New("transfer id is required")
+
+// ErrTransferNotFound is returned when a requested node transfer identifier does not exist.
+var ErrTransferNotFound = errors.New("node transfer not found")
+
+// ErrTransferDone is returned when canceling a node transfer that has already finished.
+var ErrTransferDone = errors.New("node transfer already finished")
 
 type authHeaderKey struct{}
 
@@ -258,6 +296,11 @@ func WithTelemetry(t TelemetryReader) Option {
 	return func(s *service) { s.telemetry = t }
 }
 
+// WithNodeTransfers wires the NodeTransfers handler for ClientService.ListNodeTransfers and CancelNodeTransfer.
+func WithNodeTransfers(t NodeTransfers) Option {
+	return func(s *service) { s.transfers = t }
+}
+
 type authInterceptor struct {
 	check func(ctx context.Context, authHeader string) error
 }
@@ -307,6 +350,7 @@ type service struct {
 	engines   EngineActions
 	status    StatusReader
 	nodes     NodeActions
+	transfers NodeTransfers
 	messenger Messenger
 	telemetry TelemetryReader
 	skills    SkillActions
@@ -684,6 +728,56 @@ func (s *service) RemoveNode(ctx context.Context, req *connect.Request[clientv1.
 	return connect.NewResponse(&clientv1.RemoveNodeResponse{}), nil
 }
 
+func (s *service) ListNodeTransfers(ctx context.Context, _ *connect.Request[clientv1.ListNodeTransfersRequest]) (*connect.Response[clientv1.ListNodeTransfersResponse], error) {
+	if s.transfers == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node transfers not configured"))
+	}
+	list, err := s.transfers.ListTransfers(ctx)
+	if err != nil {
+		return nil, toError(err)
+	}
+	out := make([]*clientv1.NodeTransfer, 0, len(list))
+	for _, tr := range list {
+		out = append(out, toProtoNodeTransfer(tr))
+	}
+	return connect.NewResponse(&clientv1.ListNodeTransfersResponse{Transfers: out}), nil
+}
+
+func (s *service) CancelNodeTransfer(ctx context.Context, req *connect.Request[clientv1.CancelNodeTransferRequest]) (*connect.Response[clientv1.CancelNodeTransferResponse], error) {
+	if s.transfers == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("node transfers not configured"))
+	}
+	tr, err := s.transfers.CancelTransfer(ctx, req.Msg.GetId())
+	if err != nil {
+		return nil, toError(err)
+	}
+	return connect.NewResponse(&clientv1.CancelNodeTransferResponse{Transfer: toProtoNodeTransfer(tr)}), nil
+}
+
+func toProtoNodeTransfer(tr NodeTransfer) *clientv1.NodeTransfer {
+	return &clientv1.NodeTransfer{
+		Id:               tr.ID,
+		SourceNode:       tr.SourceNode,
+		SourcePath:       tr.SourcePath,
+		DestNode:         tr.DestNode,
+		DestPath:         tr.DestPath,
+		IsDir:            tr.IsDir,
+		FilesDone:        tr.FilesDone,
+		FilesTotal:       tr.FilesTotal,
+		CurrentFile:      tr.CurrentFile,
+		State:            tr.State,
+		WaitingFor:       tr.WaitingFor,
+		BytesTransferred: tr.BytesTransferred,
+		TotalBytes:       tr.TotalBytes,
+		Via:              tr.Via,
+		RateBytesPerSec:  tr.RateBytesPerSec,
+		EtaSeconds:       tr.ETASeconds,
+		Error:            tr.Error,
+		StartedAt:        tr.StartedAt,
+		FinishedAt:       tr.FinishedAt,
+	}
+}
+
 func toProtoNode(n NodeStatus) *clientv1.NodeStatus {
 	return &clientv1.NodeStatus{
 		Id:          n.ID,
@@ -699,13 +793,13 @@ func toProtoNode(n NodeStatus) *clientv1.NodeStatus {
 
 func toError(err error) error {
 	var refusal connectors.ActionRefusalError
-	if errors.As(err, &refusal) {
+	if errors.As(err, &refusal) || errors.Is(err, ErrTransferDone) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	if errors.Is(err, ErrMediaNotFound) || errors.Is(err, ErrSkillNotFound) {
+	if errors.Is(err, ErrMediaNotFound) || errors.Is(err, ErrSkillNotFound) || errors.Is(err, ErrTransferNotFound) {
 		return connect.NewError(connect.CodeNotFound, err)
 	}
-	if errors.Is(err, ErrInvalidTelemetryWindow) || errors.Is(err, ErrInvalidSkill) {
+	if errors.Is(err, ErrInvalidTelemetryWindow) || errors.Is(err, ErrInvalidSkill) || errors.Is(err, ErrInvalidTransferID) {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return connect.NewError(connect.CodeInternal, err)

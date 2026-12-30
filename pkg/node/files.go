@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -36,14 +37,19 @@ type FileStore interface {
 
 // StatPartial reports the persisted partial transfer byte count for req.Path so interrupted transfers can resume.
 func (s *service) StatPartial(_ context.Context, req *nodev1.StatPartialRequest) (*nodev1.StatPartialResponse, error) {
-	if s.node.Files == nil {
+	return ServeStatPartial(s.node.Files, req)
+}
+
+// ServeStatPartial serves StatPartial against files for NodeService and NestService without duplicating logic.
+func ServeStatPartial(files FileStore, req *nodev1.StatPartialRequest) (*nodev1.StatPartialResponse, error) {
+	if files == nil {
 		return nil, status.Error(codes.Unimplemented, "file transfer is not enabled on this node")
 	}
 	path := req.GetPath()
 	if path == "" {
 		return nil, status.Error(codes.InvalidArgument, "path is required")
 	}
-	n, exists, err := s.node.Files.StatPartial(path)
+	n, exists, err := files.StatPartial(path)
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "stat partial %q: %v", path, err)
 	}
@@ -52,7 +58,19 @@ func (s *service) StatPartial(_ context.Context, req *nodev1.StatPartialRequest)
 
 // ReadFile streams the file at req.Path from req.Offset in 1 MiB chunks with its size, mode, and full-file SHA-256.
 func (s *service) ReadFile(req *nodev1.ReadFileRequest, stream grpc.ServerStreamingServer[nodev1.FileChunk]) error {
-	if s.node.Files == nil {
+	return ServeReadFile(s.node.Log, s.node.Files, req, stream)
+}
+
+func loggerOrDiscard(log *slog.Logger) *slog.Logger {
+	if log != nil {
+		return log
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
+// ServeReadFile serves chunked ReadFile streaming against files for NodeService and NestService.
+func ServeReadFile(log *slog.Logger, files FileStore, req *nodev1.ReadFileRequest, stream grpc.ServerStreamingServer[nodev1.FileChunk]) error {
+	if files == nil {
 		return status.Error(codes.Unimplemented, "file transfer is not enabled on this node")
 	}
 	path := req.GetPath()
@@ -63,14 +81,15 @@ func (s *service) ReadFile(req *nodev1.ReadFileRequest, stream grpc.ServerStream
 	if offset < 0 {
 		return status.Error(codes.InvalidArgument, "offset must be non-negative")
 	}
-	s.node.Log.Info("read file request", "request_id", req.GetRequestId(), "path", path, "offset", offset)
-	r, size, mode, err := s.node.Files.OpenRead(path)
+	logger := loggerOrDiscard(log)
+	logger.Info("read file request", "request_id", req.GetRequestId(), "path", path, "offset", offset)
+	r, size, mode, err := files.OpenRead(path)
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "open %q: %v", path, err)
 	}
 	defer func() {
 		if cErr := r.Close(); cErr != nil {
-			s.node.Log.Warn("close read file failed", "path", path, "error", cErr)
+			logger.Warn("close read file failed", "path", path, "error", cErr)
 		}
 	}()
 	if offset > size {
@@ -116,7 +135,12 @@ func streamFileChunks(stream grpc.ServerStreamingServer[nodev1.FileChunk], r io.
 // WriteFile receives a file streamed in chunks from offset, verifies full-file SHA-256, and commits it atomically.
 // On transient stream errors, the partial file is synced and preserved so a subsequent call can resume.
 func (s *service) WriteFile(stream grpc.ClientStreamingServer[nodev1.WriteFileRequest, nodev1.WriteFileResponse]) error {
-	if s.node.Files == nil {
+	return ServeWriteFile(s.node.Log, s.node.Files, stream)
+}
+
+// ServeWriteFile serves resumable atomic WriteFile streaming against files for NodeService and NestService.
+func ServeWriteFile(log *slog.Logger, files FileStore, stream grpc.ClientStreamingServer[nodev1.WriteFileRequest, nodev1.WriteFileResponse]) error {
+	if files == nil {
 		return status.Error(codes.Unimplemented, "file transfer is not enabled on this node")
 	}
 	first, err := stream.Recv()
@@ -131,32 +155,33 @@ func (s *service) WriteFile(stream grpc.ClientStreamingServer[nodev1.WriteFileRe
 	if offset < 0 {
 		return status.Error(codes.InvalidArgument, "offset must be non-negative")
 	}
-	s.node.Log.Info("write file request", "request_id", first.GetRequestId(), "path", path, "offset", offset)
-	w, err := s.node.Files.OpenWrite(path, first.GetMode(), first.GetOverwrite(), offset)
+	logger := loggerOrDiscard(log)
+	logger.Info("write file request", "request_id", first.GetRequestId(), "path", path, "offset", offset)
+	w, err := files.OpenWrite(path, first.GetMode(), first.GetOverwrite(), offset)
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "open %q for write: %v", path, err)
 	}
-	written, digest, err := s.receiveAndCommit(stream, first, w, offset)
+	written, digest, err := receiveAndCommit(stream, first, w, offset)
 	if err != nil {
-		s.cleanupWrite(path, w, err)
+		cleanupWrite(logger, path, w, err)
 		return err
 	}
 	return stream.SendAndClose(&nodev1.WriteFileResponse{BytesWritten: written, Sha256: digest})
 }
 
-func (s *service) cleanupWrite(path string, w AtomicWriter, err error) {
+func cleanupWrite(log *slog.Logger, path string, w AtomicWriter, err error) {
 	if status.Code(err) == codes.DataLoss {
 		if aErr := w.Abort(); aErr != nil {
-			s.node.Log.Warn("abort write file failed", "path", path, "error", aErr)
+			log.Warn("abort write file failed", "path", path, "error", aErr)
 		}
 		return
 	}
 	if pErr := w.Pause(); pErr != nil {
-		s.node.Log.Warn("pause write file failed", "path", path, "error", pErr)
+		log.Warn("pause write file failed", "path", path, "error", pErr)
 	}
 }
 
-func (s *service) receiveAndCommit(
+func receiveAndCommit(
 	stream grpc.ClientStreamingServer[nodev1.WriteFileRequest, nodev1.WriteFileResponse],
 	msg *nodev1.WriteFileRequest,
 	w AtomicWriter,

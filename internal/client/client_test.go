@@ -33,29 +33,31 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	t.Parallel()
 	// D-2 pairing table: ClientService RPC -> Manager/Engines action method.
 	want := map[string]string{
-		"ListConnectors":   "Manager.List",
-		"SearchConnectors": "Manager.Search",
-		"Connect":          "Manager.Connect",
-		"GiveKey":          "Manager.Key",
-		"SetTools":         "Manager.SetTools",
-		"RefreshConnector": "Manager.Refresh",
-		"RemoveConnector":  "Manager.Remove",
-		"GetEngine":        "Engines.Current",
-		"SwitchEngine":     "Engines.Switch",
-		"GetStatus":        "StatusReader.Status",
-		"ListActivity":     "StatusReader.Activity",
-		"WatchActivity":    "StatusReader.WatchActivity",
-		"GetTurnMedia":     "StatusReader.TurnMedia",
-		"SendMessage":      "Messenger.SendMessage",
-		"CreateNodeInvite": "NodeActions.Invite",
-		"RenameNode":       "NodeActions.Rename",
-		"UpgradeNode":      "NodeActions.Upgrade",
-		"RemoveNode":       "NodeActions.Remove",
-		"GetTelemetry":     "TelemetryReader.Telemetry",
-		"ListSkills":       "SkillActions.List",
-		"GetSkill":         "SkillActions.Get",
-		"SaveSkill":        "SkillActions.Save",
-		"DeleteSkill":      "SkillActions.Delete",
+		"ListConnectors":     "Manager.List",
+		"SearchConnectors":   "Manager.Search",
+		"Connect":            "Manager.Connect",
+		"GiveKey":            "Manager.Key",
+		"SetTools":           "Manager.SetTools",
+		"RefreshConnector":   "Manager.Refresh",
+		"RemoveConnector":    "Manager.Remove",
+		"GetEngine":          "Engines.Current",
+		"SwitchEngine":       "Engines.Switch",
+		"GetStatus":          "StatusReader.Status",
+		"ListActivity":       "StatusReader.Activity",
+		"WatchActivity":      "StatusReader.WatchActivity",
+		"GetTurnMedia":       "StatusReader.TurnMedia",
+		"SendMessage":        "Messenger.SendMessage",
+		"CreateNodeInvite":   "NodeActions.Invite",
+		"RenameNode":         "NodeActions.Rename",
+		"UpgradeNode":        "NodeActions.Upgrade",
+		"RemoveNode":         "NodeActions.Remove",
+		"ListNodeTransfers":  "NodeTransfers.ListTransfers",
+		"CancelNodeTransfer": "NodeTransfers.CancelTransfer",
+		"GetTelemetry":       "TelemetryReader.Telemetry",
+		"ListSkills":         "SkillActions.List",
+		"GetSkill":           "SkillActions.Get",
+		"SaveSkill":          "SkillActions.Save",
+		"DeleteSkill":        "SkillActions.Delete",
 	}
 
 	svc := clientv1.File_duq_client_v1_client_proto.Services().ByName("ClientService")
@@ -97,6 +99,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	nodeType := reflect.TypeFor[client.NodeActions]()
 	for m := range nodeType.Methods() {
 		mgrActions = append(mgrActions, "NodeActions."+m.Name)
+	}
+	transferType := reflect.TypeFor[client.NodeTransfers]()
+	for m := range transferType.Methods() {
+		mgrActions = append(mgrActions, "NodeTransfers."+m.Name)
 	}
 	telType := reflect.TypeFor[client.TelemetryReader]()
 	for m := range telType.Methods() {
@@ -1062,5 +1068,172 @@ func TestPipelineClientServiceSkillRPCs(t *testing.T) {
 	}
 	if _, err := sc.DeleteSkill(t.Context(), connect.NewRequest(&clientv1.DeleteSkillRequest{Name: "weekly-digest"})); connect.CodeOf(err) != connect.CodeInternal {
 		t.Fatalf("failing DeleteSkill code = %v, want internal", connect.CodeOf(err))
+	}
+}
+
+type stubNodeTransfers struct {
+	items   []client.NodeTransfer
+	listErr error
+}
+
+func (s *stubNodeTransfers) ListTransfers(context.Context) ([]client.NodeTransfer, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	return slices.Clone(s.items), nil
+}
+
+func (s *stubNodeTransfers) CancelTransfer(_ context.Context, id string) (client.NodeTransfer, error) {
+	if strings.TrimSpace(id) == "" {
+		return client.NodeTransfer{}, client.ErrInvalidTransferID
+	}
+	if id == "boom" {
+		return client.NodeTransfer{}, errors.New("cancel boom")
+	}
+	for i := range s.items {
+		if s.items[i].ID != id {
+			continue
+		}
+		if s.items[i].State != "running" && s.items[i].State != "waiting" {
+			return client.NodeTransfer{}, client.ErrTransferDone
+		}
+		s.items[i].State = "canceled"
+		s.items[i].WaitingFor = ""
+		s.items[i].Error = "canceled"
+		s.items[i].FinishedAt = "2026-12-30T05:10:00Z"
+		return s.items[i], nil
+	}
+	return client.NodeTransfer{}, client.ErrTransferNotFound
+}
+
+// Pipeline: ClientService ListNodeTransfers and CancelNodeTransfer delegate to NodeTransfers
+func TestPipelineClientServiceListNodeTransfersAndCancelNodeTransferDelegateToNodeTransfers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+
+	// Unconfigured NodeTransfers returns CodeUnimplemented.
+	if _, err := f.client.ListNodeTransfers(t.Context(), connect.NewRequest(&clientv1.ListNodeTransfersRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil transfers ListNodeTransfers code = %v, want unimplemented", connect.CodeOf(err))
+	}
+	if _, err := f.client.CancelNodeTransfer(t.Context(), connect.NewRequest(&clientv1.CancelNodeTransferRequest{Id: "tr-1"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil transfers CancelNodeTransfer code = %v, want unimplemented", connect.CodeOf(err))
+	}
+
+	stub := &stubNodeTransfers{
+		items: []client.NodeTransfer{
+			{
+				ID:               "tr-wait",
+				SourceNode:       "phone",
+				SourcePath:       "/sdcard/DCIM",
+				DestNode:         "nest",
+				DestPath:         "/srv/photos",
+				IsDir:            true,
+				FilesDone:        3,
+				FilesTotal:       10,
+				CurrentFile:      "4.jpg",
+				State:            "waiting",
+				WaitingFor:       "phone",
+				BytesTransferred: 3145728,
+				TotalBytes:       10485760,
+				Via:              "relay",
+				StartedAt:        "2026-12-30T05:00:00Z",
+			},
+			{
+				ID:               "tr-run",
+				SourceNode:       "laptop",
+				SourcePath:       "/tmp/archive.tar",
+				DestNode:         "pc",
+				DestPath:         "/data/archive.tar",
+				State:            "running",
+				BytesTransferred: 5242880,
+				TotalBytes:       10485760,
+				Via:              "lan",
+				RateBytesPerSec:  1048576,
+				ETASeconds:       5,
+				StartedAt:        "2026-12-30T05:01:00Z",
+			},
+			{
+				ID:               "tr-done",
+				SourceNode:       "nest",
+				SourcePath:       "/srv/backup.zip",
+				DestNode:         "laptop",
+				DestPath:         "/tmp/backup.zip",
+				State:            "completed",
+				BytesTransferred: 2048,
+				TotalBytes:       2048,
+				Via:              "relay",
+				StartedAt:        "2026-12-30T04:50:00Z",
+				FinishedAt:       "2026-12-30T04:51:00Z",
+			},
+		},
+	}
+
+	p, h := client.Handler(
+		f.mgr, f.mgr, f.engines, stubStatus{}, stubNodeActions{},
+		func(_ context.Context, auth string) error {
+			if auth != "tma ok" {
+				return errors.New("unauthorized")
+			}
+			return nil
+		},
+		client.WithNodeTransfers(stub),
+	)
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	tc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+
+	if _, err := tc.ListNodeTransfers(t.Context(), connect.NewRequest(&clientv1.ListNodeTransfersRequest{})); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("unauthenticated ListNodeTransfers code = %v, want unauthenticated", connect.CodeOf(err))
+	}
+
+	listReq := connect.NewRequest(&clientv1.ListNodeTransfersRequest{})
+	listReq.Header().Set("Authorization", "tma ok")
+	listed, err := tc.ListNodeTransfers(t.Context(), listReq)
+	if err != nil || len(listed.Msg.GetTransfers()) != 3 {
+		t.Fatalf("ListNodeTransfers = (%+v, %v), want 3 transfers", listed, err)
+	}
+	w := listed.Msg.GetTransfers()[0]
+	if w.GetId() != "tr-wait" || w.GetSourceNode() != "phone" || w.GetDestNode() != "nest" || !w.GetIsDir() ||
+		w.GetFilesDone() != 3 || w.GetFilesTotal() != 10 || w.GetCurrentFile() != "4.jpg" ||
+		w.GetState() != "waiting" || w.GetWaitingFor() != "phone" || w.GetBytesTransferred() != 3145728 ||
+		w.GetTotalBytes() != 10485760 || w.GetVia() != "relay" || w.GetStartedAt() != "2026-12-30T05:00:00Z" {
+		t.Fatalf("waiting transfer = %+v", w)
+	}
+	r := listed.Msg.GetTransfers()[1]
+	if r.GetRateBytesPerSec() != 1048576 || r.GetEtaSeconds() != 5 || r.GetVia() != "lan" {
+		t.Fatalf("running transfer = %+v", r)
+	}
+
+	// Cancel active waiting transfer succeeds.
+	cancelWait := connect.NewRequest(&clientv1.CancelNodeTransferRequest{Id: "tr-wait"})
+	cancelWait.Header().Set("Authorization", "tma ok")
+	canceled, err := tc.CancelNodeTransfer(t.Context(), cancelWait)
+	if err != nil || canceled.Msg.GetTransfer().GetState() != "canceled" || canceled.Msg.GetTransfer().GetError() != "canceled" || canceled.Msg.GetTransfer().GetFinishedAt() == "" {
+		t.Fatalf("CancelNodeTransfer(tr-wait) = (%+v, %v)", canceled, err)
+	}
+
+	// Error mappings: empty -> invalid_argument, unknown -> not_found, finished -> failed_precondition, internal -> internal.
+	for _, tcErr := range []struct {
+		id   string
+		want connect.Code
+	}{
+		{"", connect.CodeInvalidArgument},
+		{"tr-missing", connect.CodeNotFound},
+		{"tr-done", connect.CodeFailedPrecondition},
+		{"tr-wait", connect.CodeFailedPrecondition},
+		{"boom", connect.CodeInternal},
+	} {
+		req := connect.NewRequest(&clientv1.CancelNodeTransferRequest{Id: tcErr.id})
+		req.Header().Set("Authorization", "tma ok")
+		if _, err := tc.CancelNodeTransfer(t.Context(), req); connect.CodeOf(err) != tcErr.want {
+			t.Fatalf("CancelNodeTransfer(%q) code = %v, want %v", tcErr.id, connect.CodeOf(err), tcErr.want)
+		}
+	}
+
+	stub.listErr = errors.New("list boom")
+	listErrReq := connect.NewRequest(&clientv1.ListNodeTransfersRequest{})
+	listErrReq.Header().Set("Authorization", "tma ok")
+	if _, err := tc.ListNodeTransfers(t.Context(), listErrReq); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("ListNodeTransfers(err) code = %v, want internal", connect.CodeOf(err))
 	}
 }

@@ -421,4 +421,23 @@ func TestPipelineWriteFileRejectsDigestMismatchAndCleansTemporaryFile(t *testing
 			t.Fatal("WriteFile(nil store) expected error")
 		}
 	}
+
+	// Nil logger falls back to slog.DiscardHandler without panicking on ReadFile or WriteFile.
+	nilLogSrv := grpc.NewServer()
+	nodev1.RegisterNodeServiceServer(nilLogSrv, node.NewFileServiceForTest(dstStore, nil))
+	c4 := newIdleCore()
+	go func() {
+		if err := nilLogSrv.Serve(c4.listener.Load()); err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	}()
+	t.Cleanup(nilLogSrv.Stop)
+	nilLogClient := nodev1.NewNodeServiceClient(dialCoreConn(t, c4))
+	rNilLog, err := nilLogClient.ReadFile(t.Context(), &nodev1.ReadFileRequest{Path: "/empty.bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rNilLog.Recv(); err != nil {
+		t.Fatalf("ReadFile(nil log) = %v", err)
+	}
 }

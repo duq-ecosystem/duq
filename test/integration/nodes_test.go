@@ -137,7 +137,7 @@ func TestPipelinePostgresTransferStorePersistsUpdatesAndListsRunningTransfers(t 
 	}
 	r2 := nodes.TransferRecord{
 		ID: "tr-0002", SourceNode: src, SourcePath: "/sims/mods", DestNode: dst, DestPath: `C:\Mods`,
-		Overwrite: true, Recursive: true, State: "running", CreatedAt: t0.Add(time.Minute), UpdatedAt: t0.Add(time.Minute),
+		Overwrite: true, Recursive: true, State: "waiting", CreatedAt: t0.Add(time.Minute), UpdatedAt: t0.Add(time.Minute),
 	}
 	rDone := nodes.TransferRecord{
 		ID: "tr-0003", SourceNode: src, SourcePath: "/done.bin", DestNode: dst, DestPath: `C:\done.bin`,
@@ -157,7 +157,7 @@ func TestPipelinePostgresTransferStorePersistsUpdatesAndListsRunningTransfers(t 
 	if err != nil {
 		t.Fatalf("ListRunningTransfers() = %v", err)
 	}
-	if len(running) != 2 || running[0].ID != "tr-0001" || !running[0].Overwrite || !running[0].Recursive || running[1].ID != "tr-0002" {
+	if len(running) != 2 || running[0].ID != "tr-0001" || !running[0].Overwrite || !running[0].Recursive || running[1].ID != "tr-0002" || running[1].State != "waiting" {
 		t.Fatalf("ListRunningTransfers() = %+v", running)
 	}
 	if err := store.UpdateTransferState(ctx, "tr-0001", "canceled", t0.Add(2*time.Minute)); err != nil {

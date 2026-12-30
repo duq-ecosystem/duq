@@ -21,6 +21,7 @@ import (
 
 	nodev1 "github.com/duq-ecosystem/duq/internal/gen/duq/node/v1"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	"github.com/duq-ecosystem/duq/internal/nest"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/tunnel"
@@ -42,6 +43,11 @@ func WithVoiceClient(client voicev1.VoiceServiceClient) Option {
 	return func(l *Link) { l.voice = client }
 }
 
+// WithNestFiles attaches the server host nest.Files port so "nest" participates in file and directory transfers.
+func WithNestFiles(files nest.Files) Option {
+	return func(l *Link) { l.nestFiles = files }
+}
+
 // Link accepts the tunnels of the nodes and asks the nodes through them.
 type Link struct {
 	nodev1.UnimplementedNodeVoiceServiceServer
@@ -51,6 +57,7 @@ type Link struct {
 	tunnels    *grpctunnel.TunnelServiceHandler
 	store      nodes.Store
 	voice      voicev1.VoiceServiceClient
+	nestFiles  nest.Files
 	readBinary func() ([]byte, error)
 	// readSignature reads the signature of that binary.
 	readSignature    func() ([]byte, error)
@@ -64,6 +71,10 @@ type Link struct {
 	upgradeMu       sync.Mutex
 	upgradeInFlight map[string]bool
 	autoAttempts    map[string]int
+
+	connectMu sync.Mutex
+	nextSubID uint64
+	onConnect map[uint64]func(string)
 }
 
 var (
@@ -134,16 +145,18 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 		ch.Close()
 		return
 	}
-	if l.store == nil && !l.autoUpgrade {
-		return
-	}
 	name, err := nodes.ParseName(n)
 	if err != nil {
+		return
+	}
+	if l.store == nil && !l.autoUpgrade {
+		l.notifyConnect(name.String())
 		return
 	}
 	info, err := client.Info(ch.Context(), &nodev1.InfoRequest{})
 	if err != nil {
 		l.log.Warn("node info failed on accept", "node", n, "error", err)
+		l.notifyConnect(name.String())
 		return
 	}
 	if l.store != nil {
@@ -159,7 +172,40 @@ func (l *Link) accept(ch grpctunnel.TunnelChannel) {
 			l.log.Warn("persist node info failed", "node", n, "error", err)
 		}
 	}
+	l.notifyConnect(name.String())
 	l.maybeAutoUpgrade(ch, name, strings.TrimSpace(info.GetVersion()))
+}
+
+// OnConnect registers fn to run whenever a paired node's reverse tunnel is accepted and returns an unsubscribe function.
+func (l *Link) OnConnect(fn func(name string)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	l.connectMu.Lock()
+	l.nextSubID++
+	id := l.nextSubID
+	if l.onConnect == nil {
+		l.onConnect = make(map[uint64]func(string))
+	}
+	l.onConnect[id] = fn
+	l.connectMu.Unlock()
+	return func() {
+		l.connectMu.Lock()
+		delete(l.onConnect, id)
+		l.connectMu.Unlock()
+	}
+}
+
+func (l *Link) notifyConnect(name string) {
+	l.connectMu.Lock()
+	subs := make([]func(string), 0, len(l.onConnect))
+	for _, fn := range l.onConnect {
+		subs = append(subs, fn)
+	}
+	l.connectMu.Unlock()
+	for _, fn := range subs {
+		fn(name)
+	}
 }
 
 // Version asks the node name for the version it runs over its tunnel.

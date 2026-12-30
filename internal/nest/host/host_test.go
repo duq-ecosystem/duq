@@ -477,3 +477,50 @@ func TestBrowserProvisioning(t *testing.T) {
 		t.Fatalf("execAptBinary(fail) = %v, stderr = %q", err, aptErr.String())
 	}
 }
+
+func TestNestHostFilesAndDirLister(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := NewFiles()
+	lister := NewDirLister()
+	target := filepath.Join(dir, "sub", "sample.bin")
+
+	w, err := files.OpenWrite(target, 0o644, false, 0)
+	if err != nil {
+		t.Fatalf("OpenWrite() = %v", err)
+	}
+	if _, err := w.Write([]byte("nest-host-bytes")); err != nil {
+		t.Fatalf("Write() = %v", err)
+	}
+	if err := w.Pause(); err != nil {
+		t.Fatalf("Pause() = %v", err)
+	}
+	if n, ok, err := files.StatPartial(target); err != nil || !ok || n != 15 {
+		t.Fatalf("StatPartial() = (%d, %t, %v), want 15, true, nil", n, ok, err)
+	}
+	w2, err := files.OpenWrite(target, 0o644, false, 15)
+	if err != nil {
+		t.Fatalf("OpenWrite(resume) = %v", err)
+	}
+	if _, err := w2.Write([]byte("-done")); err != nil {
+		t.Fatalf("Write(resume) = %v", err)
+	}
+	if err := w2.Commit(); err != nil {
+		t.Fatalf("Commit() = %v", err)
+	}
+	r, size, _, err := files.OpenRead(target)
+	if err != nil || size != 20 {
+		t.Fatalf("OpenRead() = (size=%d, err=%v), want 20", size, err)
+	}
+	data, err := io.ReadAll(r)
+	if cErr := r.Close(); cErr != nil {
+		t.Fatalf("Close() = %v", cErr)
+	}
+	if err != nil || string(data) != "nest-host-bytes-done" {
+		t.Fatalf("ReadAll() = (%q, %v)", data, err)
+	}
+	listed, err := lister.ListDir(t.Context(), dir, true, 50)
+	if err != nil || len(listed.Entries) != 2 {
+		t.Fatalf("ListDir() = (%+v, %v), want 2 entries", listed, err)
+	}
+}

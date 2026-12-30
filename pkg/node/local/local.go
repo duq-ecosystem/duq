@@ -73,20 +73,27 @@ func cleanRoot(root string) string {
 	return filepath.Clean(trimmed)
 }
 
-func (f scopedFiles) resolve(path string) (string, error) {
-	trimmed := strings.TrimSpace(path)
+func resolveScopedPath(root, raw string, allowEmpty bool) (string, error) {
+	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "", fmt.Errorf("path %q must not be empty", path)
+		if !allowEmpty {
+			return "", fmt.Errorf("path %q must not be empty", raw)
+		}
+		return root, nil
 	}
-	if filepath.IsAbs(trimmed) || f.root == "" {
+	if filepath.IsAbs(trimmed) || root == "" {
 		return filepath.Clean(trimmed), nil
 	}
-	joined := filepath.Clean(filepath.Join(f.root, trimmed))
-	rel, err := filepath.Rel(f.root, joined)
+	joined := filepath.Clean(filepath.Join(root, trimmed))
+	rel, err := filepath.Rel(root, joined)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("path %q escapes root %q", path, f.root)
+		return "", fmt.Errorf("path %q escapes root %q", raw, root)
 	}
 	return joined, nil
+}
+
+func (f scopedFiles) resolve(path string) (string, error) {
+	return resolveScopedPath(f.root, path, false)
 }
 
 func (f scopedFiles) OpenRead(path string) (io.ReadCloser, int64, uint32, error) {
@@ -122,15 +129,15 @@ type localActions struct {
 	inner host.LocalActions
 }
 
-// NewActions returns a node.ActionRunner backed by host.LocalActions, defaulting empty paths and workdirs to root when non-empty.
+// NewActions returns a node.ActionRunner backed by host.LocalActions, resolving empty and relative paths and workdirs under root when non-empty.
 func NewActions(root string) node.ActionRunner {
 	return localActions{root: cleanRoot(root)}
 }
 
 func (a localActions) ListDir(_ context.Context, path string, recursive bool, maxEntries int32) (node.ListDirResult, error) {
-	target := strings.TrimSpace(path)
-	if target == "" && a.root != "" {
-		target = a.root
+	target, err := resolveScopedPath(a.root, path, true)
+	if err != nil {
+		return node.ListDirResult{}, err
 	}
 	res, err := a.inner.ListDir(target, recursive, maxEntries)
 	if err != nil {
@@ -154,9 +161,9 @@ func (a localActions) ListDir(_ context.Context, path string, recursive bool, ma
 }
 
 func (a localActions) ExecCommand(ctx context.Context, command, workdir string, timeoutSeconds int32) (node.ExecResult, error) {
-	dir := strings.TrimSpace(workdir)
-	if dir == "" && a.root != "" {
-		dir = a.root
+	dir, err := resolveScopedPath(a.root, workdir, true)
+	if err != nil {
+		return node.ExecResult{}, err
 	}
 	res, err := a.inner.ExecCommand(ctx, command, dir, timeoutSeconds)
 	if err != nil {

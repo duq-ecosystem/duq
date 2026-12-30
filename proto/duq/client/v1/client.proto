@@ -24,6 +24,8 @@ service ClientService {
   rpc RenameNode(RenameNodeRequest) returns (RenameNodeResponse);
   rpc UpgradeNode(UpgradeNodeRequest) returns (UpgradeNodeResponse);
   rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  rpc ListNodeTransfers(ListNodeTransfersRequest) returns (ListNodeTransfersResponse);
+  rpc CancelNodeTransfer(CancelNodeTransferRequest) returns (CancelNodeTransferResponse);
   rpc GetTelemetry(GetTelemetryRequest) returns (GetTelemetryResponse);
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
   rpc GetSkill(GetSkillRequest) returns (GetSkillResponse);
@@ -212,6 +214,42 @@ message RemoveNodeRequest {
 }
 
 message RemoveNodeResponse {}
+
+message ListNodeTransfersRequest {}
+
+message ListNodeTransfersResponse {
+  repeated NodeTransfer transfers = 1;
+}
+
+message CancelNodeTransferRequest {
+  string id = 1;
+}
+
+message CancelNodeTransferResponse {
+  NodeTransfer transfer = 1;
+}
+
+message NodeTransfer {
+  string id = 1;
+  string source_node = 2;
+  string source_path = 3;
+  string dest_node = 4;
+  string dest_path = 5;
+  bool is_dir = 6;
+  int32 files_done = 7;
+  int32 files_total = 8;
+  string current_file = 9;
+  string state = 10;
+  string waiting_for = 11;
+  int64 bytes_transferred = 12;
+  int64 total_bytes = 13;
+  string via = 14;
+  int64 rate_bytes_per_sec = 15;
+  int64 eta_seconds = 16;
+  string error = 17;
+  string started_at = 18;
+  string finished_at = 19;
+}
 
 message ModelTier {
   string level = 1;

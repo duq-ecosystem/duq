@@ -134,3 +134,74 @@ func TestPipelineSharedNodeLibraryAndLocalHelpers(t *testing.T) {
 		t.Errorf("ClientCredentials(bad-pin) = nil, want error")
 	}
 }
+
+// Pipeline: Scoped local actions resolve relative directory and workdir paths within FilesRoot
+func TestPipelineScopedLocalActionsResolveRelativePathsWithinFilesRoot(t *testing.T) {
+	t.Parallel()
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("EvalSymlinks() = %v", err)
+	}
+	files := local.NewFiles(root)
+	if _, _, _, err := files.OpenRead("   "); err == nil {
+		t.Fatal("OpenRead(empty) = nil, want error")
+	}
+	for _, relFile := range []string{"photos/2026/a.jpg", "photos/2026/nested/b.jpg"} {
+		wh, wErr := files.OpenWrite(relFile, 0o600, true, 0)
+		if wErr != nil {
+			t.Fatalf("OpenWrite(%q) = %v", relFile, wErr)
+		}
+		if _, wErr := wh.Write([]byte(relFile)); wErr != nil {
+			t.Fatalf("Write(%q) = %v", relFile, wErr)
+		}
+		if wErr := wh.Commit(); wErr != nil {
+			t.Fatalf("Commit(%q) = %v", relFile, wErr)
+		}
+	}
+
+	actions := local.NewActions(root)
+	wantPhotosDir := filepath.Join(root, "photos", "2026")
+
+	// Relative subdirectory resolves inside FilesRoot rather than process CWD.
+	subRes, err := actions.ListDir(t.Context(), "photos/2026", true, 100)
+	if err != nil {
+		t.Fatalf("ListDir(photos/2026) = %v", err)
+	}
+	if subRes.RootPath != wantPhotosDir || len(subRes.Entries) != 3 {
+		t.Fatalf("ListDir(photos/2026) = %+v, want root=%q and 3 entries", subRes, wantPhotosDir)
+	}
+
+	// "." resolves cleanly to FilesRoot.
+	dotRes, err := actions.ListDir(t.Context(), ".", false, 100)
+	if err != nil || dotRes.RootPath != root {
+		t.Fatalf("ListDir(.) = (%+v, %v), want root=%q", dotRes, err, root)
+	}
+
+	// Relative traversal escaping FilesRoot is rejected in both ListDir and ExecCommand.
+	for _, bad := range []string{"../escape", "photos/../../escape"} {
+		if _, err := actions.ListDir(t.Context(), bad, false, 10); err == nil || !strings.Contains(err.Error(), "escapes root") {
+			t.Fatalf("ListDir(%q) = %v, want escapes root error", bad, err)
+		}
+		if _, err := actions.ExecCommand(t.Context(), "pwd", bad, 5); err == nil || !strings.Contains(err.Error(), "escapes root") {
+			t.Fatalf("ExecCommand(workdir=%q) = %v, want escapes root error", bad, err)
+		}
+	}
+
+	// ExecCommand resolves empty and non-empty relative workdirs inside FilesRoot.
+	execRoot, err := actions.ExecCommand(t.Context(), "pwd", "", 5)
+	if err != nil || execRoot.ExitCode != 0 || strings.TrimSpace(execRoot.Stdout) != root {
+		t.Fatalf("ExecCommand(workdir='') = (%+v, %v), want pwd=%q", execRoot, err, root)
+	}
+	execSub, err := actions.ExecCommand(t.Context(), "pwd", "photos/2026", 5)
+	if err != nil || execSub.ExitCode != 0 || strings.TrimSpace(execSub.Stdout) != wantPhotosDir {
+		t.Fatalf("ExecCommand(workdir='photos/2026') = (%+v, %v), want pwd=%q", execSub, err, wantPhotosDir)
+	}
+
+	// Unscoped actions (root == "") continue to accept explicit paths cleanly.
+	unscoped := local.NewActions("")
+	absRes, err := unscoped.ListDir(t.Context(), wantPhotosDir, false, 10)
+	if err != nil || absRes.RootPath != wantPhotosDir {
+		t.Fatalf("unscoped ListDir(%q) = (%+v, %v)", wantPhotosDir, absRes, err)
+	}
+}

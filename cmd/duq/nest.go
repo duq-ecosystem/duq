@@ -111,6 +111,14 @@ func (p program) runNest(ctx context.Context) (err error) {
 	}
 	browser, screen, closeUI := p.openNestUI(dir)
 	defer func() { err = errors.Join(err, closeUI()) }()
+	var files nestdaemon.FileStore
+	if p.open.nestFiles != nil {
+		files = p.open.nestFiles()
+	}
+	var dirLister nestdaemon.DirLister
+	if p.open.nestDirLister != nil {
+		dirLister = p.open.nestDirLister()
+	}
 	return nestdaemon.Run(ctx, conn, nestdaemon.Config{
 		Revision:     p.revision,
 		Log:          slog.New(slog.NewJSONHandler(p.err, nil)),
@@ -119,6 +127,8 @@ func (p program) runNest(ctx context.Context) (err error) {
 		TellReady:    p.open.nestReady(cfg.NotifySocket),
 		Browser:      browser,
 		Screen:       screen,
+		Files:        files,
+		DirLister:    dirLister,
 	}, key)
 }
 

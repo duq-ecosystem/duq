@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,7 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/client"
+	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
 	"github.com/duq-ecosystem/duq/internal/nodes"
+	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
@@ -393,4 +397,101 @@ func TestWindowsAndMultiTargetNodeInstallHandler(t *testing.T) {
 	if _, err := oLegacy.readNodeBinaryOnly("plan9", "amd64"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("oLegacy.readNodeBinaryOnly(plan9) = %v, want ErrNotExist", err)
 	}
+}
+
+type stubTransferFiles struct{}
+
+func (stubTransferFiles) Transfer(context.Context, nodes.Name, string, nodes.Name, string, bool, string) (nodes.TransferResult, error) {
+	return nodes.TransferResult{}, nodes.ErrNotConnected
+}
+
+func TestNodeActionsAdapterTransfersAndErrorMapping(t *testing.T) {
+	t.Parallel()
+	// Nil manager guard paths.
+	nilAdapter := nodeActionsAdapter{}
+	if list, err := nilAdapter.ListTransfers(t.Context()); err != nil || len(list) != 0 {
+		t.Fatalf("nilAdapter.ListTransfers = (%+v, %v)", list, err)
+	}
+	if _, err := nilAdapter.CancelTransfer(t.Context(), "tr-1"); !errors.Is(err, client.ErrTransferNotFound) {
+		t.Fatalf("nilAdapter.CancelTransfer = %v, want ErrTransferNotFound", err)
+	}
+
+	db := newStubInstallNodes()
+	laptopName, err := nodes.ParseName("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Upsert(t.Context(), nodes.Record{ID: "id-laptop", Name: laptopName, Title: "Laptop"}); err != nil {
+		t.Fatal(err)
+	}
+	workCtx, cancelWork := context.WithCancel(t.Context())
+	mgr := nodesmanager.New(nodesmanager.Dependencies{
+		Store:         db,
+		Files:         stubTransferFiles{},
+		Connected:     func() map[string]bool { return map[string]bool{"laptop": false} },
+		NestConnected: func() bool { return true },
+		WorkCtx:       workCtx,
+		Now:           func() time.Time { return time.Date(2026, 12, 30, 5, 0, 0, 0, time.UTC) },
+	})
+	t.Cleanup(func() {
+		cancelWork()
+		mgr.Close()
+	})
+
+	job, err := mgr.StartTransfer(t.Context(), "laptop", "/tmp/a.bin", "nest", "/srv/a.bin", true)
+	if err != nil {
+		t.Fatalf("StartTransfer: %v", err)
+	}
+	adapter := nodeActionsAdapter{mgr: mgr}
+	list, err := adapter.ListTransfers(t.Context())
+	if err != nil || len(list) != 1 || list[0].ID != job.ID || list[0].State != nodesmanager.TransferWaiting || list[0].WaitingFor != "laptop" || list[0].StartedAt == "" {
+		t.Fatalf("adapter.ListTransfers = (%+v, %v)", list, err)
+	}
+	if _, err := adapter.CancelTransfer(t.Context(), ""); !errors.Is(err, client.ErrInvalidTransferID) {
+		t.Fatalf("adapter.CancelTransfer(empty) = %v, want ErrInvalidTransferID", err)
+	}
+	if _, err := adapter.CancelTransfer(t.Context(), "tr-missing"); !errors.Is(err, client.ErrTransferNotFound) {
+		t.Fatalf("adapter.CancelTransfer(missing) = %v, want ErrTransferNotFound", err)
+	}
+	canceled, err := adapter.CancelTransfer(t.Context(), job.ID)
+	if err != nil || canceled.State != nodesmanager.TransferCanceled {
+		t.Fatalf("adapter.CancelTransfer(%s) = (%+v, %v)", job.ID, canceled, err)
+	}
+	if _, err := adapter.CancelTransfer(t.Context(), job.ID); !errors.Is(err, client.ErrTransferDone) {
+		t.Fatalf("adapter.CancelTransfer(already canceled) = %v, want ErrTransferDone", err)
+	}
+
+	mapped := toClientNodeTransfer(nodesmanager.TransferJob{
+		ID:              "tr-rate",
+		IsDir:           true,
+		FilesDone:       2,
+		FilesTotal:      5,
+		RateBytesPerSec: 1536.4,
+		ETA:             4200 * time.Millisecond,
+		StartedAt:       time.Date(2026, 12, 30, 5, 0, 0, 0, time.UTC),
+		FinishedAt:      time.Date(2026, 12, 30, 5, 1, 0, 0, time.UTC),
+	})
+	if mapped.RateBytesPerSec != 1536 || mapped.ETASeconds != 5 || mapped.FilesDone != 2 || mapped.FilesTotal != 5 || mapped.FinishedAt == "" {
+		t.Fatalf("toClientNodeTransfer = %+v", mapped)
+	}
+	if nestConnectedChecker(nil) != nil || multiplexNodeConnect(nil, nil) != nil {
+		t.Fatal("expected nil checkers when links are nil")
+	}
+	nLink := nestlink.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	ndLink := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
+	if nestConnectedChecker(nLink)() {
+		t.Fatal("disconnected nestLink expected false")
+	}
+	unsubBoth := multiplexNodeConnect(nLink, ndLink)(func(string) {})
+	unsubBoth()
+	unsubNestOnly := multiplexNodeConnect(nLink, nil)(func(string) {})
+	unsubNestOnly()
+	unsubNodesOnly := multiplexNodeConnect(nil, ndLink)(func(string) {})
+	unsubNodesOnly()
+
+	p := program{revision: "rev-test"}
+	builtWithLinks := p.newNodesManager(t.Context(), setup{}, database{nodes: db, secrets: secretstest.New()}, nLink, ndLink, nil, nil)
+	builtWithLinks.Close()
+	builtNilLinks := p.newNodesManager(t.Context(), setup{}, database{nodes: db, secrets: secretstest.New()}, nil, nil, nil, nil)
+	builtNilLinks.Close()
 }

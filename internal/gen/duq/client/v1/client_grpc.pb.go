@@ -19,29 +19,31 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ClientService_ListConnectors_FullMethodName   = "/duq.client.v1.ClientService/ListConnectors"
-	ClientService_SearchConnectors_FullMethodName = "/duq.client.v1.ClientService/SearchConnectors"
-	ClientService_Connect_FullMethodName          = "/duq.client.v1.ClientService/Connect"
-	ClientService_GiveKey_FullMethodName          = "/duq.client.v1.ClientService/GiveKey"
-	ClientService_SetTools_FullMethodName         = "/duq.client.v1.ClientService/SetTools"
-	ClientService_RefreshConnector_FullMethodName = "/duq.client.v1.ClientService/RefreshConnector"
-	ClientService_RemoveConnector_FullMethodName  = "/duq.client.v1.ClientService/RemoveConnector"
-	ClientService_GetEngine_FullMethodName        = "/duq.client.v1.ClientService/GetEngine"
-	ClientService_SwitchEngine_FullMethodName     = "/duq.client.v1.ClientService/SwitchEngine"
-	ClientService_GetStatus_FullMethodName        = "/duq.client.v1.ClientService/GetStatus"
-	ClientService_ListActivity_FullMethodName     = "/duq.client.v1.ClientService/ListActivity"
-	ClientService_WatchActivity_FullMethodName    = "/duq.client.v1.ClientService/WatchActivity"
-	ClientService_GetTurnMedia_FullMethodName     = "/duq.client.v1.ClientService/GetTurnMedia"
-	ClientService_SendMessage_FullMethodName      = "/duq.client.v1.ClientService/SendMessage"
-	ClientService_CreateNodeInvite_FullMethodName = "/duq.client.v1.ClientService/CreateNodeInvite"
-	ClientService_RenameNode_FullMethodName       = "/duq.client.v1.ClientService/RenameNode"
-	ClientService_UpgradeNode_FullMethodName      = "/duq.client.v1.ClientService/UpgradeNode"
-	ClientService_RemoveNode_FullMethodName       = "/duq.client.v1.ClientService/RemoveNode"
-	ClientService_GetTelemetry_FullMethodName     = "/duq.client.v1.ClientService/GetTelemetry"
-	ClientService_ListSkills_FullMethodName       = "/duq.client.v1.ClientService/ListSkills"
-	ClientService_GetSkill_FullMethodName         = "/duq.client.v1.ClientService/GetSkill"
-	ClientService_SaveSkill_FullMethodName        = "/duq.client.v1.ClientService/SaveSkill"
-	ClientService_DeleteSkill_FullMethodName      = "/duq.client.v1.ClientService/DeleteSkill"
+	ClientService_ListConnectors_FullMethodName     = "/duq.client.v1.ClientService/ListConnectors"
+	ClientService_SearchConnectors_FullMethodName   = "/duq.client.v1.ClientService/SearchConnectors"
+	ClientService_Connect_FullMethodName            = "/duq.client.v1.ClientService/Connect"
+	ClientService_GiveKey_FullMethodName            = "/duq.client.v1.ClientService/GiveKey"
+	ClientService_SetTools_FullMethodName           = "/duq.client.v1.ClientService/SetTools"
+	ClientService_RefreshConnector_FullMethodName   = "/duq.client.v1.ClientService/RefreshConnector"
+	ClientService_RemoveConnector_FullMethodName    = "/duq.client.v1.ClientService/RemoveConnector"
+	ClientService_GetEngine_FullMethodName          = "/duq.client.v1.ClientService/GetEngine"
+	ClientService_SwitchEngine_FullMethodName       = "/duq.client.v1.ClientService/SwitchEngine"
+	ClientService_GetStatus_FullMethodName          = "/duq.client.v1.ClientService/GetStatus"
+	ClientService_ListActivity_FullMethodName       = "/duq.client.v1.ClientService/ListActivity"
+	ClientService_WatchActivity_FullMethodName      = "/duq.client.v1.ClientService/WatchActivity"
+	ClientService_GetTurnMedia_FullMethodName       = "/duq.client.v1.ClientService/GetTurnMedia"
+	ClientService_SendMessage_FullMethodName        = "/duq.client.v1.ClientService/SendMessage"
+	ClientService_CreateNodeInvite_FullMethodName   = "/duq.client.v1.ClientService/CreateNodeInvite"
+	ClientService_RenameNode_FullMethodName         = "/duq.client.v1.ClientService/RenameNode"
+	ClientService_UpgradeNode_FullMethodName        = "/duq.client.v1.ClientService/UpgradeNode"
+	ClientService_RemoveNode_FullMethodName         = "/duq.client.v1.ClientService/RemoveNode"
+	ClientService_ListNodeTransfers_FullMethodName  = "/duq.client.v1.ClientService/ListNodeTransfers"
+	ClientService_CancelNodeTransfer_FullMethodName = "/duq.client.v1.ClientService/CancelNodeTransfer"
+	ClientService_GetTelemetry_FullMethodName       = "/duq.client.v1.ClientService/GetTelemetry"
+	ClientService_ListSkills_FullMethodName         = "/duq.client.v1.ClientService/ListSkills"
+	ClientService_GetSkill_FullMethodName           = "/duq.client.v1.ClientService/GetSkill"
+	ClientService_SaveSkill_FullMethodName          = "/duq.client.v1.ClientService/SaveSkill"
+	ClientService_DeleteSkill_FullMethodName        = "/duq.client.v1.ClientService/DeleteSkill"
 )
 
 // ClientServiceClient is the client API for ClientService service.
@@ -68,6 +70,8 @@ type ClientServiceClient interface {
 	RenameNode(ctx context.Context, in *RenameNodeRequest, opts ...grpc.CallOption) (*RenameNodeResponse, error)
 	UpgradeNode(ctx context.Context, in *UpgradeNodeRequest, opts ...grpc.CallOption) (*UpgradeNodeResponse, error)
 	RemoveNode(ctx context.Context, in *RemoveNodeRequest, opts ...grpc.CallOption) (*RemoveNodeResponse, error)
+	ListNodeTransfers(ctx context.Context, in *ListNodeTransfersRequest, opts ...grpc.CallOption) (*ListNodeTransfersResponse, error)
+	CancelNodeTransfer(ctx context.Context, in *CancelNodeTransferRequest, opts ...grpc.CallOption) (*CancelNodeTransferResponse, error)
 	GetTelemetry(ctx context.Context, in *GetTelemetryRequest, opts ...grpc.CallOption) (*GetTelemetryResponse, error)
 	ListSkills(ctx context.Context, in *ListSkillsRequest, opts ...grpc.CallOption) (*ListSkillsResponse, error)
 	GetSkill(ctx context.Context, in *GetSkillRequest, opts ...grpc.CallOption) (*GetSkillResponse, error)
@@ -272,6 +276,26 @@ func (c *clientServiceClient) RemoveNode(ctx context.Context, in *RemoveNodeRequ
 	return out, nil
 }
 
+func (c *clientServiceClient) ListNodeTransfers(ctx context.Context, in *ListNodeTransfersRequest, opts ...grpc.CallOption) (*ListNodeTransfersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListNodeTransfersResponse)
+	err := c.cc.Invoke(ctx, ClientService_ListNodeTransfers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clientServiceClient) CancelNodeTransfer(ctx context.Context, in *CancelNodeTransferRequest, opts ...grpc.CallOption) (*CancelNodeTransferResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelNodeTransferResponse)
+	err := c.cc.Invoke(ctx, ClientService_CancelNodeTransfer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clientServiceClient) GetTelemetry(ctx context.Context, in *GetTelemetryRequest, opts ...grpc.CallOption) (*GetTelemetryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetTelemetryResponse)
@@ -346,6 +370,8 @@ type ClientServiceServer interface {
 	RenameNode(context.Context, *RenameNodeRequest) (*RenameNodeResponse, error)
 	UpgradeNode(context.Context, *UpgradeNodeRequest) (*UpgradeNodeResponse, error)
 	RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error)
+	ListNodeTransfers(context.Context, *ListNodeTransfersRequest) (*ListNodeTransfersResponse, error)
+	CancelNodeTransfer(context.Context, *CancelNodeTransferRequest) (*CancelNodeTransferResponse, error)
 	GetTelemetry(context.Context, *GetTelemetryRequest) (*GetTelemetryResponse, error)
 	ListSkills(context.Context, *ListSkillsRequest) (*ListSkillsResponse, error)
 	GetSkill(context.Context, *GetSkillRequest) (*GetSkillResponse, error)
@@ -414,6 +440,12 @@ func (UnimplementedClientServiceServer) UpgradeNode(context.Context, *UpgradeNod
 }
 func (UnimplementedClientServiceServer) RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveNode not implemented")
+}
+func (UnimplementedClientServiceServer) ListNodeTransfers(context.Context, *ListNodeTransfersRequest) (*ListNodeTransfersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListNodeTransfers not implemented")
+}
+func (UnimplementedClientServiceServer) CancelNodeTransfer(context.Context, *CancelNodeTransferRequest) (*CancelNodeTransferResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelNodeTransfer not implemented")
 }
 func (UnimplementedClientServiceServer) GetTelemetry(context.Context, *GetTelemetryRequest) (*GetTelemetryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetTelemetry not implemented")
@@ -768,6 +800,42 @@ func _ClientService_RemoveNode_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClientService_ListNodeTransfers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListNodeTransfersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).ListNodeTransfers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_ListNodeTransfers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).ListNodeTransfers(ctx, req.(*ListNodeTransfersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClientService_CancelNodeTransfer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelNodeTransferRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).CancelNodeTransfer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_CancelNodeTransfer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).CancelNodeTransfer(ctx, req.(*CancelNodeTransferRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClientService_GetTelemetry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetTelemetryRequest)
 	if err := dec(in); err != nil {
@@ -932,6 +1000,14 @@ var ClientService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveNode",
 			Handler:    _ClientService_RemoveNode_Handler,
+		},
+		{
+			MethodName: "ListNodeTransfers",
+			Handler:    _ClientService_ListNodeTransfers_Handler,
+		},
+		{
+			MethodName: "CancelNodeTransfer",
+			Handler:    _ClientService_CancelNodeTransfer_Handler,
 		},
 		{
 			MethodName: "GetTelemetry",
