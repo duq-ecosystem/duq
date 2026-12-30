@@ -49,6 +49,9 @@ message Connector {
   repeated Tool tools = 7;
   repeated LeftTool left = 8;
   string description = 9;
+  repeated string accounts = 10;
+  string default_account = 11;
+  bool supports_accounts = 12;
 }
 
 message Tool {
@@ -81,6 +84,7 @@ message Offer {
 
 message ConnectRequest {
   string server = 1;
+  bool add_account = 2;
 }
 
 message ConnectResponse {
@@ -123,6 +127,7 @@ message RefreshConnectorResponse {
 
 message RemoveConnectorRequest {
   string connector = 1;
+  string account = 2;
 }
 
 message RemoveConnectorResponse {

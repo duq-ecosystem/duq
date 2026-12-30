@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"connectrpc.com/connect"
 
@@ -26,6 +27,12 @@ type ConnectorCommands interface {
 	SetTools(ctx context.Context, connector string, tools []string, state string) (connectors.Connector, int, error)
 	Refresh(ctx context.Context, connector string) (connectors.Outcome, error)
 	Remove(ctx context.Context, connector string) (connectors.Connector, error)
+}
+
+// ConnectorAccountCommands are optional multi-account OAuth provider actions on ConnectorCommands.
+type ConnectorAccountCommands interface {
+	AddAccount(ctx context.Context, connector string) (connectors.Outcome, error)
+	RemoveAccount(ctx context.Context, connector, account string) (connectors.Connector, error)
 }
 
 // EngineActions are the domain actions over the active engine.
@@ -388,7 +395,19 @@ func (s *service) SearchConnectors(ctx context.Context, req *connect.Request[cli
 }
 
 func (s *service) Connect(ctx context.Context, req *connect.Request[clientv1.ConnectRequest]) (*connect.Response[clientv1.ConnectResponse], error) {
-	outcome, err := s.commands.Connect(ctx, req.Msg.GetServer())
+	var (
+		outcome connectors.Outcome
+		err     error
+	)
+	if req.Msg.GetAddAccount() {
+		ac, ok := s.commands.(ConnectorAccountCommands)
+		if !ok {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("multi-account sign-in not supported"))
+		}
+		outcome, err = ac.AddAccount(ctx, req.Msg.GetServer())
+	} else {
+		outcome, err = s.commands.Connect(ctx, req.Msg.GetServer())
+	}
 	if err != nil {
 		return nil, toError(err)
 	}
@@ -420,7 +439,19 @@ func (s *service) RefreshConnector(ctx context.Context, req *connect.Request[cli
 }
 
 func (s *service) RemoveConnector(ctx context.Context, req *connect.Request[clientv1.RemoveConnectorRequest]) (*connect.Response[clientv1.RemoveConnectorResponse], error) {
-	c, err := s.commands.Remove(ctx, req.Msg.GetConnector())
+	var (
+		c   connectors.Connector
+		err error
+	)
+	if acct := strings.TrimSpace(req.Msg.GetAccount()); acct != "" {
+		ac, ok := s.commands.(ConnectorAccountCommands)
+		if !ok {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("multi-account removal not supported"))
+		}
+		c, err = ac.RemoveAccount(ctx, req.Msg.GetConnector(), acct)
+	} else {
+		c, err = s.commands.Remove(ctx, req.Msg.GetConnector())
+	}
 	if err != nil {
 		return nil, toError(err)
 	}
@@ -831,15 +862,18 @@ func toProtoConnector(s connectors.ConnectorStatus) *clientv1.Connector {
 		leftOut = append(leftOut, &clientv1.LeftTool{Name: l.Name, Why: l.Why})
 	}
 	return &clientv1.Connector{
-		Name:        s.Connector.Name,
-		Title:       s.Connector.Title,
-		Description: s.Connector.Description,
-		Place:       placeOf(s.Connector),
-		State:       s.State,
-		Asks:        s.Asks,
-		Error:       s.Error,
-		Tools:       toolsOut,
-		Left:        leftOut,
+		Name:             s.Connector.Name,
+		Title:            s.Connector.Title,
+		Description:      s.Connector.Description,
+		Place:            placeOf(s.Connector),
+		State:            s.State,
+		Asks:             s.Asks,
+		Error:            s.Error,
+		Tools:            toolsOut,
+		Left:             leftOut,
+		Accounts:         s.Accounts,
+		DefaultAccount:   s.DefaultAccount,
+		SupportsAccounts: s.SupportsAccounts,
 	}
 }
 

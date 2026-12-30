@@ -21,3 +21,13 @@ export function makeTransport(): Transport {
 export function makeClient(transport: Transport = makeTransport()) {
   return createClient(ClientService, transport);
 }
+
+export type Client = ReturnType<typeof makeClient>;
+
+export function connectConnector(client: Client, server: string, addAccount = false) {
+  return client.connect({ server, addAccount });
+}
+
+export function removeConnector(client: Client, connector: string, account = '') {
+  return client.removeConnector({ connector, account });
+}

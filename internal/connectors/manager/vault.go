@@ -42,13 +42,25 @@ func (v *vault) headers(ctx context.Context, c connectors.Connector) (map[string
 	return headers, nil
 }
 
-// server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
-func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.Server, error) {
+// baseServer returns where the server of c is and the headers it is sent, without any OAuth grant.
+func (v *vault) baseServer(ctx context.Context, c connectors.Connector) (connectors.Server, error) {
 	headers, err := v.headers(ctx, c)
 	if err != nil {
 		return connectors.Server{}, err
 	}
-	s := connectors.Server{URL: c.URL, Transport: c.Transport, Headers: headers, Package: c.Package}
+	return connectors.Server{URL: c.URL, Transport: c.Transport, Headers: headers, Package: c.Package}, nil
+}
+
+// server returns where the server of c is and what it is sent: its headers, and its kept sign-in.
+func (v *vault) server(ctx context.Context, c connectors.Connector) (connectors.Server, error) {
+	if c.OAuth != nil {
+		s, _, err := v.serverForAccount(ctx, c, "")
+		return s, err
+	}
+	s, err := v.baseServer(ctx, c)
+	if err != nil {
+		return connectors.Server{}, err
+	}
 	g, err := readSecret[json.RawMessage](ctx, v.secrets, secrets.OAuth(c.ID))
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
@@ -67,8 +79,12 @@ func (v *vault) oauth(of *connectors.Connector, g json.RawMessage) *connectors.O
 	return &connectors.OAuth{Client: v.client, Provider: of.OAuth.Clone(), Grant: g, Grants: grants{vault: v, of: of}}
 }
 
-// hasGrant reports whether the store of secrets holds a sign-in grant for the kept connector c.
+// hasGrant reports whether the store of secrets holds a sign-in grant for the connector c.
 func (v *vault) hasGrant(ctx context.Context, c connectors.Connector) (bool, error) {
+	if c.OAuth != nil {
+		names, _, err := v.accounts(ctx, c)
+		return len(names) > 0, err
+	}
 	if c.ID == "" {
 		return false, nil
 	}

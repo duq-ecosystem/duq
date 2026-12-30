@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -750,4 +751,206 @@ func TestPreregisteredProviderPreservesSignInFailureSemantics(t *testing.T) {
 			t.Errorf("SignIn() = %+v, %v; want failure %v, nil", failed, err, want)
 		}
 	})
+}
+
+func makeTestJWT(t *testing.T, payload string) string {
+	t.Helper()
+	return "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".sig"
+}
+
+func TestPreregisteredProviderExtractsAccountAndScopesAndPreservesThemOnRenewal(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name           string
+		initialExtra   map[string]any
+		renewExtra     map[string]any
+		providerScopes []string
+		wantAccount    string
+		wantScopes     []string
+		wantRenewed    []string
+	}{
+		{
+			name: "jwt_id_token_email_and_scope_union_across_renewal",
+			initialExtra: map[string]any{
+				"id_token": makeTestJWT(t, `{"email":"  Owner@Example.COM ","sub":"sub-1"}`),
+				"scope":    "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.modify",
+			},
+			renewExtra: map[string]any{
+				"scope": "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar",
+			},
+			providerScopes: []string{"https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/drive"},
+			wantAccount:    "owner@example.com",
+			wantScopes: []string{
+				"https://www.googleapis.com/auth/userinfo.email",
+				"https://www.googleapis.com/auth/gmail.modify",
+				"https://www.googleapis.com/auth/drive",
+			},
+			wantRenewed: []string{
+				"https://www.googleapis.com/auth/userinfo.email",
+				"https://www.googleapis.com/auth/gmail.modify",
+				"https://www.googleapis.com/auth/drive",
+				"https://www.googleapis.com/auth/calendar",
+			},
+		},
+		{
+			name: "jwt_preferred_username_fallback",
+			initialExtra: map[string]any{
+				"id_token": makeTestJWT(t, `{"preferred_username":"  Duq@Example.COM "}`),
+			},
+			providerScopes: []string{"https://www.googleapis.com/auth/gmail.modify"},
+			wantAccount:    "duq@example.com",
+			wantScopes:     []string{"https://www.googleapis.com/auth/gmail.modify"},
+			wantRenewed:    []string{"https://www.googleapis.com/auth/gmail.modify"},
+		},
+		{
+			name: "jwt_sub_fallback",
+			initialExtra: map[string]any{
+				"id_token": makeTestJWT(t, `{"sub":"  SubID-42 "}`),
+			},
+			providerScopes: []string{"s1"},
+			wantAccount:    "SubID-42",
+			wantScopes:     []string{"s1"},
+			wantRenewed:    []string{"s1"},
+		},
+		{
+			name: "extra_email_fallback_when_jwt_invalid",
+			initialExtra: map[string]any{
+				"id_token": "not-a-jwt",
+				"email":    "  Team@Example.COM ",
+			},
+			providerScopes: []string{"s1"},
+			wantAccount:    "team@example.com",
+			wantScopes:     []string{"s1"},
+			wantRenewed:    []string{"s1"},
+		},
+		{
+			name: "extra_account_fallback",
+			initialExtra: map[string]any{
+				"account": "  work-profile ",
+			},
+			providerScopes: []string{"s1"},
+			wantAccount:    "work-profile",
+			wantScopes:     []string{"s1"},
+			wantRenewed:    []string{"s1"},
+		},
+		{
+			name:           "default_fallback",
+			initialExtra:   map[string]any{},
+			providerScopes: []string{"https://www.googleapis.com/auth/gmail.modify"},
+			wantAccount:    "default",
+			wantScopes:     []string{"https://www.googleapis.com/auth/gmail.modify"},
+			wantRenewed:    []string{"https://www.googleapis.com/auth/gmail.modify"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				mux := http.NewServeMux()
+				mux.Handle("/", googleWorkspaceMux(t, http.StatusOK, "", nil))
+				var activeMu sync.Mutex
+				activeToken := "tok-initial"
+				server := sdk.NewServer(&sdk.Implementation{Name: "gmail", Version: "1.0.0"}, nil)
+				server.AddTool(&sdk.Tool{
+					Name:        "ping",
+					InputSchema: json.RawMessage(`{"type":"object"}`),
+				}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil
+				})
+				mcpH := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{JSONResponse: true})
+				mux.HandleFunc("custom.googleapis.com/mcp", func(w http.ResponseWriter, r *http.Request) {
+					activeMu.Lock()
+					want := "Bearer " + activeToken
+					activeMu.Unlock()
+					if r.Header.Get("Authorization") != "" && r.Header.Get("Authorization") != want {
+						http.Error(w, "unauthorized", http.StatusUnauthorized)
+						return
+					}
+					mcpH.ServeHTTP(w, r)
+				})
+				mux.Handle("custom.googleapis.com/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(
+					&oauthex.ProtectedResourceMetadata{
+						Resource:             "https://custom.googleapis.com/mcp",
+						AuthorizationServers: []string{"https://accounts.google.com"},
+					},
+				))
+				mux.HandleFunc("duq.example/oauth/token/custom", func(w http.ResponseWriter, r *http.Request) {
+					if err := r.ParseForm(); err != nil {
+						t.Errorf("ParseForm: %v", err)
+					}
+					switch r.Form.Get("grant_type") {
+					case "authorization_code":
+						body := map[string]any{
+							"access_token":  "tok-initial",
+							"token_type":    "Bearer",
+							"refresh_token": "1//refresh",
+							"expires_in":    3600,
+						}
+						for k, v := range tc.initialExtra {
+							body[k] = v
+						}
+						writeJSON(t, w, body)
+					case "refresh_token":
+						activeMu.Lock()
+						activeToken = "tok-renewed"
+						activeMu.Unlock()
+						body := map[string]any{
+							"access_token": "tok-renewed",
+							"token_type":   "Bearer",
+							"expires_in":   3600,
+						}
+						for k, v := range tc.renewExtra {
+							body[k] = v
+						}
+						writeJSON(t, w, body)
+					}
+				})
+				c := newClient(t, handlerTransport{t: t, handler: mux}, resultLimit, bodyLimit, discard)
+				provider := &connectors.OAuthProvider{ //nolint:gosec // G101: test OAuth relay URL, not a credential.
+					Issuer:   "https://accounts.google.com",
+					ClientID: "google-cid",
+					TokenURL: "https://duq.example/oauth/token/custom",
+					Scopes:   tc.providerScopes,
+				}
+				kept := &connectorstest.Grants{}
+				_, failed, err := c.SignIn(t.Context(), connectors.Server{
+					URL:       "https://custom.googleapis.com/mcp",
+					Transport: connectors.StreamableHTTP,
+					OAuth:     &connectors.OAuth{Client: client, Provider: provider, Grants: kept},
+				}, func(_ context.Context, _, state string) (connectors.Authorization, error) {
+					return connectors.Authorization{Code: "code", State: state, Iss: "https://accounts.google.com"}, nil
+				})
+				if err != nil || failed.Occurred() || len(kept.Kept) != 1 {
+					t.Fatalf("SignIn() = %+v, %v, kept=%d", failed, err, len(kept.Kept))
+				}
+				var initial grant
+				if err := json.Unmarshal(kept.Kept[0], &initial); err != nil {
+					t.Fatalf("Unmarshal initial grant: %v", err)
+				}
+				if initial.Account != tc.wantAccount || !reflect.DeepEqual(initial.Scopes, tc.wantScopes) {
+					t.Fatalf("initial grant account=%q scopes=%v; want account=%q scopes=%v", initial.Account, initial.Scopes, tc.wantAccount, tc.wantScopes)
+				}
+
+				wait, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
+				<-wait.Done()
+				cancel()
+
+				res, callFailed, err := callOnce(t.Context(), c, connectors.Server{
+					URL:       "https://custom.googleapis.com/mcp",
+					Transport: connectors.StreamableHTTP,
+					OAuth:     &connectors.OAuth{Client: client, Provider: provider, Grant: kept.Kept[0], Grants: kept},
+				}, "ping", json.RawMessage(`{}`))
+				if err != nil || callFailed.Occurred() || res.Content != "pong" || len(kept.Kept) != 2 {
+					t.Fatalf("Call(ping) after expiry = %+v, %+v, %v, kept=%d", res, callFailed, err, len(kept.Kept))
+				}
+				var renewed grant
+				if err := json.Unmarshal(kept.Kept[1], &renewed); err != nil {
+					t.Fatalf("Unmarshal renewed grant: %v", err)
+				}
+				if renewed.Account != tc.wantAccount || !reflect.DeepEqual(renewed.Scopes, tc.wantRenewed) {
+					t.Errorf("renewed grant account=%q scopes=%v; want account=%q scopes=%v", renewed.Account, renewed.Scopes, tc.wantAccount, tc.wantRenewed)
+				}
+			})
+		})
+	}
 }

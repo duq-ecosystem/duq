@@ -1359,4 +1359,137 @@ describe('Mini App', () => {
       vi.useRealTimers();
     }
   });
+
+  // Pipeline: ClientService and Mini App list, add, and remove OAuth provider accounts
+  it('Pipeline_ClientService_and_Mini_App_list_add_and_remove_OAuth_provider_accounts', async () => {
+    const mock = setupTelegram();
+    window.location.hash = '#/connectors/gmail';
+
+    let accounts = ['owner@example.com', 'duq@example.com'];
+    let defaultAccount = 'owner@example.com';
+    let supportsAccounts = true;
+    let pendingAsks = '';
+    let nextAddAsks = 'https://accounts.example.com/o/oauth2/auth?prompt=select_account';
+    const connectCalls: Array<{ server: string; addAccount: boolean }> = [];
+    const removeCalls: Array<{ connector: string; account: string }> = [];
+
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({
+          connectors: [
+            {
+              name: 'gmail',
+              title: 'Gmail',
+              place: 'https://gmail.mcp.test',
+              state: 'connected',
+              asks: pendingAsks,
+              accounts,
+              defaultAccount,
+              supportsAccounts,
+              tools: [{ name: 'search_threads', state: 'asks' }],
+            },
+          ],
+        }),
+        connect: (req) => {
+          connectCalls.push({ server: req.server, addAccount: req.addAccount });
+          pendingAsks = nextAddAsks;
+          return {
+            outcome: {
+              connector: { name: req.server, title: 'Gmail' },
+              state: 'connected',
+              asks: nextAddAsks,
+            },
+          };
+        },
+        removeConnector: (req) => {
+          removeCalls.push({ connector: req.connector, account: req.account });
+          if (req.account) {
+            accounts = accounts.filter((a) => a !== req.account);
+            if (defaultAccount === req.account) {
+              defaultAccount = accounts[0] ?? '';
+            }
+          }
+          return { connector: { name: req.connector, title: 'Gmail' } };
+        },
+        refreshConnector: (req) => ({
+          outcome: { connector: { name: req.connector, title: 'Gmail' }, state: 'connected' },
+        }),
+      });
+    });
+
+    const { getByLabelText, getByText, queryAllByText, queryByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Accounts')).toBeTruthy());
+    expect(getByText('owner@example.com')).toBeTruthy();
+    expect(getByText('duq@example.com')).toBeTruthy();
+    expect(queryAllByText('default')).toHaveLength(1);
+    expect(getByText('owner@example.com').closest('.row')?.textContent).toContain('default');
+    expect(getByText('duq@example.com').closest('.row')?.textContent).not.toContain('default');
+    expect(queryByText('Sign in')).toBeNull();
+
+    // Clicking "+ Add account" calls Connect with addAccount: true, opens the sign-in URL, and shows the Sign in banner while asks is pending.
+    fireEvent.click(getByText('+ Add account'));
+    await waitFor(() => expect(connectCalls).toEqual([{ server: 'gmail', addAccount: true }]));
+    expect(mock.tg.openLink).toHaveBeenCalledTimes(1);
+    expect(mock.tg.openLink).toHaveBeenCalledWith('https://accounts.example.com/o/oauth2/auth?prompt=select_account');
+    await waitFor(() => expect(getByText('Sign in')).toBeTruthy());
+    await waitFor(() => expect(mock.tg.MainButton.setText).toHaveBeenCalledWith('Sign in'));
+
+    // Both the inline Sign in button and MainButton open the pending sign-in link on a connected connector.
+    fireEvent.click(getByText('Sign in'));
+    expect(mock.tg.openLink).toHaveBeenCalledTimes(2);
+    mock.pressMain();
+    expect(mock.tg.openLink).toHaveBeenCalledTimes(3);
+
+    // Returning from browser OAuth refreshes accounts and clears the Sign in banner.
+    pendingAsks = '';
+    accounts = ['owner@example.com', 'duq@example.com', 'work@example.com'];
+    mock.emit('activated');
+    await waitFor(() => expect(getByText('work@example.com')).toBeTruthy());
+    await waitFor(() => expect(queryByText('Sign in')).toBeNull());
+
+    // When outcome.asks is empty, "+ Add account" does not call openLink.
+    nextAddAsks = '';
+    fireEvent.click(getByText('+ Add account'));
+    await waitFor(() => expect(connectCalls).toHaveLength(2));
+    expect(mock.tg.openLink).toHaveBeenCalledTimes(3);
+
+    // Disconnecting an individual account confirms first, then calls RemoveConnector with account and stays on the connector screen.
+    mock.pushConfirm(false, true);
+    fireEvent.click(getByLabelText('Disconnect duq@example.com'));
+    expect(removeCalls).toEqual([]);
+    expect(getByText('duq@example.com')).toBeTruthy();
+
+    fireEvent.click(getByLabelText('Disconnect duq@example.com'));
+    await waitFor(() => expect(removeCalls).toEqual([{ connector: 'gmail', account: 'duq@example.com' }]));
+    await waitFor(() => expect(queryByText('duq@example.com')).toBeNull());
+    expect(window.location.hash).toBe('#/connectors/gmail');
+    expect(getByText('owner@example.com')).toBeTruthy();
+
+    // Without Telegram WebApp (!tg fallback), disconnecting removes remaining accounts cleanly down to empty state.
+    delete (window as { Telegram?: unknown }).Telegram;
+    fireEvent.click(getByLabelText('Disconnect work@example.com'));
+    await waitFor(() =>
+      expect(removeCalls).toEqual([
+        { connector: 'gmail', account: 'duq@example.com' },
+        { connector: 'gmail', account: 'work@example.com' },
+      ]),
+    );
+    fireEvent.click(getByLabelText('Disconnect owner@example.com'));
+    await waitFor(() => expect(getByText('No accounts connected.')).toBeTruthy());
+
+    // Non-provider connector (supportsAccounts: false) hides the Accounts section.
+    const mock2 = setupTelegram();
+    supportsAccounts = false;
+    mock2.emit('activated');
+    fireEvent.click(getByText('Refresh'));
+    await waitFor(() => expect(queryByText('Accounts')).toBeNull());
+    expect(queryByText('+ Add account')).toBeNull();
+
+    // Removing the whole connector sends account: ''.
+    mock2.pushConfirm(true);
+    fireEvent.click(getByText('Remove'));
+    await waitFor(() =>
+      expect(removeCalls[removeCalls.length - 1]).toEqual({ connector: 'gmail', account: '' }),
+    );
+  });
 });

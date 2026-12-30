@@ -561,6 +561,65 @@ func (m *Manager) SetTools(ctx context.Context, connector string, tools []string
 	return c, count, err
 }
 
+// AddAccount begins an OAuth sign-in to add another account to the kept provider connector.
+func (m *Manager) AddAccount(ctx context.Context, connector string) (connectors.Outcome, error) {
+	c, err := m.store.Get(ctx, connector)
+	if errors.Is(err, connectors.ErrNotFound) {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: "No MCP server is connected as " + connector + "."}
+	}
+	if err != nil {
+		return connectors.Outcome{}, err
+	}
+	if c.OAuth == nil {
+		return connectors.Outcome{}, connectors.ActionRefusalError{Text: c.Title + " does not use a multi-account OAuth provider."}
+	}
+	return m.beginWithMode(ctx, c, true)
+}
+
+// RemoveAccount disconnects account from the kept OAuth provider connector and closes any session held for it.
+func (m *Manager) RemoveAccount(ctx context.Context, connector, account string) (connectors.Connector, error) {
+	return m.on(ctx, connector, func(c connectors.Connector) (connectors.Connector, error) {
+		if c.OAuth == nil {
+			return connectors.Connector{}, connectors.ActionRefusalError{Text: c.Title + " does not use a multi-account OAuth provider."}
+		}
+		if err := m.vault.removeAccount(ctx, c, account); err != nil {
+			return connectors.Connector{}, err
+		}
+		m.dropProviderAccount(ctx, c.OAuth, account)
+		return c, nil
+	})
+}
+
+func (m *Manager) dropProviderAccount(ctx context.Context, p *connectors.OAuthProvider, account string) {
+	if p == nil || account == "" {
+		return
+	}
+	key := providerKey(p)
+	list, err := m.store.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, l := range list {
+		if l.Connector.OAuth != nil && providerKey(l.Connector.OAuth) == key {
+			m.lists.dropAccount(l.Connector.ID, account)
+		}
+	}
+}
+
+func (m *Manager) cleanOrphanProvider(ctx context.Context, p *connectors.OAuthProvider) error {
+	key := providerKey(p)
+	remaining, err := m.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range remaining {
+		if l.Connector.OAuth != nil && providerKey(l.Connector.OAuth) == key {
+			return nil
+		}
+	}
+	return m.vault.deleteProvider(ctx, key)
+}
+
 // Remove ends the sign-in under way of the connector, deletes the connector with the decisions about its tools and
 // with its secrets, as the one change of the store, and closes its held session.
 func (m *Manager) Remove(ctx context.Context, connector string) (connectors.Connector, error) {
@@ -571,7 +630,10 @@ func (m *Manager) Remove(ctx context.Context, connector string) (connectors.Conn
 			m.watchers.stop(c.ID)
 		}
 		m.lists.drop(c.ID)
-		return c, err
+		if err != nil || c.OAuth == nil {
+			return c, err
+		}
+		return c, m.cleanOrphanProvider(ctx, c.OAuth)
 	})
 }
 
@@ -595,8 +657,13 @@ func (m *Manager) List(ctx context.Context) ([]connectors.ConnectorStatus, error
 				entries[i].err = err
 				return
 			}
+			accts, defAcct, err := m.vault.accounts(ctx, c)
+			if err != nil {
+				entries[i].err = err
+				return
+			}
 			listed, failed, err := m.listing(ctx, c)
-			entries[i] = listEntry{keys: keys, listed: listed, failed: failed, err: err}
+			entries[i] = listEntry{keys: keys, listed: listed, failed: failed, accounts: accts, defaultAccount: defAcct, err: err}
 		}(i, l.Connector)
 	}
 	wg.Wait()
@@ -611,10 +678,12 @@ func (m *Manager) List(ctx context.Context) ([]connectors.ConnectorStatus, error
 }
 
 type listEntry struct {
-	keys   map[string]string
-	listed choice
-	failed connectors.Failure
-	err    error
+	keys           map[string]string
+	listed         choice
+	failed         connectors.Failure
+	accounts       []string
+	defaultAccount string
+	err            error
 }
 
 func (m *Manager) connectorStatus(l connectors.Listed, e listEntry) connectors.ConnectorStatus {
@@ -632,6 +701,9 @@ func (m *Manager) connectorStatus(l connectors.Listed, e listEntry) connectors.C
 	if st == "" && c.Connected {
 		st = "connected"
 	}
+	if asks == "" && c.SignIn != "" {
+		asks = c.SignIn
+	}
 	var errMsg string
 	if e.failed.Occurred() {
 		errMsg = e.failed.Cause.Error()
@@ -645,7 +717,16 @@ func (m *Manager) connectorStatus(l connectors.Listed, e listEntry) connectors.C
 		leftOut = append(leftOut, connectors.LeftTool{Name: t.name, Why: t.why})
 	}
 	return connectors.ConnectorStatus{
-		Connector: c, State: st, Asks: asks, Taken: taken(c, e.keys), Error: errMsg, Tools: toolsOut, Left: leftOut,
+		Connector:        c,
+		State:            st,
+		Asks:             asks,
+		Taken:            taken(c, e.keys),
+		Error:            errMsg,
+		Tools:            toolsOut,
+		Left:             leftOut,
+		Accounts:         e.accounts,
+		DefaultAccount:   e.defaultAccount,
+		SupportsAccounts: c.OAuth != nil,
 	}
 }
 

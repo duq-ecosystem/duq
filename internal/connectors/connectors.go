@@ -182,13 +182,16 @@ type ToolStatus struct {
 
 // ConnectorStatus is a kept connector with its current state, tools, and any listing error.
 type ConnectorStatus struct {
-	Connector Connector
-	State     string
-	Asks      string
-	Taken     string
-	Error     string
-	Tools     []ToolStatus
-	Left      []LeftTool
+	Connector        Connector
+	State            string
+	Asks             string
+	Taken            string
+	Error            string
+	Tools            []ToolStatus
+	Left             []LeftTool
+	Accounts         []string
+	DefaultAccount   string
+	SupportsAccounts bool
 }
 
 // ActionRefusalError is an owner-facing refusal of an action.

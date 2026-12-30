@@ -130,6 +130,30 @@ func formatRemove(c connectors.Connector, err error) (string, error) {
 	return c.Title + " is removed.", nil
 }
 
+// formatRemoveAccount turns the result of RemoveAccount into text.
+func formatRemoveAccount(c connectors.Connector, account string, err error) (string, error) {
+	if err != nil {
+		var refusal connectors.ActionRefusalError
+		if errors.As(err, &refusal) {
+			return refusal.Text, nil
+		}
+		return "", err
+	}
+	return fmt.Sprintf("Account %s is disconnected from %s.", account, c.Title), nil
+}
+
+func formatAccountLine(accounts []string, defaultAccount string) string {
+	marked := make([]string, 0, len(accounts))
+	for _, a := range accounts {
+		if a == defaultAccount {
+			marked = append(marked, a+" (default)")
+		} else {
+			marked = append(marked, a)
+		}
+	}
+	return "  accounts: " + strings.Join(marked, ", ")
+}
+
 // formatList turns the result of List into text.
 func formatList(list []connectors.ConnectorStatus) string {
 	if len(list) == 0 {
@@ -146,6 +170,9 @@ func formatList(list []connectors.ConnectorStatus) string {
 			line += ", did not answer: " + s.Error
 		}
 		lines = append(lines, line)
+		if len(s.Accounts) > 0 {
+			lines = append(lines, formatAccountLine(s.Accounts, s.DefaultAccount))
+		}
 		if s.Taken != "" {
 			lines = append(lines, "  takes by /key: "+s.Taken)
 		}

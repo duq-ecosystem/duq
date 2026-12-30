@@ -20,7 +20,8 @@ const (
 	oauthKind     = "oauth/"
 )
 
-// Name is the name of a secret, <kind>/<name>. Only Channel, Engine, Node, Nest, NodesTLS, Connector and OAuth build one.
+// Name is the name of a secret, <kind>/<name>. Only Channel, Engine, Node, Nest, NodesTLS, Hub, Connector, OAuth and
+// OAuthProvider build one.
 type Name struct{ text string }
 
 // String returns the text of the name, <kind>/<name>.
@@ -61,6 +62,9 @@ func Connector(id string) Name { return Name{text: connectorKind + id} }
 
 // OAuth is the name of the sign-in to the connector of the identity id.
 func OAuth(id string) Name { return Name{text: oauthKind + id} }
+
+// OAuthProvider is the name of the shared multi-account sign-ins of the pre-registered OAuth provider id.
+func OAuthProvider(id string) Name { return Name{text: "oauth-provider/" + id} }
 
 // Store keeps the secrets. A secret of a connector is held only while the store of connectors keeps the connector: the
 // removal of the connector removes it.
