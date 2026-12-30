@@ -128,6 +128,12 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 		marks.OwnerLanguage,
 		"set_reply",
 		"Mini App",
+		"skills in Mini App",
+		"skill_list",
+		"skill_read",
+		"skill_save",
+		"Solve -> Verify -> Distill",
+		"trigger_create",
 	} {
 		if !strings.Contains(c.Agent, wantAgent) {
 			t.Errorf("Compiled.Agent missing %q:\n%s", wantAgent, c.Agent)

@@ -40,6 +40,8 @@ import (
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/internal/secrets"
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
+	"github.com/duq-ecosystem/duq/internal/skills"
+	skillspg "github.com/duq-ecosystem/duq/internal/skills/postgres"
 	"github.com/duq-ecosystem/duq/internal/triggers"
 	triggerspg "github.com/duq-ecosystem/duq/internal/triggers/postgres"
 )
@@ -106,6 +108,7 @@ type database struct {
 	invites   nodes.InviteStore
 	transfers nodes.TransferStore
 	secrets   secrets.Store
+	skills    skills.Store
 	triggers  triggers.Store
 	// migrate applies the migrations the database does not have yet.
 	migrate func(ctx context.Context) error
@@ -314,6 +317,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 		invites:    nodesStore,
 		transfers:  nodesStore,
 		secrets:    secretspg.New(pool, sealer),
+		skills:     skillspg.New(pool),
 		triggers:   triggerspg.New(pool),
 		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
 		ping:       pool.Ping,

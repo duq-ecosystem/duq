@@ -1012,4 +1012,178 @@ describe('Mini App', () => {
     await waitFor(() => expect(queryByText('duq.tool.call')).toBeNull());
     expect(getByText('duq.engine.step')).toBeTruthy();
   });
+
+  // Pipeline: Mini App renders SkillsScreen creates edits and deletes skills
+  it('renders SkillsScreen creates edits and deletes skills', async () => {
+    const mock = setupTelegram();
+    const store = new Map<
+      string,
+      { name: string; description: string; content: string; references: Record<string, string> }
+    >([
+      [
+        'daily-brief',
+        {
+          name: 'daily-brief',
+          description: 'Morning brief template',
+          content: '---\nname: daily-brief\ndescription: Morning brief template\n---\n\nSend digest.',
+          references: {
+            'references/zeta.md': 'Zeta ref',
+            'references/alpha.md': 'Alpha ref',
+          },
+        },
+      ],
+    ]);
+    const saveCalls: Array<{
+      name: string;
+      description: string;
+      content: string;
+      references: Record<string, string>;
+    }> = [];
+    const getCalls: string[] = [];
+    const deleteCalls: string[] = [];
+
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        getStatus: () => ({ version: '0.5.0.2', engine: 'native', engines: ['native'], models: [], channels: ['telegram'], nodes: [] }),
+        listActivity: () => ({ items: [] }),
+        listSkills: () => ({
+          skills: Array.from(store.values()).map((s) => ({
+            name: s.name,
+            description: s.description,
+            references: Object.keys(s.references),
+            createdAt: '2026-12-30T00:00:00Z',
+            updatedAt: '2026-12-30T00:00:00Z',
+          })),
+        }),
+        getSkill: (req) => {
+          getCalls.push(req.name);
+          const found = store.get(req.name);
+          if (!found) throw new ConnectError('skill not found', Code.NotFound);
+          return {
+            skill: {
+              ...found,
+              createdAt: '2026-12-30T00:00:00Z',
+              updatedAt: '2026-12-30T00:00:00Z',
+            },
+          };
+        },
+        saveSkill: (req) => {
+          const entry = {
+            name: req.name,
+            description: req.description,
+            content: req.content,
+            references: { ...req.references },
+          };
+          saveCalls.push(entry);
+          store.set(req.name, entry);
+          return {
+            skill: {
+              ...entry,
+              createdAt: '2026-12-30T00:00:00Z',
+              updatedAt: '2026-12-30T00:01:00Z',
+            },
+          };
+        },
+        deleteSkill: (req) => {
+          deleteCalls.push(req.name);
+          const existed = store.delete(req.name);
+          return { deleted: existed };
+        },
+      });
+    });
+
+    const { container, getByLabelText, getByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('1 saved · SKILL.md')).toBeTruthy());
+
+    // Navigate to #/skills and verify multi-ref badge ("2 refs") + clicking an existing skill row
+    fireEvent.click(getByText('Skills'));
+    await waitFor(() => expect(window.location.hash).toBe('#/skills'));
+    await waitFor(() => expect(getByText('daily-brief')).toBeTruthy());
+    expect(getByText('2 refs')).toBeTruthy();
+    expect(container.querySelector('.breadcrumbs')?.textContent).toBe('Home/Skills');
+
+    // Open existing daily-brief -> frontmatter is stripped in SKILL.md textarea and references are sorted [alpha, zeta]
+    fireEvent.click(getByText('daily-brief'));
+    await waitFor(() => expect(window.location.hash).toBe('#/skills/daily-brief'));
+    await waitFor(() => expect((getByLabelText('SKILL.md content') as HTMLTextAreaElement).value).toBe('Send digest.'));
+    const refPaths = Array.from(container.querySelectorAll('input[aria-label="Reference path"]')).map(
+      (el) => (el as HTMLInputElement).value,
+    );
+    expect(refPaths).toEqual(['references/alpha.md', 'references/zeta.md']);
+    // Remove second reference -> leaves 1 ref
+    const removeBtns = Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === 'Remove reference');
+    fireEvent.click(removeBtns[1]);
+    fireEvent.click(getByText('Save skill'));
+    await waitFor(() => expect(saveCalls).toHaveLength(1));
+    expect(saveCalls[0].references).toEqual({ 'references/alpha.md': 'Alpha ref' });
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+
+    // Pop back to #/skills via back button and verify "1 ref" badge
+    fireEvent.click(container.querySelector('.back-btn')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/skills'));
+    await waitFor(() => expect(getByText('1 ref')).toBeTruthy());
+
+    // Create a new skill with validation guards (empty path + duplicate path) then valid save
+    fireEvent.click(getByText('+ New'));
+    await waitFor(() => expect(window.location.hash).toBe('#/skills/new'));
+    fireEvent.input(getByLabelText('Skill name'), { target: { value: 'weekly-review' } });
+    fireEvent.input(getByLabelText('Skill description'), { target: { value: 'Summarize the week' } });
+    fireEvent.input(getByLabelText('SKILL.md content'), { target: { value: 'Collect highlights.' } });
+    fireEvent.click(getByText('+ Add reference'));
+    fireEvent.input(getByLabelText('Reference content'), { target: { value: '# Missing path' } });
+    fireEvent.click(getByText('Save skill'));
+    expect(mock.tg.showAlert).toHaveBeenCalledWith('Reference path is required.');
+
+    fireEvent.input(getByLabelText('Reference path'), { target: { value: 'references/format.md' } });
+    fireEvent.input(getByLabelText('Reference content'), { target: { value: '# Format\n- Bullet' } });
+    fireEvent.click(getByText('+ Add reference'));
+    const dupInputs = container.querySelectorAll('input[aria-label="Reference path"]');
+    fireEvent.input(dupInputs[1], { target: { value: 'format.md' } });
+    fireEvent.click(getByText('Save skill'));
+    expect(mock.tg.showAlert).toHaveBeenCalledWith('Duplicate reference path: format.md');
+
+    // Clear the extra row so it is ignored as blank, then save
+    fireEvent.input(dupInputs[1], { target: { value: '   ' } });
+    fireEvent.click(getByText('Save skill'));
+
+    await waitFor(() => expect(saveCalls).toHaveLength(2));
+    expect(saveCalls[1]).toEqual({
+      name: 'weekly-review',
+      description: 'Summarize the week',
+      content: 'Collect highlights.',
+      references: { 'references/format.md': '# Format\n- Bullet' },
+    });
+
+    // Navigates to #/skills/weekly-review and calls GetSkill
+    await waitFor(() => expect(window.location.hash).toBe('#/skills/weekly-review'));
+    await waitFor(() => expect(getCalls).toContain('weekly-review'));
+    await waitFor(() => expect((getByLabelText('Reference path') as HTMLInputElement).value).toBe('references/format.md'));
+
+    // Edit SKILL.md and SaveSkill again
+    fireEvent.input(getByLabelText('SKILL.md content'), { target: { value: 'Collect highlights and risks.' } });
+    fireEvent.click(getByText('Save skill'));
+    await waitFor(() => expect(saveCalls).toHaveLength(3));
+    expect(saveCalls[2].content).toBe('Collect highlights and risks.');
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+
+    // Decline delete confirmation -> 0 DeleteSkill calls; accept -> 1 DeleteSkill call and pop to #/skills
+    mock.pushConfirm(false, true);
+    fireEvent.click(getByText('Delete skill'));
+    expect(deleteCalls).toEqual([]);
+
+    fireEvent.click(getByText('Delete skill'));
+    await waitFor(() => expect(deleteCalls).toEqual(['weekly-review']));
+    await waitFor(() => expect(window.location.hash).toBe('#/skills'));
+
+    // Delete remaining daily-brief without Telegram WebApp wrapper (!tg fallback) -> verify empty state "No skills saved."
+    await waitFor(() => expect(getByText('daily-brief')).toBeTruthy());
+    fireEvent.click(getByText('daily-brief'));
+    await waitFor(() => expect(window.location.hash).toBe('#/skills/daily-brief'));
+    await waitFor(() => expect(getByText('Delete skill')).toBeTruthy());
+    delete (window as { Telegram?: unknown }).Telegram;
+    fireEvent.click(getByText('Delete skill'));
+    await waitFor(() => expect(deleteCalls).toEqual(['weekly-review', 'daily-brief']));
+    await waitFor(() => expect(getByText('No skills saved.')).toBeTruthy());
+  });
 });
