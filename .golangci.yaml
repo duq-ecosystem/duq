@@ -219,6 +219,47 @@ linters:
             - github.com/duq-ecosystem/duq/internal/triggers/runner$
             - github.com/duq-ecosystem/duq/internal/triggers/triggerstest$
           deny: *machine
+        # Pipeline: The linter enforces skills package and machine boundaries
+        skills:
+          list-mode: strict
+          files:
+            - "**/internal/skills/*.go"
+          allow:
+            - $gostd
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/skills$
+          deny: *machine
+        skills-double:
+          list-mode: strict
+          files:
+            - "**/internal/skills/skillstest/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/skills$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/skills/skillstest$
+        skills-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/skills/postgres/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/skills$
+            - github.com/jackc/pgx/v5
+        skills-tools:
+          list-mode: strict
+          files:
+            - "**/internal/skills/tools/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/skills$
+            - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/duq/internal/toolschema$
+            - github.com/google/jsonschema-go/jsonschema$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/skills/tools$
+            - github.com/duq-ecosystem/duq/internal/skills/skillstest$
+          deny: *machine
         # Pipeline: The engine port names no driver
         engine:
           list-mode: strict
@@ -1208,6 +1249,9 @@ linters:
             - github.com/duq-ecosystem/duq/internal/release$
             - github.com/duq-ecosystem/duq/internal/secrets$
             - github.com/duq-ecosystem/duq/internal/secrets/postgres$
+            - github.com/duq-ecosystem/duq/internal/skills$
+            - github.com/duq-ecosystem/duq/internal/skills/postgres$
+            - github.com/duq-ecosystem/duq/internal/skills/tools$
             - github.com/duq-ecosystem/duq/internal/speech$
             - github.com/duq-ecosystem/duq/internal/speech/grpc$
             - github.com/duq-ecosystem/duq/internal/speech/tools$
@@ -1234,6 +1278,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
             - github.com/duq-ecosystem/duq/internal/nest/nesttest$
             - github.com/duq-ecosystem/duq/internal/secrets/secretstest$
+            - github.com/duq-ecosystem/duq/internal/skills/skillstest$
             - github.com/duq-ecosystem/duq/internal/triggers/triggerstest$
             - github.com/duq-ecosystem/duq/internal/ui$
         # Pipeline: The linter holds the imports of the packages of doubles
@@ -1416,6 +1461,10 @@ linters:
             - "!**/internal/said/*.go"
             - "!**/internal/secrets/*.go"
             - "!**/internal/secrets/postgres/*.go"
+            - "!**/internal/skills/*.go"
+            - "!**/internal/skills/skillstest/*.go"
+            - "!**/internal/skills/postgres/*.go"
+            - "!**/internal/skills/tools/*.go"
             - "!**/internal/speech/*.go"
             - "!**/internal/speech/grpc/*.go"
             - "!**/internal/speech/speechtest/*.go"
@@ -1723,8 +1772,20 @@ linters:
         only-triggers-runner:
           files: ["!**/internal/triggers/runner/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/triggers/runner$, desc: *only}]
+        only-skills:
+          files: ["!**/internal/skills/**", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/skills$, desc: *only}]
+        only-skills-skillstest:
+          files: ["!$test", "!**/test/**", "!**/internal/skills/skillstest/*"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/skills/skillstest$, desc: *only}]
+        only-skills-postgres:
+          files: ["!**/internal/skills/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/skills/postgres$, desc: *only}]
+        only-skills-tools:
+          files: ["!**/internal/skills/tools/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/skills/tools$, desc: *only}]
         only-toolschema:
-          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/internal/ui/tools/*", "!**/test/**"]
+          files: ["!**/internal/toolschema/*", "!**/internal/agent/*", "!**/internal/discovery/*", "!**/internal/connectors/manager/*", "!**/internal/nest/tools/*", "!**/internal/nodes/manager/*", "!**/internal/skills/tools/*", "!**/internal/triggers/runner/*", "!**/internal/telemetry/*", "!**/internal/ui/tools/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/toolschema$, desc: *only}]
         # Pipeline: Only the registry imports the Telegram adapter
         only-channel-telegram:

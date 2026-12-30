@@ -85,6 +85,16 @@ const (
 	// ClientServiceGetTelemetryProcedure is the fully-qualified name of the ClientService's
 	// GetTelemetry RPC.
 	ClientServiceGetTelemetryProcedure = "/duq.client.v1.ClientService/GetTelemetry"
+	// ClientServiceListSkillsProcedure is the fully-qualified name of the ClientService's ListSkills
+	// RPC.
+	ClientServiceListSkillsProcedure = "/duq.client.v1.ClientService/ListSkills"
+	// ClientServiceGetSkillProcedure is the fully-qualified name of the ClientService's GetSkill RPC.
+	ClientServiceGetSkillProcedure = "/duq.client.v1.ClientService/GetSkill"
+	// ClientServiceSaveSkillProcedure is the fully-qualified name of the ClientService's SaveSkill RPC.
+	ClientServiceSaveSkillProcedure = "/duq.client.v1.ClientService/SaveSkill"
+	// ClientServiceDeleteSkillProcedure is the fully-qualified name of the ClientService's DeleteSkill
+	// RPC.
+	ClientServiceDeleteSkillProcedure = "/duq.client.v1.ClientService/DeleteSkill"
 )
 
 // ClientServiceClient is a client for the duq.client.v1.ClientService service.
@@ -108,6 +118,10 @@ type ClientServiceClient interface {
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
 	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
 	GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error)
+	ListSkills(context.Context, *connect.Request[v1.ListSkillsRequest]) (*connect.Response[v1.ListSkillsResponse], error)
+	GetSkill(context.Context, *connect.Request[v1.GetSkillRequest]) (*connect.Response[v1.GetSkillResponse], error)
+	SaveSkill(context.Context, *connect.Request[v1.SaveSkillRequest]) (*connect.Response[v1.SaveSkillResponse], error)
+	DeleteSkill(context.Context, *connect.Request[v1.DeleteSkillRequest]) (*connect.Response[v1.DeleteSkillResponse], error)
 }
 
 // NewClientServiceClient constructs a client for the duq.client.v1.ClientService service. By
@@ -235,6 +249,30 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("GetTelemetry")),
 			connect.WithClientOptions(opts...),
 		),
+		listSkills: connect.NewClient[v1.ListSkillsRequest, v1.ListSkillsResponse](
+			httpClient,
+			baseURL+ClientServiceListSkillsProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("ListSkills")),
+			connect.WithClientOptions(opts...),
+		),
+		getSkill: connect.NewClient[v1.GetSkillRequest, v1.GetSkillResponse](
+			httpClient,
+			baseURL+ClientServiceGetSkillProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("GetSkill")),
+			connect.WithClientOptions(opts...),
+		),
+		saveSkill: connect.NewClient[v1.SaveSkillRequest, v1.SaveSkillResponse](
+			httpClient,
+			baseURL+ClientServiceSaveSkillProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("SaveSkill")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSkill: connect.NewClient[v1.DeleteSkillRequest, v1.DeleteSkillResponse](
+			httpClient,
+			baseURL+ClientServiceDeleteSkillProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("DeleteSkill")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -259,6 +297,10 @@ type clientServiceClient struct {
 	upgradeNode      *connect.Client[v1.UpgradeNodeRequest, v1.UpgradeNodeResponse]
 	removeNode       *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
 	getTelemetry     *connect.Client[v1.GetTelemetryRequest, v1.GetTelemetryResponse]
+	listSkills       *connect.Client[v1.ListSkillsRequest, v1.ListSkillsResponse]
+	getSkill         *connect.Client[v1.GetSkillRequest, v1.GetSkillResponse]
+	saveSkill        *connect.Client[v1.SaveSkillRequest, v1.SaveSkillResponse]
+	deleteSkill      *connect.Client[v1.DeleteSkillRequest, v1.DeleteSkillResponse]
 }
 
 // ListConnectors calls duq.client.v1.ClientService.ListConnectors.
@@ -356,6 +398,26 @@ func (c *clientServiceClient) GetTelemetry(ctx context.Context, req *connect.Req
 	return c.getTelemetry.CallUnary(ctx, req)
 }
 
+// ListSkills calls duq.client.v1.ClientService.ListSkills.
+func (c *clientServiceClient) ListSkills(ctx context.Context, req *connect.Request[v1.ListSkillsRequest]) (*connect.Response[v1.ListSkillsResponse], error) {
+	return c.listSkills.CallUnary(ctx, req)
+}
+
+// GetSkill calls duq.client.v1.ClientService.GetSkill.
+func (c *clientServiceClient) GetSkill(ctx context.Context, req *connect.Request[v1.GetSkillRequest]) (*connect.Response[v1.GetSkillResponse], error) {
+	return c.getSkill.CallUnary(ctx, req)
+}
+
+// SaveSkill calls duq.client.v1.ClientService.SaveSkill.
+func (c *clientServiceClient) SaveSkill(ctx context.Context, req *connect.Request[v1.SaveSkillRequest]) (*connect.Response[v1.SaveSkillResponse], error) {
+	return c.saveSkill.CallUnary(ctx, req)
+}
+
+// DeleteSkill calls duq.client.v1.ClientService.DeleteSkill.
+func (c *clientServiceClient) DeleteSkill(ctx context.Context, req *connect.Request[v1.DeleteSkillRequest]) (*connect.Response[v1.DeleteSkillResponse], error) {
+	return c.deleteSkill.CallUnary(ctx, req)
+}
+
 // ClientServiceHandler is an implementation of the duq.client.v1.ClientService service.
 type ClientServiceHandler interface {
 	ListConnectors(context.Context, *connect.Request[v1.ListConnectorsRequest]) (*connect.Response[v1.ListConnectorsResponse], error)
@@ -377,6 +439,10 @@ type ClientServiceHandler interface {
 	UpgradeNode(context.Context, *connect.Request[v1.UpgradeNodeRequest]) (*connect.Response[v1.UpgradeNodeResponse], error)
 	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
 	GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error)
+	ListSkills(context.Context, *connect.Request[v1.ListSkillsRequest]) (*connect.Response[v1.ListSkillsResponse], error)
+	GetSkill(context.Context, *connect.Request[v1.GetSkillRequest]) (*connect.Response[v1.GetSkillResponse], error)
+	SaveSkill(context.Context, *connect.Request[v1.SaveSkillRequest]) (*connect.Response[v1.SaveSkillResponse], error)
+	DeleteSkill(context.Context, *connect.Request[v1.DeleteSkillRequest]) (*connect.Response[v1.DeleteSkillResponse], error)
 }
 
 // NewClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -500,6 +566,30 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("GetTelemetry")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceListSkillsHandler := connect.NewUnaryHandler(
+		ClientServiceListSkillsProcedure,
+		svc.ListSkills,
+		connect.WithSchema(clientServiceMethods.ByName("ListSkills")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceGetSkillHandler := connect.NewUnaryHandler(
+		ClientServiceGetSkillProcedure,
+		svc.GetSkill,
+		connect.WithSchema(clientServiceMethods.ByName("GetSkill")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceSaveSkillHandler := connect.NewUnaryHandler(
+		ClientServiceSaveSkillProcedure,
+		svc.SaveSkill,
+		connect.WithSchema(clientServiceMethods.ByName("SaveSkill")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceDeleteSkillHandler := connect.NewUnaryHandler(
+		ClientServiceDeleteSkillProcedure,
+		svc.DeleteSkill,
+		connect.WithSchema(clientServiceMethods.ByName("DeleteSkill")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.client.v1.ClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ClientServiceListConnectorsProcedure:
@@ -540,6 +630,14 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceRemoveNodeHandler.ServeHTTP(w, r)
 		case ClientServiceGetTelemetryProcedure:
 			clientServiceGetTelemetryHandler.ServeHTTP(w, r)
+		case ClientServiceListSkillsProcedure:
+			clientServiceListSkillsHandler.ServeHTTP(w, r)
+		case ClientServiceGetSkillProcedure:
+			clientServiceGetSkillHandler.ServeHTTP(w, r)
+		case ClientServiceSaveSkillProcedure:
+			clientServiceSaveSkillHandler.ServeHTTP(w, r)
+		case ClientServiceDeleteSkillProcedure:
+			clientServiceDeleteSkillHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -623,4 +721,20 @@ func (UnimplementedClientServiceHandler) RemoveNode(context.Context, *connect.Re
 
 func (UnimplementedClientServiceHandler) GetTelemetry(context.Context, *connect.Request[v1.GetTelemetryRequest]) (*connect.Response[v1.GetTelemetryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetTelemetry is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) ListSkills(context.Context, *connect.Request[v1.ListSkillsRequest]) (*connect.Response[v1.ListSkillsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.ListSkills is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) GetSkill(context.Context, *connect.Request[v1.GetSkillRequest]) (*connect.Response[v1.GetSkillResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetSkill is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) SaveSkill(context.Context, *connect.Request[v1.SaveSkillRequest]) (*connect.Response[v1.SaveSkillResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.SaveSkill is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) DeleteSkill(context.Context, *connect.Request[v1.DeleteSkillRequest]) (*connect.Response[v1.DeleteSkillResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.DeleteSkill is not implemented"))
 }

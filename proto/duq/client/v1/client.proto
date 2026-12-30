@@ -25,6 +25,10 @@ service ClientService {
   rpc UpgradeNode(UpgradeNodeRequest) returns (UpgradeNodeResponse);
   rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
   rpc GetTelemetry(GetTelemetryRequest) returns (GetTelemetryResponse);
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
+  rpc GetSkill(GetSkillRequest) returns (GetSkillResponse);
+  rpc SaveSkill(SaveSkillRequest) returns (SaveSkillResponse);
+  rpc DeleteSkill(DeleteSkillRequest) returns (DeleteSkillResponse);
 }
 
 message ListConnectorsRequest {}
@@ -348,4 +352,54 @@ message TelemetrySpan {
   string status = 7;
   string error = 8;
   map<string, string> attributes = 9;
+}
+
+message ListSkillsRequest {}
+
+message ListSkillsResponse {
+  repeated SkillSummary skills = 1;
+}
+
+message SkillSummary {
+  string name = 1;
+  string description = 2;
+  repeated string references = 3;
+  string created_at = 4;
+  string updated_at = 5;
+}
+
+message Skill {
+  string name = 1;
+  string description = 2;
+  string content = 3;
+  map<string, string> references = 4;
+  string created_at = 5;
+  string updated_at = 6;
+}
+
+message GetSkillRequest {
+  string name = 1;
+}
+
+message GetSkillResponse {
+  Skill skill = 1;
+}
+
+message SaveSkillRequest {
+  string name = 1;
+  string description = 2;
+  string content = 3;
+  map<string, string> references = 4;
+}
+
+message SaveSkillResponse {
+  Skill skill = 1;
+}
+
+message DeleteSkillRequest {
+  string name = 1;
+}
+
+message DeleteSkillResponse {
+  bool deleted = 1;
 }

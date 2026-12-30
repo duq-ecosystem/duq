@@ -309,6 +309,7 @@ type service struct {
 	nodes     NodeActions
 	messenger Messenger
 	telemetry TelemetryReader
+	skills    SkillActions
 }
 
 func (s *service) ListConnectors(ctx context.Context, _ *connect.Request[clientv1.ListConnectorsRequest]) (*connect.Response[clientv1.ListConnectorsResponse], error) {
@@ -701,10 +702,10 @@ func toError(err error) error {
 	if errors.As(err, &refusal) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	if errors.Is(err, ErrMediaNotFound) {
+	if errors.Is(err, ErrMediaNotFound) || errors.Is(err, ErrSkillNotFound) {
 		return connect.NewError(connect.CodeNotFound, err)
 	}
-	if errors.Is(err, ErrInvalidTelemetryWindow) {
+	if errors.Is(err, ErrInvalidTelemetryWindow) || errors.Is(err, ErrInvalidSkill) {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return connect.NewError(connect.CodeInternal, err)

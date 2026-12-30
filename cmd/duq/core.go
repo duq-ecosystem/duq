@@ -728,9 +728,14 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if cfg.speech != nil && db.identity != nil {
 		extra = append(extra, speechtools.ProfileTool(cfg.speech, ownerVoiceprintStore{id: db.identity}))
 	}
+	externalExtra := slices.Clone(chatTools)
+	extra, externalExtra, err = appendSkillTools(extra, externalExtra, db.skills)
+	if err != nil {
+		return err
+	}
 	s.identity = db.identity
 	var allTools tools.Source = extraTools{Source: provider, extra: extra}
-	var externalTools tools.Source = extraTools{Source: provider, extra: chatTools}
+	var externalTools tools.Source = extraTools{Source: provider, extra: externalExtra}
 	if s.telemetry != nil {
 		allTools = s.telemetry.WrapSource(allTools)
 		externalTools = s.telemetry.WrapSource(externalTools)
@@ -887,6 +892,7 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		s.connectors, s.connectors, engines, status, nodeActionsAdapter{mgr: nodesMgr}, checkLaunch,
 		client.WithMessenger(msgr),
 		client.WithTelemetry(clientTelemetry{collector: s.telemetry}),
+		client.WithSkills(newClientSkills(db.skills)),
 	)
 	if s.telemetry != nil {
 		clientHandler = s.telemetry.WrapHTTP(clientHandler)

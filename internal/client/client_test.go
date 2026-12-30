@@ -52,6 +52,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"UpgradeNode":      "NodeActions.Upgrade",
 		"RemoveNode":       "NodeActions.Remove",
 		"GetTelemetry":     "TelemetryReader.Telemetry",
+		"ListSkills":       "SkillActions.List",
+		"GetSkill":         "SkillActions.Get",
+		"SaveSkill":        "SkillActions.Save",
+		"DeleteSkill":      "SkillActions.Delete",
 	}
 
 	svc := clientv1.File_duq_client_v1_client_proto.Services().ByName("ClientService")
@@ -97,6 +101,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	telType := reflect.TypeFor[client.TelemetryReader]()
 	for m := range telType.Methods() {
 		mgrActions = append(mgrActions, "TelemetryReader."+m.Name)
+	}
+	skillType := reflect.TypeFor[client.SkillActions]()
+	for m := range skillType.Methods() {
+		mgrActions = append(mgrActions, "SkillActions."+m.Name)
 	}
 
 	pairedActions := make(map[string]bool, len(want))
@@ -913,5 +921,146 @@ func TestPipelineClientServiceGetTelemetry(t *testing.T) {
 	badReq.Header().Set("Authorization", "tma ok")
 	if _, err := tc.GetTelemetry(t.Context(), badReq); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("GetTelemetry(bad) code = %v, want invalid_argument", connect.CodeOf(err))
+	}
+}
+
+type stubSkillActions struct {
+	skills map[string]client.Skill
+	err    error
+}
+
+func (s *stubSkillActions) List(context.Context) ([]client.SkillSummary, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	out := make([]client.SkillSummary, 0, len(s.skills))
+	for _, sk := range s.skills {
+		refs := make([]string, 0, len(sk.References))
+		for k := range sk.References {
+			refs = append(refs, k)
+		}
+		slices.Sort(refs)
+		out = append(out, client.SkillSummary{
+			Name:        sk.Name,
+			Description: sk.Description,
+			References:  refs,
+			CreatedAt:   sk.CreatedAt,
+			UpdatedAt:   sk.UpdatedAt,
+		})
+	}
+	slices.SortFunc(out, func(a, b client.SkillSummary) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+func (s *stubSkillActions) Get(_ context.Context, name string) (client.Skill, error) {
+	if s.err != nil {
+		return client.Skill{}, s.err
+	}
+	sk, ok := s.skills[name]
+	if !ok {
+		return client.Skill{}, client.ErrSkillNotFound
+	}
+	return sk, nil
+}
+
+func (s *stubSkillActions) Save(_ context.Context, sk client.Skill) (client.Skill, error) {
+	if s.err != nil {
+		return client.Skill{}, s.err
+	}
+	if sk.Name == "" || sk.Name == "INVALID" {
+		return client.Skill{}, client.ErrInvalidSkill
+	}
+	sk.CreatedAt = "2026-12-30T00:00:00Z"
+	sk.UpdatedAt = "2026-12-30T00:01:00Z"
+	s.skills[sk.Name] = sk
+	return sk, nil
+}
+
+func (s *stubSkillActions) Delete(_ context.Context, name string) (bool, error) {
+	if s.err != nil {
+		return false, s.err
+	}
+	if _, ok := s.skills[name]; !ok {
+		return false, client.ErrSkillNotFound
+	}
+	delete(s.skills, name)
+	return true, nil
+}
+
+// Pipeline: ClientService skill RPCs delegate to SkillActions and map validation and not-found errors
+func TestPipelineClientServiceSkillRPCs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+
+	if _, err := f.client.ListSkills(t.Context(), connect.NewRequest(&clientv1.ListSkillsRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil skills ListSkills code = %v, want unimplemented", connect.CodeOf(err))
+	}
+	if _, err := f.client.GetSkill(t.Context(), connect.NewRequest(&clientv1.GetSkillRequest{Name: "x"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil skills GetSkill code = %v, want unimplemented", connect.CodeOf(err))
+	}
+	if _, err := f.client.SaveSkill(t.Context(), connect.NewRequest(&clientv1.SaveSkillRequest{Name: "x"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil skills SaveSkill code = %v, want unimplemented", connect.CodeOf(err))
+	}
+	if _, err := f.client.DeleteSkill(t.Context(), connect.NewRequest(&clientv1.DeleteSkillRequest{Name: "x"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("nil skills DeleteSkill code = %v, want unimplemented", connect.CodeOf(err))
+	}
+
+	stub := &stubSkillActions{skills: map[string]client.Skill{}}
+	p, h := client.Handler(
+		f.mgr, f.mgr, f.engines, stubStatus{}, stubNodeActions{},
+		func(context.Context, string) error { return nil },
+		client.WithSkills(stub),
+	)
+	mux := http.NewServeMux()
+	mux.Handle(p, h)
+	sc := clientv1connect.NewClientServiceClient(roundTripClient(mux), "http://client.test")
+
+	saved, err := sc.SaveSkill(t.Context(), connect.NewRequest(&clientv1.SaveSkillRequest{
+		Name:        "weekly-digest",
+		Description: "Summarize weekly notes",
+		Content:     "---\nname: weekly-digest\ndescription: Summarize weekly notes\n---\n\nSteps.",
+		References:  map[string]string{"references/format.md": "# Format"},
+	}))
+	if err != nil || saved.Msg.GetSkill().GetName() != "weekly-digest" || saved.Msg.GetSkill().GetReferences()["references/format.md"] != "# Format" {
+		t.Fatalf("SaveSkill = (%+v, %v)", saved, err)
+	}
+
+	listed, err := sc.ListSkills(t.Context(), connect.NewRequest(&clientv1.ListSkillsRequest{}))
+	if err != nil || len(listed.Msg.GetSkills()) != 1 || listed.Msg.GetSkills()[0].GetName() != "weekly-digest" || !slices.Equal(listed.Msg.GetSkills()[0].GetReferences(), []string{"references/format.md"}) {
+		t.Fatalf("ListSkills = (%+v, %v)", listed, err)
+	}
+
+	got, err := sc.GetSkill(t.Context(), connect.NewRequest(&clientv1.GetSkillRequest{Name: "weekly-digest"}))
+	if err != nil || got.Msg.GetSkill().GetDescription() != "Summarize weekly notes" || !strings.Contains(got.Msg.GetSkill().GetContent(), "Steps.") {
+		t.Fatalf("GetSkill = (%+v, %v)", got, err)
+	}
+
+	if _, err := sc.SaveSkill(t.Context(), connect.NewRequest(&clientv1.SaveSkillRequest{Name: "INVALID"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("SaveSkill(INVALID) code = %v, want invalid_argument", connect.CodeOf(err))
+	}
+	if _, err := sc.GetSkill(t.Context(), connect.NewRequest(&clientv1.GetSkillRequest{Name: "missing"})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("GetSkill(missing) code = %v, want not_found", connect.CodeOf(err))
+	}
+	if _, err := sc.DeleteSkill(t.Context(), connect.NewRequest(&clientv1.DeleteSkillRequest{Name: "missing"})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("DeleteSkill(missing) code = %v, want not_found", connect.CodeOf(err))
+	}
+
+	del, err := sc.DeleteSkill(t.Context(), connect.NewRequest(&clientv1.DeleteSkillRequest{Name: "weekly-digest"}))
+	if err != nil || !del.Msg.GetDeleted() {
+		t.Fatalf("DeleteSkill = (%+v, %v)", del, err)
+	}
+
+	stub.err = errors.New("db down")
+	if _, err := sc.ListSkills(t.Context(), connect.NewRequest(&clientv1.ListSkillsRequest{})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("failing ListSkills code = %v, want internal", connect.CodeOf(err))
+	}
+	if _, err := sc.GetSkill(t.Context(), connect.NewRequest(&clientv1.GetSkillRequest{Name: "weekly-digest"})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("failing GetSkill code = %v, want internal", connect.CodeOf(err))
+	}
+	if _, err := sc.SaveSkill(t.Context(), connect.NewRequest(&clientv1.SaveSkillRequest{Name: "weekly-digest"})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("failing SaveSkill code = %v, want internal", connect.CodeOf(err))
+	}
+	if _, err := sc.DeleteSkill(t.Context(), connect.NewRequest(&clientv1.DeleteSkillRequest{Name: "weekly-digest"})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("failing DeleteSkill code = %v, want internal", connect.CodeOf(err))
 	}
 }

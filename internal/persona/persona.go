@@ -82,7 +82,7 @@ func capabilitiesBlock(caps Capabilities, marks Marks) string {
 	}
 	lines = append(lines, "Continuous conversation with owner across "+place+".")
 	if caps.Client {
-		lines = append(lines, "Owner manages connectors, tools, engines, and nodes in Mini App.")
+		lines = append(lines, "Owner manages connectors, tools, engines, nodes, and skills in Mini App.")
 	}
 	if caps.Media {
 		lines = append(lines, "Owner sends photos/files; return files via `send_file`.")

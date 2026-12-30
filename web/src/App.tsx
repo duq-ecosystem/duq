@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { makeClient } from './api';
-import type { ActivityItem, Connector, GetStatusResponse, GetTelemetryResponse, Offer } from './gen/duq/client/v1/client_pb';
+import type { ActivityItem, Connector, GetStatusResponse, GetTelemetryResponse, Offer, SkillSummary } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 import { AddNodeScreen, NodeDetailScreen, NodesScreen } from './NodesScreens';
+import { SkillEditorScreen, SkillsScreen } from './SkillsScreens';
 import { TelemetryScreen, formatCompactCount } from './TelemetryScreen';
 
 export type Route =
@@ -11,6 +12,9 @@ export type Route =
   | { kind: 'connectors' }
   | { kind: 'activity' }
   | { kind: 'telemetry' }
+  | { kind: 'skills' }
+  | { kind: 'add-skill' }
+  | { kind: 'skill'; name: string }
   | { kind: 'engine' }
   | { kind: 'nodes' }
   | { kind: 'add-node' }
@@ -36,6 +40,12 @@ function routeHash(r: Route): string {
       return '#/activity';
     case 'telemetry':
       return '#/telemetry';
+    case 'skills':
+      return '#/skills';
+    case 'add-skill':
+      return '#/skills/new';
+    case 'skill':
+      return `#/skills/${encodeURIComponent(r.name)}`;
     case 'engine':
       return '#/engine';
     case 'nodes':
@@ -65,6 +75,12 @@ function routeLabel(r: Route): string {
       return 'Activity';
     case 'telemetry':
       return 'Telemetry';
+    case 'skills':
+      return 'Skills';
+    case 'add-skill':
+      return 'New skill';
+    case 'skill':
+      return r.name;
     case 'engine':
       return 'Engine';
     case 'nodes':
@@ -88,6 +104,7 @@ function sameRoute(a: Route, b: Route): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'connector' && b.kind === 'connector') return a.name === b.name;
   if (a.kind === 'node' && b.kind === 'node') return a.name === b.name;
+  if (a.kind === 'skill' && b.kind === 'skill') return a.name === b.name;
   return true;
 }
 
@@ -96,7 +113,17 @@ function defaultStackFor(r: Route): Route[] {
   if (r.kind === 'add-node' || r.kind === 'node') {
     return [{ kind: 'home' }, { kind: 'nodes' }, r];
   }
-  if (r.kind === 'engine' || r.kind === 'nodes' || r.kind === 'channels' || r.kind === 'voice' || r.kind === 'telemetry') {
+  if (r.kind === 'add-skill' || r.kind === 'skill') {
+    return [{ kind: 'home' }, { kind: 'skills' }, r];
+  }
+  if (
+    r.kind === 'engine' ||
+    r.kind === 'nodes' ||
+    r.kind === 'channels' ||
+    r.kind === 'voice' ||
+    r.kind === 'telemetry' ||
+    r.kind === 'skills'
+  ) {
     return [{ kind: 'home' }, r];
   }
   return [{ kind: 'connectors' }, r];
@@ -106,6 +133,11 @@ function parseRoute(hash: string): Route {
   if (hash === '#/connectors') return { kind: 'connectors' };
   if (hash === '#/activity') return { kind: 'activity' };
   if (hash === '#/telemetry') return { kind: 'telemetry' };
+  if (hash === '#/skills') return { kind: 'skills' };
+  if (hash === '#/skills/new') return { kind: 'add-skill' };
+  if (hash.startsWith('#/skills/')) {
+    return { kind: 'skill', name: decodeURIComponent(hash.slice('#/skills/'.length)) };
+  }
   if (hash === '#/engine') return { kind: 'engine' };
   if (hash === '#/nodes') return { kind: 'nodes' };
   if (hash === '#/nodes/add') return { kind: 'add-node' };
@@ -422,6 +454,23 @@ export function App({ transport }: { transport: Transport }) {
           {route.kind === 'channels' && <ChannelsScreen client={client} />}
           {route.kind === 'voice' && <VoiceScreen client={client} />}
           {route.kind === 'telemetry' && <TelemetryScreen client={client} />}
+          {route.kind === 'skills' && <SkillsScreen client={client} onOpenRoute={push} />}
+          {route.kind === 'add-skill' && (
+            <SkillEditorScreen
+              client={client}
+              mode="create"
+              onSaved={(name) => replaceTop({ kind: 'skill', name })}
+            />
+          )}
+          {route.kind === 'skill' && (
+            <SkillEditorScreen
+              client={client}
+              mode="edit"
+              name={route.name}
+              onSaved={() => {}}
+              onDeleted={() => pop()}
+            />
+          )}
         </div>
       )}
       {isTopTab && (
@@ -536,6 +585,7 @@ function HomeScreen({
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [recent, setRecent] = useState<ActivityItem[]>([]);
   const [telemetry, setTelemetry] = useState<GetTelemetryResponse | null>(null);
+  const [skillsList, setSkillsList] = useState<SkillSummary[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -545,13 +595,15 @@ function HomeScreen({
       client.getStatus({}),
       client.listActivity({ limit: 3 }),
       client.getTelemetry({ window: '24h' }),
+      client.listSkills({}),
     ])
-      .then(([connRes, statRes, actRes, telRes]) => {
+      .then(([connRes, statRes, actRes, telRes, skillsRes]) => {
         if (!active) return;
         if (connRes.status === 'fulfilled') setConnectors(connRes.value.connectors);
         if (statRes.status === 'fulfilled') setStatus(statRes.value);
         if (actRes.status === 'fulfilled') setRecent(actRes.value.items);
         if (telRes.status === 'fulfilled') setTelemetry(telRes.value);
+        if (skillsRes.status === 'fulfilled') setSkillsList(skillsRes.value.skills);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -691,6 +743,17 @@ function HomeScreen({
                 {(telemetry.turns?.failed ?? 0n) > 0n ? `${telemetry.turns?.failed} failed` : 'ok'}
               </span>
             )}
+            <span class="chevron" aria-hidden="true">›</span>
+          </div>
+        </button>
+        <button type="button" class="row row-button" onClick={() => onOpenRoute({ kind: 'skills' })}>
+          <div class="row-main">
+            <div class="title">Skills</div>
+            <div class="subtitle mono">
+              {skillsList ? `${skillsList.length} saved · SKILL.md` : 'Procedural playbooks'}
+            </div>
+          </div>
+          <div class="row-end">
             <span class="chevron" aria-hidden="true">›</span>
           </div>
         </button>
