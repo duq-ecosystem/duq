@@ -183,8 +183,8 @@ context, and `RequestBytes`, the most of them one request carries; `Fits` SHALL 
 #### Scenario: Pipeline: An engine adapter measures a context against its one request
 - **GIVEN** the adapters `antigravity`, `claude` and `native`, and a model whose window is 1,000 tokens and whose
   longest answer is 200
-- **WHEN** each is asked whether a context fits whose text, as the adapter sends it, the system text included for
-  `claude` and `native`, is its bound, and one byte more: for `antigravity` 191,589 bytes, for the two others 800
+- **WHEN** each is asked whether a context fits whose text, as the adapter sends it, the system text included, is its
+  bound of 800 bytes, and one byte more (801 bytes)
 - **THEN** each answers that the first fits and the second does not
 
 ### Requirement: The summary's block is built by the application
@@ -250,11 +250,10 @@ built.
 - **THEN** the `.env` holds it with the value of `.env.example`, and every other value is kept
 
 ### Requirement: The bound of a context is the runtime's or the model's
-The bound of `antigravity` SHALL be one constant, 191,589 bytes, the most the Antigravity CLI was measured to give
-the model whole. The bound of `claude` and of `native` SHALL be the model's context window less its longest answer,
-as the table of models states them in tokens, read as bytes: a token is at least one byte of text. Neither SHALL
-hold a bound of its own. `cmd/duq` SHALL read the measure once, at the core's start; a model with no window above
-its longest answer SHALL stop the core.
+The bound of `antigravity`, `claude` and `native` SHALL be `adapter.Window.RequestBytes` from `internal/models/models.json`
+(context window less longest answer, tokens as bytes); none SHALL hold a context bound of its own. When `antigravity`
+seeds a fresh ACP session exceeding `191,589` bytes, it SHALL stream the history in `<= 191,589`-byte ACP `Prompt`
+chunks. `cmd/duq` SHALL read the measure at start and stop if any model lacks a valid window.
 
 #### Scenario: Pipeline: A model without a window stops the core
 - **GIVEN** a table of models that names the model `m` for the adapter `a` and states no window of `m`, and an
@@ -263,6 +262,11 @@ its longest answer SHALL stop the core.
 - **THEN** it fails with
   `models.json: the model "m" of the engine adapter "a": no context window above the longest answer`
 
+#### Scenario: Pipeline: Antigravity seeds a fresh ACP session larger than one Prompt RPC in chunks
+- **GIVEN** the `antigravity` adapter opening a fresh ACP session whose reconstructed transcript exceeds `191,589` bytes
+- **WHEN** `Step` runs against the ACP runtime
+- **THEN** `antigravity` delivers the historical prefix in `<= 191,589`-byte ACP `Prompt` chunks without tools enabled and sends the final prompt carrying the owner's latest message with tools enabled so zero bytes are truncated
+
 ### Requirement: Silent autonomous turns do not evict kept conversation turns
 When selecting turns to summarise before `DUQ_CONTEXT_KEEP_TURNS`, `internal/agent` SHALL exclude silent autonomous turns (`autonomous && answer.withheld && !requestedApproval`) from the `KeepTurns` count (`trimKeptTurns`) so background checks do not push owner conversation turns out of the kept window, falling back to `turns[:len(turns)-keep]` only when silent turns themselves exceed one engine request.
 
@@ -270,3 +274,19 @@ When selecting turns to summarise before `DUQ_CONTEXT_KEEP_TURNS`, `internal/age
 - **GIVEN** an agent with `KeepTurns: 2`, three answered owner turns, and two silent autonomous turns
 - **WHEN** compaction runs via `trimKeptTurns`
 - **THEN** the two latest owner turns stay outside the summarised prefix
+
+### Requirement: Observation masking prunes historical tool outputs while preserving recent turns and journal fidelity
+In `state.request`, `internal/agent` SHALL keep `ToolResponse` payloads verbatim on the current open turn and the latest `2` completed non-silent turns (`DefaultObservationKeepTurns = 2`), and SHALL mask `ToolResponse` payloads exceeding `512` UTF-8 bytes on older kept turns with a valid UTF-8 prefix and byte-count pointer (`… [observation masked (<bytes> bytes); full output in journal]`), leaving full outputs intact in `events` (`A-6`).
+
+#### Scenario: Pipeline: Observation masking prunes older tool outputs while keeping recent turns verbatim
+- **GIVEN** an agent with `KeepTurns: 5` and four completed turns each holding a `4,000`-byte `ToolResponse`
+- **WHEN** the owner sends a fifth message
+- **THEN** the engine request carries the `4,000`-byte `ToolResponse` payloads of the latest two completed turns verbatim, masks the `ToolResponse` payloads of the two older turns with `… [observation masked (4000 bytes); full output in journal]`, and preserves all four full `4,000`-byte outputs in `events`
+
+### Requirement: Asynchronous background watermark compaction on CheapEngine outside live turns
+`agent.Parts` SHALL accept optional `CompactEngine` (`Engines[models.Cheap]`, defaulting to `Parts.Engine`) and `CompactWatermark` (`75%` of `RequestBytes` on `cmd/duq`). When the turn queue becomes idle (`ledger.next() == nil`) and the main session exceeds `CompactWatermark` with summarisable turns before `KeepTurns`, `internal/agent` SHALL compact them on `CompactEngine` and append `context.compacted` outside live user turns.
+
+#### Scenario: Pipeline: Idle watermark compaction summarizes on CheapEngine after turn delivery without blocking live turns
+- **GIVEN** an agent configured with `Engine`, a distinct `CompactEngine`, `Fits` (`100%`), and `CompactWatermark` (`75%`), whose delivered turns cross `CompactWatermark` while remaining under `Fits`
+- **WHEN** the turn finishes delivery and the owner subsequently sends a follow-up message
+- **THEN** `CompactEngine` runs the summarising call during idle post-delivery and appends `context.compacted` before the follow-up arrives, and the follow-up message is answered directly by `Engine` in a single `Step` without synchronous pre-turn compaction

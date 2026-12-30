@@ -44,15 +44,15 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 - **WHEN** `screen_windows`, `screen_snapshot` (`vision=true`, optional crop rect), and `screen_act` are called for `"nest"` and a paired node
 - **THEN** all three tools execute with `Consequences: false` without pending approval cards, route to the requested target, attach JPEG `tools.Blob` entries when `vision=true`, and format `Interrupted: true` outcomes clearly for the model
 
-### Requirement: Delegated multi-step desktop screen executor with human-takeover propagation
-`ui_task` (`Consequences: false`) SHALL support `domain="screen"` and cross-domain `domain="all"` (`browser_*` plus `screen_*` pinned to one target) over `CheapEngine`, propagating typed `ui.ActResult.Interrupted` / `InterruptReason` immediately as `status=interrupted`, auto-closing temporary task-opened browser tabs on `completed` unless `keep_opened_tabs=true`, and returning `status=needs_owner` at owner gates.
+### Requirement: Pre-seeded native MCP desktop and cross-domain UI executor
+`ui_task` (`Consequences: false`, optional `keep_opened_apps`) SHALL run `domain="screen"` and `domain="all"` (`browser_*`, `screen_*`, and target-pinned `host_exec` when wired) in one `CheapEngine.Step`, pre-seeding `ScreenWindows` and focused `ScreenSnapshot`, snapping and auto-closing `host_exec(background=true)` windows unless `keep_open` or `keep_opened_apps`, tolerating `exec.ErrWaitDelay`, and halting as `status=interrupted` on `ui.ActResult.Interrupted`.
 
-#### Scenario: Pipeline: ui_task halts desktop execution immediately on human takeover or owner gate
+#### Scenario: Pipeline: Pre-seeded ui_task halts desktop execution immediately on human takeover or owner gate
 - **GIVEN** `UITaskTool` wired with an in-memory `nodes.Screen` and a scripted `CheapEngine`
-- **WHEN** `screen_act` inside `ui_task(domain="screen")` returns a typed `ui.ActResult{Interrupted: true, InterruptReason: "owner moved mouse"}`, and when `CheapEngine` encounters a 2FA gate and invokes `ui_finish(status="needs_owner", ...)`
+- **WHEN** `screen_act` inside `ui_task(domain="screen")` returns a typed `ui.ActResult{Interrupted: true, InterruptReason: "owner moved mouse"}`, and when `CheapEngine` encounters a 2FA gate and reports `[NEEDS_OWNER]`
 - **THEN** `ui_task` halts further UI actions immediately and returns `IsError: false` with `status=interrupted` (carrying the typed `InterruptReason`) or `status=needs_owner` respectively
 
-#### Scenario: Pipeline: ui_task domain all executes continuous cross-domain browser and screen workflow in one chunk
-- **GIVEN** `UITaskTool` wired with both `nodes.Browser` and `nodes.Screen` for a paired node and a scripted `CheapEngine`
-- **WHEN** `ui_task(domain="all")` runs a 6-call cross-domain workflow opening a browser tab, inspecting and acting in the browser, inspecting and acting on a desktop window, and calling `ui_finish(status="completed")`
-- **THEN** all 6 UI calls execute within a single `CheapEngine.Step` chunk without checkpoint interruption, every browser and screen call is pinned to the target node, and temporary browser tabs opened during the task are closed automatically on completion
+#### Scenario: Pipeline: ui_task domain all pre-seeds desktop state, launches apps via host_exec with auto-snapshot, and completes in one step
+- **GIVEN** `UITaskTool` wired with `nodes.Browser`, `nodes.Screen`, and `nodes.DeviceActions` for a paired node and a scripted `CheapEngine`
+- **WHEN** `ui_task(domain="all")` runs a cross-domain workflow reading pre-seeded window/tab state, launching a GUI app via `host_exec(background=true)`, acting on its auto-captured `@e1..@eN` snapshot, opening a temporary browser tab, and returning a final summary
+- **THEN** all calls execute within one native `CheapEngine.Step` over a uniform tool list, `host_exec(background=true)` returns the newly opened window's `@e1..@eN` snapshot in one call, every call is pinned to the target node, and temporary desktop windows and browser tabs opened during the task are closed automatically on completion

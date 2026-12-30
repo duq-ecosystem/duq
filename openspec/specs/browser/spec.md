@@ -36,15 +36,15 @@ Allows Duq to operate headless and live web browsers symmetrically across the se
 - **WHEN** `browser_tabs`, `browser_snapshot` (`vision=true`), and `browser_act` are invoked for `"nest"` and for a paired node slug/UUID
 - **THEN** all three tools execute with `Consequences: false` without recording pending approvals, route accurately to `nest` or the resolved node, return `@e1..@eN` text plus JPEG `tools.Blob` in `Result.Blobs` when `vision=true`, and return `IsError: true` on invalid arguments or offline targets
 
-### Requirement: Delegated multi-step browser UI executor over CheapEngine
-When `uitools.Config.CheapEngine` is set, `internal/ui/tools` SHALL expose `ui_task` (`Consequences: false`, `domain="browser"|"screen"|"all"`) driving `CheapEngine` (`A-11`, `A-22`) in continuous chunks (12 calls per chunk default) with a 2-snapshot `@e1..@eN` window and pinned `target`, observing typed `ui.Snapshot`/`ui.ActResult` values, offering `ui_finish`, and falling back to `vision=false` on `engine.ErrMediaUnsupported`.
+### Requirement: Pre-seeded native MCP browser UI executor over CheapEngine
+When `uitools.Config.CheapEngine` is set, `internal/ui/tools` SHALL expose `ui_task` (`Consequences: false`, `domain="browser"|"screen"|"all"`, optional `keep_opened_tabs`) running one native `CheapEngine.Step` (`A-11`, `A-22`) over a uniform pinned tool schema, concurrently prefetching (`sync.WaitGroup`) the initial frame (`vision=false`), auto-closing task-opened tabs unless `keep_opened_tabs=true`, and retrying once with `vision=false` on `engine.ErrMediaUnsupported`.
 
-#### Scenario: Duq delegates a multi-step browser workflow without bloating the main conversation
+#### Scenario: Duq executes a pre-seeded multi-step browser workflow without bloating the main conversation
 - **GIVEN** Duq running with `CheapEngine` wired into `ui_task` and headless Chrome or a paired node browser available
 - **WHEN** the owner asks Duq to perform a multi-page browser lookup or form workflow requiring several observations and actions
-- **THEN** the primary engine invokes `ui_task(domain="browser", ...)`, `CheapEngine` executes intermediate `browser_*` steps in a continuous chunk and calls `ui_finish`, and the primary engine receives a compact outcome (`status=completed`, `steps_used`, final `url`/`title`/`snapshot_id`, and summary) without intermediate trees or screenshots entering the main turn context
+- **THEN** `ui_task(domain="browser", ...)` prefetches the initial browser tab state in Go, executes intermediate `browser_*` steps in one native `CheapEngine.Step`, auto-closes temporary task-opened tabs on completion, and returns a compact outcome (`status=completed`, `steps_used`, final `url`/`title`/`snapshot_id`, and summary) without intermediate trees or screenshots entering the main turn context
 
-#### Scenario: Pipeline: ui_task executes multi-chunk browser workflows, pins target, and falls back to text-only on vision rejection
+#### Scenario: Pipeline: ui_task executes pre-seeded single-step browser workflows, pins target, and falls back to text-only on vision rejection
 - **GIVEN** `UITaskTool` wired with in-memory `nest.Browser` and `nodes.Browser` behind `approval.Gate` and a scripted `CheapEngine`
-- **WHEN** `ui_task` runs a multi-chunk browser workflow targeting a paired node (including inner tool calls that omit `target`), `CheapEngine` rejects a `vision=true` image request with `engine.ErrMediaUnsupported`, and finishes via `ui_finish(status="completed", ...)`
-- **THEN** `ui_task` executes with `Consequences: false`, pins every inner call to the resolved node, compacts intermediate trees into a sliding 2-snapshot window, retries seamlessly with `vision=false` on `engine.ErrMediaUnsupported`, and returns `status=completed` with typed snapshot metadata and summary
+- **WHEN** `ui_task` runs a browser workflow targeting a paired node (including inner tool calls that omit `target`), `CheapEngine` rejects a `vision=true` image request with `engine.ErrMediaUnsupported`, and completes with temporary opened tabs
+- **THEN** `ui_task` executes with `Consequences: false`, injects the pre-seeded initial tab/snapshot state into the first `CheapEngine.Step` prompt, pins every inner call to the resolved node, retries seamlessly with `vision=false` on `engine.ErrMediaUnsupported`, auto-closes task-opened tabs unless `keep_opened_tabs=true`, and returns `status=completed` with typed snapshot metadata and summary
