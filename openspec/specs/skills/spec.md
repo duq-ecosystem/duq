@@ -1,4 +1,10 @@
-## ADDED Requirements
+# skills Specification
+
+## Purpose
+
+Declarative procedural skills in the Agent Skills format (`SKILL.md` YAML frontmatter + Markdown body + text `references/`, without executable `scripts/`) persisted in Postgres (`A-6`) and exposed via static core tools (`skill_save`, `skill_list`, `skill_read`, `skill_delete`) across owner sessions, topic-bound group triggers, `ClientService`, and the Mini App (`A-26`).
+
+## Requirements
 
 ### Requirement: Agent Skills format validation and Postgres storage
 `internal/skills` SHALL validate declarative Agent Skills (`SKILL.md` + text `references/`): lowercase kebab-case `name` (`<= 64` bytes), single-line `description` (`<= 1024` bytes) synchronized with YAML frontmatter, `SKILL.md` body (`<= 64 KiB`), and safe relative `references/<path>` text entries (`<= 32` files, `<= 256 KiB` total), rejecting `..`, leading `/`, backslashes, and executable `scripts/` paths with `ErrInvalid`.
