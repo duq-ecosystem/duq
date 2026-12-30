@@ -20,16 +20,17 @@ import (
 )
 
 const (
-	defaultUITaskMaxSteps = 12
-	maxUITaskSteps        = 25
-	chunkToolBudget       = 3
-	slidingSnapshotWindow = 2
-	maxSummaryBytes       = 4096
-	maxHistoryFieldBytes  = 140
-	minTrimmedTextBytes   = 256
+	defaultUITaskMaxSteps  = 12
+	maxUITaskSteps         = 25
+	defaultChunkToolBudget = 12
+	slidingSnapshotWindow  = 2
+	maxSummaryBytes        = 4096
+	maxHistoryFieldBytes   = 140
+	minTrimmedTextBytes    = 256
 
 	domainBrowser = "browser"
 	domainScreen  = "screen"
+	domainAll     = "all"
 
 	statusCompleted   = "completed"
 	statusInterrupted = "interrupted"
@@ -39,7 +40,7 @@ const (
 	finishToolName = "ui_finish"
 )
 
-const uiTaskSystemPrompt = `You are Duq's fast UI-Executor operating a single UI domain on one target host.
+const uiTaskSystemPrompt = `You are Duq's fast UI-Executor operating browser and/or desktop UI tools on one target host.
 Inspect @e1..@eN accessibility snapshots first, batch consecutive actions into one *_act call when refs are known, and verify outcomes from the updated snapshot.
 Use vision=false when @e1..@eN labels suffice; use vision=true only when visual layout, unmarked controls, or icons require inspection.
 Never solve or bypass CAPTCHAs, anti-bot challenges, 2FA codes, passwords not explicitly given in the goal, or payment/irreversible confirmations. When blocked by any of these, call ui_finish with status="needs_owner" and explain what requires the owner.
@@ -49,8 +50,8 @@ Before calling ui_finish with status="completed", review any browser tabs opened
 When the goal is accomplished, call ui_finish with status="completed" and a concise factual summary.`
 
 type uiTaskArgs struct {
-	Goal     string `json:"goal" jsonschema:"Concrete browser or desktop UI objective to accomplish"`
-	Domain   string `json:"domain" jsonschema:"UI domain to operate on: \"browser\" or \"screen\""`
+	Goal     string `json:"goal" jsonschema:"Concrete browser, desktop, or cross-app UI objective to accomplish"`
+	Domain   string `json:"domain" jsonschema:"UI domain to operate on: \"browser\", \"screen\", or \"all\""`
 	Target   string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
 	MaxSteps int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
 	Vision   *bool  `json:"vision,omitempty" jsonschema:"Allow Set-of-Marks JPEG screenshots when helpful (defaults to true)"`
@@ -76,6 +77,7 @@ type taskRunner struct {
 	domain       string
 	pinnedTarget string
 	maxSteps     int
+	chunkBudget  int
 	finishSchema json.RawMessage
 	offered      []tools.Tool
 	byName       map[string]tools.Tool
@@ -155,6 +157,10 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, finishSchema, raw js
 	offered := make([]tools.Tool, 0, len(domainList)+1)
 	offered = append(offered, domainList...)
 	offered = append(offered, uiFinishToolDef(finishSchema))
+	chunkBudget := cfg.ChunkToolBudget
+	if chunkBudget <= 0 {
+		chunkBudget = defaultChunkToolBudget
+	}
 	return &taskRunner{
 		cheapEngine:   cfg.CheapEngine,
 		cheapFits:     cfg.CheapFits,
@@ -162,6 +168,7 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, finishSchema, raw js
 		domain:        domain,
 		pinnedTarget:  pinnedTarget,
 		maxSteps:      maxSteps,
+		chunkBudget:   chunkBudget,
 		finishSchema:  finishSchema,
 		offered:       offered,
 		byName:        byName,
@@ -184,8 +191,8 @@ func validateTaskArgs(args uiTaskArgs) (goal, domain string, maxSteps int, visio
 		return "", "", 0, false, "goal is required"
 	}
 	domain = strings.TrimSpace(args.Domain)
-	if domain != domainBrowser && domain != domainScreen {
-		return "", "", 0, false, fmt.Sprintf("invalid domain %q: must be %q or %q", args.Domain, domainBrowser, domainScreen)
+	if domain != domainBrowser && domain != domainScreen && domain != domainAll {
+		return "", "", 0, false, fmt.Sprintf("invalid domain %q: must be %q, %q, or %q", args.Domain, domainBrowser, domainScreen, domainAll)
 	}
 	maxSteps = args.MaxSteps
 	if maxSteps == 0 {
@@ -202,24 +209,63 @@ func validateTaskArgs(args uiTaskArgs) (goal, domain string, maxSteps int, visio
 }
 
 func buildDomainTools(cfg Config, domain string, route targetRoute) ([]tools.Tool, string, string, error) {
+	if portReason := checkDomainPorts(cfg, domain, route.isNest); portReason != "" {
+		return nil, "", portReason, nil
+	}
 	innerCfg := cfg
 	pinned := "nest"
 	if !route.isNest {
 		pinned = route.node.String()
 		innerCfg.ResolveNode = func(context.Context, string) (nodes.Name, error) { return route.node, nil }
 	}
-	if domain == domainBrowser {
-		if (route.isNest && cfg.NestBrowser == nil) || (!route.isNest && cfg.NodesBrowser == nil) {
-			return nil, "", missingPortMessage("browser", route.isNest), nil
+	var list []tools.Tool
+	if domain == domainBrowser || domain == domainAll {
+		bList, err := BrowserTools(innerCfg)
+		if err != nil {
+			return nil, "", "", err
 		}
-		list, err := BrowserTools(innerCfg)
-		return list, pinned, "", err
+		list = append(list, bList...)
 	}
-	if (route.isNest && cfg.NestScreen == nil) || (!route.isNest && cfg.NodesScreen == nil) {
-		return nil, "", missingPortMessage("screen", route.isNest), nil
+	if domain == domainScreen || domain == domainAll {
+		sList, err := ScreenTools(innerCfg)
+		if err != nil {
+			return nil, "", "", err
+		}
+		list = append(list, sList...)
 	}
-	list, err := ScreenTools(innerCfg)
-	return list, pinned, "", err
+	return list, pinned, "", nil
+}
+
+func checkDomainPorts(cfg Config, domain string, isNest bool) string {
+	if usesBrowserDomain(domain) && !hasBrowserPort(cfg, isNest) {
+		return missingPortMessage("browser", isNest)
+	}
+	if usesScreenDomain(domain) && !hasScreenPort(cfg, isNest) {
+		return missingPortMessage("screen", isNest)
+	}
+	return ""
+}
+
+func usesBrowserDomain(domain string) bool {
+	return domain == domainBrowser || domain == domainAll
+}
+
+func usesScreenDomain(domain string) bool {
+	return domain == domainScreen || domain == domainAll
+}
+
+func hasBrowserPort(cfg Config, isNest bool) bool {
+	if isNest {
+		return cfg.NestBrowser != nil
+	}
+	return cfg.NodesBrowser != nil
+}
+
+func hasScreenPort(cfg Config, isNest bool) bool {
+	if isNest {
+		return cfg.NestScreen != nil
+	}
+	return cfg.NodesScreen != nil
 }
 
 func missingPortMessage(capability string, isNest bool) string {
@@ -292,31 +338,39 @@ func (r *taskRunner) callFinish(ctx context.Context, rawArgs json.RawMessage) (t
 	if reason != "" {
 		return failResult(reason)
 	}
-	status := strings.TrimSpace(args.Status)
-	if status != statusCompleted && status != statusNeedsOwner && status != statusInterrupted {
-		return failResult(fmt.Sprintf("invalid status %q: must be %q, %q, or %q", args.Status, statusCompleted, statusNeedsOwner, statusInterrupted))
+	status, summary, bad := validateFinishArgs(args)
+	if bad != "" {
+		return failResult(bad)
 	}
-	summary := strings.TrimSpace(args.Summary)
-	if summary == "" {
-		return failResult("summary is required")
-	}
-
-	var tabsToClose []ui.Tab
-	r.mu.Lock()
-	if status == statusCompleted && !args.KeepOpenedTabs && r.domain == domainBrowser && len(r.openedTabs) > 0 {
-		tabsToClose = slices.Clone(r.openedTabs)
-	}
-	r.mu.Unlock()
-
-	if len(tabsToClose) > 0 {
+	if tabsToClose := r.collectTabsToClose(status, args.KeepOpenedTabs); len(tabsToClose) > 0 {
 		r.autoCloseOpenedTabs(ctx, tabsToClose)
 	}
-
 	r.mu.Lock()
 	r.finishStatus = status
 	r.finishSummary = summary
 	r.mu.Unlock()
 	return tools.Result{Content: "recorded status=" + status + "; stop calling tools"}, nil
+}
+
+func validateFinishArgs(args uiFinishArgs) (status, summary, reason string) {
+	status = strings.TrimSpace(args.Status)
+	if status != statusCompleted && status != statusNeedsOwner && status != statusInterrupted {
+		return "", "", fmt.Sprintf("invalid status %q: must be %q, %q, or %q", args.Status, statusCompleted, statusNeedsOwner, statusInterrupted)
+	}
+	summary = strings.TrimSpace(args.Summary)
+	if summary == "" {
+		return "", "", "summary is required"
+	}
+	return status, summary, ""
+}
+
+func (r *taskRunner) collectTabsToClose(status string, keepOpened bool) []ui.Tab {
+	if status != statusCompleted || keepOpened || !usesBrowserDomain(r.domain) {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.openedTabs)
 }
 
 func (r *taskRunner) autoCloseOpenedTabs(ctx context.Context, tabsToClose []ui.Tab) {
@@ -358,7 +412,7 @@ func (r *taskRunner) checkDomainBudget(allowPastChunkCheckpoint bool) (tools.Res
 		r.budgetExhausted = true
 		return tools.Result{Content: "[max_steps reached: stop calling UI tools and summarize progress]"}, false
 	}
-	if r.chunkCalls >= chunkToolBudget && !allowPastChunkCheckpoint {
+	if r.chunkCalls >= r.chunkBudget && !allowPastChunkCheckpoint {
 		r.chunkYielded = true
 		return tools.Result{Content: "[checkpoint reached: stop calling UI tools in this chunk so the next chunk can continue]"}, false
 	}

@@ -6,6 +6,8 @@
   --duq-muted: rgba(244, 244, 245, 0.68);
   --duq-ok: #34D399;
   --duq-ok-soft: rgba(52, 211, 153, 0.16);
+  --duq-info: #38BDF8;
+  --duq-info-soft: rgba(56, 189, 248, 0.16);
   --duq-danger: #F87171;
   --duq-danger-soft: rgba(248, 113, 113, 0.16);
 }
@@ -59,6 +61,7 @@ html, body {
 .hud-pill[data-phase="speaking"] { border-color: rgba(250, 204, 21, 0.45); }
 .hud-pill[data-call="true"] { border-color: rgba(52, 211, 153, 0.55); }
 .hud-pill[data-acting="true"] { border-color: rgba(250, 204, 21, 0.52); }
+.hud-pill[data-act-state="paused"] { border-color: rgba(56, 189, 248, 0.55); }
 .hud-pill[data-act-state="done"] { border-color: rgba(52, 211, 153, 0.45); }
 .hud-pill[data-act-state="interrupted"] { border-color: rgba(248, 113, 113, 0.58); }
 
@@ -133,6 +136,7 @@ html, body {
 .hud-pill[data-muted="true"] .status-pip { background: var(--duq-danger); }
 .hud-pill[data-acting="true"] .status-pip,
 .hud-pill[data-act-state="active"] .status-pip { background: var(--duq-yellow); }
+.hud-pill[data-act-state="paused"] .status-pip { background: var(--duq-info); }
 .hud-pill[data-act-state="done"] .status-pip { background: var(--duq-ok); }
 .hud-pill[data-act-state="interrupted"] .status-pip { background: var(--duq-danger); }
 .hud-pill[data-ws="offline"] .status-pip { background: rgba(244, 244, 245, 0.45); }
@@ -205,6 +209,11 @@ html, body {
 .hud-pill[data-act-state="done"]:not([data-phase="ringing"]):not([data-phase="listening"]):not([data-phase="speaking"]) .phase-badge {
   background: var(--duq-ok-soft);
   color: var(--duq-ok);
+}
+
+.hud-pill[data-act-state="paused"] .phase-badge {
+  background: var(--duq-info-soft);
+  color: var(--duq-info);
 }
 
 .hud-pill[data-act-state="interrupted"] .phase-badge {
@@ -384,6 +393,19 @@ html, body {
 .hud-pill[data-act-state="done"] .act-bar {
   background: rgba(52, 211, 153, 0.08);
   border-color: rgba(52, 211, 153, 0.22);
+}
+
+.hud-pill[data-act-state="paused"] .act-bar {
+  background: rgba(56, 189, 248, 0.10);
+  border-color: rgba(56, 189, 248, 0.26);
+}
+
+.hud-pill[data-act-state="paused"] .act-dot {
+  background: var(--duq-info);
+}
+
+.hud-pill[data-act-state="paused"] .act-tag {
+  color: var(--duq-info);
 }
 
 .hud-pill[data-act-state="interrupted"] .act-bar {

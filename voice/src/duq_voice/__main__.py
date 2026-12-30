@@ -14,7 +14,7 @@ from grpc_health.v1 import health_pb2, health_pb2_grpc
 
 from duq_voice.config import Settings
 from duq_voice.models import ModelPaths, ensure_models
-from duq_voice.speaker import speaker_threshold_from_env
+from duq_voice.speaker import DEFAULT_SPEAKER_THRESHOLD, speaker_threshold_from_env
 
 if TYPE_CHECKING:
     from duq_voice.speaker import SherpaSpeakerVerifier
@@ -38,7 +38,10 @@ class _LazySpeechRuntime:
     """Loads speech ONNX models on demand (or in background when already cached)."""
 
     def __init__(
-        self, models_dir: Path, manifest_path: Path, speaker_threshold: float = 0.42
+        self,
+        models_dir: Path,
+        manifest_path: Path,
+        speaker_threshold: float = DEFAULT_SPEAKER_THRESHOLD,
     ) -> None:
         self._models_dir = models_dir
         self._manifest_path = manifest_path

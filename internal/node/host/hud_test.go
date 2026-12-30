@@ -1362,13 +1362,13 @@ func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeover
 			t.Fatalf("voice SSE chunk clobbered act state: %q", voiceChunk)
 		}
 
-		for _, jitter := range [][2]int{{260, 144}, {236, 168}} {
+		for _, jitter := range [][2]int{{296, 108}, {200, 204}} {
 			cx, cy = jitter[0], jitter[1]
 			if r, stop := shouldInterrupt(); stop {
-				t.Fatalf("unexpected interrupt on <=12px jitter %v: %q", jitter, r)
+				t.Fatalf("unexpected interrupt on <=48px jitter %v: %q", jitter, r)
 			}
 		}
-		cx, cy = 261, 156
+		cx, cy = 297, 156
 	})
 	if completedA != 1 || !interruptedA || reasonA != "owner moved mouse" {
 		t.Fatalf("Case A = (completed=%d, interrupted=%v, reason=%q)", completedA, interruptedA, reasonA)
@@ -1421,16 +1421,16 @@ func TestHUDScreenActBoundaries(t *testing.T) {
 	srv.AttachDesktop(desk)
 	tok := strings.Trim(srv.PathPrefix(), "/")
 
-	// 1. Exact 12px non-interrupt boundaries and 13px negative X, positive Y, negative Y mouse drift thresholds + ok==false handling.
+	// 1. Exact 48px non-interrupt boundaries and 49px negative X, positive Y, negative Y mouse drift thresholds + ok==false handling.
 	cx, cy, cok := 200, 200, true
 	onStep, setCursor, shouldInterrupt, end := srv.BeginScreenAct(func() (int, int, bool) { return cx, cy, cok })
-	for _, boundary := range [][2]int{{188, 200}, {212, 200}, {200, 188}, {200, 212}} {
+	for _, boundary := range [][2]int{{152, 200}, {248, 200}, {200, 152}, {200, 248}} {
 		cx, cy = boundary[0], boundary[1]
 		if reason, stop := shouldInterrupt(); stop || reason != "" {
-			t.Fatalf("12px boundary %v => (%q, %v), want (\"\", false)", boundary, reason, stop)
+			t.Fatalf("48px boundary %v => (%q, %v), want (\"\", false)", boundary, reason, stop)
 		}
 	}
-	for _, drift := range [][2]int{{187, 200}, {200, 213}, {200, 187}} {
+	for _, drift := range [][2]int{{151, 200}, {200, 249}, {200, 151}} {
 		cx, cy = drift[0], drift[1]
 		if reason, stop := shouldInterrupt(); !stop || reason != "owner moved mouse" {
 			t.Fatalf("drift %v => (%q, %v), want (owner moved mouse, true)", drift, reason, stop)
@@ -1488,7 +1488,11 @@ func TestHUDScreenActBoundaries(t *testing.T) {
 		t.Fatalf("unavailable baseline should not interrupt: (%q, %v)", reason, stop)
 	}
 	setCursor3(500, 500)
-	cx = 513
+	cx = 548
+	if reason, stop := shouldInterrupt3(); stop || reason != "" {
+		t.Fatalf("sub-threshold 48px jitter should not interrupt: (%q, %v)", reason, stop)
+	}
+	cx = 549
 	if reason, stop := shouldInterrupt3(); !stop || reason != "owner moved mouse" {
 		t.Fatalf("after setAgentCursor drift => (%q, %v)", reason, stop)
 	}
@@ -1740,7 +1744,7 @@ func TestHUDActNoticeHoldLayoutAndBrowserDomain(t *testing.T) {
 		onStepS, setCurS, shouldInterruptS, endS := srv.BeginScreenAct(func() (int, int, bool) { return cx, cy, true })
 		onStepS("Step 1/2: click @e1", &HudRect{X: 80, Y: 90, W: 40, H: 20})
 		setCurS(100, 100)
-		cx = 130
+		cx = 160
 		reason, stop := shouldInterruptS()
 		if !stop || reason != "owner moved mouse" {
 			t.Fatalf("mouse takeover = (%q, %v)", reason, stop)
@@ -1814,6 +1818,127 @@ func TestHUDActNoticeHoldLayoutAndBrowserDomain(t *testing.T) {
 			{false, false}, // dismissed via stop_act
 			{false, true},  // Publish Direct step
 			{false, false}, // Publish ClearAct
+		}
+		if !slices.Equal(layouts, wantLayouts) {
+			t.Fatalf("desktop SetLayout sequence = %v, want %v", layouts, wantLayouts)
+		}
+	})
+}
+
+// Pipeline: Persistent UI session holds Duck HUD and screen border across inter-step thinking and soft-pause auto-resume
+func TestPipelinePersistentUISessionHoldsDuckHUDAndScreenBorderAcrossInterStepThinkingAndSoftPauseAutoResume(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		advance := func(d time.Duration) {
+			waitCtx, cancel := context.WithTimeout(t.Context(), d)
+			<-waitCtx.Done()
+			cancel()
+			synctest.Wait()
+		}
+
+		srv, err := NewHudServer(HudConfig{
+			NodeName:       "laptop",
+			ActNoticeHold:  DefaultActNoticeHold,
+			ActSessionHold: DefaultActSessionHold,
+		})
+		if err != nil {
+			t.Fatalf("NewHudServer: %v", err)
+		}
+		defer func() {
+			if cErr := srv.Close(); cErr != nil {
+				t.Errorf("Close: %v", cErr)
+			}
+		}()
+
+		desk := &recordingDesktop{}
+		srv.AttachDesktop(desk)
+		tok := strings.Trim(srv.PathPrefix(), "/")
+		handler := srv.Handler()
+
+		readView := func() HudView {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+			var v HudView
+			if uErr := json.Unmarshal(rec.Body.Bytes(), &v); uErr != nil {
+				t.Fatalf("decode state: %v", uErr)
+			}
+			return v
+		}
+
+		// Expand the chat drawer before starting so expanded+acting screen border persistence is verified too.
+		srv.ApplyAction("toggle_expand")
+
+		// 1. Batch 1 completes; ActSessionHold keeps SCREEN · WORKING and acting=true across a 5s thinking pause.
+		h1 := srv.BeginActHandle(t.Context(), ActDomainScreen)
+		h1.Step("Step 1/2: click @e1", &HudRect{X: 40, Y: 50, W: 80, H: 28})
+		if v := readView(); v.ActDomain != ActDomainScreen || v.ActState != ActStateActive {
+			t.Fatalf("active step 1 view = %+v", v)
+		}
+		h1.End()
+
+		vWork := readView()
+		if vWork.ActDomain != ActDomainScreen || vWork.ActState != ActStateWorking || vWork.ActTarget != nil {
+			t.Fatalf("inter-step working view = %+v", vWork)
+		}
+		advance(5 * time.Second)
+		if vMid := readView(); vMid.ActState != ActStateWorking {
+			t.Fatalf("session dropped during 5s thinking gap: %+v", vMid)
+		}
+
+		// 2. Batch 2 triggers soft-pause on an accidental mouse nudge, then auto-resumes to active, then touches session.
+		h2 := srv.BeginActHandle(t.Context(), ActDomainScreen)
+		h2.Step("Step 2/2: fill @e2", &HudRect{X: 120, Y: 160, W: 140, H: 32})
+		h2.Pause(true, "physical mouse moved")
+		if vPaused := readView(); vPaused.ActState != ActStatePaused || vPaused.ActStep != "Mouse moved — resuming when idle…" {
+			t.Fatalf("soft-paused view = %+v", vPaused)
+		}
+		h2.Pause(false, "")
+		if vResumed := readView(); vResumed.ActState != ActStateActive || vResumed.ActStep != "Step 2/2: fill @e2" {
+			t.Fatalf("auto-resumed view = %+v", vResumed)
+		}
+		h2.End()
+
+		srv.TouchActSession(t.Context(), ActDomainScreen, "Capture screen snapshot")
+		if vTouched := readView(); vTouched.ActState != ActStateWorking {
+			t.Fatalf("after TouchActSession view = %+v", vTouched)
+		}
+
+		// 3. Session lease expires after DefaultActSessionHold -> ActStateDone (900ms) -> cleared & acting=false.
+		advance(DefaultActSessionHold + 50*time.Millisecond)
+		if vDone := readView(); vDone.ActState != ActStateDone || vDone.ActStep != "Session complete" {
+			t.Fatalf("expired session done view = %+v", vDone)
+		}
+		advance(hudDoneHoldCap + 50*time.Millisecond)
+		if vClear := readView(); vClear.ActStep != "" || vClear.ActState != "" {
+			t.Fatalf("cleared session view = %+v", vClear)
+		}
+
+		// 4. EndActSession immediately concludes a held BROWSER · WORKING session when the last tab closes.
+		hb := srv.BeginActHandle(t.Context(), ActDomainBrowser)
+		hb.Step("Open tab https://duq.dev", nil)
+		hb.End()
+		if readView().ActState != ActStateWorking {
+			t.Fatal("expected BROWSER · WORKING before EndActSession")
+		}
+		srv.EndActSession(t.Context(), ActDomainBrowser)
+		if vBDone := readView(); vBDone.ActDomain != ActDomainBrowser || vBDone.ActState != ActStateDone {
+			t.Fatalf("after EndActSession view = %+v", vBDone)
+		}
+		advance(hudDoneHoldCap + 50*time.Millisecond)
+		if vBClear := readView(); vBClear.ActStep != "" {
+			t.Fatalf("browser session not cleared: %+v", vBClear)
+		}
+
+		desk.mu.Lock()
+		layouts := slices.Clone(desk.layouts)
+		desk.mu.Unlock()
+		wantLayouts := [][2]bool{
+			{false, false}, // AttachDesktop
+			{true, false},  // toggle_expand while idle
+			{true, true},   // screen session begins (kept continuously across batch 1 -> thinking -> soft pause -> batch 2 -> done!)
+			{true, false},  // screen session done hold expired
+			{true, true},   // browser session begins
+			{true, false},  // browser EndActSession done hold expired
 		}
 		if !slices.Equal(layouts, wantLayouts) {
 			t.Fatalf("desktop SetLayout sequence = %v, want %v", layouts, wantLayouts)

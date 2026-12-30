@@ -53,8 +53,10 @@ type fakeDesktopDriver struct {
 	cursorY  int
 	cursorOK bool
 
-	executed []int
-	onStep   func(idx int, step cua.Action, bounds *cua.Rect)
+	softPause       bool
+	interruptReason string
+	executed        []int
+	onStep          func(idx int, step cua.Action, bounds *cua.Rect)
 }
 
 func (f *fakeDesktopDriver) Windows(context.Context) ([]desktop.Window, error) {
@@ -89,14 +91,6 @@ func (f *fakeDesktopDriver) CursorPos() (int, int, bool) {
 	return f.cursorX, f.cursorY, f.cursorOK
 }
 
-func (f *fakeDesktopDriver) setCursor(x, y int, ok bool) {
-	f.mu.Lock()
-	f.cursorX = x
-	f.cursorY = y
-	f.cursorOK = ok
-	f.mu.Unlock()
-}
-
 func (f *fakeDesktopDriver) Act(_ context.Context, snapshotID string, steps []cua.Action, _ bool, hooks cua.Hooks) (cua.ActResult, error) {
 	f.mu.Lock()
 	snap := f.snap
@@ -106,6 +100,8 @@ func (f *fakeDesktopDriver) Act(_ context.Context, snapshotID string, steps []cu
 	}
 	onStep := f.onStep
 	actErr := f.actErr
+	softPause := f.softPause
+	interruptReason := f.interruptReason
 	f.mu.Unlock()
 
 	elemBounds := make(map[string]cua.Rect, len(snap.Elements))
@@ -115,6 +111,14 @@ func (f *fakeDesktopDriver) Act(_ context.Context, snapshotID string, steps []cu
 	_ = snapshotID
 
 	for i, step := range steps {
+		if i == 1 && interruptReason != "" {
+			return cua.ActResult{
+				Completed:       i,
+				Interrupted:     true,
+				InterruptReason: interruptReason,
+				Snapshot:        postSnap,
+			}, nil
+		}
 		if hooks.ShouldInterrupt != nil {
 			if reason, stop := hooks.ShouldInterrupt(); stop {
 				return cua.ActResult{
@@ -139,6 +143,10 @@ func (f *fakeDesktopDriver) Act(_ context.Context, snapshotID string, steps []cu
 
 		if hooks.OnStep != nil {
 			hooks.OnStep(i, step, boundsPtr)
+		}
+		if i == 0 && softPause && hooks.OnPause != nil {
+			hooks.OnPause(true, "physical mouse moved")
+			hooks.OnPause(false, "")
 		}
 		if onStep != nil {
 			onStep(i, step, boundsPtr)
@@ -366,9 +374,10 @@ func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeover
 		defer stopSSE()
 
 		drv := &fakeDesktopDriver{
-			cursorX:  10,
-			cursorY:  10,
-			cursorOK: true,
+			cursorX:         10,
+			cursorY:         10,
+			cursorOK:        true,
+			interruptReason: "owner moved mouse",
 			snap: cua.Snapshot{
 				ID: "ss-1",
 				Elements: []cua.Element{
@@ -382,15 +391,6 @@ func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeover
 					{Ref: "e1", Role: "button", Name: "Go", Bounds: cua.Rect{X: 100, Y: 100, W: 80, H: 30}},
 				},
 			},
-		}
-		drv.onStep = func(idx int, _ cua.Action, bounds *cua.Rect) {
-			if idx == 0 {
-				// Step 0 synthetically moves the pointer to e1 center (140, 115);
-				// human then moves physically >12px away so step 1 halts.
-				cx := bounds.X + bounds.W/2
-				cy := bounds.Y + bounds.H/2
-				drv.setCursor(cx+20, cy, true)
-			}
 		}
 
 		scr := newScreenWithOpen(func() (desktop.Driver, error) { return drv, nil }, srv)
@@ -427,6 +427,42 @@ func TestPipelineDuckHUDBroadcastsStepHighlightsAndHaltsScreenActOnHumanTakeover
 		clearView := decodeSSEHudView(t, <-sw.chunks)
 		if clearView.ActStep != "" || clearView.ActTarget != nil {
 			t.Fatalf("exit SSE view did not clear HUD highlight: %+v", clearView)
+		}
+	})
+
+	t.Run("soft_pause_auto_resume", func(t *testing.T) {
+		t.Parallel()
+		srv, err := host.NewHudServer(host.HudConfig{NodeName: "workstation"})
+		if err != nil {
+			t.Fatalf("NewHudServer: %v", err)
+		}
+		sw, stopSSE := startHudSSESubscription(t, srv)
+		defer stopSSE()
+
+		drv := &fakeDesktopDriver{
+			softPause: true,
+			snap: cua.Snapshot{
+				ID: "ss-soft",
+				Elements: []cua.Element{
+					{Ref: "e1", Role: "button", Name: "Go", Bounds: cua.Rect{X: 100, Y: 100, W: 80, H: 30}},
+					{Ref: "e2", Role: "textbox", Name: "Input", Bounds: cua.Rect{X: 200, Y: 200, W: 120, H: 32}},
+				},
+			},
+			postActSnap: cua.Snapshot{ID: "ss-soft-done"},
+		}
+		scr := newScreenWithOpen(func() (desktop.Driver, error) { return drv, nil }, srv)
+		res, err := scr.ScreenAct(t.Context(), ui.ActRequest{SnapshotID: "ss-soft", Steps: threeSteps})
+		if err != nil || res.Completed != 3 || res.Interrupted || res.Snapshot.ID != "ss-soft-done" {
+			t.Fatalf("soft-pause ScreenAct = (%+v, %v), want Completed=3 Interrupted=false", res, err)
+		}
+		_ = decodeSSEHudView(t, <-sw.chunks) // Step 1/3
+		pausedView := decodeSSEHudView(t, <-sw.chunks)
+		if pausedView.ActState != host.ActStatePaused || pausedView.ActStep != "Mouse moved — resuming when idle…" {
+			t.Fatalf("paused SSE view = %+v", pausedView)
+		}
+		resumedView := decodeSSEHudView(t, <-sw.chunks)
+		if resumedView.ActState != host.ActStateActive || !strings.Contains(resumedView.ActStep, "Step 1/3:") {
+			t.Fatalf("resumed SSE view = %+v", resumedView)
 		}
 	})
 
@@ -1116,5 +1152,96 @@ func TestScreenFocusAndBrowserHudActivityAndStopTakeover(t *testing.T) {
 	}
 	if _, _, ok := agentCursorTarget(cua.Action{Kind: cua.ActionKind(ui.ActionWait), TimeoutMs: 2500}, nil); ok {
 		t.Fatal("expected wait action not to move agent cursor target")
+	}
+}
+
+// Pipeline: Headed node browser configures Duq presence overlay while headless browser leaves presence unset
+func TestPipelineHeadedNodeBrowserConfiguresDuqPresenceOverlayWhileHeadlessBrowserLeavesPresenceUnset(t *testing.T) {
+	t.Parallel()
+
+	displayEnv := func(k string) (string, bool) {
+		if k == "DISPLAY" {
+			return ":0", true
+		}
+		return "", false
+	}
+	emptyEnv := func(string) (string, bool) { return "", false }
+	cfgDir := func() (string, error) { return "/uconf", nil }
+
+	headedManaged, err := resolveBrowserConfig(BrowserConfig{Mode: "managed", Env: displayEnv}, "linux", cfgDir)
+	if err != nil {
+		t.Fatalf("resolveBrowserConfig(headed managed): %v", err)
+	}
+	if headedManaged.Headless || headedManaged.PresenceLabel != "Duq" || headedManaged.PresenceColor != "#F59E0B" {
+		t.Fatalf("headedManaged = %+v, want Headless=false PresenceLabel=Duq PresenceColor=#F59E0B", headedManaged)
+	}
+
+	winManaged, err := resolveBrowserConfig(BrowserConfig{Mode: "managed", Env: emptyEnv}, "windows", cfgDir)
+	if err != nil {
+		t.Fatalf("resolveBrowserConfig(windows managed): %v", err)
+	}
+	if winManaged.Headless || winManaged.PresenceLabel != "Duq" || winManaged.PresenceColor != "#F59E0B" {
+		t.Fatalf("winManaged = %+v, want Headless=false PresenceLabel=Duq PresenceColor=#F59E0B", winManaged)
+	}
+
+	attached, err := resolveBrowserConfig(BrowserConfig{Mode: "attach", CDPEndpoint: "http://127.0.0.1:9222"}, "linux", cfgDir)
+	if err != nil {
+		t.Fatalf("resolveBrowserConfig(attach): %v", err)
+	}
+	if attached.PresenceLabel != "Duq" || attached.PresenceColor != "#F59E0B" {
+		t.Fatalf("attached = %+v, want PresenceLabel=Duq PresenceColor=#F59E0B", attached)
+	}
+
+	headlessManaged, err := resolveBrowserConfig(BrowserConfig{Mode: "managed", Env: emptyEnv}, "linux", cfgDir)
+	if err != nil {
+		t.Fatalf("resolveBrowserConfig(headless managed): %v", err)
+	}
+	if !headlessManaged.Headless || headlessManaged.PresenceLabel != "" || headlessManaged.PresenceColor != "" {
+		t.Fatalf("headlessManaged = %+v, want Headless=true and empty PresenceLabel/PresenceColor", headlessManaged)
+	}
+
+	// Verify persistent BROWSER · WORKING session refresh on Snapshot/Activate and immediate conclusion on Close.
+	srv, err := host.NewHudServer(host.HudConfig{
+		NodeName:       "laptop",
+		ActNoticeHold:  host.DefaultActNoticeHold,
+		ActSessionHold: host.DefaultActSessionHold,
+	})
+	if err != nil {
+		t.Fatalf("NewHudServer: %v", err)
+	}
+	t.Cleanup(func() {
+		if cErr := srv.Close(); cErr != nil {
+			t.Errorf("srv.Close: %v", cErr)
+		}
+	})
+	fb := &fakeBrowserBackend{
+		tabs:    []browser.Tab{{ID: "t1", URL: "https://duq.dev", Active: true}},
+		openTab: browser.Tab{ID: "t1", URL: "https://duq.dev", Active: true},
+		snap:    cua.Snapshot{ID: "bs-1"},
+	}
+	b := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir(), Hud: srv}, func(browser.Config) *browserBackend {
+		return fb.backend()
+	})
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsOpen, URL: "https://duq.dev"}); err != nil {
+		t.Fatalf("BrowserTabs(Open): %v", err)
+	}
+	if _, err := b.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{TabID: "t1"}); err != nil {
+		t.Fatalf("BrowserSnapshot: %v", err)
+	}
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsActivate, TabID: "t1"}); err != nil {
+		t.Fatalf("BrowserTabs(Activate): %v", err)
+	}
+	if _, err := b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsClose, TabID: "t1"}); err != nil {
+		t.Fatalf("BrowserTabs(Close): %v", err)
+	}
+	tok := strings.Trim(srv.PathPrefix(), "/")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+	var v host.HudView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("decode HudView: %v", err)
+	}
+	if v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateDone {
+		t.Fatalf("after TabsClose HudView = %+v, want BROWSER · done", v)
 	}
 }

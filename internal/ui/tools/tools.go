@@ -29,6 +29,8 @@ type Config struct {
 	CheapEngine engine.Engine
 	// CheapFits reports whether a request fits within CheapEngine's context bound; optional.
 	CheapFits func(engine.Request) bool
+	// ChunkToolBudget overrides the per-chunk UI tool call limit in ui_task when positive (defaults to 12).
+	ChunkToolBudget int
 }
 
 type actionStepArg struct {

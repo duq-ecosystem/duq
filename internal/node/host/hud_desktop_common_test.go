@@ -81,6 +81,24 @@ func TestHUDGeometryHelpers(t *testing.T) {
 		clampHUDCoord(10, 10, 20) != 10 || clampHUDCoord(15, 10, 20) != 15 || clampHUDCoord(20, 10, 20) != 20 || clampHUDCoord(25, 10, 20) != 20 {
 		t.Fatal("clampHUDCoord boundary mismatch")
 	}
+	if _, ok := hudBorderStrips(8, 1080, 96); ok {
+		t.Fatal("hudBorderStrips(8, 1080) = ok, want false")
+	}
+	if _, ok := hudBorderStrips(1920, 8, 96); ok {
+		t.Fatal("hudBorderStrips(1920, 8) = ok, want false")
+	}
+	strips, ok := hudBorderStrips(1920, 1080, 96)
+	if !ok ||
+		strips[0] != (HudRect{X: 0, Y: 0, W: 1920, H: 4}) ||
+		strips[1] != (HudRect{X: 0, Y: 1076, W: 1920, H: 4}) ||
+		strips[2] != (HudRect{X: 0, Y: 4, W: 4, H: 1072}) ||
+		strips[3] != (HudRect{X: 1916, Y: 4, W: 4, H: 1072}) {
+		t.Fatalf("hudBorderStrips(1920, 1080, 96) = (%+v, %v)", strips, ok)
+	}
+	stripsHi, ok := hudBorderStrips(2560, 1440, 144)
+	if !ok || stripsHi[0].H != 6 || stripsHi[2].W != 6 || stripsHi[3].X != 2554 {
+		t.Fatalf("hudBorderStrips(2560, 1440, 144) = (%+v, %v)", stripsHi, ok)
+	}
 }
 
 func TestResolveWebView2DLL(t *testing.T) {

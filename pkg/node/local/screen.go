@@ -93,9 +93,9 @@ func (s *Screen) beginBriefStep(ctx context.Context, step string) func() {
 	if s.hud == nil {
 		return func() {}
 	}
-	onStep, _, _, end := s.hud.BeginAct(ctx, host.ActDomainScreen, nil)
-	onStep(step, nil)
-	return end
+	h := s.hud.BeginActHandle(ctx, host.ActDomainScreen)
+	h.Step(step, nil)
+	return h.End
 }
 
 // ScreenAct executes a batch of desktop GUI actions with Duck HUD step highlights and human takeover detection.
@@ -114,10 +114,13 @@ func (s *Screen) ScreenAct(ctx context.Context, req ui.ActRequest) (ui.ActResult
 		}
 	}
 
-	hooks, end := s.buildScreenHooks(ctx, drv, steps)
+	hooks, noteInterrupt, end := s.buildScreenHooks(ctx, steps)
 	defer end()
 
 	res, actErr := drv.Act(ctx, req.SnapshotID, steps, req.Vision, hooks)
+	if res.Interrupted && res.InterruptReason != "" {
+		noteInterrupt(res.InterruptReason)
+	}
 	return toUIDesktopActResult(res, s.cache), mapScreenErr(actErr)
 }
 
@@ -163,23 +166,21 @@ func (s *Screen) ensureDriver() (desktop.Driver, error) {
 	return drv, nil
 }
 
-func (s *Screen) buildScreenHooks(ctx context.Context, drv desktop.Driver, steps []cua.Action) (cua.Hooks, func()) {
+func (s *Screen) buildScreenHooks(ctx context.Context, steps []cua.Action) (cua.Hooks, func(string), func()) {
 	if s.hud == nil {
-		return cua.Hooks{}, func() {}
+		return cua.Hooks{}, func(string) {}, func() {}
 	}
-	onStep, setAgentCursor, shouldInterrupt, end := s.hud.BeginAct(ctx, host.ActDomainScreen, drv.CursorPos)
+	h := s.hud.BeginActHandle(ctx, host.ActDomainScreen)
 	total := len(steps)
 	hooks := cua.Hooks{
 		OnStep: func(idx int, act cua.Action, bounds *cua.Rect) {
 			label := fmt.Sprintf("Step %d/%d: %s", idx+1, total, formatStepLabel(act))
-			onStep(label, toHudRect(bounds))
-			if x, y, ok := agentCursorTarget(act, bounds); ok {
-				setAgentCursor(x, y)
-			}
+			h.Step(label, toHudRect(bounds))
 		},
-		ShouldInterrupt: shouldInterrupt,
+		OnPause:         h.Pause,
+		ShouldInterrupt: h.ShouldInterrupt,
 	}
-	return hooks, end
+	return hooks, h.NoteInterrupt, h.End
 }
 
 func agentCursorTarget(act cua.Action, bounds *cua.Rect) (int, int, bool) {

@@ -39,10 +39,16 @@ const (
 	winWSClipSiblings    = 0x04000000
 	winWSClipChildren    = 0x02000000
 	winWSEXTopMost       = 0x00000008
+	winWSEXTransparent   = 0x00000020
 	winWSEXToolWindow    = 0x00000080
+	winWSEXLayered       = 0x00080000
 	winWSEXNoActivate    = 0x08000000
+	winLWAAlpha          = 0x00000002
+	winBorderAmberBGR    = 0x000B9EF5
+	winBorderAlpha       = 230
 	winHWNDTopMost       = ^uintptr(0)
 	winSWPNoSize         = 0x0001
+	winSWPNoMove         = 0x0002
 	winSWPNoActivate     = 0x0010
 	winSWPFrameChanged   = 0x0020
 	winIDCArrow          = 32512
@@ -94,6 +100,7 @@ type win32Procs struct {
 	getClientRect    *syscall.LazyProc
 	getWindowLongW   *syscall.LazyProc
 	setWindowLongW   *syscall.LazyProc
+	setLayeredAttrs  *syscall.LazyProc
 	shellNotifyIconW *syscall.LazyProc
 	getModuleHandleW *syscall.LazyProc
 	setEnvVarW       *syscall.LazyProc
@@ -102,6 +109,7 @@ type win32Procs struct {
 	dwmBlurBehind    *syscall.LazyProc
 	dwmSetAttr       *syscall.LazyProc
 	createRectRgn    *syscall.LazyProc
+	createBrush      *syscall.LazyProc
 	deleteObject     *syscall.LazyProc
 	regOpenKeyExW    *syscall.LazyProc
 	regQueryValueEx  *syscall.LazyProc
@@ -147,6 +155,7 @@ func loadWin32Procs() *win32Procs {
 		getClientRect:    user32.NewProc("GetClientRect"),
 		getWindowLongW:   user32.NewProc("GetWindowLongPtrW"),
 		setWindowLongW:   user32.NewProc("SetWindowLongPtrW"),
+		setLayeredAttrs:  user32.NewProc("SetLayeredWindowAttributes"),
 		shellNotifyIconW: shell32.NewProc("Shell_NotifyIconW"),
 		getModuleHandleW: kernel32.NewProc("GetModuleHandleW"),
 		setEnvVarW:       kernel32.NewProc("SetEnvironmentVariableW"),
@@ -155,6 +164,7 @@ func loadWin32Procs() *win32Procs {
 		dwmBlurBehind:    dwmapi.NewProc("DwmEnableBlurBehindWindow"),
 		dwmSetAttr:       dwmapi.NewProc("DwmSetWindowAttribute"),
 		createRectRgn:    gdi32.NewProc("CreateRectRgn"),
+		createBrush:      gdi32.NewProc("CreateSolidBrush"),
 		deleteObject:     gdi32.NewProc("DeleteObject"),
 		regOpenKeyExW:    advapi32.NewProc("RegOpenKeyExW"),
 		regQueryValueEx:  advapi32.NewProc("RegQueryValueExW"),
@@ -214,23 +224,26 @@ type winDWMBlurBehind struct {
 }
 
 type winDesktop struct {
-	mu         sync.Mutex
-	w32        *win32Procs
-	onAction   func(string)
-	hwnd       uintptr
-	wv2        *wv2Host
-	iconActive uintptr
-	iconMuted  uintptr
-	phase      string
-	muted      bool
-	expanded   bool
-	acting     bool
-	dragSX     int
-	dragSY     int
-	dragWX     int
-	dragWY     int
-	closed     bool
-	done       chan struct{}
+	mu          sync.Mutex
+	w32         *win32Procs
+	onAction    func(string)
+	hwnd        uintptr
+	borders     [4]uintptr
+	borderBrush uintptr
+	wv2         *wv2Host
+	iconActive  uintptr
+	iconMuted   uintptr
+	phase       string
+	muted       bool
+	visible     bool
+	expanded    bool
+	acting      bool
+	dragSX      int
+	dragSY      int
+	dragWX      int
+	dragWY      int
+	closed      bool
+	done        chan struct{}
 }
 
 func winCall(proc *syscall.LazyProc, args ...uintptr) uintptr {
@@ -252,7 +265,7 @@ func OpenWindowsDesktop(env func(string) (string, bool), hudURL string, onAction
 		return nil
 	}
 	closeLegacyEdgeHud(w32)
-	d := &winDesktop{w32: w32, onAction: onAction, done: make(chan struct{})}
+	d := &winDesktop{w32: w32, onAction: onAction, visible: true, done: make(chan struct{})}
 	ready := make(chan bool, 1)
 	go d.runLoop(env, hudURL, ready)
 	if !<-ready {
@@ -298,6 +311,7 @@ func (d *winDesktop) runLoop(env func(string) (string, bool), hudURL string, rea
 		ready <- false
 		return
 	}
+	d.createBorderWindows(hwnd)
 	d.mu.Lock()
 	d.hwnd = hwnd
 	d.iconActive = createTrayIconFromPNG(d.w32, trayDuckPNG(false))
@@ -377,6 +391,83 @@ func enableOverlayTransparency(w32 *win32Procs, hwnd uintptr) {
 	}
 }
 
+func (d *winDesktop) createBorderWindows(hwnd uintptr) {
+	strips, ok := d.screenBorderStrips(hwnd)
+	if !ok {
+		return
+	}
+	clsName, err := syscall.UTF16PtrFromString("DuqHudBorderClass")
+	if err != nil {
+		return
+	}
+	title, err := syscall.UTF16PtrFromString("Duq Screen Frame")
+	if err != nil {
+		return
+	}
+	hInst := winCall(d.w32.getModuleHandleW, 0)
+	brush := winCall(d.w32.createBrush, winBorderAmberBGR)
+	wc := winWNDCLASSW{
+		lpfnWndProc:   syscall.NewCallback(d.borderWndProc),
+		hInstance:     hInst,
+		hbrBackground: brush,
+		lpszClassName: clsName,
+	}
+	winCall(d.w32.registerClassW, uintptr(unsafe.Pointer(&wc))) //nolint:gosec // Win32 struct pointer.
+	ex := uintptr(winWSEXTopMost | winWSEXToolWindow | winWSEXNoActivate | winWSEXTransparent | winWSEXLayered)
+	var borders [4]uintptr
+	for i, st := range strips {
+		bw := winCall(d.w32.createWindowExW, ex, uintptr(unsafe.Pointer(clsName)), uintptr(unsafe.Pointer(title)), //nolint:gosec // Win32 API string pointers.
+			winWSPopup, uintptr(max(0, st.X)), uintptr(max(0, st.Y)), uintptr(max(1, st.W)), uintptr(max(1, st.H)), 0, 0, hInst, 0)
+		if bw != 0 {
+			winCall(d.w32.setLayeredAttrs, bw, 0, winBorderAlpha, winLWAAlpha)
+			borders[i] = bw
+		}
+	}
+	d.mu.Lock()
+	d.borderBrush = brush
+	d.borders = borders
+	d.mu.Unlock()
+}
+
+func (d *winDesktop) borderWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+	return winCall(d.w32.defWindowProcW, hwnd, uintptr(msg), wParam, lParam)
+}
+
+func (d *winDesktop) screenBorderStrips(hwnd uintptr) ([4]HudRect, bool) {
+	sw := int(winCall(d.w32.getSystemMetrics, 0) & 0xFFFFFFFF)
+	sh := int(winCall(d.w32.getSystemMetrics, 1) & 0xFFFFFFFF)
+	return hudBorderStrips(sw, sh, windowDPI(d.w32, hwnd))
+}
+
+func (d *winDesktop) syncBorders(hwnd uintptr) {
+	d.mu.Lock()
+	vis, act, borders := d.visible, d.acting, d.borders
+	d.mu.Unlock()
+	if !vis || !act {
+		for _, bw := range borders {
+			if bw != 0 {
+				winCall(d.w32.showWindow, bw, winSWHide)
+			}
+		}
+		return
+	}
+	strips, ok := d.screenBorderStrips(hwnd)
+	if !ok {
+		return
+	}
+	for i, bw := range borders {
+		if bw == 0 {
+			continue
+		}
+		st := strips[i]
+		winCall(d.w32.setWindowPos, bw, winHWNDTopMost, uintptr(max(0, st.X)), uintptr(max(0, st.Y)), uintptr(max(1, st.W)), uintptr(max(1, st.H)), winSWPNoActivate)
+		winCall(d.w32.showWindow, bw, winSWShowNoActivate)
+	}
+	if hwnd != 0 {
+		winCall(d.w32.setWindowPos, hwnd, winHWNDTopMost, 0, 0, 0, 0, winSWPNoSize|winSWPNoMove|winSWPNoActivate)
+	}
+}
+
 func (d *winDesktop) cleanupResources() {
 	d.notifyIcon(winNIMDelete, "", false)
 	if d.wv2 != nil {
@@ -385,8 +476,19 @@ func (d *winDesktop) cleanupResources() {
 	}
 	d.mu.Lock()
 	aIcon, mIcon := d.iconActive, d.iconMuted
+	borders, brush := d.borders, d.borderBrush
 	d.iconActive, d.iconMuted = 0, 0
+	d.borders = [4]uintptr{}
+	d.borderBrush = 0
 	d.mu.Unlock()
+	for _, bw := range borders {
+		if bw != 0 {
+			winCall(d.w32.destroyWindow, bw)
+		}
+	}
+	if brush != 0 {
+		winCall(d.w32.deleteObject, brush)
+	}
 	if aIcon != 0 {
 		winCall(d.w32.destroyIcon, aIcon)
 	}
@@ -438,11 +540,19 @@ func (d *winDesktop) handleHudCmd(hwnd uintptr, cmd uintptr) {
 		d.mu.Unlock()
 		d.resizeHud(hwnd, expanded, acting)
 	case hudCmdShow:
+		d.mu.Lock()
+		d.visible = true
+		d.mu.Unlock()
 		winCall(d.w32.showWindow, hwnd, winSWShowNoActivate)
 		d.wv2.setVisible(true)
+		d.syncBorders(hwnd)
 	case hudCmdHide:
+		d.mu.Lock()
+		d.visible = false
+		d.mu.Unlock()
 		d.wv2.setVisible(false)
 		winCall(d.w32.showWindow, hwnd, winSWHide)
+		d.syncBorders(hwnd)
 	case hudCmdStatus:
 		d.mu.Lock()
 		phase, muted := d.phase, d.muted
@@ -470,6 +580,7 @@ func (d *winDesktop) resizeHud(hwnd uintptr, expanded, acting bool) {
 	}
 	winCall(d.w32.setWindowPos, hwnd, winHWNDTopMost, uintptr(max(0, x)), uintptr(max(0, y)), uintptr(max(1, w)), uintptr(max(1, h)), flags)
 	d.wv2.syncBounds(w, h)
+	d.syncBorders(hwnd)
 	if expanded {
 		winCall(d.w32.showWindow, hwnd, winSWShow)
 		winCall(d.w32.setForegroundWnd, hwnd)

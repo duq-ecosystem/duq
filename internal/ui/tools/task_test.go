@@ -166,10 +166,11 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 	})
 
 	taskTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser:  nestMem,
-		NodesBrowser: nodesMem,
-		ResolveNode:  newResolver(t, map[string]nodes.Name{laptopUUID: laptop}),
-		CheapEngine:  cheap,
+		NestBrowser:     nestMem,
+		NodesBrowser:    nodesMem,
+		ResolveNode:     newResolver(t, map[string]nodes.Name{laptopUUID: laptop}),
+		CheapEngine:     cheap,
+		ChunkToolBudget: 3,
 	})
 	if err != nil {
 		t.Fatalf("UITaskTool() error = %v", err)
@@ -431,8 +432,9 @@ func TestUITaskValidationFitsTrimmingAndFinishSchemaChecks(t *testing.T) {
 	})
 
 	tightTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser: nestMem,
-		CheapEngine: fitEngine,
+		NestBrowser:     nestMem,
+		CheapEngine:     fitEngine,
+		ChunkToolBudget: 3,
 		CheapFits: func(req engine.Request) bool {
 			for _, m := range req.Messages {
 				if m.HasBlobs() {
@@ -586,8 +588,9 @@ func TestUITaskTracksOpenedTabsAcrossPreExistingTabsAndClosesTemporaryOnes(t *te
 	})
 
 	taskTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser: nestMem,
-		CheapEngine: cheap,
+		NestBrowser:     nestMem,
+		CheapEngine:     cheap,
+		ChunkToolBudget: 3,
 	})
 	if err != nil {
 		t.Fatalf("UITaskTool() error = %v", err)
@@ -685,7 +688,7 @@ func TestUITaskAutoClosesOpenedTabsOnFinishAndAllowsCloseAtChunkCheckpoint(t *te
 			}
 			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
 		})
-		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap})
+		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap, ChunkToolBudget: 3})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -724,4 +727,127 @@ func TestUITaskAutoClosesOpenedTabsOnFinishAndAllowsCloseAtChunkCheckpoint(t *te
 			t.Fatalf("expected ~3.8KB UTF-8 summary preserved whole, got len=%d content=%q", len(res.Content), res.Content)
 		}
 	})
+}
+
+// Pipeline: ui_task domain all executes continuous cross-domain browser and screen workflow in one chunk
+func TestPipelineUITaskDomainAllExecutesContinuousCrossDomainBrowserAndScreenWorkflowInOneChunk(t *testing.T) {
+	t.Parallel()
+
+	laptop := nodestest.Name(t, "laptop")
+	nestMem := nesttest.New()
+	nodesMem := nodestest.New()
+	tabs := []ui.Tab{{ID: "pre-1", URL: "https://duq.dev", Title: "Duq", Active: true}}
+
+	nodesMem.Connect(laptop, nodestest.Peer{
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			switch req.Op {
+			case ui.TabsOpen:
+				tabs = append(tabs, ui.Tab{ID: "hn-tmp", URL: req.URL, Title: "Hacker News", Active: true})
+			case ui.TabsClose:
+				tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
+			case ui.TabsList, ui.TabsActivate:
+			}
+			return slices.Clone(tabs), nil
+		},
+		BrowserSnapshot: ui.Snapshot{
+			ID:       "bs-1",
+			URL:      "https://news.ycombinator.com",
+			Title:    "Hacker News",
+			Elements: []ui.Element{{Ref: "@e1", Role: "link", Name: "Go 1.28 Released"}},
+		},
+		BrowserActResult: ui.ActResult{
+			Completed: 1,
+			Snapshot:  ui.Snapshot{ID: "bs-2", URL: "https://news.ycombinator.com", Title: "Hacker News"},
+		},
+		Windows: []ui.Window{{ID: "0x77", Title: "Text Editor", App: "gnome-text-editor", Focused: true}},
+		ScreenSnapshot: ui.Snapshot{
+			ID:       "ss-1",
+			Title:    "Text Editor",
+			Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Document"}},
+		},
+		ScreenActResult: ui.ActResult{
+			Completed: 2,
+			Snapshot:  ui.Snapshot{ID: "ss-2", Title: "Text Editor"},
+		},
+	})
+
+	// Missing either port for domain="all" fails cleanly.
+	browserOnly, err := uitools.UITaskTool(uitools.Config{
+		NodesBrowser: nodesMem,
+		ResolveNode:  newResolver(t, map[string]nodes.Name{"laptop": laptop}),
+		CheapEngine:  enginetest.New(enginetest.Answer("noop")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callFail(t, browserOnly, `{"goal":"Cross app","domain":"all","target":"laptop"}`, "screen is not configured for nodes")
+
+	var engineSteps atomic.Int32
+	cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		n := engineSteps.Add(1)
+		if n != 1 {
+			return engine.Reply{}, fmt.Errorf("expected single continuous chunk with default 12-call budget, got chunk %d", n)
+		}
+		listed, err := req.Tools.List(ctx)
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		if len(listed) != 7 {
+			return engine.Reply{}, fmt.Errorf("domain=all offered %d tools, want 3 browser + 3 screen + ui_finish", len(listed))
+		}
+		for _, call := range []struct {
+			name string
+			args string
+		}{
+			{"browser_tabs", `{"op":"open","url":"https://news.ycombinator.com"}`},
+			{"browser_snapshot", `{"vision":false}`},
+			{"browser_act", `{"vision":false,"steps":[{"kind":"hover","ref":"@e1"}]}`},
+			{"screen_windows", `{}`},
+			{"screen_snapshot", `{"window_id":"0x77","vision":false}`},
+			{"screen_act", `{"vision":false,"steps":[{"kind":"click","ref":"@e1"},{"kind":"type","text":"1. Go 1.28 Released"}]}`},
+		} {
+			res, callErr := req.Tools.Call(ctx, call.name, json.RawMessage(call.args))
+			if callErr != nil || res.IsError || strings.Contains(res.Content, "[checkpoint reached") {
+				return engine.Reply{}, fmt.Errorf("%s failed or yielded early: (%+v, %w)", call.name, res, callErr)
+			}
+		}
+		fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Copied top HN headline into Text Editor."}`))
+		if err != nil || fin.IsError {
+			return engine.Reply{}, fmt.Errorf("ui_finish = (%+v, %w)", fin, err)
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+	})
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser:  nestMem,
+		NestScreen:   nestMem,
+		NodesBrowser: nodesMem,
+		NodesScreen:  nodesMem,
+		ResolveNode:  newResolver(t, map[string]nodes.Name{"laptop": laptop}),
+		CheapEngine:  cheap,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := callOK(t, taskTool, `{"goal":"Copy top HN title into Text Editor","domain":"all","target":"laptop","vision":false}`)
+	for _, want := range []string{
+		"status=completed",
+		"domain=all",
+		"target=laptop",
+		"steps_used=6/12",
+		"summary: Copied top HN headline into Text Editor.",
+	} {
+		if !strings.Contains(res.Content, want) {
+			t.Fatalf("domain=all result %q missing %q", res.Content, want)
+		}
+	}
+	if engineSteps.Load() != 1 {
+		t.Fatalf("CheapEngine.Step calls = %d, want 1 continuous chunk", engineSteps.Load())
+	}
+	if len(tabs) != 1 || tabs[0].ID != "pre-1" {
+		t.Fatalf("remaining browser tabs after domain=all finish = %+v, want only pre-existing pre-1", tabs)
+	}
+	if len(nestMem.BrowserTabsCalls())+len(nestMem.ScreenWindowsCalls()) != 0 {
+		t.Fatal("nest received calls when target was pinned to laptop")
+	}
 }

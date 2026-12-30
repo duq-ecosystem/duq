@@ -122,6 +122,7 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 		"browser_tabs",
 		`op="close"`,
 		"pre-existing tabs",
+		"ui_task",
 		marks.Command,
 		marks.Unanswered,
 		marks.Notice,

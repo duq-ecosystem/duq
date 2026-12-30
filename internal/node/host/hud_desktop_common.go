@@ -9,12 +9,13 @@ import (
 )
 
 const (
-	hudBaseDPI    = 96
-	hudBaseWidth  = 380
-	hudBaseHeight = 58
-	hudActingH    = 108
-	hudExpandedH  = 460
-	hudMarginPx   = 24
+	hudBaseDPI      = 96
+	hudBaseWidth    = 380
+	hudBaseHeight   = 58
+	hudActingH      = 108
+	hudExpandedH    = 460
+	hudMarginPx     = 24
+	hudBorderBasePx = 4
 )
 
 //go:embed tray_active.png
@@ -101,6 +102,19 @@ func clampHUDCoord(val, lo, hi int) int {
 		return hi
 	}
 	return val
+}
+
+func hudBorderStrips(screenW, screenH, dpi int) ([4]HudRect, bool) {
+	t := max(1, scaleHUDPx(hudBorderBasePx, dpi))
+	if screenW <= 2*t || screenH <= 2*t {
+		return [4]HudRect{}, false
+	}
+	return [4]HudRect{
+		{X: 0, Y: 0, W: screenW, H: t},
+		{X: 0, Y: screenH - t, W: screenW, H: t},
+		{X: 0, Y: t, W: t, H: screenH - 2*t},
+		{X: screenW - t, Y: t, W: t, H: screenH - 2*t},
+	}, true
 }
 
 func webview2ArchDir(goarch string) string {

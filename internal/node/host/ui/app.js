@@ -315,7 +315,9 @@
   function resolveActState(s) {
     const actStep = typeof s?.actStep === 'string' ? s.actStep.trim() : '';
     if (!actStep) return 'idle';
-    if (s.actState === 'interrupted' || s.actState === 'done') return s.actState;
+    if (s.actState === 'interrupted' || s.actState === 'done' || s.actState === 'working' || s.actState === 'paused') {
+      return s.actState;
+    }
     return 'active';
   }
 
@@ -331,14 +333,19 @@
       phaseLabel.textContent = 'Takeover';
       return;
     }
+    if (actState === 'paused') {
+      phaseLabel.textContent = 'Paused';
+      return;
+    }
     if (curPhase === 'ringing') {
       phaseLabel.textContent = phaseNames.ringing;
       return;
     }
-    if (actState === 'active' && curPhase !== 'listening' && curPhase !== 'speaking') {
+    if ((actState === 'active' || actState === 'working') && curPhase !== 'listening' && curPhase !== 'speaking') {
+      const label = actState === 'working' ? 'Working' : 'Acting';
       phaseLabel.textContent = curCallActive
-        ? `Acting · ${formatCallDuration(Date.now() - callStartedAt)}`
-        : 'Acting';
+        ? `${label} · ${formatCallDuration(Date.now() - callStartedAt)}`
+        : label;
       return;
     }
     if (actState === 'done' && curPhase === 'idle' && !curCallActive) {
@@ -376,15 +383,19 @@
     pill.dataset.actState = actState;
     actBar.hidden = !acting;
     if (actDomainTag) {
-      actDomainTag.textContent = actState === 'interrupted'
-        ? `${domain} · PAUSED`
-        : (actState === 'done' ? `${domain} · DONE` : domain);
+      const tagByState = {
+        interrupted: `${domain} · PAUSED`,
+        paused: `${domain} · PAUSED`,
+        working: `${domain} · WORKING`,
+        done: `${domain} · DONE`,
+      };
+      actDomainTag.textContent = tagByState[actState] || `${domain} · ACTIVE`;
     }
     actStepLabel.textContent = actStep;
     const targetText = (acting && actState === 'active' && s.actTarget) ? formatActTarget(s.actTarget) : '';
     actTargetBadge.textContent = targetText;
     actTargetBadge.hidden = !targetText;
-    stopActBtn.hidden = actState !== 'active';
+    stopActBtn.hidden = !(actState === 'active' || actState === 'working' || actState === 'paused');
   }
 
   function resolveSubtitle(s) {
