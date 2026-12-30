@@ -89,6 +89,7 @@ class BareVoiceSession:
         turn_detector: TurnDetector,
         denoiser: SpeechDenoiser | None = None,
         verify_speaker: Callable[[bytes], tuple[bool, float]] | None = None,
+        on_speaker_rejected: Callable[[], bool] | None = None,
         on_utterance_pcm: Callable[[bytes], None] | None = None,
         on_user_utterance: Callable[[str], Awaitable[None]] | None = None,
         on_barge_in_cancel: Callable[[str], Awaitable[None]] | None = None,
@@ -114,6 +115,7 @@ class BareVoiceSession:
         self._turn_detector = turn_detector
         self._denoiser = denoiser
         self._verify_speaker = verify_speaker
+        self._on_speaker_rejected = on_speaker_rejected
         self._on_utterance_pcm = on_utterance_pcm
         self._on_user_utterance = on_user_utterance
         self._on_barge_in_cancel = on_barge_in_cancel
@@ -494,6 +496,8 @@ class BareVoiceSession:
                 voiced_raw_bytes=len(voiced_raw),
             )
             if not matched:
+                if self._on_speaker_rejected is not None and self._on_speaker_rejected():
+                    return
                 self._emit_hud(
                     voice_pb2.HUD_PHASE_IDLE,
                     status_text="Voice filtered (speaker mismatch)",

@@ -1375,3 +1375,153 @@ async def test_transcribe_caches_pcm_for_voiceprint_extraction() -> None:
             assert "desk" not in hub._last_utterance_ts
     finally:
         await server.stop(grace=0)
+
+
+def _drain_down_queue(conn: object) -> list[voice_pb2.AudioDown]:
+    out: list[voice_pb2.AudioDown] = []
+    q = conn.down_queue  # type: ignore[attr-defined]
+    while not q.empty():
+        item = q.get_nowait()
+        if item is not None:
+            out.append(item)
+    return out
+
+
+class _StubSpeakerVerifier:
+    def __init__(self, *, matched: bool = False) -> None:
+        self.matched = matched
+
+    def extract_embedding(self, pcm_s16le: bytes) -> list[float]:
+        return [1.0, 0.0]
+
+    def set_owner_embedding(
+        self, embedding: list[float], threshold: float | None = None
+    ) -> tuple[bool, int]:
+        return bool(embedding), len(embedding)
+
+    def has_owner(self) -> bool:
+        return True
+
+    def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
+        return self.matched, 0.9 if self.matched else 0.1
+
+
+async def test_false_wake_speaker_mismatch_deactivates_node_immediately() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=1),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+        speaker_verifier=_StubSpeakerVerifier(matched=False),
+    )
+    brain_q = hub.attach_brain()
+    conn = hub.register("desk")
+    # Even if a previous session had in_call=True, a new wake trigger must reset it.
+    conn.in_call = True
+
+    await hub.handle_audio_up(
+        "desk",
+        conn,
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=1, wake_score=0.9),
+    )
+    assert conn.in_call is False
+    assert "desk" in hub._active_until
+    _drain_down_queue(conn)
+
+    conn.session._utt_active = True
+    conn.session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await conn.session._finalize_utterance()
+
+    assert conn.in_call is False
+    assert "desk" not in hub._active_until
+    down = _drain_down_queue(conn)
+    assert [m.control for m in down] == [
+        voice_pb2.CONTROL_CLEAR,
+        voice_pb2.CONTROL_STOP_MIC,
+    ]
+    assert down[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert down[-1].hud.status_text == ""
+    while not brain_q.empty():
+        ev = brain_q.get_nowait()
+        assert ev is None or not ev.hang_up
+
+
+async def test_manual_call_speaker_mismatch_keeps_mic_open() -> None:
+    hub = StreamHub(
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=1),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+        speaker_verifier=_StubSpeakerVerifier(matched=False),
+    )
+    conn = hub.register("desk")
+    opus_frame = encode_opus_frame(b"\x00\x00" * 320)
+
+    await hub.handle_audio_up(
+        "desk",
+        conn,
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=1, opus_frame=opus_frame),
+    )
+    assert conn.in_call is True
+    assert "desk" in hub._active_until
+    _drain_down_queue(conn)
+
+    conn.session._utt_active = True
+    conn.session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await conn.session._finalize_utterance()
+
+    assert conn.in_call is True
+    assert "desk" in hub._active_until
+    down = _drain_down_queue(conn)
+    assert not any(m.control in (voice_pb2.CONTROL_CLEAR, voice_pb2.CONTROL_STOP_MIC) for m in down)
+    assert any(
+        m.hud.phase == voice_pb2.HUD_PHASE_IDLE
+        and m.hud.status_text == "Voice filtered (speaker mismatch)"
+        for m in down
+    )
+
+
+async def test_wake_session_confirmed_utterance_survives_subsequent_speaker_mismatch() -> None:
+    verifier = _StubSpeakerVerifier(matched=True)
+    hub = StreamHub(
+        recognizer=FakeRecognizer(default_text="привет"),
+        synthesizer=FakeSynthesizer(frames_per_call=1),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+        speaker_verifier=verifier,
+    )
+    brain_q = hub.attach_brain()
+    conn = hub.register("desk")
+
+    await hub.handle_audio_up(
+        "desk",
+        conn,
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=1, wake_score=0.9),
+    )
+    assert conn.in_call is False
+
+    # First utterance matches owner -> sets conn.in_call = True.
+    conn.session._utt_active = True
+    conn.session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await conn.session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert conn.in_call is True
+    ev = brain_q.get_nowait()
+    assert ev is not None and ev.user_text == "привет"
+    _drain_down_queue(conn)
+
+    # Subsequent background mismatch does NOT drop the active conversation.
+    verifier.matched = False
+    conn.session._utt_active = True
+    conn.session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await conn.session._finalize_utterance()
+
+    assert conn.in_call is True
+    assert "desk" in hub._active_until
+    down = _drain_down_queue(conn)
+    assert not any(m.control in (voice_pb2.CONTROL_CLEAR, voice_pb2.CONTROL_STOP_MIC) for m in down)
+    assert any(
+        m.hud.phase == voice_pb2.HUD_PHASE_IDLE
+        and m.hud.status_text == "Voice filtered (speaker mismatch)"
+        for m in down
+    )
