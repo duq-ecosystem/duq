@@ -14,6 +14,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/command"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/identity"
 	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
@@ -36,6 +37,7 @@ type turns struct {
 	ledger         *ledger
 	approvals      *approvals
 	place          place
+	allowlist      identity.Allowlist
 	speech         speech.Speech
 	onApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
 	chatTools      []tools.Tool
@@ -250,7 +252,13 @@ func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) con
 		call = withMediaSender(call, ms, t.input.Address)
 	}
 	if ch := tr.channels[t.input.Channel]; ch != nil {
-		call = withRichTarget(call, ch, t.input.Address)
+		var allowTarget func(context.Context, string) (string, error)
+		if t.sessionKey() == mainSession && tr.allowlist != nil {
+			allowTarget = func(ctx context.Context, addr string) (string, error) {
+				return resolveAllowedTarget(ctx, tr.allowlist, t.input.Channel, addr)
+			}
+		}
+		call = withRichTarget(call, ch, t.input.Address, allowTarget)
 	}
 	return call
 }

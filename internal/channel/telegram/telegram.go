@@ -39,6 +39,8 @@ type Channel struct {
 	botID       int64
 	botUsername string
 	meKnown     bool
+
+	groups *groupMetaCache
 }
 
 // newChannel returns the channel of the bot of token configured by vars, its calls going through transport.
@@ -54,6 +56,7 @@ func newChannel(vars variables, token string, transport http.RoundTripper, log *
 	return &Channel{
 		vars: vars, bot: bot, transport: transport, log: log,
 		pace: newPace(limits), compacting: newCompactionDrafts(), recovered: make(chan struct{}, 1),
+		groups: newGroupMetaCache(),
 	}, nil
 }
 

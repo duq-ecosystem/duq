@@ -714,3 +714,376 @@ func TestNonMainVoiceTurnOmitsReplyModes(t *testing.T) {
 		t.Errorf("group voice message = %q; want modality: voice without reply_modes", groupMsg)
 	}
 }
+
+// Pipeline: Discovered forum topics auto-index in chat_policies and support title-based owner configuration and main-only targeting
+func TestPipelineDiscoveredForumTopicsAutoIndexInChatPoliciesAndSupportTitleBasedOwnerConfigurationAndMainOnlyTargeting(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("telegram")
+		richCh := groupRichDraftChoicesChannel{ch}.richView()
+		ids, p := allowlistParts(t, richCh)
+		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+			Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup,
+			Status: identity.ChatStatusAllowed, Title: "Friends", RequireMention: true, Prompt: "Base group prompt",
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		chatAction, err := NewChatAction(1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manageChats, err := NewManageChats(ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.ChatTools = []tools.Tool{chatAction}
+		src := toolstest.New()
+		src.Add(chatAction, chatAction.Call)
+		src.Add(manageChats, manageChats.Call)
+		p.Gate = approval.NewGate(src)
+
+		var mainListRes, mainConfigRes, mainPostRes, mainUnallowedRes tools.Result
+		var topicPromptSeen string
+		var nonMainCrossChatRes, nonMainLocalReactRes tools.Result
+		step := 0
+		eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			step++
+			switch step {
+			case 1:
+				var callErr error
+				mainListRes, callErr = req.Tools.Call(ctx, "manage_chats", json.RawMessage(`{"action":"list","channel":"telegram"}`))
+				if callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				mainConfigRes, callErr = req.Tools.Call(ctx, "manage_chats", json.RawMessage(`{"action":"configure","channel":"telegram","address":"Herb","require_mention":false,"prompt":"Speak playfully"}`))
+				if callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				mainPostRes, callErr = req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"reply","address":"-1001/topic/42","text":"Hello Herb!"}`))
+				if callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				mainUnallowedRes, callErr = req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"reply","address":"-1009","text":"Blocked"}`))
+				if callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Configured Herb.")}, nil
+			case 2:
+				topicPromptSeen = req.Messages[len(req.Messages)-1].Text()
+				var callErr error
+				nonMainCrossChatRes, callErr = req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"reply","address":"4242","text":"leak"}`))
+				if callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				nonMainLocalReactRes, callErr = req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"react","message_id":"401","emoji":"👍"}`))
+				if callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Playful topic reply")}, nil
+			default:
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "unexpected")}, nil
+			}
+		})
+		p.Engine = eng
+
+		stop := running(t, p)
+
+		// Zero-token discovery of forum topic -1001/topic/42 via empty metadata update.
+		say(t, ch, channel.Inbound{
+			ID: "meta-1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/42",
+			ChatKind: "group", ChatTitle: "Friends / Herb",
+			ChatContext: "description: Friends hub\npinned: Log strains clearly",
+		})
+		if len(eng.Requests()) != 0 {
+			t.Fatalf("topic discovery ran %d engine calls; want 0", len(eng.Requests()))
+		}
+		discovered, ok, err := ids.ResolveChat(t.Context(), "telegram", "-1001/topic/42")
+		if err != nil || !ok || discovered.Title != "Friends / Herb" || discovered.Prompt != "" || !discovered.RequireMention {
+			t.Fatalf("discovered policy = (%+v, %v, %v); want Friends / Herb with empty stored prompt and require_mention=true", discovered, ok, err)
+		}
+
+		// Owner configures "Herb" and posts to -1001/topic/42 from main.
+		say(t, ch, channel.Inbound{ID: "owner-1", Sender: owner, Address: owner, Text: "configure Herb and post"})
+
+		// Participant sends an unmentioned message in -1001/topic/42 (now require_mention=false).
+		say(t, ch, channel.Inbound{
+			ID: "g-1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/42", MessageID: "401",
+			ChatKind: "group", ChatTitle: "Friends / Herb",
+			ChatContext: "description: Friends hub\npinned: Log strains clearly",
+			Addressed:   false, Text: "new batch arrived",
+		})
+
+		if err := stop(); err != nil {
+			t.Fatalf("Run() = %v", err)
+		}
+
+		if mainListRes.IsError || !strings.Contains(mainListRes.Content, `"-1001/topic/42"`) || !strings.Contains(mainListRes.Content, `"Friends / Herb"`) {
+			t.Errorf("main manage_chats list = %+v; want -1001/topic/42 with Friends / Herb", mainListRes)
+		}
+		if mainConfigRes.IsError || !strings.Contains(mainConfigRes.Content, `"-1001/topic/42"`) {
+			t.Errorf("main manage_chats configure by title = %+v", mainConfigRes)
+		}
+		updated, ok, err := ids.ResolveChat(t.Context(), "telegram", "-1001/topic/42")
+		if err != nil || !ok || updated.RequireMention || updated.Prompt != "Speak playfully" {
+			t.Errorf("updated policy = (%+v, %v, %v); want require_mention=false, prompt=Speak playfully", updated, ok, err)
+		}
+		if mainPostRes.IsError {
+			t.Errorf("main chat_action to allowed topic failed: %+v", mainPostRes)
+		}
+		if !mainUnallowedRes.IsError {
+			t.Errorf("main chat_action to unallowed -1009 = %+v; want IsError=true", mainUnallowedRes)
+		}
+		if !nonMainCrossChatRes.IsError || !strings.Contains(nonMainCrossChatRes.Content, "cross-chat address is not allowed outside the main owner session") {
+			t.Errorf("non-main cross-chat chat_action = %+v; want rejection", nonMainCrossChatRes)
+		}
+		if nonMainLocalReactRes.IsError {
+			t.Errorf("non-main local chat_action react failed: %+v", nonMainLocalReactRes)
+		}
+
+		wantSession := `[session: group:telegram:-1001/topic/42, chat: "Friends / Herb"]`
+		wantContext := `[chat context (description / pinned): "description: Friends hub\npinned: Log strains clearly"]`
+		wantPrompt := `[group prompt (owner): Speak playfully]`
+		for _, want := range []string{wantSession, wantContext, wantPrompt} {
+			if !strings.Contains(topicPromptSeen, want) {
+				t.Errorf("topic prompt missing %q:\n%s", want, topicPromptSeen)
+			}
+		}
+		if strings.Index(topicPromptSeen, wantContext) > strings.Index(topicPromptSeen, wantPrompt) {
+			t.Errorf("ChatContext must appear above owner GroupPrompt:\n%s", topicPromptSeen)
+		}
+		if replies := ch.RecordedReplies(); len(replies) < 2 || replies[0].Address != "-1001/topic/42" || replies[0].Reply.Text != "Hello Herb!" {
+			t.Errorf("RecordedReplies = %+v; want main reply to -1001/topic/42", replies)
+		}
+	})
+}
+
+func TestEmptyGroupMetadataUpdateZeroTokensAndDynamicPromptInheritance(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("telegram")
+		ids, p := allowlistParts(t, ch.Choices())
+		eng := enginetest.New(enginetest.Answer("ok"))
+		p.Engine = eng
+
+		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+			Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup,
+			Status: identity.ChatStatusAllowed, Title: "Friends", RequireMention: true, Prompt: "Base v1",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+			Channel: "telegram", Address: "-1002", Kind: identity.ChatKindGroup,
+			Status: identity.ChatStatusAllowed, Title: "Open", RequireMention: false, Prompt: "Open v1",
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		a := started(t, p)
+		// Empty metadata updates for both RequireMention=true and RequireMention=false must return nil at 0 tokens.
+		for _, m := range []channel.Inbound{
+			{ID: "u1", Sender: "77", Address: "-1001/topic/10", ChatKind: "group", ChatTitle: "Friends / Old"},
+			{ID: "u2", Sender: "77", Address: "-1001/topic/10", ChatKind: "group", ChatTitle: "Friends / Renamed"},
+			{ID: "u3", Sender: "77", Address: "-1002/topic/20", ChatKind: "group", ChatTitle: "Open / Topic"},
+			{ID: "u4", Sender: "77", Address: "-1002/topic/20", ChatKind: "group", ChatTitle: "Open / Topic 2"},
+		} {
+			if err := a.started.intake.accept(t.Context(), ch.Choices(), m); err != nil {
+				t.Fatalf("accept(%s) = %v", m.ID, err)
+			}
+		}
+		if len(eng.Requests()) != 0 {
+			t.Fatalf("engine calls = %d; want 0", len(eng.Requests()))
+		}
+		if buf := a.started.intake.rooms.drain("telegram", "-1001/topic/10"); len(buf) != 0 {
+			t.Fatalf("room buffer = %+v; want empty on metadata updates", buf)
+		}
+
+		// Renamed topic must retain empty stored Prompt so base prompt updates propagate dynamically.
+		storedTopic, ok, err := ids.ResolveChat(t.Context(), "telegram", "-1001/topic/10")
+		if err != nil || !ok || storedTopic.Title != "Friends / Renamed" || storedTopic.Prompt != "" {
+			t.Fatalf("storedTopic = (%+v, %v, %v); want Friends / Renamed with empty stored Prompt", storedTopic, ok, err)
+		}
+		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+			Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup,
+			Status: identity.ChatStatusAllowed, Title: "Friends", RequireMention: true, Prompt: "Base v2",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		resolved, ok, err := a.started.intake.resolveGroupPolicy(t.Context(), "telegram", "-1001/topic/10")
+		if err != nil || !ok || resolved.Prompt != "Base v2" || resolved.Title != "Friends / Renamed" {
+			t.Fatalf("resolved = (%+v, %v, %v); want inherited Base v2 and Friends / Renamed", resolved, ok, err)
+		}
+
+		// Cold-start owner update arriving first inside a topic splits base group title ("Club") from topic title ("Club / Crypto").
+		if err := a.started.intake.accept(t.Context(), ch.Choices(), channel.Inbound{
+			ID: "cold-1", Sender: owner, Address: "-10099/topic/5", ChatKind: "group", ChatTitle: "Club / Crypto",
+		}); err != nil {
+			t.Fatalf("accept(cold-1) = %v", err)
+		}
+		coldBase, okBase, err := ids.ResolveChat(t.Context(), "telegram", "-10099")
+		coldTopic, okTopic, err2 := ids.ResolveChat(t.Context(), "telegram", "-10099/topic/5")
+		if err != nil || err2 != nil || !okBase || !okTopic || coldBase.Title != "Club" || coldTopic.Title != "Club / Crypto" {
+			t.Fatalf("coldBase=%+v coldTopic=%+v; want Club and Club / Crypto", coldBase, coldTopic)
+		}
+	})
+}
+
+func TestManageChatsTitleLookupAndAmbiguity(t *testing.T) {
+	t.Parallel()
+	ids := identitytest.New()
+	for _, p := range []identity.ChatPolicy{
+		{Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends", RequireMention: true},
+		{Channel: "telegram", Address: "-1001/topic/42", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends / Шмаль ☘️", RequireMention: true},
+		{Channel: "telegram", Address: "-1001/topic/43", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends / Herb", RequireMention: true},
+		{Channel: "telegram", Address: "-1001/topic/44", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends / Herb Garden", RequireMention: true},
+		{Channel: "telegram", Address: "-1001/topic/45", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "2025", RequireMention: true},
+	} {
+		if err := ids.PutChat(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool, err := NewManageChats(ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(arg any) tools.Result {
+		raw, err := json.Marshal(arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := tool.Call(t.Context(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	// Substring match with emoji suffix in stored title.
+	if res := call(map[string]any{"action": "configure", "channel": "telegram", "address": "шмаль", "require_mention": false, "prompt": "Joke"}); res.IsError || !strings.Contains(res.Content, `"-1001/topic/42"`) {
+		t.Fatalf("configure Шмаль = %+v", res)
+	}
+	// Exact leaf match wins over substring match ("Friends / Herb" vs "Friends / Herb Garden").
+	if res := call(map[string]any{"action": "configure", "channel": "telegram", "address": "herb", "require_mention": false}); res.IsError || !strings.Contains(res.Content, `"-1001/topic/43"`) {
+		t.Fatalf("configure exact leaf herb = %+v", res)
+	}
+	// Exact full-title match and allow on topic address.
+	if res := call(map[string]any{"action": "configure", "channel": "telegram", "address": "Friends / Herb", "prompt": "Full title"}); res.IsError || !strings.Contains(res.Content, `"-1001/topic/43"`) {
+		t.Fatalf("configure full title = %+v", res)
+	}
+	if res := call(map[string]any{"action": "allow", "channel": "telegram", "address": "-1001/topic/88"}); res.IsError || !strings.Contains(res.Content, `"-1001/topic/88"`) {
+		t.Fatalf("allow topic address = %+v", res)
+	}
+	// Ambiguous substring returns error on configure, block, and delete.
+	for _, act := range []string{"configure", "block", "delete"} {
+		ambig := call(map[string]any{"action": act, "channel": "telegram", "address": "Friends /"})
+		if !ambig.IsError || !strings.Contains(ambig.Content, "-1001/topic/42") || !strings.Contains(ambig.Content, "-1001/topic/43") {
+			t.Fatalf("%s ambiguous match = %+v; want error listing matching chats", act, ambig)
+		}
+	}
+	// Numeric address on allow does not match title "2025".
+	if res := call(map[string]any{"action": "allow", "channel": "telegram", "address": "2025"}); res.IsError || !strings.Contains(res.Content, `"address":"2025"`) {
+		t.Fatalf("allow numeric 2025 = %+v; want new DM policy 2025", res)
+	}
+	// Block and delete by title.
+	if res := call(map[string]any{"action": "block", "channel": "telegram", "address": "Herb Garden"}); res.IsError || !strings.Contains(res.Content, `"-1001/topic/44"`) {
+		t.Fatalf("block Herb Garden = %+v", res)
+	}
+	if res := call(map[string]any{"action": "delete", "channel": "telegram", "address": "Herb Garden"}); res.IsError || !strings.Contains(res.Content, `"-1001/topic/44"`) {
+		t.Fatalf("delete Herb Garden = %+v", res)
+	}
+	if _, ok, err := ids.ResolveChat(t.Context(), "telegram", "-1001/topic/44"); err != nil || ok {
+		t.Fatalf("ResolveChat(-1001/topic/44) after title delete = (%v, %v); want false", ok, err)
+	}
+}
+
+func TestMainChatActionTargetValidation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch := channeltest.New("telegram")
+		richCh := groupRichDraftChoicesChannel{ch}.richView()
+		ids, p := allowlistParts(t, richCh)
+		for _, policy := range []identity.ChatPolicy{
+			{Channel: "telegram", Address: "-1001", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends"},
+			{Channel: "telegram", Address: "-1001/topic/42", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Friends / Herb"},
+			{Channel: "telegram", Address: "-1002", Kind: identity.ChatKindGroup, Status: identity.ChatStatusBlocked, Title: "Blocked Group"},
+			{Channel: "telegram", Address: "-1002/topic/1", Kind: identity.ChatKindGroup, Status: identity.ChatStatusAllowed, Title: "Child of Blocked"},
+			{Channel: "telegram", Address: "77", Kind: identity.ChatKindDM, Status: identity.ChatStatusPending, Title: "Pending DM"},
+			{Channel: "telegram", Address: "88", Kind: identity.ChatKindDM, Status: identity.ChatStatusBlocked, Title: "Blocked DM"},
+		} {
+			if err := ids.PutChat(t.Context(), policy); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		chatAction, err := NewChatAction(1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.ChatTools = []tools.Tool{chatAction}
+		src := toolstest.New()
+		src.Add(chatAction, chatAction.Call)
+		p.Gate = approval.NewGate(src)
+
+		var byTitleRes, unindexedTopicRes, blockedParentRes, pendingDMRes, blockedDMRes, nonMainDMRes tools.Result
+		step := 0
+		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			callAction := func(payload string) (tools.Result, error) {
+				return req.Tools.Call(ctx, "chat_action", json.RawMessage(payload))
+			}
+			step++
+			var callErr error
+			if step == 1 {
+				if byTitleRes, callErr = callAction(`{"action":"reply","address":"Herb","text":"By title"}`); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				if unindexedTopicRes, callErr = callAction(`{"action":"reply","address":"-1001/topic/99","text":"Unindexed topic"}`); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				if blockedParentRes, callErr = callAction(`{"action":"reply","address":"-1002/topic/1","text":"Blocked parent"}`); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				if pendingDMRes, callErr = callAction(`{"action":"reply","address":"77","text":"Pending"}`); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				if blockedDMRes, callErr = callAction(`{"action":"reply","address":"88","text":"Blocked"}`); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+			} else {
+				if nonMainDMRes, callErr = callAction(`{"action":"reply","address":"-1001/topic/42","text":"Cross"}`); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		})
+
+		// Allow DM 55 so we can test non-main DM rejection too.
+		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
+			Channel: "telegram", Address: "55", Kind: identity.ChatKindDM, Status: identity.ChatStatusAllowed,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		serve(t, p, ch,
+			channel.Inbound{ID: "m1", Sender: owner, Address: owner, Text: "target checks"},
+			channel.Inbound{ID: "m2", Sender: "55", Address: "55", Text: "non-main dm"},
+		)
+
+		if byTitleRes.IsError || unindexedTopicRes.IsError {
+			t.Errorf("allowed targets failed: byTitle=%+v unindexed=%+v", byTitleRes, unindexedTopicRes)
+		}
+		for name, res := range map[string]tools.Result{
+			"blockedParent": blockedParentRes,
+			"pendingDM":     pendingDMRes,
+			"blockedDM":     blockedDMRes,
+			"nonMainDM":     nonMainDMRes,
+		} {
+			if !res.IsError {
+				t.Errorf("%s = %+v; want IsError=true", name, res)
+			}
+		}
+		replies := ch.RecordedReplies()
+		if len(replies) != 2 || replies[0].Address != "-1001/topic/42" || replies[1].Address != "-1001/topic/99" {
+			t.Errorf("RecordedReplies = %+v; want -1001/topic/42 and -1001/topic/99", replies)
+		}
+	})
+}

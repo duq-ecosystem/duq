@@ -12,6 +12,7 @@ import (
 
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -50,9 +51,9 @@ func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte
 	}
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendVoice(ctx, &telego.SendVoiceParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
-		Voice:           telego.InputFile{File: namedReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
+		Voice:           tu.File(namedReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}),
 		Duration:        oggDurationSeconds(oggBytes),
 	})
 	return classifySendErr(err)
@@ -117,9 +118,9 @@ func (c *Channel) SendPhotoOptions(ctx context.Context, address string, photo ch
 	}
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendPhoto(ctx, &telego.SendPhotoParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
-		Photo:           telego.InputFile{File: namedReader{Reader: bytes.NewReader(photo.Data), name: name}},
+		Photo:           tu.File(namedReader{Reader: bytes.NewReader(photo.Data), name: name}),
 		Caption:         truncateCaption(opts.Caption),
 		HasSpoiler:      opts.Spoiler,
 		ReplyParameters: rp,
@@ -148,9 +149,9 @@ func (c *Channel) SendDocumentOptions(ctx context.Context, address string, doc c
 	}
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendDocument(ctx, &telego.SendDocumentParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
-		Document:        telego.InputFile{File: namedReader{Reader: bytes.NewReader(doc.Data), name: name}},
+		Document:        tu.File(namedReader{Reader: bytes.NewReader(doc.Data), name: name}),
 		Caption:         truncateCaption(opts.Caption),
 		ReplyParameters: rp,
 	})
@@ -229,7 +230,7 @@ func forGood(err error) error {
 func (c *Channel) send(ctx context.Context, chatID int64, threadID int, message telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
 	c.clearCompaction(ctx, chatID)
 	return c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{
-		ChatID:          telego.ChatID{ID: chatID},
+		ChatID:          tu.ID(chatID),
 		MessageThreadID: threadID,
 		RichMessage:     message,
 		ReplyMarkup:     markup,

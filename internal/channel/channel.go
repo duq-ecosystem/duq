@@ -49,6 +49,8 @@ type Inbound struct {
 	ChatKind string
 	// ChatTitle is the human-readable group or topic title when provided by the platform.
 	ChatTitle string
+	// ChatContext carries optional platform-provided room description or pinned context for group chats.
+	ChatContext string
 	// SenderName is the human-readable display name or @username of Sender when provided by the platform.
 	SenderName string
 	// Addressed reports whether the message directly addresses Duq (always true in private chats; in groups true on @bot mention, /command for the bot, or direct reply to a message authored by the bot).

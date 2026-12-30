@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -113,9 +114,9 @@ func (d *compactionDrafts) cachedSticker() telego.InputFile {
 	id := d.stickerID
 	d.mu.Unlock()
 	if id != "" {
-		return telego.InputFile{FileID: id}
+		return tu.FileFromID(id)
 	}
-	return telego.InputFile{File: namedReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.webm"}}
+	return tu.File(namedReader{Reader: bytes.NewReader(compactionSticker), name: "compaction.webm"})
 }
 
 func (d *compactionDrafts) rememberSticker(msg *telego.Message) {
@@ -160,7 +161,7 @@ func (c *Channel) showCompactionSticker(ctx context.Context, chatID int64, threa
 
 func (c *Channel) postCompactionSticker(ctx context.Context, chatID int64, threadID int) int {
 	sent, err := c.bot.SendSticker(ctx, &telego.SendStickerParams{
-		ChatID:              telego.ChatID{ID: chatID},
+		ChatID:              tu.ID(chatID),
 		MessageThreadID:     threadID,
 		Sticker:             c.compacting.cachedSticker(),
 		DisableNotification: true,
@@ -192,7 +193,7 @@ func (c *Channel) clearCompaction(ctx context.Context, chatID int64) {
 
 func (c *Channel) deleteCompactionMessage(ctx context.Context, chatID int64, messageID int) {
 	err := c.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
-		ChatID:    telego.ChatID{ID: chatID},
+		ChatID:    tu.ID(chatID),
 		MessageID: messageID,
 	})
 	if err != nil && !badRequest(err, "message to delete not found") {

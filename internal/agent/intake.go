@@ -138,21 +138,28 @@ func (in *intake) resolveGroupPolicy(ctx context.Context, channelName, address s
 		return identity.ChatPolicy{}, false, nil
 	}
 	base := baseGroupAddress(address)
-	if base != address {
-		basePolicy, baseFound, err := in.allowlist.ResolveChat(ctx, channelName, base)
-		if err != nil {
-			return identity.ChatPolicy{}, false, err
-		}
-		if baseFound && basePolicy.Status == identity.ChatStatusBlocked {
-			return basePolicy, true, nil
-		}
-		policy, found, err := in.allowlist.ResolveChat(ctx, channelName, address)
-		if err != nil || found {
-			return policy, found, err
-		}
+	if base == address {
+		return in.allowlist.ResolveChat(ctx, channelName, address)
+	}
+	basePolicy, baseFound, err := in.allowlist.ResolveChat(ctx, channelName, base)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
+	if baseFound && basePolicy.Status == identity.ChatStatusBlocked {
+		return basePolicy, true, nil
+	}
+	policy, found, err := in.allowlist.ResolveChat(ctx, channelName, address)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
+	if !found {
 		return basePolicy, baseFound, nil
 	}
-	return in.allowlist.ResolveChat(ctx, channelName, address)
+	if baseFound {
+		policy.Prompt = cmp.Or(policy.Prompt, basePolicy.Prompt)
+		policy.Title = cmp.Or(policy.Title, basePolicy.Title)
+	}
+	return policy, true, nil
 }
 
 func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) (identity.ChatPolicy, bool, error) {
@@ -169,19 +176,19 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 			in.leaveChat(ctx, ch, m.Address)
 			return identity.ChatPolicy{}, false, nil
 		}
+		base := baseGroupAddress(m.Address)
 		policy = identity.ChatPolicy{
 			Channel:        ch.Name(),
-			Address:        baseGroupAddress(m.Address),
+			Address:        base,
 			Kind:           identity.ChatKindGroup,
 			Status:         identity.ChatStatusAllowed,
-			Title:          m.ChatTitle,
+			Title:          baseGroupTitle(m.Address, base, m.ChatTitle),
 			SenderID:       m.Sender,
 			RequireMention: true,
 		}
 		if err := in.allowlist.PutChat(ctx, policy); err != nil {
 			return identity.ChatPolicy{}, false, err
 		}
-		return policy, true, nil
 	}
 	if policy.Status != identity.ChatStatusAllowed {
 		if policy.Status == identity.ChatStatusBlocked {
@@ -189,7 +196,53 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 		}
 		return identity.ChatPolicy{}, false, nil
 	}
+	if err := in.syncAllowedGroupRoom(ctx, ch.Name(), m, policy); err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
 	return policy, true, nil
+}
+
+func baseGroupTitle(address, base, title string) string {
+	if address != base {
+		if idx := strings.LastIndex(title, " / "); idx > 0 {
+			return strings.TrimSpace(title[:idx])
+		}
+	}
+	return title
+}
+
+func (in *intake) syncAllowedGroupRoom(ctx context.Context, channelName string, m channel.Inbound, policy identity.ChatPolicy) error {
+	if m.Address != baseGroupAddress(m.Address) && policy.Address != m.Address {
+		return in.allowlist.PutChat(ctx, identity.ChatPolicy{
+			Channel:        channelName,
+			Address:        m.Address,
+			Kind:           identity.ChatKindGroup,
+			Status:         identity.ChatStatusAllowed,
+			Title:          cmp.Or(m.ChatTitle, policy.Title),
+			SenderID:       policy.SenderID,
+			RequireMention: policy.RequireMention,
+			Prompt:         "",
+		})
+	}
+	if m.ChatTitle == "" || m.ChatTitle == policy.Title {
+		return nil
+	}
+	stored, ok, err := in.allowlist.ResolveChat(ctx, channelName, m.Address)
+	if err != nil || !ok {
+		return err
+	}
+	stored.Title = m.ChatTitle
+	return in.allowlist.PutChat(ctx, stored)
+}
+
+func isEmptyRoomUpdate(m channel.Inbound) bool {
+	return m.Text == "" &&
+		len(m.Attachments) == 0 &&
+		m.MediaMeta == "" &&
+		m.Voice == nil &&
+		m.Reaction == nil &&
+		m.Press == nil &&
+		m.AttachmentError == ""
 }
 
 func (in *intake) acceptGroup(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, byOwner bool) error {
@@ -199,6 +252,9 @@ func (in *intake) acceptGroup(ctx context.Context, ch channel.Channel, m channel
 	}
 	if m.Press != nil {
 		return in.acceptGroupPress(ctx, ch, m, policy, user, byOwner)
+	}
+	if isEmptyRoomUpdate(m) {
+		return nil
 	}
 	if policy.RequireMention && !m.Addressed {
 		in.bufferRoomMessage(ch.Name(), m, byOwner)
@@ -269,7 +325,8 @@ func (in *intake) groupInput(channelName string, m channel.Inbound, policy ident
 		SenderID:    m.Sender,
 		SenderName:  m.SenderName,
 		ByOwner:     byOwner,
-		ChatTitle:   m.ChatTitle,
+		ChatTitle:   cmp.Or(m.ChatTitle, policy.Title),
+		ChatContext: m.ChatContext,
 		GroupPrompt: policy.Prompt,
 	}
 }

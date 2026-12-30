@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -16,7 +17,7 @@ import (
 
 const (
 	manageChatsTool        = "manage_chats"
-	manageChatsDescription = "Inspect and configure allowlist policies for group chats, forum topics, and non-owner DMs: list chats, allow or block a chat, configure group require_mention and custom prompt instructions, or delete a chat policy."
+	manageChatsDescription = "Inspect and configure allowlist policies for group chats, forum topics, and non-owner DMs: list chats (including discovered forum topics with their human titles), allow or block a chat, configure group require_mention and custom prompt instructions by address or unique title match, or delete a chat policy."
 	maxRoomBuffer          = 20
 	topicAddressSeparator  = "/topic/"
 )
@@ -80,7 +81,7 @@ func (b *roomBuffers) clearChat(ch, baseAddr string) {
 type manageChatsArgs struct {
 	Action         string  `json:"action" jsonschema:"Action to perform: list, allow, block, configure, or delete"`
 	Channel        string  `json:"channel,omitempty" jsonschema:"Channel name (e.g. telegram); optional filter for list, required for other actions"`
-	Address        string  `json:"address,omitempty" jsonschema:"Chat address (e.g. -1001, -1001/topic/9, or DM chat_id)"`
+	Address        string  `json:"address,omitempty" jsonschema:"Chat address (e.g. -1001, -1001/topic/9, or DM chat_id) or unique human title match for existing/discovered chats"`
 	Kind           string  `json:"kind,omitempty" jsonschema:"Optional chat kind (group or dm); inferred from address when omitted"`
 	RequireMention *bool   `json:"require_mention,omitempty" jsonschema:"For configure or allow: require @mention, command, or reply to bot in groups"`
 	Prompt         *string `json:"prompt,omitempty" jsonschema:"For configure or allow: custom owner instruction injected into this group's turns"`
@@ -167,32 +168,32 @@ func (m manageChats) list(ctx context.Context, ch string) (tools.Result, error) 
 	}{Chats: items})
 }
 
+func (m manageChats) resolveExistingChat(ctx context.Context, ch, addr string, byTitle bool) (identity.ChatPolicy, bool, string, error) {
+	policy, found, err := m.allowlist.ResolveChat(ctx, ch, addr)
+	if err != nil || found || !byTitle {
+		return policy, found, "", err
+	}
+	return resolveChatByTitle(ctx, m.allowlist, ch, addr)
+}
+
 func (m manageChats) setStatus(ctx context.Context, args manageChatsArgs, status identity.ChatStatus) (tools.Result, error) {
 	ch, addr, errMsg := requireChannelAddress(args)
 	if errMsg != "" {
 		return chatToolErr(errMsg), nil
 	}
-	policy, found, err := m.allowlist.ResolveChat(ctx, ch, addr)
+	byTitle := status == identity.ChatStatusBlocked || !looksLikeChatAddress(addr)
+	policy, found, titleErr, err := m.resolveExistingChat(ctx, ch, addr, byTitle)
 	if err != nil {
 		return tools.Result{}, err
 	}
+	if titleErr != "" {
+		return chatToolErr(titleErr), nil
+	}
 	if !found {
-		kind, kindErr := resolveManageChatKind(args.Kind, addr)
-		if kindErr != "" {
-			return chatToolErr(kindErr), nil
-		}
-		policy = identity.ChatPolicy{
-			Channel:        ch,
-			Address:        addr,
-			Kind:           kind,
-			RequireMention: kind == identity.ChatKindGroup,
-		}
-	} else if args.Kind != "" {
-		kind, kindErr := resolveManageChatKind(args.Kind, addr)
-		if kindErr != "" {
-			return chatToolErr(kindErr), nil
-		}
-		policy.Kind = kind
+		policy = identity.ChatPolicy{Channel: ch, Address: addr, RequireMention: true}
+	}
+	if kindErr := applyStatusPolicyKind(&policy, args.Kind, !found); kindErr != "" {
+		return chatToolErr(kindErr), nil
 	}
 	policy.Status = status
 	policy.PendingText = ""
@@ -203,30 +204,42 @@ func (m manageChats) setStatus(ctx context.Context, args manageChatsArgs, status
 	return encodeChatResult(summarizeChatPolicy(policy))
 }
 
+func applyStatusPolicyKind(policy *identity.ChatPolicy, rawKind string, isNew bool) string {
+	if !isNew && rawKind == "" {
+		return ""
+	}
+	kind, kindErr := resolveManageChatKind(rawKind, policy.Address)
+	if kindErr != "" {
+		return kindErr
+	}
+	policy.Kind = kind
+	if isNew {
+		policy.RequireMention = kind == identity.ChatKindGroup
+	}
+	return ""
+}
+
 func (m manageChats) configure(ctx context.Context, args manageChatsArgs) (tools.Result, error) {
 	ch, addr, errMsg := requireChannelAddress(args)
 	if errMsg != "" {
 		return chatToolErr(errMsg), nil
 	}
-	policy, found, err := m.allowlist.ResolveChat(ctx, ch, addr)
+	policy, found, titleErr, err := m.resolveExistingChat(ctx, ch, addr, true)
 	if err != nil {
 		return tools.Result{}, err
 	}
+	if titleErr != "" {
+		return chatToolErr(titleErr), nil
+	}
 	if !found {
-		base := baseGroupAddress(addr)
-		if base == addr {
+		var ok bool
+		policy, ok, err = m.inheritBaseGroupPolicy(ctx, ch, addr)
+		if err != nil {
+			return tools.Result{}, err
+		}
+		if !ok {
 			return chatToolErr("chat not found; allow it first"), nil
 		}
-		basePolicy, baseFound, baseErr := m.allowlist.ResolveChat(ctx, ch, base)
-		if baseErr != nil {
-			return tools.Result{}, baseErr
-		}
-		if !baseFound {
-			return chatToolErr("chat not found; allow it first"), nil
-		}
-		policy = basePolicy
-		policy.Address = addr
-		policy.PendingText = ""
 	}
 	applyChatFields(&policy, args)
 	if err := m.allowlist.PutChat(ctx, policy); err != nil {
@@ -235,10 +248,34 @@ func (m manageChats) configure(ctx context.Context, args manageChatsArgs) (tools
 	return encodeChatResult(summarizeChatPolicy(policy))
 }
 
+func (m manageChats) inheritBaseGroupPolicy(ctx context.Context, ch, addr string) (identity.ChatPolicy, bool, error) {
+	base := baseGroupAddress(addr)
+	if base == addr {
+		return identity.ChatPolicy{}, false, nil
+	}
+	basePolicy, baseFound, err := m.allowlist.ResolveChat(ctx, ch, base)
+	if err != nil || !baseFound {
+		return identity.ChatPolicy{}, false, err
+	}
+	basePolicy.Address = addr
+	basePolicy.PendingText = ""
+	return basePolicy, true, nil
+}
+
 func (m manageChats) remove(ctx context.Context, args manageChatsArgs) (tools.Result, error) {
 	ch, addr, errMsg := requireChannelAddress(args)
 	if errMsg != "" {
 		return chatToolErr(errMsg), nil
+	}
+	policy, found, titleErr, err := m.resolveExistingChat(ctx, ch, addr, true)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	if titleErr != "" {
+		return chatToolErr(titleErr), nil
+	}
+	if found {
+		addr = policy.Address
 	}
 	if err := deleteChatCascade(ctx, m.allowlist, ch, addr); err != nil {
 		return tools.Result{}, err
@@ -248,6 +285,131 @@ func (m manageChats) remove(ctx context.Context, args manageChatsArgs) (tools.Re
 		Channel string `json:"channel"`
 		Address string `json:"address"`
 	}{Deleted: true, Channel: ch, Address: addr})
+}
+
+func looksLikeChatAddress(addr string) bool {
+	base, topic, hasTopic := strings.Cut(addr, topicAddressSeparator)
+	if _, err := strconv.ParseInt(base, 10, 64); err != nil {
+		return false
+	}
+	if !hasTopic {
+		return true
+	}
+	_, err := strconv.ParseInt(topic, 10, 64)
+	return err == nil
+}
+
+func resolveChatByTitle(ctx context.Context, allowlist identity.Allowlist, ch, rawAddr string) (identity.ChatPolicy, bool, string, error) {
+	q := strings.ToLower(strings.TrimSpace(rawAddr))
+	if q == "" {
+		return identity.ChatPolicy{}, false, "", nil
+	}
+	policies, err := allowlist.ListChats(ctx, ch)
+	if err != nil {
+		return identity.ChatPolicy{}, false, "", err
+	}
+	var exact, partial []identity.ChatPolicy
+	for _, p := range policies {
+		switch {
+		case matchesChatTitleExact(p.Title, q):
+			exact = append(exact, p)
+		case strings.Contains(strings.ToLower(p.Title), q):
+			partial = append(partial, p)
+		}
+	}
+	matches := exact
+	if len(matches) == 0 {
+		matches = partial
+	}
+	switch len(matches) {
+	case 0:
+		return identity.ChatPolicy{}, false, "", nil
+	case 1:
+		return matches[0], true, "", nil
+	default:
+		return identity.ChatPolicy{}, false, ambiguousTitleError(rawAddr, matches), nil
+	}
+}
+
+func matchesChatTitleExact(title, lowerQuery string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	if t == "" {
+		return false
+	}
+	if t == lowerQuery {
+		return true
+	}
+	if idx := strings.LastIndex(t, " / "); idx >= 0 {
+		return strings.TrimSpace(t[idx+3:]) == lowerQuery
+	}
+	return false
+}
+
+func ambiguousTitleError(rawAddr string, matches []identity.ChatPolicy) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ambiguous title %q matches multiple chats: ", rawAddr)
+	for i, p := range matches {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%s (%q)", p.Address, p.Title)
+	}
+	return b.String()
+}
+
+func isBaseGroupBlocked(ctx context.Context, allowlist identity.Allowlist, ch, addr string) (bool, error) {
+	base := baseGroupAddress(addr)
+	if base == addr {
+		return false, nil
+	}
+	bp, found, err := allowlist.ResolveChat(ctx, ch, base)
+	if err != nil {
+		return false, err
+	}
+	return found && bp.Status == identity.ChatStatusBlocked, nil
+}
+
+func resolveTargetPolicy(ctx context.Context, allowlist identity.Allowlist, ch, rawAddr string) (identity.ChatPolicy, bool, error) {
+	policy, found, err := allowlist.ResolveChat(ctx, ch, rawAddr)
+	if err != nil || found {
+		return policy, found, err
+	}
+	if base := baseGroupAddress(rawAddr); base != rawAddr {
+		basePolicy, baseFound, baseErr := allowlist.ResolveChat(ctx, ch, base)
+		if baseErr != nil {
+			return identity.ChatPolicy{}, false, baseErr
+		}
+		if baseFound {
+			basePolicy.Address = rawAddr
+			return basePolicy, true, nil
+		}
+	}
+	policy, found, titleErr, err := resolveChatByTitle(ctx, allowlist, ch, rawAddr)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
+	if titleErr != "" {
+		return identity.ChatPolicy{}, false, errors.New(titleErr)
+	}
+	return policy, found, nil
+}
+
+func resolveAllowedTarget(ctx context.Context, allowlist identity.Allowlist, ch, rawAddr string) (string, error) {
+	policy, found, err := resolveTargetPolicy(ctx, allowlist, ch, rawAddr)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("chat %q is not allowlisted", rawAddr)
+	}
+	blocked, err := isBaseGroupBlocked(ctx, allowlist, ch, policy.Address)
+	if err != nil {
+		return "", err
+	}
+	if blocked || policy.Status != identity.ChatStatusAllowed {
+		return "", fmt.Errorf("chat %q is not allowed", rawAddr)
+	}
+	return policy.Address, nil
 }
 
 func deleteChatCascade(ctx context.Context, allowlist identity.Allowlist, ch, addr string) error {

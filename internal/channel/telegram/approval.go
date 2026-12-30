@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 )
@@ -89,7 +90,7 @@ func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string
 		return fmt.Errorf("message identifier %q is not a number: %w", messageID, err)
 	}
 	_, err = c.bot.EditMessageReplyMarkup(ctx, &telego.EditMessageReplyMarkupParams{
-		ChatID:      telego.ChatID{ID: chatID},
+		ChatID:      tu.ID(chatID),
 		MessageID:   msgID,
 		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{}},
 	})
