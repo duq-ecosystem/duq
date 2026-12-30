@@ -310,11 +310,7 @@ and `golang.org/x/sync/errgroup` only. Only `cmd/duq` SHALL import `internal/age
   of the six refused packages of the standard library, fails it
 
 ### Requirement: The application is made of parts with one duty each
-`internal/agent` SHALL hold one part per duty, one file each: `ledger.go`, the one appender of the journal and its
-fold; `intake.go`, the owner check of everything inbound; `turns.go`, the turn loop and the delivery; `events.go`,
-every event's stored form and fold; `context.go`, what the model is given; `notice.go`; `agent.go`, which builds,
-starts and runs them; and the files the other capabilities of this package state. No part but the ledger SHALL
-read a field of `state` or `ledger`.
+`internal/agent` SHALL hold one part per duty: `ledger.go` (journal appender and fold), `intake.go` (identity and allowlist routing), `turns.go` (turn loop, quarantine, and delivery), `events.go` (stored forms and multi-session `threads` fold), `context.go` (model framing), `chats.go` (`manage_chats` tool and passive room buffers), `notice.go`, `agent.go`, and the files declared by companion capabilities.
 
 #### Scenario: Pipeline: A repeated origin is kept once by the ledger
 - **GIVEN** an agent whose journal holds the `input.received` with the origin `telegram:7`
@@ -476,35 +472,18 @@ At most one `Default` turn SHALL be running at any moment. `start` SHALL buffer 
 - **WHEN** the `Default` turn finishes and `compact` runs through the `talk` turn
 - **THEN** `s.context` holds the `talk` exchange before the `Default` exchange in completion order, and `compact` removes only entries up to the compacted index without dropping later turns
 
-### Requirement: Only the owner's private messages are served
-The core SHALL ignore updates other than private messages and private `callback_query` presses. Through `identity`,
-the owner's texts and presses SHALL be served; a stranger's message SHALL get
-`This is a private assistant. It does not talk to strangers.` unstored, and a stranger's press SHALL be ignored
-unstored.
+### Requirement: Inbound routing preserves owner main chat and gates groups and stranger DMs
+The core SHALL route the owner's private messages and approval presses to `"main"`, and SHALL admit group messages and non-owner DMs only through `identity.Allowlist` (falling back to the fixed stranger reply when `Allowlist` is nil). Non-owner approval card presses SHALL always be ignored unstored.
 
-#### Scenario: Pipeline: Message of a stranger gets the stranger's reply
-- **GIVEN** a core whose owner is known in the channel in memory `example` as `4242`
-- **WHEN** the channel hands over the text `hello` of the sender `41`, and then the text `second` of the owner
-- **THEN** the channel is sent `This is a private assistant. It does not talk to strangers.` to `41`, then one answer
-  to `4242`, and nothing else
-- **AND** the journal holds one new `input.received`, the one of `second`
+#### Scenario: Pipeline: Unallowlisted group message from stranger leaves chat and stores nothing
+- **GIVEN** a core with `Allowlist` whose owner is `4242` and an unallowlisted group `-1009`
+- **WHEN** stranger `41` sends `hello` in `-1009`, and the owner then sends `second` in private DM
+- **THEN** `LeaveChat` is called for `-1009`, zero turns run for `-1009`, and the owner receives one answer to `second` in `"main"`
 
-#### Scenario: Owner message in a group is ignored
-- **WHEN** the owner sends the text `hello` in a group chat, and then sends `second` in the private chat
-- **THEN** the group receives nothing, and the owner receives exactly one answer, to `second`
-
-#### Scenario: Owner photo gets the fixed reply
-- **WHEN** the owner sends a photo without text in the private chat
-- **THEN** the owner receives `Only text messages are supported.` and the journal holds no turn of it
-
-#### Scenario: Pipeline: Telegram channel sends an approval card, receives the button callback and clears the buttons
-- **GIVEN** a Telegram channel talking to a round-tripper transport
-- **WHEN** `SendApproval` is called for approval `7-1`, `Receive` takes a private `callback_query` pressing `Approve` on
-  `7-1`, and `ResolveApproval` is called for the card's message
-- **THEN** `SendApproval` posts a message with inline buttons `Approve` (`ap:7-1:1`) and `Reject` (`ap:7-1:0`),
-  `Receive` hands an `Inbound` whose `Press` is the `ApprovalPress` of `7-1`, approved, to `accept` and calls
-  `answerCallbackQuery` only after `accept` returns nil, and `ResolveApproval` edits the message removing the inline
-  keyboard
+#### Scenario: Pipeline: Approval card callbacks remain owner-only when Allowlist is enabled
+- **GIVEN** a core with `Allowlist` enabled and a pending approval `7-1` posted to the owner's private chat
+- **WHEN** non-owner `41` sends an `ApprovalPress` on `7-1`, and the owner then approves `7-1`
+- **THEN** the non-owner press is ignored unstored and the owner's press resolves `7-1` in `"main"`
 
 ### Requirement: A reply of the core that cannot be sent is logged
 A failed core reply (`reply not sent`) SHALL be logged. A stranger's failed reply starts no turn and stores nothing. A
