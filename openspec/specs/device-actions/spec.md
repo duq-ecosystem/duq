@@ -7,10 +7,10 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 ## Requirements
 
 ### Requirement: Cross-platform desktop window listing, UI-tree + Set-of-Marks snapshots, and batched actions
-`proto/duq/ui/v1/ui.proto`, `duq.node.v1.NodeService`, and `duq.nest.v1.NestService` SHALL define `ScreenWindows`, `ScreenSnapshot`, and `ScreenAct` behind 3-method `nodes.Screen` and `nest.Screen` ports (`A-4`) using `internal/ui` types. Only `pkg/node/local` and `internal/nest/host` (`A-3`) SHALL import `github.com/duq-ecosystem/cua/desktop` (`CGO_ENABLED=0`), returning `@e1..@eN` elements, optional JPEG frames, or `codes.FailedPrecondition` when displayless (`A-14`).
+`proto/duq/ui/v1/ui.proto`, `NodeService`, and `NestService` SHALL define `ScreenWindows`, `ScreenSnapshot`, and `ScreenAct` behind 3-method `nodes.Screen` and `nest.Screen` ports (`A-4`) over `internal/ui`. Only `pkg/node/local` and `internal/nest/host` (`A-3`) SHALL import `github.com/duq-ecosystem/cua/desktop` (`CGO_ENABLED=0`: Windows UIA/Win32, Linux X11+`AT-SPI2`, and Wayland portals), returning `@e1..@eN` trees or `codes.FailedPrecondition` (`A-14`).
 
 #### Scenario: Duq inspects and operates a desktop application on a paired node
-- **GIVEN** a paired online desktop `duq-node` (`laptop` on Linux or `pc` on Windows) running an active graphical session
+- **GIVEN** a paired online desktop `duq-node` (`laptop` on Linux X11 or Wayland, or `pc` on Windows) running an active graphical session
 - **WHEN** the owner asks Duq to inspect open windows, read what is on screen, and perform a multi-step GUI interaction
 - **THEN** Duq calls `screen_windows`, `screen_snapshot`, and `screen_act` targeting that node without approval cards, receives `@e1..@eN` UI tree elements (and a Set-of-Marks JPEG frame `<=1280px` when `vision=true`), executes the action batch locally, and answers with the updated screen outcome
 
@@ -40,9 +40,9 @@ Inside Duq's node host adapter (`pkg/node/local` + `internal/node/host/hud.go`),
 - **THEN** all three tools execute with `Consequences: false` without pending approval cards, route to the requested target, attach JPEG `tools.Blob` entries when `vision=true`, and format `Interrupted: true` outcomes clearly for the model
 
 ### Requirement: Delegated multi-step desktop screen executor with human-takeover propagation
-`ui_task` (`Consequences: false`) SHALL support `domain="screen"` over the existing `ScreenTools` and `CheapEngine`, propagating Duck HUD shared-control interruptions (`interrupted=true` on physical mouse movement or HUD `stop_act`) immediately as `status=interrupted` without executing remaining steps, and halting with `status=needs_owner` when owner credentials or confirmation are required.
+`ui_task` (`Consequences: false`) SHALL support `domain="screen"` over `ScreenTools` and `CheapEngine`, observing typed `ui.ActResult.Interrupted` / `InterruptReason` directly without text parsing to propagate Duck HUD shared-control interruptions immediately as `status=interrupted`, and terminating with `status=needs_owner` when `CheapEngine` calls `ui_finish(status="needs_owner", ...)` at credential or confirmation gates.
 
 #### Scenario: Pipeline: ui_task halts desktop execution immediately on human takeover or owner gate
 - **GIVEN** `UITaskTool` wired with an in-memory `nodes.Screen` and a scripted `CheapEngine`
-- **WHEN** `screen_act` inside `ui_task(domain="screen")` reports `Interrupted: true` (`"owner moved mouse"`), and when `CheapEngine` encounters a credential/CAPTCHA gate and replies `NEEDS_OWNER: ...`
-- **THEN** `ui_task` halts further UI actions immediately and returns `IsError: false` with `status=interrupted` (including the interrupt reason) or `status=needs_owner` respectively
+- **WHEN** `screen_act` inside `ui_task(domain="screen")` returns a typed `ui.ActResult{Interrupted: true, InterruptReason: "owner moved mouse"}`, and when `CheapEngine` encounters a 2FA gate and invokes `ui_finish(status="needs_owner", ...)`
+- **THEN** `ui_task` halts further UI actions immediately and returns `IsError: false` with `status=interrupted` (carrying the typed `InterruptReason`) or `status=needs_owner` respectively
