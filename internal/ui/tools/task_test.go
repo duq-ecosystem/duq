@@ -697,4 +697,31 @@ func TestUITaskAutoClosesOpenedTabsOnFinishAndAllowsCloseAtChunkCheckpoint(t *te
 			t.Fatalf("remaining tabs = %+v, want [tab-1]", tabs)
 		}
 	})
+
+	t.Run("preserves_multi_kilobyte_structured_utf8_summary_without_mid_sentence_cut", func(t *testing.T) {
+		t.Parallel()
+		nestMem := nesttest.New()
+		longSummary := strings.Repeat("Сравнение двух ишью по HTTP/2 в Go: ", 55) + "TAIL_MARKER_4096"
+		cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			finishPayload, err := json.Marshal(map[string]any{
+				"status":  "completed",
+				"summary": longSummary,
+			})
+			if err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "ui_finish", finishPayload); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		})
+		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := callOK(t, taskTool, `{"goal":"Compare issues","domain":"browser","vision":false}`)
+		if !strings.Contains(res.Content, "TAIL_MARKER_4096") {
+			t.Fatalf("expected ~3.8KB UTF-8 summary preserved whole, got len=%d content=%q", len(res.Content), res.Content)
+		}
+	})
 }

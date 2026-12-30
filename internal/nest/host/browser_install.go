@@ -110,7 +110,7 @@ func (p browserProvisioner) installWithApt(ctx context.Context, stderr io.Writer
 	if p.tryChromeDeb(ctx, stderr) {
 		return nil
 	}
-	if err := p.runApt(ctx, stderr, "install", "-y", "-qq", "--no-install-recommends", "chromium"); err != nil {
+	if err := p.runApt(ctx, stderr, "install", "-y", "-qq", "--no-install-recommends", "chromium", "fonts-noto-color-emoji"); err != nil {
 		return err
 	}
 	if findHostBrowserPath(p.lookPath) == "" {
@@ -142,7 +142,7 @@ func (p browserProvisioner) installChromeDeb(ctx context.Context, stderr io.Writ
 	if err := downloadDebFile(ctx, p.transport, p.debURL, debPath); err != nil {
 		return err
 	}
-	return p.runApt(ctx, stderr, "install", "-y", "-qq", "--no-install-recommends", debPath)
+	return p.runApt(ctx, stderr, "install", "-y", "-qq", "--no-install-recommends", "fonts-noto-color-emoji", debPath)
 }
 
 func downloadDebFile(ctx context.Context, transport http.RoundTripper, url, dst string) (err error) {
