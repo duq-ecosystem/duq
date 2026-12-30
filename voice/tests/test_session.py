@@ -1999,3 +1999,57 @@ async def test_finalize_utterance_trims_trailing_silence_and_skips_short_speech(
     await session._finalize_utterance()
     assert verify_calls == []
     assert len(rec.calls) == 1
+
+
+async def test_finalize_utterance_falls_back_to_voiced_raw_on_empty_stt() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(responses=["", "привет"])
+    syn = FakeSynthesizer()
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    delivered: list[str] = []
+
+    async def on_utterance(text: str) -> str:
+        delivered.append(text)
+        return ""
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        on_user_utterance=on_utterance,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+
+    denoised_utt = b"\x01\x00" * 10000
+    raw_voiced = b"\x10\x00" * 10000
+    session._utt_active = True
+    session._utt_pcm = bytearray(denoised_utt)
+    session._utt_speech_bytes = len(denoised_utt)
+    session._utt_voiced_raw_pcm = bytearray(raw_voiced)
+    session._utt_voiced_pcm = bytearray(denoised_utt)
+    await session._finalize_utterance()
+    if session._reply_task is not None:
+        await session._reply_task
+
+    assert rec.calls == [denoised_utt, raw_voiced]
+    assert delivered == ["привет"]
+
+    # No second transcribe_pcm call when denoised utt already returns non-empty text
+    rec.calls.clear()
+    rec.responses = ["ок"]
+    delivered.clear()
+    session._utt_active = True
+    session._utt_pcm = bytearray(denoised_utt)
+    session._utt_speech_bytes = len(denoised_utt)
+    session._utt_voiced_raw_pcm = bytearray(raw_voiced)
+    session._utt_voiced_pcm = bytearray(denoised_utt)
+    await session._finalize_utterance()
+    if session._reply_task is not None:
+        await session._reply_task
+
+    assert rec.calls == [denoised_utt]
+    assert delivered == ["ок"]
