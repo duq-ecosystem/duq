@@ -39,13 +39,14 @@ func (p program) engine(ctx context.Context, args []string) error {
 }
 
 // levelSlots returns the runtime adapter slot names for level: default and strong have one slot each, while cheap has
-// two independent warm slots so concurrent live voice and background UI steps do not block or restart each other.
+// three independent warm slots so concurrent live voice, UI executor, and background compaction steps never block or
+// restart each other's warm runtime processes.
 func levelSlots(level models.Level) []string {
 	switch level {
 	case models.Default:
 		return []string{""}
 	case models.Cheap:
-		return []string{"cheap", "cheap-2"}
+		return []string{"cheap", "cheap-2", "cheap-3"}
 	case models.Strong:
 		return []string{"strong"}
 	default:

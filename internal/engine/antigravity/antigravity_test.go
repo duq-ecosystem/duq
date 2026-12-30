@@ -596,3 +596,91 @@ func TestALaterPromptWhenTheRuntimeExitsAfterTheOpenOneAnsweredFailsTheStep(t *t
 		}
 	})
 }
+
+// Pipeline: Antigravity seeds a fresh ACP session larger than one Prompt RPC in chunks
+func TestPipelineAntigravitySeedsAFreshACPSessionLargerThanOnePromptRPCInChunks(t *testing.T) {
+	t.Parallel()
+	turnMeta, err := acp.NewMeta(map[string]any{"antigravity": map[string]acp.Usage{"turnUsage": *promptUsage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a *acpAgent
+	a = &acpAgent{prompt: func(ctx context.Context, _ int, req acp.PromptRequest) (acp.PromptResponse, error) {
+		if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{
+			SessionId: req.SessionId, Update: acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Meta: turnMeta}},
+		}); err != nil {
+			return acp.PromptResponse{}, err
+		}
+		allowed, err := a.ask(ctx, req.SessionId, "mcp_duq_read_note")
+		if err != nil {
+			return acp.PromptResponse{}, err
+		}
+		if allowed {
+			if err := a.callTool(ctx, "read_note", json.RawMessage(`{"path":"final.md"}`)); err != nil {
+				return acp.PromptResponse{}, err
+			}
+			if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{
+				SessionId: req.SessionId, Update: acp.UpdateAgentMessageText("Final answer."),
+			}); err != nil {
+				return acp.PromptResponse{}, err
+			}
+		} else {
+			if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{
+				SessionId: req.SessionId, Update: acp.UpdateAgentMessageText("seed-ack-dropped"),
+			}); err != nil {
+				return acp.PromptResponse{}, err
+			}
+		}
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: promptUsage}, nil
+	}}
+
+	e, _ := served(t, a)
+	provider := notes("Reads a note")
+	largeTurn := strings.Repeat("история-", 18_000) + "\n"
+	req := engine.Request{
+		System: "System.",
+		Messages: []dialog.Message{
+			dialog.TextMessage(dialog.User, largeTurn),
+			dialog.TextMessage(dialog.Assistant, largeTurn),
+			dialog.TextMessage(dialog.User, "What does final.md say?"),
+		},
+		Tools: provider,
+	}
+	var watched []string
+	req.Watch = func(m dialog.Message) { watched = append(watched, m.Text()) }
+
+	reply, err := e.Step(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Step(large fresh session) = %v; want nil", err)
+	}
+	if len(a.prompts) < 3 {
+		t.Fatalf("got %d ACP prompts; want >= 3 (2+ seed chunks + final active prompt)", len(a.prompts))
+	}
+	var reconstructed strings.Builder
+	for i, blocks := range a.prompts {
+		if len(blocks) != 1 || blocks[0].Text == nil {
+			t.Fatalf("prompt %d blocks = %+v; want 1 text block", i, blocks)
+		}
+		chunk := blocks[0].Text.Text
+		if len(chunk) == 0 || len(chunk) > maxPromptBytes {
+			t.Errorf("prompt %d len = %d; want 1..%d", i, len(chunk), maxPromptBytes)
+		}
+		reconstructed.WriteString(chunk)
+	}
+	if last := a.prompts[len(a.prompts)-1][0].Text.Text; last != "What does final.md say?" {
+		t.Errorf("final prompt = %q; want exact latest owner message", last)
+	}
+	wantAnswers := append(slices.Repeat([]string{"deny"}, len(a.prompts)-1), "allow")
+	if !slices.Equal(a.answers, wantAnswers) {
+		t.Errorf("permission answers = %v; want %v (tools disabled during seeding, enabled on final prompt)", a.answers, wantAnswers)
+	}
+	if len(provider.Calls()) != 1 {
+		t.Errorf("tool calls = %d; want 1 on final prompt only", len(provider.Calls()))
+	}
+	if slices.Contains(watched, "seed-ack-dropped") || reply.Message.Text() != "Final answer." {
+		t.Errorf("reply text = %q, watched = %v; want Final answer. without seed ack leakage", reply.Message.Text(), watched)
+	}
+	if reconstructed.Len() <= maxPromptBytes {
+		t.Errorf("reconstructed transcript len = %d; want > %d", reconstructed.Len(), maxPromptBytes)
+	}
+}

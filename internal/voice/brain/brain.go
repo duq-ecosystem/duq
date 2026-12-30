@@ -33,6 +33,8 @@ type Config struct {
 	Speech      speech.Speech
 	CheapEngine engine.Engine
 	Fits        func(engine.Request) bool
+	// UITask optionally executes browser/desktop UI workflows directly from the voice plane in parallel with speech.
+	UITask      *tools.Tool
 	Snapshot    func() *agent.Snapshot
 	CommitTalk  func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error
 	EnqueueTask func(ctx context.Context, id, node, text string) error
@@ -45,8 +47,10 @@ type Config struct {
 }
 
 const (
-	carryTTL          = 10 * time.Second
-	talkerStepTimeout = 25 * time.Second
+	carryTTL                 = 10 * time.Second
+	talkerStepTimeout        = 25 * time.Second
+	uiTaskStepTimeout        = 2 * time.Minute
+	maxTalkerHistoryMessages = 8
 )
 
 type pendingTurn struct {
@@ -65,6 +69,26 @@ type carryTurn struct {
 	at   time.Time
 }
 
+type warmSession struct {
+	id            string
+	summary       string
+	lastAssistant string
+}
+
+type directUITaskReq struct {
+	goal           string
+	domain         string
+	target         string
+	keepOpenedTabs bool
+}
+
+type specOutcome struct {
+	mu      sync.Mutex
+	tasks   []string
+	uiTasks []directUITaskReq
+	endCall atomic.Bool
+}
+
 // Brain maintains the VoiceService.Brain stream to duq-voice (P-7).
 type Brain struct {
 	cfg        Config
@@ -75,6 +99,9 @@ type Brain struct {
 
 	mu             sync.Mutex
 	nodeCancels    map[string]context.CancelFunc
+	nodeUICancels  map[string]context.CancelFunc
+	activeUICount  map[string]int
+	nodeSessions   map[string]warmSession
 	pending        map[string]pendingTurn
 	carry          map[string]carryTurn
 	lastActiveNode string
@@ -87,12 +114,15 @@ func New(cfg Config) *Brain {
 		now = time.Now
 	}
 	return &Brain{
-		cfg:         cfg,
-		bootID:      rand.Text()[:12],
-		now:         now,
-		nodeCancels: make(map[string]context.CancelFunc),
-		pending:     make(map[string]pendingTurn),
-		carry:       make(map[string]carryTurn),
+		cfg:           cfg,
+		bootID:        rand.Text()[:12],
+		now:           now,
+		nodeCancels:   make(map[string]context.CancelFunc),
+		nodeUICancels: make(map[string]context.CancelFunc),
+		activeUICount: make(map[string]int),
+		nodeSessions:  make(map[string]warmSession),
+		pending:       make(map[string]pendingTurn),
+		carry:         make(map[string]carryTurn),
 	}
 }
 
@@ -173,14 +203,22 @@ func (b *Brain) runStream(ctx context.Context) (bool, error) {
 
 func (b *Brain) clearStreamState() {
 	b.mu.Lock()
+	for _, cancel := range b.nodeUICancels {
+		if cancel != nil {
+			cancel()
+		}
+	}
 	clear(b.pending)
 	clear(b.nodeCancels)
+	clear(b.nodeUICancels)
+	clear(b.activeUICount)
+	clear(b.nodeSessions)
 	b.mu.Unlock()
 }
 
-func (b *Brain) handleEvent(ctx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error, wg *sync.WaitGroup) {
+func (b *Brain) handleEvent(streamCtx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error, wg *sync.WaitGroup) {
 	if errMsg := strings.TrimSpace(ev.GetClientError()); errMsg != "" && b.cfg.OnNodeError != nil {
-		b.cfg.OnNodeError(ctx, ev.GetNode(), errMsg)
+		b.cfg.OnNodeError(streamCtx, ev.GetNode(), errMsg)
 	}
 	if ev.GetHangUp() {
 		b.handleHangUp(ev.GetNode())
@@ -195,11 +233,11 @@ func (b *Brain) handleEvent(ctx context.Context, ev *voicev1.BrainEvent, sendCmd
 		if b.cfg.OnResume != nil && ev.GetNode() != "" {
 			b.cfg.OnResume(ev.GetNode())
 		}
-		b.startSpeculation(ctx, ev, sendCmd, wg)
+		b.startSpeculation(streamCtx, ev, sendCmd, wg)
 		return
 	}
 	if ev.GetPlaybackFinished() {
-		b.commitPlayback(ctx, ev, sendCmd)
+		b.commitPlayback(streamCtx, ev, sendCmd)
 	}
 }
 
@@ -212,6 +250,12 @@ func (b *Brain) handleHangUp(node string) {
 		cancel()
 		delete(b.nodeCancels, node)
 	}
+	if uiCancel := b.nodeUICancels[node]; uiCancel != nil {
+		uiCancel()
+		delete(b.nodeUICancels, node)
+	}
+	delete(b.activeUICount, node)
+	delete(b.nodeSessions, node)
 	delete(b.carry, node)
 	for id, pt := range b.pending {
 		if pt.node == node {
@@ -227,9 +271,9 @@ func (b *Brain) handleHangUp(node string) {
 	}
 }
 
-func (b *Brain) startSpeculation(ctx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error, wg *sync.WaitGroup) {
+func (b *Brain) startSpeculation(streamCtx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error, wg *sync.WaitGroup) {
 	node := ev.GetNode()
-	specCtx, cancel := context.WithCancel(ctx)
+	specCtx, cancel := context.WithCancel(streamCtx)
 	b.mu.Lock()
 	if prev := b.nodeCancels[node]; prev != nil {
 		prev()
@@ -239,75 +283,162 @@ func (b *Brain) startSpeculation(ctx context.Context, ev *voicev1.BrainEvent, se
 
 	wg.Go(func() {
 		defer cancel()
-		b.runSpeculation(specCtx, ev, sendCmd)
+		b.runSpeculation(streamCtx, specCtx, ev, sendCmd, wg)
 	})
 }
 
-func (b *Brain) runSpeculation(ctx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error) {
+func (b *Brain) runSpeculation(
+	streamCtx, specCtx context.Context,
+	ev *voicev1.BrainEvent,
+	sendCmd func(*voicev1.BrainCommand) error,
+	wg *sync.WaitGroup,
+) {
 	if b.cfg.CheapEngine == nil {
 		if b.cfg.Log != nil {
 			b.cfg.Log.Warn("voice brain: cheap engine not configured")
 		}
 		return
 	}
+	node := ev.GetNode()
 	userText := strings.TrimSpace(ev.GetUserText())
-	if carried := b.takeCarry(ev.GetNode()); carried != "" {
+	if carried := b.takeCarry(node); carried != "" {
 		userText = carried + " " + userText
 	}
 	snap := b.loadSnapshot()
 	sys := cmpOr(snap.TalkerSystem, snap.System)
-	tagged := formatVoiceTurn(ev.GetNode(), snap.ActiveTasks, userText)
-	baseMsgs := snap.TalkerMessages
-	if len(baseMsgs) == 0 {
-		baseMsgs = snap.Messages
-	}
-	history := append(slices.Clone(baseMsgs), b.pendingMessages(ev.GetNode())...)
+	tagged := formatVoiceTurn(node, snap.ActiveTasks, userText)
+	history := append(trimTalkerTail(chooseTalkerBase(snap)), b.pendingMessages(node)...)
 
-	var (
-		delMu     sync.Mutex
-		delegated []string
-		endCall   atomic.Bool
-	)
-	req := b.fitRequest(sys, snap.Summary, history, dialog.TextMessage(dialog.User, tagged), b.talkerTools(ev, &delMu, &delegated, &endCall, sendCmd))
-	stepCtx, cancelStep := context.WithTimeout(ctx, talkerStepTimeout)
+	var out specOutcome
+	req := b.fitRequest(sys, snap.Summary, history, dialog.TextMessage(dialog.User, tagged), b.talkerTools(ev, &out, sendCmd))
+	req.Session = b.lookupWarmSession(node, req)
+
+	stepCtx, cancelStep := context.WithTimeout(specCtx, talkerStepTimeout)
 	defer cancelStep()
 	reply, err := b.cfg.CheapEngine.Step(stepCtx, req)
-	if ctx.Err() != nil {
-		// Canceled speculation sends no BrainCommand and leaves zero events in the journal.
+	if specCtx.Err() != nil {
 		return
 	}
 	if err != nil {
+		b.clearNodeSession(node)
 		if b.cfg.Log != nil {
-			b.cfg.Log.Warn("voice brain cheap step failed", "node", ev.GetNode(), "turn_id", ev.GetTurnId(), "error", err)
+			b.cfg.Log.Warn("voice brain cheap step failed", "node", node, "turn_id", ev.GetTurnId(), "error", err)
 		}
-		b.sendStopMic(ctx, sendCmd, ev)
+		b.sendStopMic(specCtx, sendCmd, ev)
 		return
 	}
 
-	delMu.Lock()
-	reqs := slices.Clone(delegated)
-	delMu.Unlock()
-	b.finishSpeculation(ctx, ev, userText, reply, reqs, endCall.Load(), sendCmd)
+	out.mu.Lock()
+	reqs := slices.Clone(out.tasks)
+	uiReqs := slices.Clone(out.uiTasks)
+	out.mu.Unlock()
+	b.finishSpeculation(streamCtx, specCtx, ev, userText, req.Summary, reply, reqs, uiReqs, out.endCall.Load(), sendCmd, wg)
 }
 
-func (b *Brain) finishSpeculation(ctx context.Context, ev *voicev1.BrainEvent, userText string, reply engine.Reply, reqs []string, endCall bool, sendCmd func(*voicev1.BrainCommand) error) {
+func chooseTalkerBase(snap agent.Snapshot) []dialog.Message {
+	if len(snap.TalkerMessages) > 0 {
+		return snap.TalkerMessages
+	}
+	return snap.Messages
+}
+
+func trimTalkerTail(msgs []dialog.Message) []dialog.Message {
+	if len(msgs) <= maxTalkerHistoryMessages {
+		return slices.Clone(msgs)
+	}
+	tail := msgs[len(msgs)-maxTalkerHistoryMessages:]
+	for len(tail) > 0 && tail[0].Role != dialog.User {
+		tail = tail[1:]
+	}
+	return slices.Clone(tail)
+}
+
+func lastAssistantText(msgs []dialog.Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == dialog.Assistant {
+			return msgs[i].Text()
+		}
+	}
+	return ""
+}
+
+func (b *Brain) lookupWarmSession(node string, req engine.Request) string {
+	if node == "" || len(req.Messages) <= 1 {
+		return ""
+	}
+	priorAssistant := lastAssistantText(req.Messages[:len(req.Messages)-1])
+	if priorAssistant == "" {
+		return ""
+	}
+	b.mu.Lock()
+	ws, ok := b.nodeSessions[node]
+	b.mu.Unlock()
+	if !ok || ws.id == "" || ws.summary != req.Summary || ws.lastAssistant != priorAssistant {
+		return ""
+	}
+	return ws.id
+}
+
+func (b *Brain) saveWarmSession(node, summary, assistantText, sessionID string) {
+	if node == "" {
+		return
+	}
+	b.mu.Lock()
+	if sessionID == "" || assistantText == "" {
+		delete(b.nodeSessions, node)
+	} else {
+		b.nodeSessions[node] = warmSession{id: sessionID, summary: summary, lastAssistant: assistantText}
+	}
+	b.mu.Unlock()
+}
+
+func (b *Brain) clearNodeSession(node string) {
+	if node == "" {
+		return
+	}
+	b.mu.Lock()
+	delete(b.nodeSessions, node)
+	b.mu.Unlock()
+}
+
+func (b *Brain) finishSpeculation(
+	streamCtx, specCtx context.Context,
+	ev *voicev1.BrainEvent,
+	userText, reqSummary string,
+	reply engine.Reply,
+	reqs []string,
+	uiReqs []directUITaskReq,
+	endCall bool,
+	sendCmd func(*voicev1.BrainCommand) error,
+	wg *sync.WaitGroup,
+) {
+	node := ev.GetNode()
 	toolParts := extractToolParts(reply.Message)
 	spokenText, hasSpeech := agent.Visible(reply.Message.Text())
-	hasDelegated := len(reqs) > 0
-	if hasDelegated {
+	hasDelegated := len(reqs) > 0 || len(uiReqs) > 0
+	switch {
+	case hasDelegated:
+		b.clearNodeSession(node)
 		if b.cfg.CommitTalk != nil {
-			b.commitTalkTurn(ctx, ev.GetTurnId(), ev.GetNode(), userText, spokenText, false, reply.Usage, toolParts)
+			b.commitTalkTurn(specCtx, ev.GetTurnId(), node, userText, spokenText, false, reply.Usage, toolParts)
 		}
-		b.enqueueDelegated(ctx, ev.GetTurnId(), ev.GetNode(), reqs)
+		b.enqueueDelegated(specCtx, ev.GetTurnId(), node, reqs)
+		if len(uiReqs) > 0 {
+			b.launchDirectUITasks(streamCtx, wg, ev.GetTurnId(), node, userText, uiReqs)
+		}
+	case hasSpeech:
+		b.saveWarmSession(node, reqSummary, spokenText, reply.Session)
+	default:
+		b.clearNodeSession(node)
 	}
 	if !hasSpeech {
-		b.handleSilentReply(ctx, ev, hasDelegated, endCall, sendCmd)
+		b.handleSilentReply(specCtx, ev, hasDelegated, endCall, sendCmd)
 		return
 	}
 
 	b.storePending(ev.GetTurnId(), pendingTurn{
 		seq:       b.pendingSeq.Add(1),
-		node:      ev.GetNode(),
+		node:      node,
 		userText:  userText,
 		fullText:  spokenText,
 		usage:     reply.Usage,
@@ -315,12 +446,124 @@ func (b *Brain) finishSpeculation(ctx context.Context, ev *voicev1.BrainEvent, u
 		committed: hasDelegated,
 		delegated: hasDelegated,
 	})
-	b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+	b.sendBrainCmd(specCtx, sendCmd, &voicev1.BrainCommand{
 		TurnId:  ev.GetTurnId(),
-		Node:    ev.GetNode(),
+		Node:    node,
 		Text:    spokenText,
 		EndCall: endCall,
 	})
+}
+
+func (b *Brain) launchDirectUITasks(
+	streamCtx context.Context,
+	wg *sync.WaitGroup,
+	turnID, node, userText string,
+	uiReqs []directUITaskReq,
+) {
+	if b.cfg.UITask == nil || b.cfg.UITask.Call == nil {
+		return
+	}
+	uiCtx, cancel := context.WithCancel(streamCtx)
+	b.mu.Lock()
+	if prev := b.nodeUICancels[node]; prev != nil {
+		prev()
+	}
+	b.nodeUICancels[node] = cancel
+	b.activeUICount[node]++
+	b.mu.Unlock()
+
+	wg.Go(func() {
+		defer func() {
+			cancel()
+			b.mu.Lock()
+			if b.activeUICount[node] > 1 {
+				b.activeUICount[node]--
+			} else {
+				delete(b.activeUICount, node)
+			}
+			b.mu.Unlock()
+		}()
+		for i, req := range uiReqs {
+			if uiCtx.Err() != nil {
+				return
+			}
+			b.runOneDirectUITask(uiCtx, turnID, node, userText, i+1, req)
+		}
+	})
+}
+
+func (b *Brain) runOneDirectUITask(ctx context.Context, turnID, node, userText string, idx int, req directUITaskReq) {
+	voiceGoal := formatVoiceUIGoal(req.goal, userText, b.loadSnapshot().OwnerLanguage)
+	rawArgs, err := json.Marshal(map[string]any{
+		"goal":             voiceGoal,
+		"domain":           req.domain,
+		"target":           req.target,
+		"keep_opened_tabs": req.keepOpenedTabs,
+	})
+	if err != nil {
+		return
+	}
+	callCtx, cancelCall := context.WithTimeout(ctx, uiTaskStepTimeout)
+	res, callErr := b.cfg.UITask.Call(callCtx, rawArgs)
+	cancelCall()
+	if ctx.Err() != nil {
+		return
+	}
+	if callErr != nil {
+		res = tools.Result{Content: callErr.Error(), IsError: true}
+	}
+	spoken := extractUISummary(res)
+	if spoken == "" {
+		return
+	}
+	callID := fmt.Sprintf("ui-%s-%d", cmpOr(turnID, strconv.FormatUint(b.seq.Add(1), 10)), idx)
+	parts := dialog.ToolCalled(callID, "ui_task", rawArgs, res.Content, res.IsError)
+	b.clearNodeSession(node)
+	if b.cfg.CommitTalk != nil {
+		b.commitTalkTurn(ctx, callID, node, "[ui_task] "+req.goal, spoken, false, dialog.Usage{}, parts)
+	}
+	if b.cfg.Speech != nil && node != "" {
+		if _, err := b.cfg.Speech.Converse(ctx, node, spoken); err != nil && ctx.Err() == nil && b.cfg.Log != nil {
+			b.cfg.Log.Warn("voice brain ui_task converse failed", "node", node, "error", err)
+		}
+	}
+}
+
+func formatVoiceUIGoal(goal, userText, ownerLang string) string {
+	langHint := "the owner's spoken language"
+	if hasCyrillic(userText) || hasCyrillic(goal) {
+		langHint = "Russian"
+	} else if ownerLang != "" {
+		langHint = ownerLang
+	}
+	return fmt.Sprintf(
+		"%s\n[Voice reply requirement: write your final summary as 1-2 short natural spoken sentences in %s, plain text only, without Markdown, bullet lists, or URLs.]",
+		goal, langHint,
+	)
+}
+
+func hasCyrillic(s string) bool {
+	for _, r := range s {
+		if r >= 0x0400 && r <= 0x04FF {
+			return true
+		}
+	}
+	return false
+}
+
+func extractUISummary(res tools.Result) string {
+	text := strings.TrimSpace(res.Content)
+	if text == "" {
+		return ""
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "summary:"); ok {
+			if clean := strings.TrimSpace(after); clean != "" {
+				return clean
+			}
+		}
+	}
+	return text
 }
 
 func (b *Brain) enqueueDelegated(ctx context.Context, turnID, node string, reqs []string) {
@@ -392,35 +635,13 @@ func (b *Brain) sendBrainCmd(ctx context.Context, sendCmd func(*voicev1.BrainCom
 	}
 }
 
-func (b *Brain) talkerTools(ev *voicev1.BrainEvent, delMu *sync.Mutex, delegated *[]string, endCall *atomic.Bool, sendCmd func(*voicev1.BrainCommand) error) tools.Provider {
+func (b *Brain) talkerTools(ev *voicev1.BrainEvent, out *specOutcome, sendCmd func(*voicev1.BrainCommand) error) tools.Provider {
 	var list []tools.Tool
+	if b.cfg.UITask != nil {
+		list = append(list, b.directUITaskTool(ev, out, sendCmd))
+	}
 	if b.cfg.EnqueueTask != nil {
-		list = append(list, tools.Tool{
-			Name:        "ask_agent",
-			Description: "Start your own background tool/connector lookup or action for this request. Pass your owner's exact request without adding unasked sub-tasks.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"task":{"type":"string","description":"Exact request to look up or execute, without extra sub-tasks."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Проверяю GitHub')."}},"required":["task"],"additionalProperties":false}`),
-			Bounded:     true,
-			Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-				var args struct {
-					Task   string `json:"task"`
-					Status string `json:"status"`
-				}
-				if err := json.Unmarshal(raw, &args); err != nil {
-					return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
-				}
-				delMu.Lock()
-				*delegated = append(*delegated, args.Task)
-				delMu.Unlock()
-				if st := strings.TrimSpace(args.Status); st != "" {
-					b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
-						TurnId:     ev.GetTurnId(),
-						Node:       ev.GetNode(),
-						StatusText: st,
-					})
-				}
-				return tools.Result{Content: "delegated"}, nil
-			},
-		})
+		list = append(list, b.askAgentTool(ev, out, sendCmd))
 	}
 	list = append(list, tools.Tool{
 		Name:        "end_call",
@@ -428,13 +649,85 @@ func (b *Brain) talkerTools(ev *voicev1.BrainEvent, delMu *sync.Mutex, delegated
 		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 		Bounded:     true,
 		Call: func(context.Context, json.RawMessage) (tools.Result, error) {
-			endCall.Store(true)
+			out.endCall.Store(true)
 			return tools.Result{Content: "ending call"}, nil
 		},
 	})
 	return tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
 		return list, nil
 	})
+}
+
+func (b *Brain) askAgentTool(ev *voicev1.BrainEvent, out *specOutcome, sendCmd func(*voicev1.BrainCommand) error) tools.Tool {
+	return tools.Tool{
+		Name:        "ask_agent",
+		Description: "Start your own background tool/connector lookup or action for non-UI requests. Pass your owner's exact request without adding unasked sub-tasks.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"task":{"type":"string","description":"Exact request to look up or execute, without extra sub-tasks."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Проверяю GitHub')."}},"required":["task"],"additionalProperties":false}`),
+		Bounded:     true,
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			var args struct {
+				Task   string `json:"task"`
+				Status string `json:"status"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
+			}
+			out.mu.Lock()
+			out.tasks = append(out.tasks, args.Task)
+			out.mu.Unlock()
+			if st := strings.TrimSpace(args.Status); st != "" {
+				b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+					TurnId:     ev.GetTurnId(),
+					Node:       ev.GetNode(),
+					StatusText: st,
+				})
+			}
+			return tools.Result{Content: "delegated"}, nil
+		},
+	}
+}
+
+func (b *Brain) directUITaskTool(ev *voicev1.BrainEvent, out *specOutcome, sendCmd func(*voicev1.BrainCommand) error) tools.Tool {
+	return tools.Tool{
+		Name:        "ui_task",
+		Description: "Execute a browser, desktop app, or cross-domain UI task directly on the speaking device (or named target) in parallel while you speak a brief acknowledgement.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string","description":"Exact UI objective to perform on the target device (include closing temporary apps if asked)."},"domain":{"type":"string","enum":["screen","browser","all"],"description":"UI domain: screen for desktop apps, browser for web tabs, all for both."},"target":{"type":"string","description":"Optional target host ('nest' or paired node name; omit to run on the current speaking device)."},"keep_opened_tabs":{"type":"boolean","description":"Set true only when the owner asked to open or leave a browser tab open for them."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Считаю в калькуляторе')."}},"required":["goal","domain"],"additionalProperties":false}`),
+		Bounded:     true,
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			var args struct {
+				Goal           string `json:"goal"`
+				Domain         string `json:"domain"`
+				Target         string `json:"target"`
+				KeepOpenedTabs bool   `json:"keep_opened_tabs"`
+				Status         string `json:"status"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return tools.Result{Content: err.Error(), IsError: true}, nil //nolint:nilerr // tool errors are returned as IsError results.
+			}
+			goal := strings.TrimSpace(args.Goal)
+			if goal == "" {
+				return tools.Result{Content: "goal is required", IsError: true}, nil
+			}
+			domain := cmp.Or(strings.TrimSpace(args.Domain), "all")
+			target := cmp.Or(strings.TrimSpace(args.Target), ev.GetNode())
+			out.mu.Lock()
+			out.uiTasks = append(out.uiTasks, directUITaskReq{
+				goal:           goal,
+				domain:         domain,
+				target:         target,
+				keepOpenedTabs: args.KeepOpenedTabs,
+			})
+			out.mu.Unlock()
+			if st := strings.TrimSpace(args.Status); st != "" {
+				b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
+					TurnId:     ev.GetTurnId(),
+					Node:       ev.GetNode(),
+					StatusText: st,
+				})
+			}
+			return tools.Result{Content: "ui_task started"}, nil
+		},
+	}
 }
 
 func extractToolParts(msg dialog.Message) []dialog.Part {
@@ -473,23 +766,11 @@ func (b *Brain) pendingMessages(node string) []dialog.Message {
 func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent, sendCmd func(*voicev1.BrainCommand) error) {
 	pt, _ := b.peekPending(ev.GetTurnId())
 	node := cmpOr(ev.GetNode(), pt.node)
+	if ev.GetInterrupted() {
+		b.clearNodeSession(node)
+	}
 	if !pt.committed && b.cfg.CommitTalk != nil {
-		userText := cmpOr(pt.userText, ev.GetUserText())
-		if strings.TrimSpace(userText) != "" {
-			playedText := ev.GetPlayedText()
-			if playedText == "" && !ev.GetInterrupted() {
-				playedText = pt.fullText
-			}
-			playedText, visible := agent.Visible(playedText)
-			switch {
-			case visible:
-				b.commitTalkTurn(ctx, ev.GetTurnId(), node, userText, playedText, ev.GetInterrupted(), pt.usage, pt.toolParts)
-			case len(pt.toolParts) > 0:
-				b.commitTalkTurn(ctx, ev.GetTurnId(), node, userText, "", ev.GetInterrupted(), pt.usage, pt.toolParts)
-			case ev.GetInterrupted():
-				b.putCarry(node, userText)
-			}
-		}
+		b.commitPlaybackTurn(ctx, ev, pt, node)
 	}
 	b.deletePending(ev.GetTurnId())
 	if node != "" && (pt.delegated || b.hasActiveNodeTasks(node)) {
@@ -500,11 +781,34 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent, send
 	}
 }
 
+func (b *Brain) commitPlaybackTurn(ctx context.Context, ev *voicev1.BrainEvent, pt pendingTurn, node string) {
+	userText := cmpOr(pt.userText, ev.GetUserText())
+	if strings.TrimSpace(userText) == "" {
+		return
+	}
+	playedText := ev.GetPlayedText()
+	if playedText == "" && !ev.GetInterrupted() {
+		playedText = pt.fullText
+	}
+	playedText, visible := agent.Visible(playedText)
+	switch {
+	case visible:
+		b.commitTalkTurn(ctx, ev.GetTurnId(), node, userText, playedText, ev.GetInterrupted(), pt.usage, pt.toolParts)
+	case len(pt.toolParts) > 0:
+		b.commitTalkTurn(ctx, ev.GetTurnId(), node, userText, "", ev.GetInterrupted(), pt.usage, pt.toolParts)
+	case ev.GetInterrupted():
+		b.putCarry(node, userText)
+	}
+}
+
 func (b *Brain) hasActiveNodeTasks(node string) bool {
 	if node == "" {
 		return false
 	}
-	return b.loadSnapshot().ActiveNodeTasks[node] > 0
+	b.mu.Lock()
+	uiActive := b.activeUICount[node] > 0
+	b.mu.Unlock()
+	return uiActive || b.loadSnapshot().ActiveNodeTasks[node] > 0
 }
 
 func (b *Brain) commitTalkTurn(ctx context.Context, turnID, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts []dialog.Part) {
@@ -581,10 +885,7 @@ func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, app
 		return fallback
 	}
 	snap := b.loadSnapshot()
-	baseMsgs := snap.TalkerMessages
-	if len(baseMsgs) == 0 {
-		baseMsgs = snap.Messages
-	}
+	baseMsgs := chooseTalkerBase(snap)
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "[channel: node/%s, modality: voice]\n", node)
 	if snap.OwnerLanguage != "" && snap.Summary == "" && len(baseMsgs) == 0 {
@@ -593,7 +894,7 @@ func (b *Brain) approvalAnnouncement(ctx context.Context, node, tool string, app
 	fmt.Fprintf(&msg, "[notice]\n%s", fallback)
 	stepCtx, cancelStep := context.WithTimeout(ctx, talkerStepTimeout)
 	defer cancelStep()
-	req := b.fitRequest(cmpOr(snap.TalkerSystem, snap.System), snap.Summary, slices.Clone(baseMsgs), dialog.TextMessage(dialog.User, msg.String()), nil)
+	req := b.fitRequest(cmpOr(snap.TalkerSystem, snap.System), snap.Summary, trimTalkerTail(baseMsgs), dialog.TextMessage(dialog.User, msg.String()), nil)
 	reply, err := b.cfg.CheapEngine.Step(stepCtx, req)
 	if err != nil {
 		return fallback

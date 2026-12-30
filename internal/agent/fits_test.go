@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -229,6 +230,127 @@ func TestAContextWhoseSummaryNoRequestCarriesFailsTheTurn(t *testing.T) {
 		}
 		if got := eng.Requests(); len(got) != 0 {
 			t.Errorf("the engine was asked %d times; want none", len(got))
+		}
+	})
+}
+
+// Pipeline: Observation masking prunes older tool outputs while keeping recent turns verbatim
+func TestPipelineObservationMaskingPrunesOlderToolOutputsWhileKeepingRecentTurnsVerbatim(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.KeepTurns = 5
+		p.Fits = carriesParts(1_000_000)
+		eng := summarising()
+		p.Engine = eng
+
+		payloads := make([]string, 4)
+		for i := range 4 {
+			tag := fmt.Sprintf("turn-%d-payload:", i+1)
+			payloads[i] = tag + strings.Repeat("x", 4000-len(tag))
+			seq := add(t, p.Journal, input(t, fmt.Sprintf("example:%d", i+1), inputData{
+				Kind: kindMessage, Channel: "example", Address: owner, Message: dialog.TextMessage(dialog.User, fmt.Sprintf("msg-%d", i+1)),
+			}))
+			add(t, p.Journal, mustEvent(t, seq, turnStarted, noData{}))
+			parts := append([]dialog.Part{{Type: dialog.Text, Content: fmt.Sprintf("done-%d", i+1)}},
+				dialog.ToolCalled(fmt.Sprintf("call-%d", i+1), "read_log", json.RawMessage(`{"id":1}`), payloads[i], false)...)
+			add(t, p.Journal, mustEvent(t, seq, modelReplied, repliedData{
+				Message: dialog.Message{Role: dialog.Assistant, Parts: parts},
+				Session: "kept",
+				Engine:  engineName,
+			}))
+			add(t, p.Journal, mustEvent(t, seq, turnFinished, finishedData{}))
+			add(t, p.Journal, mustEvent(t, seq, answerDelivered, noData{}))
+		}
+
+		talk(t, ch, p, "msg-5")
+
+		reqs := eng.Requests()
+		if len(reqs) != 1 {
+			t.Fatalf("len(reqs) = %d; want 1", len(reqs))
+		}
+		var gotOutputs []string
+		for _, m := range reqs[0].Messages {
+			for _, part := range m.Parts {
+				if part.Type == dialog.ToolResponse {
+					gotOutputs = append(gotOutputs, part.Content)
+				}
+			}
+		}
+		if len(gotOutputs) != 4 {
+			t.Fatalf("len(gotOutputs) = %d; want 4", len(gotOutputs))
+		}
+		for i := range 2 {
+			if !strings.HasSuffix(gotOutputs[i], "… [observation masked (4000 bytes); full output in journal]") ||
+				!strings.HasPrefix(gotOutputs[i], fmt.Sprintf("turn-%d-payload:", i+1)) ||
+				!utf8.ValidString(gotOutputs[i]) {
+				t.Errorf("older turn %d ToolResponse = %q; want valid UTF-8 prefix + masked 4000-byte pointer", i+1, gotOutputs[i])
+			}
+		}
+		for i := 2; i < 4; i++ {
+			if gotOutputs[i] != payloads[i] {
+				t.Errorf("recent turn %d ToolResponse len = %d; want verbatim 4000-byte output", i+1, len(gotOutputs[i]))
+			}
+		}
+		rawReplied := strings.Join(data(t, p.Journal, modelReplied), "\n")
+		for i, wantRaw := range payloads {
+			if !strings.Contains(rawReplied, wantRaw) {
+				t.Errorf("journal lost raw 4000-byte payload for turn %d", i+1)
+			}
+		}
+	})
+}
+
+// Pipeline: Idle watermark compaction summarizes on CheapEngine after turn delivery without blocking live turns
+func TestPipelineIdleWatermarkCompactionSummarizesOnCheapEngineAfterTurnDeliveryWithoutBlockingLiveTurns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, p := example(t)
+		p.KeepTurns = 1
+		p.Fits = carries(10_000)
+		p.CompactWatermark = carries(500)
+
+		mainEng := replying(func(text string) (string, dialog.Usage, error) {
+			if text == compaction {
+				return "", dialog.Usage{}, errors.New("main Engine must not run compaction when CompactEngine is set")
+			}
+			return "main:" + text, dialog.Usage{}, nil
+		})
+		cheapCompactor := replying(func(text string) (string, dialog.Usage, error) {
+			if text != compaction {
+				return "", dialog.Usage{}, fmt.Errorf("CompactEngine got non-compaction message %q", text)
+			}
+			return "background-summary", dialog.Usage{InputTokens: 120, OutputTokens: 30}, nil
+		})
+		p.Engine = mainEng
+		p.CompactEngine = cheapCompactor
+
+		first := answered(t, p.Journal, "example:1", "first", strings.Repeat("A", 300), "s1")
+
+		// Turn 2 crosses CompactWatermark (75%) while staying well under Fits (100%).
+		// After Turn 2 delivers, idle watermark compaction runs on CompactEngine; Turn 3 then executes directly on mainEng in 1 Step.
+		stop := running(t, p)
+		say(t, ch, message("m2", "second-"+strings.Repeat("B", 120)))
+
+		if got, want := summarised(t, p), []string{fmt.Sprintf(`"through":%d`, first)}; !slices.Equal(got, want) {
+			t.Fatalf("after idle post-delivery, compactions = %q; want %q", got, want)
+		}
+		if len(cheapCompactor.Requests()) != 1 {
+			t.Fatalf("CompactEngine requests = %d; want 1", len(cheapCompactor.Requests()))
+		}
+
+		say(t, ch, message("m3", "follow-up"))
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+
+		mainReqs := mainEng.Requests()
+		lastReq := mainReqs[len(mainReqs)-1]
+		if lastReq.Summary != "<conversation_summary>\nbackground-summary\n</conversation_summary>" {
+			t.Errorf("follow-up Summary = %q; want background-summary", lastReq.Summary)
+		}
+		if len(cheapCompactor.Requests()) != 1 {
+			t.Errorf("CompactEngine requests after follow-up = %d; want still 1 (no extra compaction)", len(cheapCompactor.Requests()))
 		}
 	})
 }

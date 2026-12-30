@@ -21,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
 	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
 	"github.com/duq-ecosystem/duq/internal/speech/speechtest"
+	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/voice/brain"
 )
 
@@ -1122,5 +1123,187 @@ func TestBrainOnConnectRunsOnInitialAndReconnect(t *testing.T) {
 	cancel()
 	if err := <-runDone; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run err = %v", err)
+	}
+}
+
+// Pipeline: Voice brain executes direct ui_task in parallel with spoken acknowledgement and announces outcome
+func TestPipelineVoiceBrainExecutesDirectUITaskInParallelWithSpokenAcknowledgementAndAnnouncesOutcome(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	sp := speechtest.New()
+
+	uiStarted := make(chan json.RawMessage, 2)
+	releases := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	var uiCallIdx atomic.Int32
+	uiCanceled := make(chan struct{}, 1)
+	commitCh := make(chan string, 8)
+	var enqueued atomic.Int32
+
+	uiTaskTool := &tools.Tool{
+		Name: "ui_task",
+		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			idx := uiCallIdx.Add(1) - 1
+			uiStarted <- raw
+			select {
+			case <-releases[idx]:
+				return tools.Result{
+					Content: "status=completed domain=screen target=laptop steps_used=3/12 vision=false\nsummary: Сто сорок четыре умножить на двадцать пять — три тысячи шестьсот. Калькулятор закрыл.",
+				}, nil
+			case <-ctx.Done():
+				select {
+				case uiCanceled <- struct{}{}:
+				default:
+				}
+				return tools.Result{}, ctx.Err()
+			}
+		},
+	}
+
+	var seenSessions []string
+	var seenMsgCounts []int
+	var mu sync.Mutex
+
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		mu.Lock()
+		seenSessions = append(seenSessions, req.Session)
+		seenMsgCounts = append(seenMsgCounts, len(req.Messages))
+		mu.Unlock()
+		last := req.Messages[len(req.Messages)-1].Text()
+		switch {
+		case strings.Contains(last, "слышишь меня"):
+			return engine.Reply{
+				Message: dialog.TextMessage(dialog.Assistant, "Да, слышу отлично."),
+				Session: "warm-talker-1",
+			}, nil
+		case strings.Contains(last, "проверка связи"):
+			return engine.Reply{
+				Message: dialog.TextMessage(dialog.Assistant, "На связи."),
+				Session: "warm-talker-1",
+			}, nil
+		case strings.Contains(last, "144 на 25") && req.Tools != nil:
+			res, err := req.Tools.Call(ctx, "ui_task", json.RawMessage(`{
+				"goal":"Compute 144 * 25 in calculator",
+				"domain":"screen",
+				"status":"Считаю в калькуляторе"
+			}`))
+			if err != nil || res.IsError {
+				t.Fatalf("ui_task = (%+v, %v)", res, err)
+			}
+			return engine.Reply{
+				Message: dialog.TextMessage(dialog.Assistant, "Считаю в калькуляторе."),
+				Session: "warm-talker-1",
+			}, nil
+		default:
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Ок.")}, nil
+		}
+	})
+
+	longHistory := make([]dialog.Message, 0, 20)
+	for i := range 10 {
+		longHistory = append(longHistory,
+			dialog.TextMessage(dialog.User, "u-"+string(rune('a'+i))),
+			dialog.TextMessage(dialog.Assistant, "a-"+string(rune('a'+i))),
+		)
+	}
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		UITask:      uiTaskTool,
+		Snapshot: func() *agent.Snapshot {
+			return &agent.Snapshot{
+				TalkerSystem:   "Talker system.",
+				Summary:        "<conversation_summary>\nsum\n</conversation_summary>",
+				TalkerMessages: longHistory,
+			}
+		},
+		CommitTalk: func(_ context.Context, _, node, userText, playedText string, _ bool, _ dialog.Usage, _ ...dialog.Part) error {
+			commitCh <- node + "|" + userText + "|" + playedText
+			return nil
+		},
+		EnqueueTask: func(context.Context, string, string, string) error {
+			enqueued.Add(1)
+			return nil
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+
+	// 1. Sliding window cap (20 messages trimmed to 8 + 1 current = 9) and warm session reuse on back-to-back turns.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-hi1", Node: "laptop", UserText: "слышишь меня?"}
+	if cmd := <-s.cmds; cmd.GetText() != "Да, слышу отлично." {
+		t.Fatalf("t-hi1 cmd = %+v", cmd)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-hi2", Node: "laptop", UserText: "проверка связи"}
+	if cmd := <-s.cmds; cmd.GetText() != "На связи." {
+		t.Fatalf("t-hi2 cmd = %+v", cmd)
+	}
+
+	// 2. Direct ui_task execution: Brain emits StatusText + spoken acknowledgement BEFORE UITask finishes, without calling EnqueueTask.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-calc", Node: "laptop", UserText: "посчитай 144 на 25 в калькуляторе"}
+	stCmd := <-s.cmds
+	if stCmd.GetStatusText() != "Считаю в калькуляторе" {
+		t.Fatalf("status cmd = %+v, want Считаю в калькуляторе", stCmd)
+	}
+	ackCmd := <-s.cmds
+	if ackCmd.GetText() != "Считаю в калькуляторе." {
+		t.Fatalf("ack cmd = %+v, want immediate spoken acknowledgement while ui_task runs", ackCmd)
+	}
+	rawUI := <-uiStarted
+	var gotUIArgs struct {
+		Goal   string `json:"goal"`
+		Domain string `json:"domain"`
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal(rawUI, &gotUIArgs); err != nil {
+		t.Fatal(err)
+	}
+	if gotUIArgs.Target != "laptop" || gotUIArgs.Domain != "screen" || !strings.Contains(gotUIArgs.Goal, "Compute 144 * 25 in calculator") {
+		t.Fatalf("ui_task args = %+v; want target defaulted to speaking node laptop", gotUIArgs)
+	}
+	if enqueued.Load() != 0 {
+		t.Fatalf("EnqueueTask called %d times, want 0 for direct ui_task", enqueued.Load())
+	}
+
+	if firstCommit := <-commitCh; !strings.Contains(firstCommit, "Считаю в калькуляторе.") {
+		t.Fatalf("first CommitTalk = %q, want acknowledgement commit", firstCommit)
+	}
+	close(releases[0])
+	if secondCommit := <-commitCh; !strings.Contains(secondCommit, "три тысячи шестьсот") {
+		t.Fatalf("second CommitTalk = %q, want completed ui_task outcome commit", secondCommit)
+	}
+
+	// 3. Hang-up aborts an in-flight direct ui_task immediately.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-calc2", Node: "laptop", UserText: "посчитай 144 на 25"}
+	<-s.cmds
+	<-s.cmds
+	<-uiStarted
+	s.events <- &voicev1.BrainEvent{Node: "laptop", HangUp: true}
+	<-uiCanceled
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+
+	if len(sp.Conversed) != 1 || sp.Conversed[0].Node != "laptop" || !strings.Contains(sp.Conversed[0].Prompt, "три тысячи шестьсот") {
+		t.Fatalf("Speech.Converse = %+v, want 1 spoken answer on laptop", sp.Conversed)
+	}
+	mu.Lock()
+	gotCounts := slices.Clone(seenMsgCounts)
+	gotSessions := slices.Clone(seenSessions)
+	mu.Unlock()
+	if gotCounts[0] != 9 {
+		t.Fatalf("first turn message count = %d, want 9 (8 sliding history + 1 current)", gotCounts[0])
+	}
+	if len(gotSessions) < 2 || gotSessions[0] != "" || gotSessions[1] != "warm-talker-1" {
+		t.Fatalf("seenSessions = %v, want [\"\", \"warm-talker-1\", ...]", gotSessions)
 	}
 }

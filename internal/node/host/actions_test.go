@@ -125,6 +125,15 @@ func TestPipelineNodeExecutesCommandWithTimeoutAndBoundedOutput(t *testing.T) {
 		t.Fatalf("ExecCommand() = %+v", res)
 	}
 
+	// Detached background child holding inherited stdio open beyond WaitDelay succeeds cleanly when shell exits 0.
+	detached, err := actions.ExecCommand(t.Context(), "echo spawned-ok; sleep 1 &", dir, 5)
+	if err != nil {
+		t.Fatalf("ExecCommand(detached child) error = %v; want nil on clean shell exit", err)
+	}
+	if detached.ExitCode != 0 || !strings.Contains(detached.Stdout, "spawned-ok") {
+		t.Fatalf("ExecCommand(detached child) = %+v; want ExitCode=0 and spawned-ok", detached)
+	}
+
 	// Non-zero exit code is returned without transport error.
 	nonzero, err := actions.ExecCommand(t.Context(), "echo fail >&2; exit 7", "", 10)
 	if err != nil {

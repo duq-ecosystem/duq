@@ -542,6 +542,13 @@ func (s *state) apply(e journal.Event) error {
 	}
 	t := s.turn(e.Turn)
 	if t == nil {
+		if e.Type == string(contextCompacted) {
+			var d compactedData
+			if err := json.Unmarshal(e.Data, &d); err != nil {
+				return fmt.Errorf("%s: %w", e.Type, err)
+			}
+			return s.compact(nil, d)
+		}
 		return fmt.Errorf("turn %d is not open", e.Turn)
 	}
 	i := slices.IndexFunc(turnEvents, func(h handler) bool { return h.eventType == e.Type })

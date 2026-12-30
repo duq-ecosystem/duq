@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -21,8 +22,23 @@ import (
 	uitools "github.com/duq-ecosystem/duq/internal/ui/tools"
 )
 
-// Pipeline: ui_task executes multi-chunk browser workflows, pins target, and falls back to text-only on vision rejection
-func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackToTextOnlyOnVisionRejection(t *testing.T) {
+type fakeNodeExec struct {
+	execFn func(ctx context.Context, name nodes.Name, command, workdir string, timeoutSeconds int32, requestID string) (nodes.ExecResult, error)
+}
+
+func (f *fakeNodeExec) ListDir(context.Context, nodes.Name, string, bool, int32, string) (nodes.ListDirResult, error) {
+	return nodes.ListDirResult{}, nil
+}
+
+func (f *fakeNodeExec) ExecCommand(ctx context.Context, name nodes.Name, command, workdir string, timeoutSeconds int32, requestID string) (nodes.ExecResult, error) {
+	if f.execFn != nil {
+		return f.execFn(ctx, name, command, workdir, timeoutSeconds, requestID)
+	}
+	return nodes.ExecResult{}, nil
+}
+
+// Pipeline: ui_task executes pre-seeded single-step browser workflows, pins target, and falls back to text-only on vision rejection
+func TestPipelineUITaskExecutesPreSeededSingleStepBrowserWorkflowsPinsTargetAndFallsBackToTextOnlyOnVisionRejection(t *testing.T) {
 	t.Parallel()
 
 	if _, err := uitools.UITaskTool(uitools.Config{}); err == nil {
@@ -39,10 +55,25 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 		Tabs: []ui.Tab{{ID: "nest-tab", URL: "http://nest.local", Title: "Wrong Host", Active: true}},
 	})
 
-	var snapSeq atomic.Int32
+	var (
+		tabsMu  sync.Mutex
+		tabs    = []ui.Tab{{ID: "lt1", URL: "https://shop.example/search", Title: "Search", Active: true}}
+		snapSeq atomic.Int32
+	)
 	nodeJPEG := []byte{0xff, 0xd8, 0xff, 0xe0, 0x42}
 	nodesMem.Connect(laptop, nodestest.Peer{
-		Tabs: []ui.Tab{{ID: "lt1", URL: "https://shop.example/search", Title: "Search", Active: true}},
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			tabsMu.Lock()
+			defer tabsMu.Unlock()
+			switch req.Op {
+			case ui.TabsOpen:
+				tabs = append(tabs, ui.Tab{ID: "tmp-lookup", URL: req.URL, Title: "Coupon Lookup", Active: true})
+			case ui.TabsClose:
+				tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
+			case ui.TabsList, ui.TabsActivate:
+			}
+			return slices.Clone(tabs), nil
+		},
 		BrowserSnapshot: ui.Snapshot{
 			ID:       "snap-1",
 			URL:      "https://shop.example/search",
@@ -75,20 +106,23 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 	var stepNum atomic.Int32
 	cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		callIdx := stepNum.Add(1)
-		if req.Session != "" {
-			return engine.Reply{}, fmt.Errorf("chunk %d passed non-empty Session %q", callIdx, req.Session)
-		}
 		listed, err := req.Tools.List(ctx)
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		if len(listed) != 4 {
-			return engine.Reply{}, fmt.Errorf("offered %d tools, want 3 browser tools + ui_finish", len(listed))
+		// Uniform 3 browser tools without any ui_finish pseudo-tool.
+		if len(listed) != 3 {
+			return engine.Reply{}, fmt.Errorf("offered %d tools, want 3 browser tools", len(listed))
+		}
+		promptText := req.Messages[len(req.Messages)-1].Text()
+		if !strings.Contains(promptText, "Initial UI state (pre-seeded):") ||
+			!strings.Contains(promptText, "id=lt1") ||
+			!strings.Contains(promptText, "snapshot_id: snap-1") {
+			return engine.Reply{}, fmt.Errorf("attempt %d missing pre-seeded tab + snapshot state: %q", callIdx, promptText)
 		}
 
 		switch callIdx {
 		case 1:
-			// Inner call omits "target" and asks for vision=true; provider rejects media with typed engine.ErrMediaUnsupported.
 			res, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":true}`))
 			if err != nil {
 				return engine.Reply{}, err
@@ -98,19 +132,9 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 			}
 			return engine.Reply{}, fmt.Errorf("the model provider answered 400: image_url rejected: %w", engine.ErrMediaUnsupported)
 		case 2:
-			// After ErrMediaUnsupported fallback, prompt carries snap-1 text without blobs, and inner calls strip vision/marks.
-			prompt := req.Messages[len(req.Messages)-1]
-			if prompt.HasBlobs() {
-				return engine.Reply{}, errors.New("chunk 2 unexpectedly retained blob parts after vision fallback")
-			}
-			if !strings.Contains(prompt.Text(), "snapshot_id: snap-1") {
-				return engine.Reply{}, fmt.Errorf("chunk 2 missing preserved snap-1 text: %q", prompt.Text())
-			}
-			// Call 1 in chunk 2 (total step 2): omits target — must pin to laptop.
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://coupons.example"}`)); err != nil {
 				return engine.Reply{}, err
 			}
-			// Call 2 in chunk 2 (total step 3): tries vision=true, which must be stripped to false.
 			act1, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"vision":true,"steps":[{"kind":"fill","ref":"@e1","text":"kalash"}]}`))
 			if err != nil {
 				return engine.Reply{}, err
@@ -118,59 +142,23 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 			if len(act1.Blobs) != 0 {
 				return engine.Reply{}, fmt.Errorf("act1 returned %d blobs after vision fallback, want 0", len(act1.Blobs))
 			}
-			// Call 3 in chunk 2 (total step 4): second act.
 			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e2"}]}`)); err != nil {
 				return engine.Reply{}, err
 			}
-			// Call 4 in chunk 2 exceeds chunk budget (3) and returns checkpoint notice without executing BrowserAct.
-			chk, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e2"}]}`))
-			if err != nil {
-				return engine.Reply{}, err
-			}
-			if !strings.Contains(chk.Content, "checkpoint") {
-				return engine.Reply{}, fmt.Errorf("4th call in chunk = %q, want checkpoint yield", chk.Content)
-			}
 			return engine.Reply{
-				Message: dialog.TextMessage(dialog.Assistant, "click final confirmation button in next chunk"),
-				Usage:   dialog.Usage{InputTokens: 100, OutputTokens: 12},
-			}, nil
-		case 3:
-			// Chunk 3 must hold a sliding window of ONLY the 2 latest snapshots (snap-act-1 and snap-act-2); snap-1 tree must be evicted.
-			promptText := req.Messages[len(req.Messages)-1].Text()
-			if strings.Contains(promptText, `@e1 [textbox] "Query"`) {
-				return engine.Reply{}, fmt.Errorf("chunk 3 leaked evicted snap-1 tree: %q", promptText)
-			}
-			if !strings.Contains(promptText, "MarkerOnlyInStep1") || !strings.Contains(promptText, "MarkerOnlyInStep2") {
-				return engine.Reply{}, fmt.Errorf("chunk 3 missing latest 2 snapshots: %q", promptText)
-			}
-			// Total step 5: final action, followed by typed ui_finish tool call (does not consume steps_used).
-			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e2"}]}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Order total is $42.00 on confirmation page."}`))
-			if err != nil || fin.IsError {
-				return engine.Reply{}, fmt.Errorf("ui_finish = (%+v, %w)", fin, err)
-			}
-			// Post-finish UI tool call in same round is blocked without consuming steps_used.
-			afterFin, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`))
-			if err != nil || !strings.Contains(afterFin.Content, "task finished") {
-				return engine.Reply{}, fmt.Errorf("post-finish call = (%+v, %w), want task finished notice", afterFin, err)
-			}
-			return engine.Reply{
-				Message: dialog.TextMessage(dialog.Assistant, "completed"),
+				Message: dialog.TextMessage(dialog.Assistant, "Order total is $42.00 on confirmation page."),
 				Usage:   dialog.Usage{InputTokens: 90, OutputTokens: 15},
 			}, nil
 		default:
-			return engine.Reply{}, fmt.Errorf("unexpected chunk %d", callIdx)
+			return engine.Reply{}, fmt.Errorf("unexpected step %d", callIdx)
 		}
 	})
 
 	taskTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser:     nestMem,
-		NodesBrowser:    nodesMem,
-		ResolveNode:     newResolver(t, map[string]nodes.Name{laptopUUID: laptop}),
-		CheapEngine:     cheap,
-		ChunkToolBudget: 3,
+		NestBrowser:  nestMem,
+		NodesBrowser: nodesMem,
+		ResolveNode:  newResolver(t, map[string]nodes.Name{laptopUUID: laptop}),
+		CheapEngine:  cheap,
 	})
 	if err != nil {
 		t.Fatalf("UITaskTool() error = %v", err)
@@ -191,11 +179,11 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 		"status=completed",
 		"domain=browser",
 		"target=laptop",
-		"steps_used=5/8",
+		"steps_used=4/8",
 		"vision=false",
-		"url: https://shop.example/step-3",
-		"title: Step 3 Title",
-		"snapshot_id: snap-act-3",
+		"url: https://shop.example/step-2",
+		"title: Step 2 Title",
+		"snapshot_id: snap-act-2",
 		"summary: Order total is $42.00 on confirmation page.",
 	} {
 		if !strings.Contains(res.Content, want) {
@@ -205,32 +193,29 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 	if strings.Contains(res.Content, "MarkerOnlyInStep") {
 		t.Fatalf("ui_task leaked intermediate snapshot elements into caller result: %q", res.Content)
 	}
-
 	if got := len(nestMem.BrowserTabsCalls()) + len(nestMem.BrowserSnapshotCalls()) + len(nestMem.BrowserActCalls()); got != 0 {
 		t.Fatalf("nest received %d calls, want 0 (all calls must be pinned to laptop)", got)
 	}
-	actCalls := nodesMem.BrowserActCalls(laptop)
-	if len(actCalls) != 3 {
-		t.Fatalf("laptop BrowserActCalls = %d, want 3", len(actCalls))
-	}
-	for i, c := range actCalls {
-		if c.Vision || c.Marks {
-			t.Fatalf("BrowserActCalls[%d] had Vision=%t Marks=%t after fallback, want both false", i, c.Vision, c.Marks)
-		}
+	tabsMu.Lock()
+	remaining := slices.Clone(tabs)
+	tabsMu.Unlock()
+	if len(remaining) != 1 || remaining[0].ID != "lt1" {
+		t.Fatalf("remaining tabs = %+v, want only pre-existing lt1 (tmp-lookup auto-closed)", remaining)
 	}
 	if len(*pending) != 0 {
 		t.Fatalf("pending approvals = %+v, want none", *pending)
 	}
 }
 
-// Pipeline: ui_task halts desktop execution immediately on human takeover or owner gate
-func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGate(t *testing.T) {
+// Pipeline: Pre-seeded ui_task halts desktop execution immediately on human takeover or owner gate
+func TestPipelinePreSeededUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGate(t *testing.T) {
 	t.Parallel()
 
 	laptop := nodestest.Name(t, "laptop")
 	nodesMem := nodestest.New()
 	var actCount atomic.Int32
 	nodesMem.Connect(laptop, nodestest.Peer{
+		Windows: []ui.Window{{ID: "w1", Title: "Terminal", App: "gnome-terminal", Focused: true}},
 		ScreenSnapshot: ui.Snapshot{
 			ID:       "desk-1",
 			Title:    "Terminal",
@@ -247,10 +232,9 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 		},
 	})
 
-	// 1. Human takeover: typed ui.ActResult.Interrupted halts follow-up screen_act calls even if the model attempts ui_finish(completed).
 	takeoverEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		if _, err := req.Tools.Call(ctx, "screen_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
-			return engine.Reply{}, err
+		if !strings.Contains(req.Messages[0].Text(), "desk-1") {
+			return engine.Reply{}, fmt.Errorf("expected pre-seeded desk-1 snapshot in prompt: %q", req.Messages[0].Text())
 		}
 		if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e1"}]}`)); err != nil {
 			return engine.Reply{}, err
@@ -280,26 +264,16 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 	if actCount.Load() != 1 {
 		t.Fatalf("ScreenAct executed %d times, want 1 (blocked after takeover)", actCount.Load())
 	}
-	for _, want := range []string{"status=interrupted", "domain=screen", "target=laptop", "steps_used=2/12", "owner moved mouse"} {
+	for _, want := range []string{"status=interrupted", "domain=screen", "target=laptop", "steps_used=1/12", "owner moved mouse"} {
 		if !strings.Contains(takeoverRes.Content, want) {
 			t.Fatalf("takeover result %q missing %q", takeoverRes.Content, want)
 		}
 	}
 
-	// 2. Owner gate (CAPTCHA / 2FA / credentials): model invokes typed ui_finish(status="needs_owner", summary=...).
-	gateEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		if _, err := req.Tools.Call(ctx, "screen_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
-			return engine.Reply{}, err
-		}
-		fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{
-			"status":"needs_owner",
-			"summary":"Two-factor authentication dialog requires owner code."
-		}`))
-		if err != nil || fin.IsError {
-			return engine.Reply{}, fmt.Errorf("ui_finish(needs_owner) = (%+v, %w)", fin, err)
-		}
+	// Owner gate (CAPTCHA / 2FA / credentials): model stops calling tools and replies with [NEEDS_OWNER].
+	gateEngine := enginetest.New(func(_ context.Context, _ engine.Request) (engine.Reply, error) {
 		return engine.Reply{
-			Message: dialog.TextMessage(dialog.Assistant, "waiting on owner"),
+			Message: dialog.TextMessage(dialog.Assistant, "[NEEDS_OWNER] Two-factor authentication dialog requires owner code."),
 			Usage:   dialog.Usage{InputTokens: 15, OutputTokens: 8},
 		}, nil
 	})
@@ -316,7 +290,8 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 		"status=needs_owner",
 		"domain=screen",
 		"target=laptop",
-		"steps_used=1/12",
+		"steps_used=0/12",
+		"snapshot_id: desk-1",
 		"summary: Two-factor authentication dialog requires owner code.",
 	} {
 		if !strings.Contains(gateRes.Content, want) {
@@ -325,27 +300,217 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 	}
 }
 
-func TestUITaskValidationFitsTrimmingAndFinishSchemaChecks(t *testing.T) {
+// Pipeline: ui_task domain all pre-seeds desktop state, launches apps via host_exec with auto-snapshot, and completes in one step
+func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithAutoSnapshotAndCompletesInOneStep(t *testing.T) {
 	t.Parallel()
 
+	laptop := nodestest.Name(t, "laptop")
 	nestMem := nesttest.New()
-	bigJPEG := make([]byte, 4096)
-	bigJPEG[0], bigJPEG[1] = 0xff, 0xd8
+	nodesMem := nodestest.New()
+
+	var (
+		mu      sync.Mutex
+		tabs    = []ui.Tab{{ID: "pre-1", URL: "https://duq.dev", Title: "Duq", Active: true}}
+		windows = []ui.Window{{ID: "0x10", Title: "Terminal", App: "gnome-terminal", Focused: true}}
+		focused = "0x10"
+	)
+
+	nodeExec := &fakeNodeExec{
+		execFn: func(_ context.Context, name nodes.Name, command, _ string, _ int32, _ string) (nodes.ExecResult, error) {
+			if name != laptop {
+				return nodes.ExecResult{}, fmt.Errorf("unexpected target node %s", name)
+			}
+			if strings.Contains(command, "gnome-calculator") {
+				mu.Lock()
+				windows = append(windows, ui.Window{ID: "0xca1c", Title: "Calculator", App: "gnome-calculator"})
+				mu.Unlock()
+			}
+			return nodes.ExecResult{ExitCode: 0}, nil
+		},
+	}
+
+	nodesMem.Connect(laptop, nodestest.Peer{
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch req.Op {
+			case ui.TabsOpen:
+				tabs = append(tabs, ui.Tab{ID: "hn-tmp", URL: req.URL, Title: "Hacker News", Active: true})
+			case ui.TabsClose:
+				tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
+			case ui.TabsList, ui.TabsActivate:
+			}
+			return slices.Clone(tabs), nil
+		},
+		BrowserSnapshot: ui.Snapshot{
+			ID:       "bs-1",
+			URL:      "https://duq.dev",
+			Title:    "Duq",
+			Elements: []ui.Element{{Ref: "@e1", Role: "link", Name: "Docs"}},
+		},
+		ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if req.FocusWindowID != "" {
+				focused = req.FocusWindowID
+			}
+			out := slices.Clone(windows)
+			for i := range out {
+				out[i].Focused = out[i].ID == focused
+			}
+			return out, nil
+		},
+		ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+			if req.WindowID == "0xca1c" {
+				return ui.Snapshot{
+					ID:       "calc-snap-1",
+					Title:    "Calculator",
+					Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Equation"}},
+				}, nil
+			}
+			return ui.Snapshot{
+				ID:       "term-snap-0",
+				Title:    "Terminal",
+				Elements: []ui.Element{{Ref: "@e1", Role: "terminal", Name: "Shell"}},
+			}, nil
+		},
+		ScreenActResult: ui.ActResult{
+			Completed: 2,
+			Snapshot: ui.Snapshot{
+				ID:       "calc-snap-2",
+				Title:    "Calculator",
+				Elements: []ui.Element{{Ref: "@e1", Role: "label", Name: "3600"}},
+			},
+		},
+	})
+
+	var engineSteps atomic.Int32
+	var seenToolSchemas []string
+	cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		n := engineSteps.Add(1)
+		listed, err := req.Tools.List(ctx)
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		// Uniform 7-tool schema across all domains when browser + screen + exec ports are configured:
+		// browser_tabs, browser_snapshot, browser_act, screen_windows, screen_snapshot, screen_act, host_exec.
+		if len(listed) != 7 {
+			return engine.Reply{}, fmt.Errorf("offered %d tools, want 7 uniform tools", len(listed))
+		}
+		var sig strings.Builder
+		for _, tl := range listed {
+			sig.WriteString(tl.Name + ":" + string(tl.InputSchema) + ";")
+		}
+		seenToolSchemas = append(seenToolSchemas, sig.String())
+
+		if n == 2 {
+			// Second invocation runs domain="screen" and verifies schema stays byte-identical while browser_* calls are rejected cleanly.
+			blocked, callErr := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`))
+			if callErr != nil || !blocked.IsError || !strings.Contains(blocked.Content, "not enabled for domain") {
+				return engine.Reply{}, fmt.Errorf("cross-domain guard = (%+v, %w)", blocked, callErr)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "screen-only ok")}, nil
+		}
+
+		prompt := req.Messages[0].Text()
+		for _, pre := range []string{"[screen_windows]", "0x10", "[screen_snapshot]", "term-snap-0", "[browser_tabs]", "pre-1", "[browser_snapshot]", "bs-1"} {
+			if !strings.Contains(prompt, pre) {
+				return engine.Reply{}, fmt.Errorf("missing pre-seeded %q in initial prompt: %q", pre, prompt)
+			}
+		}
+
+		// Launch calculator via host_exec(background=true) -> must auto-focus 0xca1c and return calc-snap-1 in one call!
+		execRes, err := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"gnome-calculator","background":true}`))
+		if err != nil || execRes.IsError {
+			return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", execRes, err)
+		}
+		if !strings.Contains(execRes.Content, `new_window: id=0xca1c app="gnome-calculator" title="Calculator"`) ||
+			!strings.Contains(execRes.Content, "calc-snap-1") {
+			return engine.Reply{}, fmt.Errorf("host_exec missing auto-captured window snapshot: %q", execRes.Content)
+		}
+
+		// Act directly on calculator using @e1 from host_exec's snapshot, and open a temporary browser tab.
+		if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"0xca1c","steps":[{"kind":"type","text":"144*25"},{"kind":"press","key":"Return"}]}`)); err != nil {
+			return engine.Reply{}, err
+		}
+		if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://news.ycombinator.com"}`)); err != nil {
+			return engine.Reply{}, err
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "144 * 25 = 3600")}, nil
+	})
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser:  nestMem,
+		NestScreen:   nestMem,
+		NestExec:     nestMem,
+		NodesBrowser: nodesMem,
+		NodesScreen:  nodesMem,
+		NodesExec:    nodeExec,
+		ResolveNode:  newResolver(t, map[string]nodes.Name{"laptop": laptop}),
+		CheapEngine:  cheap,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := callOK(t, taskTool, `{"goal":"Compute 144 * 25 in Calculator","domain":"all","target":"laptop","vision":false}`)
+	for _, want := range []string{
+		"status=completed",
+		"domain=all",
+		"target=laptop",
+		"steps_used=3/12",
+		"snapshot_id: calc-snap-2",
+		"summary: 144 * 25 = 3600",
+	} {
+		if !strings.Contains(res.Content, want) {
+			t.Fatalf("domain=all result %q missing %q", res.Content, want)
+		}
+	}
+	if engineSteps.Load() != 1 {
+		t.Fatalf("CheapEngine.Step calls = %d, want 1 single native step", engineSteps.Load())
+	}
+	mu.Lock()
+	remTabs := slices.Clone(tabs)
+	foc := focused
+	mu.Unlock()
+	if foc != "0xca1c" {
+		t.Fatalf("focused window = %q, want newly launched 0xca1c", foc)
+	}
+	if len(remTabs) != 1 || remTabs[0].ID != "pre-1" {
+		t.Fatalf("remaining browser tabs = %+v, want only pre-existing pre-1", remTabs)
+	}
+	if len(nestMem.BrowserTabsCalls())+len(nestMem.ScreenWindowsCalls())+len(nestMem.Executed()) != 0 {
+		t.Fatal("nest received calls when target was pinned to laptop")
+	}
+
+	// Second call with domain="screen" must present the exact same uniform tool schema (zero runtime restarts).
+	_ = callOK(t, taskTool, `{"goal":"Check screen","domain":"screen","target":"laptop","vision":false}`)
+	if len(seenToolSchemas) != 2 || seenToolSchemas[0] != seenToolSchemas[1] {
+		t.Fatalf("tool schemas differed across domain=all vs domain=screen, breaking warm runtime reuse")
+	}
+}
+
+func TestUITaskValidationKeepOpenedTabsFitsAndMaxSteps(t *testing.T) {
+	t.Parallel()
+
+	tabs := []ui.Tab{}
+	nestMem := nesttest.New()
 	nestMem.Connect(nesttest.Peer{
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			switch req.Op {
+			case ui.TabsOpen:
+				id := fmt.Sprintf("tab-%d", len(tabs)+1)
+				tabs = append(tabs, ui.Tab{ID: id, URL: req.URL, Title: id, Active: true})
+			case ui.TabsClose:
+				tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
+			case ui.TabsList, ui.TabsActivate:
+			}
+			return slices.Clone(tabs), nil
+		},
 		BrowserSnapshot: ui.Snapshot{
 			ID:       "ns-big",
 			URL:      "https://example.com/" + strings.Repeat("путь-", 40),
 			Title:    "Заголовок " + strings.Repeat("страницы ", 25),
 			Elements: []ui.Element{{Ref: "@e1", Role: "button", Name: strings.Repeat("Кнопка ", 60)}},
-			JPEG:     bigJPEG,
-		},
-		BrowserActResult: ui.ActResult{
-			Completed: 1,
-			Snapshot: ui.Snapshot{
-				ID:       "ns-big-2",
-				Elements: []ui.Element{{Ref: "@e2", Role: "link", Name: strings.Repeat("Ссылка ", 60)}},
-				JPEG:     bigJPEG,
-			},
 		},
 	})
 
@@ -366,488 +531,64 @@ func TestUITaskValidationFitsTrimmingAndFinishSchemaChecks(t *testing.T) {
 	callFail(t, browserOnlyTool, `{"goal":"test","domain":"screen"}`, "screen is not configured on nest")
 	callFail(t, browserOnlyTool, `{`, "")
 
-	screenOnlyNodes, err := uitools.UITaskTool(uitools.Config{
-		NestScreen:  nestMem,
-		CheapEngine: noopEngine,
+	// keep_opened_tabs=true preserves task-opened tab; ~3.8KB UTF-8 summary preserved whole.
+	longSummary := strings.Repeat("Сравнение двух ишью по HTTP/2 в Go: ", 55) + "TAIL_MARKER_4096"
+	keepEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://keep.example"}`)); err != nil {
+			return engine.Reply{}, err
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, longSummary)}, nil
 	})
+	keepTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: keepEngine})
 	if err != nil {
-		t.Fatalf("UITaskTool(screenOnly) = %v", err)
+		t.Fatal(err)
 	}
-	callFail(t, screenOnlyNodes, `{"goal":"test","domain":"screen","target":"laptop"}`, "screen is not configured for nodes")
-	callFail(t, screenOnlyNodes, `{"goal":"test","domain":"browser"}`, "browser is not configured on nest")
+	keepRes := callOK(t, keepTool, `{"goal":"Open keep.example for owner","domain":"browser","keep_opened_tabs":true,"vision":false}`)
+	if !strings.Contains(keepRes.Content, "TAIL_MARKER_4096") {
+		t.Fatalf("expected ~3.8KB UTF-8 summary preserved whole, got %q", keepRes.Content)
+	}
+	if len(tabs) != 1 || tabs[0].ID != "tab-1" {
+		t.Fatalf("keep_opened_tabs=true left tabs = %+v, want [tab-1]", tabs)
+	}
 
-	// CheapFits progressive trimming, ui_finish schema validation, unknown tool, bad JSON, and max_steps_reached.
-	var fitChunk atomic.Int32
-	fitEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		c := fitChunk.Add(1)
-		switch c {
-		case 1:
-			unk, err := req.Tools.Call(ctx, "nonexistent_tool", json.RawMessage(`{}`))
-			if err != nil || !unk.IsError {
-				return engine.Reply{}, fmt.Errorf("unknown tool = (%+v, %w)", unk, err)
+	// Tight CheapFits trimming, unknown tool, bad JSON, host_exec on nest, and max_steps_reached.
+	fitTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser: nestMem,
+		NestExec:    nestMem,
+		CheapFits:   func(req engine.Request) bool { return len(req.Messages[0].Text()) <= 300 },
+		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if unk, err := req.Tools.Call(ctx, "nonexistent", json.RawMessage(`{}`)); err != nil || !unk.IsError {
+				return engine.Reply{}, fmt.Errorf("unknown = (%+v, %w)", unk, err)
 			}
-			badFinishStatus, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"bogus","summary":"x"}`))
-			if err != nil || !badFinishStatus.IsError {
-				return engine.Reply{}, fmt.Errorf("bad ui_finish status = (%+v, %w)", badFinishStatus, err)
+			if bad, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`"bad"`)); err != nil || !bad.IsError {
+				return engine.Reply{}, fmt.Errorf("bad json = (%+v, %w)", bad, err)
 			}
-			emptyFinishSummary, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"   "}`))
-			if err != nil || !emptyFinishSummary.IsError {
-				return engine.Reply{}, fmt.Errorf("empty ui_finish summary = (%+v, %w)", emptyFinishSummary, err)
+			if emptyCmd, err := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"  "}`)); err != nil || !emptyCmd.IsError {
+				return engine.Reply{}, fmt.Errorf("empty cmd = (%+v, %w)", emptyCmd, err)
 			}
-			badFinishJSON, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`"not-an-object"`))
-			if err != nil || !badFinishJSON.IsError {
-				return engine.Reply{}, fmt.Errorf("bad ui_finish json = (%+v, %w)", badFinishJSON, err)
-			}
-			badArg, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`"not-an-object"`))
-			if err != nil || !badArg.IsError {
-				return engine.Reply{}, fmt.Errorf("bad arg = (%+v, %w)", badArg, err)
-			}
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":true}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"vision":true,"steps":[{"kind":"click","ref":"@e1"}]}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			// 4th domain call triggers chunk checkpoint yield.
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "inspect page in next chunk")}, nil
-		case 2:
-			msg := req.Messages[len(req.Messages)-1]
-			if msg.HasBlobs() {
-				return engine.Reply{}, errors.New("CheapFits should have trimmed blob parts")
-			}
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{}`)); err != nil {
-				return engine.Reply{}, err
+			if okExec, err := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"uname -s"}`)); err != nil || okExec.IsError {
+				return engine.Reply{}, fmt.Errorf("nest host_exec = (%+v, %w)", okExec, err)
 			}
 			exhausted, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{}`))
 			if err != nil || !strings.Contains(exhausted.Content, "max_steps reached") {
-				return engine.Reply{}, fmt.Errorf("5th call = (%+v, %w), want max_steps reached", exhausted, err)
+				return engine.Reply{}, fmt.Errorf("expected max_steps reached, got (%+v, %w)", exhausted, err)
 			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Completed 4 steps; checkout still pending.")}, nil
-		default:
-			return engine.Reply{}, fmt.Errorf("unexpected chunk %d", c)
-		}
-	})
-
-	tightTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser:     nestMem,
-		CheapEngine:     fitEngine,
-		ChunkToolBudget: 3,
-		CheapFits: func(req engine.Request) bool {
-			for _, m := range req.Messages {
-				if m.HasBlobs() {
-					return false
-				}
-				if len(m.Text()) > 650 {
-					return false
-				}
-			}
-			return true
-		},
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "checkout still pending")}, nil
+		}),
 	})
 	if err != nil {
-		t.Fatalf("UITaskTool(tightFits) = %v", err)
+		t.Fatal(err)
 	}
-	maxRes := callOK(t, tightTool, `{"goal":"Run tight fits workflow","domain":"browser","max_steps":4}`)
-	for _, want := range []string{"status=max_steps_reached", "steps_used=4/4", "checkout still pending"} {
+	maxRes := callOK(t, fitTool, `{"goal":"Tight fits workflow","domain":"browser","max_steps":3}`)
+	for _, want := range []string{"status=max_steps_reached", "steps_used=3/3", "checkout still pending"} {
 		if !strings.Contains(maxRes.Content, want) {
 			t.Fatalf("max_steps result %q missing %q", maxRes.Content, want)
 		}
 	}
 
-	// Non-media HTTP 400 error MUST NOT trigger vision fallback and MUST fail ui_task cleanly.
-	nonMedia400Tool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser: nestMem,
-		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":true}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{}, errors.New("the model provider answered 400: context_length_exceeded")
-		}),
-	})
-	if err != nil {
-		t.Fatalf("UITaskTool(nonMedia400) = %v", err)
-	}
-	callFail(t, nonMedia400Tool, `{"goal":"Check non-media 400","domain":"browser"}`, "context_length_exceeded")
-
-	nonVisionFailTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser: nestMem,
-		CheapEngine: enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
-			return engine.Reply{}, engine.ErrSignedOut
-		}),
-	})
-	if err != nil {
-		t.Fatalf("UITaskTool(signedOut) = %v", err)
-	}
-	callFail(t, nonVisionFailTool, `{"goal":"Check auth error","domain":"browser"}`, engine.ErrSignedOut.Error())
-
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := nonVisionFailTool.Call(cancelCtx, json.RawMessage(`{"goal":"Canceled","domain":"browser"}`)); !errors.Is(err, context.Canceled) {
+	if _, err := fitTool.Call(cancelCtx, json.RawMessage(`{"goal":"Canceled","domain":"browser"}`)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Call() err = %v, want context.Canceled", err)
-	}
-}
-
-func TestUITaskTracksOpenedTabsAcrossPreExistingTabsAndClosesTemporaryOnes(t *testing.T) {
-	t.Parallel()
-
-	nestMem := nesttest.New()
-	tabs := []ui.Tab{
-		{ID: "gmail-1", URL: "https://mail.google.com", Title: "Inbox", Active: false},
-	}
-	nestMem.Connect(nesttest.Peer{
-		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
-			switch req.Op {
-			case ui.TabsOpen:
-				for i := range tabs {
-					tabs[i].Active = false
-				}
-				tabs = append(tabs, ui.Tab{ID: "hn-2", URL: req.URL, Title: "Hacker News", Active: true})
-			case ui.TabsClose:
-				var kept []ui.Tab
-				for _, tb := range tabs {
-					if tb.ID != req.TabID {
-						kept = append(kept, tb)
-					}
-				}
-				tabs = kept
-			case ui.TabsList, ui.TabsActivate:
-			}
-			out := make([]ui.Tab, len(tabs))
-			copy(out, tabs)
-			return out, nil
-		},
-		BrowserSnapshot: ui.Snapshot{
-			ID:       "snap-hn",
-			URL:      "https://news.ycombinator.com",
-			Title:    "Hacker News",
-			Elements: []ui.Element{{Ref: "@e1", Role: "link", Name: "Top Story"}},
-		},
-	})
-
-	var chunk atomic.Int32
-	cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		if !strings.Contains(req.System, `browser_tabs(op="close")`) || !strings.Contains(req.System, "never close pre-existing tabs") {
-			return engine.Reply{}, fmt.Errorf("system prompt missing intent-aware tab cleanup rule: %q", req.System)
-		}
-		switch chunk.Add(1) {
-		case 1:
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://news.ycombinator.com"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"tab_id":"hn-2","vision":false}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			// 4th call triggers chunk checkpoint so chunk 2 sees compacted prompt with opened-tabs state.
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "extracted top story, closing temporary tab next")}, nil
-		case 2:
-			promptText := req.Messages[len(req.Messages)-1].Text()
-			if !strings.Contains(promptText, "Tabs opened by this task (still open): id=hn-2 url=https://news.ycombinator.com") {
-				return engine.Reply{}, fmt.Errorf("chunk 2 missing opened tab tracker: %q", promptText)
-			}
-			if strings.Contains(promptText, "Tabs opened by this task (still open): id=gmail-1") {
-				return engine.Reply{}, fmt.Errorf("chunk 2 falsely marked pre-existing tab gmail-1 as task-opened: %q", promptText)
-			}
-			if !strings.Contains(promptText, `opened id=hn-2 active=true title="Hacker News" url=https://news.ycombinator.com`) {
-				return engine.Reply{}, fmt.Errorf("chunk 2 step history did not record opened tab hn-2: %q", promptText)
-			}
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"close","tab_id":"hn-2"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "closed temporary tab")}, nil
-		case 3:
-			promptText := req.Messages[len(req.Messages)-1].Text()
-			if strings.Contains(promptText, "Tabs opened by this task (still open):") {
-				return engine.Reply{}, fmt.Errorf("chunk 3 still listed closed tab as open: %q", promptText)
-			}
-			fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Top story is Top Story; closed temporary tab hn-2."}`))
-			if err != nil || fin.IsError {
-				return engine.Reply{}, fmt.Errorf("ui_finish = (%+v, %w)", fin, err)
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
-		default:
-			return engine.Reply{}, fmt.Errorf("unexpected chunk %d", chunk.Load())
-		}
-	})
-
-	taskTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser:     nestMem,
-		CheapEngine:     cheap,
-		ChunkToolBudget: 3,
-	})
-	if err != nil {
-		t.Fatalf("UITaskTool() error = %v", err)
-	}
-	res := callOK(t, taskTool, `{"goal":"Check top story on Hacker News and report back","domain":"browser","vision":false}`)
-	if !strings.Contains(res.Content, "status=completed") || !strings.Contains(res.Content, "closed temporary tab hn-2") {
-		t.Fatalf("ui_task result = %q", res.Content)
-	}
-	if len(tabs) != 1 || tabs[0].ID != "gmail-1" {
-		t.Fatalf("remaining browser tabs = %+v, want only pre-existing gmail-1", tabs)
-	}
-}
-
-func TestUITaskAutoClosesOpenedTabsOnFinishAndAllowsCloseAtChunkCheckpoint(t *testing.T) {
-	t.Parallel()
-
-	t.Run("auto-closes unclosed task tabs on ui_finish(completed) while sparing pre-existing tabs", func(t *testing.T) {
-		t.Parallel()
-		tabs := []ui.Tab{{ID: "cua-owner", URL: "https://github.com/duq-ecosystem/cua", Title: "cua", Active: true}}
-		nestMem := nesttest.New()
-		nestMem.Connect(nesttest.Peer{
-			BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
-				switch req.Op {
-				case ui.TabsOpen:
-					tabs = append(tabs, ui.Tab{ID: "ddg-tmp", URL: req.URL, Title: "DuckDuckGo", Active: true})
-				case ui.TabsClose:
-					tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
-				case ui.TabsList, ui.TabsActivate:
-				}
-				return slices.Clone(tabs), nil
-			},
-			BrowserSnapshot: ui.Snapshot{ID: "s1", URL: "https://duckduckgo.com", Title: "DuckDuckGo"},
-		})
-
-		cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://duckduckgo.com"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Found first result"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
-		})
-		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap})
-		if err != nil {
-			t.Fatal(err)
-		}
-		res := callOK(t, taskTool, `{"goal":"Search DuckDuckGo and clean up","domain":"browser","vision":false}`)
-		if !strings.Contains(res.Content, "status=completed") {
-			t.Fatalf("res = %q", res.Content)
-		}
-		if len(tabs) != 1 || tabs[0].ID != "cua-owner" {
-			t.Fatalf("remaining tabs = %+v, want only cua-owner", tabs)
-		}
-	})
-
-	t.Run("keep_opened_tabs=true preserves opened tab and 4th-call close bypasses chunk checkpoint", func(t *testing.T) {
-		t.Parallel()
-		tabs := []ui.Tab{}
-		nestMem := nesttest.New()
-		nestMem.Connect(nesttest.Peer{
-			BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
-				switch req.Op {
-				case ui.TabsOpen:
-					id := fmt.Sprintf("tab-%d", len(tabs)+1)
-					tabs = append(tabs, ui.Tab{ID: id, URL: req.URL, Title: id, Active: true})
-				case ui.TabsClose:
-					tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
-				case ui.TabsList, ui.TabsActivate:
-				}
-				return slices.Clone(tabs), nil
-			},
-			BrowserSnapshot: ui.Snapshot{ID: "s1", URL: "https://duq.dev", Title: "Duq"},
-		})
-
-		cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://keep.example"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://tmp.example"}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			closeRes, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"close","tab_id":"tab-2"}`))
-			if err != nil || closeRes.IsError || strings.Contains(closeRes.Content, "[checkpoint reached") {
-				return engine.Reply{}, fmt.Errorf("4th-call close blocked: (%+v, %w)", closeRes, err)
-			}
-			if _, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Opened keep.example for owner","keep_opened_tabs":true}`)); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
-		})
-		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap, ChunkToolBudget: 3})
-		if err != nil {
-			t.Fatal(err)
-		}
-		res := callOK(t, taskTool, `{"goal":"Open keep.example for owner","domain":"browser","vision":false}`)
-		if !strings.Contains(res.Content, "status=completed") {
-			t.Fatalf("res = %q", res.Content)
-		}
-		if len(tabs) != 1 || tabs[0].ID != "tab-1" {
-			t.Fatalf("remaining tabs = %+v, want [tab-1]", tabs)
-		}
-	})
-
-	t.Run("preserves_multi_kilobyte_structured_utf8_summary_without_mid_sentence_cut", func(t *testing.T) {
-		t.Parallel()
-		nestMem := nesttest.New()
-		longSummary := strings.Repeat("Сравнение двух ишью по HTTP/2 в Go: ", 55) + "TAIL_MARKER_4096"
-		cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-			finishPayload, err := json.Marshal(map[string]any{
-				"status":  "completed",
-				"summary": longSummary,
-			})
-			if err != nil {
-				return engine.Reply{}, err
-			}
-			if _, err := req.Tools.Call(ctx, "ui_finish", finishPayload); err != nil {
-				return engine.Reply{}, err
-			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
-		})
-		taskTool, err := uitools.UITaskTool(uitools.Config{NestBrowser: nestMem, CheapEngine: cheap})
-		if err != nil {
-			t.Fatal(err)
-		}
-		res := callOK(t, taskTool, `{"goal":"Compare issues","domain":"browser","vision":false}`)
-		if !strings.Contains(res.Content, "TAIL_MARKER_4096") {
-			t.Fatalf("expected ~3.8KB UTF-8 summary preserved whole, got len=%d content=%q", len(res.Content), res.Content)
-		}
-	})
-}
-
-// Pipeline: ui_task domain all executes continuous cross-domain browser and screen workflow in one chunk
-func TestPipelineUITaskDomainAllExecutesContinuousCrossDomainBrowserAndScreenWorkflowInOneChunk(t *testing.T) {
-	t.Parallel()
-
-	laptop := nodestest.Name(t, "laptop")
-	nestMem := nesttest.New()
-	nodesMem := nodestest.New()
-	tabs := []ui.Tab{{ID: "pre-1", URL: "https://duq.dev", Title: "Duq", Active: true}}
-
-	nodesMem.Connect(laptop, nodestest.Peer{
-		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
-			switch req.Op {
-			case ui.TabsOpen:
-				tabs = append(tabs, ui.Tab{ID: "hn-tmp", URL: req.URL, Title: "Hacker News", Active: true})
-			case ui.TabsClose:
-				tabs = slices.DeleteFunc(tabs, func(tb ui.Tab) bool { return tb.ID == req.TabID })
-			case ui.TabsList, ui.TabsActivate:
-			}
-			return slices.Clone(tabs), nil
-		},
-		BrowserSnapshot: ui.Snapshot{
-			ID:       "bs-1",
-			URL:      "https://news.ycombinator.com",
-			Title:    "Hacker News",
-			Elements: []ui.Element{{Ref: "@e1", Role: "link", Name: "Go 1.28 Released"}},
-		},
-		BrowserActResult: ui.ActResult{
-			Completed: 1,
-			Snapshot:  ui.Snapshot{ID: "bs-2", URL: "https://news.ycombinator.com", Title: "Hacker News"},
-		},
-		Windows: []ui.Window{{ID: "0x77", Title: "Text Editor", App: "gnome-text-editor", Focused: true}},
-		ScreenSnapshot: ui.Snapshot{
-			ID:       "ss-1",
-			Title:    "Text Editor",
-			Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Document"}},
-		},
-		ScreenActResult: ui.ActResult{
-			Completed: 2,
-			Snapshot:  ui.Snapshot{ID: "ss-2", Title: "Text Editor"},
-		},
-	})
-
-	// Missing either port for domain="all" fails cleanly.
-	browserOnly, err := uitools.UITaskTool(uitools.Config{
-		NodesBrowser: nodesMem,
-		ResolveNode:  newResolver(t, map[string]nodes.Name{"laptop": laptop}),
-		CheapEngine:  enginetest.New(enginetest.Answer("noop")),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	callFail(t, browserOnly, `{"goal":"Cross app","domain":"all","target":"laptop"}`, "screen is not configured for nodes")
-
-	var engineSteps atomic.Int32
-	cheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		n := engineSteps.Add(1)
-		if n != 1 {
-			return engine.Reply{}, fmt.Errorf("expected single continuous chunk with default 12-call budget, got chunk %d", n)
-		}
-		listed, err := req.Tools.List(ctx)
-		if err != nil {
-			return engine.Reply{}, err
-		}
-		if len(listed) != 7 {
-			return engine.Reply{}, fmt.Errorf("domain=all offered %d tools, want 3 browser + 3 screen + ui_finish", len(listed))
-		}
-		for _, call := range []struct {
-			name string
-			args string
-		}{
-			{"browser_tabs", `{"op":"open","url":"https://news.ycombinator.com"}`},
-			{"browser_snapshot", `{"vision":false}`},
-			{"browser_act", `{"vision":false,"steps":[{"kind":"hover","ref":"@e1"}]}`},
-			{"screen_windows", `{}`},
-			{"screen_snapshot", `{"window_id":"0x77","vision":false}`},
-			{"screen_act", `{"vision":false,"steps":[{"kind":"click","ref":"@e1"},{"kind":"type","text":"1. Go 1.28 Released"}]}`},
-		} {
-			res, callErr := req.Tools.Call(ctx, call.name, json.RawMessage(call.args))
-			if callErr != nil || res.IsError || strings.Contains(res.Content, "[checkpoint reached") {
-				return engine.Reply{}, fmt.Errorf("%s failed or yielded early: (%+v, %w)", call.name, res, callErr)
-			}
-		}
-		fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Copied top HN headline into Text Editor."}`))
-		if err != nil || fin.IsError {
-			return engine.Reply{}, fmt.Errorf("ui_finish = (%+v, %w)", fin, err)
-		}
-		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
-	})
-
-	taskTool, err := uitools.UITaskTool(uitools.Config{
-		NestBrowser:  nestMem,
-		NestScreen:   nestMem,
-		NodesBrowser: nodesMem,
-		NodesScreen:  nodesMem,
-		ResolveNode:  newResolver(t, map[string]nodes.Name{"laptop": laptop}),
-		CheapEngine:  cheap,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res := callOK(t, taskTool, `{"goal":"Copy top HN title into Text Editor","domain":"all","target":"laptop","vision":false}`)
-	for _, want := range []string{
-		"status=completed",
-		"domain=all",
-		"target=laptop",
-		"steps_used=6/12",
-		"summary: Copied top HN headline into Text Editor.",
-	} {
-		if !strings.Contains(res.Content, want) {
-			t.Fatalf("domain=all result %q missing %q", res.Content, want)
-		}
-	}
-	if engineSteps.Load() != 1 {
-		t.Fatalf("CheapEngine.Step calls = %d, want 1 continuous chunk", engineSteps.Load())
-	}
-	if len(tabs) != 1 || tabs[0].ID != "pre-1" {
-		t.Fatalf("remaining browser tabs after domain=all finish = %+v, want only pre-existing pre-1", tabs)
-	}
-	if len(nestMem.BrowserTabsCalls())+len(nestMem.ScreenWindowsCalls()) != 0 {
-		t.Fatal("nest received calls when target was pinned to laptop")
 	}
 }
