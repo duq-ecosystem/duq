@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, waitFor, cleanup } from '@testing-library/preact';
 import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
 import { ClientService } from './gen/duq/client/v1/client_pb';
-import { App, formatNodeVersion } from './App';
+import { App, clampQuotaPercent, formatNodeVersion, formatQuotaReset } from './App';
 import { authInterceptor } from './api';
 import type { TelegramWebApp } from './telegram';
 
@@ -1491,5 +1491,93 @@ describe('Mini App', () => {
     await waitFor(() =>
       expect(removeCalls[removeCalls.length - 1]).toEqual({ connector: 'gmail', account: '' }),
     );
+  });
+
+  // Pipeline: Mini App renders engine subscription quota on Home and Engine screens and refreshes it
+  it('renders engine subscription quota on Home and Engine screens and refreshes it', async () => {
+    setupTelegram();
+    const refreshCalls: boolean[] = [];
+    let fiveHourFraction = 0.8;
+    const nowPlus2h = new Date(Date.now() + 2 * 3600 * 1000 + 35 * 60 * 1000).toISOString();
+    const nowPlus3d = new Date(Date.now() + 3 * 86400 * 1000 + 6 * 3600 * 1000).toISOString();
+
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        listConnectors: () => ({ connectors: [] }),
+        listActivity: () => ({ items: [] }),
+        getEngine: () => ({ current: 'antigravity', names: ['antigravity', 'claude', 'native'] }),
+        getStatus: () => ({
+          version: '0.6.0.0',
+          engine: 'antigravity',
+          engines: ['antigravity', 'claude', 'native'],
+          models: [{ level: 'default', model: 'gemini-4-neon-high' }],
+          channels: ['telegram'],
+          nest: { connected: true, version: '07a64161' },
+        }),
+        getEngineQuota: (req) => {
+          refreshCalls.push(req.refresh);
+          return {
+            engine: 'antigravity',
+            supported: true,
+            groups: [
+              {
+                name: 'Gemini Models',
+                description: 'Gemini Neon, Carbon, Helium, Orchestrator',
+                buckets: [
+                  {
+                    id: 'gemini-weekly',
+                    name: 'Weekly Limit Remaining',
+                    window: 'weekly',
+                    remainingFraction: 0.86,
+                    resetTime: nowPlus3d,
+                  },
+                  {
+                    id: 'gemini-5h',
+                    name: 'Five Hour Limit Remaining',
+                    window: '5h',
+                    remainingFraction: fiveHourFraction,
+                    resetTime: nowPlus2h,
+                  },
+                ],
+              },
+              {
+                name: 'Claude and GPT models',
+                buckets: [
+                  {
+                    id: '3p-5h',
+                    name: 'Five Hour Limit Remaining',
+                    window: '5h',
+                    remainingFraction: 0.18,
+                  },
+                ],
+              },
+            ],
+          };
+        },
+      });
+    });
+
+    const { getByText, getByRole } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText('Wk')).toBeTruthy());
+    expect(getByText('86%')).toBeTruthy();
+    expect(getByText('5h')).toBeTruthy();
+    expect(getByText('80%')).toBeTruthy();
+
+    fireEvent.click(getByText('antigravity'));
+    await waitFor(() => expect(getByText('Subscription quota')).toBeTruthy());
+    expect(getByText('Gemini Models')).toBeTruthy();
+    expect(getByText('Claude and GPT models')).toBeTruthy();
+    expect(getByText('86% left')).toBeTruthy();
+    expect(getByText('80% left')).toBeTruthy();
+    expect(getByText('18% left')).toBeTruthy();
+    expect(getByRole('progressbar', { name: 'Gemini Models Five Hour Limit Remaining' }).getAttribute('aria-valuenow')).toBe('80');
+
+    fiveHourFraction = 0.07;
+    fireEvent.click(getByText('Refresh'));
+    await waitFor(() => expect(getByText('7% left')).toBeTruthy());
+    expect(refreshCalls).toContain(true);
+    expect(clampQuotaPercent(Number.NaN)).toBe(0);
+    expect(formatQuotaReset('2020-01-01T00:00:00Z', Date.parse('2020-01-02T00:00:00Z'))).toBe('resetting soon');
+    expect(formatQuotaReset('2020-01-01T00:25:00Z', Date.parse('2020-01-01T00:00:00Z'))).toBe('resets in 25m');
   });
 });

@@ -35,6 +35,8 @@ const (
 const (
 	// EngineServiceRunProcedure is the fully-qualified name of the EngineService's Run RPC.
 	EngineServiceRunProcedure = "/duq.engine.v2.EngineService/Run"
+	// EngineServiceGetQuotaProcedure is the fully-qualified name of the EngineService's GetQuota RPC.
+	EngineServiceGetQuotaProcedure = "/duq.engine.v2.EngineService/GetQuota"
 )
 
 // EngineServiceClient is a client for the duq.engine.v2.EngineService service.
@@ -43,6 +45,8 @@ type EngineServiceClient interface {
 	// with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
 	// reply or the failure.
 	Run(context.Context) *connect.BidiStreamForClient[v2.RunRequest, v2.RunResponse]
+	// GetQuota returns the remaining subscription quota buckets reported by the served engine runtime, when supported.
+	GetQuota(context.Context, *connect.Request[v2.GetQuotaRequest]) (*connect.Response[v2.GetQuotaResponse], error)
 }
 
 // NewEngineServiceClient constructs a client for the duq.engine.v2.EngineService service. By
@@ -62,17 +66,29 @@ func NewEngineServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(engineServiceMethods.ByName("Run")),
 			connect.WithClientOptions(opts...),
 		),
+		getQuota: connect.NewClient[v2.GetQuotaRequest, v2.GetQuotaResponse](
+			httpClient,
+			baseURL+EngineServiceGetQuotaProcedure,
+			connect.WithSchema(engineServiceMethods.ByName("GetQuota")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // engineServiceClient implements EngineServiceClient.
 type engineServiceClient struct {
-	run *connect.Client[v2.RunRequest, v2.RunResponse]
+	run      *connect.Client[v2.RunRequest, v2.RunResponse]
+	getQuota *connect.Client[v2.GetQuotaRequest, v2.GetQuotaResponse]
 }
 
 // Run calls duq.engine.v2.EngineService.Run.
 func (c *engineServiceClient) Run(ctx context.Context) *connect.BidiStreamForClient[v2.RunRequest, v2.RunResponse] {
 	return c.run.CallBidiStream(ctx)
+}
+
+// GetQuota calls duq.engine.v2.EngineService.GetQuota.
+func (c *engineServiceClient) GetQuota(ctx context.Context, req *connect.Request[v2.GetQuotaRequest]) (*connect.Response[v2.GetQuotaResponse], error) {
+	return c.getQuota.CallUnary(ctx, req)
 }
 
 // EngineServiceHandler is an implementation of the duq.engine.v2.EngineService service.
@@ -81,6 +97,8 @@ type EngineServiceHandler interface {
 	// with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
 	// reply or the failure.
 	Run(context.Context, *connect.BidiStream[v2.RunRequest, v2.RunResponse]) error
+	// GetQuota returns the remaining subscription quota buckets reported by the served engine runtime, when supported.
+	GetQuota(context.Context, *connect.Request[v2.GetQuotaRequest]) (*connect.Response[v2.GetQuotaResponse], error)
 }
 
 // NewEngineServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -96,10 +114,18 @@ func NewEngineServiceHandler(svc EngineServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(engineServiceMethods.ByName("Run")),
 		connect.WithHandlerOptions(opts...),
 	)
+	engineServiceGetQuotaHandler := connect.NewUnaryHandler(
+		EngineServiceGetQuotaProcedure,
+		svc.GetQuota,
+		connect.WithSchema(engineServiceMethods.ByName("GetQuota")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/duq.engine.v2.EngineService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case EngineServiceRunProcedure:
 			engineServiceRunHandler.ServeHTTP(w, r)
+		case EngineServiceGetQuotaProcedure:
+			engineServiceGetQuotaHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -111,4 +137,8 @@ type UnimplementedEngineServiceHandler struct{}
 
 func (UnimplementedEngineServiceHandler) Run(context.Context, *connect.BidiStream[v2.RunRequest, v2.RunResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("duq.engine.v2.EngineService.Run is not implemented"))
+}
+
+func (UnimplementedEngineServiceHandler) GetQuota(context.Context, *connect.Request[v2.GetQuotaRequest]) (*connect.Response[v2.GetQuotaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.engine.v2.EngineService.GetQuota is not implemented"))
 }

@@ -266,8 +266,10 @@ func (p program) core(ctx context.Context) error {
 // name, and what the connectors and the discovery of tools are built from without the store.
 type setup struct {
 	config
-	engineName string
-	engines    map[models.Level]func(secrets.Store) (engine.Engine, error)
+	named          namedEngine
+	engineName     string
+	engineQuotaCfg engineadapter.Config
+	engines        map[models.Level]func(secrets.Store) (engine.Engine, error)
 	// fits is the engine adapter's measure of a context against its one request per model level.
 	fits             map[models.Level]func(engine.Request) bool
 	compactWatermark func(engine.Request) bool
@@ -335,11 +337,12 @@ func (p program) coreSetup(log *slog.Logger) (setup, error) {
 			vc = voicev1.NewVoiceServiceClient(voiceConn)
 		}
 	}
+	quotaCfg, quotaErr := p.readCoreQuotaConfig(named, log)
 	return setup{
-		config: cfg, engineName: named.name, engines: engines, fits: measures, compactWatermark: watermark, channel: name, channels: adapters,
+		config: cfg, named: named, engineName: named.name, engineQuotaCfg: quotaCfg, engines: engines, fits: measures, compactWatermark: watermark, channel: name, channels: adapters,
 		servers: servers, packages: run, catalogue: catalogue, hub: hub.NewClient(p.open.connectors, string(cfg.HubURL), body), discover: discover,
 		speech: sp, voiceClient: vc, voiceConn: voiceConn,
-	}, errors.Join(serversErr, catalogueErr, discoverErr, voiceErr)
+	}, errors.Join(serversErr, catalogueErr, discoverErr, voiceErr, quotaErr)
 }
 
 // serve owns what the core of cfg runs on its database db. It builds every added channel from its kept credential
@@ -358,6 +361,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	if err != nil {
 		return err
 	}
+	rawDefaultEngine := engines[models.Default]
 	collector, err := initCoreTelemetry(ctx, cfg.engineName, engines, &cfg, db.records)
 	if err != nil {
 		return closeServeResources(err, cfg.voiceConn, engines)
@@ -372,12 +376,13 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 	work, end := context.WithCancelCause(ctx)
 	nestLink, nodesLink := newCoreLinks(db, cfg, p.open, p.revision, log)
 	s := &server{
-		log:       log,
-		telemetry: collector,
-		nest:      nestLink,
-		nodes:     nodesLink,
-		signIns:   manager.NewSignIns(work),
-		end:       end,
+		log:        log,
+		telemetry:  collector,
+		nest:       nestLink,
+		nodes:      nodesLink,
+		signIns:    manager.NewSignIns(work),
+		quotaFetch: buildCoreQuotaFetcher(cfg.named, cfg.engineQuotaCfg, rawDefaultEngine, db.secrets),
+		end:        end,
 	}
 	s.nestGRPC = grpc.NewServer(grpc.StreamInterceptor(s.nest.Authenticate))
 	s.nestGRPC.RegisterService(s.nest.Service())
@@ -950,6 +955,7 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 		client.WithTelemetry(clientTelemetry{collector: s.telemetry}),
 		client.WithSkills(newClientSkills(db.skills)),
 		client.WithNodeTransfers(nodeAdapter),
+		client.WithEngineQuota(newClientEngineQuota(engines, s.quotaFetch)),
 	)
 	if s.telemetry != nil {
 		clientHandler = s.telemetry.WrapHTTP(clientHandler)
@@ -1098,6 +1104,7 @@ type server struct {
 	agent      *agent.Agent
 	uiTaskTool *tools.Tool
 	brain      *voicebrain.Brain
+	quotaFetch quotaFetcher
 	// end ends the context of the run with what ended it.
 	end context.CancelCauseFunc
 }

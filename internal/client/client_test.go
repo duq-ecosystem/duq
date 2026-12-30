@@ -41,6 +41,7 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 		"RefreshConnector":   "Manager.Refresh",
 		"RemoveConnector":    "Manager.Remove",
 		"GetEngine":          "Engines.Current",
+		"GetEngineQuota":     "EngineQuotaReader.Quota",
 		"SwitchEngine":       "Engines.Switch",
 		"GetStatus":          "StatusReader.Status",
 		"ListActivity":       "StatusReader.Activity",
@@ -111,6 +112,10 @@ func TestPipelineActionsAndMethodsArePaired(t *testing.T) {
 	skillType := reflect.TypeFor[client.SkillActions]()
 	for m := range skillType.Methods() {
 		mgrActions = append(mgrActions, "SkillActions."+m.Name)
+	}
+	quotaType := reflect.TypeFor[client.EngineQuotaReader]()
+	for m := range quotaType.Methods() {
+		mgrActions = append(mgrActions, "EngineQuotaReader."+m.Name)
 	}
 
 	pairedActions := make(map[string]bool, len(want)+2)

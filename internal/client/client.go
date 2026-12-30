@@ -308,6 +308,11 @@ func WithNodeTransfers(t NodeTransfers) Option {
 	return func(s *service) { s.transfers = t }
 }
 
+// WithEngineQuota wires the EngineQuotaReader handler for ClientService.GetEngineQuota.
+func WithEngineQuota(q EngineQuotaReader) Option {
+	return func(s *service) { s.quota = q }
+}
+
 type authInterceptor struct {
 	check func(ctx context.Context, authHeader string) error
 }
@@ -355,6 +360,7 @@ type service struct {
 	queries   ConnectorQueries
 	commands  ConnectorCommands
 	engines   EngineActions
+	quota     EngineQuotaReader
 	status    StatusReader
 	nodes     NodeActions
 	transfers NodeTransfers

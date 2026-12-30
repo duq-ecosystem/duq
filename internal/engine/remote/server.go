@@ -100,10 +100,19 @@ type Server struct {
 	enginev2.UnimplementedEngineServiceServer
 
 	pools map[models.Level]*levelPool
+	quota func(context.Context) ([]QuotaGroup, error)
+}
+
+// ServerOption configures optional EngineService handlers on Server.
+type ServerOption func(*Server)
+
+// WithQuota configures Server to answer EngineService.GetQuota using fn.
+func WithQuota(fn func(context.Context) ([]QuotaGroup, error)) ServerOption {
+	return func(s *Server) { s.quota = fn }
 }
 
 // NewLevelPoolsServer returns a server serving a pool of engines per model level; a level with no engines is omitted.
-func NewLevelPoolsServer(pools map[models.Level][]engine.Engine) *Server {
+func NewLevelPoolsServer(pools map[models.Level][]engine.Engine, opts ...ServerOption) *Server {
 	built := make(map[models.Level]*levelPool, len(pools))
 	for level, engines := range pools {
 		if len(engines) == 0 {
@@ -111,7 +120,13 @@ func NewLevelPoolsServer(pools map[models.Level][]engine.Engine) *Server {
 		}
 		built[level] = newLevelPool(engines)
 	}
-	return &Server{pools: built}
+	srv := &Server{pools: built}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(srv)
+		}
+	}
+	return srv
 }
 
 // NewLevelsServer returns a server serving engines by model level.

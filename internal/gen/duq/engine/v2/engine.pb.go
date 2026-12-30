@@ -903,6 +903,242 @@ func (*RunResponse_Reply) isRunResponse_Event() {}
 
 func (*RunResponse_Failure) isRunResponse_Event() {}
 
+// GetQuotaRequest asks the engine service for its current subscription quota snapshot.
+type GetQuotaRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQuotaRequest) Reset() {
+	*x = GetQuotaRequest{}
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQuotaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQuotaRequest) ProtoMessage() {}
+
+func (x *GetQuotaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQuotaRequest.ProtoReflect.Descriptor instead.
+func (*GetQuotaRequest) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v2_engine_proto_rawDescGZIP(), []int{12}
+}
+
+// GetQuotaResponse carries the engine runtime's subscription quota groups when supported.
+type GetQuotaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Supported     bool                   `protobuf:"varint,1,opt,name=supported,proto3" json:"supported,omitempty"`
+	Groups        []*QuotaGroup          `protobuf:"bytes,2,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQuotaResponse) Reset() {
+	*x = GetQuotaResponse{}
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQuotaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQuotaResponse) ProtoMessage() {}
+
+func (x *GetQuotaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQuotaResponse.ProtoReflect.Descriptor instead.
+func (*GetQuotaResponse) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v2_engine_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GetQuotaResponse) GetSupported() bool {
+	if x != nil {
+		return x.Supported
+	}
+	return false
+}
+
+func (x *GetQuotaResponse) GetGroups() []*QuotaGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+// QuotaGroup is one model family sharing subscription quota windows.
+type QuotaGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Buckets       []*QuotaBucket         `protobuf:"bytes,3,rep,name=buckets,proto3" json:"buckets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuotaGroup) Reset() {
+	*x = QuotaGroup{}
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaGroup) ProtoMessage() {}
+
+func (x *QuotaGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaGroup.ProtoReflect.Descriptor instead.
+func (*QuotaGroup) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v2_engine_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *QuotaGroup) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QuotaGroup) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *QuotaGroup) GetBuckets() []*QuotaBucket {
+	if x != nil {
+		return x.Buckets
+	}
+	return nil
+}
+
+// QuotaBucket is one rolling quota window (for example 5h or weekly) within a QuotaGroup.
+type QuotaBucket struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name              string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description       string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Window            string                 `protobuf:"bytes,4,opt,name=window,proto3" json:"window,omitempty"`
+	RemainingFraction float64                `protobuf:"fixed64,5,opt,name=remaining_fraction,json=remainingFraction,proto3" json:"remaining_fraction,omitempty"`
+	ResetTime         string                 `protobuf:"bytes,6,opt,name=reset_time,json=resetTime,proto3" json:"reset_time,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *QuotaBucket) Reset() {
+	*x = QuotaBucket{}
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaBucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaBucket) ProtoMessage() {}
+
+func (x *QuotaBucket) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_engine_v2_engine_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaBucket.ProtoReflect.Descriptor instead.
+func (*QuotaBucket) Descriptor() ([]byte, []int) {
+	return file_duq_engine_v2_engine_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *QuotaBucket) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetWindow() string {
+	if x != nil {
+		return x.Window
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetRemainingFraction() float64 {
+	if x != nil {
+		return x.RemainingFraction
+	}
+	return 0
+}
+
+func (x *QuotaBucket) GetResetTime() string {
+	if x != nil {
+		return x.ResetTime
+	}
+	return ""
+}
+
 var File_duq_engine_v2_engine_proto protoreflect.FileDescriptor
 
 const file_duq_engine_v2_engine_proto_rawDesc = "" +
@@ -968,9 +1204,27 @@ const file_duq_engine_v2_engine_proto_rawDesc = "" +
 	"\ttool_call\x18\x02 \x01(\v2\x17.duq.engine.v2.ToolCallH\x00R\btoolCall\x12,\n" +
 	"\x05reply\x18\x03 \x01(\v2\x14.duq.engine.v2.ReplyH\x00R\x05reply\x122\n" +
 	"\afailure\x18\x04 \x01(\v2\x16.duq.engine.v2.FailureH\x00R\afailureB\a\n" +
-	"\x05event2Q\n" +
+	"\x05event\"\x11\n" +
+	"\x0fGetQuotaRequest\"c\n" +
+	"\x10GetQuotaResponse\x12\x1c\n" +
+	"\tsupported\x18\x01 \x01(\bR\tsupported\x121\n" +
+	"\x06groups\x18\x02 \x03(\v2\x19.duq.engine.v2.QuotaGroupR\x06groups\"x\n" +
+	"\n" +
+	"QuotaGroup\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x124\n" +
+	"\abuckets\x18\x03 \x03(\v2\x1a.duq.engine.v2.QuotaBucketR\abuckets\"\xb9\x01\n" +
+	"\vQuotaBucket\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x16\n" +
+	"\x06window\x18\x04 \x01(\tR\x06window\x12-\n" +
+	"\x12remaining_fraction\x18\x05 \x01(\x01R\x11remainingFraction\x12\x1d\n" +
+	"\n" +
+	"reset_time\x18\x06 \x01(\tR\tresetTime2\x9e\x01\n" +
 	"\rEngineService\x12@\n" +
-	"\x03Run\x12\x19.duq.engine.v2.RunRequest\x1a\x1a.duq.engine.v2.RunResponse(\x010\x01BBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2;enginev2b\x06proto3"
+	"\x03Run\x12\x19.duq.engine.v2.RunRequest\x1a\x1a.duq.engine.v2.RunResponse(\x010\x01\x12K\n" +
+	"\bGetQuota\x12\x1e.duq.engine.v2.GetQuotaRequest\x1a\x1f.duq.engine.v2.GetQuotaResponseBBZ@github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2;enginev2b\x06proto3"
 
 var (
 	file_duq_engine_v2_engine_proto_rawDescOnce sync.Once
@@ -984,20 +1238,24 @@ func file_duq_engine_v2_engine_proto_rawDescGZIP() []byte {
 	return file_duq_engine_v2_engine_proto_rawDescData
 }
 
-var file_duq_engine_v2_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_duq_engine_v2_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_duq_engine_v2_engine_proto_goTypes = []any{
-	(*Part)(nil),        // 0: duq.engine.v2.Part
-	(*Message)(nil),     // 1: duq.engine.v2.Message
-	(*Usage)(nil),       // 2: duq.engine.v2.Usage
-	(*Reply)(nil),       // 3: duq.engine.v2.Reply
-	(*Failure)(nil),     // 4: duq.engine.v2.Failure
-	(*Tool)(nil),        // 5: duq.engine.v2.Tool
-	(*ToolCall)(nil),    // 6: duq.engine.v2.ToolCall
-	(*ToolBlob)(nil),    // 7: duq.engine.v2.ToolBlob
-	(*ToolResult)(nil),  // 8: duq.engine.v2.ToolResult
-	(*RunStart)(nil),    // 9: duq.engine.v2.RunStart
-	(*RunRequest)(nil),  // 10: duq.engine.v2.RunRequest
-	(*RunResponse)(nil), // 11: duq.engine.v2.RunResponse
+	(*Part)(nil),             // 0: duq.engine.v2.Part
+	(*Message)(nil),          // 1: duq.engine.v2.Message
+	(*Usage)(nil),            // 2: duq.engine.v2.Usage
+	(*Reply)(nil),            // 3: duq.engine.v2.Reply
+	(*Failure)(nil),          // 4: duq.engine.v2.Failure
+	(*Tool)(nil),             // 5: duq.engine.v2.Tool
+	(*ToolCall)(nil),         // 6: duq.engine.v2.ToolCall
+	(*ToolBlob)(nil),         // 7: duq.engine.v2.ToolBlob
+	(*ToolResult)(nil),       // 8: duq.engine.v2.ToolResult
+	(*RunStart)(nil),         // 9: duq.engine.v2.RunStart
+	(*RunRequest)(nil),       // 10: duq.engine.v2.RunRequest
+	(*RunResponse)(nil),      // 11: duq.engine.v2.RunResponse
+	(*GetQuotaRequest)(nil),  // 12: duq.engine.v2.GetQuotaRequest
+	(*GetQuotaResponse)(nil), // 13: duq.engine.v2.GetQuotaResponse
+	(*QuotaGroup)(nil),       // 14: duq.engine.v2.QuotaGroup
+	(*QuotaBucket)(nil),      // 15: duq.engine.v2.QuotaBucket
 }
 var file_duq_engine_v2_engine_proto_depIdxs = []int32{
 	0,  // 0: duq.engine.v2.Message.parts:type_name -> duq.engine.v2.Part
@@ -1013,13 +1271,17 @@ var file_duq_engine_v2_engine_proto_depIdxs = []int32{
 	6,  // 10: duq.engine.v2.RunResponse.tool_call:type_name -> duq.engine.v2.ToolCall
 	3,  // 11: duq.engine.v2.RunResponse.reply:type_name -> duq.engine.v2.Reply
 	4,  // 12: duq.engine.v2.RunResponse.failure:type_name -> duq.engine.v2.Failure
-	10, // 13: duq.engine.v2.EngineService.Run:input_type -> duq.engine.v2.RunRequest
-	11, // 14: duq.engine.v2.EngineService.Run:output_type -> duq.engine.v2.RunResponse
-	14, // [14:15] is the sub-list for method output_type
-	13, // [13:14] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	14, // 13: duq.engine.v2.GetQuotaResponse.groups:type_name -> duq.engine.v2.QuotaGroup
+	15, // 14: duq.engine.v2.QuotaGroup.buckets:type_name -> duq.engine.v2.QuotaBucket
+	10, // 15: duq.engine.v2.EngineService.Run:input_type -> duq.engine.v2.RunRequest
+	12, // 16: duq.engine.v2.EngineService.GetQuota:input_type -> duq.engine.v2.GetQuotaRequest
+	11, // 17: duq.engine.v2.EngineService.Run:output_type -> duq.engine.v2.RunResponse
+	13, // 18: duq.engine.v2.EngineService.GetQuota:output_type -> duq.engine.v2.GetQuotaResponse
+	17, // [17:19] is the sub-list for method output_type
+	15, // [15:17] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_duq_engine_v2_engine_proto_init() }
@@ -1044,7 +1306,7 @@ func file_duq_engine_v2_engine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_engine_v2_engine_proto_rawDesc), len(file_duq_engine_v2_engine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

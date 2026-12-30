@@ -149,6 +149,23 @@ type Setup struct {
 	Executable string
 }
 
+// QuotaBucket is one rolling subscription quota window (such as 5h or weekly) reported by an engine runtime.
+type QuotaBucket struct {
+	ID                string
+	Name              string
+	Description       string
+	Window            string
+	RemainingFraction float64
+	ResetTime         string
+}
+
+// QuotaGroup is one model family sharing subscription quota windows.
+type QuotaGroup struct {
+	Name        string
+	Description string
+	Buckets     []QuotaBucket
+}
+
 // Adapter is one engine adapter.
 type Adapter struct {
 	// New returns the engine; the runtime starts with the first call.
@@ -171,6 +188,8 @@ type Adapter struct {
 	// SignedIn is the adapter's own question of whether it is signed in, which may ask its runtime or its provider. It
 	// is asked on the installer's terminal alone; a run without a terminal reads what Config.Credentials keeps.
 	SignedIn func(ctx context.Context, cfg Config) (bool, error)
+	// Quota returns the remaining subscription quota buckets reported by the runtime; nil when unsupported.
+	Quota func(ctx context.Context, cfg Config) ([]QuotaGroup, error)
 	// Credentials says whether the adapter keeps what its sign-in obtains in Config.Credentials. Only such an adapter
 	// has a kept sign-in, the fact a run without a terminal reads; the sign-in of any other is not asked there.
 	Credentials bool

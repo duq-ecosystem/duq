@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file duq/client/v1/client.proto.
  */
 export const file_duq_client_v1_client: GenFile = /*@__PURE__*/
-  fileDesc("ChpkdXEvY2xpZW50L3YxL2NsaWVudC5wcm90bxINZHVxLmNsaWVudC52MSIXChVMaXN0Q29ubmVjdG9yc1JlcXVlc3QiRgoWTGlzdENvbm5lY3RvcnNSZXNwb25zZRIsCgpjb25uZWN0b3JzGAEgAygLMhguZHVxLmNsaWVudC52MS5Db25uZWN0b3IiiQIKCUNvbm5lY3RvchIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBXBsYWNlGAMgASgJEg0KBXN0YXRlGAQgASgJEgwKBGFza3MYBSABKAkSDQoFZXJyb3IYBiABKAkSIgoFdG9vbHMYByADKAsyEy5kdXEuY2xpZW50LnYxLlRvb2wSJQoEbGVmdBgIIAMoCzIXLmR1cS5jbGllbnQudjEuTGVmdFRvb2wSEwoLZGVzY3JpcHRpb24YCSABKAkSEAoIYWNjb3VudHMYCiADKAkSFwoPZGVmYXVsdF9hY2NvdW50GAsgASgJEhkKEXN1cHBvcnRzX2FjY291bnRzGAwgASgIIiMKBFRvb2wSDAoEbmFtZRgBIAEoCRINCgVzdGF0ZRgCIAEoCSIlCghMZWZ0VG9vbBIMCgRuYW1lGAEgASgJEgsKA3doeRgCIAEoCSIoChdTZWFyY2hDb25uZWN0b3JzUmVxdWVzdBINCgVxdWVyeRgBIAEoCSJRChhTZWFyY2hDb25uZWN0b3JzUmVzcG9uc2USJAoGb2ZmZXJzGAEgAygLMhQuZHVxLmNsaWVudC52MS5PZmZlchIPCgd3YXJuaW5nGAIgASgJIm4KBU9mZmVyEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDwoHcGFja2FnZRgEIAEoCRIRCgluZWVkc19rZXkYBSABKAgSDwoHY2hlY2tlZBgGIAEoCCI1Cg5Db25uZWN0UmVxdWVzdBIOCgZzZXJ2ZXIYASABKAkSEwoLYWRkX2FjY291bnQYAiABKAgiOgoPQ29ubmVjdFJlc3BvbnNlEicKB291dGNvbWUYASABKAsyFi5kdXEuY2xpZW50LnYxLk91dGNvbWUiMAoOR2l2ZUtleVJlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJEgsKA2tleRgCIAEoCSI6Cg9HaXZlS2V5UmVzcG9uc2USJwoHb3V0Y29tZRgBIAEoCzIWLmR1cS5jbGllbnQudjEuT3V0Y29tZSJhCgdPdXRjb21lEisKCWNvbm5lY3RvchgBIAEoCzIYLmR1cS5jbGllbnQudjEuQ29ubmVjdG9yEg0KBXN0YXRlGAIgASgJEgwKBGFza3MYAyABKAkSDAoEdGV4dBgEIAEoCSJCCg9TZXRUb29sc1JlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJEg0KBXRvb2xzGAIgAygJEg0KBXN0YXRlGAMgASgJIj8KEFNldFRvb2xzUmVzcG9uc2USKwoJY29ubmVjdG9yGAEgASgLMhguZHVxLmNsaWVudC52MS5Db25uZWN0b3IiLAoXUmVmcmVzaENvbm5lY3RvclJlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJIkMKGFJlZnJlc2hDb25uZWN0b3JSZXNwb25zZRInCgdvdXRjb21lGAEgASgLMhYuZHVxLmNsaWVudC52MS5PdXRjb21lIjwKFlJlbW92ZUNvbm5lY3RvclJlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJEg8KB2FjY291bnQYAiABKAkiRgoXUmVtb3ZlQ29ubmVjdG9yUmVzcG9uc2USKwoJY29ubmVjdG9yGAEgASgLMhguZHVxLmNsaWVudC52MS5Db25uZWN0b3IiEgoQR2V0RW5naW5lUmVxdWVzdCIzChFHZXRFbmdpbmVSZXNwb25zZRIPCgdjdXJyZW50GAEgASgJEg0KBW5hbWVzGAIgAygJIiMKE1N3aXRjaEVuZ2luZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIWChRTd2l0Y2hFbmdpbmVSZXNwb25zZSISChBHZXRTdGF0dXNSZXF1ZXN0IoICChFHZXRTdGF0dXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJEg4KBmVuZ2luZRgCIAEoCRIPCgdlbmdpbmVzGAMgAygJEigKBm1vZGVscxgEIAMoCzIYLmR1cS5jbGllbnQudjEuTW9kZWxUaWVyEhAKCGNoYW5uZWxzGAUgAygJEhUKDXZvaWNlX2VuYWJsZWQYBiABKAgSFQoNdm9pY2VfaGVhbHRoeRgHIAEoCBIoCgVub2RlcxgIIAMoCzIZLmR1cS5jbGllbnQudjEuTm9kZVN0YXR1cxInCgRuZXN0GAkgASgLMhkuZHVxLmNsaWVudC52MS5OZXN0U3RhdHVzIjAKCk5lc3RTdGF0dXMSEQoJY29ubmVjdGVkGAEgASgIEg8KB3ZlcnNpb24YAiABKAkipAEKCk5vZGVTdGF0dXMSDAoEbmFtZRgBIAEoCRIRCgljb25uZWN0ZWQYAiABKAgSDQoFdm9pY2UYAyABKAgSDwoHdmVyc2lvbhgEIAEoCRINCgV0aXRsZRgFIAEoCRIRCgVsb2NhbBgGIAEoCEICGAESEgoKdXBncmFkYWJsZRgHIAEoCBIKCgJpZBgIIAEoCRITCgtkZXNjcmlwdGlvbhgJIAEoCSJLChdDcmVhdGVOb2RlSW52aXRlUmVxdWVzdBIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIt0BChhDcmVhdGVOb2RlSW52aXRlUmVzcG9uc2USDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIXCg9pbnN0YWxsX2NvbW1hbmQYAyABKAkSEgoKZXhwaXJlc19hdBgEIAEoCRIKCgJpZBgFIAEoCRITCgtkZXNjcmlwdGlvbhgGIAEoCRIfChd3aW5kb3dzX2luc3RhbGxfY29tbWFuZBgHIAEoCRIbChNhbmRyb2lkX2luc3RhbGxfdXJsGAggASgJEhgKEGFuZHJvaWRfcGFpcl91cmwYCSABKAkiWgoRUmVuYW1lTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIYCgtkZXNjcmlwdGlvbhgDIAEoCUgAiAEBQg4KDF9kZXNjcmlwdGlvbiI9ChJSZW5hbWVOb2RlUmVzcG9uc2USJwoEbm9kZRgBIAEoCzIZLmR1cS5jbGllbnQudjEuTm9kZVN0YXR1cyIiChJVcGdyYWRlTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSImChNVcGdyYWRlTm9kZVJlc3BvbnNlEg8KB3ZlcnNpb24YASABKAkiIQoRUmVtb3ZlTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIUChJSZW1vdmVOb2RlUmVzcG9uc2UiGgoYTGlzdE5vZGVUcmFuc2ZlcnNSZXF1ZXN0IksKGUxpc3ROb2RlVHJhbnNmZXJzUmVzcG9uc2USLgoJdHJhbnNmZXJzGAEgAygLMhsuZHVxLmNsaWVudC52MS5Ob2RlVHJhbnNmZXIiJwoZQ2FuY2VsTm9kZVRyYW5zZmVyUmVxdWVzdBIKCgJpZBgBIAEoCSJLChpDYW5jZWxOb2RlVHJhbnNmZXJSZXNwb25zZRItCgh0cmFuc2ZlchgBIAEoCzIbLmR1cS5jbGllbnQudjEuTm9kZVRyYW5zZmVyIoMDCgxOb2RlVHJhbnNmZXISCgoCaWQYASABKAkSEwoLc291cmNlX25vZGUYAiABKAkSEwoLc291cmNlX3BhdGgYAyABKAkSEQoJZGVzdF9ub2RlGAQgASgJEhEKCWRlc3RfcGF0aBgFIAEoCRIOCgZpc19kaXIYBiABKAgSEgoKZmlsZXNfZG9uZRgHIAEoBRITCgtmaWxlc190b3RhbBgIIAEoBRIUCgxjdXJyZW50X2ZpbGUYCSABKAkSDQoFc3RhdGUYCiABKAkSEwoLd2FpdGluZ19mb3IYCyABKAkSGQoRYnl0ZXNfdHJhbnNmZXJyZWQYDCABKAMSEwoLdG90YWxfYnl0ZXMYDSABKAMSCwoDdmlhGA4gASgJEhoKEnJhdGVfYnl0ZXNfcGVyX3NlYxgPIAEoAxITCgtldGFfc2Vjb25kcxgQIAEoAxINCgVlcnJvchgRIAEoCRISCgpzdGFydGVkX2F0GBIgASgJEhMKC2ZpbmlzaGVkX2F0GBMgASgJIikKCU1vZGVsVGllchINCgVsZXZlbBgBIAEoCRINCgVtb2RlbBgCIAEoCSI/ChNMaXN0QWN0aXZpdHlSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEhkKEWNvbnZlcnNhdGlvbl9vbmx5GAIgASgIIkIKFExpc3RBY3Rpdml0eVJlc3BvbnNlEioKBWl0ZW1zGAEgAygLMhsuZHVxLmNsaWVudC52MS5BY3Rpdml0eUl0ZW0iQAoUV2F0Y2hBY3Rpdml0eVJlcXVlc3QSDQoFbGltaXQYASABKAUSGQoRY29udmVyc2F0aW9uX29ubHkYAiABKAgiQwoVV2F0Y2hBY3Rpdml0eVJlc3BvbnNlEioKBWl0ZW1zGAEgAygLMhsuZHVxLmNsaWVudC52MS5BY3Rpdml0eUl0ZW0iwAEKDEFjdGl2aXR5SXRlbRIMCgR0dXJuGAEgASgDEgoKAmF0GAIgASgJEgwKBGtpbmQYAyABKAkSDQoFaW5wdXQYBCABKAkSDgoGYW5zd2VyGAUgASgJEg8KB291dGNvbWUYBiABKAkSDQoFZXJyb3IYByABKAkSDwoHY2hhbm5lbBgIIAEoCRIQCghtb2RhbGl0eRgJIAEoCRImCgVtZWRpYRgKIAMoCzIXLmR1cS5jbGllbnQudjEuTWVkaWFSZWYiXAoITWVkaWFSZWYSDQoFaW5kZXgYASABKAUSDAoEbmFtZRgCIAEoCRIRCgltaW1lX3R5cGUYAyABKAkSEgoKc2l6ZV9ieXRlcxgEIAEoAxIMCgRyb2xlGAUgASgJIjIKE0dldFR1cm5NZWRpYVJlcXVlc3QSDAoEdHVybhgBIAEoAxINCgVpbmRleBgCIAEoBSJFChRHZXRUdXJuTWVkaWFSZXNwb25zZRIMCgRuYW1lGAEgASgJEhEKCW1pbWVfdHlwZRgCIAEoCRIMCgRkYXRhGAMgASgMIkIKEU1lc3NhZ2VBdHRhY2htZW50EgwKBG5hbWUYASABKAkSEQoJbWltZV90eXBlGAIgASgJEgwKBGRhdGEYAyABKAwiZQoSU2VuZE1lc3NhZ2VSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBHRleHQYAiABKAkSNQoLYXR0YWNobWVudHMYAyADKAsyIC5kdXEuY2xpZW50LnYxLk1lc3NhZ2VBdHRhY2htZW50IhUKE1NlbmRNZXNzYWdlUmVzcG9uc2UiJQoTR2V0VGVsZW1ldHJ5UmVxdWVzdBIOCgZ3aW5kb3cYASABKAki7gIKFEdldFRlbGVtZXRyeVJlc3BvbnNlEg4KBndpbmRvdxgBIAEoCRIUCgxnZW5lcmF0ZWRfYXQYAiABKAkSFgoOdXB0aW1lX3NlY29uZHMYAyABKAMSKwoFdHVybnMYBCABKAsyHC5kdXEuY2xpZW50LnYxLlR1cm5UZWxlbWV0cnkSLQoGdG9rZW5zGAUgASgLMh0uZHVxLmNsaWVudC52MS5Ub2tlblRlbGVtZXRyeRIvCgdlbmdpbmVzGAYgAygLMh4uZHVxLmNsaWVudC52MS5FbmdpbmVUZWxlbWV0cnkSKwoFdG9vbHMYByADKAsyHC5kdXEuY2xpZW50LnYxLlRvb2xUZWxlbWV0cnkSMQoIZmFpbHVyZXMYCCADKAsyHy5kdXEuY2xpZW50LnYxLlRlbGVtZXRyeUZhaWx1cmUSKwoFc3BhbnMYCSADKAsyHC5kdXEuY2xpZW50LnYxLlRlbGVtZXRyeVNwYW4isAEKDVR1cm5UZWxlbWV0cnkSDQoFdG90YWwYASABKAMSEAoIYW5zd2VyZWQYAiABKAMSDgoGc2lsZW50GAMgASgDEg4KBmZhaWxlZBgEIAEoAxITCgtjb21wYWN0aW9ucxgFIAEoAxIXCg9hdmdfZHVyYXRpb25fbXMYBiABKAMSFwoPcDk1X2R1cmF0aW9uX21zGAcgASgDEhcKD21heF9kdXJhdGlvbl9tcxgIIAEoAyJYCg5Ub2tlblRlbGVtZXRyeRIUCgxpbnB1dF90b2tlbnMYASABKAMSFQoNb3V0cHV0X3Rva2VucxgCIAEoAxIZChFjYWNoZV9yZWFkX3Rva2VucxgDIAEoAyKwAQoPRW5naW5lVGVsZW1ldHJ5Eg4KBmVuZ2luZRgBIAEoCRINCgVsZXZlbBgCIAEoCRINCgVjYWxscxgDIAEoAxIOCgZlcnJvcnMYBCABKAMSFAoMaW5wdXRfdG9rZW5zGAUgASgDEhUKDW91dHB1dF90b2tlbnMYBiABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAMSFwoPYXZnX2R1cmF0aW9uX21zGAggASgDIm4KDVRvb2xUZWxlbWV0cnkSDAoEbmFtZRgBIAEoCRINCgVjYWxscxgCIAEoAxIOCgZlcnJvcnMYAyABKAMSFwoPYXZnX2R1cmF0aW9uX21zGAQgASgDEhcKD21heF9kdXJhdGlvbl9tcxgFIAEoAyJdChBUZWxlbWV0cnlGYWlsdXJlEgwKBHR1cm4YASABKAMSCgoCYXQYAiABKAkSDAoEa2luZBgDIAEoCRIQCghjYXRlZ29yeRgEIAEoCRIPCgdtZXNzYWdlGAUgASgJIpUCCg1UZWxlbWV0cnlTcGFuEhAKCHRyYWNlX2lkGAEgASgJEg8KB3NwYW5faWQYAiABKAkSFgoOcGFyZW50X3NwYW5faWQYAyABKAkSDAoEbmFtZRgEIAEoCRISCgpzdGFydGVkX2F0GAUgASgJEhMKC2R1cmF0aW9uX21zGAYgASgDEg4KBnN0YXR1cxgHIAEoCRINCgVlcnJvchgIIAEoCRJACgphdHRyaWJ1dGVzGAkgAygLMiwuZHVxLmNsaWVudC52MS5UZWxlbWV0cnlTcGFuLkF0dHJpYnV0ZXNFbnRyeRoxCg9BdHRyaWJ1dGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASITChFMaXN0U2tpbGxzUmVxdWVzdCJBChJMaXN0U2tpbGxzUmVzcG9uc2USKwoGc2tpbGxzGAEgAygLMhsuZHVxLmNsaWVudC52MS5Ta2lsbFN1bW1hcnkibQoMU2tpbGxTdW1tYXJ5EgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSEgoKcmVmZXJlbmNlcxgDIAMoCRISCgpjcmVhdGVkX2F0GAQgASgJEhIKCnVwZGF0ZWRfYXQYBSABKAki0AEKBVNraWxsEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDwoHY29udGVudBgDIAEoCRI4CgpyZWZlcmVuY2VzGAQgAygLMiQuZHVxLmNsaWVudC52MS5Ta2lsbC5SZWZlcmVuY2VzRW50cnkSEgoKY3JlYXRlZF9hdBgFIAEoCRISCgp1cGRhdGVkX2F0GAYgASgJGjEKD1JlZmVyZW5jZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIh8KD0dldFNraWxsUmVxdWVzdBIMCgRuYW1lGAEgASgJIjcKEEdldFNraWxsUmVzcG9uc2USIwoFc2tpbGwYASABKAsyFC5kdXEuY2xpZW50LnYxLlNraWxsIr4BChBTYXZlU2tpbGxSZXF1ZXN0EgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDwoHY29udGVudBgDIAEoCRJDCgpyZWZlcmVuY2VzGAQgAygLMi8uZHVxLmNsaWVudC52MS5TYXZlU2tpbGxSZXF1ZXN0LlJlZmVyZW5jZXNFbnRyeRoxCg9SZWZlcmVuY2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI4ChFTYXZlU2tpbGxSZXNwb25zZRIjCgVza2lsbBgBIAEoCzIULmR1cS5jbGllbnQudjEuU2tpbGwiIgoSRGVsZXRlU2tpbGxSZXF1ZXN0EgwKBG5hbWUYASABKAkiJgoTRGVsZXRlU2tpbGxSZXNwb25zZRIPCgdkZWxldGVkGAEgASgIMq0RCg1DbGllbnRTZXJ2aWNlEl0KDkxpc3RDb25uZWN0b3JzEiQuZHVxLmNsaWVudC52MS5MaXN0Q29ubmVjdG9yc1JlcXVlc3QaJS5kdXEuY2xpZW50LnYxLkxpc3RDb25uZWN0b3JzUmVzcG9uc2USYwoQU2VhcmNoQ29ubmVjdG9ycxImLmR1cS5jbGllbnQudjEuU2VhcmNoQ29ubmVjdG9yc1JlcXVlc3QaJy5kdXEuY2xpZW50LnYxLlNlYXJjaENvbm5lY3RvcnNSZXNwb25zZRJICgdDb25uZWN0Eh0uZHVxLmNsaWVudC52MS5Db25uZWN0UmVxdWVzdBoeLmR1cS5jbGllbnQudjEuQ29ubmVjdFJlc3BvbnNlEkgKB0dpdmVLZXkSHS5kdXEuY2xpZW50LnYxLkdpdmVLZXlSZXF1ZXN0Gh4uZHVxLmNsaWVudC52MS5HaXZlS2V5UmVzcG9uc2USSwoIU2V0VG9vbHMSHi5kdXEuY2xpZW50LnYxLlNldFRvb2xzUmVxdWVzdBofLmR1cS5jbGllbnQudjEuU2V0VG9vbHNSZXNwb25zZRJjChBSZWZyZXNoQ29ubmVjdG9yEiYuZHVxLmNsaWVudC52MS5SZWZyZXNoQ29ubmVjdG9yUmVxdWVzdBonLmR1cS5jbGllbnQudjEuUmVmcmVzaENvbm5lY3RvclJlc3BvbnNlEmAKD1JlbW92ZUNvbm5lY3RvchIlLmR1cS5jbGllbnQudjEuUmVtb3ZlQ29ubmVjdG9yUmVxdWVzdBomLmR1cS5jbGllbnQudjEuUmVtb3ZlQ29ubmVjdG9yUmVzcG9uc2USTgoJR2V0RW5naW5lEh8uZHVxLmNsaWVudC52MS5HZXRFbmdpbmVSZXF1ZXN0GiAuZHVxLmNsaWVudC52MS5HZXRFbmdpbmVSZXNwb25zZRJXCgxTd2l0Y2hFbmdpbmUSIi5kdXEuY2xpZW50LnYxLlN3aXRjaEVuZ2luZVJlcXVlc3QaIy5kdXEuY2xpZW50LnYxLlN3aXRjaEVuZ2luZVJlc3BvbnNlEk4KCUdldFN0YXR1cxIfLmR1cS5jbGllbnQudjEuR2V0U3RhdHVzUmVxdWVzdBogLmR1cS5jbGllbnQudjEuR2V0U3RhdHVzUmVzcG9uc2USVwoMTGlzdEFjdGl2aXR5EiIuZHVxLmNsaWVudC52MS5MaXN0QWN0aXZpdHlSZXF1ZXN0GiMuZHVxLmNsaWVudC52MS5MaXN0QWN0aXZpdHlSZXNwb25zZRJcCg1XYXRjaEFjdGl2aXR5EiMuZHVxLmNsaWVudC52MS5XYXRjaEFjdGl2aXR5UmVxdWVzdBokLmR1cS5jbGllbnQudjEuV2F0Y2hBY3Rpdml0eVJlc3BvbnNlMAESVwoMR2V0VHVybk1lZGlhEiIuZHVxLmNsaWVudC52MS5HZXRUdXJuTWVkaWFSZXF1ZXN0GiMuZHVxLmNsaWVudC52MS5HZXRUdXJuTWVkaWFSZXNwb25zZRJUCgtTZW5kTWVzc2FnZRIhLmR1cS5jbGllbnQudjEuU2VuZE1lc3NhZ2VSZXF1ZXN0GiIuZHVxLmNsaWVudC52MS5TZW5kTWVzc2FnZVJlc3BvbnNlEmMKEENyZWF0ZU5vZGVJbnZpdGUSJi5kdXEuY2xpZW50LnYxLkNyZWF0ZU5vZGVJbnZpdGVSZXF1ZXN0GicuZHVxLmNsaWVudC52MS5DcmVhdGVOb2RlSW52aXRlUmVzcG9uc2USUQoKUmVuYW1lTm9kZRIgLmR1cS5jbGllbnQudjEuUmVuYW1lTm9kZVJlcXVlc3QaIS5kdXEuY2xpZW50LnYxLlJlbmFtZU5vZGVSZXNwb25zZRJUCgtVcGdyYWRlTm9kZRIhLmR1cS5jbGllbnQudjEuVXBncmFkZU5vZGVSZXF1ZXN0GiIuZHVxLmNsaWVudC52MS5VcGdyYWRlTm9kZVJlc3BvbnNlElEKClJlbW92ZU5vZGUSIC5kdXEuY2xpZW50LnYxLlJlbW92ZU5vZGVSZXF1ZXN0GiEuZHVxLmNsaWVudC52MS5SZW1vdmVOb2RlUmVzcG9uc2USZgoRTGlzdE5vZGVUcmFuc2ZlcnMSJy5kdXEuY2xpZW50LnYxLkxpc3ROb2RlVHJhbnNmZXJzUmVxdWVzdBooLmR1cS5jbGllbnQudjEuTGlzdE5vZGVUcmFuc2ZlcnNSZXNwb25zZRJpChJDYW5jZWxOb2RlVHJhbnNmZXISKC5kdXEuY2xpZW50LnYxLkNhbmNlbE5vZGVUcmFuc2ZlclJlcXVlc3QaKS5kdXEuY2xpZW50LnYxLkNhbmNlbE5vZGVUcmFuc2ZlclJlc3BvbnNlElcKDEdldFRlbGVtZXRyeRIiLmR1cS5jbGllbnQudjEuR2V0VGVsZW1ldHJ5UmVxdWVzdBojLmR1cS5jbGllbnQudjEuR2V0VGVsZW1ldHJ5UmVzcG9uc2USUQoKTGlzdFNraWxscxIgLmR1cS5jbGllbnQudjEuTGlzdFNraWxsc1JlcXVlc3QaIS5kdXEuY2xpZW50LnYxLkxpc3RTa2lsbHNSZXNwb25zZRJLCghHZXRTa2lsbBIeLmR1cS5jbGllbnQudjEuR2V0U2tpbGxSZXF1ZXN0Gh8uZHVxLmNsaWVudC52MS5HZXRTa2lsbFJlc3BvbnNlEk4KCVNhdmVTa2lsbBIfLmR1cS5jbGllbnQudjEuU2F2ZVNraWxsUmVxdWVzdBogLmR1cS5jbGllbnQudjEuU2F2ZVNraWxsUmVzcG9uc2USVAoLRGVsZXRlU2tpbGwSIS5kdXEuY2xpZW50LnYxLkRlbGV0ZVNraWxsUmVxdWVzdBoiLmR1cS5jbGllbnQudjEuRGVsZXRlU2tpbGxSZXNwb25zZUJCWkBnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvY2xpZW50L3YxO2NsaWVudHYxYgZwcm90bzM");
+  fileDesc("ChpkdXEvY2xpZW50L3YxL2NsaWVudC5wcm90bxINZHVxLmNsaWVudC52MSIXChVMaXN0Q29ubmVjdG9yc1JlcXVlc3QiRgoWTGlzdENvbm5lY3RvcnNSZXNwb25zZRIsCgpjb25uZWN0b3JzGAEgAygLMhguZHVxLmNsaWVudC52MS5Db25uZWN0b3IiiQIKCUNvbm5lY3RvchIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBXBsYWNlGAMgASgJEg0KBXN0YXRlGAQgASgJEgwKBGFza3MYBSABKAkSDQoFZXJyb3IYBiABKAkSIgoFdG9vbHMYByADKAsyEy5kdXEuY2xpZW50LnYxLlRvb2wSJQoEbGVmdBgIIAMoCzIXLmR1cS5jbGllbnQudjEuTGVmdFRvb2wSEwoLZGVzY3JpcHRpb24YCSABKAkSEAoIYWNjb3VudHMYCiADKAkSFwoPZGVmYXVsdF9hY2NvdW50GAsgASgJEhkKEXN1cHBvcnRzX2FjY291bnRzGAwgASgIIiMKBFRvb2wSDAoEbmFtZRgBIAEoCRINCgVzdGF0ZRgCIAEoCSIlCghMZWZ0VG9vbBIMCgRuYW1lGAEgASgJEgsKA3doeRgCIAEoCSIoChdTZWFyY2hDb25uZWN0b3JzUmVxdWVzdBINCgVxdWVyeRgBIAEoCSJRChhTZWFyY2hDb25uZWN0b3JzUmVzcG9uc2USJAoGb2ZmZXJzGAEgAygLMhQuZHVxLmNsaWVudC52MS5PZmZlchIPCgd3YXJuaW5nGAIgASgJIm4KBU9mZmVyEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDwoHcGFja2FnZRgEIAEoCRIRCgluZWVkc19rZXkYBSABKAgSDwoHY2hlY2tlZBgGIAEoCCI1Cg5Db25uZWN0UmVxdWVzdBIOCgZzZXJ2ZXIYASABKAkSEwoLYWRkX2FjY291bnQYAiABKAgiOgoPQ29ubmVjdFJlc3BvbnNlEicKB291dGNvbWUYASABKAsyFi5kdXEuY2xpZW50LnYxLk91dGNvbWUiMAoOR2l2ZUtleVJlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJEgsKA2tleRgCIAEoCSI6Cg9HaXZlS2V5UmVzcG9uc2USJwoHb3V0Y29tZRgBIAEoCzIWLmR1cS5jbGllbnQudjEuT3V0Y29tZSJhCgdPdXRjb21lEisKCWNvbm5lY3RvchgBIAEoCzIYLmR1cS5jbGllbnQudjEuQ29ubmVjdG9yEg0KBXN0YXRlGAIgASgJEgwKBGFza3MYAyABKAkSDAoEdGV4dBgEIAEoCSJCCg9TZXRUb29sc1JlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJEg0KBXRvb2xzGAIgAygJEg0KBXN0YXRlGAMgASgJIj8KEFNldFRvb2xzUmVzcG9uc2USKwoJY29ubmVjdG9yGAEgASgLMhguZHVxLmNsaWVudC52MS5Db25uZWN0b3IiLAoXUmVmcmVzaENvbm5lY3RvclJlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJIkMKGFJlZnJlc2hDb25uZWN0b3JSZXNwb25zZRInCgdvdXRjb21lGAEgASgLMhYuZHVxLmNsaWVudC52MS5PdXRjb21lIjwKFlJlbW92ZUNvbm5lY3RvclJlcXVlc3QSEQoJY29ubmVjdG9yGAEgASgJEg8KB2FjY291bnQYAiABKAkiRgoXUmVtb3ZlQ29ubmVjdG9yUmVzcG9uc2USKwoJY29ubmVjdG9yGAEgASgLMhguZHVxLmNsaWVudC52MS5Db25uZWN0b3IiEgoQR2V0RW5naW5lUmVxdWVzdCIzChFHZXRFbmdpbmVSZXNwb25zZRIPCgdjdXJyZW50GAEgASgJEg0KBW5hbWVzGAIgAygJIigKFUdldEVuZ2luZVF1b3RhUmVxdWVzdBIPCgdyZWZyZXNoGAEgASgIImYKFkdldEVuZ2luZVF1b3RhUmVzcG9uc2USDgoGZW5naW5lGAEgASgJEhEKCXN1cHBvcnRlZBgCIAEoCBIpCgZncm91cHMYAyADKAsyGS5kdXEuY2xpZW50LnYxLlF1b3RhR3JvdXAiXAoKUXVvdGFHcm91cBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEisKB2J1Y2tldHMYAyADKAsyGi5kdXEuY2xpZW50LnYxLlF1b3RhQnVja2V0InwKC1F1b3RhQnVja2V0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDgoGd2luZG93GAQgASgJEhoKEnJlbWFpbmluZ19mcmFjdGlvbhgFIAEoARISCgpyZXNldF90aW1lGAYgASgJIiMKE1N3aXRjaEVuZ2luZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIWChRTd2l0Y2hFbmdpbmVSZXNwb25zZSISChBHZXRTdGF0dXNSZXF1ZXN0IoICChFHZXRTdGF0dXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgJEg4KBmVuZ2luZRgCIAEoCRIPCgdlbmdpbmVzGAMgAygJEigKBm1vZGVscxgEIAMoCzIYLmR1cS5jbGllbnQudjEuTW9kZWxUaWVyEhAKCGNoYW5uZWxzGAUgAygJEhUKDXZvaWNlX2VuYWJsZWQYBiABKAgSFQoNdm9pY2VfaGVhbHRoeRgHIAEoCBIoCgVub2RlcxgIIAMoCzIZLmR1cS5jbGllbnQudjEuTm9kZVN0YXR1cxInCgRuZXN0GAkgASgLMhkuZHVxLmNsaWVudC52MS5OZXN0U3RhdHVzIjAKCk5lc3RTdGF0dXMSEQoJY29ubmVjdGVkGAEgASgIEg8KB3ZlcnNpb24YAiABKAkipAEKCk5vZGVTdGF0dXMSDAoEbmFtZRgBIAEoCRIRCgljb25uZWN0ZWQYAiABKAgSDQoFdm9pY2UYAyABKAgSDwoHdmVyc2lvbhgEIAEoCRINCgV0aXRsZRgFIAEoCRIRCgVsb2NhbBgGIAEoCEICGAESEgoKdXBncmFkYWJsZRgHIAEoCBIKCgJpZBgIIAEoCRITCgtkZXNjcmlwdGlvbhgJIAEoCSJLChdDcmVhdGVOb2RlSW52aXRlUmVxdWVzdBIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIt0BChhDcmVhdGVOb2RlSW52aXRlUmVzcG9uc2USDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIXCg9pbnN0YWxsX2NvbW1hbmQYAyABKAkSEgoKZXhwaXJlc19hdBgEIAEoCRIKCgJpZBgFIAEoCRITCgtkZXNjcmlwdGlvbhgGIAEoCRIfChd3aW5kb3dzX2luc3RhbGxfY29tbWFuZBgHIAEoCRIbChNhbmRyb2lkX2luc3RhbGxfdXJsGAggASgJEhgKEGFuZHJvaWRfcGFpcl91cmwYCSABKAkiWgoRUmVuYW1lTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIYCgtkZXNjcmlwdGlvbhgDIAEoCUgAiAEBQg4KDF9kZXNjcmlwdGlvbiI9ChJSZW5hbWVOb2RlUmVzcG9uc2USJwoEbm9kZRgBIAEoCzIZLmR1cS5jbGllbnQudjEuTm9kZVN0YXR1cyIiChJVcGdyYWRlTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSImChNVcGdyYWRlTm9kZVJlc3BvbnNlEg8KB3ZlcnNpb24YASABKAkiIQoRUmVtb3ZlTm9kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIUChJSZW1vdmVOb2RlUmVzcG9uc2UiGgoYTGlzdE5vZGVUcmFuc2ZlcnNSZXF1ZXN0IksKGUxpc3ROb2RlVHJhbnNmZXJzUmVzcG9uc2USLgoJdHJhbnNmZXJzGAEgAygLMhsuZHVxLmNsaWVudC52MS5Ob2RlVHJhbnNmZXIiJwoZQ2FuY2VsTm9kZVRyYW5zZmVyUmVxdWVzdBIKCgJpZBgBIAEoCSJLChpDYW5jZWxOb2RlVHJhbnNmZXJSZXNwb25zZRItCgh0cmFuc2ZlchgBIAEoCzIbLmR1cS5jbGllbnQudjEuTm9kZVRyYW5zZmVyIoMDCgxOb2RlVHJhbnNmZXISCgoCaWQYASABKAkSEwoLc291cmNlX25vZGUYAiABKAkSEwoLc291cmNlX3BhdGgYAyABKAkSEQoJZGVzdF9ub2RlGAQgASgJEhEKCWRlc3RfcGF0aBgFIAEoCRIOCgZpc19kaXIYBiABKAgSEgoKZmlsZXNfZG9uZRgHIAEoBRITCgtmaWxlc190b3RhbBgIIAEoBRIUCgxjdXJyZW50X2ZpbGUYCSABKAkSDQoFc3RhdGUYCiABKAkSEwoLd2FpdGluZ19mb3IYCyABKAkSGQoRYnl0ZXNfdHJhbnNmZXJyZWQYDCABKAMSEwoLdG90YWxfYnl0ZXMYDSABKAMSCwoDdmlhGA4gASgJEhoKEnJhdGVfYnl0ZXNfcGVyX3NlYxgPIAEoAxITCgtldGFfc2Vjb25kcxgQIAEoAxINCgVlcnJvchgRIAEoCRISCgpzdGFydGVkX2F0GBIgASgJEhMKC2ZpbmlzaGVkX2F0GBMgASgJIikKCU1vZGVsVGllchINCgVsZXZlbBgBIAEoCRINCgVtb2RlbBgCIAEoCSI/ChNMaXN0QWN0aXZpdHlSZXF1ZXN0Eg0KBWxpbWl0GAEgASgFEhkKEWNvbnZlcnNhdGlvbl9vbmx5GAIgASgIIkIKFExpc3RBY3Rpdml0eVJlc3BvbnNlEioKBWl0ZW1zGAEgAygLMhsuZHVxLmNsaWVudC52MS5BY3Rpdml0eUl0ZW0iQAoUV2F0Y2hBY3Rpdml0eVJlcXVlc3QSDQoFbGltaXQYASABKAUSGQoRY29udmVyc2F0aW9uX29ubHkYAiABKAgiQwoVV2F0Y2hBY3Rpdml0eVJlc3BvbnNlEioKBWl0ZW1zGAEgAygLMhsuZHVxLmNsaWVudC52MS5BY3Rpdml0eUl0ZW0iwAEKDEFjdGl2aXR5SXRlbRIMCgR0dXJuGAEgASgDEgoKAmF0GAIgASgJEgwKBGtpbmQYAyABKAkSDQoFaW5wdXQYBCABKAkSDgoGYW5zd2VyGAUgASgJEg8KB291dGNvbWUYBiABKAkSDQoFZXJyb3IYByABKAkSDwoHY2hhbm5lbBgIIAEoCRIQCghtb2RhbGl0eRgJIAEoCRImCgVtZWRpYRgKIAMoCzIXLmR1cS5jbGllbnQudjEuTWVkaWFSZWYiXAoITWVkaWFSZWYSDQoFaW5kZXgYASABKAUSDAoEbmFtZRgCIAEoCRIRCgltaW1lX3R5cGUYAyABKAkSEgoKc2l6ZV9ieXRlcxgEIAEoAxIMCgRyb2xlGAUgASgJIjIKE0dldFR1cm5NZWRpYVJlcXVlc3QSDAoEdHVybhgBIAEoAxINCgVpbmRleBgCIAEoBSJFChRHZXRUdXJuTWVkaWFSZXNwb25zZRIMCgRuYW1lGAEgASgJEhEKCW1pbWVfdHlwZRgCIAEoCRIMCgRkYXRhGAMgASgMIkIKEU1lc3NhZ2VBdHRhY2htZW50EgwKBG5hbWUYASABKAkSEQoJbWltZV90eXBlGAIgASgJEgwKBGRhdGEYAyABKAwiZQoSU2VuZE1lc3NhZ2VSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBHRleHQYAiABKAkSNQoLYXR0YWNobWVudHMYAyADKAsyIC5kdXEuY2xpZW50LnYxLk1lc3NhZ2VBdHRhY2htZW50IhUKE1NlbmRNZXNzYWdlUmVzcG9uc2UiJQoTR2V0VGVsZW1ldHJ5UmVxdWVzdBIOCgZ3aW5kb3cYASABKAki7gIKFEdldFRlbGVtZXRyeVJlc3BvbnNlEg4KBndpbmRvdxgBIAEoCRIUCgxnZW5lcmF0ZWRfYXQYAiABKAkSFgoOdXB0aW1lX3NlY29uZHMYAyABKAMSKwoFdHVybnMYBCABKAsyHC5kdXEuY2xpZW50LnYxLlR1cm5UZWxlbWV0cnkSLQoGdG9rZW5zGAUgASgLMh0uZHVxLmNsaWVudC52MS5Ub2tlblRlbGVtZXRyeRIvCgdlbmdpbmVzGAYgAygLMh4uZHVxLmNsaWVudC52MS5FbmdpbmVUZWxlbWV0cnkSKwoFdG9vbHMYByADKAsyHC5kdXEuY2xpZW50LnYxLlRvb2xUZWxlbWV0cnkSMQoIZmFpbHVyZXMYCCADKAsyHy5kdXEuY2xpZW50LnYxLlRlbGVtZXRyeUZhaWx1cmUSKwoFc3BhbnMYCSADKAsyHC5kdXEuY2xpZW50LnYxLlRlbGVtZXRyeVNwYW4isAEKDVR1cm5UZWxlbWV0cnkSDQoFdG90YWwYASABKAMSEAoIYW5zd2VyZWQYAiABKAMSDgoGc2lsZW50GAMgASgDEg4KBmZhaWxlZBgEIAEoAxITCgtjb21wYWN0aW9ucxgFIAEoAxIXCg9hdmdfZHVyYXRpb25fbXMYBiABKAMSFwoPcDk1X2R1cmF0aW9uX21zGAcgASgDEhcKD21heF9kdXJhdGlvbl9tcxgIIAEoAyJYCg5Ub2tlblRlbGVtZXRyeRIUCgxpbnB1dF90b2tlbnMYASABKAMSFQoNb3V0cHV0X3Rva2VucxgCIAEoAxIZChFjYWNoZV9yZWFkX3Rva2VucxgDIAEoAyKwAQoPRW5naW5lVGVsZW1ldHJ5Eg4KBmVuZ2luZRgBIAEoCRINCgVsZXZlbBgCIAEoCRINCgVjYWxscxgDIAEoAxIOCgZlcnJvcnMYBCABKAMSFAoMaW5wdXRfdG9rZW5zGAUgASgDEhUKDW91dHB1dF90b2tlbnMYBiABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAMSFwoPYXZnX2R1cmF0aW9uX21zGAggASgDIm4KDVRvb2xUZWxlbWV0cnkSDAoEbmFtZRgBIAEoCRINCgVjYWxscxgCIAEoAxIOCgZlcnJvcnMYAyABKAMSFwoPYXZnX2R1cmF0aW9uX21zGAQgASgDEhcKD21heF9kdXJhdGlvbl9tcxgFIAEoAyJdChBUZWxlbWV0cnlGYWlsdXJlEgwKBHR1cm4YASABKAMSCgoCYXQYAiABKAkSDAoEa2luZBgDIAEoCRIQCghjYXRlZ29yeRgEIAEoCRIPCgdtZXNzYWdlGAUgASgJIpUCCg1UZWxlbWV0cnlTcGFuEhAKCHRyYWNlX2lkGAEgASgJEg8KB3NwYW5faWQYAiABKAkSFgoOcGFyZW50X3NwYW5faWQYAyABKAkSDAoEbmFtZRgEIAEoCRISCgpzdGFydGVkX2F0GAUgASgJEhMKC2R1cmF0aW9uX21zGAYgASgDEg4KBnN0YXR1cxgHIAEoCRINCgVlcnJvchgIIAEoCRJACgphdHRyaWJ1dGVzGAkgAygLMiwuZHVxLmNsaWVudC52MS5UZWxlbWV0cnlTcGFuLkF0dHJpYnV0ZXNFbnRyeRoxCg9BdHRyaWJ1dGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASITChFMaXN0U2tpbGxzUmVxdWVzdCJBChJMaXN0U2tpbGxzUmVzcG9uc2USKwoGc2tpbGxzGAEgAygLMhsuZHVxLmNsaWVudC52MS5Ta2lsbFN1bW1hcnkibQoMU2tpbGxTdW1tYXJ5EgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSEgoKcmVmZXJlbmNlcxgDIAMoCRISCgpjcmVhdGVkX2F0GAQgASgJEhIKCnVwZGF0ZWRfYXQYBSABKAki0AEKBVNraWxsEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDwoHY29udGVudBgDIAEoCRI4CgpyZWZlcmVuY2VzGAQgAygLMiQuZHVxLmNsaWVudC52MS5Ta2lsbC5SZWZlcmVuY2VzRW50cnkSEgoKY3JlYXRlZF9hdBgFIAEoCRISCgp1cGRhdGVkX2F0GAYgASgJGjEKD1JlZmVyZW5jZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIh8KD0dldFNraWxsUmVxdWVzdBIMCgRuYW1lGAEgASgJIjcKEEdldFNraWxsUmVzcG9uc2USIwoFc2tpbGwYASABKAsyFC5kdXEuY2xpZW50LnYxLlNraWxsIr4BChBTYXZlU2tpbGxSZXF1ZXN0EgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDwoHY29udGVudBgDIAEoCRJDCgpyZWZlcmVuY2VzGAQgAygLMi8uZHVxLmNsaWVudC52MS5TYXZlU2tpbGxSZXF1ZXN0LlJlZmVyZW5jZXNFbnRyeRoxCg9SZWZlcmVuY2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI4ChFTYXZlU2tpbGxSZXNwb25zZRIjCgVza2lsbBgBIAEoCzIULmR1cS5jbGllbnQudjEuU2tpbGwiIgoSRGVsZXRlU2tpbGxSZXF1ZXN0EgwKBG5hbWUYASABKAkiJgoTRGVsZXRlU2tpbGxSZXNwb25zZRIPCgdkZWxldGVkGAEgASgIMowSCg1DbGllbnRTZXJ2aWNlEl0KDkxpc3RDb25uZWN0b3JzEiQuZHVxLmNsaWVudC52MS5MaXN0Q29ubmVjdG9yc1JlcXVlc3QaJS5kdXEuY2xpZW50LnYxLkxpc3RDb25uZWN0b3JzUmVzcG9uc2USYwoQU2VhcmNoQ29ubmVjdG9ycxImLmR1cS5jbGllbnQudjEuU2VhcmNoQ29ubmVjdG9yc1JlcXVlc3QaJy5kdXEuY2xpZW50LnYxLlNlYXJjaENvbm5lY3RvcnNSZXNwb25zZRJICgdDb25uZWN0Eh0uZHVxLmNsaWVudC52MS5Db25uZWN0UmVxdWVzdBoeLmR1cS5jbGllbnQudjEuQ29ubmVjdFJlc3BvbnNlEkgKB0dpdmVLZXkSHS5kdXEuY2xpZW50LnYxLkdpdmVLZXlSZXF1ZXN0Gh4uZHVxLmNsaWVudC52MS5HaXZlS2V5UmVzcG9uc2USSwoIU2V0VG9vbHMSHi5kdXEuY2xpZW50LnYxLlNldFRvb2xzUmVxdWVzdBofLmR1cS5jbGllbnQudjEuU2V0VG9vbHNSZXNwb25zZRJjChBSZWZyZXNoQ29ubmVjdG9yEiYuZHVxLmNsaWVudC52MS5SZWZyZXNoQ29ubmVjdG9yUmVxdWVzdBonLmR1cS5jbGllbnQudjEuUmVmcmVzaENvbm5lY3RvclJlc3BvbnNlEmAKD1JlbW92ZUNvbm5lY3RvchIlLmR1cS5jbGllbnQudjEuUmVtb3ZlQ29ubmVjdG9yUmVxdWVzdBomLmR1cS5jbGllbnQudjEuUmVtb3ZlQ29ubmVjdG9yUmVzcG9uc2USTgoJR2V0RW5naW5lEh8uZHVxLmNsaWVudC52MS5HZXRFbmdpbmVSZXF1ZXN0GiAuZHVxLmNsaWVudC52MS5HZXRFbmdpbmVSZXNwb25zZRJdCg5HZXRFbmdpbmVRdW90YRIkLmR1cS5jbGllbnQudjEuR2V0RW5naW5lUXVvdGFSZXF1ZXN0GiUuZHVxLmNsaWVudC52MS5HZXRFbmdpbmVRdW90YVJlc3BvbnNlElcKDFN3aXRjaEVuZ2luZRIiLmR1cS5jbGllbnQudjEuU3dpdGNoRW5naW5lUmVxdWVzdBojLmR1cS5jbGllbnQudjEuU3dpdGNoRW5naW5lUmVzcG9uc2USTgoJR2V0U3RhdHVzEh8uZHVxLmNsaWVudC52MS5HZXRTdGF0dXNSZXF1ZXN0GiAuZHVxLmNsaWVudC52MS5HZXRTdGF0dXNSZXNwb25zZRJXCgxMaXN0QWN0aXZpdHkSIi5kdXEuY2xpZW50LnYxLkxpc3RBY3Rpdml0eVJlcXVlc3QaIy5kdXEuY2xpZW50LnYxLkxpc3RBY3Rpdml0eVJlc3BvbnNlElwKDVdhdGNoQWN0aXZpdHkSIy5kdXEuY2xpZW50LnYxLldhdGNoQWN0aXZpdHlSZXF1ZXN0GiQuZHVxLmNsaWVudC52MS5XYXRjaEFjdGl2aXR5UmVzcG9uc2UwARJXCgxHZXRUdXJuTWVkaWESIi5kdXEuY2xpZW50LnYxLkdldFR1cm5NZWRpYVJlcXVlc3QaIy5kdXEuY2xpZW50LnYxLkdldFR1cm5NZWRpYVJlc3BvbnNlElQKC1NlbmRNZXNzYWdlEiEuZHVxLmNsaWVudC52MS5TZW5kTWVzc2FnZVJlcXVlc3QaIi5kdXEuY2xpZW50LnYxLlNlbmRNZXNzYWdlUmVzcG9uc2USYwoQQ3JlYXRlTm9kZUludml0ZRImLmR1cS5jbGllbnQudjEuQ3JlYXRlTm9kZUludml0ZVJlcXVlc3QaJy5kdXEuY2xpZW50LnYxLkNyZWF0ZU5vZGVJbnZpdGVSZXNwb25zZRJRCgpSZW5hbWVOb2RlEiAuZHVxLmNsaWVudC52MS5SZW5hbWVOb2RlUmVxdWVzdBohLmR1cS5jbGllbnQudjEuUmVuYW1lTm9kZVJlc3BvbnNlElQKC1VwZ3JhZGVOb2RlEiEuZHVxLmNsaWVudC52MS5VcGdyYWRlTm9kZVJlcXVlc3QaIi5kdXEuY2xpZW50LnYxLlVwZ3JhZGVOb2RlUmVzcG9uc2USUQoKUmVtb3ZlTm9kZRIgLmR1cS5jbGllbnQudjEuUmVtb3ZlTm9kZVJlcXVlc3QaIS5kdXEuY2xpZW50LnYxLlJlbW92ZU5vZGVSZXNwb25zZRJmChFMaXN0Tm9kZVRyYW5zZmVycxInLmR1cS5jbGllbnQudjEuTGlzdE5vZGVUcmFuc2ZlcnNSZXF1ZXN0GiguZHVxLmNsaWVudC52MS5MaXN0Tm9kZVRyYW5zZmVyc1Jlc3BvbnNlEmkKEkNhbmNlbE5vZGVUcmFuc2ZlchIoLmR1cS5jbGllbnQudjEuQ2FuY2VsTm9kZVRyYW5zZmVyUmVxdWVzdBopLmR1cS5jbGllbnQudjEuQ2FuY2VsTm9kZVRyYW5zZmVyUmVzcG9uc2USVwoMR2V0VGVsZW1ldHJ5EiIuZHVxLmNsaWVudC52MS5HZXRUZWxlbWV0cnlSZXF1ZXN0GiMuZHVxLmNsaWVudC52MS5HZXRUZWxlbWV0cnlSZXNwb25zZRJRCgpMaXN0U2tpbGxzEiAuZHVxLmNsaWVudC52MS5MaXN0U2tpbGxzUmVxdWVzdBohLmR1cS5jbGllbnQudjEuTGlzdFNraWxsc1Jlc3BvbnNlEksKCEdldFNraWxsEh4uZHVxLmNsaWVudC52MS5HZXRTa2lsbFJlcXVlc3QaHy5kdXEuY2xpZW50LnYxLkdldFNraWxsUmVzcG9uc2USTgoJU2F2ZVNraWxsEh8uZHVxLmNsaWVudC52MS5TYXZlU2tpbGxSZXF1ZXN0GiAuZHVxLmNsaWVudC52MS5TYXZlU2tpbGxSZXNwb25zZRJUCgtEZWxldGVTa2lsbBIhLmR1cS5jbGllbnQudjEuRGVsZXRlU2tpbGxSZXF1ZXN0GiIuZHVxLmNsaWVudC52MS5EZWxldGVTa2lsbFJlc3BvbnNlQkJaQGdpdGh1Yi5jb20vZHVxLWVjb3N5c3RlbS9kdXEvaW50ZXJuYWwvZ2VuL2R1cS9jbGllbnQvdjE7Y2xpZW50djFiBnByb3RvMw");
 
 /**
  * @generated from message duq.client.v1.ListConnectorsRequest
@@ -502,6 +502,119 @@ export const GetEngineResponseSchema: GenMessage<GetEngineResponse> = /*@__PURE_
   messageDesc(file_duq_client_v1_client, 20);
 
 /**
+ * @generated from message duq.client.v1.GetEngineQuotaRequest
+ */
+export type GetEngineQuotaRequest = Message<"duq.client.v1.GetEngineQuotaRequest"> & {
+  /**
+   * @generated from field: bool refresh = 1;
+   */
+  refresh: boolean;
+};
+
+/**
+ * Describes the message duq.client.v1.GetEngineQuotaRequest.
+ * Use `create(GetEngineQuotaRequestSchema)` to create a new message.
+ */
+export const GetEngineQuotaRequestSchema: GenMessage<GetEngineQuotaRequest> = /*@__PURE__*/
+  messageDesc(file_duq_client_v1_client, 21);
+
+/**
+ * @generated from message duq.client.v1.GetEngineQuotaResponse
+ */
+export type GetEngineQuotaResponse = Message<"duq.client.v1.GetEngineQuotaResponse"> & {
+  /**
+   * @generated from field: string engine = 1;
+   */
+  engine: string;
+
+  /**
+   * @generated from field: bool supported = 2;
+   */
+  supported: boolean;
+
+  /**
+   * @generated from field: repeated duq.client.v1.QuotaGroup groups = 3;
+   */
+  groups: QuotaGroup[];
+};
+
+/**
+ * Describes the message duq.client.v1.GetEngineQuotaResponse.
+ * Use `create(GetEngineQuotaResponseSchema)` to create a new message.
+ */
+export const GetEngineQuotaResponseSchema: GenMessage<GetEngineQuotaResponse> = /*@__PURE__*/
+  messageDesc(file_duq_client_v1_client, 22);
+
+/**
+ * @generated from message duq.client.v1.QuotaGroup
+ */
+export type QuotaGroup = Message<"duq.client.v1.QuotaGroup"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * @generated from field: repeated duq.client.v1.QuotaBucket buckets = 3;
+   */
+  buckets: QuotaBucket[];
+};
+
+/**
+ * Describes the message duq.client.v1.QuotaGroup.
+ * Use `create(QuotaGroupSchema)` to create a new message.
+ */
+export const QuotaGroupSchema: GenMessage<QuotaGroup> = /*@__PURE__*/
+  messageDesc(file_duq_client_v1_client, 23);
+
+/**
+ * @generated from message duq.client.v1.QuotaBucket
+ */
+export type QuotaBucket = Message<"duq.client.v1.QuotaBucket"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 3;
+   */
+  description: string;
+
+  /**
+   * @generated from field: string window = 4;
+   */
+  window: string;
+
+  /**
+   * @generated from field: double remaining_fraction = 5;
+   */
+  remainingFraction: number;
+
+  /**
+   * @generated from field: string reset_time = 6;
+   */
+  resetTime: string;
+};
+
+/**
+ * Describes the message duq.client.v1.QuotaBucket.
+ * Use `create(QuotaBucketSchema)` to create a new message.
+ */
+export const QuotaBucketSchema: GenMessage<QuotaBucket> = /*@__PURE__*/
+  messageDesc(file_duq_client_v1_client, 24);
+
+/**
  * @generated from message duq.client.v1.SwitchEngineRequest
  */
 export type SwitchEngineRequest = Message<"duq.client.v1.SwitchEngineRequest"> & {
@@ -516,7 +629,7 @@ export type SwitchEngineRequest = Message<"duq.client.v1.SwitchEngineRequest"> &
  * Use `create(SwitchEngineRequestSchema)` to create a new message.
  */
 export const SwitchEngineRequestSchema: GenMessage<SwitchEngineRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 21);
+  messageDesc(file_duq_client_v1_client, 25);
 
 /**
  * @generated from message duq.client.v1.SwitchEngineResponse
@@ -529,7 +642,7 @@ export type SwitchEngineResponse = Message<"duq.client.v1.SwitchEngineResponse">
  * Use `create(SwitchEngineResponseSchema)` to create a new message.
  */
 export const SwitchEngineResponseSchema: GenMessage<SwitchEngineResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 22);
+  messageDesc(file_duq_client_v1_client, 26);
 
 /**
  * @generated from message duq.client.v1.GetStatusRequest
@@ -542,7 +655,7 @@ export type GetStatusRequest = Message<"duq.client.v1.GetStatusRequest"> & {
  * Use `create(GetStatusRequestSchema)` to create a new message.
  */
 export const GetStatusRequestSchema: GenMessage<GetStatusRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 23);
+  messageDesc(file_duq_client_v1_client, 27);
 
 /**
  * @generated from message duq.client.v1.GetStatusResponse
@@ -599,7 +712,7 @@ export type GetStatusResponse = Message<"duq.client.v1.GetStatusResponse"> & {
  * Use `create(GetStatusResponseSchema)` to create a new message.
  */
 export const GetStatusResponseSchema: GenMessage<GetStatusResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 24);
+  messageDesc(file_duq_client_v1_client, 28);
 
 /**
  * @generated from message duq.client.v1.NestStatus
@@ -621,7 +734,7 @@ export type NestStatus = Message<"duq.client.v1.NestStatus"> & {
  * Use `create(NestStatusSchema)` to create a new message.
  */
 export const NestStatusSchema: GenMessage<NestStatus> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 25);
+  messageDesc(file_duq_client_v1_client, 29);
 
 /**
  * @generated from message duq.client.v1.NodeStatus
@@ -679,7 +792,7 @@ export type NodeStatus = Message<"duq.client.v1.NodeStatus"> & {
  * Use `create(NodeStatusSchema)` to create a new message.
  */
 export const NodeStatusSchema: GenMessage<NodeStatus> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 26);
+  messageDesc(file_duq_client_v1_client, 30);
 
 /**
  * @generated from message duq.client.v1.CreateNodeInviteRequest
@@ -706,7 +819,7 @@ export type CreateNodeInviteRequest = Message<"duq.client.v1.CreateNodeInviteReq
  * Use `create(CreateNodeInviteRequestSchema)` to create a new message.
  */
 export const CreateNodeInviteRequestSchema: GenMessage<CreateNodeInviteRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 27);
+  messageDesc(file_duq_client_v1_client, 31);
 
 /**
  * @generated from message duq.client.v1.CreateNodeInviteResponse
@@ -763,7 +876,7 @@ export type CreateNodeInviteResponse = Message<"duq.client.v1.CreateNodeInviteRe
  * Use `create(CreateNodeInviteResponseSchema)` to create a new message.
  */
 export const CreateNodeInviteResponseSchema: GenMessage<CreateNodeInviteResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 28);
+  messageDesc(file_duq_client_v1_client, 32);
 
 /**
  * @generated from message duq.client.v1.RenameNodeRequest
@@ -790,7 +903,7 @@ export type RenameNodeRequest = Message<"duq.client.v1.RenameNodeRequest"> & {
  * Use `create(RenameNodeRequestSchema)` to create a new message.
  */
 export const RenameNodeRequestSchema: GenMessage<RenameNodeRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 29);
+  messageDesc(file_duq_client_v1_client, 33);
 
 /**
  * @generated from message duq.client.v1.RenameNodeResponse
@@ -807,7 +920,7 @@ export type RenameNodeResponse = Message<"duq.client.v1.RenameNodeResponse"> & {
  * Use `create(RenameNodeResponseSchema)` to create a new message.
  */
 export const RenameNodeResponseSchema: GenMessage<RenameNodeResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 30);
+  messageDesc(file_duq_client_v1_client, 34);
 
 /**
  * @generated from message duq.client.v1.UpgradeNodeRequest
@@ -824,7 +937,7 @@ export type UpgradeNodeRequest = Message<"duq.client.v1.UpgradeNodeRequest"> & {
  * Use `create(UpgradeNodeRequestSchema)` to create a new message.
  */
 export const UpgradeNodeRequestSchema: GenMessage<UpgradeNodeRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 31);
+  messageDesc(file_duq_client_v1_client, 35);
 
 /**
  * @generated from message duq.client.v1.UpgradeNodeResponse
@@ -841,7 +954,7 @@ export type UpgradeNodeResponse = Message<"duq.client.v1.UpgradeNodeResponse"> &
  * Use `create(UpgradeNodeResponseSchema)` to create a new message.
  */
 export const UpgradeNodeResponseSchema: GenMessage<UpgradeNodeResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 32);
+  messageDesc(file_duq_client_v1_client, 36);
 
 /**
  * @generated from message duq.client.v1.RemoveNodeRequest
@@ -858,7 +971,7 @@ export type RemoveNodeRequest = Message<"duq.client.v1.RemoveNodeRequest"> & {
  * Use `create(RemoveNodeRequestSchema)` to create a new message.
  */
 export const RemoveNodeRequestSchema: GenMessage<RemoveNodeRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 33);
+  messageDesc(file_duq_client_v1_client, 37);
 
 /**
  * @generated from message duq.client.v1.RemoveNodeResponse
@@ -871,7 +984,7 @@ export type RemoveNodeResponse = Message<"duq.client.v1.RemoveNodeResponse"> & {
  * Use `create(RemoveNodeResponseSchema)` to create a new message.
  */
 export const RemoveNodeResponseSchema: GenMessage<RemoveNodeResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 34);
+  messageDesc(file_duq_client_v1_client, 38);
 
 /**
  * @generated from message duq.client.v1.ListNodeTransfersRequest
@@ -884,7 +997,7 @@ export type ListNodeTransfersRequest = Message<"duq.client.v1.ListNodeTransfersR
  * Use `create(ListNodeTransfersRequestSchema)` to create a new message.
  */
 export const ListNodeTransfersRequestSchema: GenMessage<ListNodeTransfersRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 35);
+  messageDesc(file_duq_client_v1_client, 39);
 
 /**
  * @generated from message duq.client.v1.ListNodeTransfersResponse
@@ -901,7 +1014,7 @@ export type ListNodeTransfersResponse = Message<"duq.client.v1.ListNodeTransfers
  * Use `create(ListNodeTransfersResponseSchema)` to create a new message.
  */
 export const ListNodeTransfersResponseSchema: GenMessage<ListNodeTransfersResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 36);
+  messageDesc(file_duq_client_v1_client, 40);
 
 /**
  * @generated from message duq.client.v1.CancelNodeTransferRequest
@@ -918,7 +1031,7 @@ export type CancelNodeTransferRequest = Message<"duq.client.v1.CancelNodeTransfe
  * Use `create(CancelNodeTransferRequestSchema)` to create a new message.
  */
 export const CancelNodeTransferRequestSchema: GenMessage<CancelNodeTransferRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 37);
+  messageDesc(file_duq_client_v1_client, 41);
 
 /**
  * @generated from message duq.client.v1.CancelNodeTransferResponse
@@ -935,7 +1048,7 @@ export type CancelNodeTransferResponse = Message<"duq.client.v1.CancelNodeTransf
  * Use `create(CancelNodeTransferResponseSchema)` to create a new message.
  */
 export const CancelNodeTransferResponseSchema: GenMessage<CancelNodeTransferResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 38);
+  messageDesc(file_duq_client_v1_client, 42);
 
 /**
  * @generated from message duq.client.v1.NodeTransfer
@@ -1042,7 +1155,7 @@ export type NodeTransfer = Message<"duq.client.v1.NodeTransfer"> & {
  * Use `create(NodeTransferSchema)` to create a new message.
  */
 export const NodeTransferSchema: GenMessage<NodeTransfer> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 39);
+  messageDesc(file_duq_client_v1_client, 43);
 
 /**
  * @generated from message duq.client.v1.ModelTier
@@ -1064,7 +1177,7 @@ export type ModelTier = Message<"duq.client.v1.ModelTier"> & {
  * Use `create(ModelTierSchema)` to create a new message.
  */
 export const ModelTierSchema: GenMessage<ModelTier> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 40);
+  messageDesc(file_duq_client_v1_client, 44);
 
 /**
  * @generated from message duq.client.v1.ListActivityRequest
@@ -1086,7 +1199,7 @@ export type ListActivityRequest = Message<"duq.client.v1.ListActivityRequest"> &
  * Use `create(ListActivityRequestSchema)` to create a new message.
  */
 export const ListActivityRequestSchema: GenMessage<ListActivityRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 41);
+  messageDesc(file_duq_client_v1_client, 45);
 
 /**
  * @generated from message duq.client.v1.ListActivityResponse
@@ -1103,7 +1216,7 @@ export type ListActivityResponse = Message<"duq.client.v1.ListActivityResponse">
  * Use `create(ListActivityResponseSchema)` to create a new message.
  */
 export const ListActivityResponseSchema: GenMessage<ListActivityResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 42);
+  messageDesc(file_duq_client_v1_client, 46);
 
 /**
  * @generated from message duq.client.v1.WatchActivityRequest
@@ -1125,7 +1238,7 @@ export type WatchActivityRequest = Message<"duq.client.v1.WatchActivityRequest">
  * Use `create(WatchActivityRequestSchema)` to create a new message.
  */
 export const WatchActivityRequestSchema: GenMessage<WatchActivityRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 43);
+  messageDesc(file_duq_client_v1_client, 47);
 
 /**
  * @generated from message duq.client.v1.WatchActivityResponse
@@ -1142,7 +1255,7 @@ export type WatchActivityResponse = Message<"duq.client.v1.WatchActivityResponse
  * Use `create(WatchActivityResponseSchema)` to create a new message.
  */
 export const WatchActivityResponseSchema: GenMessage<WatchActivityResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 44);
+  messageDesc(file_duq_client_v1_client, 48);
 
 /**
  * @generated from message duq.client.v1.ActivityItem
@@ -1204,7 +1317,7 @@ export type ActivityItem = Message<"duq.client.v1.ActivityItem"> & {
  * Use `create(ActivityItemSchema)` to create a new message.
  */
 export const ActivityItemSchema: GenMessage<ActivityItem> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 45);
+  messageDesc(file_duq_client_v1_client, 49);
 
 /**
  * @generated from message duq.client.v1.MediaRef
@@ -1241,7 +1354,7 @@ export type MediaRef = Message<"duq.client.v1.MediaRef"> & {
  * Use `create(MediaRefSchema)` to create a new message.
  */
 export const MediaRefSchema: GenMessage<MediaRef> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 46);
+  messageDesc(file_duq_client_v1_client, 50);
 
 /**
  * @generated from message duq.client.v1.GetTurnMediaRequest
@@ -1263,7 +1376,7 @@ export type GetTurnMediaRequest = Message<"duq.client.v1.GetTurnMediaRequest"> &
  * Use `create(GetTurnMediaRequestSchema)` to create a new message.
  */
 export const GetTurnMediaRequestSchema: GenMessage<GetTurnMediaRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 47);
+  messageDesc(file_duq_client_v1_client, 51);
 
 /**
  * @generated from message duq.client.v1.GetTurnMediaResponse
@@ -1290,7 +1403,7 @@ export type GetTurnMediaResponse = Message<"duq.client.v1.GetTurnMediaResponse">
  * Use `create(GetTurnMediaResponseSchema)` to create a new message.
  */
 export const GetTurnMediaResponseSchema: GenMessage<GetTurnMediaResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 48);
+  messageDesc(file_duq_client_v1_client, 52);
 
 /**
  * @generated from message duq.client.v1.MessageAttachment
@@ -1317,7 +1430,7 @@ export type MessageAttachment = Message<"duq.client.v1.MessageAttachment"> & {
  * Use `create(MessageAttachmentSchema)` to create a new message.
  */
 export const MessageAttachmentSchema: GenMessage<MessageAttachment> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 49);
+  messageDesc(file_duq_client_v1_client, 53);
 
 /**
  * @generated from message duq.client.v1.SendMessageRequest
@@ -1344,7 +1457,7 @@ export type SendMessageRequest = Message<"duq.client.v1.SendMessageRequest"> & {
  * Use `create(SendMessageRequestSchema)` to create a new message.
  */
 export const SendMessageRequestSchema: GenMessage<SendMessageRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 50);
+  messageDesc(file_duq_client_v1_client, 54);
 
 /**
  * @generated from message duq.client.v1.SendMessageResponse
@@ -1357,7 +1470,7 @@ export type SendMessageResponse = Message<"duq.client.v1.SendMessageResponse"> &
  * Use `create(SendMessageResponseSchema)` to create a new message.
  */
 export const SendMessageResponseSchema: GenMessage<SendMessageResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 51);
+  messageDesc(file_duq_client_v1_client, 55);
 
 /**
  * @generated from message duq.client.v1.GetTelemetryRequest
@@ -1374,7 +1487,7 @@ export type GetTelemetryRequest = Message<"duq.client.v1.GetTelemetryRequest"> &
  * Use `create(GetTelemetryRequestSchema)` to create a new message.
  */
 export const GetTelemetryRequestSchema: GenMessage<GetTelemetryRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 52);
+  messageDesc(file_duq_client_v1_client, 56);
 
 /**
  * @generated from message duq.client.v1.GetTelemetryResponse
@@ -1431,7 +1544,7 @@ export type GetTelemetryResponse = Message<"duq.client.v1.GetTelemetryResponse">
  * Use `create(GetTelemetryResponseSchema)` to create a new message.
  */
 export const GetTelemetryResponseSchema: GenMessage<GetTelemetryResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 53);
+  messageDesc(file_duq_client_v1_client, 57);
 
 /**
  * @generated from message duq.client.v1.TurnTelemetry
@@ -1483,7 +1596,7 @@ export type TurnTelemetry = Message<"duq.client.v1.TurnTelemetry"> & {
  * Use `create(TurnTelemetrySchema)` to create a new message.
  */
 export const TurnTelemetrySchema: GenMessage<TurnTelemetry> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 54);
+  messageDesc(file_duq_client_v1_client, 58);
 
 /**
  * @generated from message duq.client.v1.TokenTelemetry
@@ -1510,7 +1623,7 @@ export type TokenTelemetry = Message<"duq.client.v1.TokenTelemetry"> & {
  * Use `create(TokenTelemetrySchema)` to create a new message.
  */
 export const TokenTelemetrySchema: GenMessage<TokenTelemetry> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 55);
+  messageDesc(file_duq_client_v1_client, 59);
 
 /**
  * @generated from message duq.client.v1.EngineTelemetry
@@ -1562,7 +1675,7 @@ export type EngineTelemetry = Message<"duq.client.v1.EngineTelemetry"> & {
  * Use `create(EngineTelemetrySchema)` to create a new message.
  */
 export const EngineTelemetrySchema: GenMessage<EngineTelemetry> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 56);
+  messageDesc(file_duq_client_v1_client, 60);
 
 /**
  * @generated from message duq.client.v1.ToolTelemetry
@@ -1599,7 +1712,7 @@ export type ToolTelemetry = Message<"duq.client.v1.ToolTelemetry"> & {
  * Use `create(ToolTelemetrySchema)` to create a new message.
  */
 export const ToolTelemetrySchema: GenMessage<ToolTelemetry> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 57);
+  messageDesc(file_duq_client_v1_client, 61);
 
 /**
  * @generated from message duq.client.v1.TelemetryFailure
@@ -1636,7 +1749,7 @@ export type TelemetryFailure = Message<"duq.client.v1.TelemetryFailure"> & {
  * Use `create(TelemetryFailureSchema)` to create a new message.
  */
 export const TelemetryFailureSchema: GenMessage<TelemetryFailure> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 58);
+  messageDesc(file_duq_client_v1_client, 62);
 
 /**
  * @generated from message duq.client.v1.TelemetrySpan
@@ -1693,7 +1806,7 @@ export type TelemetrySpan = Message<"duq.client.v1.TelemetrySpan"> & {
  * Use `create(TelemetrySpanSchema)` to create a new message.
  */
 export const TelemetrySpanSchema: GenMessage<TelemetrySpan> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 59);
+  messageDesc(file_duq_client_v1_client, 63);
 
 /**
  * @generated from message duq.client.v1.ListSkillsRequest
@@ -1706,7 +1819,7 @@ export type ListSkillsRequest = Message<"duq.client.v1.ListSkillsRequest"> & {
  * Use `create(ListSkillsRequestSchema)` to create a new message.
  */
 export const ListSkillsRequestSchema: GenMessage<ListSkillsRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 60);
+  messageDesc(file_duq_client_v1_client, 64);
 
 /**
  * @generated from message duq.client.v1.ListSkillsResponse
@@ -1723,7 +1836,7 @@ export type ListSkillsResponse = Message<"duq.client.v1.ListSkillsResponse"> & {
  * Use `create(ListSkillsResponseSchema)` to create a new message.
  */
 export const ListSkillsResponseSchema: GenMessage<ListSkillsResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 61);
+  messageDesc(file_duq_client_v1_client, 65);
 
 /**
  * @generated from message duq.client.v1.SkillSummary
@@ -1760,7 +1873,7 @@ export type SkillSummary = Message<"duq.client.v1.SkillSummary"> & {
  * Use `create(SkillSummarySchema)` to create a new message.
  */
 export const SkillSummarySchema: GenMessage<SkillSummary> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 62);
+  messageDesc(file_duq_client_v1_client, 66);
 
 /**
  * @generated from message duq.client.v1.Skill
@@ -1802,7 +1915,7 @@ export type Skill = Message<"duq.client.v1.Skill"> & {
  * Use `create(SkillSchema)` to create a new message.
  */
 export const SkillSchema: GenMessage<Skill> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 63);
+  messageDesc(file_duq_client_v1_client, 67);
 
 /**
  * @generated from message duq.client.v1.GetSkillRequest
@@ -1819,7 +1932,7 @@ export type GetSkillRequest = Message<"duq.client.v1.GetSkillRequest"> & {
  * Use `create(GetSkillRequestSchema)` to create a new message.
  */
 export const GetSkillRequestSchema: GenMessage<GetSkillRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 64);
+  messageDesc(file_duq_client_v1_client, 68);
 
 /**
  * @generated from message duq.client.v1.GetSkillResponse
@@ -1836,7 +1949,7 @@ export type GetSkillResponse = Message<"duq.client.v1.GetSkillResponse"> & {
  * Use `create(GetSkillResponseSchema)` to create a new message.
  */
 export const GetSkillResponseSchema: GenMessage<GetSkillResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 65);
+  messageDesc(file_duq_client_v1_client, 69);
 
 /**
  * @generated from message duq.client.v1.SaveSkillRequest
@@ -1868,7 +1981,7 @@ export type SaveSkillRequest = Message<"duq.client.v1.SaveSkillRequest"> & {
  * Use `create(SaveSkillRequestSchema)` to create a new message.
  */
 export const SaveSkillRequestSchema: GenMessage<SaveSkillRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 66);
+  messageDesc(file_duq_client_v1_client, 70);
 
 /**
  * @generated from message duq.client.v1.SaveSkillResponse
@@ -1885,7 +1998,7 @@ export type SaveSkillResponse = Message<"duq.client.v1.SaveSkillResponse"> & {
  * Use `create(SaveSkillResponseSchema)` to create a new message.
  */
 export const SaveSkillResponseSchema: GenMessage<SaveSkillResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 67);
+  messageDesc(file_duq_client_v1_client, 71);
 
 /**
  * @generated from message duq.client.v1.DeleteSkillRequest
@@ -1902,7 +2015,7 @@ export type DeleteSkillRequest = Message<"duq.client.v1.DeleteSkillRequest"> & {
  * Use `create(DeleteSkillRequestSchema)` to create a new message.
  */
 export const DeleteSkillRequestSchema: GenMessage<DeleteSkillRequest> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 68);
+  messageDesc(file_duq_client_v1_client, 72);
 
 /**
  * @generated from message duq.client.v1.DeleteSkillResponse
@@ -1919,7 +2032,7 @@ export type DeleteSkillResponse = Message<"duq.client.v1.DeleteSkillResponse"> &
  * Use `create(DeleteSkillResponseSchema)` to create a new message.
  */
 export const DeleteSkillResponseSchema: GenMessage<DeleteSkillResponse> = /*@__PURE__*/
-  messageDesc(file_duq_client_v1_client, 69);
+  messageDesc(file_duq_client_v1_client, 73);
 
 /**
  * ClientService is the single interface through which every client reaches the core.
@@ -1990,6 +2103,14 @@ export const ClientService: GenService<{
     methodKind: "unary";
     input: typeof GetEngineRequestSchema;
     output: typeof GetEngineResponseSchema;
+  },
+  /**
+   * @generated from rpc duq.client.v1.ClientService.GetEngineQuota
+   */
+  getEngineQuota: {
+    methodKind: "unary";
+    input: typeof GetEngineQuotaRequestSchema;
+    output: typeof GetEngineQuotaResponseSchema;
   },
   /**
    * @generated from rpc duq.client.v1.ClientService.SwitchEngine

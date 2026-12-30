@@ -10,6 +10,8 @@ service EngineService {
   // with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
   // reply or the failure.
   rpc Run(stream RunRequest) returns (stream RunResponse);
+  // GetQuota returns the remaining subscription quota buckets reported by the served engine runtime, when supported.
+  rpc GetQuota(GetQuotaRequest) returns (GetQuotaResponse);
 }
 
 // Part is one part of a message.
@@ -108,4 +110,30 @@ message RunResponse {
     Reply reply = 3;
     Failure failure = 4;
   }
+}
+
+// GetQuotaRequest asks the engine service for its current subscription quota snapshot.
+message GetQuotaRequest {}
+
+// GetQuotaResponse carries the engine runtime's subscription quota groups when supported.
+message GetQuotaResponse {
+  bool supported = 1;
+  repeated QuotaGroup groups = 2;
+}
+
+// QuotaGroup is one model family sharing subscription quota windows.
+message QuotaGroup {
+  string name = 1;
+  string description = 2;
+  repeated QuotaBucket buckets = 3;
+}
+
+// QuotaBucket is one rolling quota window (for example 5h or weekly) within a QuotaGroup.
+message QuotaBucket {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string window = 4;
+  double remaining_fraction = 5;
+  string reset_time = 6;
 }

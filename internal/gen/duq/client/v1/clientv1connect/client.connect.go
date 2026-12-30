@@ -53,6 +53,9 @@ const (
 	ClientServiceRemoveConnectorProcedure = "/duq.client.v1.ClientService/RemoveConnector"
 	// ClientServiceGetEngineProcedure is the fully-qualified name of the ClientService's GetEngine RPC.
 	ClientServiceGetEngineProcedure = "/duq.client.v1.ClientService/GetEngine"
+	// ClientServiceGetEngineQuotaProcedure is the fully-qualified name of the ClientService's
+	// GetEngineQuota RPC.
+	ClientServiceGetEngineQuotaProcedure = "/duq.client.v1.ClientService/GetEngineQuota"
 	// ClientServiceSwitchEngineProcedure is the fully-qualified name of the ClientService's
 	// SwitchEngine RPC.
 	ClientServiceSwitchEngineProcedure = "/duq.client.v1.ClientService/SwitchEngine"
@@ -113,6 +116,7 @@ type ClientServiceClient interface {
 	RefreshConnector(context.Context, *connect.Request[v1.RefreshConnectorRequest]) (*connect.Response[v1.RefreshConnectorResponse], error)
 	RemoveConnector(context.Context, *connect.Request[v1.RemoveConnectorRequest]) (*connect.Response[v1.RemoveConnectorResponse], error)
 	GetEngine(context.Context, *connect.Request[v1.GetEngineRequest]) (*connect.Response[v1.GetEngineResponse], error)
+	GetEngineQuota(context.Context, *connect.Request[v1.GetEngineQuotaRequest]) (*connect.Response[v1.GetEngineQuotaResponse], error)
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
@@ -189,6 +193,12 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+ClientServiceGetEngineProcedure,
 			connect.WithSchema(clientServiceMethods.ByName("GetEngine")),
+			connect.WithClientOptions(opts...),
+		),
+		getEngineQuota: connect.NewClient[v1.GetEngineQuotaRequest, v1.GetEngineQuotaResponse](
+			httpClient,
+			baseURL+ClientServiceGetEngineQuotaProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("GetEngineQuota")),
 			connect.WithClientOptions(opts...),
 		),
 		switchEngine: connect.NewClient[v1.SwitchEngineRequest, v1.SwitchEngineResponse](
@@ -306,6 +316,7 @@ type clientServiceClient struct {
 	refreshConnector   *connect.Client[v1.RefreshConnectorRequest, v1.RefreshConnectorResponse]
 	removeConnector    *connect.Client[v1.RemoveConnectorRequest, v1.RemoveConnectorResponse]
 	getEngine          *connect.Client[v1.GetEngineRequest, v1.GetEngineResponse]
+	getEngineQuota     *connect.Client[v1.GetEngineQuotaRequest, v1.GetEngineQuotaResponse]
 	switchEngine       *connect.Client[v1.SwitchEngineRequest, v1.SwitchEngineResponse]
 	getStatus          *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
 	listActivity       *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
@@ -363,6 +374,11 @@ func (c *clientServiceClient) RemoveConnector(ctx context.Context, req *connect.
 // GetEngine calls duq.client.v1.ClientService.GetEngine.
 func (c *clientServiceClient) GetEngine(ctx context.Context, req *connect.Request[v1.GetEngineRequest]) (*connect.Response[v1.GetEngineResponse], error) {
 	return c.getEngine.CallUnary(ctx, req)
+}
+
+// GetEngineQuota calls duq.client.v1.ClientService.GetEngineQuota.
+func (c *clientServiceClient) GetEngineQuota(ctx context.Context, req *connect.Request[v1.GetEngineQuotaRequest]) (*connect.Response[v1.GetEngineQuotaResponse], error) {
+	return c.getEngineQuota.CallUnary(ctx, req)
 }
 
 // SwitchEngine calls duq.client.v1.ClientService.SwitchEngine.
@@ -460,6 +476,7 @@ type ClientServiceHandler interface {
 	RefreshConnector(context.Context, *connect.Request[v1.RefreshConnectorRequest]) (*connect.Response[v1.RefreshConnectorResponse], error)
 	RemoveConnector(context.Context, *connect.Request[v1.RemoveConnectorRequest]) (*connect.Response[v1.RemoveConnectorResponse], error)
 	GetEngine(context.Context, *connect.Request[v1.GetEngineRequest]) (*connect.Response[v1.GetEngineResponse], error)
+	GetEngineQuota(context.Context, *connect.Request[v1.GetEngineQuotaRequest]) (*connect.Response[v1.GetEngineQuotaResponse], error)
 	SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ListActivity(context.Context, *connect.Request[v1.ListActivityRequest]) (*connect.Response[v1.ListActivityResponse], error)
@@ -532,6 +549,12 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		ClientServiceGetEngineProcedure,
 		svc.GetEngine,
 		connect.WithSchema(clientServiceMethods.ByName("GetEngine")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceGetEngineQuotaHandler := connect.NewUnaryHandler(
+		ClientServiceGetEngineQuotaProcedure,
+		svc.GetEngineQuota,
+		connect.WithSchema(clientServiceMethods.ByName("GetEngineQuota")),
 		connect.WithHandlerOptions(opts...),
 	)
 	clientServiceSwitchEngineHandler := connect.NewUnaryHandler(
@@ -654,6 +677,8 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceRemoveConnectorHandler.ServeHTTP(w, r)
 		case ClientServiceGetEngineProcedure:
 			clientServiceGetEngineHandler.ServeHTTP(w, r)
+		case ClientServiceGetEngineQuotaProcedure:
+			clientServiceGetEngineQuotaHandler.ServeHTTP(w, r)
 		case ClientServiceSwitchEngineProcedure:
 			clientServiceSwitchEngineHandler.ServeHTTP(w, r)
 		case ClientServiceGetStatusProcedure:
@@ -727,6 +752,10 @@ func (UnimplementedClientServiceHandler) RemoveConnector(context.Context, *conne
 
 func (UnimplementedClientServiceHandler) GetEngine(context.Context, *connect.Request[v1.GetEngineRequest]) (*connect.Response[v1.GetEngineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetEngine is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) GetEngineQuota(context.Context, *connect.Request[v1.GetEngineQuotaRequest]) (*connect.Response[v1.GetEngineQuotaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("duq.client.v1.ClientService.GetEngineQuota is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) SwitchEngine(context.Context, *connect.Request[v1.SwitchEngineRequest]) (*connect.Response[v1.SwitchEngineResponse], error) {
