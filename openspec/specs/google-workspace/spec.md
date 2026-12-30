@@ -1,4 +1,10 @@
-## ADDED Requirements
+# google-workspace Specification
+
+## Purpose
+
+Connects Google's official cloud MCP servers for Gmail, Google Calendar, Google Drive, Google Docs, and Google Sheets through a single 1-click Google OAuth consent link using pre-registered catalog OAuth metadata, with zero user-created OAuth client credentials.
+
+## Requirements
 
 ### Requirement: Official Google Workspace MCP connectors sign in with one link
 
