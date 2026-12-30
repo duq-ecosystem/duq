@@ -24,10 +24,10 @@ const (
 )
 
 const (
-	saveDescription = "Save or update a reusable multi-step procedural skill in Agent Skills format (SKILL.md + optional text references/, no executable scripts/). Follow Solve -> Verify -> Distill: save a skill only after solving and verifying a multi-step workflow or when the owner explicitly gives or edits a procedure; use trigger_create alone for one-step reminders."
+	saveDescription = "Save or update a reusable multi-step procedural skill in Agent Skills format (SKILL.md + optional text references/, no executable scripts/). Owner confirms first via approval card: follow Solve -> Verify -> Distill and call skill_save on owner request (you may offer to save a repeated workflow); use trigger_create alone for one-step reminders."
 	listDescription = "List all saved procedural skills (name, description, reference file paths, and timestamps)."
 	readDescription = "Read a saved procedural skill's SKILL.md body (and list of reference files), or read one specific text file from its references/ when file is specified."
-	delDescription  = "Permanently delete a saved procedural skill by name."
+	delDescription  = "Permanently delete a saved procedural skill by name. Owner confirms first via approval card."
 )
 
 type saveArguments struct {
@@ -110,10 +110,12 @@ func buildSaveTool(store skills.Store) (tools.Tool, error) {
 		return tools.Tool{}, err
 	}
 	return tools.Tool{
-		Name:        saveToolName,
-		Description: saveDescription,
-		InputSchema: schema,
-		Call:        callSave(store, schema),
+		Name:         saveToolName,
+		Description:  saveDescription,
+		InputSchema:  schema,
+		Consequences: true,
+		Card:         cardSave(schema),
+		Call:         callSave(store, schema),
 	}, nil
 }
 
@@ -149,11 +151,66 @@ func buildDeleteTool(store skills.Store) (tools.Tool, error) {
 		return tools.Tool{}, err
 	}
 	return tools.Tool{
-		Name:        deleteToolName,
-		Description: delDescription,
-		InputSchema: schema,
-		Call:        callDelete(store, schema),
+		Name:         deleteToolName,
+		Description:  delDescription,
+		InputSchema:  schema,
+		Consequences: true,
+		Card:         cardDelete(schema),
+		Call:         callDelete(store, schema),
 	}, nil
+}
+
+func cardSave(schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+	return func(_ context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
+		var args saveArguments
+		if wrong, err := decodeChecked(saveToolName, schema, raw, &args); err != nil || wrong != "" {
+			return "", nil, wrong, err
+		}
+		prepared, err := skills.Prepare(skills.Skill{
+			Name:        strings.TrimSpace(args.Name),
+			Description: args.Description,
+			Content:     args.Content,
+			References:  args.References,
+		}, time.Time{})
+		if err != nil {
+			return "", nil, saveToolName + ": " + err.Error(), nil //nolint:nilerr // invalid skill arguments are returned as a card refusal string.
+		}
+		frozen, err := json.Marshal(saveArguments{
+			Name:        prepared.Name,
+			Description: prepared.Description,
+			Content:     prepared.Content,
+			References:  prepared.References,
+		})
+		if err != nil {
+			return "", nil, "", err
+		}
+		switch len(prepared.References) {
+		case 0:
+			return fmt.Sprintf("Save skill %q — %s", prepared.Name, prepared.Description), frozen, "", nil
+		case 1:
+			return fmt.Sprintf("Save skill %q (1 reference) — %s", prepared.Name, prepared.Description), frozen, "", nil
+		default:
+			return fmt.Sprintf("Save skill %q (%d references) — %s", prepared.Name, len(prepared.References), prepared.Description), frozen, "", nil
+		}
+	}
+}
+
+func cardDelete(schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+	return func(_ context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
+		var args deleteArguments
+		if wrong, err := decodeChecked(deleteToolName, schema, raw, &args); err != nil || wrong != "" {
+			return "", nil, wrong, err
+		}
+		name := strings.TrimSpace(args.Name)
+		if _, err := skills.Prepare(skills.Skill{Name: name, Description: "x", Content: "x"}, time.Time{}); err != nil {
+			return "", nil, deleteToolName + ": " + err.Error(), nil //nolint:nilerr // invalid skill name is returned as a card refusal string.
+		}
+		frozen, err := json.Marshal(deleteArguments{Name: name})
+		if err != nil {
+			return "", nil, "", err
+		}
+		return fmt.Sprintf("Delete skill %q", name), frozen, "", nil
+	}
 }
 
 func callSave(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {

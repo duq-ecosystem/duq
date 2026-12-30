@@ -157,14 +157,21 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 	gotRONames := make([]string, 0, len(ro))
 	for _, tl := range before {
 		gotNames = append(gotNames, tl.Name)
-		if tl.Consequences {
-			t.Errorf("tool %q has Consequences=true; want false", tl.Name)
+		wantConseq := tl.Name == "skill_save" || tl.Name == "skill_delete"
+		if tl.Consequences != wantConseq {
+			t.Errorf("tool %q has Consequences=%v; want %v", tl.Name, tl.Consequences, wantConseq)
+		}
+		if wantConseq && tl.Card == nil {
+			t.Errorf("consequential tool %q has nil Card", tl.Name)
+		}
+		if !wantConseq && tl.Card != nil {
+			t.Errorf("read-only tool %q has non-nil Card", tl.Name)
 		}
 	}
 	for _, tl := range ro {
 		gotRONames = append(gotRONames, tl.Name)
-		if tl.Consequences {
-			t.Errorf("read-only tool %q has Consequences=true; want false", tl.Name)
+		if tl.Consequences || tl.Card != nil {
+			t.Errorf("read-only tool %q has Consequences=%v Card=%v; want false, nil", tl.Name, tl.Consequences, tl.Card != nil)
 		}
 	}
 	if !slices.Equal(gotNames, []string{"skill_save", "skill_list", "skill_read", "skill_delete"}) {
@@ -185,14 +192,41 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 		t.Fatalf("empty skill_list = (%+v, %v); want {\"skills\":[]}", emptyRes, err)
 	}
 
-	// Save skill with reference file.
+	// Save skill with reference file: Card pre-validates, trims, and formats description + reference count.
 	savePayload := json.RawMessage(`{
 		"name": " weekly-digest ",
 		"description": "Compile a weekly team digest",
 		"content": "# Weekly Digest\n1. Check notes.\n2. Summarize.",
 		"references": {"format.md": "## Digest Format\n- Bullets"}
 	}`)
-	saveRes, err := saveTl.Call(t.Context(), savePayload)
+	saveCard, saveFrozen, saveRefused, err := saveTl.Card(t.Context(), savePayload)
+	if err != nil || saveRefused != "" {
+		t.Fatalf("skill_save.Card = (card=%q, refused=%q, err=%v); want valid card", saveCard, saveRefused, err)
+	}
+	if !strings.Contains(saveCard, `"weekly-digest"`) || !strings.Contains(saveCard, "1 reference") || !strings.Contains(saveCard, "Compile a weekly team digest") {
+		t.Errorf("skill_save.Card = %q; want skill name, reference count, and description", saveCard)
+	}
+	// Also verify zero-reference and multi-reference card formatting and frontmatter-derived description.
+	zeroCard, _, zeroRefused, err := saveTl.Card(t.Context(), json.RawMessage(`{"name":"quick-flow","description":"Quick flow","content":"Steps"}`))
+	if err != nil || zeroRefused != "" || zeroCard != `Save skill "quick-flow" — Quick flow` {
+		t.Errorf("zero-ref skill_save.Card = (%q, %q, %v)", zeroCard, zeroRefused, err)
+	}
+	multiCard, _, multiRefused, err := saveTl.Card(t.Context(), json.RawMessage(`{
+		"name": "morning-brief",
+		"content": "---\nname: morning-brief\ndescription: Morning summary\n---\nSteps",
+		"references": {"a.md": "1", "b.md": "2"}
+	}`))
+	if err != nil || multiRefused != "" || !strings.Contains(multiCard, "2 references") || !strings.Contains(multiCard, "Morning summary") {
+		t.Errorf("multi-ref skill_save.Card = (%q, %q, %v)", multiCard, multiRefused, err)
+	}
+	// Invalid payloads are refused by Card before showing an approval prompt.
+	for _, badSave := range []string{`{bad`, `{"name":"a"}`, `{"name":"BAD SLUG","description":"d","content":"b"}`, `{"name":"ok","description":"d","content":"b","references":{"scripts/run.sh":"echo"}}`} {
+		if _, _, refused, cErr := saveTl.Card(t.Context(), json.RawMessage(badSave)); cErr != nil || refused == "" {
+			t.Errorf("skill_save.Card(%s) = (refused=%q, err=%v); want non-empty refusal", badSave, refused, cErr)
+		}
+	}
+
+	saveRes, err := saveTl.Call(t.Context(), saveFrozen)
 	if err != nil || saveRes.IsError {
 		t.Fatalf("skill_save = (%+v, %v); want success", saveRes, err)
 	}
@@ -234,8 +268,17 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 		}
 	}
 
-	// Delete skill and verify descriptions/schemas stay byte-identical afterwards.
-	delRes, err := delTl.Call(t.Context(), json.RawMessage(`{"name":" weekly-digest "}`))
+	// Delete skill: Card pre-validates slug and freezes trimmed name.
+	delCard, delFrozen, delRefused, err := delTl.Card(t.Context(), json.RawMessage(`{"name":" weekly-digest "}`))
+	if err != nil || delRefused != "" || delCard != `Delete skill "weekly-digest"` {
+		t.Fatalf("skill_delete.Card = (%q, %q, %v); want Delete skill \"weekly-digest\"", delCard, delRefused, err)
+	}
+	for _, badDel := range []string{`{bad`, `{}`, `{"name":"   "}`, `{"name":"BAD SLUG"}`} {
+		if _, _, refused, cErr := delTl.Card(t.Context(), json.RawMessage(badDel)); cErr != nil || refused == "" {
+			t.Errorf("skill_delete.Card(%s) = (refused=%q, err=%v); want non-empty refusal", badDel, refused, cErr)
+		}
+	}
+	delRes, err := delTl.Call(t.Context(), delFrozen)
 	if err != nil || delRes.IsError || delRes.Content != `{"deleted":true,"name":"weekly-digest"}` {
 		t.Fatalf("skill_delete = (%+v, %v); want deleted=true", delRes, err)
 	}
