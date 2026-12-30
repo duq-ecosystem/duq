@@ -767,7 +767,7 @@ func (b *Brain) directUITaskTool(
 	return tools.Tool{
 		Name:        "ui_task",
 		Description: "Execute a browser, desktop app, or cross-domain UI task directly on the speaking device (or named target) in parallel while you speak a brief acknowledgement.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string","description":"Exact UI objective to perform on the target device."},"domain":{"type":"string","enum":["screen","browser","all"],"description":"UI domain: screen for desktop apps, browser for web tabs, all for both."},"target":{"type":"string","description":"Optional target host ('nest' or paired node name; omit to run on the current speaking device)."},"keep_opened_tabs":{"type":"boolean","description":"Set true only when the owner asked to open or leave a browser tab open for them."},"keep_opened_apps":{"type":"boolean","description":"Set true only when the owner asked to open or leave a desktop app open for them."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Считаю в калькуляторе')."}},"required":["goal","domain"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"goal":{"type":"string","description":"Exact UI objective to perform on the target device."},"domain":{"type":"string","enum":["screen","browser","all"],"description":"UI domain: screen for desktop apps, browser for web tabs, all for both."},"target":{"type":"string","description":"Optional target host ('nest' or paired node name; omit to run on the current speaking device)."},"keep_opened_tabs":{"type":"boolean","description":"Default false. Leave false whenever opening a tab to read, fill, or check something and report back (even if the owner said 'open X and tell me Y'). Set true ONLY when the owner wants the tab left open after you finish so they can browse it themselves."},"keep_opened_apps":{"type":"boolean","description":"Default false. Leave false whenever launching an app to compute, check, or act and report back (even if the owner said 'open X and compute Y'). Set true ONLY when the owner wants the app left open after you finish so they can use it themselves."},"status":{"type":"string","description":"Short 2-4 word first-person status in conversation language (e.g. 'Считаю в калькуляторе')."}},"required":["goal","domain"],"additionalProperties":false}`),
 		Bounded:     true,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {
@@ -800,7 +800,7 @@ func (b *Brain) directUITaskTool(
 					StatusText: st,
 				})
 			}
-			return tools.Result{Content: "ui_task running in background; speak a brief acknowledgement now"}, nil
+			return tools.Result{Content: "ui_task running in background. Reply now with 1 short spoken acknowledgement sentence in the owner's language (never output NO_REPLY)."}, nil
 		},
 	}
 }

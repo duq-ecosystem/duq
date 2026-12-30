@@ -54,8 +54,8 @@ type uiTaskArgs struct {
 	Target         string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
 	MaxSteps       int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
 	Vision         *bool  `json:"vision,omitempty" jsonschema:"Allow Set-of-Marks JPEG screenshots when helpful (defaults to true)"`
-	KeepOpenedTabs bool   `json:"keep_opened_tabs,omitempty" jsonschema:"Set true only when the goal asks to open or leave a browser tab open for the owner; when false (default), tabs opened during this task are closed automatically on completion"`
-	KeepOpenedApps bool   `json:"keep_opened_apps,omitempty" jsonschema:"Set true only when the goal asks to open or leave a desktop application open for the owner; when false (default), desktop windows launched via host_exec(background=true) are closed automatically on completion"`
+	KeepOpenedTabs bool   `json:"keep_opened_tabs,omitempty" jsonschema:"Default false. Leave false whenever opening a tab to read, fill, or check something and report back (even if the goal says 'open X and tell me Y'). Set true ONLY when the owner wants the tab left open after completion so they can browse it themselves"`
+	KeepOpenedApps bool   `json:"keep_opened_apps,omitempty" jsonschema:"Default false. Leave false whenever launching an app to compute, check, or act and report back. Set true ONLY when the owner wants the desktop app left open after completion so they can use it themselves"`
 }
 
 type preSeededFrame struct {
