@@ -165,6 +165,9 @@ func (p *platform) Deliver(arrival channel.Inbound) channel.Inbound {
 		update.Message = message
 	}
 	arrival.ID = arrival.Address + "/" + strconv.Itoa(n)
+	arrival.ChatKind = "private"
+	arrival.SenderName = "Owner"
+	arrival.Addressed = true
 	if update.CallbackQuery != nil {
 		arrival.ID = "press/" + query.ID
 	} else {

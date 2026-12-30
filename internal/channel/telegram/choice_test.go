@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -54,5 +55,18 @@ func TestPipelineATextWithChoicesThatDoesNotFitIsOneMessageThatSaysHowMuchIsNotS
 				t.Errorf("SendChoices made %d calls, the first %.300v; want one of %.300v", len(calls), calls, want)
 			}
 		})
+	}
+}
+
+func TestSendChoicesRejectsOversizedCallbackData(t *testing.T) {
+	t.Parallel()
+	c, r := recording(t, sentMessages())
+	tooLongID := strings.Repeat("x", callbackMaxBytes) // "ch:" + 64 bytes = 67 > 64
+	err := c.SendChoices(t.Context(), "4242", "Choose", []channel.Choice{{ID: tooLongID, Label: "Too long"}})
+	if !errors.Is(err, channel.ErrRefused) {
+		t.Fatalf("SendChoices(oversized id) = %v; want ErrRefused", err)
+	}
+	if calls := r.Calls(); len(calls) != 0 {
+		t.Fatalf("SendChoices(oversized id) made HTTP calls: %+v", calls)
 	}
 }

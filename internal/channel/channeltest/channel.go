@@ -38,9 +38,13 @@ type Channel struct {
 	offered []channel.Command
 	// progress holds the active and finished progress messages by ID.
 	progress map[string]*progressState
+	// leftChats records addresses passed to LeaveChat in order.
+	leftChats []string
 	// rich holds configured sticker sets and recorded rich-interface calls.
 	rich richState
 }
+
+var _ channel.GroupLeaver = (*Channel)(nil)
 
 type progressState struct {
 	address string
@@ -102,21 +106,23 @@ func (c *Channel) Plain() channel.Channel {
 	return struct{ channel.Channel }{c}
 }
 
-// Approvals returns the channel with approval cards.
+// Approvals returns the channel with approval cards and GroupLeaver support.
 func (c *Channel) Approvals() channel.Channel {
 	return struct {
 		channel.Channel
 		channel.Approvals
-	}{c, c}
+		channel.GroupLeaver
+	}{c, c, c}
 }
 
-// Choices returns the channel with approval cards and choices.
+// Choices returns the channel with approval cards, choices, and GroupLeaver support.
 func (c *Channel) Choices() channel.Channel {
 	return struct {
 		channel.Channel
 		channel.Approvals
 		channel.Choices
-	}{c, c, c}
+		channel.GroupLeaver
+	}{c, c, c, c}
 }
 
 // Paired is the channel as a composition root builds it: it pairs the owner and its credential can be checked.
@@ -521,4 +527,25 @@ func (h *progressHandle) finish(kind, text string) error {
 	st.closed = true
 	h.ch.mu.Unlock()
 	return err
+}
+
+// LeaveChat records "leave <address>" and appends address to LeftChats when it succeeds.
+func (c *Channel) LeaveChat(_ context.Context, address string) error {
+	if address == "" {
+		return fmt.Errorf("%w: address is required", channel.ErrRefused)
+	}
+	if err := c.call("leave %s", address); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.leftChats = append(c.leftChats, address)
+	return nil
+}
+
+// LeftChats returns the chat addresses passed to LeaveChat, in order.
+func (c *Channel) LeftChats() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.leftChats)
 }

@@ -26,18 +26,18 @@ const argumentsCut = "\n\nArguments" + cutMark
 // SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, one rich message
 // with Approve and Reject inline buttons under it, and returns that message's identifier.
 func (c *Channel) SendApproval(ctx context.Context, address string, card channel.ApprovalCard) (string, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
-		return "", err
+		return "", forGood(err)
 	}
-	sent, err := c.send(ctx, chatID, approvalCard(card), &telego.InlineKeyboardMarkup{
+	sent, err := c.send(ctx, chatID, threadID, approvalCard(card), &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
 			{Text: "Approve", CallbackData: approvalPrefix + card.ID + ":" + approvalApprove},
 			{Text: "Reject", CallbackData: approvalPrefix + card.ID + ":" + approvalReject},
 		}},
 	})
 	if err != nil {
-		return "", err
+		return "", classifySendErr(err)
 	}
 	return strconv.Itoa(sent.MessageID), nil
 }
@@ -80,9 +80,9 @@ func fenced(language, text string) string {
 // ResolveApproval removes the inline keyboard from messageID at address. It treats Telegram's "message is not modified"
 // response as nil so repeated resolutions after a restart succeed idempotently.
 func (c *Channel) ResolveApproval(ctx context.Context, address, messageID string) error {
-	chatID, err := chat(address)
+	chatID, _, err := parseChatAddress(address)
 	if err != nil {
-		return err
+		return forGood(err)
 	}
 	msgID, err := strconv.Atoi(messageID)
 	if err != nil {

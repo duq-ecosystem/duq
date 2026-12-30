@@ -39,10 +39,11 @@ type LookbackLimits struct {
 
 // lookbackArguments are the arguments of the journal tool.
 type lookbackArguments struct {
-	Turn   int64  `json:"turn,omitempty" jsonschema:"Sequence number of one turn to read whole"`
-	Before int64  `json:"before,omitempty" jsonschema:"Return turns older than this turn sequence number"`
-	Until  string `json:"until,omitempty" jsonschema:"Return turns recorded at or before this RFC 3339 timestamp"`
-	Failed bool   `json:"failed,omitempty" jsonschema:"Return only turns that have a failure"`
+	Turn    int64  `json:"turn,omitempty" jsonschema:"Sequence number of one turn to read whole"`
+	Before  int64  `json:"before,omitempty" jsonschema:"Return turns older than this turn sequence number"`
+	Until   string `json:"until,omitempty" jsonschema:"Return turns recorded at or before this RFC 3339 timestamp"`
+	Failed  bool   `json:"failed,omitempty" jsonschema:"Return only turns that have a failure"`
+	Session string `json:"session,omitempty" jsonschema:"Optional session key filter (e.g. main, group:telegram:-1001, dm:telegram:77)"`
 }
 
 // NewLookback returns the read-only journal tool over records within limits, or why it cannot be built.
@@ -80,7 +81,7 @@ func (l lookback) call(ctx context.Context, raw json.RawMessage) (tools.Result, 
 	if args.Turn > 0 {
 		return l.one(ctx, args.Turn)
 	}
-	return l.list(ctx, args.Before, until, args.Failed)
+	return l.list(ctx, args.Before, until, args.Failed, strings.TrimSpace(args.Session))
 }
 
 func (l lookback) parse(raw json.RawMessage) (args lookbackArguments, until time.Time, wrong string, err error) {
@@ -96,7 +97,7 @@ func (l lookback) parse(raw json.RawMessage) (args lookbackArguments, until time
 		return args, until, lookbackTool + ": " + err.Error(), nil //nolint:nilerr // bad arguments from the model are an error result.
 	}
 	if args.Turn > 0 && len(present) > 1 {
-		return args, until, "journal: turn cannot be combined with before, until, or failed", nil
+		return args, until, "journal: turn cannot be combined with before, until, failed, or session", nil
 	}
 	if args.Until != "" {
 		until, err = time.Parse(time.RFC3339, args.Until)
@@ -112,6 +113,7 @@ type turnSummary struct {
 	Turn    int64  `json:"turn"`
 	At      string `json:"at"`
 	Kind    kind   `json:"kind"`
+	Session string `json:"session,omitempty"`
 	Input   string `json:"input,omitempty"`
 	Answer  string `json:"answer,omitempty"`
 	Outcome string `json:"outcome"`
@@ -156,14 +158,14 @@ func SummarizeTurn(t journal.Turn) TurnSummary {
 	}
 }
 
-func (l lookback) list(ctx context.Context, before int64, until time.Time, onlyFailed bool) (tools.Result, error) {
+func (l lookback) list(ctx context.Context, before int64, until time.Time, onlyFailed bool, session string) (tools.Result, error) {
 	var (
 		summaries []turnSummary
 		more      bool
 		err       error
 	)
-	if onlyFailed {
-		summaries, more, err = l.listFailed(ctx, before, until)
+	if onlyFailed || session != "" {
+		summaries, more, err = l.listFiltered(ctx, before, until, onlyFailed, session)
 	} else {
 		summaries, more, err = l.listAll(ctx, before, until)
 	}
@@ -195,7 +197,7 @@ func (l lookback) listAll(ctx context.Context, before int64, until time.Time) ([
 	return out, more, nil
 }
 
-func (l lookback) listFailed(ctx context.Context, before int64, until time.Time) ([]turnSummary, bool, error) {
+func (l lookback) listFiltered(ctx context.Context, before int64, until time.Time, onlyFailed bool, session string) ([]turnSummary, bool, error) {
 	matched := make([]turnSummary, 0, l.limits.Turns)
 	cursor := before
 	for {
@@ -205,7 +207,10 @@ func (l lookback) listFailed(ctx context.Context, before int64, until time.Time)
 		}
 		for _, t := range batch {
 			s := summarizeTurn(t)
-			if len(s.Failures) == 0 {
+			if onlyFailed && len(s.Failures) == 0 {
+				continue
+			}
+			if session != "" && s.Session != session {
 				continue
 			}
 			if len(matched) == l.limits.Turns {
@@ -232,10 +237,11 @@ func summarizeTurnCut(t journal.Turn, cut int) (turnSummary, inputData) {
 		in = inputData{}
 	}
 	s := turnSummary{
-		Turn:  root.Seq,
-		At:    root.At.UTC().Format(time.RFC3339),
-		Kind:  in.Kind,
-		Input: cutEllipsis(inputSummary(in), cut),
+		Turn:    root.Seq,
+		At:      root.At.UTC().Format(time.RFC3339),
+		Kind:    in.Kind,
+		Session: in.sessionKey(),
+		Input:   cutEllipsis(inputSummary(in), cut),
 	}
 	var (
 		hasReplied, hasDelivered, hasWithheld, hasSendFailed bool

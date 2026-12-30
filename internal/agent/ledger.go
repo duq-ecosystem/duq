@@ -144,7 +144,7 @@ func (l *ledger) wakeForFailure(ctx context.Context, p place) (bool, error) {
 func (l *ledger) start(ctx context.Context, t *turn, records ...record) error {
 	if t.started {
 		if t.input.Kind != kindCommand {
-			l.session = ""
+			l.thread(t.sessionKey()).session = ""
 		}
 	} else {
 		records = append([]record{turnStarted.of(noData{})}, records...)
@@ -223,7 +223,7 @@ func activeTasksSnapshot(open []*turn) ([]string, map[string]int) {
 	var active []string
 	var activeByNode map[string]int
 	for _, t := range open {
-		if t.finished || t.answered || t.input.Kind == kindCommand || t.input.Kind == kindTalk {
+		if t.sessionKey() != mainSession || t.finished || t.answered || t.input.Kind == kindCommand || t.input.Kind == kindTalk {
 			continue
 		}
 		if txt := t.input.Message.Text(); txt != "" {
@@ -240,8 +240,9 @@ func activeTasksSnapshot(open []*turn) ([]string, map[string]int) {
 }
 
 func (l *ledger) publishSnapshot(foldedOrigins []string) {
-	msgs := make([]dialog.Message, len(l.context))
-	for i, e := range l.context {
+	main := l.mainThread()
+	msgs := make([]dialog.Message, len(main.context))
+	for i, e := range main.context {
 		msgs[i] = e.message
 	}
 	var talkerMsgs []dialog.Message
@@ -252,7 +253,7 @@ func (l *ledger) publishSnapshot(foldedOrigins []string) {
 	l.snapMu.Lock()
 	defer l.snapMu.Unlock()
 	l.foldedSystem = l.system
-	l.foldedSummary = summary(l.summary)
+	l.foldedSummary = summary(main.summary)
 	l.foldedMsgs = slices.Clip(msgs)
 	l.foldedTalkerMsgs = slices.Clip(talkerMsgs)
 	l.foldedActive = slices.Clip(active)

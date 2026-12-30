@@ -22,13 +22,18 @@ type Identity struct {
 	others      []identity.Account
 	languages   map[string]string
 	voiceprints map[string][]byte
+	chats       map[chatKey]identity.ChatPolicy
 }
 
 var _ identity.Identity = (*Identity)(nil)
 
 // New returns an identity in memory that knows nobody.
 func New() *Identity {
-	return &Identity{languages: map[string]string{}, voiceprints: map[string][]byte{}}
+	return &Identity{
+		languages:   map[string]string{},
+		voiceprints: map[string][]byte{},
+		chats:       map[chatKey]identity.ChatPolicy{},
+	}
 }
 
 // Know makes the account that of a new person who is not the owner, and returns the person. No method of the port

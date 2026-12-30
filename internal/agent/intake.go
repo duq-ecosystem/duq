@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
@@ -23,26 +25,32 @@ const onlyText = "Only text messages are supported."
 const minAutoEnrollVoiceprintMs uint32 = 1500
 
 // intake takes what arrives from the channels: it keeps the inputs of the owner, the commands of the core among
-// them, in the journal and answers a stranger. It runs nothing.
+// them, in the journal, enforces zero-token allowlist policies on groups and non-owner DMs, and answers legacy strangers.
 type intake struct {
-	log      *slog.Logger
-	identity identity.Identity
-	speech   speech.Speech
+	log         *slog.Logger
+	identity    identity.Identity
+	allowlist   identity.Allowlist
+	defaultChan channel.Channel
+	speech      speech.Speech
 	// commands are the commands of the core by name.
 	commands map[string]command.Command
 	place    place
 	ledger   *ledger
+	rooms    roomBuffers
 }
 
 // accept resolves the sender of the message of the channel. A message of the owner is appended to the journal with
 // the owner as its user and the name of its command, a command of the core as an input of its own kind, but a
-// message without text, which is answered by the fixed reply and not kept; anybody else is sent the stranger's
-// reply, and nothing of the message is kept. A press on an approval card of the owner is appended to the journal
-// addressed to where the card was pressed; a press of the owner on a choice, whose identifier is
-// <command>:<argument>, is the command of the core with the argument as its one word; any other press is ignored.
+// message without text, which is answered by the fixed reply and not kept; anybody else is gated by Allowlist (or
+// answered with stranger when Allowlist is nil), and nothing unauthorized is kept. A press on an approval card of the
+// owner is appended to the journal addressed to where the card was pressed; a press of the owner on a choice runs
+// DM allow/block decisions or a core command; any non-owner approval/command press is ignored.
 func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
 	if ch.Name() == "node" {
 		return in.acceptNode(ctx, ch, m)
+	}
+	if m.Membership != nil {
+		return in.acceptMembership(ctx, ch, m)
 	}
 	user, known, err := in.identity.Resolve(ctx, ch.Name(), m.Sender)
 	if err != nil {
@@ -52,17 +60,427 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	if err := in.noteOwnerLanguage(ctx, user, byOwner, m.Language); err != nil {
 		return err
 	}
+	if m.ChatKind == "group" {
+		return in.acceptGroup(ctx, ch, m, user, byOwner)
+	}
 	if m.Press != nil {
 		return in.acceptPress(ctx, ch, m, user, byOwner)
 	}
 	if !byOwner {
+		return in.acceptStrangerDM(ctx, ch, m)
+	}
+	return in.acceptOwner(ctx, ch, m, user)
+}
+
+func (in *intake) acceptMembership(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	addr := baseGroupAddress(m.Address)
+	if !m.Membership.Joined {
+		in.rooms.clearChat(ch.Name(), addr)
+		return deleteChatCascade(ctx, in.allowlist, ch.Name(), addr)
+	}
+	adderID := cmp.Or(m.Membership.AddedBy, m.Sender)
+	adder, known, err := in.identity.Resolve(ctx, ch.Name(), adderID)
+	if err != nil {
+		return err
+	}
+	if known && adder.Owner && in.allowlist != nil {
+		return in.allowlistOwnerGroup(ctx, ch.Name(), addr, cmp.Or(m.Membership.Title, m.ChatTitle), adderID)
+	}
+	if in.allowlist != nil {
+		existing, found, err := in.allowlist.ResolveChat(ctx, ch.Name(), addr)
+		if err != nil {
+			return err
+		}
+		if found && existing.Status == identity.ChatStatusAllowed {
+			return nil
+		}
+	}
+	in.leaveChat(ctx, ch, m.Address)
+	return nil
+}
+
+func (in *intake) allowlistOwnerGroup(ctx context.Context, channelName, addr, title, adderID string) error {
+	existing, found, err := in.allowlist.ResolveChat(ctx, channelName, addr)
+	if err != nil {
+		return err
+	}
+	if found && existing.Status == identity.ChatStatusAllowed {
+		if title != "" {
+			existing.Title = title
+		}
+		existing.Kind = identity.ChatKindGroup
+		existing.SenderID = adderID
+		return in.allowlist.PutChat(ctx, existing)
+	}
+	return in.allowlist.PutChat(ctx, identity.ChatPolicy{
+		Channel:        channelName,
+		Address:        addr,
+		Kind:           identity.ChatKindGroup,
+		Status:         identity.ChatStatusAllowed,
+		Title:          title,
+		SenderID:       adderID,
+		RequireMention: true,
+	})
+}
+
+func (in *intake) leaveChat(ctx context.Context, ch channel.Channel, address string) {
+	leaver, ok := ch.(channel.GroupLeaver)
+	if !ok {
+		return
+	}
+	if err := leaver.LeaveChat(ctx, address); err != nil && ctx.Err() == nil {
+		in.log.Warn("leave unauthorized group failed", "channel", ch.Name(), "address", address, "error", err)
+	}
+}
+
+func (in *intake) resolveGroupPolicy(ctx context.Context, channelName, address string) (identity.ChatPolicy, bool, error) {
+	if in.allowlist == nil {
+		return identity.ChatPolicy{}, false, nil
+	}
+	base := baseGroupAddress(address)
+	if base != address {
+		basePolicy, baseFound, err := in.allowlist.ResolveChat(ctx, channelName, base)
+		if err != nil {
+			return identity.ChatPolicy{}, false, err
+		}
+		if baseFound && basePolicy.Status == identity.ChatStatusBlocked {
+			return basePolicy, true, nil
+		}
+		policy, found, err := in.allowlist.ResolveChat(ctx, channelName, address)
+		if err != nil || found {
+			return policy, found, err
+		}
+		return basePolicy, baseFound, nil
+	}
+	return in.allowlist.ResolveChat(ctx, channelName, address)
+}
+
+func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.Inbound, byOwner bool) (identity.ChatPolicy, bool, error) {
+	if in.allowlist == nil {
+		in.leaveChat(ctx, ch, m.Address)
+		return identity.ChatPolicy{}, false, nil
+	}
+	policy, found, err := in.resolveGroupPolicy(ctx, ch.Name(), m.Address)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
+	if !found {
+		if !byOwner {
+			in.leaveChat(ctx, ch, m.Address)
+			return identity.ChatPolicy{}, false, nil
+		}
+		policy = identity.ChatPolicy{
+			Channel:        ch.Name(),
+			Address:        baseGroupAddress(m.Address),
+			Kind:           identity.ChatKindGroup,
+			Status:         identity.ChatStatusAllowed,
+			Title:          m.ChatTitle,
+			SenderID:       m.Sender,
+			RequireMention: true,
+		}
+		if err := in.allowlist.PutChat(ctx, policy); err != nil {
+			return identity.ChatPolicy{}, false, err
+		}
+		return policy, true, nil
+	}
+	if policy.Status != identity.ChatStatusAllowed {
+		if policy.Status == identity.ChatStatusBlocked {
+			in.leaveChat(ctx, ch, m.Address)
+		}
+		return identity.ChatPolicy{}, false, nil
+	}
+	return policy, true, nil
+}
+
+func (in *intake) acceptGroup(ctx context.Context, ch channel.Channel, m channel.Inbound, user identity.User, byOwner bool) error {
+	policy, allowed, err := in.admitGroup(ctx, ch, m, byOwner)
+	if err != nil || !allowed {
+		return err
+	}
+	if m.Press != nil {
+		return in.acceptGroupPress(ctx, ch, m, policy, user, byOwner)
+	}
+	if policy.RequireMention && !m.Addressed {
+		in.bufferRoomMessage(ch.Name(), m, byOwner)
+		return nil
+	}
+	return in.acceptAddressedGroup(ctx, ch, m, policy, user, byOwner)
+}
+
+func (in *intake) acceptGroupPress(ctx context.Context, ch channel.Channel, m channel.Inbound, policy identity.ChatPolicy, user identity.User, byOwner bool) error {
+	cp, ok := m.Press.(channel.ChoicePress)
+	if !ok {
+		return nil
+	}
+	label, ok := strings.CutPrefix(cp.ID, "say:")
+	if !ok || strings.TrimSpace(label) == "" {
+		return nil
+	}
+	inData := in.groupInput(ch.Name(), m, policy, user, byOwner)
+	inData.Message = dialog.TextMessage(dialog.User, "[button press: "+strings.TrimSpace(label)+"]")
+	inData.RoomContext = in.rooms.drain(ch.Name(), m.Address)
+	return in.ledger.put(ctx, origin(ch, m.ID), inData)
+}
+
+func (in *intake) bufferRoomMessage(channelName string, m channel.Inbound, byOwner bool) {
+	if m.Reaction != nil {
+		return
+	}
+	text := m.Text
+	if text == "" {
+		switch {
+		case len(m.Attachments) > 0:
+			text = "[attachment]"
+		case m.Voice != nil:
+			text = "[voice message]"
+		}
+	}
+	if text == "" && m.MediaMeta == "" {
+		return
+	}
+	in.rooms.add(channelName, m.Address, roomLine{
+		SenderName: m.SenderName,
+		SenderID:   m.Sender,
+		MessageID:  m.MessageID,
+		Text:       text,
+		MediaMeta:  m.MediaMeta,
+		ByOwner:    byOwner,
+	})
+}
+
+func (in *intake) groupInput(channelName string, m channel.Inbound, policy identity.ChatPolicy, user identity.User, byOwner bool) inputData {
+	turnUser := m.Sender
+	if byOwner {
+		turnUser = user.ID
+	}
+	if turnUser == "" {
+		turnUser = "participant"
+	}
+	return inputData{
+		Kind:        kindMessage,
+		Session:     "group:" + channelName + ":" + m.Address,
+		Channel:     channelName,
+		Address:     m.Address,
+		User:        turnUser,
+		Modality:    "text",
+		MessageID:   m.MessageID,
+		Reply:       toReplyData(m.Reply),
+		MediaMeta:   m.MediaMeta,
+		SenderID:    m.Sender,
+		SenderName:  m.SenderName,
+		ByOwner:     byOwner,
+		ChatTitle:   m.ChatTitle,
+		GroupPrompt: policy.Prompt,
+	}
+}
+
+func (in *intake) acceptAddressedGroup(ctx context.Context, ch channel.Channel, m channel.Inbound, policy identity.ChatPolicy, user identity.User, byOwner bool) error {
+	inData := in.groupInput(ch.Name(), m, policy, user, byOwner)
+	switch {
+	case m.Voice != nil:
+		ok, err := in.fillVoiceInput(ctx, m, user, byOwner, &inData)
+		if err != nil || !ok {
+			return err
+		}
+	case m.Reaction != nil:
+		inData.Reaction = toReactionData(m.Reaction)
+		inData.Message = dialog.TextMessage(dialog.User, "")
+	case m.AttachmentError != "" || (m.Text == "" && len(m.Attachments) == 0 && m.MediaMeta == ""):
+		return nil
+	default:
+		text := m.Text
+		if byOwner {
+			var err error
+			if text, err = in.redacted(ctx, text); err != nil {
+				return err
+			}
+		}
+		inData.Message = inboundMessage(text, m.Attachments)
+	}
+	inData.RoomContext = in.rooms.drain(ch.Name(), m.Address)
+	return in.ledger.put(ctx, origin(ch, m.ID), inData)
+}
+
+func (in *intake) fillVoiceInput(ctx context.Context, m channel.Inbound, user identity.User, byOwner bool, inData *inputData) (bool, error) {
+	if in.speech == nil {
+		return false, nil
+	}
+	text, err := in.speech.Transcribe(ctx, m.Voice.Audio, m.Voice.MimeType)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(text) == "" {
+		return false, nil
+	}
+	if byOwner {
+		in.maybeAutoEnrollVoiceprint(ctx, m.Voice.Audio, m.Voice.MimeType, user)
+	}
+	inData.Modality = "voice"
+	inData.Message = dialog.TextMessage(dialog.User, text)
+	return true, nil
+}
+
+func (in *intake) acceptStrangerDM(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	if in.allowlist == nil {
 		// A stranger must not be able to start a model call.
 		if err := send(ctx, ch, m.Address, stranger); err != nil {
 			notSent(in.log, origin(ch, m.ID), err)
 		}
 		return nil
 	}
-	return in.acceptOwner(ctx, ch, m, user)
+	policy, found, err := in.allowlist.ResolveChat(ctx, ch.Name(), m.Address)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return in.requestDMAllow(ctx, ch, m)
+	}
+	if policy.Status != identity.ChatStatusAllowed {
+		return nil
+	}
+	return in.acceptAllowedDM(ctx, ch, m)
+}
+
+func (in *intake) requestDMAllow(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	preview := previewInboundText(m)
+	if err := in.allowlist.PutChat(ctx, identity.ChatPolicy{
+		Channel:     ch.Name(),
+		Address:     m.Address,
+		Kind:        identity.ChatKindDM,
+		Status:      identity.ChatStatusPending,
+		Title:       m.SenderName,
+		SenderID:    m.Sender,
+		PendingText: preview,
+	}); err != nil {
+		return err
+	}
+	sender := cmp.Or(m.SenderName, m.Sender)
+	cardText := channel.Plain(fmt.Sprintf("DM request from %s (id:%s) on %s:\n\n%s", sender, m.Sender, ch.Name(), preview))
+	choices, ok := in.defaultChan.(channel.Choices)
+	if !ok {
+		if err := send(ctx, in.defaultChan, in.place.address, cardText); err != nil && ctx.Err() == nil {
+			notSent(in.log, origin(ch, m.ID), err)
+		}
+		return nil
+	}
+	buttons := []channel.Choice{
+		{ID: fmt.Sprintf("chatallow:%s:%s", ch.Name(), m.Address), Label: "Allow"},
+		{ID: fmt.Sprintf("chatblock:%s:%s", ch.Name(), m.Address), Label: "Block"},
+	}
+	if err := choices.SendChoices(ctx, in.place.address, cardText, buttons); err != nil && ctx.Err() == nil {
+		notSent(in.log, origin(ch, m.ID), err)
+	}
+	return nil
+}
+
+func previewInboundText(m channel.Inbound) string {
+	switch {
+	case strings.TrimSpace(m.Text) != "":
+		return m.Text
+	case m.MediaMeta != "":
+		return m.MediaMeta
+	case len(m.Attachments) > 0:
+		return "[attachment]"
+	case m.Voice != nil:
+		return "[voice message]"
+	default:
+		return "[message]"
+	}
+}
+
+func (in *intake) acceptAllowedDM(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
+	session := "dm:" + ch.Name() + ":" + m.Sender
+	inData := inputData{
+		Kind:       kindMessage,
+		Session:    session,
+		Channel:    ch.Name(),
+		Address:    m.Address,
+		User:       session,
+		Modality:   "text",
+		MessageID:  m.MessageID,
+		Reply:      toReplyData(m.Reply),
+		MediaMeta:  m.MediaMeta,
+		SenderID:   m.Sender,
+		SenderName: m.SenderName,
+	}
+	switch {
+	case m.Voice != nil:
+		ok, err := in.fillVoiceInput(ctx, m, identity.User{}, false, &inData)
+		if err != nil || !ok {
+			return err
+		}
+	case m.Reaction != nil:
+		inData.Reaction = toReactionData(m.Reaction)
+		inData.Message = dialog.TextMessage(dialog.User, "")
+	case m.AttachmentError != "":
+		if err := send(ctx, ch, m.Address, channel.Plain(m.AttachmentError)); err != nil && ctx.Err() == nil {
+			notSent(in.log, origin(ch, m.ID), err)
+		}
+		return nil
+	case m.Text == "" && len(m.Attachments) == 0 && m.MediaMeta == "":
+		return nil
+	default:
+		inData.Message = inboundMessage(m.Text, m.Attachments)
+	}
+	return in.ledger.put(ctx, origin(ch, m.ID), inData)
+}
+
+func (in *intake) decideDM(ctx context.Context, ch channel.Channel, m channel.Inbound, rest string, allow bool) error {
+	targetChan, targetAddr, ok := strings.Cut(rest, ":")
+	if in.allowlist == nil || !ok || targetChan == "" || targetAddr == "" {
+		return nil
+	}
+	policy, found, err := in.allowlist.ResolveChat(ctx, targetChan, targetAddr)
+	if err != nil {
+		return err
+	}
+	if !found {
+		policy = identity.ChatPolicy{Channel: targetChan, Address: targetAddr, Kind: identity.ChatKindDM}
+	}
+	pendingText := policy.PendingText
+	policy.PendingText = ""
+	policy.Status = dmDecisionStatus(allow)
+	if err := in.allowlist.PutChat(ctx, policy); err != nil {
+		return err
+	}
+	in.sendDMDecisionAck(ctx, ch, m, policy.Status, targetChan, targetAddr)
+	if !allow || strings.TrimSpace(pendingText) == "" {
+		return nil
+	}
+	return in.queueAllowedDM(ctx, ch, m, policy, pendingText)
+}
+
+func dmDecisionStatus(allow bool) identity.ChatStatus {
+	if allow {
+		return identity.ChatStatusAllowed
+	}
+	return identity.ChatStatusBlocked
+}
+
+func (in *intake) sendDMDecisionAck(ctx context.Context, ch channel.Channel, m channel.Inbound, status identity.ChatStatus, targetChan, targetAddr string) {
+	verb := "Blocked"
+	if status == identity.ChatStatusAllowed {
+		verb = "Allowed"
+	}
+	if err := send(ctx, ch, m.Address, channel.Plain(verb+" DM "+targetChan+":"+targetAddr)); err != nil && ctx.Err() == nil {
+		notSent(in.log, origin(ch, m.ID), err)
+	}
+}
+
+func (in *intake) queueAllowedDM(ctx context.Context, ch channel.Channel, m channel.Inbound, policy identity.ChatPolicy, pendingText string) error {
+	senderID := cmp.Or(policy.SenderID, policy.Address)
+	session := "dm:" + policy.Channel + ":" + senderID
+	return in.ledger.put(ctx, origin(ch, m.ID)+":allow", inputData{
+		Kind:       kindMessage,
+		Session:    session,
+		Channel:    policy.Channel,
+		Address:    policy.Address,
+		User:       session,
+		SenderID:   senderID,
+		SenderName: policy.Title,
+		Modality:   "text",
+		Message:    dialog.TextMessage(dialog.User, pendingText),
+	})
 }
 
 func (in *intake) acceptNode(ctx context.Context, ch channel.Channel, m channel.Inbound) error {
@@ -228,6 +646,12 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 			ApprovalID: p.ID, Approved: p.Approved,
 		})
 	case channel.ChoicePress:
+		if rest, ok := strings.CutPrefix(p.ID, "chatallow:"); ok {
+			return in.decideDM(ctx, ch, m, rest, true)
+		}
+		if rest, ok := strings.CutPrefix(p.ID, "chatblock:"); ok {
+			return in.decideDM(ctx, ch, m, rest, false)
+		}
 		name, argument, found := strings.Cut(p.ID, ":")
 		if c, ok := in.commands[name]; found && ok {
 			return in.command(ctx, ch, m, user, c, []string{argument})

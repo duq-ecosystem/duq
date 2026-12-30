@@ -38,6 +38,7 @@ type turns struct {
 	place          place
 	speech         speech.Speech
 	onApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
+	chatTools      []tools.Tool
 	replyModes     map[int64]string
 }
 
@@ -128,6 +129,14 @@ func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compa
 	if t.input.Modality == "voice" {
 		return nil
 	}
+	if strings.HasPrefix(t.sessionKey(), "group:") {
+		if ra, ok := tr.channels[t.input.Channel].(channel.RichActions); ok {
+			if err := ra.SendAction(ctx, t.input.Address, "typing"); err != nil && ctx.Err() == nil {
+				tr.log.DebugContext(ctx, "group typing action failed", "request_id", t.origin, "error", err)
+			}
+		}
+		return nil
+	}
 	drafts, ok := tr.channels[t.input.Channel].(channel.Drafts)
 	if !ok {
 		return nil
@@ -166,7 +175,7 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 	var pending []approval.Pending
 	asked := make(chan struct{})
 	ask := sync.OnceFunc(func() { close(asked) })
-	req.Watch, req.Tools = d.watcher(), tr.tools(func(p approval.Pending) {
+	req.Watch, req.Tools = d.watcher(), tr.turnTools(t, func(p approval.Pending) {
 		ask()
 		pendingMu.Lock()
 		pending = append(pending, p)
@@ -205,6 +214,21 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 	records = append(records, modelReplied.of(replied))
 	records = append(records, tr.approvals.requestEvents(t.seq, pending)...)
 	return append(records, turnFinished.of(finishedData{})), nil
+}
+
+func (tr *turns) turnTools(t *turn, record func(approval.Pending)) tools.Provider {
+	if t.sessionKey() != mainSession {
+		safe := make([]tools.Tool, 0, len(tr.chatTools))
+		for _, tl := range tr.chatTools {
+			if !tl.Consequences {
+				safe = append(safe, tl)
+			}
+		}
+		return wrapCalls(tr.log, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
+			return slices.Clone(safe), nil
+		}))
+	}
+	return tr.tools(record)
 }
 
 func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) context.Context {
@@ -289,7 +313,7 @@ func (tr *turns) notifyEngineDown(ctx context.Context, t *turn) {
 // context, of the turns earlier than the turn t, that one request of the engine carries, keeping its latest keepTurns
 // turns.
 func (tr *turns) compact(call context.Context, t *turn, earlier []int64, live **drafter) (record, error) {
-	req, through, err := tr.ledger.summarising(earlier, tr.keepTurns, tr.fits)
+	req, through, err := tr.ledger.summarising(t.sessionKey(), earlier, tr.keepTurns, tr.fits)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
@@ -366,6 +390,14 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	}
 	if t.input.Channel == "node" && tr.replyModality(t) == "text" {
 		return tr.markDelivered(ctx, t)
+	}
+	if t.parts == 0 && strings.HasPrefix(t.sessionKey(), "group:") && t.input.MessageID != "" {
+		if rs, ok := ch.(channel.ReplySender); ok {
+			if _, err := rs.SendReply(ctx, t.input.Address, channel.Reply{Text: text, ReplyTo: t.input.MessageID}); err != nil {
+				return tr.sendFailed(ctx, t, err)
+			}
+			return tr.markDelivered(ctx, t)
+		}
 	}
 	return tr.deliverChannelParts(ctx, ch, t, text)
 }

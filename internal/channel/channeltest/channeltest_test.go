@@ -135,6 +135,36 @@ func TestChanneltestRichRecordersAndStickerSet(t *testing.T) {
 	}
 }
 
+func TestChanneltestGroupLeaverRecordsAndRefuses(t *testing.T) {
+	t.Parallel()
+	c := New("memory")
+	if err := c.LeaveChat(t.Context(), "-1001"); err != nil {
+		t.Fatalf("LeaveChat = %v; want nil", err)
+	}
+	if err := c.LeaveChat(t.Context(), ""); !errors.Is(err, channel.ErrRefused) {
+		t.Fatalf("LeaveChat empty = %v; want ErrRefused", err)
+	}
+	if got := c.LeftChats(); !slices.Equal(got, []string{"-1001"}) {
+		t.Fatalf("LeftChats = %q; want [-1001]", got)
+	}
+	c.Refuse("blocked")
+	if err := c.LeaveChat(t.Context(), "-1002"); !errors.Is(err, channel.ErrRefused) {
+		t.Fatalf("LeaveChat after Refuse = %v; want ErrRefused", err)
+	}
+	if got := c.LeftChats(); !slices.Equal(got, []string{"-1001"}) {
+		t.Fatalf("LeftChats after Refuse = %q; want [-1001]", got)
+	}
+	for name, view := range map[string]channel.Channel{
+		"Approvals": c.Approvals(),
+		"Choices":   c.Choices(),
+		"Rich":      c.Rich(),
+	} {
+		if _, ok := view.(channel.GroupLeaver); !ok {
+			t.Errorf("%s view does not implement channel.GroupLeaver", name)
+		}
+	}
+}
+
 func TestChanneltestProgressTracksPinDedupeAndClose(t *testing.T) {
 	t.Parallel()
 	c := New("memory")

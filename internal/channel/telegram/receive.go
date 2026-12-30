@@ -55,16 +55,45 @@ func (c *Channel) updates(ctx context.Context, params *telego.GetUpdatesParams) 
 
 // private reports whether m is a message of a user in a private chat.
 func private(m *telego.Message) bool {
-	return m != nil && m.From != nil && !m.From.IsBot && m.PinnedMessage == nil && m.Chat.Type == telego.ChatTypePrivate
+	kind, ok := acceptableMessage(m)
+	return ok && kind == "private"
 }
 
-// Receive receives updates by long polling until ctx ends, when it returns the error of ctx, and hands every private
-// message and private approval or choice callback query to accept. An update is confirmed to Telegram, by the offset
-// of the next call, only after accept returned nil. A poll that updates does not repeat ends Receive with its error.
+func acceptableMessage(m *telego.Message) (string, bool) {
+	if m == nil || m.From == nil || m.From.IsBot || isServiceMessage(m) {
+		return "", false
+	}
+	kind := chatKind(m.Chat.Type)
+	return kind, kind != ""
+}
+
+func isServiceMessage(m *telego.Message) bool {
+	return m.PinnedMessage != nil ||
+		len(m.NewChatMembers) > 0 ||
+		m.LeftChatMember != nil ||
+		m.GroupChatCreated ||
+		m.SupergroupChatCreated ||
+		m.MigrateToChatID != 0 ||
+		m.MigrateFromChatID != 0 ||
+		isForumServiceMessage(m)
+}
+
+func isForumServiceMessage(m *telego.Message) bool {
+	return m.ForumTopicCreated != nil ||
+		m.ForumTopicClosed != nil ||
+		m.ForumTopicReopened != nil ||
+		m.ForumTopicEdited != nil ||
+		m.GeneralForumTopicHidden != nil ||
+		m.GeneralForumTopicUnhidden != nil
+}
+
+// Receive receives updates by long polling until ctx ends, when it returns the error of ctx, and hands every supported
+// message, callback query, reaction, and bot membership update to accept. An update is confirmed to Telegram, by the
+// offset of the next call, only after accept returned nil.
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
 	for ctx.Err() == nil {
-		updates, err := c.poll(ctx, offset, "message", "callback_query", "message_reaction")
+		updates, err := c.poll(ctx, offset, "message", "callback_query", "message_reaction", "my_chat_member")
 		if err != nil {
 			return err
 		}
@@ -78,37 +107,52 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	return ctx.Err()
 }
 
-// take acts on one update: a private approval or choice callback query or a message in a private chat, with its text or
-// with an empty one, goes to accept with its sender, and every other update is ignored. A message is named by its chat
-// and its number, a press by its callback query, never by the update, whose identifier Telegram may give again.
-// accept is the one source of errors of take.
+// take acts on one update: membership updates, callback queries, reactions, or messages in private/group/supergroup
+// chats go to accept, and every other update is ignored.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
+	if mc := u.MyChatMember; mc != nil {
+		return c.takeMyChatMember(ctx, u.UpdateID, mc, accept)
+	}
 	if cq := u.CallbackQuery; cq != nil {
 		return c.takeCallback(ctx, u.UpdateID, cq, accept)
 	}
 	if mr := u.MessageReaction; mr != nil {
 		return c.takeReaction(ctx, u.UpdateID, mr, accept)
 	}
-	m := u.Message
-	if !private(m) {
-		c.log.Info("update ignored", "update_id", u.UpdateID)
+	return c.takeMessage(ctx, u.UpdateID, u.Message, accept)
+}
+
+func (c *Channel) takeMessage(ctx context.Context, updateID int, m *telego.Message, accept func(context.Context, channel.Inbound) error) error {
+	kind, ok := acceptableMessage(m)
+	if !ok {
+		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	name, words := c.command(m)
+	var botID int64
+	var botUsername string
+	if kind == "group" {
+		botID, botUsername = c.botIdentity(ctx)
+	}
+	name, words, cmdAddressed := c.parseCommand(m, kind, botUsername)
 	text := m.Text
 	if text == "" {
 		text = m.Caption
 	}
+	addressed := kind == "private" || cmdAddressed || isMentionedOrRepliedToBot(m, botID, botUsername)
 	in := channel.Inbound{
-		ID:        strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
-		Sender:    strconv.FormatInt(m.From.ID, 10),
-		Address:   strconv.FormatInt(m.Chat.ID, 10),
-		Text:      text,
-		Command:   name,
-		Words:     words,
-		Language:  m.From.LanguageCode,
-		MessageID: strconv.Itoa(m.MessageID),
-		Reply:     extractReplyInfo(m),
+		ID:         strconv.FormatInt(m.Chat.ID, 10) + "/" + strconv.Itoa(m.MessageID),
+		Sender:     strconv.FormatInt(m.From.ID, 10),
+		SenderName: formatUserName(m.From),
+		Address:    inboundAddress(m.Chat, m.IsTopicMessage, m.MessageThreadID),
+		Text:       text,
+		Command:    name,
+		Words:      words,
+		Language:   m.From.LanguageCode,
+		MessageID:  strconv.Itoa(m.MessageID),
+		Reply:      extractReplyInfo(m),
+		ChatKind:   kind,
+		ChatTitle:  chatTitle(m),
+		Addressed:  addressed,
 	}
 	if m.Voice != nil {
 		voice, err := c.downloadVoice(ctx, m.Voice)
@@ -124,19 +168,23 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 }
 
 func (c *Channel) takeReaction(ctx context.Context, updateID int, mr *telego.MessageReactionUpdated, accept func(context.Context, channel.Inbound) error) error {
-	if mr.User == nil || mr.User.IsBot || mr.Chat.Type != telego.ChatTypePrivate {
+	kind := chatKind(mr.Chat.Type)
+	if mr.User == nil || mr.User.IsBot || kind == "" {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	emoji := formatReactions(mr.NewReaction)
 	msgID := strconv.Itoa(mr.MessageID)
 	return accept(ctx, channel.Inbound{
-		ID:        fmt.Sprintf("react:%d:%d:%d", mr.Chat.ID, mr.MessageID, updateID),
-		Sender:    strconv.FormatInt(mr.User.ID, 10),
-		Address:   strconv.FormatInt(mr.Chat.ID, 10),
-		MessageID: msgID,
-		Language:  mr.User.LanguageCode,
-		Reaction:  &channel.ReactionInfo{MessageID: msgID, Emoji: emoji},
+		ID:         fmt.Sprintf("react:%d:%d:%d", mr.Chat.ID, mr.MessageID, updateID),
+		Sender:     strconv.FormatInt(mr.User.ID, 10),
+		SenderName: formatUserName(mr.User),
+		Address:    strconv.FormatInt(mr.Chat.ID, 10),
+		MessageID:  msgID,
+		Language:   mr.User.LanguageCode,
+		Reaction:   &channel.ReactionInfo{MessageID: msgID, Emoji: formatReactions(mr.NewReaction)},
+		ChatKind:   kind,
+		ChatTitle:  mr.Chat.Title,
+		Addressed:  kind == "private",
 	})
 }
 
@@ -422,20 +470,34 @@ func detectMime(name, declared string, data []byte) string {
 	return "application/octet-stream"
 }
 
-// takeCallback handles one callback query update: valid approval button presses and choice button presses in private
-// chats are handed to accept and acknowledged only after accept returns nil; a failed acknowledgement is logged, as
-// the press is in the journal and the acknowledgement only stops the button's spinner. All other callback queries are
-// ignored.
+// takeCallback handles one callback query update: valid approval button presses and choice button presses in
+// private, group, or supergroup chats are handed to accept and acknowledged only after accept returns nil; a failed
+// acknowledgement is logged, as the press is in the journal and the acknowledgement only stops the button's spinner.
+// All other callback queries are ignored.
 func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.CallbackQuery, accept func(context.Context, channel.Inbound) error) error {
-	if cq.Message == nil || cq.Message.GetChat().Type != telego.ChatTypePrivate {
+	if cq.Message == nil {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
+	chat := cq.Message.GetChat()
+	kind := chatKind(chat.Type)
+	if kind == "" {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
+	}
+	address := strconv.FormatInt(chat.ID, 10)
+	if msg := cq.Message.Message(); msg != nil {
+		address = inboundAddress(chat, msg.IsTopicMessage, msg.MessageThreadID)
+	}
 	in := channel.Inbound{
-		ID:       "press/" + cq.ID,
-		Sender:   strconv.FormatInt(cq.From.ID, 10),
-		Address:  strconv.FormatInt(cq.Message.GetChat().ID, 10),
-		Language: cq.From.LanguageCode,
+		ID:         "press/" + cq.ID,
+		Sender:     strconv.FormatInt(cq.From.ID, 10),
+		SenderName: formatUserName(&cq.From),
+		Address:    address,
+		Language:   cq.From.LanguageCode,
+		ChatKind:   kind,
+		ChatTitle:  chat.Title,
+		Addressed:  true,
 	}
 	switch {
 	case strings.HasPrefix(cq.Data, choicePrefix):
@@ -466,17 +528,29 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 // after the slash and without the bot's username after an "@". A message without that entity begins with no command,
 // and its name and words are empty. An entity that does not lie inside the text marks no command and is logged.
 func (c *Channel) command(m *telego.Message) (name string, words []string) {
-	u := units(m.Text)
-	for _, e := range m.Entities {
+	name, words, _ = c.parseCommand(m, "private", "")
+	return name, words
+}
+
+func (c *Channel) parseCommand(m *telego.Message, kind, botUsername string) (name string, words []string, addressed bool) {
+	src, entities := m.Text, m.Entities
+	if src == "" && m.Caption != "" {
+		src, entities = m.Caption, m.CaptionEntities
+	}
+	u := units(src)
+	for _, e := range entities {
 		if e.Type != telego.EntityTypeBotCommand || e.Offset != 0 {
 			continue
 		}
 		if e.Length < 1 || e.Length > len(u) {
 			c.log.Error("telegram entity outside its text", "chat", m.Chat.ID, "message", m.MessageID)
-			return "", nil
+			return "", nil, false
 		}
-		name, _, _ = strings.Cut(decode(u[1:e.Length]), "@")
-		return name, strings.Fields(decode(u[e.Length:]))
+		cmd, target, hasAt := strings.Cut(decode(u[1:e.Length]), "@")
+		if kind == "group" && hasAt && (botUsername == "" || !strings.EqualFold(target, botUsername)) {
+			return "", nil, false
+		}
+		return cmd, strings.Fields(decode(u[e.Length:])), true
 	}
-	return "", nil
+	return "", nil, false
 }

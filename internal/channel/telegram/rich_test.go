@@ -347,10 +347,19 @@ func TestPipelineTelegramDeliversReplyQuoteContextUserReactionAndChoicePress(t *
 			},
 		},
 	}
-	reactIgnoredGroup := telego.Update{
+	reactGroup := telego.Update{
 		UpdateID: 6,
 		MessageReaction: &telego.MessageReactionUpdated{
-			Chat:        telego.Chat{ID: -99, Type: telego.ChatTypeGroup},
+			Chat:        telego.Chat{ID: -99, Type: telego.ChatTypeGroup, Title: "Team"},
+			MessageID:   50,
+			User:        &telego.User{ID: sender},
+			NewReaction: []telego.ReactionType{&telego.ReactionTypeEmoji{Type: telego.ReactionEmoji, Emoji: "👍"}},
+		},
+	}
+	reactIgnoredChannel := telego.Update{
+		UpdateID: 7,
+		MessageReaction: &telego.MessageReactionUpdated{
+			Chat:        telego.Chat{ID: -1001, Type: telego.ChatTypeChannel},
 			MessageID:   50,
 			User:        &telego.User{ID: sender},
 			NewReaction: []telego.ReactionType{&telego.ReactionTypeEmoji{Type: telego.ReactionEmoji, Emoji: "👍"}},
@@ -358,12 +367,12 @@ func TestPipelineTelegramDeliversReplyQuoteContextUserReactionAndChoicePress(t *
 	}
 	sayPress := press("say:Tell me more")
 
-	r := receive(t, nil, nil, replyMsg, fwdChannelMsg, reactSet, reactClear, reactMulti, reactIgnoredGroup, sayPress)
+	r := receive(t, nil, nil, replyMsg, fwdChannelMsg, reactSet, reactClear, reactMulti, reactGroup, reactIgnoredChannel, sayPress)
 	if !errors.Is(r.err, context.Canceled) {
 		t.Fatalf("Receive = %v; want context.Canceled", r.err)
 	}
-	if len(r.accepted) != 6 {
-		t.Fatalf("accepted %d updates; want 6: %+v", len(r.accepted), r.accepted)
+	if len(r.accepted) != 7 {
+		t.Fatalf("accepted %d updates; want 7: %+v", len(r.accepted), r.accepted)
 	}
 	wantReply := &channel.ReplyInfo{
 		MessageID:     "49",
@@ -379,12 +388,15 @@ func TestPipelineTelegramDeliversReplyQuoteContextUserReactionAndChoicePress(t *
 		t.Errorf("msg 1 Reply = %+v; want ForwardedFrom=News", r.accepted[1].Reply)
 	}
 	wantReactSet := channel.Inbound{
-		ID:        "react:4242:50:3",
-		Sender:    "4242",
-		Address:   "4242",
-		MessageID: "50",
-		Language:  "en",
-		Reaction:  &channel.ReactionInfo{MessageID: "50", Emoji: "❤️"},
+		ID:         "react:4242:50:3",
+		Sender:     "4242",
+		SenderName: "Owner",
+		Address:    "4242",
+		MessageID:  "50",
+		Language:   "en",
+		Reaction:   &channel.ReactionInfo{MessageID: "50", Emoji: "❤️"},
+		ChatKind:   "private",
+		Addressed:  true,
 	}
 	if !reflect.DeepEqual(r.accepted[2], wantReactSet) {
 		t.Errorf("reactSet = %+v; want %+v", r.accepted[2], wantReactSet)
@@ -395,8 +407,11 @@ func TestPipelineTelegramDeliversReplyQuoteContextUserReactionAndChoicePress(t *
 	if r.accepted[4].Reaction == nil || r.accepted[4].Reaction.Emoji != "🔥 custom:999 paid" {
 		t.Errorf("reactMulti = %+v; want multi/custom/paid reaction", r.accepted[4].Reaction)
 	}
-	if r.accepted[5].Press != (channel.ChoicePress{ID: "say:Tell me more"}) {
-		t.Errorf("sayPress = %+v; want ChoicePress{ID: say:Tell me more}", r.accepted[5].Press)
+	if r.accepted[5].ChatKind != "group" || r.accepted[5].ChatTitle != "Team" || r.accepted[5].Addressed {
+		t.Errorf("reactGroup = %+v; want ChatKind=group ChatTitle=Team Addressed=false", r.accepted[5])
+	}
+	if r.accepted[6].Press != (channel.ChoicePress{ID: "say:Tell me more"}) {
+		t.Errorf("sayPress = %+v; want ChoicePress{ID: say:Tell me more}", r.accepted[6].Press)
 	}
 }
 

@@ -45,6 +45,16 @@ type Inbound struct {
 	Reaction *ReactionInfo
 	// MediaMeta carries a concise descriptor of inbound rich media (sticker emoji/set_name/file_id or animation file_id).
 	MediaMeta string
+	// ChatKind identifies the conversation kind ("private" or "group"); empty defaults to "private".
+	ChatKind string
+	// ChatTitle is the human-readable group or topic title when provided by the platform.
+	ChatTitle string
+	// SenderName is the human-readable display name or @username of Sender when provided by the platform.
+	SenderName string
+	// Addressed reports whether the message directly addresses Duq (always true in private chats; in groups true on @bot mention, /command for the bot, or direct reply to a message authored by the bot).
+	Addressed bool
+	// Membership carries a bot chat-membership transition (e.g. Telegram my_chat_member); nil for normal messages.
+	Membership *MembershipChange
 }
 
 // Attachment is an inbound or outbound photo or file.

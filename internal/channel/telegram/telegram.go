@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mymmrac/telego"
@@ -33,6 +34,11 @@ type Channel struct {
 	pace       *pace
 	compacting *compactionDrafts
 	recovered  chan struct{}
+
+	meMu        sync.Mutex
+	botID       int64
+	botUsername string
+	meKnown     bool
 }
 
 // newChannel returns the channel of the bot of token configured by vars, its calls going through transport.

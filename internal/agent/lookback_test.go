@@ -504,7 +504,7 @@ func TestPipelineLookbackSingleTurnStripsPrivateFieldsAndCutsText(t *testing.T) 
 	at := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
 	long := strings.Repeat("я", 30)
 	seq := appendTurn(t, j, at, "s1",
-		inputData{Kind: kindMessage, Channel: "telegram", Address: "secret-chat", User: "secret-user", Message: dialog.TextMessage(dialog.User, long)},
+		inputData{Kind: kindMessage, Session: "group:secret-session-key", Channel: "telegram", Address: "secret-chat", User: "secret-user", Message: dialog.TextMessage(dialog.User, long)},
 		journal.Event{Type: string(modelReplied), Data: mustMarshal(t, repliedData{
 			Message: dialog.TextMessage(dialog.Assistant, "ok"),
 			Session: "secret-session",
@@ -520,7 +520,8 @@ func TestPipelineLookbackSingleTurnStripsPrivateFieldsAndCutsText(t *testing.T) 
 	if err != nil || res.IsError {
 		t.Fatalf("Call(turn) = %+v, %v", res, err)
 	}
-	if strings.Contains(res.Content, "secret-chat") || strings.Contains(res.Content, "secret-user") || strings.Contains(res.Content, "secret-session") {
+	if strings.Contains(res.Content, "secret-chat") || strings.Contains(res.Content, "secret-user") ||
+		strings.Contains(res.Content, "secret-session") || strings.Contains(res.Content, "secret-session-key") {
 		t.Errorf("single turn leaked private fields: %s", res.Content)
 	}
 	wantCut := strings.Repeat("я", 10) + "… (cut: 30 characters)"
@@ -598,6 +599,8 @@ func TestPipelineLookbackUnknownTurnAndBadArguments(t *testing.T) {
 		`{"turn":1,"failed":false}`,
 		`{"turn":1,"before":2}`,
 		`{"turn":1,"until":"2026-06-01T10:00:00Z"}`,
+		`{"turn":1,"session":"main"}`,
+		`{"turn":1,"session":""}`,
 		`{"turn":0}`,
 		`{"before":0}`,
 		`{"until":"not-a-time"}`,
@@ -608,6 +611,118 @@ func TestPipelineLookbackUnknownTurnAndBadArguments(t *testing.T) {
 			t.Errorf("Call(%s) = %+v, %v; want error result, nil", raw, res, err)
 		}
 	}
+}
+
+// Pipeline: Turns are filtered by session.
+func TestPipelineLookbackFiltersBySession(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	base := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+
+	mainLegacy := appendTurn(t, j, base, "m1",
+		inputData{Kind: kindMessage, Channel: "telegram", Address: "42", User: "42", Message: dialog.TextMessage(dialog.User, "main legacy")},
+		journal.Event{Type: string(answerDelivered), Data: json.RawMessage(`{}`)},
+	)
+	group1 := appendTurn(t, j, base.Add(time.Minute), "g1",
+		inputData{Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001", User: "77", Message: dialog.TextMessage(dialog.User, "group 1")},
+		journal.Event{Type: string(turnFinished), Data: mustMarshal(t, finishedData{Error: "group err 1"})},
+		journal.Event{Type: string(answerDelivered), Data: json.RawMessage(`{}`)},
+	)
+	dm1 := appendTurn(t, j, base.Add(2*time.Minute), "d1",
+		inputData{Kind: kindMessage, Session: "dm:telegram:77", Channel: "telegram", Address: "77", User: "77", Message: dialog.TextMessage(dialog.User, "dm 1")},
+		journal.Event{Type: string(answerDelivered), Data: json.RawMessage(`{}`)},
+	)
+	group2 := appendTurn(t, j, base.Add(3*time.Minute), "g2",
+		inputData{Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001", User: "88", Message: dialog.TextMessage(dialog.User, "group 2")},
+		journal.Event{Type: string(answerDelivered), Data: json.RawMessage(`{}`)},
+	)
+	mainExplicit := appendTurn(t, j, base.Add(4*time.Minute), "m2",
+		inputData{Kind: kindMessage, Session: "main", Channel: "telegram", Address: "42", User: "42", Message: dialog.TextMessage(dialog.User, "main explicit")},
+		journal.Event{Type: string(answerDelivered), Data: json.RawMessage(`{}`)},
+	)
+	group3 := appendTurn(t, j, base.Add(5*time.Minute), "g3",
+		inputData{Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001", User: "77", Message: dialog.TextMessage(dialog.User, "group 3")},
+		journal.Event{Type: string(turnFinished), Data: mustMarshal(t, finishedData{Error: "group err 3"})},
+		journal.Event{Type: string(answerDelivered), Data: json.RawMessage(`{}`)},
+	)
+
+	tool, err := NewLookback(j, LookbackLimits{Turns: 2, Text: 2000, Result: 32768})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Page 1 for group:telegram:-1001 (3 matching turns total, limit 2 => more=true).
+	res, err := tool.Call(t.Context(), json.RawMessage(`{"session":"group:telegram:-1001"}`))
+	if err != nil || res.IsError {
+		t.Fatalf("Call(group page 1) = %+v, %v", res, err)
+	}
+	var page1 struct {
+		Turns []turnSummary `json:"turns"`
+		More  bool          `json:"more"`
+	}
+	if err := json.Unmarshal([]byte(res.Content), &page1); err != nil {
+		t.Fatal(err)
+	}
+	if !page1.More || len(page1.Turns) != 2 || page1.Turns[0].Turn != group3 || page1.Turns[1].Turn != group2 {
+		t.Fatalf("group page 1 = %+v; want [%d, %d], more=true", page1, group3, group2)
+	}
+	for _, s := range page1.Turns {
+		if s.Session != "group:telegram:-1001" {
+			t.Errorf("summary.Session = %q; want group:telegram:-1001", s.Session)
+		}
+	}
+
+	// Page 2 for group:telegram:-1001.
+	res, err = tool.Call(t.Context(), mustMarshal(t, map[string]any{"session": "group:telegram:-1001", "before": page1.Turns[1].Turn}))
+	if err != nil || res.IsError {
+		t.Fatalf("Call(group page 2) = %+v, %v", res, err)
+	}
+	var page2 struct {
+		Turns []turnSummary `json:"turns"`
+		More  bool          `json:"more"`
+	}
+	if err := json.Unmarshal([]byte(res.Content), &page2); err != nil {
+		t.Fatal(err)
+	}
+	if page2.More || len(page2.Turns) != 1 || page2.Turns[0].Turn != group1 || page2.Turns[0].Session != "group:telegram:-1001" {
+		t.Fatalf("group page 2 = %+v; want [%d], more=false", page2, group1)
+	}
+
+	// Filter by main matches both legacy empty Session and explicit "main".
+	res, err = tool.Call(t.Context(), json.RawMessage(`{"session":"main"}`))
+	if err != nil || res.IsError {
+		t.Fatalf("Call(main) = %+v, %v", res, err)
+	}
+	var mainPage struct {
+		Turns []turnSummary `json:"turns"`
+		More  bool          `json:"more"`
+	}
+	if err := json.Unmarshal([]byte(res.Content), &mainPage); err != nil {
+		t.Fatal(err)
+	}
+	if mainPage.More || len(mainPage.Turns) != 2 || mainPage.Turns[0].Turn != mainExplicit || mainPage.Turns[1].Turn != mainLegacy {
+		t.Fatalf("main page = %+v; want [%d, %d], more=false", mainPage, mainExplicit, mainLegacy)
+	}
+	if mainPage.Turns[0].Session != "main" || mainPage.Turns[1].Session != "main" {
+		t.Errorf("main sessions = %q, %q; want main, main", mainPage.Turns[0].Session, mainPage.Turns[1].Session)
+	}
+
+	// Combine session + failed filters.
+	res, err = tool.Call(t.Context(), json.RawMessage(`{"session":"group:telegram:-1001","failed":true}`))
+	if err != nil || res.IsError {
+		t.Fatalf("Call(group failed) = %+v, %v", res, err)
+	}
+	var failedPage struct {
+		Turns []turnSummary `json:"turns"`
+		More  bool          `json:"more"`
+	}
+	if err := json.Unmarshal([]byte(res.Content), &failedPage); err != nil {
+		t.Fatal(err)
+	}
+	if failedPage.More || len(failedPage.Turns) != 2 || failedPage.Turns[0].Turn != group3 || failedPage.Turns[1].Turn != group1 {
+		t.Fatalf("group failed = %+v; want [%d, %d], more=false", failedPage, group3, group1)
+	}
+	_ = dm1
 }
 
 // Pipeline: Events containing null-byte escapes round-trip through Turns.

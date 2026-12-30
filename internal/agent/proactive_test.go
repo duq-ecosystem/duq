@@ -241,11 +241,12 @@ func TestStateFoldTracksSilentAutonomousTurnsOnlyAndPrunesOnCompaction(t *testin
 	appendTurn(4, kindSignal, false, false) // delivered signal: NOT silent
 	appendTurn(5, kindNotice, false, true)  // silent notice: silent
 
-	if s.silent[1] || s.silent[2] || s.silent[4] {
-		t.Fatalf("unexpected silent flags: %+v", s.silent)
+	silent := s.mainThread().silent
+	if silent[1] || silent[2] || silent[4] {
+		t.Fatalf("unexpected silent flags: %+v", silent)
 	}
-	if !s.silent[3] || !s.silent[5] {
-		t.Fatalf("missing silent flags for seq 3 and 5: %+v", s.silent)
+	if !silent[3] || !silent[5] {
+		t.Fatalf("missing silent flags for seq 3 and 5: %+v", silent)
 	}
 	compactEvs := []journal.Event{
 		mustEvent(t, 0, inputReceived, inputData{Kind: kindMessage, Channel: "example", Address: owner, User: "owner", Message: dialog.TextMessage(dialog.User, "next")}),
@@ -256,8 +257,8 @@ func TestStateFoldTracksSilentAutonomousTurnsOnlyAndPrunesOnCompaction(t *testin
 	if err := s.fold(compactEvs); err != nil {
 		t.Fatalf("compact fold: %v", err)
 	}
-	if s.silent[3] || !s.silent[5] {
-		t.Fatalf("after compact through=3, silent = %+v; want 3 pruned and 5 kept", s.silent)
+	if silent[3] || !silent[5] {
+		t.Fatalf("after compact through=3, silent = %+v; want 3 pruned and 5 kept", silent)
 	}
 
 	// Owner message joining a running autonomous turn disqualifies it from silent compaction eviction.
@@ -275,7 +276,7 @@ func TestStateFoldTracksSilentAutonomousTurnsOnlyAndPrunesOnCompaction(t *testin
 	if err := s.fold(joinedTurn); err != nil {
 		t.Fatalf("joinedTurn fold: %v", err)
 	}
-	if s.silent[7] {
-		t.Fatalf("autonomous turn 7 with joined owner message must not be marked silent: %+v", s.silent)
+	if silent[7] {
+		t.Fatalf("autonomous turn 7 with joined owner message must not be marked silent: %+v", silent)
 	}
 }

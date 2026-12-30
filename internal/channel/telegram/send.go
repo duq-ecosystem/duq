@@ -27,7 +27,7 @@ const richLimit = 32768
 // status from 400 to 499 other than 429, the statuses of a request that will never be taken, are channel.ErrRefused,
 // and nothing is posted; any other error is a message that did not arrive.
 func (c *Channel) Send(ctx context.Context, address, text string, part int) (bool, error) {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return false, forGood(err)
 	}
@@ -35,7 +35,7 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 	if part < 0 || part >= len(messages) {
 		return false, forGood(fmt.Errorf("part %d is not a message of a text of %d", part, len(messages)))
 	}
-	_, err = c.send(ctx, chatID, messages[part], nil)
+	_, err = c.send(ctx, chatID, threadID, messages[part], nil)
 	if code := apiError(err).ErrorCode; code >= http.StatusBadRequest && code < http.StatusInternalServerError && code != http.StatusTooManyRequests {
 		err = forGood(err)
 	}
@@ -44,15 +44,16 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 
 // SendVoice sends synthesized OGG/Opus voice bytes to the chat whose decimal identifier is address.
 func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte) error {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendVoice(ctx, &telego.SendVoiceParams{
-		ChatID:   telego.ChatID{ID: chatID},
-		Voice:    telego.InputFile{File: namedReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
-		Duration: oggDurationSeconds(oggBytes),
+		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
+		Voice:           telego.InputFile{File: namedReader{Reader: bytes.NewReader(oggBytes), name: "voice.ogg"}},
+		Duration:        oggDurationSeconds(oggBytes),
 	})
 	return classifySendErr(err)
 }
@@ -102,7 +103,7 @@ func (c *Channel) SendPhoto(ctx context.Context, address string, photo channel.A
 
 // SendPhotoOptions sends an image to address with optional caption, spoiler, and reply parameters.
 func (c *Channel) SendPhotoOptions(ctx context.Context, address string, photo channel.Attachment, opts channel.PhotoOptions) error {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
@@ -117,6 +118,7 @@ func (c *Channel) SendPhotoOptions(ctx context.Context, address string, photo ch
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendPhoto(ctx, &telego.SendPhotoParams{
 		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
 		Photo:           telego.InputFile{File: namedReader{Reader: bytes.NewReader(photo.Data), name: name}},
 		Caption:         truncateCaption(opts.Caption),
 		HasSpoiler:      opts.Spoiler,
@@ -132,7 +134,7 @@ func (c *Channel) SendDocument(ctx context.Context, address string, doc channel.
 
 // SendDocumentOptions sends a file to address with optional caption and reply parameters.
 func (c *Channel) SendDocumentOptions(ctx context.Context, address string, doc channel.Attachment, opts channel.DocumentOptions) error {
-	chatID, err := chat(address)
+	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
 		return forGood(err)
 	}
@@ -147,6 +149,7 @@ func (c *Channel) SendDocumentOptions(ctx context.Context, address string, doc c
 	c.clearCompaction(ctx, chatID)
 	_, err = c.bot.SendDocument(ctx, &telego.SendDocumentParams{
 		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
 		Document:        telego.InputFile{File: namedReader{Reader: bytes.NewReader(doc.Data), name: name}},
 		Caption:         truncateCaption(opts.Caption),
 		ReplyParameters: rp,
@@ -221,20 +224,16 @@ func forGood(err error) error {
 	return fmt.Errorf("%w: %w", channel.ErrRefused, err)
 }
 
-// chat returns the chat whose decimal identifier is address.
-func chat(address string) (int64, error) {
-	chatID, err := strconv.ParseInt(address, 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("address %q is not a chat identifier: %w", address, err)
-	}
-	return chatID, nil
-}
-
 // send sends message to the chat with markup under it, and returns it as sent. A rich message is what completes a
 // rich draft (https://core.telegram.org/bots/api#sendrichmessagedraft), so the last draft of a turn gives way to it.
-func (c *Channel) send(ctx context.Context, chatID int64, message telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
+func (c *Channel) send(ctx context.Context, chatID int64, threadID int, message telego.InputRichMessage, markup telego.ReplyMarkup) (*telego.Message, error) {
 	c.clearCompaction(ctx, chatID)
-	return c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{ChatID: telego.ChatID{ID: chatID}, RichMessage: message, ReplyMarkup: markup})
+	return c.bot.SendRichMessage(ctx, &telego.SendRichMessageParams{
+		ChatID:          telego.ChatID{ID: chatID},
+		MessageThreadID: threadID,
+		RichMessage:     message,
+		ReplyMarkup:     markup,
+	})
 }
 
 // markdown returns the rich messages of text, Markdown that Telegram renders: its line breaks made hard, then cut.
