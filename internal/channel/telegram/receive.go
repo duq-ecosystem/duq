@@ -157,10 +157,12 @@ func (c *Channel) takeMessage(ctx context.Context, updateID int, m *telego.Messa
 func (c *Channel) inboundMessage(ctx context.Context, m *telego.Message, kind string) channel.Inbound {
 	var botID int64
 	var botUsername, chatContext string
+	var botAdmin bool
 	if kind == "group" {
 		botID, botUsername = c.botIdentity(ctx)
 		c.ensureGroupMeta(ctx, m.Chat)
 		chatContext = c.cachedGroupContext(m.Chat.ID, m.IsTopicMessage, m.MessageThreadID)
+		botAdmin = c.cachedBotAdmin(m.Chat.ID)
 	}
 	if kind == "group" || (kind == "private" && m.IsTopicMessage && m.MessageThreadID > 0) {
 		c.recordReplyTopic(m)
@@ -183,6 +185,7 @@ func (c *Channel) inboundMessage(ctx context.Context, m *telego.Message, kind st
 		ChatTitle:     chatTitle,
 		ChatContext:   chatContext,
 		Addressed:     kind == "private" || cmdAddressed || isMentionedOrRepliedToBot(m, botID, botUsername),
+		BotAdmin:      botAdmin,
 	}
 }
 
@@ -193,9 +196,12 @@ func (c *Channel) takeReaction(ctx context.Context, updateID int, mr *telego.Mes
 		return nil
 	}
 	var chatTitle, chatContext string
+	var botAdmin bool
 	if kind == "group" {
+		c.ensureGroupMeta(ctx, mr.Chat)
 		chatTitle = c.cachedChatTitle(mr.Chat, false, 0)
 		chatContext = c.cachedGroupContext(mr.Chat.ID, false, 0)
+		botAdmin = c.cachedBotAdmin(mr.Chat.ID)
 	}
 	msgID := strconv.Itoa(mr.MessageID)
 	return accept(ctx, channel.Inbound{
@@ -210,6 +216,7 @@ func (c *Channel) takeReaction(ctx context.Context, updateID int, mr *telego.Mes
 		ChatTitle:   chatTitle,
 		ChatContext: chatContext,
 		Addressed:   kind == "private",
+		BotAdmin:    botAdmin,
 	})
 }
 
@@ -517,8 +524,10 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		threadID = msg.MessageThreadID
 	}
 	var chatContext string
+	var botAdmin bool
 	if kind == "group" {
 		chatContext = c.cachedGroupContext(chat.ID, isTopic, threadID)
+		botAdmin = c.cachedBotAdmin(chat.ID)
 	}
 	in := channel.Inbound{
 		ID:            "press/" + cq.ID,
@@ -531,6 +540,7 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 		ChatTitle:     c.cachedChatTitle(chat, isTopic, threadID),
 		ChatContext:   chatContext,
 		Addressed:     true,
+		BotAdmin:      botAdmin,
 	}
 	switch {
 	case strings.HasPrefix(cq.Data, choicePrefix):

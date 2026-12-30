@@ -84,7 +84,7 @@ func (in *intake) acceptMembership(ctx context.Context, ch channel.Channel, m ch
 		return err
 	}
 	if known && adder.Owner && in.allowlist != nil {
-		return in.allowlistOwnerGroup(ctx, ch.Name(), addr, cmp.Or(m.Membership.Title, m.ChatTitle), adderID)
+		return in.allowlistOwnerGroup(ctx, ch.Name(), addr, cmp.Or(m.Membership.Title, m.ChatTitle), adderID, m.Membership.IsAdmin)
 	}
 	if in.allowlist != nil {
 		existing, found, err := in.allowlist.ResolveChat(ctx, ch.Name(), addr)
@@ -92,6 +92,9 @@ func (in *intake) acceptMembership(ctx context.Context, ch channel.Channel, m ch
 			return err
 		}
 		if found && existing.Status == identity.ChatStatusAllowed {
+			if m.Membership.IsAdmin && existing.Prompt == "" {
+				return in.syncGroupAdminRequireMention(ctx, ch.Name(), existing, true)
+			}
 			return nil
 		}
 	}
@@ -99,7 +102,7 @@ func (in *intake) acceptMembership(ctx context.Context, ch channel.Channel, m ch
 	return nil
 }
 
-func (in *intake) allowlistOwnerGroup(ctx context.Context, channelName, addr, title, adderID string) error {
+func (in *intake) allowlistOwnerGroup(ctx context.Context, channelName, addr, title, adderID string, isAdmin bool) error {
 	existing, found, err := in.allowlist.ResolveChat(ctx, channelName, addr)
 	if err != nil {
 		return err
@@ -110,7 +113,10 @@ func (in *intake) allowlistOwnerGroup(ctx context.Context, channelName, addr, ti
 		}
 		existing.Kind = identity.ChatKindGroup
 		existing.SenderID = adderID
-		return in.allowlist.PutChat(ctx, existing)
+		if existing.Prompt != "" {
+			return in.allowlist.PutChat(ctx, existing)
+		}
+		return in.syncGroupAdminRequireMention(ctx, channelName, existing, isAdmin)
 	}
 	return in.allowlist.PutChat(ctx, identity.ChatPolicy{
 		Channel:        channelName,
@@ -119,8 +125,29 @@ func (in *intake) allowlistOwnerGroup(ctx context.Context, channelName, addr, ti
 		Status:         identity.ChatStatusAllowed,
 		Title:          title,
 		SenderID:       adderID,
-		RequireMention: true,
+		RequireMention: !isAdmin,
 	})
+}
+
+func (in *intake) syncGroupAdminRequireMention(ctx context.Context, channelName string, base identity.ChatPolicy, isAdmin bool) error {
+	wantRequire := !isAdmin
+	base.RequireMention = wantRequire
+	if err := in.allowlist.PutChat(ctx, base); err != nil {
+		return err
+	}
+	chats, err := in.allowlist.ListChats(ctx, channelName)
+	if err != nil {
+		return err
+	}
+	for _, p := range chats {
+		if p.ParentAddress == base.Address && p.Status == identity.ChatStatusAllowed && p.Prompt == "" && p.RequireMention != wantRequire {
+			p.RequireMention = wantRequire
+			if err := in.allowlist.PutChat(ctx, p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (in *intake) leaveChat(ctx context.Context, ch channel.Channel, address string) {
@@ -196,7 +223,7 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 			Status:         identity.ChatStatusAllowed,
 			Title:          parentChatTitle(m.Address, baseAddr, m.ChatTitle),
 			SenderID:       m.Sender,
-			RequireMention: true,
+			RequireMention: !m.BotAdmin,
 		}
 		if err := in.allowlist.PutChat(ctx, policy); err != nil {
 			return identity.ChatPolicy{}, false, err
@@ -291,6 +318,7 @@ func (in *intake) acceptGroupPress(ctx context.Context, ch channel.Channel, m ch
 		return nil
 	}
 	inData := in.groupInput(ch.Name(), m, policy, user, byOwner)
+	inData.Addressed = true
 	inData.Message = dialog.TextMessage(dialog.User, "[button press: "+strings.TrimSpace(label)+"]")
 	inData.RoomContext = in.rooms.drain(ch.Name(), m.Address)
 	return in.ledger.put(ctx, origin(ch, m.ID), inData)
@@ -344,6 +372,7 @@ func (in *intake) groupInput(channelName string, m channel.Inbound, policy ident
 		SenderID:      m.Sender,
 		SenderName:    m.SenderName,
 		ByOwner:       byOwner,
+		Addressed:     m.Addressed,
 		ChatTitle:     cmp.Or(m.ChatTitle, policy.Title),
 		ChatContext:   m.ChatContext,
 		GroupPrompt:   policy.Prompt,

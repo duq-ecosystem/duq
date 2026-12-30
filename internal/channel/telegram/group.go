@@ -102,13 +102,15 @@ func (c *Channel) takeMyChatMember(ctx context.Context, updateID int, mc *telego
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	wasActive, oldOK := isChatMemberActive(mc.OldChatMember)
-	nowActive, newOK := isChatMemberActive(mc.NewChatMember)
-	if !oldOK || !newOK || wasActive == nowActive {
+	wasActive, wasAdmin, oldOK := chatMemberState(mc.OldChatMember)
+	nowActive, nowAdmin, newOK := chatMemberState(mc.NewChatMember)
+	if !oldOK || !newOK || (wasActive == nowActive && (!nowActive || wasAdmin == nowAdmin)) {
 		c.log.Info("update ignored", "update_id", updateID)
 		return nil
 	}
-	if !nowActive {
+	if nowActive {
+		c.groups.setAdmin(mc.Chat.ID, nowAdmin)
+	} else {
 		c.groups.evict(mc.Chat.ID)
 	}
 	return accept(ctx, channel.Inbound{
@@ -118,27 +120,31 @@ func (c *Channel) takeMyChatMember(ctx context.Context, updateID int, mc *telego
 		Address:    strconv.FormatInt(mc.Chat.ID, 10),
 		ChatKind:   "group",
 		ChatTitle:  mc.Chat.Title,
+		BotAdmin:   nowActive && nowAdmin,
 		Membership: &channel.MembershipChange{
-			Joined:  !wasActive && nowActive,
+			Joined:  nowActive,
+			IsAdmin: nowActive && nowAdmin,
 			AddedBy: strconv.FormatInt(mc.From.ID, 10),
 			Title:   mc.Chat.Title,
 		},
 	})
 }
 
-func isChatMemberActive(member telego.ChatMember) (joined, ok bool) {
+func chatMemberState(member telego.ChatMember) (joined, admin, ok bool) {
 	if member == nil {
-		return false, false
+		return false, false, false
 	}
 	switch member.MemberStatus() {
-	case telego.MemberStatusMember, telego.MemberStatusAdministrator, telego.MemberStatusCreator:
-		return true, true
+	case telego.MemberStatusAdministrator, telego.MemberStatusCreator:
+		return true, true, true
+	case telego.MemberStatusMember:
+		return true, false, true
 	case telego.MemberStatusRestricted:
-		return member.MemberIsMember(), true
+		return member.MemberIsMember(), false, true
 	case telego.MemberStatusLeft, telego.MemberStatusBanned:
-		return false, true
+		return false, false, true
 	default:
-		return false, false
+		return false, false, false
 	}
 }
 

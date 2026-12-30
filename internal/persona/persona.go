@@ -89,12 +89,12 @@ func capabilitiesBlock(caps Capabilities, marks Marks) string {
 	}
 	if caps.Rich {
 		lines = append(lines, fmt.Sprintf(
-			"Use `chat_action` for reactions, quotes/buttons, edits, pins, polls, stickers/GIFs (pair standalone with `%s`), and `||spoilers||`, `<details><summary>...</summary>...</details>`, or `<blockquote expandable>`.",
+			"Use `chat_action` for reactions, quotes/buttons, edits, pins, polls, stickers/GIFs (standalone + `%s`), `||spoilers||`, `<details><summary>...</summary>`, `<blockquote expandable>`.",
 			marks.Silence,
 		))
 	}
 	lines = append(lines, fmt.Sprintf(
-		"Reply in owner's last language (or `[%s<tag>]`, default English). Keep text proportional: clinical on ops, clean Markdown when explaining.",
+		"Reply in speaker's language (or `[%s<tag>]`, default English). Keep text proportional and plain, without jargon.",
 		marks.OwnerLanguage,
 	))
 	if caps.Speech {

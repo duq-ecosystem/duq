@@ -146,6 +146,7 @@ type inputData struct {
 	SenderID    string         `json:"sender_id,omitempty"`
 	SenderName  string         `json:"sender_name,omitempty"`
 	ByOwner     bool           `json:"by_owner,omitempty"`
+	Addressed   bool           `json:"addressed,omitempty"`
 	ChatTitle   string         `json:"chat_title,omitempty"`
 	ChatContext string         `json:"chat_context,omitempty"`
 	GroupPrompt string         `json:"group_prompt,omitempty"`

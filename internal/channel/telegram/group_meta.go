@@ -26,12 +26,14 @@ type groupMetaCache struct {
 }
 
 type groupMeta struct {
-	title     string
-	desc      string
-	pinned    string
-	fetchedAt time.Time
-	seq       uint64
-	topics    map[int]topicMeta
+	title      string
+	desc       string
+	pinned     string
+	isAdmin    bool
+	adminKnown bool
+	fetchedAt  time.Time
+	seq        uint64
+	topics     map[int]topicMeta
 }
 
 type topicMeta struct {
@@ -55,6 +57,14 @@ func (m *groupMetaCache) ensure(chatID int64) *groupMeta {
 func (m *groupMetaCache) evict(chatID int64) {
 	m.mu.Lock()
 	delete(m.chats, chatID)
+	m.mu.Unlock()
+}
+
+func (m *groupMetaCache) setAdmin(chatID int64, isAdmin bool) {
+	m.mu.Lock()
+	meta := m.ensure(chatID)
+	meta.isAdmin = isAdmin
+	meta.adminKnown = true
 	m.mu.Unlock()
 }
 
@@ -91,7 +101,39 @@ func (c *Channel) ensureGroupMeta(ctx context.Context, chat telego.Chat) {
 	if err != nil && ctx.Err() != nil {
 		return
 	}
-	c.storeGroupMeta(chat, info, seq, err)
+	isAdmin, adminOK := c.fetchBotAdmin(ctx, chat.ID)
+	if ctx.Err() != nil {
+		return
+	}
+	c.storeGroupMeta(chat, info, seq, err, isAdmin, adminOK)
+}
+
+func (c *Channel) fetchBotAdmin(ctx context.Context, chatID int64) (isAdmin, ok bool) {
+	botID, _ := c.botIdentity(ctx)
+	if botID == 0 {
+		return false, false
+	}
+	member, err := c.bot.GetChatMember(ctx, &telego.GetChatMemberParams{
+		ChatID: tu.ID(chatID),
+		UserID: botID,
+	})
+	if err != nil {
+		c.log.Debug("telegram getChatMember metadata skipped", "chat_id", chatID, "error", err)
+		return false, false
+	}
+	_, admin, valid := chatMemberState(member)
+	return admin, valid
+}
+
+func (c *Channel) cachedBotAdmin(chatID int64) bool {
+	c.groups.mu.Lock()
+	meta := c.groups.chats[chatID]
+	var isAdmin bool
+	if meta != nil {
+		isAdmin = meta.isAdmin
+	}
+	c.groups.mu.Unlock()
+	return isAdmin
 }
 
 func (c *Channel) isGroupMetaFresh(chat telego.Chat) (uint64, bool) {
@@ -110,11 +152,15 @@ func (c *Channel) isGroupMetaFresh(chat telego.Chat) (uint64, bool) {
 	return meta.seq, true
 }
 
-func (c *Channel) storeGroupMeta(chat telego.Chat, info *telego.ChatFullInfo, beforeSeq uint64, err error) {
+func (c *Channel) storeGroupMeta(chat telego.Chat, info *telego.ChatFullInfo, beforeSeq uint64, err error, isAdmin, adminOK bool) {
 	c.groups.mu.Lock()
 	defer c.groups.mu.Unlock()
 	meta := c.groups.ensure(chat.ID)
 	meta.fetchedAt = time.Now()
+	if adminOK {
+		meta.isAdmin = isAdmin
+		meta.adminKnown = true
+	}
 	if err != nil {
 		c.log.Debug("telegram getChat metadata skipped", "chat_id", chat.ID, "error", err)
 		if meta.title == "" && chat.Title != "" {
@@ -216,8 +262,10 @@ func (c *Channel) takeMetaServiceMessage(ctx context.Context, updateID int, m *t
 	}
 	c.applyServiceMeta(m, kind)
 	var chatContext string
+	var botAdmin bool
 	if kind == "group" {
 		chatContext = c.cachedGroupContext(m.Chat.ID, isTopic, threadID)
+		botAdmin = c.cachedBotAdmin(m.Chat.ID)
 	}
 	return accept(ctx, channel.Inbound{
 		ID:            fmt.Sprintf("meta:%d:%d", m.Chat.ID, updateID),
@@ -229,6 +277,7 @@ func (c *Channel) takeMetaServiceMessage(ctx context.Context, updateID int, m *t
 		ChatTitle:     c.cachedChatTitle(m.Chat, isTopic, threadID),
 		ChatContext:   chatContext,
 		Addressed:     kind == "private",
+		BotAdmin:      botAdmin,
 	})
 }
 

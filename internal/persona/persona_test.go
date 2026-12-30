@@ -180,6 +180,9 @@ func TestPipelineCompiledAgentPersonaDocumentsObservationProtocolWithinMaxAgentB
 	for _, want := range []string{
 		"[observation: ...]",
 		"telemetry",
+		"[session: ...]",
+		"[unaddressed]",
+		"configure_this_chat",
 		marks.Silence,
 	} {
 		if !strings.Contains(protocol, want) {
