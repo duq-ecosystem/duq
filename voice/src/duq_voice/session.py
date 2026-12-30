@@ -474,6 +474,8 @@ class BareVoiceSession:
         if not self._utt_active:
             return
         utt = bytes(self._utt_pcm)
+        speech_end = min(len(utt), self._utt_speech_bytes)
+        verify_utt = utt[:speech_end] if speech_end > 0 else utt
         voiced_raw = bytes(self._utt_voiced_raw_pcm)
         voiced_denoised = bytes(self._utt_voiced_pcm)
         self._utt_active = False
@@ -484,9 +486,11 @@ class BareVoiceSession:
         enroll_pcm = voiced_raw if len(voiced_raw) >= 16000 else utt
         if self._on_utterance_pcm is not None and len(enroll_pcm) >= 16000:
             self._on_utterance_pcm(enroll_pcm)
-        if self._verify_speaker is not None and len(utt) >= 17600:
+        if self._verify_speaker is not None and (
+            len(voiced_raw) >= 16000 or len(voiced_denoised) >= 16000 or len(verify_utt) >= 16000
+        ):
             matched, score = await asyncio.to_thread(
-                self._verify_utterance_candidates, utt, voiced_raw, voiced_denoised
+                self._verify_utterance_candidates, verify_utt, voiced_raw, voiced_denoised
             )
             self._log_event(
                 "speaker_verified",
