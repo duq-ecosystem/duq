@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
+	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/remote"
 	"github.com/duq-ecosystem/duq/internal/environment"
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
@@ -37,11 +38,26 @@ func (p program) engine(ctx context.Context, args []string) error {
 	return flagged(func(*flag.FlagSet) func(context.Context) error { return p.serveEngine })(ctx, args)
 }
 
+// levelSlots returns the runtime adapter slot names for level: default and strong have one slot each, while cheap has
+// two independent warm slots so concurrent live voice and background UI steps do not block or restart each other.
+func levelSlots(level models.Level) []string {
+	switch level {
+	case models.Default:
+		return []string{""}
+	case models.Cheap:
+		return []string{"cheap", "cheap-2"}
+	case models.Strong:
+		return []string{"strong"}
+	default:
+		return []string{string(level)}
+	}
+}
+
 // serveEngine serves the engine port and gRPC's health service at DUQ_ENGINE_GRPC_ADDR, from the engine adapter of a
 // runtime, with what its sign-in obtained in the file of the engine's directory, until SIGINT or SIGTERM or the end of
-// its server; then it stops at once, cancelling a running step, and closes the engine only after the step's handler
+// its server; then it stops at once, cancelling a running step, and closes the engines only after the step's handler
 // has returned. It returns what first ended its serving, and nil for a signal.
-func (p program) serveEngine(ctx context.Context) (err error) {
+func (p program) serveEngine(ctx context.Context) error {
 	var cfg EngineAddrConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
@@ -50,6 +66,10 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	return p.serveNamedEngine(ctx, cfg.GRPCAddr, e)
+}
+
+func (p program) serveNamedEngine(ctx context.Context, addr string, e namedEngine) (err error) {
 	if !e.adapter.Runtime {
 		return fmt.Errorf("%s: the engine %s has no runtime", environment.Name(func(c *EngineName) *string { return &c.Engine }), e.name)
 	}
@@ -62,29 +82,49 @@ func (p program) serveEngine(ctx context.Context) (err error) {
 		return err
 	}
 	addrName := environment.Name(func(c *EngineAddrConfig) *string { return &c.GRPCAddr })
-	lis, err := p.open.listen(ctx, cfg.GRPCAddr)
+	lis, err := p.open.listen(ctx, addr)
 	if err != nil {
 		return fmt.Errorf("%s: %w", addrName, err)
 	}
-	levels := allLevels()
-	creds := credentials(e.adapter, e.name, engineCfg.Place.Dir, nil)
-	engines := make(map[models.Level]engine.Engine, len(levels))
-	for _, level := range levels {
-		cfgLevel := engineCfg
-		cfgLevel.Model = table.Levels[level][e.name]
-		cfgLevel.ReasoningEffort = table.Effort(cfgLevel.Model, level)
-		cfgLevel.Slot = levelSlot(level)
-		cfgLevel.Credentials = creds
-		engines[level] = e.adapter.New(cfgLevel)
-	}
+	pools := buildEnginePools(e, table, engineCfg)
 	defer func() {
-		for _, eng := range engines {
-			err = errors.Join(err, eng.Close())
-		}
+		err = errors.Join(err, closeEnginePools(pools))
 	}()
 	return serveUntil(ctx, lis, func(server *grpc.Server) {
-		enginev2.RegisterEngineServiceServer(server, remote.NewLevelsServer(engines))
+		enginev2.RegisterEngineServiceServer(server, remote.NewLevelPoolsServer(pools))
 	})
+}
+
+func buildEnginePools(e namedEngine, table models.Table, engineCfg engineadapter.Config) map[models.Level][]engine.Engine {
+	levels := allLevels()
+	creds := credentials(e.adapter, e.name, engineCfg.Place.Dir, nil)
+	pools := make(map[models.Level][]engine.Engine, len(levels))
+	for _, level := range levels {
+		slots := levelSlots(level)
+		pool := make([]engine.Engine, len(slots))
+		model := table.Levels[level][e.name]
+		effort := table.Effort(model, level)
+		for i, slot := range slots {
+			cfgSlot := engineCfg
+			cfgSlot.Model = model
+			cfgSlot.ReasoningEffort = effort
+			cfgSlot.Slot = slot
+			cfgSlot.Credentials = creds
+			pool[i] = e.adapter.New(cfgSlot)
+		}
+		pools[level] = pool
+	}
+	return pools
+}
+
+func closeEnginePools(pools map[models.Level][]engine.Engine) error {
+	var err error
+	for _, pool := range pools {
+		for _, eng := range pool {
+			err = errors.Join(err, eng.Close())
+		}
+	}
+	return err
 }
 
 // serveUntil serves on lis the service register registers and gRPC's health service until ctx or the server ends; then

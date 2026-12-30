@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	engineadapter "github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/registry"
@@ -401,5 +404,150 @@ func TestServeUntilPermitsKeepaliveWithoutStream(t *testing.T) {
 	stop()
 	if err := <-served; err != nil {
 		t.Errorf("serveUntil = %v; want nil", err)
+	}
+}
+
+func TestLevelSlots(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		level models.Level
+		want  []string
+	}{
+		{level: models.Default, want: []string{""}},
+		{level: models.Cheap, want: []string{"cheap", "cheap-2"}},
+		{level: models.Strong, want: []string{"strong"}},
+	} {
+		t.Run(string(tc.level), func(t *testing.T) {
+			t.Parallel()
+			if got := levelSlots(tc.level); !slices.Equal(got, tc.want) {
+				t.Errorf("levelSlots(%q) = %v; want %v", tc.level, got, tc.want)
+			}
+		})
+	}
+}
+
+type slotStubEngine struct {
+	slot    string
+	onStep  func(context.Context, string, engine.Request) (engine.Reply, error)
+	closed  atomic.Int32
+	running atomic.Int32
+}
+
+func (s *slotStubEngine) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	s.running.Add(1)
+	defer s.running.Add(-1)
+	return s.onStep(ctx, s.slot, req)
+}
+
+func (s *slotStubEngine) Close() error {
+	s.closed.Add(1)
+	return nil
+}
+
+func TestServeEngineServesConcurrentCheapStepsAcrossBothSlotsAndClosesAllOnShutdown(t *testing.T) {
+	t.Parallel()
+	lis := bufconn.Listen(1 << 20)
+	open := servedOn(t, lis)
+	env := engineEnvironment(t)
+	name := runtimeEngine(t)
+
+	cheapEntered := make(chan struct{})
+	releaseCheap := make(chan struct{})
+
+	var mu sync.Mutex
+	var builtSlots []string
+	var built []*slotStubEngine
+
+	fakeAdapter := engineadapter.Adapter{
+		Runtime:     true,
+		Credentials: true,
+		New: func(cfg engineadapter.Config) engine.Engine {
+			stub := &slotStubEngine{
+				slot: cfg.Slot,
+				onStep: func(ctx context.Context, slot string, req engine.Request) (engine.Reply, error) {
+					if slot == "cheap" && req.System == "ui_task" {
+						close(cheapEntered)
+						select {
+						case <-releaseCheap:
+						case <-ctx.Done():
+							return engine.Reply{}, ctx.Err()
+						}
+					}
+					return engine.Reply{
+						Message: dialog.TextMessage(dialog.Assistant, slot+":"+req.System),
+						Session: slot,
+					}, nil
+				},
+			}
+			mu.Lock()
+			builtSlots = append(builtSlots, cfg.Slot)
+			built = append(built, stub)
+			mu.Unlock()
+			return stub
+		},
+	}
+
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	p := coreProgram(t, open, "", "rev", env)
+	go func() {
+		served <- p.serveNamedEngine(ctx, env["DUQ_ENGINE_GRPC_ADDR"], namedEngine{name: name, adapter: fakeAdapter})
+	}()
+
+	conn, err := grpc.NewClient("passthrough:///engine",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("conn.Close() = %v; want nil", err)
+		}
+	})
+
+	cheapClient := remote.NewLevelClient(conn, models.Cheap, 30*time.Second)
+
+	type stepOutcome struct {
+		reply engine.Reply
+		err   error
+	}
+	uiDone := make(chan stepOutcome, 1)
+	go func() {
+		reply, err := cheapClient.Step(t.Context(), engine.Request{System: "ui_task"})
+		uiDone <- stepOutcome{reply: reply, err: err}
+	}()
+
+	<-cheapEntered
+
+	voiceReply, err := cheapClient.Step(t.Context(), engine.Request{System: "talker"})
+	if err != nil || voiceReply.Session != "cheap-2" || voiceReply.Message.Text() != "cheap-2:talker" {
+		t.Fatalf("concurrent cheap Step(talker) = (%+v, %v); want cheap-2:talker, nil", voiceReply, err)
+	}
+
+	close(releaseCheap)
+	uiOut := <-uiDone
+	if uiOut.err != nil || uiOut.reply.Session != "cheap" || uiOut.reply.Message.Text() != "cheap:ui_task" {
+		t.Fatalf("cheap Step(ui_task) = (%+v, %v); want cheap:ui_task, nil", uiOut.reply, uiOut.err)
+	}
+
+	stop()
+	if err := <-served; err != nil {
+		t.Fatalf("serveNamedEngine = %v; want nil", err)
+	}
+
+	mu.Lock()
+	gotSlots := slices.Clone(builtSlots)
+	gotBuilt := slices.Clone(built)
+	mu.Unlock()
+
+	wantSlots := []string{"", "cheap", "cheap-2", "strong"}
+	if !slices.Equal(gotSlots, wantSlots) {
+		t.Errorf("built engine slots = %v; want %v", gotSlots, wantSlots)
+	}
+	for _, stub := range gotBuilt {
+		if closed := stub.closed.Load(); closed != 1 {
+			t.Errorf("slot %q closed count = %d; want 1", stub.slot, closed)
+		}
 	}
 }
