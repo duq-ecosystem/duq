@@ -380,7 +380,7 @@ func (t *turn) sessionKey() string { return t.input.sessionKey() }
 
 func (t *turn) isOwnerSession() bool {
 	s := t.sessionKey()
-	return s == mainSession || strings.HasPrefix(s, "topic:") || strings.HasPrefix(s, "task:")
+	return s == mainSession || strings.HasPrefix(s, "topic:") || strings.HasPrefix(s, "task:") || strings.HasPrefix(s, "trigger:")
 }
 
 func (t *turn) isGroupChat() bool {
@@ -608,7 +608,11 @@ func (s *state) received(e journal.Event) error {
 }
 
 func (s *state) fallbackLanguage(session string) string {
-	if normalizeSession(session) != mainSession || s.ownerSpoke || s.mainThread().summary != "" {
+	norm := normalizeSession(session)
+	if strings.HasPrefix(norm, "trigger:") {
+		return s.ownerLanguage
+	}
+	if norm != mainSession || s.ownerSpoke || s.mainThread().summary != "" {
 		return ""
 	}
 	return s.ownerLanguage

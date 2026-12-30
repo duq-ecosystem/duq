@@ -35,6 +35,7 @@ func (a *Agent) Trigger(ctx context.Context, origin string, in TriggerInput) err
 	addr := strings.TrimSpace(in.Address)
 	if addr == "" || (cmp.Or(ch, place.channel) == place.channel && addr == place.address) {
 		data := place.input(kindTrigger, in.Prompt)
+		data.Session = triggerSession(in.ID, origin)
 		data.TriggerID = in.ID
 		data.TriggerName = in.Name
 		data.Payload = in.Payload
@@ -48,7 +49,7 @@ func (a *Agent) Trigger(ctx context.Context, origin string, in TriggerInput) err
 	if found && policy.Status == identity.ChatStatusBlocked {
 		return nil
 	}
-	session := triggerTargetSession(ch, addr, place.address, policy, found)
+	session := triggerTargetSession(ch, addr, place.address, in.ID, origin, policy, found)
 	parentAddr := policy.ParentAddress
 	if parentAddr == "" && found && policy.Address != addr {
 		parentAddr = policy.Address
@@ -69,10 +70,21 @@ func (a *Agent) Trigger(ctx context.Context, origin string, in TriggerInput) err
 	})
 }
 
-func triggerTargetSession(ch, addr, ownerAddr string, policy identity.ChatPolicy, found bool) string {
+func triggerSession(id, origin string) string {
+	if id = strings.TrimSpace(id); id != "" {
+		return "trigger:" + id
+	}
+	rest := strings.TrimPrefix(strings.TrimSpace(origin), triggerOrigin)
+	if key, _, ok := strings.Cut(rest, ":"); ok && key != "" {
+		return "trigger:" + key
+	}
+	return "trigger:" + cmp.Or(rest, "run")
+}
+
+func triggerTargetSession(ch, addr, ownerAddr, triggerID, origin string, policy identity.ChatPolicy, found bool) string {
 	switch {
 	case found && policy.Kind == identity.ChatKindDM && policy.ParentAddress == ownerAddr:
-		return ownerTopicSession(ch, addr)
+		return triggerSession(triggerID, origin)
 	case found && policy.Kind == identity.ChatKindDM:
 		return dmSession(ch, cmp.Or(policy.SenderID, addr))
 	default:

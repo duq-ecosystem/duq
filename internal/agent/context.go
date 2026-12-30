@@ -228,7 +228,7 @@ func (t *turn) triggerMessageSeen(ownerLang string) dialog.Message {
 		if t.input.GroupPrompt != "" {
 			fmt.Fprintf(&head, "[group prompt (owner): %s]\n", t.input.GroupPrompt)
 		}
-	} else if strings.HasPrefix(t.sessionKey(), "topic:") && t.input.ChatTitle != "" {
+	} else if t.isOwnerSession() && t.input.ChatTitle != "" {
 		head.WriteString(said.Text{
 			said.Ours("[topic: "),
 			said.Theirs(t.input.ChatTitle),
