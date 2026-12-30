@@ -250,6 +250,9 @@ class StreamHub:
         down_queue: asyncio.Queue[voice_pb2.AudioDown | None] = asyncio.Queue()
 
         async def on_utterance(text: str) -> None:
+            current = self._nodes.get(node)
+            if current is not None:
+                current.in_call = True
             self._turn_seq += 1
             turn_id = f"{node}-{self._turn_seq}"
             self._emit_brain_event(
@@ -260,6 +263,13 @@ class StreamHub:
                 )
             )
 
+        def on_speaker_rejected() -> bool:
+            current = self._nodes.get(node)
+            if current is not None and not current.in_call:
+                self._deactivate_node(node, current, now=self._now(), notify_brain=False)
+                return True
+            return False
+
         session = BareVoiceSession(
             node=node,
             recognizer=self._recognizer,
@@ -268,6 +278,7 @@ class StreamHub:
             turn_detector=self._turn_factory(),
             denoiser=self._denoiser_factory() if self._denoiser_factory is not None else None,
             verify_speaker=self._verify_utterance if self._speaker_verifier is not None else None,
+            on_speaker_rejected=on_speaker_rejected,
             on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
             on_user_utterance=on_utterance,
             emit_fn=down_queue.put_nowait,
@@ -523,6 +534,7 @@ class StreamHub:
                 return
             self._drop_until.pop(node, None)
             conn.arbitration_lost = False
+            conn.in_call = False
             if len(self._nodes) > 1:
                 winner = await self._arbiter.submit(node, msg.wake_score, self.clear_node)
                 if winner != node:

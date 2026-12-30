@@ -1523,3 +1523,50 @@ async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatc
     await session._finalize_utterance()
     await asyncio.sleep(0)
     assert enrolled_clips == [den_16k_match]
+
+
+async def test_session_on_speaker_rejected_callback_suppresses_or_forwards_hud() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(default_text="привет")
+    syn = FakeSynthesizer()
+    vad = FakeVad()
+    turn = FakeTurnDetector(complete=True)
+    down_events: list[voice_pb2.AudioDown] = []
+    rejected_calls: list[bool] = []
+    reject_return = True
+
+    def on_rejected() -> bool:
+        rejected_calls.append(True)
+        return reject_return
+
+    session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=lambda _pcm: (False, 0.1),
+        on_speaker_rejected=on_rejected,
+        emit_fn=down_events.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+
+    # 1. Callback returns True -> HUD_PHASE_IDLE mismatch status is suppressed.
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await session._finalize_utterance()
+    assert len(rejected_calls) == 1
+    assert down_events == []
+    assert rec.calls == []
+
+    # 2. Callback returns False -> HUD_PHASE_IDLE mismatch status is emitted.
+    reject_return = False
+    session._utt_active = True
+    session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await session._finalize_utterance()
+    assert len(rejected_calls) == 2
+    assert len(down_events) == 1
+    assert down_events[0].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert down_events[0].hud.status_text == "Voice filtered (speaker mismatch)"
+    assert rec.calls == []
