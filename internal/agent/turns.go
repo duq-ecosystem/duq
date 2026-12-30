@@ -139,9 +139,11 @@ func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compa
 		return nil
 	}
 	if t.isGroupChat() {
-		if ra, ok := tr.channels[t.input.Channel].(channel.RichActions); ok {
-			if err := ra.SendAction(ctx, t.input.Address, "typing"); err != nil && ctx.Err() == nil {
-				tr.log.DebugContext(ctx, "group typing action failed", "request_id", t.origin, "error", err)
+		if t.input.Addressed {
+			if ra, ok := tr.channels[t.input.Channel].(channel.RichActions); ok {
+				if err := ra.SendAction(ctx, t.input.Address, "typing"); err != nil && ctx.Err() == nil {
+					tr.log.DebugContext(ctx, "group typing action failed", "request_id", t.origin, "error", err)
+				}
 			}
 		}
 		return nil
@@ -232,16 +234,26 @@ func (tr *turns) turnTools(t *turn, record func(approval.Pending)) tools.Provide
 	case t.isGroupChat() && tr.externalTools != nil && (t.input.Kind == kindTrigger || (t.decided != nil && t.decided.External)):
 		return tr.externalTools(record)
 	default:
-		safe := make([]tools.Tool, 0, len(tr.chatTools))
-		for _, tl := range tr.chatTools {
-			if !tl.Consequences {
-				safe = append(safe, tl)
-			}
-		}
+		safe := tr.safeNonMainTools(t)
 		return wrapCalls(tr.log, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
 			return slices.Clone(safe), nil
 		}))
 	}
+}
+
+func (tr *turns) safeNonMainTools(t *turn) []tools.Tool {
+	safe := make([]tools.Tool, 0, len(tr.chatTools)+1)
+	for _, tl := range tr.chatTools {
+		if !tl.Consequences {
+			safe = append(safe, tl)
+		}
+	}
+	if t.isGroupChat() && t.input.ByOwner && tr.allowlist != nil {
+		if cfgTool, err := newConfigureThisChat(tr.allowlist, t.input.Channel, t.input.Address, t.input.ParentAddress, t.input.ChatTitle); err == nil {
+			safe = append(safe, cfgTool)
+		}
+	}
+	return safe
 }
 
 type turnPlaceKey struct{}

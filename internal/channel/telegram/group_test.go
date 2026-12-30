@@ -303,7 +303,24 @@ func TestTelegramMyChatMemberUpdates(t *testing.T) {
 		},
 	}
 
-	r := receive(t, nil, nil, addedMember, promotedAdmin, restrictedMember, kicked, restrictedActive, privateBlocked, leftToBanned)
+	adminToAdmin := telego.Update{
+		UpdateID: 8,
+		MyChatMember: &telego.ChatMemberUpdated{
+			Chat: telego.Chat{ID: -1002, Type: telego.ChatTypeGroup, Title: "Ops"},
+			From: telego.User{ID: 99, Username: "alice"},
+			OldChatMember: &telego.ChatMemberAdministrator{
+				Status: telego.MemberStatusAdministrator,
+				User:   telego.User{ID: 1, IsBot: true},
+			},
+			NewChatMember: &telego.ChatMemberAdministrator{
+				Status:         telego.MemberStatusAdministrator,
+				User:           telego.User{ID: 1, IsBot: true},
+				CanPinMessages: true,
+			},
+		},
+	}
+
+	r := receive(t, nil, nil, addedMember, promotedAdmin, restrictedMember, kicked, restrictedActive, privateBlocked, leftToBanned, adminToAdmin)
 	if !errors.Is(r.err, context.Canceled) {
 		t.Fatalf("Receive = %v; want context.Canceled", r.err)
 	}
@@ -316,6 +333,16 @@ func TestTelegramMyChatMemberUpdates(t *testing.T) {
 			ChatKind:   "group",
 			ChatTitle:  "Engineering",
 			Membership: &channel.MembershipChange{Joined: true, AddedBy: "4242", Title: "Engineering"},
+		},
+		{
+			ID:         "member:-1002:2",
+			Sender:     "99",
+			SenderName: "@alice",
+			Address:    "-1002",
+			ChatKind:   "group",
+			ChatTitle:  "Ops",
+			BotAdmin:   true,
+			Membership: &channel.MembershipChange{Joined: true, IsAdmin: true, AddedBy: "99", Title: "Ops"},
 		},
 		{
 			ID:         "member:-1003:3",
@@ -555,7 +582,7 @@ func TestTelegramPrivateReceiveNeverCallsGetMe(t *testing.T) {
 		t.Fatalf("Receive = %v; want context.Canceled", err)
 	}
 	for _, call := range r.Calls() {
-		if call.method == "getMe" || call.method == "getChat" {
+		if call.method == "getMe" || call.method == "getChat" || call.method == "getChatMember" {
 			t.Errorf("private Receive unexpectedly called %s", call.method)
 		}
 	}
@@ -711,6 +738,7 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 	var mu sync.Mutex
 	asked := 0
 	getChatCalls := 0
+	getChatMemberCalls := 0
 	c, _ := recording(t, func(method string) (int, string) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -720,6 +748,9 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 		case "getChat":
 			getChatCalls++
 			return http.StatusOK, `{"ok":true,"result":{"id":-100777,"type":"supergroup","title":"Friends","is_forum":true,"description":"  Crypto & markets  ","pinned_message":{"message_id":5,"date":1,"chat":{"id":-100777,"type":"supergroup"},"text":"No financial advice"}}}`
+		case "getChatMember":
+			getChatMemberCalls++
+			return http.StatusOK, `{"ok":true,"result":{"status":"administrator","user":{"id":1,"is_bot":true,"first_name":"Duq","username":"duq_bot"}}}`
 		case "getUpdates":
 			if asked++; asked == 2 {
 				cancel()
@@ -740,35 +771,38 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 	if getChatCalls != 1 {
 		t.Errorf("getChat called %d times across updates; want 1 (supergroup only)", getChatCalls)
 	}
+	if getChatMemberCalls != 1 {
+		t.Errorf("getChatMember called %d times across updates; want 1 (supergroup only)", getChatMemberCalls)
+	}
 	if len(got) != 11 {
 		t.Fatalf("accepted %d updates; want 11: %+v", len(got), got)
 	}
 
 	const baseContext = "description: Crypto & markets\npinned: No financial advice"
 	if got[0].ID != "meta:-100777:1" || got[0].Address != "-100777/topic/42" || got[0].ParentAddress != "-100777" || got[0].Text != "" ||
-		got[0].ChatKind != "group" || got[0].ChatTitle != "Friends / Crypto" || got[0].ChatContext != baseContext {
+		got[0].ChatKind != "group" || got[0].ChatTitle != "Friends / Crypto" || got[0].ChatContext != baseContext || !got[0].BotAdmin {
 		t.Errorf("update 0 (topic created) = %+v", got[0])
 	}
 	if got[1].ID != "meta:-100777:2" || got[1].Address != "-100777/topic/42" || got[1].ParentAddress != "-100777" || got[1].Text != "" ||
-		got[1].ChatTitle != "Friends / Crypto Digest" || got[1].ChatContext != baseContext {
+		got[1].ChatTitle != "Friends / Crypto Digest" || got[1].ChatContext != baseContext || !got[1].BotAdmin {
 		t.Errorf("update 1 (topic edited) = %+v", got[1])
 	}
 	const topicContext = baseContext + "\ntopic pinned: Post daily BTC recap"
 	if got[2].ID != "meta:-100777:3" || got[2].Address != "-100777/topic/42" || got[2].ParentAddress != "-100777" || got[2].Text != "" ||
-		got[2].ChatTitle != "Friends / Crypto Digest" || got[2].ChatContext != topicContext {
+		got[2].ChatTitle != "Friends / Crypto Digest" || got[2].ChatContext != topicContext || !got[2].BotAdmin {
 		t.Errorf("update 2 (topic pinned) = %+v", got[2])
 	}
 	if got[3].ID != "-100777/45" || got[3].Address != "-100777/topic/42" || got[3].ParentAddress != "-100777" || got[3].Text != "Any news today?" ||
-		got[3].ChatTitle != "Friends / Crypto Digest" || got[3].ChatContext != topicContext {
+		got[3].ChatTitle != "Friends / Crypto Digest" || got[3].ChatContext != topicContext || !got[3].BotAdmin {
 		t.Errorf("update 3 (nested topic reply) = %+v", got[3])
 	}
 	if got[4].ID != "press/cq-group-topic" || got[4].Address != "-100777/topic/42" || got[4].ParentAddress != "-100777" ||
 		got[4].ChatKind != "group" || got[4].ChatTitle != "Friends / Crypto Digest" || got[4].ChatContext != topicContext ||
-		!got[4].Addressed || got[4].Press != (channel.ChoicePress{ID: "opt:1"}) {
+		!got[4].Addressed || !got[4].BotAdmin || got[4].Press != (channel.ChoicePress{ID: "opt:1"}) {
 		t.Errorf("update 4 (group topic callback) = %+v", got[4])
 	}
 	if got[5].ID != "meta:42:6" || got[5].Address != "42/topic/7" || got[5].ParentAddress != "42" || got[5].Text != "" ||
-		got[5].ChatKind != "private" || got[5].ChatTitle != "Notes" || got[5].ChatContext != "" || !got[5].Addressed {
+		got[5].ChatKind != "private" || got[5].ChatTitle != "Notes" || got[5].ChatContext != "" || !got[5].Addressed || got[5].BotAdmin {
 		t.Errorf("update 5 (private topic created) = %+v", got[5])
 	}
 	if got[6].ID != "42/8" || got[6].Address != "42/topic/7" || got[6].ParentAddress != "42" || got[6].Text != "remember milk" ||

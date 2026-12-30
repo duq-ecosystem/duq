@@ -546,3 +546,120 @@ func encodeChatResult(v any) (tools.Result, error) {
 	}
 	return tools.Result{Content: string(raw)}, nil
 }
+
+const (
+	configureThisChatTool        = "configure_this_chat"
+	configureThisChatDescription = "Update this group room or forum topic's listening mode (require_mention) and owner behavior prompt in persistent chat policy."
+)
+
+type configureThisChatArgs struct {
+	RequireMention *bool   `json:"require_mention,omitempty" jsonschema:"If false, receive all messages in this room/topic without @mention; if true, only run when @mentioned or replied to"`
+	Prompt         *string `json:"prompt,omitempty" jsonschema:"Custom owner instructions defining how Duq should behave in this room or topic (empty string clears custom prompt)"`
+}
+
+type configureThisChat struct {
+	allowlist     identity.Allowlist
+	channel       string
+	address       string
+	parentAddress string
+	title         string
+	schema        json.RawMessage
+}
+
+func newConfigureThisChat(allowlist identity.Allowlist, ch, addr, parentAddr, title string) (tools.Tool, error) {
+	if allowlist == nil {
+		return tools.Tool{}, errors.New("agent: no allowlist")
+	}
+	schema, err := toolschema.For[configureThisChatArgs]()
+	if err != nil {
+		return tools.Tool{}, err
+	}
+	cfg := configureThisChat{
+		allowlist:     allowlist,
+		channel:       ch,
+		address:       addr,
+		parentAddress: parentAddr,
+		title:         title,
+		schema:        schema,
+	}
+	return tools.Tool{
+		Name:        configureThisChatTool,
+		Description: configureThisChatDescription,
+		InputSchema: schema,
+		Bounded:     true,
+		Call:        cfg.call,
+	}, nil
+}
+
+func roomConfigErr(msg string) tools.Result {
+	return tools.Result{Content: configureThisChatTool + ": " + msg, IsError: true}
+}
+
+func (c configureThisChat) call(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+	reason, err := toolschema.Check(c.schema, raw)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	if reason != "" {
+		return roomConfigErr(reason), nil
+	}
+	var args configureThisChatArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return roomConfigErr(err.Error()), nil
+	}
+	policy, blocked, err := c.resolvePolicy(ctx)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	if blocked {
+		return roomConfigErr("chat is blocked"), nil
+	}
+	if args.RequireMention != nil {
+		policy.RequireMention = *args.RequireMention
+	}
+	if args.Prompt != nil {
+		policy.Prompt = strings.TrimSpace(*args.Prompt)
+	}
+	if err := c.allowlist.PutChat(ctx, policy); err != nil {
+		return tools.Result{}, err
+	}
+	return encodeChatResult(summarizeChatPolicy(policy))
+}
+
+func (c configureThisChat) resolvePolicy(ctx context.Context) (identity.ChatPolicy, bool, error) {
+	policy, found, err := c.allowlist.ResolveChat(ctx, c.channel, c.address)
+	if err != nil {
+		return identity.ChatPolicy{}, false, err
+	}
+	if !found {
+		base, baseFound, baseErr := resolveGroupPolicy(ctx, c.allowlist, c.channel, c.address, c.parentAddress)
+		if baseErr != nil {
+			return identity.ChatPolicy{}, false, baseErr
+		}
+		if baseFound && base.Status == identity.ChatStatusBlocked {
+			return identity.ChatPolicy{}, true, nil
+		}
+		policy = identity.ChatPolicy{
+			Channel:        c.channel,
+			Address:        c.address,
+			ParentAddress:  c.parentAddress,
+			Kind:           identity.ChatKindGroup,
+			Status:         identity.ChatStatusAllowed,
+			Title:          c.title,
+			SenderID:       base.SenderID,
+			RequireMention: baseFound && base.RequireMention,
+		}
+	}
+	if policy.Status == identity.ChatStatusBlocked {
+		return identity.ChatPolicy{}, true, nil
+	}
+	policy.Kind = identity.ChatKindGroup
+	policy.Status = identity.ChatStatusAllowed
+	if policy.ParentAddress == "" && c.parentAddress != "" {
+		policy.ParentAddress = c.parentAddress
+	}
+	if c.title != "" {
+		policy.Title = c.title
+	}
+	return policy, false, nil
+}

@@ -139,6 +139,9 @@ func (t *turn) nonMainMessageSeen(b *strings.Builder) dialog.Message {
 		said.Theirs(chatLabel),
 		said.Ours("]\n"),
 	}.Framed())
+	if t.isGroupChat() && t.input.Kind == kindMessage && !t.input.Addressed {
+		b.WriteString("[unaddressed]\n")
+	}
 	if t.input.ChatContext != "" {
 		b.WriteString(said.Text{
 			said.Ours("[chat context (description / pinned): "),
@@ -191,7 +194,7 @@ func (t *turn) formatSpeakerText() string {
 		return said.Text{
 			said.Ours("[from: owner ("),
 			said.Theirs(who),
-			said.Ours(") in group; session is quarantined without private tools]\n"),
+			said.Ours(") in group]\n"),
 		}.Framed() + t.input.Message.Text()
 	}
 	parts := said.Text{said.Ours("[from: "), said.Theirs(who)}

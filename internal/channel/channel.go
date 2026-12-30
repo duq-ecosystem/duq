@@ -57,6 +57,8 @@ type Inbound struct {
 	SenderName string
 	// Addressed reports whether the message directly addresses Duq (always true in private chats; in groups true on @bot mention, /command for the bot, or direct reply to a message authored by the bot).
 	Addressed bool
+	// BotAdmin reports whether Duq currently holds administrator privileges in a group chat.
+	BotAdmin bool
 	// Membership carries a bot chat-membership transition (e.g. Telegram my_chat_member); nil for normal messages.
 	Membership *MembershipChange
 }
