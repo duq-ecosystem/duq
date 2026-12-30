@@ -131,7 +131,7 @@ func apiError(err error) ta.Error {
 // by their description alone.
 func badRequest(err error, text string) bool {
 	apiErr := apiError(err)
-	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), text)
+	return apiErr.ErrorCode == http.StatusBadRequest && strings.Contains(strings.ToLower(apiErr.Description), strings.ToLower(text))
 }
 
 // Check asks Telegram who the bot is, as getMe does.

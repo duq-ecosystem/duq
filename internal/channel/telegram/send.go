@@ -236,14 +236,103 @@ func (c *Channel) send(ctx context.Context, chatID int64, threadID int, message 
 	})
 }
 
-// markdown returns the rich messages of text, Markdown that Telegram renders: its line breaks made hard, then cut.
+// markdown returns the rich messages of text, Markdown that Telegram renders: expandable quotes formatted, line
+// breaks made hard, then cut.
 func markdown(text string) []telego.InputRichMessage {
-	parts := cutMarkdown(hardBreaks(text))
+	parts := cutMarkdown(hardBreaks(formatRichMarkdown(text)))
 	messages := make([]telego.InputRichMessage, len(parts))
 	for i, part := range parts {
 		messages[i] = telego.InputRichMessage{Markdown: part}
 	}
 	return messages
+}
+
+const (
+	expandableOpen  = "<blockquote expandable>"
+	expandableClose = "</blockquote>"
+)
+
+// formatRichMarkdown converts raw newlines inside <blockquote expandable>...</blockquote> blocks outside fenced code
+// blocks and inline code spans to <br>, because Telegram Rich Markdown does not parse Markdown inside expandable
+// blockquotes and collapses raw newlines into spaces.
+func formatRichMarkdown(text string) string {
+	if !strings.Contains(text, expandableOpen) {
+		return text
+	}
+	var out strings.Builder
+	var code fences
+	lineStart := 0
+	for pos := 0; pos < len(text); {
+		lineEnd := nextLineEnd(text, pos)
+		if pos == lineStart && code.take(text[lineStart:lineEnd]) {
+			next := nextLineStart(text, lineEnd)
+			out.WriteString(text[pos:next])
+			pos, lineStart = next, next
+			continue
+		}
+		rewritten, nextPos, nextLineStartIdx, nextCode, ok := rewriteExpandableAt(text, pos, lineEnd, lineStart, code)
+		if !ok {
+			next := nextLineStart(text, lineEnd)
+			out.WriteString(text[pos:next])
+			pos, lineStart = next, next
+			continue
+		}
+		out.WriteString(rewritten)
+		code = nextCode
+		pos = nextPos
+		lineStart = nextLineStartIdx
+	}
+	return out.String()
+}
+
+func rewriteExpandableAt(text string, pos, lineEnd, lineStart int, code fences) (out string, nextPos, nextLineStart int, nextCode fences, ok bool) {
+	openRel := strings.Index(text[pos:lineEnd], expandableOpen)
+	if openRel < 0 || strings.Count(text[lineStart:pos+openRel], "`")%2 != 0 {
+		return "", 0, 0, code, false
+	}
+	bodyStart := pos + openRel + len(expandableOpen)
+	closeIdx, afterCode, afterLineStart, found := findExpandableClose(text, bodyStart, lineEnd, lineStart, code)
+	if !found {
+		return "", 0, 0, code, false
+	}
+	body := formatExpandableBody(text[bodyStart:closeIdx])
+	return text[pos:bodyStart] + body + expandableClose, closeIdx + len(expandableClose), afterLineStart, afterCode, true
+}
+
+func findExpandableClose(text string, bodyStart, lineEnd, lineStart int, code fences) (closeIdx int, afterCode fences, afterLineStart int, ok bool) {
+	if rel := strings.Index(text[bodyStart:lineEnd], expandableClose); rel >= 0 {
+		return bodyStart + rel, code, lineStart, true
+	}
+	for ls := nextLineStart(text, lineEnd); ls < len(text); {
+		le := nextLineEnd(text, ls)
+		if !code.take(text[ls:le]) {
+			if rel := strings.Index(text[ls:le], expandableClose); rel >= 0 {
+				return ls + rel, code, ls, true
+			}
+		}
+		ls = nextLineStart(text, le)
+	}
+	return 0, code, 0, false
+}
+
+func formatExpandableBody(body string) string {
+	body = strings.TrimPrefix(body, "\n")
+	body = strings.TrimSuffix(body, "\n")
+	return strings.ReplaceAll(body, "\n", "<br>")
+}
+
+func nextLineEnd(text string, pos int) int {
+	if nl := strings.IndexByte(text[pos:], '\n'); nl >= 0 {
+		return pos + nl
+	}
+	return len(text)
+}
+
+func nextLineStart(text string, lineEnd int) int {
+	if lineEnd < len(text) && text[lineEnd] == '\n' {
+		return lineEnd + 1
+	}
+	return lineEnd
 }
 
 // hardBreaks returns text, Markdown, with two spaces before each line break that ends a line of words outside a
