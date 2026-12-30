@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -173,5 +175,99 @@ func assertSnapshotReplyMessage(t *testing.T, msg dialog.Message, wantB64 string
 	}
 	if strings.Contains(string(raw), wantB64) || strings.Contains(string(raw), "data:image/jpeg;base64") {
 		t.Fatalf("reply.Message JSON unexpectedly contains base64 image data: %s", raw)
+	}
+}
+
+// Pipeline: Native engine marks HTTP 400 or 422 media rejections as ErrMediaUnsupported
+func TestPipelineNativeEngineMarksHTTP400Or422MediaRejectionsAsErrMediaUnsupported(t *testing.T) {
+	t.Parallel()
+
+	imgPart := dialog.Part{Type: dialog.Blob, Name: "snap.jpg", MimeType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}
+	pdfPart := dialog.Part{Type: dialog.Blob, Name: "doc.pdf", MimeType: "application/pdf", Data: []byte("%PDF-1.4")}
+
+	for _, tc := range []struct {
+		name      string
+		status    int
+		msg       dialog.Message
+		body      string
+		wantMedia bool
+		wantText  string
+	}{
+		{
+			name:      "image_400",
+			status:    http.StatusBadRequest,
+			msg:       dialog.Message{Role: dialog.User, Parts: []dialog.Part{{Type: dialog.Text, Content: "look"}, imgPart}},
+			body:      `{"error":{"message":"unknown variant image_url"}}`,
+			wantMedia: true,
+			wantText:  "the model provider answered 400: unknown variant image_url",
+		},
+		{
+			name:      "pdf_415",
+			status:    http.StatusUnsupportedMediaType,
+			msg:       dialog.Message{Role: dialog.User, Parts: []dialog.Part{pdfPart}},
+			body:      `{"error":{"message":"unsupported media type"}}`,
+			wantMedia: true,
+			wantText:  "the model provider answered 415: unsupported media type",
+		},
+		{
+			name:      "text_only_400",
+			status:    http.StatusBadRequest,
+			msg:       dialog.TextMessage(dialog.User, "plain text"),
+			body:      `{"error":{"message":"invalid parameter"}}`,
+			wantMedia: false,
+			wantText:  "the model provider answered 400: invalid parameter",
+		},
+		{
+			name:      "image_500",
+			status:    http.StatusInternalServerError,
+			msg:       dialog.Message{Role: dialog.User, Parts: []dialog.Part{imgPart}},
+			body:      `{"error":{"message":"internal error"}}`,
+			wantMedia: false,
+			wantText:  "the model provider answered 500: internal error",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := step(t, &provider{status: tc.status, bodies: []string{tc.body}}, engine.Request{
+				System:   "sys",
+				Messages: []dialog.Message{tc.msg},
+			})
+			if err == nil || err.Error() != tc.wantText {
+				t.Fatalf("Step() error = %v, want %q", err, tc.wantText)
+			}
+			if got := errors.Is(err, engine.ErrMediaUnsupported); got != tc.wantMedia {
+				t.Fatalf("errors.Is(%v, ErrMediaUnsupported) = %t, want %t", err, got, tc.wantMedia)
+			}
+		})
+	}
+
+	// Tool-returned JPEG blob rejected on round 2 with HTTP 422 also matches ErrMediaUnsupported.
+	mem := toolstest.New()
+	mem.Add(tools.Tool{Name: "browser_snapshot"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+		return tools.Result{
+			Content: `@e1 [button] "Go"`,
+			Blobs:   []tools.Blob{{Name: "snap.jpg", MimeType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}},
+		}, nil
+	})
+	p := &provider{
+		statuses: []int{http.StatusOK, http.StatusUnprocessableEntity},
+		bodies: []string{
+			stream(
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"browser_snapshot","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+				used,
+			),
+			`{"error":{"message":"multimodal input is not supported"}}`,
+		},
+	}
+	_, err := step(t, p, engine.Request{
+		System:   "sys",
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "snap")},
+		Tools:    mem,
+	})
+	if !errors.Is(err, engine.ErrMediaUnsupported) {
+		t.Fatalf("round-2 tool image 422 error = %v, want errors.Is(_, ErrMediaUnsupported)", err)
+	}
+	if want := "the model provider answered 422: multimodal input is not supported"; err.Error() != want {
+		t.Fatalf("round-2 error text = %q, want %q", err.Error(), want)
 	}
 }

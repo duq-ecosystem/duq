@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -17,6 +16,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/tools"
 	"github.com/duq-ecosystem/duq/internal/toolschema"
+	"github.com/duq-ecosystem/duq/internal/ui"
 )
 
 const (
@@ -36,23 +36,16 @@ const (
 	statusNeedsOwner  = "needs_owner"
 	statusMaxSteps    = "max_steps_reached"
 
-	dirDone        = "DONE"
-	dirNeedsOwner  = "NEEDS_OWNER"
-	dirInterrupted = "INTERRUPTED"
-	dirNext        = "NEXT"
+	finishToolName = "ui_finish"
 )
 
 const uiTaskSystemPrompt = `You are Duq's fast UI-Executor operating a single UI domain on one target host.
 Inspect @e1..@eN accessibility snapshots first, batch consecutive actions into one *_act call when refs are known, and verify outcomes from the updated snapshot.
 Use vision=false when @e1..@eN labels suffice; use vision=true only when visual layout, unmarked controls, or icons require inspection.
-Never solve or bypass CAPTCHAs, anti-bot challenges, 2FA codes, passwords not explicitly given in the goal, or payment/irreversible confirmations. When blocked by any of these, stop calling tools and reply:
-NEEDS_OWNER: <what requires the owner>
-If an action reports interrupted=true (human mouse takeover or Duck HUD stop), stop immediately and reply:
-INTERRUPTED: <reason>
-When a checkpoint message asks you to yield between chunks, reply:
-NEXT: <next immediate UI action>
-When the goal is accomplished, stop calling tools and reply:
-DONE: <concise factual outcome>`
+Never solve or bypass CAPTCHAs, anti-bot challenges, 2FA codes, passwords not explicitly given in the goal, or payment/irreversible confirmations. When blocked by any of these, call ui_finish with status="needs_owner" and explain what requires the owner.
+If an action is interrupted by human mouse takeover or Duck HUD stop, stop immediately and call ui_finish with status="interrupted".
+When a checkpoint notice tells you the current chunk budget is reached, stop calling UI tools so the next chunk can continue with a compacted snapshot window.
+When the goal is accomplished, call ui_finish with status="completed" and a concise factual summary.`
 
 type uiTaskArgs struct {
 	Goal     string `json:"goal" jsonschema:"Concrete browser or desktop UI objective to accomplish"`
@@ -60,6 +53,11 @@ type uiTaskArgs struct {
 	Target   string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
 	MaxSteps int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
 	Vision   *bool  `json:"vision,omitempty" jsonschema:"Allow Set-of-Marks JPEG screenshots when helpful (defaults to true)"`
+}
+
+type uiFinishArgs struct {
+	Status  string `json:"status" jsonschema:"Terminal task outcome: \"completed\", \"needs_owner\", or \"interrupted\""`
+	Summary string `json:"summary" jsonschema:"Concise factual outcome, interruption reason, or what requires the owner"`
 }
 
 type cachedSnapshot struct {
@@ -76,6 +74,7 @@ type taskRunner struct {
 	domain       string
 	pinnedTarget string
 	maxSteps     int
+	finishSchema json.RawMessage
 	offered      []tools.Tool
 	byName       map[string]tools.Tool
 
@@ -88,6 +87,8 @@ type taskRunner struct {
 	chunkUsedVision bool
 	interrupted     bool
 	interruptReason string
+	finishStatus    string
+	finishSummary   string
 	lastURL         string
 	lastTitle       string
 	lastSnapshotID  string
@@ -104,8 +105,9 @@ func UITaskTool(cfg Config) (tools.Tool, error) {
 	if cfg.NestBrowser == nil && cfg.NodesBrowser == nil && cfg.NestScreen == nil && cfg.NodesScreen == nil {
 		return tools.Tool{}, errors.New("ui tools: no browser or screen ports configured")
 	}
-	schema, err := toolschema.For[uiTaskArgs]()
-	if err != nil {
+	schema, e1 := toolschema.For[uiTaskArgs]()
+	finishSchema, e2 := toolschema.For[uiFinishArgs]()
+	if err := errors.Join(e1, e2); err != nil {
 		return tools.Tool{}, err
 	}
 	return tools.Tool{
@@ -114,7 +116,7 @@ func UITaskTool(cfg Config) (tools.Tool, error) {
 		InputSchema: schema,
 		Bounded:     true,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-			runner, reason, err := newTaskRunner(ctx, cfg, schema, raw)
+			runner, reason, err := newTaskRunner(ctx, cfg, schema, finishSchema, raw)
 			if err != nil {
 				return tools.Result{}, err
 			}
@@ -126,7 +128,7 @@ func UITaskTool(cfg Config) (tools.Tool, error) {
 	}, nil
 }
 
-func newTaskRunner(ctx context.Context, cfg Config, schema, raw json.RawMessage) (*taskRunner, string, error) {
+func newTaskRunner(ctx context.Context, cfg Config, schema, finishSchema, raw json.RawMessage) (*taskRunner, string, error) {
 	args, reason, err := decodeArgs[uiTaskArgs](schema, raw)
 	if err != nil || reason != "" {
 		return nil, reason, err
@@ -147,6 +149,9 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, raw json.RawMessage)
 	for _, tl := range domainList {
 		byName[tl.Name] = tl
 	}
+	offered := make([]tools.Tool, 0, len(domainList)+1)
+	offered = append(offered, domainList...)
+	offered = append(offered, uiFinishToolDef(finishSchema))
 	return &taskRunner{
 		cheapEngine:   cfg.CheapEngine,
 		cheapFits:     cfg.CheapFits,
@@ -154,10 +159,20 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, raw json.RawMessage)
 		domain:        domain,
 		pinnedTarget:  pinnedTarget,
 		maxSteps:      maxSteps,
-		offered:       slices.Clone(domainList),
+		finishSchema:  finishSchema,
+		offered:       offered,
 		byName:        byName,
 		visionAllowed: vision,
 	}, "", nil
+}
+
+func uiFinishToolDef(schema json.RawMessage) tools.Tool {
+	return tools.Tool{
+		Name:        finishToolName,
+		Description: "Conclude the delegated UI task with a typed status (completed, needs_owner, or interrupted) and concise summary.",
+		InputSchema: schema,
+		Bounded:     true,
+	}
 }
 
 func validateTaskArgs(args uiTaskArgs) (goal, domain string, maxSteps int, vision bool, reason string) {
@@ -219,31 +234,26 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if name == finishToolName {
+		return r.callFinish(rawArgs)
+	}
 	tl, ok := r.byName[name]
 	if !ok {
 		return tools.UnknownTool(name), nil
 	}
-	if r.interrupted {
-		note := cmp.Or(r.interruptReason, "human takeover")
-		return tools.Result{Content: "[halted: human takeover detected (" + note + "); reply INTERRUPTED: " + note + "]"}, nil
-	}
-	if r.stepsUsed >= r.maxSteps {
-		r.budgetExhausted = true
-		return tools.Result{Content: "[max_steps reached: stop calling tools and summarize progress and remaining work]"}, nil
-	}
-	if r.chunkCalls >= chunkToolBudget {
-		r.chunkYielded = true
-		return tools.Result{Content: "[checkpoint reached: stop calling tools in this chunk and reply NEXT: <next action>, DONE: <summary>, or NEEDS_OWNER: <reason>]"}, nil
+	if notice, ok := r.checkDomainBudget(); !ok {
+		return notice, nil
 	}
 	pinnedRaw, badReason := pinToolArgs(rawArgs, r.pinnedTarget, r.visionAllowed)
 	r.stepsUsed++
 	r.chunkCalls++
 	if badReason != "" {
 		res := tools.Result{Content: badReason, IsError: true}
-		r.recordStep(name, rawArgs, res)
+		r.recordStep(name, rawArgs, res, uiObservation{})
 		return res, nil
 	}
-	res, err := tl.Call(ctx, pinnedRaw)
+	var obs uiObservation
+	res, err := tl.Call(withObservation(ctx, &obs), pinnedRaw)
 	if err != nil {
 		return tools.Result{}, err
 	}
@@ -253,8 +263,48 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	if len(res.Blobs) > 0 {
 		r.chunkUsedVision = true
 	}
-	r.recordStep(name, pinnedRaw, res)
+	r.recordStep(name, pinnedRaw, res, obs)
 	return res, nil
+}
+
+func (r *taskRunner) callFinish(rawArgs json.RawMessage) (tools.Result, error) {
+	args, reason, err := decodeArgs[uiFinishArgs](r.finishSchema, rawArgs)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	if reason != "" {
+		return failResult(reason)
+	}
+	status := strings.TrimSpace(args.Status)
+	if status != statusCompleted && status != statusNeedsOwner && status != statusInterrupted {
+		return failResult(fmt.Sprintf("invalid status %q: must be %q, %q, or %q", args.Status, statusCompleted, statusNeedsOwner, statusInterrupted))
+	}
+	summary := strings.TrimSpace(args.Summary)
+	if summary == "" {
+		return failResult("summary is required")
+	}
+	r.finishStatus = status
+	r.finishSummary = summary
+	return tools.Result{Content: "recorded status=" + status + "; stop calling tools"}, nil
+}
+
+func (r *taskRunner) checkDomainBudget() (tools.Result, bool) {
+	if r.finishStatus != "" {
+		return tools.Result{Content: "[task finished: stop calling tools]"}, false
+	}
+	if r.interrupted {
+		note := cmp.Or(r.interruptReason, "human takeover")
+		return tools.Result{Content: "[halted: human takeover detected (" + note + "); call ui_finish with status=\"interrupted\"]"}, false
+	}
+	if r.stepsUsed >= r.maxSteps {
+		r.budgetExhausted = true
+		return tools.Result{Content: "[max_steps reached: stop calling UI tools and summarize progress]"}, false
+	}
+	if r.chunkCalls >= chunkToolBudget {
+		r.chunkYielded = true
+		return tools.Result{Content: "[checkpoint reached: stop calling UI tools in this chunk so the next chunk can continue]"}, false
+	}
+	return tools.Result{}, true
 }
 
 func pinToolArgs(raw json.RawMessage, target string, visionAllowed bool) (json.RawMessage, string) {
@@ -275,26 +325,13 @@ func pinToolArgs(raw json.RawMessage, target string, visionAllowed bool) (json.R
 	return encoded, ""
 }
 
-func (r *taskRunner) recordStep(name string, args json.RawMessage, res tools.Result) {
-	firstLine, _, _ := strings.Cut(res.Content, "\n")
-	if (name == "browser_act" || name == "screen_act") && strings.Contains(firstLine, "interrupted=true") {
+func (r *taskRunner) recordStep(name string, args json.RawMessage, res tools.Result, obs uiObservation) {
+	if obs.interrupted {
 		r.interrupted = true
-		r.interruptReason = cmp.Or(extractQuotedAttr(firstLine, "interrupt_reason="), "human takeover")
+		r.interruptReason = cmp.Or(strings.TrimSpace(obs.interruptReason), "human takeover")
 	}
-	if snapText, ok := extractSnapshotText(name, res); ok {
-		r.updateSnapshotMeta(snapText)
-		r.snapshots = append(r.snapshots, cachedSnapshot{
-			step:  r.stepsUsed,
-			tool:  name,
-			text:  snapText,
-			blobs: slices.Clone(res.Blobs),
-		})
-		if len(r.snapshots) > slidingSnapshotWindow {
-			r.snapshots = slices.Clone(r.snapshots[len(r.snapshots)-slidingSnapshotWindow:])
-		}
-		for i := range len(r.snapshots) - 1 {
-			r.snapshots[i].blobs = nil
-		}
+	if obs.hasSnapshot {
+		r.recordSnapshot(name, obs.snapshot, res.Blobs)
 	}
 	entry := fmt.Sprintf("step %d: %s(%s) -> %s",
 		r.stepsUsed,
@@ -305,34 +342,31 @@ func (r *taskRunner) recordStep(name string, args json.RawMessage, res tools.Res
 	r.history = append(r.history, entry)
 }
 
-func extractSnapshotText(name string, res tools.Result) (string, bool) {
-	switch name {
-	case "browser_snapshot", "screen_snapshot":
-		if res.IsError || strings.TrimSpace(res.Content) == "" {
-			return "", false
-		}
-		return res.Content, true
-	case "browser_act", "screen_act":
-		_, snapPart, ok := strings.Cut(res.Content, "\nsnapshot:\n")
-		if !ok || strings.TrimSpace(snapPart) == "" {
-			return "", false
-		}
-		return snapPart, true
-	default:
-		return "", false
+func (r *taskRunner) recordSnapshot(toolName string, snap ui.Snapshot, blobs []tools.Blob) {
+	if snap.ID != "" {
+		r.lastSnapshotID = snap.ID
 	}
-}
-
-func (r *taskRunner) updateSnapshotMeta(snapText string) {
-	for line := range strings.SplitSeq(snapText, "\n") {
-		switch {
-		case strings.HasPrefix(line, "snapshot_id: "):
-			r.lastSnapshotID = strings.TrimSpace(strings.TrimPrefix(line, "snapshot_id: "))
-		case strings.HasPrefix(line, "title: "):
-			r.lastTitle = strings.TrimSpace(strings.TrimPrefix(line, "title: "))
-		case strings.HasPrefix(line, "url: "):
-			r.lastURL = strings.TrimSpace(strings.TrimPrefix(line, "url: "))
-		}
+	if snap.Title != "" {
+		r.lastTitle = snap.Title
+	}
+	if snap.URL != "" {
+		r.lastURL = snap.URL
+	}
+	snapText := snap.Text()
+	if snapText == "" {
+		return
+	}
+	r.snapshots = append(r.snapshots, cachedSnapshot{
+		step:  r.stepsUsed,
+		tool:  toolName,
+		text:  snapText,
+		blobs: slices.Clone(blobs),
+	})
+	if len(r.snapshots) > slidingSnapshotWindow {
+		r.snapshots = slices.Clone(r.snapshots[len(r.snapshots)-slidingSnapshotWindow:])
+	}
+	for i := range len(r.snapshots) - 1 {
+		r.snapshots[i].blobs = nil
 	}
 }
 
@@ -374,11 +408,11 @@ func (r *taskRunner) handleStepError(ctx context.Context, err error, reqHasVisio
 	}
 	r.mu.Lock()
 	if r.interrupted {
-		reason := r.interruptReason
+		summary := cmp.Or(r.finishSummary, r.interruptReason)
 		r.mu.Unlock()
-		return r.finish(statusInterrupted, reason), true, nil
+		return r.finish(statusInterrupted, summary), true, nil
 	}
-	canFallback := r.visionAllowed && (reqHasVision || r.chunkUsedVision) && isVisionRejection(err)
+	canFallback := r.visionAllowed && (reqHasVision || r.chunkUsedVision) && errors.Is(err, engine.ErrMediaUnsupported)
 	if canFallback {
 		r.visionAllowed = false
 		for i := range r.snapshots {
@@ -394,8 +428,8 @@ func (r *taskRunner) handleStepError(ctx context.Context, err error, reqHasVisio
 }
 
 func (r *taskRunner) evaluateChunkReply(rawText string, emptyChunks *int) (tools.Result, bool) {
-	dir, body := parseDirective(rawText)
-	if res, ok := r.terminalReply(dir, body); ok {
+	note := strings.TrimSpace(rawText)
+	if res, ok := r.terminalReply(note); ok {
 		return res, true
 	}
 
@@ -406,44 +440,40 @@ func (r *taskRunner) evaluateChunkReply(rawText string, emptyChunks *int) (tools
 	budgetExhausted := r.budgetExhausted
 	r.mu.Unlock()
 
-	if budgetExhausted || (stepsUsed >= r.maxSteps && (chunkYielded || dir == dirNext)) {
-		return r.finish(statusMaxSteps, cmp.Or(body, "maximum UI steps reached")), true
+	if budgetExhausted || (stepsUsed >= r.maxSteps && chunkYielded) {
+		return r.finish(statusMaxSteps, cmp.Or(note, "maximum UI steps reached")), true
 	}
-	if !chunkYielded && dir != dirNext {
-		return r.finish(statusCompleted, cmp.Or(body, "completed")), true
+	if !chunkYielded {
+		return r.finish(statusCompleted, cmp.Or(note, "completed")), true
 	}
 	if !advanceChunkCounter(chunkCalls, emptyChunks) {
-		return r.finish(statusCompleted, cmp.Or(body, "completed")), true
+		return r.finish(statusCompleted, cmp.Or(note, "completed")), true
 	}
 	r.mu.Lock()
-	r.lastNote = body
+	r.lastNote = note
 	r.mu.Unlock()
 	return tools.Result{}, false
 }
 
-func (r *taskRunner) terminalReply(dir, body string) (tools.Result, bool) {
+func (r *taskRunner) terminalReply(fallbackNote string) (tools.Result, bool) {
 	r.mu.Lock()
 	interrupted := r.interrupted
 	interruptReason := r.interruptReason
+	finishStatus := r.finishStatus
+	finishSummary := r.finishSummary
 	r.mu.Unlock()
 
 	if interrupted {
 		summary := interruptReason
-		if dir == dirInterrupted && body != "" {
-			summary = body
+		if finishStatus == statusInterrupted && finishSummary != "" {
+			summary = finishSummary
 		}
-		return r.finish(statusInterrupted, summary), true
+		return r.finish(statusInterrupted, cmp.Or(summary, fallbackNote, "human takeover")), true
 	}
-	switch dir {
-	case dirNeedsOwner:
-		return r.finish(statusNeedsOwner, cmp.Or(body, "owner action required")), true
-	case dirInterrupted:
-		return r.finish(statusInterrupted, cmp.Or(body, "interrupted")), true
-	case dirDone:
-		return r.finish(statusCompleted, cmp.Or(body, "completed")), true
-	default:
-		return tools.Result{}, false
+	if finishStatus != "" {
+		return r.finish(finishStatus, cmp.Or(finishSummary, fallbackNote, finishStatus)), true
 	}
+	return tools.Result{}, false
 }
 
 func advanceChunkCounter(chunkCalls int, emptyChunks *int) bool {
@@ -555,91 +585,6 @@ func (r *taskRunner) finish(status, summary string) tools.Result {
 	}
 	fmt.Fprintf(&b, "\nsummary: %s", truncateUTF8(cleanSummary, maxSummaryBytes))
 	return tools.Result{Content: b.String()}
-}
-
-func isVisionRejection(err error) bool {
-	if isNonFallbackEngineError(err) {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	if containsAny(msg, "answered 400", "answered 422", "status 400", "http 400", "image_url") {
-		return true
-	}
-	if !containsAny(msg, "image", "vision", "multimodal") {
-		return false
-	}
-	return strings.Contains(msg, "400") || strings.Contains(msg, "not support")
-}
-
-func isNonFallbackEngineError(err error) bool {
-	for _, sentinel := range []error{
-		context.Canceled,
-		context.DeadlineExceeded,
-		engine.ErrSignedOut,
-		engine.ErrTimeout,
-		engine.ErrUnreachable,
-	} {
-		if err == nil || errors.Is(err, sentinel) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if strings.Contains(s, sub) {
-			return true
-		}
-	}
-	return false
-}
-
-func parseDirective(raw string) (string, string) {
-	trimmed := strings.TrimSpace(raw)
-	if dir, body, ok := cutDirectivePrefix(trimmed); ok {
-		return dir, body
-	}
-	lines := strings.Split(trimmed, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if dir, body, ok := cutDirectivePrefix(strings.TrimSpace(lines[i])); ok {
-			return dir, body
-		}
-	}
-	return "", trimmed
-}
-
-func cutDirectivePrefix(s string) (string, string, bool) {
-	for _, dir := range []string{dirNeedsOwner, dirInterrupted, dirDone, dirNext} {
-		prefix := dir + ":"
-		if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
-			return dir, strings.TrimSpace(s[len(prefix):]), true
-		}
-	}
-	return "", "", false
-}
-
-func extractQuotedAttr(line, key string) string {
-	_, rest, ok := strings.Cut(line, key)
-	if !ok || !strings.HasPrefix(rest, `"`) {
-		return ""
-	}
-	end := 1
-	for end < len(rest) {
-		if rest[end] == '\\' && end+1 < len(rest) {
-			end += 2
-			continue
-		}
-		if rest[end] == '"' {
-			val, err := strconv.Unquote(rest[:end+1])
-			if err == nil {
-				return val
-			}
-			return ""
-		}
-		end++
-	}
-	return ""
 }
 
 func summarizeStepResult(res tools.Result) string {

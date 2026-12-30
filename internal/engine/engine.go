@@ -29,6 +29,8 @@ var (
 	// ErrUnreachable is the error of a step cut because the engine went out of the core's reach while it ran, as when
 	// its service is stopped: no failure of the runtime, and the step is to be taken again.
 	ErrUnreachable = errors.New("the engine is not reachable.")
+	// ErrMediaUnsupported is the error of a step whose request carried image or media input that the model provider rejected.
+	ErrMediaUnsupported = errors.New("the model provider rejected image or media input.")
 )
 
 // Request is one call of the model.

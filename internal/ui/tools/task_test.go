@@ -27,7 +27,7 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 	if _, err := uitools.UITaskTool(uitools.Config{}); err == nil {
 		t.Fatal("UITaskTool(nil CheapEngine) = nil, want error")
 	}
-	if _, err := uitools.UITaskTool(uitools.Config{CheapEngine: enginetest.New(enginetest.Answer("DONE: ok"))}); err == nil {
+	if _, err := uitools.UITaskTool(uitools.Config{CheapEngine: enginetest.New(enginetest.Answer("ok"))}); err == nil {
 		t.Fatal("UITaskTool(no UI ports) = nil, want error")
 	}
 
@@ -81,23 +81,23 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 		if err != nil {
 			return engine.Reply{}, err
 		}
-		if len(listed) != 3 {
-			return engine.Reply{}, fmt.Errorf("offered %d tools, want 3 browser tools", len(listed))
+		if len(listed) != 4 {
+			return engine.Reply{}, fmt.Errorf("offered %d tools, want 3 browser tools + ui_finish", len(listed))
 		}
 
 		switch callIdx {
 		case 1:
-			// Inner call omits "target" and asks for vision=true; provider simulates text-only HTTP 400 after receiving image blob.
+			// Inner call omits "target" and asks for vision=true; provider rejects media with typed engine.ErrMediaUnsupported.
 			res, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":true}`))
 			if err != nil {
 				return engine.Reply{}, err
 			}
 			if len(res.Blobs) != 1 {
-				return engine.Reply{}, fmt.Errorf("step 1 expected 1 vision blob before 400 fallback, got %d", len(res.Blobs))
+				return engine.Reply{}, fmt.Errorf("step 1 expected 1 vision blob before fallback, got %d", len(res.Blobs))
 			}
-			return engine.Reply{}, errors.New("the model provider answered 400: unknown variant `image_url`, expected `text`")
+			return engine.Reply{}, fmt.Errorf("the model provider answered 400: image_url rejected: %w", engine.ErrMediaUnsupported)
 		case 2:
-			// After 400 vision rejection, prompt carries snap-1 text without blobs, and inner calls strip vision/marks.
+			// After ErrMediaUnsupported fallback, prompt carries snap-1 text without blobs, and inner calls strip vision/marks.
 			prompt := req.Messages[len(req.Messages)-1]
 			if prompt.HasBlobs() {
 				return engine.Reply{}, errors.New("chunk 2 unexpectedly retained blob parts after vision fallback")
@@ -105,7 +105,7 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 			if !strings.Contains(prompt.Text(), "snapshot_id: snap-1") {
 				return engine.Reply{}, fmt.Errorf("chunk 2 missing preserved snap-1 text: %q", prompt.Text())
 			}
-			// Call 1 in chunk 2 (total step 2): omits target and passes "target":"nest" attempt — must still pin to laptop!
+			// Call 1 in chunk 2 (total step 2): omits target — must pin to laptop.
 			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`)); err != nil {
 				return engine.Reply{}, err
 			}
@@ -121,7 +121,7 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e2"}]}`)); err != nil {
 				return engine.Reply{}, err
 			}
-			// Call 4 in chunk 2 exceeds chunk budget (3) and must return checkpoint prompt without executing BrowserAct!
+			// Call 4 in chunk 2 exceeds chunk budget (3) and returns checkpoint notice without executing BrowserAct.
 			chk, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e2"}]}`))
 			if err != nil {
 				return engine.Reply{}, err
@@ -130,11 +130,11 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 				return engine.Reply{}, fmt.Errorf("4th call in chunk = %q, want checkpoint yield", chk.Content)
 			}
 			return engine.Reply{
-				Message: dialog.TextMessage(dialog.Assistant, "NEXT: click final confirmation button"),
+				Message: dialog.TextMessage(dialog.Assistant, "click final confirmation button in next chunk"),
 				Usage:   dialog.Usage{InputTokens: 100, OutputTokens: 12},
 			}, nil
 		case 3:
-			// Chunk 3 must hold a sliding window of ONLY the 2 latest snapshots (snap-act-1 and snap-act-2); snap-1 tree must be evicted!
+			// Chunk 3 must hold a sliding window of ONLY the 2 latest snapshots (snap-act-1 and snap-act-2); snap-1 tree must be evicted.
 			promptText := req.Messages[len(req.Messages)-1].Text()
 			if strings.Contains(promptText, `@e1 [textbox] "Query"`) {
 				return engine.Reply{}, fmt.Errorf("chunk 3 leaked evicted snap-1 tree: %q", promptText)
@@ -142,12 +142,21 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 			if !strings.Contains(promptText, "MarkerOnlyInStep1") || !strings.Contains(promptText, "MarkerOnlyInStep2") {
 				return engine.Reply{}, fmt.Errorf("chunk 3 missing latest 2 snapshots: %q", promptText)
 			}
-			// Total step 5: final action.
+			// Total step 5: final action, followed by typed ui_finish tool call (does not consume steps_used).
 			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e2"}]}`)); err != nil {
 				return engine.Reply{}, err
 			}
+			fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"Order total is $42.00 on confirmation page."}`))
+			if err != nil || fin.IsError {
+				return engine.Reply{}, fmt.Errorf("ui_finish = (%+v, %w)", fin, err)
+			}
+			// Post-finish UI tool call in same round is blocked without consuming steps_used.
+			afterFin, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"list"}`))
+			if err != nil || !strings.Contains(afterFin.Content, "task finished") {
+				return engine.Reply{}, fmt.Errorf("post-finish call = (%+v, %w), want task finished notice", afterFin, err)
+			}
 			return engine.Reply{
-				Message: dialog.TextMessage(dialog.Assistant, "DONE: Order total is $42.00 on confirmation page."),
+				Message: dialog.TextMessage(dialog.Assistant, "completed"),
 				Usage:   dialog.Usage{InputTokens: 90, OutputTokens: 15},
 			}, nil
 		default:
@@ -195,11 +204,9 @@ func TestPipelineUITaskExecutesMultiChunkBrowserWorkflowsPinsTargetAndFallsBackT
 		t.Fatalf("ui_task leaked intermediate snapshot elements into caller result: %q", res.Content)
 	}
 
-	// Verify 0 calls leaked to nest despite inner calls omitting "target"!
 	if got := len(nestMem.BrowserTabsCalls()) + len(nestMem.BrowserSnapshotCalls()) + len(nestMem.BrowserActCalls()); got != 0 {
 		t.Fatalf("nest received %d calls, want 0 (all calls must be pinned to laptop)", got)
 	}
-	// Verify vision=false was enforced on every act call after the 400 vision fallback.
 	actCalls := nodesMem.BrowserActCalls(laptop)
 	if len(actCalls) != 3 {
 		t.Fatalf("laptop BrowserActCalls = %d, want 3", len(actCalls))
@@ -238,7 +245,7 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 		},
 	})
 
-	// 1. Human takeover: even if the model attempts a second screen_act in the same Step, it is blocked and status=interrupted is returned.
+	// 1. Human takeover: typed ui.ActResult.Interrupted halts follow-up screen_act calls even if the model attempts ui_finish(completed).
 	takeoverEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		if _, err := req.Tools.Call(ctx, "screen_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
 			return engine.Reply{}, err
@@ -246,7 +253,6 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 		if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e1"}]}`)); err != nil {
 			return engine.Reply{}, err
 		}
-		// Attempted follow-up action after takeover must NOT reach NodesScreen.
 		blocked, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e1"}]}`))
 		if err != nil {
 			return engine.Reply{}, err
@@ -255,7 +261,7 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 			return engine.Reply{}, fmt.Errorf("post-takeover call = %q, want halted notice", blocked.Content)
 		}
 		return engine.Reply{
-			Message: dialog.TextMessage(dialog.Assistant, "DONE: tried to continue"),
+			Message: dialog.TextMessage(dialog.Assistant, "stopped after takeover"),
 			Usage:   dialog.Usage{InputTokens: 20, OutputTokens: 5},
 		}, nil
 	})
@@ -278,13 +284,20 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 		}
 	}
 
-	// 2. Owner gate (CAPTCHA / 2FA / credentials): model replies NEEDS_OWNER and ui_task returns status=needs_owner with IsError=false.
+	// 2. Owner gate (CAPTCHA / 2FA / credentials): model invokes typed ui_finish(status="needs_owner", summary=...).
 	gateEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		if _, err := req.Tools.Call(ctx, "screen_snapshot", json.RawMessage(`{"vision":false}`)); err != nil {
 			return engine.Reply{}, err
 		}
+		fin, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{
+			"status":"needs_owner",
+			"summary":"Two-factor authentication dialog requires owner code."
+		}`))
+		if err != nil || fin.IsError {
+			return engine.Reply{}, fmt.Errorf("ui_finish(needs_owner) = (%+v, %w)", fin, err)
+		}
 		return engine.Reply{
-			Message: dialog.TextMessage(dialog.Assistant, "NEEDS_OWNER: Two-factor authentication dialog requires owner code."),
+			Message: dialog.TextMessage(dialog.Assistant, "waiting on owner"),
 			Usage:   dialog.Usage{InputTokens: 15, OutputTokens: 8},
 		}, nil
 	})
@@ -310,7 +323,7 @@ func TestPipelineUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverOrOwnerGat
 	}
 }
 
-func TestUITaskValidationFitsTrimmingAndBudgetBounds(t *testing.T) {
+func TestUITaskValidationFitsTrimmingAndFinishSchemaChecks(t *testing.T) {
 	t.Parallel()
 
 	nestMem := nesttest.New()
@@ -334,8 +347,7 @@ func TestUITaskValidationFitsTrimmingAndBudgetBounds(t *testing.T) {
 		},
 	})
 
-	// 1. Input validation & missing port checks.
-	noopEngine := enginetest.New(enginetest.Answer("DONE: noop"))
+	noopEngine := enginetest.New(enginetest.Answer("noop"))
 	browserOnlyTool, err := uitools.UITaskTool(uitools.Config{
 		NestBrowser: nestMem,
 		CheapEngine: noopEngine,
@@ -362,7 +374,7 @@ func TestUITaskValidationFitsTrimmingAndBudgetBounds(t *testing.T) {
 	callFail(t, screenOnlyNodes, `{"goal":"test","domain":"screen","target":"laptop"}`, "screen is not configured for nodes")
 	callFail(t, screenOnlyNodes, `{"goal":"test","domain":"browser"}`, "browser is not configured on nest")
 
-	// 2. CheapFits progressive trimming (drops blobs, older snapshots, and truncates UTF-8 cleanly), unknown tool & bad JSON handling, and max_steps_reached.
+	// CheapFits progressive trimming, ui_finish schema validation, unknown tool, bad JSON, and max_steps_reached.
 	var fitChunk atomic.Int32
 	fitEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		c := fitChunk.Add(1)
@@ -371,6 +383,18 @@ func TestUITaskValidationFitsTrimmingAndBudgetBounds(t *testing.T) {
 			unk, err := req.Tools.Call(ctx, "nonexistent_tool", json.RawMessage(`{}`))
 			if err != nil || !unk.IsError {
 				return engine.Reply{}, fmt.Errorf("unknown tool = (%+v, %w)", unk, err)
+			}
+			badFinishStatus, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"bogus","summary":"x"}`))
+			if err != nil || !badFinishStatus.IsError {
+				return engine.Reply{}, fmt.Errorf("bad ui_finish status = (%+v, %w)", badFinishStatus, err)
+			}
+			emptyFinishSummary, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`{"status":"completed","summary":"   "}`))
+			if err != nil || !emptyFinishSummary.IsError {
+				return engine.Reply{}, fmt.Errorf("empty ui_finish summary = (%+v, %w)", emptyFinishSummary, err)
+			}
+			badFinishJSON, err := req.Tools.Call(ctx, "ui_finish", json.RawMessage(`"not-an-object"`))
+			if err != nil || !badFinishJSON.IsError {
+				return engine.Reply{}, fmt.Errorf("bad ui_finish json = (%+v, %w)", badFinishJSON, err)
 			}
 			badArg, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`"not-an-object"`))
 			if err != nil || !badArg.IsError {
@@ -382,18 +406,16 @@ func TestUITaskValidationFitsTrimmingAndBudgetBounds(t *testing.T) {
 			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"vision":true,"steps":[{"kind":"click","ref":"@e1"}]}`)); err != nil {
 				return engine.Reply{}, err
 			}
-			// 4th call triggers chunk checkpoint.
+			// 4th domain call triggers chunk checkpoint yield.
 			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{}`)); err != nil {
 				return engine.Reply{}, err
 			}
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Checking next step.\nNEXT: inspect page")}, nil
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "inspect page in next chunk")}, nil
 		case 2:
-			// CheapFits capped request below blob + 2-snapshot size, so blobs must be trimmed out and UTF-8 must remain valid.
 			msg := req.Messages[len(req.Messages)-1]
 			if msg.HasBlobs() {
 				return engine.Reply{}, errors.New("CheapFits should have trimmed blob parts")
 			}
-			// Exhaust max_steps=4 on 4th step, then try a 5th call to hit budgetExhausted.
 			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{}`)); err != nil {
 				return engine.Reply{}, err
 			}
@@ -432,22 +454,20 @@ func TestUITaskValidationFitsTrimmingAndBudgetBounds(t *testing.T) {
 		}
 	}
 
-	// 3. Voluntary completion without DONE prefix + empty NEXT spin guard + non-400 engine failure + context cancellation.
-	var spinCalls atomic.Int32
-	spinTool, err := uitools.UITaskTool(uitools.Config{
+	// Non-media HTTP 400 error MUST NOT trigger vision fallback and MUST fail ui_task cleanly.
+	nonMedia400Tool, err := uitools.UITaskTool(uitools.Config{
 		NestBrowser: nestMem,
-		CheapEngine: enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
-			spinCalls.Add(1)
-			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NEXT: thinking without tool calls")}, nil
+		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if _, err := req.Tools.Call(ctx, "browser_snapshot", json.RawMessage(`{"vision":true}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{}, errors.New("the model provider answered 400: context_length_exceeded")
 		}),
 	})
 	if err != nil {
-		t.Fatalf("UITaskTool(spin) = %v", err)
+		t.Fatalf("UITaskTool(nonMedia400) = %v", err)
 	}
-	spinRes := callOK(t, spinTool, `{"goal":"Spin check","domain":"browser","max_steps":10}`)
-	if !strings.Contains(spinRes.Content, "status=completed") || spinCalls.Load() != 2 {
-		t.Fatalf("spin guard = (%q, calls=%d), want status=completed in 2 calls", spinRes.Content, spinCalls.Load())
-	}
+	callFail(t, nonMedia400Tool, `{"goal":"Check non-media 400","domain":"browser"}`, "context_length_exceeded")
 
 	nonVisionFailTool, err := uitools.UITaskTool(uitools.Config{
 		NestBrowser: nestMem,
