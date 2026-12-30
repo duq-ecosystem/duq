@@ -19,7 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	EngineService_Run_FullMethodName = "/duq.engine.v2.EngineService/Run"
+	EngineService_Run_FullMethodName      = "/duq.engine.v2.EngineService/Run"
+	EngineService_GetQuota_FullMethodName = "/duq.engine.v2.EngineService/GetQuota"
 )
 
 // EngineServiceClient is the client API for EngineService service.
@@ -32,6 +33,8 @@ type EngineServiceClient interface {
 	// with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
 	// reply or the failure.
 	Run(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunRequest, RunResponse], error)
+	// GetQuota returns the remaining subscription quota buckets reported by the served engine runtime, when supported.
+	GetQuota(ctx context.Context, in *GetQuotaRequest, opts ...grpc.CallOption) (*GetQuotaResponse, error)
 }
 
 type engineServiceClient struct {
@@ -55,6 +58,16 @@ func (c *engineServiceClient) Run(ctx context.Context, opts ...grpc.CallOption) 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type EngineService_RunClient = grpc.BidiStreamingClient[RunRequest, RunResponse]
 
+func (c *engineServiceClient) GetQuota(ctx context.Context, in *GetQuotaRequest, opts ...grpc.CallOption) (*GetQuotaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetQuotaResponse)
+	err := c.cc.Invoke(ctx, EngineService_GetQuota_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EngineServiceServer is the server API for EngineService service.
 // All implementations must embed UnimplementedEngineServiceServer
 // for forward compatibility.
@@ -65,6 +78,8 @@ type EngineServiceServer interface {
 	// with its result, and sends the messages that arrive meanwhile; the server sends the message as it stands while the model answers, the tool calls, and last the
 	// reply or the failure.
 	Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error
+	// GetQuota returns the remaining subscription quota buckets reported by the served engine runtime, when supported.
+	GetQuota(context.Context, *GetQuotaRequest) (*GetQuotaResponse, error)
 	mustEmbedUnimplementedEngineServiceServer()
 }
 
@@ -77,6 +92,9 @@ type UnimplementedEngineServiceServer struct{}
 
 func (UnimplementedEngineServiceServer) Run(grpc.BidiStreamingServer[RunRequest, RunResponse]) error {
 	return status.Error(codes.Unimplemented, "method Run not implemented")
+}
+func (UnimplementedEngineServiceServer) GetQuota(context.Context, *GetQuotaRequest) (*GetQuotaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetQuota not implemented")
 }
 func (UnimplementedEngineServiceServer) mustEmbedUnimplementedEngineServiceServer() {}
 func (UnimplementedEngineServiceServer) testEmbeddedByValue()                       {}
@@ -106,13 +124,36 @@ func _EngineService_Run_Handler(srv interface{}, stream grpc.ServerStream) error
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type EngineService_RunServer = grpc.BidiStreamingServer[RunRequest, RunResponse]
 
+func _EngineService_GetQuota_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetQuotaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EngineServiceServer).GetQuota(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EngineService_GetQuota_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EngineServiceServer).GetQuota(ctx, req.(*GetQuotaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EngineService_ServiceDesc is the grpc.ServiceDesc for EngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var EngineService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "duq.engine.v2.EngineService",
 	HandlerType: (*EngineServiceServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetQuota",
+			Handler:    _EngineService_GetQuota_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Run",

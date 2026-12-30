@@ -14,6 +14,7 @@ service ClientService {
   rpc RefreshConnector(RefreshConnectorRequest) returns (RefreshConnectorResponse);
   rpc RemoveConnector(RemoveConnectorRequest) returns (RemoveConnectorResponse);
   rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
+  rpc GetEngineQuota(GetEngineQuotaRequest) returns (GetEngineQuotaResponse);
   rpc SwitchEngine(SwitchEngineRequest) returns (SwitchEngineResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
@@ -139,6 +140,31 @@ message GetEngineRequest {}
 message GetEngineResponse {
   string current = 1;
   repeated string names = 2;
+}
+
+message GetEngineQuotaRequest {
+  bool refresh = 1;
+}
+
+message GetEngineQuotaResponse {
+  string engine = 1;
+  bool supported = 2;
+  repeated QuotaGroup groups = 3;
+}
+
+message QuotaGroup {
+  string name = 1;
+  string description = 2;
+  repeated QuotaBucket buckets = 3;
+}
+
+message QuotaBucket {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string window = 4;
+  double remaining_fraction = 5;
+  string reset_time = 6;
 }
 
 message SwitchEngineRequest {

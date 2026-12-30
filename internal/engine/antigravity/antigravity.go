@@ -85,6 +85,7 @@ func Adapter() adapter.Adapter {
 		RuntimeSignInSteps: runtimeSignInSteps(),
 		Login:              Login,
 		SignedIn:           SignedIn,
+		Quota:              Quota,
 		Runtime:            true,
 		Setup: adapter.Setup{
 			Description: "Google Antigravity CLI, your Google account",

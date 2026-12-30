@@ -1153,6 +1153,254 @@ func (x *GetEngineResponse) GetNames() []string {
 	return nil
 }
 
+type GetEngineQuotaRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Refresh       bool                   `protobuf:"varint,1,opt,name=refresh,proto3" json:"refresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetEngineQuotaRequest) Reset() {
+	*x = GetEngineQuotaRequest{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetEngineQuotaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetEngineQuotaRequest) ProtoMessage() {}
+
+func (x *GetEngineQuotaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetEngineQuotaRequest.ProtoReflect.Descriptor instead.
+func (*GetEngineQuotaRequest) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *GetEngineQuotaRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
+	}
+	return false
+}
+
+type GetEngineQuotaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Engine        string                 `protobuf:"bytes,1,opt,name=engine,proto3" json:"engine,omitempty"`
+	Supported     bool                   `protobuf:"varint,2,opt,name=supported,proto3" json:"supported,omitempty"`
+	Groups        []*QuotaGroup          `protobuf:"bytes,3,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetEngineQuotaResponse) Reset() {
+	*x = GetEngineQuotaResponse{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetEngineQuotaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetEngineQuotaResponse) ProtoMessage() {}
+
+func (x *GetEngineQuotaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetEngineQuotaResponse.ProtoReflect.Descriptor instead.
+func (*GetEngineQuotaResponse) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *GetEngineQuotaResponse) GetEngine() string {
+	if x != nil {
+		return x.Engine
+	}
+	return ""
+}
+
+func (x *GetEngineQuotaResponse) GetSupported() bool {
+	if x != nil {
+		return x.Supported
+	}
+	return false
+}
+
+func (x *GetEngineQuotaResponse) GetGroups() []*QuotaGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+type QuotaGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Buckets       []*QuotaBucket         `protobuf:"bytes,3,rep,name=buckets,proto3" json:"buckets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuotaGroup) Reset() {
+	*x = QuotaGroup{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaGroup) ProtoMessage() {}
+
+func (x *QuotaGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaGroup.ProtoReflect.Descriptor instead.
+func (*QuotaGroup) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *QuotaGroup) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QuotaGroup) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *QuotaGroup) GetBuckets() []*QuotaBucket {
+	if x != nil {
+		return x.Buckets
+	}
+	return nil
+}
+
+type QuotaBucket struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name              string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description       string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Window            string                 `protobuf:"bytes,4,opt,name=window,proto3" json:"window,omitempty"`
+	RemainingFraction float64                `protobuf:"fixed64,5,opt,name=remaining_fraction,json=remainingFraction,proto3" json:"remaining_fraction,omitempty"`
+	ResetTime         string                 `protobuf:"bytes,6,opt,name=reset_time,json=resetTime,proto3" json:"reset_time,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *QuotaBucket) Reset() {
+	*x = QuotaBucket{}
+	mi := &file_duq_client_v1_client_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaBucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaBucket) ProtoMessage() {}
+
+func (x *QuotaBucket) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_client_v1_client_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaBucket.ProtoReflect.Descriptor instead.
+func (*QuotaBucket) Descriptor() ([]byte, []int) {
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *QuotaBucket) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetWindow() string {
+	if x != nil {
+		return x.Window
+	}
+	return ""
+}
+
+func (x *QuotaBucket) GetRemainingFraction() float64 {
+	if x != nil {
+		return x.RemainingFraction
+	}
+	return 0
+}
+
+func (x *QuotaBucket) GetResetTime() string {
+	if x != nil {
+		return x.ResetTime
+	}
+	return ""
+}
+
 type SwitchEngineRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1162,7 +1410,7 @@ type SwitchEngineRequest struct {
 
 func (x *SwitchEngineRequest) Reset() {
 	*x = SwitchEngineRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[21]
+	mi := &file_duq_client_v1_client_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1174,7 +1422,7 @@ func (x *SwitchEngineRequest) String() string {
 func (*SwitchEngineRequest) ProtoMessage() {}
 
 func (x *SwitchEngineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[21]
+	mi := &file_duq_client_v1_client_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1187,7 +1435,7 @@ func (x *SwitchEngineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchEngineRequest.ProtoReflect.Descriptor instead.
 func (*SwitchEngineRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{21}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SwitchEngineRequest) GetName() string {
@@ -1205,7 +1453,7 @@ type SwitchEngineResponse struct {
 
 func (x *SwitchEngineResponse) Reset() {
 	*x = SwitchEngineResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[22]
+	mi := &file_duq_client_v1_client_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +1465,7 @@ func (x *SwitchEngineResponse) String() string {
 func (*SwitchEngineResponse) ProtoMessage() {}
 
 func (x *SwitchEngineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[22]
+	mi := &file_duq_client_v1_client_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,7 +1478,7 @@ func (x *SwitchEngineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchEngineResponse.ProtoReflect.Descriptor instead.
 func (*SwitchEngineResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{22}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{26}
 }
 
 type GetStatusRequest struct {
@@ -1241,7 +1489,7 @@ type GetStatusRequest struct {
 
 func (x *GetStatusRequest) Reset() {
 	*x = GetStatusRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[23]
+	mi := &file_duq_client_v1_client_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1253,7 +1501,7 @@ func (x *GetStatusRequest) String() string {
 func (*GetStatusRequest) ProtoMessage() {}
 
 func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[23]
+	mi := &file_duq_client_v1_client_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1266,7 +1514,7 @@ func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetStatusRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{23}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{27}
 }
 
 type GetStatusResponse struct {
@@ -1286,7 +1534,7 @@ type GetStatusResponse struct {
 
 func (x *GetStatusResponse) Reset() {
 	*x = GetStatusResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[24]
+	mi := &file_duq_client_v1_client_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1298,7 +1546,7 @@ func (x *GetStatusResponse) String() string {
 func (*GetStatusResponse) ProtoMessage() {}
 
 func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[24]
+	mi := &file_duq_client_v1_client_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1311,7 +1559,7 @@ func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetStatusResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{24}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetStatusResponse) GetVersion() string {
@@ -1387,7 +1635,7 @@ type NestStatus struct {
 
 func (x *NestStatus) Reset() {
 	*x = NestStatus{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[25]
+	mi := &file_duq_client_v1_client_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1399,7 +1647,7 @@ func (x *NestStatus) String() string {
 func (*NestStatus) ProtoMessage() {}
 
 func (x *NestStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[25]
+	mi := &file_duq_client_v1_client_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1412,7 +1660,7 @@ func (x *NestStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NestStatus.ProtoReflect.Descriptor instead.
 func (*NestStatus) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{25}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *NestStatus) GetConnected() bool {
@@ -1447,7 +1695,7 @@ type NodeStatus struct {
 
 func (x *NodeStatus) Reset() {
 	*x = NodeStatus{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[26]
+	mi := &file_duq_client_v1_client_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1459,7 +1707,7 @@ func (x *NodeStatus) String() string {
 func (*NodeStatus) ProtoMessage() {}
 
 func (x *NodeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[26]
+	mi := &file_duq_client_v1_client_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1472,7 +1720,7 @@ func (x *NodeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeStatus.ProtoReflect.Descriptor instead.
 func (*NodeStatus) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{26}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *NodeStatus) GetName() string {
@@ -1550,7 +1798,7 @@ type CreateNodeInviteRequest struct {
 
 func (x *CreateNodeInviteRequest) Reset() {
 	*x = CreateNodeInviteRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[27]
+	mi := &file_duq_client_v1_client_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1562,7 +1810,7 @@ func (x *CreateNodeInviteRequest) String() string {
 func (*CreateNodeInviteRequest) ProtoMessage() {}
 
 func (x *CreateNodeInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[27]
+	mi := &file_duq_client_v1_client_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1575,7 +1823,7 @@ func (x *CreateNodeInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNodeInviteRequest.ProtoReflect.Descriptor instead.
 func (*CreateNodeInviteRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{27}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CreateNodeInviteRequest) GetName() string {
@@ -1616,7 +1864,7 @@ type CreateNodeInviteResponse struct {
 
 func (x *CreateNodeInviteResponse) Reset() {
 	*x = CreateNodeInviteResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[28]
+	mi := &file_duq_client_v1_client_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1628,7 +1876,7 @@ func (x *CreateNodeInviteResponse) String() string {
 func (*CreateNodeInviteResponse) ProtoMessage() {}
 
 func (x *CreateNodeInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[28]
+	mi := &file_duq_client_v1_client_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1641,7 +1889,7 @@ func (x *CreateNodeInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNodeInviteResponse.ProtoReflect.Descriptor instead.
 func (*CreateNodeInviteResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{28}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CreateNodeInviteResponse) GetName() string {
@@ -1718,7 +1966,7 @@ type RenameNodeRequest struct {
 
 func (x *RenameNodeRequest) Reset() {
 	*x = RenameNodeRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[29]
+	mi := &file_duq_client_v1_client_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1730,7 +1978,7 @@ func (x *RenameNodeRequest) String() string {
 func (*RenameNodeRequest) ProtoMessage() {}
 
 func (x *RenameNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[29]
+	mi := &file_duq_client_v1_client_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1743,7 +1991,7 @@ func (x *RenameNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameNodeRequest.ProtoReflect.Descriptor instead.
 func (*RenameNodeRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{29}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RenameNodeRequest) GetName() string {
@@ -1776,7 +2024,7 @@ type RenameNodeResponse struct {
 
 func (x *RenameNodeResponse) Reset() {
 	*x = RenameNodeResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[30]
+	mi := &file_duq_client_v1_client_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1788,7 +2036,7 @@ func (x *RenameNodeResponse) String() string {
 func (*RenameNodeResponse) ProtoMessage() {}
 
 func (x *RenameNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[30]
+	mi := &file_duq_client_v1_client_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1801,7 +2049,7 @@ func (x *RenameNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameNodeResponse.ProtoReflect.Descriptor instead.
 func (*RenameNodeResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{30}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RenameNodeResponse) GetNode() *NodeStatus {
@@ -1820,7 +2068,7 @@ type UpgradeNodeRequest struct {
 
 func (x *UpgradeNodeRequest) Reset() {
 	*x = UpgradeNodeRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[31]
+	mi := &file_duq_client_v1_client_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1832,7 +2080,7 @@ func (x *UpgradeNodeRequest) String() string {
 func (*UpgradeNodeRequest) ProtoMessage() {}
 
 func (x *UpgradeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[31]
+	mi := &file_duq_client_v1_client_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1845,7 +2093,7 @@ func (x *UpgradeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeNodeRequest.ProtoReflect.Descriptor instead.
 func (*UpgradeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{31}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UpgradeNodeRequest) GetName() string {
@@ -1864,7 +2112,7 @@ type UpgradeNodeResponse struct {
 
 func (x *UpgradeNodeResponse) Reset() {
 	*x = UpgradeNodeResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[32]
+	mi := &file_duq_client_v1_client_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1876,7 +2124,7 @@ func (x *UpgradeNodeResponse) String() string {
 func (*UpgradeNodeResponse) ProtoMessage() {}
 
 func (x *UpgradeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[32]
+	mi := &file_duq_client_v1_client_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1889,7 +2137,7 @@ func (x *UpgradeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeNodeResponse.ProtoReflect.Descriptor instead.
 func (*UpgradeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{32}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *UpgradeNodeResponse) GetVersion() string {
@@ -1908,7 +2156,7 @@ type RemoveNodeRequest struct {
 
 func (x *RemoveNodeRequest) Reset() {
 	*x = RemoveNodeRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[33]
+	mi := &file_duq_client_v1_client_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1920,7 +2168,7 @@ func (x *RemoveNodeRequest) String() string {
 func (*RemoveNodeRequest) ProtoMessage() {}
 
 func (x *RemoveNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[33]
+	mi := &file_duq_client_v1_client_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1933,7 +2181,7 @@ func (x *RemoveNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveNodeRequest.ProtoReflect.Descriptor instead.
 func (*RemoveNodeRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{33}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RemoveNodeRequest) GetName() string {
@@ -1951,7 +2199,7 @@ type RemoveNodeResponse struct {
 
 func (x *RemoveNodeResponse) Reset() {
 	*x = RemoveNodeResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[34]
+	mi := &file_duq_client_v1_client_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1963,7 +2211,7 @@ func (x *RemoveNodeResponse) String() string {
 func (*RemoveNodeResponse) ProtoMessage() {}
 
 func (x *RemoveNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[34]
+	mi := &file_duq_client_v1_client_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1976,7 +2224,7 @@ func (x *RemoveNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveNodeResponse.ProtoReflect.Descriptor instead.
 func (*RemoveNodeResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{34}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{38}
 }
 
 type ListNodeTransfersRequest struct {
@@ -1987,7 +2235,7 @@ type ListNodeTransfersRequest struct {
 
 func (x *ListNodeTransfersRequest) Reset() {
 	*x = ListNodeTransfersRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[35]
+	mi := &file_duq_client_v1_client_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1999,7 +2247,7 @@ func (x *ListNodeTransfersRequest) String() string {
 func (*ListNodeTransfersRequest) ProtoMessage() {}
 
 func (x *ListNodeTransfersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[35]
+	mi := &file_duq_client_v1_client_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2012,7 +2260,7 @@ func (x *ListNodeTransfersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeTransfersRequest.ProtoReflect.Descriptor instead.
 func (*ListNodeTransfersRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{35}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{39}
 }
 
 type ListNodeTransfersResponse struct {
@@ -2024,7 +2272,7 @@ type ListNodeTransfersResponse struct {
 
 func (x *ListNodeTransfersResponse) Reset() {
 	*x = ListNodeTransfersResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[36]
+	mi := &file_duq_client_v1_client_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2036,7 +2284,7 @@ func (x *ListNodeTransfersResponse) String() string {
 func (*ListNodeTransfersResponse) ProtoMessage() {}
 
 func (x *ListNodeTransfersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[36]
+	mi := &file_duq_client_v1_client_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2049,7 +2297,7 @@ func (x *ListNodeTransfersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeTransfersResponse.ProtoReflect.Descriptor instead.
 func (*ListNodeTransfersResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{36}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListNodeTransfersResponse) GetTransfers() []*NodeTransfer {
@@ -2068,7 +2316,7 @@ type CancelNodeTransferRequest struct {
 
 func (x *CancelNodeTransferRequest) Reset() {
 	*x = CancelNodeTransferRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[37]
+	mi := &file_duq_client_v1_client_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2080,7 +2328,7 @@ func (x *CancelNodeTransferRequest) String() string {
 func (*CancelNodeTransferRequest) ProtoMessage() {}
 
 func (x *CancelNodeTransferRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[37]
+	mi := &file_duq_client_v1_client_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2093,7 +2341,7 @@ func (x *CancelNodeTransferRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelNodeTransferRequest.ProtoReflect.Descriptor instead.
 func (*CancelNodeTransferRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{37}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CancelNodeTransferRequest) GetId() string {
@@ -2112,7 +2360,7 @@ type CancelNodeTransferResponse struct {
 
 func (x *CancelNodeTransferResponse) Reset() {
 	*x = CancelNodeTransferResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[38]
+	mi := &file_duq_client_v1_client_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2124,7 +2372,7 @@ func (x *CancelNodeTransferResponse) String() string {
 func (*CancelNodeTransferResponse) ProtoMessage() {}
 
 func (x *CancelNodeTransferResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[38]
+	mi := &file_duq_client_v1_client_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2137,7 +2385,7 @@ func (x *CancelNodeTransferResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelNodeTransferResponse.ProtoReflect.Descriptor instead.
 func (*CancelNodeTransferResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{38}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *CancelNodeTransferResponse) GetTransfer() *NodeTransfer {
@@ -2174,7 +2422,7 @@ type NodeTransfer struct {
 
 func (x *NodeTransfer) Reset() {
 	*x = NodeTransfer{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[39]
+	mi := &file_duq_client_v1_client_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2186,7 +2434,7 @@ func (x *NodeTransfer) String() string {
 func (*NodeTransfer) ProtoMessage() {}
 
 func (x *NodeTransfer) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[39]
+	mi := &file_duq_client_v1_client_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2199,7 +2447,7 @@ func (x *NodeTransfer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeTransfer.ProtoReflect.Descriptor instead.
 func (*NodeTransfer) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{39}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *NodeTransfer) GetId() string {
@@ -2345,7 +2593,7 @@ type ModelTier struct {
 
 func (x *ModelTier) Reset() {
 	*x = ModelTier{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[40]
+	mi := &file_duq_client_v1_client_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2357,7 +2605,7 @@ func (x *ModelTier) String() string {
 func (*ModelTier) ProtoMessage() {}
 
 func (x *ModelTier) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[40]
+	mi := &file_duq_client_v1_client_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2370,7 +2618,7 @@ func (x *ModelTier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelTier.ProtoReflect.Descriptor instead.
 func (*ModelTier) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{40}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ModelTier) GetLevel() string {
@@ -2397,7 +2645,7 @@ type ListActivityRequest struct {
 
 func (x *ListActivityRequest) Reset() {
 	*x = ListActivityRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[41]
+	mi := &file_duq_client_v1_client_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2409,7 +2657,7 @@ func (x *ListActivityRequest) String() string {
 func (*ListActivityRequest) ProtoMessage() {}
 
 func (x *ListActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[41]
+	mi := &file_duq_client_v1_client_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2422,7 +2670,7 @@ func (x *ListActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivityRequest.ProtoReflect.Descriptor instead.
 func (*ListActivityRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{41}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ListActivityRequest) GetLimit() int32 {
@@ -2448,7 +2696,7 @@ type ListActivityResponse struct {
 
 func (x *ListActivityResponse) Reset() {
 	*x = ListActivityResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[42]
+	mi := &file_duq_client_v1_client_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2460,7 +2708,7 @@ func (x *ListActivityResponse) String() string {
 func (*ListActivityResponse) ProtoMessage() {}
 
 func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[42]
+	mi := &file_duq_client_v1_client_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2473,7 +2721,7 @@ func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivityResponse.ProtoReflect.Descriptor instead.
 func (*ListActivityResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{42}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListActivityResponse) GetItems() []*ActivityItem {
@@ -2493,7 +2741,7 @@ type WatchActivityRequest struct {
 
 func (x *WatchActivityRequest) Reset() {
 	*x = WatchActivityRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[43]
+	mi := &file_duq_client_v1_client_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2505,7 +2753,7 @@ func (x *WatchActivityRequest) String() string {
 func (*WatchActivityRequest) ProtoMessage() {}
 
 func (x *WatchActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[43]
+	mi := &file_duq_client_v1_client_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2518,7 +2766,7 @@ func (x *WatchActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchActivityRequest.ProtoReflect.Descriptor instead.
 func (*WatchActivityRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{43}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *WatchActivityRequest) GetLimit() int32 {
@@ -2544,7 +2792,7 @@ type WatchActivityResponse struct {
 
 func (x *WatchActivityResponse) Reset() {
 	*x = WatchActivityResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[44]
+	mi := &file_duq_client_v1_client_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2556,7 +2804,7 @@ func (x *WatchActivityResponse) String() string {
 func (*WatchActivityResponse) ProtoMessage() {}
 
 func (x *WatchActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[44]
+	mi := &file_duq_client_v1_client_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2569,7 +2817,7 @@ func (x *WatchActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchActivityResponse.ProtoReflect.Descriptor instead.
 func (*WatchActivityResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{44}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *WatchActivityResponse) GetItems() []*ActivityItem {
@@ -2597,7 +2845,7 @@ type ActivityItem struct {
 
 func (x *ActivityItem) Reset() {
 	*x = ActivityItem{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[45]
+	mi := &file_duq_client_v1_client_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2609,7 +2857,7 @@ func (x *ActivityItem) String() string {
 func (*ActivityItem) ProtoMessage() {}
 
 func (x *ActivityItem) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[45]
+	mi := &file_duq_client_v1_client_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2622,7 +2870,7 @@ func (x *ActivityItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityItem.ProtoReflect.Descriptor instead.
 func (*ActivityItem) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{45}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ActivityItem) GetTurn() int64 {
@@ -2708,7 +2956,7 @@ type MediaRef struct {
 
 func (x *MediaRef) Reset() {
 	*x = MediaRef{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[46]
+	mi := &file_duq_client_v1_client_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2720,7 +2968,7 @@ func (x *MediaRef) String() string {
 func (*MediaRef) ProtoMessage() {}
 
 func (x *MediaRef) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[46]
+	mi := &file_duq_client_v1_client_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2733,7 +2981,7 @@ func (x *MediaRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaRef.ProtoReflect.Descriptor instead.
 func (*MediaRef) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{46}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *MediaRef) GetIndex() int32 {
@@ -2781,7 +3029,7 @@ type GetTurnMediaRequest struct {
 
 func (x *GetTurnMediaRequest) Reset() {
 	*x = GetTurnMediaRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[47]
+	mi := &file_duq_client_v1_client_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2793,7 +3041,7 @@ func (x *GetTurnMediaRequest) String() string {
 func (*GetTurnMediaRequest) ProtoMessage() {}
 
 func (x *GetTurnMediaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[47]
+	mi := &file_duq_client_v1_client_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2806,7 +3054,7 @@ func (x *GetTurnMediaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTurnMediaRequest.ProtoReflect.Descriptor instead.
 func (*GetTurnMediaRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{47}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GetTurnMediaRequest) GetTurn() int64 {
@@ -2834,7 +3082,7 @@ type GetTurnMediaResponse struct {
 
 func (x *GetTurnMediaResponse) Reset() {
 	*x = GetTurnMediaResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[48]
+	mi := &file_duq_client_v1_client_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2846,7 +3094,7 @@ func (x *GetTurnMediaResponse) String() string {
 func (*GetTurnMediaResponse) ProtoMessage() {}
 
 func (x *GetTurnMediaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[48]
+	mi := &file_duq_client_v1_client_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2859,7 +3107,7 @@ func (x *GetTurnMediaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTurnMediaResponse.ProtoReflect.Descriptor instead.
 func (*GetTurnMediaResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{48}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GetTurnMediaResponse) GetName() string {
@@ -2894,7 +3142,7 @@ type MessageAttachment struct {
 
 func (x *MessageAttachment) Reset() {
 	*x = MessageAttachment{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[49]
+	mi := &file_duq_client_v1_client_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2906,7 +3154,7 @@ func (x *MessageAttachment) String() string {
 func (*MessageAttachment) ProtoMessage() {}
 
 func (x *MessageAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[49]
+	mi := &file_duq_client_v1_client_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2919,7 +3167,7 @@ func (x *MessageAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageAttachment.ProtoReflect.Descriptor instead.
 func (*MessageAttachment) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{49}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *MessageAttachment) GetName() string {
@@ -2954,7 +3202,7 @@ type SendMessageRequest struct {
 
 func (x *SendMessageRequest) Reset() {
 	*x = SendMessageRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[50]
+	mi := &file_duq_client_v1_client_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2966,7 +3214,7 @@ func (x *SendMessageRequest) String() string {
 func (*SendMessageRequest) ProtoMessage() {}
 
 func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[50]
+	mi := &file_duq_client_v1_client_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2979,7 +3227,7 @@ func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendMessageRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{50}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *SendMessageRequest) GetId() string {
@@ -3011,7 +3259,7 @@ type SendMessageResponse struct {
 
 func (x *SendMessageResponse) Reset() {
 	*x = SendMessageResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[51]
+	mi := &file_duq_client_v1_client_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3023,7 +3271,7 @@ func (x *SendMessageResponse) String() string {
 func (*SendMessageResponse) ProtoMessage() {}
 
 func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[51]
+	mi := &file_duq_client_v1_client_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3036,7 +3284,7 @@ func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageResponse.ProtoReflect.Descriptor instead.
 func (*SendMessageResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{51}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{55}
 }
 
 type GetTelemetryRequest struct {
@@ -3048,7 +3296,7 @@ type GetTelemetryRequest struct {
 
 func (x *GetTelemetryRequest) Reset() {
 	*x = GetTelemetryRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[52]
+	mi := &file_duq_client_v1_client_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3060,7 +3308,7 @@ func (x *GetTelemetryRequest) String() string {
 func (*GetTelemetryRequest) ProtoMessage() {}
 
 func (x *GetTelemetryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[52]
+	mi := &file_duq_client_v1_client_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3073,7 +3321,7 @@ func (x *GetTelemetryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTelemetryRequest.ProtoReflect.Descriptor instead.
 func (*GetTelemetryRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{52}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *GetTelemetryRequest) GetWindow() string {
@@ -3100,7 +3348,7 @@ type GetTelemetryResponse struct {
 
 func (x *GetTelemetryResponse) Reset() {
 	*x = GetTelemetryResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[53]
+	mi := &file_duq_client_v1_client_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3112,7 +3360,7 @@ func (x *GetTelemetryResponse) String() string {
 func (*GetTelemetryResponse) ProtoMessage() {}
 
 func (x *GetTelemetryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[53]
+	mi := &file_duq_client_v1_client_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3125,7 +3373,7 @@ func (x *GetTelemetryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTelemetryResponse.ProtoReflect.Descriptor instead.
 func (*GetTelemetryResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{53}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *GetTelemetryResponse) GetWindow() string {
@@ -3207,7 +3455,7 @@ type TurnTelemetry struct {
 
 func (x *TurnTelemetry) Reset() {
 	*x = TurnTelemetry{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[54]
+	mi := &file_duq_client_v1_client_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3219,7 +3467,7 @@ func (x *TurnTelemetry) String() string {
 func (*TurnTelemetry) ProtoMessage() {}
 
 func (x *TurnTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[54]
+	mi := &file_duq_client_v1_client_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3232,7 +3480,7 @@ func (x *TurnTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnTelemetry.ProtoReflect.Descriptor instead.
 func (*TurnTelemetry) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{54}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *TurnTelemetry) GetTotal() int64 {
@@ -3302,7 +3550,7 @@ type TokenTelemetry struct {
 
 func (x *TokenTelemetry) Reset() {
 	*x = TokenTelemetry{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[55]
+	mi := &file_duq_client_v1_client_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3314,7 +3562,7 @@ func (x *TokenTelemetry) String() string {
 func (*TokenTelemetry) ProtoMessage() {}
 
 func (x *TokenTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[55]
+	mi := &file_duq_client_v1_client_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3327,7 +3575,7 @@ func (x *TokenTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenTelemetry.ProtoReflect.Descriptor instead.
 func (*TokenTelemetry) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{55}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *TokenTelemetry) GetInputTokens() int64 {
@@ -3367,7 +3615,7 @@ type EngineTelemetry struct {
 
 func (x *EngineTelemetry) Reset() {
 	*x = EngineTelemetry{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[56]
+	mi := &file_duq_client_v1_client_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3379,7 +3627,7 @@ func (x *EngineTelemetry) String() string {
 func (*EngineTelemetry) ProtoMessage() {}
 
 func (x *EngineTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[56]
+	mi := &file_duq_client_v1_client_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3392,7 +3640,7 @@ func (x *EngineTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineTelemetry.ProtoReflect.Descriptor instead.
 func (*EngineTelemetry) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{56}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *EngineTelemetry) GetEngine() string {
@@ -3464,7 +3712,7 @@ type ToolTelemetry struct {
 
 func (x *ToolTelemetry) Reset() {
 	*x = ToolTelemetry{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[57]
+	mi := &file_duq_client_v1_client_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3476,7 +3724,7 @@ func (x *ToolTelemetry) String() string {
 func (*ToolTelemetry) ProtoMessage() {}
 
 func (x *ToolTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[57]
+	mi := &file_duq_client_v1_client_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3489,7 +3737,7 @@ func (x *ToolTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolTelemetry.ProtoReflect.Descriptor instead.
 func (*ToolTelemetry) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{57}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ToolTelemetry) GetName() string {
@@ -3540,7 +3788,7 @@ type TelemetryFailure struct {
 
 func (x *TelemetryFailure) Reset() {
 	*x = TelemetryFailure{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[58]
+	mi := &file_duq_client_v1_client_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3552,7 +3800,7 @@ func (x *TelemetryFailure) String() string {
 func (*TelemetryFailure) ProtoMessage() {}
 
 func (x *TelemetryFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[58]
+	mi := &file_duq_client_v1_client_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3565,7 +3813,7 @@ func (x *TelemetryFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryFailure.ProtoReflect.Descriptor instead.
 func (*TelemetryFailure) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{58}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *TelemetryFailure) GetTurn() int64 {
@@ -3620,7 +3868,7 @@ type TelemetrySpan struct {
 
 func (x *TelemetrySpan) Reset() {
 	*x = TelemetrySpan{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[59]
+	mi := &file_duq_client_v1_client_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3632,7 +3880,7 @@ func (x *TelemetrySpan) String() string {
 func (*TelemetrySpan) ProtoMessage() {}
 
 func (x *TelemetrySpan) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[59]
+	mi := &file_duq_client_v1_client_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3645,7 +3893,7 @@ func (x *TelemetrySpan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetrySpan.ProtoReflect.Descriptor instead.
 func (*TelemetrySpan) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{59}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *TelemetrySpan) GetTraceId() string {
@@ -3719,7 +3967,7 @@ type ListSkillsRequest struct {
 
 func (x *ListSkillsRequest) Reset() {
 	*x = ListSkillsRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[60]
+	mi := &file_duq_client_v1_client_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3731,7 +3979,7 @@ func (x *ListSkillsRequest) String() string {
 func (*ListSkillsRequest) ProtoMessage() {}
 
 func (x *ListSkillsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[60]
+	mi := &file_duq_client_v1_client_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3744,7 +3992,7 @@ func (x *ListSkillsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSkillsRequest.ProtoReflect.Descriptor instead.
 func (*ListSkillsRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{60}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{64}
 }
 
 type ListSkillsResponse struct {
@@ -3756,7 +4004,7 @@ type ListSkillsResponse struct {
 
 func (x *ListSkillsResponse) Reset() {
 	*x = ListSkillsResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[61]
+	mi := &file_duq_client_v1_client_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3768,7 +4016,7 @@ func (x *ListSkillsResponse) String() string {
 func (*ListSkillsResponse) ProtoMessage() {}
 
 func (x *ListSkillsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[61]
+	mi := &file_duq_client_v1_client_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3781,7 +4029,7 @@ func (x *ListSkillsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSkillsResponse.ProtoReflect.Descriptor instead.
 func (*ListSkillsResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{61}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListSkillsResponse) GetSkills() []*SkillSummary {
@@ -3804,7 +4052,7 @@ type SkillSummary struct {
 
 func (x *SkillSummary) Reset() {
 	*x = SkillSummary{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[62]
+	mi := &file_duq_client_v1_client_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3816,7 +4064,7 @@ func (x *SkillSummary) String() string {
 func (*SkillSummary) ProtoMessage() {}
 
 func (x *SkillSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[62]
+	mi := &file_duq_client_v1_client_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3829,7 +4077,7 @@ func (x *SkillSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillSummary.ProtoReflect.Descriptor instead.
 func (*SkillSummary) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{62}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *SkillSummary) GetName() string {
@@ -3881,7 +4129,7 @@ type Skill struct {
 
 func (x *Skill) Reset() {
 	*x = Skill{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[63]
+	mi := &file_duq_client_v1_client_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3893,7 +4141,7 @@ func (x *Skill) String() string {
 func (*Skill) ProtoMessage() {}
 
 func (x *Skill) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[63]
+	mi := &file_duq_client_v1_client_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3906,7 +4154,7 @@ func (x *Skill) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Skill.ProtoReflect.Descriptor instead.
 func (*Skill) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{63}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *Skill) GetName() string {
@@ -3960,7 +4208,7 @@ type GetSkillRequest struct {
 
 func (x *GetSkillRequest) Reset() {
 	*x = GetSkillRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[64]
+	mi := &file_duq_client_v1_client_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3972,7 +4220,7 @@ func (x *GetSkillRequest) String() string {
 func (*GetSkillRequest) ProtoMessage() {}
 
 func (x *GetSkillRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[64]
+	mi := &file_duq_client_v1_client_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3985,7 +4233,7 @@ func (x *GetSkillRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillRequest.ProtoReflect.Descriptor instead.
 func (*GetSkillRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{64}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GetSkillRequest) GetName() string {
@@ -4004,7 +4252,7 @@ type GetSkillResponse struct {
 
 func (x *GetSkillResponse) Reset() {
 	*x = GetSkillResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[65]
+	mi := &file_duq_client_v1_client_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4016,7 +4264,7 @@ func (x *GetSkillResponse) String() string {
 func (*GetSkillResponse) ProtoMessage() {}
 
 func (x *GetSkillResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[65]
+	mi := &file_duq_client_v1_client_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4029,7 +4277,7 @@ func (x *GetSkillResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillResponse.ProtoReflect.Descriptor instead.
 func (*GetSkillResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{65}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GetSkillResponse) GetSkill() *Skill {
@@ -4051,7 +4299,7 @@ type SaveSkillRequest struct {
 
 func (x *SaveSkillRequest) Reset() {
 	*x = SaveSkillRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[66]
+	mi := &file_duq_client_v1_client_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4063,7 +4311,7 @@ func (x *SaveSkillRequest) String() string {
 func (*SaveSkillRequest) ProtoMessage() {}
 
 func (x *SaveSkillRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[66]
+	mi := &file_duq_client_v1_client_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4076,7 +4324,7 @@ func (x *SaveSkillRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveSkillRequest.ProtoReflect.Descriptor instead.
 func (*SaveSkillRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{66}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *SaveSkillRequest) GetName() string {
@@ -4116,7 +4364,7 @@ type SaveSkillResponse struct {
 
 func (x *SaveSkillResponse) Reset() {
 	*x = SaveSkillResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[67]
+	mi := &file_duq_client_v1_client_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4128,7 +4376,7 @@ func (x *SaveSkillResponse) String() string {
 func (*SaveSkillResponse) ProtoMessage() {}
 
 func (x *SaveSkillResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[67]
+	mi := &file_duq_client_v1_client_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4141,7 +4389,7 @@ func (x *SaveSkillResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveSkillResponse.ProtoReflect.Descriptor instead.
 func (*SaveSkillResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{67}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *SaveSkillResponse) GetSkill() *Skill {
@@ -4160,7 +4408,7 @@ type DeleteSkillRequest struct {
 
 func (x *DeleteSkillRequest) Reset() {
 	*x = DeleteSkillRequest{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[68]
+	mi := &file_duq_client_v1_client_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4172,7 +4420,7 @@ func (x *DeleteSkillRequest) String() string {
 func (*DeleteSkillRequest) ProtoMessage() {}
 
 func (x *DeleteSkillRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[68]
+	mi := &file_duq_client_v1_client_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4185,7 +4433,7 @@ func (x *DeleteSkillRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSkillRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSkillRequest) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{68}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *DeleteSkillRequest) GetName() string {
@@ -4204,7 +4452,7 @@ type DeleteSkillResponse struct {
 
 func (x *DeleteSkillResponse) Reset() {
 	*x = DeleteSkillResponse{}
-	mi := &file_duq_client_v1_client_proto_msgTypes[69]
+	mi := &file_duq_client_v1_client_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4216,7 +4464,7 @@ func (x *DeleteSkillResponse) String() string {
 func (*DeleteSkillResponse) ProtoMessage() {}
 
 func (x *DeleteSkillResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_client_v1_client_proto_msgTypes[69]
+	mi := &file_duq_client_v1_client_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4229,7 +4477,7 @@ func (x *DeleteSkillResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSkillResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSkillResponse) Descriptor() ([]byte, []int) {
-	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{69}
+	return file_duq_client_v1_client_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *DeleteSkillResponse) GetDeleted() bool {
@@ -4315,7 +4563,26 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x10GetEngineRequest\"C\n" +
 	"\x11GetEngineResponse\x12\x18\n" +
 	"\acurrent\x18\x01 \x01(\tR\acurrent\x12\x14\n" +
-	"\x05names\x18\x02 \x03(\tR\x05names\")\n" +
+	"\x05names\x18\x02 \x03(\tR\x05names\"1\n" +
+	"\x15GetEngineQuotaRequest\x12\x18\n" +
+	"\arefresh\x18\x01 \x01(\bR\arefresh\"\x81\x01\n" +
+	"\x16GetEngineQuotaResponse\x12\x16\n" +
+	"\x06engine\x18\x01 \x01(\tR\x06engine\x12\x1c\n" +
+	"\tsupported\x18\x02 \x01(\bR\tsupported\x121\n" +
+	"\x06groups\x18\x03 \x03(\v2\x19.duq.client.v1.QuotaGroupR\x06groups\"x\n" +
+	"\n" +
+	"QuotaGroup\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x124\n" +
+	"\abuckets\x18\x03 \x03(\v2\x1a.duq.client.v1.QuotaBucketR\abuckets\"\xb9\x01\n" +
+	"\vQuotaBucket\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x16\n" +
+	"\x06window\x18\x04 \x01(\tR\x06window\x12-\n" +
+	"\x12remaining_fraction\x18\x05 \x01(\x01R\x11remainingFraction\x12\x1d\n" +
+	"\n" +
+	"reset_time\x18\x06 \x01(\tR\tresetTime\")\n" +
 	"\x13SwitchEngineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x16\n" +
 	"\x14SwitchEngineResponse\"\x12\n" +
@@ -4570,7 +4837,7 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\x12DeleteSkillRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"/\n" +
 	"\x13DeleteSkillResponse\x12\x18\n" +
-	"\adeleted\x18\x01 \x01(\bR\adeleted2\xad\x11\n" +
+	"\adeleted\x18\x01 \x01(\bR\adeleted2\x8c\x12\n" +
 	"\rClientService\x12]\n" +
 	"\x0eListConnectors\x12$.duq.client.v1.ListConnectorsRequest\x1a%.duq.client.v1.ListConnectorsResponse\x12c\n" +
 	"\x10SearchConnectors\x12&.duq.client.v1.SearchConnectorsRequest\x1a'.duq.client.v1.SearchConnectorsResponse\x12H\n" +
@@ -4579,7 +4846,8 @@ const file_duq_client_v1_client_proto_rawDesc = "" +
 	"\bSetTools\x12\x1e.duq.client.v1.SetToolsRequest\x1a\x1f.duq.client.v1.SetToolsResponse\x12c\n" +
 	"\x10RefreshConnector\x12&.duq.client.v1.RefreshConnectorRequest\x1a'.duq.client.v1.RefreshConnectorResponse\x12`\n" +
 	"\x0fRemoveConnector\x12%.duq.client.v1.RemoveConnectorRequest\x1a&.duq.client.v1.RemoveConnectorResponse\x12N\n" +
-	"\tGetEngine\x12\x1f.duq.client.v1.GetEngineRequest\x1a .duq.client.v1.GetEngineResponse\x12W\n" +
+	"\tGetEngine\x12\x1f.duq.client.v1.GetEngineRequest\x1a .duq.client.v1.GetEngineResponse\x12]\n" +
+	"\x0eGetEngineQuota\x12$.duq.client.v1.GetEngineQuotaRequest\x1a%.duq.client.v1.GetEngineQuotaResponse\x12W\n" +
 	"\fSwitchEngine\x12\".duq.client.v1.SwitchEngineRequest\x1a#.duq.client.v1.SwitchEngineResponse\x12N\n" +
 	"\tGetStatus\x12\x1f.duq.client.v1.GetStatusRequest\x1a .duq.client.v1.GetStatusResponse\x12W\n" +
 	"\fListActivity\x12\".duq.client.v1.ListActivityRequest\x1a#.duq.client.v1.ListActivityResponse\x12\\\n" +
@@ -4613,7 +4881,7 @@ func file_duq_client_v1_client_proto_rawDescGZIP() []byte {
 	return file_duq_client_v1_client_proto_rawDescData
 }
 
-var file_duq_client_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
+var file_duq_client_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
 var file_duq_client_v1_client_proto_goTypes = []any{
 	(*ListConnectorsRequest)(nil),      // 0: duq.client.v1.ListConnectorsRequest
 	(*ListConnectorsResponse)(nil),     // 1: duq.client.v1.ListConnectorsResponse
@@ -4636,58 +4904,62 @@ var file_duq_client_v1_client_proto_goTypes = []any{
 	(*RemoveConnectorResponse)(nil),    // 18: duq.client.v1.RemoveConnectorResponse
 	(*GetEngineRequest)(nil),           // 19: duq.client.v1.GetEngineRequest
 	(*GetEngineResponse)(nil),          // 20: duq.client.v1.GetEngineResponse
-	(*SwitchEngineRequest)(nil),        // 21: duq.client.v1.SwitchEngineRequest
-	(*SwitchEngineResponse)(nil),       // 22: duq.client.v1.SwitchEngineResponse
-	(*GetStatusRequest)(nil),           // 23: duq.client.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),          // 24: duq.client.v1.GetStatusResponse
-	(*NestStatus)(nil),                 // 25: duq.client.v1.NestStatus
-	(*NodeStatus)(nil),                 // 26: duq.client.v1.NodeStatus
-	(*CreateNodeInviteRequest)(nil),    // 27: duq.client.v1.CreateNodeInviteRequest
-	(*CreateNodeInviteResponse)(nil),   // 28: duq.client.v1.CreateNodeInviteResponse
-	(*RenameNodeRequest)(nil),          // 29: duq.client.v1.RenameNodeRequest
-	(*RenameNodeResponse)(nil),         // 30: duq.client.v1.RenameNodeResponse
-	(*UpgradeNodeRequest)(nil),         // 31: duq.client.v1.UpgradeNodeRequest
-	(*UpgradeNodeResponse)(nil),        // 32: duq.client.v1.UpgradeNodeResponse
-	(*RemoveNodeRequest)(nil),          // 33: duq.client.v1.RemoveNodeRequest
-	(*RemoveNodeResponse)(nil),         // 34: duq.client.v1.RemoveNodeResponse
-	(*ListNodeTransfersRequest)(nil),   // 35: duq.client.v1.ListNodeTransfersRequest
-	(*ListNodeTransfersResponse)(nil),  // 36: duq.client.v1.ListNodeTransfersResponse
-	(*CancelNodeTransferRequest)(nil),  // 37: duq.client.v1.CancelNodeTransferRequest
-	(*CancelNodeTransferResponse)(nil), // 38: duq.client.v1.CancelNodeTransferResponse
-	(*NodeTransfer)(nil),               // 39: duq.client.v1.NodeTransfer
-	(*ModelTier)(nil),                  // 40: duq.client.v1.ModelTier
-	(*ListActivityRequest)(nil),        // 41: duq.client.v1.ListActivityRequest
-	(*ListActivityResponse)(nil),       // 42: duq.client.v1.ListActivityResponse
-	(*WatchActivityRequest)(nil),       // 43: duq.client.v1.WatchActivityRequest
-	(*WatchActivityResponse)(nil),      // 44: duq.client.v1.WatchActivityResponse
-	(*ActivityItem)(nil),               // 45: duq.client.v1.ActivityItem
-	(*MediaRef)(nil),                   // 46: duq.client.v1.MediaRef
-	(*GetTurnMediaRequest)(nil),        // 47: duq.client.v1.GetTurnMediaRequest
-	(*GetTurnMediaResponse)(nil),       // 48: duq.client.v1.GetTurnMediaResponse
-	(*MessageAttachment)(nil),          // 49: duq.client.v1.MessageAttachment
-	(*SendMessageRequest)(nil),         // 50: duq.client.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),        // 51: duq.client.v1.SendMessageResponse
-	(*GetTelemetryRequest)(nil),        // 52: duq.client.v1.GetTelemetryRequest
-	(*GetTelemetryResponse)(nil),       // 53: duq.client.v1.GetTelemetryResponse
-	(*TurnTelemetry)(nil),              // 54: duq.client.v1.TurnTelemetry
-	(*TokenTelemetry)(nil),             // 55: duq.client.v1.TokenTelemetry
-	(*EngineTelemetry)(nil),            // 56: duq.client.v1.EngineTelemetry
-	(*ToolTelemetry)(nil),              // 57: duq.client.v1.ToolTelemetry
-	(*TelemetryFailure)(nil),           // 58: duq.client.v1.TelemetryFailure
-	(*TelemetrySpan)(nil),              // 59: duq.client.v1.TelemetrySpan
-	(*ListSkillsRequest)(nil),          // 60: duq.client.v1.ListSkillsRequest
-	(*ListSkillsResponse)(nil),         // 61: duq.client.v1.ListSkillsResponse
-	(*SkillSummary)(nil),               // 62: duq.client.v1.SkillSummary
-	(*Skill)(nil),                      // 63: duq.client.v1.Skill
-	(*GetSkillRequest)(nil),            // 64: duq.client.v1.GetSkillRequest
-	(*GetSkillResponse)(nil),           // 65: duq.client.v1.GetSkillResponse
-	(*SaveSkillRequest)(nil),           // 66: duq.client.v1.SaveSkillRequest
-	(*SaveSkillResponse)(nil),          // 67: duq.client.v1.SaveSkillResponse
-	(*DeleteSkillRequest)(nil),         // 68: duq.client.v1.DeleteSkillRequest
-	(*DeleteSkillResponse)(nil),        // 69: duq.client.v1.DeleteSkillResponse
-	nil,                                // 70: duq.client.v1.TelemetrySpan.AttributesEntry
-	nil,                                // 71: duq.client.v1.Skill.ReferencesEntry
-	nil,                                // 72: duq.client.v1.SaveSkillRequest.ReferencesEntry
+	(*GetEngineQuotaRequest)(nil),      // 21: duq.client.v1.GetEngineQuotaRequest
+	(*GetEngineQuotaResponse)(nil),     // 22: duq.client.v1.GetEngineQuotaResponse
+	(*QuotaGroup)(nil),                 // 23: duq.client.v1.QuotaGroup
+	(*QuotaBucket)(nil),                // 24: duq.client.v1.QuotaBucket
+	(*SwitchEngineRequest)(nil),        // 25: duq.client.v1.SwitchEngineRequest
+	(*SwitchEngineResponse)(nil),       // 26: duq.client.v1.SwitchEngineResponse
+	(*GetStatusRequest)(nil),           // 27: duq.client.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),          // 28: duq.client.v1.GetStatusResponse
+	(*NestStatus)(nil),                 // 29: duq.client.v1.NestStatus
+	(*NodeStatus)(nil),                 // 30: duq.client.v1.NodeStatus
+	(*CreateNodeInviteRequest)(nil),    // 31: duq.client.v1.CreateNodeInviteRequest
+	(*CreateNodeInviteResponse)(nil),   // 32: duq.client.v1.CreateNodeInviteResponse
+	(*RenameNodeRequest)(nil),          // 33: duq.client.v1.RenameNodeRequest
+	(*RenameNodeResponse)(nil),         // 34: duq.client.v1.RenameNodeResponse
+	(*UpgradeNodeRequest)(nil),         // 35: duq.client.v1.UpgradeNodeRequest
+	(*UpgradeNodeResponse)(nil),        // 36: duq.client.v1.UpgradeNodeResponse
+	(*RemoveNodeRequest)(nil),          // 37: duq.client.v1.RemoveNodeRequest
+	(*RemoveNodeResponse)(nil),         // 38: duq.client.v1.RemoveNodeResponse
+	(*ListNodeTransfersRequest)(nil),   // 39: duq.client.v1.ListNodeTransfersRequest
+	(*ListNodeTransfersResponse)(nil),  // 40: duq.client.v1.ListNodeTransfersResponse
+	(*CancelNodeTransferRequest)(nil),  // 41: duq.client.v1.CancelNodeTransferRequest
+	(*CancelNodeTransferResponse)(nil), // 42: duq.client.v1.CancelNodeTransferResponse
+	(*NodeTransfer)(nil),               // 43: duq.client.v1.NodeTransfer
+	(*ModelTier)(nil),                  // 44: duq.client.v1.ModelTier
+	(*ListActivityRequest)(nil),        // 45: duq.client.v1.ListActivityRequest
+	(*ListActivityResponse)(nil),       // 46: duq.client.v1.ListActivityResponse
+	(*WatchActivityRequest)(nil),       // 47: duq.client.v1.WatchActivityRequest
+	(*WatchActivityResponse)(nil),      // 48: duq.client.v1.WatchActivityResponse
+	(*ActivityItem)(nil),               // 49: duq.client.v1.ActivityItem
+	(*MediaRef)(nil),                   // 50: duq.client.v1.MediaRef
+	(*GetTurnMediaRequest)(nil),        // 51: duq.client.v1.GetTurnMediaRequest
+	(*GetTurnMediaResponse)(nil),       // 52: duq.client.v1.GetTurnMediaResponse
+	(*MessageAttachment)(nil),          // 53: duq.client.v1.MessageAttachment
+	(*SendMessageRequest)(nil),         // 54: duq.client.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),        // 55: duq.client.v1.SendMessageResponse
+	(*GetTelemetryRequest)(nil),        // 56: duq.client.v1.GetTelemetryRequest
+	(*GetTelemetryResponse)(nil),       // 57: duq.client.v1.GetTelemetryResponse
+	(*TurnTelemetry)(nil),              // 58: duq.client.v1.TurnTelemetry
+	(*TokenTelemetry)(nil),             // 59: duq.client.v1.TokenTelemetry
+	(*EngineTelemetry)(nil),            // 60: duq.client.v1.EngineTelemetry
+	(*ToolTelemetry)(nil),              // 61: duq.client.v1.ToolTelemetry
+	(*TelemetryFailure)(nil),           // 62: duq.client.v1.TelemetryFailure
+	(*TelemetrySpan)(nil),              // 63: duq.client.v1.TelemetrySpan
+	(*ListSkillsRequest)(nil),          // 64: duq.client.v1.ListSkillsRequest
+	(*ListSkillsResponse)(nil),         // 65: duq.client.v1.ListSkillsResponse
+	(*SkillSummary)(nil),               // 66: duq.client.v1.SkillSummary
+	(*Skill)(nil),                      // 67: duq.client.v1.Skill
+	(*GetSkillRequest)(nil),            // 68: duq.client.v1.GetSkillRequest
+	(*GetSkillResponse)(nil),           // 69: duq.client.v1.GetSkillResponse
+	(*SaveSkillRequest)(nil),           // 70: duq.client.v1.SaveSkillRequest
+	(*SaveSkillResponse)(nil),          // 71: duq.client.v1.SaveSkillResponse
+	(*DeleteSkillRequest)(nil),         // 72: duq.client.v1.DeleteSkillRequest
+	(*DeleteSkillResponse)(nil),        // 73: duq.client.v1.DeleteSkillResponse
+	nil,                                // 74: duq.client.v1.TelemetrySpan.AttributesEntry
+	nil,                                // 75: duq.client.v1.Skill.ReferencesEntry
+	nil,                                // 76: duq.client.v1.SaveSkillRequest.ReferencesEntry
 }
 var file_duq_client_v1_client_proto_depIdxs = []int32{
 	2,  // 0: duq.client.v1.ListConnectorsResponse.connectors:type_name -> duq.client.v1.Connector
@@ -4700,83 +4972,87 @@ var file_duq_client_v1_client_proto_depIdxs = []int32{
 	2,  // 7: duq.client.v1.SetToolsResponse.connector:type_name -> duq.client.v1.Connector
 	12, // 8: duq.client.v1.RefreshConnectorResponse.outcome:type_name -> duq.client.v1.Outcome
 	2,  // 9: duq.client.v1.RemoveConnectorResponse.connector:type_name -> duq.client.v1.Connector
-	40, // 10: duq.client.v1.GetStatusResponse.models:type_name -> duq.client.v1.ModelTier
-	26, // 11: duq.client.v1.GetStatusResponse.nodes:type_name -> duq.client.v1.NodeStatus
-	25, // 12: duq.client.v1.GetStatusResponse.nest:type_name -> duq.client.v1.NestStatus
-	26, // 13: duq.client.v1.RenameNodeResponse.node:type_name -> duq.client.v1.NodeStatus
-	39, // 14: duq.client.v1.ListNodeTransfersResponse.transfers:type_name -> duq.client.v1.NodeTransfer
-	39, // 15: duq.client.v1.CancelNodeTransferResponse.transfer:type_name -> duq.client.v1.NodeTransfer
-	45, // 16: duq.client.v1.ListActivityResponse.items:type_name -> duq.client.v1.ActivityItem
-	45, // 17: duq.client.v1.WatchActivityResponse.items:type_name -> duq.client.v1.ActivityItem
-	46, // 18: duq.client.v1.ActivityItem.media:type_name -> duq.client.v1.MediaRef
-	49, // 19: duq.client.v1.SendMessageRequest.attachments:type_name -> duq.client.v1.MessageAttachment
-	54, // 20: duq.client.v1.GetTelemetryResponse.turns:type_name -> duq.client.v1.TurnTelemetry
-	55, // 21: duq.client.v1.GetTelemetryResponse.tokens:type_name -> duq.client.v1.TokenTelemetry
-	56, // 22: duq.client.v1.GetTelemetryResponse.engines:type_name -> duq.client.v1.EngineTelemetry
-	57, // 23: duq.client.v1.GetTelemetryResponse.tools:type_name -> duq.client.v1.ToolTelemetry
-	58, // 24: duq.client.v1.GetTelemetryResponse.failures:type_name -> duq.client.v1.TelemetryFailure
-	59, // 25: duq.client.v1.GetTelemetryResponse.spans:type_name -> duq.client.v1.TelemetrySpan
-	70, // 26: duq.client.v1.TelemetrySpan.attributes:type_name -> duq.client.v1.TelemetrySpan.AttributesEntry
-	62, // 27: duq.client.v1.ListSkillsResponse.skills:type_name -> duq.client.v1.SkillSummary
-	71, // 28: duq.client.v1.Skill.references:type_name -> duq.client.v1.Skill.ReferencesEntry
-	63, // 29: duq.client.v1.GetSkillResponse.skill:type_name -> duq.client.v1.Skill
-	72, // 30: duq.client.v1.SaveSkillRequest.references:type_name -> duq.client.v1.SaveSkillRequest.ReferencesEntry
-	63, // 31: duq.client.v1.SaveSkillResponse.skill:type_name -> duq.client.v1.Skill
-	0,  // 32: duq.client.v1.ClientService.ListConnectors:input_type -> duq.client.v1.ListConnectorsRequest
-	5,  // 33: duq.client.v1.ClientService.SearchConnectors:input_type -> duq.client.v1.SearchConnectorsRequest
-	8,  // 34: duq.client.v1.ClientService.Connect:input_type -> duq.client.v1.ConnectRequest
-	10, // 35: duq.client.v1.ClientService.GiveKey:input_type -> duq.client.v1.GiveKeyRequest
-	13, // 36: duq.client.v1.ClientService.SetTools:input_type -> duq.client.v1.SetToolsRequest
-	15, // 37: duq.client.v1.ClientService.RefreshConnector:input_type -> duq.client.v1.RefreshConnectorRequest
-	17, // 38: duq.client.v1.ClientService.RemoveConnector:input_type -> duq.client.v1.RemoveConnectorRequest
-	19, // 39: duq.client.v1.ClientService.GetEngine:input_type -> duq.client.v1.GetEngineRequest
-	21, // 40: duq.client.v1.ClientService.SwitchEngine:input_type -> duq.client.v1.SwitchEngineRequest
-	23, // 41: duq.client.v1.ClientService.GetStatus:input_type -> duq.client.v1.GetStatusRequest
-	41, // 42: duq.client.v1.ClientService.ListActivity:input_type -> duq.client.v1.ListActivityRequest
-	43, // 43: duq.client.v1.ClientService.WatchActivity:input_type -> duq.client.v1.WatchActivityRequest
-	47, // 44: duq.client.v1.ClientService.GetTurnMedia:input_type -> duq.client.v1.GetTurnMediaRequest
-	50, // 45: duq.client.v1.ClientService.SendMessage:input_type -> duq.client.v1.SendMessageRequest
-	27, // 46: duq.client.v1.ClientService.CreateNodeInvite:input_type -> duq.client.v1.CreateNodeInviteRequest
-	29, // 47: duq.client.v1.ClientService.RenameNode:input_type -> duq.client.v1.RenameNodeRequest
-	31, // 48: duq.client.v1.ClientService.UpgradeNode:input_type -> duq.client.v1.UpgradeNodeRequest
-	33, // 49: duq.client.v1.ClientService.RemoveNode:input_type -> duq.client.v1.RemoveNodeRequest
-	35, // 50: duq.client.v1.ClientService.ListNodeTransfers:input_type -> duq.client.v1.ListNodeTransfersRequest
-	37, // 51: duq.client.v1.ClientService.CancelNodeTransfer:input_type -> duq.client.v1.CancelNodeTransferRequest
-	52, // 52: duq.client.v1.ClientService.GetTelemetry:input_type -> duq.client.v1.GetTelemetryRequest
-	60, // 53: duq.client.v1.ClientService.ListSkills:input_type -> duq.client.v1.ListSkillsRequest
-	64, // 54: duq.client.v1.ClientService.GetSkill:input_type -> duq.client.v1.GetSkillRequest
-	66, // 55: duq.client.v1.ClientService.SaveSkill:input_type -> duq.client.v1.SaveSkillRequest
-	68, // 56: duq.client.v1.ClientService.DeleteSkill:input_type -> duq.client.v1.DeleteSkillRequest
-	1,  // 57: duq.client.v1.ClientService.ListConnectors:output_type -> duq.client.v1.ListConnectorsResponse
-	6,  // 58: duq.client.v1.ClientService.SearchConnectors:output_type -> duq.client.v1.SearchConnectorsResponse
-	9,  // 59: duq.client.v1.ClientService.Connect:output_type -> duq.client.v1.ConnectResponse
-	11, // 60: duq.client.v1.ClientService.GiveKey:output_type -> duq.client.v1.GiveKeyResponse
-	14, // 61: duq.client.v1.ClientService.SetTools:output_type -> duq.client.v1.SetToolsResponse
-	16, // 62: duq.client.v1.ClientService.RefreshConnector:output_type -> duq.client.v1.RefreshConnectorResponse
-	18, // 63: duq.client.v1.ClientService.RemoveConnector:output_type -> duq.client.v1.RemoveConnectorResponse
-	20, // 64: duq.client.v1.ClientService.GetEngine:output_type -> duq.client.v1.GetEngineResponse
-	22, // 65: duq.client.v1.ClientService.SwitchEngine:output_type -> duq.client.v1.SwitchEngineResponse
-	24, // 66: duq.client.v1.ClientService.GetStatus:output_type -> duq.client.v1.GetStatusResponse
-	42, // 67: duq.client.v1.ClientService.ListActivity:output_type -> duq.client.v1.ListActivityResponse
-	44, // 68: duq.client.v1.ClientService.WatchActivity:output_type -> duq.client.v1.WatchActivityResponse
-	48, // 69: duq.client.v1.ClientService.GetTurnMedia:output_type -> duq.client.v1.GetTurnMediaResponse
-	51, // 70: duq.client.v1.ClientService.SendMessage:output_type -> duq.client.v1.SendMessageResponse
-	28, // 71: duq.client.v1.ClientService.CreateNodeInvite:output_type -> duq.client.v1.CreateNodeInviteResponse
-	30, // 72: duq.client.v1.ClientService.RenameNode:output_type -> duq.client.v1.RenameNodeResponse
-	32, // 73: duq.client.v1.ClientService.UpgradeNode:output_type -> duq.client.v1.UpgradeNodeResponse
-	34, // 74: duq.client.v1.ClientService.RemoveNode:output_type -> duq.client.v1.RemoveNodeResponse
-	36, // 75: duq.client.v1.ClientService.ListNodeTransfers:output_type -> duq.client.v1.ListNodeTransfersResponse
-	38, // 76: duq.client.v1.ClientService.CancelNodeTransfer:output_type -> duq.client.v1.CancelNodeTransferResponse
-	53, // 77: duq.client.v1.ClientService.GetTelemetry:output_type -> duq.client.v1.GetTelemetryResponse
-	61, // 78: duq.client.v1.ClientService.ListSkills:output_type -> duq.client.v1.ListSkillsResponse
-	65, // 79: duq.client.v1.ClientService.GetSkill:output_type -> duq.client.v1.GetSkillResponse
-	67, // 80: duq.client.v1.ClientService.SaveSkill:output_type -> duq.client.v1.SaveSkillResponse
-	69, // 81: duq.client.v1.ClientService.DeleteSkill:output_type -> duq.client.v1.DeleteSkillResponse
-	57, // [57:82] is the sub-list for method output_type
-	32, // [32:57] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	23, // 10: duq.client.v1.GetEngineQuotaResponse.groups:type_name -> duq.client.v1.QuotaGroup
+	24, // 11: duq.client.v1.QuotaGroup.buckets:type_name -> duq.client.v1.QuotaBucket
+	44, // 12: duq.client.v1.GetStatusResponse.models:type_name -> duq.client.v1.ModelTier
+	30, // 13: duq.client.v1.GetStatusResponse.nodes:type_name -> duq.client.v1.NodeStatus
+	29, // 14: duq.client.v1.GetStatusResponse.nest:type_name -> duq.client.v1.NestStatus
+	30, // 15: duq.client.v1.RenameNodeResponse.node:type_name -> duq.client.v1.NodeStatus
+	43, // 16: duq.client.v1.ListNodeTransfersResponse.transfers:type_name -> duq.client.v1.NodeTransfer
+	43, // 17: duq.client.v1.CancelNodeTransferResponse.transfer:type_name -> duq.client.v1.NodeTransfer
+	49, // 18: duq.client.v1.ListActivityResponse.items:type_name -> duq.client.v1.ActivityItem
+	49, // 19: duq.client.v1.WatchActivityResponse.items:type_name -> duq.client.v1.ActivityItem
+	50, // 20: duq.client.v1.ActivityItem.media:type_name -> duq.client.v1.MediaRef
+	53, // 21: duq.client.v1.SendMessageRequest.attachments:type_name -> duq.client.v1.MessageAttachment
+	58, // 22: duq.client.v1.GetTelemetryResponse.turns:type_name -> duq.client.v1.TurnTelemetry
+	59, // 23: duq.client.v1.GetTelemetryResponse.tokens:type_name -> duq.client.v1.TokenTelemetry
+	60, // 24: duq.client.v1.GetTelemetryResponse.engines:type_name -> duq.client.v1.EngineTelemetry
+	61, // 25: duq.client.v1.GetTelemetryResponse.tools:type_name -> duq.client.v1.ToolTelemetry
+	62, // 26: duq.client.v1.GetTelemetryResponse.failures:type_name -> duq.client.v1.TelemetryFailure
+	63, // 27: duq.client.v1.GetTelemetryResponse.spans:type_name -> duq.client.v1.TelemetrySpan
+	74, // 28: duq.client.v1.TelemetrySpan.attributes:type_name -> duq.client.v1.TelemetrySpan.AttributesEntry
+	66, // 29: duq.client.v1.ListSkillsResponse.skills:type_name -> duq.client.v1.SkillSummary
+	75, // 30: duq.client.v1.Skill.references:type_name -> duq.client.v1.Skill.ReferencesEntry
+	67, // 31: duq.client.v1.GetSkillResponse.skill:type_name -> duq.client.v1.Skill
+	76, // 32: duq.client.v1.SaveSkillRequest.references:type_name -> duq.client.v1.SaveSkillRequest.ReferencesEntry
+	67, // 33: duq.client.v1.SaveSkillResponse.skill:type_name -> duq.client.v1.Skill
+	0,  // 34: duq.client.v1.ClientService.ListConnectors:input_type -> duq.client.v1.ListConnectorsRequest
+	5,  // 35: duq.client.v1.ClientService.SearchConnectors:input_type -> duq.client.v1.SearchConnectorsRequest
+	8,  // 36: duq.client.v1.ClientService.Connect:input_type -> duq.client.v1.ConnectRequest
+	10, // 37: duq.client.v1.ClientService.GiveKey:input_type -> duq.client.v1.GiveKeyRequest
+	13, // 38: duq.client.v1.ClientService.SetTools:input_type -> duq.client.v1.SetToolsRequest
+	15, // 39: duq.client.v1.ClientService.RefreshConnector:input_type -> duq.client.v1.RefreshConnectorRequest
+	17, // 40: duq.client.v1.ClientService.RemoveConnector:input_type -> duq.client.v1.RemoveConnectorRequest
+	19, // 41: duq.client.v1.ClientService.GetEngine:input_type -> duq.client.v1.GetEngineRequest
+	21, // 42: duq.client.v1.ClientService.GetEngineQuota:input_type -> duq.client.v1.GetEngineQuotaRequest
+	25, // 43: duq.client.v1.ClientService.SwitchEngine:input_type -> duq.client.v1.SwitchEngineRequest
+	27, // 44: duq.client.v1.ClientService.GetStatus:input_type -> duq.client.v1.GetStatusRequest
+	45, // 45: duq.client.v1.ClientService.ListActivity:input_type -> duq.client.v1.ListActivityRequest
+	47, // 46: duq.client.v1.ClientService.WatchActivity:input_type -> duq.client.v1.WatchActivityRequest
+	51, // 47: duq.client.v1.ClientService.GetTurnMedia:input_type -> duq.client.v1.GetTurnMediaRequest
+	54, // 48: duq.client.v1.ClientService.SendMessage:input_type -> duq.client.v1.SendMessageRequest
+	31, // 49: duq.client.v1.ClientService.CreateNodeInvite:input_type -> duq.client.v1.CreateNodeInviteRequest
+	33, // 50: duq.client.v1.ClientService.RenameNode:input_type -> duq.client.v1.RenameNodeRequest
+	35, // 51: duq.client.v1.ClientService.UpgradeNode:input_type -> duq.client.v1.UpgradeNodeRequest
+	37, // 52: duq.client.v1.ClientService.RemoveNode:input_type -> duq.client.v1.RemoveNodeRequest
+	39, // 53: duq.client.v1.ClientService.ListNodeTransfers:input_type -> duq.client.v1.ListNodeTransfersRequest
+	41, // 54: duq.client.v1.ClientService.CancelNodeTransfer:input_type -> duq.client.v1.CancelNodeTransferRequest
+	56, // 55: duq.client.v1.ClientService.GetTelemetry:input_type -> duq.client.v1.GetTelemetryRequest
+	64, // 56: duq.client.v1.ClientService.ListSkills:input_type -> duq.client.v1.ListSkillsRequest
+	68, // 57: duq.client.v1.ClientService.GetSkill:input_type -> duq.client.v1.GetSkillRequest
+	70, // 58: duq.client.v1.ClientService.SaveSkill:input_type -> duq.client.v1.SaveSkillRequest
+	72, // 59: duq.client.v1.ClientService.DeleteSkill:input_type -> duq.client.v1.DeleteSkillRequest
+	1,  // 60: duq.client.v1.ClientService.ListConnectors:output_type -> duq.client.v1.ListConnectorsResponse
+	6,  // 61: duq.client.v1.ClientService.SearchConnectors:output_type -> duq.client.v1.SearchConnectorsResponse
+	9,  // 62: duq.client.v1.ClientService.Connect:output_type -> duq.client.v1.ConnectResponse
+	11, // 63: duq.client.v1.ClientService.GiveKey:output_type -> duq.client.v1.GiveKeyResponse
+	14, // 64: duq.client.v1.ClientService.SetTools:output_type -> duq.client.v1.SetToolsResponse
+	16, // 65: duq.client.v1.ClientService.RefreshConnector:output_type -> duq.client.v1.RefreshConnectorResponse
+	18, // 66: duq.client.v1.ClientService.RemoveConnector:output_type -> duq.client.v1.RemoveConnectorResponse
+	20, // 67: duq.client.v1.ClientService.GetEngine:output_type -> duq.client.v1.GetEngineResponse
+	22, // 68: duq.client.v1.ClientService.GetEngineQuota:output_type -> duq.client.v1.GetEngineQuotaResponse
+	26, // 69: duq.client.v1.ClientService.SwitchEngine:output_type -> duq.client.v1.SwitchEngineResponse
+	28, // 70: duq.client.v1.ClientService.GetStatus:output_type -> duq.client.v1.GetStatusResponse
+	46, // 71: duq.client.v1.ClientService.ListActivity:output_type -> duq.client.v1.ListActivityResponse
+	48, // 72: duq.client.v1.ClientService.WatchActivity:output_type -> duq.client.v1.WatchActivityResponse
+	52, // 73: duq.client.v1.ClientService.GetTurnMedia:output_type -> duq.client.v1.GetTurnMediaResponse
+	55, // 74: duq.client.v1.ClientService.SendMessage:output_type -> duq.client.v1.SendMessageResponse
+	32, // 75: duq.client.v1.ClientService.CreateNodeInvite:output_type -> duq.client.v1.CreateNodeInviteResponse
+	34, // 76: duq.client.v1.ClientService.RenameNode:output_type -> duq.client.v1.RenameNodeResponse
+	36, // 77: duq.client.v1.ClientService.UpgradeNode:output_type -> duq.client.v1.UpgradeNodeResponse
+	38, // 78: duq.client.v1.ClientService.RemoveNode:output_type -> duq.client.v1.RemoveNodeResponse
+	40, // 79: duq.client.v1.ClientService.ListNodeTransfers:output_type -> duq.client.v1.ListNodeTransfersResponse
+	42, // 80: duq.client.v1.ClientService.CancelNodeTransfer:output_type -> duq.client.v1.CancelNodeTransferResponse
+	57, // 81: duq.client.v1.ClientService.GetTelemetry:output_type -> duq.client.v1.GetTelemetryResponse
+	65, // 82: duq.client.v1.ClientService.ListSkills:output_type -> duq.client.v1.ListSkillsResponse
+	69, // 83: duq.client.v1.ClientService.GetSkill:output_type -> duq.client.v1.GetSkillResponse
+	71, // 84: duq.client.v1.ClientService.SaveSkill:output_type -> duq.client.v1.SaveSkillResponse
+	73, // 85: duq.client.v1.ClientService.DeleteSkill:output_type -> duq.client.v1.DeleteSkillResponse
+	60, // [60:86] is the sub-list for method output_type
+	34, // [34:60] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_duq_client_v1_client_proto_init() }
@@ -4784,14 +5060,14 @@ func file_duq_client_v1_client_proto_init() {
 	if File_duq_client_v1_client_proto != nil {
 		return
 	}
-	file_duq_client_v1_client_proto_msgTypes[29].OneofWrappers = []any{}
+	file_duq_client_v1_client_proto_msgTypes[33].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_client_v1_client_proto_rawDesc), len(file_duq_client_v1_client_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   73,
+			NumMessages:   77,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

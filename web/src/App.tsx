@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Transport } from '@connectrpc/connect';
 import { connectConnector, makeClient, removeConnector, type Client } from './api';
-import type { ActivityItem, Connector, GetStatusResponse, GetTelemetryResponse, Offer, SkillSummary } from './gen/duq/client/v1/client_pb';
+import type {
+  ActivityItem,
+  Connector,
+  GetEngineQuotaResponse,
+  GetStatusResponse,
+  GetTelemetryResponse,
+  Offer,
+  QuotaGroup,
+  SkillSummary,
+} from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 import { AddNodeScreen, NodeDetailScreen, NodesScreen } from './NodesScreens';
 import { SkillEditorScreen, SkillsScreen } from './SkillsScreens';
@@ -200,6 +209,55 @@ function shortTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function clampQuotaPercent(fraction: number): number {
+  if (!Number.isFinite(fraction)) return 0;
+  return Math.max(0, Math.min(100, Math.round(fraction * 100)));
+}
+
+function quotaTone(pct: number): 'ok' | 'warn' | 'err' {
+  if (pct < 10) return 'err';
+  if (pct < 25) return 'warn';
+  return 'ok';
+}
+
+function shortQuotaWindow(win: string, fallback: string): string {
+  const lower = win.trim().toLowerCase();
+  if (lower === '5h') return '5h';
+  if (lower === 'weekly') return 'Wk';
+  return win.trim() || fallback;
+}
+
+export function formatQuotaReset(iso: string, nowMs = Date.now()): string {
+  if (!iso) return '';
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.floor((ts - nowMs) / 1000);
+  if (diffSec <= 0) return 'resetting soon';
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  if (days > 0) return `resets in ${days}d ${hours}h`;
+  if (hours > 0) return `resets in ${hours}h ${mins}m`;
+  return `resets in ${Math.max(1, mins)}m`;
+}
+
+function selectPrimaryQuotaGroup(groups: QuotaGroup[], defaultModel: string): QuotaGroup | null {
+  if (groups.length === 0) return null;
+  const m = defaultModel.toLowerCase();
+  if (m.includes('claude') || m.includes('gpt')) {
+    const thirdParty = groups.find((g) => {
+      const n = g.name.toLowerCase();
+      return n.includes('claude') || n.includes('gpt');
+    });
+    if (thirdParty) return thirdParty;
+  }
+  if (m.includes('gemini')) {
+    const gemini = groups.find((g) => g.name.toLowerCase().includes('gemini'));
+    if (gemini) return gemini;
+  }
+  return groups[0];
 }
 
 const TOP_TABS = [
@@ -582,6 +640,7 @@ function HomeScreen({
   onSwitchTab: (kind: TopTabKind) => void;
 }) {
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
+  const [quota, setQuota] = useState<GetEngineQuotaResponse | null>(null);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [recent, setRecent] = useState<ActivityItem[]>([]);
   const [telemetry, setTelemetry] = useState<GetTelemetryResponse | null>(null);
@@ -596,14 +655,16 @@ function HomeScreen({
       client.listActivity({ limit: 3 }),
       client.getTelemetry({ window: '24h' }),
       client.listSkills({}),
+      client.getEngineQuota({}),
     ])
-      .then(([connRes, statRes, actRes, telRes, skillsRes]) => {
+      .then(([connRes, statRes, actRes, telRes, skillsRes, quotaRes]) => {
         if (!active) return;
         if (connRes.status === 'fulfilled') setConnectors(connRes.value.connectors);
         if (statRes.status === 'fulfilled') setStatus(statRes.value);
         if (actRes.status === 'fulfilled') setRecent(actRes.value.items);
         if (telRes.status === 'fulfilled') setTelemetry(telRes.value);
         if (skillsRes.status === 'fulfilled') setSkillsList(skillsRes.value.skills);
+        if (quotaRes.status === 'fulfilled') setQuota(quotaRes.value);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -617,6 +678,7 @@ function HomeScreen({
   const nestOffline = Boolean(status && !status.nest?.connected);
   const defaultModel = status?.models.find((m) => m.level === 'default')?.model ?? '';
   const onlineNodes = status?.nodes.filter((n) => n.connected).length ?? 0;
+  const primaryQuota = quota?.supported ? selectPrimaryQuotaGroup(quota.groups, defaultModel) : null;
 
   return (
     <div>
@@ -687,12 +749,31 @@ function HomeScreen({
       )}
 
       <button type="button" class="hero-engine" onClick={() => onOpenRoute({ kind: 'engine' })}>
-        <div class="row-main">
+        <div class="row-main" style={{ flex: 1 }}>
           <span class="bento-label">Engine</span>
           <div class="brain-values">
             <span class="badge mono">{status?.engine || '—'}</span>
             {defaultModel && <span class="meta-value mono clamp-1">{defaultModel}</span>}
           </div>
+          {primaryQuota && primaryQuota.buckets.length > 0 && (
+            <div class="hero-quota-strip">
+              {primaryQuota.buckets.map((b) => {
+                const pct = clampQuotaPercent(b.remainingFraction);
+                const tone = quotaTone(pct);
+                return (
+                  <div class="hero-quota-chip" key={b.id || b.window || b.name}>
+                    <div class="hero-quota-top mono">
+                      <span class="hero-quota-win">{shortQuotaWindow(b.window, b.name)}</span>
+                      <span class={`quota-pct ${tone}`}>{pct}%</span>
+                    </div>
+                    <div class="quota-track mini">
+                      <div class={`quota-fill ${tone}`} style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
         <span class="chevron" aria-hidden="true">›</span>
       </button>
@@ -965,14 +1046,18 @@ function formatActivityInput(kind: string, input: string): string {
 
 function EngineScreen({ client }: { client: Client }) {
   const [status, setStatus] = useState<GetStatusResponse | null>(null);
+  const [quota, setQuota] = useState<GetEngineQuotaResponse | null>(null);
+  const [refreshingQuota, setRefreshingQuota] = useState(false);
   const [current, setCurrent] = useState('');
   const [names, setNames] = useState<string[]>([]);
   const [restarting, setRestarting] = useState(false);
 
   useEffect(() => {
+    let active = true;
     client
       .getEngine({})
       .then((res) => {
+        if (!active) return;
         setCurrent(res.current);
         setNames(res.names);
       })
@@ -980,12 +1065,31 @@ function EngineScreen({ client }: { client: Client }) {
     client
       .getStatus({})
       .then((res) => {
+        if (!active) return;
         setStatus(res);
         if (res.engine) setCurrent(res.engine);
         if (res.engines.length > 0) setNames(res.engines);
       })
       .catch(() => {});
+    client
+      .getEngineQuota({ refresh: false })
+      .then((res) => {
+        if (active) setQuota(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [client]);
+
+  const refreshQuota = () => {
+    setRefreshingQuota(true);
+    client
+      .getEngineQuota({ refresh: true })
+      .then((res) => setQuota(res))
+      .catch(showError)
+      .finally(() => setRefreshingQuota(false));
+  };
 
   const choose = (name: string) => {
     if (name === current) return;
@@ -1020,6 +1124,52 @@ function EngineScreen({ client }: { client: Client }) {
           </button>
         ))}
       </div>
+
+      {quota?.supported && quota.groups.length > 0 && (
+        <div>
+          <div class="section-head">
+            <div class="section-title">Subscription quota</div>
+            <button type="button" class="pill-btn" disabled={refreshingQuota} onClick={refreshQuota}>
+              {refreshingQuota ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+          {quota.groups.map((g) => (
+            <div class="section" key={g.name}>
+              <div class="quota-group-head">
+                <span class="title">{g.name}</span>
+                {g.description && <span class="subtitle">{g.description}</span>}
+              </div>
+              {g.buckets.map((b) => {
+                const pct = clampQuotaPercent(b.remainingFraction);
+                const tone = quotaTone(pct);
+                const resetLabel = formatQuotaReset(b.resetTime);
+                return (
+                  <div class="quota-row" key={b.id || b.window || b.name}>
+                    <div class="quota-row-top">
+                      <div class="quota-row-title">
+                        {b.window && <span class="badge mono">{b.window}</span>}
+                        <span class="title">{b.name}</span>
+                      </div>
+                      <span class={`quota-pct mono ${tone}`}>{pct}% left</span>
+                    </div>
+                    <div
+                      class="quota-track"
+                      role="progressbar"
+                      aria-label={`${g.name} ${b.name}`}
+                      aria-valuenow={pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <div class={`quota-fill ${tone}`} style={{ width: `${pct}%` }} />
+                    </div>
+                    {resetLabel && <div class="subtitle mono">{resetLabel}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
 
       {status && (
         <>

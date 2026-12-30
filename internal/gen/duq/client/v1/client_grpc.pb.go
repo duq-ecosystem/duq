@@ -27,6 +27,7 @@ const (
 	ClientService_RefreshConnector_FullMethodName   = "/duq.client.v1.ClientService/RefreshConnector"
 	ClientService_RemoveConnector_FullMethodName    = "/duq.client.v1.ClientService/RemoveConnector"
 	ClientService_GetEngine_FullMethodName          = "/duq.client.v1.ClientService/GetEngine"
+	ClientService_GetEngineQuota_FullMethodName     = "/duq.client.v1.ClientService/GetEngineQuota"
 	ClientService_SwitchEngine_FullMethodName       = "/duq.client.v1.ClientService/SwitchEngine"
 	ClientService_GetStatus_FullMethodName          = "/duq.client.v1.ClientService/GetStatus"
 	ClientService_ListActivity_FullMethodName       = "/duq.client.v1.ClientService/ListActivity"
@@ -60,6 +61,7 @@ type ClientServiceClient interface {
 	RefreshConnector(ctx context.Context, in *RefreshConnectorRequest, opts ...grpc.CallOption) (*RefreshConnectorResponse, error)
 	RemoveConnector(ctx context.Context, in *RemoveConnectorRequest, opts ...grpc.CallOption) (*RemoveConnectorResponse, error)
 	GetEngine(ctx context.Context, in *GetEngineRequest, opts ...grpc.CallOption) (*GetEngineResponse, error)
+	GetEngineQuota(ctx context.Context, in *GetEngineQuotaRequest, opts ...grpc.CallOption) (*GetEngineQuotaResponse, error)
 	SwitchEngine(ctx context.Context, in *SwitchEngineRequest, opts ...grpc.CallOption) (*SwitchEngineResponse, error)
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	ListActivity(ctx context.Context, in *ListActivityRequest, opts ...grpc.CallOption) (*ListActivityResponse, error)
@@ -161,6 +163,16 @@ func (c *clientServiceClient) GetEngine(ctx context.Context, in *GetEngineReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetEngineResponse)
 	err := c.cc.Invoke(ctx, ClientService_GetEngine_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clientServiceClient) GetEngineQuota(ctx context.Context, in *GetEngineQuotaRequest, opts ...grpc.CallOption) (*GetEngineQuotaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetEngineQuotaResponse)
+	err := c.cc.Invoke(ctx, ClientService_GetEngineQuota_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +372,7 @@ type ClientServiceServer interface {
 	RefreshConnector(context.Context, *RefreshConnectorRequest) (*RefreshConnectorResponse, error)
 	RemoveConnector(context.Context, *RemoveConnectorRequest) (*RemoveConnectorResponse, error)
 	GetEngine(context.Context, *GetEngineRequest) (*GetEngineResponse, error)
+	GetEngineQuota(context.Context, *GetEngineQuotaRequest) (*GetEngineQuotaResponse, error)
 	SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error)
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	ListActivity(context.Context, *ListActivityRequest) (*ListActivityResponse, error)
@@ -410,6 +423,9 @@ func (UnimplementedClientServiceServer) RemoveConnector(context.Context, *Remove
 }
 func (UnimplementedClientServiceServer) GetEngine(context.Context, *GetEngineRequest) (*GetEngineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetEngine not implemented")
+}
+func (UnimplementedClientServiceServer) GetEngineQuota(context.Context, *GetEngineQuotaRequest) (*GetEngineQuotaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetEngineQuota not implemented")
 }
 func (UnimplementedClientServiceServer) SwitchEngine(context.Context, *SwitchEngineRequest) (*SwitchEngineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SwitchEngine not implemented")
@@ -623,6 +639,24 @@ func _ClientService_GetEngine_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ClientServiceServer).GetEngine(ctx, req.(*GetEngineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClientService_GetEngineQuota_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetEngineQuotaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServiceServer).GetEngineQuota(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientService_GetEngineQuota_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServiceServer).GetEngineQuota(ctx, req.(*GetEngineQuotaRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -964,6 +998,10 @@ var ClientService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetEngine",
 			Handler:    _ClientService_GetEngine_Handler,
+		},
+		{
+			MethodName: "GetEngineQuota",
+			Handler:    _ClientService_GetEngineQuota_Handler,
 		},
 		{
 			MethodName: "SwitchEngine",

@@ -88,11 +88,12 @@ func (p program) serveNamedEngine(ctx context.Context, addr string, e namedEngin
 		return fmt.Errorf("%s: %w", addrName, err)
 	}
 	pools := buildEnginePools(e, table, engineCfg)
+	opts := engineQuotaOptions(e, engineCfg)
 	defer func() {
 		err = errors.Join(err, closeEnginePools(pools))
 	}()
 	return serveUntil(ctx, lis, func(server *grpc.Server) {
-		enginev2.RegisterEngineServiceServer(server, remote.NewLevelPoolsServer(pools))
+		enginev2.RegisterEngineServiceServer(server, remote.NewLevelPoolsServer(pools, opts...))
 	})
 }
 

@@ -10,7 +10,7 @@ import type { Message as Message$1 } from "@bufbuild/protobuf";
  * Describes the file duq/engine/v2/engine.proto.
  */
 export const file_duq_engine_v2_engine: GenFile = /*@__PURE__*/
-  fileDesc("ChpkdXEvZW5naW5lL3YyL2VuZ2luZS5wcm90bxINZHVxLmVuZ2luZS52MiKFAQoEUGFydBIMCgR0eXBlGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSCgoCaWQYAyABKAkSDAoEbmFtZRgEIAEoCRIRCglhcmd1bWVudHMYBSABKAwSEAoIaXNfZXJyb3IYBiABKAgSEQoJbWltZV90eXBlGAcgASgJEgwKBGRhdGEYCCABKAwiOwoHTWVzc2FnZRIMCgRyb2xlGAEgASgJEiIKBXBhcnRzGAIgAygLMhMuZHVxLmVuZ2luZS52Mi5QYXJ0IlUKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAIgASgDEh8KF2NhY2hlX3JlYWRfaW5wdXRfdG9rZW5zGAMgASgDInYKBVJlcGx5EicKB21lc3NhZ2UYASABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USIwoFdXNhZ2UYAiABKAsyFC5kdXEuZW5naW5lLnYyLlVzYWdlEg8KB3Nlc3Npb24YAyABKAkSDgoGam9pbmVkGAQgASgFIhcKB0ZhaWx1cmUSDAoEdGV4dBgBIAEoCSI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIjcKCFRvb2xDYWxsEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJYXJndW1lbnRzGAMgASgMIjkKCFRvb2xCbG9iEgwKBG5hbWUYASABKAkSEQoJbWltZV90eXBlGAIgASgJEgwKBGRhdGEYAyABKAwiYwoKVG9vbFJlc3VsdBIKCgJpZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIEiYKBWJsb2JzGAQgAygLMhcuZHVxLmVuZ2luZS52Mi5Ub29sQmxvYiKZAQoIUnVuU3RhcnQSDgoGc3lzdGVtGAEgASgJEg8KB3N1bW1hcnkYAiABKAkSKAoIbWVzc2FnZXMYAyADKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USDwoHc2Vzc2lvbhgEIAEoCRIiCgV0b29scxgFIAMoCzITLmR1cS5lbmdpbmUudjIuVG9vbBINCgVsZXZlbBgGIAEoCSKcAQoKUnVuUmVxdWVzdBIoCgVzdGFydBgBIAEoCzIXLmR1cS5lbmdpbmUudjIuUnVuU3RhcnRIABIwCgt0b29sX3Jlc3VsdBgCIAEoCzIZLmR1cS5lbmdpbmUudjIuVG9vbFJlc3VsdEgAEikKB2pvaW5pbmcYAyABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2VIAEIHCgVldmVudCLBAQoLUnVuUmVzcG9uc2USKQoHd2F0Y2hlZBgBIAEoCzIWLmR1cS5lbmdpbmUudjIuTWVzc2FnZUgAEiwKCXRvb2xfY2FsbBgCIAEoCzIXLmR1cS5lbmdpbmUudjIuVG9vbENhbGxIABIlCgVyZXBseRgDIAEoCzIULmR1cS5lbmdpbmUudjIuUmVwbHlIABIpCgdmYWlsdXJlGAQgASgLMhYuZHVxLmVuZ2luZS52Mi5GYWlsdXJlSABCBwoFZXZlbnQyUQoNRW5naW5lU2VydmljZRJACgNSdW4SGS5kdXEuZW5naW5lLnYyLlJ1blJlcXVlc3QaGi5kdXEuZW5naW5lLnYyLlJ1blJlc3BvbnNlKAEwAUJCWkBnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvZW5naW5lL3YyO2VuZ2luZXYyYgZwcm90bzM");
+  fileDesc("ChpkdXEvZW5naW5lL3YyL2VuZ2luZS5wcm90bxINZHVxLmVuZ2luZS52MiKFAQoEUGFydBIMCgR0eXBlGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSCgoCaWQYAyABKAkSDAoEbmFtZRgEIAEoCRIRCglhcmd1bWVudHMYBSABKAwSEAoIaXNfZXJyb3IYBiABKAgSEQoJbWltZV90eXBlGAcgASgJEgwKBGRhdGEYCCABKAwiOwoHTWVzc2FnZRIMCgRyb2xlGAEgASgJEiIKBXBhcnRzGAIgAygLMhMuZHVxLmVuZ2luZS52Mi5QYXJ0IlUKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAIgASgDEh8KF2NhY2hlX3JlYWRfaW5wdXRfdG9rZW5zGAMgASgDInYKBVJlcGx5EicKB21lc3NhZ2UYASABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USIwoFdXNhZ2UYAiABKAsyFC5kdXEuZW5naW5lLnYyLlVzYWdlEg8KB3Nlc3Npb24YAyABKAkSDgoGam9pbmVkGAQgASgFIhcKB0ZhaWx1cmUSDAoEdGV4dBgBIAEoCSI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIjcKCFRvb2xDYWxsEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJYXJndW1lbnRzGAMgASgMIjkKCFRvb2xCbG9iEgwKBG5hbWUYASABKAkSEQoJbWltZV90eXBlGAIgASgJEgwKBGRhdGEYAyABKAwiYwoKVG9vbFJlc3VsdBIKCgJpZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIEiYKBWJsb2JzGAQgAygLMhcuZHVxLmVuZ2luZS52Mi5Ub29sQmxvYiKZAQoIUnVuU3RhcnQSDgoGc3lzdGVtGAEgASgJEg8KB3N1bW1hcnkYAiABKAkSKAoIbWVzc2FnZXMYAyADKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2USDwoHc2Vzc2lvbhgEIAEoCRIiCgV0b29scxgFIAMoCzITLmR1cS5lbmdpbmUudjIuVG9vbBINCgVsZXZlbBgGIAEoCSKcAQoKUnVuUmVxdWVzdBIoCgVzdGFydBgBIAEoCzIXLmR1cS5lbmdpbmUudjIuUnVuU3RhcnRIABIwCgt0b29sX3Jlc3VsdBgCIAEoCzIZLmR1cS5lbmdpbmUudjIuVG9vbFJlc3VsdEgAEikKB2pvaW5pbmcYAyABKAsyFi5kdXEuZW5naW5lLnYyLk1lc3NhZ2VIAEIHCgVldmVudCLBAQoLUnVuUmVzcG9uc2USKQoHd2F0Y2hlZBgBIAEoCzIWLmR1cS5lbmdpbmUudjIuTWVzc2FnZUgAEiwKCXRvb2xfY2FsbBgCIAEoCzIXLmR1cS5lbmdpbmUudjIuVG9vbENhbGxIABIlCgVyZXBseRgDIAEoCzIULmR1cS5lbmdpbmUudjIuUmVwbHlIABIpCgdmYWlsdXJlGAQgASgLMhYuZHVxLmVuZ2luZS52Mi5GYWlsdXJlSABCBwoFZXZlbnQiEQoPR2V0UXVvdGFSZXF1ZXN0IlAKEEdldFF1b3RhUmVzcG9uc2USEQoJc3VwcG9ydGVkGAEgASgIEikKBmdyb3VwcxgCIAMoCzIZLmR1cS5lbmdpbmUudjIuUXVvdGFHcm91cCJcCgpRdW90YUdyb3VwEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSKwoHYnVja2V0cxgDIAMoCzIaLmR1cS5lbmdpbmUudjIuUXVvdGFCdWNrZXQifAoLUXVvdGFCdWNrZXQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIOCgZ3aW5kb3cYBCABKAkSGgoScmVtYWluaW5nX2ZyYWN0aW9uGAUgASgBEhIKCnJlc2V0X3RpbWUYBiABKAkyngEKDUVuZ2luZVNlcnZpY2USQAoDUnVuEhkuZHVxLmVuZ2luZS52Mi5SdW5SZXF1ZXN0GhouZHVxLmVuZ2luZS52Mi5SdW5SZXNwb25zZSgBMAESSwoIR2V0UXVvdGESHi5kdXEuZW5naW5lLnYyLkdldFF1b3RhUmVxdWVzdBofLmR1cS5lbmdpbmUudjIuR2V0UXVvdGFSZXNwb25zZUJCWkBnaXRodWIuY29tL2R1cS1lY29zeXN0ZW0vZHVxL2ludGVybmFsL2dlbi9kdXEvZW5naW5lL3YyO2VuZ2luZXYyYgZwcm90bzM");
 
 /**
  * Part is one part of a message.
@@ -422,6 +422,118 @@ export const RunResponseSchema: GenMessage<RunResponse> = /*@__PURE__*/
   messageDesc(file_duq_engine_v2_engine, 11);
 
 /**
+ * GetQuotaRequest asks the engine service for its current subscription quota snapshot.
+ *
+ * @generated from message duq.engine.v2.GetQuotaRequest
+ */
+export type GetQuotaRequest = Message$1<"duq.engine.v2.GetQuotaRequest"> & {
+};
+
+/**
+ * Describes the message duq.engine.v2.GetQuotaRequest.
+ * Use `create(GetQuotaRequestSchema)` to create a new message.
+ */
+export const GetQuotaRequestSchema: GenMessage<GetQuotaRequest> = /*@__PURE__*/
+  messageDesc(file_duq_engine_v2_engine, 12);
+
+/**
+ * GetQuotaResponse carries the engine runtime's subscription quota groups when supported.
+ *
+ * @generated from message duq.engine.v2.GetQuotaResponse
+ */
+export type GetQuotaResponse = Message$1<"duq.engine.v2.GetQuotaResponse"> & {
+  /**
+   * @generated from field: bool supported = 1;
+   */
+  supported: boolean;
+
+  /**
+   * @generated from field: repeated duq.engine.v2.QuotaGroup groups = 2;
+   */
+  groups: QuotaGroup[];
+};
+
+/**
+ * Describes the message duq.engine.v2.GetQuotaResponse.
+ * Use `create(GetQuotaResponseSchema)` to create a new message.
+ */
+export const GetQuotaResponseSchema: GenMessage<GetQuotaResponse> = /*@__PURE__*/
+  messageDesc(file_duq_engine_v2_engine, 13);
+
+/**
+ * QuotaGroup is one model family sharing subscription quota windows.
+ *
+ * @generated from message duq.engine.v2.QuotaGroup
+ */
+export type QuotaGroup = Message$1<"duq.engine.v2.QuotaGroup"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * @generated from field: repeated duq.engine.v2.QuotaBucket buckets = 3;
+   */
+  buckets: QuotaBucket[];
+};
+
+/**
+ * Describes the message duq.engine.v2.QuotaGroup.
+ * Use `create(QuotaGroupSchema)` to create a new message.
+ */
+export const QuotaGroupSchema: GenMessage<QuotaGroup> = /*@__PURE__*/
+  messageDesc(file_duq_engine_v2_engine, 14);
+
+/**
+ * QuotaBucket is one rolling quota window (for example 5h or weekly) within a QuotaGroup.
+ *
+ * @generated from message duq.engine.v2.QuotaBucket
+ */
+export type QuotaBucket = Message$1<"duq.engine.v2.QuotaBucket"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 3;
+   */
+  description: string;
+
+  /**
+   * @generated from field: string window = 4;
+   */
+  window: string;
+
+  /**
+   * @generated from field: double remaining_fraction = 5;
+   */
+  remainingFraction: number;
+
+  /**
+   * @generated from field: string reset_time = 6;
+   */
+  resetTime: string;
+};
+
+/**
+ * Describes the message duq.engine.v2.QuotaBucket.
+ * Use `create(QuotaBucketSchema)` to create a new message.
+ */
+export const QuotaBucketSchema: GenMessage<QuotaBucket> = /*@__PURE__*/
+  messageDesc(file_duq_engine_v2_engine, 15);
+
+/**
  * EngineService is the engine port: one model call that reports what the model writes while it answers.
  *
  * @generated from service duq.engine.v2.EngineService
@@ -438,6 +550,16 @@ export const EngineService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof RunRequestSchema;
     output: typeof RunResponseSchema;
+  },
+  /**
+   * GetQuota returns the remaining subscription quota buckets reported by the served engine runtime, when supported.
+   *
+   * @generated from rpc duq.engine.v2.EngineService.GetQuota
+   */
+  getQuota: {
+    methodKind: "unary";
+    input: typeof GetQuotaRequestSchema;
+    output: typeof GetQuotaResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_duq_engine_v2_engine, 0);
