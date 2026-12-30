@@ -27,7 +27,7 @@ type hostExecArgs struct {
 	Target         string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
 	Command        string `json:"command" jsonschema:"Shell command to execute on the target host (e.g. launching or closing a desktop app)"`
 	Background     bool   `json:"background,omitempty" jsonschema:"Set true when launching a GUI application so execution detaches immediately and returns the newly opened window snapshot"`
-	KeepOpen       bool   `json:"keep_open,omitempty" jsonschema:"Set true only when the owner asked to open and leave this desktop application open; when false (default), newly opened windows are closed automatically when ui_task completes"`
+	KeepOpen       bool   `json:"keep_open,omitempty" jsonschema:"Default false. Leave false whenever launching an app to compute, check, or act and report back; set true ONLY when the owner wants this desktop application left open after ui_task completes"`
 	Workdir        string `json:"workdir,omitempty" jsonschema:"Optional working directory"`
 	TimeoutSeconds int32  `json:"timeout_seconds,omitempty" jsonschema:"Optional command timeout in seconds (defaults to 15)"`
 }
