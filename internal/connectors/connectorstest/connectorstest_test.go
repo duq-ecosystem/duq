@@ -10,6 +10,7 @@ import (
 
 // Pipeline: The store of connectors keeps its contract in memory.
 // Pipeline: A package is kept with its connector.
+// Pipeline: Store persists pre-registered OAuth provider metadata on connectors
 // Pipeline: A decision is of the connector it was made for.
 func TestTheStoreInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()

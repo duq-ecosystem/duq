@@ -83,6 +83,45 @@ func Contract(t *testing.T, open func(t *testing.T) (Stores, secrets.Store)) {
 				t.Errorf("List() = %+v, %v; want %+v and a connector without a package", listed, listErr, want)
 			}
 		}},
+		// Pipeline: Store persists pre-registered OAuth provider metadata on connectors
+		{name: "an_oauth_provider_is_kept_with_its_connector_without_sharing_memory", run: func(t *testing.T, s Stores) {
+			given := sample("a")
+			given.Headers = nil
+			given.OAuth = &connectors.OAuthProvider{ //nolint:gosec // G101: test OAuth relay URL, not a credential.
+				Issuer:   "https://accounts.google.com",
+				ClientID: "google-cid",
+				TokenURL: "https://duq.example/oauth/token/google",
+				Scopes:   []string{"https://www.googleapis.com/auth/gmail.modify"},
+				Params:   map[string]string{"access_type": "offline", "prompt": "consent"},
+			}
+			want := given
+			want.OAuth = given.OAuth.Clone()
+
+			added := add(t, s, given)
+			want.ID = added.ID
+			given.OAuth.Scopes[0] = "mutated-caller"
+			given.OAuth.Params["access_type"] = "online"
+			added.OAuth.Scopes[0] = "mutated-added"
+			added.OAuth.Params["prompt"] = "none"
+			add(t, s, sample("b"))
+
+			first, err := s.Get(t.Context(), "a")
+			if err != nil || !reflect.DeepEqual(first, want) {
+				t.Fatalf("Get(%q) = %+v (oauth=%+v), %v; want %+v (oauth=%+v), nil", "a", first, first.OAuth, err, want, want.OAuth)
+			}
+			first.OAuth.Scopes[0] = "mutated-get"
+			first.OAuth.Params["access_type"] = "mutated"
+
+			got, err := s.Get(t.Context(), "a")
+			listed, listErr := s.List(t.Context())
+
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Get(%q) after mutation = %+v (oauth=%+v), %v; want %+v (oauth=%+v), nil", "a", got, got.OAuth, err, want, want.OAuth)
+			}
+			if listErr != nil || len(listed) != 2 || !reflect.DeepEqual(listed[0].Connector, want) || listed[1].Connector.OAuth != nil {
+				t.Errorf("List() = %+v, %v; want %+v and a connector without an oauth provider", listed, listErr, want)
+			}
+		}},
 		{name: "a_connector_is_given_its_address", run: func(t *testing.T, s Stores) {
 			want := sample("a")
 			want.URL, want.Transport = "", ""

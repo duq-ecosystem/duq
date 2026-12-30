@@ -5,6 +5,8 @@ package connectors
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 )
 
 // ErrNotFound is the error of a connector the store does not hold.
@@ -39,6 +41,26 @@ type Package struct {
 	Arguments  []string `json:"arguments"`
 }
 
+// OAuthProvider is the pre-registered OAuth 2.0 client and token relay declared by a curated connector.
+type OAuthProvider struct {
+	Issuer   string            `json:"issuer"`
+	ClientID string            `json:"client_id"`
+	TokenURL string            `json:"token_url,omitempty"`
+	Scopes   []string          `json:"scopes,omitempty"`
+	Params   map[string]string `json:"params,omitempty"`
+}
+
+// Clone returns a copy of p that shares no slice or map with p, or nil when p is nil.
+func (p *OAuthProvider) Clone() *OAuthProvider {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.Scopes = slices.Clone(p.Scopes)
+	out.Params = maps.Clone(p.Params)
+	return &out
+}
+
 // Connector is a connected MCP server.
 type Connector struct {
 	// ID is the identity the store gave the connector when it kept it, and gives to no other, one kept later under
@@ -56,6 +78,8 @@ type Connector struct {
 	Headers []Header `json:"headers"`
 	// Package is what the server is published as, or nil for a server with an address.
 	Package *Package `json:"package,omitempty"`
+	// OAuth is the pre-registered OAuth provider declared by a curated connector, or nil.
+	OAuth *OAuthProvider `json:"oauth,omitempty"`
 	// Connected reports whether the connection was finished, and SignIn is the link of the sign-in to the server whose
 	// outcome is not kept yet, or empty: facts of the store alone, never read from JSON.
 	Connected bool   `json:"-"`

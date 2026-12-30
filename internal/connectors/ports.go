@@ -224,12 +224,14 @@ type ClientMetadata struct {
 	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
 }
 
-// OAuth is the sign-in of the sessions of a server: the client Duq is known as, the kept grant, a JSON object the
-// client of the servers gives and takes back, or empty, and the grants of the server.
+// OAuth is the sign-in of the sessions of a server: the client Duq is known as, any pre-registered OAuth provider
+// declared by the connector, the kept grant, a JSON object the client of the servers gives and takes back, or empty,
+// and the grants of the server.
 type OAuth struct {
-	Client ClientMetadata
-	Grant  json.RawMessage
-	Grants Grants
+	Client   ClientMetadata
+	Provider *OAuthProvider
+	Grant    json.RawMessage
+	Grants   Grants
 }
 
 // Grants keeps the grant of a server.

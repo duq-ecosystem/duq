@@ -95,6 +95,7 @@ func (s *Store) kept(c connectors.Connector) (*entry, error) {
 func read(e *entry) connectors.Connector {
 	c := e.connector
 	c.Headers = slices.Clone(c.Headers)
+	c.OAuth = c.OAuth.Clone()
 	return c
 }
 
@@ -107,7 +108,7 @@ func (s *Store) Add(_ context.Context, c connectors.Connector) (connectors.Conne
 		return read(e), nil
 	}
 	s.given++
-	c.ID, c.Headers, c.Connected, c.SignIn = "connector-"+strconv.Itoa(s.given), slices.Clone(c.Headers), false, ""
+	c.ID, c.Headers, c.OAuth, c.Connected, c.SignIn = "connector-"+strconv.Itoa(s.given), slices.Clone(c.Headers), c.OAuth.Clone(), false, ""
 	s.entries[c.Name] = &entry{connector: c, states: map[string]connectors.State{}}
 	return read(s.entries[c.Name]), nil
 }
