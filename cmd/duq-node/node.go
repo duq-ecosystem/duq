@@ -11,6 +11,10 @@ import (
 	"strconv"
 	"strings"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/duq-ecosystem/duq/internal/environment"
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
@@ -107,7 +111,8 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 		return err
 	}
 	host.CleanOldExecutable(self)
-	log := slog.New(slog.NewJSONHandler(p.out, nil))
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	log := slog.New(traceSlogHandler{next: slog.NewJSONHandler(p.out, nil)})
 	voiceCfg, closeVoice, err := openNodeVoice(ctx, runtime.GOOS, runtime.GOARCH, cfg, env, p.open, log)
 	if err != nil {
 		return err
@@ -288,4 +293,32 @@ func (hostActionRunner) ExecCommand(ctx context.Context, command, workdir string
 		Stderr:    res.Stderr,
 		Truncated: res.Truncated,
 	}, nil
+}
+
+// traceSlogHandler adds trace_id and span_id when emitting a log record under a valid OpenTelemetry span context.
+type traceSlogHandler struct {
+	next slog.Handler
+}
+
+func (h traceSlogHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return h.next.Enabled(ctx, level)
+}
+
+func (h traceSlogHandler) Handle(ctx context.Context, r slog.Record) error {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		r = r.Clone()
+		r.AddAttrs(
+			slog.String("trace_id", sc.TraceID().String()),
+			slog.String("span_id", sc.SpanID().String()),
+		)
+	}
+	return h.next.Handle(ctx, r)
+}
+
+func (h traceSlogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return traceSlogHandler{next: h.next.WithAttrs(attrs)}
+}
+
+func (h traceSlogHandler) WithGroup(name string) slog.Handler {
+	return traceSlogHandler{next: h.next.WithGroup(name)}
 }

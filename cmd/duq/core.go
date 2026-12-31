@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health/grpc_health_v1"
 
@@ -253,11 +254,18 @@ func (p program) engineConfig(e namedEngine, log *slog.Logger) (engineadapter.Co
 // core reads the configuration from the environment and runs the core until SIGTERM or SIGINT, logging to the
 // standard output.
 func (p program) core(ctx context.Context) error {
+	setTracePropagator()
 	log := slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(p.out, nil)))
+	telCfg, err := parseCoreConfig(p.env)
+	if err != nil {
+		return err
+	}
 	cfg, err := p.coreSetup(log)
 	if err != nil {
 		return err
 	}
+	cfg.telemetryRetentionDays = int(telCfg.TelemetryRetentionDays)
+	cfg.otlpEndpoint = strings.TrimSpace(telCfg.OTLPEndpoint)
 	return p.withStore(ctx, func(db database) error { return p.serve(ctx, cfg, db, log) })
 }
 
@@ -266,10 +274,12 @@ func (p program) core(ctx context.Context) error {
 // name, and what the connectors and the discovery of tools are built from without the store.
 type setup struct {
 	config
-	named          namedEngine
-	engineName     string
-	engineQuotaCfg engineadapter.Config
-	engines        map[models.Level]func(secrets.Store) (engine.Engine, error)
+	telemetryRetentionDays int
+	otlpEndpoint           string
+	named                  namedEngine
+	engineName             string
+	engineQuotaCfg         engineadapter.Config
+	engines                map[models.Level]func(secrets.Store) (engine.Engine, error)
 	// fits is the engine adapter's measure of a context against its one request per model level.
 	fits             map[models.Level]func(engine.Request) bool
 	compactWatermark func(engine.Request) bool
@@ -362,7 +372,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		return err
 	}
 	rawDefaultEngine := engines[models.Default]
-	collector, err := initCoreTelemetry(ctx, cfg.engineName, engines, &cfg, db.records)
+	collector, err := initCoreTelemetry(ctx, cfg.engineName, engines, &cfg, db, p.open)
 	if err != nil {
 		return closeServeResources(err, cfg.voiceConn, engines)
 	}
@@ -384,8 +394,7 @@ func (p program) serve(ctx context.Context, cfg setup, db database, log *slog.Lo
 		quotaFetch: buildCoreQuotaFetcher(cfg.named, cfg.engineQuotaCfg, rawDefaultEngine, db.secrets),
 		end:        end,
 	}
-	s.nestGRPC = grpc.NewServer(grpc.StreamInterceptor(s.nest.Authenticate))
-	s.nestGRPC.RegisterService(s.nest.Service())
+	s.nestGRPC = newNestGRPCServer(s.nest)
 	s.link = newLinkGRPCServer(grpc.Creds(tunneltls.ServerCredentials(tlsCert)), s.nodes)
 	s.http = &http.Server{ //nolint:gosec // G112: the port is published on loopback only.
 		Handler:     api.Core(log, db.ping, p.revision, s.nest, s.nodes),
@@ -507,13 +516,29 @@ func (s *server) shutdown(work context.Context, err error) error {
 	return errors.Join(ended(work), shut, clientShut, telShut)
 }
 
-func initCoreTelemetry(ctx context.Context, engineName string, engines map[models.Level]engine.Engine, cfg *setup, records journal.Records) (*telemetry.Collector, error) {
+func initCoreTelemetry(ctx context.Context, engineName string, engines map[models.Level]engine.Engine, cfg *setup, db database, open outside) (*telemetry.Collector, error) {
+	var extExporter sdktrace.SpanExporter
+	if cfg.otlpEndpoint != "" && open.spanExporter != nil {
+		var err error
+		extExporter, err = open.spanExporter(ctx, cfg.otlpEndpoint)
+		if err != nil {
+			return nil, err
+		}
+	}
 	col, err := telemetry.New(telemetry.Config{ //nolint:contextcheck // Collector lifecycle outlives initCoreTelemetry and ends on Shutdown.
-		Records:     records,
-		Inspect:     inspectTurnRecord,
-		ResultLimit: int(cfg.JournalResult),
+		ServiceName:          "duqcore",
+		Records:              db.records,
+		Inspect:              inspectTurnRecord,
+		Writer:               db.telemetryWriter,
+		Reader:               db.telemetryReader,
+		RetentionDays:        cfg.telemetryRetentionDays,
+		ExternalSpanExporter: extExporter,
+		ResultLimit:          int(cfg.JournalResult),
 	})
 	if err != nil {
+		if extExporter != nil {
+			return nil, errors.Join(err, extExporter.Shutdown(context.WithoutCancel(ctx)))
+		}
 		return nil, err
 	}
 	table, err := modelsTable()
@@ -784,10 +809,11 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, CompactEngine: cheapEng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
+		Log: s.log, Engine: eng, CompactEngine: cheapEng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: wrapDiscoveryTools(s.telemetry, cfg.discover.Of),
 		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Allowlist: db.allowlist, Fits: cfg.fits[models.Default], CompactWatermark: cfg.compactWatermark, KeepTurns: int(cfg.ContextKeepTurns),
 		Version: agent.Version{Name: version.Version(), Notes: notesSince}, DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
-		ChatTools: chatTools, Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr), OnApprovalDone: s.notifyVoiceApprovalDone,
+		ChatTools: wrapToolList(ctx, s.telemetry, chatTools), Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr), OnApprovalDone: s.notifyVoiceApprovalDone,
+		StartTurn: startAgentTurn(s.telemetry), TagCompaction: tagAgentCompaction(s.telemetry),
 	})
 	if err != nil {
 		return err
@@ -795,6 +821,52 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	s.uiTaskTool = findWrappedTool(ctx, s.telemetry, extra, "ui_task")
 	s.initVoiceBrain(cfg, nodeCh, cheapEng)
 	return nil
+}
+
+func startAgentTurn(col *telemetry.Collector) func(context.Context, int64, string, string) (context.Context, func(string, error)) {
+	if col == nil {
+		return nil
+	}
+	return func(ctx context.Context, turn int64, kind, ch string) (context.Context, func(string, error)) {
+		spanCtx, done := col.StartTurn(ctx, turn, kind, ch)
+		return spanCtx, func(_ string, err error) {
+			// telemetry.StartTurn records error status and duq.canceled directly from err and ctx.Err();
+			// outcome stays on agent.Parts.StartTurn for non-telemetry hooks and tests.
+			done(err)
+		}
+	}
+}
+
+func tagAgentCompaction(col *telemetry.Collector) func(context.Context, int64) context.Context {
+	if col == nil {
+		return nil
+	}
+	return func(ctx context.Context, turn int64) context.Context {
+		return telemetry.WithTurn(telemetry.WithTask(ctx, "compaction"), turn)
+	}
+}
+
+func wrapDiscoveryTools(col *telemetry.Collector, base func(tools.Source) tools.Provider) func(tools.Source) tools.Provider {
+	if col == nil || base == nil {
+		return base
+	}
+	return func(src tools.Source) tools.Provider {
+		inner := base(src)
+		return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) {
+			list, err := inner.List(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := slices.Clone(list)
+			for i, t := range out {
+				switch t.Name {
+				case "tool_search", "tool_describe", "tool_call":
+					out[i] = col.WrapDiscoveryTool(t.Name, t)
+				}
+			}
+			return out, nil
+		})
+	}
 }
 
 func (s *server) notifyVoiceApprovalDone(ctx context.Context, tool string, approved bool, outcome string) {
@@ -808,15 +880,19 @@ type staticToolsSource []tools.Tool
 func (s staticToolsSource) List(context.Context) ([]tools.Tool, error)  { return slices.Clone(s), nil }
 func (staticToolsSource) Groups(context.Context) ([]tools.Group, error) { return nil, nil }
 
-func findWrappedTool(ctx context.Context, col *telemetry.Collector, list []tools.Tool, name string) *tools.Tool {
-	var src tools.Source = staticToolsSource(list)
-	if col != nil {
-		src = col.WrapSource(src)
+func wrapToolList(ctx context.Context, col *telemetry.Collector, list []tools.Tool) []tools.Tool {
+	if col == nil || len(list) == 0 {
+		return list
 	}
-	wrapped, err := src.List(ctx)
+	wrapped, err := col.WrapSource(staticToolsSource(list)).List(ctx)
 	if err != nil {
-		return nil
+		return list
 	}
+	return wrapped
+}
+
+func findWrappedTool(ctx context.Context, col *telemetry.Collector, list []tools.Tool, name string) *tools.Tool {
+	wrapped := wrapToolList(ctx, col, list)
 	i := slices.IndexFunc(wrapped, func(t tools.Tool) bool { return t.Name == name })
 	if i < 0 {
 		return nil

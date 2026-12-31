@@ -42,6 +42,8 @@ type turns struct {
 	allowlist      identity.Allowlist
 	speech         speech.Speech
 	onApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
+	startTurn      func(ctx context.Context, turn int64, kind, channel string) (context.Context, func(outcome string, err error))
+	tagCompaction  func(ctx context.Context, turn int64) context.Context
 	chatTools      []tools.Tool
 	replyModes     map[int64]string
 }
@@ -89,24 +91,37 @@ func (tr *turns) run(ctx context.Context, t *turn) error {
 // turn's seq. A call cut short leaves nothing in the journal, and its turn is taken again from the journal: one the
 // end of ctx cut, by the next start of the core, and one the stop of the engine's service cut
 // (engine.ErrUnreachable), by the runner at once, whose next call waits until the service serves.
-func (tr *turns) step(ctx context.Context, t *turn) error {
-	var err error
+func (tr *turns) step(ctx context.Context, t *turn) (err error) {
+	outcome := "ok"
+	var turnErr error
+	if tr.startTurn != nil {
+		var finish func(string, error)
+		ctx, finish = tr.startTurn(ctx, t.seq, string(t.input.Kind), t.input.Channel)
+		defer func() { finish(outcome, cmp.Or(err, turnErr)) }()
+	}
 	switch spec := kinds[t.input.Kind]; {
 	case spec.closesApprovals:
 		err = tr.approvals.closeUnanswered(ctx, t)
 	case spec.preparesApproval:
 		err = tr.approvals.prepare(ctx, t)
 	}
-	if err != nil || t.finished {
+	if err != nil {
+		outcome = "error"
 		return err
 	}
-	if err := tr.ledger.start(ctx, t); err != nil {
+	if t.finished {
+		outcome = "skipped"
+		return nil
+	}
+	if err = tr.ledger.start(ctx, t); err != nil {
+		outcome = "error"
 		return err
 	}
 	var live *drafter
 	req, failure, err := tr.fit(ctx, t, &live)
 	if err != nil {
 		live.close()
+		outcome = "error"
 		return err
 	}
 	var records []record
@@ -114,15 +129,23 @@ func (tr *turns) step(ctx context.Context, t *turn) error {
 		records, failure = tr.answer(ctx, t, req, &live)
 	}
 	live.close()
+	outcome, turnErr, err = tr.finishStep(ctx, t, records, failure)
+	return err
+}
+
+func (tr *turns) finishStep(ctx context.Context, t *turn, records []record, failure error) (outcome string, turnErr, err error) {
 	if errors.Is(failure, engine.ErrUnreachable) {
-		tr.log.Info("step cut by the stop of the engine's service", "request_id", t.origin)
+		tr.log.InfoContext(ctx, "step cut by the stop of the engine's service", "request_id", t.origin)
 		// The step took the wake-ups of what came during it, and nothing is appended that reads the journal.
-		return tr.ledger.refresh(ctx)
+		return "unreachable", failure, tr.ledger.refresh(ctx)
 	}
 	if failure != nil {
-		return tr.ledger.append(ctx, t.seq, turnFinished.of(finishedData{Error: failure.Error()}))
+		return "failed", failure, tr.ledger.append(ctx, t.seq, turnFinished.of(finishedData{Error: failure.Error()}))
 	}
-	return tr.ledger.append(ctx, t.seq, records...)
+	if err = tr.ledger.append(ctx, t.seq, records...); err != nil {
+		return "error", nil, err
+	}
+	return "ok", nil, nil
 }
 
 func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compacting bool) *drafter {
@@ -367,10 +390,10 @@ func (tr *turns) notifyEngineDown(ctx context.Context, t *turn) {
 	var d awaitedData
 	if err != nil {
 		d.Error = err.Error()
-		tr.log.Error("engine down notice not sent", "request_id", t.origin, "error", err)
+		tr.log.ErrorContext(ctx, "engine down notice not sent", "request_id", t.origin, "error", err)
 	}
 	if err := tr.ledger.append(ctx, t.seq, engineAwaited.of(d)); err != nil {
-		tr.log.Error("engine awaited event not appended", "request_id", t.origin, "error", err)
+		tr.log.ErrorContext(ctx, "engine awaited event not appended", "request_id", t.origin, "error", err)
 	}
 }
 
@@ -384,11 +407,15 @@ func (tr *turns) compact(call context.Context, t *turn, earlier []int64, live **
 	}
 	d := tr.ensureDraft(call, t, live, true)
 	req.Watch = d.compactionWatcher()
-	reply, err := tr.callOn(call, tr.compactEngine, t, req)
+	compactCtx := call
+	if tr.tagCompaction != nil {
+		compactCtx = tr.tagCompaction(compactCtx, t.seq)
+	}
+	reply, err := tr.callOn(compactCtx, tr.compactEngine, t, req)
 	if err != nil {
 		return record{}, fmt.Errorf("context compaction failed: %w", err)
 	}
-	tr.log.Info("context compacted", "request_id", t.origin)
+	tr.log.InfoContext(compactCtx, "context compacted", "request_id", t.origin)
 	return contextCompacted.of(compactedData{Summary: reply.Message.Text(), Through: through, Usage: reply.Usage}), nil
 }
 
@@ -402,15 +429,19 @@ func (tr *turns) compactIdle(ctx context.Context) error {
 	if err != nil || !ok {
 		return nil //nolint:nilerr // background idle compaction skips non-fittable prefix without crashing the runner.
 	}
-	reply, err := tr.callOn(ctx, tr.compactEngine, nil, req)
+	compactCtx := ctx
+	if tr.tagCompaction != nil {
+		compactCtx = tr.tagCompaction(compactCtx, through)
+	}
+	reply, err := tr.callOn(compactCtx, tr.compactEngine, nil, req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		tr.log.Warn("idle context compaction failed", "through", through, "error", err)
+		tr.log.WarnContext(compactCtx, "idle context compaction failed", "through", through, "error", err)
 		return nil
 	}
-	tr.log.Info("context compacted in idle background", "through", through)
+	tr.log.InfoContext(compactCtx, "context compacted in idle background", "through", through)
 	return tr.ledger.append(ctx, through, contextCompacted.of(compactedData{
 		Summary: reply.Message.Text(),
 		Through: through,
@@ -428,7 +459,7 @@ func (tr *turns) deliver(ctx context.Context, t *turn) error {
 	}
 	if t.answered {
 		delete(tr.replyModes, t.seq)
-		tr.log.Info("answer delivered", "request_id", t.origin)
+		tr.log.InfoContext(ctx, "answer delivered", "request_id", t.origin)
 	} else if err := tr.deliverAnswer(ctx, t); err != nil {
 		return err
 	}
@@ -473,7 +504,7 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 		if err := tr.ledger.append(ctx, t.seq, answerWithheld.of(noData{})); err != nil {
 			return err
 		}
-		tr.log.Info("answer withheld", "request_id", t.origin)
+		tr.log.InfoContext(ctx, "answer withheld", "request_id", t.origin)
 		return nil
 	}
 	if vs, ok := ch.(channel.VoiceSender); ok && tr.spoken(t) {
@@ -498,7 +529,7 @@ func (tr *turns) markDelivered(ctx context.Context, t *turn) error {
 	if err := tr.ledger.append(ctx, t.seq, answerDelivered.of(noData{})); err != nil {
 		return err
 	}
-	tr.log.Info("answer delivered", "request_id", t.origin)
+	tr.log.InfoContext(ctx, "answer delivered", "request_id", t.origin)
 	return nil
 }
 
@@ -529,7 +560,7 @@ func (tr *turns) deliverVoice(ctx context.Context, t *turn, vs channel.VoiceSend
 	if err := tr.ledger.append(ctx, t.seq, answerDelivered.of(noData{})); err != nil {
 		return err
 	}
-	tr.log.Info("answer delivered", "request_id", t.origin)
+	tr.log.InfoContext(ctx, "answer delivered", "request_id", t.origin)
 	return nil
 }
 
@@ -540,6 +571,6 @@ func (tr *turns) sendFailed(ctx context.Context, t *turn, cause error) error {
 		return err
 	}
 	tr.ledger.answers.Store(false)
-	tr.log.Error("answer not delivered", "request_id", t.origin, "error", cause)
+	tr.log.ErrorContext(ctx, "answer not delivered", "request_id", t.origin, "error", cause)
 	return nil
 }

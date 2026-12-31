@@ -15,6 +15,8 @@ import (
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/tools"
@@ -56,6 +58,7 @@ type step struct {
 	provider tools.Provider
 	stop     func()
 	steer    ImageSteerer
+	spanCtx  trace.SpanContext
 	calls    [][]dialog.Part
 	longMu   sync.Mutex
 	long     [][]string
@@ -165,7 +168,7 @@ func (b *Bridge) Offer(ctx context.Context, provider tools.Provider, stop func()
 	b.mu.Lock()
 	removed := b.registered
 	b.registered = names
-	b.step = &step{provider: provider, stop: stop, steer: steer}
+	b.step = &step{provider: provider, stop: stop, steer: steer, spanCtx: trace.SpanContextFromContext(ctx)}
 	b.mu.Unlock()
 	b.server.RemoveTools(removed...)
 	for _, t := range listed {
@@ -242,19 +245,20 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		slot := len(st.calls)
 		st.calls = append(st.calls, nil)
 		b.mu.Unlock()
+		callCtx := contextWithTrace(ctx, reqMeta(req), st.spanCtx)
 		args := tools.Arguments(string(req.Params.Arguments))
-		res, err := st.call(tools.WithCallIndex(ctx, slot), name, args, b.resultBytes)
+		res, err := st.call(tools.WithCallIndex(callCtx, slot), name, args, b.resultBytes)
 		var journaled string
 		var content []mcp.Content
 		if err == nil {
 			journaled = res.JournalContent()
-			content = encodeResult(ctx, st.steer, name, res, journaled)
+			content = encodeResult(callCtx, st.steer, name, res, journaled)
 		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		switch {
 		case err != nil && b.step != st:
-			b.log.Error("tool of an ended step", "tool", name, "error", err)
+			b.log.ErrorContext(callCtx, "tool of an ended step", "tool", name, "error", err)
 			return nil, err
 		case err != nil:
 			st.failed = errors.Join(st.failed, err)
@@ -267,6 +271,26 @@ func (b *Bridge) call(name string) mcp.ToolHandler {
 		}
 		return &mcp.CallToolResult{Content: content, IsError: res.IsError}, nil
 	}
+}
+
+func reqMeta(req *mcp.CallToolRequest) map[string]any {
+	if req == nil || req.Params == nil {
+		return nil
+	}
+	return req.Params.GetMeta()
+}
+
+func contextWithTrace(ctx context.Context, meta map[string]any, stepSpan trace.SpanContext) context.Context {
+	if tp, ok := meta["traceparent"].(string); ok && tp != "" {
+		extracted := propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{"traceparent": tp})
+		if trace.SpanContextFromContext(extracted).IsValid() {
+			return extracted
+		}
+	}
+	if stepSpan.IsValid() {
+		return trace.ContextWithSpanContext(ctx, stepSpan)
+	}
+	return ctx
 }
 
 func encodeResult(ctx context.Context, steer ImageSteerer, name string, res tools.Result, journaled string) []mcp.Content {

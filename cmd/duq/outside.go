@@ -7,14 +7,21 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
 	"code.dny.dev/ssrf"
 	"github.com/caddyserver/certmagic"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -35,6 +42,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nest"
 	nestdaemon "github.com/duq-ecosystem/duq/internal/nest/daemon"
 	nesthost "github.com/duq-ecosystem/duq/internal/nest/host"
+	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodespg "github.com/duq-ecosystem/duq/internal/nodes/postgres"
@@ -43,6 +51,8 @@ import (
 	secretspg "github.com/duq-ecosystem/duq/internal/secrets/postgres"
 	"github.com/duq-ecosystem/duq/internal/skills"
 	skillspg "github.com/duq-ecosystem/duq/internal/skills/postgres"
+	"github.com/duq-ecosystem/duq/internal/telemetry"
+	telemetrypg "github.com/duq-ecosystem/duq/internal/telemetry/postgres"
 	"github.com/duq-ecosystem/duq/internal/triggers"
 	triggerspg "github.com/duq-ecosystem/duq/internal/triggers/postgres"
 )
@@ -98,15 +108,19 @@ type outside struct {
 	nestDirLister func() nestdaemon.DirLister
 	// nestReady signals systemd readiness for duq nest.
 	nestReady func(socket string) func(ctx context.Context) error
+	// spanExporter builds an optional external OTLP HTTP span exporter; an empty endpoint returns nil, nil.
+	spanExporter func(ctx context.Context, endpoint string) (sdktrace.SpanExporter, error)
 }
 
 // database is the core's database as the core uses it.
 type database struct {
-	identity   identity.Identity
-	allowlist  identity.Allowlist
-	journal    journal.Journal
-	records    journal.Records
-	connectors connectors.Store
+	identity        identity.Identity
+	allowlist       identity.Allowlist
+	journal         journal.Journal
+	records         journal.Records
+	telemetryWriter telemetry.Writer
+	telemetryReader telemetry.Reader
+	connectors      connectors.Store
 	// decisions keeps what was decided of the connectors.
 	decisions connectors.Decisions
 	nodes     nodes.Store
@@ -175,7 +189,43 @@ func realOutside() outside {
 		nestReady: func(socket string) func(ctx context.Context) error {
 			return nesthost.Readiness(socket).Ready
 		},
+		spanExporter: newOTLPSpanExporter,
 	}
+}
+
+func setTracePropagator() {
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+}
+
+func normalizeOTLPEndpointURL(endpoint string) (string, error) {
+	trimmed := strings.TrimSpace(endpoint)
+	if trimmed == "" {
+		return "", nil
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("invalid OTLP endpoint %q: expected http:// or https:// URL", endpoint)
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = "/v1/traces"
+	}
+	return u.String(), nil
+}
+
+func newOTLPSpanExporter(ctx context.Context, endpoint string) (sdktrace.SpanExporter, error) {
+	return newOTLPSpanExporterWithOptions(ctx, endpoint)
+}
+
+func newOTLPSpanExporterWithOptions(ctx context.Context, endpoint string, extra ...otlptracehttp.Option) (sdktrace.SpanExporter, error) {
+	normalized, err := normalizeOTLPEndpointURL(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == "" {
+		return nil, nil //nolint:nilnil // empty endpoint disables external OTLP export without opening a client.
+	}
+	opts := append([]otlptracehttp.Option{otlptracehttp.WithEndpointURL(normalized)}, extra...)
+	return otlptracehttp.New(ctx, opts...)
 }
 
 func readHostNodeTargetBinary(goos, goarch string) ([]byte, []byte, error) {
@@ -203,6 +253,7 @@ func (p program) dialService(addr string) (*grpc.ClientConn, error) {
 	return grpc.NewClient("passthrough:///"+addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(p.open.serviceDial),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(maxGRPCMessageBytes),
 			grpc.MaxCallSendMsgSize(maxGRPCMessageBytes),
@@ -215,9 +266,19 @@ func (p program) dialService(addr string) (*grpc.ClientConn, error) {
 	)
 }
 
+func newNestGRPCServer(lnk *nestlink.Link) *grpc.Server {
+	srv := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+		grpc.StreamInterceptor(lnk.Authenticate),
+	)
+	srv.RegisterService(lnk.Service())
+	return srv
+}
+
 func newLinkGRPCServer(creds grpc.ServerOption, lnk *link.Link) *grpc.Server {
 	srv := grpc.NewServer(
 		creds,
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.StreamInterceptor(lnk.Authenticate),
 		grpc.InitialWindowSize(16<<20),
 		grpc.InitialConnWindowSize(32<<20),
@@ -314,22 +375,25 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	idStore := identitypg.New(pool)
 	connected := connectorspg.New(pool)
 	journalStore := postgres.New(pool)
+	telStore := telemetrypg.New(pool)
 	nodesStore := nodespg.New(pool)
 	return database{
-		identity:   idStore,
-		allowlist:  idStore,
-		journal:    journalStore,
-		records:    journalStore,
-		connectors: connected,
-		decisions:  connected,
-		nodes:      nodesStore,
-		invites:    nodesStore,
-		transfers:  nodesStore,
-		secrets:    secretspg.New(pool, sealer),
-		skills:     skillspg.New(pool),
-		triggers:   triggerspg.New(pool),
-		migrate:    func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
-		ping:       pool.Ping,
-		close:      pool.Close,
+		identity:        idStore,
+		allowlist:       idStore,
+		journal:         journalStore,
+		records:         journalStore,
+		telemetryWriter: telStore,
+		telemetryReader: telStore,
+		connectors:      connected,
+		decisions:       connected,
+		nodes:           nodesStore,
+		invites:         nodesStore,
+		transfers:       nodesStore,
+		secrets:         secretspg.New(pool, sealer),
+		skills:          skillspg.New(pool),
+		triggers:        triggerspg.New(pool),
+		migrate:         func(ctx context.Context) error { return migrations.Up(ctx, pool, sealer.Reseal) },
+		ping:            pool.Ping,
+		close:           pool.Close,
 	}, nil
 }

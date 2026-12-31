@@ -552,6 +552,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/modelcontextprotocol/go-sdk
+            - go.opentelemetry.io/otel/propagation$
+            - go.opentelemetry.io/otel/trace$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/mcpbridge$
             - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
@@ -1070,6 +1072,10 @@ linters:
             - github.com/duq-ecosystem/duq/internal/version$
             - github.com/duq-ecosystem/duq/pkg/node$
             - github.com/duq-ecosystem/duq/pkg/node/local$
+            - go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc$
+            - go.opentelemetry.io/otel$
+            - go.opentelemetry.io/otel/propagation$
+            - go.opentelemetry.io/otel/trace$
             - google.golang.org/grpc
           deny:
             - pkg: os/exec$
@@ -1279,6 +1285,11 @@ linters:
             - code.dny.dev/ssrf$
             - github.com/caddyserver/certmagic$
             - github.com/jackc/pgx/v5
+            - go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc$
+            - go.opentelemetry.io/otel$
+            - go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp$
+            - go.opentelemetry.io/otel/propagation$
+            - go.opentelemetry.io/otel/sdk/trace$
             - google.golang.org/grpc
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/channel/channeltest$
