@@ -123,7 +123,7 @@ func (b *Browser) BrowserSnapshot(ctx context.Context, req ui.BrowserSnapshotReq
 		return ui.Snapshot{}, mapBrowserErr(err)
 	}
 	if b.cfg.Hud != nil {
-		b.cfg.Hud.TouchActSession(ctx, host.ActDomainBrowser, "Inspect page snapshot")
+		b.cfg.Hud.RefreshActSession(ctx, host.ActDomainBrowser, "Inspect page snapshot")
 	}
 	b.cache.record(snap)
 	return toUISnapshot(snap), nil

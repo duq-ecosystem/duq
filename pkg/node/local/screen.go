@@ -43,8 +43,13 @@ func newScreenWithOpen(open func() (desktop.Driver, error), hud *host.HudServer)
 	}
 }
 
-// ScreenWindows lists open desktop windows, optionally focusing FocusWindowID first or ending the screen UI session.
+// ScreenWindows lists open desktop windows, optionally focusing FocusWindowID, closing CloseWindowIDs, or ending the screen UI session.
 func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+	if len(req.CloseWindowIDs) > 0 {
+		if drv := s.currentDriver(); drv != nil {
+			req.CloseWindows(ctx, drv.CloseWindow)
+		}
+	}
 	if req.EndSession {
 		if s.hud != nil {
 			s.hud.EndActSession(ctx, host.ActDomainScreen)
@@ -69,9 +74,15 @@ func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui
 	return toUIWindows(wins), nil
 }
 
+func (s *Screen) currentDriver() desktop.Driver {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.drv
+}
+
 func (s *Screen) focusWindowWithHud(ctx context.Context, drv desktop.Driver, focusID string) error {
-	end := s.beginBriefStep(ctx, "Focus window "+focusID)
-	defer end()
+	h := s.beginFocusStep(ctx, "Focus window "+focusID)
+	defer h()
 	return mapScreenErr(drv.FocusWindow(ctx, focusID))
 }
 
@@ -97,13 +108,20 @@ func (s *Screen) ScreenSnapshot(ctx context.Context, req ui.ScreenSnapshotReques
 	return toUISnapshot(snap), nil
 }
 
-func (s *Screen) beginBriefStep(ctx context.Context, step string) func() {
+func (s *Screen) beginFocusStep(ctx context.Context, step string) func() {
 	if s.hud == nil {
 		return func() {}
 	}
 	h := s.hud.BeginActHandle(ctx, host.ActDomainScreen)
 	h.Step(step, nil)
 	return h.End
+}
+
+func (s *Screen) beginBriefStep(ctx context.Context, step string) func() {
+	if s.hud == nil {
+		return func() {}
+	}
+	return s.hud.BeginBriefStep(ctx, host.ActDomainScreen, step)
 }
 
 // ScreenAct executes a batch of desktop GUI actions with Duck HUD step highlights and human takeover detection.

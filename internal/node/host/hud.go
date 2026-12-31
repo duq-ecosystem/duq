@@ -119,6 +119,7 @@ const hudMouseTakeoverThresholdPx = 48
 type hudActState struct {
 	seq             uint64
 	active          bool
+	session         bool
 	stopped         bool
 	domain          string
 	lastStep        string
@@ -344,6 +345,7 @@ func (s *HudServer) setActStateLocked(step string, target *HudRect) bool {
 
 func (s *HudServer) applyActUpdateLocked(up HudUpdate) bool {
 	if up.ClearAct {
+		s.act.session = false
 		s.cancelActHoldLocked()
 		s.clearActViewLocked()
 		return false
@@ -606,7 +608,7 @@ func (h *ActHandle) End() {
 // BeginActHandle starts a tracked action batch without duplicate pointer polling (for drivers with native pointer guards).
 func (s *HudServer) BeginActHandle(ctx context.Context, domain string) *ActHandle {
 	detached := context.WithoutCancel(ctx)
-	seq := s.startActSeq(domain, nil)
+	seq := s.startActSeq(domain, nil, true)
 	return &ActHandle{
 		srv: s,
 		seq: seq,
@@ -614,7 +616,32 @@ func (s *HudServer) BeginActHandle(ctx context.Context, domain string) *ActHandl
 	}
 }
 
-// TouchActSession refreshes an active persistent UI session when ActSessionHold is enabled.
+// BeginBriefStep marks a read-only inspection step (such as a snapshot); if no multi-step session is active,
+// concluding the step transitions directly to ActStateDone instead of holding ActSessionHold for 12s.
+func (s *HudServer) BeginBriefStep(ctx context.Context, domain, step string) func() {
+	detached := context.WithoutCancel(ctx)
+	seq := s.startActSeq(domain, nil, false)
+	if trimmed := strings.TrimSpace(step); trimmed != "" {
+		s.actStep(seq, trimmed, nil)
+	}
+	return func() { s.actEnd(detached, seq) }
+}
+
+// RefreshActSession refreshes an already-active persistent UI session without starting a new 12s session hold.
+func (s *HudServer) RefreshActSession(ctx context.Context, domain, step string) {
+	if s.cfg.ActSessionHold <= 0 || strings.TrimSpace(step) == "" {
+		return
+	}
+	s.mu.Lock()
+	hasSession := s.act.session && s.act.domain == normalizeActDomain(domain)
+	s.mu.Unlock()
+	if !hasSession {
+		return
+	}
+	s.TouchActSession(ctx, domain, step)
+}
+
+// TouchActSession starts or refreshes a persistent UI session when ActSessionHold is enabled.
 func (s *HudServer) TouchActSession(ctx context.Context, domain, step string) {
 	if s.cfg.ActSessionHold <= 0 || strings.TrimSpace(step) == "" {
 		return
@@ -636,6 +663,7 @@ func (s *HudServer) EndActSession(ctx context.Context, domain string) {
 		return
 	}
 	wasActing := s.viewActingLocked()
+	s.act.session = false
 	s.cancelActHoldLocked()
 	s.act.seq++
 	seq := s.act.seq
@@ -683,7 +711,7 @@ func (s *HudServer) BeginAct(
 	end func(),
 ) {
 	detached := context.WithoutCancel(ctx)
-	seq := s.startActSeq(domain, cursorPos)
+	seq := s.startActSeq(domain, cursorPos, true)
 	onStep = func(step string, target *HudRect) { s.actStep(seq, step, target) }
 	setAgentCursor = func(x, y int) { s.actSetCursor(seq, x, y) }
 	shouldInterrupt = func() (string, bool) { return s.actShouldInterrupt(seq, cursorPos) }
@@ -691,7 +719,7 @@ func (s *HudServer) BeginAct(
 	return onStep, setAgentCursor, shouldInterrupt, end
 }
 
-func (s *HudServer) startActSeq(domain string, cursorPos func() (x, y int, ok bool)) uint64 {
+func (s *HudServer) startActSeq(domain string, cursorPos func() (x, y int, ok bool), promoteSession bool) uint64 {
 	var refX, refY int
 	var hasRef bool
 	if cursorPos != nil {
@@ -703,6 +731,11 @@ func (s *HudServer) startActSeq(domain string, cursorPos func() (x, y int, ok bo
 	s.act.seq++
 	seq := s.act.seq
 	s.act.active = true
+	if promoteSession {
+		s.act.session = true
+	} else if s.act.domain != "" && s.act.domain != normDomain {
+		s.act.session = false
+	}
 	s.act.stopped = false
 	s.act.domain = normDomain
 	s.act.lastStep = ""
@@ -857,6 +890,7 @@ func (s *HudServer) actEnd(baseCtx context.Context, seq uint64) {
 func (s *HudServer) finishActViewLocked(baseCtx context.Context, seq uint64, domain, reason string, wasActing bool) bool {
 	hold := s.cfg.ActNoticeHold
 	if reason != "" {
+		s.act.session = false
 		if hold <= 0 {
 			s.clearActViewLocked()
 			return false
@@ -868,16 +902,18 @@ func (s *HudServer) finishActViewLocked(baseCtx context.Context, seq uint64, dom
 		return reveal
 	}
 	if !wasActing {
+		s.act.session = false
 		s.clearActViewLocked()
 		return false
 	}
-	if s.cfg.ActSessionHold > 0 {
+	if s.act.session && s.cfg.ActSessionHold > 0 {
 		s.view.ActDomain = domain
 		s.view.ActState = ActStateWorking
 		s.setActStateLocked("Working — preparing next step…", nil)
 		s.scheduleSessionHoldLocked(baseCtx, seq, s.cfg.ActSessionHold)
 		return false
 	}
+	s.act.session = false
 	if hold <= 0 {
 		s.clearActViewLocked()
 		return false
@@ -911,6 +947,7 @@ func (s *HudServer) expireSessionHold(baseCtx context.Context, seq uint64) {
 		s.mu.Unlock()
 		return
 	}
+	s.act.session = false
 	s.act.holdCancel = nil
 	hold := s.cfg.ActNoticeHold
 	if hold <= 0 || !s.viewActingLocked() {
@@ -955,6 +992,7 @@ func (s *HudServer) clearHeldAct(seq uint64) {
 		s.mu.Unlock()
 		return
 	}
+	s.act.session = false
 	s.act.holdCancel = nil
 	if !s.viewActingLocked() {
 		s.mu.Unlock()

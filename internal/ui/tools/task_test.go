@@ -233,8 +233,11 @@ func TestPipelinePreSeededUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverO
 	})
 
 	takeoverEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
-		if !strings.Contains(req.Messages[0].Text(), "desk-1") {
-			return engine.Reply{}, fmt.Errorf("expected pre-seeded desk-1 snapshot in prompt: %q", req.Messages[0].Text())
+		if !strings.Contains(req.Messages[0].Text(), "[screen_windows]") || !strings.Contains(req.Messages[0].Text(), "Terminal") {
+			return engine.Reply{}, fmt.Errorf("expected pre-seeded screen_windows in prompt: %q", req.Messages[0].Text())
+		}
+		if strings.Contains(req.Messages[0].Text(), "desk-1") {
+			return engine.Reply{}, fmt.Errorf("unexpected eager screen_snapshot in initial prompt: %q", req.Messages[0].Text())
 		}
 		if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e1"}]}`)); err != nil {
 			return engine.Reply{}, err
@@ -270,8 +273,11 @@ func TestPipelinePreSeededUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverO
 		}
 	}
 
-	// Owner gate (CAPTCHA / 2FA / credentials): model stops calling tools and replies with [NEEDS_OWNER].
-	gateEngine := enginetest.New(func(_ context.Context, _ engine.Request) (engine.Reply, error) {
+	// Owner gate (CAPTCHA / 2FA / credentials): model inspects window, hits gate, stops calling tools and replies with [NEEDS_OWNER].
+	gateEngine := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		if _, err := req.Tools.Call(ctx, "screen_snapshot", json.RawMessage(`{"window_id":"w1","vision":false}`)); err != nil {
+			return engine.Reply{}, err
+		}
 		return engine.Reply{
 			Message: dialog.TextMessage(dialog.Assistant, "[NEEDS_OWNER] Two-factor authentication dialog requires owner code."),
 			Usage:   dialog.Usage{InputTokens: 15, OutputTokens: 8},
@@ -290,7 +296,7 @@ func TestPipelinePreSeededUITaskHaltsDesktopExecutionImmediatelyOnHumanTakeoverO
 		"status=needs_owner",
 		"domain=screen",
 		"target=laptop",
-		"steps_used=0/12",
+		"steps_used=1/12",
 		"snapshot_id: desk-1",
 		"summary: Two-factor authentication dialog requires owner code.",
 	} {
@@ -362,6 +368,15 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 		ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
 			mu.Lock()
 			defer mu.Unlock()
+			for _, id := range req.CloseWindowIDs {
+				if slices.ContainsFunc(windows, func(w ui.Window) bool { return w.ID == id }) {
+					altF4ByWin[id]++
+					windows = slices.DeleteFunc(windows, func(w ui.Window) bool { return w.ID == id })
+				}
+			}
+			if req.EndSession {
+				return nil, nil
+			}
 			if req.FocusWindowID != "" {
 				focused = req.FocusWindowID
 			}
@@ -453,10 +468,13 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 		}
 
 		prompt := req.Messages[0].Text()
-		for _, pre := range []string{"[screen_windows]", "0x10", "[screen_snapshot]", "term-snap-0", "[browser_tabs]", "pre-1", "[browser_snapshot]", "bs-1"} {
+		for _, pre := range []string{"[screen_windows]", "0x10", "[browser_tabs]", "pre-1", "[browser_snapshot]", "bs-1"} {
 			if !strings.Contains(prompt, pre) {
 				return engine.Reply{}, fmt.Errorf("missing pre-seeded %q in initial prompt: %q", pre, prompt)
 			}
+		}
+		if strings.Contains(prompt, "[screen_snapshot]") || strings.Contains(prompt, "term-snap-0") {
+			return engine.Reply{}, fmt.Errorf("unexpected eager [screen_snapshot] in initial prompt: %q", prompt)
 		}
 
 		// browser_tabs(list) and invalid browser_tabs must NOT append a snapshot; browser_tabs(open|activate) MUST append snapshot.
