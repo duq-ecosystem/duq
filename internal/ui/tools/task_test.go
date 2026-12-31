@@ -1427,3 +1427,257 @@ func TestUITaskFormatResultUsedVisionAndLastSteps(t *testing.T) {
 		})
 	}
 }
+
+// Pipeline: ui_task captures unmarked final screenshot before closing temporary tabs
+func TestPipelineUITaskCapturesUnmarkedFinalScreenshotBeforeClosingTemporaryTabs(t *testing.T) {
+	t.Parallel()
+
+	cleanChartJPEG := []byte{0xff, 0xd8, 0xff, 0xe0, 0xca, 0xfe}
+	markedJPEG := []byte{0xff, 0xd8, 0xff, 0xe0, 0xde, 0xad}
+
+	var (
+		mu             sync.Mutex
+		openTabIDs     []string
+		closedTabIDs   []string
+		finalSnapMarks *bool
+		finalSnapTabID string
+		snapWhileOpen  bool
+	)
+
+	nestMem := nesttest.New()
+	nestMem.Connect(nesttest.Peer{
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch req.Op {
+			case ui.TabsOpen:
+				openTabIDs = append(openTabIDs, "tv-tab")
+				return []ui.Tab{{ID: "tv-tab", URL: req.URL, Title: "TradingView BTCUSDT", Active: true}}, nil
+			case ui.TabsClose:
+				openTabIDs = slices.DeleteFunc(openTabIDs, func(id string) bool { return id == req.TabID })
+				closedTabIDs = append(closedTabIDs, req.TabID)
+				return nil, nil
+			case ui.TabsList, ui.TabsActivate:
+				var out []ui.Tab
+				for _, id := range openTabIDs {
+					out = append(out, ui.Tab{ID: id, URL: "https://s.tradingview.com/widgetembed/", Title: "TradingView BTCUSDT", Active: true})
+				}
+				return out, nil
+			}
+			return nil, nil
+		},
+		BrowserSnapshotFunc: func(_ context.Context, req ui.BrowserSnapshotRequest) (ui.Snapshot, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			snap := ui.Snapshot{
+				ID:    "snap-tv",
+				URL:   "https://s.tradingview.com/widgetembed/?symbol=BYBIT%3ABTCUSDT.P",
+				Title: "BTCUSDT.P Chart",
+			}
+			if req.Vision {
+				marks := req.Marks
+				finalSnapMarks = &marks
+				finalSnapTabID = req.TabID
+				snapWhileOpen = slices.Contains(openTabIDs, "tv-tab")
+				if req.Marks {
+					snap.JPEG = markedJPEG
+				} else {
+					snap.JPEG = cleanChartJPEG
+				}
+			}
+			return snap, nil
+		},
+		BrowserActFunc: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
+			return ui.ActResult{
+				Completed: len(req.Steps),
+				Snapshot:  ui.Snapshot{ID: "snap-wait", URL: "https://s.tradingview.com/widgetembed/?symbol=BYBIT%3ABTCUSDT.P", Title: "BTCUSDT.P Chart"},
+			}, nil
+		},
+	})
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser: nestMem,
+		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://s.tradingview.com/widgetembed/?symbol=BYBIT%3ABTCUSDT.P"}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"wait","timeout_ms":2500}]}`)); err != nil {
+				return engine.Reply{}, err
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "BTCUSDT daily chart rendered.")}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool() error = %v", err)
+	}
+
+	// Default capture_screenshot=false attaches zero outer blobs.
+	defaultRes := callOK(t, taskTool, `{"goal":"Open BTCUSDT chart","domain":"browser","vision":false}`)
+	if len(defaultRes.Blobs) != 0 {
+		t.Fatalf("default capture_screenshot=false returned %d blobs, want 0", len(defaultRes.Blobs))
+	}
+
+	// capture_screenshot=true captures an unmarked (marks=false) final JPEG while tv-tab is still open, even with vision=false during intermediate steps, and then auto-closes tv-tab.
+	mu.Lock()
+	closedTabIDs = nil
+	finalSnapMarks = nil
+	snapWhileOpen = false
+	mu.Unlock()
+
+	captRes := callOK(t, taskTool, `{"goal":"Open BTCUSDT chart","domain":"browser","vision":false,"capture_screenshot":true}`)
+	if len(captRes.Blobs) != 1 {
+		t.Fatalf("capture_screenshot=true returned %d blobs, want 1 (%+v)", len(captRes.Blobs), captRes)
+	}
+	if !bytes.Equal(captRes.Blobs[0].Data, cleanChartJPEG) || captRes.Blobs[0].MimeType != "image/jpeg" {
+		t.Fatalf("captured blob = %+v, want unmarked cleanChartJPEG", captRes.Blobs[0])
+	}
+	mu.Lock()
+	gotMarks := finalSnapMarks
+	gotTabID := finalSnapTabID
+	gotWhileOpen := snapWhileOpen
+	gotClosed := slices.Clone(closedTabIDs)
+	mu.Unlock()
+	if gotMarks == nil || *gotMarks {
+		t.Fatalf("finalSnapMarks = %v, want false", gotMarks)
+	}
+	if gotTabID != "tv-tab" {
+		t.Fatalf("finalSnapTabID = %q, want tv-tab", gotTabID)
+	}
+	if !gotWhileOpen {
+		t.Fatal("expected final screenshot to be captured BEFORE auto-closing tv-tab")
+	}
+	if !slices.Equal(gotClosed, []string{"tv-tab"}) {
+		t.Fatalf("closedTabIDs = %v, want [tv-tab]", gotClosed)
+	}
+
+	// Sub-cases: non-completed status skips final screenshot; closed active tab falls back to active tab; domain=all after screen step snapshots active window before closing it; snapshot failure degrades gracefully.
+	t.Run("needs_owner_skips_final_screenshot", func(t *testing.T) {
+		t.Parallel()
+		snapCalls := 0
+		mem := nesttest.New()
+		mem.Connect(nesttest.Peer{
+			BrowserSnapshotFunc: func(_ context.Context, req ui.BrowserSnapshotRequest) (ui.Snapshot, error) {
+				if req.Vision {
+					snapCalls++
+				}
+				return ui.Snapshot{ID: "s1", JPEG: cleanChartJPEG}, nil
+			},
+		})
+		tl, err := uitools.UITaskTool(uitools.Config{
+			NestBrowser: mem,
+			CheapEngine: enginetest.New(enginetest.Answer("[NEEDS_OWNER] login required")),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := callOK(t, tl, `{"goal":"Check gated chart","domain":"browser","capture_screenshot":true}`)
+		if len(res.Blobs) != 0 || snapCalls != 0 || !strings.Contains(res.Content, "status=needs_owner") {
+			t.Fatalf("needs_owner result = %+v, snapCalls=%d", res, snapCalls)
+		}
+	})
+
+	t.Run("manually_closed_tab_clears_active_tab_id_and_snapshot_error_is_best_effort", func(t *testing.T) {
+		t.Parallel()
+		var seenTabID string
+		failVision := false
+		mem := nesttest.New()
+		mem.Connect(nesttest.Peer{
+			BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+				if req.Op == ui.TabsOpen {
+					return []ui.Tab{{ID: "temp-1", URL: req.URL, Active: true}}, nil
+				}
+				return nil, nil
+			},
+			BrowserSnapshotFunc: func(_ context.Context, req ui.BrowserSnapshotRequest) (ui.Snapshot, error) {
+				if req.Vision {
+					seenTabID = req.TabID
+					if failVision {
+						return ui.Snapshot{}, errors.New("no tabs left")
+					}
+					return ui.Snapshot{ID: "s-fallback", Title: "Fallback Tab", URL: "https://fallback.example", JPEG: cleanChartJPEG}, nil
+				}
+				return ui.Snapshot{ID: "s0"}, nil
+			},
+		})
+		tl, err := uitools.UITaskTool(uitools.Config{
+			NestBrowser: mem,
+			CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+				if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://tv.example"}`)); err != nil {
+					return engine.Reply{}, err
+				}
+				if _, err := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"close","tab_id":"temp-1"}`)); err != nil {
+					return engine.Reply{}, err
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+			}),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := callOK(t, tl, `{"goal":"Open and close","domain":"browser","capture_screenshot":true}`)
+		if seenTabID != "" || len(res.Blobs) != 1 || !strings.Contains(res.Content, "title: Fallback Tab") {
+			t.Fatalf("fallback capture = (tab=%q, blobs=%d, content=%q)", seenTabID, len(res.Blobs), res.Content)
+		}
+		failVision = true
+		resErr := callOK(t, tl, `{"goal":"Open and close","domain":"browser","capture_screenshot":true}`)
+		if len(resErr.Blobs) != 0 || !strings.Contains(resErr.Content, "status=completed") {
+			t.Fatalf("best-effort error capture = %+v", resErr)
+		}
+	})
+
+	t.Run("domain_all_screen_captures_unmarked_window_before_close", func(t *testing.T) {
+		t.Parallel()
+		screenJPEG := []byte{0xff, 0xd8, 0xff, 0xe0, 0x77}
+		var (
+			snapWinID     string
+			snapMarks     *bool
+			closedWindows []string
+			snappedBefore bool
+		)
+		mem := nesttest.New()
+		mem.Connect(nesttest.Peer{
+			ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+				if len(req.CloseWindowIDs) > 0 {
+					closedWindows = append(closedWindows, req.CloseWindowIDs...)
+				}
+				return []ui.Window{{ID: "win-app", App: "ChartApp", Title: "Desktop Chart", Focused: true}}, nil
+			},
+			ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+				if req.Vision {
+					snapWinID = req.WindowID
+					m := req.Marks
+					snapMarks = &m
+					snappedBefore = len(closedWindows) == 0
+					return ui.Snapshot{ID: "win-snap", Title: "Desktop Chart", JPEG: screenJPEG}, nil
+				}
+				return ui.Snapshot{ID: "win-snap-text", Title: "Desktop Chart"}, nil
+			},
+			ScreenActFunc: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
+				return ui.ActResult{Completed: len(req.Steps), Snapshot: ui.Snapshot{ID: "win-act"}}, nil
+			},
+		})
+		tl, err := uitools.UITaskTool(uitools.Config{
+			NestBrowser: mem,
+			NestScreen:  mem,
+			CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+				if _, err := req.Tools.Call(ctx, "screen_windows", json.RawMessage(`{}`)); err != nil {
+					return engine.Reply{}, err
+				}
+				if _, err := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"win-app","steps":[{"kind":"wait","timeout_ms":100}]}`)); err != nil {
+					return engine.Reply{}, err
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "desktop chart ready")}, nil
+			}),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := callOK(t, tl, `{"goal":"Capture desktop chart","domain":"all","capture_screenshot":true}`)
+		if len(res.Blobs) != 1 || !bytes.Equal(res.Blobs[0].Data, screenJPEG) {
+			t.Fatalf("screen capture blobs = %+v", res.Blobs)
+		}
+		if snapWinID != "win-app" || snapMarks == nil || *snapMarks || !snappedBefore {
+			t.Fatalf("screen capture meta = (win=%q, marks=%v, before=%t)", snapWinID, snapMarks, snappedBefore)
+		}
+	})
+}

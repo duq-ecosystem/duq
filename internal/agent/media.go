@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,7 +9,9 @@ import (
 	"fmt"
 	"mime"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/duq-ecosystem/duq/internal/channel"
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -19,7 +22,7 @@ import (
 
 const (
 	sendFileTool        = "send_file"
-	sendFileDescription = "Send a file or image in the active chat. Provide filename and either content (UTF-8 text) or data_base64 (base64-encoded binary data). Images (jpeg/png/webp) are sent as photos unless as_document is true."
+	sendFileDescription = "Send a file or image in the active chat. Provide filename and exactly one of content (UTF-8 text), data_base64 (base64-encoded binary data), or blob_id (an ID such as blob_1 or \"latest\" from an earlier tool result in this turn, sent directly without base64). Images (jpeg/png/webp) are sent as photos unless as_document is true."
 )
 
 type mediaSenderKey struct{}
@@ -27,17 +30,101 @@ type mediaSenderKey struct{}
 type mediaTarget struct {
 	sender  channel.MediaSender
 	address string
+	blobs   *turnBlobs
+}
+
+type turnBlobs struct {
+	mu    sync.Mutex
+	items []tools.Blob
+}
+
+func newTurnBlobs() *turnBlobs {
+	return &turnBlobs{}
+}
+
+func (tb *turnBlobs) record(blobs []tools.Blob) []string {
+	if tb == nil || len(blobs) == 0 {
+		return nil
+	}
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	var notes []string
+	for _, b := range blobs {
+		if len(b.Data) == 0 {
+			continue
+		}
+		tb.items = append(tb.items, b)
+		mimeType := cmp.Or(strings.TrimSpace(b.MimeType), "application/octet-stream")
+		notes = append(notes, fmt.Sprintf("[blob_id=blob_%d mime=%s bytes=%d]", len(tb.items), mimeType, len(b.Data)))
+	}
+	return notes
+}
+
+func (tb *turnBlobs) lookup(rawID string) (tools.Blob, string) {
+	id := strings.TrimSpace(rawID)
+	if tb == nil {
+		return tools.Blob{}, fmt.Sprintf("unknown blob_id %q: no tool blobs recorded in this turn", id)
+	}
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	if len(tb.items) == 0 {
+		return tools.Blob{}, fmt.Sprintf("unknown blob_id %q: no tool blobs recorded in this turn", id)
+	}
+	if id == "latest" {
+		return tb.items[len(tb.items)-1], ""
+	}
+	if idx, ok := parseBlobIndex(id, len(tb.items)); ok {
+		return tb.items[idx], ""
+	}
+	return tools.Blob{}, fmt.Sprintf("unknown blob_id %q (available: blob_1..blob_%d or \"latest\")", id, len(tb.items))
+}
+
+func parseBlobIndex(id string, total int) (int, bool) {
+	numStr, ok := strings.CutPrefix(id, "blob_")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(numStr)
+	if err != nil || n < 1 || n > total || strconv.Itoa(n) != numStr {
+		return 0, false
+	}
+	return n - 1, true
+}
+
+func recordTurnBlobs(ctx context.Context, res tools.Result) tools.Result {
+	target, ok := ctx.Value(mediaSenderKey{}).(mediaTarget)
+	if !ok {
+		return res
+	}
+	notes := target.blobs.record(res.Blobs)
+	if len(notes) == 0 {
+		return res
+	}
+	joined := strings.Join(notes, "\n")
+	if res.Content == "" {
+		res.Content = joined
+	} else {
+		res.Content += "\n" + joined
+	}
+	return res
 }
 
 func withMediaSender(ctx context.Context, sender channel.MediaSender, address string) context.Context {
-	return context.WithValue(ctx, mediaSenderKey{}, mediaTarget{sender: sender, address: address})
+	var blobs *turnBlobs
+	if prev, ok := ctx.Value(mediaSenderKey{}).(mediaTarget); ok && prev.blobs != nil {
+		blobs = prev.blobs
+	} else {
+		blobs = newTurnBlobs()
+	}
+	return context.WithValue(ctx, mediaSenderKey{}, mediaTarget{sender: sender, address: address, blobs: blobs})
 }
 
 type sendFileArgs struct {
 	Filename   string `json:"filename" jsonschema:"File name including extension (e.g. report.csv, chart.png)"`
-	Content    string `json:"content,omitempty" jsonschema:"UTF-8 text content of the file (mutually exclusive with data_base64)"`
-	DataBase64 string `json:"data_base64,omitempty" jsonschema:"Base64-encoded binary content (mutually exclusive with content)"`
-	MimeType   string `json:"mime_type,omitempty" jsonschema:"Optional MIME type; inferred from filename when omitted"`
+	Content    string `json:"content,omitempty" jsonschema:"UTF-8 text content of the file (mutually exclusive with data_base64 and blob_id)"`
+	DataBase64 string `json:"data_base64,omitempty" jsonschema:"Base64-encoded binary content (mutually exclusive with content and blob_id)"`
+	BlobID     string `json:"blob_id,omitempty" jsonschema:"ID of a binary/image blob returned by an earlier tool call in this turn (e.g. blob_1 or \"latest\"), sent directly without base64"`
+	MimeType   string `json:"mime_type,omitempty" jsonschema:"Optional MIME type; inferred from blob or filename when omitted"`
 	Caption    string `json:"caption,omitempty" jsonschema:"Optional short caption shown with the photo or file"`
 	AsDocument bool   `json:"as_document,omitempty" jsonschema:"Send an image as an uncompressed document instead of a photo"`
 	Spoiler    bool   `json:"spoiler,omitempty" jsonschema:"Hide the photo behind a tap-to-reveal spoiler overlay"`
@@ -87,7 +174,7 @@ func (s sendFile) call(ctx context.Context, raw json.RawMessage) (tools.Result, 
 }
 
 func (s sendFile) deliver(ctx context.Context, target mediaTarget, args sendFileArgs) tools.Result {
-	name, mimeType, data, errMsg := decodeSendFilePayload(args, s.maxBytes)
+	name, mimeType, data, errMsg := decodeSendFilePayload(args, target.blobs, s.maxBytes)
 	if errMsg != "" {
 		return tools.Result{Content: sendFileTool + ": " + errMsg, IsError: true}
 	}
@@ -125,20 +212,45 @@ func deliverMedia(ctx context.Context, target mediaTarget, att channel.Attachmen
 	return target.sender.SendDocument(ctx, target.address, att, caption)
 }
 
-func decodeSendFilePayload(args sendFileArgs, maxBytes int) (name, mimeType string, data []byte, errMsg string) {
-	hasText := args.Content != ""
-	hasB64 := args.DataBase64 != ""
-	if hasText == hasB64 {
-		return "", "", nil, "provide exactly one of content or data_base64"
+func countPayloadSources(args sendFileArgs) int {
+	n := 0
+	if args.Content != "" {
+		n++
 	}
-	if hasText {
-		data = []byte(args.Content)
-	} else {
-		var err error
-		data, err = base64.StdEncoding.DecodeString(strings.TrimSpace(args.DataBase64))
+	if args.DataBase64 != "" {
+		n++
+	}
+	if args.BlobID != "" {
+		n++
+	}
+	return n
+}
+
+func resolvePayloadBytes(args sendFileArgs, blobs *turnBlobs) (data []byte, blobMime string, isText bool, errMsg string) {
+	if countPayloadSources(args) != 1 {
+		return nil, "", false, "provide exactly one of content, data_base64, or blob_id"
+	}
+	if args.Content != "" {
+		return []byte(args.Content), "", true, ""
+	}
+	if args.DataBase64 != "" {
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(args.DataBase64))
 		if err != nil {
-			return "", "", nil, "invalid data_base64: " + err.Error()
+			return nil, "", false, "invalid data_base64: " + err.Error()
 		}
+		return decoded, "", false, ""
+	}
+	blob, errMsg := blobs.lookup(args.BlobID)
+	if errMsg != "" {
+		return nil, "", false, errMsg
+	}
+	return blob.Data, blob.MimeType, false, ""
+}
+
+func decodeSendFilePayload(args sendFileArgs, blobs *turnBlobs, maxBytes int) (name, mimeType string, data []byte, errMsg string) {
+	data, blobMime, isText, errMsg := resolvePayloadBytes(args, blobs)
+	if errMsg != "" {
+		return "", "", nil, errMsg
 	}
 	if len(data) == 0 {
 		return "", "", nil, "file data is empty"
@@ -150,7 +262,8 @@ func decodeSendFilePayload(args sendFileArgs, maxBytes int) (name, mimeType stri
 	if name == "" || name == "." || name == "/" {
 		return "", "", nil, "filename is required"
 	}
-	return name, resolveMime(name, args.MimeType, hasText), data, ""
+	declaredMime := cmp.Or(strings.TrimSpace(args.MimeType), strings.TrimSpace(blobMime))
+	return name, resolveMime(name, declaredMime, isText), data, ""
 }
 
 // TurnMediaRef describes one media attachment stored in a turn without carrying its raw bytes.
@@ -245,7 +358,7 @@ func appendReplySendFiles(out []turnMediaEntry, parts []dialog.Part) []turnMedia
 		if json.Unmarshal(p.Arguments, &args) != nil {
 			continue
 		}
-		name, mimeType, data, errMsg := decodeSendFilePayload(args, 0)
+		name, mimeType, data, errMsg := decodeSendFilePayload(args, nil, 0)
 		if errMsg != "" {
 			continue
 		}

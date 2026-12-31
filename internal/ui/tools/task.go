@@ -57,13 +57,14 @@ If an action reports human takeover / interrupted, stop calling tools immediatel
 As soon as the goal is accomplished, stop calling tools and reply with a concise factual summary.`
 
 type uiTaskArgs struct {
-	Goal           string `json:"goal" jsonschema:"Short 1-sentence outcome objective (e.g. 'Open Calculator, compute 144 * 25, and return the result'). Do NOT pass step-by-step tool instructions"`
-	Domain         string `json:"domain" jsonschema:"UI domain to operate on: \"browser\", \"screen\", or \"all\""`
-	Target         string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
-	MaxSteps       int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
-	Vision         *bool  `json:"vision,omitempty" jsonschema:"Allow Set-of-Marks JPEG screenshots when helpful (defaults to true)"`
-	KeepOpenedTabs bool   `json:"keep_opened_tabs,omitempty" jsonschema:"Default false. Leave false whenever opening a tab to read, fill, or check something and report back (even if the goal says 'open X and tell me Y'). Set true ONLY when the owner wants the tab left open after completion so they can browse it themselves"`
-	KeepOpenedApps bool   `json:"keep_opened_apps,omitempty" jsonschema:"Default false. Leave false whenever launching an app to compute, check, or act and report back. Set true ONLY when the owner wants the desktop app left open after completion so they can use it themselves"`
+	Goal              string `json:"goal" jsonschema:"Short 1-sentence outcome objective (e.g. 'Open Calculator, compute 144 * 25, and return the result'). Do NOT pass step-by-step tool instructions"`
+	Domain            string `json:"domain" jsonschema:"UI domain to operate on: \"browser\", \"screen\", or \"all\""`
+	Target            string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
+	MaxSteps          int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
+	Vision            *bool  `json:"vision,omitempty" jsonschema:"Allow Set-of-Marks JPEG screenshots when helpful (defaults to true)"`
+	CaptureScreenshot bool   `json:"capture_screenshot,omitempty" jsonschema:"Capture and return a clean final JPEG screenshot blob (without Set-of-Marks labels) of the active tab or window before closing temporary tabs/apps, ready for send_file(blob_id=\"latest\")"`
+	KeepOpenedTabs    bool   `json:"keep_opened_tabs,omitempty" jsonschema:"Default false. Leave false whenever opening a tab to read, fill, or check something and report back (even if the goal says 'open X and tell me Y'). Set true ONLY when the owner wants the tab left open after completion so they can browse it themselves"`
+	KeepOpenedApps    bool   `json:"keep_opened_apps,omitempty" jsonschema:"Default false. Leave false whenever launching an app to compute, check, or act and report back. Set true ONLY when the owner wants the desktop app left open after completion so they can use it themselves"`
 }
 
 type preSeededFrame struct {
@@ -74,19 +75,20 @@ type preSeededFrame struct {
 }
 
 type taskRunner struct {
-	cheapEngine    engine.Engine
-	cheapFits      func(engine.Request) bool
-	tagStep        func(context.Context) context.Context
-	onStep         func(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool)
-	endSessions    func(ctx context.Context, closeWindowIDs []string, endSession bool)
-	goal           string
-	domain         string
-	pinnedTarget   string
-	maxSteps       int
-	keepOpenedTabs bool
-	keepOpenedApps bool
-	offered        []tools.Tool
-	byName         map[string]tools.Tool
+	cheapEngine       engine.Engine
+	cheapFits         func(engine.Request) bool
+	tagStep           func(context.Context) context.Context
+	onStep            func(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool)
+	endSessions       func(ctx context.Context, closeWindowIDs []string, endSession bool)
+	goal              string
+	domain            string
+	pinnedTarget      string
+	maxSteps          int
+	captureScreenshot bool
+	keepOpenedTabs    bool
+	keepOpenedApps    bool
+	offered           []tools.Tool
+	byName            map[string]tools.Tool
 
 	mu              sync.Mutex
 	visionAllowed   bool
@@ -95,6 +97,9 @@ type taskRunner struct {
 	budgetExhausted bool
 	interrupted     bool
 	interruptReason string
+	lastDomain      string
+	activeTabID     string
+	activeWindowID  string
 	lastURL         string
 	lastTitle       string
 	lastSnapshotID  string
@@ -160,20 +165,21 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, execSchema, raw json
 		byName[tl.Name] = tl
 	}
 	return &taskRunner{
-		cheapEngine:    cfg.CheapEngine,
-		cheapFits:      cfg.CheapFits,
-		tagStep:        cfg.TagStep,
-		onStep:         cfg.OnStep,
-		endSessions:    buildSessionEnder(cfg, route, domain),
-		goal:           goal,
-		domain:         domain,
-		pinnedTarget:   pinnedTarget,
-		maxSteps:       maxSteps,
-		keepOpenedTabs: args.KeepOpenedTabs,
-		keepOpenedApps: args.KeepOpenedApps,
-		offered:        offered,
-		byName:         byName,
-		visionAllowed:  vision,
+		cheapEngine:       cfg.CheapEngine,
+		cheapFits:         cfg.CheapFits,
+		tagStep:           cfg.TagStep,
+		onStep:            cfg.OnStep,
+		endSessions:       buildSessionEnder(cfg, route, domain),
+		goal:              goal,
+		domain:            domain,
+		pinnedTarget:      pinnedTarget,
+		maxSteps:          maxSteps,
+		captureScreenshot: args.CaptureScreenshot,
+		keepOpenedTabs:    args.KeepOpenedTabs,
+		keepOpenedApps:    args.KeepOpenedApps,
+		offered:           offered,
+		byName:            byName,
+		visionAllowed:     vision,
 	}, "", nil
 }
 
@@ -397,6 +403,7 @@ func (r *taskRunner) recordStep(stepIdx int, name string, args json.RawMessage, 
 		r.interrupted = true
 		r.interruptReason = cmp.Or(strings.TrimSpace(obs.interruptReason), "human takeover")
 	}
+	r.trackStepDomain(name)
 	r.trackTabs(obs)
 	r.trackWindows(obs)
 	if obs.hasSnapshot {
@@ -409,6 +416,15 @@ func (r *taskRunner) recordStep(stepIdx int, name string, args json.RawMessage, 
 	return argsSummary, resSummary
 }
 
+func (r *taskRunner) trackStepDomain(name string) {
+	switch {
+	case strings.HasPrefix(name, "browser_"):
+		r.lastDomain = domainBrowser
+	case strings.HasPrefix(name, "screen_"), name == "host_exec":
+		r.lastDomain = domainScreen
+	}
+}
+
 func (r *taskRunner) trackTabs(obs uiObservation) {
 	if obs.hasOpenedTab && obs.openedTab.ID != "" {
 		if idx := slices.IndexFunc(r.openedTabs, func(t ui.Tab) bool { return t.ID == obs.openedTab.ID }); idx >= 0 {
@@ -417,14 +433,27 @@ func (r *taskRunner) trackTabs(obs uiObservation) {
 			r.openedTabs = append(r.openedTabs, obs.openedTab)
 		}
 	}
+	if obs.activeTabID != "" {
+		r.activeTabID = obs.activeTabID
+	}
 	if obs.closedTabID != "" {
 		r.openedTabs = slices.DeleteFunc(r.openedTabs, func(t ui.Tab) bool { return t.ID == obs.closedTabID })
+		if r.activeTabID == obs.closedTabID {
+			r.activeTabID = ""
+		}
 	}
 }
 
 func (r *taskRunner) trackWindows(obs uiObservation) {
-	if obs.openedWindowID != "" && !slices.Contains(r.openedWindowIDs, obs.openedWindowID) {
-		r.openedWindowIDs = append(r.openedWindowIDs, obs.openedWindowID)
+	if obs.openedWindowID != "" {
+		if !slices.Contains(r.openedWindowIDs, obs.openedWindowID) {
+			r.openedWindowIDs = append(r.openedWindowIDs, obs.openedWindowID)
+		}
+		r.activeWindowID = obs.openedWindowID
+		return
+	}
+	if obs.focusedWindowID != "" && r.activeWindowID == "" {
+		r.activeWindowID = obs.focusedWindowID
 	}
 }
 
@@ -603,13 +632,55 @@ func cutNeedsOwnerMarker(note string) (string, bool) {
 }
 
 func (r *taskRunner) finalize(ctx context.Context, status, summary string) tools.Result {
+	var finalBlobs []tools.Blob
+	if status == statusCompleted && r.captureScreenshot {
+		finalBlobs = r.captureCleanScreenshot(ctx)
+	}
 	r.autoCloseOpenedTabs(ctx, r.collectTabsToClose(status))
 	winIDs := r.collectWindowsToClose(status)
 	endSess := status != statusInterrupted
 	if r.endSessions != nil && (endSess || len(winIDs) > 0) {
 		r.endSessions(ctx, winIDs, endSess)
 	}
-	return r.formatResult(status, summary)
+	res := r.formatResult(status, summary)
+	res.Blobs = finalBlobs
+	return res
+}
+
+func (r *taskRunner) captureCleanScreenshot(ctx context.Context) []tools.Blob {
+	toolName, idKey, targetID := r.screenshotTarget()
+	snapTool, ok := r.byName[toolName]
+	if !ok {
+		return nil
+	}
+	extra := map[string]any{"vision": true, "marks": false}
+	if targetID != "" {
+		extra[idKey] = targetID
+	}
+	snapArg, ok := r.marshalPinnedArgs(extra)
+	if !ok {
+		return nil
+	}
+	var obs uiObservation
+	res, err := snapTool.Call(withObservation(ctx, &obs), snapArg)
+	if err != nil || res.IsError || len(res.Blobs) == 0 {
+		return nil
+	}
+	r.mu.Lock()
+	if obs.hasSnapshot {
+		r.recordSnapshot(obs.snapshot)
+	}
+	r.mu.Unlock()
+	return res.Blobs
+}
+
+func (r *taskRunner) screenshotTarget() (toolName, idKey, targetID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.domain == domainScreen || (r.domain == domainAll && r.lastDomain == domainScreen) {
+		return "screen_snapshot", "window_id", r.activeWindowID
+	}
+	return "browser_snapshot", "tab_id", r.activeTabID
 }
 
 func buildSessionEnder(cfg Config, route targetRoute, domain string) func(context.Context, []string, bool) {
