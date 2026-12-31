@@ -119,10 +119,11 @@ func TestBrowserRequestsAndTabsRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	tabsReq := ui.TabsRequest{
-		RequestID: "req-1",
-		Op:        ui.TabsOpen,
-		TabID:     "t1",
-		URL:       "https://example.com",
+		RequestID:  "req-1",
+		Op:         ui.TabsOpen,
+		TabID:      "t1",
+		URL:        "https://example.com",
+		EndSession: true,
 	}
 	if got := wire.FromProtoBrowserTabsRequest(wire.ToProtoBrowserTabsRequest(tabsReq)); got != tabsReq {
 		t.Errorf("BrowserTabsRequest round-trip = %+v, want %+v", got, tabsReq)
@@ -154,7 +155,7 @@ func TestBrowserRequestsAndTabsRoundTrip(t *testing.T) {
 func TestScreenRequestsAndWindowsRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	winReq := ui.WindowsRequest{RequestID: "req-3", FocusWindowID: "w1"}
+	winReq := ui.WindowsRequest{RequestID: "req-3", FocusWindowID: "w1", EndSession: true}
 	if got := wire.FromProtoScreenWindowsRequest(wire.ToProtoScreenWindowsRequest(winReq)); got != winReq {
 		t.Errorf("ScreenWindowsRequest round-trip = %+v, want %+v", got, winReq)
 	}

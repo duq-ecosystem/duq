@@ -664,7 +664,15 @@ func TestScreenAndEnv(t *testing.T) {
 func TestNewBrowserLifecycle(t *testing.T) {
 	t.Parallel()
 
+	s := NewScreen(Installation(t.TempDir()), nil)
+	if wins, err := s.ScreenWindows(t.Context(), ui.WindowsRequest{EndSession: true}); err != nil || wins != nil {
+		t.Fatalf("ScreenWindows(EndSession) = (%v, %v), want (nil, nil)", wins, err)
+	}
+
 	b := NewBrowser(Installation(t.TempDir()))
+	if tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil || tabs != nil {
+		t.Fatalf("BrowserTabs(EndSession) = (%v, %v), want (nil, nil)", tabs, err)
+	}
 	if err := b.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}

@@ -246,7 +246,7 @@ func (m *Manager) listDirTool(schema json.RawMessage) tools.Tool {
 func (m *Manager) execTool(schema json.RawMessage) tools.Tool {
 	return tools.Tool{
 		Name:        "node_exec",
-		Description: "Execute a shell command on a connected node (sh -c on Unix, PowerShell on Windows) with bounded timeout and output.",
+		Description: "Execute a non-GUI CLI shell command on a connected node (sh -c on Unix, PowerShell on Windows) with bounded timeout and output. Never use node_exec to launch, check, or close desktop GUI apps or browser tabs — call ui_task directly instead.",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			args, wrong, err := decodeArgs[execArgs](schema, raw)

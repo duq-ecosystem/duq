@@ -101,10 +101,11 @@ func FromProtoTabsOp(op uiv1.TabsOp) ui.TabsOp {
 // ToProtoBrowserTabsRequest converts a domain TabsRequest to protobuf.
 func ToProtoBrowserTabsRequest(req ui.TabsRequest) *uiv1.BrowserTabsRequest {
 	return &uiv1.BrowserTabsRequest{
-		RequestId: req.RequestID,
-		Op:        ToProtoTabsOp(req.Op),
-		TabId:     req.TabID,
-		Url:       req.URL,
+		RequestId:  req.RequestID,
+		Op:         ToProtoTabsOp(req.Op),
+		TabId:      req.TabID,
+		Url:        req.URL,
+		EndSession: req.EndSession,
 	}
 }
 
@@ -114,10 +115,11 @@ func FromProtoBrowserTabsRequest(req *uiv1.BrowserTabsRequest) ui.TabsRequest {
 		return ui.TabsRequest{}
 	}
 	return ui.TabsRequest{
-		RequestID: req.GetRequestId(),
-		Op:        FromProtoTabsOp(req.GetOp()),
-		TabID:     req.GetTabId(),
-		URL:       req.GetUrl(),
+		RequestID:  req.GetRequestId(),
+		Op:         FromProtoTabsOp(req.GetOp()),
+		TabID:      req.GetTabId(),
+		URL:        req.GetUrl(),
+		EndSession: req.GetEndSession(),
 	}
 }
 
@@ -270,6 +272,7 @@ func ToProtoScreenWindowsRequest(req ui.WindowsRequest) *uiv1.ScreenWindowsReque
 	return &uiv1.ScreenWindowsRequest{
 		RequestId:     req.RequestID,
 		FocusWindowId: req.FocusWindowID,
+		EndSession:    req.EndSession,
 	}
 }
 
@@ -281,6 +284,7 @@ func FromProtoScreenWindowsRequest(req *uiv1.ScreenWindowsRequest) ui.WindowsReq
 	return ui.WindowsRequest{
 		RequestID:     req.GetRequestId(),
 		FocusWindowID: req.GetFocusWindowId(),
+		EndSession:    req.GetEndSession(),
 	}
 }
 

@@ -49,7 +49,7 @@ If an action reports human takeover / interrupted, stop calling tools immediatel
 As soon as the goal is accomplished, stop calling tools and reply with a concise factual summary.`
 
 type uiTaskArgs struct {
-	Goal           string `json:"goal" jsonschema:"Concrete browser, desktop, or cross-app UI objective to accomplish"`
+	Goal           string `json:"goal" jsonschema:"Short 1-sentence outcome objective (e.g. 'Open Calculator, compute 144 * 25, and return the result'). Do NOT pass step-by-step tool instructions"`
 	Domain         string `json:"domain" jsonschema:"UI domain to operate on: \"browser\", \"screen\", or \"all\""`
 	Target         string `json:"target,omitempty" jsonschema:"Target host: omit or \"nest\" for server, or a paired node slug or UUID"`
 	MaxSteps       int    `json:"max_steps,omitempty" jsonschema:"Maximum UI tool calls across the task (1..25, defaults to 12)"`
@@ -68,6 +68,7 @@ type preSeededFrame struct {
 type taskRunner struct {
 	cheapEngine    engine.Engine
 	cheapFits      func(engine.Request) bool
+	endSessions    func(context.Context)
 	goal           string
 	domain         string
 	pinnedTarget   string
@@ -108,7 +109,7 @@ func UITaskTool(cfg Config) (tools.Tool, error) {
 	}
 	return tools.Tool{
 		Name:        "ui_task",
-		Description: "Delegate a multi-step browser or desktop screen UI goal to the fast UI executor, keeping intermediate accessibility trees and screenshots out of the main conversation.",
+		Description: "Execute a browser, desktop GUI app, or cross-domain UI objective in one fast delegated call. ui_task already launches desktop GUI applications itself and automatically closes temporary windows and browser tabs on completion — call ui_task directly as your first and only tool call with a short 1-sentence goal, without calling node_exec/bash before or after.",
 		InputSchema: schema,
 		Bounded:     true,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
@@ -151,6 +152,7 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, execSchema, raw json
 	return &taskRunner{
 		cheapEngine:    cfg.CheapEngine,
 		cheapFits:      cfg.CheapFits,
+		endSessions:    buildSessionEnder(cfg, route, domain),
 		goal:           goal,
 		domain:         domain,
 		pinnedTarget:   pinnedTarget,
@@ -587,7 +589,48 @@ func cutNeedsOwnerMarker(note string) (string, bool) {
 func (r *taskRunner) finalize(ctx context.Context, status, summary string) tools.Result {
 	r.autoCloseOpenedTabs(ctx, r.collectTabsToClose(status))
 	r.autoCloseOpenedWindows(ctx, r.collectWindowsToClose(status))
+	if status != statusInterrupted && r.endSessions != nil {
+		r.endSessions(ctx)
+	}
 	return r.formatResult(status, summary)
+}
+
+func buildSessionEnder(cfg Config, route targetRoute, domain string) func(context.Context) {
+	return func(ctx context.Context) {
+		endCtx := context.WithoutCancel(ctx)
+		if usesScreenDomain(domain) {
+			endScreenSession(endCtx, cfg, route)
+		}
+		if usesBrowserDomain(domain) {
+			endBrowserSession(endCtx, cfg, route)
+		}
+	}
+}
+
+func endScreenSession(ctx context.Context, cfg Config, route targetRoute) {
+	req := ui.WindowsRequest{RequestID: "ui_task_end", EndSession: true}
+	if route.isNest {
+		if cfg.NestScreen != nil {
+			_, _ = cfg.NestScreen.ScreenWindows(ctx, req) //nolint:errcheck // best-effort HUD session conclusion.
+		}
+		return
+	}
+	if cfg.NodesScreen != nil {
+		_, _ = cfg.NodesScreen.ScreenWindows(ctx, route.node, req) //nolint:errcheck // best-effort HUD session conclusion.
+	}
+}
+
+func endBrowserSession(ctx context.Context, cfg Config, route targetRoute) {
+	req := ui.TabsRequest{RequestID: "ui_task_end", Op: ui.TabsList, EndSession: true}
+	if route.isNest {
+		if cfg.NestBrowser != nil {
+			_, _ = cfg.NestBrowser.BrowserTabs(ctx, req) //nolint:errcheck // best-effort HUD session conclusion.
+		}
+		return
+	}
+	if cfg.NodesBrowser != nil {
+		_, _ = cfg.NodesBrowser.BrowserTabs(ctx, route.node, req) //nolint:errcheck // best-effort HUD session conclusion.
+	}
 }
 
 func (r *taskRunner) collectTabsToClose(status string) []ui.Tab {

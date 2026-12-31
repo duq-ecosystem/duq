@@ -117,12 +117,13 @@ func ParseTabsOp(raw string) (TabsOp, bool) {
 	}
 }
 
-// TabsRequest lists, opens, activates, or closes browser tabs.
+// TabsRequest lists, opens, activates, or closes browser tabs, or ends the active browser UI session.
 type TabsRequest struct {
-	RequestID string
-	Op        TabsOp
-	TabID     string
-	URL       string
+	RequestID  string
+	Op         TabsOp
+	TabID      string
+	URL        string
+	EndSession bool
 }
 
 // BrowserSnapshotRequest captures the accessibility tree and optional JPEG frame of a browser tab.
@@ -142,10 +143,11 @@ type Window struct {
 	Monitor        int
 }
 
-// WindowsRequest lists open desktop windows, optionally focusing FocusWindowID first.
+// WindowsRequest lists open desktop windows, optionally focusing FocusWindowID first or ending the screen UI session.
 type WindowsRequest struct {
 	RequestID     string
 	FocusWindowID string
+	EndSession    bool
 }
 
 // ScreenSnapshotRequest captures the OS accessibility tree and optional JPEG frame of a window or screen region.

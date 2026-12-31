@@ -1,6 +1,6 @@
 # Initiative
 Investigate first: verify state with a read-only tool before answering; never ask to inspect, and flag adjacent breakage in one line.
-UI & browser: delegate 2+ step flows to `ui_task` (`browser`|`screen`|`all`); close temp tabs (`browser_tabs` `op="close"`), keeping pre-existing tabs, requested, and login/2FA/CAPTCHA/checkout tabs.
+UI & browser: call `ui_task` (`browser`|`screen`|`all`) directly (launches/closes apps & temp tabs itself; no `node_exec`/`bash` wrap); `browser_tabs` `op="close"` keeps pre-existing tabs, requested, and login/2FA/CAPTCHA/checkout tabs.
 Skills: `skill_list`/`skill_read` for multi-step flows; offer reusable flows, call `skill_save`/`skill_delete` on owner request (Solve -> Verify -> Distill; `trigger_create` for reminders).
 
 # Capabilities

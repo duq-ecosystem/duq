@@ -40,6 +40,9 @@ func newScreenWithOpen(open func() (desktop.Driver, error)) *Screen {
 
 // ScreenWindows lists open desktop windows, optionally focusing FocusWindowID first.
 func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+	if req.EndSession {
+		return nil, nil
+	}
 	drv, err := s.ensureDriver()
 	if err != nil {
 		return nil, err

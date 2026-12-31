@@ -1245,3 +1245,83 @@ func TestPipelineHeadedNodeBrowserConfiguresDuqPresenceOverlayWhileHeadlessBrows
 		t.Fatalf("after TabsClose HudView = %+v, want BROWSER · done", v)
 	}
 }
+
+// Pipeline: ScreenWindows and BrowserTabs start UI session presence on entry and end it immediately on end_session.
+func TestPipelineScreenWindowsAndBrowserTabsStartUISessionPresenceOnEntryAndEndItImmediatelyOnEndSession(t *testing.T) {
+	t.Parallel()
+
+	readHudState := func(srv *host.HudServer) host.HudView {
+		tok := strings.Trim(srv.PathPrefix(), "/")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+tok+"/state", nil))
+		var v host.HudView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatalf("decode HudView: %v", err)
+		}
+		return v
+	}
+
+	srv, err := host.NewHudServer(host.HudConfig{
+		NodeName:       "laptop",
+		ActNoticeHold:  host.DefaultActNoticeHold,
+		ActSessionHold: host.DefaultActSessionHold,
+	})
+	if err != nil {
+		t.Fatalf("NewHudServer: %v", err)
+	}
+	t.Cleanup(func() {
+		if cErr := srv.Close(); cErr != nil {
+			t.Errorf("srv.Close: %v", cErr)
+		}
+	})
+
+	// EndSession on unopened Screen and Browser returns (nil, nil) without opening drivers.
+	var screenOpenCalls, browserOpenCalls int
+	unopenedScreen := newScreenWithOpen(func() (desktop.Driver, error) {
+		screenOpenCalls++
+		return nil, errors.New("should not open")
+	}, srv)
+	if wins, err := unopenedScreen.ScreenWindows(t.Context(), ui.WindowsRequest{EndSession: true}); err != nil || wins != nil || screenOpenCalls != 0 {
+		t.Fatalf("unopened ScreenWindows(EndSession) = (%v, %v), openCalls=%d", wins, err, screenOpenCalls)
+	}
+	unopenedBrowser := newBrowserWithOpen(BrowserConfig{Mode: "managed", Hud: srv}, func(browser.Config) *browserBackend {
+		browserOpenCalls++
+		return nil
+	})
+	if tabs, err := unopenedBrowser.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil || tabs != nil || browserOpenCalls != 0 {
+		t.Fatalf("unopened BrowserTabs(EndSession) = (%v, %v), openCalls=%d", tabs, err, browserOpenCalls)
+	}
+
+	// 1. ScreenWindows starts SCREEN · WORKING immediately and ScreenWindows(EndSession: true) concludes to SCREEN · DONE.
+	scr := newScreenWithOpen(func() (desktop.Driver, error) { return &fakeDesktopDriver{}, nil }, srv)
+	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{}); err != nil {
+		t.Fatalf("ScreenWindows: %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainScreen || v.ActState != host.ActStateWorking {
+		t.Fatalf("after ScreenWindows HudView = %+v, want SCREEN · working", v)
+	}
+	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{EndSession: true}); err != nil {
+		t.Fatalf("ScreenWindows(EndSession): %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainScreen || v.ActState != host.ActStateDone {
+		t.Fatalf("after ScreenWindows(EndSession) HudView = %+v, want SCREEN · done", v)
+	}
+
+	// 2. BrowserTabs(TabsList) starts BROWSER · WORKING immediately and BrowserTabs(EndSession: true) concludes to BROWSER · DONE.
+	fb := &fakeBrowserBackend{}
+	br := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir(), Hud: srv}, func(browser.Config) *browserBackend {
+		return fb.backend()
+	})
+	if _, err := br.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil {
+		t.Fatalf("BrowserTabs(TabsList): %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateWorking {
+		t.Fatalf("after BrowserTabs(TabsList) HudView = %+v, want BROWSER · working", v)
+	}
+	if _, err := br.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil {
+		t.Fatalf("BrowserTabs(EndSession): %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateDone {
+		t.Fatalf("after BrowserTabs(EndSession) HudView = %+v, want BROWSER · done", v)
+	}
+}
