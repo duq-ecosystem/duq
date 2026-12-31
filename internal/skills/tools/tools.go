@@ -155,7 +155,7 @@ func buildDeleteTool(store skills.Store) (tools.Tool, error) {
 		Description:  delDescription,
 		InputSchema:  schema,
 		Consequences: true,
-		Card:         cardDelete(schema),
+		Card:         cardDelete(store, schema),
 		Call:         callDelete(store, schema),
 	}, nil
 }
@@ -195,8 +195,8 @@ func cardSave(schema json.RawMessage) func(context.Context, json.RawMessage) (st
 	}
 }
 
-func cardDelete(schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
-	return func(_ context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
+func cardDelete(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
+	return func(ctx context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
 		var args deleteArguments
 		if wrong, err := decodeChecked(deleteToolName, schema, raw, &args); err != nil || wrong != "" {
 			return "", nil, wrong, err
@@ -204,6 +204,12 @@ func cardDelete(schema json.RawMessage) func(context.Context, json.RawMessage) (
 		name := strings.TrimSpace(args.Name)
 		if _, err := skills.Prepare(skills.Skill{Name: name, Description: "x", Content: "x"}, time.Time{}); err != nil {
 			return "", nil, deleteToolName + ": " + err.Error(), nil //nolint:nilerr // invalid skill name is returned as a card refusal string.
+		}
+		if _, err := store.Get(ctx, name); err != nil {
+			if errors.Is(err, skills.ErrNotFound) || errors.Is(err, skills.ErrInvalid) {
+				return "", nil, fmt.Sprintf("%s: skill %q not found", deleteToolName, name), nil
+			}
+			return "", nil, "", err
 		}
 		frozen, err := json.Marshal(deleteArguments{Name: name})
 		if err != nil {

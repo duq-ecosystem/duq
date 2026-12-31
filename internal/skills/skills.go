@@ -85,7 +85,7 @@ func Prepare(s Skill, now time.Time) (Skill, error) {
 	if err := checkText("description", s.Description); err != nil {
 		return Skill{}, err
 	}
-	content := strings.ReplaceAll(s.Content, "\r\n", "\n")
+	content := strings.ReplaceAll(strings.ReplaceAll(s.Content, "\r\n", "\n"), "\r", "\n")
 	if err := checkText("content", content); err != nil {
 		return Skill{}, err
 	}
@@ -149,6 +149,15 @@ func checkText(field, v string) error {
 		return fmt.Errorf("%w: %s cannot contain NUL bytes", ErrInvalid, field)
 	}
 	return nil
+}
+
+func hasControlChar(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func splitFrontmatter(content string) (fmName, fmDesc, body string, err error) {
@@ -217,12 +226,15 @@ func parseYAMLScalar(v string) (string, error) {
 	if v == "" {
 		return "", nil
 	}
-	if v == "|" || v == ">" || strings.HasPrefix(v, "|-") || strings.HasPrefix(v, "|+") || strings.HasPrefix(v, ">-") || strings.HasPrefix(v, ">+") {
+	if v[0] == '|' || v[0] == '>' {
 		return "", errors.New("block scalars are not supported")
 	}
 	if strings.HasPrefix(v, `"`) {
 		unquoted, err := strconv.Unquote(v)
 		if err != nil {
+			return "", err
+		}
+		if err := checkText("frontmatter value", unquoted); err != nil {
 			return "", err
 		}
 		return unquoted, nil
@@ -267,6 +279,9 @@ func resolveIdentity(rawName, rawDesc, fmName, fmDesc string) (name, desc string
 	desc = normalizeSingleLine(rawDesc)
 	if desc == "" {
 		desc = normalizeSingleLine(fmDesc)
+	}
+	if hasControlChar(desc) {
+		return "", "", fmt.Errorf("%w: description cannot contain control characters", ErrInvalid)
 	}
 	if desc == "" || len(desc) > MaxDescriptionLen {
 		return "", "", fmt.Errorf("%w: description must be 1..%d bytes", ErrInvalid, MaxDescriptionLen)
@@ -345,14 +360,14 @@ func canonicalReferencePath(raw string) (string, error) {
 		return "", err
 	}
 	p := strings.TrimSpace(raw)
-	if p == "" || strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") || strings.Contains(p, "\\") {
+	if p == "" || hasControlChar(p) || strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") || strings.Contains(p, "\\") {
 		return "", fmt.Errorf("%w: invalid reference path %q", ErrInvalid, raw)
 	}
 	segments := strings.Split(p, "/")
 	if !validRefSegments(segments) {
 		return "", fmt.Errorf("%w: invalid reference path %q", ErrInvalid, raw)
 	}
-	if slices.Contains(segments, "scripts") {
+	if slices.ContainsFunc(segments, func(seg string) bool { return strings.EqualFold(seg, "scripts") }) {
 		return "", fmt.Errorf("%w: executable scripts/ are not supported in skills", ErrInvalid)
 	}
 	if len(segments) == 1 {
