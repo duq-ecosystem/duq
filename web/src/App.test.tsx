@@ -1173,8 +1173,39 @@ describe('Mini App', () => {
     expect(saveCalls[2].content).toBe('Collect highlights and risks.');
     await waitFor(() => expect(getByText('Saved')).toBeTruthy());
 
-    // Editing description clears the "Saved" notice
+    // Editing description, content, adding/editing/removing references each clear the "Saved" notice
     fireEvent.input(getByLabelText('Skill description'), { target: { value: 'Summarize the week thoroughly' } });
+    await waitFor(() => expect(container.querySelector('.notice')).toBeNull());
+
+    fireEvent.click(getByText('Save skill'));
+    await waitFor(() => expect(saveCalls).toHaveLength(4));
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+    fireEvent.input(getByLabelText('SKILL.md content'), { target: { value: 'Collect highlights and action items.' } });
+    await waitFor(() => expect(container.querySelector('.notice')).toBeNull());
+
+    fireEvent.click(getByText('Save skill'));
+    await waitFor(() => expect(saveCalls).toHaveLength(5));
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+    fireEvent.click(getByText('+ Add reference'));
+    await waitFor(() => expect(container.querySelector('.notice')).toBeNull());
+
+    const addedPathInputs = container.querySelectorAll('input[aria-label="Reference path"]');
+    fireEvent.input(addedPathInputs[1], { target: { value: 'references/extra.md' } });
+    fireEvent.click(getByText('Save skill'));
+    await waitFor(() => expect(saveCalls).toHaveLength(6));
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+    fireEvent.input(container.querySelectorAll('input[aria-label="Reference path"]')[1], {
+      target: { value: 'references/notes.md' },
+    });
+    await waitFor(() => expect(container.querySelector('.notice')).toBeNull());
+
+    fireEvent.click(getByText('Save skill'));
+    await waitFor(() => expect(saveCalls).toHaveLength(7));
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+    const extraRemoveBtns = Array.from(container.querySelectorAll('button')).filter(
+      (b) => b.textContent === 'Remove reference',
+    );
+    fireEvent.click(extraRemoveBtns[1]);
     await waitFor(() => expect(container.querySelector('.notice')).toBeNull());
 
     // Decline delete confirmation -> 0 DeleteSkill calls; accept -> 1 DeleteSkill call and pop to #/skills
@@ -1198,7 +1229,7 @@ describe('Mini App', () => {
   });
 
   it('shows retryable error state when GetSkill fails in edit mode', async () => {
-    setupTelegram();
+    const mock = setupTelegram();
     window.location.hash = '#/skills/daily-brief';
     let attempt = 0;
     const transport = createRouterTransport(({ service }) => {
@@ -1227,6 +1258,7 @@ describe('Mini App', () => {
 
     const { getByLabelText, getByText, queryByText } = render(<App transport={transport} />);
     await waitFor(() => expect(getByText(/boom loading skill/)).toBeTruthy());
+    expect(mock.tg.showAlert).toHaveBeenCalledWith(expect.stringContaining('boom loading skill'));
     expect(getByText('Retry')).toBeTruthy();
     expect(queryByText('Save skill')).toBeNull();
     expect(queryByText('Delete skill')).toBeNull();
@@ -1234,6 +1266,7 @@ describe('Mini App', () => {
     // Missing res.skill is also treated as a retryable load error.
     fireEvent.click(getByText('Retry'));
     await waitFor(() => expect(getByText('Skill not found.')).toBeTruthy());
+    expect(mock.tg.showAlert).toHaveBeenCalledWith('Skill not found.');
     expect(queryByText('Save skill')).toBeNull();
     expect(queryByText('Delete skill')).toBeNull();
 
