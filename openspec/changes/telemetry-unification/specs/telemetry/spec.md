@@ -43,6 +43,15 @@
 - **WHEN** the owner asks Duq in chat to check its own telemetry for the last 24 hours
 - **THEN** Duq calls `telemetry` without an approval card and reports turn counts, latencies, and token usage matching `ClientService.GetTelemetry`
 
+### Requirement: Rolling-window exponential token anomaly watchdog
+
+`internal/telemetry.Collector` SHALL evaluate effective step tokens (`max(input-cache, 0) + output + cache/10`) across a rolling window (`DefaultTokenWarnWindow = 15m`, `DefaultTokenWarnThreshold = 1000000`) at exponential `1x, 2x, 4x...` milestones without failing `Step` or polling (`A-18`), stamping `duq.token_alert.multiplier` and invoking `TokenAlertFunc` (`SetTokenAlert` -> `Agent.Notify`), while excluding `kind="notice"` turns from watchdog accumulation and alerting.
+
+#### Scenario: Pipeline: Rolling-window token watchdog emits exponential alerts without self-triggering loops and resets after window expiry
+- **GIVEN** a `telemetry.Collector` configured with `TokenWarnThreshold` and `TokenWarnWindow` wrapping an `engine.Engine` and wired to a `TokenAlertFunc` (including `cmd/duq` `notifyTokenAlert` over `Agent.Notify`)
+- **WHEN** engine steps accumulate effective tokens (`max(input-cache, 0) + output + cache/10`) below `1x`, crossing `1x`, running a `kind="notice"` turn (even above `2x` tokens), crossing `2x` and `4x` on normal turns, and running again after `TokenWarnWindow` elapses
+- **THEN** `TokenAlertFunc` fires once at `1x`, ignores `kind="notice"` turns without self-triggering or inflating the bucket, fires at `2x` and `4x` with matching `duq.token_alert.multiplier` span attributes without failing `Step`, and resets cleanly to `1x` after `TokenWarnWindow` elapses
+
 ### Requirement: Node client error telemetry spans and correlated log records
 
 `Collector.RecordNodeError` SHALL record an OpenTelemetry error span `duq.node.error` with `duq.node.name` and `duq.error.message` persisted in `telemetry_spans` (and increment `duq.node.errors` only when opt-in OTLP metrics are enabled) so paired desktop and mobile node errors reported over `AudioUp.client_error` appear in `Snapshot` (`Spans`, `errors_only=true`) and correlated `slog` logs.

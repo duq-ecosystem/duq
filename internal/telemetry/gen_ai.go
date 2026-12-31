@@ -12,8 +12,11 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 const (
@@ -44,6 +47,37 @@ type VoiceStageEvent struct {
 
 type taskContextKey struct{}
 type turnContextKey struct{}
+type turnKindContextKey struct{}
+type activeToolSpanKey struct{}
+
+type activeToolSpan struct {
+	name string
+	span trace.Span
+}
+
+func withTurnKind(ctx context.Context, kind string) context.Context {
+	if kind == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, turnKindContextKey{}, kind)
+}
+
+func turnKindFromContext(ctx context.Context) string {
+	v, ok := ctx.Value(turnKindContextKey{}).(string)
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+func withActiveToolSpan(ctx context.Context, name string, span trace.Span) context.Context {
+	return context.WithValue(ctx, activeToolSpanKey{}, activeToolSpan{name: name, span: span})
+}
+
+func activeToolSpanFromContext(ctx context.Context) (activeToolSpan, bool) {
+	v, ok := ctx.Value(activeToolSpanKey{}).(activeToolSpan)
+	return v, ok
+}
 
 // WithTask returns a context tagged with the model invocation task label (for example: "turn", "compaction", "ui_task",
 // "talk", "approval_notice", or "eval"). Blank values leave ctx unchanged.
@@ -85,13 +119,14 @@ func (c *Collector) StartTurn(ctx context.Context, turn int64, kind, ch string) 
 	if c == nil {
 		return ctx, func(error) {}
 	}
-	ctx = WithTurn(ctx, turn)
+	kind = strings.TrimSpace(kind)
+	ctx = withTurnKind(WithTurn(ctx, turn), kind)
 	attrs := make([]attribute.KeyValue, 0, 4)
 	attrs = append(attrs, attribute.String("gen_ai.operation.name", opInvokeAgent))
 	if turn > 0 {
 		attrs = append(attrs, attribute.Int64("duq.turn", turn))
 	}
-	if kind = strings.TrimSpace(kind); kind != "" {
+	if kind != "" {
 		attrs = append(attrs, attribute.String("duq.turn.kind", kind))
 	}
 	if ch = strings.TrimSpace(ch); ch != "" {
@@ -136,29 +171,50 @@ func finishSpan(ctx context.Context, span trace.Span, err error) {
 	span.End()
 }
 
-// RecordUIStep emits a completed child duq.ui.step span ending at now with start = now - dur and bounded summaries.
+// RecordUIStep enriches an active matching duq.tool.call span with bounded duq.ui.args and duq.ui.result attributes, or
+// emits one completed duq.tool.call span ending at now with start = now - dur when no matching tool span is active.
 // MaskingSpanProcessor redacts secrets, base64 payloads, and oversized attribute values before export.
 func (c *Collector) RecordUIStep(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool) {
 	if c == nil {
 		return
 	}
-	if dur < 0 {
-		dur = 0
+	if active, hasActive := activeToolSpanFromContext(ctx); hasActive &&
+		active.name == action &&
+		active.span.SpanContext().SpanID() == trace.SpanFromContext(ctx).SpanContext().SpanID() {
+		active.span.SetAttributes(
+			attribute.String("duq.ui.args", argsSummary),
+			attribute.String("duq.ui.result", resultSummary),
+		)
+		return
 	}
+	dur = max(dur, 0)
 	end := c.now().UTC()
 	start := end.Add(-dur)
-	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
+	durMs := dur.Milliseconds()
+	group, hasGroup := tools.GroupOf(action)
+	if !hasGroup {
+		group = "core"
+	}
+	metricAttrs := appendTurnAttr(ctx, []attribute.KeyValue{
 		attribute.String("gen_ai.operation.name", opExecuteTool),
 		attribute.String("gen_ai.tool.name", action),
+		attribute.String("duq.tool.group", group),
+	})
+	spanAttrs := append(slices.Clone(metricAttrs),
 		attribute.String("duq.ui.args", argsSummary),
 		attribute.String("duq.ui.result", resultSummary),
-	})
-	_, span := c.tracer.Start(ctx, "duq.ui.step", trace.WithTimestamp(start), trace.WithAttributes(attrs...))
+	)
+	spanCtx, span := c.tracer.Start(ctx, "duq.tool.call", trace.WithTimestamp(start), trace.WithAttributes(spanAttrs...))
+	incCounter(spanCtx, c.toolCalls, metric.WithAttributes(metricAttrs...))
+	recordHistogram(spanCtx, c.toolDuration, durMs, metric.WithAttributes(metricAttrs...))
 	if ok {
 		span.SetStatus(codes.Ok, "")
 	} else {
-		span.SetStatus(codes.Error, cmp.Or(strings.TrimSpace(resultSummary), "ui step failed"))
+		msg := cmp.Or(strings.TrimSpace(resultSummary), "ui step failed")
+		span.SetStatus(codes.Error, msg)
+		incCounter(spanCtx, c.toolErrors, metric.WithAttributes(metricAttrs...))
 	}
+	c.recordToolLive(action, durMs, !ok)
 	span.End(trace.WithTimestamp(end))
 }
 

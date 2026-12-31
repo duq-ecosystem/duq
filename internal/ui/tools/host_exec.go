@@ -21,7 +21,9 @@ const (
 	detachedWaitGrace             = 80 * time.Millisecond
 	windowPollInterval            = 60 * time.Millisecond
 	windowPollAttempts            = 45
-	windowTreeReadyAttempts       = 5
+	windowTreeReadyInterval       = 300 * time.Millisecond
+	windowTreeReadyAttempts       = 7
+	minReadyWindowElements        = 3
 )
 
 type hostExecArgs struct {
@@ -235,37 +237,51 @@ func waitNewWindowSnapshot(ctx context.Context, cfg Config, target string, keepO
 
 func captureWindowTreeWhenReady(ctx context.Context, cfg Config, target, windowID string) (ui.Snapshot, string) {
 	var (
-		snap       ui.Snapshot
-		failReason string
+		bestSnap ui.Snapshot
+		hasBest  bool
 	)
 	for i := range windowTreeReadyAttempts {
 		if i > 0 {
-			pauseCtx, cancel := context.WithTimeout(ctx, windowPollInterval)
+			pauseCtx, cancel := context.WithTimeout(ctx, windowTreeReadyInterval)
 			<-pauseCtx.Done()
 			cancel()
 			if ctx.Err() != nil {
-				return snap, failReason
+				return bestSnap, ""
 			}
 		}
-		snap, failReason = callScreen(ctx, cfg, target,
-			func(s nest.Screen) (ui.Snapshot, error) {
-				return s.ScreenSnapshot(ctx, ui.ScreenSnapshotRequest{
-					RequestID: "host_exec_snap:" + rand.Text(),
-					WindowID:  windowID,
-				})
-			},
-			func(s nodes.Screen, name nodes.Name) (ui.Snapshot, error) {
-				return s.ScreenSnapshot(ctx, name, ui.ScreenSnapshotRequest{
-					RequestID: "host_exec_snap:" + rand.Text(),
-					WindowID:  windowID,
-				})
-			},
-		)
-		if failReason != "" || len(snap.Elements) > 0 {
-			return snap, failReason
+		snap, nextFail := snapshotWindowTree(ctx, cfg, target, windowID)
+		if nextFail != "" {
+			if hasBest {
+				return bestSnap, ""
+			}
+			return snap, nextFail
+		}
+		if !hasBest || len(snap.Elements) >= len(bestSnap.Elements) {
+			bestSnap = snap
+			hasBest = true
+		}
+		if len(bestSnap.Elements) >= minReadyWindowElements {
+			return bestSnap, ""
 		}
 	}
-	return snap, failReason
+	return bestSnap, ""
+}
+
+func snapshotWindowTree(ctx context.Context, cfg Config, target, windowID string) (ui.Snapshot, string) {
+	return callScreen(ctx, cfg, target,
+		func(s nest.Screen) (ui.Snapshot, error) {
+			return s.ScreenSnapshot(ctx, ui.ScreenSnapshotRequest{
+				RequestID: "host_exec_snap:" + rand.Text(),
+				WindowID:  windowID,
+			})
+		},
+		func(s nodes.Screen, name nodes.Name) (ui.Snapshot, error) {
+			return s.ScreenSnapshot(ctx, name, ui.ScreenSnapshotRequest{
+				RequestID: "host_exec_snap:" + rand.Text(),
+				WindowID:  windowID,
+			})
+		},
+	)
 }
 
 func findNewlyOpenedWindow(ctx context.Context, cfg Config, target string, beforeIDs []string) (ui.Window, bool) {

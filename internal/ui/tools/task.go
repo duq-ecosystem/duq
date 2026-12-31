@@ -233,12 +233,32 @@ func buildUniformTools(cfg Config, route targetRoute, execSchema json.RawMessage
 	if cfg.NestExec != nil || cfg.NodesExec != nil {
 		list = append(list, hostExecTool(innerCfg, execSchema))
 	}
-	if cfg.WrapTool != nil {
-		for i, tl := range list {
-			list[i] = cfg.WrapTool(tl)
+	for i, tl := range list {
+		list[i] = wrapStepEmitter(tl)
+		if cfg.WrapTool != nil {
+			list[i] = cfg.WrapTool(list[i])
 		}
 	}
 	return list, pinned, nil
+}
+
+type stepEmitterKey struct{}
+
+func withStepEmitter(ctx context.Context, fn func(context.Context, tools.Result)) context.Context {
+	return context.WithValue(ctx, stepEmitterKey{}, fn)
+}
+
+func wrapStepEmitter(tl tools.Tool) tools.Tool {
+	orig := tl.Call
+	tl.Call = func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+		emit, ok := ctx.Value(stepEmitterKey{}).(func(context.Context, tools.Result))
+		res, err := orig(ctx, raw)
+		if err == nil && ok {
+			emit(ctx, res)
+		}
+		return res, err
+	}
+	return tl
 }
 
 func checkDomainPorts(cfg Config, domain string, isNest bool) string {
@@ -303,10 +323,9 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	pinnedRaw, badReason := pinToolArgs(rawArgs, r.pinnedTarget, visionAllowed)
 	if badReason != "" {
 		res := tools.Result{Content: badReason, IsError: true}
-		return r.finishStep(ctx, stepIdx, name, rawArgs, res, uiObservation{}, time.Since(started)), nil
+		return r.finishStep(ctx, stepIdx, name, rawArgs, res, uiObservation{}, time.Since(started), false), nil
 	}
-	var obs uiObservation
-	res, err := tl.Call(withObservation(ctx, &obs), pinnedRaw)
+	res, obs, emitted, err := r.invokePinnedTool(ctx, tl, name, pinnedRaw, started)
 	if err != nil {
 		r.emitStep(ctx, name, safeStepSummary(pinnedRaw), "error: "+sanitizeStepText(err.Error(), maxHistoryFieldBytes), time.Since(started), false)
 		return tools.Result{}, err
@@ -314,10 +333,23 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	if name == "browser_tabs" && !res.IsError && obs.activeTabID != "" {
 		r.attachActiveTabSnapshot(ctx, obs.activeTabID, &res, &obs)
 	}
-	return r.finishStep(ctx, stepIdx, name, pinnedRaw, res, obs, time.Since(started)), nil
+	return r.finishStep(ctx, stepIdx, name, pinnedRaw, res, obs, time.Since(started), emitted), nil
 }
 
-func (r *taskRunner) finishStep(ctx context.Context, stepIdx int, name string, args json.RawMessage, res tools.Result, obs uiObservation, dur time.Duration) tools.Result {
+func (r *taskRunner) invokePinnedTool(ctx context.Context, tl tools.Tool, name string, pinnedRaw json.RawMessage, started time.Time) (tools.Result, uiObservation, bool, error) {
+	var (
+		obs     uiObservation
+		emitted bool
+	)
+	stepCtx := withStepEmitter(withObservation(ctx, &obs), func(callCtx context.Context, res tools.Result) {
+		emitted = true
+		r.emitStep(callCtx, name, safeStepSummary(pinnedRaw), summarizeStepResult(res, obs), time.Since(started), !res.IsError)
+	})
+	res, err := tl.Call(stepCtx, pinnedRaw)
+	return res, obs, emitted, err
+}
+
+func (r *taskRunner) finishStep(ctx context.Context, stepIdx int, name string, args json.RawMessage, res tools.Result, obs uiObservation, dur time.Duration, emitted bool) tools.Result {
 	r.mu.Lock()
 	if !r.visionAllowed {
 		res.Blobs = nil
@@ -327,7 +359,9 @@ func (r *taskRunner) finishStep(ctx context.Context, stepIdx int, name string, a
 	}
 	argsSummary, resSummary := r.recordStep(stepIdx, name, args, res, obs)
 	r.mu.Unlock()
-	r.emitStep(ctx, name, argsSummary, resSummary, dur, !res.IsError)
+	if !emitted {
+		r.emitStep(ctx, name, argsSummary, resSummary, dur, !res.IsError)
+	}
 	return res
 }
 

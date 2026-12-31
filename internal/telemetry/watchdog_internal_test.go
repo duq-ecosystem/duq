@@ -96,6 +96,49 @@ func TestFailureObserverInitializesNilBucketsAndRecordsCounter(t *testing.T) {
 	if !isObservationRequest(joinedReq) {
 		t.Fatal("isObservationRequest should detect observation notice before joined user message")
 	}
+	if !isTokenNoticeRequest(joinedReq) {
+		t.Fatal("isTokenNoticeRequest should detect notice before joined user message")
+	}
+	if !isTokenNoticeRequest(engine.Request{
+		Messages: []dialog.Message{
+			dialog.TextMessage(dialog.User, "[owner language: ru]\n[token watchdog] Abnormal token usage"),
+			dialog.TextMessage(dialog.User, "joined owner follow-up"),
+		},
+	}) {
+		t.Fatal("isTokenNoticeRequest should detect token watchdog notice before joined user message")
+	}
+	for _, nonNotice := range []engine.Request{
+		{},
+		{Messages: []dialog.Message{
+			dialog.TextMessage(dialog.User, "[notice]\n[token watchdog] old"),
+			dialog.TextMessage(dialog.Assistant, "NO_REPLY"),
+			dialog.TextMessage(dialog.User, "[channel: telegram, modality: text]\nhello"),
+		}},
+		{Messages: []dialog.Message{
+			dialog.TextMessage(dialog.User, "[notice]\n[token watchdog] failed"),
+			dialog.TextMessage(dialog.User, "[the turn of the message above failed before it produced an answer: timeout]"),
+			dialog.TextMessage(dialog.User, "[owner language: ru]\n[channel: telegram, modality: text]\n[token watchdog] check"),
+		}},
+		{Messages: []dialog.Message{dialog.TextMessage(dialog.User, "   ")}},
+	} {
+		if isTokenNoticeRequest(nonNotice) {
+			t.Fatalf("isTokenNoticeRequest(%+v) = true, want false", nonNotice)
+		}
+	}
+	baseCtx := t.Context()
+	if got := withTurnKind(baseCtx, ""); got != baseCtx || turnKindFromContext(got) != "" {
+		t.Fatalf("withTurnKind(empty) changed ctx or returned non-empty kind %q", turnKindFromContext(got))
+	}
+	noticeReq := engine.Request{Messages: []dialog.Message{dialog.TextMessage(dialog.User, "[notice]\nhi")}}
+	if !isTokenWatchdogSuppressed(baseCtx, noticeReq) {
+		t.Fatal("expected fallback request detection when turnKind is absent")
+	}
+	if isTokenWatchdogSuppressed(withTurnKind(baseCtx, "message"), noticeReq) {
+		t.Fatal("authoritative non-notice turnKind must override message text")
+	}
+	if !isTokenWatchdogSuppressed(withTurnKind(baseCtx, "notice"), engine.Request{}) {
+		t.Fatal("authoritative notice turnKind must suppress even with empty request")
+	}
 
 	// Default Collector allocates no MeterProvider or ManualReader.
 	defaultCol, err := New(Config{Now: func() time.Time { return now }})
