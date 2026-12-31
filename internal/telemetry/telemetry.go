@@ -1,16 +1,19 @@
-// Package telemetry instruments Duq with OpenTelemetry traces, metrics, and log correlation (A-19)
-// and aggregates dual-horizon operational snapshots from the journal and live process state.
+// Package telemetry instruments Duq with OpenTelemetry traces, optional OTLP export, log correlation (A-19),
+// secret/media masking, persistent Postgres telemetry support, and operational snapshots.
 package telemetry
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
@@ -25,31 +28,43 @@ const (
 
 // Config configures a telemetry Collector.
 type Config struct {
-	Records              journal.Records
-	Inspect              func(journal.Turn) TurnRecord
-	Now                  func() time.Time
-	SpanCapacity         int
-	ResultLimit          int
-	TokenWarnThreshold   int64
-	TokenWarnWindow      time.Duration
-	OnTokenAlert         TokenAlertFunc
-	FailureWarnWindow    time.Duration
-	ToolFailureThreshold int64
-	OnFailureAlert       FailureAlertFunc
+	ServiceName           string
+	Records               journal.Records
+	Inspect               func(journal.Turn) TurnRecord
+	Writer                Writer
+	Reader                Reader
+	ExternalSpanExporter  sdktrace.SpanExporter
+	ExternalMeterProvider *sdkmetric.MeterProvider
+	RetentionDays         int
+	QueueSize             int
+	BatchSize             int
+	FlushInterval         time.Duration
+	PruneCooldown         time.Duration
+	PruneBatchLimit       int
+	Now                   func() time.Time
+	SpanCapacity          int
+	ResultLimit           int
+	TokenWarnThreshold    int64
+	TokenWarnWindow       time.Duration
+	OnTokenAlert          TokenAlertFunc
+	FailureWarnWindow     time.Duration
+	ToolFailureThreshold  int64
+	OnFailureAlert        FailureAlertFunc
 }
 
-// Collector owns isolated OpenTelemetry trace and metric providers, a bounded span ring buffer,
-// and live sub-step execution statistics.
+// Collector owns an isolated OpenTelemetry TracerProvider behind MaskingSpanProcessor, optional external OTLP
+// span/metric providers, an optional non-blocking BatchExporter, a bounded span ring buffer, and live sub-step stats.
 type Collector struct {
 	records     journal.Records
 	inspect     func(journal.Turn) TurnRecord
+	reader      Reader
+	batch       *BatchExporter
 	now         func() time.Time
 	startedAt   time.Time
 	resultLimit int
 
 	tp     *sdktrace.TracerProvider
 	mp     *sdkmetric.MeterProvider
-	reader *sdkmetric.ManualReader
 	ring   *spanRing
 	tracer trace.Tracer
 
@@ -113,10 +128,13 @@ type liveToolStat struct {
 	calls           int64
 	errors          int64
 	totalDurationMs int64
+	p95DurationMs   int64
 	maxDurationMs   int64
+	durations       []int64
 }
 
-// New creates an isolated telemetry Collector with its own TracerProvider and MeterProvider.
+// New creates an isolated telemetry Collector with MaskingSpanProcessor ahead of every exporter and the ring buffer.
+// No default ManualReader or MeterProvider is allocated unless ExternalMeterProvider is supplied.
 func New(cfg Config) (*Collector, error) {
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -131,19 +149,26 @@ func New(cfg Config) (*Collector, error) {
 		resultLimit = defaultResultLimit
 	}
 	ring := newSpanRing(spanCap)
-	reader := sdkmetric.NewManualReader()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(ring))
-	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	batch, downstream, err := buildSpanProcessors(cfg, ring, nowFn)
+	if err != nil {
+		return nil, err
+	}
+	res := resource.NewSchemaless(attribute.String("service.name", cmp.Or(cfg.ServiceName, "duq")))
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithResource(res),
+		sdktrace.WithSpanProcessor(NewMaskingSpanProcessor(downstream...)),
+	)
 
 	c := &Collector{
 		records:        cfg.Records,
 		inspect:        cfg.Inspect,
+		reader:         cfg.Reader,
+		batch:          batch,
 		now:            nowFn,
 		startedAt:      nowFn().UTC(),
 		resultLimit:    resultLimit,
 		tp:             tp,
-		mp:             mp,
-		reader:         reader,
+		mp:             cfg.ExternalMeterProvider,
 		ring:           ring,
 		tracer:         tp.Tracer("duq"),
 		watchdog:       newTokenWatchdog(cfg.TokenWarnThreshold, cfg.TokenWarnWindow),
@@ -153,10 +178,48 @@ func New(cfg Config) (*Collector, error) {
 		engineSamples:  make([]engineSample, maxLiveSamples),
 		toolSamples:    make([]toolSample, maxLiveSamples),
 	}
-	if err := c.initMetrics(mp.Meter("duq")); err != nil {
-		return nil, err
+	if c.mp != nil {
+		if err := c.initMetrics(c.mp.Meter("duq")); err != nil {
+			return nil, errors.Join(err, tp.Shutdown(context.Background()))
+		}
 	}
 	return c, nil
+}
+
+func buildSpanProcessors(cfg Config, ring *spanRing, nowFn func() time.Time) (*BatchExporter, []sdktrace.SpanProcessor, error) {
+	downstream := []sdktrace.SpanProcessor{ring}
+	var batch *BatchExporter
+	if cfg.Writer != nil {
+		var err error
+		batch, err = NewBatchExporter(BatchConfig{
+			Writer:          cfg.Writer,
+			Now:             nowFn,
+			QueueSize:       cfg.QueueSize,
+			BatchSize:       cfg.BatchSize,
+			FlushInterval:   cfg.FlushInterval,
+			Retention:       retentionDuration(cfg.RetentionDays),
+			PruneCooldown:   cfg.PruneCooldown,
+			PruneBatchLimit: cfg.PruneBatchLimit,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		downstream = append(downstream, batch)
+	}
+	if cfg.ExternalSpanExporter != nil {
+		downstream = append(downstream, sdktrace.NewBatchSpanProcessor(cfg.ExternalSpanExporter))
+	}
+	return batch, downstream, nil
+}
+
+func retentionDuration(days int) time.Duration {
+	if days < 0 {
+		return 0
+	}
+	if days == 0 {
+		days = defaultRetentionDays
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 func (c *Collector) initMetrics(m metric.Meter) error {
@@ -197,12 +260,36 @@ func histogram(m metric.Meter, name string, errs *[]error) metric.Int64Histogram
 	return inst
 }
 
-// Shutdown flushes and closes the underlying OpenTelemetry providers.
+func incCounter(ctx context.Context, inst metric.Int64Counter, opts ...metric.AddOption) {
+	if inst != nil {
+		inst.Add(ctx, 1, opts...)
+	}
+}
+
+func recordHistogram(ctx context.Context, inst metric.Int64Histogram, val int64, opts ...metric.RecordOption) {
+	if inst != nil {
+		inst.Record(ctx, val, opts...)
+	}
+}
+
+// ForceFlush flushes pending spans and usage records to configured exporters.
+func (c *Collector) ForceFlush(ctx context.Context) error {
+	if c == nil {
+		return nil
+	}
+	return c.tp.ForceFlush(ctx)
+}
+
+// Shutdown flushes and closes the underlying OpenTelemetry providers and batch exporter.
 func (c *Collector) Shutdown(ctx context.Context) error {
 	if c == nil {
 		return nil
 	}
-	return errors.Join(c.tp.Shutdown(ctx), c.mp.Shutdown(ctx))
+	var mpErr error
+	if c.mp != nil {
+		mpErr = c.mp.Shutdown(ctx)
+	}
+	return errors.Join(c.tp.Shutdown(ctx), mpErr)
 }
 
 func (c *Collector) recordEngineLive(engineName, level string, durMs int64, isErr bool) {
@@ -270,6 +357,7 @@ func (c *Collector) liveWindowStats(since time.Time) (map[engineKey]*liveEngineS
 		}
 		st.calls++
 		st.totalDurationMs += s.durMs
+		st.durations = append(st.durations, s.durMs)
 		if s.durMs > st.maxDurationMs {
 			st.maxDurationMs = s.durMs
 		}
@@ -277,21 +365,44 @@ func (c *Collector) liveWindowStats(since time.Time) (map[engineKey]*liveEngineS
 			st.errors++
 		}
 	}
+	for _, st := range toolStats {
+		st.p95DurationMs = percentile95(st.durations)
+	}
 	return engStats, toolStats
 }
 
-func (c *Collector) addTokensMetric(ctx context.Context, engineName, level string, input, output, cache int64) {
+func percentile95(durations []int64) int64 {
+	if len(durations) == 0 {
+		return 0
+	}
+	slices.Sort(durations)
+	idx := (95*len(durations) + 99) / 100
+	if idx > len(durations) {
+		idx = len(durations)
+	}
+	return durations[idx-1]
+}
+
+func (c *Collector) addTokensMetric(ctx context.Context, engineName, level string, input, output, cacheRead, cacheCreate, reasoning int64) {
+	if c.engineTokens == nil {
+		return
+	}
 	base := []attribute.KeyValue{
 		attribute.String("gen_ai.system", engineName),
 		attribute.String("duq.model.level", level),
 	}
-	if input > 0 {
-		c.engineTokens.Add(ctx, input, metric.WithAttributes(append(base, attribute.String("token.type", "input"))...))
-	}
-	if output > 0 {
-		c.engineTokens.Add(ctx, output, metric.WithAttributes(append(base, attribute.String("token.type", "output"))...))
-	}
-	if cache > 0 {
-		c.engineTokens.Add(ctx, cache, metric.WithAttributes(append(base, attribute.String("token.type", "cache_read"))...))
+	for _, item := range []struct {
+		typ string
+		val int64
+	}{
+		{"input", input},
+		{"output", output},
+		{"cache_read", cacheRead},
+		{"cache_creation", cacheCreate},
+		{"reasoning", reasoning},
+	} {
+		if item.val > 0 {
+			c.engineTokens.Add(ctx, item.val, metric.WithAttributes(append(slices.Clone(base), attribute.String("token.type", item.typ))...))
+		}
 	}
 }

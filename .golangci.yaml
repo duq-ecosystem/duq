@@ -1266,6 +1266,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/speech/grpc$
             - github.com/duq-ecosystem/duq/internal/speech/tools$
             - github.com/duq-ecosystem/duq/internal/telemetry$
+            - github.com/duq-ecosystem/duq/internal/telemetry/postgres$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/triggers$
             - github.com/duq-ecosystem/duq/internal/triggers/postgres$
@@ -1480,6 +1481,7 @@ linters:
             - "!**/internal/speech/speechtest/*.go"
             - "!**/internal/speech/tools/*.go"
             - "!**/internal/telemetry/*.go"
+            - "!**/internal/telemetry/postgres/*.go"
             - "!**/internal/tools/*.go"
             - "!**/internal/toolschema/*.go"
             - "!**/internal/triggers/*.go"
@@ -1761,9 +1763,20 @@ linters:
             - github.com/duq-ecosystem/duq/internal/journal/journaltest$
             - github.com/duq-ecosystem/duq/internal/speech/speechtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
+        telemetry-postgres:
+          list-mode: strict
+          files:
+            - "**/internal/telemetry/postgres/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/telemetry$
+            - github.com/jackc/pgx/v5
         only-telemetry:
-          files: ["!**/internal/telemetry/*", "!**/cmd/duq/*", "!**/test/**"]
+          files: ["!**/internal/telemetry/**", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/telemetry$, desc: *only}]
+        only-telemetry-postgres:
+          files: ["!**/internal/telemetry/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/telemetry/postgres$, desc: *only}]
         only-persona:
           files: ["!**/internal/persona/*", "!**/internal/agent/*", "!**/internal/evals/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/persona$, desc: *only}]

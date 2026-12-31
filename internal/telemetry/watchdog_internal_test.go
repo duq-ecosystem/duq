@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -96,9 +97,24 @@ func TestFailureObserverInitializesNilBucketsAndRecordsCounter(t *testing.T) {
 		t.Fatal("isObservationRequest should detect observation notice before joined user message")
 	}
 
+	// Default Collector allocates no MeterProvider or ManualReader.
+	defaultCol, err := New(Config{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatalf("default New: %v", err)
+	}
+	if defaultCol.mp != nil {
+		t.Fatal("default Collector should not allocate MeterProvider when ExternalMeterProvider is nil")
+	}
+	if shutErr := defaultCol.Shutdown(t.Context()); shutErr != nil {
+		t.Errorf("defaultCol Shutdown: %v", shutErr)
+	}
+
+	reader := metric.NewManualReader()
+	mp := metric.NewMeterProvider(metric.WithReader(reader))
 	var gotAlerts []FailureAlert
 	col, err := New(Config{
-		Now: func() time.Time { return now },
+		Now:                   func() time.Time { return now },
+		ExternalMeterProvider: mp,
 		OnFailureAlert: func(_ context.Context, a FailureAlert) {
 			gotAlerts = append(gotAlerts, a)
 		},
@@ -119,7 +135,7 @@ func TestFailureObserverInitializesNilBucketsAndRecordsCounter(t *testing.T) {
 	}
 
 	var rm metricdata.ResourceMetrics
-	if err := col.reader.Collect(t.Context(), &rm); err != nil {
+	if err := reader.Collect(t.Context(), &rm); err != nil {
 		t.Fatalf("Collect: %v", err)
 	}
 	var found int64

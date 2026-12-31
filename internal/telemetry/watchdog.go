@@ -165,7 +165,7 @@ func (c *Collector) observeStepTokens(ctx context.Context, engineName, level str
 	fn := c.onTokenAlert
 	c.mu.Unlock()
 	if fired {
-		c.tokenAlerts.Add(ctx, 1, metric.WithAttributes(
+		incCounter(ctx, c.tokenAlerts, metric.WithAttributes(
 			attribute.String("gen_ai.system", engineName),
 			attribute.String("duq.model.level", level),
 		))
@@ -330,7 +330,7 @@ func (c *Collector) emitFailureAlert(ctx context.Context, span trace.Span, categ
 	if !fired {
 		return
 	}
-	c.failureAlerts.Add(ctx, 1, metric.WithAttributes(
+	incCounter(ctx, c.failureAlerts, metric.WithAttributes(
 		attribute.String("duq.failure.category", category),
 		attribute.String("duq.failure.subject", subject),
 	))
