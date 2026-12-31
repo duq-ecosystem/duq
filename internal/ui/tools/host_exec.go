@@ -22,7 +22,7 @@ const (
 	windowPollInterval            = 60 * time.Millisecond
 	windowPollAttempts            = 45
 	windowTreeReadyInterval       = 300 * time.Millisecond
-	windowTreeReadyAttempts       = 7
+	windowTreeReadyAttempts       = 10
 	minReadyWindowElements        = 3
 )
 
@@ -256,15 +256,38 @@ func captureWindowTreeWhenReady(ctx context.Context, cfg Config, target, windowI
 			}
 			return snap, nextFail
 		}
+		if isWindowTreeReady(snap) {
+			return snap, ""
+		}
 		if !hasBest || len(snap.Elements) >= len(bestSnap.Elements) {
 			bestSnap = snap
 			hasBest = true
 		}
-		if len(bestSnap.Elements) >= minReadyWindowElements {
-			return bestSnap, ""
-		}
 	}
 	return bestSnap, ""
+}
+
+func isWindowTreeReady(snap ui.Snapshot) bool {
+	return len(snap.Elements) >= minReadyWindowElements && hasNonContainerElement(snap.Elements)
+}
+
+func hasNonContainerElement(els []ui.Element) bool {
+	return slices.ContainsFunc(els, isNonContainerElement)
+}
+
+func isNonContainerElement(el ui.Element) bool {
+	role := strings.ToLower(strings.TrimSpace(el.Role))
+	if role == "" {
+		return strings.TrimSpace(el.Name) != ""
+	}
+	return !isShellContainerRole(role)
+}
+
+func isShellContainerRole(role string) bool {
+	return slices.Contains([]string{
+		"frame", "window", "application", "document web", "document", "internal frame",
+		"panel", "filler", "scroll pane", "viewport", "root pane", "layered pane",
+	}, role)
 }
 
 func snapshotWindowTree(ctx context.Context, cfg Config, target, windowID string) (ui.Snapshot, string) {
