@@ -143,12 +143,9 @@ func TestPipelineGroupTriggersAccessReadOnlySkillToolsWhileParticipantTurnsKeepC
 					t.Errorf("owner/trigger turn %d missing %q in %v", i, want, captured[i].tools)
 				}
 			}
-		}
-		if slices.Contains(captured[0].tools, "configure_this_chat") || slices.Contains(captured[1].tools, "configure_this_chat") {
-			t.Errorf("private owner turns unexpectedly exposed configure_this_chat: %v / %v", captured[0].tools, captured[1].tools)
-		}
-		if !slices.Contains(captured[2].tools, "configure_this_chat") || !slices.Contains(captured[3].tools, "configure_this_chat") {
-			t.Errorf("group owner/trigger turns missing configure_this_chat: %v / %v", captured[2].tools, captured[3].tools)
+			if !slices.Equal(captured[i].tools, captured[0].tools) {
+				t.Errorf("owner/trigger turn %d tools = %v; want identical static Gate list %v", i, captured[i].tools, captured[0].tools)
+			}
 		}
 
 		partTools := captured[4].tools

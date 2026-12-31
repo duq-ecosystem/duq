@@ -203,7 +203,7 @@ func TestPipelineATopicBoundTriggerRunsInsideTheTopicSessionWithExternalToolsAnd
 		if err != nil || gotCh != "telegram" || gotAddr != "-1001/topic/77" {
 			t.Fatalf("ResolveTriggerTarget(Crypto Digest) = (%q, %q, %v); want (telegram, -1001/topic/77, nil)", gotCh, gotAddr, err)
 		}
-		topicCtx := withTurnPlace(ctx, "telegram", owner+"/topic/7", owner)
+		topicCtx := withTurnPlace(ctx, "telegram", owner+"/topic/7", owner, "", false)
 		if tch, taddr, terr := a.ResolveTriggerTarget(topicCtx, "", ""); terr != nil || tch != "telegram" || taddr != owner+"/topic/7" {
 			t.Fatalf("ResolveTriggerTarget(in owner topic, empty) = (%q, %q, %v)", tch, taddr, terr)
 		}
@@ -234,7 +234,7 @@ func TestPipelineATopicBoundTriggerRunsInsideTheTopicSessionWithExternalToolsAnd
 			t.Fatal(err)
 		}
 
-		for _, wantTool := range []string{"bash", "journal", "fetch_prices", "chat_action", "send_file", "configure_this_chat"} {
+		for _, wantTool := range []string{"bash", "journal", "fetch_prices", "chat_action", "send_file"} {
 			if !slices.Contains(triggerToolNames, wantTool) {
 				t.Errorf("group trigger missing %q in %v", wantTool, triggerToolNames)
 			}
@@ -351,7 +351,7 @@ func TestGroupTriggerExternalApprovalExecutionAndContinuation(t *testing.T) {
 		if webhookCalls != 1 {
 			t.Fatalf("webhookCalls = %d; want 1 (via Gate)", webhookCalls)
 		}
-		for _, want := range []string{"bash", "fetch_prices", "post_webhook", "configure_this_chat"} {
+		for _, want := range []string{"bash", "fetch_prices", "post_webhook"} {
 			if !slices.Contains(postApprovalTools, want) {
 				t.Errorf("post-approval tools = %v; missing %q", postApprovalTools, want)
 			}
@@ -722,7 +722,7 @@ func TestResolveTriggerTargetEdgeCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := started(t, p2)
-	nodeCtx := withTurnPlace(ctx, "node", "kitchen", "")
+	nodeCtx := withTurnPlace(ctx, "node", "kitchen", "", "", false)
 	if gotCh, gotAddr, err := a.ResolveTriggerTarget(nodeCtx, "", "Crypto Digest"); err != nil || gotCh != "telegram" || gotAddr != "-1001/topic/77" {
 		t.Fatalf("ResolveTriggerTarget from node = (%q, %q, %v); want (telegram, -1001/topic/77, nil)", gotCh, gotAddr, err)
 	}

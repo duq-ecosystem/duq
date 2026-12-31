@@ -294,7 +294,7 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			if bashErr != nil {
 				return engine.Reply{}, bashErr
 			}
-			cfgRes, cfgErr := req.Tools.Call(ctx, "configure_this_chat", json.RawMessage(`{"require_mention":true,"prompt":"Room rule"}`))
+			cfgRes, cfgErr := req.Tools.Call(ctx, "manage_chats", json.RawMessage(`{"action":"configure","require_mention":true,"prompt":"Room rule"}`))
 			if cfgErr != nil {
 				return engine.Reply{}, cfgErr
 			}
@@ -364,8 +364,8 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			if !st.bashRes.IsError || !strings.Contains(st.bashRes.Content, `unknown tool "bash"`) {
 				t.Errorf("turn %d bash call = %+v; want unknown tool error", i, st.bashRes)
 			}
-			if !st.cfgRes.IsError || !strings.Contains(st.cfgRes.Content, `unknown tool "configure_this_chat"`) {
-				t.Errorf("turn %d configure_this_chat call = %+v; want unknown tool error", i, st.cfgRes)
+			if !st.cfgRes.IsError || !strings.Contains(st.cfgRes.Content, `unknown tool "manage_chats"`) {
+				t.Errorf("turn %d manage_chats call = %+v; want unknown tool error", i, st.cfgRes)
 			}
 			if !st.editRes.IsError || !strings.Contains(st.editRes.Content, "edit is not allowed for non-owner turns") {
 				t.Errorf("turn %d chat_action edit = %+v; want non-owner rejection", i, st.editRes)
@@ -393,16 +393,19 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			t.Errorf("bashCalls = %d; want 1 (solely on owner group turn)", bashCalls)
 		}
 		ownerTurn := seen[2]
-		for _, want := range []string{"bash", "journal", "skill_read", "manage_chats", "tool_search", "tool_call", "chat_action", "send_file", "configure_this_chat"} {
+		for _, want := range []string{"bash", "journal", "skill_read", "manage_chats", "tool_search", "tool_call", "chat_action", "send_file"} {
 			if !slices.Contains(ownerTurn.toolNames, want) {
 				t.Errorf("owner group turn missing tool %q in %v", want, ownerTurn.toolNames)
 			}
+		}
+		if slices.Contains(ownerTurn.toolNames, "configure_this_chat") {
+			t.Errorf("owner group turn still exposed retired configure_this_chat: %v", ownerTurn.toolNames)
 		}
 		if ownerTurn.bashRes.IsError || ownerTurn.bashRes.Content != "uid=0" {
 			t.Errorf("owner bash failed: %+v", ownerTurn.bashRes)
 		}
 		if ownerTurn.cfgRes.IsError {
-			t.Errorf("owner configure_this_chat failed: %+v", ownerTurn.cfgRes)
+			t.Errorf("owner manage_chats active-room configure failed: %+v", ownerTurn.cfgRes)
 		}
 		if ownerTurn.editRes.IsError || ownerTurn.editRes.Content != "edited message_id=57" {
 			t.Errorf("owner chat_action edit failed: %+v", ownerTurn.editRes)
@@ -1326,15 +1329,16 @@ func TestGroupColdStartBotAdminSubRoomSyncAndConfigureThisChat(t *testing.T) {
 			t.Fatalf("cold admin policies: base=%+v topic=%+v; want RequireMention=false on both", base, topic)
 		}
 
-		// Configure a second topic with custom prompt via configure_this_chat, then demote bot via my_chat_member:
+		// Configure a second topic with custom prompt via manage_chats using active group turnPlace defaults, then demote bot via my_chat_member:
 		// uncustomized topic 12 reverts to RequireMention=true while customized topic 13 keeps its RequireMention=false.
-		cfgTool, err := newConfigureThisChat(ids, "telegram", "-10077/topic/13", "-10077", "Duq & friends / Strains")
+		mcTool, err := NewManageChats(ids)
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := cfgTool.Call(t.Context(), json.RawMessage(`{"require_mention":false,"prompt":"Log herb strains","title":"Duq & friends / 4:20"}`))
+		topic13Ctx := withTurnPlace(t.Context(), "telegram", "-10077/topic/13", "-10077", "Duq & friends / Strains", true)
+		res, err := mcTool.Call(topic13Ctx, json.RawMessage(`{"action":"configure","require_mention":false,"prompt":"Log herb strains","title":"Duq & friends / 4:20"}`))
 		if err != nil || res.IsError {
-			t.Fatalf("configure_this_chat = (%+v, %v)", res, err)
+			t.Fatalf("manage_chats active-room configure = (%+v, %v)", res, err)
 		}
 		// Regular user message carrying stale creation-time ChatTitle must NOT overwrite stored renamed title "Duq & friends / 4:20".
 		if err := a.started.intake.accept(t.Context(), richCh, channel.Inbound{
@@ -1346,8 +1350,15 @@ func TestGroupColdStartBotAdminSubRoomSyncAndConfigureThisChat(t *testing.T) {
 		if targetAddr, err := resolveAllowedTarget(t.Context(), ids, "telegram", "4:20"); err != nil || targetAddr != "-10077/topic/13" {
 			t.Fatalf("resolveAllowedTarget(4:20) = (%q, %v); want -10077/topic/13", targetAddr, err)
 		}
-		if badRes, err := cfgTool.Call(t.Context(), json.RawMessage(`{"unknown":1}`)); err != nil || !badRes.IsError {
-			t.Fatalf("configure_this_chat invalid schema = (%+v, %v); want tool error", badRes, err)
+		// Unindexed topic without explicit title override inherits defaultTitle from turnPlace.
+		topic14Ctx := withTurnPlace(t.Context(), "telegram", "-10077/topic/14", "-10077", "Duq & friends / Trades", true)
+		if res14, err := mcTool.Call(topic14Ctx, json.RawMessage(`{"action":"configure","prompt":"Log setups"}`)); err != nil || res14.IsError || !strings.Contains(res14.Content, `"title":"Duq \u0026 friends / Trades"`) && !strings.Contains(res14.Content, `"title":"Duq & friends / Trades"`) {
+			t.Fatalf("manage_chats defaultTitle configure = (%+v, %v)", res14, err)
+		}
+		// Non-group turnPlace still requires explicit channel and address on configure.
+		nonGroupCtx := withTurnPlace(t.Context(), "telegram", owner, "", "", false)
+		if nonGroupRes, err := mcTool.Call(nonGroupCtx, json.RawMessage(`{"action":"configure","prompt":"Nope"}`)); err != nil || !nonGroupRes.IsError {
+			t.Fatalf("manage_chats configure on non-group place without address = (%+v, %v); want IsError=true", nonGroupRes, err)
 		}
 
 		if err := a.started.intake.accept(t.Context(), richCh, channel.Inbound{
@@ -1372,18 +1383,15 @@ func TestGroupColdStartBotAdminSubRoomSyncAndConfigureThisChat(t *testing.T) {
 			t.Fatalf("after demotion: base=%+v topic12=%+v topic13=%+v; want base/topic12 true and customized topic13 false", baseAfter, topic12After, topic13After)
 		}
 
-		// Blocked parent group rejects configure_this_chat.
+		// Blocked parent group rejects manage_chats configure.
 		if err := ids.PutChat(t.Context(), identity.ChatPolicy{
 			Channel: "telegram", Address: "-10088", Kind: identity.ChatKindGroup, Status: identity.ChatStatusBlocked,
 		}); err != nil {
 			t.Fatal(err)
 		}
-		blockedTool, err := newConfigureThisChat(ids, "telegram", "-10088/topic/1", "-10088", "Blocked")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if blockedRes, err := blockedTool.Call(t.Context(), json.RawMessage(`{"require_mention":false}`)); err != nil || !blockedRes.IsError {
-			t.Fatalf("configure_this_chat on blocked parent = (%+v, %v); want IsError=true", blockedRes, err)
+		blockedCtx := withTurnPlace(t.Context(), "telegram", "-10088/topic/1", "-10088", "Blocked", true)
+		if blockedRes, err := mcTool.Call(blockedCtx, json.RawMessage(`{"action":"configure","require_mention":false}`)); err != nil || !blockedRes.IsError || !strings.Contains(blockedRes.Content, "chat is blocked") {
+			t.Fatalf("manage_chats configure on blocked parent = (%+v, %v); want blocked IsError=true", blockedRes, err)
 		}
 	})
 }

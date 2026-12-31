@@ -1,9 +1,6 @@
 package agent
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +10,6 @@ import (
 	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
-	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // An empty answer still fails the turn.
@@ -121,40 +117,18 @@ func TestExtraToolProviderAndMessageDeleterRichDetection(t *testing.T) {
 		t.Error("joining.offered accepted non-owner message into owner turn despite ByOwner mismatch")
 	}
 
-	boom := errors.New("list failed")
-	extra := tools.Tool{
-		Name: "configure_this_chat",
-		Call: func(context.Context, json.RawMessage) (tools.Result, error) {
-			return tools.Result{Content: "configured"}, nil
-		},
+	ownerGroupVoice := &turn{input: inputData{
+		Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001",
+		Modality: "voice", ByOwner: true, Message: dialog.TextMessage(dialog.User, "hello"),
+	}}
+	if got := ownerGroupVoice.messageSeen(nil, "").Text(); !strings.Contains(got, "[channel: telegram, modality: voice, reply_modes: text,voice]") {
+		t.Errorf("owner group voice messageSeen = %q; want reply_modes: text,voice", got)
 	}
-
-	errProv := extraToolProvider{
-		base:  tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return nil, boom }),
-		extra: extra,
-	}
-	if _, err := errProv.List(ctx); !errors.Is(err, boom) {
-		t.Errorf("errProv.List = %v; want %v", err, boom)
-	}
-
-	dupProv := extraToolProvider{
-		base: tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
-			return []tools.Tool{
-				{Name: "bash", Call: func(context.Context, json.RawMessage) (tools.Result, error) {
-					return tools.Result{Content: "ran"}, nil
-				}},
-				{Name: "configure_this_chat"},
-			}, nil
-		}),
-		extra: extra,
-	}
-	if list, err := dupProv.List(ctx); err != nil || len(list) != 2 {
-		t.Errorf("dupProv.List = %+v, %v; want 2 deduplicated tools", list, err)
-	}
-	if res, err := dupProv.Call(ctx, "configure_this_chat", nil); err != nil || res.Content != "configured" {
-		t.Errorf("dupProv.Call(extra) = %+v, %v; want configured", res, err)
-	}
-	if res, err := dupProv.Call(ctx, "bash", nil); err != nil || res.Content != "ran" {
-		t.Errorf("dupProv.Call(base) = %+v, %v; want ran", res, err)
+	nonOwnerGroupVoice := &turn{input: inputData{
+		Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001",
+		Modality: "voice", ByOwner: false, Message: dialog.TextMessage(dialog.User, "hello"),
+	}}
+	if got := nonOwnerGroupVoice.messageSeen(nil, "").Text(); strings.Contains(got, "reply_modes") || !strings.Contains(got, "[channel: telegram, modality: voice]") {
+		t.Errorf("non-owner group voice messageSeen = %q; want voice header without reply_modes", got)
 	}
 }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,8 +83,8 @@ func (b *roomBuffers) clearChat(ch, baseAddr string) {
 
 type manageChatsArgs struct {
 	Action         string  `json:"action" jsonschema:"Action to perform: list, allow, block, configure, or delete"`
-	Channel        string  `json:"channel,omitempty" jsonschema:"Channel name (e.g. telegram); optional filter for list, required for other actions"`
-	Address        string  `json:"address,omitempty" jsonschema:"Chat address (e.g. group chat_id, topic address, or DM chat_id) or unique human title match for existing/discovered chats"`
+	Channel        string  `json:"channel,omitempty" jsonschema:"Channel name (e.g. telegram); optional filter for list, defaults to the active group/topic channel on configure"`
+	Address        string  `json:"address,omitempty" jsonschema:"Chat address (e.g. group chat_id, topic address, or DM chat_id) or unique human title match; omit on configure inside a group or topic to configure the active room"`
 	ParentAddress  string  `json:"parent_address,omitempty" jsonschema:"Optional parent chat address for sub-rooms or forum topics"`
 	Kind           string  `json:"kind,omitempty" jsonschema:"Optional chat kind (group or dm); inferred from address when omitted"`
 	RequireMention *bool   `json:"require_mention,omitempty" jsonschema:"For configure or allow: require @mention, command, or reply to bot in groups"`
@@ -241,7 +242,24 @@ func applyStatusPolicyKind(policy *identity.ChatPolicy, rawKind string, isNew bo
 	return ""
 }
 
+func applyActiveGroupDefaults(ctx context.Context, args *manageChatsArgs) string {
+	gp, ok := groupPlaceFromContext(ctx)
+	if !ok {
+		return ""
+	}
+	if strings.TrimSpace(args.Channel) == "" {
+		args.Channel = gp.channel
+	}
+	if strings.TrimSpace(args.Address) == "" {
+		args.Address = gp.address
+		args.ParentAddress = cmp.Or(strings.TrimSpace(args.ParentAddress), gp.parentAddress)
+		return gp.title
+	}
+	return ""
+}
+
 func (m manageChats) configure(ctx context.Context, args manageChatsArgs) (tools.Result, error) {
+	defaultTitle := applyActiveGroupDefaults(ctx, &args)
 	ch, addr, errMsg := requireChannelAddress(args)
 	if errMsg != "" {
 		return chatToolErr(errMsg), nil
@@ -262,6 +280,12 @@ func (m manageChats) configure(ctx context.Context, args manageChatsArgs) (tools
 		if !ok {
 			return chatToolErr("chat not found; allow it first"), nil
 		}
+		if defaultTitle != "" {
+			policy.Title = defaultTitle
+		}
+	}
+	if policy.Status == identity.ChatStatusBlocked {
+		return chatToolErr("chat is blocked"), nil
 	}
 	applyChatFields(&policy, args)
 	if err := m.allowlist.PutChat(ctx, policy); err != nil {
@@ -545,125 +569,4 @@ func encodeChatResult(v any) (tools.Result, error) {
 		return tools.Result{}, err
 	}
 	return tools.Result{Content: string(raw)}, nil
-}
-
-const (
-	configureThisChatTool        = "configure_this_chat"
-	configureThisChatDescription = "Update this group room or forum topic's listening mode (require_mention) and owner behavior prompt in persistent chat policy."
-)
-
-type configureThisChatArgs struct {
-	RequireMention *bool   `json:"require_mention,omitempty" jsonschema:"If false, receive all messages in this room/topic without @mention; if true, only run when @mentioned or replied to"`
-	Prompt         *string `json:"prompt,omitempty" jsonschema:"Custom owner instructions defining how Duq should behave in this room or topic (empty string clears custom prompt)"`
-	Title          *string `json:"title,omitempty" jsonschema:"Optional human-readable room or topic title when renamed before Duq joined"`
-}
-
-type configureThisChat struct {
-	allowlist     identity.Allowlist
-	channel       string
-	address       string
-	parentAddress string
-	title         string
-	schema        json.RawMessage
-}
-
-func newConfigureThisChat(allowlist identity.Allowlist, ch, addr, parentAddr, title string) (tools.Tool, error) {
-	if allowlist == nil {
-		return tools.Tool{}, errors.New("agent: no allowlist")
-	}
-	schema, err := toolschema.For[configureThisChatArgs]()
-	if err != nil {
-		return tools.Tool{}, err
-	}
-	cfg := configureThisChat{
-		allowlist:     allowlist,
-		channel:       ch,
-		address:       addr,
-		parentAddress: parentAddr,
-		title:         title,
-		schema:        schema,
-	}
-	return tools.Tool{
-		Name:        configureThisChatTool,
-		Description: configureThisChatDescription,
-		InputSchema: schema,
-		Bounded:     true,
-		Call:        cfg.call,
-	}, nil
-}
-
-func roomConfigErr(msg string) tools.Result {
-	return tools.Result{Content: configureThisChatTool + ": " + msg, IsError: true}
-}
-
-func (c configureThisChat) call(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
-	reason, err := toolschema.Check(c.schema, raw)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	if reason != "" {
-		return roomConfigErr(reason), nil
-	}
-	var args configureThisChatArgs
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return roomConfigErr(err.Error()), nil
-	}
-	policy, blocked, err := c.resolvePolicy(ctx)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	if blocked {
-		return roomConfigErr("chat is blocked"), nil
-	}
-	if args.RequireMention != nil {
-		policy.RequireMention = *args.RequireMention
-	}
-	if args.Prompt != nil {
-		policy.Prompt = strings.TrimSpace(*args.Prompt)
-	}
-	if args.Title != nil && strings.TrimSpace(*args.Title) != "" {
-		policy.Title = strings.TrimSpace(*args.Title)
-	}
-	if err := c.allowlist.PutChat(ctx, policy); err != nil {
-		return tools.Result{}, err
-	}
-	return encodeChatResult(summarizeChatPolicy(policy))
-}
-
-func (c configureThisChat) resolvePolicy(ctx context.Context) (identity.ChatPolicy, bool, error) {
-	policy, found, err := c.allowlist.ResolveChat(ctx, c.channel, c.address)
-	if err != nil {
-		return identity.ChatPolicy{}, false, err
-	}
-	if !found {
-		base, baseFound, baseErr := resolveGroupPolicy(ctx, c.allowlist, c.channel, c.address, c.parentAddress)
-		if baseErr != nil {
-			return identity.ChatPolicy{}, false, baseErr
-		}
-		if baseFound && base.Status == identity.ChatStatusBlocked {
-			return identity.ChatPolicy{}, true, nil
-		}
-		policy = identity.ChatPolicy{
-			Channel:        c.channel,
-			Address:        c.address,
-			ParentAddress:  c.parentAddress,
-			Kind:           identity.ChatKindGroup,
-			Status:         identity.ChatStatusAllowed,
-			Title:          c.title,
-			SenderID:       base.SenderID,
-			RequireMention: baseFound && base.RequireMention,
-		}
-	}
-	if policy.Status == identity.ChatStatusBlocked {
-		return identity.ChatPolicy{}, true, nil
-	}
-	policy.Kind = identity.ChatKindGroup
-	policy.Status = identity.ChatStatusAllowed
-	if policy.ParentAddress == "" && c.parentAddress != "" {
-		policy.ParentAddress = c.parentAddress
-	}
-	if policy.Title == "" && c.title != "" {
-		policy.Title = c.title
-	}
-	return policy, false, nil
 }
