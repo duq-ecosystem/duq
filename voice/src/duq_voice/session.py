@@ -18,6 +18,8 @@ from duq_voice.speech import (
     Synthesizer,
     TurnDetector,
     VadDetector,
+    int_to_en_words,
+    int_to_ru_words,
     pcm_rms,
     pcm_to_opus_frames,
     split_clauses,
@@ -64,6 +66,173 @@ def _normalize_speech(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.lower().replace("\u0451", "\u0435")))
 
 
+_GROUPED_DIGITS_RE = re.compile(
+    r"\b\d{1,3}(?:(?:[\s\u00a0\u202f]+\d{3})+|(?:,\d{3}){2,}|(?:\.\d{3}){2,})\b"
+)
+_GROUPED_SEP_RE = re.compile(r"[\s\u00a0\u202f,.]+")
+_DECIMAL_RE = re.compile(r"\b(\d+)[.,](\d+)\b")
+_QUERY_TOKEN_RE = re.compile(r"\d+[.,]\d+|\w+")
+_RU_TEEN_ONSETS = {
+    "пятнадцать": "пять",
+    "шестнадцать": "шесть",
+    "семнадцать": "семь",
+}
+_NO_PREFIX_EXTEND_TOKENS = frozenset(
+    {"сто", "два", "две", "три", "one", "two", "six", "ten", "and"}
+)
+_DECIMAL_DENOMINATORS: dict[int, tuple[str, str]] = {
+    1: ("десятых", "десятая"),
+    2: ("сотых", "сотая"),
+    3: ("тысячных", "тысячная"),
+}
+_MINUS_RE = re.compile(
+    r"\u2212|(?<!\w)[-\u2013](?=\d)|(?:^|[=(])\s*[-\u2013]\s*(?=\d)|(?<=\d)\s*[-\u2013]\s*(?=\d)"
+)
+_REF_MATH_SYMBOLS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (
+        re.compile(r"\u00d7|\u22c5|(?<=\d)\s*\*\s*(?=\d)|(?<=\s)\*(?=\s)"),
+        ("умножить", "на", "times", "multiply"),
+    ),
+    (re.compile(r"\+"), ("плюс", "прибавить", "plus")),
+    (
+        re.compile(r"="),
+        ("равно", "равен", "равна", "равны", "равняется", "будет", "получится", "equals", "equal"),
+    ),
+    (
+        re.compile(r"\u00f7|(?<=\d)\s*/\s*(?=\d)"),
+        ("разделить", "делить", "деленное", "на", "divided", "over"),
+    ),
+    (re.compile(r"%"), ("процент", "percent")),
+    (_MINUS_RE, ("минус", "вычесть", "minus")),
+)
+_QUERY_MATH_SYMBOLS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (
+        re.compile(r"\u00d7|\u22c5|(?<=\d)\s*\*\s*(?=\d)|(?<=\s)\*(?=\s)"),
+        ("умножить", "times", "multiply"),
+    ),
+    (re.compile(r"\+"), ("плюс", "прибавить", "plus")),
+    (
+        re.compile(r"="),
+        ("равно", "равен", "равна", "равны", "равняется", "будет", "получится", "equals", "equal"),
+    ),
+    (
+        re.compile(r"\u00f7|(?<=\d)\s*/\s*(?=\d)"),
+        ("разделить", "делить", "деленное", "divided", "over"),
+    ),
+    (re.compile(r"%"), ("процент", "percent")),
+    (_MINUS_RE, ("минус", "вычесть", "minus")),
+)
+
+
+def _coalesce_digit_groups(text: str) -> str:
+    return _GROUPED_DIGITS_RE.sub(lambda m: _GROUPED_SEP_RE.sub("", m.group(0)), text)
+
+
+def _add_number_tokens(tokens: set[str], num_s: str) -> None:
+    tokens.add(num_s)
+    val = int(num_s)
+    tokens.update(int_to_ru_words(val))
+    tokens.update(int_to_en_words(val))
+    rem100 = val % 100
+    if val > 100 and rem100 != 0:
+        tokens.add("and")
+    rem10 = val % 10
+    if rem10 == 1 and rem100 != 11:
+        tokens.update(("одна", "одно"))
+    elif rem10 == 2 and rem100 != 12:
+        tokens.add("две")
+    if len(num_s) == 4 and not num_s.startswith("0"):
+        hi = int(num_s[:2])
+        tokens.update(int_to_ru_words(hi))
+        tokens.update(int_to_en_words(hi))
+        if num_s[2] == "0" and num_s[3] != "0":
+            tokens.update(("ноль", "zero", "oh"))
+
+
+def _expand_echo_ref_tokens(raw_ref: str) -> set[str]:
+    coalesced = _coalesce_digit_groups(raw_ref)
+    base_words = _normalize_speech(raw_ref).split()
+    tokens: set[str] = set(base_words)
+    tokens.update(_normalize_speech(coalesced).split())
+    if any(w.startswith("тысяч") for w in base_words):
+        tokens.add("одна")
+    if any(w.startswith(("миллион", "миллиард")) for w in base_words):
+        tokens.add("один")
+    if any(w in ("thousand", "million", "billion") for w in base_words):
+        tokens.add("one")
+    for int_s, frac_s in _DECIMAL_RE.findall(coalesced):
+        for ch in frac_s:
+            _add_number_tokens(tokens, ch)
+        if len(frac_s) == 3 and len(int_s) <= 3:
+            _add_number_tokens(tokens, int_s + frac_s)
+        tokens.update(("целых", "целая", "точка", "запятая", "point"))
+        denom = _DECIMAL_DENOMINATORS.get(len(frac_s))
+        if denom is not None:
+            tokens.update(denom)
+    for num_s in re.findall(r"\d+", coalesced):
+        _add_number_tokens(tokens, num_s)
+    for tok in tuple(tokens):
+        onset = _RU_TEEN_ONSETS.get(tok)
+        if onset is not None:
+            tokens.add(onset)
+    for pattern, synonyms in _REF_MATH_SYMBOLS:
+        if pattern.search(raw_ref):
+            tokens.update(synonyms)
+    return tokens
+
+
+def _tokens_match(wt: str, at: str) -> bool:
+    if wt[:5] == "милли" and at[:5] == "милли":
+        return wt[:7] == at[:7] or at.startswith(wt)
+    return (
+        wt[:5] == at[:5]
+        or (len(wt) >= 3 and at.startswith(wt))
+        or (len(at) >= 3 and at not in _NO_PREFIX_EXTEND_TOKENS and wt.startswith(at))
+    )
+
+
+def _word_matches_ast(wt: str, ast_tokens: set[str]) -> bool:
+    return any(_tokens_match(wt, at) for at in ast_tokens)
+
+
+def _ru_word_matches_ast(rw: str, ast_tokens: set[str]) -> bool:
+    if _word_matches_ast(rw, ast_tokens):
+        return True
+    if rw == "один":
+        return "одна" in ast_tokens or "одно" in ast_tokens
+    if rw == "два":
+        return "две" in ast_tokens
+    return False
+
+
+def _query_int_matches_ast(wt: str, ast_tokens: set[str]) -> bool:
+    if any(wt == at or (len(wt) >= 2 and wt in at) for at in ast_tokens):
+        return True
+    val = int(wt)
+    return all(_ru_word_matches_ast(rw, ast_tokens) for rw in int_to_ru_words(val)) or all(
+        _word_matches_ast(ew, ast_tokens) for ew in int_to_en_words(val)
+    )
+
+
+def _query_token_matches_ast(wt: str, ast_tokens: set[str]) -> bool:
+    if "." in wt or "," in wt:
+        int_s, frac_s = wt.replace(",", ".").split(".")
+        if (
+            len(frac_s) == 3
+            and len(int_s) <= 3
+            and _query_int_matches_ast(int_s + frac_s, ast_tokens)
+        ):
+            return True
+        if not _query_int_matches_ast(int_s, ast_tokens):
+            return False
+        return _query_int_matches_ast(frac_s, ast_tokens) or all(
+            _query_int_matches_ast(ch, ast_tokens) for ch in frac_s
+        )
+    if wt.isdigit():
+        return _query_int_matches_ast(wt, ast_tokens)
+    return _word_matches_ast(wt, ast_tokens)
+
+
 @dataclass
 class _ClauseSpan:
     text: str
@@ -81,7 +250,7 @@ class BareVoiceSession:
     _PREBUFFER_FRAMES: int = 8
     _MAX_CONSONANT_GAP_FRAMES: int = 4
     _UTT_PREROLL_FRAMES: int = 25
-    _BARGE_ECHO_CHECK_MAX_SCORE: float = 0.38
+    _BARGE_ECHO_CHECK_MAX_SCORE: float = 0.42
     _POST_PLAY_ECHO_GUARD_MS: float = 1800.0
     _POST_ACK_ECHO_GUARD_MS: float = 1500.0
     _ECHO_GUARD_MAX_SCORE: float = 0.42
@@ -553,24 +722,35 @@ class BareVoiceSession:
         return self._current_play_text
 
     def _is_echo_or_empty(self, words: str, ref_text: str | None = None) -> bool:
-        norm_words = _normalize_speech(words)
-        if len(norm_words) < 2 or norm_words in _BREATH_FILLERS:
+        raw_words = words.lower().replace("\u0451", "\u0435")
+        coalesced_words = _coalesce_digit_groups(raw_words)
+        query_symbols = [
+            synonyms for pattern, synonyms in _QUERY_MATH_SYMBOLS if pattern.search(coalesced_words)
+        ]
+        norm_words = _normalize_speech(raw_words)
+        if (len(norm_words) < 2 and not query_symbols) or norm_words in _BREATH_FILLERS:
             return True
-        norm_ast = _normalize_speech(self._emitted_play_text() if ref_text is None else ref_text)
-        if not norm_ast:
+        raw_ref = (
+            (self._emitted_play_text() if ref_text is None else ref_text)
+            .lower()
+            .replace("\u0451", "\u0435")
+        )
+        norm_ast = _normalize_speech(raw_ref)
+        if not query_symbols and norm_words in norm_ast:
+            return True
+        ast_tokens = _expand_echo_ref_tokens(raw_ref)
+        if not ast_tokens:
             return False
-        if norm_words in norm_ast:
-            return True
-        ast_tokens = norm_ast.split()
-        word_tokens = [w for w in norm_words.split() if len(w) >= 2]
-        return bool(word_tokens) and all(
-            any(
-                wt[:5] == at[:5]
-                or (len(wt) >= 3 and at.startswith(wt))
-                or (len(at) >= 3 and wt.startswith(at))
-                for at in ast_tokens
-            )
-            for wt in word_tokens
+        if not all(
+            any(_word_matches_ast(syn, ast_tokens) for syn in synonyms)
+            for synonyms in query_symbols
+        ):
+            return False
+        word_tokens = [
+            w for w in _QUERY_TOKEN_RE.findall(coalesced_words) if len(w) >= 2 or w.isdigit()
+        ]
+        return bool(word_tokens or query_symbols) and all(
+            _query_token_matches_ast(wt, ast_tokens) for wt in word_tokens
         )
 
     def _strip_leading_echo_prefix(self, words: str, ref_text: str) -> str:
@@ -661,18 +841,21 @@ class BareVoiceSession:
         else:
             return True, False, 0.0
         pcm_len = len(probe)
-        if pcm_len >= 9600:
-            matched, score = await asyncio.to_thread(self._verify_speaker, probe)
-        else:
-            matched, score = False, 0.0
-        self._record_stage(
-            "speaker_verified",
-            duration_ms=elapsed_ms(verify_start_ns),
-            ok=bool(matched),
-            matched=bool(matched),
-            score=round(score, 3),
-            pcm_bytes=pcm_len,
-        )
+        verify_ok = False
+        matched, score = False, 0.0
+        try:
+            if pcm_len >= 9600:
+                matched, score = await asyncio.to_thread(self._verify_speaker, probe)
+            verify_ok = True
+        finally:
+            self._record_stage(
+                "speaker_verified",
+                duration_ms=elapsed_ms(verify_start_ns),
+                ok=verify_ok,
+                matched=bool(matched),
+                score=round(score, 3),
+                pcm_bytes=pcm_len,
+            )
         return matched, matched, score
 
     async def _finalize_utterance(self) -> None:
@@ -841,15 +1024,20 @@ class BareVoiceSession:
             if len(pcm_snap) < 12800:
                 return
             verify_start_ns = time.monotonic_ns()
-            matched, score = await asyncio.to_thread(barge_verifier, pcm_snap)
-            self._record_stage(
-                "barge_in_speaker_verified",
-                duration_ms=elapsed_ms(verify_start_ns),
-                ok=bool(matched),
-                matched=bool(matched),
-                score=round(score, 3),
-                pcm_bytes=len(pcm_snap),
-            )
+            verify_ok = False
+            matched, score = False, 0.0
+            try:
+                matched, score = await asyncio.to_thread(barge_verifier, pcm_snap)
+                verify_ok = True
+            finally:
+                self._record_stage(
+                    "barge_in_speaker_verified",
+                    duration_ms=elapsed_ms(verify_start_ns),
+                    ok=verify_ok,
+                    matched=bool(matched),
+                    score=round(score, 3),
+                    pcm_bytes=len(pcm_snap),
+                )
             if not matched:
                 if score < 0.08 and len(self._speech_pcm) > 7680:
                     del self._speech_pcm[:-7680]

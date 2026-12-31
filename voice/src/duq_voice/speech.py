@@ -129,6 +129,178 @@ _MD_INLINE_RE = re.compile(r"(\*\*|__|`)")
 _MD_ITALIC_STAR_RE = re.compile(r"(?<!\w)\*([^*]+)\*(?!\w)")
 _WHITESPACE_RE = re.compile(r"\s+")
 
+_RU_UNITS_M = ("", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять")
+_RU_UNITS_F = ("", "одна", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять")
+_RU_TEENS = (
+    "десять",
+    "одиннадцать",
+    "двенадцать",
+    "тринадцать",
+    "четырнадцать",
+    "пятнадцать",
+    "шестнадцать",
+    "семнадцать",
+    "восемнадцать",
+    "девятнадцать",
+)
+_RU_TENS = (
+    "",
+    "",
+    "двадцать",
+    "тридцать",
+    "сорок",
+    "пятьдесят",
+    "шестьдесят",
+    "семьдесят",
+    "восемьдесят",
+    "девяносто",
+)
+_RU_HUNDREDS = (
+    "",
+    "сто",
+    "двести",
+    "триста",
+    "четыреста",
+    "пятьсот",
+    "шестьсот",
+    "семьсот",
+    "восемьсот",
+    "девятьсот",
+)
+_RU_DIGIT_WORDS = (
+    "ноль",
+    "один",
+    "два",
+    "три",
+    "четыре",
+    "пять",
+    "шесть",
+    "семь",
+    "восемь",
+    "девять",
+)
+_RU_SCALES: tuple[tuple[int, tuple[str, str, str] | None, bool], ...] = (
+    (1_000_000_000, ("миллиард", "миллиарда", "миллиардов"), False),
+    (1_000_000, ("миллион", "миллиона", "миллионов"), False),
+    (1_000, ("тысяча", "тысячи", "тысяч"), True),
+    (1, None, False),
+)
+
+_EN_BELOW_20 = (
+    "",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+)
+_EN_TENS = (
+    "",
+    "",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+)
+_EN_DIGIT_WORDS = (
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+)
+_EN_SCALES: tuple[tuple[int, str], ...] = (
+    (1_000_000_000, "billion"),
+    (1_000_000, "million"),
+    (1_000, "thousand"),
+    (1, ""),
+)
+
+
+def int_to_ru_words(n: int) -> list[str]:
+    """Convert an integer into normalized lowercase Russian cardinal words."""
+    if n < 0:
+        return ["минус", *int_to_ru_words(-n)]
+    if n == 0:
+        return ["ноль"]
+    if n > 999_999_999_999:
+        return [_RU_DIGIT_WORDS[int(ch)] for ch in str(n)]
+    words: list[str] = []
+    for divisor, forms, feminine in _RU_SCALES:
+        triplet = (n // divisor) % 1000
+        if triplet == 0:
+            continue
+        hundreds = triplet // 100
+        if hundreds:
+            words.append(_RU_HUNDREDS[hundreds])
+        rem = triplet % 100
+        if 10 <= rem <= 19:
+            words.append(_RU_TEENS[rem - 10])
+            plural_idx = 2
+        else:
+            tens = rem // 10
+            units = rem % 10
+            if tens:
+                words.append(_RU_TENS[tens])
+            if units:
+                unit_table = _RU_UNITS_F if feminine else _RU_UNITS_M
+                words.append(unit_table[units])
+            plural_idx = 0 if units == 1 else (1 if 2 <= units <= 4 else 2)
+        if forms is not None:
+            words.append(forms[plural_idx])
+    return words
+
+
+def int_to_en_words(n: int) -> list[str]:
+    """Convert an integer into normalized lowercase English cardinal words."""
+    if n < 0:
+        return ["minus", *int_to_en_words(-n)]
+    if n == 0:
+        return ["zero"]
+    if n > 999_999_999_999:
+        return [_EN_DIGIT_WORDS[int(ch)] for ch in str(n)]
+    words: list[str] = []
+    for divisor, scale in _EN_SCALES:
+        triplet = (n // divisor) % 1000
+        if triplet == 0:
+            continue
+        hundreds = triplet // 100
+        if hundreds:
+            words.extend((_EN_BELOW_20[hundreds], "hundred"))
+        rem = triplet % 100
+        if rem >= 20:
+            words.append(_EN_TENS[rem // 10])
+            if rem % 10:
+                words.append(_EN_BELOW_20[rem % 10])
+        elif rem > 0:
+            words.append(_EN_BELOW_20[rem])
+        if scale:
+            words.append(scale)
+    return words
+
 
 @runtime_checkable
 class Recognizer(Protocol):

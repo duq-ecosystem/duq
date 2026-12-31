@@ -678,6 +678,206 @@ async def test_echo_filter_and_utterance_boundaries() -> None:
     assert session._is_echo_or_empty("давай ок") is False  # 2-char "да" < 3 does not match "давай"!
     session._current_play_text = ""
 
+    # Number, numeral, decimal, year, gender, and math symbol echo normalization edge cases:
+    assert session._is_echo_or_empty("привет", "...") is False
+    assert session._is_echo_or_empty("я и", "Это я и он") is True
+    assert session._is_echo_or_empty("д ж", "Это я и он") is False
+    assert session._is_echo_or_empty("+", "+") is True
+    assert session._is_echo_or_empty("плюс", "+") is True
+    assert session._is_echo_or_empty("+", "Привет") is False
+    assert (
+        session._is_echo_or_empty(
+            "Я открыл калькулятор и посчитал: 144 умножить на 89 — результат равен 12 816.",
+            "Я открыл калькулятор и посчитал 144 умножить на 89. Результат равен 12816.",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("12 816", "Результат равен 12816.") is True
+    assert session._is_echo_or_empty("12", "Результат равен 12816.") is True
+    assert session._is_echo_or_empty("816", "Результат равен 12816.") is True
+    assert session._is_echo_or_empty("код 128", "Результат 12816, это код") is True
+    assert session._is_echo_or_empty("код 28", "Результат 12816, это код") is True
+    assert session._is_echo_or_empty("код 99", "Результат 12816, это код") is False
+    assert session._is_echo_or_empty("125", "Для тебя 12 сообщений") is False
+    assert (
+        session._is_echo_or_empty(
+            "двенадцать тысяч восемьсот шестнадцать",
+            "Результат равен 12816.",
+        )
+        is True
+    )
+    assert (
+        session._is_echo_or_empty(
+            "двенадцать тысяч восемьсот шесть",
+            "Результат равен 12816.",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("пять", "15") is True
+    assert session._is_echo_or_empty("семь", "17") is True
+    assert session._is_echo_or_empty("семь", "18") is False
+    assert session._is_echo_or_empty("12 008", "Результат равен 12816.") is True
+    assert session._is_echo_or_empty("140", "Посчитал 144.") is True
+    assert (
+        session._is_echo_or_empty(
+            "12 816",
+            "Результат равен двенадцать тысяч восемьсот шестнадцать.",
+        )
+        is True
+    )
+    assert (
+        session._is_echo_or_empty(
+            "12 816",
+            "Result equals twelve thousand eight hundred sixteen.",
+        )
+        is True
+    )
+    assert (
+        session._is_echo_or_empty(
+            "144 умножить на 89 равно 12 816",
+            "144 * 89 = 12816",
+        )
+        is True
+    )
+    assert (
+        session._is_echo_or_empty(
+            "144 * 89 = 12 816",
+            "Сто сорок четыре умножить на восемьдесят девять "
+            "будет двенадцать тысяч восемьсот шестнадцать",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("2 + 3 = 5", "Два плюс три равно пять") is True
+    assert session._is_echo_or_empty("10 / 2 = 5", "Десять разделить на два равно пять") is True
+    assert session._is_echo_or_empty("50%", "Пятьдесят процентов") is True
+    assert session._is_echo_or_empty("пятьдесят процентов", "Скидка 50%") is True
+    assert session._is_echo_or_empty("-15 градусов", "Сейчас -15 градусов") is True
+    assert session._is_echo_or_empty("-15 градусов", "Сейчас минус пятнадцать градусов") is True
+    assert session._is_echo_or_empty("минус пятнадцать", "Сейчас -15 градусов") is True
+    assert session._is_echo_or_empty("-15 градусов", "Сейчас 15 градусов") is False
+    assert session._is_echo_or_empty("три целых четырнадцать сотых", "Число пи 3,14.") is True
+    assert session._is_echo_or_empty("три ноль пять", "Версия 3,05") is True
+    assert session._is_echo_or_empty("три ноль пять", "Версия 3,5") is False
+    assert (
+        session._is_echo_or_empty(
+            "twelve thousand eight hundred sixteen",
+            "Result is 12,816.",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("twelve thousand five", "Result is 12,05.") is False
+    assert session._is_echo_or_empty("nineteen eighty four", "Book 1984") is True
+    assert session._is_echo_or_empty("fifteen twenty six", "Year 1526") is True
+    assert session._is_echo_or_empty("пятнадцать двадцать шесть", "Год 1526") is True
+    assert session._is_echo_or_empty("девятнадцать", "Код 195") is False
+    assert session._is_echo_or_empty("пятнадцать", "Код 152600") is False
+    assert session._is_echo_or_empty("один", "Код 0195") is False
+    assert session._is_echo_or_empty("двадцать одна минута", "Осталась 21 минута") is True
+    assert session._is_echo_or_empty("одно окно", "Открыто 1 окно") is True
+    assert session._is_echo_or_empty("одна минута", "Осталось 11 минут") is False
+    assert session._is_echo_or_empty("одна минута", "Осталось 111 минут") is False
+    assert session._is_echo_or_empty("двадцать две минуты", "Прошло 22 минуты") is True
+    assert session._is_echo_or_empty("двадцать две минуты", "Прошло 23 минуты") is False
+    assert session._is_echo_or_empty("1 окно", "Открыто одно окно") is True
+    assert session._is_echo_or_empty("1 минута", "Осталась одна минута") is True
+    assert session._is_echo_or_empty("2 минуты", "Прошло две минуты") is True
+    assert session._is_echo_or_empty("5 минут", "Прошло две минуты") is False
+    assert session._is_echo_or_empty("1 200", "Тысяча двести рублей") is True
+    assert session._is_echo_or_empty("одна двести", "Двести рублей") is False
+    assert session._is_echo_or_empty("1 000 000", "Миллион рублей") is True
+    assert session._is_echo_or_empty("один двести", "Двести рублей") is False
+    assert session._is_echo_or_empty("1 000", "Thousand dollars") is True
+    assert session._is_echo_or_empty("one hundred", "Hundred dollars") is False
+
+    # Review regressions: false-positive guards ("Стоп!"/"Стой!", 3-letter cardinals,
+    # миллион/миллиард, binary subtraction, 2 vs 12) and false-negative coverages:
+    calc_ref = "Я открыл калькулятор и посчитал 144 умножить на 89. Результат равен 12816."
+    assert session._is_echo_or_empty("Стоп!", calc_ref) is False
+    assert session._is_echo_or_empty("Стой!", calc_ref) is False
+    assert session._is_echo_or_empty("Стойте!", calc_ref) is False
+    assert session._is_echo_or_empty("20 минут", "Прошло 2 минуты") is False
+    assert session._is_echo_or_empty("30 минут", "Прошло 3 минуты") is False
+    assert session._is_echo_or_empty("16", "Result is 6") is False
+    assert session._is_echo_or_empty("andrew", "Count is 144.") is False
+    assert session._is_echo_or_empty("1 000 000 000", "Миллион рублей") is False
+    assert session._is_echo_or_empty("миллиард рублей", "1000000 рублей") is False
+    assert session._is_echo_or_empty("миллионов", "1000000") is True
+    assert session._is_echo_or_empty("милли", "1000000") is True
+    assert session._is_echo_or_empty("миллион", "мил") is True
+    assert session._is_echo_or_empty("миллиона", "миллиону") is True
+    assert session._is_echo_or_empty("миллиампер", "1000000000") is False
+    assert session._is_echo_or_empty("144 - 89", "Посчитал 144 + 89.") is False
+    assert session._is_echo_or_empty("144-89", "Посчитал 144 + 89.") is False
+    assert session._is_echo_or_empty("- 15 градусов", "Сейчас 15 градусов") is False
+    assert session._is_echo_or_empty("144 - 89", "Посчитал 144 минус 89.") is True
+    assert session._is_echo_or_empty("Результат - 12 816", "Результат равен 12816.") is True
+    assert session._is_echo_or_empty("2 минуты", "Осталось 12 минут") is False
+    assert session._is_echo_or_empty("2 минуты", "Осталось 112 минут") is False
+    assert session._is_echo_or_empty("one million", "Result is 1,000,000.") is True
+    assert session._is_echo_or_empty("миллион", "Результат равен 1.000.000.") is True
+    assert (
+        session._is_echo_or_empty(
+            "one million two hundred thirty four thousand five hundred sixty seven",
+            "Result is 1,234,567.",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("1,000", "One thousand dollars") is True
+    assert session._is_echo_or_empty("12,000", "Twelve thousand") is True
+    assert session._is_echo_or_empty("123,000", "One hundred twenty three thousand") is True
+    assert session._is_echo_or_empty("12,000", "Twelve apples") is False
+    assert session._is_echo_or_empty("1234,000", "Twelve thousand") is False
+    assert (
+        session._is_echo_or_empty(
+            "1234,000",
+            "One million two hundred thirty four thousand",
+        )
+        is False
+    )
+    assert (
+        session._is_echo_or_empty(
+            "one hundred twenty three thousand four hundred fifty six",
+            "Count is 123,456.",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("1,000,000", "One million") is True
+    assert session._is_echo_or_empty("three point one four", "Pi is 3.14") is True
+    assert session._is_echo_or_empty("три точка один четыре", "Число пи 3,14") is True
+    assert session._is_echo_or_empty("one point zero two five", "Ratio is 1.025") is True
+    assert session._is_echo_or_empty("3.25", "Three point two five") is True
+    assert session._is_echo_or_empty("3,45", "Три точка четыре пять") is True
+    assert session._is_echo_or_empty("3.25", "Three point two seven") is False
+    assert session._is_echo_or_empty("7.25", "Three point two five") is False
+    assert session._is_echo_or_empty("тысяча", "Версия 3,5") is False
+    assert session._is_echo_or_empty("пять десятых", "Версия 3,5") is True
+    assert session._is_echo_or_empty("пять тысячных", "Версия 3,125") is True
+    assert session._is_echo_or_empty("четыре", "Версия 3,0014") is True
+    assert session._is_echo_or_empty("тысячных", "Версия 3,0014") is False
+    assert (
+        session._is_echo_or_empty(
+            "twelve thousand eight hundred and sixteen",
+            "Result is 12816.",
+        )
+        is True
+    )
+    assert session._is_echo_or_empty("one hundred and forty four", "Count is 144.") is True
+    assert session._is_echo_or_empty("one hundred and one", "Count is 101.") is True
+    assert session._is_echo_or_empty("one hundred and", "Count is 100.") is False
+    assert session._is_echo_or_empty("ninety and nine", "Count is 99.") is False
+    assert session._is_echo_or_empty("nineteen oh five", "Year 1905") is True
+    assert session._is_echo_or_empty("девятнадцать ноль пять", "Год 1905") is True
+    assert session._is_echo_or_empty("двадцать ноль", "Год 2000") is False
+    assert session._is_echo_or_empty("пятнадцать ноль", "Год 1526") is False
+    assert session._is_echo_or_empty("миллион", "Число 1234,005") is False
+    assert (
+        session._is_echo_or_empty(
+            "двенадцать тысяч восемьсот шесть",
+            "Результат равен двенадцать тысяч восемьсот шестнадцать.",
+        )
+        is True
+    )
+
     # _strip_leading_echo_prefix edge cases (empty ref_text, multi-clause strip, single clause)
     assert session._strip_leading_echo_prefix("Oh. Привет.", "") == "Oh. Привет."
     assert (
@@ -2318,12 +2518,12 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         if barge_mode[0] == "low_score":
             return False, 0.04
         if barge_mode[0] == "tts_spike":
-            return True, 0.379
+            return True, 0.419
         if barge_mode[0] == "borderline_owner":
             return True, 0.24
         if loud_foreign_frame in pcm or bg_video_frame in pcm:
             return False, 0.05
-        return True, 0.38
+        return True, 0.42
 
     async def on_utt(text: str) -> None:
         utterances.append(text)
@@ -2448,7 +2648,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert all(len(p) == 20 * 640 for p in barge_seen)
     assert len(session._speech_pcm) == 12 * 640  # trimmed right at frame 100!
 
-    # (c) Marginal Piper TTS self-echo spike (score=0.379 < 0.38) transcribing "Время." (active
+    # (c) Marginal Piper TTS self-echo spike (score=0.419 < 0.42) transcribing "Время." (active
     # clause echo of "Хорошо, обращайся в любое время.") is suppressed and trimmed to 7680 B!
     barge_seen.clear()
     barge_mode[0] = "tts_spike"
@@ -2475,7 +2675,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         )
     assert session._speech_windows == 0
 
-    # High-confidence owner (score=0.38 >= 0.38) skips STT double-gate even if rec matches clause!
+    # High-confidence owner (score=0.42 >= 0.42) skips STT double-gate even if rec matches clause!
     rec.default_text = "ответ"
     frame_box[0] = bg_video_frame
     for i in range(5):
@@ -2501,12 +2701,12 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     await play_task
     expected_phrase = b"".join(natural_phrase)
     assert barge_seen == [expected_phrase]
-    assert len(rec.calls) == rec_calls_before  # score 0.38 >= 0.38 skipped barge STT!
+    assert len(rec.calls) == rec_calls_before  # score 0.42 >= 0.42 skipped barge STT!
     assert session.last_interrupted is True
     assert session._utt_onset_offset == 0
     assert bytes(session._utt_pcm) == (bg_video_frame * 5) + expected_phrase
 
-    # And borderline owner double-talk (score=0.24 < 0.38) with non-echo speech ("стоп сейчас")
+    # And borderline owner double-talk (score=0.24 < 0.42) with non-echo speech ("стоп сейчас")
     # passes the STT double-gate and interrupts playback immediately!
     session.reset_utterance()
     rec.default_text = "стоп сейчас"
@@ -2849,3 +3049,118 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         False,
         0.0,
     )
+
+
+async def test_calculator_number_echo_barge_in_suppression_and_owner_override() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(
+        responses=[
+            "144 умножить на 89 результат равен 12 816",
+            "двенадцать тысяч восемьсот",
+            "12 816",
+            "стоп подожди",
+        ]
+    )
+    syn = FakeSynthesizer(frames_per_call=80)
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=True)
+    telemetry: list[voice_pb2.TelemetryEvent] = []
+    down: list[voice_pb2.AudioDown] = []
+    scores = iter([(True, 0.211), (True, 0.194), (True, 0.415), (True, 0.25)])
+
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_barge_speaker=lambda _pcm: next(scores),
+        emit_fn=down.append,
+        emit_telemetry=telemetry.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=800,
+    )
+    loud_pcm = (2500).to_bytes(2, "little", signed=True) * 320
+    session._opus_decoder.decode = lambda _f: loud_pcm  # type: ignore[method-assign]
+
+    tts_text = "Я открыл калькулятор и посчитал 144 умножить на 89. Результат равен 12816."
+    play_task = asyncio.create_task(session.play_text(tts_text, down.append))
+    for _ in range(150):
+        if session.sent_seq >= 85:
+            break
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=0,
+                ack_down_seq=session.sent_seq,
+            )
+        )
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+    assert session.sent_seq >= 85
+
+    # 36 speech frames probe at 20, 28, and 36 frames across scores 0.211, 0.194, and 0.415:
+    # all three match TTS number/numeral echo, trim _speech_pcm to 7680 B, and never interrupt!
+    for i in range(36):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=i + 1,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+        await clock.advance(20)
+        if i in (19, 27, 35):
+            assert len(session._speech_pcm) == 7680
+    assert session._playing is True
+
+    vad.default_speech = False
+    for _ in range(100):
+        if play_task.done():
+            break
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=100,
+                ack_down_seq=session.sent_seq,
+            )
+        )
+        await clock.advance(20)
+        await asyncio.sleep(0.001)
+    played = await play_task
+    assert played == tts_text
+    assert session.last_interrupted is False
+    barge_ver_events = [ev for ev in telemetry if ev.name == "barge_in_speaker_verified"]
+    assert len(barge_ver_events) == 3
+    assert all(ev.ok is True for ev in barge_ver_events)
+    assert not any(ev.name == "barge_in_committed" for ev in telemetry)
+
+    # Now owner speaks "стоп подожди" quietly over TTS at score=0.25 (< 0.42) -> immediate barge-in!
+    telemetry.clear()
+    down.clear()
+    vad.default_speech = True
+    play_task2 = asyncio.create_task(session.play_text(tts_text, down.append))
+    for _ in range(100):
+        if session._playing:
+            break
+        await asyncio.sleep(0.001)
+    for i in range(20):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=200 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+        await clock.advance(20)
+    await play_task2
+    assert session.last_interrupted is True
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
+    assert any(ev.name == "barge_in_committed" and ev.ok is True for ev in telemetry)

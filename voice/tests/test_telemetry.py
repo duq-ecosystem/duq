@@ -326,12 +326,39 @@ async def test_session_utterance_stages_durations_fallbacks_and_no_leaks(
     mismatch_session._utt_speech_bytes = len(mismatch_session._utt_pcm)
     await mismatch_session._finalize_utterance()
     spk_ev = next(ev for ev in emitted if ev.name == "speaker_verified")
-    assert spk_ev.ok is False
+    assert spk_ev.ok is True
     assert spk_ev.attributes["matched"] == "false"
     assert spk_ev.attributes["score"] == "0.123"
     assert mismatch_session.drain_telemetry_events() == []
     assert mismatch_session.turn_id == ""
     assert mismatch_session.traceparent == ""
+
+    # Verifier exception records speaker_verified(ok=False, matched=false) and re-raises.
+    emitted.clear()
+
+    def _raising_verifier(_pcm: bytes) -> tuple[bool, float]:
+        raise RuntimeError("verifier boom")
+
+    verify_err_session = BareVoiceSession(
+        node="desk",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=FakeVad(),
+        turn_detector=FakeTurnDetector(complete=True),
+        verify_speaker=_raising_verifier,
+        emit_telemetry=emitted.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+    verify_err_session._utt_active = True
+    verify_err_session._utt_pcm.extend(b"\x01\x00" * 9000)
+    verify_err_session._utt_speech_bytes = len(verify_err_session._utt_pcm)
+    with pytest.raises(RuntimeError, match="verifier boom"):
+        await verify_err_session._finalize_utterance()
+    spk_err_ev = next(ev for ev in emitted if ev.name == "speaker_verified")
+    assert spk_err_ev.ok is False
+    assert spk_err_ev.attributes["matched"] == "false"
+    assert spk_err_ev.attributes["score"] == "0.0"
 
     # Empty STT / breath filler clears pending telemetry and traceparent/turn_id.
     emitted.clear()
@@ -467,7 +494,7 @@ async def test_session_playback_barge_in_and_cancel_branches(
         "barge_in_committed",
         "playback_interrupted",
     ]
-    assert emitted[1].ok is False and emitted[1].duration_ms == 33
+    assert emitted[1].ok is True and emitted[1].duration_ms == 33
     assert emitted[1].attributes["matched"] == "false"
     assert emitted[1].attributes["score"] == "0.215"
     assert emitted[2].ok is True and emitted[2].duration_ms == 44
@@ -477,6 +504,32 @@ async def test_session_playback_barge_in_and_cancel_branches(
     assert emitted[4].ok is False and emitted[4].attributes["interrupted"] == "true"
     assert valid_traceparent(session.traceparent) and session.traceparent != tp2
     assert session.turn_id == ""
+
+    # 3b. Barge verifier exception records barge_in_speaker_verified(ok=False, matched=false).
+    emitted.clear()
+
+    def _raising_barge(_pcm: bytes) -> tuple[bool, float]:
+        raise RuntimeError("barge boom")
+
+    barge_err_session = BareVoiceSession(
+        node="desk",
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(frames_per_call=4),
+        vad=FakeVad(),
+        turn_detector=FakeTurnDetector(),
+        verify_barge_speaker=_raising_barge,
+        emit_telemetry=emitted.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+    )
+    barge_err_session._speech_pcm = bytearray(b"\x01\x00" * 7000)
+    with pytest.raises(RuntimeError, match="barge boom"):
+        await barge_err_session._evaluate_barge_in()
+    assert len(emitted) == 1
+    assert emitted[0].name == "barge_in_speaker_verified"
+    assert emitted[0].ok is False
+    assert emitted[0].attributes["matched"] == "false"
+    assert emitted[0].attributes["score"] == "0.0"
 
     # 4. barge_in_committed with empty turn_id omits turn_id from log and attributes.
     emitted.clear()
@@ -522,7 +575,10 @@ async def test_session_playback_barge_in_and_cancel_branches(
     cancel_after = asyncio.create_task(
         session.play_text("Первая фраза. Вторая фраза.", down.append)
     )
-    await asyncio.sleep(0.001)
+    for _ in range(50):
+        if any(ev.name == "tts_ttfa_ms" for ev in emitted):
+            break
+        await asyncio.sleep(0.001)
     cancel_after.cancel()
     with pytest.raises(asyncio.CancelledError):
         await cancel_after
@@ -594,7 +650,7 @@ async def test_stream_hub_propagation_cancel_isolation_and_converse_no_leak() ->
     )
     await asyncio.sleep(0.005)
     conn.session._emit_stage(
-        "barge_in_speaker_verified", duration_ms=10, ok=False, matched=False, score=0.1
+        "barge_in_speaker_verified", duration_ms=10, ok=True, matched=False, score=0.1
     )
     next_tp = "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01"
     hub.play_brain_command(
