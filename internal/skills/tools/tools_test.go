@@ -220,7 +220,14 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 		t.Errorf("multi-ref skill_save.Card = (%q, %q, %v)", multiCard, multiRefused, err)
 	}
 	// Invalid payloads are refused by Card before showing an approval prompt.
-	for _, badSave := range []string{`{bad`, `{"name":"a"}`, `{"name":"BAD SLUG","description":"d","content":"b"}`, `{"name":"ok","description":"d","content":"b","references":{"scripts/run.sh":"echo"}}`} {
+	for _, badSave := range []string{
+		`{bad`,
+		`{"name":"a"}`,
+		`{"name":"BAD SLUG","description":"d","content":"b"}`,
+		`{"name":"ok","description":"d","content":"b","references":{"scripts/run.sh":"echo"}}`,
+		`{"name":"ok","content":"---\nname: ok\ndescription: \"a\\x00b\"\n---\nbody"}`,
+		`{"name":"ok","description":"d","content":"b","references":{"references/Scripts/run.sh":"echo"}}`,
+	} {
 		if _, _, refused, cErr := saveTl.Card(t.Context(), json.RawMessage(badSave)); cErr != nil || refused == "" {
 			t.Errorf("skill_save.Card(%s) = (refused=%q, err=%v); want non-empty refusal", badSave, refused, cErr)
 		}
@@ -273,7 +280,7 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 	if err != nil || delRefused != "" || delCard != `Delete skill "weekly-digest"` {
 		t.Fatalf("skill_delete.Card = (%q, %q, %v); want Delete skill \"weekly-digest\"", delCard, delRefused, err)
 	}
-	for _, badDel := range []string{`{bad`, `{}`, `{"name":"   "}`, `{"name":"BAD SLUG"}`} {
+	for _, badDel := range []string{`{bad`, `{}`, `{"name":"   "}`, `{"name":"BAD SLUG"}`, `{"name":"missing-skill"}`, `{"name":"invalid-x"}`} {
 		if _, _, refused, cErr := delTl.Card(t.Context(), json.RawMessage(badDel)); cErr != nil || refused == "" {
 			t.Errorf("skill_delete.Card(%s) = (refused=%q, err=%v); want non-empty refusal", badDel, refused, cErr)
 		}
@@ -380,6 +387,9 @@ func TestSkillToolsValidationErrorsAndStoreFailurePropagation(t *testing.T) {
 		}
 		if _, err := findTool(t, list, "skill_delete").Call(t.Context(), json.RawMessage(`{"name":"ok"}`)); !errors.Is(err, boom) {
 			t.Errorf("skill_delete err = %v; want %v", err, boom)
+		}
+		if _, _, _, err := findTool(t, list, "skill_delete").Card(t.Context(), json.RawMessage(`{"name":"ok"}`)); !errors.Is(err, boom) {
+			t.Errorf("skill_delete.Card err = %v; want %v", err, boom)
 		}
 	})
 }

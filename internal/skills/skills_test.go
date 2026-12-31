@@ -104,6 +104,17 @@ func TestPrepareAndResolveReference(t *testing.T) {
 		if singleQ.Name != "single-q" || singleQ.Description != "It's valid: YAML" {
 			t.Errorf("singleQ = (%q, %q)", singleQ.Name, singleQ.Description)
 		}
+
+		crOnly, err := skills.Prepare(skills.Skill{
+			Content: "---\rname: cr-only\rdescription: CR normalized\r---\rBody",
+		}, now)
+		if err != nil {
+			t.Fatalf("Prepare(crOnly) = %v", err)
+		}
+		wantCR := "---\nname: cr-only\ndescription: CR normalized\n---\n\nBody"
+		if crOnly.Name != "cr-only" || crOnly.Description != "CR normalized" || crOnly.Content != wantCR {
+			t.Errorf("crOnly = (%q, %q, %q), want content %q", crOnly.Name, crOnly.Description, crOnly.Content, wantCR)
+		}
 	})
 
 	t.Run("resolve_reference_errors", func(t *testing.T) {
@@ -120,7 +131,11 @@ func TestPrepareAndResolveReference(t *testing.T) {
 		if _, _, err := skills.ResolveReference(sk, "missing.md"); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("ResolveReference(missing) = %v, want ErrNotFound", err)
 		}
-		for _, bad := range []string{"", "../a.md", "/references/a.md", `references\a.md`, "scripts/run.sh", "assets/a.md"} {
+		for _, bad := range []string{
+			"", "../a.md", "/references/a.md", `references\a.md`, "scripts/run.sh", "assets/a.md",
+			"Scripts/run.sh", "references/Scripts/run.sh", "references/SCRIPTS/run.sh", "Scripts",
+			"references/a\nb.md",
+		} {
 			if _, _, err := skills.ResolveReference(sk, bad); !errors.Is(err, skills.ErrInvalid) {
 				t.Errorf("ResolveReference(%q) = %v, want ErrInvalid", bad, err)
 			}
@@ -182,6 +197,19 @@ func TestPrepareAndResolveReference(t *testing.T) {
 			{name: "indented_frontmatter_line", skill: skills.Skill{Content: "---\nname: alpha\ndescription: ok\n  extra\n---\nbody"}},
 			{name: "bare_references_segment", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"references": "x"}}},
 			{name: "nested_scripts_segment", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"references/scripts/run.sh": "echo"}}},
+			{name: "quoted_fm_hex_nul", skill: skills.Skill{Content: "---\nname: alpha\ndescription: \"a\\x00b\"\n---\nbody"}},
+			{name: "quoted_fm_unicode_nul", skill: skills.Skill{Content: "---\nname: alpha\ndescription: \"a\\u0000b\"\n---\nbody"}},
+			{name: "quoted_fm_invalid_utf8", skill: skills.Skill{Content: "---\nname: alpha\ndescription: \"\\xff\"\n---\nbody"}},
+			{name: "quoted_fm_bell_ctrl", skill: skills.Skill{Content: "---\nname: alpha\ndescription: \"a\\x07b\"\n---\nbody"}},
+			{name: "description_esc_ctrl", skill: skills.Skill{Name: "alpha", Description: "a\x1bb", Content: "body"}},
+			{name: "description_del_ctrl", skill: skills.Skill{Name: "alpha", Description: "a\x7fb", Content: "body"}},
+			{name: "block_scalar_indent_fm", skill: skills.Skill{Content: "---\nname: alpha\ndescription: |2\n---\nbody"}},
+			{name: "folded_block_scalar_indent_fm", skill: skills.Skill{Content: "---\nname: alpha\ndescription: >2\n---\nbody"}},
+			{name: "scripts_capitalized_dir", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"Scripts/run.sh": "echo"}}},
+			{name: "references_scripts_capitalized", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"references/Scripts/run.sh": "echo"}}},
+			{name: "references_scripts_uppercase", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"references/SCRIPTS/run.sh": "echo"}}},
+			{name: "scripts_capitalized_single", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"Scripts": "echo"}}},
+			{name: "ref_path_control_char", skill: skills.Skill{Name: "alpha", Description: "d", Content: "b", References: map[string]string{"references/a\nb.md": "ok"}}},
 		}
 
 		for _, tc := range cases {

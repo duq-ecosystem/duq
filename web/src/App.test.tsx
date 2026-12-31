@@ -1111,12 +1111,18 @@ describe('Mini App', () => {
       (el) => (el as HTMLInputElement).value,
     );
     expect(refPaths).toEqual(['references/alpha.md', 'references/zeta.md']);
-    // Remove second reference -> leaves 1 ref
+    // Remove first reference -> preserves remaining second row's DOM element and value
+    const pathInputs = container.querySelectorAll('input[aria-label="Reference path"]');
+    const secondPathEl = pathInputs[1];
     const removeBtns = Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === 'Remove reference');
-    fireEvent.click(removeBtns[1]);
+    fireEvent.click(removeBtns[0]);
+    const remainingPaths = Array.from(container.querySelectorAll('input[aria-label="Reference path"]'));
+    expect(remainingPaths).toHaveLength(1);
+    expect(remainingPaths[0]).toBe(secondPathEl);
+    expect((remainingPaths[0] as HTMLInputElement).value).toBe('references/zeta.md');
     fireEvent.click(getByText('Save skill'));
     await waitFor(() => expect(saveCalls).toHaveLength(1));
-    expect(saveCalls[0].references).toEqual({ 'references/alpha.md': 'Alpha ref' });
+    expect(saveCalls[0].references).toEqual({ 'references/zeta.md': 'Zeta ref' });
     await waitFor(() => expect(getByText('Saved')).toBeTruthy());
 
     // Pop back to #/skills via back button and verify "1 ref" badge
@@ -1167,6 +1173,10 @@ describe('Mini App', () => {
     expect(saveCalls[2].content).toBe('Collect highlights and risks.');
     await waitFor(() => expect(getByText('Saved')).toBeTruthy());
 
+    // Editing description clears the "Saved" notice
+    fireEvent.input(getByLabelText('Skill description'), { target: { value: 'Summarize the week thoroughly' } });
+    await waitFor(() => expect(container.querySelector('.notice')).toBeNull());
+
     // Decline delete confirmation -> 0 DeleteSkill calls; accept -> 1 DeleteSkill call and pop to #/skills
     mock.pushConfirm(false, true);
     fireEvent.click(getByText('Delete skill'));
@@ -1185,6 +1195,58 @@ describe('Mini App', () => {
     fireEvent.click(getByText('Delete skill'));
     await waitFor(() => expect(deleteCalls).toEqual(['weekly-review', 'daily-brief']));
     await waitFor(() => expect(getByText('No skills saved.')).toBeTruthy());
+  });
+
+  it('shows retryable error state when GetSkill fails in edit mode', async () => {
+    setupTelegram();
+    window.location.hash = '#/skills/daily-brief';
+    let attempt = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(ClientService, {
+        getSkill: () => {
+          attempt += 1;
+          if (attempt === 1) {
+            throw new ConnectError('boom loading skill', Code.Unavailable);
+          }
+          if (attempt === 2) {
+            return {};
+          }
+          return {
+            skill: {
+              name: 'daily-brief',
+              description: 'Morning brief template',
+              content: 'Send digest.',
+              references: { 'references/alpha.md': 'Alpha ref' },
+              createdAt: '2026-12-30T00:00:00Z',
+              updatedAt: '2026-12-30T00:01:00Z',
+            },
+          };
+        },
+      });
+    });
+
+    const { getByLabelText, getByText, queryByText } = render(<App transport={transport} />);
+    await waitFor(() => expect(getByText(/boom loading skill/)).toBeTruthy());
+    expect(getByText('Retry')).toBeTruthy();
+    expect(queryByText('Save skill')).toBeNull();
+    expect(queryByText('Delete skill')).toBeNull();
+
+    // Missing res.skill is also treated as a retryable load error.
+    fireEvent.click(getByText('Retry'));
+    await waitFor(() => expect(getByText('Skill not found.')).toBeTruthy());
+    expect(queryByText('Save skill')).toBeNull();
+    expect(queryByText('Delete skill')).toBeNull();
+
+    // Next retry succeeds and populates the editor.
+    fireEvent.click(getByText('Retry'));
+    await waitFor(() =>
+      expect((getByLabelText('Skill description') as HTMLInputElement).value).toBe('Morning brief template'),
+    );
+    expect((getByLabelText('SKILL.md content') as HTMLTextAreaElement).value).toBe('Send digest.');
+    expect((getByLabelText('Reference path') as HTMLInputElement).value).toBe('references/alpha.md');
+    expect(getByText('Save skill')).toBeTruthy();
+    expect(getByText('Delete skill')).toBeTruthy();
+    expect(attempt).toBe(3);
   });
 
   // Pipeline: Mini App renders active running and waiting transfers with progress and cancels transfers

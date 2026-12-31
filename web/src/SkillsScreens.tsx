@@ -1,17 +1,18 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { showError, type Client, type Route } from './App';
 import type { SkillSummary } from './gen/duq/client/v1/client_pb';
 import { webApp } from './telegram';
 
 interface RefEntry {
+  id: number;
   path: string;
   content: string;
 }
 
-function referencesToList(refs?: Record<string, string>): RefEntry[] {
+function referencesToList(refs: Record<string, string> | undefined, nextId: () => number): RefEntry[] {
   return Object.entries(refs ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, content]) => ({ path, content }));
+    .map(([path, content]) => ({ id: nextId(), path, content }));
 }
 
 function stripFrontmatter(raw: string): string {
@@ -105,11 +106,14 @@ export function SkillEditorScreen({
   onSaved: (name: string) => void;
   onDeleted?: () => void;
 }) {
+  const nextRefId = useRef(0);
   const [slug, setSlug] = useState(name ?? '');
   const [desc, setDesc] = useState('');
   const [content, setContent] = useState('');
   const [refs, setRefs] = useState<RefEntry[]>([]);
   const [loading, setLoading] = useState(mode === 'edit');
+  const [loadError, setLoadError] = useState('');
+  const [reloadSeq, setReloadSeq] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState('');
@@ -117,39 +121,52 @@ export function SkillEditorScreen({
   useEffect(() => {
     if (mode !== 'edit' || !name) {
       setLoading(false);
+      setLoadError('');
       return;
     }
     let active = true;
     setLoading(true);
+    setLoadError('');
     setNotice('');
     client
       .getSkill({ name })
       .then((res) => {
-        if (!active || !res.skill) return;
+        if (!active) return;
+        if (!res.skill) {
+          throw new Error('Skill not found.');
+        }
         setSlug(res.skill.name);
         setDesc(res.skill.description);
         setContent(stripFrontmatter(res.skill.content));
-        setRefs(referencesToList(res.skill.references));
+        setRefs(referencesToList(res.skill.references, () => nextRefId.current++));
       })
-      .catch(showError)
+      .catch((err) => {
+        showError(err);
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : String(err));
+        }
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [client, mode, name]);
+  }, [client, mode, name, reloadSeq]);
 
   const addRef = () => {
-    setRefs((prev) => [...prev, { path: '', content: '' }]);
+    setNotice('');
+    setRefs((prev) => [...prev, { id: nextRefId.current++, path: '', content: '' }]);
   };
 
-  const updateRef = (idx: number, patch: Partial<RefEntry>) => {
-    setRefs((prev) => prev.map((entry, i) => (i === idx ? { ...entry, ...patch } : entry)));
+  const updateRef = (id: number, patch: Partial<RefEntry>) => {
+    setNotice('');
+    setRefs((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
   };
 
-  const removeRef = (idx: number) => {
-    setRefs((prev) => prev.filter((_, i) => i !== idx));
+  const removeRef = (id: number) => {
+    setNotice('');
+    setRefs((prev) => prev.filter((entry) => entry.id !== id));
   };
 
   const save = () => {
@@ -185,7 +202,7 @@ export function SkillEditorScreen({
           setSlug(saved.name);
           setDesc(saved.description);
           setContent(stripFrontmatter(saved.content));
-          setRefs(referencesToList(saved.references));
+          setRefs(referencesToList(saved.references, () => nextRefId.current++));
         }
         const savedName = saved?.name || slug.trim();
         if (mode === 'edit') {
@@ -235,6 +252,17 @@ export function SkillEditorScreen({
             <div class="skeleton-line short" />
           </div>
         </div>
+      ) : loadError ? (
+        <div class="section">
+          <div class="row">
+            <div class="row-main" style={{ gap: '8px' }}>
+              <span class="subtitle danger">{loadError}</span>
+            </div>
+            <button type="button" class="pill-btn" onClick={() => setReloadSeq((n) => n + 1)}>
+              Retry
+            </button>
+          </div>
+        </div>
       ) : (
         <>
           <div class="section">
@@ -248,7 +276,10 @@ export function SkillEditorScreen({
                   placeholder="weekly-digest"
                   value={slug}
                   readOnly={mode === 'edit'}
-                  onInput={(e) => setSlug((e.target as HTMLInputElement).value)}
+                  onInput={(e) => {
+                    setSlug((e.target as HTMLInputElement).value);
+                    setNotice('');
+                  }}
                 />
                 <div class="subtitle">Description</div>
                 <input
@@ -257,7 +288,10 @@ export function SkillEditorScreen({
                   type="text"
                   placeholder="When and how Duq should use this skill"
                   value={desc}
-                  onInput={(e) => setDesc((e.target as HTMLInputElement).value)}
+                  onInput={(e) => {
+                    setDesc((e.target as HTMLInputElement).value);
+                    setNotice('');
+                  }}
                 />
                 <div class="subtitle">SKILL.md</div>
                 <textarea
@@ -267,7 +301,10 @@ export function SkillEditorScreen({
                   style={{ resize: 'vertical' }}
                   placeholder="Step-by-step instructions"
                   value={content}
-                  onInput={(e) => setContent((e.target as HTMLTextAreaElement).value)}
+                  onInput={(e) => {
+                    setContent((e.target as HTMLTextAreaElement).value);
+                    setNotice('');
+                  }}
                 />
               </div>
             </div>
@@ -283,8 +320,8 @@ export function SkillEditorScreen({
             {refs.length === 0 ? (
               <div class="empty">No reference files.</div>
             ) : (
-              refs.map((r, idx) => (
-                <div class="row" key={idx}>
+              refs.map((r) => (
+                <div class="row" key={r.id}>
                   <div class="row-main" style={{ width: '100%', gap: '6px' }}>
                     <input
                       aria-label="Reference path"
@@ -292,7 +329,7 @@ export function SkillEditorScreen({
                       type="text"
                       placeholder="references/format.md"
                       value={r.path}
-                      onInput={(e) => updateRef(idx, { path: (e.target as HTMLInputElement).value })}
+                      onInput={(e) => updateRef(r.id, { path: (e.target as HTMLInputElement).value })}
                     />
                     <textarea
                       aria-label="Reference content"
@@ -301,10 +338,10 @@ export function SkillEditorScreen({
                       style={{ resize: 'vertical' }}
                       placeholder="Reference markdown"
                       value={r.content}
-                      onInput={(e) => updateRef(idx, { content: (e.target as HTMLTextAreaElement).value })}
+                      onInput={(e) => updateRef(r.id, { content: (e.target as HTMLTextAreaElement).value })}
                     />
                     <div>
-                      <button type="button" class="btn-ghost" disabled={busy} onClick={() => removeRef(idx)}>
+                      <button type="button" class="btn-ghost" disabled={busy} onClick={() => removeRef(r.id)}>
                         Remove reference
                       </button>
                     </div>
