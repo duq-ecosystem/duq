@@ -514,6 +514,8 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/coder/acp-go-sdk
+            - github.com/duq-ecosystem/engine$
+            - github.com/duq-ecosystem/engine/antigravity$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/process/processtest$
             - github.com/duq-ecosystem/duq/internal/tools/toolstest$
@@ -521,6 +523,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
         # Pipeline: The linter holds the import rules of engine-claude
         # Pipeline: The Claude adapter imports no pseudo-terminal library
+        # Pipeline: Claude and Antigravity adapter tests pass using shared engine module
         engine-claude:
           list-mode: strict
           files:
@@ -536,6 +539,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/engine/transcript$
             - golang.org/x/term
+            - github.com/duq-ecosystem/engine/claude$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/tools$
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
@@ -571,6 +575,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/engine/adapter$
             - github.com/duq-ecosystem/duq/internal/engine/step$
             - github.com/duq-ecosystem/duq/internal/tools$
+            - github.com/duq-ecosystem/engine/native$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/engine/native$
             - github.com/duq-ecosystem/duq/internal/engine/enginetest$
@@ -1048,6 +1053,7 @@ linters:
             - github.com/charmbracelet/colorprofile
             - github.com/boombuler/barcode
             - golang.org/x/term
+            - github.com/duq-ecosystem/engine/claude$
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/install/screen$
             - github.com/duq-ecosystem/duq/internal/install/screen/screentest$

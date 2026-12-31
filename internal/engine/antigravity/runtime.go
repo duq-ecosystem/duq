@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"github.com/coder/acp-go-sdk"
+	sharedengine "github.com/duq-ecosystem/engine"
+	engagy "github.com/duq-ecosystem/engine/antigravity"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -97,7 +99,7 @@ func (s *imageSteerer) steer(ctx context.Context, tool string, blobs []tools.Blo
 }
 
 // failureMark begins, after its white space, the message chunk in which the runtime says its model request failed.
-const failureMark = "⚠"
+const failureMark = engagy.FailureMark
 
 // errNoTurnUsage is the outcome of a prompt in which a usage update of the runtime named no counts of its model calls.
 var errNoTurnUsage = errors.New("the Antigravity CLI reported a usage update without its turn usage.")
@@ -126,14 +128,9 @@ func (e *Engine) start(ctx context.Context, system string, offer mcpbridge.Offer
 	return rt, nil
 }
 
-// steered reports whether the runtime of the version takes a prompt into a running one, as it does from 1.5.31 on; it
-// declares no capability for it. A version that is not three numbers is not known to.
+// steered reports whether the runtime of the version takes a prompt into a running one, as it does from 1.5.31 on.
 func steered(version string) bool {
-	var major, minor, patch int
-	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
-		return false
-	}
-	return slices.Compare([]int{major, minor, patch}, []int{1, 5, 31}) >= 0
+	return engagy.SteeredVersion(version)
 }
 
 // serves reports whether the process was started for the system text, the MCP bridge's address and the tools of
@@ -167,8 +164,7 @@ func (rt *runtime) cause(err error) error {
 
 // hasCode reports whether err is an answer of the runtime with the JSON-RPC error code.
 func hasCode(err error, code int) bool {
-	var reqErr *acp.RequestError
-	return errors.As(err, &reqErr) && reqErr.Code == code
+	return engagy.HasErrorCode(err, code)
 }
 
 // mcpServers returns the MCP servers of a session request: Duq's at mcpURL, which the runtime presents authorization
@@ -177,27 +173,26 @@ func mcpServers(mcpURL, authorization string) []acp.McpServer {
 	if mcpURL == "" {
 		return []acp.McpServer{}
 	}
-	return []acp.McpServer{{
-		Http: &acp.McpServerHttpInline{
-			Name:    mcpbridge.ServerName,
-			Type:    "http",
-			Url:     mcpURL,
-			Headers: []acp.HttpHeader{{Name: "Authorization", Value: authorization}},
-		},
-	}}
+	token := strings.TrimPrefix(authorization, "Bearer ")
+	return engagy.BuildMCPServers([]sharedengine.MCPServer{{
+		Name:        mcpbridge.ServerName,
+		URL:         mcpURL,
+		BearerToken: token,
+		Eager:       true,
+	}})
 }
 
 // sessionMeta returns the _meta of a session request: with Duq's MCP server at mcpURL, it asks the runtime to give
 // the model the server's tools whole, each with its description and schema, rather than their names only.
 func sessionMeta(mcpURL string) (acp.Meta, error) {
-	meta := acp.Meta{}
 	if mcpURL == "" {
-		return meta, nil
+		return acp.Meta{}, nil
 	}
-	if err := meta.Set("antigravity", map[string][]string{"eagerMcpServers": {mcpbridge.ServerName}}); err != nil {
-		return nil, err
-	}
-	return meta, nil
+	return engagy.BuildSessionMeta([]sharedengine.MCPServer{{
+		Name:  mcpbridge.ServerName,
+		URL:   mcpURL,
+		Eager: true,
+	}})
 }
 
 // open returns the session to prompt in and whether it is fresh, that is, holds none of the earlier messages: the
@@ -234,11 +229,7 @@ func (rt *runtime) open(ctx context.Context, session string) (string, bool, erro
 
 // setModel sets the model of a session the process has just opened and records the session as open.
 func (rt *runtime) setModel(ctx context.Context, session string) error {
-	if _, err := rt.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
-		SessionId: acp.SessionId(session),
-		ConfigId:  "model",
-		Value:     acp.SessionConfigValueId(rt.cfg.Model),
-	}}); err != nil {
+	if err := engagy.ConfigureSession(ctx, rt.conn, session, rt.cfg.Model, ""); err != nil {
 		return err
 	}
 	rt.sessions[session] = true
@@ -667,18 +658,14 @@ func usage(u *acp.Usage) dialog.Usage {
 	if u == nil {
 		return dialog.Usage{UsageState: dialog.UsageUnavailable}
 	}
-	got := dialog.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
-	if u.CachedReadTokens != nil {
-		got.CacheReadInputTokens = *u.CachedReadTokens
+	eu := engagy.ParseUsage(u)
+	return dialog.Usage{
+		InputTokens:              eu.InputTokens + eu.CacheReadTokens + eu.CacheWriteTokens,
+		OutputTokens:             eu.OutputTokens,
+		CacheReadInputTokens:     eu.CacheReadTokens,
+		CacheCreationInputTokens: eu.CacheWriteTokens,
+		ReasoningOutputTokens:    eu.ThoughtTokens,
 	}
-	if u.CachedWriteTokens != nil {
-		got.CacheCreationInputTokens = *u.CachedWriteTokens
-	}
-	if u.ThoughtTokens != nil {
-		got.ReasoningOutputTokens = *u.ThoughtTokens
-	}
-	got.InputTokens += got.CacheReadInputTokens + got.CacheCreationInputTokens
-	return got
 }
 
 // SessionUpdate gives the call what the thought and text chunks of the running prompt write and the usage the runtime
