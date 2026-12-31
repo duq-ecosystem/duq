@@ -28,6 +28,8 @@ Wants=network-online.target
 Type=notify
 NotifyAccess=main
 TimeoutStartSec=infinity
+KillMode=process
+Environment=ACCESSIBILITY_ENABLED=1
 EnvironmentFile=%s
 ExecStart=%s
 Restart=always

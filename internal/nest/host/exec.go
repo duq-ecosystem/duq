@@ -47,6 +47,7 @@ func CleanEnviron(environ []string) []string {
 		{"GIT_TERMINAL_PROMPT", "0"},
 		{"SYSTEMD_PAGER", ""},
 		{"PAGER", "cat"},
+		{"ACCESSIBILITY_ENABLED", "1"},
 	} {
 		if !seen[def[0]] {
 			out = append(out, def[0]+"="+def[1])

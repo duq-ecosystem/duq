@@ -370,7 +370,7 @@ func convertBrowserAction(act ui.Action, snapID string, cache *snapshotCache) (b
 	if !act.Kind.Valid() {
 		return browser.Action{}, fmt.Errorf("unsupported browser action kind %q", act.Kind)
 	}
-	toX, toY, err := resolveDragTarget(act, snapID, cache)
+	toRef, toX, toY, err := resolveDragTarget(act, snapID, cache)
 	if err != nil {
 		return browser.Action{}, err
 	}
@@ -379,6 +379,7 @@ func convertBrowserAction(act ui.Action, snapID string, cache *snapshotCache) (b
 		Ref:       act.Ref,
 		X:         act.X,
 		Y:         act.Y,
+		ToRef:     toRef,
 		ToX:       toX,
 		ToY:       toY,
 		Text:      act.Text,
@@ -405,7 +406,7 @@ func convertScreenAction(act ui.Action, snapID string, cache *snapshotCache) (cu
 	if !act.Kind.ValidScreen() {
 		return cua.Action{}, fmt.Errorf("unsupported desktop action kind %q", act.Kind)
 	}
-	toX, toY, err := resolveDragTarget(act, snapID, cache)
+	toRef, toX, toY, err := resolveDragTarget(act, snapID, cache)
 	if err != nil {
 		return cua.Action{}, err
 	}
@@ -414,6 +415,7 @@ func convertScreenAction(act ui.Action, snapID string, cache *snapshotCache) (cu
 		Ref:       act.Ref,
 		X:         act.X,
 		Y:         act.Y,
+		ToRef:     toRef,
 		ToX:       toX,
 		ToY:       toY,
 		Text:      act.Text,
@@ -424,15 +426,15 @@ func convertScreenAction(act ui.Action, snapID string, cache *snapshotCache) (cu
 	}, nil
 }
 
-func resolveDragTarget(act ui.Action, snapID string, cache *snapshotCache) (int, int, error) {
+func resolveDragTarget(act ui.Action, snapID string, cache *snapshotCache) (string, int, int, error) {
 	if act.Kind == ui.ActionDrag && strings.TrimSpace(act.ToRef) != "" && !act.HasToXY && act.ToX == 0 && act.ToY == 0 {
 		bounds, ok := cache.bounds(snapID, act.ToRef)
 		if !ok {
-			return 0, 0, fmt.Errorf("unknown drag target ref %q", act.ToRef)
+			return "", 0, 0, fmt.Errorf("unknown drag target ref %q", act.ToRef)
 		}
-		return bounds.X + bounds.W/2, bounds.Y + bounds.H/2, nil
+		return strings.TrimSpace(act.ToRef), bounds.X + bounds.W/2, bounds.Y + bounds.H/2, nil
 	}
-	return act.ToX, act.ToY, nil
+	return "", act.ToX, act.ToY, nil
 }
 
 func formatActionKey(modifiers []string, key string) string {
