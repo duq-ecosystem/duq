@@ -97,7 +97,7 @@ feature, the connectors, and connect MCP servers; each part is a change of its o
 
 | ID | The user observes | Status |
 |---|---|---|
-| `nodes` | Duq acts on machines where a node is installed: server, PC, phone | planned |
+| `nodes` | Duq acts on machines where a node is installed: server, PC, phone | done |
 | `device-actions` | Duq runs commands, inspects windows, reads the screen, and performs desktop actions on a device while showing live guidance on Duck HUD and yielding immediately when the owner moves the mouse | done |
 | `browser` | Duq operates a browser on the server or a paired device: opens sites, reads and sees pages, and clicks or fills forms | done |
 | `client-interface` | `ClientService` served directly over HTTPS (Let's Encrypt TLS-ALPN-01 for IP and domain origins) as the single authenticated interface for Duq clients | done |
