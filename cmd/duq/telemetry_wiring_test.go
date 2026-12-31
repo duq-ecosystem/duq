@@ -8,10 +8,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -19,10 +21,19 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/duq-ecosystem/duq/internal/agent"
+	"github.com/duq-ecosystem/duq/internal/approval"
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
+	nodechannel "github.com/duq-ecosystem/duq/internal/channel/node"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/discovery"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/enginetest"
+	voicev1 "github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1"
+	"github.com/duq-ecosystem/duq/internal/identity/identitytest"
+	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/models"
 	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
@@ -404,4 +415,195 @@ func TestSetTracePropagatorAndGRPCServers(t *testing.T) {
 		t.Fatal("newLinkGRPCServer returned nil")
 	}
 	linkSrv.Stop()
+}
+
+type fakeVoiceStream struct {
+	grpc.BidiStreamingClient[voicev1.BrainCommand, voicev1.BrainEvent]
+	done   <-chan struct{}
+	events chan *voicev1.BrainEvent
+	cmds   chan *voicev1.BrainCommand
+}
+
+func (s *fakeVoiceStream) Send(cmd *voicev1.BrainCommand) error {
+	s.cmds <- cmd
+	return nil
+}
+
+func (s *fakeVoiceStream) Recv() (*voicev1.BrainEvent, error) {
+	select {
+	case <-s.done:
+		return nil, context.Canceled
+	case ev := <-s.events:
+		return ev, nil
+	}
+}
+
+type fakeVoiceClient struct {
+	voicev1.VoiceServiceClient
+	connected chan *fakeVoiceStream
+}
+
+func (c *fakeVoiceClient) Brain(ctx context.Context, _ ...grpc.CallOption) (grpc.BidiStreamingClient[voicev1.BrainCommand, voicev1.BrainEvent], error) {
+	s := &fakeVoiceStream{
+		done:   ctx.Done(),
+		events: make(chan *voicev1.BrainEvent, 8),
+		cmds:   make(chan *voicev1.BrainCommand, 8),
+	}
+	c.connected <- s
+	return s, nil
+}
+
+func TestCoreTelemetryWiringForUIAndVoiceBrain(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 31, 6, 30, 0, 0, time.UTC)
+	col, err := telemetry.New(telemetry.Config{
+		ServiceName: "duqcore",
+		Now:         func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	log := slog.New(slog.DiscardHandler)
+	nilCfg, _, _ := buildUIConfig(nil, nil, nil, nil, nil, nil, log)
+	if nilCfg.WrapTool != nil || nilCfg.TagStep != nil || nilCfg.OnStep != nil || nilCfg.Log != log {
+		t.Fatalf("nil collector buildUIConfig = %+v", nilCfg)
+	}
+
+	rawCheap := enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Привет!")}, nil
+	})
+	wrappedCheap := col.WrapEngine("native", "flash", "cheap", rawCheap)
+	uiCfg, _, _ := buildUIConfig(nil, nil, nil, wrappedCheap, nil, col, log)
+	if uiCfg.WrapTool == nil || uiCfg.TagStep == nil || uiCfg.OnStep == nil || uiCfg.Log != log {
+		t.Fatalf("buildUIConfig missing telemetry hooks: %+v", uiCfg)
+	}
+	wrappedUITool := uiCfg.WrapTool(tools.Tool{
+		Name:        "browser_act",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+		Call:        func(context.Context, json.RawMessage) (tools.Result, error) { return tools.Result{Content: "ok"}, nil },
+	})
+	uiTurnCtx, uiFinish := col.StartTurn(t.Context(), 11, "message", "telegram")
+	if _, err := wrappedUITool.Call(uiTurnCtx, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wrappedCheap.Step(uiCfg.TagStep(uiTurnCtx), engine.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	uiCfg.OnStep(uiTurnCtx, "browser_act", "click", "ok", 75*time.Millisecond, true)
+	uiFinish(nil)
+
+	j := journaltest.New()
+	ch := channeltest.New("telegram")
+	a, err := agent.New(agent.Parts{
+		Log:        log,
+		Engine:     rawCheap,
+		EngineName: "native",
+		Gate:       approval.NewGate(staticToolSource{}),
+		Tools: func(tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return nil, nil })
+		},
+		Journal:        j,
+		Identity:       identitytest.New(),
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        agent.Version{Name: "1.0.0", Notes: func(string) ([]agent.Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{ch.Approvals()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if toVoiceStageEvents(nil) != nil {
+		t.Fatal("toVoiceStageEvents(nil) should return nil")
+	}
+
+	vc := &fakeVoiceClient{connected: make(chan *fakeVoiceStream, 1)}
+	srv := &server{telemetry: col, log: log, agent: a}
+	srv.initVoiceBrain(setup{voiceClient: vc}, nodechannel.New(nil, log), wrappedCheap)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- srv.brain.Run(ctx) }()
+	stream := <-vc.connected
+
+	seedCtx, seedFinish := col.StartVoiceTurn(t.Context(), "seed", "seed-1", "")
+	seedTP := telemetry.TraceparentFromContext(seedCtx)
+	wantTraceID := strings.Split(seedTP, "-")[1]
+	seedFinish(nil)
+
+	sttStart := now.Add(-500 * time.Millisecond).UnixMilli()
+	stream.events <- &voicev1.BrainEvent{
+		TurnId:      "vt-wire",
+		Node:        "laptop",
+		UserText:    "привет",
+		Traceparent: seedTP,
+		TelemetryEvents: []*voicev1.TelemetryEvent{
+			nil,
+			{Name: "stt", DurationMs: 120, Ok: true, UnixMs: sttStart, Attributes: map[string]string{"lang": "ru"}},
+		},
+	}
+	cmd := <-stream.cmds
+	if cmd.GetText() != "Привет!" || !strings.Contains(cmd.GetTraceparent(), wantTraceID) {
+		t.Fatalf("BrainCommand = %+v, want text='Привет!' trace_id=%s", cmd, wantTraceID)
+	}
+	stream.events <- &voicev1.BrainEvent{
+		TurnId:           "vt-wire",
+		Node:             "laptop",
+		PlaybackFinished: true,
+		PlayedText:       "Привет!",
+	}
+	// Wait briefly by polling journal via cancel after commit is visible.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		turns, err := j.Turns(t.Context(), journal.Query{Limit: 5})
+		if err == nil && len(turns) == 1 {
+			break
+		}
+		runtime.Gosched()
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("brain.Run err = %v", err)
+	}
+
+	turns, err := j.Turns(t.Context(), journal.Query{Limit: 5})
+	if err != nil || len(turns) != 1 {
+		t.Fatalf("journal turns = (%d, %v), want 1", len(turns), err)
+	}
+	if rec := inspectTurnRecord(turns[0]); rec.Duration < time.Millisecond {
+		t.Fatalf("committed talk duration = %v, want >= 1ms", rec.Duration)
+	}
+
+	snap, err := col.Snapshot(t.Context(), telemetry.Query{Window: "1h", SpanLimit: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawUIWrap, sawUIStep, sawUITaskEngine, sawTalkEngine, sawVoiceTurn, sawSTT bool
+	for _, sp := range snap.Spans {
+		switch {
+		case sp.Name == "duq.tool.call" && sp.Attributes["gen_ai.tool.name"] == "browser_act":
+			sawUIWrap = true
+		case sp.Name == "duq.ui.step" && sp.DurationMs == 75 && sp.Status == "ok":
+			sawUIStep = true
+		case sp.Name == "duq.engine.step" && sp.Attributes["duq.task"] == telemetry.TaskUITask:
+			sawUITaskEngine = true
+		case sp.Name == "duq.engine.step" && sp.Attributes["duq.task"] == telemetry.TaskTalk && sp.TraceID == wantTraceID:
+			sawTalkEngine = true
+		case sp.Name == "duq.voice.turn" && sp.Attributes["duq.voice.turn_id"] == "vt-wire" && sp.TraceID == wantTraceID:
+			sawVoiceTurn = true
+		case sp.Name == "duq.voice.stt" && sp.DurationMs == 120 && sp.Attributes["lang"] == "ru" && sp.TraceID == wantTraceID:
+			sawSTT = true
+		}
+	}
+	if !sawUIWrap || !sawUIStep || !sawUITaskEngine || !sawTalkEngine || !sawVoiceTurn || !sawSTT {
+		t.Fatalf("wiring flags: uiWrap=%v uiStep=%v uiTask=%v talk=%v voiceTurn=%v stt=%v spans=%+v",
+			sawUIWrap, sawUIStep, sawUITaskEngine, sawTalkEngine, sawVoiceTurn, sawSTT, snap.Spans)
+	}
 }

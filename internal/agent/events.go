@@ -217,6 +217,7 @@ type repliedData struct {
 	Level       string `json:"level,omitempty"`
 	Modality    string `json:"modality,omitempty"`
 	Interrupted bool   `json:"interrupted,omitempty"`
+	DurationMs  int64  `json:"duration_ms,omitempty"`
 }
 
 // compactedData is the data of a context.compacted: the summary of the turns up to the one whose input.received has

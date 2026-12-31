@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/approval"
 	"github.com/duq-ecosystem/duq/internal/channel"
@@ -312,12 +313,22 @@ func (a *Agent) Snapshot() *Snapshot {
 // CommitTalk appends one atomic kind="talk" turn batch to the journal without touching pending approvals.
 // Empty userText, or empty playedText without toolParts, leaves zero journal events.
 func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error {
+	return a.CommitTalkDuration(ctx, origin, node, userText, playedText, interrupted, 0, usage, toolParts...)
+}
+
+// CommitTalkDuration appends one atomic kind="talk" turn batch with the measured wall-clock duration.
+// Empty userText, or empty playedText without toolParts, leaves zero journal events.
+func (a *Agent) CommitTalkDuration(ctx context.Context, origin, node, userText, playedText string, interrupted bool, duration time.Duration, usage dialog.Usage, toolParts ...dialog.Part) error {
 	if strings.TrimSpace(userText) == "" || (strings.TrimSpace(playedText) == "" && len(toolParts) == 0) {
 		return nil
 	}
 	user := "owner"
 	if a.started != nil {
 		user = a.started.place.owner
+	}
+	var durMs int64
+	if duration > 0 {
+		durMs = max(duration.Milliseconds(), 1)
 	}
 	replyMsg := engine.Message(false, "", playedText, toolParts...)
 	in := inputData{
@@ -339,6 +350,7 @@ func (a *Agent) CommitTalk(ctx context.Context, origin, node, userText, playedTe
 			Level:       "cheap",
 			Modality:    "voice",
 			Interrupted: interrupted,
+			DurationMs:  durMs,
 		}),
 		turnFinished.of(finishedData{}),
 		answerDelivered.of(noData{}),
