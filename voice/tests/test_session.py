@@ -4,9 +4,341 @@ import asyncio
 import logging
 
 from duq_voice.gen.duq.voice.v1 import voice_pb2
-from duq_voice.session import BareVoiceSession, WakeArbiter
+from duq_voice.session import (
+    BareVoiceSession,
+    WakeArbiter,
+    _barge_inflected_or_ordinal_matches,
+)
 from duq_voice.speech import encode_opus_frame, pcm_to_opus_frames
 from tests.conftest import FakeClock, FakeRecognizer, FakeSynthesizer, FakeTurnDetector, FakeVad
+
+
+async def _finish_play(
+    session: BareVoiceSession, task: asyncio.Task[str], *, interrupted: bool
+) -> str:
+    if session._playing:
+        session.cancel_playback()
+        await task
+        raise AssertionError("expected play_text to have finished before _finish_play")
+    res = await task
+    assert session.last_interrupted is interrupted
+    return res
+
+
+def test_barge_echo_window_and_inflection_boundaries() -> None:
+    # 1. Exact boundary checks for _barge_inflected_or_ordinal_matches:
+    assert _barge_inflected_or_ordinal_matches("стоп", {"стопор"}, {"6"}) is False
+    assert _barge_inflected_or_ordinal_matches("2029", {"2026"}, {"2", "0", "6"}) is False
+    assert _barge_inflected_or_ordinal_matches("шестого", set(), {"6"}) is True
+    assert _barge_inflected_or_ordinal_matches("шестому", set(), {"6"}) is True
+    assert _barge_inflected_or_ordinal_matches("нулевыми", set(), {"0"}) is True  # len 8 <= 5+4
+    assert _barge_inflected_or_ordinal_matches("шестымих", set(), {"6"}) is True  # len 8 == 4+4
+    assert _barge_inflected_or_ordinal_matches("шестизнак", set(), {"6"}) is False  # len 9 > 4+4
+    assert _barge_inflected_or_ordinal_matches("седьмого", set(), {"6"}) is False
+    assert _barge_inflected_or_ordinal_matches("гол", {"году"}, set()) is False  # len < 4
+    assert _barge_inflected_or_ordinal_matches("стол", {"стоит"}, set()) is False  # "сто" guard
+    assert _barge_inflected_or_ordinal_matches("года", {"году"}, set()) is True  # 4 vs 4
+    assert _barge_inflected_or_ordinal_matches("годов", {"году"}, set()) is True  # 5 vs 4
+    assert _barge_inflected_or_ordinal_matches("рубля", {"рублей"}, set()) is True  # 5 vs 6
+    assert _barge_inflected_or_ordinal_matches("рублей", {"рубля"}, set()) is True  # 6 vs 5
+    assert _barge_inflected_or_ordinal_matches("счите", {"счете"}, set()) is True  # 5 vs 5 mid-sub
+    assert _barge_inflected_or_ordinal_matches("рано", {"равно"}, set()) is True  # 4 vs 5 mid-del
+    assert _barge_inflected_or_ordinal_matches("рухлей", {"рублей"}, set()) is False  # 6 > 5
+    assert _barge_inflected_or_ordinal_matches("свите", {"счете"}, set()) is False  # [:2] mismatch
+    assert _barge_inflected_or_ordinal_matches("счиле", {"счете"}, set()) is False  # [-2:] mismatch
+    assert _barge_inflected_or_ordinal_matches("година", {"году"}, set()) is False  # |6-4| == 2 > 1
+    assert _barge_inflected_or_ordinal_matches("дама", {"дам"}, set()) is False  # rw len 3 < 4
+    assert _barge_inflected_or_ordinal_matches("почта", {"году"}, set()) is False
+    assert _barge_inflected_or_ordinal_matches("годосто", {"году", "стоимость"}, set()) is True
+    assert _barge_inflected_or_ordinal_matches("годесто", {"году", "стоимость"}, set()) is True
+    assert _barge_inflected_or_ordinal_matches("годстои", {"году", "стоимость"}, set()) is True
+    assert _barge_inflected_or_ordinal_matches("годост", {"году", "стоимость"}, set()) is False
+    assert _barge_inflected_or_ordinal_matches("годоое", {"году", "стоимость"}, set()) is False
+    assert _barge_inflected_or_ordinal_matches("домастои", {"дом", "стоимость"}, set()) is False
+    assert _barge_inflected_or_ordinal_matches("почстои", {"году", "стоимость"}, set()) is False
+    assert _barge_inflected_or_ordinal_matches("годопочта", {"году", "стоимость"}, set()) is False
+
+    # 2. Exact boundary checks for _is_barge_echo_window:
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=FakeRecognizer(),
+        synthesizer=FakeSynthesizer(),
+        vad=FakeVad(),
+        turn_detector=FakeTurnDetector(),
+    )
+    assert session._barge_pending_since_windows == 0
+    session._barge_pending_since_windows = 5
+    session._reset_barge_probe()
+    assert session._barge_pending_since_windows == 0
+    session._current_play_text = "..."
+    session._barge_pending_since_windows = 9
+    assert session._is_barge_echo_window("привет", 0.21) is False
+    assert session._barge_pending_since_windows == 0
+
+    session._current_play_text = (
+        "\u0412 2026 году стоимость составила 15 480 рублей, "
+        "\u0430 остаток на счете равен 3,14 процента."
+    )
+    session._barge_pending_since_windows = 9
+    assert session._is_barge_echo_window("   ", 0.21) is True
+    assert session._barge_pending_since_windows == 0
+
+    assert session._is_barge_echo_window("\u0430 \u044f", 0.21) is False
+    session._barge_pending_since_windows = 9
+    assert session._is_barge_echo_window("2026 года", 0.0) is True
+    assert session._barge_pending_since_windows == 0
+    assert session._is_barge_echo_window("26 годов", 0.21) is True
+    assert session._is_barge_echo_window("26 годов 1000", 0.21) is True
+    assert session._is_barge_echo_window("двадцать шестого", 0.0) is True
+    assert session._is_barge_echo_window("первого четвертого пятого восьмого", 0.0) is True
+    assert session._is_barge_echo_window("сотого", 0.0) is True
+    assert session._is_barge_echo_window("седьмого", 0.21) is False
+    assert session._is_barge_echo_window("шестизначного", 0.21) is False
+    assert session._is_barge_echo_window("6 годостоимость составила", 0.0) is True
+    assert session._is_barge_echo_window("Тысячи двадцать шесть от годостои", 0.21) is True
+    assert session._is_barge_echo_window("\u041d\u0430 счете равен 31 4", 0.0) is True
+
+    # Score band boundaries for 1-miss (0.0 < score < 0.42) and non-adjacent 2-miss (< 0.35):
+    assert session._is_barge_echo_window("Остаток носите равен", 0.41) is True
+    assert session._is_barge_echo_window("Остаток носите равен", 0.42) is False
+    assert session._is_barge_echo_window("Остаток носите равен", 0.0) is False
+    assert session._is_barge_echo_window("Остаток на почта погода", 0.41) is False
+    assert session._is_barge_echo_window("Остаток на почта счете", 0.41) is True  # 4 toks, idx-2
+    assert session._is_barge_echo_window("Остаток почта погода счете", 0.41) is False  # 4 toks, 2
+    assert session._is_barge_echo_window("Остаток стоп на счете", 0.21) is False
+    assert session._is_barge_echo_window("Остаток 999 на счете", 0.21) is False
+    assert session._is_barge_echo_window("Остаток на счете 999", 0.21) is False
+    assert session._is_barge_echo_window("Остаток на счете стоп", 0.21) is False
+    session._barge_pending_since_windows = 9
+    assert session._is_barge_echo_window("Остаток на счете + 5", 0.21) is False
+    assert session._barge_pending_since_windows == 0
+    assert session._is_barge_echo_window("Остаток ради на трилла счете", 0.34) is True  # non-adj 2
+    assert session._is_barge_echo_window("Остаток ради на трилла счете", 0.35) is False
+    assert session._is_barge_echo_window("Остаток ради на трилла счете", 0.0) is False
+    assert session._is_barge_echo_window("Остаток ради трилла на счете", 0.34) is False  # adj 2!
+    assert session._is_barge_echo_window("Остаток ради на трилла окно", 0.34) is False  # tail 2!
+    assert session._is_barge_echo_window("Остаток ради трилла окно счете", 0.34) is False  # 3 miss
+    assert session._is_barge_echo_window("Стоп!", 0.21) is False
+    assert session._is_barge_echo_window("Стой!", 0.21) is False
+    assert session._is_barge_echo_window("Стойте!", 0.21) is False
+    assert session._is_barge_echo_window("почта", 0.21) is False  # 1-tok untrimmed -> immediate
+
+    # Retained 1.5s echo prefix + non-command user barge-in phrases (Carbon review P1 regressions):
+    for trailing_barge, sc in (
+        ("стоимость составила 15 480 рублей открой почту", 0.40),
+        ("стоимость составила 15 480 рублей не надо", 0.40),
+        ("стоимость составила 15 480 рублей включи музыку", 0.30),
+        ("стоимость составила 15 480 рублей открой пожалуйста браузер", 0.30),
+        ("стоимость составила 15 480 рублей не надо спасибо", 0.30),
+        ("стоимость составила 15 480 рублей какая сейчас погода", 0.30),
+    ):
+        session._barge_silence_frames = 0
+        assert session._is_barge_echo_window(trailing_barge, sc) is False
+        session._barge_silence_frames = 3
+        assert session._is_barge_echo_window(trailing_barge, sc) is False
+    session._barge_silence_frames = 3
+    assert (
+        session._is_barge_echo_window(
+            "стоимость составила 15 480 рублей \u0430 \u0432 долларах", 0.40
+        )
+        is False
+    )
+
+    # Right-edge in-flight deferral (2..3 tokens starting with echo or short onset + echo):
+    session._barge_silence_frames = 0
+    session._speech_windows = 0
+    assert session._is_barge_echo_window("остаток наша", 0.21) is True
+    assert session._barge_pending_since_windows == 1  # max(1, 0) == 1
+    session._barge_pending_since_windows = 0
+    session._speech_windows = 36
+    assert session._is_barge_echo_window("рен остаток", 0.21) is True  # len<=3 onset + echo
+    assert session._is_barge_echo_window("почт остаток", 0.21) is False  # len 4 onset -> no!
+    session._barge_pending_since_windows = 0
+    assert session._is_barge_echo_window("остаток почта погода", 0.21) is True  # len == 3 deferred
+    assert session._barge_pending_since_windows == 36
+    assert session._is_barge_echo_window("остаток почта погода окно", 0.21) is False  # len 4 -> no!
+    assert session._barge_pending_since_windows == 0
+    assert session._is_barge_echo_window("остаток стоп погода", 0.21) is False  # command -> no!
+    assert session._is_barge_echo_window("остаток наша", 0.35) is False  # >= 0.35 -> no deferral!
+    assert session._is_barge_echo_window("остаток наша", 0.0) is False  # 0.0 -> no deferral!
+    assert session._is_barge_echo_window("остаток наша", 0.21) is True
+    assert session._barge_pending_since_windows == 36
+    session._speech_windows = 51  # 51 - 36 == 15 < 16 -> still deferred!
+    assert session._is_barge_echo_window("остаток наша", 0.21) is True
+    session._speech_windows = 52  # 52 - 36 == 16 -> expires!
+    assert session._is_barge_echo_window("остаток наша", 0.21) is False
+    assert session._barge_pending_since_windows == 0
+
+    # Silence == 2 still defers right-edge cuts; silence == 3 disables all right-edge cuts:
+    session._barge_silence_frames = 2
+    session._speech_windows = 40
+    assert session._is_barge_echo_window("остаток наша", 0.21) is True
+    assert session._is_barge_echo_window("остаток на наша", 0.21) is True
+    assert session._barge_pending_since_windows == 40
+    session._barge_silence_frames = 3
+    assert session._is_barge_echo_window("остаток наша", 0.21) is False
+    assert session._is_barge_echo_window("остаток на наша", 0.21) is False
+    assert session._barge_pending_since_windows == 0
+
+    # Left-trim + right-cut combinations:
+    session._barge_silence_frames = 0
+    session._barge_echo_trimmed = True
+    session._speech_windows = 80
+    session._barge_pending_since_windows = 9
+    assert session._is_barge_echo_window("пере 2026 года", 0.0) is True  # left-trim span_is_echo
+    assert session._barge_pending_since_windows == 0
+    assert session._is_barge_echo_window("стоп 2026 года", 0.0) is False  # command at toks[0]!
+    assert session._is_barge_echo_window("пере остаток наша", 0.21) is True  # len 3 -> eff len 2!
+    assert session._is_barge_echo_window("пере остаток на наша", 0.40) is True  # eff = toks[1:]
+    assert session._is_barge_echo_window("стоп остаток на наша", 0.40) is False  # toks[0] cmd!
+    assert session._is_barge_echo_window("пере почта погода", 0.21) is False  # toks[1:2] not echo!
+    assert session._is_barge_echo_window("конце", 0.21) is True  # 1-tok trimmed deferred!
+    assert session._barge_pending_since_windows == 80
+    session._speech_windows = 96
+    assert session._is_barge_echo_window("конце", 0.21) is False
+    assert session._is_barge_echo_window("стоп", 0.21) is False
+
+    # Space-separated digits ("1 000 000" -> raw "1", "000" + coalesced "1000000"):
+    session._barge_echo_trimmed = False
+    session._current_play_text = "Сумма 1 000 000 рублей."
+    assert session._is_barge_echo_window("Сумма один ноль ноль ноль", 0.0) is True
+    assert session._is_barge_echo_window("Сумма 1 млн.", 0.0) is True
+    assert session._is_barge_echo_window("Сумма 1 млрд.", 0.0) is False
+    assert session._is_barge_echo_window("Равен один ноль ноль ноль", 0.0) is False
+    assert session._is_barge_echo_window("миллиарда", 0.0) is False
+    session._current_play_text = "Бюджет 2 000 000 000 рублей."
+    assert session._is_barge_echo_window("Бюджет 1 млрд.", 0.0) is True
+    session._current_play_text = "\u0412 2026 году стоимость составила 15 480 рублей."
+    assert session._is_barge_echo_window("1026.", 0.21) is True
+    assert session._is_barge_echo_window("1 тыс.", 0.21) is True
+    session._barge_silence_frames = 0
+    assert session._is_barge_echo_window("Стоимость составила 15 40.", 0.21) is True
+    assert session._is_barge_echo_window("Стоимость составила 40.", 0.21) is False
+    assert session._is_barge_echo_window("Тысяч 100.", 0.25) is False
+    assert session._is_barge_echo_window("Стоимость составила 15 99.", 0.21) is False
+    session._barge_silence_frames = 3
+    assert session._is_barge_echo_window("Стоимость составила 15 40.", 0.21) is False
+    session._barge_silence_frames = 0
+    session._current_play_text = "Стоимость четыреста восемьдесят рублей."
+    assert session._is_barge_echo_window("Стоимость восемьдесят 408", 0.21) is True
+    assert session._is_barge_echo_window("Стоимость восемьдесят 999", 0.21) is False
+    assert (
+        session._is_echo_or_empty("остаток на счете равно", "Остаток на счете равен 3,14.") is True
+    )
+    assert session._is_echo_or_empty("значение равен пяти", "Значение равно пяти.") is True
+    assert session._is_echo_or_empty("равно", "Стоимость пять рублей.") is False
+    session._current_play_text = (
+        "\u0412 2026 году стоимость составила 15 480 рублей, "
+        "\u0430 остаток на счете равен 3,14 процента."
+    )
+    assert session._is_barge_echo_window("\u041d\u0430 счите рано трилла 1 4.", 0.211) is True
+
+
+async def test_evaluate_barge_in_rolling_window_gates() -> None:
+    rec = FakeRecognizer(default_text="открой почту сейчас")
+    score_box: list[tuple[bool, float]] = [(True, 0.34)]
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=FakeSynthesizer(),
+        vad=FakeVad(default_speech=True),
+        turn_detector=FakeTurnDetector(),
+        verify_barge_speaker=lambda _pcm: score_box[0],
+    )
+    loud_pcm = (2500).to_bytes(2, "little", signed=True) * 320
+    session._opus_decoder.decode = lambda _f: loud_pcm  # type: ignore[method-assign]
+
+    # 1. Below 22400 B (22399 B) with 0.0 < score < 0.35 and silence == 2 -> deferred (no STT):
+    session._playing = True
+    session._current_play_text = "Стоимость составила 15 480 рублей."
+    session._speech_pcm = bytearray(b"\x01" * 22399)
+    session._barge_silence_frames = 2
+    await session._evaluate_barge_in()
+    assert len(rec.calls) == 0
+    assert session._playing is True
+
+    # 2. Exact silence == 3 at < 22400 B runs STT immediately and commits barge-in:
+    session._barge_silence_frames = 3
+    await session._evaluate_barge_in()
+    assert len(rec.calls) == 1
+    assert session._playing is False
+
+    # 3. Exact 22400 B at score == 0.34 and silence == 0 runs STT immediately:
+    session.reset_utterance()
+    session._playing = True
+    session._current_play_text = "Стоимость составила 15 480 рублей."
+    session._speech_pcm = bytearray(b"\x01" * 22400)
+    session._barge_silence_frames = 0
+    await session._evaluate_barge_in()
+    assert len(rec.calls) == 2
+    assert session._playing is False
+
+    # 4. Exact score == 0.35 and score == 0.0 at 12800 B (< 22400 B) and silence == 0 are NOT gated:
+    for boundary_score in (0.35, 0.0):
+        session.reset_utterance()
+        score_box[0] = (True, boundary_score)
+        session._playing = True
+        session._current_play_text = "Стоимость составила 15 480 рублей."
+        session._speech_pcm = bytearray(b"\x01" * 12800)
+        session._barge_silence_frames = 0
+        await session._evaluate_barge_in()
+        assert session._playing is False
+
+    # 5. Echo trim boundary: exact 48000 B leaves _barge_echo_trimmed False; 48001 B trims:
+    session.reset_utterance()
+    rec.default_text = "Стоимость составила 15 480"
+    score_box[0] = (True, 0.21)
+    session._playing = True
+    session._current_play_text = "Стоимость составила 15 480 рублей."
+    session._speech_pcm = bytearray(b"\x02" * 48000)
+    await session._evaluate_barge_in()
+    assert session._playing is True
+    assert len(session._speech_pcm) == 48000
+    assert session._barge_echo_trimmed is False
+
+    session._speech_pcm = bytearray(b"\x03" + b"\x04" * 48000)
+    await session._evaluate_barge_in()
+    assert session._playing is True
+    assert len(session._speech_pcm) == 48000
+    assert session._speech_pcm[0] == 4  # dropped leading byte, retained trailing 48000 B!
+    assert session._barge_echo_trimmed is True
+
+    # 6. on_audio_up silence == 3 flush when len >= 22400 and _speech_windows == _last_barge_probe
+    #    ONLY because _barge_pending_since_windows > 0:
+    session.reset_utterance()
+    rec.default_text = "стоимость наша"
+    session._playing = True
+    session._current_play_text = "Стоимость составила 15 480 рублей."
+    session._speech_windows = 36
+    session._last_barge_probe_windows = 36
+    session._speech_pcm = bytearray(loud_pcm * 36)  # 23040 B >= 22400!
+    session._barge_pending_since_windows = 1
+    session._vad.default_speech = False  # type: ignore[attr-defined]
+    for i in range(2):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=session.epoch, seq=1 + i, opus_frame=b"f")
+        )
+    assert session._playing is True  # silence == 2 -> still waiting
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="laptop", epoch=session.epoch, seq=3, opus_frame=b"f")
+    )
+    assert session._playing is False  # silence == 3 flushed pending right-edge deferral!
+
+    # When already probed (_speech_windows == _last_barge_probe == 35), len == 22400 after 3
+    # silence frames (32 * 640 + 3 * 640 == 22400), and pending == 0 -> no redundant re-probe:
+    session.reset_utterance()
+    calls_before = len(rec.calls)
+    session._playing = True
+    session._speech_windows = 35
+    session._last_barge_probe_windows = 35
+    session._speech_pcm = bytearray(loud_pcm * 32)  # + 3 silence frames -> exact 22400 B!
+    session._barge_pending_since_windows = 0
+    for i in range(3):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=session.epoch, seq=10 + i, opus_frame=b"f")
+        )
+    assert len(rec.calls) == calls_before
+    assert session._playing is True
 
 
 async def test_cough_100ms_does_not_abort_playback() -> None:
@@ -796,6 +1128,9 @@ async def test_echo_filter_and_utterance_boundaries() -> None:
     assert session._is_echo_or_empty("Стой!", calc_ref) is False
     assert session._is_echo_or_empty("Стойте!", calc_ref) is False
     assert session._is_echo_or_empty("20 минут", "Прошло 2 минуты") is False
+    assert session._is_echo_or_empty("2 минуты", "Прошло 20 минут") is False
+    assert session._is_echo_or_empty("100", "Стоимость 5 рублей") is False
+    assert session._is_echo_or_empty("1100", "\u0412 2026 году стоимость 15 480 рублей") is False
     assert session._is_echo_or_empty("30 минут", "Прошло 3 минуты") is False
     assert session._is_echo_or_empty("16", "Result is 6") is False
     assert session._is_echo_or_empty("andrew", "Count is 144.") is False
@@ -2649,7 +2984,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert len(session._speech_pcm) == 12 * 640  # trimmed right at frame 100!
 
     # (c) Marginal Piper TTS self-echo spike (score=0.419 < 0.42) transcribing "Время." (active
-    # clause echo of "Хорошо, обращайся в любое время.") is suppressed and trimmed to 7680 B!
+    # clause echo of "Хорошо, обращайся в любое время.") is suppressed while retaining context!
     barge_seen.clear()
     barge_mode[0] = "tts_spike"
     rec.default_text = "Время."
@@ -2662,7 +2997,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         await clock.advance(20)
     assert len(barge_seen) == 1
     assert session._playing is True
-    assert len(session._speech_pcm) == 12 * 640
+    assert len(session._speech_pcm) == 20 * 640
 
     # 15 non-speech frames reset the probe; then normal post-AEC conversational speech
     # (1200 RMS >= 1150 onset, 650 RMS >= 550 sustain, 380 RMS soft consonants) interrupts cleanly!
@@ -2706,8 +3041,8 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert session._utt_onset_offset == 0
     assert bytes(session._utt_pcm) == (bg_video_frame * 5) + expected_phrase
 
-    # And borderline owner double-talk (score=0.24 < 0.42) with non-echo speech ("стоп сейчас")
-    # passes the STT double-gate and interrupts playback immediately!
+    # And borderline owner double-talk (score=0.24 < 0.35) defers at 20 continuous frames
+    # (< 22400 B) and commits immediately once the short command finishes (3 silence frames)!
     session.reset_utterance()
     rec.default_text = "стоп сейчас"
     barge_mode[0] = "borderline_owner"
@@ -2730,8 +3065,20 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
             )
         )
         await clock.advance(20)
-    await play_border
-    assert session.last_interrupted is True
+    assert session._playing is True
+    vad.default_speech = False
+    for i in range(3):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=575 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+        await clock.advance(20)
+    await _finish_play(session, play_border, interrupted=True)
 
     # 3. Boundary checks for _finalize_utterance (onset_offset + fg_start + utt_peak_rms == 0)
     # and on_audio_up (barge_in_min_rms == 0.0, min_probe_windows == 20, score == 0.08):
@@ -3057,16 +3404,43 @@ async def test_calculator_number_echo_barge_in_suppression_and_owner_override() 
         responses=[
             "144 умножить на 89 результат равен 12 816",
             "двенадцать тысяч восемьсот",
+            "И посчитал, что 44.",
             "12 816",
+            "12 008",
+            "сто сорок четыре умножить",
+            "Переумножить на 89.",
+            "15 816.",
+            "Стоп!",
             "стоп подожди",
         ]
     )
-    syn = FakeSynthesizer(frames_per_call=80)
+    syn = FakeSynthesizer(frames_per_call=120)
     vad = FakeVad(default_speech=True)
     turn = FakeTurnDetector(complete=True)
     telemetry: list[voice_pb2.TelemetryEvent] = []
     down: list[voice_pb2.AudioDown] = []
-    scores = iter([(True, 0.211), (True, 0.194), (True, 0.415), (True, 0.25)])
+    scores = iter(
+        [
+            (True, 0.211),  # frame 20 (< 22400 B -> deferred before STT!)
+            (True, 0.194),  # frame 28 (< 22400 B -> deferred before STT!)
+            (True, 0.211),  # frame 36 (23040 B >= 22400 -> STT #1)
+            (True, 0.211),  # frame 44 (STT #2)
+            (True, 0.211),  # frame 52 (STT #3)
+            (True, 0.211),  # frame 60 (STT #4)
+            (True, 0.211),  # frame 68 (STT #5)
+            (
+                True,
+                0.211,
+            ),  # frame 76 (48640 > 48000 -> STT #6, trims to 48000 & sets trimmed=True!)
+            (True, 0.415),  # frame 84 (53120 > 48000 -> STT #7 left-cut "Переумножить на 89.")
+            (True, 0.211),  # frame 92 (53120 > 48000 -> STT #8 left-cut "15 816.")
+            (True, 0.25),  # play 2 frame 20 (< 22400 -> deferred)
+            (True, 0.25),  # play 2 silence frame 3 ("Стоп!" over "Стоимость..." -> commits!)
+            (True, 0.25),  # play 3 frame 20 (< 22400 -> deferred)
+            (True, 0.25),  # play 3 frame 28 (< 22400 -> deferred)
+            (True, 0.25),  # play 3 frame 36 (>= 22400 "стоп подожди" -> commits!)
+        ]
+    )
 
     session = BareVoiceSession(
         node="laptop",
@@ -3086,8 +3460,8 @@ async def test_calculator_number_echo_barge_in_suppression_and_owner_override() 
 
     tts_text = "Я открыл калькулятор и посчитал 144 умножить на 89. Результат равен 12816."
     play_task = asyncio.create_task(session.play_text(tts_text, down.append))
-    for _ in range(150):
-        if session.sent_seq >= 85:
+    for _ in range(180):
+        if session.sent_seq >= 125:
             break
         await session.on_audio_up(
             voice_pb2.AudioUp(
@@ -3099,11 +3473,13 @@ async def test_calculator_number_echo_barge_in_suppression_and_owner_override() 
         )
         await clock.advance(20)
         await asyncio.sleep(0.001)
-    assert session.sent_seq >= 85
+    assert session.sent_seq >= 125
 
-    # 36 speech frames probe at 20, 28, and 36 frames across scores 0.211, 0.194, and 0.415:
-    # all three match TTS number/numeral echo, trim _speech_pcm to 7680 B, and never interrupt!
-    for i in range(36):
+    # 92 continuous speech frames:
+    # - frames 20 & 28 defer STT (< 22400 B at score < 0.35),
+    # - frames 36..68 retain full context <= 48000 B (_barge_echo_trimmed is False),
+    # - frames 76, 84, 92 cap _speech_pcm at 48000 B (1.5s) and absorb left-cut syllables!
+    for i in range(92):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
@@ -3114,41 +3490,51 @@ async def test_calculator_number_echo_barge_in_suppression_and_owner_override() 
             )
         )
         await clock.advance(20)
-        if i in (19, 27, 35):
-            assert len(session._speech_pcm) == 7680
+        if i in (19, 27):
+            assert len(rec.calls) == 0
+        elif i == 35:
+            assert len(rec.calls) == 1
+            assert session._barge_echo_trimmed is False
+            assert len(session._speech_pcm) == 36 * 640
+        elif i in (75, 83, 91):
+            assert session._barge_echo_trimmed is True
+            assert len(session._speech_pcm) == 48000
     assert session._playing is True
+    assert len(rec.calls) == 8
 
     vad.default_speech = False
-    for _ in range(100):
+    for _ in range(150):
         if play_task.done():
             break
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
                 epoch=session.epoch,
-                seq=100,
+                seq=150,
                 ack_down_seq=session.sent_seq,
             )
         )
         await clock.advance(20)
         await asyncio.sleep(0.001)
-    played = await play_task
+    played = await _finish_play(session, play_task, interrupted=False)
     assert played == tts_text
-    assert session.last_interrupted is False
     barge_ver_events = [ev for ev in telemetry if ev.name == "barge_in_speaker_verified"]
-    assert len(barge_ver_events) == 3
+    assert len(barge_ver_events) == 10
     assert all(ev.ok is True for ev in barge_ver_events)
     assert not any(ev.name == "barge_in_committed" for ev in telemetry)
 
-    # Now owner speaks "стоп подожди" quietly over TTS at score=0.25 (< 0.42) -> immediate barge-in!
+    # Play 2: Short "Стоп!" (20 frames = 12800 B + 3 silence frames) over "Стоимость составила..."
+    # at score=0.25 MUST NOT match "сто"/"стоит"/"стоимость" and commits immediately on pause!
     telemetry.clear()
     down.clear()
     vad.default_speech = True
-    play_task2 = asyncio.create_task(session.play_text(tts_text, down.append))
+    cost_text = "Стоимость составила 15 480 рублей, это стоит 144 рубля."
+    play_cost = asyncio.create_task(session.play_text(cost_text, down.append))
     for _ in range(100):
         if session._playing:
             break
         await asyncio.sleep(0.001)
+    assert session._barge_echo_trimmed is False
     for i in range(20):
         await session.on_audio_up(
             voice_pb2.AudioUp(
@@ -3160,7 +3546,42 @@ async def test_calculator_number_echo_barge_in_suppression_and_owner_override() 
             )
         )
         await clock.advance(20)
-    await play_task2
-    assert session.last_interrupted is True
+    assert session._playing is True
+    vad.default_speech = False
+    for i in range(3):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=225 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+        await clock.advance(20)
+    await _finish_play(session, play_cost, interrupted=True)
+    assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
+
+    # Play 3: Continuous owner "стоп подожди" over TTS at score=0.25 commits right at 36 frames!
+    telemetry.clear()
+    down.clear()
+    vad.default_speech = True
+    play_task3 = asyncio.create_task(session.play_text(tts_text, down.append))
+    for _ in range(100):
+        if session._playing:
+            break
+        await asyncio.sleep(0.001)
+    for i in range(36):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=300 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+        await clock.advance(20)
+    await _finish_play(session, play_task3, interrupted=True)
     assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
     assert any(ev.name == "barge_in_committed" and ev.ok is True for ev in telemetry)

@@ -44,6 +44,15 @@ def test_split_clauses_respects_min_length_and_delimiters() -> None:
     short_then_long = split_clauses("Да, и это всё хорошо.")
     assert short_then_long == ["Да, и это всё хорошо."]
 
+    decimals = split_clauses(
+        "Остаток на счете равен 3,14 процента. И значение равно 2.718, всё верно."
+    )
+    assert decimals == [
+        "Остаток на счете равен 3,14 процента.",
+        "И значение равно 2.718,",
+        "всё верно.",
+    ]
+
 
 def test_opus_frame_and_ogg_roundtrip() -> None:
     pcm_frame = b"\x00\x00" * 320  # 20 ms @ 16 kHz mono s16le
@@ -99,6 +108,9 @@ def test_long_ogg_pagination_and_clean_tts_text() -> None:
     ]
     assert clean_tts_text("Привет, **друг**! Смотри [сайт](https://duq.ai) и `код`.") == (
         "Привет, друг! Смотри сайт и код."
+    )
+    assert clean_tts_text("Сумма 1 000 000, цена 15\u00a0480 и 2026 500\n12\n345.") == (
+        "Сумма 1000000, цена 15480 и 2026 500 12 345."
     )
     assert pcm_rms(b"") == 0.0
     assert pcm_rms(b"\xff") == 0.0

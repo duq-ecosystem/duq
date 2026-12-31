@@ -80,6 +80,43 @@ _RU_TEEN_ONSETS = {
 _NO_PREFIX_EXTEND_TOKENS = frozenset(
     {"сто", "два", "две", "три", "one", "two", "six", "ten", "and"}
 )
+_BARGE_COMMAND_WORDS = frozenset(
+    {
+        "стоп",
+        "стой",
+        "стойте",
+        "нет",
+        "хватит",
+        "подожди",
+        "подождите",
+        "погоди",
+        "отмена",
+        "отмени",
+        "тихо",
+        "тише",
+        "замолчи",
+        "молчи",
+        "выключи",
+        "пауза",
+        "stop",
+        "wait",
+        "cancel",
+        "quiet",
+        "pause",
+    }
+)
+_DIGIT_ORDINAL_STEMS: dict[str, tuple[str, ...]] = {
+    "0": ("нулев", "десят", "сот"),
+    "1": ("перв",),
+    "2": ("втор",),
+    "3": ("трет",),
+    "4": ("четверт",),
+    "5": ("пят",),
+    "6": ("шест",),
+    "7": ("седьм",),
+    "8": ("восьм",),
+    "9": ("девят",),
+}
 _DECIMAL_DENOMINATORS: dict[int, tuple[str, str]] = {
     1: ("десятых", "десятая"),
     2: ("сотых", "сотая"),
@@ -154,13 +191,8 @@ def _expand_echo_ref_tokens(raw_ref: str) -> set[str]:
     base_words = _normalize_speech(raw_ref).split()
     tokens: set[str] = set(base_words)
     tokens.update(_normalize_speech(coalesced).split())
-    if any(w.startswith("тысяч") for w in base_words):
-        tokens.add("одна")
-    if any(w.startswith(("миллион", "миллиард")) for w in base_words):
-        tokens.add("один")
-    if any(w in ("thousand", "million", "billion") for w in base_words):
-        tokens.add("one")
     for int_s, frac_s in _DECIMAL_RE.findall(coalesced):
+        tokens.add(int_s + frac_s)
         for ch in frac_s:
             _add_number_tokens(tokens, ch)
         if len(frac_s) == 3 and len(int_s) <= 3:
@@ -169,8 +201,20 @@ def _expand_echo_ref_tokens(raw_ref: str) -> set[str]:
         denom = _DECIMAL_DENOMINATORS.get(len(frac_s))
         if denom is not None:
             tokens.update(denom)
+    for num_s in re.findall(r"\d+", raw_ref):
+        _add_number_tokens(tokens, num_s)
     for num_s in re.findall(r"\d+", coalesced):
         _add_number_tokens(tokens, num_s)
+    if any(w.startswith("тысяч") for w in tokens):
+        tokens.update(("одна", "один", "тыс"))
+    if any(w.startswith("миллион") for w in tokens):
+        tokens.update(("один", "млн"))
+    if any(w.startswith("миллиард") for w in tokens):
+        tokens.update(("один", "млрд"))
+    if any(w in ("thousand", "million", "billion") for w in base_words):
+        tokens.add("one")
+    if any(w.startswith("равн") or w == "равен" for w in tokens):
+        tokens.update(("равно", "равен"))
     for tok in tuple(tokens):
         onset = _RU_TEEN_ONSETS.get(tok)
         if onset is not None:
@@ -196,12 +240,12 @@ def _word_matches_ast(wt: str, ast_tokens: set[str]) -> bool:
 
 
 def _ru_word_matches_ast(rw: str, ast_tokens: set[str]) -> bool:
+    if rw in _NO_PREFIX_EXTEND_TOKENS:
+        return rw in ast_tokens or (rw in ("два", "две") and bool({"два", "две"} & ast_tokens))
     if _word_matches_ast(rw, ast_tokens):
         return True
     if rw == "один":
         return "одна" in ast_tokens or "одно" in ast_tokens
-    if rw == "два":
-        return "две" in ast_tokens
     return False
 
 
@@ -210,7 +254,8 @@ def _query_int_matches_ast(wt: str, ast_tokens: set[str]) -> bool:
         return True
     val = int(wt)
     return all(_ru_word_matches_ast(rw, ast_tokens) for rw in int_to_ru_words(val)) or all(
-        _word_matches_ast(ew, ast_tokens) for ew in int_to_en_words(val)
+        (ew in ast_tokens if ew in _NO_PREFIX_EXTEND_TOKENS else _word_matches_ast(ew, ast_tokens))
+        for ew in int_to_en_words(val)
     )
 
 
@@ -233,6 +278,37 @@ def _query_token_matches_ast(wt: str, ast_tokens: set[str]) -> bool:
     return _word_matches_ast(wt, ast_tokens)
 
 
+def _barge_inflected_or_ordinal_matches(
+    clean: str, ast_tokens: set[str], ref_digits: set[str]
+) -> bool:
+    if clean in _BARGE_COMMAND_WORDS or clean.isdigit():
+        return False
+    for digit in ref_digits:
+        for stem in _DIGIT_ORDINAL_STEMS.get(digit, ()):
+            if clean.startswith(stem) and len(clean) <= len(stem) + 4:
+                return True
+    if len(clean) < 4 or clean[:3] in _NO_PREFIX_EXTEND_TOKENS:
+        return False
+    if len(clean) <= 6 and any(
+        4 <= len(rw) <= 6
+        and abs(len(clean) - len(rw)) <= 1
+        and (
+            clean[: min(len(clean), len(rw)) - 1] == rw[: min(len(clean), len(rw)) - 1]
+            or (max(len(clean), len(rw)) <= 5 and clean[:2] == rw[:2] and clean[-2:] == rw[-2:])
+        )
+        for rw in ast_tokens
+    ):
+        return True
+    if len(clean) >= 7:
+        tail = clean[3:].lstrip("\u043e\u0435")
+        return (
+            len(tail) >= 3
+            and any(len(rw) >= 4 and clean[:3] == rw[:3] for rw in ast_tokens)
+            and _word_matches_ast(tail, ast_tokens)
+        )
+    return False
+
+
 @dataclass
 class _ClauseSpan:
     text: str
@@ -251,6 +327,9 @@ class BareVoiceSession:
     _MAX_CONSONANT_GAP_FRAMES: int = 4
     _UTT_PREROLL_FRAMES: int = 25
     _BARGE_ECHO_CHECK_MAX_SCORE: float = 0.42
+    _BARGE_ECHO_RETENTION_BYTES: int = 48000
+    _BARGE_LOW_SCORE_ASR_THRESHOLD: float = 0.35
+    _BARGE_LOW_SCORE_MIN_PCM_BYTES: int = 22400
     _POST_PLAY_ECHO_GUARD_MS: float = 1800.0
     _POST_ACK_ECHO_GUARD_MS: float = 1500.0
     _ECHO_GUARD_MAX_SCORE: float = 0.42
@@ -326,6 +405,8 @@ class BareVoiceSession:
         self._speech_windows: int = 0
         self._barge_silence_frames: int = 0
         self._last_barge_probe_windows: int = 0
+        self._barge_echo_trimmed: bool = False
+        self._barge_pending_since_windows: int = 0
         self._speech_pcm = bytearray()
         self._barge_preroll: deque[bytes] = deque(maxlen=self._BARGE_PREROLL_FRAMES)
         self._low_rms_frames: int = 0
@@ -753,6 +834,109 @@ class BareVoiceSession:
             _query_token_matches_ast(wt, ast_tokens) for wt in word_tokens
         )
 
+    def _is_barge_echo_window(self, words: str, score: float) -> bool:
+        if self._is_echo_or_empty(words):
+            self._barge_pending_since_windows = 0
+            return True
+        raw_ref = self._emitted_play_text().lower().replace("\u0451", "\u0435")
+        ast_tokens = _expand_echo_ref_tokens(raw_ref)
+        if not ast_tokens:
+            self._barge_pending_since_windows = 0
+            return False
+        ref_digits = {ch for ch in raw_ref if ch.isdigit()}
+        in_echo_band = 0.0 < score < self._BARGE_ECHO_CHECK_MAX_SCORE
+        in_low_band = 0.0 < score < self._BARGE_LOW_SCORE_ASR_THRESHOLD
+
+        def span_is_echo(sub_toks: list[str]) -> bool:
+            if not sub_toks:
+                return False
+            joined = " ".join(sub_toks)
+            if self._is_echo_or_empty(joined, raw_ref):
+                return True
+            sub_coal = _coalesce_digit_groups(joined)
+            q_toks = [w for w in _QUERY_TOKEN_RE.findall(sub_coal) if len(w) >= 2 or w.isdigit()]
+            miss_indices = [
+                idx
+                for idx, wt in enumerate(q_toks)
+                if not (
+                    _query_token_matches_ast(wt, ast_tokens)
+                    or _barge_inflected_or_ordinal_matches(wt, ast_tokens, ref_digits)
+                )
+            ]
+            if not miss_indices:
+                return True
+            if miss_indices[-1] == len(q_toks) - 1 or any(
+                q_toks[i] in _BARGE_COMMAND_WORDS or q_toks[i].isdigit() for i in miss_indices
+            ):
+                return False
+            if in_echo_band and len(miss_indices) == 1 and len(q_toks) >= 3:
+                return True
+            return (
+                in_low_band
+                and len(q_toks) >= 5
+                and len(miss_indices) == 2
+                and miss_indices[1] > miss_indices[0] + 1
+            )
+
+        raw_words = words.lower().replace("\u0451", "\u0435")
+        coalesced_words = _coalesce_digit_groups(raw_words)
+        full_syms = [syns for pat, syns in _QUERY_MATH_SYMBOLS if pat.search(coalesced_words)]
+        if not all(any(_word_matches_ast(syn, ast_tokens) for syn in syns) for syns in full_syms):
+            self._barge_pending_since_windows = 0
+            return False
+        toks = [w for w in _QUERY_TOKEN_RE.findall(raw_words) if len(w) >= 2 or w.isdigit()]
+        if span_is_echo(toks):
+            self._barge_pending_since_windows = 0
+            return True
+        if (
+            self._barge_echo_trimmed
+            and len(toks) >= 2
+            and toks[0] not in _BARGE_COMMAND_WORDS
+            and span_is_echo(toks[1:])
+        ):
+            self._barge_pending_since_windows = 0
+            return True
+        if (
+            in_echo_band
+            and self._barge_silence_frames < 3
+            and toks
+            and toks[-1] not in _BARGE_COMMAND_WORDS
+            and (
+                not toks[-1].isdigit()
+                or (len(toks) >= 2 and toks[-2].isdigit() and toks[-1][0] in ref_digits)
+                or any(_ru_word_matches_ast(w, ast_tokens) for w in int_to_ru_words(int(toks[-1])))
+            )
+        ):
+            eff = (
+                toks[1:]
+                if (
+                    self._barge_echo_trimmed
+                    and len(toks) >= 3
+                    and toks[0] not in _BARGE_COMMAND_WORDS
+                    and span_is_echo(toks[1:2])
+                )
+                else toks
+            )
+            if len(eff) >= 3 and span_is_echo(eff[:-1]):
+                self._barge_pending_since_windows = max(1, self._speech_windows)
+                return True
+            if (
+                in_low_band
+                and not any(t in _BARGE_COMMAND_WORDS for t in eff)
+                and (
+                    (2 <= len(eff) <= 3 and span_is_echo(eff[:1]))
+                    or (len(eff) == 2 and len(eff[0]) <= 3 and span_is_echo(eff[1:]))
+                    or (len(eff) == 1 and self._barge_echo_trimmed)
+                )
+            ):
+                if self._barge_pending_since_windows == 0:
+                    self._barge_pending_since_windows = max(1, self._speech_windows)
+                    return True
+                if self._speech_windows - self._barge_pending_since_windows < 16:
+                    return True
+        self._barge_pending_since_windows = 0
+        return False
+
     def _strip_leading_echo_prefix(self, words: str, ref_text: str) -> str:
         if not ref_text:
             return words
@@ -989,6 +1173,8 @@ class BareVoiceSession:
         self._low_rms_frames = 0
         self._barge_silence_frames = 0
         self._last_barge_probe_windows = 0
+        self._barge_echo_trimmed = False
+        self._barge_pending_since_windows = 0
 
     def clear_thinking(self) -> None:
         """Clear post-utterance thinking phase protection."""
@@ -1042,16 +1228,23 @@ class BareVoiceSession:
                 if score < 0.08 and len(self._speech_pcm) > 7680:
                     del self._speech_pcm[:-7680]
                 return
+            if (
+                0.0 < score < self._BARGE_LOW_SCORE_ASR_THRESHOLD
+                and len(pcm_snap) < self._BARGE_LOW_SCORE_MIN_PCM_BYTES
+                and self._barge_silence_frames < 3
+            ):
+                return
             if score < self._BARGE_ECHO_CHECK_MAX_SCORE:
                 words = (await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm_snap)).strip()
-                if self._is_echo_or_empty(words):
-                    if len(self._speech_pcm) > 7680:
-                        del self._speech_pcm[:-7680]
+                if self._is_barge_echo_window(words, score):
+                    if len(self._speech_pcm) > self._BARGE_ECHO_RETENTION_BYTES:
+                        del self._speech_pcm[: -self._BARGE_ECHO_RETENTION_BYTES]
+                        self._barge_echo_trimmed = True
                     return
             await self._commit_barge_in(score)
             return
         words = (await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm_snap)).strip()
-        if not self._is_echo_or_empty(words):
+        if not self._is_barge_echo_window(words, 0.0):
             await self._commit_barge_in(0.0)
 
     async def on_audio_up(self, msg: voice_pb2.AudioUp) -> None:
@@ -1202,7 +1395,11 @@ class BareVoiceSession:
             if (
                 self._barge_silence_frames == 3
                 and self._speech_windows >= min_probe_windows
-                and self._speech_windows > self._last_barge_probe_windows
+                and (
+                    self._speech_windows > self._last_barge_probe_windows
+                    or len(self._speech_pcm) < self._BARGE_LOW_SCORE_MIN_PCM_BYTES
+                    or self._barge_pending_since_windows > 0
+                )
             ):
                 self._last_barge_probe_windows = self._speech_windows
                 await self._evaluate_barge_in()
