@@ -573,7 +573,7 @@ func buildChatTools(maxMediaBytes int) ([]tools.Tool, error) {
 	return []tools.Tool{chatAction, sendFile}, nil
 }
 
-func buildExtraTools(cfg setup, records journal.Records, allowlist identity.Allowlist, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector, cheapEng engine.Engine) ([]tools.Tool, []tools.Tool, error) {
+func buildExtraTools(cfg setup, records journal.Records, allowlist identity.Allowlist, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, trigRunner *triggersrunner.Runner, col *telemetry.Collector, cheapEng engine.Engine, log *slog.Logger) ([]tools.Tool, []tools.Tool, error) {
 	lookback, err := agent.NewLookback(records, agent.LookbackLimits{
 		Turns: int(cfg.JournalTurns), Text: int(cfg.JournalText), Result: int(cfg.JournalResult),
 	})
@@ -603,7 +603,7 @@ func buildExtraTools(cfg setup, records journal.Records, allowlist identity.Allo
 		}
 		extra = append(extra, bashTool)
 	}
-	extra, err = appendUITools(extra, nestLink, nodesLink, nodesMgr, cheapEng, cfg.fits[models.Cheap])
+	extra, err = appendUITools(extra, nestLink, nodesLink, nodesMgr, cheapEng, cfg.fits[models.Cheap], col, log)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -649,10 +649,16 @@ func nodeNameResolver(nodesMgr *nodesmanager.Manager) speechtools.NodeResolver {
 	}
 }
 
-func buildUIConfig(nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, cheapEng engine.Engine, cheapFits func(engine.Request) bool) (uitools.Config, bool, bool) {
+func buildUIConfig(nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, cheapEng engine.Engine, cheapFits func(engine.Request) bool, col *telemetry.Collector, log *slog.Logger) (uitools.Config, bool, bool) {
 	uiCfg := uitools.Config{
 		CheapEngine: cheapEng,
 		CheapFits:   cheapFits,
+		Log:         log,
+	}
+	if col != nil {
+		uiCfg.WrapTool = col.WrapTool
+		uiCfg.TagStep = tagUITaskStep
+		uiCfg.OnStep = col.RecordUIStep
 	}
 	if nestLink != nil {
 		uiCfg.NestBrowser = nestLink
@@ -672,8 +678,12 @@ func buildUIConfig(nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *node
 	return uiCfg, hasBrowser, hasScreen
 }
 
-func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, cheapEng engine.Engine, cheapFits func(engine.Request) bool) ([]tools.Tool, error) {
-	uiCfg, hasBrowser, hasScreen := buildUIConfig(nestLink, nodesLink, nodesMgr, cheapEng, cheapFits)
+func tagUITaskStep(ctx context.Context) context.Context {
+	return telemetry.WithTask(ctx, telemetry.TaskUITask)
+}
+
+func appendUITools(extra []tools.Tool, nestLink *nestlink.Link, nodesLink *link.Link, nodesMgr *nodesmanager.Manager, cheapEng engine.Engine, cheapFits func(engine.Request) bool, col *telemetry.Collector, log *slog.Logger) ([]tools.Tool, error) {
+	uiCfg, hasBrowser, hasScreen := buildUIConfig(nestLink, nodesLink, nodesMgr, cheapEng, cheapFits, col, log)
 	if hasBrowser {
 		browserTools, err := uitools.BrowserTools(uiCfg)
 		if err != nil {
@@ -782,7 +792,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if err != nil {
 		return err
 	}
-	extra, chatTools, err := buildExtraTools(cfg, db.records, db.allowlist, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry, cheapEng)
+	extra, chatTools, err := buildExtraTools(cfg, db.records, db.allowlist, s.nest, s.nodes, nodesMgr, s.triggers, s.telemetry, cheapEng, s.log)
 	if err != nil {
 		return err
 	}
@@ -842,7 +852,7 @@ func tagAgentCompaction(col *telemetry.Collector) func(context.Context, int64) c
 		return nil
 	}
 	return func(ctx context.Context, turn int64) context.Context {
-		return telemetry.WithTurn(telemetry.WithTask(ctx, "compaction"), turn)
+		return telemetry.WithTurn(telemetry.WithTask(ctx, telemetry.TaskCompaction), turn)
 	}
 }
 
@@ -905,21 +915,50 @@ func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng
 	if cfg.voiceClient == nil || nodeCh == nil {
 		return
 	}
-	s.brain = voicebrain.New(voicebrain.Config{
-		Voice:       cfg.voiceClient,
-		Speech:      cfg.speech,
-		CheapEngine: cheapEng,
-		Fits:        cfg.fits[models.Cheap],
-		UITask:      s.uiTaskTool,
-		Snapshot:    s.agent.Snapshot,
-		CommitTalk:  s.agent.CommitTalk,
-		EnqueueTask: nodeCh.Enqueue,
-		OnHangUp:    nodeCh.SuppressVoice,
-		OnResume:    nodeCh.ResumeVoice,
-		OnNodeError: s.recordNodeError,
-		OnConnect:   s.syncOwnerVoiceprint(cfg.speech),
-		Log:         s.log,
-	})
+	brainCfg := voicebrain.Config{
+		Voice:              cfg.voiceClient,
+		Speech:             cfg.speech,
+		CheapEngine:        cheapEng,
+		Fits:               cfg.fits[models.Cheap],
+		UITask:             s.uiTaskTool,
+		Snapshot:           s.agent.Snapshot,
+		CommitTalkDuration: s.agent.CommitTalkDuration,
+		EnqueueTask:        nodeCh.Enqueue,
+		OnHangUp:           nodeCh.SuppressVoice,
+		OnResume:           nodeCh.ResumeVoice,
+		OnNodeError:        s.recordNodeError,
+		OnConnect:          s.syncOwnerVoiceprint(cfg.speech),
+		Log:                s.log,
+	}
+	if s.telemetry != nil {
+		brainCfg.TagTask = telemetry.WithTask
+		brainCfg.StartVoiceTurn = s.telemetry.StartVoiceTurn
+		brainCfg.Traceparent = telemetry.TraceparentFromContext
+		brainCfg.RecordVoiceEvents = func(ctx context.Context, node, turnID string, events []*voicev1.TelemetryEvent) {
+			s.telemetry.RecordVoiceEvents(ctx, node, turnID, toVoiceStageEvents(events))
+		}
+	}
+	s.brain = voicebrain.New(brainCfg)
+}
+
+func toVoiceStageEvents(events []*voicev1.TelemetryEvent) []telemetry.VoiceStageEvent {
+	if len(events) == 0 {
+		return nil
+	}
+	out := make([]telemetry.VoiceStageEvent, 0, len(events))
+	for _, ev := range events {
+		if ev == nil {
+			continue
+		}
+		out = append(out, telemetry.VoiceStageEvent{
+			Name:       ev.GetName(),
+			DurationMs: ev.GetDurationMs(),
+			OK:         ev.GetOk(),
+			UnixMs:     ev.GetUnixMs(),
+			Attributes: ev.GetAttributes(),
+		})
+	}
+	return out
 }
 
 func (s *server) syncOwnerVoiceprint(sp speech.Speech) func(context.Context) {

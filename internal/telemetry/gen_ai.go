@@ -1,9 +1,14 @@
 package telemetry
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -12,10 +17,30 @@ import (
 )
 
 const (
+	// TaskTurn tags primary conversation turns in telemetry_usage.
+	TaskTurn = "turn"
+	// TaskCompaction tags context compaction model calls in telemetry_usage.
+	TaskCompaction = "compaction"
+	// TaskUITask tags delegated browser/desktop UI executor model calls in telemetry_usage.
+	TaskUITask = "ui_task"
+	// TaskTalk tags live voice talker model calls in telemetry_usage.
+	TaskTalk = "talk"
+	// TaskApprovalNotice tags spoken approval announcement calls in telemetry_usage.
+	TaskApprovalNotice = "approval_notice"
+
 	opInvokeAgent = "invoke_agent"
 	opChat        = "chat"
 	opExecuteTool = "execute_tool"
 )
+
+// VoiceStageEvent describes one voice pipeline stage timing or outcome reported by duq-voice.
+type VoiceStageEvent struct {
+	Name       string
+	DurationMs int64
+	OK         bool
+	UnixMs     int64
+	Attributes map[string]string
+}
 
 type taskContextKey struct{}
 type turnContextKey struct{}
@@ -74,16 +99,115 @@ func (c *Collector) StartTurn(ctx context.Context, turn int64, kind, ch string) 
 	}
 	spanCtx, span := c.tracer.Start(ctx, "duq.turn", trace.WithAttributes(attrs...))
 	return spanCtx, func(err error) {
-		if err != nil {
-			if ctx.Err() != nil {
-				span.SetAttributes(attribute.Bool("duq.canceled", true))
-			} else {
-				span.RecordError(err)
-				span.SetStatus(codes.Error, err.Error())
-			}
-		}
-		span.End()
+		finishSpan(ctx, span, err)
 	}
+}
+
+// StartVoiceTurn extracts traceparent when valid (continuing its trace_id) or starts a new root voice turn span.
+func (c *Collector) StartVoiceTurn(ctx context.Context, node, turnID, traceparent string) (context.Context, func(error)) {
+	if c == nil {
+		return ctx, func(error) {}
+	}
+	ctx = ContextWithTraceparent(ctx, traceparent)
+	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
+		attribute.String("gen_ai.operation.name", opInvokeAgent),
+	})
+	if node = strings.TrimSpace(node); node != "" {
+		attrs = append(attrs, attribute.String("duq.node.name", node))
+	}
+	if turnID = strings.TrimSpace(turnID); turnID != "" {
+		attrs = append(attrs, attribute.String("duq.voice.turn_id", turnID))
+	}
+	spanCtx, span := c.tracer.Start(ctx, "duq.voice.turn", trace.WithAttributes(attrs...))
+	return spanCtx, func(err error) {
+		finishSpan(ctx, span, err)
+	}
+}
+
+func finishSpan(ctx context.Context, span trace.Span, err error) {
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			span.SetAttributes(attribute.Bool("duq.canceled", true))
+		} else {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+	}
+	span.End()
+}
+
+// RecordUIStep emits a completed child duq.ui.step span ending at now with start = now - dur and bounded summaries.
+// MaskingSpanProcessor redacts secrets, base64 payloads, and oversized attribute values before export.
+func (c *Collector) RecordUIStep(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool) {
+	if c == nil {
+		return
+	}
+	if dur < 0 {
+		dur = 0
+	}
+	end := c.now().UTC()
+	start := end.Add(-dur)
+	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
+		attribute.String("gen_ai.operation.name", opExecuteTool),
+		attribute.String("gen_ai.tool.name", action),
+		attribute.String("duq.ui.args", argsSummary),
+		attribute.String("duq.ui.result", resultSummary),
+	})
+	_, span := c.tracer.Start(ctx, "duq.ui.step", trace.WithTimestamp(start), trace.WithAttributes(attrs...))
+	if ok {
+		span.SetStatus(codes.Ok, "")
+	} else {
+		span.SetStatus(codes.Error, cmp.Or(strings.TrimSpace(resultSummary), "ui step failed"))
+	}
+	span.End(trace.WithTimestamp(end))
+}
+
+// RecordVoiceEvents emits one completed child duq.voice.<name> span per reported voice pipeline stage.
+func (c *Collector) RecordVoiceEvents(ctx context.Context, node, turnID string, events []VoiceStageEvent) {
+	if c == nil || len(events) == 0 {
+		return
+	}
+	node = strings.TrimSpace(node)
+	turnID = strings.TrimSpace(turnID)
+	for _, ev := range events {
+		c.recordVoiceEvent(ctx, node, turnID, ev)
+	}
+}
+
+func (c *Collector) recordVoiceEvent(ctx context.Context, node, turnID string, ev VoiceStageEvent) {
+	name := strings.TrimSpace(ev.Name)
+	if name == "" {
+		return
+	}
+	end := c.now().UTC()
+	if ev.UnixMs > 0 {
+		end = time.UnixMilli(ev.UnixMs).UTC()
+	}
+	dur := time.Duration(max(ev.DurationMs, 0)) * time.Millisecond
+	start := end.Add(-dur)
+	if epoch := time.UnixMilli(0).UTC(); start.Before(epoch) {
+		start = epoch
+	}
+	attrs := make([]attribute.KeyValue, 0, len(ev.Attributes)+2)
+	if node != "" {
+		attrs = append(attrs, attribute.String("duq.node.name", node))
+	}
+	if turnID != "" {
+		attrs = append(attrs, attribute.String("duq.voice.turn_id", turnID))
+	}
+	for _, k := range slices.Sorted(maps.Keys(ev.Attributes)) {
+		if k == "" || k == "duq.node.name" || k == "duq.voice.turn_id" {
+			continue
+		}
+		attrs = append(attrs, attribute.String(k, ev.Attributes[k]))
+	}
+	_, span := c.tracer.Start(ctx, "duq.voice."+name, trace.WithTimestamp(start), trace.WithAttributes(attrs...))
+	if ev.OK {
+		span.SetStatus(codes.Ok, "")
+	} else {
+		span.SetStatus(codes.Error, cmp.Or(strings.TrimSpace(ev.Attributes["error"]), name+" failed"))
+	}
+	span.End(trace.WithTimestamp(end))
 }
 
 // TraceparentFromContext serializes the active span context in W3C traceparent format, or returns "" if none is valid.

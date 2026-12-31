@@ -2,10 +2,13 @@ package agent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/journal"
+	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 )
 
 func TestInspectTurnTelemetry_AnsweredWithCompactionAndTools(t *testing.T) {
@@ -127,4 +130,54 @@ func TestInspectTurnTelemetry_FailureCategoriesAndOutcomes(t *testing.T) {
 			t.Fatalf("execTurn.Failures = %+v", execTurn.Failures)
 		}
 	})
+}
+
+func TestCommitTalkDurationAndInspectTurnTelemetry(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	a := &Agent{parts: Parts{Journal: j, EngineName: "native"}, ledger: &ledger{}}
+
+	if err := a.CommitTalkDuration(t.Context(), "voice:dur-1", "laptop", "привет", "привет!", false, 420*time.Millisecond, dialog.Usage{}); err != nil {
+		t.Fatalf("CommitTalkDuration(420ms) = %v", err)
+	}
+	if err := a.CommitTalkDuration(t.Context(), "voice:dur-sub", "laptop", "а", "б", false, 500*time.Microsecond, dialog.Usage{}); err != nil {
+		t.Fatalf("CommitTalkDuration(500us) = %v", err)
+	}
+	if err := a.CommitTalk(t.Context(), "voice:dur-0", "laptop", "в", "г", false, dialog.Usage{}); err != nil {
+		t.Fatalf("CommitTalk(0) = %v", err)
+	}
+
+	turns, err := j.Turns(t.Context(), journal.Query{Limit: 10})
+	if err != nil || len(turns) != 3 {
+		t.Fatalf("Turns = (%d, %v), want 3", len(turns), err)
+	}
+	// journal.Turns returns newest first (dur-0, dur-sub, dur-1).
+	if got := InspectTurnTelemetry(turns[2]); got.Duration != 420*time.Millisecond {
+		t.Fatalf("420ms turn Duration = %v, want 420ms", got.Duration)
+	}
+	if got := InspectTurnTelemetry(turns[1]); got.Duration != time.Millisecond {
+		t.Fatalf("500us turn Duration = %v, want 1ms", got.Duration)
+	}
+	if got := InspectTurnTelemetry(turns[0]); got.Duration != 0 {
+		t.Fatalf("0ms turn Duration = %v, want 0", got.Duration)
+	}
+	for _, ev := range turns[0].Events {
+		if ev.Type == string(modelReplied) && strings.Contains(string(ev.Data), "duration_ms") {
+			t.Fatalf("zero duration should be omitted from model.replied: %s", ev.Data)
+		}
+	}
+
+	// Explicit fallback when duration_ms is absent: finishedAt - startedAt.
+	base := time.Date(2026, 12, 31, 6, 0, 0, 0, time.UTC)
+	fallback := InspectTurnTelemetry(journal.Turn{
+		Events: []journal.Recorded{
+			{Event: journal.Event{Seq: 1, Type: "input.received", Data: json.RawMessage(`{"kind":"talk"}`)}, At: base},
+			{Event: journal.Event{Seq: 2, Turn: 1, Type: "turn.started", Data: json.RawMessage(`{}`)}, At: base},
+			{Event: journal.Event{Seq: 3, Turn: 1, Type: "model.replied", Data: json.RawMessage(`{"engine":"native","level":"cheap","message":{"role":"assistant","parts":[{"type":"text","content":"ok"}]}}`)}, At: base},
+			{Event: journal.Event{Seq: 4, Turn: 1, Type: "turn.finished", Data: json.RawMessage(`{}`)}, At: base.Add(350 * time.Millisecond)},
+		},
+	})
+	if fallback.Duration != 350*time.Millisecond {
+		t.Fatalf("fallback Duration = %v, want 350ms", fallback.Duration)
+	}
 }

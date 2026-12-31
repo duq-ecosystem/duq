@@ -47,7 +47,7 @@ func (e *tracedEngine) Step(ctx context.Context, req engine.Request) (engine.Rep
 	if isObservationSuppressed(ctx) || isObservationRequest(req) {
 		ctx = withObservationSuppressed(ctx)
 	}
-	task := cmp.Or(taskFromContext(ctx), "turn")
+	task := cmp.Or(taskFromContext(ctx), TaskTurn)
 	turn := turnFromContext(ctx)
 	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
 		attribute.String("gen_ai.operation.name", opChat),
@@ -163,6 +163,19 @@ func (c *Collector) WrapSource(inner tools.Source) tools.Source {
 	return &tracedSource{collector: c, inner: inner}
 }
 
+// WrapTool wraps a single tool so its Call records an OpenTelemetry span and execution metrics.
+func (c *Collector) WrapTool(t tools.Tool) tools.Tool {
+	if c == nil || t.Call == nil {
+		return t
+	}
+	group, ok := tools.GroupOf(t.Name)
+	if !ok {
+		group = "core"
+	}
+	t.Call = c.wrapToolCall(t.Name, group, false, t.Call)
+	return t
+}
+
 // WrapDiscoveryTool wraps a discovery meta-tool (such as "tool_call") so it emits a duq.tool.call span while
 // suppressing duplicate failureWatchdog alerts and tool error counters already emitted by delegated wrapped tools.
 func (c *Collector) WrapDiscoveryTool(name string, t tools.Tool) tools.Tool {
@@ -218,14 +231,7 @@ func (s *tracedSource) Groups(ctx context.Context) ([]tools.Group, error) {
 func (s *tracedSource) wrapTools(list []tools.Tool) []tools.Tool {
 	out := make([]tools.Tool, len(list))
 	for i, t := range list {
-		if t.Call != nil {
-			group, ok := tools.GroupOf(t.Name)
-			if !ok {
-				group = "core"
-			}
-			t.Call = s.collector.wrapToolCall(t.Name, group, false, t.Call)
-		}
-		out[i] = t
+		out[i] = s.collector.WrapTool(t)
 	}
 	return out
 }

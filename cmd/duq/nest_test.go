@@ -268,7 +268,7 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 	ndLink := link.New(secretstest.New(), slog.New(slog.DiscardHandler))
 
 	cheapEng := enginetest.New(enginetest.Answer("DONE: ok"))
-	withBoth, chatTools, err := buildExtraTools(cfg, records, identitytest.New(), nLink, ndLink, nodesMgr, nil, nil, cheapEng)
+	withBoth, chatTools, err := buildExtraTools(cfg, records, identitytest.New(), nLink, ndLink, nodesMgr, nil, nil, cheapEng, nil)
 	if err != nil {
 		t.Fatalf("buildExtraTools(with nest+nodes) = %v", err)
 	}
@@ -293,7 +293,7 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 		}
 	}
 
-	withoutCheap, _, err := buildExtraTools(cfg, records, identitytest.New(), nLink, ndLink, nodesMgr, nil, nil, nil)
+	withoutCheap, _, err := buildExtraTools(cfg, records, identitytest.New(), nLink, ndLink, nodesMgr, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("buildExtraTools(without cheapEng) = %v", err)
 	}
@@ -301,7 +301,7 @@ func TestBuildExtraToolsIncludesServerBashAndUITools(t *testing.T) {
 		t.Fatalf("buildExtraTools(without cheapEng) unexpectedly included ui_task")
 	}
 
-	withoutLinks, _, err := buildExtraTools(cfg, records, nil, nil, nil, nodesMgr, nil, nil, cheapEng)
+	withoutLinks, _, err := buildExtraTools(cfg, records, nil, nil, nil, nodesMgr, nil, nil, cheapEng, nil)
 	if err != nil {
 		t.Fatalf("buildExtraTools(without links) = %v", err)
 	}

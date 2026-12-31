@@ -62,6 +62,7 @@ type turnFoldState struct {
 	startedAt         time.Time
 	finishedAt        time.Time
 	repliedAt         time.Time
+	repliedDuration   time.Duration
 	hasReplied        bool
 	hasDelivered      bool
 	hasWithheld       bool
@@ -148,6 +149,9 @@ func (s *turnFoldState) applyReplied(raw json.RawMessage) {
 		s.telemetry.Engine = "unknown"
 	}
 	s.telemetry.Level = cmp.Or(d.Level, s.telemetry.Level, "default")
+	if d.DurationMs > 0 {
+		s.repliedDuration += time.Duration(d.DurationMs) * time.Millisecond
+	}
 	s.telemetry.InputTokens += d.Usage.InputTokens
 	s.telemetry.OutputTokens += d.Usage.OutputTokens
 	s.telemetry.CacheReadTokens += d.Usage.CacheReadInputTokens
@@ -291,6 +295,8 @@ func (s *turnFoldState) flushReplyTools() {
 func (s *turnFoldState) finish(rootAt time.Time) TurnTelemetry {
 	s.flushReplyTools()
 	switch {
+	case s.repliedDuration > 0:
+		s.telemetry.Duration = s.repliedDuration
 	case !s.startedAt.IsZero() && !s.finishedAt.IsZero():
 		s.telemetry.Duration = max(s.finishedAt.Sub(s.startedAt), 0)
 	case !s.repliedAt.IsZero() && !rootAt.IsZero():

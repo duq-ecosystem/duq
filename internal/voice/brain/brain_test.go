@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -1502,5 +1504,275 @@ func TestPipelineVoiceBrainExecutesDirectUITaskInParallelWithSpokenAcknowledgeme
 	}
 	if len(gotSessions) < 2 || gotSessions[0] != "" || gotSessions[1] != "warm-talker-1" {
 		t.Fatalf("seenSessions = %v, want [\"\", \"warm-talker-1\", ...]", gotSessions)
+	}
+}
+
+func TestBrainTelemetryHooksTraceContinuityDurationsAndUsage(t *testing.T) {
+	t.Parallel()
+	type traceKey struct{}
+	type taskKey struct{}
+
+	now := time.Date(2026, 12, 31, 6, 40, 0, 0, time.UTC)
+	var clockMu sync.Mutex
+	clock := now
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		clock = clock.Add(d)
+		clockMu.Unlock()
+	}
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+
+	type commitRec struct {
+		origin    string
+		node      string
+		userText  string
+		played    string
+		interrupt bool
+		dur       time.Duration
+		usage     dialog.Usage
+	}
+	type turnStartRec struct {
+		node   string
+		turnID string
+		tp     string
+		err    error
+	}
+	type voiceEvRec struct {
+		node   string
+		turnID string
+		tp     string
+		count  int
+	}
+
+	var (
+		mu         sync.Mutex
+		stepTasks  []string
+		starts     []turnStartRec
+		voiceEvs   []voiceEvRec
+		commits    []commitRec
+		commitChan = make(chan commitRec, 8)
+		turnSeq    atomic.Int64
+	)
+
+	var stepIdx atomic.Int32
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		tk, ok := ctx.Value(taskKey{}).(string)
+		if !ok {
+			tk = ""
+		}
+		mu.Lock()
+		stepTasks = append(stepTasks, tk)
+		mu.Unlock()
+		idx := stepIdx.Add(1)
+		switch idx {
+		case 1:
+			// Normal talk turn: advance clock 250ms before reply.
+			advance(250 * time.Millisecond)
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Привет.")}, nil
+		case 2:
+			// Silent turn (NO_REPLY): still tagged task="talk".
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+		case 3:
+			// Direct ui_task turn: call ui_task, then speak ack.
+			advance(120 * time.Millisecond)
+			if len(req.Messages) == 0 || req.Tools == nil {
+				return engine.Reply{}, errors.New("missing tools")
+			}
+			res, err := req.Tools.Call(ctx, "ui_task", json.RawMessage(`{"goal":"Check window","domain":"screen"}`))
+			if err != nil || res.IsError {
+				return engine.Reply{}, fmt.Errorf("ui_task tool err: %+v %w", res, err)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Проверяю.")}, nil
+		case 4:
+			// Failing talk step -> finishTurn receives error.
+			return engine.Reply{}, errors.New("provider boom")
+		case 5:
+			// Barge-in step canceled while blocked.
+			<-ctx.Done()
+			return engine.Reply{}, ctx.Err()
+		default:
+			// Approval announcement step.
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Готово.")}, nil
+		}
+	})
+
+	releaseUI := make(chan struct{})
+	uiTaskTool := &tools.Tool{
+		Name:        "ui_task",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+		Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+			<-releaseUI
+			advance(400 * time.Millisecond)
+			return tools.Result{Content: "status: completed\nsummary: Окно открыто."}, nil
+		},
+	}
+
+	vc := newFakeVoiceClient()
+	sp := speechtest.New()
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		UITask:      uiTaskTool,
+		Now:         nowFn,
+		CommitTalkDuration: func(_ context.Context, origin, node, userText, played string, interrupt bool, dur time.Duration, usage dialog.Usage, _ ...dialog.Part) error {
+			rec := commitRec{origin: origin, node: node, userText: userText, played: played, interrupt: interrupt, dur: dur, usage: usage}
+			mu.Lock()
+			commits = append(commits, rec)
+			mu.Unlock()
+			commitChan <- rec
+			return nil
+		},
+		TagTask: func(ctx context.Context, task string) context.Context {
+			return context.WithValue(ctx, taskKey{}, task)
+		},
+		StartVoiceTurn: func(ctx context.Context, node, turnID, tp string) (context.Context, func(error)) {
+			if tp == "" {
+				tp = fmt.Sprintf("00-gen%029d-0000000000000001-01", turnSeq.Add(1))
+			}
+			turnCtx := context.WithValue(ctx, traceKey{}, tp)
+			recIdx := 0
+			mu.Lock()
+			recIdx = len(starts)
+			starts = append(starts, turnStartRec{node: node, turnID: turnID, tp: tp})
+			mu.Unlock()
+			return turnCtx, func(err error) {
+				mu.Lock()
+				starts[recIdx].err = err
+				mu.Unlock()
+			}
+		},
+		Traceparent: func(ctx context.Context) string {
+			tp, ok := ctx.Value(traceKey{}).(string)
+			if !ok {
+				return ""
+			}
+			return tp
+		},
+		RecordVoiceEvents: func(ctx context.Context, node, turnID string, events []*voicev1.TelemetryEvent) {
+			tp, ok := ctx.Value(traceKey{}).(string)
+			if !ok {
+				tp = ""
+			}
+			mu.Lock()
+			voiceEvs = append(voiceEvs, voiceEvRec{node: node, turnID: turnID, tp: tp, count: len(events)})
+			mu.Unlock()
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+	s := <-vc.connect
+
+	// 1. User text with empty incoming traceparent generates one, stored for playback_finished (even without ev.Traceparent).
+	s.events <- &voicev1.BrainEvent{
+		TurnId:          "t1",
+		Node:            "laptop",
+		UserText:        "привет",
+		TelemetryEvents: []*voicev1.TelemetryEvent{{Name: "stt", DurationMs: 90, Ok: true}},
+	}
+	cmd1 := <-s.cmds
+	if cmd1.GetText() != "Привет." || cmd1.GetTraceparent() == "" {
+		t.Fatalf("cmd1 = %+v, want text + generated traceparent", cmd1)
+	}
+	advance(100 * time.Millisecond)
+	s.events <- &voicev1.BrainEvent{
+		TurnId:           "t1",
+		Node:             "laptop",
+		PlaybackFinished: true,
+		PlayedText:       "Привет.",
+		TelemetryEvents:  []*voicev1.TelemetryEvent{{Name: "playback", DurationMs: 100, Ok: true}},
+	}
+	c1 := <-commitChan
+	if c1.dur != 350*time.Millisecond {
+		t.Fatalf("t1 CommitTalkDuration = %v, want 350ms", c1.dur)
+	}
+
+	// 2. Silent turn (NO_REPLY).
+	s.events <- &voicev1.BrainEvent{TurnId: "t2", Node: "laptop", UserText: "шум", Traceparent: "00-11111111111111111111111111111111-2222222222222222-01"}
+	cmd2 := <-s.cmds
+	if !cmd2.GetStopMic() || cmd2.GetTraceparent() != "00-11111111111111111111111111111111-2222222222222222-01" {
+		t.Fatalf("cmd2 = %+v, want StopMic + incoming traceparent", cmd2)
+	}
+
+	// 3. Direct ui_task turn: ack commit duration == 120ms, ui_task commit duration == 400ms and UsageUnavailable.
+	s.events <- &voicev1.BrainEvent{TurnId: "t3", Node: "laptop", UserText: "открой окно"}
+	<-s.cmds
+	ackCommit := <-commitChan
+	close(releaseUI)
+	uiCommit := <-commitChan
+	if ackCommit.dur != 120*time.Millisecond {
+		t.Fatalf("t3 ack dur = %v, want 120ms", ackCommit.dur)
+	}
+	if uiCommit.dur != 400*time.Millisecond || uiCommit.usage.UsageState != dialog.UsageUnavailable {
+		t.Fatalf("t3 ui_task commit = %+v, want dur=400ms UsageState=unavailable", uiCommit)
+	}
+
+	// 4. Failing talk step forwards error to finishTurn.
+	s.events <- &voicev1.BrainEvent{TurnId: "t4", Node: "laptop", UserText: "сломайся"}
+	if cmd4 := <-s.cmds; !cmd4.GetStopMic() {
+		t.Fatalf("cmd4 = %+v, want StopMic", cmd4)
+	}
+
+	// 5. Barge-in cancels in-flight speculation; hang_up still records telemetry events.
+	s.events <- &voicev1.BrainEvent{TurnId: "t5", Node: "laptop", UserText: "долгий вопрос"}
+	waitForStep := func(want int32) {
+		deadline := time.Now().Add(2 * time.Second)
+		for stepIdx.Load() < want && time.Now().Before(deadline) {
+			runtime.Gosched()
+		}
+	}
+	waitForStep(5)
+	// 6. Approval notice step tagged "approval_notice" while laptop is still active and unsuppressed.
+	b.NotifyApprovalDone(t.Context(), "bash", true, "ok")
+
+	s.events <- &voicev1.BrainEvent{
+		TurnId:          "t5",
+		Node:            "laptop",
+		HangUp:          true,
+		TelemetryEvents: []*voicev1.TelemetryEvent{{Name: "hangup", DurationMs: 5, Ok: true}},
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	wantTasks := []string{"talk", "talk", "talk", "talk", "talk", "approval_notice"}
+	if !slices.Equal(stepTasks, wantTasks) {
+		t.Fatalf("stepTasks = %v, want %v", stepTasks, wantTasks)
+	}
+	// Verify playback_finished for t1 continued cmd1's generated traceparent.
+	var sawT1PB, sawHangUp, sawT4Err, sawT5Canceled bool
+	for _, ev := range voiceEvs {
+		if ev.turnID == "t1" && ev.count == 1 && ev.tp == cmd1.GetTraceparent() {
+			sawT1PB = true
+		}
+		if ev.turnID == "t5" && ev.count == 1 {
+			sawHangUp = true
+		}
+	}
+	for _, st := range starts {
+		if st.turnID == "t4" && st.err != nil && strings.Contains(st.err.Error(), "provider boom") {
+			sawT4Err = true
+		}
+		if st.turnID == "t5" && errors.Is(st.err, context.Canceled) {
+			sawT5Canceled = true
+		}
+	}
+	if !sawT1PB || !sawHangUp || !sawT4Err || !sawT5Canceled {
+		t.Fatalf("flags: t1PB=%v hangUp=%v t4Err=%v t5Canceled=%v voiceEvs=%+v starts=%+v", sawT1PB, sawHangUp, sawT4Err, sawT5Canceled, voiceEvs, starts)
+	}
+	if len(commits) != 3 {
+		t.Fatalf("commits len = %d, want 3", len(commits))
 	}
 }
