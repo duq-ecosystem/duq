@@ -358,9 +358,10 @@ def test_sherpa_speaker_verifier_near_field_windowing(
     assert extracted is not None
     assert extracted.size == 25 * 320
 
-    # 6. Double-talk verify_barge_in uses max(0.14, threshold - 0.10) (= 0.15 at 0.25):
-    # - Short probe (< 16000 bytes) returns (False, 0.0) when owner is enrolled
-    assert verifier.verify_barge_in(b"\x01\x00" * 7999) == (False, 0.0)
+    # 6. Double-talk verify_barge_in uses max(0.14, threshold - 0.10) (= 0.15 at 0.25) and 12800 B:
+    # - Short probe (< 12800 bytes = 400 ms) returns (False, 0.0); exact 12800 bytes verifies!
+    assert verifier.verify_barge_in(b"\x01\x00" * 6399) == (False, 0.0)
+    assert verifier.verify_barge_in(struct.pack("<6400h", *([6000] * 6400)))[0] is True
     # - Zero-norm probe returns (False, 0.0) when owner is enrolled
     assert verifier.verify_barge_in(struct.pack("<8000h", *([0] * 8000))) == (False, 0.0)
     # - Double-talk AEC score 0.17 (< 0.25 half-duplex, >= 0.15 barge-in) succeeds!
@@ -389,3 +390,46 @@ def test_sherpa_speaker_verifier_near_field_windowing(
     # - No owner enrolled -> (True, 1.0)
     verifier.set_owner_embedding([])
     assert verifier.verify_barge_in(foreign_varying_pcm) == (True, 1.0)
+
+    # 7. High-RMS background video (-2500 = 0.417 * 6000 >= 0.35 * peak, so 0.35 keeps 100% >= 85%
+    # and returns None) is stripped by the 0.55 relative-RMS active-frames pass in both verify and
+    # verify_barge_in, isolating +6000 owner syllables (1.0s out of 3.0s)!
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.25)
+    loud_bg_video_plus_owner = struct.pack(
+        f"<{32000 + 16000}h",
+        *([-2500] * 32000 + [6000] * 16000),
+    )
+    assert (
+        SherpaSpeakerVerifier._extract_near_field(
+            np.frombuffer(loud_bg_video_plus_owner, dtype=np.int16).astype(np.float32) / 32768.0
+        )
+        is None
+    )
+    matched_hi_utt, score_hi_utt = verifier.verify(loud_bg_video_plus_owner)
+    assert matched_hi_utt is True
+    assert abs(score_hi_utt - 1.0) < 1e-5
+    matched_hi_barge, score_hi_barge = verifier.verify_barge_in(loud_bg_video_plus_owner)
+    assert matched_hi_barge is True
+    assert abs(score_hi_barge - 1.0) < 1e-5
+
+    # 8. Barge-in silence-trimming and 6400-sample floor boundaries:
+    # - 20 voiced owner frames (6400 samples) + 40 negative silence frames (-150 < 0.08*6000)
+    #   is trimmed to 6400 owner samples -> score 1.0; 19 voiced owner frames (6080 < 6400) + 40
+    #   strong negative quiet frames (-450 < 0.08*6000=480) is NOT trimmed -> mean < 0 -> rejected!
+    barge_trimmed_ok = struct.pack(
+        f"<{6400 + 12800}h",
+        *([6000] * 6400 + [-150] * 12800),
+    )
+    assert verifier.verify_barge_in(barge_trimmed_ok)[0] is True
+    barge_untrimmed_short = struct.pack(
+        f"<{6080 + 80000}h",
+        *([6000] * 6080 + [-470] * 80000),
+    )
+    assert verifier.verify_barge_in(barge_untrimmed_short)[0] is False
+    # - _extract_near_field min_samples floor: 20 loud frames (6400) fails default 8000, passes 6400
+    barge_nf_6400 = struct.pack(
+        f"<{32000 + 6400}h",
+        *([-2500] * 32000 + [6000] * 6400),
+    )
+    assert verifier.verify(barge_nf_6400)[0] is False
+    assert verifier.verify_barge_in(barge_nf_6400)[0] is True

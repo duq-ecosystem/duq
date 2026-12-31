@@ -303,7 +303,7 @@ func (s *HudServer) applyVoiceUpdateLocked(up HudUpdate) bool {
 }
 
 func (s *HudServer) applyTextUpdateLocked(up HudUpdate) {
-	clearText := up.Phase == "idle" || up.Phase == "ringing"
+	clearText := up.Phase == "idle" || up.Phase == "ringing" || up.Phase == "listening"
 	if up.UserText != "" || clearText {
 		s.view.UserText = up.UserText
 	}
@@ -1090,6 +1090,14 @@ func (s *HudServer) broadcastLocked(payload []byte) {
 		select {
 		case ch <- payload:
 		default:
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- payload:
+			default:
+			}
 		}
 	}
 }

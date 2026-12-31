@@ -327,17 +327,44 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 		t.Fatalf("expected toggle_visible to toggle false->true, visible=%v", desk.visible)
 	}
 
-	// 8. Publish updates AgentText, StatusText, and clears StatusText on idle.
-	srv.Publish(HudUpdate{Phase: "speaking", AgentText: "Готово!", StatusText: "В работе"})
+	// 8. Publish updates AgentText, StatusText, clears stale AgentText immediately on barge-in
+	// listening transition, never drops phase transition behind 16+ queued MicLevel updates, and clears on idle.
+	srv.Publish(HudUpdate{Phase: "speaking", CallActive: true, AgentText: "Готово!", StatusText: "В работе", UserText: "Старый запрос"})
 	st2Rec := httptest.NewRecorder()
 	h.ServeHTTP(st2Rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/state", nil))
 	if !strings.Contains(st2Rec.Body.String(), `"agentText":"Готово!"`) || !strings.Contains(st2Rec.Body.String(), `"statusText":"В работе"`) {
 		t.Fatalf("state after Publish speaking = %s", st2Rec.Body.String())
 	}
+
+	overflowSub := make(chan []byte, 16)
+	srv.mu.Lock()
+	srv.subs[overflowSub] = struct{}{}
+	srv.mu.Unlock()
+	for i := range 20 {
+		srv.Publish(HudUpdate{Phase: "speaking", CallActive: true, Level: float32(i+1) * 0.04})
+	}
+	srv.Publish(HudUpdate{Phase: "listening", CallActive: true})
+	var lastPayload string
+	for len(overflowSub) > 0 {
+		lastPayload = string(<-overflowSub)
+	}
+	srv.mu.Lock()
+	delete(srv.subs, overflowSub)
+	srv.mu.Unlock()
+	if !strings.Contains(lastPayload, `"phase":"listening"`) || strings.Contains(lastPayload, `"Готово!"`) || strings.Contains(lastPayload, `"В работе"`) || strings.Contains(lastPayload, `"Старый запрос"`) {
+		t.Fatalf("expected listening transition to evict stale MicLevel frames and clear stale AgentText/StatusText, got %s", lastPayload)
+	}
+	jsRec := httptest.NewRecorder()
+	h.ServeHTTP(jsRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/app.js", nil))
+	if jsRec.Code != http.StatusOK || !strings.Contains(jsRec.Body.String(), `s.userText || s.statusText || 'Listening…'`) {
+		t.Fatalf("app.js missing immediate Listening… subtitle branch: code=%d", jsRec.Code)
+	}
+
+	srv.Publish(HudUpdate{Phase: "speaking", AgentText: "Финал", StatusText: "В работе"})
 	srv.Publish(HudUpdate{Phase: "idle"})
 	st3Rec := httptest.NewRecorder()
 	h.ServeHTTP(st3Rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/state", nil))
-	if strings.Contains(st3Rec.Body.String(), `"В работе"`) || strings.Contains(st3Rec.Body.String(), `"Готово!"`) {
+	if strings.Contains(st3Rec.Body.String(), `"В работе"`) || strings.Contains(st3Rec.Body.String(), `"Финал"`) {
 		t.Fatalf("expected StatusText/AgentText cleared on idle, got %s", st3Rec.Body.String())
 	}
 

@@ -55,6 +55,9 @@ class SherpaSpeakerVerifier:
     _MIN_ACTIVE_RMS: float = 80.0 / 32768.0
     _REL_ACTIVE_RMS: float = 0.08
     _NEAR_FIELD_REL_RMS: float = 0.35
+    _HIGH_FG_REL_RMS: float = 0.55
+    _MIN_BARGE_BYTES: int = 12800  # 0.40 s = 20 frames @ 16 kHz mono s16le
+    _MIN_BARGE_SAMPLES: int = 6400
 
     def __init__(
         self, model_path: Path, default_threshold: float = DEFAULT_SPEAKER_THRESHOLD
@@ -91,12 +94,17 @@ class SherpaSpeakerVerifier:
         return voiced
 
     @classmethod
-    def _extract_near_field(cls, samples: np.ndarray) -> np.ndarray | None:
-        voiced = cls._active_frames(samples, cls._NEAR_FIELD_REL_RMS)
+    def _extract_near_field(
+        cls,
+        samples: np.ndarray,
+        rel_rms: float = _NEAR_FIELD_REL_RMS,
+        min_samples: int | None = None,
+    ) -> np.ndarray | None:
+        voiced = cls._active_frames(samples, rel_rms)
         if voiced is None:
             return None
-        min_samples = cls._MIN_PCM_BYTES // 2
-        if voiced.size < min_samples or voiced.size >= int(samples.size * 0.85):
+        floor_samples = cls._MIN_PCM_BYTES // 2 if min_samples is None else min_samples
+        if voiced.size < floor_samples or voiced.size >= int(samples.size * 0.85):
             return None
         return voiced
 
@@ -147,6 +155,15 @@ class SherpaSpeakerVerifier:
         with self._lock:
             return self._owner is not None
 
+    @staticmethod
+    def _cosine_score(owner: np.ndarray, adapted: np.ndarray | None, probe: np.ndarray) -> float:
+        anchor_score = float(np.dot(owner, probe))
+        return (
+            max(anchor_score, float(np.dot(adapted, probe)))
+            if adapted is not None
+            else anchor_score
+        )
+
     def _score_and_adapt(
         self,
         owner: np.ndarray,
@@ -156,11 +173,7 @@ class SherpaSpeakerVerifier:
         pcm_bytes: int,
     ) -> float:
         anchor_score = float(np.dot(owner, probe))
-        score = (
-            max(anchor_score, float(np.dot(adapted, probe)))
-            if adapted is not None
-            else anchor_score
-        )
+        score = self._cosine_score(owner, adapted, probe)
         if (
             anchor_score >= max(threshold + 0.15, self._ADAPT_MIN_SCORE)
             and pcm_bytes >= self._ADAPT_MIN_PCM_BYTES
@@ -194,12 +207,14 @@ class SherpaSpeakerVerifier:
             return True, 0.0
         score = self._score_and_adapt(owner, adapted, threshold, probe, len(pcm_s16le))
         if score < threshold:
-            near = self._extract_near_field(raw_samples)
-            if near is not None:
-                near_probe = self._compute_embedding_from_samples(near)
+            for rel_rms in (self._NEAR_FIELD_REL_RMS, self._HIGH_FG_REL_RMS):
+                candidate = self._extract_near_field(raw_samples, rel_rms)
+                if candidate is None:
+                    continue
+                near_probe = self._compute_embedding_from_samples(candidate)
                 if near_probe is not None:
                     near_score = self._score_and_adapt(
-                        owner, adapted, threshold, near_probe, int(near.size) * 2
+                        owner, adapted, threshold, near_probe, int(candidate.size) * 2
                     )
                     score = max(score, near_score)
         return score >= threshold, score
@@ -212,29 +227,24 @@ class SherpaSpeakerVerifier:
         if owner is None:
             return True, 1.0
         n = len(pcm_s16le) - (len(pcm_s16le) % 2)
-        if n < self._MIN_PCM_BYTES:
+        if n < self._MIN_BARGE_BYTES:
             return False, 0.0
         barge_threshold = max(0.14, threshold - 0.10)
         raw_samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
-        probe = self._compute_embedding_from_samples(self._trim_silence(raw_samples))
+        voiced = self._active_frames(raw_samples, self._REL_ACTIVE_RMS)
+        trimmed = (
+            voiced if voiced is not None and voiced.size >= self._MIN_BARGE_SAMPLES else raw_samples
+        )
+        probe = self._compute_embedding_from_samples(trimmed)
         if probe is None:
             return False, 0.0
-        anchor_score = float(np.dot(owner, probe))
-        score = (
-            max(anchor_score, float(np.dot(adapted, probe)))
-            if adapted is not None
-            else anchor_score
-        )
+        score = self._cosine_score(owner, adapted, probe)
         if score < barge_threshold:
-            near = self._extract_near_field(raw_samples)
-            if near is not None:
-                near_probe = self._compute_embedding_from_samples(near)
+            for rel_rms in (self._NEAR_FIELD_REL_RMS, self._HIGH_FG_REL_RMS):
+                candidate = self._extract_near_field(raw_samples, rel_rms, self._MIN_BARGE_SAMPLES)
+                if candidate is None:
+                    continue
+                near_probe = self._compute_embedding_from_samples(candidate)
                 if near_probe is not None:
-                    near_anchor = float(np.dot(owner, near_probe))
-                    near_score = (
-                        max(near_anchor, float(np.dot(adapted, near_probe)))
-                        if adapted is not None
-                        else near_anchor
-                    )
-                    score = max(score, near_score)
+                    score = max(score, self._cosine_score(owner, adapted, near_probe))
         return score >= barge_threshold, score

@@ -137,7 +137,7 @@ async def test_stream_hub_arbitrates_multi_node_wake() -> None:
 async def test_brain_stream_full_roundtrip() -> None:
     rec = FakeRecognizer(default_text="привет")
     syn = FakeSynthesizer(frames_per_call=3)
-    vad = FakeVad(speech_flags=[True, True] + [False] * 12)
+    vad = FakeVad(speech_flags=[True, True] + [False] * 36)
     hub = StreamHub(
         recognizer=rec,
         synthesizer=syn,
@@ -187,9 +187,9 @@ async def test_brain_stream_full_roundtrip() -> None:
 
             stream_reader = asyncio.create_task(read_stream())
 
-            # Send 2 speech frames + 10 silence frames (200 ms) -> commits "привет"
+            # Send 2 speech frames + 35 silence frames (700 ms) -> commits "привет" immediately
             frame = encode_opus_frame(b"\x01\x00" * 320)
-            for seq in range(1, 13):
+            for seq in range(1, 38):
                 await up_q.put(voice_pb2.AudioUp(node="desk", epoch=1, seq=seq, opus_frame=frame))
 
             ev1 = await asyncio.wait_for(brain_call.read(), timeout=2.0)
@@ -909,7 +909,7 @@ async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_tran
     hub = StreamHub(
         recognizer=rec,
         synthesizer=syn,
-        vad_factory=lambda: FakeVad(speech_flags=[True, True] + [False] * 12),
+        vad_factory=lambda: FakeVad(speech_flags=[True, True] + [False] * 36),
         turn_factory=lambda: FakeTurnDetector(complete=True),
         arbitration_ms=30,
     )
@@ -973,7 +973,7 @@ async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_tran
 
     # 3. After drop window expires, explicit manual call on laptop (wake_score=0) preempts phone
     hub._drop_until["laptop"] = 0.0
-    for seq in range(16, 30):
+    for seq in range(16, 54):
         await hub.handle_audio_up(
             "laptop",
             laptop,
@@ -1164,7 +1164,7 @@ async def test_pipeline_owner_voiceprint_rejects_foreign_and_accepts_owner() -> 
     # 2. Configured verifier end-to-end pipeline
     rec = FakeRecognizer(default_text="привет")
     syn = FakeSynthesizer(frames_per_call=2)
-    vad = FakeVad(speech_flags=[True] * 28 + [False] * 12 + [True] * 28 + [False] * 12)
+    vad = FakeVad(speech_flags=[True] * 28 + [False] * 35 + [True] * 28 + [False] * 35)
     verifier = _FakeVoiceprintVerifier(threshold=0.5)
     hub = StreamHub(
         recognizer=rec,
@@ -1254,14 +1254,14 @@ async def test_pipeline_owner_voiceprint_rejects_foreign_and_accepts_owner() -> 
             foreign_frame = encode_opus_frame(struct.pack("<320h", *([-4000] * 320)))
             owner_frame = encode_opus_frame(struct.pack("<320h", *([4000] * 320)))
 
-            # Foreign utterance: 28 speech frames (560 ms) + 12 silence frames -> rejected
-            for seq in range(1, 41):
+            # Foreign utterance: 28 speech frames (560 ms) + 35 silence frames (700 ms) -> rejected
+            for seq in range(1, 64):
                 await up_q.put(
                     voice_pb2.AudioUp(node="desk", epoch=1, seq=seq, opus_frame=foreign_frame)
                 )
 
-            # Owner utterance: 28 speech frames (560 ms) + 12 silence frames -> accepted
-            for seq in range(41, 81):
+            # Owner utterance: 28 speech frames (560 ms) + 35 silence frames (700 ms) -> accepted
+            for seq in range(64, 127):
                 await up_q.put(
                     voice_pb2.AudioUp(node="desk", epoch=1, seq=seq, opus_frame=owner_frame)
                 )
