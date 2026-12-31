@@ -897,14 +897,27 @@ func TestPipelineClientServiceGetTelemetry(t *testing.T) {
 				Total: 5, Answered: 4, Silent: 0, Failed: 1, Compactions: 1,
 				AvgDurationMs: 250, P95DurationMs: 500, MaxDurationMs: 500,
 			},
-			Tokens: client.TokenTelemetry{InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 400},
+			Tokens: client.TokenTelemetry{
+				InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 400,
+				CacheCreationTokens: 120, ReasoningTokens: 45, UsageUnavailableCount: 2,
+			},
+			Tasks: []client.TaskTelemetry{{
+				Task: "ui_task", Calls: 3, Errors: 1,
+				InputTokens: 300, OutputTokens: 90, CacheReadTokens: 50,
+				CacheCreationTokens: 20, ReasoningTokens: 10, UsageUnavailableCount: 1,
+				AvgDurationMs: 140, P95DurationMs: 260, MaxDurationMs: 280,
+			}},
 			Engines: []client.EngineTelemetry{{
 				Engine: "native", Level: "default", Calls: 5, Errors: 1,
-				InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 400, AvgDurationMs: 200,
+				InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 400,
+				CacheCreationTokens: 120, ReasoningTokens: 45, UsageUnavailableCount: 2,
+				AvgDurationMs: 200,
 			}},
 			Tools: []client.ToolTelemetry{{
-				Name: "journal", Calls: 2, Errors: 0, AvgDurationMs: 12, MaxDurationMs: 18,
+				Name: "journal", Calls: 2, Errors: 0, AvgDurationMs: 12, P95DurationMs: 17, MaxDurationMs: 18,
 			}},
+			DroppedSpans: 4,
+			DroppedUsage: 1,
 			Failures: []client.TelemetryFailure{{
 				Turn: 42, At: "2026-12-28T00:00:00Z", Kind: "message", Category: "engine", Message: "boom",
 			}},
@@ -940,8 +953,15 @@ func TestPipelineClientServiceGetTelemetry(t *testing.T) {
 		t.Fatalf("GetTelemetry(24h): %v", err)
 	}
 	msg := resp.Msg
-	if msg.GetWindow() != "24h" || msg.GetUptimeSeconds() != 120 || msg.GetTurns().GetTotal() != 5 || msg.GetTokens().GetCacheReadTokens() != 400 ||
-		len(msg.GetEngines()) != 1 || len(msg.GetTools()) != 1 || len(msg.GetFailures()) != 1 || len(msg.GetSpans()) != 1 {
+	if msg.GetWindow() != "24h" || msg.GetUptimeSeconds() != 120 || msg.GetTurns().GetTotal() != 5 ||
+		msg.GetTokens().GetCacheReadTokens() != 400 || msg.GetTokens().GetCacheCreationTokens() != 120 ||
+		msg.GetTokens().GetReasoningTokens() != 45 || msg.GetTokens().GetUsageUnavailableCount() != 2 ||
+		msg.GetDroppedSpans() != 4 || msg.GetDroppedUsage() != 1 ||
+		len(msg.GetTasks()) != 1 || msg.GetTasks()[0].GetP95DurationMs() != 260 ||
+		len(msg.GetEngines()) != 1 || msg.GetEngines()[0].GetCacheCreationTokens() != 120 ||
+		msg.GetEngines()[0].GetReasoningTokens() != 45 || msg.GetEngines()[0].GetUsageUnavailableCount() != 2 ||
+		len(msg.GetTools()) != 1 || msg.GetTools()[0].GetP95DurationMs() != 17 ||
+		len(msg.GetFailures()) != 1 || len(msg.GetSpans()) != 1 {
 		t.Fatalf("GetTelemetry(24h) = %+v", msg)
 	}
 

@@ -365,6 +365,9 @@ message GetTelemetryResponse {
   repeated ToolTelemetry tools = 7;
   repeated TelemetryFailure failures = 8;
   repeated TelemetrySpan spans = 9;
+  int64 dropped_spans = 10;
+  int64 dropped_usage = 11;
+  repeated TaskTelemetry tasks = 12;
 }
 
 message TurnTelemetry {
@@ -382,6 +385,9 @@ message TokenTelemetry {
   int64 input_tokens = 1;
   int64 output_tokens = 2;
   int64 cache_read_tokens = 3;
+  int64 cache_creation_tokens = 4;
+  int64 reasoning_tokens = 5;
+  int64 usage_unavailable_count = 6;
 }
 
 message EngineTelemetry {
@@ -393,6 +399,9 @@ message EngineTelemetry {
   int64 output_tokens = 6;
   int64 cache_read_tokens = 7;
   int64 avg_duration_ms = 8;
+  int64 cache_creation_tokens = 9;
+  int64 reasoning_tokens = 10;
+  int64 usage_unavailable_count = 11;
 }
 
 message ToolTelemetry {
@@ -401,6 +410,22 @@ message ToolTelemetry {
   int64 errors = 3;
   int64 avg_duration_ms = 4;
   int64 max_duration_ms = 5;
+  int64 p95_duration_ms = 6;
+}
+
+message TaskTelemetry {
+  string task = 1;
+  int64 calls = 2;
+  int64 errors = 3;
+  int64 input_tokens = 4;
+  int64 output_tokens = 5;
+  int64 cache_read_tokens = 6;
+  int64 cache_creation_tokens = 7;
+  int64 reasoning_tokens = 8;
+  int64 usage_unavailable_count = 9;
+  int64 avg_duration_ms = 10;
+  int64 p95_duration_ms = 11;
+  int64 max_duration_ms = 12;
 }
 
 message TelemetryFailure {

@@ -508,7 +508,7 @@ func (s *server) shutdown(work context.Context, err error) error {
 }
 
 func initCoreTelemetry(ctx context.Context, engineName string, engines map[models.Level]engine.Engine, cfg *setup, records journal.Records) (*telemetry.Collector, error) {
-	col, err := telemetry.New(telemetry.Config{
+	col, err := telemetry.New(telemetry.Config{ //nolint:contextcheck // Collector lifecycle outlives initCoreTelemetry and ends on Shutdown.
 		Records:     records,
 		Inspect:     inspectTurnRecord,
 		ResultLimit: int(cfg.JournalResult),

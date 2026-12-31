@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	sdkmetricdata "go.opentelemetry.io/otel/sdk/metric/metricdata"
-
 	"github.com/duq-ecosystem/duq/internal/journal"
 )
 
@@ -24,8 +22,14 @@ const (
 	maxBoundaryTurnLookup = 32
 )
 
-// ErrInvalidWindow is returned when a telemetry window is not one of 1h, 24h, or 7d.
-var ErrInvalidWindow = errors.New("telemetry: window must be one of 1h, 24h, or 7d")
+var (
+	// ErrInvalidWindow is returned when a telemetry window is not one of 1h, 24h, or 7d.
+	ErrInvalidWindow = errors.New("telemetry: window must be one of 1h, 24h, or 7d")
+	// ErrInvalidMode is returned when a telemetry tool mode is not summary, failures, or trace.
+	ErrInvalidMode = errors.New("telemetry: mode must be one of summary, failures, or trace")
+	// ErrInvalidTraceSelector is returned when mode="trace" lacks both trace_id and a positive turn.
+	ErrInvalidTraceSelector = errors.New("telemetry: trace mode requires trace_id or a positive turn")
+)
 
 // TurnToolCall describes one tool invocation inside a journal turn.
 type TurnToolCall struct {
@@ -73,6 +77,12 @@ type Query struct {
 	FailureLimit int
 }
 
+// FailuresQuery bounds a Collector.Failures request.
+type FailuresQuery struct {
+	Window string
+	Limit  int
+}
+
 // TurnStats summarizes durable turn counts and latencies.
 type TurnStats struct {
 	Total         int64 `json:"total"`
@@ -85,31 +95,38 @@ type TurnStats struct {
 	MaxDurationMs int64 `json:"max_duration_ms"`
 }
 
-// TokenStats summarizes token consumption and prompt-cache reads.
+// TokenStats summarizes token consumption, prompt-cache reads/writes, reasoning tokens, and unmeasured calls.
 type TokenStats struct {
-	InputTokens     int64 `json:"input_tokens"`
-	OutputTokens    int64 `json:"output_tokens"`
-	CacheReadTokens int64 `json:"cache_read_tokens"`
+	InputTokens           int64 `json:"input_tokens"`
+	OutputTokens          int64 `json:"output_tokens"`
+	CacheReadTokens       int64 `json:"cache_read_tokens"`
+	CacheCreationTokens   int64 `json:"cache_creation_tokens"`
+	ReasoningTokens       int64 `json:"reasoning_tokens"`
+	UsageUnavailableCount int64 `json:"usage_unavailable_count"`
 }
 
-// EngineStats combines journal engine usage with live OpenTelemetry step latency.
+// EngineStats combines engine usage with persistent or live step latency.
 type EngineStats struct {
-	Engine          string `json:"engine"`
-	Level           string `json:"level"`
-	Calls           int64  `json:"calls"`
-	Errors          int64  `json:"errors"`
-	InputTokens     int64  `json:"input_tokens"`
-	OutputTokens    int64  `json:"output_tokens"`
-	CacheReadTokens int64  `json:"cache_read_tokens"`
-	AvgDurationMs   int64  `json:"avg_duration_ms"`
+	Engine                string `json:"engine"`
+	Level                 string `json:"level"`
+	Calls                 int64  `json:"calls"`
+	Errors                int64  `json:"errors"`
+	InputTokens           int64  `json:"input_tokens"`
+	OutputTokens          int64  `json:"output_tokens"`
+	CacheReadTokens       int64  `json:"cache_read_tokens"`
+	CacheCreationTokens   int64  `json:"cache_creation_tokens"`
+	ReasoningTokens       int64  `json:"reasoning_tokens"`
+	UsageUnavailableCount int64  `json:"usage_unavailable_count"`
+	AvgDurationMs         int64  `json:"avg_duration_ms"`
 }
 
-// ToolStats combines journal tool counts with live OpenTelemetry tool latency.
+// ToolStats combines tool call counts and error counts with persistent or live latencies.
 type ToolStats struct {
 	Name          string `json:"name"`
 	Calls         int64  `json:"calls"`
 	Errors        int64  `json:"errors"`
 	AvgDurationMs int64  `json:"avg_duration_ms"`
+	P95DurationMs int64  `json:"p95_duration_ms"`
 	MaxDurationMs int64  `json:"max_duration_ms"`
 }
 
@@ -123,17 +140,56 @@ type FailureItem struct {
 	approvalID string
 }
 
+// OmittedCounts records how many trailing entries progressive JSON compaction dropped to fit ResultLimit.
+type OmittedCounts struct {
+	Spans      int `json:"spans,omitempty"`
+	ErrorSpans int `json:"error_spans,omitempty"`
+	Failures   int `json:"failures,omitempty"`
+	Usage      int `json:"usage,omitempty"`
+	Tools      int `json:"tools,omitempty"`
+	Tasks      int `json:"tasks,omitempty"`
+	Engines    int `json:"engines,omitempty"`
+}
+
 // Snapshot is the dual-horizon operational telemetry payload shared by the telemetry tool and ClientService.
 type Snapshot struct {
-	Window        string        `json:"window"`
-	GeneratedAt   string        `json:"generated_at"`
-	UptimeSeconds int64         `json:"uptime_seconds"`
-	Turns         TurnStats     `json:"turns"`
-	Tokens        TokenStats    `json:"tokens"`
-	Engines       []EngineStats `json:"engines"`
-	Tools         []ToolStats   `json:"tools"`
-	Failures      []FailureItem `json:"failures"`
-	Spans         []SpanItem    `json:"spans"`
+	Window        string         `json:"window"`
+	GeneratedAt   string         `json:"generated_at"`
+	UptimeSeconds int64          `json:"uptime_seconds"`
+	Turns         TurnStats      `json:"turns"`
+	Tokens        TokenStats     `json:"tokens"`
+	Tasks         []TaskStats    `json:"tasks,omitempty"`
+	Engines       []EngineStats  `json:"engines"`
+	Tools         []ToolStats    `json:"tools"`
+	DroppedSpans  int64          `json:"dropped_spans"`
+	DroppedUsage  int64          `json:"dropped_usage"`
+	Failures      []FailureItem  `json:"failures"`
+	Spans         []SpanItem     `json:"spans"`
+	Truncated     bool           `json:"truncated,omitempty"`
+	OmittedCounts *OmittedCounts `json:"omitted_counts,omitempty"`
+}
+
+// FailuresResult holds recent error spans alongside categorized journal failures within a window.
+type FailuresResult struct {
+	Window        string         `json:"window"`
+	GeneratedAt   string         `json:"generated_at"`
+	ErrorSpans    []SpanItem     `json:"error_spans"`
+	Failures      []FailureItem  `json:"failures"`
+	DroppedSpans  int64          `json:"dropped_spans"`
+	DroppedUsage  int64          `json:"dropped_usage"`
+	Truncated     bool           `json:"truncated,omitempty"`
+	OmittedCounts *OmittedCounts `json:"omitted_counts,omitempty"`
+}
+
+// TraceResult holds ordered spans and matching usage rows for one trace_id or turn.
+type TraceResult struct {
+	Found         bool           `json:"found"`
+	TraceID       string         `json:"trace_id,omitempty"`
+	Turn          int64          `json:"turn,omitempty"`
+	Spans         []SpanItem     `json:"spans"`
+	Usage         []UsageItem    `json:"usage"`
+	Truncated     bool           `json:"truncated,omitempty"`
+	OmittedCounts *OmittedCounts `json:"omitted_counts,omitempty"`
 }
 
 // ParseWindow validates raw and returns the normalized window label and duration.
@@ -150,7 +206,8 @@ func ParseWindow(raw string) (string, time.Duration, error) {
 	}
 }
 
-// Snapshot builds a dual-horizon telemetry snapshot for q.
+// Snapshot builds a dual-horizon telemetry snapshot for q using persistent storage when Reader is configured and
+// falling back to journal + in-process ring only when Reader is nil.
 func (c *Collector) Snapshot(ctx context.Context, q Query) (Snapshot, error) {
 	window, dur, err := ParseWindow(q.Window)
 	if err != nil {
@@ -158,34 +215,180 @@ func (c *Collector) Snapshot(ctx context.Context, q Query) (Snapshot, error) {
 	}
 	now := c.now().UTC()
 	since := now.Add(-dur)
-
-	var rm sdkmetricdata.ResourceMetrics
-	if err := c.reader.Collect(ctx, &rm); err != nil {
-		return Snapshot{}, err
-	}
-
-	agg := newSnapshotAggregator(normalizeLimit(q.FailureLimit, defaultFailLimit, maxFailLimit))
-	if err := c.foldJournal(ctx, since, agg); err != nil {
-		return Snapshot{}, err
-	}
-	c.resolveBoundaryApprovals(ctx, agg)
-	agg.finalizeToolsAndFailures()
-
-	hasJournal := c.records != nil && c.inspect != nil
-	liveEngines, liveTools := c.liveWindowStats(since)
 	spanLimit := normalizeLimit(q.SpanLimit, defaultSpanLimit, maxSpanLimit)
+	failLimit := normalizeLimit(q.FailureLimit, defaultFailLimit, maxFailLimit)
 
-	return Snapshot{
+	agg, err := c.buildJournalAgg(ctx, since, failLimit)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snap := Snapshot{
 		Window:        window,
 		GeneratedAt:   now.Format(time.RFC3339),
 		UptimeSeconds: max(int64(now.Sub(c.startedAt).Seconds()), 0),
 		Turns:         agg.turnStats(),
-		Tokens:        agg.tokens,
-		Engines:       agg.buildEngines(liveEngines, hasJournal),
-		Tools:         agg.buildTools(liveTools, hasJournal),
+		DroppedSpans:  c.batch.DroppedSpans(),
+		DroppedUsage:  c.batch.DroppedUsage(),
 		Failures:      agg.failures,
-		Spans:         c.ring.Recent(spanLimit, q.ErrorsOnly),
+	}
+	hasJournal := c.records != nil && c.inspect != nil
+	if c.reader == nil {
+		liveEngines, liveTools := c.liveWindowStats(since)
+		snap.Tokens = agg.tokens
+		snap.Engines = agg.buildEngines(liveEngines, hasJournal)
+		snap.Tools = agg.buildTools(liveTools, hasJournal)
+		snap.Spans = c.ring.Recent(spanLimit, q.ErrorsOnly)
+		return snap, nil
+	}
+	if err := c.populateFromReader(ctx, since, spanLimit, q.ErrorsOnly, agg, &snap); err != nil {
+		return Snapshot{}, err
+	}
+	return snap, nil
+}
+
+func (c *Collector) populateFromReader(ctx context.Context, since time.Time, spanLimit int, errorsOnly bool, agg *snapshotAggregator, snap *Snapshot) error {
+	spans, err := c.reader.Spans(ctx, SpanQuery{Since: since, ErrorsOnly: errorsOnly, Limit: spanLimit})
+	if err != nil {
+		return err
+	}
+	usageAgg, err := c.reader.UsageSummary(ctx, since)
+	if err != nil {
+		return err
+	}
+	pgTools, err := c.reader.ToolStats(ctx, since)
+	if err != nil {
+		return err
+	}
+	if spans == nil {
+		spans = []SpanItem{}
+	}
+	snap.Spans = spans
+	if hasUsageAggregate(usageAgg) {
+		snap.Tokens = usageAgg.Tokens
+		snap.Engines = usageAgg.Engines
+		snap.Tasks = usageAgg.Tasks
+	} else {
+		snap.Tokens = agg.tokens
+		snap.Engines = agg.buildEngines(nil, c.records != nil && c.inspect != nil)
+	}
+	if snap.Engines == nil {
+		snap.Engines = []EngineStats{}
+	}
+	snap.Tools = mergePersistentTools(agg.tools, pgTools)
+	return nil
+}
+
+func hasUsageAggregate(u UsageAggregate) bool {
+	return len(u.Engines) > 0 || len(u.Tasks) > 0 ||
+		u.Tokens.InputTokens > 0 || u.Tokens.OutputTokens > 0 ||
+		u.Tokens.CacheReadTokens > 0 || u.Tokens.CacheCreationTokens > 0 ||
+		u.Tokens.ReasoningTokens > 0 || u.Tokens.UsageUnavailableCount > 0
+}
+
+func mergePersistentTools(journalTools map[string]*ToolStats, pgTools []ToolStats) []ToolStats {
+	merged := make(map[string]ToolStats, len(journalTools)+len(pgTools))
+	for name, st := range journalTools {
+		merged[name] = *st
+	}
+	for _, st := range pgTools {
+		merged[st.Name] = st
+	}
+	out := make([]ToolStats, 0, len(merged))
+	for _, st := range merged {
+		out = append(out, st)
+	}
+	slices.SortFunc(out, sortToolStats)
+	return out
+}
+
+// Failures returns recent error spans and categorized journal failures within q.Window.
+func (c *Collector) Failures(ctx context.Context, q FailuresQuery) (FailuresResult, error) {
+	window, dur, err := ParseWindow(q.Window)
+	if err != nil {
+		return FailuresResult{}, err
+	}
+	now := c.now().UTC()
+	since := now.Add(-dur)
+	limit := normalizeLimit(q.Limit, defaultSpanLimit, maxSpanLimit)
+
+	agg, err := c.buildJournalAgg(ctx, since, limit)
+	if err != nil {
+		return FailuresResult{}, err
+	}
+	var errSpans []SpanItem
+	if c.reader != nil {
+		errSpans, err = c.reader.Spans(ctx, SpanQuery{Since: since, ErrorsOnly: true, Limit: limit})
+		if err != nil {
+			return FailuresResult{}, err
+		}
+	} else {
+		errSpans = c.ring.Recent(limit, true)
+	}
+	if errSpans == nil {
+		errSpans = []SpanItem{}
+	}
+	return FailuresResult{
+		Window:       window,
+		GeneratedAt:  now.Format(time.RFC3339),
+		ErrorSpans:   errSpans,
+		Failures:     agg.failures,
+		DroppedSpans: c.batch.DroppedSpans(),
+		DroppedUsage: c.batch.DroppedUsage(),
 	}, nil
+}
+
+// Trace returns the ordered span list and matching usage rows for traceID or turn. Unknown selectors return Found=false
+// with empty non-nil spans and usage slices.
+func (c *Collector) Trace(ctx context.Context, traceID string, turn int64, limit int) (TraceResult, error) {
+	traceID = strings.TrimSpace(traceID)
+	if traceID == "" && turn <= 0 {
+		return TraceResult{}, ErrInvalidTraceSelector
+	}
+	capLimit := normalizeLimit(limit, defaultSpanLimit, maxSpanLimit)
+	var (
+		spans []SpanItem
+		usage []UsageItem
+		err   error
+	)
+	if c.reader != nil {
+		spans, usage, err = c.reader.Trace(ctx, traceID, turn)
+		if err != nil {
+			return TraceResult{}, err
+		}
+	} else {
+		spans = c.ring.Trace(traceID, turn)
+		usage = []UsageItem{}
+	}
+	if spans == nil {
+		spans = []SpanItem{}
+	}
+	if usage == nil {
+		usage = []UsageItem{}
+	}
+	res := TraceResult{
+		Found:   len(spans) > 0 || len(usage) > 0,
+		TraceID: traceID,
+		Turn:    turn,
+		Spans:   spans,
+		Usage:   usage,
+	}
+	if len(res.Spans) > capLimit {
+		omitted := len(res.Spans) - capLimit
+		res.Spans = res.Spans[:capLimit]
+		res.OmittedCounts = &OmittedCounts{Spans: omitted}
+		res.Truncated = true
+	}
+	return res, nil
+}
+
+func (c *Collector) buildJournalAgg(ctx context.Context, since time.Time, failLimit int) (*snapshotAggregator, error) {
+	agg := newSnapshotAggregator(failLimit)
+	if err := c.foldJournal(ctx, since, agg); err != nil {
+		return nil, err
+	}
+	c.resolveBoundaryApprovals(ctx, agg)
+	agg.finalizeToolsAndFailures()
+	return agg, nil
 }
 
 func (c *Collector) foldJournal(ctx context.Context, since time.Time, agg *snapshotAggregator) error {
@@ -392,11 +595,7 @@ func (a *snapshotAggregator) turnStats() TurnStats {
 	}
 	out.AvgDurationMs = sum / int64(len(a.durationsMs))
 	out.MaxDurationMs = a.durationsMs[len(a.durationsMs)-1]
-	p95Idx := (95*len(a.durationsMs) + 99) / 100
-	if p95Idx > len(a.durationsMs) {
-		p95Idx = len(a.durationsMs)
-	}
-	out.P95DurationMs = a.durationsMs[p95Idx-1]
+	out.P95DurationMs = percentile95(a.durationsMs)
 	return out
 }
 
@@ -437,16 +636,19 @@ func (a *snapshotAggregator) buildTools(live map[string]*liveToolStat, hasJourna
 		if lv.calls > 0 {
 			st.AvgDurationMs = lv.totalDurationMs / lv.calls
 		}
+		st.P95DurationMs = lv.p95DurationMs
 		st.MaxDurationMs = lv.maxDurationMs
 	}
 	out := make([]ToolStats, 0, len(a.tools))
 	for _, st := range a.tools {
 		out = append(out, *st)
 	}
-	slices.SortFunc(out, func(x, y ToolStats) int {
-		return cmp.Or(cmp.Compare(y.Errors, x.Errors), cmp.Compare(y.Calls, x.Calls), cmp.Compare(x.Name, y.Name))
-	})
+	slices.SortFunc(out, sortToolStats)
 	return out
+}
+
+func sortToolStats(x, y ToolStats) int {
+	return cmp.Or(cmp.Compare(y.Errors, x.Errors), cmp.Compare(y.Calls, x.Calls), cmp.Compare(x.Name, y.Name))
 }
 
 func normalizeLimit(v, def, maxVal int) int {

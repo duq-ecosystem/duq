@@ -350,8 +350,15 @@ func TestPipelineTelemetryToolValidatesAndBoundsUTF8(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("Call(24h) = (%+v, %v)", res, err)
 	}
-	if !utf8.ValidString(res.Content) || !strings.Contains(res.Content, "… (cut: the result was ") {
-		t.Fatalf("bounded content = %q", res.Content)
+	if !utf8.ValidString(res.Content) || len(res.Content) > 140 {
+		t.Fatalf("bounded content invalid or oversized (len=%d): %q", len(res.Content), res.Content)
+	}
+	var compacted map[string]any
+	if err := json.Unmarshal([]byte(res.Content), &compacted); err != nil {
+		t.Fatalf("bounded content is not valid JSON: %v (%q)", err, res.Content)
+	}
+	if compacted["truncated"] != true {
+		t.Fatalf("expected truncated=true in compacted JSON, got %q", res.Content)
 	}
 }
 

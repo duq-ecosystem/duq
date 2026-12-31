@@ -15,12 +15,13 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/speech"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-// WrapEngine wraps inner so every Step records an OpenTelemetry span, token metrics, and step latency.
+// WrapEngine wraps inner so every Step records an OpenTelemetry span, exact usage row, optional metrics, and latency.
 func (c *Collector) WrapEngine(engineName, modelName, level string, inner engine.Engine) engine.Engine {
 	if c == nil || inner == nil {
 		return inner
@@ -46,48 +47,110 @@ func (e *tracedEngine) Step(ctx context.Context, req engine.Request) (engine.Rep
 	if isObservationSuppressed(ctx) || isObservationRequest(req) {
 		ctx = withObservationSuppressed(ctx)
 	}
-	attrs := []attribute.KeyValue{
+	task := cmp.Or(taskFromContext(ctx), "turn")
+	turn := turnFromContext(ctx)
+	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
+		attribute.String("gen_ai.operation.name", opChat),
 		attribute.String("gen_ai.system", e.engineName),
 		attribute.String("gen_ai.request.model", e.modelName),
 		attribute.String("duq.model.level", e.level),
-	}
+		attribute.String("duq.task", task),
+	})
 	spanCtx, span := e.collector.tracer.Start(ctx, "duq.engine.step", trace.WithAttributes(attrs...))
 	defer span.End()
 
-	start := e.collector.now()
+	start := e.collector.now().UTC()
 	reply, err := e.inner.Step(spanCtx, req)
-	durMs := max(e.collector.now().Sub(start).Milliseconds(), 0)
+	durMs := max(e.collector.now().UTC().Sub(start).Milliseconds(), 0)
 
-	e.collector.engineSteps.Add(spanCtx, 1, metric.WithAttributes(attrs...))
-	e.collector.engineDuration.Record(spanCtx, durMs, metric.WithAttributes(attrs...))
-	e.collector.addTokensMetric(spanCtx, e.engineName, e.level, reply.Usage.InputTokens, reply.Usage.OutputTokens, reply.Usage.CacheReadInputTokens)
-	span.SetAttributes(
-		attribute.Int64("gen_ai.usage.input_tokens", reply.Usage.InputTokens),
-		attribute.Int64("gen_ai.usage.output_tokens", reply.Usage.OutputTokens),
-		attribute.Int64("duq.usage.cache_read_input_tokens", reply.Usage.CacheReadInputTokens),
-	)
-	if alert, fn, fired := e.collector.observeStepTokens(spanCtx, e.engineName, e.level, reply.Usage.InputTokens, reply.Usage.OutputTokens, reply.Usage.CacheReadInputTokens); fired {
-		span.SetAttributes(attribute.Int64("duq.token_alert.multiplier", alert.Multiplier))
-		if fn != nil {
-			fn(spanCtx, alert)
-		}
+	u := normalizeRecordedUsage(reply.Usage, err)
+	status, errMsg, isOpErr := e.recordEngineOutcome(spanCtx, ctx, span, attrs, u, durMs, err)
+	e.collector.recordEngineLive(e.engineName, e.level, durMs, isOpErr)
+	e.collector.enqueueEngineUsage(span, start, turn, task, e.engineName, e.modelName, e.level, u, durMs, status, errMsg)
+	return reply, err
+}
+
+func normalizeRecordedUsage(u dialog.Usage, err error) dialog.Usage {
+	if err != nil && u.UsageState == "" &&
+		u.InputTokens == 0 && u.OutputTokens == 0 &&
+		u.CacheReadInputTokens == 0 && u.CacheCreationInputTokens == 0 &&
+		u.ReasoningOutputTokens == 0 {
+		u.UsageState = dialog.UsageUnavailable
 	}
+	return u
+}
 
-	isOpErr := err != nil && ctx.Err() == nil
-	if err != nil {
-		if ctx.Err() != nil {
-			span.SetAttributes(attribute.Bool("duq.canceled", true))
-		} else {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-			e.collector.engineErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
-			if e.level != "default" {
-				e.collector.emitFailureAlert(spanCtx, span, "engine", e.engineName+"/"+e.level, 1, err.Error())
+func (e *tracedEngine) recordEngineOutcome(spanCtx, callerCtx context.Context, span trace.Span, attrs []attribute.KeyValue, u dialog.Usage, durMs int64, err error) (status, errMsg string, isOpErr bool) {
+	incCounter(spanCtx, e.collector.engineSteps, metric.WithAttributes(attrs...))
+	recordHistogram(spanCtx, e.collector.engineDuration, durMs, metric.WithAttributes(attrs...))
+	if u.Reported() {
+		e.collector.addTokensMetric(spanCtx, e.engineName, e.level, u.InputTokens, u.OutputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens, u.ReasoningOutputTokens)
+	}
+	var spanAttrs []attribute.KeyValue
+	if u.Reported() {
+		spanAttrs = []attribute.KeyValue{
+			attribute.Int64("gen_ai.usage.input_tokens", u.InputTokens),
+			attribute.Int64("gen_ai.usage.output_tokens", u.OutputTokens),
+			attribute.Int64("duq.usage.cache_read_input_tokens", u.CacheReadInputTokens),
+			attribute.Int64("duq.usage.cache_creation_input_tokens", u.CacheCreationInputTokens),
+			attribute.Int64("duq.usage.reasoning_output_tokens", u.ReasoningOutputTokens),
+		}
+	} else {
+		spanAttrs = []attribute.KeyValue{attribute.String("duq.usage.state", u.UsageState)}
+	}
+	span.SetAttributes(spanAttrs...)
+	if u.Reported() {
+		if alert, fn, fired := e.collector.observeStepTokens(spanCtx, e.engineName, e.level, u.InputTokens, u.OutputTokens, u.CacheReadInputTokens); fired {
+			span.SetAttributes(attribute.Int64("duq.token_alert.multiplier", alert.Multiplier))
+			if fn != nil {
+				fn(spanCtx, alert)
 			}
 		}
 	}
-	e.collector.recordEngineLive(e.engineName, e.level, durMs, isOpErr)
-	return reply, err
+	if err == nil {
+		return "ok", "", false
+	}
+	errMsg = truncateUTF8(scrubString(err.Error()), maxAttrValueBytes)
+	if callerCtx.Err() != nil {
+		span.SetAttributes(attribute.Bool("duq.canceled", true))
+		return "canceled", errMsg, false
+	}
+	span.RecordError(err)
+	span.SetStatus(codes.Error, err.Error())
+	incCounter(spanCtx, e.collector.engineErrors, metric.WithAttributes(attrs...))
+	if e.level != "default" {
+		e.collector.emitFailureAlert(spanCtx, span, "engine", e.engineName+"/"+e.level, 1, err.Error())
+	}
+	return "error", errMsg, true
+}
+
+func (c *Collector) enqueueEngineUsage(span trace.Span, at time.Time, turn int64, task, engineName, modelName, level string, u dialog.Usage, durMs int64, status, errMsg string) {
+	if c.batch == nil {
+		return
+	}
+	if !u.Reported() {
+		u = dialog.Usage{UsageState: dialog.UsageUnavailable}
+	}
+	sc := span.SpanContext()
+	c.batch.EnqueueUsage(UsageRecord{
+		At:                  at,
+		TraceID:             sc.TraceID().String(),
+		SpanID:              sc.SpanID().String(),
+		Turn:                turn,
+		Task:                task,
+		Engine:              engineName,
+		Model:               modelName,
+		Level:               level,
+		InputTokens:         u.InputTokens,
+		OutputTokens:        u.OutputTokens,
+		CacheReadTokens:     u.CacheReadInputTokens,
+		CacheCreationTokens: u.CacheCreationInputTokens,
+		ReasoningTokens:     u.ReasoningOutputTokens,
+		UsageState:          u.UsageState,
+		DurationMs:          durMs,
+		Status:              status,
+		Error:               errMsg,
+	})
 }
 
 func (e *tracedEngine) Close() error { return e.inner.Close() }
@@ -98,6 +161,20 @@ func (c *Collector) WrapSource(inner tools.Source) tools.Source {
 		return inner
 	}
 	return &tracedSource{collector: c, inner: inner}
+}
+
+// WrapDiscoveryTool wraps a discovery meta-tool (such as "tool_call") so it emits a duq.tool.call span while
+// suppressing duplicate failureWatchdog alerts and tool error counters already emitted by delegated wrapped tools.
+func (c *Collector) WrapDiscoveryTool(name string, t tools.Tool) tools.Tool {
+	if c == nil || t.Call == nil {
+		return t
+	}
+	group, ok := tools.GroupOf(name)
+	if !ok {
+		group = "core"
+	}
+	t.Call = c.wrapToolCall(name, group, true, t.Call)
+	return t
 }
 
 type tracedSource struct {
@@ -142,48 +219,67 @@ func (s *tracedSource) wrapTools(list []tools.Tool) []tools.Tool {
 	out := make([]tools.Tool, len(list))
 	for i, t := range list {
 		if t.Call != nil {
-			t.Call = s.wrapCall(t.Name, t.Call)
+			group, ok := tools.GroupOf(t.Name)
+			if !ok {
+				group = "core"
+			}
+			t.Call = s.collector.wrapToolCall(t.Name, group, false, t.Call)
 		}
 		out[i] = t
 	}
 	return out
 }
 
-func (s *tracedSource) wrapCall(name string, fn func(context.Context, json.RawMessage) (tools.Result, error)) func(context.Context, json.RawMessage) (tools.Result, error) {
-	group, ok := tools.GroupOf(name)
-	if !ok {
-		group = "core"
-	}
+func (c *Collector) wrapToolCall(name, group string, isDiscoveryWrapper bool, fn func(context.Context, json.RawMessage) (tools.Result, error)) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, args json.RawMessage) (tools.Result, error) {
-		attrs := []attribute.KeyValue{
+		attrs := appendTurnAttr(ctx, []attribute.KeyValue{
+			attribute.String("gen_ai.operation.name", opExecuteTool),
 			attribute.String("gen_ai.tool.name", name),
 			attribute.String("duq.tool.group", group),
+		})
+		if isDiscoveryWrapper {
+			attrs = append(attrs, attribute.String("duq.discovery_wrapper", "true"))
 		}
-		spanCtx, span := s.collector.tracer.Start(ctx, "duq.tool.call", trace.WithAttributes(attrs...))
+		spanCtx, span := c.tracer.Start(ctx, "duq.tool.call", trace.WithAttributes(attrs...))
 		defer span.End()
 
-		start := s.collector.now()
+		start := c.now()
 		res, err := fn(spanCtx, args)
-		durMs := max(s.collector.now().Sub(start).Milliseconds(), 0)
+		durMs := max(c.now().Sub(start).Milliseconds(), 0)
 
-		s.collector.toolCalls.Add(spanCtx, 1, metric.WithAttributes(attrs...))
-		s.collector.toolDuration.Record(spanCtx, durMs, metric.WithAttributes(attrs...))
-		isOpErr := (err != nil && ctx.Err() == nil) || res.IsError
-		if isOpErr {
-			msg := res.Content
-			if err != nil {
-				span.RecordError(err)
-				msg = err.Error()
+		if !isDiscoveryWrapper && isShellTool(name) {
+			if code, ok := parseExitCode(res.Content); ok {
+				span.SetAttributes(attribute.Int("duq.tool.exit_code", code))
 			}
-			span.SetStatus(codes.Error, msg)
-			s.collector.toolErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
-			s.collector.emitFailureAlert(spanCtx, span, "tool", name, 0, msg)
-		} else if err != nil && ctx.Err() != nil {
-			span.SetAttributes(attribute.Bool("duq.canceled", true))
 		}
-		s.collector.recordToolLive(name, durMs, isOpErr)
+		incCounter(spanCtx, c.toolCalls, metric.WithAttributes(attrs...))
+		recordHistogram(spanCtx, c.toolDuration, durMs, metric.WithAttributes(attrs...))
+		isOpErr := c.recordToolOutcome(spanCtx, ctx, span, attrs, name, isDiscoveryWrapper, res, err)
+		// Keep latency visible for discovery wrappers without double-counting delegated tool errors.
+		c.recordToolLive(name, durMs, isOpErr && !isDiscoveryWrapper)
 		return res, err
 	}
+}
+
+func (c *Collector) recordToolOutcome(spanCtx, callerCtx context.Context, span trace.Span, attrs []attribute.KeyValue, name string, isDiscoveryWrapper bool, res tools.Result, err error) bool {
+	isOpErr := (err != nil && callerCtx.Err() == nil) || res.IsError
+	if isOpErr {
+		msg := res.Content
+		if err != nil {
+			span.RecordError(err)
+			msg = err.Error()
+		}
+		span.SetStatus(codes.Error, msg)
+		if !isDiscoveryWrapper {
+			incCounter(spanCtx, c.toolErrors, metric.WithAttributes(attrs...))
+			c.emitFailureAlert(spanCtx, span, "tool", name, 0, msg)
+		}
+		return true
+	}
+	if err != nil && callerCtx.Err() != nil {
+		span.SetAttributes(attribute.Bool("duq.canceled", true))
+	}
+	return false
 }
 
 // WrapSpeech wraps inner so speech operations record OpenTelemetry spans and metrics.
@@ -242,7 +338,7 @@ func (s *tracedSpeech) SetOwnerVoiceprint(ctx context.Context, embedding []float
 }
 
 func traceSpeechCall[T any](ctx context.Context, c *Collector, op string, extra attribute.KeyValue, fn func(context.Context) (T, error)) (T, error) {
-	attrs := []attribute.KeyValue{attribute.String("duq.speech.op", op), extra}
+	attrs := appendTurnAttr(ctx, []attribute.KeyValue{attribute.String("duq.speech.op", op), extra})
 	spanCtx, span := c.tracer.Start(ctx, "duq.speech."+op, trace.WithAttributes(attrs...))
 	defer span.End()
 
@@ -250,15 +346,15 @@ func traceSpeechCall[T any](ctx context.Context, c *Collector, op string, extra 
 	out, err := fn(spanCtx)
 	durMs := max(c.now().Sub(start).Milliseconds(), 0)
 
-	c.speechCalls.Add(spanCtx, 1, metric.WithAttributes(attrs...))
-	c.speechDuration.Record(spanCtx, durMs, metric.WithAttributes(attrs...))
+	incCounter(spanCtx, c.speechCalls, metric.WithAttributes(attrs...))
+	recordHistogram(spanCtx, c.speechDuration, durMs, metric.WithAttributes(attrs...))
 	if err != nil {
 		if ctx.Err() != nil {
 			span.SetAttributes(attribute.Bool("duq.canceled", true))
 		} else {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
-			c.speechErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
+			incCounter(spanCtx, c.speechErrors, metric.WithAttributes(attrs...))
 			c.emitFailureAlert(spanCtx, span, "speech", op, 1, err.Error())
 		}
 	}
@@ -270,13 +366,13 @@ func (c *Collector) RecordTriggerFire(ctx context.Context, kind, id, name string
 	if c == nil {
 		return ctx, func(error) {}
 	}
-	attrs := []attribute.KeyValue{
+	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
 		attribute.String("duq.trigger.kind", kind),
 		attribute.String("duq.trigger.id", id),
 		attribute.String("duq.trigger.name", name),
-	}
+	})
 	spanCtx, span := c.tracer.Start(ctx, "duq.trigger.fire", trace.WithAttributes(attrs...))
-	c.triggerFires.Add(spanCtx, 1, metric.WithAttributes(attrs...))
+	incCounter(spanCtx, c.triggerFires, metric.WithAttributes(attrs...))
 	return spanCtx, func(err error) {
 		if err != nil && ctx.Err() == nil {
 			span.RecordError(err)
@@ -295,14 +391,14 @@ func (c *Collector) RecordNodeError(ctx context.Context, nodeName, message strin
 		return ctx
 	}
 	node := cmp.Or(strings.TrimSpace(nodeName), "unknown")
-	attrs := []attribute.KeyValue{
+	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
 		attribute.String("duq.node.name", node),
 		attribute.String("duq.error.message", msg),
-	}
+	})
 	spanCtx, span := c.tracer.Start(ctx, "duq.node.error", trace.WithAttributes(attrs...))
 	span.RecordError(errors.New(msg))
 	span.SetStatus(codes.Error, msg)
-	c.nodeErrors.Add(spanCtx, 1, metric.WithAttributes(attribute.String("duq.node.name", node)))
+	incCounter(spanCtx, c.nodeErrors, metric.WithAttributes(attribute.String("duq.node.name", node)))
 	c.emitFailureAlert(spanCtx, span, "node", node, 1, msg)
 	span.End()
 	return spanCtx
@@ -329,11 +425,11 @@ func (c *Collector) WrapHTTP(next http.Handler) http.Handler {
 		m := httpsnoop.CaptureMetrics(next, w, r.WithContext(spanCtx))
 		durMs := max(m.Duration.Milliseconds(), 0)
 		span.SetAttributes(attribute.Int("http.status_code", m.Code))
-		c.clientRPCs.Add(spanCtx, 1, metric.WithAttributes(attrs...))
-		c.clientDuration.Record(spanCtx, durMs, metric.WithAttributes(attrs...))
+		incCounter(spanCtx, c.clientRPCs, metric.WithAttributes(attrs...))
+		recordHistogram(spanCtx, c.clientDuration, durMs, metric.WithAttributes(attrs...))
 		if m.Code >= 500 && r.Context().Err() == nil {
 			span.SetStatus(codes.Error, http.StatusText(m.Code))
-			c.clientErrors.Add(spanCtx, 1, metric.WithAttributes(attrs...))
+			incCounter(spanCtx, c.clientErrors, metric.WithAttributes(attrs...))
 		}
 	})
 }

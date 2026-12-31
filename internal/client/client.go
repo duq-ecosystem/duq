@@ -224,21 +224,27 @@ type TurnTelemetry struct {
 
 // TokenTelemetry holds token totals in a telemetry window.
 type TokenTelemetry struct {
-	InputTokens     int64
-	OutputTokens    int64
-	CacheReadTokens int64
+	InputTokens           int64
+	OutputTokens          int64
+	CacheReadTokens       int64
+	CacheCreationTokens   int64
+	ReasoningTokens       int64
+	UsageUnavailableCount int64
 }
 
 // EngineTelemetry holds call counts, tokens, errors, and average step latency for one engine and level.
 type EngineTelemetry struct {
-	Engine          string
-	Level           string
-	Calls           int64
-	Errors          int64
-	InputTokens     int64
-	OutputTokens    int64
-	CacheReadTokens int64
-	AvgDurationMs   int64
+	Engine                string
+	Level                 string
+	Calls                 int64
+	Errors                int64
+	InputTokens           int64
+	OutputTokens          int64
+	CacheReadTokens       int64
+	CacheCreationTokens   int64
+	ReasoningTokens       int64
+	UsageUnavailableCount int64
+	AvgDurationMs         int64
 }
 
 // ToolTelemetry holds call counts, error counts, and execution latencies for one tool.
@@ -247,7 +253,24 @@ type ToolTelemetry struct {
 	Calls         int64
 	Errors        int64
 	AvgDurationMs int64
+	P95DurationMs int64
 	MaxDurationMs int64
+}
+
+// TaskTelemetry holds call counts, token totals, unmeasured calls, and latency percentiles for one invocation task.
+type TaskTelemetry struct {
+	Task                  string
+	Calls                 int64
+	Errors                int64
+	InputTokens           int64
+	OutputTokens          int64
+	CacheReadTokens       int64
+	CacheCreationTokens   int64
+	ReasoningTokens       int64
+	UsageUnavailableCount int64
+	AvgDurationMs         int64
+	P95DurationMs         int64
+	MaxDurationMs         int64
 }
 
 // TelemetryFailure holds one categorized failure recorded in the journal.
@@ -279,8 +302,11 @@ type TelemetrySnapshot struct {
 	UptimeSeconds int64
 	Turns         TurnTelemetry
 	Tokens        TokenTelemetry
+	Tasks         []TaskTelemetry
 	Engines       []EngineTelemetry
 	Tools         []ToolTelemetry
+	DroppedSpans  int64
+	DroppedUsage  int64
 	Failures      []TelemetryFailure
 	Spans         []TelemetrySpan
 }
@@ -601,29 +627,59 @@ func toProtoTelemetry(snap TelemetrySnapshot) *clientv1.GetTelemetryResponse {
 			MaxDurationMs: snap.Turns.MaxDurationMs,
 		},
 		Tokens: &clientv1.TokenTelemetry{
-			InputTokens:     snap.Tokens.InputTokens,
-			OutputTokens:    snap.Tokens.OutputTokens,
-			CacheReadTokens: snap.Tokens.CacheReadTokens,
+			InputTokens:           snap.Tokens.InputTokens,
+			OutputTokens:          snap.Tokens.OutputTokens,
+			CacheReadTokens:       snap.Tokens.CacheReadTokens,
+			CacheCreationTokens:   snap.Tokens.CacheCreationTokens,
+			ReasoningTokens:       snap.Tokens.ReasoningTokens,
+			UsageUnavailableCount: snap.Tokens.UsageUnavailableCount,
 		},
-		Engines:  toProtoEngines(snap.Engines),
-		Tools:    toProtoTools(snap.Tools),
-		Failures: toProtoFailures(snap.Failures),
-		Spans:    toProtoSpans(snap.Spans),
+		Tasks:        toProtoTasks(snap.Tasks),
+		Engines:      toProtoEngines(snap.Engines),
+		Tools:        toProtoTools(snap.Tools),
+		DroppedSpans: snap.DroppedSpans,
+		DroppedUsage: snap.DroppedUsage,
+		Failures:     toProtoFailures(snap.Failures),
+		Spans:        toProtoSpans(snap.Spans),
 	}
+}
+
+func toProtoTasks(in []TaskTelemetry) []*clientv1.TaskTelemetry {
+	out := make([]*clientv1.TaskTelemetry, 0, len(in))
+	for _, tk := range in {
+		out = append(out, &clientv1.TaskTelemetry{
+			Task:                  tk.Task,
+			Calls:                 tk.Calls,
+			Errors:                tk.Errors,
+			InputTokens:           tk.InputTokens,
+			OutputTokens:          tk.OutputTokens,
+			CacheReadTokens:       tk.CacheReadTokens,
+			CacheCreationTokens:   tk.CacheCreationTokens,
+			ReasoningTokens:       tk.ReasoningTokens,
+			UsageUnavailableCount: tk.UsageUnavailableCount,
+			AvgDurationMs:         tk.AvgDurationMs,
+			P95DurationMs:         tk.P95DurationMs,
+			MaxDurationMs:         tk.MaxDurationMs,
+		})
+	}
+	return out
 }
 
 func toProtoEngines(in []EngineTelemetry) []*clientv1.EngineTelemetry {
 	out := make([]*clientv1.EngineTelemetry, 0, len(in))
 	for _, e := range in {
 		out = append(out, &clientv1.EngineTelemetry{
-			Engine:          e.Engine,
-			Level:           e.Level,
-			Calls:           e.Calls,
-			Errors:          e.Errors,
-			InputTokens:     e.InputTokens,
-			OutputTokens:    e.OutputTokens,
-			CacheReadTokens: e.CacheReadTokens,
-			AvgDurationMs:   e.AvgDurationMs,
+			Engine:                e.Engine,
+			Level:                 e.Level,
+			Calls:                 e.Calls,
+			Errors:                e.Errors,
+			InputTokens:           e.InputTokens,
+			OutputTokens:          e.OutputTokens,
+			CacheReadTokens:       e.CacheReadTokens,
+			CacheCreationTokens:   e.CacheCreationTokens,
+			ReasoningTokens:       e.ReasoningTokens,
+			UsageUnavailableCount: e.UsageUnavailableCount,
+			AvgDurationMs:         e.AvgDurationMs,
 		})
 	}
 	return out
@@ -637,6 +693,7 @@ func toProtoTools(in []ToolTelemetry) []*clientv1.ToolTelemetry {
 			Calls:         t.Calls,
 			Errors:        t.Errors,
 			AvgDurationMs: t.AvgDurationMs,
+			P95DurationMs: t.P95DurationMs,
 			MaxDurationMs: t.MaxDurationMs,
 		})
 	}
