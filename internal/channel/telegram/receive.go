@@ -243,11 +243,15 @@ func formatReactions(list []telego.ReactionType) string {
 }
 
 func extractReplyInfo(m *telego.Message) *channel.ReplyInfo {
-	if m.ReplyToMessage == nil && m.Quote == nil && m.ForwardOrigin == nil {
+	rt := m.ReplyToMessage
+	if rt != nil && rt.ForumTopicCreated != nil {
+		rt = nil
+	}
+	if rt == nil && m.Quote == nil && m.ForwardOrigin == nil {
 		return nil
 	}
 	info := &channel.ReplyInfo{}
-	if rt := m.ReplyToMessage; rt != nil {
+	if rt != nil {
 		info.MessageID = strconv.Itoa(rt.MessageID)
 		info.Sender = userDisplayName(rt.From)
 		info.Text = messagePlainText(rt)

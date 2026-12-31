@@ -182,13 +182,7 @@ func (c *Channel) recordReplyTopic(m *telego.Message) {
 	if m.MessageThreadID <= 0 || m.ReplyToMessage == nil || m.ReplyToMessage.ForumTopicCreated == nil {
 		return
 	}
-	name := m.ReplyToMessage.ForumTopicCreated.Name
-	if name == "" {
-		return
-	}
-	c.groups.mu.Lock()
-	c.groups.ensure(m.Chat.ID).setTopicName(m.MessageThreadID, name)
-	c.groups.mu.Unlock()
+	c.groups.ensureTopicNameIfEmpty(m.Chat.ID, m.MessageThreadID, m.ReplyToMessage.ForumTopicCreated.Name)
 }
 
 func (c *Channel) cachedChatTitle(chat telego.Chat, isTopic bool, threadID int) string {

@@ -555,6 +555,7 @@ const (
 type configureThisChatArgs struct {
 	RequireMention *bool   `json:"require_mention,omitempty" jsonschema:"If false, receive all messages in this room/topic without @mention; if true, only run when @mentioned or replied to"`
 	Prompt         *string `json:"prompt,omitempty" jsonschema:"Custom owner instructions defining how Duq should behave in this room or topic (empty string clears custom prompt)"`
+	Title          *string `json:"title,omitempty" jsonschema:"Optional human-readable room or topic title when renamed before Duq joined"`
 }
 
 type configureThisChat struct {
@@ -620,6 +621,9 @@ func (c configureThisChat) call(ctx context.Context, raw json.RawMessage) (tools
 	if args.Prompt != nil {
 		policy.Prompt = strings.TrimSpace(*args.Prompt)
 	}
+	if args.Title != nil && strings.TrimSpace(*args.Title) != "" {
+		policy.Title = strings.TrimSpace(*args.Title)
+	}
 	if err := c.allowlist.PutChat(ctx, policy); err != nil {
 		return tools.Result{}, err
 	}
@@ -658,7 +662,7 @@ func (c configureThisChat) resolvePolicy(ctx context.Context) (identity.ChatPoli
 	if policy.ParentAddress == "" && c.parentAddress != "" {
 		policy.ParentAddress = c.parentAddress
 	}
-	if c.title != "" {
+	if policy.Title == "" && c.title != "" {
 		policy.Title = c.title
 	}
 	return policy, false, nil

@@ -632,12 +632,29 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 				Text:      "Post daily BTC recap",
 			},
 		}},
-		// 4. Nested user reply inside topic 42 (ReplyToMessage is a user message, NOT ForumTopicCreated).
+		// 4. Top-level message inside topic 42 carrying synthetic ReplyToMessage.ForumTopicCreated with old creation name ("Crypto") -> must preserve "Crypto Digest" and omit bogus Reply.
 		{UpdateID: 4, Message: &telego.Message{
 			MessageID:       45,
 			MessageThreadID: 42,
 			IsTopicMessage:  true,
 			Date:            4,
+			From:            &bob,
+			Chat:            chat,
+			Text:            "Top-level post in renamed topic",
+			ReplyToMessage: &telego.Message{
+				MessageID:         42,
+				Date:              1,
+				From:              &alice,
+				Chat:              chat,
+				ForumTopicCreated: &telego.ForumTopicCreated{Name: "Crypto"},
+			},
+		}},
+		// 5. Nested user reply inside topic 42 (ReplyToMessage is a user message, NOT ForumTopicCreated).
+		{UpdateID: 5, Message: &telego.Message{
+			MessageID:       46,
+			MessageThreadID: 42,
+			IsTopicMessage:  true,
+			Date:            5,
 			From:            &bob,
 			Chat:            chat,
 			Text:            "Any news today?",
@@ -649,51 +666,51 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 				Text:      "Check the chart",
 			},
 		}},
-		// 5. Group forum topic callback query.
-		{UpdateID: 5, CallbackQuery: &telego.CallbackQuery{
+		// 6. Group forum topic callback query.
+		{UpdateID: 6, CallbackQuery: &telego.CallbackQuery{
 			ID:   "cq-group-topic",
 			From: bob,
 			Data: "ch:opt:1",
 			Message: &telego.Message{
-				MessageID:       46,
+				MessageID:       47,
 				MessageThreadID: 42,
 				IsTopicMessage:  true,
-				Date:            5,
+				Date:            6,
 				Chat:            chat,
 			},
 		}},
-		// 6. Private bot DM topic created (chat.Type == "private", IsTopicMessage: true, MessageThreadID: 7).
-		{UpdateID: 6, Message: &telego.Message{
+		// 7. Private bot DM topic created (chat.Type == "private", IsTopicMessage: true, MessageThreadID: 7).
+		{UpdateID: 7, Message: &telego.Message{
 			MessageID:         7,
 			MessageThreadID:   7,
 			IsTopicMessage:    true,
-			Date:              6,
+			Date:              7,
 			From:              &dmUser,
 			Chat:              dmChat,
 			ForumTopicCreated: &telego.ForumTopicCreated{Name: "Notes"},
 		}},
-		// 7. User message inside private bot DM topic 7.
-		{UpdateID: 7, Message: &telego.Message{
+		// 8. User message inside private bot DM topic 7.
+		{UpdateID: 8, Message: &telego.Message{
 			MessageID:       8,
 			MessageThreadID: 7,
 			IsTopicMessage:  true,
-			Date:            7,
+			Date:            8,
 			From:            &dmUser,
 			Chat:            dmChat,
 			Text:            "remember milk",
 		}},
-		// 8. Private bot DM topic edited.
-		{UpdateID: 8, Message: &telego.Message{
+		// 9. Private bot DM topic edited.
+		{UpdateID: 9, Message: &telego.Message{
 			MessageID:        9,
 			MessageThreadID:  7,
 			IsTopicMessage:   true,
-			Date:             8,
+			Date:             9,
 			From:             &dmUser,
 			Chat:             dmChat,
 			ForumTopicEdited: &telego.ForumTopicEdited{Name: "Personal Notes"},
 		}},
-		// 9. Private bot DM topic callback query.
-		{UpdateID: 9, CallbackQuery: &telego.CallbackQuery{
+		// 10. Private bot DM topic callback query.
+		{UpdateID: 10, CallbackQuery: &telego.CallbackQuery{
 			ID:   "cq-dm-topic",
 			From: dmUser,
 			Data: "ch:opt:2",
@@ -701,31 +718,31 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 				MessageID:       10,
 				MessageThreadID: 7,
 				IsTopicMessage:  true,
-				Date:            9,
+				Date:            10,
 				Chat:            dmChat,
 			},
 		}},
-		// 10. Private bot DM topic message with ReplyToMessage.ForumTopicCreated (no prior service update).
-		{UpdateID: 10, Message: &telego.Message{
+		// 11. Private bot DM topic message with ReplyToMessage.ForumTopicCreated (no prior service update).
+		{UpdateID: 11, Message: &telego.Message{
 			MessageID:       12,
 			MessageThreadID: 11,
 			IsTopicMessage:  true,
-			Date:            10,
+			Date:            11,
 			From:            &dmUser,
 			Chat:            dmChat,
 			Text:            "capture idea",
 			ReplyToMessage: &telego.Message{
 				MessageID:         11,
 				MessageThreadID:   11,
-				Date:              10,
+				Date:              11,
 				Chat:              dmChat,
 				ForumTopicCreated: &telego.ForumTopicCreated{Name: "Ideas"},
 			},
 		}},
-		// 11. Flat private DM message -> empty ParentAddress and empty ChatTitle.
-		{UpdateID: 11, Message: &telego.Message{
+		// 12. Flat private DM message -> empty ParentAddress and empty ChatTitle.
+		{UpdateID: 12, Message: &telego.Message{
 			MessageID: 13,
-			Date:      11,
+			Date:      12,
 			From:      &dmUser,
 			Chat:      dmChat,
 			Text:      "hi flat",
@@ -774,8 +791,8 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 	if getChatMemberCalls != 1 {
 		t.Errorf("getChatMember called %d times across updates; want 1 (supergroup only)", getChatMemberCalls)
 	}
-	if len(got) != 11 {
-		t.Fatalf("accepted %d updates; want 11: %+v", len(got), got)
+	if len(got) != 12 {
+		t.Fatalf("accepted %d updates; want 12: %+v", len(got), got)
 	}
 
 	const baseContext = "description: Crypto & markets\npinned: No financial advice"
@@ -792,39 +809,43 @@ func TestPipelineTelegramEnrichesGroupAndForumTopicTurnsWithGetChatDescriptionPi
 		got[2].ChatTitle != "Friends / Crypto Digest" || got[2].ChatContext != topicContext || !got[2].BotAdmin {
 		t.Errorf("update 2 (topic pinned) = %+v", got[2])
 	}
-	if got[3].ID != "-100777/45" || got[3].Address != "-100777/topic/42" || got[3].ParentAddress != "-100777" || got[3].Text != "Any news today?" ||
-		got[3].ChatTitle != "Friends / Crypto Digest" || got[3].ChatContext != topicContext || !got[3].BotAdmin {
-		t.Errorf("update 3 (nested topic reply) = %+v", got[3])
+	if got[3].ID != "-100777/45" || got[3].Address != "-100777/topic/42" || got[3].ParentAddress != "-100777" || got[3].Text != "Top-level post in renamed topic" ||
+		got[3].ChatTitle != "Friends / Crypto Digest" || got[3].ChatContext != topicContext || !got[3].BotAdmin || got[3].Reply != nil {
+		t.Errorf("update 3 (top-level post with stale ForumTopicCreated) = %+v; want preserved Crypto Digest and nil Reply", got[3])
 	}
-	if got[4].ID != "press/cq-group-topic" || got[4].Address != "-100777/topic/42" || got[4].ParentAddress != "-100777" ||
-		got[4].ChatKind != "group" || got[4].ChatTitle != "Friends / Crypto Digest" || got[4].ChatContext != topicContext ||
-		!got[4].Addressed || !got[4].BotAdmin || got[4].Press != (channel.ChoicePress{ID: "opt:1"}) {
-		t.Errorf("update 4 (group topic callback) = %+v", got[4])
+	if got[4].ID != "-100777/46" || got[4].Address != "-100777/topic/42" || got[4].ParentAddress != "-100777" || got[4].Text != "Any news today?" ||
+		got[4].ChatTitle != "Friends / Crypto Digest" || got[4].ChatContext != topicContext || !got[4].BotAdmin || got[4].Reply == nil || got[4].Reply.MessageID != "41" {
+		t.Errorf("update 4 (nested topic reply) = %+v", got[4])
 	}
-	if got[5].ID != "meta:42:6" || got[5].Address != "42/topic/7" || got[5].ParentAddress != "42" || got[5].Text != "" ||
-		got[5].ChatKind != "private" || got[5].ChatTitle != "Notes" || got[5].ChatContext != "" || !got[5].Addressed || got[5].BotAdmin {
-		t.Errorf("update 5 (private topic created) = %+v", got[5])
+	if got[5].ID != "press/cq-group-topic" || got[5].Address != "-100777/topic/42" || got[5].ParentAddress != "-100777" ||
+		got[5].ChatKind != "group" || got[5].ChatTitle != "Friends / Crypto Digest" || got[5].ChatContext != topicContext ||
+		!got[5].Addressed || !got[5].BotAdmin || got[5].Press != (channel.ChoicePress{ID: "opt:1"}) {
+		t.Errorf("update 5 (group topic callback) = %+v", got[5])
 	}
-	if got[6].ID != "42/8" || got[6].Address != "42/topic/7" || got[6].ParentAddress != "42" || got[6].Text != "remember milk" ||
-		got[6].ChatKind != "private" || got[6].ChatTitle != "Notes" || got[6].ChatContext != "" || !got[6].Addressed {
-		t.Errorf("update 6 (private topic message) = %+v", got[6])
+	if got[6].ID != "meta:42:7" || got[6].Address != "42/topic/7" || got[6].ParentAddress != "42" || got[6].Text != "" ||
+		got[6].ChatKind != "private" || got[6].ChatTitle != "Notes" || got[6].ChatContext != "" || !got[6].Addressed || got[6].BotAdmin {
+		t.Errorf("update 6 (private topic created) = %+v", got[6])
 	}
-	if got[7].ID != "meta:42:8" || got[7].Address != "42/topic/7" || got[7].ParentAddress != "42" || got[7].Text != "" ||
-		got[7].ChatKind != "private" || got[7].ChatTitle != "Personal Notes" || got[7].ChatContext != "" || !got[7].Addressed {
-		t.Errorf("update 7 (private topic edited) = %+v", got[7])
+	if got[7].ID != "42/8" || got[7].Address != "42/topic/7" || got[7].ParentAddress != "42" || got[7].Text != "remember milk" ||
+		got[7].ChatKind != "private" || got[7].ChatTitle != "Notes" || got[7].ChatContext != "" || !got[7].Addressed {
+		t.Errorf("update 7 (private topic message) = %+v", got[7])
 	}
-	if got[8].ID != "press/cq-dm-topic" || got[8].Address != "42/topic/7" || got[8].ParentAddress != "42" ||
-		got[8].ChatKind != "private" || got[8].ChatTitle != "Personal Notes" || got[8].ChatContext != "" ||
-		!got[8].Addressed || got[8].Press != (channel.ChoicePress{ID: "opt:2"}) {
-		t.Errorf("update 8 (private topic callback) = %+v", got[8])
+	if got[8].ID != "meta:42:9" || got[8].Address != "42/topic/7" || got[8].ParentAddress != "42" || got[8].Text != "" ||
+		got[8].ChatKind != "private" || got[8].ChatTitle != "Personal Notes" || got[8].ChatContext != "" || !got[8].Addressed {
+		t.Errorf("update 8 (private topic edited) = %+v", got[8])
 	}
-	if got[9].ID != "42/12" || got[9].Address != "42/topic/11" || got[9].ParentAddress != "42" || got[9].Text != "capture idea" ||
-		got[9].ChatKind != "private" || got[9].ChatTitle != "Ideas" || got[9].ChatContext != "" || !got[9].Addressed {
-		t.Errorf("update 9 (private topic reply-to-created) = %+v", got[9])
+	if got[9].ID != "press/cq-dm-topic" || got[9].Address != "42/topic/7" || got[9].ParentAddress != "42" ||
+		got[9].ChatKind != "private" || got[9].ChatTitle != "Personal Notes" || got[9].ChatContext != "" ||
+		!got[9].Addressed || got[9].Press != (channel.ChoicePress{ID: "opt:2"}) {
+		t.Errorf("update 9 (private topic callback) = %+v", got[9])
 	}
-	if got[10].ID != "42/13" || got[10].Address != "42" || got[10].ParentAddress != "" || got[10].Text != "hi flat" ||
-		got[10].ChatKind != "private" || got[10].ChatTitle != "" || got[10].ChatContext != "" || !got[10].Addressed {
-		t.Errorf("update 10 (flat private DM) = %+v", got[10])
+	if got[10].ID != "42/12" || got[10].Address != "42/topic/11" || got[10].ParentAddress != "42" || got[10].Text != "capture idea" ||
+		got[10].ChatKind != "private" || got[10].ChatTitle != "Ideas" || got[10].ChatContext != "" || !got[10].Addressed || got[10].Reply != nil {
+		t.Errorf("update 10 (private topic reply-to-created) = %+v; want nil Reply", got[10])
+	}
+	if got[11].ID != "42/13" || got[11].Address != "42" || got[11].ParentAddress != "" || got[11].Text != "hi flat" ||
+		got[11].ChatKind != "private" || got[11].ChatTitle != "" || got[11].ChatContext != "" || !got[11].Addressed {
+		t.Errorf("update 11 (flat private DM) = %+v", got[11])
 	}
 }
 

@@ -1261,13 +1261,23 @@ func TestGroupColdStartBotAdminSubRoomSyncAndConfigureThisChat(t *testing.T) {
 
 		// Configure a second topic with custom prompt via configure_this_chat, then demote bot via my_chat_member:
 		// uncustomized topic 12 reverts to RequireMention=true while customized topic 13 keeps its RequireMention=false.
-		cfgTool, err := newConfigureThisChat(ids, "telegram", "-10077/topic/13", "-10077", "Duq & friends / Herb")
+		cfgTool, err := newConfigureThisChat(ids, "telegram", "-10077/topic/13", "-10077", "Duq & friends / Strains")
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := cfgTool.Call(t.Context(), json.RawMessage(`{"require_mention":false,"prompt":"Log herb strains"}`))
+		res, err := cfgTool.Call(t.Context(), json.RawMessage(`{"require_mention":false,"prompt":"Log herb strains","title":"Duq & friends / 4:20"}`))
 		if err != nil || res.IsError {
 			t.Fatalf("configure_this_chat = (%+v, %v)", res, err)
+		}
+		// Regular user message carrying stale creation-time ChatTitle must NOT overwrite stored renamed title "Duq & friends / 4:20".
+		if err := a.started.intake.accept(t.Context(), richCh, channel.Inbound{
+			ID: "stale-title-msg", Sender: "77", SenderName: "Alice", Address: "-10077/topic/13", ParentAddress: "-10077",
+			ChatKind: "group", ChatTitle: "Duq & friends / Strains", Text: "Blue Dream 9/10",
+		}); err != nil {
+			t.Fatalf("accept(stale-title-msg) = %v", err)
+		}
+		if targetAddr, err := resolveAllowedTarget(t.Context(), ids, "telegram", "4:20"); err != nil || targetAddr != "-10077/topic/13" {
+			t.Fatalf("resolveAllowedTarget(4:20) = (%q, %v); want -10077/topic/13", targetAddr, err)
 		}
 		if badRes, err := cfgTool.Call(t.Context(), json.RawMessage(`{"unknown":1}`)); err != nil || !badRes.IsError {
 			t.Fatalf("configure_this_chat invalid schema = (%+v, %v); want tool error", badRes, err)
