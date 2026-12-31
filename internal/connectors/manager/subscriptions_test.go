@@ -86,10 +86,6 @@ func (r *resourceSession) Subscribe(_ context.Context, uri string) (connectors.F
 	return connectors.Failure{}, nil
 }
 
-func (r *resourceSession) Unsubscribe(context.Context, string) (connectors.Failure, error) {
-	return connectors.Failure{}, nil
-}
-
 func (r *resourceSession) Updated() <-chan string { return r.updated }
 
 func (r *resourceSession) ResourcesChanged() <-chan struct{} {

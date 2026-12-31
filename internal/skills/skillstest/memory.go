@@ -17,7 +17,6 @@ import (
 // Memory is an in-memory implementation of skills.Store safe for concurrent use.
 type Memory struct {
 	mu     sync.Mutex
-	now    func() time.Time
 	byName map[string]skills.Skill
 }
 
@@ -25,16 +24,7 @@ var _ skills.Store = (*Memory)(nil)
 
 // New returns an empty in-memory skills store backed by the wall clock.
 func New() *Memory {
-	return NewWithClock(time.Now)
-}
-
-// NewWithClock returns an empty in-memory skills store using now for timestamps.
-func NewWithClock(now func() time.Time) *Memory {
-	if now == nil {
-		now = time.Now
-	}
 	return &Memory{
-		now:    now,
 		byName: make(map[string]skills.Skill),
 	}
 }
@@ -44,7 +34,7 @@ func (m *Memory) Save(_ context.Context, s skills.Skill) (skills.Skill, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	prepared, err := skills.Prepare(s, m.now().UTC())
+	prepared, err := skills.Prepare(s, time.Now().UTC())
 	if err != nil {
 		return skills.Skill{}, err
 	}

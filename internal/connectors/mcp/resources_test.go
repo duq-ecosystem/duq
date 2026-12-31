@@ -18,7 +18,6 @@ func TestSessionResourcesAndSubscription(t *testing.T) {
 	defer cancel()
 
 	subCh := make(chan string, 1)
-	unsubCh := make(chan string, 1)
 	srv := sdk.NewServer(&sdk.Implementation{Name: "board", Version: "1.0"}, &sdk.ServerOptions{
 		Capabilities: &sdk.ServerCapabilities{
 			Resources: &sdk.ResourceCapabilities{Subscribe: true},
@@ -27,10 +26,7 @@ func TestSessionResourcesAndSubscription(t *testing.T) {
 			subCh <- req.Params.URI
 			return nil
 		},
-		UnsubscribeHandler: func(_ context.Context, req *sdk.UnsubscribeRequest) error {
-			unsubCh <- req.Params.URI
-			return nil
-		},
+		UnsubscribeHandler: func(context.Context, *sdk.UnsubscribeRequest) error { return nil },
 	})
 	srv.AddResource(&sdk.Resource{
 		URI:      "board://projects/duq/feed",
@@ -94,12 +90,6 @@ func TestSessionResourcesAndSubscription(t *testing.T) {
 		t.Fatal("timed out waiting for Updated()")
 	}
 
-	if failed, err := resSess.Unsubscribe(ctx, "board://projects/duq/feed"); failed.Occurred() || err != nil {
-		t.Fatalf("Unsubscribe: failed=%+v err=%v", failed, err)
-	}
-	if got := <-unsubCh; got != "board://projects/duq/feed" {
-		t.Fatalf("unsubscribed URI = %q", got)
-	}
 	if rc, ok := sess.(connectors.ResourcesChanged); !ok || rc.ResourcesChanged() != nil {
 		t.Fatalf("ResourcesChanged() on server without resources.listChanged = (%v, %+v); want (true, nil)", ok, rc)
 	}

@@ -91,10 +91,6 @@ func (f *fakeA2ASession) Subscribe(_ context.Context, uri string) (connectors.Fa
 	return connectors.Failure{}, nil
 }
 
-func (f *fakeA2ASession) Unsubscribe(context.Context, string) (connectors.Failure, error) {
-	return connectors.Failure{}, nil
-}
-
 func (f *fakeA2ASession) emit(payload string) {
 	f.mu.Lock()
 	f.queue = append(f.queue, payload)

@@ -61,9 +61,8 @@ type Dependencies struct {
 	Decisions connectors.Decisions
 	// Servers reaches the servers.
 	Servers connectors.Servers
-	// Registry, Featured, and Catalog are where a server is found.
+	// Registry and Catalog are where a server is found.
 	Registry connectors.Registry
-	Featured []Featured
 	Catalog  func(ctx context.Context) ([]connectors.Connector, error)
 	// Keys is the store of secrets that keeps the servers' keys and sign-ins, of the database of Store: the removal
 	// of a connector removes them.
@@ -84,7 +83,7 @@ type Dependencies struct {
 func New(d Dependencies, config Config) *Manager {
 	return &Manager{
 		store: d.Store, decisions: d.Decisions, client: d.Servers, lists: &lists{held: map[string]*reading{}},
-		catalogue: &catalogue{registry: d.Registry, featured: d.Featured, fetch: d.Catalog, kept: d.Store},
+		catalogue: &catalogue{registry: d.Registry, fetch: d.Catalog, kept: d.Store},
 		vault:     &vault{secrets: d.Keys, client: connectors.ClientDocument(config.HubURL), renewal: make(chan struct{}, 1)}, signIns: d.SignIns, ret: d.Return, config: config,
 		notify: d.Notify, signal: d.Signal, sendClient: d.SendClient,
 		watchers: newWatchers(),
@@ -134,7 +133,7 @@ func (m *Manager) Search(ctx context.Context, query string) ([]connectors.Offer,
 		case errors.Is(err, connectors.ErrNotFound):
 			var pkg string
 			if f.Package != nil {
-				pkg = place(f.Connector)
+				pkg = place(f)
 			}
 			offers = append(offers, connectors.Offer{
 				Name:        f.Name,

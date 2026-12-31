@@ -520,7 +520,7 @@ describe('Mini App', () => {
     );
   });
 
-  it('formats signal JSON payloads cleanly on Activity screen', async () => {
+  it('renders activity summaries and toggles card expansion on Activity screen', async () => {
     const mock = setupTelegram();
     const transport = createRouterTransport(({ service }) => {
       service(ClientService, {
@@ -530,7 +530,7 @@ describe('Mini App', () => {
               turn: 11n,
               at: '2026-12-24T20:00:00Z',
               kind: 'signal',
-              input: '{"items":[],"latest_id":51}',
+              input: 'No new updates',
               answer: '',
               outcome: 'silent',
             },
@@ -538,7 +538,7 @@ describe('Mini App', () => {
               turn: 12n,
               at: '2026-12-24T20:05:00Z',
               kind: 'signal',
-              input: '{"items":[{"id":57,"project":"duq","author":"antigravity","body":"Deploy done"}]}',
+              input: 'duq · antigravity: Deploy done',
               answer: 'Готово',
               outcome: 'answered',
             },
@@ -551,6 +551,7 @@ describe('Mini App', () => {
     fireEvent.click(getByText('Activity'));
     await waitFor(() => expect(getAllByText('No new updates').length).toBeGreaterThan(0));
     expect(getAllByText('duq · antigravity: Deploy done').length).toBeGreaterThan(0);
+    fireEvent.click(getAllByText('duq · antigravity: Deploy done')[0]!);
     expect(mock.tg.ready).toHaveBeenCalled();
   });
 

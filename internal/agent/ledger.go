@@ -231,11 +231,11 @@ func (l *ledger) syncApprovalOrigins() {
 	l.approvalOrigins = origins
 }
 
-func (l *ledger) approvalOrigin(id string) (session, ch, addr string, ok bool) {
+func (l *ledger) approvalOrigin(id string) (session, ch, addr string) {
 	l.approvalMu.RLock()
 	defer l.approvalMu.RUnlock()
-	orig, ok := l.approvalOrigins[id]
-	return orig.session, orig.channel, orig.address, ok
+	orig := l.approvalOrigins[id]
+	return orig.session, orig.channel, orig.address
 }
 
 // recordTalk adds a committed talk turn to the lock-protected pendingTalks overlay and updates Snapshot immediately.
@@ -281,8 +281,8 @@ func (l *ledger) publishSnapshot(foldedOrigins []string) {
 		msgs[i] = e.message
 	}
 	var talkerMsgs []dialog.Message
-	for _, tt := range l.talkerTurns {
-		talkerMsgs = append(talkerMsgs, tt.messages...)
+	for _, turnMsgs := range l.talkerTurns {
+		talkerMsgs = append(talkerMsgs, turnMsgs...)
 	}
 	active, activeByNode := activeTasksSnapshot(l.open)
 	l.snapMu.Lock()

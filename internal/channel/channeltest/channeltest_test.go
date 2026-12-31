@@ -13,6 +13,7 @@ import (
 )
 
 // Pipeline: Channel progress contract runs on channels implementing ProgressReporter
+// Pipeline: Optional rich interfaces pass channel contract suite
 func TestPipelineTheChannelInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	for name, view := range map[string]func(*Channel) channel.Channel{
@@ -74,15 +75,6 @@ func TestPipelineTheCasesOfAnOptionalPortRunOnTheChannelsThatOfferIt(t *testing.
 	if got, want := optional(New("memory").Progress()), []string{"Approvals", "ProgressReporter"}; !slices.Equal(got, want) {
 		t.Errorf("the channel in memory with progress has cases of the ports %q; want %q", got, want)
 	}
-}
-
-// Pipeline: Optional rich interfaces pass channel contract suite
-func TestPipelineOptionalRichInterfacesPassChannelContractSuite(t *testing.T) {
-	t.Parallel()
-	RichContract(t, func(*testing.T) (channel.Channel, Platform) {
-		c := New("memory")
-		return c.Rich(), c
-	})
 }
 
 func TestChanneltestRichRecordersAndStickerSet(t *testing.T) {

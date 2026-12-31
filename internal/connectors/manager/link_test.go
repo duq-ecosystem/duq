@@ -134,10 +134,12 @@ func ownServer(t *testing.T, f *fixture) *manager.Manager {
 	m := manager.New(manager.Dependencies{
 		Store: f.store, Decisions: f.store, Servers: f.servers, Registry: f.registry, Keys: f.secrets, SignIns: f.signIns, Return: f.ret,
 		Notify: func(context.Context, string) {},
-		Featured: []manager.Featured{{Description: "Your notes", Connector: connectors.Connector{
-			Name: "own", Title: "Own",
-			Headers: []connectors.Header{{Name: "Authorization", Description: "Copy it in the app.", Value: "Bearer {token}", Required: true}},
-		}}},
+		Catalog: func(context.Context) ([]connectors.Connector, error) {
+			return []connectors.Connector{{
+				Name: "own", Title: "Own", Description: "Your notes",
+				Headers: []connectors.Header{{Name: "Authorization", Description: "Copy it in the app.", Value: "Bearer {token}", Required: true}},
+			}}, nil
+		},
 	}, manager.Config{HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: 16384})
 	if got, want := run(t, m, "connect", "own"), ownAsks; got != want {
 		t.Fatalf("/connect own replied %q; want %q", got, want)

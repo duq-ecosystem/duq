@@ -116,27 +116,6 @@ func scenarios(c channel.Channel) []scenario {
 	return cases
 }
 
-// RichContract verifies MediaOptionSender, RichActions, StickerSender, ReplySender, and MessageDeleter against open.
-func RichContract(t *testing.T, open func(t *testing.T) (channel.Channel, Platform)) {
-	// Pipeline: Optional rich interfaces pass channel contract suite
-	t.Helper()
-	for _, s := range []scenario{
-		{name: "MediaOptionSender_sends_photo_and_document_with_options_and_refuses", run: mediaOptions},
-		{name: "RichActions_react_edit_pin_poll_action_and_refuses", run: richActions},
-		{name: "StickerSender_stickers_and_animations_and_refuses", run: stickerSender},
-		{name: "ReplySender_sends_targeted_reply_with_choices_and_refuses", run: replySender},
-		{name: "MessageDeleter_deletes_message_and_refuses", run: messageDeleter},
-	} {
-		t.Run(s.name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				c, p := open(t)
-				s.run(t, c, p)
-			})
-		})
-	}
-}
-
 // port returns the optional port P of c, which a case of that port is run on.
 func port[P any](tb testing.TB, c channel.Channel) P {
 	tb.Helper()

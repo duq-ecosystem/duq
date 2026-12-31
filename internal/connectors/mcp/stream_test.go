@@ -218,24 +218,6 @@ func TestASubscriptionTheServerRefusesFailsAndEndsNoSession(t *testing.T) {
 	})
 }
 
-func TestAnUnsubscriptionEndsNoSession(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		sess, _ := heard(t, board(false, false, nil))
-		defer sess.Close()
-		res := resourcesOf(t, sess)
-		if failed, err := res.Subscribe(t.Context(), feed); failed.Occurred() || err != nil {
-			t.Fatalf("Subscribe: failed=%+v err=%v", failed, err)
-		}
-		if failed, err := res.Unsubscribe(t.Context(), feed); failed.Occurred() || err != nil {
-			t.Fatalf("Unsubscribe: failed=%+v err=%v", failed, err)
-		}
-		if hasEnded(sess) {
-			t.Error("Duq's own end of a subscription ended the session")
-		}
-	})
-}
-
 func TestUpdatesNobodyHearsEndTheSession(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

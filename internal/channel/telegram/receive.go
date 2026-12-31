@@ -272,14 +272,8 @@ func userDisplayName(u *telego.User) string {
 	if u == nil {
 		return ""
 	}
-	if u.FirstName != "" && u.LastName != "" {
-		return u.FirstName + " " + u.LastName
-	}
-	if u.FirstName != "" {
-		return u.FirstName
-	}
-	if u.Username != "" {
-		return u.Username
+	if name := formatUserName(u); name != "" {
+		return name
 	}
 	return strconv.FormatInt(u.ID, 10)
 }
@@ -550,7 +544,7 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	case strings.HasPrefix(cq.Data, choicePrefix):
 		choice, _ := strings.CutPrefix(cq.Data, choicePrefix)
 		in.Press = channel.ChoicePress{ID: choice}
-	case strings.HasPrefix(cq.Data, sayPrefix):
+	case strings.HasPrefix(cq.Data, channel.SayChoicePrefix):
 		in.Press = channel.ChoicePress{ID: cq.Data}
 	default:
 		id, approved, ok := parseApprovalData(cq.Data)
@@ -569,16 +563,9 @@ func (c *Channel) takeCallback(ctx context.Context, updateID int, cq *telego.Cal
 	return nil
 }
 
-// command returns the name of the command m begins with and the words of its text after the command: Telegram marks a
-// command by a bot_command entity, and m begins with one when that entity is at offset 0
-// (https://core.telegram.org/bots/api#messageentity). The name is the entity's text, measured in UTF-16 code units,
-// after the slash and without the bot's username after an "@". A message without that entity begins with no command,
-// and its name and words are empty. An entity that does not lie inside the text marks no command and is logged.
-func (c *Channel) command(m *telego.Message) (name string, words []string) {
-	name, words, _ = c.parseCommand(m, "private", "")
-	return name, words
-}
-
+// parseCommand returns the name of the command m begins with, the words after it, and whether it addresses this bot:
+// Telegram marks a command by a bot_command entity at offset 0 (https://core.telegram.org/bots/api#messageentity).
+// The name is the entity's text, measured in UTF-16 code units, after the slash and without any "@username" suffix.
 func (c *Channel) parseCommand(m *telego.Message, kind, botUsername string) (name string, words []string, addressed bool) {
 	src, entities := m.Text, m.Entities
 	if src == "" && m.Caption != "" {

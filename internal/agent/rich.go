@@ -229,7 +229,7 @@ func parseChoices(raw []string) ([]channel.Choice, error) {
 		}
 		id, label, hasEq := strings.Cut(item, "=")
 		if !hasEq {
-			out = append(out, channel.Choice{ID: "say:" + item, Label: item})
+			out = append(out, channel.Choice{ID: channel.SayChoicePrefix + item, Label: item})
 			continue
 		}
 		id = strings.TrimSpace(id)
@@ -238,9 +238,9 @@ func parseChoices(raw []string) ([]channel.Choice, error) {
 			return nil, errors.New("choice label must not be empty")
 		}
 		if id == "" {
-			id = "say:" + label
-		} else if !strings.HasPrefix(id, "say:") {
-			id = "say:" + id
+			id = channel.SayChoicePrefix + label
+		} else if !strings.HasPrefix(id, channel.SayChoicePrefix) {
+			id = channel.SayChoicePrefix + id
 		}
 		out = append(out, channel.Choice{ID: id, Label: label})
 	}

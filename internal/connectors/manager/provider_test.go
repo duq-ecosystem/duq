@@ -516,7 +516,7 @@ func TestPipelineCheckedMCPAndA2AReadOnlyToolsDefaultToFreeWhileUncheckedServers
 	ctx := t.Context()
 	schema := json.RawMessage(`{"type":"object"}`)
 
-	// 1. Checked MCP connector ("context7" is in shipped Featured list) with No explicit owner decision.
+	// 1. Checked MCP connector ("context7" is in curated Catalog list) with No explicit owner decision.
 	checkedConn, err := f.store.Add(ctx, connectors.Connector{
 		Name: "context7", Title: "Context7", URL: "https://c7.test/mcp", Transport: connectors.StreamableHTTP,
 	})

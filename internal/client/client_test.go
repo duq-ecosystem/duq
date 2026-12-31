@@ -177,10 +177,11 @@ func newFixture(t *testing.T, auth func(context.Context, string) error) *fixture
 		Decisions: store,
 		Servers:   servers,
 		Registry:  &connectorstest.Registry{},
-		Featured: []manager.Featured{{
-			Connector:   connectors.Connector{Name: "srv", Title: "Srv", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP},
-			Description: "Test server",
-		}},
+		Catalog: func(context.Context) ([]connectors.Connector, error) {
+			return []connectors.Connector{{
+				Name: "srv", Title: "Srv", Description: "Test server", URL: "https://srv.test/mcp", Transport: connectors.StreamableHTTP,
+			}}, nil
+		},
 		Keys:    sec,
 		SignIns: manager.NewSignIns(t.Context()),
 		Return:  &connectorstest.Return{},

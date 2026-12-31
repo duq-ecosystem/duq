@@ -125,7 +125,7 @@ func (r *Runner) Tools() ([]tools.Tool, error) {
 func (r *Runner) callCreate(schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args createArguments
-		if wrong, err := decodeChecked(createTool, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(createTool, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		ch, addr := strings.TrimSpace(args.Channel), strings.TrimSpace(args.Address)
@@ -240,7 +240,7 @@ func nonEmptyCount(values ...string) int {
 func (r *Runner) callList(schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args listArguments
-		if wrong, err := decodeChecked(listTool, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(listTool, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		list, err := r.store.List(ctx)
@@ -257,7 +257,7 @@ func (r *Runner) callList(schema json.RawMessage) func(context.Context, json.Raw
 func (r *Runner) callUpdate(schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args updateArguments
-		if wrong, err := decodeChecked(updateTool, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(updateTool, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		id := strings.TrimSpace(args.ID)
@@ -350,7 +350,7 @@ func (r *Runner) resolveUpdateTarget(ctx context.Context, curCh, curAddr string,
 func (r *Runner) callDelete(schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args deleteArguments
-		if wrong, err := decodeChecked(deleteTool, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(deleteTool, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		id := strings.TrimSpace(args.ID)
@@ -368,21 +368,6 @@ func (r *Runner) callDelete(schema json.RawMessage) func(context.Context, json.R
 		r.nudge()
 		return encodeJSON(deleteResponse{Deleted: true, ID: id})
 	}
-}
-
-func decodeChecked(name string, schema, raw json.RawMessage, dst any) (wrong string, err error) {
-	payload := tools.Arguments(string(raw))
-	reason, err := toolschema.Check(schema, payload)
-	if err != nil {
-		return "", err
-	}
-	if reason != "" {
-		return name + ": " + reason, nil
-	}
-	if uErr := json.Unmarshal(payload, dst); uErr != nil {
-		return name + ": " + uErr.Error(), nil //nolint:nilerr // malformed tool input is returned as a tool error result.
-	}
-	return "", nil
 }
 
 func toolError(name, detail string) tools.Result {

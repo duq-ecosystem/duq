@@ -22,7 +22,7 @@ import (
 // than the characters.
 const richLimit = 32768
 
-// Send posts the message part of text, Markdown, to the chat whose decimal identifier is address, as Telegram renders
+// Send posts the message part of text, Markdown, to the chat or forum topic identified by address, as Telegram renders
 // it, and reports whether text has a later message. The text is cut anew on every call: the cut is a function of the
 // text alone. An address that is no chat, a part that is not a message of the text, and an answer of Telegram with a
 // status from 400 to 499 other than 429, the statuses of a request that will never be taken, are channel.ErrRefused,
@@ -43,7 +43,7 @@ func (c *Channel) Send(ctx context.Context, address, text string, part int) (boo
 	return part+1 < len(messages), err
 }
 
-// SendVoice sends synthesized OGG/Opus voice bytes to the chat whose decimal identifier is address.
+// SendVoice sends synthesized OGG/Opus voice bytes to the chat or forum topic identified by address.
 func (c *Channel) SendVoice(ctx context.Context, address string, oggBytes []byte) error {
 	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {
@@ -97,7 +97,7 @@ const captionLimit = 1024
 
 var _ channel.MediaOptionSender = (*Channel)(nil)
 
-// SendPhoto sends an image to the chat whose decimal identifier is address with an optional caption.
+// SendPhoto sends an image to the chat or forum topic identified by address with an optional caption.
 func (c *Channel) SendPhoto(ctx context.Context, address string, photo channel.Attachment, caption string) error {
 	return c.SendPhotoOptions(ctx, address, photo, channel.PhotoOptions{Caption: caption})
 }
@@ -128,7 +128,7 @@ func (c *Channel) SendPhotoOptions(ctx context.Context, address string, photo ch
 	return classifySendErr(err)
 }
 
-// SendDocument sends a file to the chat whose decimal identifier is address with an optional caption.
+// SendDocument sends a file to the chat or forum topic identified by address with an optional caption.
 func (c *Channel) SendDocument(ctx context.Context, address string, doc channel.Attachment, caption string) error {
 	return c.SendDocumentOptions(ctx, address, doc, channel.DocumentOptions{Caption: caption})
 }

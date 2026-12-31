@@ -18,7 +18,7 @@ const choicePrefix = "ch:"
 // message leaves out.
 const textCut = "\n\nText" + cutMark
 
-// SendChoices sends text, Markdown, to the chat whose decimal identifier is address as one rich message, with one row
+// SendChoices sends text, Markdown, to the chat or forum topic identified by address as one rich message, with one row
 // of inline buttons under it, one per choice, each carrying the choice's identifier in its callback data. A text that
 // does not fit the message is shown as fit cuts it to richLimit, and ends with the mark of the cut.
 func (c *Channel) SendChoices(ctx context.Context, address, text string, choices []channel.Choice) error {

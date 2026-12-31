@@ -309,13 +309,6 @@ func (s *session) Subscribe(ctx context.Context, uri string) (connectors.Failure
 	})
 }
 
-// Unsubscribe cancels a subscription to uri on the server.
-func (s *session) Unsubscribe(ctx context.Context, uri string) (connectors.Failure, error) {
-	return s.request(ctx, func(ctx context.Context) error {
-		return s.session.Unsubscribe(ctx, &sdk.UnsubscribeParams{URI: uri})
-	})
-}
-
 // Updated returns a channel receiving resource URIs on notifications/resources/updated, or nil if unsupported. The
 // session ends when more of them wait than it holds, as one that was not heard is an update lost.
 func (s *session) Updated() <-chan string {
