@@ -29,8 +29,9 @@ type Snapshot struct {
 }
 
 type pendingTalk struct {
-	origin   string
-	messages [2]dialog.Message
+	origin      string
+	messages    [2]dialog.Message
+	interrupted bool
 }
 
 type approvalOrigin struct {
@@ -239,7 +240,7 @@ func (l *ledger) approvalOrigin(id string) (session, ch, addr string) {
 }
 
 // recordTalk adds a committed talk turn to the lock-protected pendingTalks overlay and updates Snapshot immediately.
-func (l *ledger) recordTalk(origin string, userMsg, replyMsg dialog.Message) {
+func (l *ledger) recordTalk(origin string, userMsg, replyMsg dialog.Message, interrupted bool) {
 	l.snapMu.Lock()
 	defer l.snapMu.Unlock()
 	if _, ok := l.foldedTalks[origin]; ok {
@@ -247,8 +248,9 @@ func (l *ledger) recordTalk(origin string, userMsg, replyMsg dialog.Message) {
 	}
 	if !slices.ContainsFunc(l.pendingTalks, func(pt pendingTalk) bool { return pt.origin == origin }) {
 		l.pendingTalks = append(l.pendingTalks, pendingTalk{
-			origin:   origin,
-			messages: [2]dialog.Message{userMsg, replyMsg},
+			origin:      origin,
+			messages:    [2]dialog.Message{userMsg, replyMsg},
+			interrupted: interrupted,
 		})
 	}
 	l.storeSnapshotLocked()
@@ -281,8 +283,8 @@ func (l *ledger) publishSnapshot(foldedOrigins []string) {
 		msgs[i] = e.message
 	}
 	var talkerMsgs []dialog.Message
-	for _, turnMsgs := range l.talkerTurns {
-		talkerMsgs = append(talkerMsgs, turnMsgs...)
+	for _, entry := range l.talkerTurns {
+		talkerMsgs = append(talkerMsgs, entry.msgs...)
 	}
 	active, activeByNode := activeTasksSnapshot(l.open)
 	l.snapMu.Lock()
@@ -324,7 +326,7 @@ func (l *ledger) storeSnapshotLocked() {
 	talkerMsgs = append(talkerMsgs, l.foldedTalkerMsgs...)
 	for _, pt := range l.pendingTalks {
 		msgs = append(msgs, pt.messages[0], pt.messages[1])
-		talkerMsgs = append(talkerMsgs, buildTurnTalkerMsgs(pt.messages[:1], pt.messages[1])...)
+		talkerMsgs = append(talkerMsgs, buildTurnTalkerMsgs(pt.messages[:1], pt.messages[1], pt.interrupted)...)
 	}
 	l.snapshot.Store(&Snapshot{
 		System:          sys,

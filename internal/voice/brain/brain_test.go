@@ -1499,11 +1499,152 @@ func TestPipelineVoiceBrainExecutesDirectUITaskInParallelWithSpokenAcknowledgeme
 	gotCounts := slices.Clone(seenMsgCounts)
 	gotSessions := slices.Clone(seenSessions)
 	mu.Unlock()
-	if gotCounts[0] != 9 {
-		t.Fatalf("first turn message count = %d, want 9 (8 sliding history + 1 current)", gotCounts[0])
+	if gotCounts[0] != 21 {
+		t.Fatalf("first turn message count = %d, want 21 (20 full history + 1 current)", gotCounts[0])
 	}
 	if len(gotSessions) < 2 || gotSessions[0] != "" || gotSessions[1] != "warm-talker-1" {
 		t.Fatalf("seenSessions = %v, want [\"\", \"warm-talker-1\", ...]", gotSessions)
+	}
+}
+
+// Pipeline: Voice brain aligns history trimming to 20-message cache chunks and executes read-only journal inline
+func TestPipelineVoiceBrainAlignsHistoryTrimmingToCacheChunksAndExecutesJournalInline(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+
+	var (
+		mu           sync.Mutex
+		histMsgs     []dialog.Message
+		seenFirst    []string
+		seenCounts   []int
+		journalCalls atomic.Int32
+		enqueued     atomic.Int32
+		commits      []string
+		commitCh     = make(chan string, 8)
+	)
+	for i := range 82 {
+		histMsgs = append(histMsgs,
+			dialog.TextMessage(dialog.User, fmt.Sprintf("u-%03d", i)),
+			dialog.TextMessage(dialog.Assistant, fmt.Sprintf("a-%03d", i)),
+		)
+	} // 164 messages (> 160 maxTalkerHistoryMessages -> excess 4 -> chunk drop 20 -> starts at u-010, len 144)
+
+	journalTool := &tools.Tool{
+		Name:         "journal",
+		Description:  "Read journal turns.",
+		InputSchema:  json.RawMessage(`{"type":"object","properties":{"turn":{"type":"integer"}}}`),
+		Consequences: true, // Brain must force Consequences=false and Bounded=true on read-only Journal.
+		Call: func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+			journalCalls.Add(1)
+			return tools.Result{Content: `{"turns":[{"turn":9620,"input":"Тестируем перебивание, расскажи длинную историю"}]}`}, nil
+		},
+	}
+
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		mu.Lock()
+		seenFirst = append(seenFirst, req.Messages[0].Text())
+		seenCounts = append(seenCounts, len(req.Messages))
+		mu.Unlock()
+		last := req.Messages[len(req.Messages)-1].Text()
+		if strings.Contains(last, "на чём мы остановились") && req.Tools != nil {
+			list, err := req.Tools.List(ctx)
+			if err != nil {
+				t.Fatalf("Tools.List = %v", err)
+			}
+			idx := slices.IndexFunc(list, func(tl tools.Tool) bool { return tl.Name == "journal" })
+			if idx < 0 || !list[idx].Bounded || list[idx].Consequences {
+				t.Fatalf("journal tool in talkerTools = %+v; want present with Bounded=true, Consequences=false", list)
+			}
+			res, err := req.Tools.Call(ctx, "journal", json.RawMessage(`{"turn":9620}`))
+			if err != nil || res.IsError {
+				t.Fatalf("journal call = (%+v, %v)", res, err)
+			}
+			parts := dialog.ToolCalled("j-1", "journal", json.RawMessage(`{"turn":9620}`), res.Content, false)
+			return engine.Reply{
+				Message: engine.Message(false, "", "Мы тестировали перебивание на истории про сисадмина.", parts...),
+				Session: "warm-journal-1",
+			}, nil
+		}
+		return engine.Reply{
+			Message: dialog.TextMessage(dialog.Assistant, "Продолжаем тест."),
+			Session: "warm-journal-1",
+		}, nil
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		CheapEngine: eng,
+		Journal:     journalTool,
+		Snapshot: func() *agent.Snapshot {
+			mu.Lock()
+			cloned := slices.Clone(histMsgs)
+			mu.Unlock()
+			return &agent.Snapshot{
+				TalkerSystem:   "Talker system.",
+				Summary:        "<conversation_summary>\nsum\n</conversation_summary>",
+				TalkerMessages: cloned,
+			}
+		},
+		CommitTalk: func(_ context.Context, _, node, userText, playedText string, _ bool, _ dialog.Usage, toolParts ...dialog.Part) error {
+			mu.Lock()
+			commits = append(commits, fmt.Sprintf("%s|%s|%s|tools=%d", node, userText, playedText, len(toolParts)))
+			histMsgs = append(histMsgs,
+				dialog.TextMessage(dialog.User, userText),
+				dialog.TextMessage(dialog.Assistant, playedText),
+			)
+			mu.Unlock()
+			commitCh <- playedText
+			return nil
+		},
+		EnqueueTask: func(context.Context, string, string, string) error {
+			enqueued.Add(1)
+			return nil
+		},
+		Log: slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+	// Turn 1: 164 messages -> trimmed on 20-message chunk to 144 + 1 current = 145, starting at u-010; journal runs inline!
+	s.events <- &voicev1.BrainEvent{TurnId: "t-j1", Node: "laptop", UserText: "на чём мы остановились?"}
+	cmd1 := <-s.cmds
+	if cmd1.GetText() != "Мы тестировали перебивание на истории про сисадмина." {
+		t.Fatalf("cmd1 = %+v", cmd1)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-j1", Node: "laptop", PlaybackFinished: true, PlayedText: cmd1.GetText()}
+	<-commitCh
+
+	// Turn 2: history grew to 166 messages -> excess 6 -> STILL drops 20 (starts at exact same u-010, len 146 + 1 = 147)!
+	s.events <- &voicev1.BrainEvent{TurnId: "t-j2", Node: "laptop", UserText: "отлично, идём дальше"}
+	cmd2 := <-s.cmds
+	if cmd2.GetText() != "Продолжаем тест." {
+		t.Fatalf("cmd2 = %+v", cmd2)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-j2", Node: "laptop", PlaybackFinished: true, PlayedText: cmd2.GetText()}
+	<-commitCh
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+
+	if journalCalls.Load() != 1 || enqueued.Load() != 0 {
+		t.Fatalf("journalCalls=%d enqueued=%d; want 1 inline journal call and 0 EnqueueTask calls", journalCalls.Load(), enqueued.Load())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(seenFirst, []string{"u-010", "u-010"}) {
+		t.Fatalf("seenFirst = %v, want identical chunk-aligned prefix [u-010 u-010]", seenFirst)
+	}
+	if !slices.Equal(seenCounts, []int{145, 147}) {
+		t.Fatalf("seenCounts = %v, want [145 147]", seenCounts)
+	}
+	if len(commits) != 2 || !strings.HasSuffix(commits[0], "tools=2") {
+		t.Fatalf("commits = %v, want 2 playback commits with journal toolParts on first", commits)
 	}
 }
 

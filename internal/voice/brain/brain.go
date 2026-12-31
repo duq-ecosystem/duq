@@ -34,7 +34,9 @@ type Config struct {
 	CheapEngine engine.Engine
 	Fits        func(engine.Request) bool
 	// UITask optionally executes browser/desktop UI workflows directly from the voice plane in parallel with speech.
-	UITask             *tools.Tool
+	UITask *tools.Tool
+	// Journal optionally offers read-only turn lookback inline inside a voice step without background delegation.
+	Journal            *tools.Tool
 	Snapshot           func() *agent.Snapshot
 	CommitTalk         func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, usage dialog.Usage, toolParts ...dialog.Part) error
 	CommitTalkDuration func(ctx context.Context, origin, node, userText, playedText string, interrupted bool, duration time.Duration, usage dialog.Usage, toolParts ...dialog.Part) error
@@ -55,7 +57,8 @@ const (
 	carryTTL                 = 10 * time.Second
 	talkerStepTimeout        = 25 * time.Second
 	uiTaskStepTimeout        = 2 * time.Minute
-	maxTalkerHistoryMessages = 8
+	maxTalkerHistoryMessages = 160
+	talkerHistoryTrimStep    = 20
 )
 
 type pendingTurn struct {
@@ -536,7 +539,9 @@ func trimTalkerTail(msgs []dialog.Message) []dialog.Message {
 	if len(msgs) <= maxTalkerHistoryMessages {
 		return slices.Clone(msgs)
 	}
-	tail := msgs[len(msgs)-maxTalkerHistoryMessages:]
+	excess := len(msgs) - maxTalkerHistoryMessages
+	drop := min(((excess+talkerHistoryTrimStep-1)/talkerHistoryTrimStep)*talkerHistoryTrimStep, len(msgs))
+	tail := msgs[drop:]
 	for len(tail) > 0 && tail[0].Role != dialog.User {
 		tail = tail[1:]
 	}
@@ -845,6 +850,12 @@ func (b *Brain) talkerTools(
 	sendCmd func(*voicev1.BrainCommand) error,
 ) tools.Provider {
 	var list []tools.Tool
+	if b.cfg.Journal != nil && b.cfg.Journal.Call != nil {
+		jt := *b.cfg.Journal
+		jt.Bounded = true
+		jt.Consequences = false
+		list = append(list, jt)
+	}
 	if b.cfg.UITask != nil {
 		list = append(list, b.directUITaskTool(turnCtx, wg, ev, userText, out, sendCmd))
 	}

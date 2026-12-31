@@ -374,7 +374,7 @@ func (a *Agent) CommitTalkDuration(ctx context.Context, origin, node, userText, 
 		}
 		return err
 	}
-	a.ledger.recordTalk(origin, userMsg, replyMsg)
+	a.ledger.recordTalk(origin, userMsg, replyMsg, interrupted)
 	a.ledger.signalWake()
 	return nil
 }

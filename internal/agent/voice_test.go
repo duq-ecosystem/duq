@@ -1106,7 +1106,7 @@ func TestTalkerMessagesCapAndFoldedTalksRaceAndActiveNodeTasks(t *testing.T) {
 	}
 
 	// 2. foldedTalks race fix: recordTalk with already-folded voice: origin must NOT re-add to pendingTalks.
-	a.ledger.recordTalk("voice:talk-31", dialog.TextMessage(dialog.User, "dup"), dialog.TextMessage(dialog.Assistant, "dup"))
+	a.ledger.recordTalk("voice:talk-31", dialog.TextMessage(dialog.User, "dup"), dialog.TextMessage(dialog.Assistant, "dup"), false)
 	if len(a.ledger.pendingTalks) != 0 {
 		t.Fatalf("pendingTalks = %+v, want empty when origin already in foldedTalks", a.ledger.pendingTalks)
 	}
@@ -1121,6 +1121,131 @@ func TestTalkerMessagesCapAndFoldedTalksRaceAndActiveNodeTasks(t *testing.T) {
 	snap = a.Snapshot()
 	if snap.ActiveNodeTasks["kitchen"] != 1 {
 		t.Fatalf("ActiveNodeTasks[kitchen] = %d, want 1", snap.ActiveNodeTasks["kitchen"])
+	}
+}
+
+// Pipeline: TalkerMessages retains all uncompacted interactive turns beyond 30, drops silent notices, and marks interrupted speech
+func TestPipelineTalkerMessagesRetainsUncompactedTurnsDropsSilentNoticesAndMarksInterruptedSpeech(t *testing.T) {
+	t.Parallel()
+	j := journaltest.New()
+	id := identitytest.New()
+	if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Parts{
+		Log:        slog.New(slog.DiscardHandler),
+		Engine:     enginetest.Scripted(enginetest.Script{}),
+		EngineName: "stub",
+		Gate:       approval.NewGate(toolstest.New()),
+		Tools: func(s tools.Source) tools.Provider {
+			return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return s.List(ctx) })
+		},
+		Journal:        j,
+		Identity:       id,
+		Fits:           func(engine.Request) bool { return true },
+		KeepTurns:      2,
+		Version:        Version{Name: "1.0.0", Notes: func(string) ([]Note, error) { return nil, nil }},
+		DefaultChannel: "telegram",
+		Channels:       []channel.Channel{channeltest.New("telegram")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Early turn + initial compaction.
+	if err := a.CommitTalk(t.Context(), "voice:early-0", "laptop", "early-u", "early-a", false, dialog.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	firstThrough := a.ledger.last
+	if err := a.ledger.compact(nil, compactedData{Summary: "early-sum", Through: firstThrough}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Record 45 uncompacted interactive turns (including interrupted speech and tool-only delegated turn),
+	// interspersed with silent kindNotice (NO_REPLY), visible kindNotice, kindSignal, and kindTrigger.
+	for i := range 45 {
+		interrupted := i == 12
+		replyText := fmt.Sprintf("ans-%02d", i)
+		var toolParts []dialog.Part
+		if i == 20 {
+			replyText = ""
+			toolParts = []dialog.Part{{Type: dialog.ToolCall, ID: "tc1", Name: "ask_agent", Arguments: json.RawMessage(`{"task":"x"}`)}}
+		}
+		if err := a.CommitTalk(t.Context(), fmt.Sprintf("voice:uncomp-%02d", i), "laptop", fmt.Sprintf("usr-%02d", i), replyText, interrupted, dialog.Usage{}, toolParts...); err != nil {
+			t.Fatal(err)
+		}
+		if i == 12 {
+			// Verify pendingTalk overlay immediately marks [interrupted mid-speech] before refresh folds it.
+			liveSnap := a.Snapshot()
+			lastMsg := liveSnap.TalkerMessages[len(liveSnap.TalkerMessages)-1].Text()
+			if !strings.HasSuffix(lastMsg, " [interrupted mid-speech]") {
+				t.Fatalf("live pendingTalk missing interrupted mark: %q", lastMsg)
+			}
+		}
+		if i == 15 {
+			// Silent autonomous notice (e.g. token watchdog -> NO_REPLY) must NOT pollute TalkerMessages.
+			if err := a.ledger.put(t.Context(), "notice:watchdog-1", inputData{Kind: kindNotice, Channel: "telegram", Address: "42", User: "owner", Message: dialog.TextMessage(dialog.User, "[token watchdog] spike")}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.ledger.refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			nt := a.ledger.open[len(a.ledger.open)-1]
+			if err := a.ledger.start(t.Context(), nt); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.ledger.append(t.Context(), nt.seq, modelReplied.of(repliedData{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}), turnFinished.of(finishedData{}), answerWithheld.of(noData{})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	snap := a.Snapshot()
+	// 1 early turn + 45 uncompacted interactive turns = 46 turns (92 messages), zero gap after Summary!
+	// Wait: uncompacted = 45, max(30, 45) = 45 -> trims the 1 already-compacted early turn so all 45 uncompacted turns stay!
+	if len(snap.TalkerMessages) != 90 {
+		t.Fatalf("len(TalkerMessages) before 2nd compaction = %d, want 90 (all 45 uncompacted interactive turns)", len(snap.TalkerMessages))
+	}
+	if !strings.Contains(snap.TalkerMessages[0].Text(), "usr-00") {
+		t.Fatalf("oldest uncompacted TalkerMessages[0] = %q, want usr-00 (zero gap after Summary)", snap.TalkerMessages[0].Text())
+	}
+	var sawInterrupted, sawDelegatedPlaceholder bool
+	for _, m := range snap.TalkerMessages {
+		txt := m.Text()
+		if strings.Contains(txt, "token watchdog") || strings.Contains(txt, "NO_REPLY") {
+			t.Fatalf("TalkerMessages leaked silent notice or NO_REPLY: %q", txt)
+		}
+		if txt == "ans-12 [interrupted mid-speech]" {
+			sawInterrupted = true
+		}
+		if txt == "[delegated]" {
+			sawDelegatedPlaceholder = true
+		}
+	}
+	if !sawInterrupted || !sawDelegatedPlaceholder {
+		t.Fatalf("sawInterrupted=%v sawDelegatedPlaceholder=%v; want both true", sawInterrupted, sawDelegatedPlaceholder)
+	}
+
+	// Second compaction through the latest turn trims TalkerMessages back down to 30 turns (60 messages).
+	secondThrough := a.ledger.last
+	if err := a.ledger.compact(nil, compactedData{Summary: "full-sum", Through: secondThrough}); err != nil {
+		t.Fatal(err)
+	}
+	a.ledger.publishSnapshot(nil)
+	afterSnap := a.Snapshot()
+	if len(afterSnap.TalkerMessages) != 60 {
+		t.Fatalf("len(TalkerMessages) after 2nd compaction = %d, want 60 (30 turns)", len(afterSnap.TalkerMessages))
+	}
+	if !strings.Contains(afterSnap.TalkerMessages[0].Text(), "usr-15") {
+		t.Fatalf("oldest TalkerMessages[0] after 2nd compaction = %q, want usr-15", afterSnap.TalkerMessages[0].Text())
 	}
 }
 
