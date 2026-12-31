@@ -44,7 +44,7 @@ const (
 	winWSEXLayered       = 0x00080000
 	winWSEXNoActivate    = 0x08000000
 	winLWAAlpha          = 0x00000002
-	winBorderAmberBGR    = 0x000B9EF5
+	winBorderYellowBGR   = 0x0015CCFA
 	winBorderAlpha       = 230
 	winHWNDTopMost       = ^uintptr(0)
 	winSWPNoSize         = 0x0001
@@ -405,7 +405,7 @@ func (d *winDesktop) createBorderWindows(hwnd uintptr) {
 		return
 	}
 	hInst := winCall(d.w32.getModuleHandleW, 0)
-	brush := winCall(d.w32.createBrush, winBorderAmberBGR)
+	brush := winCall(d.w32.createBrush, winBorderYellowBGR)
 	wc := winWNDCLASSW{
 		lpfnWndProc:   syscall.NewCallback(d.borderWndProc),
 		hInstance:     hInst,

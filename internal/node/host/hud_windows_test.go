@@ -36,4 +36,7 @@ func TestWindowsHudHelpers(t *testing.T) {
 	if _, err := os.Stat(prof); err != nil {
 		t.Fatalf("profile dir stat = %v", err)
 	}
+	if winBorderYellowBGR != 0x0015CCFA {
+		t.Fatalf("winBorderYellowBGR = %#08x, want 0x0015ccfa (--duq-yellow #FACC15 in BGR)", winBorderYellowBGR)
+	}
 }
