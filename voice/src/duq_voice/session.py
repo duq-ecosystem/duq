@@ -14,7 +14,6 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OpusFrameDecoder,
     Recognizer,
-    SpeechDenoiser,
     Synthesizer,
     TurnDetector,
     VadDetector,
@@ -69,15 +68,11 @@ class BareVoiceSession:
 
     _MIN_TURN_SILENCE_MS: float = 700.0
     _TURN_PROBE_TAIL_BYTES: int = 5 * 640
-    _MAX_TURN_SILENCE_MS: float = 2200.0
+    _MAX_TURN_SILENCE_MS: float = 1600.0
     _BARGE_PREROLL_FRAMES: int = 5
     _PREBUFFER_FRAMES: int = 8
     _MAX_CONSONANT_GAP_FRAMES: int = 4
-    _UTT_PREROLL_FRAMES: int = 20
-    _ONSET_PEAK_FRAMES: int = 5
-    _NOISE_EMA_ALPHA: float = 0.04
-    _ONSET_SNR: float = 2.0
-    _SUSTAIN_SNR: float = 1.5
+    _UTT_PREROLL_FRAMES: int = 25
 
     def __init__(
         self,
@@ -87,7 +82,6 @@ class BareVoiceSession:
         synthesizer: Synthesizer,
         vad: VadDetector,
         turn_detector: TurnDetector,
-        denoiser: SpeechDenoiser | None = None,
         verify_speaker: Callable[[bytes], tuple[bool, float]] | None = None,
         on_speaker_rejected: Callable[[], bool] | None = None,
         on_utterance_pcm: Callable[[bytes], None] | None = None,
@@ -113,7 +107,6 @@ class BareVoiceSession:
         self._synthesizer = synthesizer
         self._vad = vad
         self._turn_detector = turn_detector
-        self._denoiser = denoiser
         self._verify_speaker = verify_speaker
         self._on_speaker_rejected = on_speaker_rejected
         self._on_utterance_pcm = on_utterance_pcm
@@ -138,12 +131,10 @@ class BareVoiceSession:
         self._speech_windows: int = 0
         self._speech_started_ms: float | None = None
         self._speech_pcm = bytearray()
-        self._speech_raw_pcm = bytearray()
         self._barge_preroll: deque[bytes] = deque(maxlen=self._BARGE_PREROLL_FRAMES)
         self._low_rms_frames: int = 0
         self._barge_in_min_rms = barge_in_min_rms
         self._speech_min_rms = speech_min_rms
-        self._noise_rms: float = speech_min_rms * 0.5
         self._diag_frames: int = 0
         self._diag_vad_frames: int = 0
         self._diag_max_rms: float = 0.0
@@ -152,10 +143,9 @@ class BareVoiceSession:
         self._opus_decoder = OpusFrameDecoder()
         self._utt_active = False
         self._utt_pcm = bytearray()
-        self._utt_voiced_raw_pcm = bytearray()
-        self._utt_voiced_pcm = bytearray()
         self._utt_preroll: deque[bytes] = deque(maxlen=self._UTT_PREROLL_FRAMES)
-        self._utt_preroll_rms: deque[float] = deque(maxlen=self._ONSET_PEAK_FRAMES)
+        self._utt_ema_rms: float = 0.0
+        self._utt_peak_rms: float = 0.0
         self._utt_speech_bytes: int = 0
         self._utt_silence_ms: float = 0.0
         self._turn_checked: bool = False
@@ -231,17 +221,14 @@ class BareVoiceSession:
         self._cancel_utt_flush()
         self._utt_active = False
         self._utt_pcm.clear()
-        self._utt_voiced_raw_pcm.clear()
-        self._utt_voiced_pcm.clear()
+        self._utt_ema_rms = 0.0
+        self._utt_peak_rms = 0.0
         self._utt_speech_bytes = 0
         self._utt_silence_ms = 0.0
         self._turn_checked = False
         self._barge_preroll.clear()
         self._utt_preroll.clear()
-        self._utt_preroll_rms.clear()
         self._opus_decoder.reset()
-        if self._denoiser is not None:
-            self._denoiser.reset()
         vad_reset = getattr(self._vad, "reset", None)
         if callable(vad_reset):
             vad_reset()
@@ -447,57 +434,43 @@ class BareVoiceSession:
         if _LOG.isEnabledFor(logging.INFO):
             _LOG.info(json.dumps({"event": event, "node": self.node, **fields}))
 
-    def _verify_utterance_candidates(
-        self, utt: bytes, voiced_raw: bytes, voiced_denoised: bytes
-    ) -> tuple[bool, float]:
-        assert self._verify_speaker is not None
-        checked = False
-        best_score = -1.0
-        if len(voiced_raw) >= 16000:
-            checked = True
-            matched, score = self._verify_speaker(voiced_raw)
-            best_score = max(best_score, score)
-            if matched:
-                return True, best_score
-        if len(voiced_denoised) >= 16000 and voiced_denoised != voiced_raw:
-            checked = True
-            matched, score = self._verify_speaker(voiced_denoised)
-            best_score = max(best_score, score)
-            if matched:
-                return True, best_score
-        if not checked:
-            return self._verify_speaker(utt)
-        return False, best_score
-
     async def _finalize_utterance(self) -> None:
         self._cancel_utt_flush()
         if not self._utt_active:
             return
         utt = bytes(self._utt_pcm)
-        speech_end = min(len(utt), self._utt_speech_bytes)
-        verify_utt = utt[:speech_end] if speech_end > 0 else utt
-        voiced_raw = bytes(self._utt_voiced_raw_pcm)
-        voiced_denoised = bytes(self._utt_voiced_pcm)
+        speech_end = (
+            min(len(utt), self._utt_speech_bytes) if self._utt_speech_bytes > 0 else len(utt)
+        )
+        fg_start = 0
+        if self._speech_min_rms > 0.0 and self._utt_peak_rms > 0.0:
+            fg_floor = max(self._speech_min_rms, 0.25 * self._utt_peak_rms)
+            for off in range(0, speech_end - 639, 640):
+                if pcm_rms(utt[off : off + 640]) >= fg_floor:
+                    fg_start = off
+                    break
+        stt_start = max(0, fg_start - self._UTT_PREROLL_FRAMES * 640)
+        verify_utt = (
+            utt[fg_start:speech_end]
+            if speech_end - fg_start >= 16000
+            else utt[stt_start:speech_end]
+        )
+        stt_utt = utt[stt_start : min(len(utt), speech_end + 10 * 640)]
         self._utt_active = False
         self._utt_pcm.clear()
-        self._utt_voiced_raw_pcm.clear()
-        self._utt_voiced_pcm.clear()
+        self._utt_ema_rms = 0.0
+        self._utt_peak_rms = 0.0
+        self._utt_speech_bytes = 0
         self._utt_silence_ms = 0.0
-        enroll_pcm = voiced_raw if len(voiced_raw) >= 16000 else utt
-        if self._on_utterance_pcm is not None and len(enroll_pcm) >= 16000:
-            self._on_utterance_pcm(enroll_pcm)
-        if self._verify_speaker is not None and (
-            len(voiced_raw) >= 16000 or len(voiced_denoised) >= 16000 or len(verify_utt) >= 16000
-        ):
-            matched, score = await asyncio.to_thread(
-                self._verify_utterance_candidates, verify_utt, voiced_raw, voiced_denoised
-            )
+        if self._on_utterance_pcm is not None and len(verify_utt) >= 16000:
+            self._on_utterance_pcm(verify_utt)
+        if self._verify_speaker is not None and len(verify_utt) >= 16000:
+            matched, score = await asyncio.to_thread(self._verify_speaker, verify_utt)
             self._log_event(
                 "speaker_verified",
                 matched=matched,
                 score=round(score, 3),
-                pcm_bytes=len(utt),
-                voiced_raw_bytes=len(voiced_raw),
+                pcm_bytes=len(verify_utt),
             )
             if not matched:
                 if self._on_speaker_rejected is not None and self._on_speaker_rejected():
@@ -507,14 +480,10 @@ class BareVoiceSession:
                     status_text="Voice filtered (speaker mismatch)",
                 )
                 return
-        user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, utt)).strip()
-        if not user_text and len(voiced_raw) >= 16000 and voiced_raw != utt:
-            user_text = (
-                await asyncio.to_thread(self._recognizer.transcribe_pcm, voiced_raw)
-            ).strip()
+        user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, stt_utt)).strip()
         self._log_event(
             "utterance_finalized",
-            pcm_bytes=len(utt),
+            pcm_bytes=len(stt_utt),
             chars=len(user_text),
         )
         if user_text:
@@ -539,7 +508,6 @@ class BareVoiceSession:
         self._speech_windows = 0
         self._speech_started_ms = None
         self._speech_pcm.clear()
-        self._speech_raw_pcm.clear()
         self._low_rms_frames = 0
 
     def _resume_held_playback(self) -> None:
@@ -565,8 +533,7 @@ class BareVoiceSession:
         if not msg.opus_frame:
             return
 
-        raw_pcm = self._opus_decoder.decode(msg.opus_frame)
-        pcm = self._denoiser.denoise_frame(raw_pcm) if self._denoiser is not None else raw_pcm
+        pcm = self._opus_decoder.decode(msg.opus_frame)
         is_speech = self._vad.is_speech(pcm)
         frame_rms = pcm_rms(pcm)
         self._diag_frames += 1
@@ -580,7 +547,6 @@ class BareVoiceSession:
                 frames=self._diag_frames,
                 vad_frames=self._diag_vad_frames,
                 max_rms=round(self._diag_max_rms, 1),
-                noise_rms=round(self._noise_rms, 1),
                 utt_active=self._utt_active,
             )
             self._diag_frames = 0
@@ -589,41 +555,35 @@ class BareVoiceSession:
         now = self._now_ms()
 
         if not self._playing:
-            if self._speech_min_rms <= 0.0:
-                near_speech = is_speech
-            elif not self._utt_active:
-                onset_rms = max((frame_rms, *self._utt_preroll_rms))
-                near_speech = is_speech and onset_rms >= max(
-                    self._speech_min_rms,
-                    self._noise_rms * self._ONSET_SNR,
-                )
-                if not is_speech:
-                    self._noise_rms += self._NOISE_EMA_ALPHA * (frame_rms - self._noise_rms)
-            else:
-                near_speech = is_speech and (
-                    self._noise_rms < self._speech_min_rms
-                    or frame_rms >= self._noise_rms * self._SUSTAIN_SNR
-                )
-
-            if near_speech:
-                if not self._utt_active:
+            if not self._utt_active:
+                if is_speech and (self._speech_min_rms <= 0.0 or frame_rms >= self._speech_min_rms):
                     self._utt_active = True
                     self._utt_pcm.clear()
-                    self._utt_voiced_raw_pcm.clear()
-                    self._utt_voiced_pcm.clear()
                     if self._utt_preroll:
                         self._utt_pcm.extend(b"".join(self._utt_preroll))
                         self._utt_preroll.clear()
-                        self._utt_preroll_rms.clear()
-                    self._log_event(
-                        "utterance_started",
-                        frame_rms=round(frame_rms, 1),
-                        noise_rms=round(self._noise_rms, 1),
-                    )
+                    self._utt_ema_rms = frame_rms
+                    self._utt_peak_rms = frame_rms
+                    self._utt_pcm.extend(pcm)
+                    self._utt_speech_bytes = len(self._utt_pcm)
+                    self._utt_silence_ms = 0.0
+                    self._turn_checked = False
+                    self._last_utt_frame_ms = now
+                    self._log_event("utterance_started", frame_rms=round(frame_rms, 1))
                     self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
-                self._utt_pcm.extend(pcm)
-                self._utt_voiced_raw_pcm.extend(raw_pcm)
-                self._utt_voiced_pcm.extend(pcm)
+                    if self._utt_flush_task is None or self._utt_flush_task.done():
+                        self._utt_flush_task = asyncio.create_task(self._utt_idle_loop())
+                else:
+                    self._utt_preroll.append(pcm)
+                return
+
+            self._utt_pcm.extend(pcm)
+            fg_floor = max(self._speech_min_rms, 0.25 * self._utt_peak_rms)
+            is_fg_speech = is_speech and (self._speech_min_rms <= 0.0 or frame_rms >= fg_floor)
+            if is_fg_speech:
+                self._utt_ema_rms = 0.75 * self._utt_ema_rms + 0.25 * frame_rms
+                if self._utt_ema_rms > self._utt_peak_rms:
+                    self._utt_peak_rms = self._utt_ema_rms
                 self._utt_speech_bytes = len(self._utt_pcm)
                 self._utt_silence_ms = 0.0
                 self._turn_checked = False
@@ -634,11 +594,7 @@ class BareVoiceSession:
                     self._utt_flush_task = asyncio.create_task(self._utt_idle_loop())
                 if len(self._utt_pcm) >= _MAX_UTT_BYTES:
                     await self._finalize_utterance()
-            elif self._utt_active:
-                if self._speech_min_rms > 0.0 and self._noise_rms >= self._speech_min_rms:
-                    capped = min(frame_rms, self._noise_rms * self._SUSTAIN_SNR)
-                    self._noise_rms += 0.02 * (capped - self._noise_rms)
-                self._utt_pcm.extend(pcm)
+            else:
                 self._utt_silence_ms += 20.0
                 self._last_utt_frame_ms = now
                 turn_done = False
@@ -658,14 +614,9 @@ class BareVoiceSession:
                     )
                 if turn_done:
                     await self._finalize_utterance()
-            else:
-                self._utt_preroll.append(pcm)
-                self._utt_preroll_rms.append(frame_rms)
             return
 
         barge_min_rms = self._barge_in_min_rms
-        if self._speech_min_rms > 0.0 and barge_min_rms > 0.0:
-            barge_min_rms = max(barge_min_rms, self._noise_rms * self._ONSET_SNR)
         if barge_min_rms <= 0.0 or frame_rms >= barge_min_rms:
             if is_speech:
                 self._low_rms_frames = 0
@@ -683,13 +634,11 @@ class BareVoiceSession:
 
         async def _evaluate_barge_in() -> None:
             if self._verify_speaker is not None:
-                if len(self._speech_pcm) < 16000 and len(self._speech_raw_pcm) < 16000:
+                if len(self._speech_pcm) < 16000:
                     self._resume_held_playback()
                     return
                 matched, score = await asyncio.to_thread(
-                    self._verify_utterance_candidates,
-                    bytes(self._speech_pcm),
-                    bytes(self._speech_raw_pcm),
+                    self._verify_speaker,
                     bytes(self._speech_pcm),
                 )
                 self._log_event(
@@ -717,7 +666,6 @@ class BareVoiceSession:
                     self._barge_preroll.clear()
             self._speech_windows += 1
             self._speech_pcm.extend(pcm)
-            self._speech_raw_pcm.extend(raw_pcm)
 
             # Phase 1: 8 VAD speech frames (160 ms) -> CONTROL_HOLD
             if self._speech_windows == 8 and not self._held:
@@ -735,9 +683,7 @@ class BareVoiceSession:
             # Phase 2: >= 360 ms (or 18 frames) -> verify speech is not echo/noise before commit
             elapsed_ms = now - self._speech_started_ms
             if (elapsed_ms >= 360.0 or self._speech_windows >= 18) and (
-                self._verify_speaker is None
-                or len(self._speech_pcm) >= 16000
-                or len(self._speech_raw_pcm) >= 16000
+                self._verify_speaker is None or len(self._speech_pcm) >= 16000
             ):
                 await _evaluate_barge_in()
         else:
@@ -765,10 +711,11 @@ class BareVoiceSession:
         self._resume_event.set()
         self._ack_event.set()
         if len(self._speech_pcm) > 0:
+            seed_rms = pcm_rms(bytes(self._speech_pcm))
             self._utt_active = True
             self._utt_pcm = bytearray(self._speech_pcm)
-            self._utt_voiced_raw_pcm = bytearray(self._speech_raw_pcm or self._speech_pcm)
-            self._utt_voiced_pcm = bytearray(self._speech_pcm)
+            self._utt_ema_rms = seed_rms
+            self._utt_peak_rms = seed_rms
             self._utt_speech_bytes = len(self._utt_pcm)
             self._utt_silence_ms = 0.0
             self._turn_checked = False
@@ -777,7 +724,6 @@ class BareVoiceSession:
                 self._utt_flush_task = asyncio.create_task(self._utt_idle_loop())
         self._barge_preroll.clear()
         self._utt_preroll.clear()
-        self._utt_preroll_rms.clear()
         self._reset_barge_probe()
 
         if self._emit_fn is not None:

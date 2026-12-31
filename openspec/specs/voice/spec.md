@@ -171,15 +171,6 @@ The core SHALL register built-in speech tools (`voice_synthesize`, `voice_transc
 - **WHEN** `VoiceController.StopListen()` runs on `"phone"` and the background turn subsequently calls `node.Channel.Send`
 - **THEN** `"phone"` flushes `Player`, rejects stale-epoch `AudioDown` frames, sends `AudioUp{hang_up: true}`, `StreamHub` cancels `play_text` and emits `BrainEvent{hang_up: true}`, and `node.Channel.Send` skips `Speech.Converse` until a new user utterance arrives on `"phone"`
 
-### Requirement: Streaming neural speech denoising and adaptive near-field ambient gate
-
-`duq-voice` SHALL run 20 ms node PCM frames through a TPDF-dithered `GtcrnDenoiser` (`gtcrn_simple.onnx`) and track a non-VAD noise-floor EMA when `speech_min_rms > 0`. `pkg/node` SHALL extend `voiceIdleWindow` on `HUD_PHASE_IDLE` only when `assistant_text` is non-empty, and node/service gRPC links SHALL send HTTP/2 keepalive pings.
-
-#### Scenario: Pipeline: Denoiser and SNR gate reject music and commit speech
-- **GIVEN** a `BareVoiceSession` configured with a `SpeechDenoiser` and `speech_min_rms > 0` receiving continuous background music frames
-- **WHEN** near-field user speech occurs over the background music and then returns to background music, followed by assistant playback over the same background music
-- **THEN** background music alone opens zero utterances, the near-field utterance commits promptly once user speech ends despite continuing music, and background music during playback triggers zero `CONTROL_HOLD` or `CONTROL_CLEAR` interruptions
-
 ### Requirement: Clean talker dialogue window, strict talk-before-task chronology, and accurate barge-in played_text
 
 `Agent` SHALL provide a clean `TalkerMessages` view retaining up to 30 interactive dialogue turns across compactions without silent `signal` dumps or raw multi-KB `ToolResponse` payloads, and deduplicate `pendingTalks` against already-folded `voice:` origins. `Brain` SHALL commit delegated `kind="talk"` turns before enqueuing `ask_agent` `kind="task"` turns, and `BareVoiceSession` SHALL latch `played_text_for_ack()` before advancing `ack_down_seq` on barge-in.
@@ -218,9 +209,26 @@ Explicit voice calls SHALL stay open without a 15-second idle drop and enforce s
 - **WHEN** `Send` is called for that node
 - **THEN** `Send` returns `(false, error)` so `Default` decides next steps without automatic forwarding
 
-### Requirement: Single-owner voiceprint enrollment and speaker verification
+### Requirement: Dual-loop voice plane with bounded sliding window, warm session reuse, and direct UI execution
+`internal/voice/brain` SHALL bound live talker history to `<= 8` messages plus `Summary` and reuse a warm per-node `CheapEngine` `Session` while `Summary` is unchanged across 3 `models.Cheap` slots (`"cheap"`, `"cheap-2"`, `"cheap-3"`). When `brain.Config.UITask` is set, `Brain` SHALL offer `ui_task` (defaulting `target` to the speaking node), run it asynchronously alongside the spoken acknowledgement, cancel on `hang_up`, and announce completion via `Speech.Converse` and `CommitTalk`.
 
-`users.voiceprint` SHALL persist the owner's speaker embedding synced to `duq-voice` via `SetOwnerVoiceprint`, and `voice_profile` SHALL enroll, blend, inspect, and clear it. `duq-voice` SHALL trim silent frames before embedding extraction, verify live utterances against voiced raw and voiced denoised PCM (`0.25` default cosine threshold), and emit `HudState.status_text` when rejecting non-owner speech.
+#### Scenario: Pipeline: Voice brain executes direct ui_task in parallel with spoken acknowledgement and announces outcome
+- **GIVEN** `internal/voice/brain` configured with `CheapEngine`, `Speech`, `CommitTalk`, `EnqueueTask`, and `UITask`
+- **WHEN** a voice utterance on `"laptop"` invokes `ui_task(goal="Compute 144 * 25 in calculator", domain="screen")` with spoken acknowledgement `"Считаю в калькуляторе."`
+- **THEN** `Brain` immediately emits `BrainCommand` speaking `"Считаю в калькуляторе."` without waiting for `UITask` or calling `EnqueueTask`, executes `UITask` concurrently pinned to `"laptop"`, and upon `UITask` completion commits the UI outcome via `CommitTalk` and speaks the concise answer on `"laptop"` via `Speech.Converse`
+
+### Requirement: Single-buffer raw-PCM onset, foreground peak-drop turn end, and PipeWire WebRTC digital gain
+
+`duq-voice` SHALL process 20 ms node PCM frames in a single raw-PCM buffer, trigger speech onset on `SileroVad` above flat `speech_min_rms` with a 500 ms preroll, and count end-of-turn silence below `max(speech_min_rms, 0.25 * _utt_peak_rms)`. Linux node setup SHALL pass `analog_gain_control=false digital_gain_control=true` to `libspa-aec-webrtc`. `pkg/node` SHALL extend `voiceIdleWindow` on `HUD_PHASE_IDLE` only with non-empty `assistant_text`, and gRPC links SHALL send HTTP/2 keepalive pings.
+
+#### Scenario: Pipeline: Raw PCM foreground gate preserves speech onset and commits turn over background audio
+- **GIVEN** a `BareVoiceSession` configured with `speech_min_rms > 0` and `barge_in_min_rms > 0` receiving sub-threshold ambient noise and quieter background audio
+- **WHEN** near-field user speech occurs with preroll and then drops back to quieter background audio, followed by assistant playback over sub-threshold background audio and user barge-in
+- **THEN** sub-threshold ambient frames open zero utterances, 500 ms preroll is preserved on onset without SNR inflation, the near-field utterance trims the background tail and commits promptly once foreground speech ends, sub-threshold background audio during playback triggers zero `CONTROL_HOLD` or `CONTROL_CLEAR` interruptions, and user speech above `barge_in_min_rms` interrupts cleanly
+
+### Requirement: Single-owner voiceprint enrollment and foreground speaker verification
+
+`users.voiceprint` SHALL persist the owner's speaker embedding synced to `duq-voice` via `SetOwnerVoiceprint`, and `voice_profile` SHALL enroll, blend, inspect, and clear it. `duq-voice` SHALL trim trailing non-foreground tails and silent frames before embedding extraction, verify live utterances against active foreground raw PCM (`0.25` default cosine threshold), and emit `HudState.status_text` when rejecting non-owner speech.
 
 #### Scenario: Pipeline: Owner voiceprint rejects foreign speech and accepts enrolled owner speech
 - **GIVEN** `duq-voice` configured with an enrolled owner speaker embedding via `SetOwnerVoiceprint`
@@ -232,15 +240,7 @@ Explicit voice calls SHALL stay open without a 15-second idle drop and enforce s
 - **WHEN** `enroll_last`, `enroll_file` (blending), `status`, and `clear` are invoked
 - **THEN** the voiceprint is extracted, blended, persisted, synced via `SetOwnerVoiceprint`, reported, and cleared
 
-#### Scenario: Pipeline: Voiced raw speaker check trims silence and emits mismatch status
-- **GIVEN** `BareVoiceSession` with an active `SpeechDenoiser` and a `SherpaSpeakerVerifier` whose owner voiceprint was enrolled from raw pre-denoiser speech
-- **WHEN** an owner utterance with a long trailing silence tail arrives (where denoised or silence-padded PCM falls below threshold while voiced raw PCM matches) and a foreign utterance subsequently fails verification
-- **THEN** `SherpaSpeakerVerifier.extract_embedding` strips silent 20 ms frames before pooling, the owner utterance matches via voiced raw PCM and emits `HUD_PHASE_THINKING`, and the rejected foreign utterance emits `HUD_PHASE_IDLE` with `status_text="Voice filtered (speaker mismatch)"`
-
-### Requirement: Dual-loop voice plane with bounded sliding window, warm session reuse, and direct UI execution
-`internal/voice/brain` SHALL bound live talker history to `<= 8` messages plus `Summary` and reuse a warm per-node `CheapEngine` `Session` while `Summary` is unchanged across 3 `models.Cheap` slots (`"cheap"`, `"cheap-2"`, `"cheap-3"`). When `brain.Config.UITask` is set, `Brain` SHALL offer `ui_task` (defaulting `target` to the speaking node), run it asynchronously alongside the spoken acknowledgement, cancel on `hang_up`, and announce completion via `Speech.Converse` and `CommitTalk`.
-
-#### Scenario: Pipeline: Voice brain executes direct ui_task in parallel with spoken acknowledgement and announces outcome
-- **GIVEN** `internal/voice/brain` configured with `CheapEngine`, `Speech`, `CommitTalk`, `EnqueueTask`, and `UITask`
-- **WHEN** a voice utterance on `"laptop"` invokes `ui_task(goal="Compute 144 * 25 in calculator", domain="screen")` with spoken acknowledgement `"Считаю в калькуляторе."`
-- **THEN** `Brain` immediately emits `BrainCommand` speaking `"Считаю в калькуляторе."` without waiting for `UITask` or calling `EnqueueTask`, executes `UITask` concurrently pinned to `"laptop"`, and upon `UITask` completion commits the UI outcome via `CommitTalk` and speaks the concise answer on `"laptop"` via `Speech.Converse`
+#### Scenario: Pipeline: Speaker check trims trailing silence and emits mismatch status
+- **GIVEN** `BareVoiceSession` and a `SherpaSpeakerVerifier` with an enrolled owner voiceprint
+- **WHEN** an owner utterance with a long trailing silence or background tail arrives and a foreign utterance subsequently fails verification
+- **THEN** `BareVoiceSession` trims the trailing non-foreground tail before verification, `SherpaSpeakerVerifier.extract_embedding` strips silent 20 ms frames before pooling, the owner utterance matches and emits `HUD_PHASE_THINKING`, and the rejected foreign utterance emits `HUD_PHASE_IDLE` with `status_text="Voice filtered (speaker mismatch)"`

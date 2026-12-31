@@ -49,7 +49,7 @@ class SherpaSpeakerVerifier:
 
     _MIN_PCM_BYTES: int = SAMPLE_RATE  # 0.5 s @ 16 kHz mono s16le
     _ADAPT_MIN_PCM_BYTES: int = SAMPLE_RATE * 3  # 1.5 s @ 16 kHz mono s16le = 48000 bytes
-    _ADAPT_MIN_SCORE: float = 0.40
+    _ADAPT_MIN_SCORE: float = 0.65
     _ADAPT_ALPHA: float = 0.20
     _FRAME_SAMPLES: int = SAMPLE_RATE // 50  # 20 ms @ 16 kHz
     _MIN_ACTIVE_RMS: float = 80.0 / 32768.0

@@ -237,8 +237,10 @@ def test_sherpa_speaker_verifier_anchored_online_adaptation(
     assert not np.allclose(verifier._adapted, first_adapted)
     assert abs(float(np.linalg.norm(verifier._adapted)) - 1.0) < 1e-5
 
-    # 7. set_owner_embedding resets _adapted (both on new owner and on clear)
-    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.50)
+    # 7. set_owner_embedding resets _adapted; at 0.25 threshold, 0.55 mixed (<0.65) skips adapt
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.25)
+    assert verifier._adapted is None
+    assert verifier.verify(_pcm(4000, 24000))[0] is True
     assert verifier._adapted is None
     verifier.verify(_pcm(2000, 24000))
     assert verifier._adapted is not None

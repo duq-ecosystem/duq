@@ -57,6 +57,7 @@ context.modules = [
     {   name = libpipewire-module-echo-cancel
         args = {
             library.name = aec/libspa-aec-webrtc
+            aec.args = "analog_gain_control=false digital_gain_control=true"
             monitor.mode = true
             capture.props = {
                 node.name = "duq-echo-cancel-capture"

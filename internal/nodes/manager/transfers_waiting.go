@@ -193,11 +193,6 @@ func (m *Manager) enterWaiting(
 		job.mu.Unlock()
 		return persistedState
 	}
-	job.state = TransferWaiting
-	job.waitingFor = waitingFor
-	job.rateBPS = 0
-	job.eta = 0
-	job.estimator = rateEstimator{}
 	detail := "waiting for " + waitingFor
 	if job.isDir && job.filesTotal > 0 {
 		detail = fmt.Sprintf("file %d/%d · waiting for %s", job.filesDone, job.filesTotal, waitingFor)
@@ -215,6 +210,15 @@ func (m *Manager) enterWaiting(
 	if *handle != nil {
 		_ = (*handle).Update(ctx, prog) //nolint:errcheck // best-effort waiting status update.
 	}
+	job.mu.Lock()
+	if !job.cancelRequested {
+		job.state = TransferWaiting
+		job.waitingFor = waitingFor
+		job.rateBPS = 0
+		job.eta = 0
+		job.estimator = rateEstimator{}
+	}
+	job.mu.Unlock()
 	return persistedState
 }
 

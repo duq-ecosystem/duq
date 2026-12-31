@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from duq_voice.speaker import SherpaSpeakerVerifier
     from duq_voice.speech import (
         GigaAmRecognizer,
-        GtcrnDenoiser,
         PiperSynthesizer,
         SileroVad,
         SmartTurnDetector,
@@ -138,13 +137,6 @@ class _LazySpeechRuntime:
             raise RuntimeError("speech runtime is not loaded")
         return SmartTurnDetector(self._paths.get("smart_turn"))
 
-    def create_denoiser(self) -> GtcrnDenoiser:
-        from duq_voice.speech import GtcrnDenoiser
-
-        if self._paths is None:
-            raise RuntimeError("speech runtime is not loaded")
-        return GtcrnDenoiser(self._paths.get("gtcrn_denoiser"))
-
 
 def _health_target(grpc_addr: str) -> str:
     addr = grpc_addr.strip()
@@ -184,7 +176,6 @@ async def _serve(settings: Settings, speaker_threshold: float | None = None) -> 
         synthesizer=runtime,
         vad_factory=runtime.create_vad,
         turn_factory=runtime.create_turn_detector,
-        denoiser_factory=runtime.create_denoiser,
         speaker_verifier=runtime,
         arbitration_ms=settings.arbitration_ms,
         rtt_margin_ms=settings.rtt_margin_ms,

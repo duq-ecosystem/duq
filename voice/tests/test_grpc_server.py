@@ -427,22 +427,13 @@ async def test_stream_hub_defaults_barge_in_rms_and_unregister_cleanup() -> None
     assert default_hub._rtt_margin_ms == 1200
     assert default_hub._barge_in_min_rms == 0.0
     assert default_hub._speech_min_rms == 0.0
-    assert default_hub._denoiser_factory is None
     assert default_hub._arbiter._arbitration_ms == 150
-
-    class _StubDenoiser:
-        def denoise_frame(self, pcm_frame: bytes) -> bytes:
-            return pcm_frame
-
-        def reset(self) -> None:
-            return None
 
     hub = StreamHub(
         recognizer=FakeRecognizer(),
         synthesizer=FakeSynthesizer(),
         vad_factory=lambda: FakeVad(default_speech=True),
         turn_factory=lambda: FakeTurnDetector(complete=False),
-        denoiser_factory=_StubDenoiser,
         barge_in_min_rms=850.0,
         speech_min_rms=320.0,
     )
@@ -450,7 +441,6 @@ async def test_stream_hub_defaults_barge_in_rms_and_unregister_cleanup() -> None
     beta = hub.register("beta")
     assert alpha.session._barge_in_min_rms == 850.0
     assert alpha.session._speech_min_rms == 320.0
-    assert isinstance(alpha.session._denoiser, _StubDenoiser)
     assert hub.last_active_node == "beta"
     assert await hub.wait_for_node("beta", timeout=0.05) is True
 
