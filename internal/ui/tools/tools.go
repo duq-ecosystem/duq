@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/nest"
@@ -31,6 +33,14 @@ type Config struct {
 	CheapEngine engine.Engine
 	// CheapFits reports whether a request fits within CheapEngine's context bound; optional.
 	CheapFits func(engine.Request) bool
+	// WrapTool optionally wraps each inner UI tool (browser_*, screen_*, host_exec) built for ui_task.
+	WrapTool func(tools.Tool) tools.Tool
+	// TagStep optionally annotates the context before each CheapEngine.Step call inside ui_task (including fallback retry).
+	TagStep func(ctx context.Context) context.Context
+	// OnStep optionally records each executed ui_task sub-step with redacted, bounded argument and result summaries.
+	OnStep func(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool)
+	// Log optionally receives warnings from best-effort ui_task session cleanup calls.
+	Log *slog.Logger
 }
 
 type actionStepArg struct {

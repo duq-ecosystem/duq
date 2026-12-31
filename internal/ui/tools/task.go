@@ -3,12 +3,15 @@ package tools
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
@@ -20,11 +23,16 @@ import (
 )
 
 const (
-	defaultUITaskMaxSteps = 12
-	maxUITaskSteps        = 25
-	maxSummaryBytes       = 4096
-	maxHistoryFieldBytes  = 140
-	minTrimmedTextBytes   = 256
+	defaultUITaskMaxSteps  = 12
+	maxUITaskSteps         = 25
+	maxSummaryBytes        = 4096
+	maxHistoryFieldBytes   = 140
+	maxCommandSummaryBytes = 120
+	maxTextSummaryBytes    = 80
+	maxStepSummaryBytes    = 256
+	maxSummaryDepth        = 3
+	maxLastSteps           = 5
+	minTrimmedTextBytes    = 256
 
 	domainBrowser = "browser"
 	domainScreen  = "screen"
@@ -68,6 +76,8 @@ type preSeededFrame struct {
 type taskRunner struct {
 	cheapEngine    engine.Engine
 	cheapFits      func(engine.Request) bool
+	tagStep        func(context.Context) context.Context
+	onStep         func(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool)
 	endSessions    func(ctx context.Context, closeWindowIDs []string, endSession bool)
 	goal           string
 	domain         string
@@ -152,6 +162,8 @@ func newTaskRunner(ctx context.Context, cfg Config, schema, execSchema, raw json
 	return &taskRunner{
 		cheapEngine:    cfg.CheapEngine,
 		cheapFits:      cfg.CheapFits,
+		tagStep:        cfg.TagStep,
+		onStep:         cfg.OnStep,
 		endSessions:    buildSessionEnder(cfg, route, domain),
 		goal:           goal,
 		domain:         domain,
@@ -215,6 +227,11 @@ func buildUniformTools(cfg Config, route targetRoute, execSchema json.RawMessage
 	if cfg.NestExec != nil || cfg.NodesExec != nil {
 		list = append(list, hostExecTool(innerCfg, execSchema))
 	}
+	if cfg.WrapTool != nil {
+		for i, tl := range list {
+			list[i] = cfg.WrapTool(tl)
+		}
+	}
 	return list, pinned, nil
 }
 
@@ -276,22 +293,25 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	stepIdx := r.stepsUsed
 	r.mu.Unlock()
 
+	started := time.Now()
 	pinnedRaw, badReason := pinToolArgs(rawArgs, r.pinnedTarget, visionAllowed)
 	if badReason != "" {
 		res := tools.Result{Content: badReason, IsError: true}
-		r.mu.Lock()
-		r.recordStep(stepIdx, name, rawArgs, res, uiObservation{})
-		r.mu.Unlock()
-		return res, nil
+		return r.finishStep(ctx, stepIdx, name, rawArgs, res, uiObservation{}, time.Since(started)), nil
 	}
 	var obs uiObservation
 	res, err := tl.Call(withObservation(ctx, &obs), pinnedRaw)
 	if err != nil {
+		r.emitStep(ctx, name, safeStepSummary(pinnedRaw), "error: "+sanitizeStepText(err.Error(), maxHistoryFieldBytes), time.Since(started), false)
 		return tools.Result{}, err
 	}
 	if name == "browser_tabs" && !res.IsError && obs.activeTabID != "" {
 		r.attachActiveTabSnapshot(ctx, obs.activeTabID, &res, &obs)
 	}
+	return r.finishStep(ctx, stepIdx, name, pinnedRaw, res, obs, time.Since(started)), nil
+}
+
+func (r *taskRunner) finishStep(ctx context.Context, stepIdx int, name string, args json.RawMessage, res tools.Result, obs uiObservation, dur time.Duration) tools.Result {
 	r.mu.Lock()
 	if !r.visionAllowed {
 		res.Blobs = nil
@@ -299,9 +319,16 @@ func (r *taskRunner) Call(ctx context.Context, name string, rawArgs json.RawMess
 	if len(res.Blobs) > 0 {
 		r.usedVision = true
 	}
-	r.recordStep(stepIdx, name, pinnedRaw, res, obs)
+	argsSummary, resSummary := r.recordStep(stepIdx, name, args, res, obs)
 	r.mu.Unlock()
-	return res, nil
+	r.emitStep(ctx, name, argsSummary, resSummary, dur, !res.IsError)
+	return res
+}
+
+func (r *taskRunner) emitStep(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool) {
+	if r.onStep != nil {
+		r.onStep(ctx, action, argsSummary, resultSummary, dur, ok)
+	}
 }
 
 func (r *taskRunner) attachActiveTabSnapshot(ctx context.Context, tabID string, res *tools.Result, obs *uiObservation) {
@@ -365,7 +392,7 @@ func pinToolArgs(raw json.RawMessage, target string, visionAllowed bool) (json.R
 	return encoded, ""
 }
 
-func (r *taskRunner) recordStep(stepIdx int, name string, args json.RawMessage, res tools.Result, obs uiObservation) {
+func (r *taskRunner) recordStep(stepIdx int, name string, args json.RawMessage, res tools.Result, obs uiObservation) (argsSummary, resSummary string) {
 	if obs.interrupted {
 		r.interrupted = true
 		r.interruptReason = cmp.Or(strings.TrimSpace(obs.interruptReason), "human takeover")
@@ -375,13 +402,11 @@ func (r *taskRunner) recordStep(stepIdx int, name string, args json.RawMessage, 
 	if obs.hasSnapshot {
 		r.recordSnapshot(obs.snapshot)
 	}
-	entry := fmt.Sprintf("step %d: %s(%s) -> %s",
-		stepIdx,
-		name,
-		truncateUTF8(string(args), maxHistoryFieldBytes),
-		summarizeStepResult(res, obs),
-	)
+	argsSummary = safeStepSummary(args)
+	resSummary = summarizeStepResult(res, obs)
+	entry := fmt.Sprintf("step %d: %s(%s) -> %s", stepIdx, name, argsSummary, resSummary)
 	r.history = append(r.history, entry)
+	return argsSummary, resSummary
 }
 
 func (r *taskRunner) trackTabs(obs uiObservation) {
@@ -504,9 +529,9 @@ func (r *taskRunner) run(ctx context.Context) (tools.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err
 	}
-	reply, err := r.cheapEngine.Step(ctx, r.fitRequest(frame))
+	reply, err := r.runStep(ctx, frame)
 	if err != nil && r.tryDisableVisionOnReject(ctx, err) {
-		reply, err = r.cheapEngine.Step(ctx, r.fitRequest(frame))
+		reply, err = r.runStep(ctx, frame)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -519,6 +544,13 @@ func (r *taskRunner) run(ctx context.Context) (tools.Result, error) {
 	}
 	status, summary := r.classifyReply(reply.Message.Text())
 	return r.finalize(ctx, status, summary), nil
+}
+
+func (r *taskRunner) runStep(ctx context.Context, frame preSeededFrame) (engine.Reply, error) {
+	if r.tagStep != nil {
+		ctx = r.tagStep(ctx)
+	}
+	return r.cheapEngine.Step(ctx, r.fitRequest(frame))
 }
 
 func (r *taskRunner) tryDisableVisionOnReject(ctx context.Context, err error) bool {
@@ -592,33 +624,48 @@ func buildSessionEnder(cfg Config, route targetRoute, domain string) func(contex
 	}
 }
 
+func routeLabel(route targetRoute) string {
+	if route.isNest {
+		return "nest"
+	}
+	return route.node.String()
+}
+
 func endScreenSession(ctx context.Context, cfg Config, route targetRoute, closeWindowIDs []string, endSession bool) {
 	req := ui.WindowsRequest{
-		RequestID:      "ui_task_end",
+		RequestID:      "ui_task_end:" + rand.Text(),
 		CloseWindowIDs: closeWindowIDs,
 		EndSession:     endSession,
 	}
-	if route.isNest {
-		if cfg.NestScreen != nil {
-			_, _ = cfg.NestScreen.ScreenWindows(ctx, req) //nolint:errcheck // best-effort window cleanup and HUD session conclusion.
-		}
-		return
+	var err error
+	switch {
+	case route.isNest && cfg.NestScreen != nil:
+		_, err = cfg.NestScreen.ScreenWindows(ctx, req)
+	case !route.isNest && cfg.NodesScreen != nil:
+		_, err = cfg.NodesScreen.ScreenWindows(ctx, route.node, req)
 	}
-	if cfg.NodesScreen != nil {
-		_, _ = cfg.NodesScreen.ScreenWindows(ctx, route.node, req) //nolint:errcheck // best-effort window cleanup and HUD session conclusion.
+	if err != nil && cfg.Log != nil {
+		cfg.Log.WarnContext(ctx, "ui_task: end screen session failed",
+			slog.String("target", routeLabel(route)),
+			slog.String("request_id", req.RequestID),
+			slog.Any("error", err))
 	}
 }
 
 func endBrowserSession(ctx context.Context, cfg Config, route targetRoute) {
-	req := ui.TabsRequest{RequestID: "ui_task_end", Op: ui.TabsList, EndSession: true}
-	if route.isNest {
-		if cfg.NestBrowser != nil {
-			_, _ = cfg.NestBrowser.BrowserTabs(ctx, req) //nolint:errcheck // best-effort HUD session conclusion.
-		}
-		return
+	req := ui.TabsRequest{RequestID: "ui_task_end:" + rand.Text(), Op: ui.TabsList, EndSession: true}
+	var err error
+	switch {
+	case route.isNest && cfg.NestBrowser != nil:
+		_, err = cfg.NestBrowser.BrowserTabs(ctx, req)
+	case !route.isNest && cfg.NodesBrowser != nil:
+		_, err = cfg.NodesBrowser.BrowserTabs(ctx, route.node, req)
 	}
-	if cfg.NodesBrowser != nil {
-		_, _ = cfg.NodesBrowser.BrowserTabs(ctx, route.node, req) //nolint:errcheck // best-effort HUD session conclusion.
+	if err != nil && cfg.Log != nil {
+		cfg.Log.WarnContext(ctx, "ui_task: end browser session failed",
+			slog.String("target", routeLabel(route)),
+			slog.String("request_id", req.RequestID),
+			slog.Any("error", err))
 	}
 }
 
@@ -756,7 +803,7 @@ func (r *taskRunner) formatResult(status, summary string) tools.Result {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "status=%s domain=%s target=%s steps_used=%d/%d vision=%t",
-		status, r.domain, r.pinnedTarget, r.stepsUsed, r.maxSteps, r.visionAllowed)
+		status, r.domain, r.pinnedTarget, r.stepsUsed, r.maxSteps, r.usedVision)
 	if r.lastURL != "" {
 		fmt.Fprintf(&b, "\nurl: %s", truncateUTF8(r.lastURL, maxHistoryFieldBytes))
 	}
@@ -771,6 +818,14 @@ func (r *taskRunner) formatResult(status, summary string) tools.Result {
 		cleanSummary = status
 	}
 	fmt.Fprintf(&b, "\nsummary: %s", truncateUTF8(cleanSummary, maxSummaryBytes))
+	if status != statusCompleted && len(r.history) > 0 {
+		tail := r.history
+		if len(tail) > maxLastSteps {
+			tail = tail[len(tail)-maxLastSteps:]
+		}
+		b.WriteString("\nlast_steps:\n")
+		b.WriteString(strings.Join(tail, "\n"))
+	}
 	return tools.Result{Content: b.String()}
 }
 
@@ -778,13 +833,259 @@ func summarizeStepResult(res tools.Result, obs uiObservation) string {
 	if !res.IsError && obs.hasOpenedTab {
 		line := fmt.Sprintf("opened id=%s active=%t title=%q url=%s",
 			obs.openedTab.ID, obs.openedTab.Active, obs.openedTab.Title, obs.openedTab.URL)
-		return truncateUTF8(line, maxHistoryFieldBytes)
+		return sanitizeStepText(line, maxHistoryFieldBytes)
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(res.Content), "\n")
 	if res.IsError {
-		return "error: " + truncateUTF8(first, maxHistoryFieldBytes)
+		return "error: " + sanitizeStepText(first, maxHistoryFieldBytes)
 	}
-	return truncateUTF8(cmp.Or(first, "ok"), maxHistoryFieldBytes)
+	return sanitizeStepText(cmp.Or(first, "ok"), maxHistoryFieldBytes)
+}
+
+func safeStepSummary(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	var obj map[string]any
+	if err := dec.Decode(&obj); err != nil || obj == nil {
+		return sanitizeStepText(trimmed, maxStepSummaryBytes)
+	}
+	return truncateUTF8(formatActionFields(obj, 0), maxStepSummaryBytes)
+}
+
+func formatActionFields(obj map[string]any, depth int) string {
+	var parts []string
+	parts = appendActionTargets(parts, obj)
+	parts = appendActionInput(parts, obj, depth)
+	return strings.Join(parts, " ")
+}
+
+func appendActionTargets(parts []string, obj map[string]any) []string {
+	parts = appendStringField(parts, obj, "op", maxTextSummaryBytes, false)
+	parts = appendStringField(parts, obj, "target", maxTextSummaryBytes, false)
+	parts = appendStringField(parts, obj, "tab_id", maxTextSummaryBytes, false)
+	parts = appendStringField(parts, obj, "window_id", maxTextSummaryBytes, false)
+	if s, ok := cleanStringArg(obj, "kind", maxTextSummaryBytes); ok {
+		parts = append(parts, s)
+	}
+	if s, ok := cleanStringArg(obj, "ref", maxTextSummaryBytes); ok {
+		parts = append(parts, s)
+	}
+	if s, ok := cleanStringArg(obj, "to_ref", maxTextSummaryBytes); ok {
+		parts = append(parts, "to="+s)
+	}
+	return appendStringField(parts, obj, "selector", maxTextSummaryBytes, false)
+}
+
+func appendActionInput(parts []string, obj map[string]any, depth int) []string {
+	parts = appendCoordPair(parts, obj, "", "x", "y")
+	parts = appendCoordPair(parts, obj, "to=", "to_x", "to_y")
+	parts = appendStringField(parts, obj, "key", maxTextSummaryBytes, false)
+	parts = appendListField(parts, obj, "keys")
+	parts = appendListField(parts, obj, "modifiers")
+	parts = appendStringField(parts, obj, "url", maxCommandSummaryBytes, false)
+	parts = appendStringField(parts, obj, "command", maxCommandSummaryBytes, true)
+	parts = appendStringField(parts, obj, "text", maxTextSummaryBytes, true)
+	parts = appendBoolField(parts, obj, "background")
+	parts = appendBoolField(parts, obj, "keep_open")
+	parts = appendBoolField(parts, obj, "vision")
+	if steps, ok := formatStepList(obj["steps"], depth+1); ok {
+		parts = append(parts, steps)
+	}
+	return parts
+}
+
+func cleanStringArg(obj map[string]any, key string, maxBytes int) (string, bool) {
+	s, ok := obj[key].(string)
+	if !ok {
+		return "", false
+	}
+	clean := sanitizeStepText(s, maxBytes)
+	return clean, clean != ""
+}
+
+func appendStringField(parts []string, obj map[string]any, key string, maxBytes int, quoted bool) []string {
+	s, ok := cleanStringArg(obj, key, maxBytes)
+	if !ok {
+		return parts
+	}
+	if quoted {
+		return append(parts, fmt.Sprintf("%s=%q", key, s))
+	}
+	return append(parts, key+"="+s)
+}
+
+func appendBoolField(parts []string, obj map[string]any, key string) []string {
+	b, ok := obj[key].(bool)
+	if !ok {
+		return parts
+	}
+	return append(parts, fmt.Sprintf("%s=%t", key, b))
+}
+
+func appendCoordPair(parts []string, obj map[string]any, prefix, xKey, yKey string) []string {
+	x, xOK := scalarText(obj[xKey])
+	y, yOK := scalarText(obj[yKey])
+	if !xOK || !yOK {
+		return parts
+	}
+	return append(parts, fmt.Sprintf("%s(%s,%s)", prefix, x, y))
+}
+
+func scalarText(v any) (string, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		return n.String(), true
+	case string:
+		return sanitizeStepText(n, maxTextSummaryBytes), n != ""
+	default:
+		return "", false
+	}
+}
+
+func appendListField(parts []string, obj map[string]any, key string) []string {
+	raw, ok := obj[key]
+	if !ok {
+		return parts
+	}
+	if s, isStr := raw.(string); isStr {
+		if clean := sanitizeStepText(s, maxTextSummaryBytes); clean != "" {
+			return append(parts, key+"="+clean)
+		}
+		return parts
+	}
+	items, isSlice := raw.([]any)
+	if !isSlice || len(items) == 0 {
+		return parts
+	}
+	vals := make([]string, 0, len(items))
+	for _, it := range items {
+		if s, isStr := it.(string); isStr {
+			if clean := sanitizeStepText(s, maxTextSummaryBytes); clean != "" {
+				vals = append(vals, clean)
+			}
+		}
+	}
+	if len(vals) == 0 {
+		return parts
+	}
+	return append(parts, key+"=["+strings.Join(vals, ",")+"]")
+}
+
+func formatStepList(raw any, depth int) (string, bool) {
+	if depth > maxSummaryDepth {
+		return "", false
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) == 0 {
+		return "", false
+	}
+	formatted := make([]string, 0, len(items))
+	for _, it := range items {
+		stepMap, isMap := it.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if summary := formatActionFields(stepMap, depth); summary != "" {
+			formatted = append(formatted, summary)
+		}
+	}
+	if len(formatted) == 0 {
+		return "", false
+	}
+	return "[" + strings.Join(formatted, ", ") + "]", true
+}
+
+func sanitizeStepText(s string, maxBytes int) string {
+	return truncateUTF8(strings.Join(strings.Fields(redactMediaText(s)), " "), maxBytes)
+}
+
+func redactMediaText(s string) string {
+	var b strings.Builder
+	pos := 0
+	for pos < len(s) {
+		rel, minEnd := findMediaMarker(s[pos:])
+		if rel < 0 {
+			if pos == 0 {
+				return s
+			}
+			b.WriteString(s[pos:])
+			return b.String()
+		}
+		start := pos + rel
+		end := findMediaEnd(s, pos+minEnd)
+		b.WriteString(s[pos:start])
+		b.WriteString("[redacted]")
+		pos = end
+	}
+	return b.String()
+}
+
+func findMediaMarker(s string) (start, minEnd int) {
+	imgIdx := indexASCIIFold(s, "data:image/")
+	b64Idx := indexASCIIFold(s, ";base64,")
+	b64End := b64Idx + len(";base64,")
+	if b64Idx >= 0 {
+		if dataIdx := lastIndexASCIIFold(s[:b64Idx], "data:"); dataIdx >= 0 &&
+			!strings.ContainsAny(s[dataIdx:b64Idx], " \t\n\r\"'") {
+			b64Idx = dataIdx
+		}
+	}
+	switch {
+	case imgIdx >= 0 && (b64Idx < 0 || imgIdx <= b64Idx):
+		return imgIdx, imgIdx + len("data:image/")
+	case b64Idx >= 0:
+		return b64Idx, b64End
+	default:
+		return -1, 0
+	}
+}
+
+func indexASCIIFold(s, lowerNeedle string) int {
+	if len(lowerNeedle) == 0 || len(lowerNeedle) > len(s) {
+		return -1
+	}
+	for i := 0; i <= len(s)-len(lowerNeedle); i++ {
+		if matchASCIIFold(s[i:i+len(lowerNeedle)], lowerNeedle) {
+			return i
+		}
+	}
+	return -1
+}
+
+func lastIndexASCIIFold(s, lowerNeedle string) int {
+	if len(lowerNeedle) == 0 || len(lowerNeedle) > len(s) {
+		return -1
+	}
+	for i := len(s) - len(lowerNeedle); i >= 0; i-- {
+		if matchASCIIFold(s[i:i+len(lowerNeedle)], lowerNeedle) {
+			return i
+		}
+	}
+	return -1
+}
+
+func matchASCIIFold(sub, lowerNeedle string) bool {
+	for i := range len(lowerNeedle) {
+		c := sub[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lowerNeedle[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func findMediaEnd(s string, start int) int {
+	for i := start; i < len(s); i++ {
+		switch s[i] {
+		case ' ', '\t', '\n', '\r', '"', '\'', ')', ']', '}':
+			return i
+		}
+	}
+	return len(s)
 }
 
 func truncateUTF8(s string, maxBytes int) string {
