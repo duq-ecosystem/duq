@@ -89,7 +89,7 @@ func capabilitiesBlock(caps Capabilities, marks Marks) string {
 	}
 	if caps.Rich {
 		lines = append(lines, fmt.Sprintf(
-			"Use `chat_action` for reactions, quotes/buttons, edits, pins, polls, stickers/GIFs (standalone + `%s`), `||spoilers||`, `<details><summary>...</summary>`, `<blockquote expandable>`.",
+			"Use `chat_action` for reactions, quotes/buttons, edits, pins, deletes, polls, stickers/GIFs (standalone + `%s`), `||spoilers||`, `<details><summary>...</summary>`, `<blockquote expandable>`.",
 			marks.Silence,
 		))
 	}

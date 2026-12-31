@@ -156,6 +156,9 @@ func TestRichActionsAndStickersAndMediaOptions(t *testing.T) {
 	if err := c.Pin(t.Context(), "4242", "88", true); err != nil {
 		t.Fatalf("Unpin = %v", err)
 	}
+	if err := c.Delete(t.Context(), "4242", "88"); err != nil {
+		t.Fatalf("Delete = %v", err)
+	}
 	pollID, err := c.SendPoll(t.Context(), "4242", channel.Poll{Question: "Lunch?", Options: []string{"Tacos", "Sushi"}, Anonymous: false, Multiple: true, ReplyTo: "88"})
 	if err != nil || pollID != "205" {
 		t.Fatalf("SendPoll = %q, %v; want 205, nil", pollID, err)
@@ -189,7 +192,7 @@ func TestRichActionsAndStickersAndMediaOptions(t *testing.T) {
 	calls := r.Calls()
 	wantMethods := []string{
 		"setMessageReaction", "setMessageReaction", "editMessageText",
-		"pinChatMessage", "unpinChatMessage", "sendPoll", "sendChatAction",
+		"pinChatMessage", "unpinChatMessage", "deleteMessage", "sendPoll", "sendChatAction",
 		"getStickerSet", "sendSticker", "sendAnimation", "sendAnimation",
 		"sendPhoto", "sendDocument",
 	}
@@ -204,8 +207,8 @@ func TestRichActionsAndStickersAndMediaOptions(t *testing.T) {
 	if calls[0].body["reaction"] == nil || calls[1].body["reaction"] != nil {
 		t.Errorf("React calls = %+v, %+v; want reaction on 0 and none on 1", calls[0].body, calls[1].body)
 	}
-	if calls[11].body["has_spoiler"] != "true" {
-		t.Errorf("SendPhotoOptions has_spoiler = %v; want true", calls[11].body["has_spoiler"])
+	if calls[12].body["has_spoiler"] != "true" {
+		t.Errorf("SendPhotoOptions has_spoiler = %v; want true", calls[12].body["has_spoiler"])
 	}
 }
 
@@ -225,6 +228,8 @@ func TestRichErrorClassificationAndValidation(t *testing.T) {
 		{"bad_msgid_react", chRec.React(t.Context(), "42", "0", "👍")},
 		{"bad_msgid_edit", chRec.Edit(t.Context(), "42", "bad", "x")},
 		{"bad_msgid_pin", chRec.Pin(t.Context(), "42", "-1", false)},
+		{"bad_addr_delete", chRec.Delete(t.Context(), "abc", "10")},
+		{"bad_msgid_delete", chRec.Delete(t.Context(), "42", "0")},
 		{"empty_poll", func() error { _, err := chRec.SendPoll(t.Context(), "42", channel.Poll{}); return err }()},
 		{"empty_action", chRec.SendAction(t.Context(), "42", "")},
 		{"empty_stickerset", func() error { _, err := chRec.StickerSet(t.Context(), ""); return err }()},

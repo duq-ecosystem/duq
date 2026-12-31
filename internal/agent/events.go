@@ -250,7 +250,6 @@ type approvalRequestedData struct {
 	Arguments   json.RawMessage `json:"arguments"`
 	Channel     string          `json:"channel"`
 	Address     string          `json:"address"`
-	External    bool            `json:"external,omitempty"`
 }
 
 // approvalShownData is the data of an approval.shown event.
@@ -386,6 +385,10 @@ func (t *turn) isOwnerSession() bool {
 
 func (t *turn) isGroupChat() bool {
 	return strings.HasPrefix(t.sessionKey(), "group:")
+}
+
+func (t *turn) isOwnerTurn() bool {
+	return t.isOwnerSession() || t.input.ByOwner || t.input.Kind == kindTrigger || t.input.Kind == kindApproval
 }
 
 // openApproval holds a pending approval folded from approval.requested until it is decided.

@@ -764,17 +764,14 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 	if cfg.speech != nil && db.identity != nil {
 		extra = append(extra, speechtools.ProfileTool(cfg.speech, ownerVoiceprintStore{id: db.identity}))
 	}
-	externalExtra := slices.Clone(chatTools)
-	extra, externalExtra, err = appendSkillTools(extra, externalExtra, db.skills)
+	extra, err = appendSkillTools(extra, db.skills)
 	if err != nil {
 		return err
 	}
 	s.identity = db.identity
 	var allTools tools.Source = extraTools{Source: provider, extra: extra}
-	var externalTools tools.Source = extraTools{Source: provider, extra: externalExtra}
 	if s.telemetry != nil {
 		allTools = s.telemetry.WrapSource(allTools)
-		externalTools = s.telemetry.WrapSource(externalTools)
 	}
 	engines := enginecommand.NewEngines(cfg.engineName, registry.Names(), func(ctx context.Context, requestID, engine string) error {
 		return s.nest.SwitchEngine(ctx, requestID, engine)
@@ -787,7 +784,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 
 	engineDown := fmt.Sprintf("My engine %s has not answered for %d seconds. I keep waiting, and answer your message as soon as it is back. Until then I answer no command either. If it does not come back, run the install command on the server again.", cfg.engineName, cfg.EngineDownAfter.Positive)
 	s.agent, err = agent.New(agent.Parts{
-		Log: s.log, Engine: eng, CompactEngine: cheapEng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), ExternalGate: approval.NewGate(externalTools), Tools: cfg.discover.Of,
+		Log: s.log, Engine: eng, CompactEngine: cheapEng, EngineName: cfg.engineName, EngineDown: engineDown, Gate: approval.NewGate(allTools), Tools: cfg.discover.Of,
 		Journal: notifyingJournal{Journal: db.journal, sig: actSig}, Identity: db.identity, Allowlist: db.allowlist, Fits: cfg.fits[models.Default], CompactWatermark: cfg.compactWatermark, KeepTurns: int(cfg.ContextKeepTurns),
 		Version: agent.Version{Name: version.Version(), Notes: notesSince}, DefaultChannel: cfg.channel, ClientOrigin: clientOrigin, Commands: append(s.connectors.Commands(), engineCommand), Channels: channels,
 		ChatTools: chatTools, Speech: cfg.speech, NodeLabel: nodeLabeler(ctx, nodesMgr), OnApprovalDone: s.notifyVoiceApprovalDone,

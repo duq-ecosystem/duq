@@ -1,0 +1,22 @@
+## MODIFIED Requirements
+
+### Requirement: Optional expressive channel port interfaces
+`internal/channel` SHALL declare optional stdlib-only interfaces with at most five methods each (`A-4`): `RichActions` (`React`, `Edit`, `Pin`, `SendPoll`, `SendAction`), `StickerSender` (`StickerSet`, `SendSticker`, `SendAnimation`), `ReplySender` (`SendReply` carrying Markdown text, optional `ReplyTo`, `Quote`, and `Choices`), and `MessageDeleter` (`Delete`).
+
+#### Scenario: Pipeline: Optional rich interfaces pass channel contract suite
+- **GIVEN** `channeltest.Channel` and `telegram.Channel` implementing `RichActions`, `StickerSender`, `ReplySender`, and `MessageDeleter`
+- **WHEN** `channeltest.Contract` exercises reaction, edit, pin/unpin, delete, poll, chat action, sticker set lookup, sticker/animation send, and quoted button reply
+- **THEN** every call succeeds against valid inputs and classifies non-429 4xx Bot API rejections as `channel.ErrRefused`
+
+### Requirement: Built-in chat_action tool for expressive replies
+`internal/agent` SHALL provide a `Consequences: false` `chat_action` tool wired per turn onto channels implementing `RichActions`, `StickerSender`, `ReplySender`, or `MessageDeleter`. It SHALL support `react`, `reply`, `edit`, `pin`, `unpin`, `delete` (permitted solely on owner-initiated turns), `poll`, `chat_action`, `sticker_set`, `sticker`, and `animation`, combinable with `NO_REPLY`.
+
+#### Scenario: Pipeline: Model reacts or sends a sticker and withholds redundant text
+- **GIVEN** a turn on a channel implementing `RichActions` and `StickerSender`
+- **WHEN** the model calls `chat_action` with `{"action":"react","message_id":"42","emoji":"🔥"}` or `{"action":"sticker","file_id":"stk1"}` and replies `NO_REPLY`
+- **THEN** the channel records the reaction or sticker once, no trailing text message is sent, and the turn closes with `answer.withheld`
+
+#### Scenario: Pipeline: Model sends quoted reply with inline buttons and edits or pins
+- **GIVEN** a turn on a channel implementing `ReplySender`, `RichActions`, and `MessageDeleter`
+- **WHEN** the model calls `chat_action` to send a quoted reply with choices, create a poll, edit a sent message, pin it, and delete a message on an owner turn
+- **THEN** each call dispatches to the active turn's channel address, returns the platform `message_id` where applicable, records the deletion, and turns invalid arguments or 400 refusals into `IsError: true` tool results without failing the turn

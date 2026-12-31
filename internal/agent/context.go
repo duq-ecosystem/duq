@@ -69,6 +69,9 @@ func isRichChannel(ch channel.Channel) bool {
 	if _, ok := ch.(channel.StickerSender); ok {
 		return true
 	}
+	if _, ok := ch.(channel.MessageDeleter); ok {
+		return true
+	}
 	_, ok := ch.(channel.ReplySender)
 	return ok
 }

@@ -19,10 +19,9 @@ type approvals struct {
 	// channels are the channels the core runs by name: a card is closed through the one it was shown in.
 	channels map[string]channel.Channel
 	// execute runs an approved call: the gate's ExecuteApproved.
-	execute         func(context.Context, approval.Pending) (tools.Result, error)
-	executeExternal func(context.Context, approval.Pending) (tools.Result, error)
-	place           place
-	ledger          *ledger
+	execute func(context.Context, approval.Pending) (tools.Result, error)
+	place   place
+	ledger  *ledger
 }
 
 // closeUnanswered closes every approval still undecided in the same session as unanswered by the turn t.
@@ -69,12 +68,8 @@ func (r *approvals) runApproved(ctx context.Context, t *turn, d *openApproval) e
 	if err := r.ledger.append(ctx, t.seq, toolStarted.of(toolStartedData{ID: d.ID})); err != nil {
 		return err
 	}
-	exec := r.execute
-	if d.External && r.executeExternal != nil {
-		exec = r.executeExternal
-	}
 	res, err := runCall(ctx, r.log, d.Tool, func() (tools.Result, error) {
-		return exec(ctx, approval.Pending{Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
+		return r.execute(ctx, approval.Pending{Tool: d.Tool, Description: d.Description, Arguments: d.Arguments})
 	})
 	if err != nil {
 		return err
@@ -114,12 +109,11 @@ func (r *approvals) closeCard(ctx context.Context, ap *openApproval) error {
 // requestEvents returns the approval.requested of the pending calls of the turn t, named by the turn and their
 // order, <seq>-1, <seq>-2 and so on, and addressed to the owner in the default channel.
 func (r *approvals) requestEvents(t *turn, pending []approval.Pending) []record {
-	external := t.isGroupChat() && t.input.Kind == kindTrigger
 	records := make([]record, 0, len(pending))
 	for i, p := range pending {
 		records = append(records, approvalRequested.of(approvalRequestedData{
 			ID: fmt.Sprintf("%d-%d", t.seq, i+1), Tool: p.Tool, Description: p.Description, Arguments: p.Arguments,
-			Channel: r.place.channel, Address: r.place.address, External: external,
+			Channel: r.place.channel, Address: r.place.address,
 		}))
 	}
 	return records

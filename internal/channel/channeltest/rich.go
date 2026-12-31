@@ -13,6 +13,7 @@ var (
 	_ channel.RichActions       = (*Channel)(nil)
 	_ channel.StickerSender     = (*Channel)(nil)
 	_ channel.ReplySender       = (*Channel)(nil)
+	_ channel.MessageDeleter    = (*Channel)(nil)
 )
 
 // RecordedReaction captures one React call.
@@ -34,6 +35,12 @@ type RecordedPin struct {
 	Address   string
 	MessageID string
 	Unpin     bool
+}
+
+// RecordedDelete captures one Delete call.
+type RecordedDelete struct {
+	Address   string
+	MessageID string
 }
 
 // RecordedPoll captures one SendPoll call.
@@ -93,6 +100,7 @@ type richState struct {
 	reactions   []RecordedReaction
 	edits       []RecordedEdit
 	pins        []RecordedPin
+	deletes     []RecordedDelete
 	polls       []RecordedPoll
 	actions     []RecordedAction
 	stickers    []RecordedSticker
@@ -112,8 +120,9 @@ func (c *Channel) Rich() channel.Channel {
 		channel.RichActions
 		channel.StickerSender
 		channel.ReplySender
+		channel.MessageDeleter
 		channel.GroupLeaver
-	}{c, c, c, c, c, c, c, c}
+	}{c, c, c, c, c, c, c, c, c}
 }
 
 func (c *Channel) nextID(prefix string) string {
@@ -216,6 +225,23 @@ func (c *Channel) Pin(_ context.Context, address, messageID string, unpin bool) 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.rich.pins = append(c.rich.pins, RecordedPin{Address: address, MessageID: messageID, Unpin: unpin})
+	return nil
+}
+
+// Delete records "delete <address> <messageID>".
+func (c *Channel) Delete(_ context.Context, address, messageID string) error {
+	if err := refuseEmpty("address", address); err != nil {
+		return err
+	}
+	if err := refuseEmpty("message_id", messageID); err != nil {
+		return err
+	}
+	if err := c.call("delete %s %s", address, messageID); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rich.deletes = append(c.rich.deletes, RecordedDelete{Address: address, MessageID: messageID})
 	return nil
 }
 
@@ -346,6 +372,13 @@ func (c *Channel) RecordedPins() []RecordedPin {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.rich.pins)
+}
+
+// RecordedDeletes returns all recorded Delete calls.
+func (c *Channel) RecordedDeletes() []RecordedDelete {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.rich.deletes)
 }
 
 // RecordedPolls returns all recorded SendPoll calls.

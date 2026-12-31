@@ -1,12 +1,19 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 
+	"github.com/duq-ecosystem/duq/internal/channel"
+	"github.com/duq-ecosystem/duq/internal/channel/channeltest"
 	"github.com/duq-ecosystem/duq/internal/dialog"
+	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
 // An empty answer still fails the turn.
@@ -65,4 +72,89 @@ func TestASummaryWithoutTextFailsTheTurnAndCompactsNothing(t *testing.T) {
 			t.Errorf("the journal holds the compactions %s and the engine was asked %d times; want no compaction and 2 calls", got, len(eng.Requests()))
 		}
 	})
+}
+
+func TestExtraToolProviderAndMessageDeleterRichDetection(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	mem := channeltest.New("mem")
+	for name, ch := range map[string]channel.Channel{
+		"rich": struct {
+			channel.Channel
+			channel.RichActions
+		}{mem, mem},
+		"sticker": struct {
+			channel.Channel
+			channel.StickerSender
+		}{mem, mem},
+		"reply": struct {
+			channel.Channel
+			channel.ReplySender
+		}{mem, mem},
+		"deleter": struct {
+			channel.Channel
+			channel.MessageDeleter
+		}{mem, mem},
+	} {
+		if !isRichChannel(ch) {
+			t.Errorf("isRichChannel(%s-only) = false; want true", name)
+		}
+		rctx := withRichTarget(ctx, ch, "42", true, nil)
+		if _, ok := rctx.Value(richTargetKey{}).(richTarget); !ok {
+			t.Errorf("withRichTarget(%s-only) did not attach richTarget", name)
+		}
+	}
+	plainCtx := withRichTarget(ctx, mem.Plain(), "42", true, nil)
+	if _, ok := plainCtx.Value(richTargetKey{}).(richTarget); ok {
+		t.Error("withRichTarget(plain) unexpectedly attached richTarget")
+	}
+
+	j := &joining{
+		ledger:   &ledger{},
+		turn:     &turn{input: inputData{Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001", User: "owner", ByOwner: true}},
+		fits:     func(engine.Request) bool { return true },
+		messages: make(chan dialog.Message, 1),
+	}
+	spoofed := &turn{input: inputData{Kind: kindMessage, Session: "group:telegram:-1001", Channel: "telegram", Address: "-1001", User: "owner", ByOwner: false}}
+	if j.offered(ctx, spoofed) {
+		t.Error("joining.offered accepted non-owner message into owner turn despite ByOwner mismatch")
+	}
+
+	boom := errors.New("list failed")
+	extra := tools.Tool{
+		Name: "configure_this_chat",
+		Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "configured"}, nil
+		},
+	}
+
+	errProv := extraToolProvider{
+		base:  tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) { return nil, boom }),
+		extra: extra,
+	}
+	if _, err := errProv.List(ctx); !errors.Is(err, boom) {
+		t.Errorf("errProv.List = %v; want %v", err, boom)
+	}
+
+	dupProv := extraToolProvider{
+		base: tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
+			return []tools.Tool{
+				{Name: "bash", Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+					return tools.Result{Content: "ran"}, nil
+				}},
+				{Name: "configure_this_chat"},
+			}, nil
+		}),
+		extra: extra,
+	}
+	if list, err := dupProv.List(ctx); err != nil || len(list) != 2 {
+		t.Errorf("dupProv.List = %+v, %v; want 2 deduplicated tools", list, err)
+	}
+	if res, err := dupProv.Call(ctx, "configure_this_chat", nil); err != nil || res.Content != "configured" {
+		t.Errorf("dupProv.Call(extra) = %+v, %v; want configured", res, err)
+	}
+	if res, err := dupProv.Call(ctx, "bash", nil); err != nil || res.Content != "ran" {
+		t.Errorf("dupProv.Call(base) = %+v, %v; want ran", res, err)
+	}
 }

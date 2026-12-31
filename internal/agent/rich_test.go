@@ -169,6 +169,9 @@ func TestPipelineModelSendsQuotedReplyWithInlineButtonsAndEditsOrPins(t *testing
 		if r := call(fmt.Sprintf(`{"action":"unpin","message_id":%q}`, msgID)); r.IsError {
 			t.Errorf("unpin = %+v", r)
 		}
+		if r := call(`{"action":"delete","message_id":"42"}`); r.IsError || r.Content != "deleted message_id=42" {
+			t.Errorf("delete = %+v; want deleted message_id=42", r)
+		}
 		if r := call(`{"action":"react","message_id":"42","emoji":""}`); r.IsError {
 			t.Errorf("react clear = %+v", r)
 		}
@@ -195,6 +198,7 @@ func TestPipelineModelSendsQuotedReplyWithInlineButtonsAndEditsOrPins(t *testing
 			`{"action":"reply","text":"hi","choices":["bad="]}`,
 			`{"action":"edit","message_id":"1"}`,
 			`{"action":"pin"}`,
+			`{"action":"delete"}`,
 			`{"action":"poll","question":"Q","options":["only-one"]}`,
 			`{"action":"chat_action"}`,
 			`{"action":"sticker_set"}`,
@@ -209,6 +213,9 @@ func TestPipelineModelSendsQuotedReplyWithInlineButtonsAndEditsOrPins(t *testing
 		ch.Fail(channel.ErrRefused)
 		if r := call(`{"action":"react","message_id":"42","emoji":"👍"}`); !r.IsError {
 			t.Errorf("ErrRefused react = %+v; want IsError", r)
+		}
+		if r := call(`{"action":"delete","message_id":"42"}`); !r.IsError {
+			t.Errorf("ErrRefused delete = %+v; want IsError", r)
 		}
 		ch.Fail(nil)
 		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "All done.")}, nil
@@ -234,6 +241,9 @@ func TestPipelineModelSendsQuotedReplyWithInlineButtonsAndEditsOrPins(t *testing
 	}
 	if got := ch.RecordedPins(); len(got) != 2 || got[0].Unpin || !got[1].Unpin {
 		t.Errorf("RecordedPins = %+v", got)
+	}
+	if got := ch.RecordedDeletes(); !slices.Equal(got, []channeltest.RecordedDelete{{Address: "42", MessageID: "42"}}) {
+		t.Errorf("RecordedDeletes = %+v", got)
 	}
 	if got := ch.RecordedActions(); !slices.Equal(got, []channeltest.RecordedAction{{Address: "42", Action: "typing"}}) {
 		t.Errorf("RecordedActions = %+v", got)
@@ -281,6 +291,26 @@ func TestChatActionUnsupportedChannelReturnsToolError(t *testing.T) {
 	}
 	if strings.Contains(seenSystem, "chat_action") {
 		t.Errorf("System includes chat_action on non-rich channel:\n%s", seenSystem)
+	}
+
+	// Channel implementing RichActions without MessageDeleter rejects delete cleanly.
+	noDelCh := struct {
+		channel.Channel
+		channel.Approvals
+		channel.RichActions
+	}{ch, ch, ch}
+	var noDelRes tools.Result
+	noDelEng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		var callErr error
+		noDelRes, callErr = req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"delete","message_id":"1"}`))
+		if callErr != nil {
+			t.Fatalf("Call error = %v", callErr)
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+	})
+	_ = runSingleRichTurn(t, noDelCh, src, noDelEng, channel.Inbound{ID: "m2", Sender: "42", Address: "42", Text: "del"})
+	if !noDelRes.IsError || !strings.Contains(noDelRes.Content, "does not support deleting messages") {
+		t.Errorf("noDelRes = %+v; want unsupported deleting messages error", noDelRes)
 	}
 }
 

@@ -107,13 +107,16 @@ func scenarios(c channel.Channel) []scenario {
 	if _, ok := c.(channel.ReplySender); ok {
 		cases = append(cases, scenario{name: "ReplySender_sends_targeted_reply_with_choices_and_refuses", run: replySender})
 	}
+	if _, ok := c.(channel.MessageDeleter); ok {
+		cases = append(cases, scenario{name: "MessageDeleter_deletes_message_and_refuses", run: messageDeleter})
+	}
 	if _, ok := c.(channel.GroupLeaver); ok {
 		cases = append(cases, scenario{name: "GroupLeaver_leaves_chat_and_refuses_invalid_or_rejected", run: groupLeaver})
 	}
 	return cases
 }
 
-// RichContract verifies MediaOptionSender, RichActions, StickerSender, and ReplySender against open.
+// RichContract verifies MediaOptionSender, RichActions, StickerSender, ReplySender, and MessageDeleter against open.
 func RichContract(t *testing.T, open func(t *testing.T) (channel.Channel, Platform)) {
 	// Pipeline: Optional rich interfaces pass channel contract suite
 	t.Helper()
@@ -122,6 +125,7 @@ func RichContract(t *testing.T, open func(t *testing.T) (channel.Channel, Platfo
 		{name: "RichActions_react_edit_pin_poll_action_and_refuses", run: richActions},
 		{name: "StickerSender_stickers_and_animations_and_refuses", run: stickerSender},
 		{name: "ReplySender_sends_targeted_reply_with_choices_and_refuses", run: replySender},
+		{name: "MessageDeleter_deletes_message_and_refuses", run: messageDeleter},
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			t.Parallel()
@@ -468,6 +472,18 @@ func replySender(tb testing.TB, c channel.Channel, p Platform) {
 	p.Refuse("the chat is closed")
 	_, replyErr := replies.SendReply(tb.Context(), address, channel.Reply{Text: "Blocked"})
 	assertRefused(tb, "SendReply", replyErr)
+}
+
+func messageDeleter(tb testing.TB, c channel.Channel, p Platform) {
+	tb.Helper()
+	deleter := port[channel.MessageDeleter](tb, c)
+	if err := deleter.Delete(tb.Context(), address, "101"); err != nil {
+		tb.Fatalf("Delete(%q, %q) = %v; want nil", address, "101", err)
+	}
+	assertRefused(tb, "Delete empty address", deleter.Delete(tb.Context(), "", "101"))
+	assertRefused(tb, "Delete empty message_id", deleter.Delete(tb.Context(), address, ""))
+	p.Refuse("the chat is closed")
+	assertRefused(tb, "Delete", deleter.Delete(tb.Context(), address, "101"))
 }
 
 func groupLeaver(tb testing.TB, c channel.Channel, p Platform) {
