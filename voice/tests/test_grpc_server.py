@@ -80,9 +80,16 @@ async def test_grpc_transcribe_synthesize_converse_and_health(tmp_path: Path) ->
             connected_event = asyncio.Event()
 
             async def read_down() -> None:
+                saw_opus = False
                 async for msg in call:
                     received_down.append(msg)
-                    if msg.control == voice_pb2.CONTROL_START_MIC:
+                    if msg.control == voice_pb2.CONTROL_RING:
+                        await up_queue.put(
+                            voice_pb2.AudioUp(node="phone", epoch=msg.epoch, call_accepted=True)
+                        )
+                    if msg.opus_frame:
+                        saw_opus = True
+                    if saw_opus and msg.control == voice_pb2.CONTROL_START_MIC:
                         connected_event.set()
                         break
 
@@ -99,6 +106,7 @@ async def test_grpc_transcribe_synthesize_converse_and_health(tmp_path: Path) ->
             await up_queue.put(None)
             await reader
 
+            assert any(m.control == voice_pb2.CONTROL_RING for m in received_down)
             assert any(m.opus_frame for m in received_down)
             assert received_down[-1].control == voice_pb2.CONTROL_START_MIC
     finally:
@@ -324,6 +332,8 @@ async def test_stream_hub_serializes_converse_and_brain_playback() -> None:
         turn_factory=lambda: FakeTurnDetector(),
     )
     conn = hub.register("desk")
+    conn.in_call = True
+    hub._bump_lease("desk", 60.0)
 
     hub.play_brain_command(
         voice_pb2.BrainCommand(turn_id="t1", node="desk", text="Первая длинная фраза.")
@@ -481,6 +491,8 @@ async def test_start_converse_skips_start_mic_when_interrupted() -> None:
         turn_factory=lambda: FakeTurnDetector(),
     )
     conn = hub.register("desk")
+    conn.in_call = True
+    hub._bump_lease("desk", 60.0)
     converse_task = asyncio.create_task(hub.start_converse("desk", "Длинная фраза для прерывания."))
     for _ in range(50):
         if conn.session._playing:
@@ -515,6 +527,15 @@ async def test_pipeline_reconnecting_node_stream_is_not_evicted_by_stale_stream_
     # Stale cleanup from old stream must NOT evict new_conn or clear readiness event.
     hub.unregister("laptop", old_conn)
     assert await hub.wait_for_node("laptop", timeout=0.05) is True
+    # Idle (!in_call) start_converse rings first instead of speaking uninvited:
+    assert await hub.start_converse("laptop", "Проверка связи.", ring_timeout_s=0.02) is False
+    ring_downs = _drain_down_queue(new_conn)
+    assert any(m.control == voice_pb2.CONTROL_RING for m in ring_downs)
+    assert not any(m.opus_frame for m in ring_downs)
+
+    # Active call (in_call=True) start_converse speaks directly:
+    new_conn.in_call = True
+    hub._bump_lease("laptop", 60.0)
     assert await hub.start_converse("laptop", "Проверка связи.") is True
     assert not new_conn.down_queue.empty()
 
@@ -1057,6 +1078,8 @@ async def test_pipeline_active_session_suppresses_wake_word_and_manual_call_tran
     assert hub._other_live_node("phone", hub._now()) == "laptop"
     assert hub._other_live_node("laptop", hub._now()) is None
 
+    phone.in_call = True
+    hub._bump_lease("phone", 60.0)
     assert await hub.start_converse("phone", "Привет") is True
     assert phone.in_call is True
     assert "laptop" not in hub._active_until
@@ -1435,6 +1458,28 @@ async def test_false_wake_speaker_mismatch_deactivates_node_immediately() -> Non
     while not brain_q.empty():
         ev = brain_q.get_nowait()
         assert ev is None or not ev.hang_up
+
+    # Short (< 0.5 s = 8960 B) background "Okay." blip on unconfirmed wake MUST NOT bypass
+    # speaker verification and auto-confirm a 5-minute call!
+    hub._drop_until.pop("desk", None)
+    await hub.handle_audio_up(
+        "desk",
+        conn,
+        voice_pb2.AudioUp(node="desk", epoch=conn.session.epoch, seq=10, wake_score=0.9),
+    )
+    assert conn.in_call is False
+    _drain_down_queue(conn)
+    conn.session._utt_active = True
+    conn.session._utt_pcm = bytearray(b"\x10\x00" * 4480)  # 8960 B < 12800 B
+    await conn.session._finalize_utterance()
+    assert conn.in_call is False
+    assert "desk" not in hub._active_until
+    short_down = _drain_down_queue(conn)
+    assert [m.control for m in short_down] == [
+        voice_pb2.CONTROL_CLEAR,
+        voice_pb2.CONTROL_STOP_MIC,
+    ]
+    assert brain_q.empty() is True
 
 
 async def test_manual_call_speaker_mismatch_keeps_mic_open() -> None:

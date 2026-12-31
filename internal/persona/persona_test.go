@@ -78,7 +78,7 @@ func TestPipelineUnwiredCapabilitiesEmitZeroDeadInstructionsInCompiledPersona(t 
 	if !strings.Contains(c.Agent, "telegram") {
 		t.Errorf("Compiled.Agent = %q; want wired channel telegram named", c.Agent)
 	}
-	for _, dead := range []string{"set_reply", "reply_modes", "voice_profile", "node/", "Mini App", "send_file", "chat_action"} {
+	for _, dead := range []string{"set_reply", "reply_modes", "voice_profile", "voice_call", "node/", "Mini App", "send_file", "chat_action"} {
 		if strings.Contains(c.Agent, dead) {
 			t.Errorf("Compiled.Agent mentions unwired capability token %q:\n%s", dead, c.Agent)
 		}

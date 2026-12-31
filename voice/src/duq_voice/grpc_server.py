@@ -39,6 +39,10 @@ class _ConnectedNode:
 class StreamHub:
     """Tracks active Stream connections by node and bridges Converse and Brain RPCs."""
 
+    _WAKE_LEASE_S: float = 15.0
+    _CALL_LEASE_S: float = 300.0
+    _DEFAULT_RING_TIMEOUT_S: float = 30.0
+
     def __init__(
         self,
         *,
@@ -78,6 +82,9 @@ class StreamHub:
 
     def _bump_lease(self, node: str, duration: float) -> None:
         self._active_until[node] = max(self._active_until.get(node, 0.0), self._now() + duration)
+
+    def _lease_for(self, conn: _ConnectedNode) -> float:
+        return self._CALL_LEASE_S if conn.in_call else self._WAKE_LEASE_S
 
     def _is_node_live(self, node: str, conn: _ConnectedNode, now: float) -> bool:
         task = self._play_tasks.get(node)
@@ -211,7 +218,7 @@ class StreamHub:
             return
 
         self._drop_until.pop(cmd.node, None)
-        self._bump_lease(cmd.node, 10.0)
+        self._bump_lease(cmd.node, self._lease_for(conn))
         prev = self._play_tasks.get(cmd.node)
         if prev is not None and not prev.done():
             conn.session.cancel_playback()
@@ -248,7 +255,7 @@ class StreamHub:
                             )
                         )
                     else:
-                        self._bump_lease(cmd.node, 10.0)
+                        self._bump_lease(cmd.node, self._lease_for(conn))
 
         self._play_tasks[cmd.node] = asyncio.create_task(_run())
 
@@ -276,6 +283,10 @@ class StreamHub:
                 return True
             return False
 
+        def is_call_confirmed() -> bool:
+            current = self._nodes.get(node)
+            return current is not None and current.in_call
+
         session = BareVoiceSession(
             node=node,
             recognizer=self._recognizer,
@@ -286,6 +297,7 @@ class StreamHub:
             verify_barge_speaker=(
                 self._verify_barge_utterance if self._speaker_verifier is not None else None
             ),
+            is_call_confirmed=is_call_confirmed,
             on_speaker_rejected=on_speaker_rejected,
             on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
             on_user_utterance=on_utterance,
@@ -347,7 +359,7 @@ class StreamHub:
         self._drop_until.pop(node, None)
         conn.arbitration_lost = False
         conn.in_call = True
-        self._active_until[node] = now + 10.0
+        self._active_until[node] = now + self._CALL_LEASE_S
 
         def emit(msg: voice_pb2.AudioDown) -> None:
             conn.down_queue.put_nowait(msg)
@@ -355,7 +367,7 @@ class StreamHub:
         async with conn.play_lock:
             await conn.session.play_text(prompt, emit)
             if not conn.session.last_interrupted:
-                self._active_until[node] = self._now() + 10.0
+                self._active_until[node] = self._now() + self._CALL_LEASE_S
                 conn.down_queue.put_nowait(
                     voice_pb2.AudioDown(
                         node=node,
@@ -371,10 +383,15 @@ class StreamHub:
 
         self._play_tasks[node] = asyncio.create_task(_run())
 
-    async def start_converse(self, node: str, prompt: str) -> bool:
+    async def start_converse(
+        self, node: str, prompt: str, *, ring_timeout_s: float = _DEFAULT_RING_TIMEOUT_S
+    ) -> bool:
         conn = self._nodes.get(node)
         if conn is None:
             return False
+        if not self._is_node_live(node, conn, self._now()) or not conn.in_call:
+            resp = await self.call(node, prompt, "", ring_timeout_s)
+            return bool(resp.outcome == voice_pb2.CALL_OUTCOME_ACCEPTED)
         await self._converse_on_conn(node, conn, prompt)
         return True
 
@@ -394,7 +411,7 @@ class StreamHub:
                 node=target_node,
             )
 
-        if conn.in_call:
+        if self._is_node_live(target_node, conn, self._now()) and conn.in_call:
             self._start_background_converse(target_node, conn, prompt)
             return voice_pb2.CallResponse(
                 outcome=voice_pb2.CALL_OUTCOME_ACCEPTED,
@@ -426,6 +443,7 @@ class StreamHub:
             outcome, _ = await asyncio.wait_for(fut, timeout=timeout_s)
             if outcome == "accepted":
                 conn.in_call = True
+                self._active_until[target_node] = self._now() + self._CALL_LEASE_S
                 conn.down_queue.put_nowait(
                     voice_pb2.AudioDown(
                         node=target_node,
@@ -548,7 +566,7 @@ class StreamHub:
                 if winner != node:
                     conn.arbitration_lost = True
                     return
-            self._active_until[node] = self._now() + 10.0
+            self._active_until[node] = self._now() + self._WAKE_LEASE_S
             self.last_active_node = node
             await conn.session.on_audio_up(msg)
             return
@@ -560,10 +578,10 @@ class StreamHub:
             if not self._is_node_live(node, conn, now):
                 self._deactivate_other_nodes(node, now)
                 conn.in_call = True
-            self._active_until[node] = now + 10.0
+            self._active_until[node] = now + self._lease_for(conn)
             self.last_active_node = node
         elif self._is_node_live(node, conn, now):
-            self._bump_lease(node, 10.0)
+            self._bump_lease(node, self._lease_for(conn))
             self.last_active_node = node
         await conn.session.on_audio_up(msg)
 

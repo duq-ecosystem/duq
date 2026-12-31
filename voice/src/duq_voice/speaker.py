@@ -58,6 +58,8 @@ class SherpaSpeakerVerifier:
     _HIGH_FG_REL_RMS: float = 0.55
     _MIN_BARGE_BYTES: int = 12800  # 0.40 s = 20 frames @ 16 kHz mono s16le
     _MIN_BARGE_SAMPLES: int = 6400
+    _BARGE_TAIL_MIN_SAMPLES: int = 16000  # 1.00 s accumulated double-talk
+    _BARGE_TAIL_SAMPLES: int = 9600  # latest 0.60 s post-AEC-convergence tail
 
     def __init__(
         self, model_path: Path, default_threshold: float = DEFAULT_SPEAKER_THRESHOLD
@@ -229,7 +231,7 @@ class SherpaSpeakerVerifier:
         n = len(pcm_s16le) - (len(pcm_s16le) % 2)
         if n < self._MIN_BARGE_BYTES:
             return False, 0.0
-        barge_threshold = max(0.14, threshold - 0.10)
+        barge_threshold = max(0.13, threshold - 0.11)
         raw_samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
         voiced = self._active_frames(raw_samples, self._REL_ACTIVE_RMS)
         trimmed = (
@@ -247,4 +249,10 @@ class SherpaSpeakerVerifier:
                 near_probe = self._compute_embedding_from_samples(candidate)
                 if near_probe is not None:
                     score = max(score, self._cosine_score(owner, adapted, near_probe))
+        if score < barge_threshold and raw_samples.size >= self._BARGE_TAIL_MIN_SAMPLES:
+            tail_probe = self._compute_embedding_from_samples(
+                raw_samples[-self._BARGE_TAIL_SAMPLES :]
+            )
+            if tail_probe is not None:
+                score = max(score, self._cosine_score(owner, adapted, tail_probe))
         return score >= barge_threshold, score

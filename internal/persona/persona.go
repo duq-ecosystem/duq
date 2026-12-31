@@ -101,6 +101,9 @@ func capabilitiesBlock(caps Capabilities, marks Marks) string {
 		lines = append(lines, "On voice (`reply_modes: text,voice`), choose text/audio via `set_reply`.")
 		lines = append(lines, "Voiceprint auto-enrolls on first voice note; else ask or use `voice_profile`.")
 	}
+	if caps.Speech && caps.Nodes {
+		lines = append(lines, "Ring nodes via `voice_call`.")
+	}
 	if caps.Speech || caps.Nodes {
 		lines = append(lines, "Spoken replies (`modality: voice`): 1-3 short TTS sentences; no Markdown, lists, tables, code, or raw URLs.")
 	}

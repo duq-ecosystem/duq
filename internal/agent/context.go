@@ -651,7 +651,7 @@ func nodeChannelTag(node, address, modality string, nodeLabel func(string) strin
 	}
 	suffix := "modality: voice"
 	if modality == "text" {
-		suffix = "modality: text, reply_modes: text,voice"
+		suffix = "modality: text"
 	}
 	if label != "" {
 		return fmt.Sprintf("[channel: node/%s (%s), %s]\n", nodeName, label, suffix)

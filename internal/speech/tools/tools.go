@@ -188,7 +188,7 @@ func mimeFromExt(path string) string {
 func converseTool(s speech.Speech, resolve NodeResolver) tools.Tool {
 	return tools.Tool{
 		Name:        "voice_converse",
-		Description: "Speak a follow-up prompt directly into an already-active voice session on a specific node (by name or UUID); use voice_call to initiate a new call.",
+		Description: "Speak a follow-up prompt into an active voice call on a specific node (by name or UUID); if no call is active on that node, rings the device until accepted.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"node":{"type":"string"},"prompt":{"type":"string"}},"required":["node","prompt"],"additionalProperties":false}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			var args struct {

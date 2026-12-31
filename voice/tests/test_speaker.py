@@ -433,3 +433,20 @@ def test_sherpa_speaker_verifier_near_field_windowing(
     )
     assert verifier.verify(barge_nf_6400)[0] is False
     assert verifier.verify_barge_in(barge_nf_6400)[0] is True
+
+    # 9. Post-AEC-convergence 0.60 s (9600-sample) tail scoring when raw_samples >= 16000 (1.0 s):
+    # Early 0.5 s loud AEC echo (-5500) + latest 0.60 s owner (+5500) have equal RMS (so 0.35 & 0.55
+    # keep 100% >= 85% -> None, and full-buffer mean == -500 -> rejected if < 16000 samples),
+    # while at >= 16000 samples the latest 9600-sample tail is pure +5500 owner -> score 1.0!
+    early_aec_short = struct.pack(
+        f"<{7999 + 8000}h",
+        *([-5600] * 7999 + [5500] * 8000),
+    )
+    assert verifier.verify_barge_in(early_aec_short)[0] is False
+    early_aec_then_clean_tail = struct.pack(
+        f"<{6400 + 9600}h",
+        *([-6000] * 6400 + [5500] * 9600),
+    )
+    matched_tail, score_tail = verifier.verify_barge_in(early_aec_then_clean_tail)
+    assert matched_tail is True
+    assert abs(score_tail - 1.0) < 1e-5
