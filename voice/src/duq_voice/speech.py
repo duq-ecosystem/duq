@@ -121,12 +121,14 @@ MAX_OPUS_FRAME_SAMPLES = 1920  # 120 ms @ 16 kHz (RFC 6716 max)
 PRE_SKIP_48K = 312
 PRE_SKIP_16K = 104
 
-_CLAUSE_SPLIT_RE = re.compile(r"([.,!?;:—\n])")
+_CLAUSE_SPLIT_RE = re.compile(r"([.,](?!\d)|[!?;:—\n])")
 _SENTENCE_END_CHARS = frozenset(".!?…\n")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _MD_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s*")
 _MD_INLINE_RE = re.compile(r"(\*\*|__|`)")
 _MD_ITALIC_STAR_RE = re.compile(r"(?<!\w)\*([^*]+)\*(?!\w)")
+_TTS_GROUPED_DIGITS_RE = re.compile(r"\b\d{1,3}(?:[ \t\u00a0\u202f]+\d{3})+\b")
+_HORIZONTAL_SPACE_RE = re.compile(r"[ \t\u00a0\u202f]+")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 _RU_UNITS_M = ("", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять")
@@ -358,6 +360,9 @@ def clean_tts_text(text: str) -> str:
     cleaned = _MD_HEADING_RE.sub("", cleaned)
     cleaned = _MD_INLINE_RE.sub("", cleaned)
     cleaned = _MD_ITALIC_STAR_RE.sub(r"\1", cleaned)
+    cleaned = _TTS_GROUPED_DIGITS_RE.sub(
+        lambda m: _HORIZONTAL_SPACE_RE.sub("", m.group(0)), cleaned
+    )
     return _WHITESPACE_RE.sub(" ", cleaned).strip()
 
 
