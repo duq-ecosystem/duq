@@ -678,6 +678,30 @@ async def test_echo_filter_and_utterance_boundaries() -> None:
     assert session._is_echo_or_empty("давай ок") is False  # 2-char "да" < 3 does not match "давай"!
     session._current_play_text = ""
 
+    # _strip_leading_echo_prefix edge cases (empty ref_text, multi-clause strip, single clause)
+    assert session._strip_leading_echo_prefix("Oh. Привет.", "") == "Oh. Привет."
+    assert (
+        session._strip_leading_echo_prefix(
+            "  Да, конечно! Проверить. Говорю, отключайся давай.  ",
+            "Да, конечно, давай проверим, что нужно.",
+        )
+        == "Говорю, отключайся давай."
+    )
+    assert (
+        session._strip_leading_echo_prefix(
+            "Слушай внимательно. Расскажи сказку.",
+            "Да, конечно, давай проверим, что нужно.",
+        )
+        == "Слушай внимательно. Расскажи сказку."
+    )
+    assert (
+        session._strip_leading_echo_prefix(
+            "Давай проверим.",
+            "Да, конечно, давай проверим, что нужно.",
+        )
+        == "Давай проверим."
+    )
+
     # No-op when not active and on empty opus_frame
     await session._finalize_utterance()
     assert rec.calls == []
@@ -2294,12 +2318,12 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         if barge_mode[0] == "low_score":
             return False, 0.04
         if barge_mode[0] == "tts_spike":
-            return True, 0.172
+            return True, 0.379
         if barge_mode[0] == "borderline_owner":
-            return True, 0.18
+            return True, 0.24
         if loud_foreign_frame in pcm or bg_video_frame in pcm:
             return False, 0.05
-        return True, 0.21
+        return True, 0.38
 
     async def on_utt(text: str) -> None:
         utterances.append(text)
@@ -2424,7 +2448,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert all(len(p) == 20 * 640 for p in barge_seen)
     assert len(session._speech_pcm) == 12 * 640  # trimmed right at frame 100!
 
-    # (c) Marginal Piper TTS self-echo spike (score=0.172 < 0.20) transcribing "Время." (active
+    # (c) Marginal Piper TTS self-echo spike (score=0.379 < 0.38) transcribing "Время." (active
     # clause echo of "Хорошо, обращайся в любое время.") is suppressed and trimmed to 7680 B!
     barge_seen.clear()
     barge_mode[0] = "tts_spike"
@@ -2451,7 +2475,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         )
     assert session._speech_windows == 0
 
-    # High-confidence owner (score=0.21 >= 0.20) skips STT double-gate even if rec matches clause!
+    # High-confidence owner (score=0.38 >= 0.38) skips STT double-gate even if rec matches clause!
     rec.default_text = "ответ"
     frame_box[0] = bg_video_frame
     for i in range(5):
@@ -2477,11 +2501,37 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     await play_task
     expected_phrase = b"".join(natural_phrase)
     assert barge_seen == [expected_phrase]
-    assert len(rec.calls) == rec_calls_before  # score 0.21 >= 0.20 skipped barge STT!
+    assert len(rec.calls) == rec_calls_before  # score 0.38 >= 0.38 skipped barge STT!
     assert session.last_interrupted is True
     assert session._utt_onset_offset == 0
     assert bytes(session._utt_pcm) == (bg_video_frame * 5) + expected_phrase
+
+    # And borderline owner double-talk (score=0.24 < 0.38) with non-echo speech ("стоп сейчас")
+    # passes the STT double-gate and interrupts playback immediately!
+    session.reset_utterance()
     rec.default_text = "стоп сейчас"
+    barge_mode[0] = "borderline_owner"
+    play_border = asyncio.create_task(
+        session.play_text("Хорошо, обращайся в любое время.", down.append)
+    )
+    for _ in range(100):
+        if session._playing:
+            break
+        await asyncio.sleep(0.001)
+    for i, fr_pcm in enumerate(natural_phrase):
+        frame_box[0] = fr_pcm
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=550 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+        await clock.advance(20)
+    await play_border
+    assert session.last_interrupted is True
 
     # 3. Boundary checks for _finalize_utterance (onset_offset + fg_start + utt_peak_rms == 0)
     # and on_audio_up (barge_in_min_rms == 0.0, min_probe_windows == 20, score == 0.08):
@@ -2592,6 +2642,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     play_echo = asyncio.create_task(
         session.play_text("Да, конечно, давай проверим, что нужно.", down.append)
     )
+    session._utt_preroll.append(loud_foreign_frame)
     for _ in range(200):
         if play_echo.done():
             break
@@ -2599,10 +2650,11 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         await asyncio.sleep(0.002)
     await play_echo
     assert session._playing is False
+    assert len(session._utt_preroll) == 0
     assert session._last_play_text == "Да, конечно, давай проверим, что нужно."
     expected_unacked_ms = (session.sent_seq - session.ack_down_seq) * 20.0
     assert expected_unacked_ms == 600.0
-    assert session._echo_guard_until_ms == clock.now_ms() + expected_unacked_ms + 700.0
+    assert session._echo_guard_until_ms == clock.now_ms() + expected_unacked_ms + 1800.0
     # Unacked speaker tail (< 16000 B: 18 frames = 11520 B) of foreign TTS bleed is checked by
     # half_duplex_verifier and silently dropped to HUD_PHASE_IDLE WITHOUT "Voice filtered" text!
     utt_before_echo = len(utterances)
@@ -2622,9 +2674,10 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert len(utterances) == utt_before_echo
     assert down[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
     assert down[-1].hud.status_text == ""
-    # Even if marginal score (< 0.25) slips through verifier, morphological stem echo ("Проверить."
-    # vs "проверим") is dropped during _echo_guard_until_ms, whereas >= 0.25 owner passes!
-    session._verify_speaker = lambda _p: (True, 0.18)
+    # Even if marginal score (< 0.42) slips through verifier (or verify_speaker is None),
+    # morphological stem echo ("Проверить." vs "проверим") is dropped during _echo_guard_until_ms,
+    # whereas >= 0.42 single-clause owner passes and mixed echo+owner strips leading echo prefix!
+    session._verify_speaker = lambda _p: (True, 0.419)
     rec.default_text = "Проверить."
     frame_box[0] = owner_frame
     for i in range(16):
@@ -2639,9 +2692,72 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         )
     await session._finalize_utterance()
     assert len(utterances) == utt_before_echo
-    # Advancing clock past tightened 650 ms post-ack drain clears echo guard; hang_up resets both:
-    assert session._echo_guard_until_ms == clock.now_ms() + 650.0
-    await clock.advance(650)
+    # Advancing clock checks tightened 1500 ms post-ack drain window:
+    assert session._echo_guard_until_ms == clock.now_ms() + 1500.0
+    # verify_speaker=None also drops full echo during _echo_guard_until_ms:
+    session._verify_speaker = None
+    for i in range(16):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=990 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    await session._finalize_utterance()
+    assert len(utterances) == utt_before_echo
+    # Leading echo clause + breath filler ("Проверить. Oh.") drops completely to empty:
+    session._verify_speaker = lambda _p: (True, 0.58)
+    rec.default_text = "Проверить. Oh."
+    for i in range(16):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=1010 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    await session._finalize_utterance()
+    assert len(utterances) == utt_before_echo
+    # Leading echo clause + genuine owner speech ("Проверить. Говорю, отключайся давай.") strips
+    # "Проверить." and delivers "Говорю, отключайся давай."!
+    rec.default_text = "Проверить. Говорю, отключайся давай."
+    for i in range(16):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=1030 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert utterances[-1] == "Говорю, отключайся давай."
+    session.clear_thinking()
+    # Exact boundary score == 0.42 is NOT < 0.42 -> single-clause owner repetition passes!
+    session._verify_speaker = lambda _p: (True, 0.42)
+    rec.default_text = "Проверить."
+    for i in range(16):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=1050 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert utterances[-1] == "Проверить."
+    session.clear_thinking()
+    await clock.advance(1500)
     session._verify_speaker = half_duplex_verifier
     assert await session._check_utterance_speaker(b"x" * 100, b"x" * 100, 100, True) == (
         False,

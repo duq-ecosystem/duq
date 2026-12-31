@@ -81,6 +81,10 @@ class BareVoiceSession:
     _PREBUFFER_FRAMES: int = 8
     _MAX_CONSONANT_GAP_FRAMES: int = 4
     _UTT_PREROLL_FRAMES: int = 25
+    _BARGE_ECHO_CHECK_MAX_SCORE: float = 0.38
+    _POST_PLAY_ECHO_GUARD_MS: float = 1800.0
+    _POST_ACK_ECHO_GUARD_MS: float = 1500.0
+    _ECHO_GUARD_MAX_SCORE: float = 0.42
 
     def __init__(
         self,
@@ -472,7 +476,10 @@ class BareVoiceSession:
                 if not self.last_interrupted and not self._cancel_event.is_set():
                     unacked_ms = (self.sent_seq - self.ack_down_seq) * 20.0
                     self._last_play_text = self._emitted_play_text()
-                    self._echo_guard_until_ms = self._now_ms() + unacked_ms + 700.0
+                    self._echo_guard_until_ms = (
+                        self._now_ms() + unacked_ms + self._POST_PLAY_ECHO_GUARD_MS
+                    )
+                    self._utt_preroll.clear()
                 self._playing = False
                 self._current_play_text = ""
             if cancelled_exc:
@@ -565,6 +572,16 @@ class BareVoiceSession:
             )
             for wt in word_tokens
         )
+
+    def _strip_leading_echo_prefix(self, words: str, ref_text: str) -> str:
+        if not ref_text:
+            return words
+        rest = words.strip()
+        while True:
+            match = re.match(r"^([^.!?]+[.!?]+)\s+(.+)$", rest)
+            if match is None or not self._is_echo_or_empty(match.group(1), ref_text):
+                return rest
+            rest = match.group(2).strip()
 
     def _log_event(self, event: str, **fields: object) -> None:
         if _LOG.isEnabledFor(logging.INFO):
@@ -728,16 +745,15 @@ class BareVoiceSession:
         user_text = ""
         try:
             user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, stt_utt)).strip()
+            if echo_guarded:
+                if (
+                    self._verify_speaker is None or verify_score < self._ECHO_GUARD_MAX_SCORE
+                ) and self._is_echo_or_empty(user_text, utt_echo_text):
+                    user_text = ""
+                else:
+                    user_text = self._strip_leading_echo_prefix(user_text, utt_echo_text)
             norm_user = _normalize_speech(user_text)
-            if (
-                len(norm_user) < 2
-                or norm_user in _BREATH_FILLERS
-                or (
-                    echo_guarded
-                    and (self._verify_speaker is None or verify_score < 0.25)
-                    and self._is_echo_or_empty(user_text, utt_echo_text)
-                )
-            ):
+            if len(norm_user) < 2 or norm_user in _BREATH_FILLERS:
                 user_text = ""
             stt_ok = True
         finally:
@@ -838,7 +854,7 @@ class BareVoiceSession:
                 if score < 0.08 and len(self._speech_pcm) > 7680:
                     del self._speech_pcm[:-7680]
                 return
-            if score < 0.20:
+            if score < self._BARGE_ECHO_CHECK_MAX_SCORE:
                 words = (await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm_snap)).strip()
                 if self._is_echo_or_empty(words):
                     if len(self._speech_pcm) > 7680:
@@ -860,7 +876,10 @@ class BareVoiceSession:
                 and self.ack_down_seq >= self.sent_seq
                 and self._echo_guard_until_ms > 0.0
             ):
-                self._echo_guard_until_ms = min(self._echo_guard_until_ms, self._now_ms() + 650.0)
+                self._echo_guard_until_ms = min(
+                    self._echo_guard_until_ms,
+                    self._now_ms() + self._POST_ACK_ECHO_GUARD_MS,
+                )
 
         if not msg.opus_frame:
             return

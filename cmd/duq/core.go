@@ -829,6 +829,7 @@ func (s *server) build(ctx context.Context, cfg setup, db database, open outside
 		return err
 	}
 	s.uiTaskTool = findWrappedTool(ctx, s.telemetry, extra, "ui_task")
+	s.journalTool = findWrappedTool(ctx, s.telemetry, extra, "journal")
 	s.initVoiceBrain(cfg, nodeCh, cheapEng)
 	return nil
 }
@@ -921,6 +922,7 @@ func (s *server) initVoiceBrain(cfg setup, nodeCh *nodechannel.Channel, cheapEng
 		CheapEngine:        cheapEng,
 		Fits:               cfg.fits[models.Cheap],
 		UITask:             s.uiTaskTool,
+		Journal:            s.journalTool,
 		Snapshot:           s.agent.Snapshot,
 		CommitTalkDuration: s.agent.CommitTalkDuration,
 		EnqueueTask:        nodeCh.Enqueue,
@@ -1213,11 +1215,12 @@ type server struct {
 	triggers     *triggersrunner.Runner
 	triggersDone chan struct{}
 	// agent is Duq, which run starts. It is built with the sign-ins, whose notices reach it.
-	identity   identity.Identity
-	agent      *agent.Agent
-	uiTaskTool *tools.Tool
-	brain      *voicebrain.Brain
-	quotaFetch quotaFetcher
+	identity    identity.Identity
+	agent       *agent.Agent
+	uiTaskTool  *tools.Tool
+	journalTool *tools.Tool
+	brain       *voicebrain.Brain
+	quotaFetch  quotaFetcher
 	// end ends the context of the run with what ended it.
 	end context.CancelCauseFunc
 }

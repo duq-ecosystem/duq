@@ -409,7 +409,16 @@ func (t *turn) text() (string, bool) {
 	return visible(t.answer, false)
 }
 
-const talkerKeepTurns = 30
+const (
+	talkerKeepTurns       = 30
+	maxTalkerTurns        = 100
+	interruptedSpeechMark = " [interrupted mid-speech]"
+)
+
+type talkerTurn struct {
+	turn int64
+	msgs []dialog.Message
+}
 
 type thread struct {
 	// context holds the user message of every started turn as the model sees it, the model message of every
@@ -418,6 +427,8 @@ type thread struct {
 	context []entry
 	// summary is the summary of the latest context.compacted.
 	summary string
+	// summaryThrough is the turn seq of the latest context.compacted.
+	summaryThrough int64
 	// session is the engine session of the latest model.replied after the latest context.compacted and the latest
 	// failed turn, when the engine the core runs is the one that replied: a session is a name in the runtime of the
 	// engine that issued it, and no other engine is asked for it.
@@ -456,8 +467,8 @@ type state struct {
 	// again is whether that turn was itself started by a failure.
 	again     bool
 	nodeLabel func(string) string
-	// talkerTurns holds up to talkerKeepTurns recent main interactive turns for the fast talker across compactions.
-	talkerTurns [][]dialog.Message
+	// talkerTurns holds all uncompacted main interactive turns (up to maxTalkerTurns) and at least talkerKeepTurns across compactions.
+	talkerTurns []talkerTurn
 }
 
 func (s *state) thread(session string) *thread {
@@ -779,7 +790,7 @@ func (s *state) compact(t *turn, d compactedData) error {
 		session = mapped
 	}
 	th := s.thread(session)
-	th.summary, th.session = d.Summary, ""
+	th.summary, th.summaryThrough, th.session = d.Summary, max(th.summaryThrough, d.Through), ""
 	lastIdx := -1
 	for i, c := range th.context {
 		if c.turn == d.Through {
@@ -794,6 +805,9 @@ func (s *state) compact(t *turn, d compactedData) error {
 			delete(th.silent, seq)
 		}
 	}
+	if session == mainSession {
+		s.trimTalkerTurns()
+	}
 	return nil
 }
 
@@ -802,9 +816,9 @@ func (s *state) compact(t *turn, d compactedData) error {
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
 	session := t.sessionKey()
-	if session == mainSession && t.input.Kind != kindSignal && t.input.Kind != kindTrigger {
-		if msgs := buildTurnTalkerMsgs(t.messages, d.Message); len(msgs) > 0 {
-			s.appendTalkerTurn(msgs)
+	if s.shouldRecordTalkerTurn(t, d) {
+		if msgs := buildTurnTalkerMsgs(t.messages, d.Message, d.Interrupted); len(msgs) > 0 {
+			s.appendTalkerTurn(t.seq, msgs)
 		}
 	}
 	th := s.thread(session)
@@ -827,30 +841,91 @@ func (s *state) reply(t *turn, d repliedData) error {
 	return nil
 }
 
-func (s *state) appendTalkerTurn(msgs []dialog.Message) {
-	s.talkerTurns = append(s.talkerTurns, msgs)
-	if len(s.talkerTurns) > talkerKeepTurns {
-		s.talkerTurns = slices.Clone(s.talkerTurns[len(s.talkerTurns)-talkerKeepTurns:])
+func (s *state) shouldRecordTalkerTurn(t *turn, d repliedData) bool {
+	if t.sessionKey() != mainSession || t.input.Kind == kindSignal || t.input.Kind == kindTrigger {
+		return false
+	}
+	if kinds[t.input.Kind].autonomous {
+		_, hasVisible := visible(d.Message.Text(), false)
+		return hasVisible
+	}
+	return true
+}
+
+func (s *state) appendTalkerTurn(turnSeq int64, msgs []dialog.Message) {
+	s.talkerTurns = append(s.talkerTurns, talkerTurn{turn: turnSeq, msgs: msgs})
+	s.trimTalkerTurns()
+}
+
+func (s *state) trimTalkerTurns() {
+	if len(s.talkerTurns) <= talkerKeepTurns {
+		return
+	}
+	summaryThrough := s.mainThread().summaryThrough
+	uncompacted := 0
+	for i := len(s.talkerTurns) - 1; i >= 0; i-- {
+		if s.talkerTurns[i].turn <= summaryThrough {
+			break
+		}
+		uncompacted++
+	}
+	keep := min(max(talkerKeepTurns, uncompacted), maxTalkerTurns)
+	if len(s.talkerTurns) > keep {
+		s.talkerTurns = slices.Clone(s.talkerTurns[len(s.talkerTurns)-keep:])
 	}
 }
 
-func buildTurnTalkerMsgs(userMsgs []dialog.Message, assistantMsg dialog.Message) []dialog.Message {
+func buildTurnTalkerMsgs(userMsgs []dialog.Message, assistantMsg dialog.Message, interrupted bool) []dialog.Message {
 	var out []dialog.Message
 	for _, m := range userMsgs {
 		if clean, ok := stripToolParts(m); ok {
 			out = append(out, clean)
 		}
 	}
-	if clean, ok := stripToolParts(assistantMsg); ok {
-		out = append(out, clean)
+	cleanAssistant, ok := stripAssistantTalkerMsg(assistantMsg, interrupted)
+	switch {
+	case ok:
+		out = append(out, cleanAssistant)
+	case len(out) > 0 && assistantMsg.HasToolParts():
+		out = append(out, dialog.TextMessage(dialog.Assistant, "[delegated]"))
+	default:
+		return nil
 	}
 	return out
+}
+
+func stripAssistantTalkerMsg(msg dialog.Message, interrupted bool) (dialog.Message, bool) {
+	var parts []dialog.Part
+	lastTextIdx := -1
+	for _, p := range msg.Parts {
+		switch p.Type {
+		case dialog.ToolCall, dialog.ToolResponse, dialog.Reasoning:
+			continue
+		case dialog.Text:
+			vis, ok := visible(p.Content, false)
+			if !ok {
+				continue
+			}
+			p.Content = vis
+			lastTextIdx = len(parts)
+			parts = append(parts, p)
+		case dialog.Blob:
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 {
+		return dialog.Message{}, false
+	}
+	if interrupted && lastTextIdx >= 0 && !strings.HasSuffix(parts[lastTextIdx].Content, interruptedSpeechMark) {
+		parts[lastTextIdx].Content += interruptedSpeechMark
+	}
+	return dialog.Message{Role: msg.Role, Parts: parts}, true
 }
 
 func stripToolParts(msg dialog.Message) (dialog.Message, bool) {
 	var parts []dialog.Part
 	for _, p := range msg.Parts {
-		if p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse {
+		if p.Type == dialog.ToolCall || p.Type == dialog.ToolResponse || p.Type == dialog.Reasoning {
 			continue
 		}
 		if p.Type == dialog.Text && p.Content == "" {

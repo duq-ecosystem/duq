@@ -144,7 +144,11 @@ func TestPipelineCompiledContoursStateTruthAndWillAxesWithoutMascotOrVendorDiscl
 	}
 
 	for _, wantTalker := range []string{
+		"journal",
+		"ui_task",
 		"ask_agent",
+		"[interrupted mid-speech]",
+		"speaking longer when asked",
 		"Markdown",
 		"first person",
 		"undivided Duq",
