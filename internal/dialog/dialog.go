@@ -203,11 +203,50 @@ func (m Message) BlobSummary() string {
 	return strings.Join(labels, " ")
 }
 
+// UsageUnavailable marks a Usage value when the engine or provider did not report token counts (distinct from a
+// legitimate zero-token report).
+const UsageUnavailable = "unavailable"
+
 // Usage is the token counts a model call reports. InputTokens is the whole input the call sent, what the runtime read
-// from and wrote to its prompt cache included. CacheReadInputTokens is the part of it the runtime reported as read
-// from its prompt cache, zero when it reported none; it is never above InputTokens and never added to it again.
+// from and wrote to its prompt cache included. CacheReadInputTokens is the part of InputTokens read from the prompt
+// cache, and CacheCreationInputTokens is the part written to the prompt cache; neither is ever added to InputTokens
+// again, and their sum is never above InputTokens. ReasoningOutputTokens is the reasoning/thinking subset of
+// OutputTokens and is never added to OutputTokens again. UsageState is empty when counts were reported or
+// UsageUnavailable when no usage data was available.
 type Usage struct {
-	InputTokens          int64 `json:"input_tokens"`
-	OutputTokens         int64 `json:"output_tokens"`
-	CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
+	InputTokens              int64  `json:"input_tokens"`
+	OutputTokens             int64  `json:"output_tokens"`
+	CacheReadInputTokens     int64  `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int64  `json:"cache_creation_input_tokens,omitempty"`
+	ReasoningOutputTokens    int64  `json:"reasoning_output_tokens,omitempty"`
+	UsageState               string `json:"usage_state,omitempty"`
+}
+
+// Reported reports whether u carries a reported usage record rather than the UsageUnavailable sentinel. A zero-value
+// Usage (empty UsageState) is a legitimate zero-token report.
+func (u Usage) Reported() bool {
+	return u.UsageState != UsageUnavailable
+}
+
+// Add returns the sum of all five token counters in u and other. An operand marked UsageUnavailable contributes nothing
+// (its counters are ignored): if both are unavailable the result is Usage{UsageState: UsageUnavailable}, if only one is
+// available that operand is returned unchanged, and if both are available all five counters are summed with an empty
+// UsageState.
+func (u Usage) Add(other Usage) Usage {
+	switch {
+	case !u.Reported() && !other.Reported():
+		return Usage{UsageState: UsageUnavailable}
+	case !u.Reported():
+		return other
+	case !other.Reported():
+		return u
+	default:
+		return Usage{
+			InputTokens:              u.InputTokens + other.InputTokens,
+			OutputTokens:             u.OutputTokens + other.OutputTokens,
+			CacheReadInputTokens:     u.CacheReadInputTokens + other.CacheReadInputTokens,
+			CacheCreationInputTokens: u.CacheCreationInputTokens + other.CacheCreationInputTokens,
+			ReasoningOutputTokens:    u.ReasoningOutputTokens + other.ReasoningOutputTokens,
+		}
+	}
 }

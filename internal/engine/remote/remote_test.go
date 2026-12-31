@@ -120,6 +120,72 @@ func TestStepReturnsTheReplyOfTheServedEngine(t *testing.T) {
 	}
 }
 
+func TestUsageWireRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		in   dialog.Usage
+	}{
+		{name: "zero", in: dialog.Usage{}},
+		{name: "unavailable", in: dialog.Usage{UsageState: dialog.UsageUnavailable}},
+		{name: "all_fields", in: dialog.Usage{
+			InputTokens:              1200,
+			OutputTokens:             340,
+			CacheReadInputTokens:     700,
+			CacheCreationInputTokens: 250,
+			ReasoningOutputTokens:    120,
+		}},
+		{name: "unavailable_with_state_only", in: dialog.Usage{CacheCreationInputTokens: 10, ReasoningOutputTokens: 5, UsageState: dialog.UsageUnavailable}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok"), Usage: tc.in, Session: "s1", Joined: 2}
+			if got := fromReply(toReply(want)); !reflect.DeepEqual(got, want) {
+				t.Errorf("fromReply(toReply(%+v)) = %+v; want %+v", want, got, want)
+			}
+			c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+				return want, nil
+			}))
+			got, err := c.Step(t.Context(), engine.Request{})
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Step() = %+v, %v; want %+v, nil", got, err, want)
+			}
+		})
+	}
+	if got := fromReply(&enginev2.Reply{}).Usage; got != (dialog.Usage{UsageState: dialog.UsageUnavailable}) {
+		t.Errorf("fromReply(empty).Usage = %+v; want unavailable", got)
+	}
+	if got := fromUsage(nil); got != (dialog.Usage{UsageState: dialog.UsageUnavailable}) {
+		t.Errorf("fromUsage(nil) = %+v; want unavailable", got)
+	}
+}
+
+func TestFailureCarriesPartialUsage(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("failed mid-step")
+	for _, tc := range []struct {
+		name  string
+		usage dialog.Usage
+	}{
+		{name: "partial_tokens", usage: dialog.Usage{
+			InputTokens: 500, OutputTokens: 90, CacheReadInputTokens: 300, CacheCreationInputTokens: 80, ReasoningOutputTokens: 40,
+		}},
+		{name: "unavailable", usage: dialog.Usage{UsageState: dialog.UsageUnavailable}},
+		{name: "explicit_zero", usage: dialog.Usage{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := client(t, enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+				return engine.Reply{Usage: tc.usage}, boom
+			}))
+			reply, err := c.Step(t.Context(), engine.Request{})
+			if err == nil || err.Error() != boom.Error() || reply.Usage != tc.usage {
+				t.Errorf("Step() = %+v, %v; want usage %+v and %q", reply, err, tc.usage, boom.Error())
+			}
+		})
+	}
+}
+
 // Pipeline: A step through the service keeps the engine's contract: the second of two reported messages arrives last.
 func TestTheLastReportedMessageAlwaysArrives(t *testing.T) {
 	t.Parallel()

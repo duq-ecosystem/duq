@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
+	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
@@ -155,16 +156,19 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 			return process.Answer{}, rt.cause(err)
 		}
 		fullPrompt := transcript.Prompt(req, fresh)
+		seedUsage := dialog.Usage{UsageState: dialog.UsageUnavailable}
 		if fresh && len(fullPrompt) > maxPromptBytes {
 			var prefix []string
 			prefix, fullPrompt = splitPromptChunks(fullPrompt, maxPromptBytes)
-			if err := rt.seedHistoryChunks(ctx, session, prefix); err != nil {
-				return process.Answer{}, err
+			seedUsage, err = rt.seedHistoryChunks(ctx, session, prefix)
+			if err != nil {
+				return process.Answer{Usage: seedUsage}, err
 			}
 		}
 		c := newCall(session, written)
 		steerer.bind(rt, c)
 		answer, err := rt.prompt(ctx, c, promptBlocks(fullPrompt, mediaBlobs(req)), req.Joining)
+		answer.Usage = seedUsage.Add(answer.Usage)
 		answer.Session = session
 		return answer, err
 	})

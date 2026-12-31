@@ -59,14 +59,35 @@ func fromMessage(m *enginev2.Message) dialog.Message {
 	return dialog.Message{Role: dialog.Role(m.GetRole()), Parts: parts}
 }
 
+func toUsage(u dialog.Usage) *enginev2.Usage {
+	return &enginev2.Usage{
+		InputTokens:              u.InputTokens,
+		OutputTokens:             u.OutputTokens,
+		CacheReadInputTokens:     u.CacheReadInputTokens,
+		CacheCreationInputTokens: u.CacheCreationInputTokens,
+		ReasoningOutputTokens:    u.ReasoningOutputTokens,
+		UsageState:               u.UsageState,
+	}
+}
+
+func fromUsage(u *enginev2.Usage) dialog.Usage {
+	if u == nil {
+		return dialog.Usage{UsageState: dialog.UsageUnavailable}
+	}
+	return dialog.Usage{
+		InputTokens:              u.GetInputTokens(),
+		OutputTokens:             u.GetOutputTokens(),
+		CacheReadInputTokens:     u.GetCacheReadInputTokens(),
+		CacheCreationInputTokens: u.GetCacheCreationInputTokens(),
+		ReasoningOutputTokens:    u.GetReasoningOutputTokens(),
+		UsageState:               u.GetUsageState(),
+	}
+}
+
 func toReply(reply engine.Reply) *enginev2.Reply {
 	return &enginev2.Reply{
 		Message: toMessage(reply.Message),
-		Usage: &enginev2.Usage{
-			InputTokens:          reply.Usage.InputTokens,
-			OutputTokens:         reply.Usage.OutputTokens,
-			CacheReadInputTokens: reply.Usage.CacheReadInputTokens,
-		},
+		Usage:   toUsage(reply.Usage),
 		Session: reply.Session,
 		Joined:  int32(reply.Joined), //nolint:gosec // G115: a step reads no more messages than a person writes while it runs.
 	}
@@ -75,11 +96,7 @@ func toReply(reply engine.Reply) *enginev2.Reply {
 func fromReply(r *enginev2.Reply) engine.Reply {
 	return engine.Reply{
 		Message: fromMessage(r.GetMessage()),
-		Usage: dialog.Usage{
-			InputTokens:          r.GetUsage().GetInputTokens(),
-			OutputTokens:         r.GetUsage().GetOutputTokens(),
-			CacheReadInputTokens: r.GetUsage().GetCacheReadInputTokens(),
-		},
+		Usage:   fromUsage(r.GetUsage()),
 		Session: r.GetSession(),
 		Joined:  int(r.GetJoined()),
 	}

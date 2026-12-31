@@ -3,6 +3,7 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -82,8 +83,9 @@ type player struct {
 	// session is the CLI's session with Duq's server, and listed are the names of the tools it lists.
 	session *mcp.ClientSession
 	listed  []string
-	// input and output are the sums of the counts of the step's model calls.
-	input, output int64
+	// input, cacheCreate, cacheRead, output, and reasoning are the sums of the counts of the step's model calls.
+	input, cacheCreate, cacheRead, output, reasoning int64
+	msgSeq                                           int
 }
 
 // play plays the script for every message that begins a step, until the CLI is stopped.
@@ -91,7 +93,7 @@ func (p *player) play(t *testing.T, args []string) {
 	t.Helper()
 	p.session, p.listed = connect(t, p.bridge, args)
 	for first := range p.in {
-		p.input, p.output = 0, 0
+		p.input, p.cacheCreate, p.cacheRead, p.output, p.reasoning = 0, 0, 0, 0, 0
 		written := p.write(line(t, p.recording, `"subtype":"init"`, nil), line(t, p.recording, `"subtype":"status"`, nil), writtenBack(t, texts(t, first)...))
 		for i := 0; written && i < len(p.script.Calls); i++ {
 			written = p.takes(t, i) && p.write(p.model(t, p.script.Calls[i])...) && p.calls(t, p.script.Calls[i])
@@ -146,9 +148,18 @@ func (p *player) takes(t *testing.T, i int) bool {
 func (p *player) model(t *testing.T, call enginetest.Call) []string {
 	t.Helper()
 	u := call.Usage
-	p.input, p.output = p.input+u.InputTokens, p.output+u.OutputTokens
+	uncached := u.InputTokens - u.CacheReadInputTokens - u.CacheCreationInputTokens
+	p.input += uncached
+	p.cacheCreate += u.CacheCreationInputTokens
+	p.cacheRead += u.CacheReadInputTokens
+	p.output += u.OutputTokens
+	p.reasoning += u.ReasoningOutputTokens
+	p.msgSeq++
+	msgID := fmt.Sprintf("msg_%d", p.msgSeq)
 	lines := []string{line(t, p.recording, `"type":"message_start"`, func(l map[string]any) {
-		counts(t, p.script, inner(t, l, "event", "message"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, 1)
+		msg := inner(t, l, "event", "message")
+		msg["id"] = msgID
+		counts(t, p.script, msg, uncached, u.CacheCreationInputTokens, u.CacheReadInputTokens, 1, 0)
 	})}
 	if call.Reasoning != "" {
 		lines = append(lines, line(t, p.recording, `"content_block":{"type":"thinking"`, nil),
@@ -165,7 +176,7 @@ func (p *player) model(t *testing.T, call enginetest.Call) []string {
 			marshalled(t, map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": name}}}}))
 	}
 	return append(lines, line(t, p.recording, `"type":"message_delta"`, func(l map[string]any) {
-		counts(t, p.script, inner(t, l, "event"), u.InputTokens-u.CacheReadInputTokens, u.CacheReadInputTokens, u.OutputTokens)
+		counts(t, p.script, inner(t, l, "event"), uncached, u.CacheCreationInputTokens, u.CacheReadInputTokens, u.OutputTokens, u.ReasoningOutputTokens)
 	}))
 }
 
@@ -196,7 +207,7 @@ func (p *player) result(t *testing.T, call enginetest.Call) string {
 	t.Helper()
 	return line(t, p.recording, `"type":"result"`, func(l map[string]any) {
 		l["result"] = call.Text
-		counts(t, p.script, l, p.input, 0, p.output)
+		counts(t, p.script, l, p.input, p.cacheCreate, p.cacheRead, p.output, p.reasoning)
 	})
 }
 
@@ -234,14 +245,18 @@ func writtenBack(t *testing.T, texts ...string) string {
 
 // counts gives holder, the value of a recorded line that holds a usage, the counts in place of the recorded ones, or
 // no usage when the script has none.
-func counts(t *testing.T, script enginetest.Script, holder map[string]any, input, cacheRead, output int64) {
+func counts(t *testing.T, script enginetest.Script, holder map[string]any, input, cacheCreate, cacheRead, output, thinking int64) {
 	t.Helper()
 	if script.NoUsage {
 		delete(holder, "usage")
 		return
 	}
 	usage := inner(t, holder, "usage")
-	usage["input_tokens"], usage["cache_read_input_tokens"], usage["output_tokens"] = input, cacheRead, output
+	usage["input_tokens"] = input
+	usage["cache_creation_input_tokens"] = cacheCreate
+	usage["cache_read_input_tokens"] = cacheRead
+	usage["output_tokens"] = output
+	usage["output_tokens_details"] = map[string]any{"thinking_tokens": thinking}
 }
 
 // inner returns the object at the path of keys in the value of a recorded line.

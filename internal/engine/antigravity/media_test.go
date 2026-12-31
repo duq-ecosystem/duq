@@ -181,7 +181,7 @@ func TestAntigravitySteersToolResultImageBlobsAndPreservesJoinedAndUsage(t *test
 	if reply.Joined != 1 {
 		t.Errorf("reply.Joined = %d; want 1 (only owner joining message counted, not steered tool image)", reply.Joined)
 	}
-	wantUsage := dialog.Usage{InputTokens: 3900, OutputTokens: 65, CacheReadInputTokens: 1800}
+	wantUsage := dialog.Usage{InputTokens: 7900, OutputTokens: 145, CacheReadInputTokens: 2800}
 	if reply.Usage != wantUsage {
 		t.Errorf("reply.Usage = %+v; want %+v", reply.Usage, wantUsage)
 	}

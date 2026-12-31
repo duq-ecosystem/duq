@@ -48,16 +48,17 @@ func (s Script) Answered(n int) bool {
 
 // Scripted returns the engine in memory that plays the script by the port's contract: it takes the messages each model
 // call reads, reports what the model writes after every model call, runs the calls of the tools the request offers and
-// refuses every other, and returns the reasoning, the tool parts, the answers with the text of the last model call, its
-// usage and the count of the messages.
+// refuses every other, and returns the reasoning, the tool parts, the answers with the text of the last model call, the
+// accumulated usage of all model calls and the count of the messages.
 func Scripted(script Script) *Engine {
 	return New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		var reasoning, answers, text string
+		totalUsage := dialog.Usage{UsageState: dialog.UsageUnavailable}
 		joined := 0
 		var parts []dialog.Part
 		for i, call := range script.Calls {
 			if err := joining(ctx, req.Joining, call.Joined); err != nil {
-				return engine.Reply{}, err
+				return engine.Reply{Usage: totalUsage}, err
 			}
 			joined += len(call.Joined)
 			if script.Answered(i) {
@@ -68,17 +69,18 @@ func Scripted(script Script) *Engine {
 			if req.Watch != nil {
 				req.Watch(engine.Message(reasoning != "", reasoning, answers+text))
 			}
+			totalUsage = totalUsage.Add(call.Usage)
 			called, err := run(ctx, req.Tools, i, call.Tools)
 			if err != nil {
-				return engine.Reply{}, err
+				return engine.Reply{Usage: totalUsage}, err
 			}
 			parts = append(parts, called...)
 		}
 		if script.NoUsage {
-			return engine.Reply{}, engine.ErrNoUsage
+			return engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}}, engine.ErrNoUsage
 		}
 		return engine.Reply{
-			Message: engine.Message(reasoning != "", reasoning, answers+text, parts...), Usage: script.Last().Usage, Joined: joined,
+			Message: engine.Message(reasoning != "", reasoning, answers+text, parts...), Usage: totalUsage, Joined: joined,
 		}, nil
 	})
 }

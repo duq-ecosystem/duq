@@ -253,12 +253,12 @@ func TestARecordedPromptOfTheRuntimeIsAnswered(t *testing.T) {
 	}{
 		{
 			recording: "answer", prompt: []acp.ContentBlock{whole},
-			want: engine.Reply{Message: engine.Message(false, "", "ready"), Usage: dialog.Usage{InputTokens: 48804, OutputTokens: 57}, Session: "d65dcf9f-fb00-4872-ad00-f3e7d6359d40"},
+			want: engine.Reply{Message: engine.Message(false, "", "ready"), Usage: dialog.Usage{InputTokens: 48804, OutputTokens: 57, ReasoningOutputTokens: 55}, Session: "d65dcf9f-fb00-4872-ad00-f3e7d6359d40"},
 		},
 		{
 			recording: "load", session: "a475c888-121f-4d1b-aa70-515a235c0ef1", prompt: []acp.ContentBlock{next},
 			want: engine.Reply{
-				Message: engine.Message(false, "", "Paris"), Usage: dialog.Usage{InputTokens: 49221, OutputTokens: 100, CacheReadInputTokens: 46857},
+				Message: engine.Message(false, "", "Paris"), Usage: dialog.Usage{InputTokens: 49221, OutputTokens: 100, CacheReadInputTokens: 46857, ReasoningOutputTokens: 98},
 				Session: "a475c888-121f-4d1b-aa70-515a235c0ef1",
 			},
 		},
@@ -268,7 +268,7 @@ func TestARecordedPromptOfTheRuntimeIsAnswered(t *testing.T) {
 				Message: engine.Message(true, "Ambiguity in the prompt creates two distinct interpretations: repeating the previous word or outputting the literal term specified. "+
 					"Comparing structural patterns across the interaction history clarifies that the instruction targets the specific token requested previously. "+
 					"Yielding the exact word matching that contextual pattern.\n\n", "again"),
-				Usage: dialog.Usage{InputTokens: 48851, OutputTokens: 542}, Session: "56cfe48e-2f36-4751-bca1-9dbe8121751a",
+				Usage: dialog.Usage{InputTokens: 48851, OutputTokens: 542, ReasoningOutputTokens: 540}, Session: "56cfe48e-2f36-4751-bca1-9dbe8121751a",
 			},
 		},
 		{
@@ -280,7 +280,7 @@ func TestARecordedPromptOfTheRuntimeIsAnswered(t *testing.T) {
 					Content: "Connected servers:\n\n- **context7** — Context7 (`https://mcp.context7.com/mcp`)\n  - `resolve-library-id`: free\n  - `query-docs`: free\n" +
 						"- **deepwiki** — DeepWiki (`https://mcp.deepwiki.com/mcp`)\n  - `ask_wiki_question`: asks\n  - `read_wiki_contents`: asks\n  - `read_wiki_structure`: asks\n\nready",
 				})},
-				Usage: dialog.Usage{InputTokens: 49558, OutputTokens: 125, CacheReadInputTokens: 47342}, Session: "0bdc392c-7c33-4b28-ba3c-477b08cbd452",
+				Usage: dialog.Usage{InputTokens: 98949, OutputTokens: 191, CacheReadInputTokens: 94284, ReasoningOutputTokens: 62}, Session: "0bdc392c-7c33-4b28-ba3c-477b08cbd452",
 			},
 		},
 	} {
@@ -317,7 +317,10 @@ func TestARecordedToolCallAndThePromptAfterItAreAnswered(t *testing.T) {
 
 	arguments := json.RawMessage(`{"arguments":{"question":"What is this repository about?","repoName":"golang/example"},"name":"deepwiki_ask_wiki_question"}`)
 	usages := []dialog.Usage{asked.Usage, answered.Usage}
-	want := []dialog.Usage{{InputTokens: 50118, OutputTokens: 34, CacheReadInputTokens: 47854}, {InputTokens: 50372, OutputTokens: 210, CacheReadInputTokens: 48069}}
+	want := []dialog.Usage{
+		{InputTokens: 100021, OutputTokens: 208, CacheReadInputTokens: 95363, ReasoningOutputTokens: 123},
+		{InputTokens: 50372, OutputTokens: 210, CacheReadInputTokens: 48069, ReasoningOutputTokens: 137},
+	}
 	if err := errors.Join(askedErr, answeredErr); err != nil || !reflect.DeepEqual(usages, want) || len(r.tools.Calls()) != 1 || !sameJSON(r.tools.Calls()[0].Arguments, arguments) {
 		t.Fatalf("two steps on the recording reported %+v, %v and called %+v; want %+v, nil and tool_call with %s", usages, err, r.tools.Calls(), want, arguments)
 	}
@@ -343,15 +346,15 @@ func TestARecordedMessageThatJoinsAStepIsReadAndCounted(t *testing.T) {
 	}{
 		{
 			recording: "joined-tool", joined: 1, begins: "The React reconciler compares", ends: "before committing updates PINEAPPLE",
-			usage: dialog.Usage{InputTokens: 1929, OutputTokens: 486},
+			usage: dialog.Usage{InputTokens: 3473, OutputTokens: 610, ReasoningOutputTokens: 534},
 		},
 		{
 			recording: "joined-answer", joined: 1, begins: "The sea has always stood", ends: "a source of life, perspective, and endless wonder.\n\nParis",
-			usage: dialog.Usage{InputTokens: 4926, OutputTokens: 47},
+			usage: dialog.Usage{InputTokens: 6462, OutputTokens: 3360, ReasoningOutputTokens: 2880},
 		},
 		{
 			recording: "joined-refused", begins: "The reconciler is the part of React", ends: "what UI changes need to be made.",
-			usage: dialog.Usage{InputTokens: 1874, OutputTokens: 35},
+			usage: dialog.Usage{InputTokens: 3418, OutputTokens: 158, ReasoningOutputTokens: 79},
 		},
 	} {
 		t.Run(c.recording, func(t *testing.T) {
@@ -402,8 +405,8 @@ func TestARecordedPromptWithoutUsageFailsWithWhatTheRuntimeReported(t *testing.T
 				}
 				req.Session = reply.Session
 			}
-			if _, err := e.Step(t.Context(), req); !errors.Is(err, engine.ErrNoUsage) || err.Error() != c.want {
-				t.Errorf("Step on the prompt the runtime ended without usage = %v; want %q", err, c.want)
+			if reply, err := e.Step(t.Context(), req); !errors.Is(err, engine.ErrNoUsage) || err.Error() != c.want || reply.Usage != (dialog.Usage{UsageState: dialog.UsageUnavailable}) {
+				t.Errorf("Step on the prompt the runtime ended without usage = %+v, %v; want unavailable usage and %q", reply.Usage, err, c.want)
 			}
 		})
 	}

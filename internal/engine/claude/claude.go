@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
 	"github.com/duq-ecosystem/duq/internal/engine/mcpbridge"
@@ -121,7 +120,7 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 	}
 	reply, err := e.timed(ctx, req, token)
 	if errors.Is(err, errTokenRefused) {
-		return engine.Reply{}, errors.Join(engine.ErrSignedOut, e.Config.Credentials.Remove(ctx))
+		return engine.Reply{Usage: reply.Usage}, errors.Join(engine.ErrSignedOut, e.Config.Credentials.Remove(ctx))
 	}
 	return reply, err
 }
@@ -140,11 +139,14 @@ func (e *Engine) timed(ctx context.Context, req engine.Request, token string) (e
 		if !errors.Is(err, errSessionLost) {
 			return answer, err
 		}
+		prior := answer.Usage
 		want.session = ""
 		if p, err = e.running(want, token, offer); err != nil { //nolint:contextcheck // the process outlives the call: it stops with Stop or Close.
-			return process.Answer{}, err
+			return process.Answer{Usage: prior}, err
 		}
-		return e.call(ctx, p, req, true, written)
+		retry, err := e.call(ctx, p, req, true, written)
+		retry.Usage = prior.Add(retry.Usage)
+		return retry, err
 	})
 }
 
@@ -169,26 +171,28 @@ func (e *Engine) call(ctx context.Context, p *cli, req engine.Request, fresh boo
 	sent := p.sendBlocks(initial)
 	joining := &joining{cli: p, messages: req.Joining, stop: make(chan struct{}), initialBlocks: len(initial)}
 	defer joining.close()
-	// failure is the error an assistant line named, and last the usage of the last model call.
+	// failure is the error an assistant line named, and tracker accumulates usage across every model call in the step.
 	var failure string
-	var last *usage
+	var tracker usageTracker
 	for {
 		line, err := p.next()
 		if err != nil {
-			return process.Answer{}, errors.Join(sent, err)
+			u, _ := tracker.total()
+			return process.Answer{Usage: u}, errors.Join(sent, err)
 		}
 		taken, err := line.taken()
 		if err != nil {
-			return process.Answer{}, err
+			u, _ := tracker.total()
+			return process.Answer{Usage: u}, err
 		}
 		joining.taken(taken)
 		line.write(written)
-		last = line.count(last)
+		tracker.record(line)
 		switch {
 		case line.Type == "result":
-			answer, err := e.result(p, line, failure, last)
+			answer, err := e.result(p, line, failure, &tracker)
 			if err != nil {
-				return process.Answer{}, err
+				return answer, err
 			}
 			if joined, ended := joining.end(); ended {
 				answer.Joined = joined
@@ -201,32 +205,29 @@ func (e *Engine) call(ctx context.Context, p *cli, req engine.Request, fresh boo
 	}
 }
 
-// result returns the answer of the result line with the usage of the last model call, or the error the line or an
-// assistant line named.
-func (e *Engine) result(p *cli, line outputLine, failure string, last *usage) (process.Answer, error) {
+// result returns the answer of the result line with the accumulated usage of the step, or the error the line or an
+// assistant line named alongside any usage recorded so far.
+func (e *Engine) result(p *cli, line outputLine, failure string, tracker *usageTracker) (process.Answer, error) {
+	total, ok := tracker.total()
 	switch {
 	case line.StartupFailureReason == "resume_target_not_found":
-		return process.Answer{}, errSessionLost
+		return process.Answer{Usage: total}, errSessionLost
 	case failure == "authentication_failed":
-		return process.Answer{}, errTokenRefused
+		return process.Answer{Usage: total}, errTokenRefused
 	case failure == "rate_limit":
-		return process.Answer{}, errLimit
+		return process.Answer{Usage: total}, errLimit
 	case line.StopReason == "max_tokens":
-		return process.Answer{}, engine.ErrCutOff
+		return process.Answer{Usage: total}, engine.ErrCutOff
 	case line.StopReason == "refusal":
-		return process.Answer{}, engine.ErrRefused
+		return process.Answer{Usage: total}, engine.ErrRefused
 	case line.IsError:
-		return process.Answer{}, fmt.Errorf("the Claude CLI failed: %s", line.failure())
-	case last == nil:
-		return process.Answer{}, engine.ErrNoUsage
+		return process.Answer{Usage: total}, fmt.Errorf("the Claude CLI failed: %s", line.failure())
+	case !ok:
+		return process.Answer{Usage: total}, engine.ErrNoUsage
 	}
 	p.session = line.SessionID
 	return process.Answer{
-		Usage: dialog.Usage{
-			InputTokens:          last.InputTokens + last.CacheCreationInputTokens + last.CacheReadInputTokens,
-			OutputTokens:         last.OutputTokens,
-			CacheReadInputTokens: last.CacheReadInputTokens,
-		},
+		Usage:   total,
 		Session: line.SessionID,
 	}, nil
 }

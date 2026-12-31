@@ -207,16 +207,15 @@ type outputLine struct {
 	Type string `json:"type"`
 	// Subtype is the kind of a system line.
 	Subtype string `json:"subtype"`
-	// Event is the model's event of a stream_event line. A message_start event holds the input counts of its model
-	// call, a message_delta event its output count.
+	// Event is the model's event of a stream_event line. A message_start event holds the message ID and input counts of
+	// its model call, a message_delta event its updated output and thinking counts.
 	Event struct {
 		Type    string `json:"type"`
 		Message struct {
+			ID    string `json:"id"`
 			Usage *usage `json:"usage"`
 		} `json:"message"`
-		Usage *struct {
-			OutputTokens int64 `json:"output_tokens"`
-		} `json:"usage"`
+		Usage        *usage `json:"usage"`
 		ContentBlock struct {
 			Type string `json:"type"`
 		} `json:"content_block"`
@@ -240,14 +239,144 @@ type outputLine struct {
 	StopReason           string   `json:"stop_reason"`
 	SessionID            string   `json:"session_id"`
 	StartupFailureReason string   `json:"startup_failure_reason"`
+	// Usage is the cumulative usage reported by a result line for the sub-turn it closes.
+	Usage *usage `json:"usage"`
 }
 
-// usage is the token counts of a model call.
+// usage is the token counts of a model call or result line.
 type usage struct {
 	InputTokens              int64 `json:"input_tokens"`
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 	OutputTokens             int64 `json:"output_tokens"`
+	OutputTokensDetails      *struct {
+		ThinkingTokens int64 `json:"thinking_tokens"`
+	} `json:"output_tokens_details"`
+	ThinkingTokens int64 `json:"thinking_tokens"`
+}
+
+// dialog converts Anthropic/Claude usage counts into dialog.Usage while keeping InputTokens as the full input total
+// (uncached + cache_creation + cache_read) and ReasoningOutputTokens as a subset of OutputTokens.
+func (u usage) dialog() dialog.Usage {
+	thinking := u.ThinkingTokens
+	if u.OutputTokensDetails != nil {
+		thinking = u.OutputTokensDetails.ThinkingTokens
+	}
+	return dialog.Usage{
+		InputTokens:              u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens,
+		OutputTokens:             u.OutputTokens,
+		CacheReadInputTokens:     u.CacheReadInputTokens,
+		CacheCreationInputTokens: u.CacheCreationInputTokens,
+		ReasoningOutputTokens:    thinking,
+	}
+}
+
+// usageTracker accumulates token usage across every model call in one step without double-counting repeated
+// snapshots for the same message.id or duplicating result.usage when stream_event usage was already recorded.
+type usageTracker struct {
+	order            []string
+	byID             map[string]usage
+	activeID         string
+	anonSeq          int
+	turnStreamEvents bool
+	resultFallback   dialog.Usage
+	hasResult        bool
+}
+
+func (t *usageTracker) record(l outputLine) {
+	switch {
+	case l.Type == "stream_event" && l.Event.Message.Usage != nil:
+		t.recordStart(l.Event.Message.ID, *l.Event.Message.Usage)
+	case l.Type == "stream_event" && l.Event.Usage != nil:
+		t.recordDelta(*l.Event.Usage)
+	case l.Type == "result":
+		t.recordResult(l)
+	}
+}
+
+func (t *usageTracker) ensureEntry(id string) string {
+	if id == "" {
+		t.anonSeq++
+		id = fmt.Sprintf("#%d", t.anonSeq)
+	}
+	if t.byID == nil {
+		t.byID = make(map[string]usage)
+	}
+	if _, exists := t.byID[id]; !exists {
+		t.order = append(t.order, id)
+	}
+	t.activeID = id
+	t.turnStreamEvents = true
+	return id
+}
+
+func (t *usageTracker) recordStart(id string, u usage) {
+	id = t.ensureEntry(id)
+	cur := t.byID[id]
+	cur.InputTokens = max(cur.InputTokens, u.InputTokens)
+	cur.CacheCreationInputTokens = max(cur.CacheCreationInputTokens, u.CacheCreationInputTokens)
+	cur.CacheReadInputTokens = max(cur.CacheReadInputTokens, u.CacheReadInputTokens)
+	cur.OutputTokens = max(cur.OutputTokens, u.OutputTokens)
+	if u.OutputTokensDetails != nil && (cur.OutputTokensDetails == nil || u.OutputTokensDetails.ThinkingTokens >= cur.OutputTokensDetails.ThinkingTokens) {
+		cur.OutputTokensDetails = u.OutputTokensDetails
+	}
+	cur.ThinkingTokens = max(cur.ThinkingTokens, u.ThinkingTokens)
+	t.byID[id] = cur
+}
+
+func (t *usageTracker) recordDelta(delta usage) {
+	id := t.activeID
+	if id == "" {
+		id = t.ensureEntry("")
+	}
+	cur := t.byID[id]
+	cur.OutputTokens = delta.OutputTokens
+	if delta.InputTokens != 0 {
+		cur.InputTokens = delta.InputTokens
+	}
+	if delta.CacheCreationInputTokens != 0 {
+		cur.CacheCreationInputTokens = delta.CacheCreationInputTokens
+	}
+	if delta.CacheReadInputTokens != 0 {
+		cur.CacheReadInputTokens = delta.CacheReadInputTokens
+	}
+	if delta.OutputTokensDetails != nil {
+		cur.OutputTokensDetails = delta.OutputTokensDetails
+	}
+	if delta.ThinkingTokens != 0 {
+		cur.ThinkingTokens = delta.ThinkingTokens
+	}
+	t.byID[id] = cur
+}
+
+func (t *usageTracker) recordResult(l outputLine) {
+	if !t.turnStreamEvents && l.Usage != nil {
+		u := l.Usage.dialog()
+		nonZero := u.InputTokens != 0 || u.OutputTokens != 0 || u.CacheReadInputTokens != 0 || u.CacheCreationInputTokens != 0 || u.ReasoningOutputTokens != 0
+		if (!l.IsError && l.StartupFailureReason == "") || nonZero {
+			if !t.hasResult {
+				t.resultFallback, t.hasResult = u, true
+			} else {
+				t.resultFallback = t.resultFallback.Add(u)
+			}
+		}
+	}
+	t.activeID = ""
+	t.turnStreamEvents = false
+}
+
+func (t *usageTracker) total() (dialog.Usage, bool) {
+	if len(t.order) == 0 && !t.hasResult {
+		return dialog.Usage{UsageState: dialog.UsageUnavailable}, false
+	}
+	sum := dialog.Usage{UsageState: dialog.UsageUnavailable}
+	for _, id := range t.order {
+		sum = sum.Add(t.byID[id].dialog())
+	}
+	if t.hasResult {
+		sum = sum.Add(t.resultFallback)
+	}
+	return sum, true
 }
 
 // next reads the next line of the output; the end of the output is errNoResult.
@@ -284,21 +413,6 @@ func (l outputLine) write(written *step.Written) {
 	case e.Delta.Type == "text_delta":
 		written.Text(e.Delta.Text)
 	}
-}
-
-// count returns the usage of the last model call after the line, given last, the one before it, nil when none was
-// read: the counts of a message_start event, with the output count of a later message_delta event.
-func (l outputLine) count(last *usage) *usage {
-	switch {
-	case l.Type != "stream_event":
-	case l.Event.Message.Usage != nil:
-		return l.Event.Message.Usage
-	case l.Event.Usage != nil && last != nil:
-		counted := *last
-		counted.OutputTokens = l.Event.Usage.OutputTokens
-		return &counted
-	}
-	return last
 }
 
 // taken returns how many messages of its input the CLI writes back in the line: the blocks of the line, as the CLI

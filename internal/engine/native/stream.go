@@ -25,18 +25,18 @@ func readStream(body io.Reader, written *step.Written) (chunk, error) {
 		data, err := nextData(lines)
 		switch {
 		case err != nil:
-			return chunk{}, err
+			return chunk{Usage: got.Usage}, err
 		case data == "[DONE]" && (len(got.Choices) == 0 || got.Choices[0].FinishReason == ""):
-			return chunk{}, errStreamEnded
+			return chunk{Usage: got.Usage}, errStreamEnded
 		case data == "[DONE]":
 			return got, nil
 		}
 		var c chunk
 		if err := json.Unmarshal([]byte(data), &c); err != nil {
-			return chunk{}, fmt.Errorf("the model provider sent %q: %w", data, err)
+			return chunk{Usage: got.Usage}, fmt.Errorf("the model provider sent %q: %w", data, err)
 		}
 		if err := got.add(c, written); err != nil {
-			return chunk{}, err
+			return chunk{Usage: got.Usage}, err
 		}
 	}
 }

@@ -102,11 +102,15 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 					`{"input_tokens":20,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":1}}}}`,
 				done, `{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":50}}}`, ended,
 			},
-			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
+			want: engine.Reply{
+				Message: engine.Message(false, "", "done"),
+				Usage:   dialog.Usage{InputTokens: 1120, OutputTokens: 50, CacheReadInputTokens: 1000, CacheCreationInputTokens: 100},
+				Session: "s1",
+			},
 		},
 		{
 			// Pipeline: The Claude engine reports its last model call and not the result's sum.
-			name: "the_last_model_call_and_not_the_results_sum",
+			name: "sums_stream_events_and_ignores_result_sum",
 			script: []string{
 				`{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}}`,
 				`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"mcp__duq__read_note"}}}`,
@@ -115,7 +119,85 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 				done, `{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":10}}}`,
 				`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":240,"output_tokens":30}}`,
 			},
-			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 140, OutputTokens: 10, CacheReadInputTokens: 100}, Session: "s1"},
+			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 240, OutputTokens: 30, CacheReadInputTokens: 100}, Session: "s1"},
+		},
+		{
+			name: "duplicate_message_id_counted_once_with_latest_snapshot",
+			script: []string{
+				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":30,"output_tokens":1}}}}`,
+				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":30,"output_tokens":5}}}}`,
+				`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":12,"cache_creation_input_tokens":25,"cache_read_input_tokens":35,"output_tokens":14,"output_tokens_details":{"thinking_tokens":6}}}}`,
+				// Stale repeat after message_delta must not regress OutputTokens or ThinkingTokens.
+				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":30,"output_tokens":1,"output_tokens_details":{"thinking_tokens":0}}}}}`,
+				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2","usage":{"input_tokens":4,"cache_creation_input_tokens":1,"cache_read_input_tokens":50,"output_tokens":2}}}}`,
+				done,
+				`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":9,"thinking_tokens":3}}}`,
+				ended,
+			},
+			want: engine.Reply{
+				Message: engine.Message(false, "", "done"),
+				Usage:   dialog.Usage{InputTokens: 127, OutputTokens: 23, CacheReadInputTokens: 85, CacheCreationInputTokens: 26, ReasoningOutputTokens: 9},
+				Session: "s1",
+			},
+		},
+		{
+			name: "message_delta_without_message_start",
+			script: []string{
+				done,
+				`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":15,"cache_creation_input_tokens":5,"cache_read_input_tokens":25,"output_tokens":11,"output_tokens_details":{"thinking_tokens":4}}}}`,
+				ended,
+			},
+			want: engine.Reply{
+				Message: engine.Message(false, "", "done"),
+				Usage:   dialog.Usage{InputTokens: 45, OutputTokens: 11, CacheReadInputTokens: 25, CacheCreationInputTokens: 5, ReasoningOutputTokens: 4},
+				Session: "s1",
+			},
+		},
+		{
+			name: "result_usage_fallback_when_no_stream_event_usage",
+			script: []string{
+				done,
+				`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":10,"cache_creation_input_tokens":40,"cache_read_input_tokens":50,"output_tokens":12,"output_tokens_details":{"thinking_tokens":4}}}`,
+			},
+			want: engine.Reply{
+				Message: engine.Message(false, "", "done"),
+				Usage:   dialog.Usage{InputTokens: 100, OutputTokens: 12, CacheReadInputTokens: 50, CacheCreationInputTokens: 40, ReasoningOutputTokens: 4},
+				Session: "s1",
+			},
+		},
+		{
+			name: "no_usage_reports_unavailable",
+			script: []string{
+				done,
+				`{"type":"result","result":"done","stop_reason":"end_turn","session_id":"s1"}`,
+			},
+			want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}},
+			err:  engine.ErrNoUsage,
+		},
+		{
+			name: "error_result_ignores_zero_result_usage",
+			script: []string{
+				`{"type":"result","is_error":true,"result":"failed","session_id":"s1","usage":{"input_tokens":0,"output_tokens":0}}`,
+			},
+			want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}},
+			err:  errors.New("the Claude CLI failed: failed"),
+		},
+		{
+			name: "error_result_preserves_nonzero_result_usage",
+			script: []string{
+				`{"type":"result","is_error":true,"result":"failed","session_id":"s1","usage":{"input_tokens":30,"cache_creation_input_tokens":10,"cache_read_input_tokens":20,"output_tokens":7,"output_tokens_details":{"thinking_tokens":2}}}`,
+			},
+			want: engine.Reply{Usage: dialog.Usage{InputTokens: 60, OutputTokens: 7, CacheReadInputTokens: 20, CacheCreationInputTokens: 10, ReasoningOutputTokens: 2}},
+			err:  errors.New("the Claude CLI failed: failed"),
+		},
+		{
+			name: "cut_off_after_usage_preserves_spent_usage",
+			script: []string{
+				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":20,"cache_creation_input_tokens":10,"cache_read_input_tokens":5,"output_tokens":4}}}}`,
+				`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`,
+			},
+			want: engine.Reply{Usage: dialog.Usage{InputTokens: 35, OutputTokens: 4, CacheReadInputTokens: 5, CacheCreationInputTokens: 10}},
+			err:  engine.ErrCutOff,
 		},
 		{
 			name:   "no_text_the_application_decides_on",
@@ -133,14 +215,15 @@ func TestAStepIsTheAnswerOfTheCLIsResultOrTheErrorItNames(t *testing.T) {
 			},
 			want: engine.Reply{Message: engine.Message(false, "", "done"), Usage: dialog.Usage{InputTokens: 5, OutputTokens: 2}, Session: "s1"},
 		},
-		{name: "cut_off", script: []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, err: engine.ErrCutOff},
-		{name: "usage_limit", script: []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, err: errLimit},
+		{name: "cut_off", script: []string{`{"type":"result","result":"do","stop_reason":"max_tokens","session_id":"s1"}`}, want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}}, err: engine.ErrCutOff},
+		{name: "usage_limit", script: []string{`{"type":"assistant","error":"rate_limit","message":{"content":[]}}`, `{"type":"result","is_error":true}`}, want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}}, err: errLimit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			e, _ := scripted(t, enginetest.Kept("token"), c.script)
 			reply, err := e.Step(t.Context(), hello)
-			if !errors.Is(err, c.err) || !reflect.DeepEqual(reply, c.want) {
+			errMatch := (c.err == nil && err == nil) || (c.err != nil && (errors.Is(err, c.err) || (err != nil && err.Error() == c.err.Error())))
+			if !errMatch || !reflect.DeepEqual(reply, c.want) {
 				t.Errorf("Step(hello) = %+v, %v; want %+v, %v", reply, err, c.want, c.err)
 			}
 		})
@@ -200,8 +283,9 @@ func TestALineOfTheCLIThatIsNotJSONFailsTheStepWithTheLine(t *testing.T) {
 	t.Parallel()
 	e, _ := scripted(t, enginetest.Kept("token"), []string{begun, "Killed"})
 	want := `the Claude CLI wrote "Killed\n": `
-	if reply, err := e.Step(t.Context(), hello); err == nil || !strings.HasPrefix(err.Error(), want) {
-		t.Errorf("Step(hello) = %+v, %v; want an error that begins with %q", reply, err, want)
+	wantUsage := dialog.Usage{InputTokens: 5, OutputTokens: 1}
+	if reply, err := e.Step(t.Context(), hello); err == nil || !strings.HasPrefix(err.Error(), want) || reply.Usage != wantUsage {
+		t.Errorf("Step(hello) = %+v, %v; want usage %+v and an error that begins with %q", reply, err, wantUsage, want)
 	}
 }
 
@@ -404,5 +488,43 @@ func TestSlotIsolatesMCPConfigPath(t *testing.T) {
 		if idx < 0 || idx+1 >= len(r.args) || r.args[idx+1] != wantPath {
 			t.Errorf("slot %q args = %q; want --mcp-config %q", r.slot, r.args, wantPath)
 		}
+	}
+}
+
+func TestMessageDeltaAfterResultDoesNotOverwriteFirstSubTurn(t *testing.T) {
+	t.Parallel()
+	var tr usageTracker
+	for _, raw := range []string{
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":100,"output_tokens":1}}}}`,
+		`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":20}}}`,
+		`{"type":"result","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":100,"output_tokens":20}}`,
+		`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":40,"output_tokens":9}}}`,
+		`{"type":"result","stop_reason":"end_turn","session_id":"s1","usage":{"input_tokens":40,"output_tokens":9}}`,
+	} {
+		var l outputLine
+		if err := json.Unmarshal([]byte(raw), &l); err != nil {
+			t.Fatal(err)
+		}
+		tr.record(l)
+	}
+	got, ok := tr.total()
+	want := dialog.Usage{InputTokens: 140, OutputTokens: 29}
+	if !ok || got != want {
+		t.Errorf("tracker.total() = %+v, %v; want %+v, true", got, ok, want)
+	}
+}
+
+func TestTokenRefusedPreservesSpentUsage(t *testing.T) {
+	t.Parallel()
+	creds := enginetest.Kept("token")
+	e, _ := scripted(t, creds, []string{
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":12,"output_tokens":3}}}}`,
+		`{"type":"assistant","error":"authentication_failed","message":{"content":[]}}`,
+		`{"type":"result","is_error":true}`,
+	})
+	reply, err := e.Step(t.Context(), hello)
+	want := dialog.Usage{InputTokens: 12, OutputTokens: 3}
+	if !errors.Is(err, engine.ErrSignedOut) || reply.Usage != want {
+		t.Errorf("Step() = %+v, %v; want usage %+v and ErrSignedOut", reply.Usage, err, want)
 	}
 }

@@ -199,7 +199,7 @@ func (s *Server) Run(stream grpc.BidiStreamingServer[enginev2.RunRequest, engine
 	<-sent
 	last := &enginev2.RunResponse{Event: &enginev2.RunResponse_Reply{Reply: toReply(reply)}}
 	if err != nil {
-		last = &enginev2.RunResponse{Event: &enginev2.RunResponse_Failure{Failure: &enginev2.Failure{Text: err.Error()}}}
+		last = &enginev2.RunResponse{Event: &enginev2.RunResponse_Failure{Failure: &enginev2.Failure{Text: err.Error(), Usage: toUsage(reply.Usage)}}}
 	}
 	err = rs.send(last)
 	// The reader ends when the client half-closes, sends what the service does not take, or the stream's context ends.
