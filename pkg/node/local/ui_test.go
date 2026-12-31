@@ -1,11 +1,15 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1189,24 +1193,24 @@ func TestPipelineHeadedNodeBrowserConfiguresDuqPresenceOverlayWhileHeadlessBrows
 	if err != nil {
 		t.Fatalf("resolveBrowserConfig(headed managed): %v", err)
 	}
-	if headedManaged.Headless || headedManaged.PresenceLabel != "Duq" || headedManaged.PresenceColor != "#F59E0B" {
-		t.Fatalf("headedManaged = %+v, want Headless=false PresenceLabel=Duq PresenceColor=#F59E0B", headedManaged)
+	if headedManaged.Headless || headedManaged.PresenceLabel != "Duq" || headedManaged.PresenceColor != "#FACC15" {
+		t.Fatalf("headedManaged = %+v, want Headless=false PresenceLabel=Duq PresenceColor=#FACC15", headedManaged)
 	}
 
 	winManaged, err := resolveBrowserConfig(BrowserConfig{Mode: "managed", Env: emptyEnv}, "windows", cfgDir)
 	if err != nil {
 		t.Fatalf("resolveBrowserConfig(windows managed): %v", err)
 	}
-	if winManaged.Headless || winManaged.PresenceLabel != "Duq" || winManaged.PresenceColor != "#F59E0B" {
-		t.Fatalf("winManaged = %+v, want Headless=false PresenceLabel=Duq PresenceColor=#F59E0B", winManaged)
+	if winManaged.Headless || winManaged.PresenceLabel != "Duq" || winManaged.PresenceColor != "#FACC15" {
+		t.Fatalf("winManaged = %+v, want Headless=false PresenceLabel=Duq PresenceColor=#FACC15", winManaged)
 	}
 
 	attached, err := resolveBrowserConfig(BrowserConfig{Mode: "attach", CDPEndpoint: "http://127.0.0.1:9222"}, "linux", cfgDir)
 	if err != nil {
 		t.Fatalf("resolveBrowserConfig(attach): %v", err)
 	}
-	if attached.PresenceLabel != "Duq" || attached.PresenceColor != "#F59E0B" {
-		t.Fatalf("attached = %+v, want PresenceLabel=Duq PresenceColor=#F59E0B", attached)
+	if attached.PresenceLabel != "Duq" || attached.PresenceColor != "#FACC15" {
+		t.Fatalf("attached = %+v, want PresenceLabel=Duq PresenceColor=#FACC15", attached)
 	}
 
 	headlessManaged, err := resolveBrowserConfig(BrowserConfig{Mode: "managed", Env: emptyEnv}, "linux", cfgDir)
@@ -1435,8 +1439,13 @@ func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
 				t.Fatalf("unpacked manifest.json = %q, err=%v", string(manifestBytes), err)
 			}
 			bridgeCfgBytes, err := os.ReadFile(filepath.Join(inst.ExtensionDir, "bridge_config.json"))
-			if err != nil || !strings.Contains(string(bridgeCfgBytes), BrowserNativeHostName) || !strings.Contains(string(bridgeCfgBytes), `"groupColor": "orange"`) {
+			if err != nil || !strings.Contains(string(bridgeCfgBytes), BrowserNativeHostName) || !strings.Contains(string(bridgeCfgBytes), `"groupColor": "yellow"`) || strings.Contains(string(bridgeCfgBytes), `"orange"`) {
 				t.Fatalf("unpacked bridge_config.json = %q, err=%v", string(bridgeCfgBytes), err)
+			}
+			for _, size := range []int{16, 32, 48, 128} {
+				if err := verifyBrandExtensionIcon(filepath.Join(inst.ExtensionDir, "icons"), size); err != nil {
+					t.Fatalf("icon-%d.png: %v", size, err)
+				}
 			}
 			hostRaw, err := os.ReadFile(inst.ManifestPaths[0])
 			if err != nil || !strings.Contains(string(hostRaw), "chrome-extension://"+inst.ExtensionID+"/") {
@@ -1481,7 +1490,7 @@ func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
 
 	// Endpoint response once extension-bridge.json is written.
 	nodeDir := filepath.Join(xdgDir, "duq-node")
-	discJSON := `{"wsURL":"ws://127.0.0.1:43210/cua-extension?token=secret","groupTitle":"Duq","groupColor":"orange","pid":1}`
+	discJSON := `{"wsURL":"ws://127.0.0.1:43210/cua-extension?token=secret","groupTitle":"Duq","groupColor":"yellow","pid":1}`
 	if err := os.WriteFile(filepath.Join(nodeDir, "extension-bridge.json"), []byte(discJSON), 0o600); err != nil {
 		t.Fatalf("write extension-bridge.json: %v", err)
 	}
@@ -1489,7 +1498,7 @@ func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
 	if err := ServeBrowserBridge(t.Context(), xdgEnv, strings.NewReader(string(encodeNative(`{"type":"hello"}`))), &onlineOut); err != nil {
 		t.Fatalf("ServeBrowserBridge(online): %v", err)
 	}
-	if !strings.Contains(onlineOut.String(), `"bridge_endpoint"`) || !strings.Contains(onlineOut.String(), "ws://127.0.0.1:43210/cua-extension?token=secret") {
+	if !strings.Contains(onlineOut.String(), `"bridge_endpoint"`) || !strings.Contains(onlineOut.String(), `"groupColor":"yellow"`) || !strings.Contains(onlineOut.String(), "ws://127.0.0.1:43210/cua-extension?token=secret") {
 		t.Fatalf("online native output = %q", onlineOut.String())
 	}
 
@@ -1504,7 +1513,7 @@ func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
 	}
 	if autoCfg.Mode != browser.ModeAuto ||
 		autoCfg.PresenceLabel != "Duq" ||
-		autoCfg.PresenceColor != "#F59E0B" ||
+		autoCfg.PresenceColor != "#FACC15" ||
 		autoCfg.BridgeStateDir != nodeDir ||
 		autoCfg.UserDataDir != filepath.Join(nodeDir, "browser-profile") ||
 		autoCfg.AttachUserDataDir != filepath.Join(xdgDir, "google-chrome") ||
@@ -1570,7 +1579,7 @@ func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
 			}, nil
 		},
 	)
-	if gotBridgeCfg.GroupTitle != "Duq" || gotBridgeCfg.GroupColor != "#F59E0B" || gotBridgeCfg.StateDir != nodeDir {
+	if gotBridgeCfg.GroupTitle != "Duq" || gotBridgeCfg.GroupColor != "#FACC15" || gotBridgeCfg.StateDir != nodeDir {
 		t.Fatalf("gotBridgeCfg = %+v", gotBridgeCfg)
 	}
 	if tabs, err := liveBr.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil || len(tabs) != 1 {
@@ -1601,4 +1610,141 @@ func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
 	if err := errBridgeBr.Close(); err != nil {
 		t.Fatalf("errBridgeBr.Close: %v", err)
 	}
+
+	// Verify brand extension icon error paths (missing icons dir, directory collision, empty extDir).
+	if _, err := unpackBrandExtension(""); err == nil {
+		t.Fatal("expected unpackBrandExtension(\"\") error")
+	}
+	if err := writeBrandExtensionIcons(filepath.Join(t.TempDir(), "nonexistent")); err == nil {
+		t.Fatal("expected writeBrandExtensionIcons error when icons dir is missing")
+	}
+	badExtDir := t.TempDir()
+	badIconDir := filepath.Join(badExtDir, "icons")
+	if err := os.MkdirAll(filepath.Join(badIconDir, "icon-16.png", "nested"), 0o700); err != nil {
+		t.Fatalf("mkdir nested dir at icon-16.png: %v", err)
+	}
+	if err := writeBrandExtensionIcons(badExtDir); err == nil {
+		t.Fatal("expected writeBrandExtensionIcons error when icon-16.png is a non-empty directory")
+	}
+	if entries, err := os.ReadDir(badIconDir); err != nil || len(entries) != 1 {
+		t.Fatalf("after failed atomic PNG rename, entries = %v, err=%v, want temp file removed", entries, err)
+	}
+}
+
+func verifyBrandExtensionIcon(iconsDir string, size int) error {
+	p := filepath.Join(iconsDir, fmt.Sprintf("icon-%d.png", size))
+	info, err := os.Stat(p)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm() != 0o644 {
+		return fmt.Errorf("mode = %o, want 0644", info.Mode().Perm())
+	}
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: test reads unpacked icon in its own TempDir.
+	if err != nil {
+		return err
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	if img.Bounds().Dx() != size || img.Bounds().Dy() != size {
+		return fmt.Errorf("bounds = %v, want %dx%d", img.Bounds(), size, size)
+	}
+	wantClear := color.NRGBA{R: 0, G: 0, B: 0, A: 0}
+	wantBlack := color.NRGBA{R: 9, G: 9, B: 11, A: 255}
+	wantYellow := color.NRGBA{R: 250, G: 204, B: 21, A: 255}
+	orange := color.NRGBA{R: 245, G: 158, B: 11, A: 255}
+
+	var blackCount, yellowCount, clearCount int
+	for y := range size {
+		for x := range size {
+			got := nrgbaAt(img, x, y)
+			if got == orange {
+				return fmt.Errorf("found legacy orange #F59E0B pixel at (%d,%d)", x, y)
+			}
+			switch got {
+			case wantClear:
+				clearCount++
+			case wantBlack:
+				blackCount++
+			case wantYellow:
+				yellowCount++
+			default:
+				return fmt.Errorf("unexpected pixel (%d,%d) = %+v", x, y, got)
+			}
+		}
+	}
+	if clearCount == 0 || blackCount == 0 || yellowCount == 0 {
+		return fmt.Errorf("counts clear=%d black=%d yellow=%d, all must be > 0", clearCount, blackCount, yellowCount)
+	}
+
+	pad := size / 16
+	mid := size / 2
+	samples := []struct {
+		x, y int
+		want color.NRGBA
+	}{
+		// Outer padding margin on all 4 sides
+		{pad - 1, mid, wantClear},
+		{size - pad, mid, wantClear},
+		{mid, pad - 1, wantClear},
+		{mid, size - pad, wantClear},
+		// Clipped rounded corners (pad x pad at each corner) and adjacent unclipped frame pixels
+		{pad, pad, wantClear},
+		{2*pad - 1, 2*pad - 1, wantClear},
+		{2 * pad, pad, wantYellow},
+		{pad, 2 * pad, wantYellow},
+		{size - 2*pad, pad, wantClear},
+		{size - pad - 1, 2*pad - 1, wantClear},
+		{size - 2*pad - 1, pad, wantYellow},
+		{size - pad - 1, 2 * pad, wantYellow},
+		{pad, size - 2*pad, wantClear},
+		{2*pad - 1, size - pad - 1, wantClear},
+		{2 * pad, size - pad - 1, wantYellow},
+		{pad, size - 2*pad - 1, wantYellow},
+		{size - 2*pad, size - 2*pad, wantClear},
+		{size - pad - 1, size - pad - 1, wantClear},
+		{size - 2*pad - 1, size - pad - 1, wantYellow},
+		{size - pad - 1, size - 2*pad - 1, wantYellow},
+		// Signal-yellow frame inner and outer boundaries on all 4 sides
+		{pad, mid, wantYellow},
+		{3*pad - 1, mid, wantYellow},
+		{size - 3*pad, mid, wantYellow},
+		{size - pad - 1, mid, wantYellow},
+		{mid, pad, wantYellow},
+		{mid, 3*pad - 1, wantYellow},
+		{mid, size - 3*pad, wantYellow},
+		{mid, size - pad - 1, wantYellow},
+		// Obsidian-black cavity boundaries on all 4 sides
+		{3 * pad, 3 * pad, wantBlack},
+		{size - 3*pad - 1, size - 3*pad - 1, wantBlack},
+		{6*pad - 1, mid, wantBlack},
+		{size - 6*pad, mid, wantBlack},
+		{mid, 6*pad - 1, wantBlack},
+		{mid, size - 6*pad, wantBlack},
+		// Center yellow presence square boundaries on all 4 corners
+		{6 * pad, 6 * pad, wantYellow},
+		{size - 6*pad - 1, 6 * pad, wantYellow},
+		{6 * pad, size - 6*pad - 1, wantYellow},
+		{size - 6*pad - 1, size - 6*pad - 1, wantYellow},
+	}
+	for _, s := range samples {
+		got := nrgbaAt(img, s.x, s.y)
+		if got != s.want {
+			return fmt.Errorf("pixel(%d,%d) = %+v, want %+v", s.x, s.y, got, s.want)
+		}
+	}
+	return nil
+}
+
+func nrgbaAt(img image.Image, x, y int) color.NRGBA {
+	if nimg, ok := img.(*image.NRGBA); ok {
+		return nimg.NRGBAAt(x, y)
+	}
+	c, ok := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+	if !ok {
+		return color.NRGBA{}
+	}
+	return c
 }

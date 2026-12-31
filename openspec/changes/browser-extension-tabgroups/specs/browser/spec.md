@@ -9,7 +9,7 @@
 - **THEN** Duq invokes `browser_tabs`, `browser_snapshot`, and `browser_act` with `target="nest"` without approval cards, receives `@e1..@eN` accessibility snapshots (and a Set-of-Marks image when `vision=true`), and answers with the page result
 
 #### Scenario: Duq operates a browser on a paired client node
-- **GIVEN** a paired online `duq-node` device (`laptop` or `pc`) with a local Chrome or Edge browser (live open browser via `Duq Browser Bridge` extension in the orange `"Duq"` tab group, attached `DevToolsActivePort` / CDP session, or managed profile fallback)
+- **GIVEN** a paired online `duq-node` device (`laptop` or `pc`) with a local Chrome or Edge browser (live open browser via `Duq Browser Bridge` extension in the yellow `"Duq"` tab group, attached `DevToolsActivePort` / CDP session, or managed profile fallback)
 - **WHEN** the owner asks Duq to open or inspect a tab on that device and execute a batched interaction (`click`, `fill`, `type`, `press`, `select`, `hover`, `scroll`, `navigate`, `eval_js`, `wait_settle`)
 - **THEN** Duq invokes `browser_tabs` / `browser_act` targeting that node over its reverse tunnel, groups agent tabs inside the existing browser window under `"Duq"` with the `Duq` presence frame, and receives the updated post-action `@e1..@eN` snapshot in one round-trip
 
@@ -20,9 +20,9 @@
 #### Scenario: Pipeline: Headed node browser configures Duq presence overlay while headless browser leaves presence unset
 - **GIVEN** `pkg/node/local` resolving `browser.Config` for headed auto/managed, attached, and headless managed node sessions
 - **WHEN** `resolveBrowserConfig` builds the `cua/browser` configuration
-- **THEN** headed auto, managed, and attached configurations set `PresenceLabel="Duq"` and `PresenceColor="#F59E0B"`, whereas headless configurations leave `PresenceLabel` empty
+- **THEN** headed auto, managed, and attached configurations set `PresenceLabel="Duq"` and `PresenceColor="#FACC15"`, whereas headless configurations leave `PresenceLabel` empty
 
 #### Scenario: Pipeline: Headed node browser defaults to ModeAuto and installs Chrome extension bridge
 - **GIVEN** `pkg/node/local` and `cmd/duq-node` configured with an isolated user config directory and a headed desktop environment
 - **WHEN** `resolveBrowserConfig` resolves an unset `Mode`, `InstallBrowserExtension` unpacks the MV3 extension and Native Messaging manifests, and `duq-node browser-bridge` serves Native Messaging stdio
-- **THEN** unset headed `Mode` resolves to `browser.ModeAuto` with `"Duq"` `#F59E0B` presence while headless resolves to `browser.ModeManaged`, `InstallBrowserExtension` writes deterministic `Duq Browser Bridge` MV3 assets and `com.duq.cua_browser.json` manifests across Linux/macOS/Windows without touching real `os.UserConfigDir` under synthetic `env`, and `browser-bridge` proxies `extension-bridge.json` discovery frames over stdio
+- **THEN** unset headed `Mode` resolves to `browser.ModeAuto` with `"Duq"` `#FACC15` presence while headless resolves to `browser.ModeManaged`, `InstallBrowserExtension` writes deterministic `Duq Browser Bridge` MV3 assets (including `#09090B` / `#FACC15` brand icons and `"groupColor": "yellow"`) and `com.duq.cua_browser.json` manifests across Linux/macOS/Windows without touching real `os.UserConfigDir` under synthetic `env`, and `browser-bridge` proxies `extension-bridge.json` discovery frames over stdio

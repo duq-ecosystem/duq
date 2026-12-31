@@ -501,7 +501,7 @@ static void duq_create_borders(duq_hud_syms* s) {
 	if (!s || s->screen_w <= 16 || s->screen_h <= 16 || !s->gtk_css_provider_new || !s->gtk_css_provider_load_from_data || !s->gtk_widget_get_style_context || !s->gtk_style_context_add_provider) {
 		return;
 	}
-	static const char* css = "window { background-color: #F59E0B; }";
+	static const char* css = "window { background-color: #FACC15; }";
 	s->border_css = s->gtk_css_provider_new();
 	if (!s->border_css) return;
 	s->gtk_css_provider_load_from_data(s->border_css, css, -1, NULL);

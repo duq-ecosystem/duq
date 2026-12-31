@@ -23,7 +23,7 @@ const (
 	chromeAppDir          = "Chrome"
 	chromeUserDataDir     = "User Data"
 	browserPresenceLabel  = "Duq"
-	browserPresenceColor  = "#F59E0B"
+	browserPresenceColor  = "#FACC15"
 )
 
 type browserBackend struct {
