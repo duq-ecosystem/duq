@@ -15,7 +15,7 @@ Enables expressive conversational and visual replies in Telegram — targeted re
 - **THEN** every call succeeds against valid inputs and classifies non-429 4xx Bot API rejections as `channel.ErrRefused`
 
 ### Requirement: Built-in chat_action tool for expressive replies
-`internal/agent` SHALL provide a `Consequences: false` `chat_action` tool wired per turn onto channels implementing `RichActions`, `StickerSender`, `ReplySender`, or `MessageDeleter`. It SHALL support `react`, `reply`, `edit`, `pin`, `unpin`, `delete` (permitted solely on owner-initiated turns), `poll`, `chat_action`, `sticker_set`, `sticker`, and `animation`, combinable with `NO_REPLY`.
+`internal/agent` SHALL provide a `Consequences: false` `chat_action` tool wired per turn onto channels implementing `RichActions`, `StickerSender`, `ReplySender`, or `MessageDeleter`. It SHALL support `react`, `reply`, `poll`, `chat_action`, `sticker_set`, `sticker`, `animation`, and — permitted solely on owner-initiated turns — `edit`, `pin`, `unpin`, and `delete`, combinable with `NO_REPLY`.
 
 #### Scenario: Pipeline: Model reacts or sends a sticker and withholds redundant text
 - **GIVEN** a turn on a channel implementing `RichActions` and `StickerSender`
@@ -24,8 +24,8 @@ Enables expressive conversational and visual replies in Telegram — targeted re
 
 #### Scenario: Pipeline: Model sends quoted reply with inline buttons and edits or pins
 - **GIVEN** a turn on a channel implementing `ReplySender`, `RichActions`, and `MessageDeleter`
-- **WHEN** the model calls `chat_action` to send a quoted reply with choices, create a poll, edit a sent message, pin it, and delete a message on an owner turn
-- **THEN** each call dispatches to the active turn's channel address, returns the platform `message_id` where applicable, records the deletion, and turns invalid arguments or 400 refusals into `IsError: true` tool results without failing the turn
+- **WHEN** the model calls `chat_action` to send a quoted reply with choices, create a poll, edit a sent message, pin/unpin it, and delete a message on an owner turn
+- **THEN** each call dispatches to the active turn's channel address, returns the platform `message_id` where applicable, records the deletion, and turns invalid arguments, non-owner moderation calls, or 400 refusals into `IsError: true` tool results without failing the turn
 
 ### Requirement: Inbound message IDs, reply quotes, reactions, and free-form button presses
 `telegram.Receive` SHALL populate `Inbound.MessageID`, extract `ReplyToMessage`, `Quote`, and `ForwardOrigin` context, subscribe to `message_reaction` updates, and deliver model-created choice button presses (`say:<label>`) as user turns while keeping `<command>:<arg>` presses routed to core commands. `context.go` SHALL surface `[message_id: <id>]` and `said.Theirs`-framed reply/quote metadata to the model.
