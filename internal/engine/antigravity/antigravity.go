@@ -13,6 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	engagy "github.com/duq-ecosystem/engine/antigravity"
+
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -54,10 +56,10 @@ mcpServers: []
 %s`
 
 // sessionNotFound is the JSON-RPC error code of the runtime for a session it does not have.
-const sessionNotFound = -32002
+const sessionNotFound = engagy.SessionNotFoundCode
 
 // authenticationRequired is the JSON-RPC error code of the runtime for a session request while it is signed out.
-const authenticationRequired = -32000
+const authenticationRequired = engagy.AuthRequiredCode
 
 // maxPromptBytes is the most bytes of text of one ACP prompt RPC the runtime gives the model whole: it cuts a longer
 // single RPC without an error. Measured on the Antigravity CLI 1.5.32: 191,589 bytes passed whole and 191,590 did not;

@@ -130,6 +130,8 @@ github.com/duq-ecosystem/bubbletea/v2 v2.4.2-0.20261217004728-c25cec3165d0 h1:I5
 github.com/duq-ecosystem/bubbletea/v2 v2.4.2-0.20261217004728-c25cec3165d0/go.mod h1:GJzNiZR8969YDfjt6ZXUEgtQqyT1OSzNhazhTvPUPhA=
 github.com/duq-ecosystem/cua v0.3.5 h1:HPt336SMeU4kCsStDex5Bx1hdlFc+gFuLny5V3f//pI=
 github.com/duq-ecosystem/cua v0.3.5/go.mod h1:bkexn5niByc5xvCUCvjCJanSh2IEel3L6Ydiu5+9ZYU=
+github.com/duq-ecosystem/engine v0.1.0 h1:I9Dtdx/n1mpzvSwUN6G/lZYGxYqQLeDW/q4o0W1NevE=
+github.com/duq-ecosystem/engine v0.1.0/go.mod h1:kjLxOx+SPf2fDX42nR87ZmVfKp2KCL7ygDeDPfoAH6o=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.10.1 h1:dewVBCBT2GaMu1SrNTYxQhgQBethzfhiwvZiLGP/qyY=

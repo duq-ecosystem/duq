@@ -3,185 +3,55 @@ package native
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	engnative "github.com/duq-ecosystem/engine/native"
+
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
+	"github.com/duq-ecosystem/duq/internal/engine/step"
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
+type (
+	contentPart        = engnative.ContentPart
+	imageURL           = engnative.ImageURL
+	filePart           = engnative.FilePart
+	message            = engnative.Message
+	toolDefinition     = engnative.ToolDefinition
+	functionDefinition = engnative.FunctionDefinition
+	toolCall           = engnative.ToolCall
+	functionCall       = engnative.FunctionCall
+	toolCallDelta      = engnative.ToolCallDelta
+	completionRequest  = engnative.CompletionRequest
+	chunk              = engnative.Chunk
+	delta              = engnative.Delta
+	statusError        = engnative.StatusError
+)
+
 // The text of this error is shown to the owner as sentences, so it ends with a period.
-var errBalance = errors.New("the model provider's balance is used up.")
+var errBalance = engnative.ErrBalanceExhausted
 
-// contentPart is one multimodal element of an OpenAI-compatible chat message's content array.
-type contentPart struct {
-	Type     string    `json:"type"`
-	Text     string    `json:"text,omitempty"`
-	ImageURL *imageURL `json:"image_url,omitempty"`
-	File     *filePart `json:"file,omitempty"`
-}
-
-type imageURL struct {
-	URL string `json:"url"`
-}
-
-type filePart struct {
-	Filename string `json:"filename,omitempty"`
-	FileData string `json:"file_data"`
-}
-
-// message is one message of the chat completion protocol. When Parts is non-empty it is marshaled as an array of
-// multimodal content parts instead of a plain Content string.
-type message struct {
-	Role             string        `json:"role"`
-	Content          string        `json:"content"`
-	Parts            []contentPart `json:"-"`
-	ReasoningContent string        `json:"reasoning_content,omitempty"`
-	ToolCalls        []toolCall    `json:"tool_calls,omitempty"`
-	ToolCallID       string        `json:"tool_call_id,omitempty"`
-}
-
-func (m message) MarshalJSON() ([]byte, error) {
-	if len(m.Parts) == 0 {
-		type plain message
-		return json.Marshal(plain(m))
-	}
-	return json.Marshal(struct {
-		Role             string        `json:"role"`
-		Content          []contentPart `json:"content"`
-		ReasoningContent string        `json:"reasoning_content,omitempty"`
-		ToolCalls        []toolCall    `json:"tool_calls,omitempty"`
-		ToolCallID       string        `json:"tool_call_id,omitempty"`
-	}{
-		Role:             m.Role,
-		Content:          m.Parts,
-		ReasoningContent: m.ReasoningContent,
-		ToolCalls:        m.ToolCalls,
-		ToolCallID:       m.ToolCallID,
-	})
-}
-
-type toolDefinition struct {
-	Type     string             `json:"type"`
-	Function functionDefinition `json:"function"`
-}
-
-type functionDefinition struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	Parameters  json.RawMessage `json:"parameters"`
-}
-
-type toolCall struct {
-	ID       string       `json:"id"`
-	Type     string       `json:"type"`
-	Function functionCall `json:"function"`
-}
-
-type functionCall struct {
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-}
-
-type toolCallDelta struct {
-	toolCall
-	Index int `json:"index"`
-}
-
-type completionRequest struct {
-	Model           string           `json:"model"`
-	ReasoningEffort string           `json:"reasoning_effort,omitempty"`
-	Messages        []message        `json:"messages"`
-	Tools           []toolDefinition `json:"tools,omitempty"`
-	Stream          bool             `json:"stream"`
-	// StreamOptions asks for the usage of the call in the last chunk of the stream.
-	StreamOptions struct {
-		IncludeUsage bool `json:"include_usage"`
-	} `json:"stream_options"`
-}
-
-func (r completionRequest) hasMedia() bool {
-	for _, m := range r.Messages {
-		for _, p := range m.Parts {
-			if p.ImageURL != nil || p.File != nil {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// chunk is one event of the provider's stream, a piece of the model's message or the usage of the call, and the
-// model's message of a call that the events of its stream make up together. Usage is nil when the stream reports
-// none, which complete refuses.
-type chunk struct {
-	Choices []struct {
-		Delta        delta  `json:"delta"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage *usage `json:"usage"`
-}
-
-// delta is the model's message, or a piece of it: its reasoning, its text and the tool calls it requested.
-type delta struct {
-	Content          string          `json:"content"`
-	ReasoningContent string          `json:"reasoning_content"`
-	Reasoning        string          `json:"reasoning"`
-	ToolCalls        []toolCallDelta `json:"tool_calls"`
-}
-
-func (d delta) reasoningText() string {
-	if d.ReasoningContent != "" {
-		return d.ReasoningContent
-	}
-	return d.Reasoning
-}
-
-// usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens read from the prompt
-// cache, cache writes are read from top-level cache_creation_input_tokens, prompt_tokens_details.cache_creation_input_tokens,
-// or OpenRouter's prompt_tokens_details.cache_write_tokens, and CompletionTokensDetails.ReasoningTokens is the reasoning
-// subset of CompletionTokens.
-type usage struct {
-	PromptTokens             int64 `json:"prompt_tokens"`
-	CompletionTokens         int64 `json:"completion_tokens"`
-	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-	PromptTokensDetails      struct {
-		CachedTokens             int64 `json:"cached_tokens"`
-		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
-		CacheWriteTokens         int64 `json:"cache_write_tokens"`
-	} `json:"prompt_tokens_details"`
-	CompletionTokensDetails struct {
-		ReasoningTokens int64 `json:"reasoning_tokens"`
-	} `json:"completion_tokens_details"`
-}
-
-// dialog returns the token counts of the usage, or dialog.UsageUnavailable when u is nil.
-func (u *usage) dialog() dialog.Usage {
+func dialogUsage(u *engnative.APIUsage) dialog.Usage {
 	if u == nil {
 		return dialog.Usage{UsageState: dialog.UsageUnavailable}
 	}
-	cacheWrite := u.CacheCreationInputTokens
-	if cacheWrite == 0 {
-		cacheWrite = u.PromptTokensDetails.CacheCreationInputTokens
-	}
-	if cacheWrite == 0 {
-		cacheWrite = u.PromptTokensDetails.CacheWriteTokens
-	}
-	cacheRead := u.PromptTokensDetails.CachedTokens
-	// Trade-off: avoids double-counting inclusive prompt_tokens (OpenAI/OpenRouter), though uncached tokens cannot be inferred if an Anthropic-style proxy sends strictly uncached prompt_tokens smaller than cacheRead+cacheWrite.
-	input := max(u.PromptTokens, cacheRead+cacheWrite)
+	eu := u.ToUsage()
 	return dialog.Usage{
-		InputTokens:              input,
-		OutputTokens:             u.CompletionTokens,
-		CacheReadInputTokens:     cacheRead,
-		CacheCreationInputTokens: cacheWrite,
-		ReasoningOutputTokens:    u.CompletionTokensDetails.ReasoningTokens,
+		InputTokens:              eu.InputTokens,
+		OutputTokens:             eu.OutputTokens,
+		CacheReadInputTokens:     eu.CacheReadTokens,
+		CacheCreationInputTokens: eu.CacheWriteTokens,
+		ReasoningOutputTokens:    eu.ThoughtTokens,
 	}
+}
+
+func readStream(body io.Reader, written *step.Written) (chunk, error) {
+	return engnative.ReadStream(body, written.Reasoning, written.Text)
 }
 
 // messages returns the messages of a call: the system text, the summary as a user message when there is one, and the
@@ -335,27 +205,10 @@ func replayToolMessage(m dialog.Message) []message {
 	return out
 }
 
-// providerError is the body of a response other than 200.
-type providerError struct {
-	Error struct {
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
 // request is one request to the provider, made with the key as the bearer token.
 type request struct {
 	method, url, key string
 	body             io.Reader
-}
-
-// statusError is a non-200 HTTP refusal from the model provider other than 401 and 402.
-type statusError struct {
-	code    int
-	message string
-}
-
-func (e statusError) Error() string {
-	return fmt.Sprintf("the model provider answered %d: %s", e.code, e.message)
 }
 
 // mediaUnsupportedError marks an HTTP 400/415/422 refusal on a request carrying image or file parts as
@@ -373,36 +226,19 @@ func (e mediaUnsupportedError) Unwrap() []error {
 }
 
 func isMediaRejectionStatus(code int) bool {
-	return code == http.StatusBadRequest ||
-		code == http.StatusUnsupportedMediaType ||
-		code == http.StatusUnprocessableEntity
+	return engnative.IsMediaRejectionStatus(code)
 }
 
-// do sends r and gives the body of a 200 response to read. The status 401 is engine.ErrSignedOut, 402 errBalance, and
-// any other but 200 an error with the provider's message, or with the text of the status when the body holds none.
-func do(ctx context.Context, client *http.Client, r request, read func(io.Reader) error) (err error) {
-	req, err := http.NewRequestWithContext(ctx, r.method, r.url, r.body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+r.key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, resp.Body.Close()) }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-		return read(resp.Body)
-	case http.StatusUnauthorized:
+// do sends r via github.com/duq-ecosystem/engine/native.Do, translating HTTP 401 into engine.ErrSignedOut.
+func do(ctx context.Context, client *http.Client, r request, read func(io.Reader) error) error {
+	err := engnative.Do(ctx, client, engnative.HTTPRequest{
+		Method: r.method,
+		URL:    r.url,
+		Key:    r.key,
+		Body:   r.body,
+	}, read)
+	if errors.Is(err, engnative.ErrUnauthorized) {
 		return engine.ErrSignedOut
-	case http.StatusPaymentRequired:
-		return errBalance
 	}
-	failure := providerError{}
-	if json.NewDecoder(resp.Body).Decode(&failure) != nil || failure.Error.Message == "" {
-		failure.Error.Message = http.StatusText(resp.StatusCode)
-	}
-	return statusError{code: resp.StatusCode, message: failure.Error.Message}
+	return err
 }

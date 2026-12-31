@@ -102,7 +102,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		}
 		call.StreamOptions.IncludeUsage = true
 		resp, err := e.complete(ctx, key, call, written)
-		totalUsage = totalUsage.Add(resp.Usage.dialog())
+		totalUsage = totalUsage.Add(dialogUsage(resp.Usage))
 		if err != nil {
 			return engine.Reply{Usage: totalUsage}, err
 		}
@@ -191,7 +191,7 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 	})
 	if err != nil {
 		var se statusError
-		if req.hasMedia() && errors.As(err, &se) && isMediaRejectionStatus(se.code) {
+		if req.HasMedia() && errors.As(err, &se) && isMediaRejectionStatus(se.Code) {
 			return chunk{Usage: resp.Usage}, mediaUnsupportedError{err: se}
 		}
 		return chunk{Usage: resp.Usage}, err
@@ -240,7 +240,7 @@ func runToolCalls(ctx context.Context, provider tools.Provider, offered []toolDe
 	}
 	calls := make([]toolCall, len(w.ToolCalls))
 	for i, d := range w.ToolCalls {
-		calls[i] = d.toolCall
+		calls[i] = d.ToolCall
 	}
 	outcomes := make([]callOutcome, len(calls))
 	callCtx, cancel := context.WithCancel(ctx)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"uuid"
 
+	engclaude "github.com/duq-ecosystem/engine/claude"
+
 	"github.com/duq-ecosystem/duq/internal/atomicfile"
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine/adapter"
@@ -114,29 +116,11 @@ func writeMCPConfig(cfg adapter.Config, url, authorization string) error {
 	return atomicfile.Write(mcpConfigPath(cfg), data, 0o600)
 }
 
-// contentBlock is one block of a user message in the Claude CLI stream-json protocol.
-type contentBlock struct {
-	Type   string       `json:"type"`
-	Text   string       `json:"text,omitempty"`
-	Source *blockSource `json:"source,omitempty"`
-}
-
-// blockSource carries base64-encoded binary data for image or document content blocks.
-type blockSource struct {
-	Type      string `json:"type"`
-	MediaType string `json:"media_type"`
-	Data      string `json:"data"`
-}
-
-// userLine is a line of the input: one user message.
-type userLine struct {
-	Type    string `json:"type"`
-	Message struct {
-		Role    string         `json:"role"`
-		Content []contentBlock `json:"content"`
-	} `json:"message"`
-	ParentToolUseID *string `json:"parent_tool_use_id"`
-}
+type (
+	contentBlock = engclaude.ContentBlock
+	blockSource  = engclaude.BlockSource
+	userLine     = engclaude.UserLine
+)
 
 // userBlocks builds the stream-json content blocks for prompt text and native binary blobs.
 func userBlocks(text string, blobs []dialog.Part) []contentBlock {
@@ -191,15 +175,7 @@ func messageBlocks(m dialog.Message) []contentBlock {
 
 // sendBlocks writes blocks to the input as one user message.
 func (p *cli) sendBlocks(blocks []contentBlock) error {
-	line := userLine{Type: "user"}
-	line.Message.Role = "user"
-	line.Message.Content = blocks
-	data, err := json.Marshal(line)
-	if err != nil {
-		return err
-	}
-	_, err = p.proc.Stdin.Write(append(data, '\n'))
-	return err
+	return engclaude.WriteUserBlocks(p.proc.Stdin, blocks)
 }
 
 // outputLine is what the adapter reads of a line of the output.
