@@ -220,7 +220,21 @@ def test_models_manifest_includes_speaker_embedding_and_lazy_runtime(tmp_path: P
     runtime = _LazySpeechRuntime(tmp_path, manifest_path, speaker_threshold=0.5)
     assert runtime.has_owner() is False
     assert runtime.verify(b"\x00" * 16000) == (True, 1.0)
+    assert runtime.verify_barge_in(b"\x00" * 16000) == (True, 1.0)
     with pytest.raises(RuntimeError, match="not loaded"):
         runtime.extract_embedding(b"\x00" * 16000)
     with pytest.raises(RuntimeError, match="not loaded"):
         runtime.set_owner_embedding([1.0, 0.0])
+
+    # Verify _LazySpeechRuntime.verify_barge_in forwards to SherpaSpeakerVerifier.verify_barge_in
+    barge_calls: list[bytes] = []
+
+    class _FakeSherpaVerifier:
+        def verify_barge_in(self, pcm_s16le: bytes) -> tuple[bool, float]:
+            barge_calls.append(pcm_s16le)
+            return True, 0.19
+
+    runtime._speaker_verifier = _FakeSherpaVerifier()  # type: ignore[assignment]
+    sample_pcm = b"\x05\x00" * 8000
+    assert runtime.verify_barge_in(sample_pcm) == (True, 0.19)
+    assert barge_calls == [sample_pcm]

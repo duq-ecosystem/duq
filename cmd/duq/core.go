@@ -960,6 +960,7 @@ func (s *server) buildClient(ctx context.Context, cfg setup, db database, open o
 	clientMux := http.NewServeMux()
 	clientMux.Handle(clientPath, clientHandler)
 	clientMux.Handle("/node-install/", nodeTargetInstallHandler(nodesMgr, open.readNodeBinaryOnly, open.voiceAssets))
+	clientMux.Handle("/node-voice-assets.tar.gz", nodeVoiceAssetsHandler(db, open.voiceAssets))
 	clientMux.Handle("/", webHandler)
 	s.clientHandler = clientMux
 	return nil

@@ -60,12 +60,21 @@ async def test_hud_telemetry_pipeline() -> None:
         for e in down_events
     )
 
-    # 3. Empty transcription -> HUD_PHASE_IDLE
+    # 3. Empty transcription while thinking preserves Thinking; once cleared -> HUD_PHASE_IDLE
     down_events.clear()
     rec.default_text = ""
     vad.speech_flags.append(True)
     await session.on_audio_up(voice_pb2.AudioUp(node="laptop", epoch=1, seq=20, opus_frame=frame))
     for seq in range(21, 56):
+        vad.speech_flags.append(False)
+        await session.on_audio_up(
+            voice_pb2.AudioUp(node="laptop", epoch=1, seq=seq, opus_frame=frame)
+        )
+    assert down_events == []
+    session.clear_thinking()
+    vad.speech_flags.append(True)
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", epoch=1, seq=57, opus_frame=frame))
+    for seq in range(58, 93):
         vad.speech_flags.append(False)
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=seq, opus_frame=frame)
@@ -171,10 +180,17 @@ async def test_hud_telemetry_pipeline() -> None:
     )
     assert session2.ack_down_seq == 5
 
-    # Unknown node / empty command do not raise or enqueue
+    # Unknown node / empty command do not raise or enqueue when not thinking;
+    # when session._thinking is True, empty non-status BrainCommand resets HUD to IDLE.
     hub.play_brain_command(voice_pb2.BrainCommand(turn_id="t3", node="missing", text="hello"))
     hub.play_brain_command(voice_pb2.BrainCommand(turn_id="t4", node="laptop"))
     assert conn.down_queue.empty()
+    conn.session._thinking = True
+    hub.play_brain_command(voice_pb2.BrainCommand(turn_id="t5", node="laptop"))
+    assert conn.session._thinking is False
+    idle_msg = conn.down_queue.get_nowait()
+    assert idle_msg is not None
+    assert idle_msg.HasField("hud") and idle_msg.hud.phase == voice_pb2.HUD_PHASE_IDLE
 
     # 9. Default init fields, _default_now_ms, reset_utterance, two-clause spans, and barge-in state
     assert abs(_default_now_ms() - time.monotonic() * 1000.0) < 500.0
@@ -183,17 +199,21 @@ async def test_hud_telemetry_pipeline() -> None:
     assert s_def.rtt_ms == 0.0
     assert s_def.ack_down_seq == 0
     assert s_def.last_interrupted is False
-    assert s_def._held is False
+    assert s_def._thinking is False
     assert s_def._speech_windows == 0
     assert s_def._utt_silence_ms == 0.0
     assert s_def.played_text_for_ack(-1) == ""
     assert s_def.played_text_for_ack(5) == ""
 
     s_def._utt_active = True
+    s_def._thinking = True
+    s_def._utt_barge_verified = True
     s_def._utt_pcm.extend(b"12")
     s_def._utt_silence_ms = 80.0
     s_def.reset_utterance()
     assert s_def._utt_active is False
+    assert s_def._thinking is False
+    assert s_def._utt_barge_verified is False
     assert len(s_def._utt_pcm) == 0
     assert s_def._utt_silence_ms == 0.0
 
@@ -220,7 +240,6 @@ async def test_hud_telemetry_pipeline() -> None:
         await asyncio.sleep(0.001)
     await t_two
     assert s_two._playing is False
-    assert s_two._held is False
     assert s_two.last_interrupted is False
     assert s_two._clause_spans[0].start_seq == 1
     assert s_two._clause_spans[0].end_seq == 3
@@ -237,13 +256,14 @@ async def test_hud_telemetry_pipeline() -> None:
     )
 
     s_def._playing = True
-    s_def._held = True
+    s_def._thinking = True
     s_def._speech_pcm.extend(b"\x01\x02")
     s_def._utt_silence_ms = 60.0
     s_def._speech_windows = 3
     await s_def._commit_barge_in()
-    assert s_def._held is False
+    assert s_def._thinking is False
     assert s_def._utt_active is True
+    assert s_def._utt_barge_verified is True
     assert bytes(s_def._utt_pcm) == b"\x01\x02"
     assert s_def._utt_silence_ms == 0.0
     assert s_def._speech_windows == 0

@@ -1086,6 +1086,184 @@ func TestBrainEndCallToolSetsEndCallOnBrainCommand(t *testing.T) {
 	}
 }
 
+type notifyingSpeech struct {
+	*speechtest.Memory
+	ch chan string
+}
+
+func (n notifyingSpeech) Converse(ctx context.Context, node, prompt string) (bool, error) {
+	ok, err := n.Memory.Converse(ctx, node, prompt)
+	n.ch <- node + ":" + prompt
+	return ok, err
+}
+
+// Pipeline: Uninterrupted end_call suppresses post-call voice speech without reopening Working lease
+func TestPipelineUninterruptedEndCallSuppressesPostCallVoiceSpeech(t *testing.T) {
+	t.Parallel()
+	vc := newFakeVoiceClient()
+	conversedCh := make(chan string, 8)
+	sp := notifyingSpeech{Memory: speechtest.New(), ch: conversedCh}
+
+	uiStarted := make(chan struct{}, 4)
+	releaseUI := [3]chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	var uiIdx atomic.Int32
+	commitCh := make(chan string, 16)
+	hungUpCh := make(chan string, 8)
+	resumedCh := make(chan string, 8)
+
+	uiTaskTool := &tools.Tool{
+		Name: "ui_task",
+		Call: func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
+			idx := uiIdx.Add(1) - 1
+			uiStarted <- struct{}{}
+			select {
+			case <-releaseUI[idx]:
+				return tools.Result{Content: "summary: Готово, вкладку закрыл."}, nil
+			case <-ctx.Done():
+				return tools.Result{}, ctx.Err()
+			}
+		},
+	}
+
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		last := req.Messages[len(req.Messages)-1].Text()
+		switch {
+		case strings.Contains(last, "закрой и пока"):
+			if _, err := req.Tools.Call(ctx, "ui_task", json.RawMessage(`{"goal":"Close browser tab","domain":"browser"}`)); err != nil {
+				t.Fatalf("ui_task = %v", err)
+			}
+			if _, err := req.Tools.Call(ctx, "end_call", json.RawMessage(`{}`)); err != nil {
+				t.Fatalf("end_call = %v", err)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Закрываю, пока!")}, nil
+		case strings.Contains(last, "тихо положи трубку"):
+			if _, err := req.Tools.Call(ctx, "end_call", json.RawMessage(`{}`)); err != nil {
+				t.Fatalf("end_call = %v", err)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY")}, nil
+		case strings.Contains(last, "прерванное прощание"):
+			if _, err := req.Tools.Call(ctx, "ui_task", json.RawMessage(`{"goal":"Keep working","domain":"browser"}`)); err != nil {
+				t.Fatalf("ui_task = %v", err)
+			}
+			if _, err := req.Tools.Call(ctx, "end_call", json.RawMessage(`{}`)); err != nil {
+				t.Fatalf("end_call = %v", err)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "До скорого!")}, nil
+		default:
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Снова на связи.")}, nil
+		}
+	})
+
+	b := brain.New(brain.Config{
+		Voice:       vc,
+		Speech:      sp,
+		CheapEngine: eng,
+		UITask:      uiTaskTool,
+		Snapshot:    func() *agent.Snapshot { return &agent.Snapshot{System: "sys"} },
+		CommitTalk: func(_ context.Context, _, node, userText, playedText string, _ bool, _ dialog.Usage, _ ...dialog.Part) error {
+			commitCh <- node + "|" + userText + "|" + playedText
+			return nil
+		},
+		OnHangUp: func(node string) { hungUpCh <- node },
+		OnResume: func(node string) { resumedCh <- node },
+		Log:      slog.New(slog.DiscardHandler),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- b.Run(ctx) }()
+
+	s := <-vc.connect
+
+	// 1. Uninterrupted end_call with in-flight ui_task: emits EndCall=true, on PlaybackFinished calls OnHangUp,
+	// does NOT send Working..., and suppresses late ui_task Speech.Converse + NotifyApprovalDone.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-end1", Node: "pc", UserText: "закрой и пока"}
+	<-resumedCh
+	<-uiStarted
+	<-commitCh // delegated turn commit
+	cmd1 := <-s.cmds
+	if !cmd1.GetEndCall() || cmd1.GetText() != "Закрываю, пока!" {
+		t.Fatalf("cmd1 = %+v, want EndCall=true and farewell", cmd1)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-end1", Node: "pc", PlaybackFinished: true, Interrupted: false, PlayedText: "Закрываю, пока!"}
+	if got := <-hungUpCh; got != "pc" {
+		t.Fatalf("OnHangUp = %q, want pc", got)
+	}
+
+	// Late ui_task completes after end_call: commits to journal, but Speech.Converse MUST be suppressed!
+	close(releaseUI[0])
+	if uiCommit := <-commitCh; !strings.Contains(uiCommit, "Готово, вкладку закрыл.") {
+		t.Fatalf("uiCommit = %q, want ui_task commit", uiCommit)
+	}
+	b.NotifyApprovalDone(ctx, "bash", true, "suppressed-after-farewell")
+	select {
+	case extraCmd := <-s.cmds:
+		t.Fatalf("unexpected BrainCommand after uninterrupted end_call (must not send Working...): %+v", extraCmd)
+	default:
+	}
+
+	// 2. Interrupted end_call farewell: user barged in, so call is NOT ended, Working... IS sent, and ui_task speaks!
+	s.events <- &voicev1.BrainEvent{TurnId: "t-int", Node: "pc", UserText: "прерванное прощание"}
+	if got := <-resumedCh; got != "pc" {
+		t.Fatalf("OnResume = %q, want pc", got)
+	}
+	<-uiStarted
+	<-commitCh
+	cmdInt := <-s.cmds
+	if !cmdInt.GetEndCall() {
+		t.Fatalf("cmdInt = %+v, want EndCall=true", cmdInt)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-int", Node: "pc", PlaybackFinished: true, Interrupted: true, PlayedText: "До"}
+	holdCmd := <-s.cmds
+	if holdCmd.GetStatusText() != "Working…" {
+		t.Fatalf("interrupted end_call should keep Working... lease alive, got %+v", holdCmd)
+	}
+	select {
+	case h := <-hungUpCh:
+		t.Fatalf("unexpected OnHangUp on interrupted end_call: %q", h)
+	default:
+	}
+	close(releaseUI[1])
+	<-commitCh
+	if got := <-conversedCh; got != "pc:Готово, вкладку закрыл." {
+		t.Fatalf("interrupted end_call Converse = %q, want pc:Готово, вкладку закрыл.", got)
+	}
+
+	// 3. Silent end_call (NO_REPLY + end_call): calls OnHangUp immediately, sends EndCall=true, and suppresses speech.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-silent-end", Node: "pc", UserText: "тихо положи трубку"}
+	<-resumedCh
+	silentEndCmd := <-s.cmds
+	if !silentEndCmd.GetEndCall() || silentEndCmd.GetText() != "" {
+		t.Fatalf("silent end_call cmd = %+v, want EndCall=true and empty Text", silentEndCmd)
+	}
+	if got := <-hungUpCh; got != "pc" {
+		t.Fatalf("OnHangUp after silent end_call = %q, want pc", got)
+	}
+	b.NotifyApprovalDone(ctx, "bash", true, "suppressed-after-silent-end")
+
+	// 4. Next user voice utterance clears suppression so NotifyApprovalDone speaks again.
+	s.events <- &voicev1.BrainEvent{TurnId: "t-back", Node: "pc", UserText: "снова тут"}
+	<-resumedCh
+	if cmdBack := <-s.cmds; cmdBack.GetText() != "Снова на связи." {
+		t.Fatalf("cmdBack = %+v", cmdBack)
+	}
+	s.events <- &voicev1.BrainEvent{TurnId: "t-back", Node: "pc", PlaybackFinished: true, PlayedText: "Снова на связи."}
+	<-commitCh
+	b.NotifyApprovalDone(ctx, "bash", true, "resumed-ok")
+	if got := <-conversedCh; got != "pc:Снова на связи." {
+		t.Fatalf("resumed NotifyApprovalDone Converse = %q, want pc:Снова на связи.", got)
+	}
+
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v", err)
+	}
+	if len(sp.Conversed) != 2 {
+		t.Fatalf("Speech.Converse = %+v, want 2 total calls and zero post-end_call speech", sp.Conversed)
+	}
+}
+
 func TestBrainOnConnectRunsOnInitialAndReconnect(t *testing.T) {
 	t.Parallel()
 	vc := newFakeVoiceClient()

@@ -303,7 +303,8 @@ async def test_brain_stream_barge_in() -> None:
             controls = [
                 m.control for m in down_frames if m.control != voice_pb2.CONTROL_UNSPECIFIED
             ]
-            assert voice_pb2.CONTROL_HOLD in controls
+            assert voice_pb2.CONTROL_HOLD not in controls
+            assert voice_pb2.CONTROL_RESUME not in controls
             assert voice_pb2.CONTROL_CLEAR in controls
             assert hub._nodes["desk"].session.epoch == 2
 
@@ -1500,8 +1501,15 @@ async def test_wake_session_confirmed_utterance_survives_subsequent_speaker_mism
     assert ev is not None and ev.user_text == "привет"
     _drain_down_queue(conn)
 
-    # Subsequent background mismatch does NOT drop the active conversation.
+    # Subsequent background mismatch while thinking is ignored without dropping call or HUD;
+    # once thinking ends, mismatch emits "Voice filtered (speaker mismatch)" without dropping call.
     verifier.matched = False
+    conn.session._utt_active = True
+    conn.session._utt_pcm = bytearray(b"\x10\x00" * 9000)
+    await conn.session._finalize_utterance()
+    assert _drain_down_queue(conn) == []
+
+    conn.session.clear_thinking()
     conn.session._utt_active = True
     conn.session._utt_pcm = bytearray(b"\x10\x00" * 9000)
     await conn.session._finalize_utterance()
@@ -1515,3 +1523,29 @@ async def test_wake_session_confirmed_utterance_survives_subsequent_speaker_mism
         and m.hud.status_text == "Voice filtered (speaker mismatch)"
         for m in down
     )
+
+    # Fallback & dedicated verify_barge_in dispatch on StreamHub._verify_barge_utterance:
+    assert hub._verify_barge_utterance(b"\x10\x00" * 8000) == (False, 0.1)
+
+    class _BargeCapableVerifier(_StubSpeakerVerifier):
+        owner_set: bool = True
+
+        def has_owner(self) -> bool:
+            return self.owner_set
+
+        def verify_barge_in(self, pcm_s16le: bytes) -> tuple[bool, float]:
+            return True, 0.18
+
+    barge_hub = StreamHub(
+        recognizer=FakeRecognizer(default_text="привет"),
+        synthesizer=FakeSynthesizer(frames_per_call=1),
+        vad_factory=lambda: FakeVad(default_speech=False),
+        turn_factory=lambda: FakeTurnDetector(),
+        speaker_verifier=_BargeCapableVerifier(matched=False),
+    )
+    assert barge_hub._verify_utterance(b"\x10\x00" * 8000) == (False, 0.1)
+    assert barge_hub._verify_barge_utterance(b"\x10\x00" * 8000) == (True, 0.18)
+    no_owner_verifier = _BargeCapableVerifier(matched=False)
+    no_owner_verifier.owner_set = False
+    barge_hub._speaker_verifier = no_owner_verifier
+    assert barge_hub._verify_barge_utterance(b"\x10\x00" * 8000) == (True, 1.0)

@@ -111,6 +111,11 @@ class _LazySpeechRuntime:
             return True, 1.0
         return self._speaker_verifier.verify(pcm_s16le)
 
+    def verify_barge_in(self, pcm_s16le: bytes) -> tuple[bool, float]:
+        if self._speaker_verifier is None:
+            return True, 1.0
+        return self._speaker_verifier.verify_barge_in(pcm_s16le)
+
     def set_owner_embedding(
         self, embedding: list[float], threshold: float | None = None
     ) -> tuple[bool, int]:

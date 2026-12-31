@@ -29,6 +29,10 @@ type outside struct {
 	startHud func(context.Context, host.HudConfig) (*host.HudServer, string, error)
 	// openDesktop opens the native desktop HUD overlay and tray.
 	openDesktop func(func(string) (string, bool), string, func(string)) host.HudDesktop
+	// bootstrapWindowsVoice provisions wake-word models and native DLLs on Windows x64 when DUQ_NODE_WAKE_DIR is unset.
+	bootstrapWindowsVoice func(context.Context, nodevoice.BootstrapOptions) (nodevoice.Config, error)
+	// openVoice opens native device audio capture, playback, Opus codec, and wake-word detection.
+	openVoice func(context.Context, nodevoice.Config) (*node.Voice, func() error, error)
 	// openBrowser opens the local browser runner for the node.
 	openBrowser func(local.BrowserConfig) (node.BrowserRunner, func() error)
 	// openScreen opens the local desktop screen runner for the node.
@@ -73,6 +77,8 @@ func defaultOutside() outside {
 			}
 			return host.OpenWindowsDesktop(env, url, onAction)
 		},
+		bootstrapWindowsVoice: nodevoice.EnsureWindowsVoiceAssets,
+		openVoice:             nodevoice.Open,
 		openBrowser: func(cfg local.BrowserConfig) (node.BrowserRunner, func() error) {
 			b := local.NewBrowser(cfg)
 			return b, b.Close

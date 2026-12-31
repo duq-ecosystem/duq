@@ -21,6 +21,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/nodes"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	nodesmanager "github.com/duq-ecosystem/duq/internal/nodes/manager"
+	"github.com/duq-ecosystem/duq/internal/secrets"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 )
 
@@ -494,4 +495,83 @@ func TestNodeActionsAdapterTransfersAndErrorMapping(t *testing.T) {
 	builtWithLinks.Close()
 	builtNilLinks := p.newNodesManager(t.Context(), setup{}, database{nodes: db, secrets: secretstest.New()}, nil, nil, nil, nil)
 	builtNilLinks.Close()
+}
+
+func TestNodeVoiceAssetsHandlerAuthAndStreaming(t *testing.T) {
+	t.Parallel()
+	nodesStore := newStubInstallNodes()
+	keys := secretstest.New()
+	pcName, err := nodes.ParseName("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawKey := strings.Repeat("b2", 32)
+	parsedKey, err := nodes.ParseKey(rawKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodesStore.Upsert(t.Context(), nodes.Record{ID: "node-uuid-pc", Name: pcName, Title: "PC"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Put(t.Context(), secrets.Node("pc"), parsedKey.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	db := database{nodes: nodesStore, secrets: keys}
+
+	tmp := t.TempDir()
+	wakeDir := filepath.Join(tmp, "wake")
+	capiDir := filepath.Join(tmp, "capi")
+	if err := os.MkdirAll(wakeDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(capiDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wakeDir, "melspectrogram.onnx"), []byte("mel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := nodeVoiceAssetsHandler(db, func(w io.Writer) error {
+		return writeVoiceAssetsTarGzFrom(w, wakeDir, capiDir)
+	})
+	call := func(hdr http.Handler, method, auth string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), method, "/node-voice-assets.tar.gz", nil)
+		if auth != "" {
+			r.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+		hdr.ServeHTTP(w, r)
+		return w
+	}
+
+	if res := call(h, http.MethodPost, "node pc:"+rawKey); res.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST = %d, want 405", res.Code)
+	}
+	for _, badAuth := range []string{"", "Bearer xyz", "node pc:wrong", "node unknown:" + rawKey} {
+		if res := call(h, http.MethodGet, badAuth); res.Code != http.StatusUnauthorized {
+			t.Fatalf("GET auth=%q = %d, want 401", badAuth, res.Code)
+		}
+	}
+	for _, validAuth := range []string{"node pc:" + rawKey, "node node-uuid-pc:" + rawKey} {
+		res := call(h, http.MethodGet, validAuth)
+		if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "application/gzip" {
+			t.Fatalf("GET auth=%q = %d ct=%q", validAuth, res.Code, res.Header().Get("Content-Type"))
+		}
+		gz, err := gzip.NewReader(bytes.NewReader(res.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("gzip reader: %v", err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatalf("gzip close: %v", err)
+		}
+	}
+
+	nilHandler := nodeVoiceAssetsHandler(db, nil)
+	if res := call(nilHandler, http.MethodGet, "node pc:"+rawKey); res.Code != http.StatusNotFound {
+		t.Fatalf("nil writeVoice = %d, want 404", res.Code)
+	}
+	errHandler := nodeVoiceAssetsHandler(db, func(io.Writer) error { return errors.New("tar failed") })
+	if res := call(errHandler, http.MethodGet, "node pc:"+rawKey); res.Code != http.StatusInternalServerError {
+		t.Fatalf("failing writeVoice = %d, want 500", res.Code)
+	}
 }
