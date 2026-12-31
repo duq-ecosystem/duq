@@ -86,6 +86,10 @@ type Parts struct {
 	OnApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
 	// NodeLabel optionally resolves a node's technical name to a human-readable "title — description" label.
 	NodeLabel func(name string) string
+	// StartTurn optionally opens a trace context for a turn and returns its derived context and completion callback.
+	StartTurn func(ctx context.Context, turn int64, kind, channel string) (context.Context, func(outcome string, err error))
+	// TagCompaction optionally tags ctx as a compaction invocation for turn.
+	TagCompaction func(ctx context.Context, turn int64) context.Context
 }
 
 // Agent is Duq: it builds its parts, starts them and runs them.
@@ -222,6 +226,7 @@ func (a *Agent) Start(ctx context.Context) error {
 			engineDown: a.parts.EngineDown, fits: a.parts.Fits, compactWatermark: a.parts.CompactWatermark, keepTurns: a.parts.KeepTurns,
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at, allowlist: a.parts.Allowlist,
 			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone, chatTools: slices.Clone(a.parts.ChatTools),
+			startTurn: a.parts.StartTurn, tagCompaction: a.parts.TagCompaction,
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return a.parts.Tools(a.parts.Gate.ForTurn(record))
 			},

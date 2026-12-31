@@ -193,6 +193,8 @@ flowchart TB
     (`internal/engine/remote`, `internal/nest/link`, `internal/nodes/link`, `internal/connectors/packages`,
     `internal/speech/grpc`, `internal/voice/brain`, `internal/client`, `internal/ui/wire`), by the nest and node daemons
     (`internal/nest/daemon`, `pkg/node`, `pkg/node/local`, `internal/node/host`, `internal/node/voice`) and by the composition roots.
+  - OpenTelemetry context propagation and export (`otelgrpc`, `otlptracehttp`, `propagation`, `trace`, `sdk/trace`) are
+    wired only in `internal/telemetry`, `internal/engine/mcpbridge`, and the composition roots (`cmd/duq`, `cmd/duq-node`).
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.
   - Outside tests, no file but a program's `outside.go` and the node's notification of readiness to systemd's socket

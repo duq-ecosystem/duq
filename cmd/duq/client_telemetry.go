@@ -80,29 +80,59 @@ func toClientTelemetry(s telemetry.Snapshot) client.TelemetrySnapshot {
 			MaxDurationMs: s.Turns.MaxDurationMs,
 		},
 		Tokens: client.TokenTelemetry{
-			InputTokens:     s.Tokens.InputTokens,
-			OutputTokens:    s.Tokens.OutputTokens,
-			CacheReadTokens: s.Tokens.CacheReadTokens,
+			InputTokens:           s.Tokens.InputTokens,
+			OutputTokens:          s.Tokens.OutputTokens,
+			CacheReadTokens:       s.Tokens.CacheReadTokens,
+			CacheCreationTokens:   s.Tokens.CacheCreationTokens,
+			ReasoningTokens:       s.Tokens.ReasoningTokens,
+			UsageUnavailableCount: s.Tokens.UsageUnavailableCount,
 		},
-		Engines:  toClientEngines(s.Engines),
-		Tools:    toClientTools(s.Tools),
-		Failures: toClientFailures(s.Failures),
-		Spans:    toClientSpans(s.Spans),
+		Tasks:        toClientTasks(s.Tasks),
+		Engines:      toClientEngines(s.Engines),
+		Tools:        toClientTools(s.Tools),
+		DroppedSpans: s.DroppedSpans,
+		DroppedUsage: s.DroppedUsage,
+		Failures:     toClientFailures(s.Failures),
+		Spans:        toClientSpans(s.Spans),
 	}
+}
+
+func toClientTasks(in []telemetry.TaskStats) []client.TaskTelemetry {
+	out := make([]client.TaskTelemetry, len(in))
+	for i, tk := range in {
+		out[i] = client.TaskTelemetry{
+			Task:                  tk.Task,
+			Calls:                 tk.Calls,
+			Errors:                tk.Errors,
+			InputTokens:           tk.InputTokens,
+			OutputTokens:          tk.OutputTokens,
+			CacheReadTokens:       tk.CacheReadTokens,
+			CacheCreationTokens:   tk.CacheCreationTokens,
+			ReasoningTokens:       tk.ReasoningTokens,
+			UsageUnavailableCount: tk.UsageUnavailableCount,
+			AvgDurationMs:         tk.AvgDurationMs,
+			P95DurationMs:         tk.P95DurationMs,
+			MaxDurationMs:         tk.MaxDurationMs,
+		}
+	}
+	return out
 }
 
 func toClientEngines(in []telemetry.EngineStats) []client.EngineTelemetry {
 	out := make([]client.EngineTelemetry, len(in))
 	for i, e := range in {
 		out[i] = client.EngineTelemetry{
-			Engine:          e.Engine,
-			Level:           e.Level,
-			Calls:           e.Calls,
-			Errors:          e.Errors,
-			InputTokens:     e.InputTokens,
-			OutputTokens:    e.OutputTokens,
-			CacheReadTokens: e.CacheReadTokens,
-			AvgDurationMs:   e.AvgDurationMs,
+			Engine:                e.Engine,
+			Level:                 e.Level,
+			Calls:                 e.Calls,
+			Errors:                e.Errors,
+			InputTokens:           e.InputTokens,
+			OutputTokens:          e.OutputTokens,
+			CacheReadTokens:       e.CacheReadTokens,
+			CacheCreationTokens:   e.CacheCreationTokens,
+			ReasoningTokens:       e.ReasoningTokens,
+			UsageUnavailableCount: e.UsageUnavailableCount,
+			AvgDurationMs:         e.AvgDurationMs,
 		}
 	}
 	return out
@@ -116,6 +146,7 @@ func toClientTools(in []telemetry.ToolStats) []client.ToolTelemetry {
 			Calls:         t.Calls,
 			Errors:        t.Errors,
 			AvgDurationMs: t.AvgDurationMs,
+			P95DurationMs: t.P95DurationMs,
 			MaxDurationMs: t.MaxDurationMs,
 		}
 	}

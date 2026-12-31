@@ -13,6 +13,7 @@ import (
 	nestdaemon "github.com/duq-ecosystem/duq/internal/nest/daemon"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/provision"
+	"github.com/duq-ecosystem/duq/internal/telemetry"
 	tunneltls "github.com/duq-ecosystem/duq/internal/tunnel/tls"
 )
 
@@ -88,6 +89,7 @@ func (p program) nestInstall(ctx context.Context, args []string) error {
 }
 
 func (p program) runNest(ctx context.Context) (err error) {
+	setTracePropagator()
 	var cfg nestConfig
 	if err := environment.Parse(p.env, &cfg); err != nil {
 		return err
@@ -121,7 +123,7 @@ func (p program) runNest(ctx context.Context) (err error) {
 	}
 	return nestdaemon.Run(ctx, conn, nestdaemon.Config{
 		Revision:     p.revision,
-		Log:          slog.New(slog.NewJSONHandler(p.err, nil)),
+		Log:          slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(p.err, nil))),
 		SwitchEngine: p.open.nestSwitch(dir),
 		ExecCommand:  execCmd,
 		TellReady:    p.open.nestReady(cfg.NotifySocket),

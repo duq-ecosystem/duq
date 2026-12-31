@@ -30,6 +30,20 @@ func main() {
 	}, os.Args[1:]))
 }
 
+// coreConfig holds telemetry settings read from the environment in main.go alone (A-10).
+type coreConfig struct {
+	TelemetryRetentionDays environment.Positive `env:"DUQ_TELEMETRY_RETENTION_DAYS" envDefault:"14"`
+	OTLPEndpoint           string               `env:"OTEL_EXPORTER_OTLP_ENDPOINT"`
+}
+
+func parseCoreConfig(env func(string) (string, bool)) (coreConfig, error) {
+	var cfg coreConfig
+	if err := environment.Parse(env, &cfg); err != nil {
+		return coreConfig{}, err
+	}
+	return cfg, nil
+}
+
 // program is one run of the core: its build revision, its environment, its standard streams, and what it opens
 // outside its process.
 type program struct {

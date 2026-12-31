@@ -9,6 +9,7 @@ import (
 	"net"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -21,6 +22,7 @@ import (
 	enginev2 "github.com/duq-ecosystem/duq/internal/gen/duq/engine/v2"
 	"github.com/duq-ecosystem/duq/internal/models"
 	"github.com/duq-ecosystem/duq/internal/secrets"
+	"github.com/duq-ecosystem/duq/internal/telemetry"
 )
 
 // EngineAddrConfig is the address duq engine serves the engine port at: all it reads besides its engine, and all its
@@ -78,7 +80,8 @@ func (p program) serveNamedEngine(ctx context.Context, addr string, e namedEngin
 	if err != nil {
 		return err
 	}
-	engineCfg, err := p.engineConfig(e, slog.New(slog.NewJSONHandler(p.out, nil)))
+	setTracePropagator()
+	engineCfg, err := p.engineConfig(e, slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(p.out, nil))))
 	if err != nil {
 		return err
 	}
@@ -133,6 +136,7 @@ func closeEnginePools(pools map[models.Level][]engine.Engine) error {
 // it stops at once and returns when every handler has. It returns what first ended the serving, and nil for a signal.
 func serveUntil(ctx context.Context, lis net.Listener, register func(*grpc.Server)) error {
 	server := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.WaitForHandlers(true),
 		grpc.MaxRecvMsgSize(maxGRPCMessageBytes),
 		grpc.MaxSendMsgSize(maxGRPCMessageBytes),

@@ -54,6 +54,7 @@ func (p program) servePackages(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", packagesAddr(), err)
 	}
+	setTracePropagator()
 	return serveUntil(ctx, lis, func(server *grpc.Server) {
 		packagesv1.RegisterPackageServiceServer(server, packages.NewServer(string(cfg.Dir), cfg.Path, packages.Spawn))
 	})
