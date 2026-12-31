@@ -172,8 +172,12 @@ func TestPipelineNodeExecutesCommandWithTimeoutAndBoundedOutput(t *testing.T) {
 		t.Fatalf("shellCommand(windows) = (%q, %v)", winBin, winArgs)
 	}
 	unixBin, unixArgs := shellCommand("linux", "ls")
-	if unixBin != "sh" || !slices.Equal(unixArgs, []string{"-c", "ls"}) {
+	if unixBin != "sh" || len(unixArgs) != 2 || unixArgs[0] != "-c" || !strings.Contains(unixArgs[1], "ACCESSIBILITY_ENABLED") || !strings.HasSuffix(unixArgs[1], "\nls") {
 		t.Fatalf("shellCommand(linux) = (%q, %v)", unixBin, unixArgs)
+	}
+	darwinBin, darwinArgs := shellCommand("darwin", "ls")
+	if darwinBin != "sh" || !slices.Equal(darwinArgs, []string{"-c", "ls"}) {
+		t.Fatalf("shellCommand(darwin) = (%q, %v)", darwinBin, darwinArgs)
 	}
 	if got := clampExecTimeout(0); got != DefaultExecTimeout {
 		t.Fatalf("clampExecTimeout(0) = %v, want %v", got, DefaultExecTimeout)

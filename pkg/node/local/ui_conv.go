@@ -220,7 +220,7 @@ func joinKeyChord(mods []string, key string) string {
 	return strings.Join(parts, "+")
 }
 
-func resolveStepFields(act ui.Action, snapshotID string, cache *snapshotCache) (key string, toX, toY int, err error) {
+func resolveStepFields(act ui.Action, snapshotID string, cache *snapshotCache) (key, toRef string, toX, toY int, err error) {
 	key = strings.TrimSpace(act.Key)
 	if len(act.Modifiers) > 0 {
 		baseKey := key
@@ -236,19 +236,20 @@ func resolveStepFields(act ui.Action, snapshotID string, cache *snapshotCache) (
 	if act.Kind == ui.ActionDrag && strings.TrimSpace(act.ToRef) != "" && !act.HasToXY && toX == 0 && toY == 0 {
 		bounds, ok := cache.lookupBounds(snapshotID, act.ToRef)
 		if !ok {
-			return "", 0, 0, fmt.Errorf("unknown drag target ref %q", act.ToRef)
+			return "", "", 0, 0, fmt.Errorf("unknown drag target ref %q", act.ToRef)
 		}
+		toRef = strings.TrimSpace(act.ToRef)
 		toX = bounds.X + bounds.W/2
 		toY = bounds.Y + bounds.H/2
 	}
-	return key, toX, toY, nil
+	return key, toRef, toX, toY, nil
 }
 
 func toBrowserAction(act ui.Action, snapshotID string, cache *snapshotCache) (browser.Action, error) {
 	if !act.Kind.Valid() {
 		return browser.Action{}, fmt.Errorf("unsupported browser action kind %q", act.Kind)
 	}
-	key, toX, toY, err := resolveStepFields(act, snapshotID, cache)
+	key, toRef, toX, toY, err := resolveStepFields(act, snapshotID, cache)
 	if err != nil {
 		return browser.Action{}, err
 	}
@@ -257,6 +258,7 @@ func toBrowserAction(act ui.Action, snapshotID string, cache *snapshotCache) (br
 		Ref:       strings.TrimSpace(act.Ref),
 		X:         act.X,
 		Y:         act.Y,
+		ToRef:     toRef,
 		ToX:       toX,
 		ToY:       toY,
 		Text:      act.Text,
@@ -283,7 +285,7 @@ func toDesktopAction(act ui.Action, snapshotID string, cache *snapshotCache) (cu
 	if !act.Kind.ValidScreen() {
 		return cua.Action{}, fmt.Errorf("unsupported desktop action kind %q", act.Kind)
 	}
-	key, toX, toY, err := resolveStepFields(act, snapshotID, cache)
+	key, toRef, toX, toY, err := resolveStepFields(act, snapshotID, cache)
 	if err != nil {
 		return cua.Action{}, err
 	}
@@ -292,6 +294,7 @@ func toDesktopAction(act ui.Action, snapshotID string, cache *snapshotCache) (cu
 		Ref:       strings.TrimSpace(act.Ref),
 		X:         act.X,
 		Y:         act.Y,
+		ToRef:     toRef,
 		ToX:       toX,
 		ToY:       toY,
 		Text:      act.Text,

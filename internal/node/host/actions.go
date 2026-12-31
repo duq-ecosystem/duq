@@ -222,11 +222,17 @@ func clampExecTimeout(timeoutSeconds int32) time.Duration {
 	return d
 }
 
+const linuxAccessibilityExport = "export ACCESSIBILITY_ENABLED=\"${ACCESSIBILITY_ENABLED:-1}\" GTK_MODULES=\"${GTK_MODULES:-gail:atk-bridge}\" QT_ACCESSIBILITY=\"${QT_ACCESSIBILITY:-1}\"\n"
+
 func shellCommand(goos, command string) (string, []string) {
-	if goos == "windows" {
+	switch goos {
+	case "windows":
 		return "powershell", []string{"-NoProfile", "-Command", command}
+	case "linux":
+		return "sh", []string{"-c", linuxAccessibilityExport + command}
+	default:
+		return "sh", []string{"-c", command}
 	}
-	return "sh", []string{"-c", command}
 }
 
 func safeExitCode(code int) int32 {
