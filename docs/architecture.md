@@ -114,14 +114,14 @@ flowchart TB
     end
 
     subgraph ports ["Ports (stdlib + value packages: dialog, said, tools)"]
-        pt["engine · channel · command · identity · journal<br/>secrets · nodes · tools · connectors · speech"]
+        pt["engine · channel · command · identity · journal · secrets<br/>nest · nodes · ui · tools · triggers · skills · connectors · speech"]
     end
 
     subgraph outbound ["Outbound Adapters"]
-        out_pg["Postgres stores<br/>identity, journal, secrets, connectors, nodes"]
+        out_pg["Postgres stores<br/>identity, journal, secrets, connectors, nodes, triggers, skills"]
         out_eng["Engine adapters<br/>native, claude, antigravity, remote, mcpbridge"]
-        out_mcp["Connector adapters<br/>mcp, packages, registry, hub"]
-        out_sp["Speech &amp; Nodes adapters<br/>speech/remote, speech/tools, nodes/link, tunnel/tls"]
+        out_mcp["Connector adapters<br/>mcp, a2a, packages, registry, hub"]
+        out_sp["Speech, Nest &amp; Nodes adapters<br/>speech/grpc, speech/tools, nest/link, nodes/link, tunnel/tls"]
     end
 
     root --> inbound
@@ -145,7 +145,7 @@ flowchart TB
   journal, the context of every model call, the order of turns, compaction, memory, the choice of tools. None of it
   is left to a model runtime or its vendor.
 - **A-2** P-1 has three layers. Ports: one package per boundary (`engine`, `channel`, `command`, `identity`, `journal`,
-  `secrets`, `nodes`, `tools`, `connectors`, `speech`), holding interfaces, their value types and the
+  `secrets`, `nest`, `nodes`, `ui`, `tools`, `triggers`, `skills`, `connectors`, `speech`), holding interfaces, their value types and the
   constructors of those values, and no logic of its adapters. A port holds only what the application asks of it; what
   an adapter declares to the composition root and the installer, how it is built, configured, set up and signed in,
   lies in a package below the port that the application does not import (`internal/engine/adapter`,
@@ -191,7 +191,7 @@ flowchart TB
     `os/exec`, `database/sql` or `syscall`; the adapters and the composition roots do.
   - `internal/gen` and gRPC/ConnectRPC are imported only by the adapters of a gRPC or ConnectRPC service
     (`internal/engine/remote`, `internal/nest/link`, `internal/nodes/link`, `internal/connectors/packages`,
-    `internal/speech/remote`, `internal/voice/brain`, `internal/client`), by the nest and node daemons
+    `internal/speech/grpc`, `internal/voice/brain`, `internal/client`, `internal/ui/wire`), by the nest and node daemons
     (`internal/nest/daemon`, `pkg/node`, `pkg/node/local`, `internal/node/host`, `internal/node/voice`) and by the composition roots.
   - Nothing under `internal/engine` or `internal/install` reads the machine's environment, and `internal/install`
     uses neither `http.DefaultTransport` nor `http.DefaultClient`: each takes them from what it is given.

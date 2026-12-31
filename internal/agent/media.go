@@ -19,7 +19,7 @@ import (
 
 const (
 	sendFileTool        = "send_file"
-	sendFileDescription = "Send a file or image to the owner in the active chat. Provide filename and either content (UTF-8 text) or data_base64 (base64-encoded binary data). Images (jpeg/png/webp) are sent as photos unless as_document is true."
+	sendFileDescription = "Send a file or image in the active chat. Provide filename and either content (UTF-8 text) or data_base64 (base64-encoded binary data). Images (jpeg/png/webp) are sent as photos unless as_document is true."
 )
 
 type mediaSenderKey struct{}

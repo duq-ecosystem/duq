@@ -123,14 +123,6 @@ func isIgnorableListErr(err error, card *a2a.AgentCard, note *exchangeNote) bool
 	return !requiresAuth(card) && (errors.Is(err, a2a.ErrUnauthenticated) || errors.Is(err, a2a.ErrUnauthorized))
 }
 
-// Unsubscribe stops nothing on individual tasks; streams end when tasks finish or the session closes.
-func (s *session) Unsubscribe(_ context.Context, uri string) (connectors.Failure, error) {
-	if uri != UpdatesURI {
-		return connectors.Failure{Cause: fmt.Errorf("unknown resource %q", uri)}, nil
-	}
-	return connectors.Failure{}, nil
-}
-
 // Updated returns the channel notified whenever background task updates are queued.
 func (s *session) Updated() <-chan string { return s.updated }
 

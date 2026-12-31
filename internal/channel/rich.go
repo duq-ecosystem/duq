@@ -35,6 +35,9 @@ type Sticker struct {
 	Video    bool
 }
 
+// SayChoicePrefix prefixes Choice.ID values whose press routes back into conversation as a user-spoken choice label.
+const SayChoicePrefix = "say:"
+
 // Reply describes a formatted text reply with optional target message, quote excerpt, and inline choice buttons.
 type Reply struct {
 	Text    string

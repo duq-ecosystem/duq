@@ -875,9 +875,6 @@ func TestPipelineBackgroundStreamDeliversInputRequiredAndFinalArtifactsThroughA2
 			}
 		}
 
-		if unsubFailed, unsubErr := resSess.Unsubscribe(t.Context(), connectorsa2a.UpdatesURI); unsubFailed.Occurred() || unsubErr != nil {
-			t.Errorf("Unsubscribe = %+v, %v", unsubFailed, unsubErr)
-		}
 		sess.Close()
 		synctest.Wait()
 	})
@@ -1222,7 +1219,7 @@ func TestSessionLifecycleAndEdgeCases(t *testing.T) {
 	}
 	optSess.Close()
 
-	// Race server: Subscribe triggers fetchTerminalFallback via GetTask; unknown Subscribe/Unsubscribe URIs fail;
+	// Race server: Subscribe triggers fetchTerminalFallback via GetTask; unknown Subscribe URIs fail;
 	// streaming send_task error when auth is revoked mid-session reports Refused and closes Ended().
 	raceSess, failed, err := client.Open(t.Context(), connectors.Server{URL: "https://race.test", Transport: connectors.A2A})
 	if failed.Occurred() || err != nil {
@@ -1234,9 +1231,6 @@ func TestSessionLifecycleAndEdgeCases(t *testing.T) {
 	}
 	if subBad, subBadErr := raceRes.Subscribe(t.Context(), "a2a://bad"); !subBad.Occurred() || subBadErr != nil {
 		t.Errorf("Subscribe(a2a://bad) = %+v, %v", subBad, subBadErr)
-	}
-	if unsubBad, unsubBadErr := raceRes.Unsubscribe(t.Context(), "a2a://bad"); !unsubBad.Occurred() || unsubBadErr != nil {
-		t.Errorf("Unsubscribe(a2a://bad) = %+v, %v", unsubBad, unsubBadErr)
 	}
 	if subFailed, subErr := raceRes.Subscribe(t.Context(), connectorsa2a.UpdatesURI); subFailed.Occurred() || subErr != nil {
 		t.Fatalf("Subscribe(race.test): %+v %v", subFailed, subErr)

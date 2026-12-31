@@ -22,16 +22,16 @@ func TestManagerClientActionsAndCommandDescriptions(t *testing.T) {
 		Decisions: f.store,
 		Servers:   f.servers,
 		Registry:  f.registry,
-		Featured: []manager.Featured{{
-			Connector: connectors.Connector{
-				Name:      "keyed",
-				Title:     "Keyed",
-				URL:       "https://keyed.test/mcp",
-				Transport: connectors.StreamableHTTP,
-				Headers:   []connectors.Header{{Name: "Authorization", Description: "API key", Required: true}},
-			},
-			Description: "Keyed server",
-		}},
+		Catalog: func(context.Context) ([]connectors.Connector, error) {
+			return []connectors.Connector{{
+				Name:        "keyed",
+				Title:       "Keyed",
+				Description: "Keyed server",
+				URL:         "https://keyed.test/mcp",
+				Transport:   connectors.StreamableHTTP,
+				Headers:     []connectors.Header{{Name: "Authorization", Description: "API key", Required: true}},
+			}}, nil
+		},
 		Keys:    f.secrets,
 		SignIns: f.signIns,
 		Return:  f.ret,

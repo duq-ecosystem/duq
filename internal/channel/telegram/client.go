@@ -10,7 +10,7 @@ import (
 
 var _ channel.Clients = (*Channel)(nil)
 
-// SendClient sends text, Markdown, to the chat whose decimal identifier is address with one inline web_app button.
+// SendClient sends text, Markdown, to the chat or forum topic identified by address with one inline web_app button.
 func (c *Channel) SendClient(ctx context.Context, address, text, label, url string) error {
 	chatID, threadID, err := parseChatAddress(address)
 	if err != nil {

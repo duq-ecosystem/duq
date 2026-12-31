@@ -36,7 +36,7 @@ func (c *Channel) Paired(ctx context.Context, code string) (channel.Peer, error)
 			if !private(m) {
 				continue
 			}
-			name, words := c.command(m)
+			name, words, _ := c.parseCommand(m, "private", "")
 			if (name == "start" && slices.Equal(words, []string{code})) || m.Text == code {
 				if _, err := c.updates(ctx, &telego.GetUpdatesParams{Offset: offset, Limit: 1, AllowedUpdates: []string{"message"}}); err != nil {
 					return channel.Peer{}, err

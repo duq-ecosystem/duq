@@ -27,9 +27,9 @@ const (
 
 // shipped are the servers shipped with Duq in these tests, and shippedLines their lines in a search.
 var (
-	shipped = []manager.Featured{
-		{Connector: connectors.Connector{Name: "context7", Title: "Context7", URL: "https://c7.test/mcp", Transport: connectors.StreamableHTTP}, Description: "Documentation"},
-		{Connector: connectors.Connector{Name: "deepwiki", Title: "DeepWiki", URL: "https://deepwiki.test/mcp", Transport: connectors.StreamableHTTP}, Description: "Wikis"},
+	shipped = []connectors.Connector{
+		{Name: "context7", Title: "Context7", Description: "Documentation", URL: "https://c7.test/mcp", Transport: connectors.StreamableHTTP},
+		{Name: "deepwiki", Title: "DeepWiki", Description: "Wikis", URL: "https://deepwiki.test/mcp", Transport: connectors.StreamableHTTP},
 	}
 	shippedLines = "context7 — Context7: Documentation\ndeepwiki — DeepWiki: Wikis"
 )
@@ -116,7 +116,8 @@ func newFixture(t *testing.T, entries ...connectors.Entry) *fixture {
 func (f *fixture) built(t *testing.T, store connectorstest.Stores, keys secrets.Store, text int) *manager.Manager {
 	t.Helper()
 	return manager.New(manager.Dependencies{
-		Store: store, Decisions: store, Servers: f.reach, Registry: f.registry, Featured: shipped, Keys: keys,
+		Store: store, Decisions: store, Servers: f.reach, Registry: f.registry,
+		Catalog: func(context.Context) ([]connectors.Connector, error) { return shipped, nil }, Keys: keys,
 		SignIns: f.signIns, Return: f.ret, Notify: func(_ context.Context, text string) { f.notices <- text },
 	}, manager.Config{
 		HubURL: hubURL, SignInStart: timeout, SignInTimeout: signInTimeout, Text: text,
@@ -269,7 +270,7 @@ func TestARegistryServerDoesNotTakeAShippedName(t *testing.T) {
 func TestAConnectedServerIsNotConnectedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.keepAs(t, shipped[0].Connector, connectors.Asks, "x")
+	f.keepAs(t, shipped[0], connectors.Asks, "x")
 	served(t, provider(t, f.manager))
 
 	if got, err := manager.ConnectText(t.Context(), f.manager, "context7"); err != nil || got != "Context7 is already connected." {

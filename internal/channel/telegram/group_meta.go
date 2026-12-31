@@ -26,14 +26,13 @@ type groupMetaCache struct {
 }
 
 type groupMeta struct {
-	title      string
-	desc       string
-	pinned     string
-	isAdmin    bool
-	adminKnown bool
-	fetchedAt  time.Time
-	seq        uint64
-	topics     map[int]topicMeta
+	title     string
+	desc      string
+	pinned    string
+	isAdmin   bool
+	fetchedAt time.Time
+	seq       uint64
+	topics    map[int]topicMeta
 }
 
 type topicMeta struct {
@@ -64,7 +63,6 @@ func (m *groupMetaCache) setAdmin(chatID int64, isAdmin bool) {
 	m.mu.Lock()
 	meta := m.ensure(chatID)
 	meta.isAdmin = isAdmin
-	meta.adminKnown = true
 	m.mu.Unlock()
 }
 
@@ -159,7 +157,6 @@ func (c *Channel) storeGroupMeta(chat telego.Chat, info *telego.ChatFullInfo, be
 	meta.fetchedAt = time.Now()
 	if adminOK {
 		meta.isAdmin = isAdmin
-		meta.adminKnown = true
 	}
 	if err != nil {
 		c.log.Debug("telegram getChat metadata skipped", "chat_id", chat.ID, "error", err)

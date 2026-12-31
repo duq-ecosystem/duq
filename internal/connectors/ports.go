@@ -49,8 +49,6 @@ type Resources interface {
 	ReadResource(ctx context.Context, uri string) (ResourceContent, Failure, error)
 	// Subscribe subscribes to updates of uri; returns whether the server supports resource subscriptions.
 	Subscribe(ctx context.Context, uri string) (Failure, error)
-	// Unsubscribe cancels a subscription to uri.
-	Unsubscribe(ctx context.Context, uri string) (Failure, error)
 	// Updated returns a channel receiving resource URIs on notifications/resources/updated, or nil if unsupported.
 	Updated() <-chan string
 }

@@ -372,15 +372,13 @@ type turn struct {
 	executed *toolExecutedData
 	// awaited is whether the owner has already been notified in this turn that the engine is down.
 	awaited bool
-	// talkerMsgs holds candidate TalkerMessages for a kindTrigger turn until answer.delivered confirms it was answered.
-	talkerMsgs []dialog.Message
 }
 
 func (t *turn) sessionKey() string { return t.input.sessionKey() }
 
 func (t *turn) isOwnerSession() bool {
 	s := t.sessionKey()
-	return s == mainSession || strings.HasPrefix(s, "topic:") || strings.HasPrefix(s, "task:") || strings.HasPrefix(s, "trigger:")
+	return s == mainSession || strings.HasPrefix(s, "topic:") || strings.HasPrefix(s, "trigger:")
 }
 
 func (t *turn) isGroupChat() bool {
@@ -411,12 +409,6 @@ func (t *turn) text() (string, bool) {
 }
 
 const talkerKeepTurns = 30
-
-type talkerTurn struct {
-	seq      int64
-	kind     kind
-	messages []dialog.Message
-}
 
 type thread struct {
 	// context holds the user message of every started turn as the model sees it, the model message of every
@@ -464,7 +456,7 @@ type state struct {
 	again     bool
 	nodeLabel func(string) string
 	// talkerTurns holds up to talkerKeepTurns recent main interactive turns for the fast talker across compactions.
-	talkerTurns []talkerTurn
+	talkerTurns [][]dialog.Message
 }
 
 func (s *state) thread(session string) *thread {
@@ -725,10 +717,6 @@ func (s *state) noted(t *turn, d faultNotedData) error {
 
 // answered records the answer.delivered of the turn t.
 func (s *state) answered(t *turn, _ noData) error {
-	if t.sessionKey() == mainSession && t.input.Kind == kindTrigger && len(t.talkerMsgs) > 0 {
-		s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: t.talkerMsgs})
-		t.talkerMsgs = nil
-	}
 	t.answered = true
 	s.closeIfComplete(t)
 	return nil
@@ -736,7 +724,6 @@ func (s *state) answered(t *turn, _ noData) error {
 
 // withheld records the answer.withheld of the turn t and marks silent autonomous turns for keepTurns hygiene.
 func (s *state) withheld(t *turn, _ noData) error {
-	t.talkerMsgs = nil
 	if kinds[t.input.Kind].autonomous && !t.requestedApproval && !t.ownerJoined {
 		th := s.thread(t.sessionKey())
 		if th.silent == nil {
@@ -809,25 +796,15 @@ func (s *state) compact(t *turn, d compactedData) error {
 	return nil
 }
 
-func (s *state) recordMainTalkerReply(t *turn, reply dialog.Message) {
-	msgs := buildTurnTalkerMsgs(t.messages, reply)
-	if len(msgs) == 0 {
-		return
-	}
-	if t.input.Kind == kindTrigger {
-		t.talkerMsgs = msgs
-		return
-	}
-	s.appendTalkerTurn(talkerTurn{seq: t.seq, kind: t.input.Kind, messages: msgs})
-}
-
 // reply records the model.replied of the turn t: atomically flushes t.messages and d.Message into the thread's context
 // in completion order, and updates the thread's engine session (invalidated whenever a main cheap/talk turn commits).
 func (s *state) reply(t *turn, d repliedData) error {
 	t.answer = d.Message.Text()
 	session := t.sessionKey()
-	if session == mainSession && t.input.Kind != kindSignal {
-		s.recordMainTalkerReply(t, d.Message)
+	if session == mainSession && t.input.Kind != kindSignal && t.input.Kind != kindTrigger {
+		if msgs := buildTurnTalkerMsgs(t.messages, d.Message); len(msgs) > 0 {
+			s.appendTalkerTurn(msgs)
+		}
 	}
 	th := s.thread(session)
 	for _, m := range t.messages {
@@ -849,8 +826,8 @@ func (s *state) reply(t *turn, d repliedData) error {
 	return nil
 }
 
-func (s *state) appendTalkerTurn(tt talkerTurn) {
-	s.talkerTurns = append(s.talkerTurns, tt)
+func (s *state) appendTalkerTurn(msgs []dialog.Message) {
+	s.talkerTurns = append(s.talkerTurns, msgs)
 	if len(s.talkerTurns) > talkerKeepTurns {
 		s.talkerTurns = slices.Clone(s.talkerTurns[len(s.talkerTurns)-talkerKeepTurns:])
 	}

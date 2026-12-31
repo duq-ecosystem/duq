@@ -24,7 +24,7 @@ const (
 // leaves out.
 const argumentsCut = "\n\nArguments" + cutMark
 
-// SendApproval posts a confirmation card for card to the chat whose decimal identifier is address, one rich message
+// SendApproval posts a confirmation card for card to the chat or forum topic identified by address, one rich message
 // with Approve and Reject inline buttons under it, and returns that message's identifier.
 func (c *Channel) SendApproval(ctx context.Context, address string, card channel.ApprovalCard) (string, error) {
 	chatID, threadID, err := parseChatAddress(address)

@@ -151,7 +151,7 @@ func buildDeleteTool(store skills.Store) (tools.Tool, error) {
 func cardSave(schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
 	return func(_ context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
 		var args saveArguments
-		if wrong, err := decodeChecked(saveToolName, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(saveToolName, schema, raw, &args); err != nil || wrong != "" {
 			return "", nil, wrong, err
 		}
 		prepared, err := skills.Prepare(skills.Skill{
@@ -186,7 +186,7 @@ func cardSave(schema json.RawMessage) func(context.Context, json.RawMessage) (st
 func cardDelete(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (string, json.RawMessage, string, error) {
 	return func(ctx context.Context, raw json.RawMessage) (string, json.RawMessage, string, error) {
 		var args deleteArguments
-		if wrong, err := decodeChecked(deleteToolName, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(deleteToolName, schema, raw, &args); err != nil || wrong != "" {
 			return "", nil, wrong, err
 		}
 		name := strings.TrimSpace(args.Name)
@@ -210,7 +210,7 @@ func cardDelete(store skills.Store, schema json.RawMessage) func(context.Context
 func callSave(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args saveArguments
-		if wrong, err := decodeChecked(saveToolName, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(saveToolName, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		saved, err := store.Save(ctx, skills.Skill{
@@ -232,7 +232,7 @@ func callSave(store skills.Store, schema json.RawMessage) func(context.Context, 
 func callList(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args listArguments
-		if wrong, err := decodeChecked(listToolName, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(listToolName, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		list, err := store.List(ctx)
@@ -249,7 +249,7 @@ func callList(store skills.Store, schema json.RawMessage) func(context.Context, 
 func callRead(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args readArguments
-		if wrong, err := decodeChecked(readToolName, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(readToolName, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		name := strings.TrimSpace(args.Name)
@@ -287,7 +287,7 @@ func callRead(store skills.Store, schema json.RawMessage) func(context.Context, 
 func callDelete(store skills.Store, schema json.RawMessage) func(context.Context, json.RawMessage) (tools.Result, error) {
 	return func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 		var args deleteArguments
-		if wrong, err := decodeChecked(deleteToolName, schema, raw, &args); err != nil || wrong != "" {
+		if wrong, err := toolschema.Decode(deleteToolName, schema, raw, &args); err != nil || wrong != "" {
 			return tools.Result{Content: wrong, IsError: wrong != ""}, err
 		}
 		name := strings.TrimSpace(args.Name)
@@ -306,21 +306,6 @@ func callDelete(store skills.Store, schema json.RawMessage) func(context.Context
 		}
 		return encodeJSON(deleteResponse{Deleted: true, Name: name})
 	}
-}
-
-func decodeChecked(name string, schema, raw json.RawMessage, dst any) (wrong string, err error) {
-	payload := tools.Arguments(string(raw))
-	reason, err := toolschema.Check(schema, payload)
-	if err != nil {
-		return "", err
-	}
-	if reason != "" {
-		return name + ": " + reason, nil
-	}
-	if uErr := json.Unmarshal(payload, dst); uErr != nil {
-		return name + ": " + uErr.Error(), nil //nolint:nilerr // malformed tool input is returned as a tool error result.
-	}
-	return "", nil
 }
 
 func toolError(name, detail string) tools.Result {

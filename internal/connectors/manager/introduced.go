@@ -63,8 +63,8 @@ func (c *catalogue) own(ctx context.Context, of connectors.Connector, name, titl
 	if unread != nil || name == "" {
 		return "", "", nil //nolint:nilerr // without the list the name is not known to be free: the host's stays.
 	}
-	if i := slices.IndexFunc(curated, func(f Featured) bool { return f.Name == name }); i >= 0 {
-		if !unplaced(curated[i].Connector) {
+	if i := slices.IndexFunc(curated, func(f connectors.Connector) bool { return f.Name == name }); i >= 0 {
+		if !unplaced(curated[i]) {
 			return "", "", nil
 		}
 		title = curated[i].Title

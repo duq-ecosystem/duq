@@ -24,7 +24,7 @@ var _ channel.Drafts = (*Channel)(nil)
 //go:embed compaction.webm
 var compactionSticker []byte
 
-// Draft shows d in the private chat whose decimal identifier is address as the draft id: while d.Compacting is true,
+// Draft shows d at address ("<chat_id>" or "<chat_id>/topic/<thread_id>") as the draft id: while d.Compacting is true,
 // the compact Zen Duq video sticker above a single-line thinking block with a steady duck phrase and the latest
 // completed summary heading; otherwise one rich draft of the latest paragraph of the thinking in Telegram's thinking
 // element, followed by the answer as far as it is written, or Telegram's "Thinking…" placeholder.

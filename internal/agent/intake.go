@@ -336,7 +336,7 @@ func (in *intake) acceptGroupPress(ctx context.Context, ch channel.Channel, m ch
 	if !ok {
 		return nil
 	}
-	label, ok := strings.CutPrefix(cp.ID, "say:")
+	label, ok := strings.CutPrefix(cp.ID, channel.SayChoicePrefix)
 	if !ok || strings.TrimSpace(label) == "" {
 		return nil
 	}
@@ -853,7 +853,7 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 	}
 	switch p := m.Press.(type) {
 	case channel.ApprovalPress:
-		session, turnCh, turnAddr, _ := in.ledger.approvalOrigin(p.ID)
+		session, turnCh, turnAddr := in.ledger.approvalOrigin(p.ID)
 		if session == mainSession {
 			session = ""
 		}
@@ -877,7 +877,7 @@ func (in *intake) acceptPress(ctx context.Context, ch channel.Channel, m channel
 		if c, ok := in.commands[name]; found && ok {
 			return in.command(ctx, ch, m, user, c, []string{argument})
 		}
-		if label, ok := strings.CutPrefix(p.ID, "say:"); ok && strings.TrimSpace(label) != "" {
+		if label, ok := strings.CutPrefix(p.ID, channel.SayChoicePrefix); ok && strings.TrimSpace(label) != "" {
 			session, chatTitle, err := in.ownerTopicMeta(ctx, ch.Name(), m)
 			if err != nil {
 				return err

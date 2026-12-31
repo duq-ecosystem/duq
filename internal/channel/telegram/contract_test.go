@@ -18,15 +18,10 @@ import (
 
 // Pipeline: The registered channel adapters keep the contract.
 // Pipeline: The channel Recovery contract signals once after a failed poll.
+// Pipeline: Optional rich interfaces pass channel contract suite
 func TestPipelineTheChannelKeepsTheContractOfThePort(t *testing.T) {
 	t.Parallel()
 	channeltest.Contract(t, openContractPlatform)
-}
-
-// Pipeline: Optional rich interfaces pass channel contract suite
-func TestPipelineOptionalRichInterfacesPassChannelContractSuite(t *testing.T) {
-	t.Parallel()
-	channeltest.RichContract(t, openContractPlatform)
 }
 
 func openContractPlatform(t *testing.T) (channel.Channel, channeltest.Platform) {

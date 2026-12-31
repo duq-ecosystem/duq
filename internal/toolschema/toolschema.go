@@ -3,6 +3,7 @@
 package toolschema
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,26 @@ func Check(schema, arguments json.RawMessage) (reason string, err error) {
 		return reasonOf(fmt.Errorf("the arguments are not JSON: %w", wrong)), nil
 	}
 	return reasonOf(resolved.Validate(instance)), nil
+}
+
+// Decode checks raw against schema (treating empty or whitespace-only raw as "{}") and unmarshals it into dst,
+// returning a toolName-prefixed reason when the arguments are malformed or invalid, or err when schema is invalid.
+func Decode(toolName string, schema, raw json.RawMessage, dst any) (wrong string, err error) {
+	payload := bytes.TrimSpace(raw)
+	if len(payload) == 0 {
+		payload = json.RawMessage("{}")
+	}
+	reason, err := Check(schema, payload)
+	if err != nil {
+		return "", err
+	}
+	if reason != "" {
+		return toolName + ": " + reason, nil
+	}
+	if uErr := json.Unmarshal(payload, dst); uErr != nil {
+		return toolName + ": " + uErr.Error(), nil //nolint:nilerr // malformed tool input is returned as a tool error result.
+	}
+	return "", nil
 }
 
 // reasonOf is what is wrong with the arguments, as the reason Check returns: nothing when nothing is.

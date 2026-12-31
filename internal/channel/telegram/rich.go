@@ -20,10 +20,7 @@ var (
 	_ channel.MessageDeleter = (*Channel)(nil)
 )
 
-const (
-	sayPrefix        = "say:"
-	callbackMaxBytes = 64
-)
+const callbackMaxBytes = 64
 
 // SendReply sends reply as one or more rich messages with optional reply targeting, quote, effect, and choice buttons.
 func (c *Channel) SendReply(ctx context.Context, address string, reply channel.Reply) (string, error) {
@@ -100,8 +97,8 @@ func replyCallbackID(ch channel.Choice) string {
 	id := ch.ID
 	switch {
 	case id == "":
-		id = sayPrefix + ch.Label
-	case !strings.HasPrefix(id, sayPrefix) && !strings.HasPrefix(id, choicePrefix):
+		id = channel.SayChoicePrefix + ch.Label
+	case !strings.HasPrefix(id, channel.SayChoicePrefix) && !strings.HasPrefix(id, choicePrefix):
 		id = choicePrefix + id
 	}
 	return truncateUTF8Bytes(id, callbackMaxBytes)
