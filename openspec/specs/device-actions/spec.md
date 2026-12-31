@@ -19,10 +19,10 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 - **THEN** configured peers round-trip window lists, `@e1..@eN` elements, JPEG frame bytes, and `ActResult` snapshots, while displayless peers return `codes.FailedPrecondition` mapped to a descriptive tool error
 
 ### Requirement: Shared control with Duck HUD visual guidance and instant human takeover
-`pkg/node/local`, `internal/node/host`, and native overlays SHALL drive **Duck HUD** and a click-through screen border across active UI sessions (`ActStateActive`, `ActStateWorking`, `ActStatePaused`), broadcasting step targets, soft-pausing and auto-resuming via `cua/desktop` `Hooks.OnPause`, and halting on physical clicks, sustained motion, `Esc×2`, or HUD `Stop` with `Interrupted: true` and a fresh `Snapshot`.
+`pkg/node/local`, `internal/node/host`, and native overlays SHALL frame monitor workareas (`SPI_GETWORKAREA` / GDK `workarea`, without stealing focus when expanded), show `Thinking` on open text turns, start `ActStateWorking` on `ScreenWindows`/`BrowserTabs`, soft-pause/auto-resume via `Hooks.OnPause`, halt on clicks/sustained motion/`Esc×2`/`Stop`, and conclude immediately on `end_session`.
 
 #### Scenario: Owner interrupts an active screen batch by moving the mouse
-- **GIVEN** an active `screen_act` multi-step GUI batch running on a paired desktop `duq-node` with Duck HUD and the click-through screen border visible
+- **GIVEN** an active `screen_act` multi-step GUI batch running on a paired desktop `duq-node` with Duck HUD and the click-through workarea screen border visible
 - **WHEN** the owner physically clicks a mouse button, sustains pointer movement beyond the soft-pause window, presses `Esc` twice, or clicks Stop on Duck HUD mid-batch
 - **THEN** `duq-node` stops remaining batch steps immediately, updates Duck HUD to takeover state, and returns `interrupted=true` with the step index where control was yielded back to the owner
 
@@ -36,6 +36,11 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 - **WHEN** a UI step completes while the agent prepares the next step, a subsequent batch triggers `OnPause(true)` then `OnPause(false)` on an accidental mouse nudge, and the session finally ends
 - **THEN** `HudServer` keeps `HudDesktop` in acting layout (`ActStateWorking`) across the inter-step gap without collapsing the screen border, broadcasts `ActStatePaused` during soft pause and returns to `ActStateActive` on auto-resume, and transitions to `ActStateDone` before clearing once the session ends
 
+#### Scenario: Pipeline: ScreenWindows and BrowserTabs start UI session presence on entry and end it immediately on end_session
+- **GIVEN** `pkg/node/local.Screen` and `pkg/node/local.Browser` wired to a `HudServer` with `ActSessionHold > 0`
+- **WHEN** `ScreenWindows` or `BrowserTabs(op="list")` runs at the start of `ui_task`, followed by `ScreenWindows(EndSession: true)` or `BrowserTabs(EndSession: true)` on `ui_task` completion
+- **THEN** `HudServer` enters `ActStateWorking` (`acting=true`) immediately on initial window/tab inspection and transitions immediately to `ActStateDone` without waiting for the 12-second `ActSessionHold` timeout on `EndSession: true`
+
 ### Requirement: Built-in screen tools with unified target routing and Consequences false
 `internal/ui/tools` SHALL expose `screen_windows`, `screen_snapshot`, and `screen_act` with `Consequences: false` (`A-12`) and zero `cua` imports, routing `target="nest"` to `nest.Screen` and paired node slugs or UUIDs to `nodes.Screen`, and attaching Set-of-Marks or cropped JPEG bytes to `tools.Result.Blobs` whenever `vision=true`.
 
@@ -45,7 +50,7 @@ Enables Duq to inspect desktop windows, read semantic OS accessibility trees (`@
 - **THEN** all three tools execute with `Consequences: false` without pending approval cards, route to the requested target, attach JPEG `tools.Blob` entries when `vision=true`, and format `Interrupted: true` outcomes clearly for the model
 
 ### Requirement: Pre-seeded native MCP desktop and cross-domain UI executor
-`ui_task` (`Consequences: false`, optional `keep_opened_apps`) SHALL run `domain="screen"` and `domain="all"` (`browser_*`, `screen_*`, and target-pinned `host_exec` when wired) in one `CheapEngine.Step`, pre-seeding `ScreenWindows` and focused `ScreenSnapshot`, snapping and auto-closing `host_exec(background=true)` windows unless `keep_open` or `keep_opened_apps`, tolerating `exec.ErrWaitDelay`, and halting as `status=interrupted` on `ui.ActResult.Interrupted`.
+`ui_task` (`Consequences: false`, optional `keep_opened_apps`) SHALL run `domain="screen"` and `domain="all"` (`browser_*`, `screen_*`, and target-pinned `host_exec` when wired) in one `CheapEngine.Step`, pre-seeding `ScreenWindows`, snapping and auto-closing `host_exec(background=true)` windows via `WindowsRequest.CloseWindowIDs` unless `keep_open` or `keep_opened_apps`, tolerating `exec.ErrWaitDelay`, and halting as `status=interrupted` on `ui.ActResult.Interrupted`.
 
 #### Scenario: Pipeline: Pre-seeded ui_task halts desktop execution immediately on human takeover or owner gate
 - **GIVEN** `UITaskTool` wired with an in-memory `nodes.Screen` and a scripted `CheapEngine`
