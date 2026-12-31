@@ -557,6 +557,7 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 		t.Fatalf("nodes_invite = (%+v, %v)", invRes, err)
 	}
 
+	// Pipeline: Windows PowerShell node installer provisions SHA-256 verified ONNX Runtime, Opus DLL, and wake models
 	// WindowsScript renders PowerShell installer without consuming the invite.
 	winOffer, err := mgr.Invite(t.Context(), "win-pc", "Windows ПК", "")
 	if err != nil {
@@ -571,7 +572,28 @@ func TestPipelineNodeInviteGeneratesImmutableUUIDPersistsDescriptionAndResolvesB
 	if err != nil || !ok {
 		t.Fatalf("WindowsScript() = (%v, %v)", ok, err)
 	}
-	for _, want := range []string{"os=windows&arch=amd64", "/claim", "Start-Process -FilePath $bin", `'install', '--env-file', $envFile`, `duq-node.exe.old`, `cmd.exe /c "schtasks.exe /End`, `Stop-Process -Name 'duq-node'`, `$proc.ExitCode -ne 0`} {
+	for _, want := range []string{
+		"os=windows&arch=amd64",
+		"/claim",
+		"Start-Process -FilePath $bin",
+		`'install', '--env-file', $envFile`,
+		`duq-node.exe.old`,
+		`cmd.exe /c "schtasks.exe /End`,
+		`Stop-Process -Name 'duq-node'`,
+		`$proc.ExitCode -ne 0`,
+		`Duq\voice`,
+		`/voice-assets.tar.gz`,
+		`tar.exe -xzf $voiceTar -C $dataDir wake`,
+		`https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/1.20.1`,
+		`runtimes/win-x64/native/onnxruntime.dll`,
+		`4cb41e89b8bf30578e1dd95e9c40292d61974a4bfcd666409302c4f0c5aa8ce0`,
+		`https://www.nuget.org/api/v2/package/DSharpPlus.Natives.Opus/1.6.1.34`,
+		`runtimes/win-x64/native/opus.dll`,
+		`dbb2197d6bff666bf2c1ae24da8a028eefb74ce7b28e2a0abce27a4827ac82f4`,
+		`DUQ_NODE_WAKE_DIR=$wakeDir`,
+		`DUQ_NODE_WAKE_THRESHOLD=0.5`,
+		`DUQ_NODE_ONNX_LIB=$onnxDll`,
+	} {
 		if !strings.Contains(psScript, want) {
 			t.Fatalf("WindowsScript missing %q", want)
 		}

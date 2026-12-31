@@ -92,14 +92,6 @@ import (
 	"unsafe"
 )
 
-const (
-	sampleRate   = 16000
-	frameSamples = 320 // 20 ms @ 16 kHz mono
-	frameBytes   = frameSamples * 2
-	opusAppVOIP  = 2048
-	maxOpusBytes = 4000
-)
-
 // OpusCodec encodes and decodes 20 ms 16 kHz mono Opus frames via libopus.so.0.
 type OpusCodec struct {
 	mu  sync.Mutex

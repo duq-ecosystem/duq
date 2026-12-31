@@ -1,6 +1,5 @@
-//go:build !linux || !cgo
+//go:build (!linux || !cgo) && !(windows && amd64)
 
-// Package voice provides native voice capture, playback, Opus codec, and wake-word detection for duq-node.
 package voice
 
 import (
@@ -10,14 +9,7 @@ import (
 	"github.com/duq-ecosystem/duq/pkg/node"
 )
 
-// Config configures native voice capture, playback, Opus codec, and wake-word detection.
-type Config struct {
-	WakeDir       string
-	WakeThreshold float32
-	OnnxLib       string
-}
-
-// Open reports that native PipeWire voice audio is not available on non-Linux or non-CGO targets.
+// Open reports that native voice audio is not available on this target.
 func Open(context.Context, Config) (*node.Voice, func() error, error) {
-	return nil, nil, errors.New("voice: native audio requires linux and cgo")
+	return nil, nil, errors.New("voice: native audio requires (linux and cgo) or (windows and amd64)")
 }
