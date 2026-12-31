@@ -40,8 +40,17 @@ def test_settings_from_env_valid(tmp_path: Path) -> None:
     assert defaults.models_dir == Path("/var/lib/duq/voice")
     assert defaults.arbitration_ms == 150
     assert defaults.rtt_margin_ms == 1200
-    assert defaults.barge_in_min_rms == 900.0
-    assert defaults.speech_min_rms == 450.0
+    assert defaults.barge_in_min_rms == 550.0
+    assert defaults.speech_min_rms == 350.0
+
+    direct = Settings(
+        grpc_addr=":9094",
+        models_dir=tmp_path,
+        arbitration_ms=150,
+        rtt_margin_ms=1200,
+    )
+    assert direct.barge_in_min_rms == 550.0
+    assert direct.speech_min_rms == 350.0
 
 
 @pytest.mark.parametrize(

@@ -126,6 +126,8 @@ class BareVoiceSession:
         self._emit_fn: Callable[[voice_pb2.AudioDown], None] | None = emit_fn
         self._clause_spans: list[_ClauseSpan] = []
         self._current_play_text: str = ""
+        self._last_play_text: str = ""
+        self._echo_guard_until_ms: float = 0.0
         self._barge_played_text: str | None = None
 
         self._ack_event = asyncio.Event()
@@ -135,8 +137,6 @@ class BareVoiceSession:
         self._speech_windows: int = 0
         self._barge_silence_frames: int = 0
         self._last_barge_probe_windows: int = 0
-        self._barge_probes: int = 0
-        self._barge_locked: bool = False
         self._speech_pcm = bytearray()
         self._barge_preroll: deque[bytes] = deque(maxlen=self._BARGE_PREROLL_FRAMES)
         self._low_rms_frames: int = 0
@@ -151,6 +151,8 @@ class BareVoiceSession:
         self._opus_decoder = OpusFrameDecoder()
         self._utt_active = False
         self._utt_barge_verified = False
+        self._utt_verify_score: float = 1.0
+        self._utt_echo_text: str = ""
         self._utt_onset_offset: int = 0
         self._utt_pcm = bytearray()
         self._utt_preroll: deque[bytes] = deque(maxlen=self._UTT_PREROLL_FRAMES)
@@ -183,6 +185,8 @@ class BareVoiceSession:
         """Immediately abort active playback, reply task, and utterance capture on user hang-up."""
         self.ack_down_seq = self.sent_seq
         self._current_play_text = ""
+        self._last_play_text = ""
+        self._echo_guard_until_ms = 0.0
         self._barge_played_text = None
         self.epoch += 1
         self.last_interrupted = True
@@ -230,6 +234,8 @@ class BareVoiceSession:
         self._cancel_utt_flush()
         self._utt_active = False
         self._utt_barge_verified = False
+        self._utt_verify_score = 1.0
+        self._utt_echo_text = ""
         self._utt_onset_offset = 0
         self._thinking = False
         self._utt_pcm.clear()
@@ -289,6 +295,8 @@ class BareVoiceSession:
         self._cancel_utt_flush()
         self._utt_active = False
         self._utt_barge_verified = False
+        self._utt_verify_score = 1.0
+        self._utt_echo_text = ""
         self._utt_onset_offset = 0
         self._utt_pcm.clear()
         self._utt_preroll.clear()
@@ -305,6 +313,8 @@ class BareVoiceSession:
         self._cancel_event.clear()
         self._clause_spans = []
         self._current_play_text = text
+        self._last_play_text = ""
+        self._echo_guard_until_ms = 0.0
         play_epoch = self.epoch
 
         next_task: asyncio.Task[list[bytes]] | None = None
@@ -403,6 +413,10 @@ class BareVoiceSession:
                 with contextlib.suppress(asyncio.CancelledError):
                     await next_task
             if self.epoch == play_epoch:
+                if not self.last_interrupted and not self._cancel_event.is_set():
+                    unacked_ms = (self.sent_seq - self.ack_down_seq) * 20.0
+                    self._last_play_text = self._emitted_play_text()
+                    self._echo_guard_until_ms = self._now_ms() + unacked_ms + 700.0
                 self._playing = False
                 self._current_play_text = ""
 
@@ -429,11 +443,16 @@ class BareVoiceSession:
             )
         return played
 
-    def _is_echo_or_empty(self, words: str) -> bool:
+    def _emitted_play_text(self) -> str:
+        if self._clause_spans:
+            return " ".join(s.text for s in self._clause_spans)
+        return self._current_play_text
+
+    def _is_echo_or_empty(self, words: str, ref_text: str | None = None) -> bool:
         norm_words = _normalize_speech(words)
         if len(norm_words) < 2 or norm_words in _BREATH_FILLERS:
             return True
-        norm_ast = _normalize_speech(self._current_play_text)
+        norm_ast = _normalize_speech(self._emitted_play_text() if ref_text is None else ref_text)
         if not norm_ast:
             return False
         if norm_words in norm_ast:
@@ -441,7 +460,12 @@ class BareVoiceSession:
         ast_tokens = norm_ast.split()
         word_tokens = [w for w in norm_words.split() if len(w) >= 2]
         return bool(word_tokens) and all(
-            any(at.startswith(wt) or (len(at) >= 3 and wt.startswith(at)) for at in ast_tokens)
+            any(
+                wt[:5] == at[:5]
+                or (len(wt) >= 3 and at.startswith(wt))
+                or (len(at) >= 3 and wt.startswith(at))
+                for at in ast_tokens
+            )
             for wt in word_tokens
         )
 
@@ -455,36 +479,39 @@ class BareVoiceSession:
         verify_utt: bytes,
         speech_end: int,
         unconfirmed_wake: bool,
-    ) -> tuple[bool, bool]:
+        echo_guarded: bool = False,
+    ) -> tuple[bool, bool, float]:
         if self._verify_speaker is None:
-            return True, False
+            return True, False, 1.0
         if len(verify_utt) >= 16000:
-            matched, score = await asyncio.to_thread(self._verify_speaker, verify_utt)
-            pcm_len = len(verify_utt)
-        elif unconfirmed_wake:
-            wake_probe = utt[:speech_end]
-            pcm_len = len(wake_probe)
-            if pcm_len >= 16000:
-                matched, score = await asyncio.to_thread(self._verify_speaker, wake_probe)
-            elif pcm_len >= 12800 and self._verify_barge_speaker is not None:
-                matched, score = await asyncio.to_thread(self._verify_barge_speaker, wake_probe)
-            else:
-                matched, score = False, 0.0
+            probe = verify_utt
+        elif unconfirmed_wake or echo_guarded:
+            probe = (
+                verify_utt if len(verify_utt) >= 9600 or not unconfirmed_wake else utt[:speech_end]
+            )
         else:
-            return True, False
+            return True, False, 0.0
+        pcm_len = len(probe)
+        if pcm_len >= 9600:
+            matched, score = await asyncio.to_thread(self._verify_speaker, probe)
+        else:
+            matched, score = False, 0.0
         self._log_event(
             "speaker_verified",
             matched=matched,
             score=round(score, 3),
             pcm_bytes=pcm_len,
         )
-        return matched, matched
+        return matched, matched, score
 
     async def _finalize_utterance(self) -> None:
         self._cancel_utt_flush()
         if not self._utt_active:
             return
         was_barge_verified = self._utt_barge_verified
+        verify_score = self._utt_verify_score
+        utt_echo_text = self._utt_echo_text
+        echo_guarded = bool(utt_echo_text)
         unconfirmed_wake = self._is_call_confirmed is not None and not self._is_call_confirmed()
         utt_peak_rms = self._utt_peak_rms
         utt = bytes(self._utt_pcm)
@@ -508,6 +535,8 @@ class BareVoiceSession:
         stt_utt = utt[stt_start : min(len(utt), speech_end + 10 * 640)]
         self._utt_active = False
         self._utt_barge_verified = False
+        self._utt_verify_score = 1.0
+        self._utt_echo_text = ""
         self._utt_onset_offset = 0
         self._utt_pcm.clear()
         self._utt_ema_rms = 0.0
@@ -517,13 +546,16 @@ class BareVoiceSession:
         if self._on_utterance_pcm is not None and len(verify_utt) >= 16000:
             self._on_utterance_pcm(verify_utt)
         if not was_barge_verified:
-            allowed, verified_owner = await self._check_utterance_speaker(
-                utt, verify_utt, speech_end, unconfirmed_wake
+            allowed, verified_owner, verify_score = await self._check_utterance_speaker(
+                utt, verify_utt, speech_end, unconfirmed_wake, echo_guarded
             )
             if not allowed:
                 if self._thinking:
                     return
                 if self._on_speaker_rejected is not None and self._on_speaker_rejected():
+                    return
+                if echo_guarded:
+                    self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
                     return
                 self._emit_hud(
                     voice_pb2.HUD_PHASE_IDLE,
@@ -538,7 +570,15 @@ class BareVoiceSession:
                 )
         user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, stt_utt)).strip()
         norm_user = _normalize_speech(user_text)
-        if len(norm_user) < 2 or norm_user in _BREATH_FILLERS:
+        if (
+            len(norm_user) < 2
+            or norm_user in _BREATH_FILLERS
+            or (
+                echo_guarded
+                and (self._verify_speaker is None or verify_score < 0.25)
+                and self._is_echo_or_empty(user_text, utt_echo_text)
+            )
+        ):
             user_text = ""
         self._log_event(
             "utterance_finalized",
@@ -576,8 +616,6 @@ class BareVoiceSession:
         self._low_rms_frames = 0
         self._barge_silence_frames = 0
         self._last_barge_probe_windows = 0
-        self._barge_probes = 0
-        self._barge_locked = False
 
     def clear_thinking(self) -> None:
         """Clear post-utterance thinking phase protection."""
@@ -589,7 +627,7 @@ class BareVoiceSession:
         elif self._speech_windows == 0:
             barge_min_rms = max(
                 self._barge_in_min_rms,
-                min(2600.0, 0.25 * self._owner_rms_ema),
+                min(1150.0, 0.12 * self._owner_rms_ema),
             )
         else:
             barge_min_rms = self._barge_in_min_rms
@@ -620,21 +658,32 @@ class BareVoiceSession:
                 pcm_bytes=len(pcm_snap),
             )
             if not matched:
-                self._barge_probes += 1
-                if self._barge_probes >= 8 and score < 0.08:
-                    self._barge_locked = True
+                if score < 0.08 and len(self._speech_pcm) > 7680:
+                    del self._speech_pcm[:-7680]
                 return
-            await self._commit_barge_in()
+            if score < 0.20:
+                words = (await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm_snap)).strip()
+                if self._is_echo_or_empty(words):
+                    if len(self._speech_pcm) > 7680:
+                        del self._speech_pcm[:-7680]
+                    return
+            await self._commit_barge_in(score)
             return
         words = (await asyncio.to_thread(self._recognizer.transcribe_pcm, pcm_snap)).strip()
         if not self._is_echo_or_empty(words):
-            await self._commit_barge_in()
+            await self._commit_barge_in(0.0)
 
     async def on_audio_up(self, msg: voice_pb2.AudioUp) -> None:
         """Process incoming AudioUp frame, ack pacing, and rolling double-talk barge-in."""
         if msg.ack_down_seq > self.ack_down_seq:
             self.ack_down_seq = msg.ack_down_seq
             self._ack_event.set()
+            if (
+                not self._playing
+                and self.ack_down_seq >= self.sent_seq
+                and self._echo_guard_until_ms > 0.0
+            ):
+                self._echo_guard_until_ms = min(self._echo_guard_until_ms, self._now_ms() + 650.0)
 
         if not msg.opus_frame:
             return
@@ -665,6 +714,10 @@ class BareVoiceSession:
                 if is_speech and (self._speech_min_rms <= 0.0 or frame_rms >= self._speech_min_rms):
                     self._utt_active = True
                     self._utt_barge_verified = False
+                    self._utt_verify_score = 1.0
+                    self._utt_echo_text = (
+                        self._last_play_text if now < self._echo_guard_until_ms else ""
+                    )
                     self._utt_pcm.clear()
                     if self._utt_preroll:
                         self._utt_pcm.extend(b"".join(self._utt_preroll))
@@ -734,12 +787,9 @@ class BareVoiceSession:
             self._speech_pcm.extend(pcm)
             if len(self._speech_pcm) > 64000:
                 del self._speech_pcm[:-64000]
-            if not self._barge_locked and (
-                self._speech_windows == min_probe_windows
-                or (
-                    self._speech_windows > min_probe_windows
-                    and (self._speech_windows - self._last_barge_probe_windows) >= 8
-                )
+            if self._speech_windows == min_probe_windows or (
+                self._speech_windows > min_probe_windows
+                and (self._speech_windows - self._last_barge_probe_windows) >= 8
             ):
                 self._last_barge_probe_windows = self._speech_windows
                 await self._evaluate_barge_in()
@@ -750,8 +800,7 @@ class BareVoiceSession:
                 if len(self._speech_pcm) > 64000:
                     del self._speech_pcm[:-64000]
             if (
-                not self._barge_locked
-                and self._barge_silence_frames == 3
+                self._barge_silence_frames == 3
                 and self._speech_windows >= min_probe_windows
                 and self._speech_windows > self._last_barge_probe_windows
             ):
@@ -769,11 +818,14 @@ class BareVoiceSession:
         with contextlib.suppress(asyncio.CancelledError):
             await self._on_user_utterance(user_text)
 
-    async def _commit_barge_in(self) -> None:
+    async def _commit_barge_in(self, verify_score: float = 1.0) -> None:
         played = self.played_text_for_ack()
+        emitted_text = self._emitted_play_text()
         self._barge_played_text = played
         self.ack_down_seq = self.sent_seq
         self._current_play_text = ""
+        self._last_play_text = ""
+        self._echo_guard_until_ms = 0.0
         self.epoch += 1
         self._playing = False
         self._thinking = False
@@ -784,6 +836,8 @@ class BareVoiceSession:
             seed_bytes = b"".join(self._barge_preroll) + bytes(self._speech_pcm)
             self._utt_active = True
             self._utt_barge_verified = True
+            self._utt_verify_score = verify_score
+            self._utt_echo_text = emitted_text
             self._utt_onset_offset = 0
             self._utt_pcm = bytearray(seed_bytes)
             self._utt_ema_rms = seed_rms

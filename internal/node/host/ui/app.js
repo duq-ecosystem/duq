@@ -626,7 +626,7 @@
 
   function resizeInput() {
     chatInput.style.height = 'auto';
-    chatInput.style.height = Math.min(76, Math.max(27, chatInput.scrollHeight)) + 'px';
+    chatInput.style.height = Math.min(76, Math.max(28, chatInput.scrollHeight)) + 'px';
   }
 
   function renderStagedFiles() {

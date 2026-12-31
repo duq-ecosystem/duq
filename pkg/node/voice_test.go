@@ -41,7 +41,7 @@ type fakeRecorder struct {
 
 func newFakeRecorder() *fakeRecorder {
 	return &fakeRecorder{
-		frames:   make(chan []byte, 64),
+		frames:   make(chan []byte, 128),
 		started:  make(chan struct{}),
 		opened:   make(chan struct{}, 16),
 		closedCh: make(chan struct{}, 16),
@@ -183,7 +183,7 @@ type fakeP7 struct {
 
 func newFakeP7() *fakeP7 {
 	return &fakeP7{
-		gotUp:    make(chan *voicev1.AudioUp, 64),
+		gotUp:    make(chan *voicev1.AudioUp, 128),
 		downCh:   make(chan *voicev1.AudioDown, 32),
 		closeNow: make(chan struct{}),
 	}
@@ -332,16 +332,16 @@ func TestVoiceCapabilitiesWakePrerollAndControls(t *testing.T) {
 	}
 
 	<-rec.started
-	// Send >30 idle frames to exercise pre-roll ring truncation, then trigger wake word.
+	// Send >65 idle frames to exercise pre-roll ring truncation, then trigger wake word.
 	pcm1 := bytes.Repeat([]byte{1}, 640)
 	pcm2 := bytes.Repeat([]byte{2}, 640)
 	pcm3 := bytes.Repeat([]byte{3}, 640)
-	for range 30 {
+	for range 65 {
 		rec.frames <- pcm1
 	}
 	rec.frames <- pcm2
 	wake.mu.Lock()
-	for wake.calls < 31 {
+	for wake.calls < 66 {
 		wake.mu.Unlock()
 		wake.mu.Lock()
 	}
@@ -349,13 +349,13 @@ func TestVoiceCapabilitiesWakePrerollAndControls(t *testing.T) {
 	wake.mu.Unlock()
 	rec.frames <- pcm3
 
-	gotFrames := make([][]byte, 0, 30)
+	gotFrames := make([][]byte, 0, 65)
 	first := <-p7.gotUp
 	if first.GetWakeScore() < 0.8 {
 		t.Fatalf("first pre-roll frame score = %v, want >= 0.8", first.GetWakeScore())
 	}
 	gotFrames = append(gotFrames, first.GetOpusFrame())
-	for range 29 {
+	for range 64 {
 		gotFrames = append(gotFrames, (<-p7.gotUp).GetOpusFrame())
 	}
 	if !bytes.Equal(gotFrames[len(gotFrames)-2], pcm2) || !bytes.Equal(gotFrames[len(gotFrames)-1], pcm3) {

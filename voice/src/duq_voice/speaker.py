@@ -47,9 +47,11 @@ def speaker_threshold_from_env(env: Mapping[str, str] | None = None) -> float:
 class SherpaSpeakerVerifier:
     """Speaker embedding extraction and cosine verification over sherpa-onnx."""
 
-    _MIN_PCM_BYTES: int = SAMPLE_RATE  # 0.5 s @ 16 kHz mono s16le
+    _MIN_PCM_BYTES: int = SAMPLE_RATE  # 0.5 s @ 16 kHz mono s16le (enrollment floor)
+    _VERIFY_MIN_PCM_BYTES: int = 9600  # 0.30 s = 15 frames @ 16 kHz mono s16le
+    _SHORT_UTT_BYTES: int = SAMPLE_RATE * 2  # 1.0 s = 32000 bytes @ 16 kHz mono s16le
     _ADAPT_MIN_PCM_BYTES: int = SAMPLE_RATE * 3  # 1.5 s @ 16 kHz mono s16le = 48000 bytes
-    _ADAPT_MIN_SCORE: float = 0.65
+    _ADAPT_MIN_SCORE: float = 0.35
     _ADAPT_ALPHA: float = 0.20
     _FRAME_SAMPLES: int = SAMPLE_RATE // 50  # 20 ms @ 16 kHz
     _MIN_ACTIVE_RMS: float = 80.0 / 32768.0
@@ -177,7 +179,7 @@ class SherpaSpeakerVerifier:
         anchor_score = float(np.dot(owner, probe))
         score = self._cosine_score(owner, adapted, probe)
         if (
-            anchor_score >= max(threshold + 0.15, self._ADAPT_MIN_SCORE)
+            anchor_score >= max(threshold + 0.10, self._ADAPT_MIN_SCORE)
             and pcm_bytes >= self._ADAPT_MIN_PCM_BYTES
         ):
             with self._lock:
@@ -201,16 +203,19 @@ class SherpaSpeakerVerifier:
         if owner is None:
             return True, 1.0
         n = len(pcm_s16le) - (len(pcm_s16le) % 2)
-        if n < self._MIN_PCM_BYTES:
+        if n < self._VERIFY_MIN_PCM_BYTES:
             return True, 0.0
+        is_short = n < self._SHORT_UTT_BYTES
+        effective_threshold = max(0.14, threshold - 0.11) if is_short else threshold
+        min_near_samples = self._VERIFY_MIN_PCM_BYTES // 2 if is_short else self._MIN_PCM_BYTES // 2
         raw_samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
         probe = self._compute_embedding_from_samples(self._trim_silence(raw_samples))
         if probe is None:
             return True, 0.0
         score = self._score_and_adapt(owner, adapted, threshold, probe, len(pcm_s16le))
-        if score < threshold:
+        if score < effective_threshold:
             for rel_rms in (self._NEAR_FIELD_REL_RMS, self._HIGH_FG_REL_RMS):
-                candidate = self._extract_near_field(raw_samples, rel_rms)
+                candidate = self._extract_near_field(raw_samples, rel_rms, min_near_samples)
                 if candidate is None:
                     continue
                 near_probe = self._compute_embedding_from_samples(candidate)
@@ -219,7 +224,7 @@ class SherpaSpeakerVerifier:
                         owner, adapted, threshold, near_probe, int(candidate.size) * 2
                     )
                     score = max(score, near_score)
-        return score >= threshold, score
+        return score >= effective_threshold, score
 
     def verify_barge_in(self, pcm_s16le: bytes) -> tuple[bool, float]:
         with self._lock:
@@ -231,7 +236,9 @@ class SherpaSpeakerVerifier:
         n = len(pcm_s16le) - (len(pcm_s16le) % 2)
         if n < self._MIN_BARGE_BYTES:
             return False, 0.0
-        barge_threshold = max(0.13, threshold - 0.11)
+        barge_threshold = (
+            max(0.18, threshold - 0.06) if adapted is not None else max(0.15, threshold - 0.09)
+        )
         raw_samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
         voiced = self._active_frames(raw_samples, self._REL_ACTIVE_RMS)
         trimmed = (
