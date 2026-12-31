@@ -43,14 +43,13 @@ func TestAppendSkillToolsAndClientSkillsAdapter(t *testing.T) {
 		t.Fatalf("newClientSkills(nil) = %v, want nil", got)
 	}
 	baseExtra := []tools.Tool{{Name: "bash"}}
-	baseExt := []tools.Tool{{Name: "chat_action"}}
-	gotExtra, gotExt, err := appendSkillTools(baseExtra, baseExt, nil)
-	if err != nil || len(gotExtra) != 1 || len(gotExt) != 1 {
-		t.Fatalf("appendSkillTools(nil) = (%v, %v, %v), want unchanged slices", gotExtra, gotExt, err)
+	gotExtra, err := appendSkillTools(baseExtra, nil)
+	if err != nil || len(gotExtra) != 1 {
+		t.Fatalf("appendSkillTools(nil) = (%v, %v), want unchanged slice", gotExtra, err)
 	}
 
 	mem := skillstest.New()
-	gotExtra, gotExt, err = appendSkillTools(baseExtra, baseExt, mem)
+	gotExtra, err = appendSkillTools(baseExtra, mem)
 	if err != nil {
 		t.Fatalf("appendSkillTools(mem): %v", err)
 	}
@@ -64,10 +63,6 @@ func TestAppendSkillToolsAndClientSkillsAdapter(t *testing.T) {
 	wantAll := []string{"bash", "skill_save", "skill_list", "skill_read", "skill_delete"}
 	if got := toolNames(gotExtra); !slices.Equal(got, wantAll) {
 		t.Fatalf("extra tool names = %v, want %v", got, wantAll)
-	}
-	wantRO := []string{"chat_action", "skill_list", "skill_read"}
-	if got := toolNames(gotExt); !slices.Equal(got, wantRO) {
-		t.Fatalf("externalExtra tool names = %v, want %v", got, wantRO)
 	}
 
 	// Verify skill_save and skill_delete go through approval.Gate before mutating store, while skill_list/skill_read execute directly.

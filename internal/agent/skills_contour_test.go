@@ -63,13 +63,6 @@ func TestPipelineGroupTriggersAccessReadOnlySkillToolsWhileParticipantTurnsKeepC
 		ownerSrc.Add(chatAction, chatAction.Call)
 		p.Gate = approval.NewGate(ownerSrc)
 
-		extSrc := toolstest.New()
-		for _, name := range []string{"skill_list", "skill_read", "ext_fetch"} {
-			extSrc.Add(tools.Tool{Name: name, Description: name}, noop)
-		}
-		extSrc.Add(chatAction, chatAction.Call)
-		p.ExternalGate = approval.NewGate(extSrc)
-
 		type capturedTurn struct {
 			session string
 			tools   []string
@@ -105,14 +98,19 @@ func TestPipelineGroupTriggersAccessReadOnlySkillToolsWhileParticipantTurnsKeepC
 			ID: "m2", Sender: topicOwner, Address: topicOwner + "/topic/7", ParentAddress: topicOwner,
 			ChatKind: "private", ChatTitle: "Work", Text: "owner topic",
 		})
-		// 3) Group kindTrigger in allowlisted group topic ("group:telegram:-1001/topic/77").
+		// 3) Owner live message in allowlisted group topic ("group:telegram:-1001/topic/77").
+		say(t, ch, channel.Inbound{
+			ID: "g-owner", Sender: topicOwner, SenderName: "Danny", Address: "-1001/topic/77", ParentAddress: "-1001",
+			MessageID: "900", ChatKind: "group", ChatTitle: "Club / Digest", Addressed: true, Text: "owner topic msg",
+		})
+		// 4) Group kindTrigger in allowlisted group topic ("group:telegram:-1001/topic/77").
 		if err := a.Trigger(ctx, "trigger:skills-1:100", TriggerInput{
 			ID: "skills-1", Name: "digest", Channel: "telegram", Address: "-1001/topic/77", Prompt: "run skill",
 		}); err != nil {
 			t.Fatalf("Trigger() = %v", err)
 		}
 		synctest.Wait()
-		// 4) Group participant kindMessage in allowlisted group topic ("group:telegram:-1001/topic/77").
+		// 5) Group non-owner participant kindMessage in allowlisted group topic ("group:telegram:-1001/topic/77").
 		say(t, ch, channel.Inbound{
 			ID: "g1", Sender: "77", SenderName: "Alice", Address: "-1001/topic/77", ParentAddress: "-1001",
 			MessageID: "901", ChatKind: "group", ChatTitle: "Club / Digest", Addressed: true, Text: "participant msg",
@@ -123,44 +121,37 @@ func TestPipelineGroupTriggersAccessReadOnlySkillToolsWhileParticipantTurnsKeepC
 			t.Fatal(err)
 		}
 
-		if len(captured) != 4 {
-			t.Fatalf("captured %d turns; want 4", len(captured))
+		if len(captured) != 5 {
+			t.Fatalf("captured %d turns; want 5", len(captured))
 		}
 		if !strings.Contains(captured[1].session, `[topic: "Work"]`) {
 			t.Errorf("turn 1 prompt = %q; want [topic: \"Work\"]", captured[1].session)
 		}
-		if !strings.Contains(captured[2].session, "[session: group:telegram:-1001/topic/77") {
-			t.Errorf("turn 2 prompt = %q; want [session: group:telegram:-1001/topic/77", captured[2].session)
-		}
-		if !strings.Contains(captured[3].session, "[session: group:telegram:-1001/topic/77") {
-			t.Errorf("turn 3 prompt = %q; want [session: group:telegram:-1001/topic/77", captured[3].session)
+		for _, idx := range []int{2, 3, 4} {
+			if !strings.Contains(captured[idx].session, "[session: group:telegram:-1001/topic/77") {
+				t.Errorf("turn %d prompt = %q; want [session: group:telegram:-1001/topic/77", idx, captured[idx].session)
+			}
 		}
 		inputs := data(t, p.Journal, inputReceived)[1:]
-		if len(inputs) != 4 || !strings.Contains(inputs[1], `"session":"topic:telegram:42/topic/7"`) {
+		if len(inputs) != 5 || !strings.Contains(inputs[1], `"session":"topic:telegram:42/topic/7"`) {
 			t.Fatalf("journal inputs = %s; want topic:telegram:42/topic/7 on turn 1", inputs)
 		}
 
-		for i := range 2 {
-			for _, want := range []string{"skill_save", "skill_list", "skill_read", "skill_delete", "bash", "journal"} {
+		for i := range 4 {
+			for _, want := range []string{"skill_save", "skill_list", "skill_read", "skill_delete", "bash", "journal", "ext_fetch", "chat_action"} {
 				if !slices.Contains(captured[i].tools, want) {
-					t.Errorf("owner turn %d missing %q in %v", i, want, captured[i].tools)
+					t.Errorf("owner/trigger turn %d missing %q in %v", i, want, captured[i].tools)
 				}
 			}
 		}
-
-		trigTools := captured[2].tools
-		for _, want := range []string{"skill_list", "skill_read", "chat_action", "ext_fetch"} {
-			if !slices.Contains(trigTools, want) {
-				t.Errorf("group trigger turn missing %q in %v", want, trigTools)
-			}
+		if slices.Contains(captured[0].tools, "configure_this_chat") || slices.Contains(captured[1].tools, "configure_this_chat") {
+			t.Errorf("private owner turns unexpectedly exposed configure_this_chat: %v / %v", captured[0].tools, captured[1].tools)
 		}
-		for _, forbidden := range []string{"skill_save", "skill_delete", "bash", "journal"} {
-			if slices.Contains(trigTools, forbidden) {
-				t.Errorf("group trigger turn exposed forbidden tool %q in %v", forbidden, trigTools)
-			}
+		if !slices.Contains(captured[2].tools, "configure_this_chat") || !slices.Contains(captured[3].tools, "configure_this_chat") {
+			t.Errorf("group owner/trigger turns missing configure_this_chat: %v / %v", captured[2].tools, captured[3].tools)
 		}
 
-		partTools := captured[3].tools
+		partTools := captured[4].tools
 		if !slices.Equal(partTools, []string{"chat_action"}) {
 			t.Errorf("participant turn tools = %v; want [chat_action] only", partTools)
 		}

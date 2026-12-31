@@ -39,8 +39,9 @@ func (c groupRichDraftChoicesChannel) richView() channel.Channel {
 		channel.RichActions
 		channel.StickerSender
 		channel.ReplySender
+		channel.MessageDeleter
 		channel.GroupLeaver
-	}{c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel}
+	}{c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel, c.Channel}
 }
 
 func allowlistParts(t *testing.T, ch channel.Channel) (*identitytest.Identity, Parts) {
@@ -253,12 +254,18 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 		p.ChatTools = []tools.Tool{chatAction, sendFile}
 
 		src := toolstest.New()
-		for _, name := range []string{"bash", "journal", "tool_search", "tool_call"} {
+		var bashCalls int
+		src.Add(tools.Tool{Name: "bash", Description: "bash"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			bashCalls++
+			return tools.Result{Content: "uid=0"}, nil
+		})
+		for _, name := range []string{"journal", "skill_read", "tool_search", "tool_call"} {
 			src.Add(tools.Tool{Name: name, Description: name}, func(context.Context, json.RawMessage) (tools.Result, error) {
-				t.Errorf("forbidden owner tool %q was executed in non-main turn", name)
-				return tools.Result{Content: "leaked"}, nil
+				return tools.Result{Content: "ok"}, nil
 			})
 		}
+		src.Add(chatAction, chatAction.Call)
+		src.Add(sendFile, sendFile.Call)
 		src.Add(manageChats, manageChats.Call)
 		p.Gate = approval.NewGate(src)
 
@@ -266,6 +273,7 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			toolNames []string
 			bashRes   tools.Result
 			cfgRes    tools.Result
+			delRes    tools.Result
 			reactRes  tools.Result
 			prompt    string
 		}
@@ -287,6 +295,10 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			if cfgErr != nil {
 				return engine.Reply{}, cfgErr
 			}
+			delRes, delErr := req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"delete","message_id":"57"}`))
+			if delErr != nil {
+				return engine.Reply{}, delErr
+			}
 			reactRes, reactErr := req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"react","message_id":"55","emoji":"👍"}`))
 			if reactErr != nil {
 				return engine.Reply{}, reactErr
@@ -295,6 +307,7 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 				toolNames: names,
 				bashRes:   bashRes,
 				cfgRes:    cfgRes,
+				delRes:    delRes,
 				reactRes:  reactRes,
 				prompt:    req.Messages[len(req.Messages)-1].Text(),
 			})
@@ -322,7 +335,7 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			t.Fatalf("captured %d non-main turns; want 3", len(seen))
 		}
 		for i, st := range seen[:2] {
-			for _, forbidden := range []string{"bash", "journal", "manage_chats", "configure_this_chat", "tool_search", "tool_call"} {
+			for _, forbidden := range []string{"bash", "journal", "skill_read", "manage_chats", "configure_this_chat", "tool_search", "tool_call"} {
 				if slices.Contains(st.toolNames, forbidden) {
 					t.Errorf("turn %d exposed forbidden tool %q in %v", i, forbidden, st.toolNames)
 				}
@@ -336,6 +349,9 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			if !st.cfgRes.IsError || !strings.Contains(st.cfgRes.Content, `unknown tool "configure_this_chat"`) {
 				t.Errorf("turn %d configure_this_chat call = %+v; want unknown tool error", i, st.cfgRes)
 			}
+			if !st.delRes.IsError || !strings.Contains(st.delRes.Content, "delete is not allowed for non-owner turns") {
+				t.Errorf("turn %d chat_action delete = %+v; want non-owner rejection", i, st.delRes)
+			}
 			if st.reactRes.IsError {
 				t.Errorf("turn %d chat_action react failed: %+v", i, st.reactRes)
 			}
@@ -346,17 +362,26 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 				t.Errorf("turn %d allowed unquoted newline bracket injection: %q", i, st.prompt)
 			}
 		}
+		if bashCalls != 1 {
+			t.Errorf("bashCalls = %d; want 1 (solely on owner group turn)", bashCalls)
+		}
 		ownerTurn := seen[2]
-		for _, forbidden := range []string{"bash", "journal", "manage_chats", "tool_search", "tool_call"} {
-			if slices.Contains(ownerTurn.toolNames, forbidden) {
-				t.Errorf("owner group turn exposed forbidden global tool %q in %v", forbidden, ownerTurn.toolNames)
+		for _, want := range []string{"bash", "journal", "skill_read", "manage_chats", "tool_search", "tool_call", "chat_action", "send_file", "configure_this_chat"} {
+			if !slices.Contains(ownerTurn.toolNames, want) {
+				t.Errorf("owner group turn missing tool %q in %v", want, ownerTurn.toolNames)
 			}
 		}
-		if !slices.Equal(ownerTurn.toolNames, []string{"chat_action", "send_file", "configure_this_chat"}) {
-			t.Errorf("owner group turn toolNames = %v; want [chat_action send_file configure_this_chat]", ownerTurn.toolNames)
+		if ownerTurn.bashRes.IsError || ownerTurn.bashRes.Content != "uid=0" {
+			t.Errorf("owner bash failed: %+v", ownerTurn.bashRes)
 		}
 		if ownerTurn.cfgRes.IsError {
 			t.Errorf("owner configure_this_chat failed: %+v", ownerTurn.cfgRes)
+		}
+		if ownerTurn.delRes.IsError || ownerTurn.delRes.Content != "deleted message_id=57" {
+			t.Errorf("owner chat_action delete failed: %+v", ownerTurn.delRes)
+		}
+		if gotDel := ch.RecordedDeletes(); !slices.Equal(gotDel, []channeltest.RecordedDelete{{Address: "-1001", MessageID: "57"}}) {
+			t.Errorf("RecordedDeletes = %+v; want [{-1001 57}]", gotDel)
 		}
 		if strings.Contains(ownerTurn.prompt, "quarantined") {
 			t.Errorf("owner group prompt leaked internal quarantine jargon: %q", ownerTurn.prompt)
@@ -882,7 +907,7 @@ func TestPipelineDiscoveredForumTopicsAutoIndexInChatPoliciesAndSupportTitleBase
 		if !mainUnallowedRes.IsError {
 			t.Errorf("main chat_action to unallowed -1009 = %+v; want IsError=true", mainUnallowedRes)
 		}
-		if !nonMainCrossChatRes.IsError || !strings.Contains(nonMainCrossChatRes.Content, "cross-chat address is not allowed outside the main owner session") {
+		if !nonMainCrossChatRes.IsError || !strings.Contains(nonMainCrossChatRes.Content, "cross-chat address is not allowed for non-owner turns") {
 			t.Errorf("non-main cross-chat chat_action = %+v; want rejection", nonMainCrossChatRes)
 		}
 		if nonMainLocalReactRes.IsError {

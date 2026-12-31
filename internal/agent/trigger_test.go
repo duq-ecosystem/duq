@@ -142,14 +142,6 @@ func TestPipelineATopicBoundTriggerRunsInsideTheTopicSessionWithExternalToolsAnd
 		}
 		p.ChatTools = []tools.Tool{chatAction, sendFile}
 
-		extSrc := toolstest.New()
-		extSrc.Add(tools.Tool{Name: "fetch_prices", Description: "Fetch prices"}, func(context.Context, json.RawMessage) (tools.Result, error) {
-			return tools.Result{Content: `{"BTC":"$100k"}`}, nil
-		})
-		extSrc.Add(chatAction, chatAction.Call)
-		extSrc.Add(sendFile, sendFile.Call)
-		p.ExternalGate = approval.NewGate(extSrc)
-
 		ownerSrc := toolstest.New()
 		ownerSrc.Add(tools.Tool{Name: "bash", Description: "Bash"}, func(context.Context, json.RawMessage) (tools.Result, error) {
 			return tools.Result{Content: "nope"}, nil
@@ -164,7 +156,7 @@ func TestPipelineATopicBoundTriggerRunsInsideTheTopicSessionWithExternalToolsAnd
 		ownerSrc.Add(sendFile, sendFile.Call)
 		p.Gate = approval.NewGate(ownerSrc)
 
-		var triggerToolNames []string
+		var triggerToolNames, followUpToolNames []string
 		var triggerReq, followUpReq engine.Request
 		step := 0
 		p.Engine = enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
@@ -189,6 +181,13 @@ func TestPipelineATopicBoundTriggerRunsInsideTheTopicSessionWithExternalToolsAnd
 				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Digest: BTC is $100k")}, nil
 			default:
 				followUpReq = req
+				list, listErr := req.Tools.List(ctx)
+				if listErr != nil {
+					return engine.Reply{}, listErr
+				}
+				for _, tl := range list {
+					followUpToolNames = append(followUpToolNames, tl.Name)
+				}
 				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Up 5% today")}, nil
 			}
 		})
@@ -235,13 +234,13 @@ func TestPipelineATopicBoundTriggerRunsInsideTheTopicSessionWithExternalToolsAnd
 			t.Fatal(err)
 		}
 
-		if slices.Contains(triggerToolNames, "bash") || slices.Contains(triggerToolNames, "journal") {
-			t.Errorf("group trigger exposed forbidden owner tools: %v", triggerToolNames)
-		}
-		for _, wantTool := range []string{"fetch_prices", "chat_action", "send_file"} {
+		for _, wantTool := range []string{"bash", "journal", "fetch_prices", "chat_action", "send_file", "configure_this_chat"} {
 			if !slices.Contains(triggerToolNames, wantTool) {
 				t.Errorf("group trigger missing %q in %v", wantTool, triggerToolNames)
 			}
+		}
+		if !slices.Equal(followUpToolNames, []string{"chat_action", "send_file"}) {
+			t.Errorf("non-owner follow-up tools = %v; want [chat_action send_file]", followUpToolNames)
 		}
 		trigMsg := triggerReq.Messages[0].Text()
 		for _, want := range []string{
@@ -292,20 +291,16 @@ func TestGroupTriggerExternalApprovalExecutionAndContinuation(t *testing.T) {
 		}
 
 		var webhookCalls int
-		extSrc := toolstest.New()
-		extSrc.Add(tools.Tool{Name: "fetch_prices", Description: "Fetch prices"}, func(context.Context, json.RawMessage) (tools.Result, error) {
-			return tools.Result{Content: "ok"}, nil
-		})
-		extSrc.Add(tools.Tool{Name: "post_webhook", Description: "Post webhook", Consequences: true}, func(context.Context, json.RawMessage) (tools.Result, error) {
-			webhookCalls++
-			return tools.Result{Content: "posted"}, nil
-		})
-		p.ExternalGate = approval.NewGate(extSrc)
-
-		// Gate intentionally does NOT include post_webhook so executeExternal MUST run it.
 		ownerSrc := toolstest.New()
 		ownerSrc.Add(tools.Tool{Name: "bash", Description: "Bash"}, func(context.Context, json.RawMessage) (tools.Result, error) {
-			return tools.Result{Content: "nope"}, nil
+			return tools.Result{Content: "ok"}, nil
+		})
+		ownerSrc.Add(tools.Tool{Name: "fetch_prices", Description: "Fetch prices"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "ok"}, nil
+		})
+		ownerSrc.Add(tools.Tool{Name: "post_webhook", Description: "Post webhook", Consequences: true}, func(context.Context, json.RawMessage) (tools.Result, error) {
+			webhookCalls++
+			return tools.Result{Content: "posted"}, nil
 		})
 		p.Gate = approval.NewGate(ownerSrc)
 
@@ -346,9 +341,6 @@ func TestGroupTriggerExternalApprovalExecutionAndContinuation(t *testing.T) {
 		if len(pending) != 1 {
 			t.Fatalf("pending = %+v; want 1", pending)
 		}
-		if !pending[0].External {
-			t.Fatalf("pending[0].External = false; want true")
-		}
 		say(t, ch, channel.Inbound{ID: "p-approve", Sender: owner, Address: owner, Press: channel.ApprovalPress{ID: pending[0].ID, Approved: true}})
 
 		cancel()
@@ -357,10 +349,12 @@ func TestGroupTriggerExternalApprovalExecutionAndContinuation(t *testing.T) {
 		}
 
 		if webhookCalls != 1 {
-			t.Fatalf("webhookCalls = %d; want 1 (via ExternalGate)", webhookCalls)
+			t.Fatalf("webhookCalls = %d; want 1 (via Gate)", webhookCalls)
 		}
-		if slices.Contains(postApprovalTools, "bash") || !slices.Contains(postApprovalTools, "fetch_prices") {
-			t.Errorf("post-approval tools = %v; want ExternalGate tools without bash", postApprovalTools)
+		for _, want := range []string{"bash", "fetch_prices", "post_webhook", "configure_this_chat"} {
+			if !slices.Contains(postApprovalTools, want) {
+				t.Errorf("post-approval tools = %v; missing %q", postApprovalTools, want)
+			}
 		}
 		if !slices.Contains(ch.Calls(), "send -1001/topic/77: Webhook posted!") {
 			t.Errorf("calls = %q; want post-approval answer in -1001/topic/77", ch.Calls())

@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,8 +28,7 @@ type turns struct {
 	compactEngine engine.Engine
 	engineDown    string
 	// tools returns the tools of one turn, whose calls with consequences record is given as pending approvals.
-	tools         func(record func(approval.Pending)) tools.Provider
-	externalTools func(record func(approval.Pending)) tools.Provider
+	tools func(record func(approval.Pending)) tools.Provider
 	// fits reports whether the context of a request is within what one request of the engine carries.
 	fits             func(engine.Request) bool
 	compactWatermark func(engine.Request) bool
@@ -228,29 +228,55 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 }
 
 func (tr *turns) turnTools(t *turn, record func(approval.Pending)) tools.Provider {
-	switch {
-	case t.isOwnerSession():
-		return tr.tools(record)
-	case t.isGroupChat() && tr.externalTools != nil && (t.input.Kind == kindTrigger || (t.decided != nil && t.decided.External)):
-		return tr.externalTools(record)
-	default:
-		safe := tr.safeNonMainTools(t)
-		return wrapCalls(tr.log, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
-			return slices.Clone(safe), nil
-		}))
+	if t.isOwnerTurn() {
+		return wrapCalls(tr.log, tr.ownerTurnTools(t, record))
 	}
+	safe := tr.safeNonOwnerTools()
+	return wrapCalls(tr.log, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
+		return slices.Clone(safe), nil
+	}))
 }
 
-func (tr *turns) safeNonMainTools(t *turn) []tools.Tool {
-	safe := make([]tools.Tool, 0, len(tr.chatTools)+1)
+func (tr *turns) ownerTurnTools(t *turn, record func(approval.Pending)) tools.Provider {
+	base := tr.tools(record)
+	if !t.isGroupChat() || tr.allowlist == nil {
+		return base
+	}
+	cfgTool, err := newConfigureThisChat(tr.allowlist, t.input.Channel, t.input.Address, t.input.ParentAddress, t.input.ChatTitle)
+	if err != nil {
+		return base
+	}
+	return extraToolProvider{base: base, extra: cfgTool}
+}
+
+type extraToolProvider struct {
+	base  tools.Provider
+	extra tools.Tool
+}
+
+func (p extraToolProvider) List(ctx context.Context) ([]tools.Tool, error) {
+	list, err := p.base.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(list, func(tl tools.Tool) bool { return tl.Name == p.extra.Name }) {
+		return list, nil
+	}
+	return append(slices.Clone(list), p.extra), nil
+}
+
+func (p extraToolProvider) Call(ctx context.Context, name string, args json.RawMessage) (tools.Result, error) {
+	if name == p.extra.Name {
+		return p.extra.Call(ctx, args)
+	}
+	return p.base.Call(ctx, name, args)
+}
+
+func (tr *turns) safeNonOwnerTools() []tools.Tool {
+	safe := make([]tools.Tool, 0, len(tr.chatTools))
 	for _, tl := range tr.chatTools {
 		if !tl.Consequences {
 			safe = append(safe, tl)
-		}
-	}
-	if t.isGroupChat() && t.input.ByOwner && tr.allowlist != nil {
-		if cfgTool, err := newConfigureThisChat(tr.allowlist, t.input.Channel, t.input.Address, t.input.ParentAddress, t.input.ChatTitle); err == nil {
-			safe = append(safe, cfgTool)
 		}
 	}
 	return safe
@@ -296,13 +322,14 @@ func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) con
 		call = withMediaSender(call, ms, t.input.Address)
 	}
 	if ch := tr.channels[t.input.Channel]; ch != nil {
+		ownerTurn := t.isOwnerTurn()
 		var allowTarget func(context.Context, string) (string, error)
-		if t.isOwnerSession() && tr.allowlist != nil {
+		if ownerTurn && tr.allowlist != nil {
 			allowTarget = func(ctx context.Context, addr string) (string, error) {
 				return resolveAllowedTarget(ctx, tr.allowlist, t.input.Channel, addr)
 			}
 		}
-		call = withRichTarget(call, ch, t.input.Address, allowTarget)
+		call = withRichTarget(call, ch, t.input.Address, ownerTurn, allowTarget)
 	}
 	return call
 }

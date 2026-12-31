@@ -102,14 +102,19 @@ func (j *joining) arrived(ctx context.Context) ([]*turn, error) {
 	return inputs, nil
 }
 
+func (j *joining) canJoin(in *turn) bool {
+	return in.input.Kind == kindMessage &&
+		in.sessionKey() == j.turn.sessionKey() &&
+		in.input.Channel == j.turn.input.Channel &&
+		in.input.Address == j.turn.input.Address &&
+		in.input.User == j.turn.input.User &&
+		in.input.ByOwner == j.turn.input.ByOwner
+}
+
 // offered offers the message of the turn in and reports whether the engine received it. An input that is no message,
 // one of another session, place, or user, and one with which no request of the engine carries the context are not offered.
 func (j *joining) offered(ctx context.Context, in *turn) bool {
-	if in.input.Kind != kindMessage ||
-		in.sessionKey() != j.turn.sessionKey() ||
-		in.input.Channel != j.turn.input.Channel ||
-		in.input.Address != j.turn.input.Address ||
-		in.input.User != j.turn.input.User {
+	if !j.canJoin(in) {
 		return false
 	}
 	seen := in.messageSeen(j.ledger.nodeLabel, "")

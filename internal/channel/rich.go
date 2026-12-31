@@ -83,3 +83,8 @@ type StickerSender interface {
 type ReplySender interface {
 	SendReply(ctx context.Context, address string, reply Reply) (messageID string, err error)
 }
+
+// MessageDeleter is an optional extension for channels supporting message deletion (1 method).
+type MessageDeleter interface {
+	Delete(ctx context.Context, address, messageID string) error
+}

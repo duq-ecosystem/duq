@@ -16,7 +16,7 @@ import (
 
 const (
 	chatActionTool        = "chat_action"
-	chatActionDescription = "Perform expressive chat actions in the active conversation: react to a message, send a targeted or quoted reply with optional inline choice buttons, edit/pin/unpin a message, create a native poll, send a typing/upload status indicator, inspect a sticker set, or send a sticker or GIF animation."
+	chatActionDescription = "Perform expressive chat actions in the active conversation: react to a message, send a targeted or quoted reply with optional inline choice buttons, edit/pin/unpin/delete a message, create a native poll, send a typing/upload status indicator, inspect a sticker set, or send a sticker or GIF animation."
 	maxStickersListed     = 50
 	minPollOptions        = 2
 	maxPollOptions        = 10
@@ -26,14 +26,16 @@ type richTargetKey struct{}
 
 type richTarget struct {
 	address     string
+	canDelete   bool
 	rich        channel.RichActions
 	sticker     channel.StickerSender
 	reply       channel.ReplySender
+	deleter     channel.MessageDeleter
 	allowTarget func(ctx context.Context, addr string) (string, error)
 }
 
-func withRichTarget(ctx context.Context, ch channel.Channel, address string, allowTarget func(context.Context, string) (string, error)) context.Context {
-	t := richTarget{address: address, allowTarget: allowTarget}
+func withRichTarget(ctx context.Context, ch channel.Channel, address string, canDelete bool, allowTarget func(context.Context, string) (string, error)) context.Context {
+	t := richTarget{address: address, canDelete: canDelete, allowTarget: allowTarget}
 	if r, ok := ch.(channel.RichActions); ok {
 		t.rich = r
 	}
@@ -43,16 +45,19 @@ func withRichTarget(ctx context.Context, ch channel.Channel, address string, all
 	if rp, ok := ch.(channel.ReplySender); ok {
 		t.reply = rp
 	}
-	if t.rich == nil && t.sticker == nil && t.reply == nil {
+	if d, ok := ch.(channel.MessageDeleter); ok {
+		t.deleter = d
+	}
+	if t.rich == nil && t.sticker == nil && t.reply == nil && t.deleter == nil {
 		return ctx
 	}
 	return context.WithValue(ctx, richTargetKey{}, t)
 }
 
 type chatActionArgs struct {
-	Action     string   `json:"action" jsonschema:"Action to perform: react, reply, edit, pin, unpin, poll, chat_action, sticker_set, sticker, or animation"`
-	Address    string   `json:"address,omitempty" jsonschema:"Optional target chat/topic address (allowed ONLY from main owner session for allowlisted chats; omit to target the active conversation)"`
-	MessageID  string   `json:"message_id,omitempty" jsonschema:"Target platform message_id (for react, edit, pin, unpin)"`
+	Action     string   `json:"action" jsonschema:"Action to perform: react, reply, edit, pin, unpin, delete, poll, chat_action, sticker_set, sticker, or animation"`
+	Address    string   `json:"address,omitempty" jsonschema:"Optional target chat/topic address (allowed ONLY on owner turns for allowlisted chats; omit to target the active conversation)"`
+	MessageID  string   `json:"message_id,omitempty" jsonschema:"Target platform message_id (for react, edit, pin, unpin, delete)"`
 	Emoji      string   `json:"emoji,omitempty" jsonschema:"Reaction emoji (for react; omit or empty to clear reaction)"`
 	Text       string   `json:"text,omitempty" jsonschema:"Markdown text (for reply or edit)"`
 	ReplyTo    string   `json:"reply_to,omitempty" jsonschema:"Optional platform message_id to reply to (for reply, poll, sticker, animation)"`
@@ -116,7 +121,7 @@ func (c chatAction) call(ctx context.Context, raw json.RawMessage) (tools.Result
 	}
 	if addr := strings.TrimSpace(args.Address); addr != "" && addr != target.address {
 		if target.allowTarget == nil {
-			return richErr("cross-chat address is not allowed outside the main owner session"), nil
+			return richErr("cross-chat address is not allowed for non-owner turns"), nil
 		}
 		resolved, err := target.allowTarget(ctx, addr)
 		if err != nil {
@@ -128,17 +133,10 @@ func (c chatAction) call(ctx context.Context, raw json.RawMessage) (tools.Result
 }
 
 func (c chatAction) dispatch(ctx context.Context, target richTarget, args chatActionArgs) tools.Result {
+	if res, ok := c.dispatchMessageAction(ctx, target, args); ok {
+		return res
+	}
 	switch args.Action {
-	case "react":
-		return c.react(ctx, target, args)
-	case "reply":
-		return c.reply(ctx, target, args)
-	case "edit":
-		return c.edit(ctx, target, args)
-	case "pin":
-		return c.pin(ctx, target, args, false)
-	case "unpin":
-		return c.pin(ctx, target, args, true)
 	case "poll":
 		return c.poll(ctx, target, args)
 	case "chat_action":
@@ -151,6 +149,25 @@ func (c chatAction) dispatch(ctx context.Context, target richTarget, args chatAc
 		return c.sendAnimation(ctx, target, args)
 	default:
 		return richErr(fmt.Sprintf("unsupported action %q", args.Action))
+	}
+}
+
+func (c chatAction) dispatchMessageAction(ctx context.Context, target richTarget, args chatActionArgs) (tools.Result, bool) {
+	switch args.Action {
+	case "react":
+		return c.react(ctx, target, args), true
+	case "reply":
+		return c.reply(ctx, target, args), true
+	case "edit":
+		return c.edit(ctx, target, args), true
+	case "pin":
+		return c.pin(ctx, target, args, false), true
+	case "unpin":
+		return c.pin(ctx, target, args, true), true
+	case "delete":
+		return c.deleteMsg(ctx, target, args), true
+	default:
+		return tools.Result{}, false
 	}
 }
 
@@ -259,6 +276,23 @@ func (chatAction) pin(ctx context.Context, target richTarget, args chatActionArg
 		return tools.Result{Content: "unpinned message_id=" + msgID}
 	}
 	return tools.Result{Content: "pinned message_id=" + msgID}
+}
+
+func (chatAction) deleteMsg(ctx context.Context, target richTarget, args chatActionArgs) tools.Result {
+	if !target.canDelete {
+		return richErr("delete is not allowed for non-owner turns")
+	}
+	if target.deleter == nil {
+		return richErr("the active channel does not support deleting messages")
+	}
+	msgID := strings.TrimSpace(args.MessageID)
+	if msgID == "" {
+		return richErr("message_id is required for delete")
+	}
+	if err := target.deleter.Delete(ctx, target.address, msgID); err != nil {
+		return richErr(err.Error())
+	}
+	return tools.Result{Content: "deleted message_id=" + msgID}
 }
 
 func (chatAction) poll(ctx context.Context, target richTarget, args chatActionArgs) tools.Result {

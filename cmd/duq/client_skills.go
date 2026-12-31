@@ -13,19 +13,15 @@ import (
 	"github.com/duq-ecosystem/duq/internal/tools"
 )
 
-func appendSkillTools(extra, externalExtra []tools.Tool, store skills.Store) ([]tools.Tool, []tools.Tool, error) {
+func appendSkillTools(extra []tools.Tool, store skills.Store) ([]tools.Tool, error) {
 	if store == nil {
-		return extra, externalExtra, nil
+		return extra, nil
 	}
 	allSkills, err := skillstools.Tools(store)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	readOnlySkills, err := skillstools.ReadOnlyTools(store)
-	if err != nil {
-		return nil, nil, err
-	}
-	return append(extra, allSkills...), append(externalExtra, readOnlySkills...), nil
+	return append(extra, allSkills...), nil
 }
 
 type clientSkills struct {

@@ -14,9 +14,10 @@ import (
 )
 
 var (
-	_ channel.ReplySender   = (*Channel)(nil)
-	_ channel.RichActions   = (*Channel)(nil)
-	_ channel.StickerSender = (*Channel)(nil)
+	_ channel.ReplySender    = (*Channel)(nil)
+	_ channel.RichActions    = (*Channel)(nil)
+	_ channel.StickerSender  = (*Channel)(nil)
+	_ channel.MessageDeleter = (*Channel)(nil)
 )
 
 const (
@@ -186,6 +187,23 @@ func (c *Channel) Pin(ctx context.Context, address, messageID string, unpin bool
 			DisableNotification: true,
 		})
 	}
+	return classifySendErr(err)
+}
+
+// Delete removes messageID at address.
+func (c *Channel) Delete(ctx context.Context, address, messageID string) error {
+	chatID, _, err := parseChatAddress(address)
+	if err != nil {
+		return forGood(err)
+	}
+	msgID, err := parseMessageID(messageID)
+	if err != nil {
+		return forGood(err)
+	}
+	err = c.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
+		ChatID:    tu.ID(chatID),
+		MessageID: msgID,
+	})
 	return classifySendErr(err)
 }
 

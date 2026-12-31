@@ -106,6 +106,9 @@ func TestChanneltestRichRecordersAndStickerSet(t *testing.T) {
 	if err := c.Pin(t.Context(), "42", "1", false); err != nil {
 		t.Fatalf("Pin = %v; want nil", err)
 	}
+	if err := c.Delete(t.Context(), "42", "1"); err != nil {
+		t.Fatalf("Delete = %v; want nil", err)
+	}
 	if _, err := c.SendPoll(t.Context(), "42", channel.Poll{Question: "Q", Options: []string{"A", "B"}}); err != nil {
 		t.Fatalf("SendPoll = %v; want nil", err)
 	}
@@ -125,7 +128,7 @@ func TestChanneltestRichRecordersAndStickerSet(t *testing.T) {
 		t.Fatalf("SendDocumentOptions = %v; want nil", err)
 	}
 	if len(c.RecordedReplies()) != 1 || len(c.RecordedReactions()) != 1 || len(c.RecordedEdits()) != 1 ||
-		len(c.RecordedPins()) != 1 || len(c.RecordedPolls()) != 1 || len(c.RecordedActions()) != 1 ||
+		len(c.RecordedPins()) != 1 || len(c.RecordedDeletes()) != 1 || len(c.RecordedPolls()) != 1 || len(c.RecordedActions()) != 1 ||
 		len(c.RecordedStickers()) != 1 || len(c.RecordedAnimations()) != 1 ||
 		len(c.RecordedPhotoOptions()) != 1 || len(c.RecordedDocumentOptions()) != 1 {
 		t.Fatalf("recorded slices did not capture all rich calls")
