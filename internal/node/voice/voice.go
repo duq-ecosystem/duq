@@ -1,6 +1,5 @@
 //go:build linux && cgo
 
-// Package voice provides native PipeWire echo-cancel audio, CGO libopus framing, and ONNX openWakeWord detection for duq-node.
 package voice
 
 import (
@@ -9,13 +8,6 @@ import (
 
 	"github.com/duq-ecosystem/duq/pkg/node"
 )
-
-// Config configures native Linux voice capture, playback, Opus codec, and wake-word detection.
-type Config struct {
-	WakeDir       string
-	WakeThreshold float32
-	OnnxLib       string
-}
 
 // Open verifies PipeWire echo-cancel nodes, loads libopus.so.0 and ONNX wake-word models, and returns a node.Voice.
 func Open(ctx context.Context, cfg Config) (*node.Voice, func() error, error) {

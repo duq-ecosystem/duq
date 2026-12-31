@@ -139,6 +139,11 @@ if ($arch -ne 'AMD64') {
 }
 $binDir = Join-Path $env:LOCALAPPDATA 'Duq\bin'
 $cfgDir = Join-Path $env:APPDATA 'Duq'
+$dataDir = Join-Path $env:LOCALAPPDATA 'Duq\voice'
+$wakeDir = Join-Path $dataDir 'wake'
+$libDir = Join-Path $dataDir 'lib'
+$onnxDll = Join-Path $libDir 'onnxruntime.dll'
+$opusDll = Join-Path $libDir 'opus.dll'
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 $bin = Join-Path $binDir 'duq-node.exe'
@@ -153,6 +158,59 @@ if (Test-Path $bin) {
   Move-Item -Force $bin $oldBin
 }
 Move-Item -Force $tmpBin $bin
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+function Install-DuqNativeDll($Url, $EntryPath, $DestPath, $ExpectedSha256) {
+  if (Test-Path $DestPath) {
+    if ((Get-FileHash -Algorithm SHA256 -Path $DestPath).Hash.ToLowerInvariant() -eq $ExpectedSha256) {
+      return
+    }
+  }
+  $tmpZip = "$DestPath.pkg.$PID.zip"
+  $tmpDll = "$DestPath.tmp.$PID"
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $tmpZip
+    $za = [System.IO.Compression.ZipFile]::OpenRead($tmpZip)
+    try {
+      $entry = $za.GetEntry($EntryPath)
+      if ($null -eq $entry) { throw "missing $EntryPath in $Url" }
+      $inStream = $entry.Open()
+      try {
+        $outStream = [System.IO.File]::Create($tmpDll)
+        try { $inStream.CopyTo($outStream) } finally { $outStream.Dispose() }
+      } finally {
+        $inStream.Dispose()
+      }
+    } finally {
+      $za.Dispose()
+    }
+    $actual = (Get-FileHash -Algorithm SHA256 -Path $tmpDll).Hash.ToLowerInvariant()
+    if ($actual -ne $ExpectedSha256) {
+      throw "SHA-256 mismatch for $(Split-Path -Leaf $DestPath): got $actual, expected $ExpectedSha256"
+    }
+    Move-Item -Force $tmpDll $DestPath
+  } finally {
+    Remove-Item -Force -ErrorAction SilentlyContinue $tmpZip, $tmpDll
+  }
+}
+$voiceReady = $false
+$voiceTar = Join-Path $env:TEMP "duq-voice-assets-$PID.tar.gz"
+try {
+  New-Item -ItemType Directory -Force -Path $dataDir, $wakeDir, $libDir | Out-Null
+  Invoke-WebRequest -UseBasicParsing -Uri "$Origin/node-install/$Token/voice-assets.tar.gz" -OutFile $voiceTar
+  & tar.exe -xzf $voiceTar -C $dataDir wake
+  if ($LASTEXITCODE -ne 0) { throw "tar.exe exited with code $LASTEXITCODE" }
+  if (-not (Test-Path (Join-Path $wakeDir 'melspectrogram.onnx'))) {
+    throw 'missing wake models in voice-assets.tar.gz'
+  }
+  Install-DuqNativeDll 'https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/1.20.1' 'runtimes/win-x64/native/onnxruntime.dll' $onnxDll '4cb41e89b8bf30578e1dd95e9c40292d61974a4bfcd666409302c4f0c5aa8ce0'
+  Install-DuqNativeDll 'https://www.nuget.org/api/v2/package/DSharpPlus.Natives.Opus/1.6.1.34' 'runtimes/win-x64/native/opus.dll' $opusDll 'dbb2197d6bff666bf2c1ae24da8a028eefb74ce7b28e2a0abce27a4827ac82f4'
+  $voiceReady = $true
+} catch {
+  if ($_.Exception.Message -like 'SHA-256 mismatch*') { throw }
+  Write-Warning "duq-node voice setup skipped: $($_.Exception.Message)"
+} finally {
+  Remove-Item -Force -ErrorAction SilentlyContinue $voiceTar
+}
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $parts = @()
 if ($userPath) { $parts = $userPath -split ';' | Where-Object { $_ -ne '' } }
@@ -177,6 +235,11 @@ $envLines = @(
 if ($nodeTitle -ne '') { $envLines += "DUQ_NODE_TITLE=$nodeTitle" }
 if ($clientOrigin -ne '') { $envLines += "DUQ_CLIENT_ORIGIN=$clientOrigin" }
 if ($nodeId -ne '') { $envLines += "DUQ_NODE_ID=$nodeId" }
+if ($voiceReady) {
+  $envLines += "DUQ_NODE_WAKE_DIR=$wakeDir"
+  $envLines += "DUQ_NODE_WAKE_THRESHOLD=0.5"
+  $envLines += "DUQ_NODE_ONNX_LIB=$onnxDll"
+}
 $envFile = Join-Path $cfgDir "$nodeName.env"
 $tmpEnv = Join-Path $cfgDir "$nodeName.env.tmp.$PID"
 [System.IO.File]::WriteAllLines($tmpEnv, $envLines, [System.Text.UTF8Encoding]::new($false))
@@ -195,7 +258,7 @@ try {
 } finally {
   Remove-Item -Force -ErrorAction SilentlyContinue $outFile, $errFile
 }
-Write-Host "duq-node installed: $nodeName"
+Write-Host "duq-node installed: $nodeName (voice=$voiceReady)"
 `
 
 // WindowsScript renders the one-command PowerShell installer for an unexpired invite token without consuming it.
