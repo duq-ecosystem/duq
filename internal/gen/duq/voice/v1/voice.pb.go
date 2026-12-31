@@ -803,6 +803,83 @@ func (x *AudioDown) GetHud() *HudState {
 	return nil
 }
 
+// TelemetryEvent records a lightweight voice pipeline stage timing or outcome.
+type TelemetryEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,2,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Ok            bool                   `protobuf:"varint,3,opt,name=ok,proto3" json:"ok,omitempty"`
+	Attributes    map[string]string      `protobuf:"bytes,4,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	UnixMs        int64                  `protobuf:"varint,5,opt,name=unix_ms,json=unixMs,proto3" json:"unix_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryEvent) Reset() {
+	*x = TelemetryEvent{}
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryEvent) ProtoMessage() {}
+
+func (x *TelemetryEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryEvent.ProtoReflect.Descriptor instead.
+func (*TelemetryEvent) Descriptor() ([]byte, []int) {
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TelemetryEvent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TelemetryEvent) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *TelemetryEvent) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *TelemetryEvent) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
+func (x *TelemetryEvent) GetUnixMs() int64 {
+	if x != nil {
+		return x.UnixMs
+	}
+	return 0
+}
+
 // BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
 type BrainEvent struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -814,13 +891,15 @@ type BrainEvent struct {
 	PlayedText       string                 `protobuf:"bytes,6,opt,name=played_text,json=playedText,proto3" json:"played_text,omitempty"`
 	HangUp           bool                   `protobuf:"varint,7,opt,name=hang_up,json=hangUp,proto3" json:"hang_up,omitempty"`
 	ClientError      string                 `protobuf:"bytes,8,opt,name=client_error,json=clientError,proto3" json:"client_error,omitempty"`
+	Traceparent      string                 `protobuf:"bytes,9,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
+	TelemetryEvents  []*TelemetryEvent      `protobuf:"bytes,10,rep,name=telemetry_events,json=telemetryEvents,proto3" json:"telemetry_events,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *BrainEvent) Reset() {
 	*x = BrainEvent{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[9]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +911,7 @@ func (x *BrainEvent) String() string {
 func (*BrainEvent) ProtoMessage() {}
 
 func (x *BrainEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[9]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +924,7 @@ func (x *BrainEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrainEvent.ProtoReflect.Descriptor instead.
 func (*BrainEvent) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{9}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BrainEvent) GetTurnId() string {
@@ -904,6 +983,20 @@ func (x *BrainEvent) GetClientError() string {
 	return ""
 }
 
+func (x *BrainEvent) GetTraceparent() string {
+	if x != nil {
+		return x.Traceparent
+	}
+	return ""
+}
+
+func (x *BrainEvent) GetTelemetryEvents() []*TelemetryEvent {
+	if x != nil {
+		return x.TelemetryEvents
+	}
+	return nil
+}
+
 // BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
 type BrainCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -913,13 +1006,14 @@ type BrainCommand struct {
 	StopMic       bool                   `protobuf:"varint,4,opt,name=stop_mic,json=stopMic,proto3" json:"stop_mic,omitempty"`
 	StatusText    string                 `protobuf:"bytes,5,opt,name=status_text,json=statusText,proto3" json:"status_text,omitempty"`
 	EndCall       bool                   `protobuf:"varint,6,opt,name=end_call,json=endCall,proto3" json:"end_call,omitempty"` // play text (if any) to completion and then end the active voice call
+	Traceparent   string                 `protobuf:"bytes,7,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BrainCommand) Reset() {
 	*x = BrainCommand{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[10]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -931,7 +1025,7 @@ func (x *BrainCommand) String() string {
 func (*BrainCommand) ProtoMessage() {}
 
 func (x *BrainCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[10]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -944,7 +1038,7 @@ func (x *BrainCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrainCommand.ProtoReflect.Descriptor instead.
 func (*BrainCommand) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{10}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BrainCommand) GetTurnId() string {
@@ -989,6 +1083,13 @@ func (x *BrainCommand) GetEndCall() bool {
 	return false
 }
 
+func (x *BrainCommand) GetTraceparent() string {
+	if x != nil {
+		return x.Traceparent
+	}
+	return ""
+}
+
 // CallRequest rings target voice node(s) and plays prompt once accepted.
 type CallRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1002,7 +1103,7 @@ type CallRequest struct {
 
 func (x *CallRequest) Reset() {
 	*x = CallRequest{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[11]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1014,7 +1115,7 @@ func (x *CallRequest) String() string {
 func (*CallRequest) ProtoMessage() {}
 
 func (x *CallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[11]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1027,7 +1128,7 @@ func (x *CallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallRequest.ProtoReflect.Descriptor instead.
 func (*CallRequest) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{11}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CallRequest) GetNode() string {
@@ -1069,7 +1170,7 @@ type CallResponse struct {
 
 func (x *CallResponse) Reset() {
 	*x = CallResponse{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[12]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1081,7 +1182,7 @@ func (x *CallResponse) String() string {
 func (*CallResponse) ProtoMessage() {}
 
 func (x *CallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[12]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1094,7 +1195,7 @@ func (x *CallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallResponse.ProtoReflect.Descriptor instead.
 func (*CallResponse) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{12}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CallResponse) GetOutcome() CallOutcome {
@@ -1123,7 +1224,7 @@ type ExtractVoiceprintRequest struct {
 
 func (x *ExtractVoiceprintRequest) Reset() {
 	*x = ExtractVoiceprintRequest{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[13]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1135,7 +1236,7 @@ func (x *ExtractVoiceprintRequest) String() string {
 func (*ExtractVoiceprintRequest) ProtoMessage() {}
 
 func (x *ExtractVoiceprintRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[13]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1148,7 +1249,7 @@ func (x *ExtractVoiceprintRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtractVoiceprintRequest.ProtoReflect.Descriptor instead.
 func (*ExtractVoiceprintRequest) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{13}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ExtractVoiceprintRequest) GetAudio() []byte {
@@ -1183,7 +1284,7 @@ type ExtractVoiceprintResponse struct {
 
 func (x *ExtractVoiceprintResponse) Reset() {
 	*x = ExtractVoiceprintResponse{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[14]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1195,7 +1296,7 @@ func (x *ExtractVoiceprintResponse) String() string {
 func (*ExtractVoiceprintResponse) ProtoMessage() {}
 
 func (x *ExtractVoiceprintResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[14]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1208,7 +1309,7 @@ func (x *ExtractVoiceprintResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtractVoiceprintResponse.ProtoReflect.Descriptor instead.
 func (*ExtractVoiceprintResponse) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{14}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ExtractVoiceprintResponse) GetEmbedding() []float32 {
@@ -1236,7 +1337,7 @@ type SetOwnerVoiceprintRequest struct {
 
 func (x *SetOwnerVoiceprintRequest) Reset() {
 	*x = SetOwnerVoiceprintRequest{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[15]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1248,7 +1349,7 @@ func (x *SetOwnerVoiceprintRequest) String() string {
 func (*SetOwnerVoiceprintRequest) ProtoMessage() {}
 
 func (x *SetOwnerVoiceprintRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[15]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1261,7 +1362,7 @@ func (x *SetOwnerVoiceprintRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOwnerVoiceprintRequest.ProtoReflect.Descriptor instead.
 func (*SetOwnerVoiceprintRequest) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{15}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetOwnerVoiceprintRequest) GetEmbedding() []float32 {
@@ -1289,7 +1390,7 @@ type SetOwnerVoiceprintResponse struct {
 
 func (x *SetOwnerVoiceprintResponse) Reset() {
 	*x = SetOwnerVoiceprintResponse{}
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[16]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1301,7 +1402,7 @@ func (x *SetOwnerVoiceprintResponse) String() string {
 func (*SetOwnerVoiceprintResponse) ProtoMessage() {}
 
 func (x *SetOwnerVoiceprintResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_duq_voice_v1_voice_proto_msgTypes[16]
+	mi := &file_duq_voice_v1_voice_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1314,7 +1415,7 @@ func (x *SetOwnerVoiceprintResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOwnerVoiceprintResponse.ProtoReflect.Descriptor instead.
 func (*SetOwnerVoiceprintResponse) Descriptor() ([]byte, []int) {
-	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{16}
+	return file_duq_voice_v1_voice_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SetOwnerVoiceprintResponse) GetActive() bool {
@@ -1386,7 +1487,19 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\n" +
 	"opus_frame\x18\x04 \x01(\fR\topusFrame\x12/\n" +
 	"\acontrol\x18\x05 \x01(\x0e2\x15.duq.voice.v1.ControlR\acontrol\x12(\n" +
-	"\x03hud\x18\x06 \x01(\v2\x16.duq.voice.v1.HudStateR\x03hud\"\x82\x02\n" +
+	"\x03hud\x18\x06 \x01(\v2\x16.duq.voice.v1.HudStateR\x03hud\"\xfb\x01\n" +
+	"\x0eTelemetryEvent\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
+	"\vduration_ms\x18\x02 \x01(\x03R\n" +
+	"durationMs\x12\x0e\n" +
+	"\x02ok\x18\x03 \x01(\bR\x02ok\x12L\n" +
+	"\n" +
+	"attributes\x18\x04 \x03(\v2,.duq.voice.v1.TelemetryEvent.AttributesEntryR\n" +
+	"attributes\x12\x17\n" +
+	"\aunix_ms\x18\x05 \x01(\x03R\x06unixMs\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xed\x02\n" +
 	"\n" +
 	"BrainEvent\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
@@ -1397,7 +1510,10 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\vplayed_text\x18\x06 \x01(\tR\n" +
 	"playedText\x12\x17\n" +
 	"\ahang_up\x18\a \x01(\bR\x06hangUp\x12!\n" +
-	"\fclient_error\x18\b \x01(\tR\vclientError\"\xa6\x01\n" +
+	"\fclient_error\x18\b \x01(\tR\vclientError\x12 \n" +
+	"\vtraceparent\x18\t \x01(\tR\vtraceparent\x12G\n" +
+	"\x10telemetry_events\x18\n" +
+	" \x03(\v2\x1c.duq.voice.v1.TelemetryEventR\x0ftelemetryEvents\"\xc8\x01\n" +
 	"\fBrainCommand\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x12\n" +
@@ -1405,7 +1521,8 @@ const file_duq_voice_v1_voice_proto_rawDesc = "" +
 	"\bstop_mic\x18\x04 \x01(\bR\astopMic\x12\x1f\n" +
 	"\vstatus_text\x18\x05 \x01(\tR\n" +
 	"statusText\x12\x19\n" +
-	"\bend_call\x18\x06 \x01(\bR\aendCall\"p\n" +
+	"\bend_call\x18\x06 \x01(\bR\aendCall\x12 \n" +
+	"\vtraceparent\x18\a \x01(\tR\vtraceparent\"p\n" +
 	"\vCallRequest\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1475,7 +1592,7 @@ func file_duq_voice_v1_voice_proto_rawDescGZIP() []byte {
 }
 
 var file_duq_voice_v1_voice_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_duq_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_duq_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_duq_voice_v1_voice_proto_goTypes = []any{
 	(Control)(0),                       // 0: duq.voice.v1.Control
 	(HudPhase)(0),                      // 1: duq.voice.v1.HudPhase
@@ -1489,41 +1606,45 @@ var file_duq_voice_v1_voice_proto_goTypes = []any{
 	(*AudioUp)(nil),                    // 9: duq.voice.v1.AudioUp
 	(*HudState)(nil),                   // 10: duq.voice.v1.HudState
 	(*AudioDown)(nil),                  // 11: duq.voice.v1.AudioDown
-	(*BrainEvent)(nil),                 // 12: duq.voice.v1.BrainEvent
-	(*BrainCommand)(nil),               // 13: duq.voice.v1.BrainCommand
-	(*CallRequest)(nil),                // 14: duq.voice.v1.CallRequest
-	(*CallResponse)(nil),               // 15: duq.voice.v1.CallResponse
-	(*ExtractVoiceprintRequest)(nil),   // 16: duq.voice.v1.ExtractVoiceprintRequest
-	(*ExtractVoiceprintResponse)(nil),  // 17: duq.voice.v1.ExtractVoiceprintResponse
-	(*SetOwnerVoiceprintRequest)(nil),  // 18: duq.voice.v1.SetOwnerVoiceprintRequest
-	(*SetOwnerVoiceprintResponse)(nil), // 19: duq.voice.v1.SetOwnerVoiceprintResponse
+	(*TelemetryEvent)(nil),             // 12: duq.voice.v1.TelemetryEvent
+	(*BrainEvent)(nil),                 // 13: duq.voice.v1.BrainEvent
+	(*BrainCommand)(nil),               // 14: duq.voice.v1.BrainCommand
+	(*CallRequest)(nil),                // 15: duq.voice.v1.CallRequest
+	(*CallResponse)(nil),               // 16: duq.voice.v1.CallResponse
+	(*ExtractVoiceprintRequest)(nil),   // 17: duq.voice.v1.ExtractVoiceprintRequest
+	(*ExtractVoiceprintResponse)(nil),  // 18: duq.voice.v1.ExtractVoiceprintResponse
+	(*SetOwnerVoiceprintRequest)(nil),  // 19: duq.voice.v1.SetOwnerVoiceprintRequest
+	(*SetOwnerVoiceprintResponse)(nil), // 20: duq.voice.v1.SetOwnerVoiceprintResponse
+	nil,                                // 21: duq.voice.v1.TelemetryEvent.AttributesEntry
 }
 var file_duq_voice_v1_voice_proto_depIdxs = []int32{
 	1,  // 0: duq.voice.v1.HudState.phase:type_name -> duq.voice.v1.HudPhase
 	0,  // 1: duq.voice.v1.AudioDown.control:type_name -> duq.voice.v1.Control
 	10, // 2: duq.voice.v1.AudioDown.hud:type_name -> duq.voice.v1.HudState
-	2,  // 3: duq.voice.v1.CallResponse.outcome:type_name -> duq.voice.v1.CallOutcome
-	3,  // 4: duq.voice.v1.VoiceService.Transcribe:input_type -> duq.voice.v1.TranscribeRequest
-	5,  // 5: duq.voice.v1.VoiceService.Synthesize:input_type -> duq.voice.v1.SynthesizeRequest
-	7,  // 6: duq.voice.v1.VoiceService.Converse:input_type -> duq.voice.v1.ConverseRequest
-	9,  // 7: duq.voice.v1.VoiceService.Stream:input_type -> duq.voice.v1.AudioUp
-	13, // 8: duq.voice.v1.VoiceService.Brain:input_type -> duq.voice.v1.BrainCommand
-	14, // 9: duq.voice.v1.VoiceService.Call:input_type -> duq.voice.v1.CallRequest
-	16, // 10: duq.voice.v1.VoiceService.ExtractVoiceprint:input_type -> duq.voice.v1.ExtractVoiceprintRequest
-	18, // 11: duq.voice.v1.VoiceService.SetOwnerVoiceprint:input_type -> duq.voice.v1.SetOwnerVoiceprintRequest
-	4,  // 12: duq.voice.v1.VoiceService.Transcribe:output_type -> duq.voice.v1.TranscribeResponse
-	6,  // 13: duq.voice.v1.VoiceService.Synthesize:output_type -> duq.voice.v1.SynthesizeChunk
-	8,  // 14: duq.voice.v1.VoiceService.Converse:output_type -> duq.voice.v1.ConverseResponse
-	11, // 15: duq.voice.v1.VoiceService.Stream:output_type -> duq.voice.v1.AudioDown
-	12, // 16: duq.voice.v1.VoiceService.Brain:output_type -> duq.voice.v1.BrainEvent
-	15, // 17: duq.voice.v1.VoiceService.Call:output_type -> duq.voice.v1.CallResponse
-	17, // 18: duq.voice.v1.VoiceService.ExtractVoiceprint:output_type -> duq.voice.v1.ExtractVoiceprintResponse
-	19, // 19: duq.voice.v1.VoiceService.SetOwnerVoiceprint:output_type -> duq.voice.v1.SetOwnerVoiceprintResponse
-	12, // [12:20] is the sub-list for method output_type
-	4,  // [4:12] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	21, // 3: duq.voice.v1.TelemetryEvent.attributes:type_name -> duq.voice.v1.TelemetryEvent.AttributesEntry
+	12, // 4: duq.voice.v1.BrainEvent.telemetry_events:type_name -> duq.voice.v1.TelemetryEvent
+	2,  // 5: duq.voice.v1.CallResponse.outcome:type_name -> duq.voice.v1.CallOutcome
+	3,  // 6: duq.voice.v1.VoiceService.Transcribe:input_type -> duq.voice.v1.TranscribeRequest
+	5,  // 7: duq.voice.v1.VoiceService.Synthesize:input_type -> duq.voice.v1.SynthesizeRequest
+	7,  // 8: duq.voice.v1.VoiceService.Converse:input_type -> duq.voice.v1.ConverseRequest
+	9,  // 9: duq.voice.v1.VoiceService.Stream:input_type -> duq.voice.v1.AudioUp
+	14, // 10: duq.voice.v1.VoiceService.Brain:input_type -> duq.voice.v1.BrainCommand
+	15, // 11: duq.voice.v1.VoiceService.Call:input_type -> duq.voice.v1.CallRequest
+	17, // 12: duq.voice.v1.VoiceService.ExtractVoiceprint:input_type -> duq.voice.v1.ExtractVoiceprintRequest
+	19, // 13: duq.voice.v1.VoiceService.SetOwnerVoiceprint:input_type -> duq.voice.v1.SetOwnerVoiceprintRequest
+	4,  // 14: duq.voice.v1.VoiceService.Transcribe:output_type -> duq.voice.v1.TranscribeResponse
+	6,  // 15: duq.voice.v1.VoiceService.Synthesize:output_type -> duq.voice.v1.SynthesizeChunk
+	8,  // 16: duq.voice.v1.VoiceService.Converse:output_type -> duq.voice.v1.ConverseResponse
+	11, // 17: duq.voice.v1.VoiceService.Stream:output_type -> duq.voice.v1.AudioDown
+	13, // 18: duq.voice.v1.VoiceService.Brain:output_type -> duq.voice.v1.BrainEvent
+	16, // 19: duq.voice.v1.VoiceService.Call:output_type -> duq.voice.v1.CallResponse
+	18, // 20: duq.voice.v1.VoiceService.ExtractVoiceprint:output_type -> duq.voice.v1.ExtractVoiceprintResponse
+	20, // 21: duq.voice.v1.VoiceService.SetOwnerVoiceprint:output_type -> duq.voice.v1.SetOwnerVoiceprintResponse
+	14, // [14:22] is the sub-list for method output_type
+	6,  // [6:14] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_duq_voice_v1_voice_proto_init() }
@@ -1537,7 +1658,7 @@ func file_duq_voice_v1_voice_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_duq_voice_v1_voice_proto_rawDesc), len(file_duq_voice_v1_voice_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

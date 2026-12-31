@@ -115,6 +115,15 @@ message AudioDown {
   HudState hud = 6;
 }
 
+// TelemetryEvent records a lightweight voice pipeline stage timing or outcome.
+message TelemetryEvent {
+  string name = 1;
+  int64 duration_ms = 2;
+  bool ok = 3;
+  map<string, string> attributes = 4;
+  int64 unix_ms = 5;
+}
+
 // BrainEvent is emitted from P-7 (duq-voice) to P-1 (duq core) for live node speech lifecycle.
 message BrainEvent {
   string turn_id = 1;
@@ -125,6 +134,8 @@ message BrainEvent {
   string played_text = 6;
   bool hang_up = 7;
   string client_error = 8;
+  string traceparent = 9;
+  repeated TelemetryEvent telemetry_events = 10;
 }
 
 // BrainCommand is sent from P-1 (duq core) to P-7 (duq-voice) to speak a talker reply on a node.
@@ -135,6 +146,7 @@ message BrainCommand {
   bool stop_mic = 4;
   string status_text = 5;
   bool end_call = 6; // play text (if any) to completion and then end the active voice call
+  string traceparent = 7;
 }
 
 // CallOutcome reports the terminal result of an outgoing VoiceService.Call attempt.
