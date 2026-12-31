@@ -92,18 +92,6 @@ func Tools(store skills.Store) ([]tools.Tool, error) {
 	return []tools.Tool{saveTool, listTool, readTool, deleteTool}, nil
 }
 
-// ReadOnlyTools returns the two static read-only skill tools in order: skill_list, skill_read.
-func ReadOnlyTools(store skills.Store) ([]tools.Tool, error) {
-	if store == nil {
-		return nil, errors.New("skills tools: store is required")
-	}
-	listTool, readTool, err := buildReadOnlyTools(store)
-	if err != nil {
-		return nil, err
-	}
-	return []tools.Tool{listTool, readTool}, nil
-}
-
 func buildSaveTool(store skills.Store) (tools.Tool, error) {
 	schema, err := toolschema.For[saveArguments]()
 	if err != nil {

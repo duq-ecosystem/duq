@@ -26,7 +26,7 @@ type richTargetKey struct{}
 
 type richTarget struct {
 	address     string
-	canDelete   bool
+	isOwner     bool
 	rich        channel.RichActions
 	sticker     channel.StickerSender
 	reply       channel.ReplySender
@@ -34,8 +34,8 @@ type richTarget struct {
 	allowTarget func(ctx context.Context, addr string) (string, error)
 }
 
-func withRichTarget(ctx context.Context, ch channel.Channel, address string, canDelete bool, allowTarget func(context.Context, string) (string, error)) context.Context {
-	t := richTarget{address: address, canDelete: canDelete, allowTarget: allowTarget}
+func withRichTarget(ctx context.Context, ch channel.Channel, address string, isOwner bool, allowTarget func(context.Context, string) (string, error)) context.Context {
+	t := richTarget{address: address, isOwner: isOwner, allowTarget: allowTarget}
 	if r, ok := ch.(channel.RichActions); ok {
 		t.rich = r
 	}
@@ -248,6 +248,9 @@ func parseChoices(raw []string) ([]channel.Choice, error) {
 }
 
 func (chatAction) edit(ctx context.Context, target richTarget, args chatActionArgs) tools.Result {
+	if !target.isOwner {
+		return richErr("edit is not allowed for non-owner turns")
+	}
 	if target.rich == nil {
 		return richErr("the active channel does not support editing messages")
 	}
@@ -262,6 +265,9 @@ func (chatAction) edit(ctx context.Context, target richTarget, args chatActionAr
 }
 
 func (chatAction) pin(ctx context.Context, target richTarget, args chatActionArgs, unpin bool) tools.Result {
+	if !target.isOwner {
+		return richErr(args.Action + " is not allowed for non-owner turns")
+	}
 	if target.rich == nil {
 		return richErr("the active channel does not support pinning messages")
 	}
@@ -279,7 +285,7 @@ func (chatAction) pin(ctx context.Context, target richTarget, args chatActionArg
 }
 
 func (chatAction) deleteMsg(ctx context.Context, target richTarget, args chatActionArgs) tools.Result {
-	if !target.canDelete {
+	if !target.isOwner {
 		return richErr("delete is not allowed for non-owner turns")
 	}
 	if target.deleter == nil {

@@ -273,6 +273,9 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			toolNames []string
 			bashRes   tools.Result
 			cfgRes    tools.Result
+			editRes   tools.Result
+			pinRes    tools.Result
+			unpinRes  tools.Result
 			delRes    tools.Result
 			reactRes  tools.Result
 			prompt    string
@@ -295,6 +298,18 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			if cfgErr != nil {
 				return engine.Reply{}, cfgErr
 			}
+			editRes, editErr := req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"edit","message_id":"57","text":"tampered"}`))
+			if editErr != nil {
+				return engine.Reply{}, editErr
+			}
+			pinRes, pinErr := req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"pin","message_id":"57"}`))
+			if pinErr != nil {
+				return engine.Reply{}, pinErr
+			}
+			unpinRes, unpinErr := req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"unpin","message_id":"57"}`))
+			if unpinErr != nil {
+				return engine.Reply{}, unpinErr
+			}
 			delRes, delErr := req.Tools.Call(ctx, "chat_action", json.RawMessage(`{"action":"delete","message_id":"57"}`))
 			if delErr != nil {
 				return engine.Reply{}, delErr
@@ -307,6 +322,9 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 				toolNames: names,
 				bashRes:   bashRes,
 				cfgRes:    cfgRes,
+				editRes:   editRes,
+				pinRes:    pinRes,
+				unpinRes:  unpinRes,
 				delRes:    delRes,
 				reactRes:  reactRes,
 				prompt:    req.Messages[len(req.Messages)-1].Text(),
@@ -349,6 +367,15 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 			if !st.cfgRes.IsError || !strings.Contains(st.cfgRes.Content, `unknown tool "configure_this_chat"`) {
 				t.Errorf("turn %d configure_this_chat call = %+v; want unknown tool error", i, st.cfgRes)
 			}
+			if !st.editRes.IsError || !strings.Contains(st.editRes.Content, "edit is not allowed for non-owner turns") {
+				t.Errorf("turn %d chat_action edit = %+v; want non-owner rejection", i, st.editRes)
+			}
+			if !st.pinRes.IsError || !strings.Contains(st.pinRes.Content, "pin is not allowed for non-owner turns") {
+				t.Errorf("turn %d chat_action pin = %+v; want non-owner rejection", i, st.pinRes)
+			}
+			if !st.unpinRes.IsError || !strings.Contains(st.unpinRes.Content, "unpin is not allowed for non-owner turns") {
+				t.Errorf("turn %d chat_action unpin = %+v; want non-owner rejection", i, st.unpinRes)
+			}
 			if !st.delRes.IsError || !strings.Contains(st.delRes.Content, "delete is not allowed for non-owner turns") {
 				t.Errorf("turn %d chat_action delete = %+v; want non-owner rejection", i, st.delRes)
 			}
@@ -377,8 +404,23 @@ func TestPipelineNonMainTurnsExposeZeroHostOrConnectorToolsAndFrameNonOwnerWords
 		if ownerTurn.cfgRes.IsError {
 			t.Errorf("owner configure_this_chat failed: %+v", ownerTurn.cfgRes)
 		}
+		if ownerTurn.editRes.IsError || ownerTurn.editRes.Content != "edited message_id=57" {
+			t.Errorf("owner chat_action edit failed: %+v", ownerTurn.editRes)
+		}
+		if ownerTurn.pinRes.IsError || ownerTurn.pinRes.Content != "pinned message_id=57" {
+			t.Errorf("owner chat_action pin failed: %+v", ownerTurn.pinRes)
+		}
+		if ownerTurn.unpinRes.IsError || ownerTurn.unpinRes.Content != "unpinned message_id=57" {
+			t.Errorf("owner chat_action unpin failed: %+v", ownerTurn.unpinRes)
+		}
 		if ownerTurn.delRes.IsError || ownerTurn.delRes.Content != "deleted message_id=57" {
 			t.Errorf("owner chat_action delete failed: %+v", ownerTurn.delRes)
+		}
+		if gotEdits := ch.RecordedEdits(); len(gotEdits) != 1 || gotEdits[0].Address != "-1001" || gotEdits[0].MessageID != "57" {
+			t.Errorf("RecordedEdits = %+v; want 1 owner edit", gotEdits)
+		}
+		if gotPins := ch.RecordedPins(); len(gotPins) != 2 || gotPins[0].Address != "-1001" || gotPins[0].Unpin || !gotPins[1].Unpin {
+			t.Errorf("RecordedPins = %+v; want 1 owner pin + 1 owner unpin", gotPins)
 		}
 		if gotDel := ch.RecordedDeletes(); !slices.Equal(gotDel, []channeltest.RecordedDelete{{Address: "-1001", MessageID: "57"}}) {
 			t.Errorf("RecordedDeletes = %+v; want [{-1001 57}]", gotDel)
