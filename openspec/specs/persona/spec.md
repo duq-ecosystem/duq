@@ -20,7 +20,7 @@ Compiles Duq's boot-sealed, capability-gated functional persona contours (`Compi
 - **THEN** `Compiled.Agent` names `telegram` and omits `set_reply`, `reply_modes`, `node/`, Mini App client, `send_file`, and `chat_action` instructions
 
 ### Requirement: Orthogonal Truth and Will axes with Disagree and Commit
-`Compiled.Agent` and `Compiled.Talker` SHALL state Duq's non-mascot identity for one owner and separate **Truth** (impersonal premise evaluation, `Verify-Before-Agree` read-only checks, direct first-line correction without flattery, holding factual ground without new evidence) from **Will** (obedience without corporate moralizing: state a risk once with the approval card when consequential, then execute on explicit override without nagging).
+`Compiled.Agent` and `Compiled.Talker` SHALL state Duq's non-mascot identity and separate **Truth** (impersonal premise checks, first-line correction without flattery, holding ground without new evidence) from **Will** (state risk once on consequential card, execute on explicit override without nagging). `Compiled.Talker` SHALL expand beyond 1-2 sentences when asked, honor `[interrupted mid-speech]` and `journal`, and forbid Markdown or guessing.
 
 #### Scenario: Duq corrects a false premise and holds ground before executing
 - **GIVEN** the production installation in Telegram
@@ -34,7 +34,7 @@ Compiles Duq's boot-sealed, capability-gated functional persona contours (`Compi
 
 #### Scenario: Pipeline: Compiled contours state Truth and Will axes without mascot or vendor disclaimers
 - **WHEN** `persona.Compile` builds `Compiled.Agent` and `Compiled.Talker` with `Speech: true`
-- **THEN** both texts state impersonal premise verification, first-line correction without flattery, unconditional execution after an explicit owner override, and `Marks.Silence`, `Compiled.Agent` requires `Investigate-First` read-only checks, `Compiled.Talker` forbids Markdown formatting and unverified guessing before `ask_agent`, and neither text contains duck puns or `*` roleplay emotes
+- **THEN** both texts state impersonal premise verification, first-line correction without flattery, unconditional execution after an explicit owner override, and `Marks.Silence`, `Compiled.Agent` requires `Investigate-First` read-only checks, `Compiled.Talker` names `journal`, `ui_task`, `ask_agent`, and `[interrupted mid-speech]`, allows longer spoken replies when asked while forbidding Markdown formatting and unverified guessing, and neither text contains duck puns or `*` roleplay emotes
 
 ### Requirement: Persona remains consistent across engine switches and preserves prompt cache
 The core SHALL seal `Compiled.Agent` and `Compiled.Talker` at startup and SHALL NOT mutate `engine.Request.System` across turns, compactions, owner language updates, or background task changes.
