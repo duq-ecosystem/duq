@@ -30,6 +30,7 @@ type browserTabsBackend interface {
 	OpenTab(ctx context.Context, rawURL string) (browser.Tab, error)
 	ActivateTab(ctx context.Context, tabID string) error
 	CloseTab(ctx context.Context, tabID string) error
+	EndSession(ctx context.Context)
 }
 
 type browserPageBackend interface {
@@ -68,6 +69,12 @@ func newBrowserWithBackends(tabs browserTabsBackend, page browserPageBackend) *B
 // BrowserTabs lists, opens, activates, or closes browser tabs on the nest host.
 func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
 	if req.EndSession {
+		b.mu.Lock()
+		tabs := b.tabs
+		b.mu.Unlock()
+		if tabs != nil {
+			tabs.EndSession(ctx)
+		}
 		return nil, nil
 	}
 	tabs, _, err := b.backends()
@@ -152,7 +159,9 @@ func (b *Browser) Close() error {
 		return nil
 	}
 	b.closed = true
+	b.tabs = nil
 	page := b.page
+	b.page = nil
 	b.mu.Unlock()
 	if page != nil {
 		return page.Close()

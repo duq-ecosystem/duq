@@ -25,7 +25,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/creack/pty v1.1.24
 	github.com/distribution/reference v0.6.0
-	github.com/duq-ecosystem/cua v0.4.1
+	github.com/duq-ecosystem/cua v0.4.2
 	github.com/duq-ecosystem/engine v0.1.0
 	github.com/felixge/httpsnoop v1.1.0
 	github.com/google/jsonschema-go v0.4.3

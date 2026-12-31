@@ -16,27 +16,28 @@ import (
 )
 
 type fakeBrowserBackend struct {
-	mu            sync.Mutex
-	tabs          []browser.Tab
-	openResult    browser.Tab
-	openErr       error
-	tabsErr       error
-	activateErr   error
-	closeTabErr   error
-	snapResult    cua.Snapshot
-	snapErr       error
-	actResult     browser.ActResult
-	actErr        error
-	closeErr      error
-	closeCalls    int
-	lastActivated string
-	lastClosed    string
-	lastOpenURL   string
-	lastSnapOpts  browser.SnapshotOptions
-	lastActTabID  string
-	lastActSnap   string
-	lastActSteps  []browser.Action
-	lastActVis    bool
+	mu              sync.Mutex
+	tabs            []browser.Tab
+	openResult      browser.Tab
+	openErr         error
+	tabsErr         error
+	activateErr     error
+	closeTabErr     error
+	snapResult      cua.Snapshot
+	snapErr         error
+	actResult       browser.ActResult
+	actErr          error
+	closeErr        error
+	closeCalls      int
+	endSessionCalls int
+	lastActivated   string
+	lastClosed      string
+	lastOpenURL     string
+	lastSnapOpts    browser.SnapshotOptions
+	lastActTabID    string
+	lastActSnap     string
+	lastActSteps    []browser.Action
+	lastActVis      bool
 }
 
 func (f *fakeBrowserBackend) Tabs(_ context.Context) ([]browser.Tab, error) {
@@ -90,6 +91,12 @@ func (f *fakeBrowserBackend) Act(_ context.Context, tabID, snapshotID string, st
 	f.lastActSteps = slices.Clone(steps)
 	f.lastActVis = vision
 	return f.actResult, f.actErr
+}
+
+func (f *fakeBrowserBackend) EndSession(_ context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.endSessionCalls++
 }
 
 func (f *fakeBrowserBackend) Close() error {
@@ -246,6 +253,15 @@ func TestBrowserTabsOperations(t *testing.T) {
 		got, err = b.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsClose, TabID: "t2"})
 		if err != nil || fake.lastClosed != "t2" || len(got) != 0 {
 			t.Fatalf("BrowserTabs(close) = (%+v, %v), lastClosed=%q", got, err, fake.lastClosed)
+		}
+		if tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil || tabs != nil || fake.endSessionCalls != 1 {
+			t.Fatalf("BrowserTabs(EndSession) = (%v, %v), endSessionCalls=%d, want 1", tabs, err, fake.endSessionCalls)
+		}
+		if err := b.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if tabs, err := b.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil || tabs != nil || fake.endSessionCalls != 1 {
+			t.Fatalf("after Close BrowserTabs(EndSession) = (%v, %v), endSessionCalls=%d, want 1", tabs, err, fake.endSessionCalls)
 		}
 	})
 

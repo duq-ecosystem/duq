@@ -83,23 +83,48 @@
     return { files, text };
   }
 
+  function appendInlineCodeNodes(parent, text) {
+    const codeRe = /`([^`\n]+)`/g;
+    let last = 0;
+    let m;
+    while ((m = codeRe.exec(text)) !== null) {
+      if (m.index > last) {
+        parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+      }
+      const code = document.createElement('code');
+      code.className = 'chat-code';
+      code.textContent = m[1];
+      parent.appendChild(code);
+      last = codeRe.lastIndex;
+    }
+    if (last < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+  }
+
   function appendInline(parent, text) {
-    const tokenRe = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
+    const tokenRe = /(\*\*`([^`\n]+)`\*\*|`([^`\n]+)`|\*\*((?:`[^`\n]+`|[^*\n])+)\*\*)/g;
     let last = 0;
     let m;
     while ((m = tokenRe.exec(text)) !== null) {
       if (m.index > last) {
         parent.appendChild(document.createTextNode(text.slice(last, m.index)));
       }
-      const tok = m[0];
-      if (tok.startsWith('`')) {
+      if (m[2] !== undefined) {
+        const strong = document.createElement('strong');
         const code = document.createElement('code');
         code.className = 'chat-code';
-        code.textContent = tok.slice(1, -1);
+        code.textContent = m[2];
+        strong.appendChild(code);
+        parent.appendChild(strong);
+      } else if (m[3] !== undefined) {
+        const code = document.createElement('code');
+        code.className = 'chat-code';
+        code.textContent = m[3];
         parent.appendChild(code);
       } else {
         const strong = document.createElement('strong');
-        strong.textContent = tok.slice(2, -2);
+        appendInlineCodeNodes(strong, m[4]);
         parent.appendChild(strong);
       }
       last = tokenRe.lastIndex;
@@ -109,24 +134,41 @@
     }
   }
 
-  function appendFormattedText(container, raw) {
-    const parts = raw.split(/(```[\s\S]*?```)/g);
-    parts.forEach((part) => {
-      if (!part) return;
-      if (part.startsWith('```') && part.endsWith('```')) {
-        const pre = document.createElement('pre');
-        pre.className = 'chat-pre';
-        const inner = part.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
-        pre.textContent = inner.trim();
-        container.appendChild(pre);
-        return;
-      }
-      const lines = part.split('\n');
-      lines.forEach((line, idx) => {
-        if (idx > 0) container.appendChild(document.createElement('br'));
-        appendInline(container, line);
-      });
+  function appendProseLines(container, chunk) {
+    if (!chunk) return;
+    const lines = chunk.split('\n');
+    lines.forEach((line, idx) => {
+      if (idx > 0) container.appendChild(document.createElement('br'));
+      appendInline(container, line);
     });
+  }
+
+  function appendFormattedText(container, raw) {
+    const src = String(raw || '');
+    const openRe = /(`{3,})(?:[a-zA-Z0-9_.-]*[ \t]*(?:\r?\n|$))?/g;
+    let pos = 0;
+    while (pos < src.length) {
+      openRe.lastIndex = pos;
+      const openMatch = openRe.exec(src);
+      if (!openMatch) {
+        appendProseLines(container, src.slice(pos));
+        break;
+      }
+      if (openMatch.index > pos) {
+        appendProseLines(container, src.slice(pos, openMatch.index));
+      }
+      const fenceLen = openMatch[1].length;
+      const bodyStart = openMatch.index + openMatch[0].length;
+      const closeRe = new RegExp('`{' + fenceLen + ',}', 'g');
+      closeRe.lastIndex = bodyStart;
+      const closeMatch = closeRe.exec(src);
+      const bodyEnd = closeMatch ? closeMatch.index : src.length;
+      const pre = document.createElement('pre');
+      pre.className = 'chat-pre';
+      pre.textContent = src.slice(bodyStart, bodyEnd).trim();
+      container.appendChild(pre);
+      pos = closeMatch ? closeMatch.index + closeMatch[0].length : src.length;
+    }
   }
 
   function makeMicIcon() {

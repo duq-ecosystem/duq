@@ -208,6 +208,7 @@ type fakeBrowserBackend struct {
 	actErr      error
 	actRes      browser.ActResult
 	onActStep   func(idx int, step browser.Action)
+	endSessions int
 	closed      bool
 }
 
@@ -318,6 +319,12 @@ func (f *fakeBrowserBackend) Act(_ context.Context, _ string, snapshotID string,
 	}, nil
 }
 
+func (f *fakeBrowserBackend) EndSession(context.Context) {
+	f.mu.Lock()
+	f.endSessions++
+	f.mu.Unlock()
+}
+
 func (f *fakeBrowserBackend) Close() error {
 	f.mu.Lock()
 	f.closed = true
@@ -331,6 +338,7 @@ func (f *fakeBrowserBackend) backend() *browserBackend {
 		openTab:     f.OpenTab,
 		activateTab: f.ActivateTab,
 		closeTab:    f.CloseTab,
+		endSession:  f.EndSession,
 		snapshot:    f.Snapshot,
 		act:         f.Act,
 		close:       f.Close,
@@ -1372,8 +1380,26 @@ func TestPipelineScreenWindowsAndBrowserTabsStartUISessionPresenceOnEntryAndEndI
 	if _, err := br.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil {
 		t.Fatalf("BrowserTabs(EndSession): %v", err)
 	}
+	if fb.endSessions != 1 {
+		t.Fatalf("fb.endSessions = %d, want 1", fb.endSessions)
+	}
 	if v := readHudState(srv); v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateDone {
 		t.Fatalf("after BrowserTabs(EndSession) HudView = %+v, want BROWSER · done", v)
+	}
+	if err := br.Close(); err != nil {
+		t.Fatalf("br.Close: %v", err)
+	}
+	if _, err := br.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil || fb.endSessions != 1 {
+		t.Fatalf("after br.Close BrowserTabs(EndSession) = %v, endSessions=%d, want 1", err, fb.endSessions)
+	}
+	nilEndSessionBr := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir(), Hud: srv}, func(browser.Config) *browserBackend {
+		return &browserBackend{tabs: fb.Tabs}
+	})
+	if _, err := nilEndSessionBr.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil {
+		t.Fatalf("nilEndSessionBr.BrowserTabs(TabsList): %v", err)
+	}
+	if _, err := nilEndSessionBr.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil {
+		t.Fatalf("nilEndSessionBr.BrowserTabs(EndSession): %v", err)
 	}
 }
 
