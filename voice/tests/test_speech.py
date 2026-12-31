@@ -19,6 +19,8 @@ from duq_voice.speech import (
     decode_wav_pcm,
     encode_ogg_opus,
     encode_opus_frame,
+    int_to_en_words,
+    int_to_ru_words,
     pcm_rms,
     pcm_to_opus_frames,
     resample_pcm_s16le,
@@ -253,3 +255,83 @@ def test_silero_vad_config_and_reset(monkeypatch, tmp_path) -> None:
     assert vcfg.sample_rate == 16000
     svad.reset()
     assert vad_resets == 1
+
+
+def test_number_to_words_ru_and_en_boundaries() -> None:
+    assert int_to_ru_words(0) == ["ноль"]
+    assert int_to_ru_words(-1) == ["минус", "один"]
+    assert int_to_ru_words(-12816) == [
+        "минус",
+        "двенадцать",
+        "тысяч",
+        "восемьсот",
+        "шестнадцать",
+    ]
+    assert int_to_ru_words(9) == ["девять"]
+    assert int_to_ru_words(10) == ["десять"]
+    assert int_to_ru_words(19) == ["девятнадцать"]
+    assert int_to_ru_words(20) == ["двадцать"]
+    assert int_to_ru_words(21) == ["двадцать", "один"]
+    assert int_to_ru_words(89) == ["восемьдесят", "девять"]
+    assert int_to_ru_words(99) == ["девяносто", "девять"]
+    assert int_to_ru_words(100) == ["сто"]
+    assert int_to_ru_words(144) == ["сто", "сорок", "четыре"]
+    assert int_to_ru_words(12816) == ["двенадцать", "тысяч", "восемьсот", "шестнадцать"]
+    assert int_to_ru_words(1_000) == ["одна", "тысяча"]
+    assert int_to_ru_words(2_000) == ["две", "тысячи"]
+    assert int_to_ru_words(4_000) == ["четыре", "тысячи"]
+    assert int_to_ru_words(5_000) == ["пять", "тысяч"]
+    assert int_to_ru_words(11_000) == ["одиннадцать", "тысяч"]
+    assert int_to_ru_words(20_000) == ["двадцать", "тысяч"]
+    assert int_to_ru_words(21_000) == ["двадцать", "одна", "тысяча"]
+    assert int_to_ru_words(22_000) == ["двадцать", "две", "тысячи"]
+    assert int_to_ru_words(24_000) == ["двадцать", "четыре", "тысячи"]
+    assert int_to_ru_words(25_000) == ["двадцать", "пять", "тысяч"]
+    assert int_to_ru_words(1_000_005) == ["один", "миллион", "пять"]
+    assert int_to_ru_words(2_003_004_005) == [
+        "два",
+        "миллиарда",
+        "три",
+        "миллиона",
+        "четыре",
+        "тысячи",
+        "пять",
+    ]
+    assert int_to_ru_words(999_999_999_999)[:4] == [
+        "девятьсот",
+        "девяносто",
+        "девять",
+        "миллиардов",
+    ]
+    assert int_to_ru_words(1_000_000_000_000) == ["один"] + ["ноль"] * 12
+
+    assert int_to_en_words(0) == ["zero"]
+    assert int_to_en_words(-1) == ["minus", "one"]
+    assert int_to_en_words(9) == ["nine"]
+    assert int_to_en_words(10) == ["ten"]
+    assert int_to_en_words(19) == ["nineteen"]
+    assert int_to_en_words(20) == ["twenty"]
+    assert int_to_en_words(21) == ["twenty", "one"]
+    assert int_to_en_words(99) == ["ninety", "nine"]
+    assert int_to_en_words(100) == ["one", "hundred"]
+    assert int_to_en_words(144) == ["one", "hundred", "forty", "four"]
+    assert int_to_en_words(89) == ["eighty", "nine"]
+    assert int_to_en_words(12816) == ["twelve", "thousand", "eight", "hundred", "sixteen"]
+    assert int_to_en_words(1_000_005) == ["one", "million", "five"]
+    assert int_to_en_words(2_003_004_005) == [
+        "two",
+        "billion",
+        "three",
+        "million",
+        "four",
+        "thousand",
+        "five",
+    ]
+    assert int_to_en_words(999_999_999_999)[:5] == [
+        "nine",
+        "hundred",
+        "ninety",
+        "nine",
+        "billion",
+    ]
+    assert int_to_en_words(1_000_000_000_000) == ["one"] + ["zero"] * 12
